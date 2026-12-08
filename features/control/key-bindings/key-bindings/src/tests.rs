@@ -257,6 +257,7 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
         Command::RecallScreenset { slot: 4 },
         Command::ToggleSnap,
         Command::ToggleMixer,
+        Command::ToggleStage3d,
         Command::PlayPause,
         Command::GoToEnd,
         Command::GoToLoopStart,
@@ -278,6 +279,8 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
     assert_eq!(Command::of_call(&by_default), Some(Command::StepTrack { by: 1, extend: false }), "extend left out");
     assert_eq!(Command::ToggleMixer.call().name, "command.toggle_mixer");
     assert_eq!(Command::ToggleMixer.panel(), Some("mixer"), "the mixer is the window's to show or hide");
+    assert_eq!(Command::ToggleStage3d.call().name, "command.toggle_stage_3d");
+    assert_eq!(Command::ToggleStage3d.panel(), Some("3d stage"), "so is the 3D stage");
     assert_eq!(Command::ToggleSnap.panel(), None);
     assert_eq!(Command::of_call(&Call::new("transport.play")), None, "an action is no command");
     assert_eq!(Command::of_call(&Call::new("command.fly")), None);

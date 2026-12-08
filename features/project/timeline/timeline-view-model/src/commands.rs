@@ -165,7 +165,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::RecallScreenset { slot } => vec![Asked::Screenset(slot)],
         // The window's layout is the window's: it shows or hides the panel
         // itself (`Command::panel`), and asks nothing here.
-        Command::ToggleMixer => Vec::new(),
+        Command::ToggleMixer | Command::ToggleStage3d => Vec::new(),
     }
 }
 

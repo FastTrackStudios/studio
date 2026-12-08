@@ -1732,7 +1732,11 @@ pub fn App() -> Element {
                     // comes with its default prevented), then the bindings in
                     // that panel's context: `Screen::key`.
                     let used = !e.default_action_enabled();
-                    let chord = crate::keys::chord(&e.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta());
+                    // With Option (Alt) held, macOS types a symbol (Option+V
+                    // is "√"): the key named by where it is on the keyboard.
+                    let typed = e.key().to_string();
+                    let key = if held.alt() { crate::keys::under_alt(&e.code().to_string()).unwrap_or(typed) } else { typed };
+                    let chord = crate::keys::chord(&key, held.ctrl(), held.alt(), held.shift(), held.meta());
                     if let Some(chord) = chord
                         && screen.key(chord, e.is_auto_repeating(), used)
                     {
