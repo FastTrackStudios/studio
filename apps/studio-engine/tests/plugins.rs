@@ -14,10 +14,16 @@ use serde_json::{Value, json};
 use studio_engine::{Config, EffectStatus, Engine, Output};
 use test_plugins::sound;
 use track::{Track, TrackAction, TrackId};
-use transport::{Transport, TransportAction};
+use transport::{Transport, TransportAction, TransportState};
 
 const BLOCK: u32 = 512;
 const RATE: f64 = 48_000.0;
+/// Play fades in over `transport::DECLICK_FRAMES` from where it starts (for
+/// what's heard live), so the clicks and notes sit that much past 0 and
+/// [`from_the_start`] renders that much more and drops it: frame 0 here is
+/// the first frame past the fade, every other frame where it was.
+const PRE: u64 = transport::DECLICK_FRAMES;
+const PRE_SECONDS: f64 = PRE as f64 / RATE;
 
 fn gain_delay() -> String {
     format!("clap:{}", test_plugins::GAIN_DELAY)
@@ -26,11 +32,28 @@ fn gain_delay() -> String {
 /// An offline engine hosting the test plug-ins' folder, its scan's helper
 /// built beside the tests (where the engine looks for it).
 fn engine() -> Engine {
+    engine_with(None)
+}
+
+/// [`engine`] already playing from 0 on its first block, the metronome off,
+/// as a render's copy starts (0f5877d33): one render, no `Play`, so no
+/// play fade-in, for a curve checked frame by frame from the start.
+fn engine_playing() -> Engine {
+    let config = Config::default();
+    let playing = TransportState::new(config.rate, config.bpm)
+        .apply(TransportAction::SetMetronome { on: false }, 0)
+        .and_then(|state| state.apply(TransportAction::Play, 0))
+        .expect("a stopped transport plays");
+    engine_with(Some(playing))
+}
+
+fn engine_with(transport: Option<TransportState>) -> Engine {
     let folder = test_plugins::bundles().good.clone();
     test_plugins::binary("clap-host", "clap-scan");
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
+        transport,
         ..Config::default()
     })
     .expect("the offline output always opens");
@@ -47,7 +70,7 @@ fn click_track(engine: &Engine, track: u64) {
             .notes
             .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
-    let mut item = content.item(ItemId(track), TrackId(track), 0.0, 2.0);
+    let mut item = content.item(ItemId(track), TrackId(track), PRE_SECONDS, 2.0);
     MidiRole::Click.write_into(&mut item.data);
     engine
         .project
@@ -86,7 +109,7 @@ fn from_the_start(engine: &Engine, frames: u64) -> Vec<f32> {
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
     engine.transport.execute(TransportAction::Play).unwrap();
-    left(engine.render_wav(frames).unwrap())
+    left(engine.render_wav(PRE + frames).unwrap()).split_off(PRE as usize)
 }
 
 /// The click track with no effect, rendered by an engine with no host.
@@ -170,7 +193,7 @@ fn a_hosted_clap_instrument_plays_a_midi_item_on_its_frames() {
             }
             .into(),
             ItemAction::AddItem {
-                item: content.item(ItemId(1), TrackId(1), 0.0, 2.0),
+                item: content.item(ItemId(1), TrackId(1), PRE_SECONDS, 2.0),
             }
             .into(),
             add_block(
@@ -313,7 +336,7 @@ fn automating_a_hosted_plug_ins_gain_is_heard_within_a_hundredth_of_a_db() {
         writer.write_sample(LEVEL).expect("write");
     }
     writer.finalize().expect("finish the wav");
-    let engine = engine();
+    let engine = engine_playing();
     engine
         .project
         .execute_all(vec![
@@ -341,7 +364,7 @@ fn automating_a_hosted_plug_ins_gain_is_heard_within_a_hundredth_of_a_db() {
         .project
         .execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }))
         .unwrap();
-    let heard = from_the_start(&engine, 48_000);
+    let heard = left(engine.render_wav(48_000).unwrap());
     for n in sound::DELAY as usize..48_000 {
         let value = from + (to - from) * (n as f64 / RATE);
         let db = -60.0 + 72.0 * value;
@@ -420,7 +443,7 @@ fn a_ramp_after_a_latent_plug_in_is_heard_on_its_frames() {
         writer.write_sample(LEVEL).expect("write");
     }
     writer.finalize().expect("finish the wav");
-    let engine = engine();
+    let engine = engine_playing();
     engine
         .project
         .execute_all(vec![
@@ -450,7 +473,7 @@ fn a_ramp_after_a_latent_plug_in_is_heard_on_its_frames() {
             mode: Mode::Read,
         }))
         .unwrap();
-    let heard = from_the_start(&engine, 48_000);
+    let heard = left(engine.render_wav(48_000).unwrap());
     for n in sound::DELAY as usize..48_000 {
         let drawn_at = (n - sound::DELAY as usize) as f64 / RATE;
         let expected = LEVEL * ramp.value_at(drawn_at).unwrap() as f32;
