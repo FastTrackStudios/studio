@@ -89,65 +89,89 @@ pub(crate) fn stems(state: &ProjectState, folder: &Path, rate: u32) -> Result<St
     let store = media_store::FileStore::new(time::SampleRate::constant(48_000));
     store.set_folder(folder.to_string_lossy().into_owned());
     let end = state.items.all().iter().map(item::Item::end).fold(0.0, f64::max);
-    let fps = f64::from(rate);
-    let length = (end * fps).ceil() as usize + 1;
-    let mut tracks = Vec::new();
-    for track in state.tracks.all() {
-        let on_track = state.items.on(track.id).filter(|item| item.kind == audio_item::KIND && !item.muted);
-        let lanes = state.compings.get(Owner::Track(track.id));
-        let pieces = audio_item::comp::pieces(on_track, lanes, |item| state.compings.get(Owner::Item(item)));
-        if pieces.is_empty() {
-            continue;
-        }
-        let mut samples = vec![0.0f32; length];
-        let mut files: HashMap<String, Option<(Vec<f32>, f64)>> = HashMap::new();
-        for piece in &pieces {
-            let Some(audio) = audio_item::AudioItem::from_data(&piece.data) else {
-                continue;
-            };
-            let Some((content, content_rate)) = files
-                .entry(audio.source.0.clone())
-                .or_insert_with(|| mono(&store, &audio.source, rate))
-            else {
-                continue;
-            };
-            if content.is_empty() {
-                continue;
-            }
-            let warp = Warp::of(piece, fps);
-            let start = (piece.position * fps).round() as i64;
-            let frames = (piece.length * fps).round() as i64;
-            let (fade_in, fade_out) = ((piece.fade_in.seconds * fps) as i64, (piece.fade_out.seconds * fps) as i64);
-            let scale = *content_rate / fps;
-            let gain = audio.gain as f32;
-            for k in 0..frames {
-                let Some(out) = usize::try_from(start + k).ok().and_then(|at| samples.get_mut(at)) else {
-                    continue;
-                };
-                let mut at = warp.at(k as f64) * scale;
-                if piece.loop_source {
-                    at = at.rem_euclid(content.len() as f64);
-                }
-                if at < 0.0 {
-                    continue;
-                }
-                let (i, frac) = (at as usize, (at - at.floor()) as f32);
-                let Some(a) = content.get(i) else { continue };
-                let b = content.get(i + 1).unwrap_or(a);
-                let fade = item::fade_level(k, frames, fade_in, fade_out) as f32;
-                *out += (a + (b - a) * frac) * gain * fade;
-            }
-        }
-        tracks.push(Stem {
-            track: track.id,
-            name: track.name.clone(),
-            samples,
-        });
-    }
+    let length = (end * f64::from(rate)).ceil() as usize + 1;
+    let all = state.tracks.all();
+    // A track a thread: reading the files is most of it.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, usize::from).min(all.len().max(1));
+    let mut read: Vec<(usize, Stem)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(track) = all.get(n) else { break };
+                        if let Some(stem) = stem_of(state, track, &store, rate, length) {
+                            mine.push((n, stem));
+                        }
+                    }
+                    mine
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|worker| worker.join().unwrap_or_default()).collect()
+    });
+    read.sort_by_key(|(n, _)| *n);
     Ok(Stems {
         rate,
         beats: beats(state, end),
-        tracks,
+        tracks: read.into_iter().map(|(_, stem)| stem).collect(),
+    })
+}
+
+/// `track`'s playing pieces read from their files, `length` samples at `rate`; none without audio.
+fn stem_of(state: &ProjectState, track: &track::Track, store: &media_store::FileStore, rate: u32, length: usize) -> Option<Stem> {
+    let fps = f64::from(rate);
+    let on_track = state.items.on(track.id).filter(|item| item.kind == audio_item::KIND && !item.muted);
+    let lanes = state.compings.get(Owner::Track(track.id));
+    let pieces = audio_item::comp::pieces(on_track, lanes, |item| state.compings.get(Owner::Item(item)));
+    if pieces.is_empty() {
+        return None;
+    }
+    let mut samples = vec![0.0f32; length];
+    let mut files: HashMap<String, Option<(Vec<f32>, f64)>> = HashMap::new();
+    for piece in &pieces {
+        let Some(audio) = audio_item::AudioItem::from_data(&piece.data) else {
+            continue;
+        };
+        let Some((content, content_rate)) = files
+            .entry(audio.source.0.clone())
+            .or_insert_with(|| mono(store, &audio.source, rate))
+        else {
+            continue;
+        };
+        if content.is_empty() {
+            continue;
+        }
+        let warp = Warp::of(piece, fps);
+        let start = (piece.position * fps).round() as i64;
+        let frames = (piece.length * fps).round() as i64;
+        let (fade_in, fade_out) = ((piece.fade_in.seconds * fps) as i64, (piece.fade_out.seconds * fps) as i64);
+        let scale = *content_rate / fps;
+        let gain = audio.gain as f32;
+        for k in 0..frames {
+            let Some(out) = usize::try_from(start + k).ok().and_then(|at| samples.get_mut(at)) else {
+                continue;
+            };
+            let mut at = warp.at(k as f64) * scale;
+            if piece.loop_source {
+                at = at.rem_euclid(content.len() as f64);
+            }
+            if at < 0.0 {
+                continue;
+            }
+            let (i, frac) = (at as usize, (at - at.floor()) as f32);
+            let Some(a) = content.get(i) else { continue };
+            let b = content.get(i + 1).unwrap_or(a);
+            let fade = item::fade_level(k, frames, fade_in, fade_out) as f32;
+            *out += (a + (b - a) * frac) * gain * fade;
+        }
+    }
+    Some(Stem {
+        track: track.id,
+        name: track.name.clone(),
+        samples,
     })
 }
 

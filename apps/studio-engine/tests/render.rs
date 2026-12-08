@@ -397,3 +397,48 @@ fn a_reaper_file_s_rate_pitch_loop_and_stretch_markers_open_and_play() {
     let off = (0..24_000).map(|k| (reversed[k] - ramp[23_999 - k]).abs()).fold(0.0f32, f32::max);
     assert!(off == 0.0, "reversed: worst {off:e}");
 }
+
+/// 24 stereo 24-bit tracks of 3 minutes: a 10 s listen to one point, the
+/// whole song at one point, and the song's analysis read from its files.
+#[test]
+#[ignore = "a speed, not a behaviour: `cargo test -p studio-engine --test render how_fast_a_listen -- --ignored --nocapture`, recorded in PERF.md"]
+fn how_fast_a_listen_and_an_analysis_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = offline();
+    engine.new_session(&dir.path().join("Song")).unwrap();
+    let secs = 180_usize;
+    for id in 1..=24_u64 {
+        let path = dir.path().join(format!("t{id}.wav"));
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: RATE,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        for n in 0..secs * RATE as usize {
+            let v = ((n as f64 * 0.01 * id as f64).sin() * 100_000.0) as i32;
+            writer.write_sample(v).unwrap();
+            writer.write_sample(v).unwrap();
+        }
+        writer.finalize().unwrap();
+        run(&engine, ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(id), format!("T{id}")),
+        }));
+        let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), 0.0, secs as f64);
+        run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
+    }
+    for (from, to) in [(60.0, 70.0), (0.0, secs as f64)] {
+        let t = std::time::Instant::now();
+        engine
+            .listening
+            .listen(serde_json::from_value(serde_json::json!({"points": [{"track": 3}], "span": {"from": from, "to": to}})).unwrap())
+            .unwrap();
+        let took = t.elapsed().as_secs_f64();
+        eprintln!("listen {from} to {to} s: {:.1}x real time ({:.0} ms)", (to - from) / took, took * 1000.0);
+    }
+    let t = std::time::Instant::now();
+    let analysed = engine.listening.analyze_song(render::AnalyzeSong::default()).unwrap();
+    eprintln!("analyze_song: {} ms, {} tracks", t.elapsed().as_millis(), analysed.tracks.len());
+    assert_eq!(analysed.tracks.len(), 24);
+}

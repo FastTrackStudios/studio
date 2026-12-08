@@ -82,6 +82,12 @@ pub trait Mixdown: Send + Sync {
         self.song().key
     }
 
+    /// Whether an analysis is kept beside the song: it has a folder of its
+    /// own (a session), not a working folder.
+    fn keeps_analysis(&self) -> bool {
+        false
+    }
+
     fn stems(&self, rate: u32) -> Result<Stems, String> {
         let _ = rate;
         Err("this mix doesn't read its items' files".into())

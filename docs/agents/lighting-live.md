@@ -52,6 +52,42 @@ Adding a new look over a span, on a lane of its own: `lighting.add_lane` then `l
 
 To check without the rig: `studio do lighting.picture bar=45 --socket $S` (each fixture's colour and level), or `studio do lights_read.frame --socket $S` (what the rig is getting now).
 
+## Analysing a song
+
+Read what the song already knows before listening to anything: one call
+gives it, and it's kept beside the song, so each song is analysed once.
+
+```sh
+studio do listen.analyze_song --socket $S                         # the whole song: session first, then summaries
+studio do listen.analyze_song section=chorus --socket $S          # + curves over the choruses
+studio do listen.analyze_song track=kick per_beat=2 --socket $S   # + one track's curves in half beats
+studio do listen.analyze_setlist --socket $S                      # every song of the set playing, ahead (a job)
+studio do jobs.list_jobs --socket $S                              # its progress, in songs
+```
+
+- **`session` comes first, read not computed:** `hits.pieces` per kit piece
+  (each `[beats, bar, beat in bar, strength, seconds]`, from the hit items),
+  `sections` (regions, with their beats), `markers` (the band's notes:
+  "drums out", "stop") and `cues`. Place drum lights on these hits; don't
+  detect them again.
+- **Then what it computed** from each track's own files (where each item
+  plays, its offset, rate, stretch markers and fades; before effects and
+  faders): `tracks` (mean and peak dBFS, hits, how much it plays),
+  `sections` (each track's mean and peak, the section's `energy_db`,
+  `hits_per_beat`), and with a filter `curves`: `energy_db` and
+  `brightness_hz` per beat (or half), `hits` as `[beat, strength]`, and
+  `at_s`, the second each value starts at.
+- The first call on a song takes about a second; after that it's read from
+  `<song folder>/<song>.analysis.json` (`cached: true`). An edit to the
+  items, tempo or tracks makes it stale and it's read again; `fresh=true`
+  forces it.
+- `listen.measure_sections` is each section's level, loud or not, and
+  vocal or not from the tracks named as voices; `measured` and `sung_from`
+  say which tracks.
+- Don't use `listen.listen` to find the song's shape: it renders through
+  the effects (now about 15x real time for a 10 s span, 30x for a whole
+  song) and is for how one point sounds.
+
 ## Saving
 
 Edits live in the open song until it's saved:

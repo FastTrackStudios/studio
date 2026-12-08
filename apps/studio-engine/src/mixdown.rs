@@ -44,7 +44,9 @@ pub struct EngineMixdown {
 /// FNV-1a over the project as JSON: changes with anything in it.
 fn key_of(state: &ProjectState) -> u64 {
     let bytes = serde_json::to_vec(state).unwrap_or_default();
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 impl EngineMixdown {
@@ -100,7 +102,11 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
         Hears::Master => {}
         Hears::Solo { tracks } => {
             actions.push(ProjectAction::Mixer(MixerAction::ClearSolo));
-            actions.extend(tracks.iter().map(|id| ProjectAction::Mixer(MixerAction::SetSolo { id: *id, soloed: true })));
+            actions.extend(
+                tracks
+                    .iter()
+                    .map(|id| ProjectAction::Mixer(MixerAction::SetSolo { id: *id, soloed: true })),
+            );
         }
         Hears::Point { point } => {
             let track = point.track;
@@ -132,6 +138,38 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
     Ok(actions)
 }
 
+/// The items and effects on tracks `heard` silences by the mixer's own
+/// solo rule ([`mixer::Mixer::passes`]), taken out of the copy: what can't
+/// be heard is never loaded or hosted. A copy's players load every item's media whole (it
+/// renders offline, never streaming), so a listen to one point of a
+/// 24-track song read all 24 files first: 8.6 s for a 10 s listen.
+fn silent_items(state: &ProjectState, heard: &[ProjectAction]) -> Vec<ProjectAction> {
+    let Ok(after) = state.apply_all(heard) else { return Vec::new() };
+    let Some(passes) = after.mixer.passes(&after.tracks, &after.routing) else {
+        return Vec::new();
+    };
+    let off: std::collections::HashSet<TrackId> = after
+        .tracks
+        .all()
+        .iter()
+        .zip(&passes)
+        .filter(|(_, pass)| **pass == mixer::Pass::Off)
+        .map(|(track, _)| track.id)
+        .collect();
+    let mut actions: Vec<ProjectAction> = state
+        .items
+        .all()
+        .iter()
+        .filter(|item| off.contains(&item.track))
+        .map(|item| ProjectAction::Item(item::ItemAction::RemoveItem { id: item.id }))
+        .collect();
+    // Nor their effects hosted: a plug-in on a silent track is made, loaded and run for nothing.
+    for track in &off {
+        effects_out(state, Chain::Track(*track), 0, &mut actions);
+    }
+    actions
+}
+
 /// A copy of the song, playing offline, lined up: what it renders starts
 /// where the song does, not as late as its graph is.
 struct Copy {
@@ -143,7 +181,8 @@ struct Copy {
 
 impl Drop for Copy {
     fn drop(&mut self) {
-        self.slept.fetch_add(self.engine.effects_slept(), std::sync::atomic::Ordering::Relaxed);
+        self.slept
+            .fetch_add(self.engine.effects_slept(), std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -158,7 +197,9 @@ impl Mixing for Copy {
             let late = self.engine.latency().map_err(|why| why.to_string())?;
             if late > 0 {
                 let mut dropped = Vec::new();
-                self.engine.render_into(u64::from(late), &mut dropped).map_err(|why| why.to_string())?;
+                self.engine
+                    .render_into(u64::from(late), &mut dropped)
+                    .map_err(|why| why.to_string())?;
             }
         }
         self.engine.render_into(frames, out).map_err(|why| why.to_string())
@@ -185,6 +226,10 @@ impl Mixdown for EngineMixdown {
             selection: None,
             key: key_of(&state),
         }
+    }
+
+    fn keeps_analysis(&self) -> bool {
+        self.session.folder().is_some()
     }
 
     fn content_key(&self) -> u64 {
@@ -220,10 +265,16 @@ impl Mixdown for EngineMixdown {
         .map_err(|why| why.to_string())?;
         copy.media_in(Path::new(&self.folder()));
         let mut actions = state.building_actions();
-        actions.extend(hearing(&state, hears)?);
+        let heard = hearing(&state, hears)?;
+        actions.extend(silent_items(&state, &heard));
+        actions.extend(heard);
         copy.project.execute_all(actions).map_err(|why| why.to_string())?;
         copy.load_plugin_states(states);
-        for action in [TransportAction::SetMetronome { on: false }, TransportAction::Seek { seconds: from }, TransportAction::Play] {
+        for action in [
+            TransportAction::SetMetronome { on: false },
+            TransportAction::Seek { seconds: from },
+            TransportAction::Play,
+        ] {
             copy.transport.execute(action).map_err(|why| why.to_string())?;
         }
         Ok(Box::new(Copy {

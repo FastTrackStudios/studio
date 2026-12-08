@@ -273,7 +273,8 @@ impl RenderEngine {
         }
         let song = self.mix.song();
         let file = analyze::file_of(&song.folder, &song.title);
-        if !fresh && let Some(analysed) = analyze::load(&file, key) {
+        let keeps = self.mix.keeps_analysis();
+        if keeps && !fresh && let Some(analysed) = analyze::load(&file, key) {
             let analysed = Arc::new(analysed);
             self.inner().analysed = Some((key, analysed.clone()));
             return Ok((analysed, true));
@@ -281,7 +282,9 @@ impl RenderEngine {
         let stems = self.mix.stems(analyze::RATE).map_err(|why| ListenError::Failed { why })?;
         let analysed = Arc::new(analyze::analyse(&stems));
         // Kept beside the song for the next agent; a folder that can't be written only loses that.
-        let _ = analyze::save(&file, key, &analysed);
+        if keeps {
+            let _ = analyze::save(&file, key, &analysed);
+        }
         self.inner().analysed = Some((key, analysed.clone()));
         Ok((analysed, false))
     }
