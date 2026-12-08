@@ -16,12 +16,15 @@
 //! - [`matricks`]: a lighting item's MAtricks (an effect's tricks, trick
 //!   preset and timing, a clip's phase and fan) as the cue engine plays
 //!   them, for both.
+//! - [`per_frame`]: effects played per frame by a runtime the stage
+//!   carries (the effect library's Luau `frame` and `phaser` files).
 
 pub mod items;
 pub mod list;
 pub mod live;
 pub mod live_items;
 pub mod matricks;
+pub mod per_frame;
 pub mod stage;
 pub mod tick;
 

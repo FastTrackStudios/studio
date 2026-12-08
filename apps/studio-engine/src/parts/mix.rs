@@ -1066,4 +1066,10 @@ pub(crate) fn lay_library(stage: &mut show_cook::Stage, library: &light_effect_l
     for (name, preset) in library.trick_presets() {
         stage.trick_presets.entry(name).or_insert(preset);
     }
+    // Per-frame effects (`frame` and `phaser` files) play through the
+    // library's runtime, every frame.
+    let per_frame = effect_library_folder::show::per_frame(library);
+    if !per_frame.is_empty() {
+        stage.per_frame = Some(Arc::new(per_frame));
+    }
 }

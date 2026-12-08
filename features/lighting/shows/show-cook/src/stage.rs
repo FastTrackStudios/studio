@@ -43,6 +43,10 @@ pub struct Stage {
     /// pan and tilt), by name: what a set's `position` plays when no focus
     /// point has the name (#1149).
     pub positions: std::collections::BTreeMap<String, palette::Position>,
+    /// The effects that play per frame (the effect library's `frame` and
+    /// `phaser` files), when the stage was given them: a clip naming one
+    /// plays through it rather than a recipe.
+    pub per_frame: Option<std::sync::Arc<dyn crate::per_frame::PerFrameEffects>>,
 }
 
 /// Why a stage couldn't be read.
@@ -174,6 +178,7 @@ impl Stage {
             beams: std::collections::BTreeMap::new(),
             scenes: std::collections::BTreeMap::new(),
             positions: std::collections::BTreeMap::new(),
+            per_frame: None,
         })
     }
 
@@ -237,6 +242,7 @@ impl Stage {
             roles: light_show::contract::bindings_from_contract(patch.bindings()),
             profile,
             positions,
+            per_frame: None,
         }
     }
 

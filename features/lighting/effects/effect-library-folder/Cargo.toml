@@ -12,6 +12,8 @@ kind = "impl"
 [dependencies]
 effect-library.workspace = true
 light-effect-library.workspace = true
+# The per-frame hook a stage plays the library's frame effects through (`show`).
+show-cook.workspace = true
 
 [dev-dependencies]
 effect-library-conformance.workspace = true

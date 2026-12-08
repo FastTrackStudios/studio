@@ -1219,3 +1219,45 @@ fn a_user_effect_made_through_the_action_plays_and_hot_reloads() {
     let after = universe_one(&engine)[0];
     assert!((210..=225).contains(&after), "par 1 glows at 0.85 after the edit ({after})");
 }
+
+/// A grandMA3-style phaser library file (`phaser`, played per frame by the
+/// library's runtime) plays in the live show's frames, its step changing
+/// over the beats: on for two beats, off for two, at 120 BPM.
+#[test]
+fn a_luau_phaser_file_plays_live_and_steps_over_beats() {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("test-flash.luau"),
+        "return {\n\tfamily = \"intensity\",\n\tabout = \"on two beats, off two\",\n\tphaser = { speed = { beats = 4 }, transition = 0, steps = { { Dimmer = 1 }, { Dimmer = 0 } } },\n}\n",
+    )
+    .unwrap();
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    engine.open_effect_library(folder.path());
+    let left = LaneId(1);
+    let item = LightingItem {
+        lanes: vec![Lane {
+            target: Some(Target::Group("Left".into())),
+            ..Lane::new(left, "Left")
+        }],
+        clips: BTreeMap::new(),
+    }
+    .apply(&Edit::AddClip {
+        clip: Clip::new(ClipId(1), left, 0.0, 32.0, ClipContent::effect("test flash", None)),
+    })
+    .unwrap();
+    engine.project.execute_all(project_of(&item).building_actions()).unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    // The lights come up after the lead-in (as the glow test's); then a
+    // step every two beats, a second at 120 BPM.
+    render_for(&engine, 1.3);
+    let on = universe_one(&engine)[0];
+    render_for(&engine, 1.0);
+    let off = universe_one(&engine)[0];
+    render_for(&engine, 1.0);
+    let again = universe_one(&engine)[0];
+    assert!(on > 240, "step 1 lights par 1 ({on})");
+    assert!(off < 15, "step 2 darkens it ({off})");
+    assert!(again > 240, "the cycle comes round ({again})");
+}

@@ -36,6 +36,7 @@ use time::{SampleRate, Seconds};
 use crate::items::Lists;
 use crate::list::bars_at;
 use crate::live::{Frame, seconds_of};
+use crate::per_frame::{PerFrameAt, PerFrameClip, PerFrameFixture, Playing};
 use crate::stage::{Stage, default_speeds};
 
 /// One clip's content, taken and prepared.
@@ -56,6 +57,9 @@ struct Prepared {
     relative: bool,
     /// An effect played over what the layers below show (`items::modulates`).
     modulates: bool,
+    /// An effect that plays per frame ([`crate::per_frame`]): what it
+    /// lights, played by the stage's runtime instead of `player`.
+    per_frame: Option<Arc<PerFrameClip>>,
 }
 
 /// The show-clock time of `seconds`.
@@ -147,6 +151,8 @@ struct State {
     /// The frame evaluated last, to tell a jump from play.
     last_k: Option<u64>,
     silent: bool,
+    /// The per-frame effects' player, when a clip plays one.
+    per_frame: Option<Playing>,
 }
 
 /// How far before a jump's frame the hits are replayed, in frames: a hit
@@ -326,6 +332,7 @@ impl ItemLights {
             Some(HandTake { cue: (list, cue), player, elapsed: 0.0 })
         });
         let end = items.iter().map(|(item, _)| item.end()).fold(0.0, f64::max);
+        let per_frame = stage.per_frame.clone().filter(|_| clips.iter().any(|c| c.per_frame.is_some())).map(Playing::new);
         let state = State {
             stage: stage.clone(),
             defaults: GlobalMap::collect(stage.defaults.iter().map(|(k, v)| (k.clone(), *v))),
@@ -342,6 +349,7 @@ impl ItemLights {
             start,
             last_k: None,
             silent: false,
+            per_frame,
         };
         let frame = Frame::new(&stage.table.universes());
         let mut trial = ItemLights {
@@ -407,6 +415,7 @@ impl ItemLights {
             start: 0.0,
             last_k: None,
             silent: true,
+            per_frame: None,
         };
         ItemLights {
             safety: None,
@@ -508,6 +517,7 @@ impl ItemLights {
             hand,
             triggers,
             start,
+            per_frame,
             ..
         } = &mut self.state;
         let bpm = tempo.tempo_at(at);
@@ -574,6 +584,8 @@ impl ItemLights {
         let mut dimmed: Map<'_, ChanId, u8> = alloc.map();
         let (none, floor) = (alloc.set(), alloc.map());
         let position = bars_at(tempo, at);
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let bar_phase = ((position.beat - 1.0) / 4.0).rem_euclid(1.0) as f32;
         // Relative movers' pan and tilt offsets, added over the frame's once
         // every contribution is in (whatever its lane, it moves the aim).
         let mut moved: Map<'_, (ChanId, Attribute), f32> = alloc.map();
@@ -582,6 +594,7 @@ impl ItemLights {
             let mut modulates = false;
             // Fixtures this effect recoloured: their colour is its triple.
             let mut recoloured = alloc.set();
+            let mut played_per_frame = false;
             let (player, on) = match found.clip {
                 Source::Clip(clip) => {
                     let prepared = &mut clips[clip];
@@ -589,6 +602,17 @@ impl ItemLights {
                     modulates = prepared.modulates;
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                     let elapsed = (found.at * seconds_per_beat) as f32;
+                    if let (Some(clip), Some(playing)) = (prepared.per_frame.as_deref(), per_frame.as_mut()) {
+                        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+                        let at = PerFrameAt {
+                            secs: elapsed,
+                            beats: found.at as f32,
+                            bar_phase,
+                            tempo: bpm as f32,
+                        };
+                        playing.player.frame(clip, at, &mut playing.values);
+                        played_per_frame = true;
+                    }
                     prepared.player.set_elapsed(elapsed);
                     (&mut prepared.player, prepared.on.as_deref())
                 }
@@ -606,7 +630,21 @@ impl ItemLights {
                 below.extend(defaults.get().iter().map(|(k, v)| (k.clone(), *v)));
                 below.extend(out.iter().map(|(k, v)| (k.clone(), *v)));
             }
-            let (values, own) = player.output_in(&show, &none, if modulates { &below } else { &floor });
+            let (values, own) = match per_frame.as_ref().filter(|_| played_per_frame) {
+                // A per-frame effect's values; a relative one over what
+                // the layers below show.
+                Some(playing) => {
+                    let mut values = alloc.map();
+                    for v in &playing.values {
+                        let key = (v.chan, v.attr.clone());
+                        let under = || out.get(&key).copied().unwrap_or_else(|| defaults.get().get(&key).copied().unwrap_or(0.0));
+                        let value = if v.relative { under() + v.value } else { v.value };
+                        values.insert(key, value);
+                    }
+                    (values, alloc.map())
+                }
+                None => player.output_in(&show, &none, if modulates { &below } else { &floor }),
+            };
             let plays = |chan: &ChanId| on.is_none_or(|on| on.binary_search(chan).is_ok());
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let level = found.level as f32;
@@ -914,10 +952,28 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     taken: Some(taken_at(clip)),
                     relative: false,
                     modulates: false,
+                    per_frame: None,
                 });
                 return;
             }
             let taken_time = own.map(taken_at);
+            if let ClipContent::Effect { effect, params, trick_preset, .. } = c.content
+                && stage.per_frame.as_ref().is_some_and(|effects| effects.plays(effect))
+            {
+                let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
+                let on = c.target.map_or_else(everyone, palette::Target::selection);
+                clips.push(Prepared {
+                    item: index,
+                    path: c.path.to_vec(),
+                    player: CuePlayer::new(Vec::new()),
+                    on: None,
+                    taken: taken_time,
+                    relative: false,
+                    modulates: false,
+                    per_frame: Some(Arc::new(per_frame_clip(effect, params, trick_preset.as_deref(), &on, &show, stage))),
+                });
+                return;
+            }
             let relative = matches!(c.content, ClipContent::Effect { effect, .. } if crate::items::moves_relatively(effect, &show));
             if let Some((player, on)) = taken(&c, lists, &show, stage, taken_time.unwrap_or(0.0)) {
                 clips.push(Prepared {
@@ -928,6 +984,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     taken: taken_time,
                     relative,
                     modulates: crate::items::modulates(c.content, &show),
+                    per_frame: None,
                 });
             }
         });
@@ -935,6 +992,32 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
     clips.sort_by(|a, b| (a.item, &a.path).cmp(&(b.item, &b.path)));
     clips.dedup_by(|a, b| a.item == b.item && a.path == b.path);
     clips
+}
+
+/// A clip of the per-frame effect `effect`: who it lights (in selection
+/// order), each with its place, groups and attributes.
+fn per_frame_clip(effect: &str, params: &std::collections::BTreeMap<String, f64>, matricks: Option<&str>, on: &patch::Selection, show: &Show<'_>, stage: &Stage) -> PerFrameClip {
+    let mut chans = light_patch::selection::resolve_with(on, show.groups, show.rig, show.roles);
+    let mut seen = std::collections::BTreeSet::new();
+    chans.retain(|chan| seen.insert(*chan));
+    #[expect(clippy::cast_possible_truncation, reason = "the effect runtime counts in f32")]
+    let fixtures = chans
+        .into_iter()
+        .map(|chan| PerFrameFixture {
+            chan,
+            place: show.rig.get(chan).and_then(|f| f.placement.as_ref()).map_or([0.0; 3], |p| [p.position.x as f32, p.position.y as f32, p.position.z as f32]),
+            groups: stage.groups.iter().filter(|g| g.chans.contains(&chan)).map(|g| g.name.clone()).collect(),
+            can: stage.defaults.keys().filter(|(c, _)| *c == chan).map(|(_, attr)| attr.clone()).collect(),
+        })
+        .collect();
+    #[expect(clippy::cast_possible_truncation, reason = "the effect runtime counts in f32")]
+    let params = params.iter().map(|(name, value)| (name.clone(), *value as f32)).collect();
+    PerFrameClip {
+        effect: effect.to_string(),
+        matricks: matricks.map(str::to_string),
+        params,
+        fixtures,
+    }
 }
 
 /// One clip's content as a cue player that has taken it, prepared, and who

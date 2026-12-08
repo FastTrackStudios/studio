@@ -190,6 +190,12 @@ impl Library {
         }
     }
 
+    /// What each file may use.
+    #[must_use]
+    pub const fn limits(&self) -> Limits {
+        self.limits
+    }
+
     /// The shipped library, every file in [`shipped::FILES`].
     #[must_use]
     pub fn shipped() -> Self {

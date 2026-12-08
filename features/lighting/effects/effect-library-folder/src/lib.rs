@@ -6,6 +6,8 @@
 //! file that doesn't load is refused with its line and never written, so
 //! the version playing stays.
 
+pub mod show;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
