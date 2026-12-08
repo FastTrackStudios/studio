@@ -24,14 +24,14 @@
 //!
 //! The declick (old `declick.rs`) is the transport's and the master's: a
 //! locate while playing plays the old place on `transport::DECLICK_FRAMES`
-//! (128) and lands as far past its target; the master fades the old place
-//! out over those frames and the new one in over as many after, where it's
+//! (256 since `bba10fa4a`; old Studio's was 128) and lands as far past its
+//! target; the master fades the old place out over those frames and the new one in over as many after, where it's
 //! heard. One difference from old Studio, decided here and said where it
 //! shows: old Studio spliced at the jump plus the longer of the latency and
 //! the fade (the old place in the delays was its fade when there was
 //! enough of it); this engine always plays the old place on the fade's
 //! length, so its splice is the jump plus the latency plus the fade: the
-//! old place is heard, fading, up to 128 frames (2.7 ms) longer. The new
+//! old place is heard, fading, up to `DECLICK_FRAMES` longer. The new
 //! place is heard on exactly the same frames. Matching old Studio would
 //! take the transport knowing the song's latency and the master hearing
 //! the locate before the audio it fades (an input the graph doesn't
@@ -51,8 +51,9 @@ use transport::TransportAction;
 
 const SR: u32 = 48_000;
 const BLOCK: usize = 128;
-/// The old declick's length, frames (`declick.rs` `DECLICK_FRAMES`).
-const DECLICK_FRAMES: usize = 128;
+/// The declick's length, frames: the transport's (256), not old Studio's
+/// 128 (`declick.rs`), which these tests were written against.
+const DECLICK_FRAMES: usize = transport::DECLICK_FRAMES as usize;
 /// The Latency plug-in's top latency, frames.
 const MOST: f64 = 256.0;
 /// The block id the Latency plug-in has on a track `n`: `100 + n`.
@@ -299,19 +300,22 @@ fn a_latency_that_changes_while_playing_moves_its_delays_without_a_click() {
 }
 
 /// Old question 2. A locate while playing, with Kick `latency` late: Kick
-/// and Snare (whose clicks are at the same place, 500 frames past the
+/// and Snare (whose clicks are at the same place, `CLICK` frames past the
 /// locate's target) meet in one click, the song's latency after where the
 /// locate's target is heard; nothing between but the old place's last
 /// frames, faded.
 fn a_locate_meets_from_its_first_frame(name: &str, latency: u32) {
     const TARGET: usize = 60_000;
     const AT: usize = 40;
+    // 500 in old Studio; past the new place's fade in with the longer
+    // declick (the latency plus two fades: up to 768 frames).
+    const CLICK: usize = 1_000;
     let mut kick = sine(110.0, 0.25, 0.5);
     kick.resize(2 * SR as usize, 0.0);
-    kick[TARGET + 500] = 0.5;
+    kick[TARGET + CLICK] = 0.5;
     let mut snare = sine(220.0, 0.25, 0.5);
     snare.resize(2 * SR as usize, 0.0);
-    snare[TARGET + 500] = 0.5;
+    snare[TARGET + CLICK] = 0.5;
     let song = song(name, &[("Kick", kick), ("Snare", snare)], &["Kick"], latency);
     let mut edit = |s: &Song, b: usize| {
         if b == AT {
@@ -327,17 +331,21 @@ fn a_locate_meets_from_its_first_frame(name: &str, latency: u32) {
         .filter(|&f| heard[f].abs() > 0.6)
         .map(|f| (f, heard[f]))
         .collect();
-    assert_eq!(clicks, vec![(jump + late + 500, 1.0)], "one click, both tracks in it, {late} late");
+    assert_eq!(
+        clicks,
+        vec![(jump + late + CLICK, 1.0)],
+        "one click, both tracks in it, {late} late"
+    );
     // The old place, faded out, then nothing until the click. The splice:
     // this engine plays the old place on DECLICK_FRAMES after a locate
     // whatever the latency, so it's heard (fading) until the jump plus the
     // latency plus DECLICK_FRAMES; old Studio spliced at the jump plus the
     // longer of the two (`jump + late.max(DECLICK_FRAMES)`), its old place
-    // up to 128 frames shorter. The new place is heard on the same frames.
-    let quiet = jump + late + DECLICK_FRAMES..jump + late + 500;
+    // up to DECLICK_FRAMES shorter. The new place is heard on the same frames.
+    let quiet = jump + late + DECLICK_FRAMES..jump + late + CLICK;
     let worst = quiet.clone().map(|f| heard[f].abs()).fold(0.0_f32, f32::max);
     assert!(worst < 1e-5, "{worst} heard over {quiet:?}: stale audio");
-    let (at, step) = worst_step(&heard, jump - BLOCK, jump + late + 400);
+    let (at, step) = worst_step(&heard, jump - BLOCK, jump + late + CLICK - 100);
     assert!(step < SMOOTH, "a click of {step} at frame {at}");
 }
 
