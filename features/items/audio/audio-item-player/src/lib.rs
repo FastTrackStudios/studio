@@ -59,6 +59,12 @@
 //! ahead, and read between their samples by a windowed sinc
 //! ([`varispeed`]).
 //!
+//! **Pitch kept** ([`KeepPitch`], on while the transport follows an
+//! outside player): a play rate other than 1 is a correction, never heard
+//! as pitch. The clips are rendered as at rate 1 and played a sample a
+//! frame, spliced to keep up ([`History::play_kept`]); a person's own
+//! varispeed (not following) plays as above, pitch with speed.
+//!
 //! **Not yet:** declicking when the playhead jumps into an item.
 
 pub mod varispeed;
@@ -68,7 +74,10 @@ pub mod warp;
 use std::{
     cell::RefCell,
     collections::HashMap,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use audio::{Audio, AudioBuffer};
@@ -495,6 +504,9 @@ pub struct AudioItemPlayer {
     /// between its samples.
     #[init(History::new())]
     history: History,
+    /// Whether a play rate other than 1 keeps its pitch (following).
+    #[init(KeepPitch::default())]
+    keep_pitch: KeepPitch,
     /// How many items sounded in the last block.
     #[measure]
     pub sounding: u32,
@@ -520,6 +532,7 @@ impl Processor for AudioItemPlayerProcessor {
         let mut sounding = 0;
         let passes = &mut self.passes;
         let history = &mut self.history;
+        let keep_pitch = self.keep_pitch.get();
         self.follow.block(timeline, block.frames, |run| {
             *passes = passes.wrapping_add(1);
             let pass = *passes;
@@ -531,7 +544,11 @@ impl Processor for AudioItemPlayerProcessor {
             // A sample a frame: as it is, its end kept for a varispeed
             // after it. Any other rate, or carrying on from samples
             // rendered ahead: read from the history ([`varispeed`]).
-            if run.on_samples() && !history.holds(&run) {
+            if keep_pitch && (!run.on_samples() || history.holds(&run) || history.kept_off(&run)) {
+                let mut most = 0;
+                history.play_kept(&run, out, |ahead, chunk| most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk)).count() as u32));
+                sounding += most;
+            } else if run.on_samples() && !history.holds(&run) {
                 sounding += clips.iter().filter(|clip| clip.play(&run, out)).count() as u32;
                 history.keep(&run, out);
             } else {
@@ -541,6 +558,30 @@ impl Processor for AudioItemPlayerProcessor {
             }
         });
         self.sounding.set(sounding);
+    }
+}
+
+/// Whether the players' play rate keeps its pitch: on while the
+/// transport follows an outside player (its rate a correction), off for a
+/// person's varispeed. One flag shared by every player of a kind.
+#[derive(Debug, Clone, Default)]
+pub struct KeepPitch(Arc<AtomicBool>);
+
+impl KeepPitch {
+    pub fn set(&self, on: bool) {
+        self.0.store(on, Ordering::Relaxed);
+    }
+
+    pub fn get(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+impl AudioItemPlayerProcessor {
+    /// Keep pitch when `flag` is on (read every block).
+    pub fn keeping_pitch(mut self, flag: &KeepPitch) -> Self {
+        self.keep_pitch = flag.clone();
+        self
     }
 }
 
@@ -637,6 +678,8 @@ pub fn first_frame(item: &Item, rate: SampleRate) -> i64 {
 pub struct AudioItems {
     pub media: MediaStoreRef,
     pub rate: SampleRate,
+    /// Every player's [`KeepPitch`].
+    pub keep_pitch: KeepPitch,
 }
 
 impl KindPlayer for AudioItems {
@@ -651,6 +694,7 @@ impl KindPlayer for AudioItems {
 
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
         let (controller, processor) = AudioItemPlayer::pair();
+        let processor = processor.keeping_pitch(&self.keep_pitch);
         let follower = Follower {
             controller,
             media: self.media.clone(),

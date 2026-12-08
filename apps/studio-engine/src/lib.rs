@@ -613,6 +613,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     let video_writer = Arc::new(system_video_writer::SystemWriter::new());
     let lights = dmx_outlet::Source::default();
     let pictures = Pictures::default();
+    let keep_pitch = audio_item_player::KeepPitch::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         live: Live {
@@ -623,7 +624,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
             outs: BTreeMap::new(),
         },
         lead: Lead::default(),
-        kinds: kinds_with(&media, config.rate, &lighting, &video),
+        kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, &video, &keep_pitch),
+        keep_pitch,
         lighting,
         lights: lights.clone(),
         pictures: pictures.clone(),
