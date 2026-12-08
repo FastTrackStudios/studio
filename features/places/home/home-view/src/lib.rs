@@ -174,6 +174,8 @@ pub fn HomePage(home: Signal<Home>, showing: Signal<Showing>, order: Signal<Opti
         let does = home_model::press(&home.peek(), &showing.peek(), order.peek().as_ref(), press);
         on_does.call(does);
     };
+    // On a setlist's page, playing it is the main thing; New project stays, plain.
+    let on_setlist = matches!(showing(), Showing::Setlist(_));
     let new_project = rsx! {
         div {
             "data-home-press": "new-project",
@@ -182,9 +184,10 @@ pub fn HomePage(home: Signal<Home>, showing: Signal<Showing>, order: Signal<Opti
             onmouseenter: move |_| hover.set(Some(Over::New)),
             onmouseleave: move |_| hover.set(None),
             onclick: move |_| pressed(Press::NewProject),
-            {page(BUTTON, button_values("New project", NEW_PROJECT_KEY, true, hover() == Some(Over::New)))}
+            {page(BUTTON, button_values("New project", NEW_PROJECT_KEY, !on_setlist, hover() == Some(Over::New)))}
         }
     };
+    let setlist_buttons = on_setlist.then(|| setlist_buttons(order.read().is_some(), page, hover, pressed));
     let body = match showing() {
         Showing::Start => start(&home.read(), page, hover, pressed),
         Showing::Setlist(_) => running(order.read().as_ref(), page, hover, pressed),
@@ -204,7 +207,7 @@ pub fn HomePage(home: Signal<Home>, showing: Signal<Showing>, order: Signal<Opti
                 div {
                     style: "display:flex; flex-direction:column; gap:20px; padding:40px 48px; max-width:1100px; box-sizing:border-box;",
                     div { style: "position:relative; flex:none; height:{TITLE_HEIGHT}px;", {page(TITLE, title_values(&title, &detail))} }
-                    div { style: "display:flex; gap:12px; flex-wrap:wrap;", {new_project} }
+                    div { style: "display:flex; gap:12px; flex-wrap:wrap;", {setlist_buttons} {new_project} }
                     {body}
                 }
             }
@@ -277,7 +280,38 @@ fn start(
     }
 }
 
-/// A setlist's page: Back, Play the set, and its running order.
+/// A setlist page's buttons: Back, and Play the set when it reads.
+fn setlist_buttons(
+    reads: bool,
+    page: impl Fn(&str, Values) -> Element,
+    mut hover: Signal<Option<Over>>,
+    pressed: impl Fn(Press) + Copy + 'static,
+) -> Element {
+    let over = hover();
+    rsx! {
+            div {
+                "data-home-press": "back",
+                style: "position:relative; flex:none; width:140px; height:{BUTTON_HEIGHT}px; cursor:pointer;",
+                onmouseenter: move |_| hover.set(Some(Over::Back)),
+                onmouseleave: move |_| hover.set(None),
+                onclick: move |_| pressed(Press::Back),
+                {page(BUTTON, button_values("‹ Home", "", false, over == Some(Over::Back)))}
+            }
+            if reads {
+                div {
+                    "data-home-press": "play-set",
+                    title: "Open the set, its first song loaded, with the setlist bar",
+                    style: "position:relative; flex:none; width:180px; height:{BUTTON_HEIGHT}px; cursor:pointer;",
+                    onmouseenter: move |_| hover.set(Some(Over::Play)),
+                    onmouseleave: move |_| hover.set(None),
+                    onclick: move |_| pressed(Press::PlaySet),
+                    {page(BUTTON, button_values("Play the set", "", true, over == Some(Over::Play)))}
+                }
+            }
+    }
+}
+
+/// A setlist's running order, each song one press to load.
 fn running(
     order: Option<&RunningOrder>,
     page: impl Fn(&str, Values) -> Element,
@@ -287,28 +321,6 @@ fn running(
     let over = hover();
     let rows = order.map(|order| order.rows.clone()).unwrap_or_default();
     rsx! {
-        div {
-            style: "display:flex; gap:12px; flex-wrap:wrap;",
-            div {
-                "data-home-press": "back",
-                style: "position:relative; flex:none; width:140px; height:{BUTTON_HEIGHT}px; cursor:pointer;",
-                onmouseenter: move |_| hover.set(Some(Over::Back)),
-                onmouseleave: move |_| hover.set(None),
-                onclick: move |_| pressed(Press::Back),
-                {page(BUTTON, button_values("‹ Home", "", false, over == Some(Over::Back)))}
-            }
-            if order.is_some() {
-                div {
-                    "data-home-press": "play-set",
-                    title: "Open the set, its first song loaded, with the setlist bar",
-                    style: "position:relative; flex:none; width:180px; height:{BUTTON_HEIGHT}px; cursor:pointer;",
-                    onmouseenter: move |_| hover.set(Some(Over::Play)),
-                    onmouseleave: move |_| hover.set(None),
-                    onclick: move |_| pressed(Press::PlaySet),
-                    {page(BUTTON, button_values("Play the set", "", false, over == Some(Over::Play)))}
-                }
-            }
-        }
         div {
             "data-home-list": "running-order",
             style: "display:flex; flex-direction:column; gap:2px; max-width:760px;",

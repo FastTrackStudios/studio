@@ -188,6 +188,12 @@ impl Hub {
         self.following.windows.push((studio, copy));
     }
 
+    /// Whether the windows have followed the engine to another session
+    /// since they joined.
+    pub fn rejoined(&self) -> bool {
+        self.following.rejoins > 0
+    }
+
     /// The setlists open, and the one shown.
     pub fn sets(&self) -> &crate::sets::Sets {
         &self.sets

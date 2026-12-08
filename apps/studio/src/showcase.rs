@@ -64,6 +64,7 @@ pub fn vocabulary() -> Vocabulary {
         .with_pairs("mixer", mixer_view::POINTING)
         .with_pairs("midi editor", midi_editor_view::POINTING)
         .with_pairs("signal", signal_view::POINTING)
+        .with_pairs("home", home_view::POINTING)
 }
 
 /// One client's window.
@@ -83,7 +84,16 @@ pub struct ShowRoom {
     _relay: studio_assembly::Relay,
     traffic: studio_assembly::Traffic,
     pub windows: Vec<ShowWindow>,
+    /// Home's made-up library, when a window opens on Home: removed with the run.
+    home: Option<std::path::PathBuf>,
+    /// A frame in flight was never read (a window's copy swapped for
+    /// another session's): from then on, waits are short.
+    lost: std::cell::Cell<bool>,
 }
+
+/// How long everything in flight is waited for, and once a frame was lost.
+const SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
+const SETTLE_AFTER_A_LOSS: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// An offline engine with the metronome off, holding `opens`'s project.
 pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
@@ -166,6 +176,37 @@ fn session_folder() -> Result<std::path::PathBuf, String> {
     Ok(folder)
 }
 
+/// The songs of Home's made-up library: made up for the showcase, never
+/// anyone's real music.
+const HOME_SONGS: [&str; 3] = ["Joy Comes In The Morning", "Morning Lantern", "Still Water"];
+
+/// Home's made-up library, in a fresh folder of this run's: a session for
+/// each of [`HOME_SONGS`] (made by an engine of its own, so the showcase's
+/// session stays open), one setlist of them, "Sunday Morning", and no
+/// recent projects; opened as `engine`'s songs and setlists.
+fn home_library(engine: &Engine) -> Result<crate::home::Places, String> {
+    let root = session_folder()?;
+    let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
+    std::fs::create_dir_all(&setlists).map_err(|why| why.to_string())?;
+    let maker = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
+    for song in HOME_SONGS {
+        maker.new_session(&songs.join(song)).map_err(|why| format!("{song}: {why}"))?;
+    }
+    let set: String = std::iter::once("# Sunday Morning\n\n# Opener\n".to_owned())
+        .chain(HOME_SONGS[..2].iter().map(|song| format!("../Songs/{song}\n")))
+        .chain(std::iter::once(format!("\n# Response\n../Songs/{}\n", HOME_SONGS[2])))
+        .collect();
+    std::fs::write(setlists.join("Sunday Morning.setlist"), set).map_err(|why| why.to_string())?;
+    let folders = |name: &str| match name {
+        studio_config::ENV_SONGS => Some(songs.display().to_string()),
+        studio_config::ENV_SETLISTS => Some(setlists.display().to_string()),
+        _ => None,
+    };
+    let config = studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file).map_err(|why| why.to_string())?;
+    engine.open_library(&config);
+    Ok(crate::home::Places { songs, setlists, recent_file: Some(root.join(crate::home::RECENT_FILE)) })
+}
+
 /// Where a window's caption signal is put once its root has made it.
 #[derive(Clone, Default)]
 struct CaptionSlot(Rc<RefCell<Option<Signal<Caption>>>>);
@@ -190,7 +231,10 @@ impl ShowRoom {
         let invite = carrier::Invite(relay.addr().to_string());
         let hub_carrier = studio_assembly::join_counted(relay.addr(), ENGINE.peer(), traffic.clone()).map_err(|why| format!("the relay refused the engine: {why}"))?;
         let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), hub_carrier, invite.clone())));
-        let mut room = ShowRoom { engine: engine.clone(), hub: hub.clone(), _relay: relay, traffic, windows: Vec::new() };
+        // A window on Home has Home's places: a made-up library of its own.
+        let places = if clients.iter().any(|client| client.screenset == crate::home::HOME) { Some(Rc::new(home_library(&engine)?)) } else { None };
+        let home = places.as_ref().and_then(|places| places.songs.parent().map(std::path::Path::to_path_buf));
+        let mut room = ShowRoom { engine: engine.clone(), hub: hub.clone(), _relay: relay, traffic, windows: Vec::new(), home, lost: std::cell::Cell::new(false) };
         let mut studios = Vec::new();
         for (n, client) in clients.iter().enumerate() {
             let author = Author { person: PersonId(n as u64 + 1), device: DeviceId(101 + n as u64) };
@@ -200,6 +244,18 @@ impl ShowRoom {
             let studio = Rc::new(RefCell::new(Studio::new(who, parts, 0.0)));
             studio.borrow_mut().set_recorder(engine.clone());
             studios.push(studio);
+        }
+        // Another session the engine opens (a new project, a setlist's
+        // song): each window follows it, back in on a carrier of its own.
+        {
+            let (addr, traffic, invite) = (room._relay.addr(), room.traffic.clone(), invite.clone());
+            let mut hub = hub.borrow_mut();
+            hub.rejoin_with(Box::new(move |peer| {
+                studio_assembly::join_counted(addr, peer, traffic.clone()).map(|carrier| (carrier, invite.clone())).map_err(|why| format!("rejoining the relay: {why}"))
+            }));
+            for studio in &studios {
+                hub.add_window(studio.clone(), studio_assembly::copy);
+            }
         }
         room.pump();
         for (client, studio) in clients.iter().zip(studios) {
@@ -225,7 +281,7 @@ impl ShowRoom {
                 presents: false,
                 themes,
                 control: None,
-                home: None,
+                home: places.clone().filter(|_| client.screenset == crate::home::HOME),
             };
             let slot = platform.screen.clone();
             let captions = CaptionSlot::default();
@@ -252,16 +308,29 @@ impl ShowRoom {
     pub fn pump(&mut self) {
         let now = now_ms();
         for _ in 0..64 {
-            assert!(self.traffic.settle(std::time::Duration::from_secs(10)), "everything in flight arrived");
+            self.settle();
             let work = |arrived: session_link::link::Arrived| arrived.frames + arrived.joined.len();
             let mut round = work(self.hub.borrow_mut().receive(now));
             for window in &self.windows {
                 round += work(window.studio.borrow_mut().receive(now));
             }
-            assert!(self.traffic.settle(std::time::Duration::from_secs(10)), "everything in flight arrived");
+            self.settle();
             if round == 0 {
                 return;
             }
+        }
+    }
+
+    /// Until everything in flight has arrived. A frame written to a
+    /// window's copy that has gone (a new project or a setlist's song
+    /// followed) is never read, so the counts never meet again: that's
+    /// allowed once a window has followed, and waits are short from then.
+    fn settle(&self) {
+        let followed = self.hub.borrow().rejoined();
+        let bound = if self.lost.get() { SETTLE_AFTER_A_LOSS } else { SETTLE };
+        if !self.traffic.settle(bound) {
+            assert!(followed, "everything in flight arrived");
+            self.lost.set(true);
         }
     }
 
@@ -290,6 +359,10 @@ impl Drop for ShowRoom {
         };
         if let Some(folder) = self.engine.session_folder().filter(made_here) {
             // Best effort: a folder left behind is only disk.
+            let _ = std::fs::remove_dir_all(folder);
+        }
+        if let Some(folder) = self.home.as_ref().filter(|folder| made_here(folder)) {
+            // Best effort, as above.
             let _ = std::fs::remove_dir_all(folder);
         }
     }

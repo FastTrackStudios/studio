@@ -132,9 +132,9 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
     std::fs::create_dir_all(&places.songs).map_err(|why| format!("{}: {why}", places.songs.display()))?;
     let folder = new_project_folder(&places.songs, None);
     leave_setlist(hub, now_ms);
-    hub.engine().new_session(&folder).map_err(|why| why.to_string())?;
-    hub.follow(now_ms);
-    places.note(&folder, unix_ms());
+    tracing::info_span!("home.new_session").in_scope(|| hub.engine().new_session(&folder).map_err(|why| why.to_string()))?;
+    tracing::info_span!("home.follow").in_scope(|| hub.follow(now_ms));
+    tracing::info_span!("home.note_recent").in_scope(|| places.note(&folder, unix_ms()));
     span.record("folder", tracing::field::display(folder.display()));
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
     Ok(folder)
@@ -190,6 +190,10 @@ fn act(screen: &Screen, does: Does) {
     let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
         return;
     };
+    // The press, from Home's button or Ctrl+N to the project open and
+    // shown on its screenset (what the next frame draws): its `ms`.
+    let span = tracing::info_span!("home.press", does = ?does, ms = tracing::field::Empty).entered();
+    let started = std::time::Instant::now();
     let now = (screen.platform.now_ms)();
     let done = match &does {
         Does::NewProject => new_project(&mut hub.borrow_mut(), &places, now).map(|_| ()),
@@ -209,6 +213,7 @@ fn act(screen: &Screen, does: Does) {
             refused.set(Some(why));
         }
     }
+    span.record("ms", started.elapsed().as_secs_f64() * 1e3);
 }
 
 /// The Home screenset's panel: [`home_view::HomePage`], read from the disk
@@ -255,8 +260,11 @@ pub fn PlaceRailHere() -> Element {
     let project = use_memo({
         let screen = screen.clone();
         move || {
-            // Read again whenever the window follows another session.
+            // Read again whenever the window follows another session: its
+            // project changes, or (two empty projects being equal) it's
+            // shown on its screenset.
             let _ = screen.project.read();
+            let _ = screen.screenset_read();
             let hub = screen.platform.hub.as_ref()?;
             let folder = hub.borrow().session_folder()?;
             folder.file_name().map(|name| name.to_string_lossy().into_owned())

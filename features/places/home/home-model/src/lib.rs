@@ -193,7 +193,7 @@ pub fn running_order(resolved: &Resolved) -> RunningOrder {
                 Piece::Song { title, key, .. } => {
                     number += 1;
                     let (here, found) = match available {
-                        Availability::Here { key, .. } => (true, key.clone()),
+                        Availability::Here { key, .. } => (true, *key),
                         Availability::NotHere(_) | Availability::NotASong => (false, None),
                     };
                     let key = (*key)
