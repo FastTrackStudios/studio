@@ -93,7 +93,7 @@ pub struct Platform {
     /// Where Home finds and makes projects, in a window that has Home (the
     /// app's own: not a harness's or a showcase's unless asked); with it,
     /// the places rail and Ctrl+N.
-    pub home: Option<std::rc::Rc<crate::home::Places>>,
+    pub home: Option<std::rc::Rc<crate::launcher::Places>>,
 }
 
 /// How often each part of the window has rendered. Not reactive state:
@@ -1760,7 +1760,7 @@ pub fn App() -> Element {
                     {
                         e.prevent_default();
                         e.stop_propagation();
-                        crate::home::press_new(&screen);
+                        crate::launcher::press_new(&screen);
                         return;
                     }
                     // Ctrl (⌘) and a number: the screenset in that slot, as
@@ -1775,7 +1775,7 @@ pub fn App() -> Element {
                     }
                     // Home isn't a session: no transport, no which-key; its
                     // own fields take the typing.
-                    if screen.screenset().as_deref() == Some(crate::home::HOME) {
+                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
                         return;
                     }
                     // Typing, then the focused panel's tools (a key one used
@@ -1796,7 +1796,7 @@ pub fn App() -> Element {
                 move |e: KeyboardEvent| {
                     // A key a panel used while it was down (the zoom tool
                     // dragged with `z`) comes with its default prevented.
-                    if screen.screenset().as_deref() == Some(crate::home::HOME) {
+                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
                         return;
                     }
                     if let Some(key) = crate::keys::released(&e.key().to_string()) {
@@ -1807,7 +1807,7 @@ pub fn App() -> Element {
             SetlistBarHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if screen.platform.home.is_some() {
-                    crate::home::PlaceRailHere {}
+                    crate::launcher::PlaceRailHere {}
                 }
                 NavigatorHere {}
                 div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
@@ -1881,7 +1881,7 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
             // The mode selector, at the bar's right end (old Studio's
             // Stems | Reference switch's place).
             // Not on Home: the mode is a session's.
-            if screen.screenset_read().as_deref() != Some(crate::home::HOME) {
+            if screen.screenset_read().as_deref() != Some(crate::launcher::LAUNCHER) {
                 crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
             }
         }
@@ -1961,7 +1961,7 @@ fn catalog() -> Catalog {
         kind("desk", "Desk", "DESK", Place::Center, Chrome::Bare, |_| rsx! { DeskPanel {} }),
         kind("signal live", "Signal Live", "LIVE", Place::Center, Chrome::Bare, |_| rsx! { SignalLivePanel {} }),
         kind("surface", "Surface", "SURF", Place::Center, Chrome::Bare, |_| rsx! { crate::surface_pane::SurfacePanel {} }),
-        kind("home", "Home", "HOME", Place::Center, Chrome::Bare, |_| rsx! { crate::home::HomePanel {} }),
+        kind("launcher", "Launcher", "LNCH", Place::Center, Chrome::Bare, |_| rsx! { crate::launcher::LauncherPanel {} }),
     ])
 }
 
@@ -2215,10 +2215,10 @@ pub const LAYOUTS: [(&str, Holds); 17] = [
     // By name: Home (#985), the whole window: New project, the recent
     // projects, the setlists.
     (
-        crate::home::HOME,
+        crate::launcher::LAUNCHER,
         Holds {
             transport: false,
-            centre: "home",
+            centre: "launcher",
             under: None,
             track_panel: None,
             beside: None,

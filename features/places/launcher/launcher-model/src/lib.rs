@@ -754,7 +754,7 @@ pub fn section_colour(name: &str) -> u8 {
 
 /// What Home shows now, every place's list.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Home {
+pub struct Launcher {
     pub recent: Vec<Recent>,
     pub setlists: Vec<SetlistCard>,
     pub sessions: Vec<SessionCard>,
@@ -784,7 +784,7 @@ pub struct NextUp {
     pub songs: usize,
 }
 
-impl Home {
+impl Launcher {
     /// Nothing opened lately and no setlists: Home says how to start.
     pub fn is_empty(&self) -> bool {
         self.recent.is_empty() && self.setlists.is_empty()
@@ -877,7 +877,7 @@ pub enum Does {
 
 /// What `pressed` does on `home`, at `at`, `order` the running order of
 /// the setlist on top (when one is).
-pub fn press(home: &Home, at: &Where, order: Option<&RunningOrder>, pressed: Press) -> Does {
+pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed: Press) -> Does {
     let setlist = match at.top() {
         Some(Opened::Setlist(id)) => Some(id.clone()),
         Some(Opened::Session(_) | Opened::Notes(_)) | None => None,

@@ -8,7 +8,7 @@ name home
 seconds 11
 opens empty
 clients (
-    {name Cody, theme studio, screenset Home, width 1440, height 900}
+    {name Cody, theme studio, screenset Launcher, width 1440, height 900}
 )
 steps (
     {at 0.3, group start, does wait, lasts 1.0, says "Home: New project, recent projects, setlists", quiet true}

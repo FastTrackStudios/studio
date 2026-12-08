@@ -1,5 +1,5 @@
 //! Home in the window (#985): where Studio opens with no project asked
-//! for, the Home screenset ([`HOME`]) and its panel ([`HomePanel`],
+//! for, the Home screenset ([`LAUNCHER`]) and its panel ([`LauncherPanel`],
 //! `home-view`'s page: the places Home, Sessions, Setlists and Signal, and
 //! the detail pages over them); the places rail down a project's window's
 //! left ([`PlaceRailHere`]); and what a press does here: a new empty
@@ -17,8 +17,8 @@
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
-use home_model::navigation::{More, Opened, Tab, Where};
-use home_model::{Does, Home, Recents, RowKind, RunningOrder, SessionCard, SessionFacts, SignalList, SongSheet};
+use launcher_model::navigation::{More, Opened, Tab, Where};
+use launcher_model::{Does, Launcher, Recents, RowKind, RunningOrder, SessionCard, SessionFacts, SignalList, SongSheet};
 use project::ProjectState;
 use setlist::{EntryId, PerformAction, SetlistId};
 use studio_engine::Engine;
@@ -27,7 +27,7 @@ use crate::hub::Hub;
 use crate::screen::Screen;
 
 /// The Home screenset's name: Home's panel alone, the whole window.
-pub const HOME: &str = "Home";
+pub const LAUNCHER: &str = "Launcher";
 
 /// The screenset a project opens on from Home.
 pub const PROJECT: &str = "Session";
@@ -170,16 +170,16 @@ pub fn unix_ms() -> i64 {
 /// Today's date, as Home says it (UTC: a day's last hours west of
 /// Greenwich read as the next day; no time zone is read yet).
 pub fn today() -> setlist::Date {
-    home_model::date_of(unix_ms().div_euclid(86_400_000))
+    launcher_model::date_of(unix_ms().div_euclid(86_400_000))
 }
 
 /// What Home lists now: `project` the project open in the window, by name.
-pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Home {
+pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Launcher {
     use setlist::SetlistStore as _;
     let store = engine.setlist_store();
     let all = store.as_ref().map(|store| store.setlists()).unwrap_or_default();
     let library = store.as_ref().map(|store| store.library()).unwrap_or_default();
-    let setlists = home_model::setlist_cards(&all);
+    let setlists = launcher_model::setlist_cards(&all);
     // Sessions: the library's songs, each with its art (`Media/cover.*`, else
     // its folder's) and the tags its sets give it; else the songs' folder.
     let root = places.songs.display().to_string();
@@ -191,9 +191,9 @@ pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Home {
             .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
     };
     let song_art = |folder: &str| art_in(&Path::new(folder).join("Media"), None).or_else(|| art_in(Path::new(folder), None));
-    let sessions = if library.is_empty() { sessions(&places.songs) } else { home_model::library_sessions(&library, &all, &root, saved, song_art) };
-    let records = home_model::record_cards(&setlists, &all, &library, |name| art_in(&places.setlists, Some(name)));
-    Home {
+    let sessions = if library.is_empty() { sessions(&places.songs) } else { launcher_model::library_sessions(&library, &all, &root, saved, song_art) };
+    let records = launcher_model::record_cards(&setlists, &all, &library, |name| art_in(&places.setlists, Some(name)));
+    Launcher {
         recent: places.recents().list().to_vec(),
         setlists: setlists.clone(),
         sessions,
@@ -236,7 +236,7 @@ pub fn sessions(songs: &Path) -> Vec<SessionCard> {
         let title = folder.file_name()?.to_string_lossy().into_owned();
         Some((folder.display().to_string(), title, at))
     });
-    home_model::session_cards(found)
+    launcher_model::session_cards(found)
 }
 
 /// The project a session folder's file describes, read from the file
@@ -378,7 +378,7 @@ pub fn running_order(engine: &Engine, id: &SetlistId, setlists: Option<&Path>) -
     let started = std::time::Instant::now();
     let store = engine.setlist_store()?;
     let resolved = store.resolve(id.clone()).ok()?;
-    let mut order = home_model::running_order(&resolved, &store.library());
+    let mut order = launcher_model::running_order(&resolved, &store.library());
     for row in &mut order.rows {
         if let RowKind::Song {
             key,
@@ -474,7 +474,7 @@ fn song_length(page: &chart::ChartPage) -> Option<f64> {
 /// The folder a new project called `wanted` (else "Untitled") takes in
 /// `songs`: the first of its name, "<name> 2"… not there yet.
 pub fn new_project_folder(songs: &Path, wanted: Option<&str>) -> PathBuf {
-    songs.join(home_model::next_free_name(wanted, |name| songs.join(name).exists()))
+    songs.join(launcher_model::next_free_name(wanted, |name| songs.join(name).exists()))
 }
 
 /// A new, empty project (no tracks, no template) in the songs' folder
@@ -610,23 +610,23 @@ fn project_name(screen: &Screen) -> Option<String> {
     folder.file_name().map(|name| name.to_string_lossy().into_owned())
 }
 
-/// The Home screenset's panel: [`home_view::HomePage`], read from the
+/// The Home screenset's panel: [`launcher_view::LauncherPage`], read from the
 /// files as each page is opened, each press done here.
 #[component]
-pub fn HomePanel() -> Element {
+pub fn LauncherPanel() -> Element {
     let screen: Screen = use_context();
     let (w, _) = crate::screen::use_body();
     let width = f64::from(w)
         - if screen.platform.home.is_some() {
             0.0
         } else {
-            home_view::RAIL_WIDTH
+            launcher_view::RAIL_WIDTH
         };
     let read = {
         let screen = screen.clone();
         move || match (&screen.platform.home, &screen.platform.hub) {
             (Some(places), Some(hub)) => home(places, hub.borrow().engine(), project_name(&screen)),
-            _ => Home::default(),
+            _ => Launcher::default(),
         }
     };
     let mut listed = use_signal(read.clone());
@@ -681,9 +681,9 @@ pub fn HomePanel() -> Element {
             does => act(&screen, does),
         }
     };
-    let page = sheet_page(at.read().tab(), chart.read().as_ref(), home_view::page_width(width()));
+    let page = sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()));
     rsx! {
-        home_view::HomePage { home: listed, at, order, session, song, width, page, on_does }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does }
     }
 }
 
@@ -741,7 +741,7 @@ pub fn PlaceRailHere() -> Element {
     let screen: Screen = use_context();
     let at_home = use_memo({
         let screen = screen.clone();
-        move || screen.screenset_read().as_deref() == Some(HOME)
+        move || screen.screenset_read().as_deref() == Some(LAUNCHER)
     });
     let project = use_memo({
         let screen = screen.clone();
@@ -760,10 +760,10 @@ pub fn PlaceRailHere() -> Element {
     let home_screen = screen.clone();
     let project_screen = screen.clone();
     rsx! {
-        home_view::PlaceRail {
+        launcher_view::PlaceRail {
             at_home,
             project,
-            on_home: move |()| recall(&home_screen, HOME),
+            on_home: move |()| recall(&home_screen, LAUNCHER),
             on_project: move |()| recall(&project_screen, PROJECT),
         }
     }
@@ -772,6 +772,6 @@ pub fn PlaceRailHere() -> Element {
 /// Whether a window opens on Home: Studio started with no project, no
 /// setlist and no stage desk asked for (Signal Live, several people and a
 /// joined window open on their own screensets before this is asked).
-pub fn starts_on_home(path: Option<&Path>, setlists: &[String], stage_desk: bool) -> bool {
+pub fn starts_on_launcher(path: Option<&Path>, setlists: &[String], stage_desk: bool) -> bool {
     path.is_none() && setlists.is_empty() && !stage_desk
 }

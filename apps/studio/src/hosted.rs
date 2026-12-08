@@ -57,16 +57,16 @@ pub fn Hosted(props: HostedProps) -> Element {
 /// The OS window's title on Home: what the desktop's window rules tell
 /// Home's window (a normal window, its own size) from a session's
 /// (fullscreen on the main display) by.
-pub const HOME_TITLE: &str = "Home — Studio";
+pub const LAUNCHER_TITLE: &str = "Launcher — Studio";
 
 /// The OS window follows what it shows: on Home it is titled
-/// [`HOME_TITLE`] and left as the desktop placed it; the first time it
+/// [`LAUNCHER_TITLE`] and left as the desktop placed it; the first time it
 /// leaves Home for a session it takes its session title and fills the
 /// screen (maximised, once: after that the person sizes it).
 #[component]
 fn WindowFit(screen: crate::screen::ScreenHandle, title: String, starts: String) -> Element {
     // Before the dock has its screensets, the one the window starts on.
-    let on_home = use_memo(move || screen.0.screenset_read().unwrap_or_else(|| starts.clone()) == crate::home::HOME);
+    let on_home = use_memo(move || screen.0.screenset_read().unwrap_or_else(|| starts.clone()) == crate::launcher::LAUNCHER);
     let controls: Option<app_shell::ui::WindowControls> = try_use_context();
     let mut filled = use_signal(|| false);
     use_effect(move || {
@@ -83,7 +83,7 @@ fn WindowFit(screen: crate::screen::ScreenHandle, title: String, starts: String)
             filled.set(true);
         }
     });
-    let shown = if on_home() { HOME_TITLE.to_string() } else { title };
+    let shown = if on_home() { LAUNCHER_TITLE.to_string() } else { title };
     rsx! { document::Title { "{shown}" } }
 }
 

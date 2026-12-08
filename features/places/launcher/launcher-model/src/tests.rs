@@ -6,7 +6,7 @@ use song::SongId;
 
 use crate::navigation::{More, Opened, Place, Tab, Where};
 use crate::{
-    Does, Home, MAX_RECENT, Press, Recent, Recents, RowKind, SongSheet, date_of, day_words, days_of, key_place, length_words,
+    Does, Launcher, MAX_RECENT, Press, Recent, Recents, RowKind, SongSheet, date_of, day_words, days_of, key_place, length_words,
     next_free_name, press, running_order, section_colour, section_short, session_cards, setlist_cards, tempo_and_length, weekday,
     when_words,
 };
@@ -205,8 +205,8 @@ fn the_running_order_numbers_songs_and_says_which_are_here() {
     assert_eq!(order.facts.call.as_deref(), Some("18:15"));
 }
 
-fn home() -> Home {
-    Home {
+fn home() -> Launcher {
+    Launcher {
         recent: vec![Recent {
             path: "/songs/A".into(),
             title: "A".into(),
@@ -216,7 +216,7 @@ fn home() -> Home {
         sessions: session_cards([("/songs/B".into(), "B".into(), 5), ("/songs/A".into(), "A".into(), 9)]),
         songs_folder: "/songs".into(),
         setlists_folder: "/setlists".into(),
-        ..Home::default()
+        ..Launcher::default()
     }
 }
 
@@ -265,7 +265,7 @@ fn every_press_at_a_place() {
         Does::Go(Where::at(Place::Signal))
     );
     assert_eq!(press(&home(), &at, None, Press::Project), Does::Nothing, "no project open");
-    let open = Home {
+    let open = Launcher {
         project: Some("Untitled".into()),
         ..home()
     };
@@ -396,7 +396,7 @@ fn a_songs_key_and_tempo_in_words() {
 
 #[test]
 fn home_with_nothing_says_how_to_start() {
-    assert!(Home::default().is_empty());
+    assert!(Launcher::default().is_empty());
     assert!(!home().is_empty());
 }
 
@@ -451,10 +451,10 @@ fn next_up_is_the_nearest_dated_setlist_from_today_on() {
         ],
         [],
     );
-    let mut home = Home {
+    let mut home = Launcher {
         setlists: setlist_cards(&setlists),
         today: Some(date(2026, 12, 8)),
-        ..Home::default()
+        ..Launcher::default()
     };
     let next = home.next_up().expect("one to come");
     assert_eq!((next.name.as_str(), next.when.as_str(), next.songs), ("Soon", "Sunday", 5));

@@ -10,9 +10,9 @@
 //! ([`PHONE_WIDTH`] and under) they're a tab pill at the foot, and the
 //! sidebar is a drawer. A detail page's tabs are the pill at either.
 //!
-//! [`HomePage`] lays the parts out and binds their fields; a song's chart
+//! [`LauncherPage`] lays the parts out and binds their fields; a song's chart
 //! or lyrics is the app's (`page`), drawn into the room it leaves. Every
-//! press is [`home_model::press`]'s, handed to `on_does` as a [`Does`]:
+//! press is [`launcher_model::press`]'s, handed to `on_does` as a [`Does`]:
 //! where to go, for the app to keep, or something for it to do. Nothing
 //! here opens or writes anything.
 //!
@@ -40,8 +40,8 @@ const APP_STYLE: &str = include_str!("../assets/app.css");
 const HOME_STYLE: &str = include_str!("../assets/home.css");
 
 use dioxus::prelude::*;
-use home_model::navigation::{MORE, More, Opened, PLACES, Place, Tab, Where};
-use home_model::{Does, Home, Press, RowKind, RunningOrder, SessionFacts, SongSheet, section_colour, section_short};
+use launcher_model::navigation::{MORE, More, Opened, PLACES, Place, Tab, Where};
+use launcher_model::{Does, Launcher, Press, RowKind, RunningOrder, SessionFacts, SongSheet, section_colour, section_short};
 use setlist::EntryId;
 use theme::pages::Values;
 use theme_widget::Page;
@@ -270,7 +270,7 @@ pub fn count_words(n: usize, one: &str, many: &str) -> String {
 
 /// The empty state's three lines: what's there, how New project starts,
 /// and where setlists are looked for.
-pub fn empty_values(home: &Home) -> Values {
+pub fn empty_values(home: &Launcher) -> Values {
     Values::new()
         .text("empty.title", "Nothing here yet")
         .text(
@@ -297,7 +297,7 @@ pub fn say_values(title: &str, text: &str, more: &str) -> Values {
 /// A key's colour: its place round the circle of fifths as a hue (the
 /// prototype's `hue`), so neighbouring keys look alike.
 pub fn key_colour(key: &str) -> theme::Color {
-    let Some(place) = home_model::key_place(key) else {
+    let Some(place) = launcher_model::key_place(key) else {
         return theme::Color::rgb(128, 134, 145);
     };
     let hue = (f64::from(place) * 30.0 + 20.0) % 360.0;
@@ -331,7 +331,7 @@ pub fn row_values(kind: &RowKind, title: &str, hover: bool) -> Values {
         } => (
             number.to_string(),
             if folder.is_some() {
-                home_model::tempo_and_length(*tempo, *length)
+                launcher_model::tempo_and_length(*tempo, *length)
             } else {
                 "not here".to_owned()
             },
@@ -457,8 +457,8 @@ type Draw<'a> = &'a dyn Fn(&str, Values) -> Element;
 /// page's, for a phone's layout or a desktop's. Every press goes to
 /// `on_does`.
 #[component]
-pub fn HomePage(
-    home: Signal<Home>,
+pub fn LauncherPage(
+    home: Signal<Launcher>,
     at: Signal<Where>,
     order: Signal<Option<RunningOrder>>,
     session: Signal<Option<SessionFacts>>,
@@ -476,7 +476,7 @@ pub fn HomePage(
         }
     };
     let pressed = move |press: Press| {
-        let does = home_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
+        let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
         on_does.call(does);
     };
     let phone = width() <= PHONE_WIDTH;
@@ -637,7 +637,7 @@ impl Parts<'_> {
     }
 
     /// The place showing, nothing opened over it.
-    fn place(&self, home: &Home, place: Place, pressed: impl Fn(Press) + Copy + 'static) -> Element {
+    fn place(&self, home: &Launcher, place: Place, pressed: impl Fn(Press) + Copy + 'static) -> Element {
         match place {
             Place::Home => self.home(home, pressed),
             Place::Sessions => self.sessions(home, pressed),
@@ -649,7 +649,7 @@ impl Parts<'_> {
     /// Home: today, New project, the setlist next up, the projects to
     /// jump back into, and what's in the library (each a place); or how to
     /// start.
-    fn home(&self, home: &Home, pressed: impl Fn(Press) + Copy + 'static) -> Element {
+    fn home(&self, home: &Launcher, pressed: impl Fn(Press) + Copy + 'static) -> Element {
         let mut hover = self.hover;
         let new_project = rsx! {
             div {
@@ -664,7 +664,7 @@ impl Parts<'_> {
         };
         let today = home
             .today
-            .map_or_else(|| format!("Songs in {}", home.songs_folder), home_model::day_words);
+            .map_or_else(|| format!("Songs in {}", home.songs_folder), launcher_model::day_words);
         let next = home.next_up().map(|next| {
             let at = next.at;
             rsx! {
@@ -758,7 +758,7 @@ impl Parts<'_> {
         }
     }
 
-    fn setlist_cards(&self, home: &Home, pressed: impl Fn(Press) + Copy + 'static) -> Element {
+    fn setlist_cards(&self, home: &Launcher, pressed: impl Fn(Press) + Copy + 'static) -> Element {
         let mut hover = self.hover;
         rsx! {
             if home.setlists.is_empty() {
@@ -779,7 +779,7 @@ impl Parts<'_> {
     }
 
     /// Sessions: every session folder in the songs' folder.
-    fn sessions(&self, home: &Home, pressed: impl Fn(Press) + Copy + 'static) -> Element {
+    fn sessions(&self, home: &Launcher, pressed: impl Fn(Press) + Copy + 'static) -> Element {
         let mut hover = self.hover;
         rsx! {
             {self.title("Sessions", &format!("Sessions in {}", home.songs_folder), pressed)}
@@ -805,7 +805,7 @@ impl Parts<'_> {
     }
 
     /// Setlists: every setlist.
-    fn setlists(&self, home: &Home, pressed: impl Fn(Press) + Copy + 'static) -> Element {
+    fn setlists(&self, home: &Launcher, pressed: impl Fn(Press) + Copy + 'static) -> Element {
         rsx! {
             {self.title("Setlists", &format!("Setlists in {}", home.setlists_folder), pressed)}
             div { "data-home-list": "all-setlists", style: "display:flex; flex-direction:column; gap:4px; max-width:760px;", {self.setlist_cards(home, pressed)} }
@@ -813,7 +813,7 @@ impl Parts<'_> {
     }
 
     /// Signal: the rigs, then the other presets.
-    fn signal(&self, home: &Home, pressed: impl Fn(Press) + Copy + 'static) -> Element {
+    fn signal(&self, home: &Launcher, pressed: impl Fn(Press) + Copy + 'static) -> Element {
         let signal = &home.signal;
         let line = |title: &str, detail: &str| {
             rsx! {
@@ -1084,7 +1084,7 @@ impl Parts<'_> {
 
     /// The places down the left (the drawer on a phone): each with its
     /// count, the setlists under them, and the project open.
-    fn sidebar(&self, home: &Home, at: &Where, pressed: impl Fn(Press) + Copy + 'static) -> Element {
+    fn sidebar(&self, home: &Launcher, at: &Where, pressed: impl Fn(Press) + Copy + 'static) -> Element {
         let mut hover = self.hover;
         let showing_setlist = match at.stack.first() {
             Some(Opened::Setlist(id) | Opened::Notes(id)) => Some(id.clone()),

@@ -226,8 +226,8 @@ setlist-import.workspace = true
 # The setlist bar across the window's top, and the setlists open.
 setlist-bar.workspace = true
 # Home: New project, the recent projects, the setlists (#985).
-home-model.workspace = true
-home-view.workspace = true
+launcher-model.workspace = true
+launcher-view.workspace = true
 # `studio follow-table`: an outside player's set read into the table
 # following it reads (#1158), and given to the engine with its setlist.
 ableton.workspace = true

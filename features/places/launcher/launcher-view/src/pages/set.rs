@@ -12,8 +12,8 @@
 //! the files' readiness, your part, the band, rehearsals and sharing.
 
 use dioxus::prelude::*;
-use home_model::navigation::Tab;
-use home_model::{Press, Row, RowKind, RunningOrder, artist_and_length};
+use launcher_model::navigation::Tab;
+use launcher_model::{Press, Row, RowKind, RunningOrder, artist_and_length};
 use setlist::Date;
 
 use crate::icons::{I, Icon};
@@ -92,7 +92,7 @@ pub fn SetView(order: Option<RunningOrder>, today: Option<Date>, phone: bool, on
                     sub: rsx! {
                         span { class: "infobtn",
                             match (when, today) {
-                                (Some(d), Some(t)) => home_model::when_words(d, t),
+                                (Some(d), Some(t)) => launcher_model::when_words(d, t),
                                 (Some(d), None) => format!("{} {}", MON[usize::from(d.month.clamp(1, 12)) - 1], d.day),
                                 (None, _) => "No date".to_string(),
                             }

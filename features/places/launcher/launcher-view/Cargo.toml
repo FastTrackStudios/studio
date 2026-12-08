@@ -1,5 +1,5 @@
 [package]
-name = "home-view"
+name = "launcher-view"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ kind = "ui"
 
 [dependencies]
 # What Home shows and what a press does.
-home-model.workspace = true
+launcher-model.workspace = true
 setlist.workspace = true
 dioxus.workspace = true
 # Drawn from the look's Frame pages.

@@ -235,7 +235,7 @@ pub fn starting_workspace() -> workspace::Workspace {
         .expect("Chart and Lyrics is a new name and a new id")
         .apply(&WorkspaceAction::SaveScreensetAs {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 11),
-            name: Some(crate::home::HOME.into()),
+            name: Some(crate::launcher::LAUNCHER.into()),
         })
         .expect("Home is a new name and a new id");
     match first {

@@ -5,7 +5,7 @@
 //! those its sets give it: a show's `live`, studio work's `studio`.
 
 use dioxus::prelude::*;
-use home_model::{Press, RecordCard, SessionCard, all_tags, artist_and_length, filter_sessions, stage_hue};
+use launcher_model::{Press, RecordCard, SessionCard, all_tags, artist_and_length, filter_sessions, stage_hue};
 
 use crate::icons::{I, Icon};
 use crate::look;

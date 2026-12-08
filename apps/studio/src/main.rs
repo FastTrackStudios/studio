@@ -370,11 +370,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         .map_err(|why| format!("the configuration: {why}"))?;
     eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
     // Home's places: where new projects go, the recent projects' file.
-    let places = Rc::new(studio::home::Places::of(&config, studio::library::platform().data_dir.as_deref(), env));
+    let places = Rc::new(studio::launcher::Places::of(&config, studio::library::platform().data_dir.as_deref(), env));
     if joining.is_none()
         && let Some(folder) = &folder
     {
-        places.note(folder, studio::home::unix_ms());
+        places.note(folder, studio::launcher::unix_ms());
     }
     // Reference mode, asked for (`--reference`, or `reference true` in the
     // config file): before any song or setlist opens, so none
@@ -516,8 +516,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                         studio::studio::SIGNAL_LIVE
                     } else if options.people > 1 || joining.is_some() {
                         studio::studio::COLLABORATE
-                    } else if studio::home::starts_on_home(options.path.as_deref(), &options.setlists, stage.is_some()) {
-                        studio::home::HOME
+                    } else if studio::launcher::starts_on_launcher(options.path.as_deref(), &options.setlists, stage.is_some()) {
+                        studio::launcher::LAUNCHER
                     } else {
                         "Session"
                     })
@@ -675,7 +675,7 @@ fn new_project_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Re
     };
     let config = studio_config::load(env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
     std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
-    let folder = studio::home::new_project_folder(&config.songs, wanted);
+    let folder = studio::launcher::new_project_folder(&config.songs, wanted);
     Ok(std::iter::once(folder.display().to_string()).chain(rest.iter().cloned()).collect())
 }
 

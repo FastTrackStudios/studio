@@ -9688,28 +9688,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "home-model"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "setlist",
- "song",
- "song-key",
-]
-
-[[package]]
-name = "home-view"
-version = "0.1.0"
-dependencies = [
- "dioxus",
- "home-model",
- "setlist",
- "theme",
- "theme-widget",
-]
-
-[[package]]
 name = "hound"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10891,6 +10869,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "364b49d1c98c07972e16fe1346463becc08bcd663da04e6e37ab1bea068dce6a"
 dependencies = [
  "regex-automata",
+]
+
+[[package]]
+name = "launcher-model"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "setlist",
+ "song",
+ "song-key",
+]
+
+[[package]]
+name = "launcher-view"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "launcher-model",
+ "setlist",
+ "theme",
+ "theme-widget",
 ]
 
 [[package]]
@@ -19664,8 +19664,6 @@ dependencies = [
  "golden-template",
  "headless-window",
  "history",
- "home-model",
- "home-view",
  "hound",
  "item",
  "key-bindings",
@@ -19673,6 +19671,8 @@ dependencies = [
  "key-sequence",
  "keyboard-focus",
  "kurbo 0.13.1",
+ "launcher-model",
+ "launcher-view",
  "libc",
  "light-fixture",
  "lighting-item",

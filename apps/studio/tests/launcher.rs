@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use project::Project as _;
-use studio::home::{self, Places};
+use studio::launcher::{self as home, Places};
 use studio::hub::Hub;
 use studio_engine::{Config, Output};
 
@@ -97,13 +97,13 @@ fn with_nothing_home_offers_to_start_and_says_where() {
 
 #[test]
 fn studio_with_nothing_asked_for_starts_on_home() {
-    assert!(home::starts_on_home(None, &[], false));
+    assert!(home::starts_on_launcher(None, &[], false));
     assert!(
-        !home::starts_on_home(Some(std::path::Path::new("Song")), &[], false),
+        !home::starts_on_launcher(Some(std::path::Path::new("Song")), &[], false),
         "a path opens straight into it"
     );
-    assert!(!home::starts_on_home(None, &["sunday".into()], false), "a setlist opens into it");
-    assert!(!home::starts_on_home(None, &[], true), "the stage desk is its own");
+    assert!(!home::starts_on_launcher(None, &["sunday".into()], false), "a setlist opens into it");
+    assert!(!home::starts_on_launcher(None, &[], true), "the stage desk is its own");
 }
 
 #[test]
@@ -141,10 +141,10 @@ fn song_folder(root: &std::path::Path) -> std::path::PathBuf {
     folder
 }
 
-fn order(folder: Option<String>) -> home_model::RunningOrder {
-    let row = |entry, title: &str, folder| home_model::Row {
+fn order(folder: Option<String>) -> launcher_model::RunningOrder {
+    let row = |entry, title: &str, folder| launcher_model::Row {
         entry: setlist::EntryId(entry),
-        what: home_model::RowKind::Song {
+        what: launcher_model::RowKind::Song {
             number: entry as usize,
             artist: None,
             key: None,
@@ -157,14 +157,14 @@ fn order(folder: Option<String>) -> home_model::RunningOrder {
         segue: false,
         art: None,
     };
-    home_model::RunningOrder {
+    launcher_model::RunningOrder {
         id: setlist::SetlistId("sunday".into()),
         name: "Sunday".into(),
         detail: String::new(),
         venue: String::new(),
         notes: String::new(),
         rows: vec![row(1, "Lantern", folder), row(2, "Gone", None)],
-        facts: home_model::SetFacts::default(),
+        facts: launcher_model::SetFacts::default(),
     }
 }
 

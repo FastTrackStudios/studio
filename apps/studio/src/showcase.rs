@@ -64,7 +64,7 @@ pub fn vocabulary() -> Vocabulary {
         .with_pairs("mixer", mixer_view::POINTING)
         .with_pairs("midi editor", midi_editor_view::POINTING)
         .with_pairs("signal", signal_view::POINTING)
-        .with_pairs("home", home_view::POINTING)
+        .with_pairs("home", launcher_view::POINTING)
 }
 
 /// One client's window.
@@ -189,7 +189,7 @@ const HOME_SONGS: [(&str, &str); 3] = [
 /// session stays open), one setlist of them, "Sunday Morning", and no
 /// recent projects; opened as `engine`'s songs and setlists, with an empty
 /// "Untitled" project open.
-fn home_library(engine: &Engine) -> Result<crate::home::Places, String> {
+fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
     // A library of one's own (a copy: it's read, and Home may lock what it
     // opens), for a shot kept on this machine: `SHOWCASE_HOME_LIBRARY`,
     // its `Songs/` and `Setlists/`. Never in a committed shot.
@@ -203,7 +203,7 @@ fn home_library(engine: &Engine) -> Result<crate::home::Places, String> {
         };
         let config = studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file).map_err(|why| why.to_string())?;
         engine.open_library(&config);
-        return Ok(crate::home::Places { songs, setlists, recent_file: None, presets: config.presets.clone(), locks: crate::home::FolderLocks::default() });
+        return Ok(crate::launcher::Places { songs, setlists, recent_file: None, presets: config.presets.clone(), locks: crate::launcher::FolderLocks::default() });
     }
     let root = session_folder()?;
     let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
@@ -233,10 +233,10 @@ fn home_library(engine: &Engine) -> Result<crate::home::Places, String> {
         use setlist::SetlistStore as _;
         let store = engine.setlist_store().ok_or("the library opened no setlists")?;
         let sunday = store.setlists().setlists().find(|set| set.name == "Sunday Morning").map(|set| set.id.clone()).ok_or("no Sunday Morning")?;
-        let today = home_model::days_of(crate::home::today());
+        let today = launcher_model::days_of(crate::launcher::today());
         let details = setlist::Details {
             kind: setlist::Kind::Service,
-            date: Some(home_model::date_of(today + 5)),
+            date: Some(launcher_model::date_of(today + 5)),
             starts: Some(setlist::TimeOfDay { hour: 9, minute: 30 }),
             call: Some(setlist::TimeOfDay { hour: 8, minute: 15 }),
             venue: "Chapel".into(),
@@ -254,7 +254,7 @@ fn home_library(engine: &Engine) -> Result<crate::home::Places, String> {
         // Best effort: a folder left behind is only disk.
         let _ = std::fs::remove_dir_all(scratch);
     }
-    Ok(crate::home::Places { songs, setlists, recent_file: Some(root.join(crate::home::RECENT_FILE)), presets: config.presets.clone(), locks: crate::home::FolderLocks::default() })
+    Ok(crate::launcher::Places { songs, setlists, recent_file: Some(root.join(crate::launcher::RECENT_FILE)), presets: config.presets.clone(), locks: crate::launcher::FolderLocks::default() })
 }
 
 /// Where a window's caption signal is put once its root has made it.
@@ -282,7 +282,7 @@ impl ShowRoom {
         let hub_carrier = studio_assembly::join_counted(relay.addr(), ENGINE.peer(), traffic.clone()).map_err(|why| format!("the relay refused the engine: {why}"))?;
         let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), hub_carrier, invite.clone())));
         // A window on Home has Home's places: a made-up library of its own.
-        let places = if clients.iter().any(|client| client.screenset == crate::home::HOME) { Some(Rc::new(home_library(&engine)?)) } else { None };
+        let places = if clients.iter().any(|client| client.screenset == crate::launcher::LAUNCHER) { Some(Rc::new(home_library(&engine)?)) } else { None };
         let home = places.as_ref().and_then(|places| places.songs.parent().map(std::path::Path::to_path_buf));
         let mut room = ShowRoom { engine: engine.clone(), hub: hub.clone(), _relay: relay, traffic, windows: Vec::new(), home, lost: std::cell::Cell::new(false) };
         let mut studios = Vec::new();
@@ -331,7 +331,7 @@ impl ShowRoom {
                 presents: false,
                 themes,
                 control: None,
-                home: places.clone().filter(|_| client.screenset == crate::home::HOME),
+                home: places.clone().filter(|_| client.screenset == crate::launcher::LAUNCHER),
             };
             let slot = platform.screen.clone();
             let captions = CaptionSlot::default();

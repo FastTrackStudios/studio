@@ -36,7 +36,7 @@ pub mod follow_table;
 pub mod freezes;
 pub mod devices;
 #[cfg(feature = "window")]
-pub mod home;
+pub mod launcher;
 pub mod hosted;
 pub mod hub;
 pub mod keys;

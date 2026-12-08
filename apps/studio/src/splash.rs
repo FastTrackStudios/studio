@@ -87,7 +87,7 @@ fn something_to_read(path: &Path) -> bool {
         return path.exists();
     }
     // `session_history::HISTORY`, as `home.rs` names it too.
-    studio::home::session_file(path).is_some_and(|file| file.exists()) || path.join(".session-history").exists()
+    studio::launcher::session_file(path).is_some_and(|file| file.exists()) || path.join(".session-history").exists()
 }
 
 /// The splash process, its stdin ours to write.

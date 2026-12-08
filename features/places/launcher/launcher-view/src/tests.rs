@@ -1,7 +1,7 @@
-use home_model::{Home, RowKind};
+use launcher_model::{Launcher, RowKind};
 use theme::pages::{Pages, Values};
 
-use home_model::SongSheet;
+use launcher_model::SongSheet;
 
 use crate::{
     BUTTON, CARD, EMPTY, HERO, ICON, PAGES, PHONE_WIDTH, PLACE, ROW, SEGMENT, SIDE_ROW, SONG_HEAD, TAB, TITLE, button_values, card_values,
@@ -62,10 +62,10 @@ fn fts_draws_every_page_of_home() {
 
 #[test]
 fn the_empty_state_says_where_new_projects_go_and_where_setlists_are_looked_for() {
-    let home = Home {
+    let home = Launcher {
         songs_folder: "/data/Songs".into(),
         setlists_folder: "/data/Setlists".into(),
-        ..Home::default()
+        ..Launcher::default()
     };
     let svg = drawn(&Pages::fts(), EMPTY, (720.0, 120.0), &empty_values(&home));
     assert!(svg.contains("Nothing here yet"), "{svg}");
