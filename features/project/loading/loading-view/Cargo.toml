@@ -1,0 +1,18 @@
+[package]
+name = "loading-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What opening a session is doing, on screen: the splash window's content, and the same laid over a window already open"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a load has done: the loading contract's progress.
+loading.workspace = true
+dioxus.workspace = true
+# Drawn from the look's Frame pages (`loading.*`).
+theme.workspace = true
+theme-widget.workspace = true
