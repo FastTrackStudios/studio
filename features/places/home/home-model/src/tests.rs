@@ -1,9 +1,15 @@
 use setlist::{
-    Availability, Date, Details, Entry, EntryId, ItemKind, Kind, NotHere, Piece, Resolved, Setlist, SetlistId, Setlists, Transition,
+    Availability, Date, Details, Entry, EntryId, ItemKind, Kind, NotHere, Piece, Resolved, Setlist, SetlistId, Setlists, TimeOfDay,
+    Transition,
 };
 use song::SongId;
 
-use crate::{Does, Home, MAX_RECENT, Press, Recent, Recents, RowKind, Showing, next_free_name, press, running_order, setlist_cards};
+use crate::navigation::{More, Opened, Place, Tab, Where};
+use crate::{
+    Does, Home, MAX_RECENT, Press, Recent, Recents, RowKind, SongSheet, date_of, day_words, days_of, key_place, length_words,
+    next_free_name, press, running_order, section_colour, section_short, session_cards, setlist_cards, tempo_and_length, weekday,
+    when_words,
+};
 
 fn entry(id: u64, piece: Piece) -> Entry {
     Entry {
@@ -105,6 +111,9 @@ fn setlists_with_a_date_come_first_by_date_then_by_name_and_templates_last() {
 
 fn resolved() -> Resolved {
     let mut sunday = set("sunday", "Sunday", Kind::Service, Some((2026, 12, 13)), 0);
+    sunday.details.venue = "Chapel".into();
+    sunday.details.call = Some(TimeOfDay { hour: 18, minute: 15 });
+    sunday.details.notes = " Bring the capo. ".into();
     sunday.entries = vec![
         entry(1, Piece::Section { name: "Opener".into() }),
         entry(2, Piece::song(SongId("one".into()), "One")),
@@ -116,12 +125,22 @@ fn resolved() -> Resolved {
                 length: None,
             },
         ),
-        entry(4, Piece::song(SongId("gone".into()), "Gone")),
+        entry(
+            4,
+            Piece::Song {
+                song: SongId("gone".into()),
+                title: "Gone".into(),
+                arrangement: None,
+                key: None,
+                tempo: Some(72.0),
+                part: None,
+            },
+        ),
     ];
     let here = Availability::Here {
         folder: "/songs/one".into(),
         chart: None,
-        length: None,
+        length: Some(200.0),
         key: Some(song_key::Key::minor(9)),
     };
     Resolved {
@@ -139,6 +158,8 @@ fn resolved() -> Resolved {
 fn the_running_order_numbers_songs_and_says_which_are_here() {
     let order = running_order(&resolved());
     assert_eq!(order.name, "Sunday");
+    assert_eq!(order.venue, "Chapel · Call 18:15");
+    assert_eq!(order.notes, "Bring the capo.");
     let what: Vec<RowKind> = order.rows.iter().map(|row| row.what.clone()).collect();
     assert_eq!(
         what,
@@ -147,16 +168,21 @@ fn the_running_order_numbers_songs_and_says_which_are_here() {
             RowKind::Song {
                 number: 1,
                 key: Some("Am".into()),
-                here: true
+                tempo: None,
+                length: Some(200.0),
+                folder: Some("/songs/one".into()),
             },
             RowKind::Item,
             RowKind::Song {
                 number: 2,
                 key: None,
-                here: false
+                tempo: Some(72.0),
+                length: None,
+                folder: None,
             },
         ]
     );
+    assert_eq!(order.songs().len(), 2);
 }
 
 fn home() -> Home {
@@ -167,67 +193,256 @@ fn home() -> Home {
             at: 1,
         }],
         setlists: setlist_cards(&Setlists::from_parts([set("sunday", "Sunday", Kind::Service, None, 2)], [])),
+        sessions: session_cards([("/songs/B".into(), "B".into(), 5), ("/songs/A".into(), "A".into(), 9)]),
         songs_folder: "/songs".into(),
         setlists_folder: "/setlists".into(),
+        ..Home::default()
     }
 }
 
-#[test]
-fn every_press_on_the_start_page() {
-    let start = Showing::Start;
-    assert_eq!(press(&home(), &start, None, Press::NewProject), Does::NewProject);
-    assert_eq!(press(&home(), &start, None, Press::Recent(0)), Does::Open("/songs/A".into()));
-    assert_eq!(
-        press(&home(), &start, None, Press::Recent(5)),
-        Does::Nothing,
-        "a row no longer there"
-    );
-    assert_eq!(
-        press(&home(), &start, None, Press::Setlist(0)),
-        Does::Show(Showing::Setlist(SetlistId("sunday".into())))
-    );
-    assert_eq!(press(&home(), &start, None, Press::PlaySet), Does::Nothing);
+fn sunday() -> SetlistId {
+    SetlistId("sunday".into())
+}
+
+fn on_sunday() -> Where {
+    Where::at(Place::Setlists).push(Opened::Setlist(sunday()))
 }
 
 #[test]
-fn every_press_on_a_setlists_page() {
-    let order = running_order(&resolved());
-    let showing = Showing::Setlist(SetlistId("sunday".into()));
-    let sunday = || SetlistId("sunday".into());
+fn sessions_are_listed_the_latest_saved_first() {
+    let titles: Vec<String> = home().sessions.iter().map(|card| card.title.clone()).collect();
+    assert_eq!(titles, ["A", "B"]);
+    assert_eq!(home().count(Place::Sessions), Some(2));
+    assert_eq!(home().count(Place::Home), None);
+}
+
+#[test]
+fn every_press_at_a_place() {
+    let at = Where::default();
+    assert_eq!(press(&home(), &at, None, Press::NewProject), Does::NewProject);
+    assert_eq!(press(&home(), &at, None, Press::Recent(0)), Does::Open("/songs/A".into()));
+    assert_eq!(press(&home(), &at, None, Press::Recent(5)), Does::Nothing, "a row no longer there");
     assert_eq!(
-        press(&home(), &showing, Some(&order), Press::Song(EntryId(2))),
-        Does::PlaySetlist {
-            setlist: sunday(),
-            from: Some(EntryId(2))
-        }
+        press(&home(), &at, None, Press::Setlist(0)),
+        Does::Go(Where {
+            stack: vec![Opened::Setlist(sunday())],
+            ..Where::default()
+        }),
+        "a setlist from Home opens over Home"
     );
     assert_eq!(
-        press(&home(), &showing, Some(&order), Press::Song(EntryId(4))),
+        press(&home(), &Where::at(Place::Sessions), None, Press::Session(0)),
+        Does::Go(Where::at(Place::Sessions).push(Opened::Session("/songs/A".into())))
+    );
+    assert_eq!(press(&home(), &at, None, Press::Primary), Does::Nothing);
+    assert_eq!(
+        press(&home(), &at, None, Press::Back),
+        Does::Go(Where::default()),
+        "back at a place stays"
+    );
+    assert_eq!(
+        press(&home(), &at, None, Press::Place(Place::Signal)),
+        Does::Go(Where::at(Place::Signal))
+    );
+    assert_eq!(press(&home(), &at, None, Press::Project), Does::Nothing, "no project open");
+    let open = Home {
+        project: Some("Untitled".into()),
+        ..home()
+    };
+    assert_eq!(press(&open, &at, None, Press::Project), Does::Project);
+}
+
+#[test]
+fn every_press_on_a_setlist() {
+    let order = running_order(&resolved());
+    let at = on_sunday();
+    let does = |pressed| press(&home(), &at, Some(&order), pressed);
+    let play = |from, on| Does::PlaySetlist {
+        setlist: sunday(),
+        from,
+        on,
+    };
+    assert_eq!(does(Press::Song(EntryId(2))), play(Some(EntryId(2)), None));
+    assert_eq!(
+        does(Press::Song(EntryId(4))),
         Does::Nothing,
         "a song not on this machine doesn't load"
     );
+    assert_eq!(does(Press::Song(EntryId(1))), Does::Nothing, "a section isn't played");
+    assert_eq!(does(Press::Primary), play(None, None), "Play the set");
+    assert_eq!(does(Press::More(More::Mixer)), play(None, Some(More::Mixer)));
     assert_eq!(
-        press(&home(), &showing, Some(&order), Press::Song(EntryId(1))),
+        does(Press::PlaySong),
+        play(Some(EntryId(2)), None),
+        "the transport plays the song showing"
+    );
+    let second = at.step_song(1, 2);
+    assert_eq!(press(&home(), &second, Some(&order), Press::PlaySong), Does::Nothing, "not here");
+    assert_eq!(does(Press::Step(1)), Does::Go(Where { song: 1, ..at.clone() }));
+    assert_eq!(does(Press::Step(-1)), Does::Go(at.clone()), "held at the first");
+    assert_eq!(
+        press(&home(), &second, Some(&order), Press::Step(5)),
+        Does::Go(second.clone()),
+        "held at the last"
+    );
+    assert_eq!(
+        does(Press::More(More::Notes)),
+        Does::Go(Where {
+            place: Place::Setlists,
+            stack: vec![Opened::Setlist(sunday()), Opened::Notes(sunday())],
+            ..Where::default()
+        })
+    );
+    assert_eq!(does(Press::NewProject), Does::NewProject, "New project is on every page");
+}
+
+#[test]
+fn a_session_plays_its_latest_versions_by_opening_it() {
+    let at = Where::at(Place::Sessions).push(Opened::Session("/songs/A".into()));
+    assert_eq!(press(&home(), &at, None, Press::Primary), Does::Open("/songs/A".into()));
+    assert_eq!(
+        press(&home(), &at, None, Press::More(More::Mixer)),
         Does::Nothing,
-        "a section isn't played"
+        "More is a setlist's"
     );
+}
+
+#[test]
+fn each_kind_has_its_tabs_and_its_primary() {
+    assert_eq!(Opened::Setlist(sunday()).tabs(), [Tab::Setlist, Tab::Chart, Tab::Lyrics, Tab::More]);
+    assert_eq!(Opened::Setlist(sunday()).primary(), Some("Play the set"));
+    assert_eq!(Opened::Session("/a".into()).tabs(), [Tab::Album, Tab::Review]);
+    assert_eq!(Opened::Session("/a".into()).primary(), Some("Play the latest versions"));
+    assert!(Opened::Notes(sunday()).tabs().is_empty());
+}
+
+#[test]
+fn tabs_more_and_back() {
+    let at = on_sunday();
+    assert_eq!(at.tab(), Some(Tab::Setlist), "the first tab");
+    let chart = at.show_tab(Tab::Chart);
+    assert_eq!(chart.tab(), Some(Tab::Chart));
+    assert_eq!(chart.show_tab(Tab::Setlist).tab, None, "the first tab is no tab picked");
+    assert_eq!(chart.show_tab(Tab::Album), chart, "a session's tab on a setlist changes nothing");
+    let more = chart.show_tab(Tab::More);
+    assert!(more.sheet);
+    assert_eq!(more.tab(), Some(Tab::Chart), "More is a sheet over the tab, not a tab");
+    assert_eq!(more.pop(), chart, "back puts the sheet down");
+    assert_eq!(chart.pop(), at, "back from Chart is the running order");
+    assert_eq!(at.pop(), Where::at(Place::Setlists), "back from the running order closes it");
     assert_eq!(
-        press(&home(), &showing, Some(&order), Press::PlaySet),
-        Does::PlaySetlist {
-            setlist: sunday(),
-            from: None
-        }
+        Where::at(Place::Home).show_tab(Tab::Chart),
+        Where::at(Place::Home),
+        "no tabs at a place"
     );
-    assert_eq!(press(&home(), &showing, Some(&order), Press::Back), Does::Show(Showing::Start));
-    assert_eq!(
-        press(&home(), &showing, Some(&order), Press::NewProject),
-        Does::NewProject,
-        "New project is on every page"
-    );
+}
+
+#[test]
+fn the_stack_pushes_and_pops() {
+    let at = on_sunday().step_song(1, 3);
+    assert_eq!(at.push(Opened::Setlist(sunday())), at, "the same again changes nothing");
+    let notes = at.push(Opened::Notes(sunday()));
+    assert_eq!(notes.stack.len(), 2);
+    assert_eq!(notes.pop(), at, "back to the setlist keeps its song");
+    assert_eq!(notes.show_place(Place::Home), Where::at(Place::Home), "a place closes everything");
+    // From the drawer, or from Signal, a thing opens in its own place.
+    let drawer = Where::at(Place::Home).with_drawer(true);
+    assert_eq!(drawer.pop(), Where::at(Place::Home), "back pulls the drawer in");
+    assert_eq!(drawer.push(Opened::Setlist(sunday())), on_sunday());
+    assert_eq!(Where::at(Place::Signal).push(Opened::Session("/a".into())).place, Place::Sessions);
+}
+
+#[test]
+fn section_names_shorten_and_colour_by_kind() {
+    let short: Vec<String> = ["Intro", "Verse 1", "Chorus", "Verse 2", "Bridge", "Outro", "Pre-Chorus", "Vamp"]
+        .iter()
+        .map(|name| section_short(name))
+        .collect();
+    assert_eq!(short, ["In", "V1", "C", "V2", "B", "Out", "PC", "Vam"]);
+    assert_eq!(section_colour("Verse 2"), section_colour("Verse"));
+    assert_ne!(section_colour("Chorus"), section_colour("Verse"));
+}
+
+#[test]
+fn a_songs_key_and_tempo_in_words() {
+    let sheet = SongSheet {
+        key: Some("Ab".into()),
+        tempo: Some(63.2),
+        ..SongSheet::default()
+    };
+    assert_eq!(sheet.key_and_tempo(), "Ab · 63 bpm");
+    assert_eq!(SongSheet::default().key_and_tempo(), "");
 }
 
 #[test]
 fn home_with_nothing_says_how_to_start() {
     assert!(Home::default().is_empty());
     assert!(!home().is_empty());
+}
+
+#[test]
+fn lengths_tempos_and_keys_in_words() {
+    assert_eq!(length_words(225.4), "3:45");
+    assert_eq!(length_words(3723.0), "1:02:03");
+    assert_eq!(tempo_and_length(Some(71.6), Some(200.0)), "72 bpm · 3:20");
+    assert_eq!(tempo_and_length(None, Some(59.0)), "0:59");
+    assert_eq!(tempo_and_length(None, None), "");
+    assert_eq!(key_place("C"), Some(0));
+    assert_eq!(key_place("Ab"), Some(8));
+    assert_eq!(key_place("G#m"), key_place("Ab"), "the same key spelt two ways");
+    assert_eq!(key_place("H"), None);
+}
+
+fn date(year: u16, month: u8, day: u8) -> Date {
+    Date { year, month, day }
+}
+
+#[test]
+fn days_and_dates_round_trip_and_weekdays_are_right() {
+    assert_eq!(days_of(date(1970, 1, 1)), 0);
+    assert_eq!(days_of(date(2026, 10, 15)), 20_741);
+    for days in [-1000, 0, 59, 60, 20_741, 30_000] {
+        assert_eq!(days_of(date_of(days)), days);
+    }
+    assert_eq!(weekday(date(2026, 12, 8)), "Tuesday");
+    assert_eq!(day_words(date(2026, 12, 8)), "Tuesday, December 8");
+}
+
+#[test]
+fn when_a_setlist_is_in_words() {
+    let today = date(2026, 12, 8);
+    assert_eq!(when_words(today, today), "Today");
+    assert_eq!(when_words(date(2026, 12, 9), today), "Tomorrow");
+    assert_eq!(when_words(date(2026, 12, 13), today), "Sunday");
+    assert_eq!(when_words(date(2026, 12, 21), today), "Mon Dec 21");
+    assert_eq!(when_words(date(2026, 12, 7), today), "Yesterday");
+}
+
+#[test]
+fn next_up_is_the_nearest_dated_setlist_from_today_on() {
+    let mut late = set("late", "Late", Kind::Service, Some((2026, 12, 20)), 3);
+    late.details.starts = Some(TimeOfDay { hour: 19, minute: 30 });
+    let setlists = Setlists::from_parts(
+        [
+            set("past", "Past", Kind::Service, Some((2026, 12, 1)), 2),
+            late,
+            set("soon", "Soon", Kind::Service, Some((2026, 12, 13)), 5),
+            set("undated", "Undated", Kind::Show, None, 1),
+        ],
+        [],
+    );
+    let mut home = Home {
+        setlists: setlist_cards(&setlists),
+        today: Some(date(2026, 12, 8)),
+        ..Home::default()
+    };
+    let next = home.next_up().expect("one to come");
+    assert_eq!((next.name.as_str(), next.when.as_str(), next.songs), ("Soon", "Sunday", 5));
+    assert_eq!(home.setlists[next.at].name, "Soon");
+    home.today = Some(date(2026, 12, 14));
+    assert_eq!(home.next_up().map(|next| next.when), Some("Sunday · 19:30".to_owned()));
+    home.today = Some(date(2027, 1, 1));
+    assert_eq!(home.next_up(), None, "nothing to come");
+    home.today = None;
+    assert_eq!(home.next_up(), None, "no today, no next up");
 }

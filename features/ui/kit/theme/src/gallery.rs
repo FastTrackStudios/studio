@@ -976,6 +976,16 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("home.row", HOME),
     ("place.rail", HOME),
     ("place.item", HOME),
+    ("home.place", HOME),
+    ("home.icon", HOME),
+    ("home.round", HOME),
+    ("home.hero", HOME),
+    ("home.pill", HOME),
+    ("home.tab", HOME),
+    ("home.songhead", HOME),
+    ("home.segment", HOME),
+    ("home.sheet", HOME),
+    ("home.scrim", HOME),
 ];
 
 /// Why Home's pages aren't in this gallery.

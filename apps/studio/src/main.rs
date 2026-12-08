@@ -399,6 +399,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(invite) => invite.clone(),
         None => Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned()),
     };
+    // A folder Home opens is locked naming the relay this session is shared on.
+    if joining.is_none()
+        && let Some(socket) = invite.0.strip_prefix("unix:")
+    {
+        places.locks.share_on(PathBuf::from(socket));
+    }
     if joining.is_none() {
         // A session with a folder is joined by the folder; one without (a
         // REAPER project imported, unsaved) by the invite it's shared on.

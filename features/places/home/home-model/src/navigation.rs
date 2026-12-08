@@ -1,0 +1,279 @@
+//! Where Home is (#985): one of the four places, a stack of things opened
+//! over it, each with its own tabs (a setlist's Setlist · Chart · Lyrics ·
+//! More, a session's Album · Review), the More sheet, the drawer, and the
+//! song a setlist's Chart and Lyrics show. One value behind every width:
+//! the desktop's sidebar and the phone's tab pill and drawer both draw it.
+//!
+//! The moves are the prototype's (`docs/design/launcher/prototype`, old
+//! Studio): [`Where::show_place`] (`showTab`), [`Where::push`],
+//! [`Where::pop`], [`Where::show_tab`] (`setView`).
+
+use setlist::SetlistId;
+
+/// The places, in the sidebar and the phone's tab pill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Place {
+    /// New project, the projects opened lately, the setlists coming up.
+    #[default]
+    Home,
+    /// The session folders in the songs' folder.
+    Sessions,
+    /// Every setlist.
+    Setlists,
+    /// The rigs and presets.
+    Signal,
+}
+
+/// Every place, in order.
+pub const PLACES: [Place; 4] = [Place::Home, Place::Sessions, Place::Setlists, Place::Signal];
+
+impl Place {
+    /// Its name, as the sidebar and the tab pill say it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::Home => "Home",
+            Place::Sessions => "Sessions",
+            Place::Setlists => "Setlists",
+            Place::Signal => "Signal",
+        }
+    }
+}
+
+/// Something opened over a place: a detail page, everything about it read
+/// from its files.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Opened {
+    /// A setlist: its running order, its songs' charts and lyrics.
+    Setlist(SetlistId),
+    /// A session folder.
+    Session(String),
+    /// A setlist's notes, venue and times.
+    Notes(SetlistId),
+}
+
+/// A tab inside a detail page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Tab {
+    Setlist,
+    Chart,
+    Lyrics,
+    /// Not a page: opens the More sheet.
+    More,
+    Album,
+    Review,
+}
+
+impl Tab {
+    pub fn name(self) -> &'static str {
+        match self {
+            Tab::Setlist => "Setlist",
+            Tab::Chart => "Chart",
+            Tab::Lyrics => "Lyrics",
+            Tab::More => "More",
+            Tab::Album => "Album",
+            Tab::Review => "Review",
+        }
+    }
+}
+
+const SETLIST_TABS: [Tab; 4] = [Tab::Setlist, Tab::Chart, Tab::Lyrics, Tab::More];
+const SESSION_TABS: [Tab; 2] = [Tab::Album, Tab::Review];
+
+impl Opened {
+    /// Its tabs, the first its own page. Notes has none.
+    pub fn tabs(&self) -> &'static [Tab] {
+        match self {
+            Opened::Setlist(_) => &SETLIST_TABS,
+            Opened::Session(_) => &SESSION_TABS,
+            Opened::Notes(_) => &[],
+        }
+    }
+
+    /// What its round primary button says.
+    pub fn primary(&self) -> Option<&'static str> {
+        match self {
+            Opened::Setlist(_) => Some("Play the set"),
+            Opened::Session(_) => Some("Play the latest versions"),
+            Opened::Notes(_) => None,
+        }
+    }
+
+    /// The place it belongs to, when it's opened from somewhere it isn't
+    /// one of (the drawer, Signal).
+    pub fn place(&self) -> Place {
+        match self {
+            Opened::Setlist(_) | Opened::Notes(_) => Place::Setlists,
+            Opened::Session(_) => Place::Sessions,
+        }
+    }
+}
+
+/// What the More sheet offers on a setlist: each plays the set and shows
+/// it on that screen, but Notes, which is a page here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum More {
+    Arrangement,
+    Mixer,
+    LightingVisualizer,
+    LightingCues,
+    Notes,
+}
+
+/// Every item of the More sheet, in order.
+pub const MORE: [More; 5] = [
+    More::Arrangement,
+    More::Mixer,
+    More::LightingVisualizer,
+    More::LightingCues,
+    More::Notes,
+];
+
+impl More {
+    pub fn name(self) -> &'static str {
+        match self {
+            More::Arrangement => "Arrangement",
+            More::Mixer => "Mixer",
+            More::LightingVisualizer => "Lighting visualizer",
+            More::LightingCues => "Lighting cue list",
+            More::Notes => "Notes",
+        }
+    }
+}
+
+/// Where Home is.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Where {
+    pub place: Place,
+    /// What's opened over the place, the top last.
+    pub stack: Vec<Opened>,
+    /// The top's tab; `None` its first.
+    pub tab: Option<Tab>,
+    /// The More sheet is up.
+    pub sheet: bool,
+    /// The drawer (the phone's sidebar) is out.
+    pub drawer: bool,
+    /// The song Chart and Lyrics show: its place among the set's songs.
+    pub song: usize,
+}
+
+impl Where {
+    /// At `place`, nothing opened.
+    pub fn at(place: Place) -> Where {
+        Where { place, ..Where::default() }
+    }
+
+    /// What's on top, if anything's opened.
+    pub fn top(&self) -> Option<&Opened> {
+        self.stack.last()
+    }
+
+    /// The top's tab showing: its first unless another was picked.
+    pub fn tab(&self) -> Option<Tab> {
+        let top = self.top()?;
+        self.tab.or_else(|| top.tabs().first().copied())
+    }
+
+    /// `place`, from the sidebar, the pill or the drawer: whatever was
+    /// opened is closed.
+    #[must_use]
+    pub fn show_place(&self, place: Place) -> Where {
+        Where::at(place)
+    }
+
+    /// `opened` over what's showing, on its first tab. From the drawer or
+    /// Signal it opens in its own place; the same thing again changes nothing.
+    #[must_use]
+    pub fn push(&self, opened: Opened) -> Where {
+        if self.top() == Some(&opened) {
+            return Where {
+                sheet: false,
+                drawer: false,
+                ..self.clone()
+            };
+        }
+        let (place, mut stack) = if self.drawer || self.place == Place::Signal {
+            (opened.place(), Vec::new())
+        } else {
+            (self.place, self.stack.clone())
+        };
+        // Notes over a setlist keep the song it shows, for back.
+        let song = if matches!(opened, Opened::Notes(_)) { self.song } else { 0 };
+        stack.push(opened);
+        Where {
+            place,
+            stack,
+            song,
+            ..Where::default()
+        }
+    }
+
+    /// Back: the sheet down, else the drawer in, else the top's first tab,
+    /// else the top closed. At a place with nothing open, nothing.
+    #[must_use]
+    pub fn pop(&self) -> Where {
+        if self.sheet || self.drawer {
+            return Where {
+                sheet: false,
+                drawer: false,
+                ..self.clone()
+            };
+        }
+        let first = self.top().and_then(|top| top.tabs().first().copied());
+        if self.tab.is_some() && self.tab != first {
+            return Where { tab: None, ..self.clone() };
+        }
+        let mut stack = self.stack.clone();
+        stack.pop();
+        // Back to a setlist under Notes keeps the song it showed.
+        let song = if matches!(stack.last(), Some(Opened::Setlist(_))) {
+            self.song
+        } else {
+            0
+        };
+        Where {
+            place: self.place,
+            stack,
+            song,
+            ..Where::default()
+        }
+    }
+
+    /// The top's tab `tab`; More puts the sheet up. A tab the top hasn't
+    /// changes nothing.
+    #[must_use]
+    pub fn show_tab(&self, tab: Tab) -> Where {
+        let Some(top) = self.top() else { return self.clone() };
+        if !top.tabs().contains(&tab) {
+            return self.clone();
+        }
+        if tab == Tab::More {
+            return Where {
+                sheet: true,
+                ..self.clone()
+            };
+        }
+        let first = top.tabs().first().copied();
+        Where {
+            tab: (Some(tab) != first).then_some(tab),
+            sheet: false,
+            ..self.clone()
+        }
+    }
+
+    /// The song `by` songs on, of `songs`, held at the first and the last.
+    #[must_use]
+    pub fn step_song(&self, by: isize, songs: usize) -> Where {
+        let last = songs.saturating_sub(1);
+        let song = self.song.saturating_add_signed(by).min(last);
+        Where { song, ..self.clone() }
+    }
+
+    /// The drawer out or in.
+    #[must_use]
+    pub fn with_drawer(&self, out: bool) -> Where {
+        Where {
+            drawer: out,
+            ..self.clone()
+        }
+    }
+}

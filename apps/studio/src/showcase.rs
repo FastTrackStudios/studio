@@ -176,25 +176,33 @@ fn session_folder() -> Result<std::path::PathBuf, String> {
     Ok(folder)
 }
 
-/// The songs of Home's made-up library: made up for the showcase, never
-/// anyone's real music.
-const HOME_SONGS: [&str; 3] = ["Joy Comes In The Morning", "Morning Lantern", "Still Water"];
+/// The songs of Home's made-up library, each with its chart (lyrics in
+/// two): keyflow's own fixtures, made up, never anyone's real music.
+const HOME_SONGS: [(&str, &str); 3] = [
+    ("Steady Ground", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/steady-ground.kf")),
+    ("Paper Boats", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf")),
+    ("Harbor Lights", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf")),
+];
 
 /// Home's made-up library, in a fresh folder of this run's: a session for
 /// each of [`HOME_SONGS`] (made by an engine of its own, so the showcase's
 /// session stays open), one setlist of them, "Sunday Morning", and no
-/// recent projects; opened as `engine`'s songs and setlists.
+/// recent projects; opened as `engine`'s songs and setlists, with an empty
+/// "Untitled" project open.
 fn home_library(engine: &Engine) -> Result<crate::home::Places, String> {
     let root = session_folder()?;
     let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
     std::fs::create_dir_all(&setlists).map_err(|why| why.to_string())?;
     let maker = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
-    for song in HOME_SONGS {
+    for (song, chart) in HOME_SONGS {
         maker.new_session(&songs.join(song)).map_err(|why| format!("{song}: {why}"))?;
+        let text = chart::ChartAction::SetChartText { text: chart.to_owned() };
+        maker.run(Request { by: session::Author::LOCAL, action: Action::Chart(text) }).map_err(|why| format!("{song}'s chart: {why}"))?;
+        maker.save().map_err(|why| format!("{song}: {why}"))?;
     }
     let set: String = std::iter::once("# Sunday Morning\n\n# Opener\n".to_owned())
-        .chain(HOME_SONGS[..2].iter().map(|song| format!("../Songs/{song}\n")))
-        .chain(std::iter::once(format!("\n# Response\n../Songs/{}\n", HOME_SONGS[2])))
+        .chain(HOME_SONGS[..2].iter().map(|(song, _)| format!("../Songs/{song}\n")))
+        .chain(std::iter::once(format!("\n# Response\n../Songs/{}\n", HOME_SONGS[2].0)))
         .collect();
     std::fs::write(setlists.join("Sunday Morning.setlist"), set).map_err(|why| why.to_string())?;
     let folders = |name: &str| match name {
@@ -204,7 +212,34 @@ fn home_library(engine: &Engine) -> Result<crate::home::Places, String> {
     };
     let config = studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file).map_err(|why| why.to_string())?;
     engine.open_library(&config);
-    Ok(crate::home::Places { songs, setlists, recent_file: Some(root.join(crate::home::RECENT_FILE)) })
+    // Sunday Morning is coming up (five days on, so Home has it next up),
+    // in a made-up chapel.
+    {
+        use setlist::SetlistStore as _;
+        let store = engine.setlist_store().ok_or("the library opened no setlists")?;
+        let sunday = store.setlists().setlists().find(|set| set.name == "Sunday Morning").map(|set| set.id.clone()).ok_or("no Sunday Morning")?;
+        let today = home_model::days_of(crate::home::today());
+        let details = setlist::Details {
+            kind: setlist::Kind::Service,
+            date: Some(home_model::date_of(today + 5)),
+            starts: Some(setlist::TimeOfDay { hour: 9, minute: 30 }),
+            call: Some(setlist::TimeOfDay { hour: 8, minute: 15 }),
+            venue: "Chapel".into(),
+            notes: "Bring the capo for Paper Boats.".into(),
+            ..setlist::Details::default()
+        };
+        let set = setlist::SetlistAction::SetDetails { setlist: sunday, details };
+        engine.run(Request { by: session::Author::LOCAL, action: Action::Setlist(set) }).map_err(|why| format!("Sunday Morning's details: {why}"))?;
+    }
+    // The project open is a person's: "Untitled" in a projects folder of
+    // the library's, not the run's scratch folder (named by the process).
+    let scratch = engine.session_folder();
+    engine.new_session(&root.join("Projects").join("Untitled")).map_err(|why| format!("Untitled: {why}"))?;
+    if let Some(scratch) = scratch {
+        // Best effort: a folder left behind is only disk.
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+    Ok(crate::home::Places { songs, setlists, recent_file: Some(root.join(crate::home::RECENT_FILE)), presets: config.presets.clone(), locks: crate::home::FolderLocks::default() })
 }
 
 /// Where a window's caption signal is put once its root has made it.

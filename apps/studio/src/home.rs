@@ -1,19 +1,25 @@
-//! Home in the window (#985, the first slice): where Studio opens with no
-//! project asked for, the Home screenset ([`HOME`]) and its panel
-//! ([`HomePanel`], `home-view`'s page); the places rail down the window's
-//! left ([`PlaceRailHere`]); and what a press on them does here: a new
-//! empty project in the songs' folder ([`new_project`]: one press or
-//! Ctrl+N, no questions), a recent project opened ([`open_project`]), a
-//! setlist played from Home ([`play_setlist`]).
+//! Home in the window (#985): where Studio opens with no project asked
+//! for, the Home screenset ([`HOME`]) and its panel ([`HomePanel`],
+//! `home-view`'s page: the places Home, Sessions, Setlists and Signal, and
+//! the detail pages over them); the places rail down a project's window's
+//! left ([`PlaceRailHere`]); and what a press does here: a new empty
+//! project in the songs' folder ([`new_project`]: one press or Ctrl+N, no
+//! questions), a project opened ([`open_project`]), a setlist played
+//! ([`play_setlist`]).
 //!
-//! What Home lists is read when it's shown ([`home`]): the recent
-//! projects' file ([`Places::recent_file`], this person's on this device)
-//! and the engine's setlists.
+//! What Home shows is read from the files when it's shown, never by
+//! opening a session in the engine: the recent projects' file
+//! ([`Places::recent_file`], this person's on this device), the setlists
+//! the engine's store read, the session folders in the songs' folder
+//! ([`sessions`]), a session's own file ([`session_facts`]), each song's
+//! chart and lyrics from its `.session` ([`read_song`]), and the presets.
 
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
-use home_model::{Does, Home, Recents, RunningOrder, Showing};
+use home_model::navigation::{More, Opened, Tab, Where};
+use home_model::{Does, Home, Recents, RowKind, RunningOrder, SessionCard, SessionFacts, SignalList, SongSheet};
+use project::ProjectState;
 use setlist::{EntryId, PerformAction, SetlistId};
 use studio_engine::Engine;
 
@@ -29,8 +35,72 @@ pub const PROJECT: &str = "Session";
 /// The recent projects' file's name, in Studio's data folder.
 pub const RECENT_FILE: &str = "recent.json";
 
+/// The lock on the session folder Home opened last (`.lock`, as a
+/// start-up open takes it): naming this Studio's relay, so another Studio
+/// started on the folder joins this one instead of opening it twice.
+#[derive(Default)]
+pub struct FolderLocks {
+    /// The relay this Studio shares its session on: what a lock names.
+    /// None: nothing shared, nothing locked (a test's hub).
+    socket: std::cell::RefCell<Option<PathBuf>>,
+    held: std::cell::RefCell<Option<(PathBuf, studio_assembly::FolderLock)>>,
+}
+
+impl std::fmt::Debug for FolderLocks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let held = self.held.borrow().as_ref().map(|(folder, _)| folder.clone());
+        f.debug_struct("FolderLocks")
+            .field("socket", &self.socket.borrow())
+            .field("held", &held)
+            .finish()
+    }
+}
+
+impl FolderLocks {
+    /// Locks from now on name `socket`, the relay the session is shared on.
+    pub fn share_on(&self, socket: PathBuf) {
+        *self.socket.borrow_mut() = Some(socket);
+    }
+
+    /// The folder Home holds the lock on, if one.
+    pub fn held(&self) -> Option<PathBuf> {
+        self.held.borrow().as_ref().map(|(folder, _)| folder.clone())
+    }
+
+    /// Lock `folder` before it's opened: the folder held before is let go.
+    ///
+    /// # Errors
+    ///
+    /// Another Studio on this machine has it open (the words, its process),
+    /// or the lock can't be written.
+    pub fn take(&self, folder: &Path) -> Result<(), String> {
+        let Some(socket) = self.socket.borrow().clone() else {
+            return Ok(());
+        };
+        if self.held().as_deref() == Some(folder) {
+            return Ok(());
+        }
+        std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+        match studio_assembly::claim_folder(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
+            studio_assembly::FolderClaim::Host(lock) => {
+                if let Some(dead) = &lock.took_over {
+                    tracing::info!(folder = %folder.display(), pid = dead.pid, "took the folder over from a Studio that had stopped");
+                }
+                // The folder held before goes with its lock, here.
+                *self.held.borrow_mut() = Some((folder.to_path_buf(), lock));
+                Ok(())
+            }
+            studio_assembly::FolderClaim::Join(holder) => Err(format!(
+                "{} is open in another Studio (process {}): open it there, or start Studio on it to join",
+                folder.display(),
+                holder.pid
+            )),
+        }
+    }
+}
+
 /// Where Home finds and puts things on this machine.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Places {
     /// Where new projects are made (the config's songs' folder).
     pub songs: PathBuf,
@@ -38,6 +108,10 @@ pub struct Places {
     pub setlists: PathBuf,
     /// The recent projects' file, if there's a data folder to keep it in.
     pub recent_file: Option<PathBuf>,
+    /// Where the presets are kept (said on Signal).
+    pub presets: PathBuf,
+    /// The folder Home opened, locked.
+    pub locks: FolderLocks,
 }
 
 impl Places {
@@ -52,6 +126,8 @@ impl Places {
             songs: config.songs.clone(),
             setlists: config.setlists.clone(),
             recent_file,
+            presets: config.presets.clone(),
+            locks: FolderLocks::default(),
         }
     }
 
@@ -91,8 +167,14 @@ pub fn unix_ms() -> i64 {
         .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// What Home lists now.
-pub fn home(places: &Places, engine: &Engine) -> Home {
+/// Today's date, as Home says it (UTC: a day's last hours west of
+/// Greenwich read as the next day; no time zone is read yet).
+pub fn today() -> setlist::Date {
+    home_model::date_of(unix_ms().div_euclid(86_400_000))
+}
+
+/// What Home lists now: `project` the project open in the window, by name.
+pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Home {
     use setlist::SetlistStore as _;
     Home {
         recent: places.recents().list().to_vec(),
@@ -100,16 +182,217 @@ pub fn home(places: &Places, engine: &Engine) -> Home {
             .setlist_store()
             .map(|store| home_model::setlist_cards(&store.setlists()))
             .unwrap_or_default(),
+        sessions: sessions(&places.songs),
+        signal: signal_list(&engine.presets(), &places.presets),
         songs_folder: places.songs.display().to_string(),
         setlists_folder: places.setlists.display().to_string(),
+        project,
+        today: Some(today()),
     }
 }
 
-/// Setlist `id`'s running order, if it reads.
+/// A session's history's folder in its session folder
+/// (`session_history::HISTORY`, as `setlist-files` names it too).
+const HISTORY: &str = ".session-history";
+
+/// A session folder's own file: `<folder>/<folder's name>.session`.
+pub fn session_file(folder: &Path) -> Option<PathBuf> {
+    let name = folder.file_name()?.to_string_lossy();
+    Some(folder.join(format!("{name}.session")))
+}
+
+/// The session folders in `songs` (each a folder holding its own
+/// `.session`, or the history of one not saved yet), the latest saved
+/// first.
+pub fn sessions(songs: &Path) -> Vec<SessionCard> {
+    let Ok(entries) = std::fs::read_dir(songs) else {
+        return Vec::new();
+    };
+    let found = entries.filter_map(Result::ok).filter_map(|entry| {
+        let folder = entry.path();
+        let saved = [session_file(&folder)?, folder.join(HISTORY)]
+            .iter()
+            .find_map(|file| std::fs::metadata(file).ok())?
+            .modified()
+            .ok()?;
+        let at = saved
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+        let title = folder.file_name()?.to_string_lossy().into_owned();
+        Some((folder.display().to_string(), title, at))
+    });
+    home_model::session_cards(found)
+}
+
+/// The project a session folder's file describes, read from the file
+/// alone (nothing loaded, nothing played). A session with a history and
+/// no file yet (a new project, not saved) is empty.
+///
+/// # Errors
+///
+/// The file isn't there or doesn't read (the words).
+pub fn read_session(folder: &Path) -> Result<ProjectState, String> {
+    let file = session_file(folder).ok_or_else(|| format!("{} isn't a session folder", folder.display()))?;
+    if !file.exists() && folder.join(HISTORY).exists() {
+        return Ok(ProjectState::default());
+    }
+    let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why}", file.display()))?;
+    session_text::from_text(&text).map_err(|why| why.to_string())
+}
+
+/// What a session's files say about it.
+pub fn session_facts(folder: &Path) -> SessionFacts {
+    let title = folder
+        .file_name()
+        .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
+    let path = folder.display().to_string();
+    match read_session(folder) {
+        Ok(project) => {
+            let page = chart_editing::page(&project, &title);
+            SessionFacts {
+                tracks: project.tracks.all().iter().map(|track| track.name.clone()).collect(),
+                key: page.key.clone().or_else(|| {
+                    project
+                        .key
+                        .key()
+                        .map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" }))
+                }),
+                tempo: page.tempo.map(|bpm| format!("{} bpm", bpm.round())),
+                sections: page.sections.iter().map(|section| section.name.clone()).collect(),
+                lyrics: page
+                    .sections
+                    .iter()
+                    .flat_map(|section| &section.bars)
+                    .any(|bar| bar.lyric.is_some()),
+                title,
+                path,
+                unread: None,
+            }
+        }
+        Err(why) => SessionFacts {
+            title,
+            path,
+            unread: Some(why),
+            ..SessionFacts::default()
+        },
+    }
+}
+
+/// The rigs (chain presets) and the other presets, by name.
+pub fn signal_list(presets: &signal::Presets, folder: &Path) -> SignalList {
+    let named = |name: &str, level| (name.to_owned(), level);
+    SignalList {
+        rigs: presets.chains.iter().map(|preset| preset.name.clone()).collect(),
+        presets: presets
+            .layers
+            .iter()
+            .map(|preset| named(&preset.name, "Layer"))
+            .chain(presets.modules.iter().map(|preset| named(&preset.name, "Module")))
+            .chain(presets.blocks.iter().map(|preset| named(&preset.name, "Block")))
+            .collect(),
+        folder: folder.display().to_string(),
+    }
+}
+
+/// A song of a set as Chart and Lyrics show it: its head, and its chart's
+/// page and text, read from its `.session`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SongRead {
+    pub sheet: SongSheet,
+    pub page: chart::ChartPage,
+    pub text: String,
+    /// Why there's no chart: the song isn't on this machine, or its
+    /// session didn't read, or it has none.
+    pub none: Option<String>,
+}
+
+/// Song `n` of `order`'s songs, read from its session's file.
+pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
+    let songs = order.songs();
+    let row = songs.get(n)?;
+    let RowKind::Song { key, folder, .. } = &row.what else {
+        return None;
+    };
+    let mut sheet = SongSheet {
+        number: n + 1,
+        of: songs.len(),
+        title: row.title.clone(),
+        key: key.clone(),
+        ..SongSheet::default()
+    };
+    let Some(folder) = folder else {
+        return Some(SongRead {
+            sheet,
+            none: Some(format!("{} isn't on this machine", row.title)),
+            ..SongRead::default()
+        });
+    };
+    let project = match read_session(Path::new(folder)) {
+        Ok(project) => project,
+        Err(why) => {
+            return Some(SongRead {
+                sheet,
+                none: Some(why),
+                ..SongRead::default()
+            });
+        }
+    };
+    let page = chart_editing::page(&project, &row.title);
+    let text = chart_editing::chart_source(&project, &row.title).map(|text| crate::screen::titled(&text, &row.title));
+    sheet.key = sheet.key.or_else(|| page.key.clone());
+    sheet.tempo = page.tempo;
+    sheet.sections = page
+        .sections
+        .iter()
+        .map(|section| (section.name.clone(), section.bars.len()))
+        .collect();
+    let none = text.is_none().then(|| format!("{} has no chart yet", row.title));
+    Some(SongRead {
+        sheet,
+        page,
+        text: text.unwrap_or_default(),
+        none,
+    })
+}
+
+/// Setlist `id`'s running order, if it reads, each song here given the
+/// key, tempo and length its chart says where the set doesn't.
 pub fn running_order(engine: &Engine, id: &SetlistId) -> Option<RunningOrder> {
     use setlist::SetlistStore as _;
+    let span = tracing::info_span!("home.read_order", setlist = %id.0, songs = tracing::field::Empty, ms = tracing::field::Empty).entered();
+    let started = std::time::Instant::now();
     let resolved = engine.setlist_store()?.resolve(id.clone()).ok()?;
-    Some(home_model::running_order(&resolved))
+    let mut order = home_model::running_order(&resolved);
+    for row in &mut order.rows {
+        if let RowKind::Song {
+            key,
+            tempo,
+            length,
+            folder: Some(folder),
+            ..
+        } = &mut row.what
+            && (key.is_none() || tempo.is_none() || length.is_none())
+            && let Ok(project) = read_session(Path::new(folder))
+        {
+            let page = chart_editing::page(&project, &row.title);
+            *key = key.take().or_else(|| page.key.clone());
+            *tempo = tempo.or(page.tempo);
+            *length = length.or_else(|| song_length(&page));
+        }
+    }
+    span.record("songs", order.songs().len());
+    span.record("ms", started.elapsed().as_secs_f64() * 1e3);
+    Some(order)
+}
+
+/// How long a chart plays: where its last bar ends, seconds.
+fn song_length(page: &chart::ChartPage) -> Option<f64> {
+    page.sections
+        .iter()
+        .flat_map(|section| &section.bars)
+        .flat_map(|bar| bar.plays.iter().map(|(_, end)| *end))
+        .reduce(f64::max)
+        .filter(|end| *end > 0.0)
 }
 
 /// The folder a new project called `wanted` (else "Untitled") takes in
@@ -131,6 +414,7 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
     let started = std::time::Instant::now();
     std::fs::create_dir_all(&places.songs).map_err(|why| format!("{}: {why}", places.songs.display()))?;
     let folder = new_project_folder(&places.songs, None);
+    tracing::info_span!("home.lock").in_scope(|| places.locks.take(&folder))?;
     leave_setlist(hub, now_ms);
     tracing::info_span!("home.new_session").in_scope(|| hub.engine().new_session(&folder).map_err(|why| why.to_string()))?;
     tracing::info_span!("home.follow").in_scope(|| hub.follow(now_ms));
@@ -151,6 +435,7 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
 /// The engine couldn't open it (the words).
 pub fn open_project(hub: &mut Hub, places: &Places, path: &Path, now_ms: f64) -> Result<(), String> {
     let _span = tracing::info_span!("home.open_project", folder = %path.display()).entered();
+    places.locks.take(path)?;
     leave_setlist(hub, now_ms);
     hub.engine().open(path).map_err(|why| why.to_string())?;
     hub.follow(now_ms);
@@ -185,7 +470,27 @@ pub fn press_new(screen: &Screen) {
     act(screen, Does::NewProject);
 }
 
-/// Do what a press on Home said, in `screen`'s window.
+/// The screenset a More item shows the set on.
+pub fn screenset_of(more: Option<More>) -> &'static str {
+    match more {
+        None | Some(More::Arrangement | More::Notes) => PROJECT,
+        Some(More::Mixer) => crate::studio::MIXER_ALONE,
+        Some(More::LightingVisualizer) => crate::studio::STAGE,
+        Some(More::LightingCues) => crate::studio::IGNITION,
+    }
+}
+
+fn recall(screen: &Screen, name: &str) {
+    screen.run_action(
+        workspace::WorkspaceAction::RecallScreenset {
+            screenset: workspace::ScreensetRef::Name(name.into()),
+        }
+        .into(),
+    );
+}
+
+/// Do what a press on Home said, in `screen`'s window. Where Home goes
+/// (`Does::Go`) is the panel's, not this.
 fn act(screen: &Screen, does: Does) {
     let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
         return;
@@ -195,19 +500,15 @@ fn act(screen: &Screen, does: Does) {
     let span = tracing::info_span!("home.press", does = ?does, ms = tracing::field::Empty).entered();
     let started = std::time::Instant::now();
     let now = (screen.platform.now_ms)();
-    let done = match &does {
-        Does::NewProject => new_project(&mut hub.borrow_mut(), &places, now).map(|_| ()),
-        Does::Open(path) => open_project(&mut hub.borrow_mut(), &places, Path::new(path), now),
-        Does::PlaySetlist { setlist, from } => play_setlist(&mut hub.borrow_mut(), setlist.clone(), *from, now),
-        Does::Show(_) | Does::Nothing => return,
+    let (done, on) = match &does {
+        Does::NewProject => (new_project(&mut hub.borrow_mut(), &places, now).map(|_| ()), PROJECT),
+        Does::Open(path) => (open_project(&mut hub.borrow_mut(), &places, Path::new(path), now), PROJECT),
+        Does::PlaySetlist { setlist, from, on } => (play_setlist(&mut hub.borrow_mut(), setlist.clone(), *from, now), screenset_of(*on)),
+        Does::Project => (Ok(()), PROJECT),
+        Does::Go(_) | Does::Nothing => return,
     };
     match done {
-        Ok(()) => screen.run_action(
-            workspace::WorkspaceAction::RecallScreenset {
-                screenset: workspace::ScreensetRef::Name(PROJECT.into()),
-            }
-            .into(),
-        ),
+        Ok(()) => recall(screen, on),
         Err(why) => {
             let mut refused = screen.refused;
             refused.set(Some(why));
@@ -216,40 +517,139 @@ fn act(screen: &Screen, does: Does) {
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
 }
 
-/// The Home screenset's panel: [`home_view::HomePage`], read from the disk
-/// and the engine as it's shown, each press done here.
+/// The project open in the window, by its folder's name.
+fn project_name(screen: &Screen) -> Option<String> {
+    let hub = screen.platform.hub.as_ref()?;
+    let folder = hub.borrow().session_folder()?;
+    folder.file_name().map(|name| name.to_string_lossy().into_owned())
+}
+
+/// The Home screenset's panel: [`home_view::HomePage`], read from the
+/// files as each page is opened, each press done here.
 #[component]
 pub fn HomePanel() -> Element {
     let screen: Screen = use_context();
+    let (w, _) = crate::screen::use_body();
+    let width = f64::from(w)
+        - if screen.platform.home.is_some() {
+            0.0
+        } else {
+            home_view::RAIL_WIDTH
+        };
     let read = {
         let screen = screen.clone();
         move || match (&screen.platform.home, &screen.platform.hub) {
-            (Some(places), Some(hub)) => home(places, hub.borrow().engine()),
+            (Some(places), Some(hub)) => home(places, hub.borrow().engine(), project_name(&screen)),
             _ => Home::default(),
         }
     };
     let mut listed = use_signal(read.clone());
-    let mut showing = use_signal(Showing::default);
+    let mut at = use_signal(Where::default);
     let mut order = use_signal(|| None::<RunningOrder>);
-    let on_does = move |does: Does| match does {
-        Does::Show(page) => {
-            let read_order = match (&page, &screen.platform.hub) {
-                (Showing::Setlist(id), Some(hub)) => running_order(hub.borrow().engine(), id),
-                _ => None,
-            };
-            order.set(read_order);
-            listed.set(read());
-            showing.set(page);
+    let mut session = use_signal(|| None::<SessionFacts>);
+    let mut song = use_signal(|| None::<SongSheet>);
+    let mut chart = use_signal(|| None::<SongRead>);
+    let width = use_memo(move || width);
+    let on_does = {
+        let screen = screen.clone();
+        move |does: Does| match does {
+            Does::Go(next) => {
+                let was = at.peek().clone();
+                let setlist = match next.stack.iter().rev().find_map(|opened| match opened {
+                    Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
+                    Opened::Session(_) => None,
+                }) {
+                    Some(id) => id,
+                    None => {
+                        order.set(None);
+                        SetlistId(String::new())
+                    }
+                };
+                if !setlist.0.is_empty() && order.peek().as_ref().map(|order| &order.id) != Some(&setlist) {
+                    order.set(
+                        screen
+                            .platform
+                            .hub
+                            .as_ref()
+                            .and_then(|hub| running_order(hub.borrow().engine(), &setlist)),
+                    );
+                }
+                if let Some(Opened::Session(path)) = next.top()
+                    && was.top() != next.top()
+                {
+                    session.set(Some(session_facts(Path::new(path))));
+                }
+                // Chart and Lyrics: the song read from its file when it changes.
+                if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics))
+                    && (song.peek().is_none() || was.song != next.song || was.top() != next.top())
+                {
+                    let read = order.peek().as_ref().and_then(|order| read_song(order, next.song));
+                    song.set(read.as_ref().map(|read| read.sheet.clone()));
+                    chart.set(read);
+                }
+                if next.top().is_none() {
+                    listed.set(read());
+                }
+                at.set(next);
+            }
+            does => act(&screen, does),
         }
-        does => act(&screen, does),
     };
+    let page = sheet_page(at.read().tab(), chart.read().as_ref(), home_view::page_width(width()));
     rsx! {
-        home_view::HomePage { home: listed, showing, order, on_does }
+        home_view::HomePage { home: listed, at, order, session, song, width, page, on_does }
     }
 }
 
-/// The places rail down the window's left, in a window with Home: Home,
-/// and the project open (back into it on the screenset it opens on).
+/// The page under a song's head: its engraved chart, or its lyrics, from
+/// its `.session`; or why there's none.
+fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element {
+    let Some(read) = read else { return rsx! {} };
+    let width = width as f32;
+    let words = |why: &str| {
+        rsx! {
+            div { "data-home-sheet-none": "", style: "width:{width}px; height:420px; display:flex; align-items:center; justify-content:center; text-align:center; background:#0d0e11; border-radius:8px; color:#9aa0aa; font:14px system-ui, sans-serif; padding:24px; box-sizing:border-box;", "{why}" }
+        }
+    };
+    match tab {
+        Some(Tab::Chart) => match &read.none {
+            Some(why) => words(why),
+            None => rsx! {
+                div { "data-home-chart": "", style: "width:{width}px; display:flex;",
+                    notation_view::EngravedPage {
+                        song: read.sheet.title.clone(),
+                        text: read.text.clone(),
+                        page: read.page.clone(),
+                        execute: Callback::new(|_: chart::ChartAction| Err("Home shows the chart; open the song to change it".to_owned())),
+                        width: Some(width),
+                        reading: true,
+                    }
+                }
+            },
+        },
+        Some(Tab::Lyrics) => {
+            let lyrics = crate::screen::lyrics_of(&read.page);
+            match &read.none {
+                Some(why) if read.page.sections.is_empty() => words(why),
+                _ => rsx! {
+                    div { "data-home-lyrics": "", style: "position:relative; width:{width}px; height:520px; border-radius:8px; overflow:hidden;",
+                        lyrics_view::view::LyricsView {
+                            words: lyrics,
+                            at: -1.0,
+                            start_size: Some((f64::from(width), 520.0)),
+                            empty: format!("No lyrics in {}'s chart.", read.sheet.title),
+                        }
+                    }
+                },
+            }
+        }
+        _ => rsx! {},
+    }
+}
+
+/// The places rail down a project's window's left, in a window with Home:
+/// Home, and the project open (back into it on the screenset it opens on).
+/// At Home it gives way to Home's own sidebar.
 #[component]
 pub fn PlaceRailHere() -> Element {
     let screen: Screen = use_context();
@@ -265,19 +665,20 @@ pub fn PlaceRailHere() -> Element {
             // shown on its screenset.
             let _ = screen.project.read();
             let _ = screen.screenset_read();
-            let hub = screen.platform.hub.as_ref()?;
-            let folder = hub.borrow().session_folder()?;
-            folder.file_name().map(|name| name.to_string_lossy().into_owned())
+            project_name(&screen)
         }
     });
+    if at_home() {
+        return rsx! {};
+    }
     let home_screen = screen.clone();
     let project_screen = screen.clone();
     rsx! {
         home_view::PlaceRail {
             at_home,
             project,
-            on_home: move |()| home_screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(HOME.into()) }.into()),
-            on_project: move |()| project_screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(PROJECT.into()) }.into()),
+            on_home: move |()| recall(&home_screen, HOME),
+            on_project: move |()| recall(&project_screen, PROJECT),
         }
     }
 }
