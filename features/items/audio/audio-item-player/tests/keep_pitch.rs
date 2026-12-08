@@ -137,15 +137,18 @@ fn a_persons_varispeed_moves_pitch_with_speed_as_before() {
     assert!((pitch - wanted).abs() < 0.5, "{pitch:.3} cents, not {wanted:.3}");
 }
 
-/// The cost, 100 tracks of one stem each for 10 s: rate 1 as it is, a
-/// correction with pitch kept, and the same rate as a varispeed (sinc).
-/// `cargo test -p audio-item-player --test keep_pitch -- --ignored --nocapture`
+/// The cost, `TRACKS` tracks (default 100) of one stem each for 10 s:
+/// rate 1 as it is, a correction with pitch kept, and the same rate as a
+/// varispeed (sinc). The recital's biggest song plays 36 tracks of audio;
+/// the whole setlist, 288.
+/// `TRACKS=36 cargo test -p audio-item-player --test keep_pitch -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement, not a check"]
 fn cost_of_keeping_pitch_on_100_stems() {
     let media = tone(12);
+    let tracks: usize = std::env::var("TRACKS").ok().and_then(|n| n.parse().ok()).unwrap_or(100);
     for (name, rate, keep) in [("rate 1", 1.0, true), ("kept 1.001", 1.001, true), ("varispeed 1.001", 1.001, false)] {
-        let mut players: Vec<_> = (0..100)
+        let mut players: Vec<_> = (0..tracks)
             .map(|_| {
                 let (controller, processor) = AudioItemPlayer::pair();
                 let flag = KeepPitch::default();
@@ -172,6 +175,6 @@ fn cost_of_keeping_pitch_on_100_stems() {
             block = block.next();
         }
         let spent = started.elapsed().as_secs_f64();
-        println!("{name}: {:.1} ms for 10 s of 100 stems ({:.2} % of one core)", spent * 1e3, spent / 10.0 * 100.0);
+        println!("{tracks} tracks, {name}: {:.1} ms for 10 s ({:.2} % of one core)", spent * 1e3, spent / 10.0 * 100.0);
     }
 }
