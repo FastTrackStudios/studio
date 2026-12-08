@@ -149,7 +149,7 @@ impl Engine {
         let history = folder.join(session_history::HISTORY);
         let read = if history.exists() { history } else { folder.join(format!("{}.{}", folder.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()), session_history::EXTENSION)) };
         let bytes = std::fs::metadata(&read).map_or(0, |found| found.len());
-        self.loading.item_once(loading::Stage::Reading, &crate::load_feed::file_name(&media::MediaId(read.display().to_string())), bytes);
+        self.loading.reading(&crate::load_feed::file_name(&media::MediaId(read.display().to_string())), bytes);
     }
 
     /// Make a new, empty session in `folder` and open it. Refused if the

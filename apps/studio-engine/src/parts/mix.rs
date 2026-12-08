@@ -682,11 +682,19 @@ impl Mix {
         let hold = self.lighting.hold();
         let mut checked = std::mem::take(&mut self.checked);
         let swapped = std::mem::take(&mut self.swapped);
-        for ((id, kind), player) in &self.players {
-            if swapped.contains(&(*id, *kind)) {
-                continue;
-            }
-            let sounding = followed(project, *id, kind, &plays, &self.kinds, &mut checked);
+        let following: Vec<_> = self
+            .players
+            .iter()
+            .filter(|((id, kind), _)| !swapped.contains(&(*id, *kind)))
+            .map(|((id, kind), player)| (player, followed(project, *id, kind, &plays, &self.kinds, &mut checked)))
+            .collect();
+        if self.loading.loading() {
+            // What the audio players are about to open: the load's media.
+            let sounding = following.iter().flat_map(|(_, items)| items).filter(|item| item.kind == audio_item::KIND);
+            let sources: Vec<_> = sounding.filter_map(|item| audio_item::AudioItem::from_data(&item.data)).map(|audio| audio.source).collect();
+            self.loading.plan_media(&sources);
+        }
+        for (player, sounding) in &following {
             let items: Vec<&item::Item> = sounding.iter().collect();
             player.follow(&items, &song);
         }

@@ -13,11 +13,20 @@ use studio_engine::{Config, Engine, Output};
 use track::{Track, TrackAction, TrackId};
 
 fn engine() -> Engine {
-    studio_engine::start(Config { output: Output::Offline, ..Config::default() }).expect("the offline output always opens")
+    studio_engine::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .expect("the offline output always opens")
 }
 
 fn tone(path: &std::path::Path, frames: u32) {
-    let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
     let mut writer = hound::WavWriter::create(path, spec).unwrap();
     for n in 0..frames {
         writer.write_sample(((n as f32 * 0.05).sin() * 8_000.0) as i16).unwrap();
@@ -40,13 +49,32 @@ fn saved_song(folder: &std::path::Path) {
     let making = engine();
     making.new_session(folder).unwrap();
     let mut actions: Vec<ProjectAction> = vec![
-        TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocals") }.into(),
-        TrackAction::AddTrack { track: Track::new(TrackId(2), "Bass") }.into(),
-        ItemAction::AddItem { item: AudioItem::new("Media/Tone.wav").item(ItemId(1), TrackId(1), 0.0, 1.0) }.into(),
-        ItemAction::AddItem { item: AudioItem::new("Media/Gone.wav").item(ItemId(2), TrackId(2), 0.0, 1.0) }.into(),
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Vocals"),
+        }
+        .into(),
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(2), "Bass"),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: AudioItem::new("Media/Tone.wav").item(ItemId(1), TrackId(1), 0.0, 1.0),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: AudioItem::new("Media/Gone.wav").item(ItemId(2), TrackId(2), 0.0, 1.0),
+        }
+        .into(),
     ];
     for block in [effect(10, "fts:reverb"), effect(11, "clap:com.example.not-here")] {
-        actions.push(ProjectAction::Effects(EffectsAction { owner: Owner::Track(TrackId(1)), action: ChainAction::AddBlock { layer: MAIN.into(), block, at: None } }));
+        actions.push(ProjectAction::Effects(EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::AddBlock {
+                layer: MAIN.into(),
+                block,
+                at: None,
+            },
+        }));
     }
     making.project.execute_all(actions).unwrap();
     making.save().unwrap();
@@ -66,22 +94,42 @@ fn opening_a_session_reports_each_file_and_effect_and_its_problems_to_the_end() 
     assert_eq!(progress.name, "My Song");
     assert!(progress.finished(), "the engine finished a load it began");
     assert_eq!(progress.fraction(), 1.0);
+    assert_eq!(
+        progress.stage(Stage::Instruments).state,
+        StageState::Skipped,
+        "no instruments in it"
+    );
     for stage in Stage::ALL.into_iter().filter(|stage| *stage != Stage::Windows) {
-        assert_eq!(progress.stage(stage).state, StageState::Done, "{stage:?}");
+        assert!(progress.stage(stage).state.over(), "{stage:?}");
     }
-    assert_eq!(progress.stage(Stage::Windows).state, StageState::Waiting, "the windows are an app's");
+    assert_eq!(
+        progress.stage(Stage::Windows).state,
+        StageState::Waiting,
+        "the windows are an app's"
+    );
     let reading = progress.stage(Stage::Reading);
     assert!(reading.done == 1 && reading.bytes > 0, "the history read: {reading:?}");
     let media = progress.stage(Stage::Media);
     assert_eq!((media.done, media.total), (2, 2), "each file once: {media:?}");
-    assert_eq!(media.bytes, std::fs::metadata(folder.join("Media/Tone.wav")).unwrap().len(), "the file there, by its size");
+    assert_eq!(
+        media.bytes,
+        std::fs::metadata(folder.join("Media/Tone.wav")).unwrap().len(),
+        "the file there, by its size"
+    );
     let effects = progress.stage(Stage::Effects);
     assert_eq!((effects.done, effects.total), (2, 2), "{effects:?}");
 
-    let problems: Vec<(Stage, &str, ProblemKind)> = progress.problems.iter().map(|(stage, problem)| (*stage, problem.item.as_str(), problem.kind)).collect();
+    let problems: Vec<(Stage, &str, ProblemKind)> = progress
+        .problems
+        .iter()
+        .map(|(stage, problem)| (*stage, problem.item.as_str(), problem.kind))
+        .collect();
     assert_eq!(
         problems,
-        [(Stage::Effects, "clap:com.example.not-here on Vocals", ProblemKind::Unavailable), (Stage::Media, "Gone.wav", ProblemKind::Missing)],
+        [
+            (Stage::Effects, "clap:com.example.not-here on Vocals", ProblemKind::Unavailable),
+            (Stage::Media, "Gone.wav", ProblemKind::Missing)
+        ],
         "found and kept as they happened (a track's effects are made before its player loads); the load went on"
     );
 }

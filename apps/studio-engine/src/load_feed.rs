@@ -40,6 +40,8 @@ struct Loaded {
     /// What was reported once in this load: a file followed again isn't
     /// counted again.
     seen: HashSet<(Stage, String)>,
+    /// The session file being read, and its size: counted once it's read.
+    reading: Option<(String, u64)>,
 }
 
 impl Default for Feed {
@@ -71,6 +73,7 @@ impl Feed {
         let mut loaded = self.loaded();
         loaded.progress = Some(Progress::began(name, opening, now));
         loaded.seen.clear();
+        loaded.reading = None;
         drop(loaded);
         self.shared.version.fetch_add(1, Ordering::Release);
         tracing::info!(load.name = name, ?opening, "load.began");
@@ -96,7 +99,9 @@ impl Feed {
     pub fn report(&self, report: Report) {
         let now = self.now_ms();
         let mut loaded = self.loaded();
-        let Some(progress) = loaded.progress.as_ref().filter(|progress| !progress.finished()) else { return };
+        let Some(progress) = loaded.progress.as_ref().filter(|progress| !progress.finished()) else {
+            return;
+        };
         match progress.apply(&report, now) {
             Ok(next) => {
                 if next.finished() {
@@ -128,7 +133,11 @@ impl Feed {
         if !self.loading() || !self.loaded().seen.insert((stage, name.to_owned())) {
             return;
         }
-        self.report(Report::Item { stage, name: name.to_owned(), bytes });
+        self.report(Report::Item {
+            stage,
+            name: name.to_owned(),
+            bytes,
+        });
     }
 
     /// `item` in `stage` didn't load, `kind` of problem: reported once.
@@ -136,7 +145,14 @@ impl Feed {
         if !self.loading() || !self.loaded().seen.insert((stage, format!("problem:{item}"))) {
             return;
         }
-        self.report(Report::Problem { stage, problem: Problem { item: item.to_owned(), kind, why } });
+        self.report(Report::Problem {
+            stage,
+            problem: Problem {
+                item: item.to_owned(),
+                kind,
+                why,
+            },
+        });
     }
 
     /// The load is over.
@@ -154,73 +170,133 @@ impl Feed {
         self.shared.version.load(Ordering::Acquire)
     }
 
-    /// Whether `stage` of the load going on hasn't been reached yet.
-    fn waiting(&self, stage: Stage) -> bool {
+    /// Whether `stage` of the load going on is `state`.
+    fn is(&self, stage: Stage, state: loading::StageState) -> bool {
         self.loaded()
             .progress
             .as_ref()
-            .is_some_and(|progress| !progress.finished() && progress.stage(stage).state == loading::StageState::Waiting)
+            .is_some_and(|progress| !progress.finished() && progress.stage(stage).state == state)
+    }
+
+    /// Whether `stage` of the load going on hasn't been reached yet.
+    fn waiting(&self, stage: Stage) -> bool {
+        self.is(stage, loading::StageState::Waiting)
+    }
+
+    /// The session's `name` file, `bytes` long, is being read: named on the
+    /// splash while it is, counted once it's read ([`Feed::plan`]).
+    pub(crate) fn reading(&self, name: &str, bytes: u64) {
+        if !self.waiting(Stage::Reading) {
+            return;
+        }
+        self.report(Report::Stage {
+            stage: Stage::Reading,
+            total: 1,
+        });
+        self.report(Report::Working {
+            stage: Stage::Reading,
+            name: name.to_owned(),
+        });
+        self.loaded().reading = Some((name.to_owned(), bytes));
     }
 
     /// The project is read and worked out: say so, and how much of each
-    /// later stage `project` has, once in a load. Effects and instruments
-    /// are counted by the mix as it makes them ([`Feed::plan_effects`]).
+    /// later stage `project` has, once in a load. Media, effects and
+    /// instruments are counted by the mix as it gets to them
+    /// ([`Feed::plan_media`], [`Feed::plan_effects`]).
     pub(crate) fn plan(&self, project: &ProjectState) {
-        if !self.waiting(Stage::Media) {
+        if !self.waiting(Stage::Lighting) {
             return;
+        }
+        let read = self.loaded().reading.take();
+        if let Some((name, bytes)) = read {
+            self.item_once(Stage::Reading, &name, bytes);
         }
         self.report(Report::StageDone { stage: Stage::Reading });
         self.report(Report::StageDone { stage: Stage::Building });
-        let (media, lit) = counts(project);
-        self.report(Report::Stage { stage: Stage::Media, total: media });
-        self.report(Report::Stage { stage: Stage::Lighting, total: lit });
+        self.report(Report::Stage {
+            stage: Stage::Lighting,
+            total: lit_tracks(project),
+        });
         // The engine reads no charts when a song opens: the chart view does.
-        self.report(Report::Stage { stage: Stage::Charts, total: 0 });
+        self.report(Report::Stage {
+            stage: Stage::Charts,
+            total: 0,
+        });
     }
 
     /// The mix is about to make `effects` effects and `instruments`
     /// instruments: their stages' totals, the first time in a load once the
     /// project is read (the mix follows the song it's leaving first).
     pub(crate) fn plan_effects(&self, effects: u64, instruments: u64) {
-        if self.waiting(Stage::Media) {
+        if !self.is(Stage::Reading, loading::StageState::Done) {
             return;
         }
         if self.waiting(Stage::Effects) {
-            self.report(Report::Stage { stage: Stage::Effects, total: effects });
+            self.report(Report::Stage {
+                stage: Stage::Effects,
+                total: effects,
+            });
         }
         if self.waiting(Stage::Instruments) {
-            self.report(Report::Stage { stage: Stage::Instruments, total: instruments });
+            self.report(Report::Stage {
+                stage: Stage::Instruments,
+                total: instruments,
+            });
         }
+    }
+
+    /// The audio players are about to open `files` (each named once, as
+    /// they're reported: [`file_name`]): the media stage's total, the first
+    /// time in a load once the project is read.
+    pub(crate) fn plan_media<'a>(&self, files: impl IntoIterator<Item = &'a MediaId>) {
+        if !self.is(Stage::Reading, loading::StageState::Done) || !self.waiting(Stage::Media) {
+            return;
+        }
+        let names: HashSet<String> = files.into_iter().map(file_name).collect();
+        self.report(Report::Stage {
+            stage: Stage::Media,
+            total: names.len() as u64,
+        });
     }
 
     /// The engine's part of the load is over: every stage it reports done
     /// (what the app still does, its windows, is the app's to report).
     pub(crate) fn engine_done(&self) {
-        for stage in [Stage::Reading, Stage::Building, Stage::Media, Stage::Effects, Stage::Instruments, Stage::Lighting, Stage::Charts] {
+        for stage in [
+            Stage::Reading,
+            Stage::Building,
+            Stage::Media,
+            Stage::Effects,
+            Stage::Instruments,
+            Stage::Lighting,
+            Stage::Charts,
+        ] {
+            if self.is(stage, loading::StageState::Skipped) {
+                continue;
+            }
             self.report(Report::StageDone { stage });
         }
     }
 }
 
-/// The distinct audio files `project`'s items play, and the tracks with lighting on them.
-fn counts(project: &ProjectState) -> (u64, u64) {
-    let mut sources = HashSet::new();
-    let mut lit = HashSet::new();
-    for item in project.items.all() {
-        if item.kind == audio_item::KIND {
-            if let Some(audio) = audio_item::AudioItem::from_data(&item.data) {
-                sources.insert(audio.source);
-            }
-        } else if item.kind == lighting_item::KIND {
-            lit.insert(item.track);
-        }
-    }
-    (sources.len() as u64, lit.len() as u64)
+/// The tracks with lighting on them in `project`.
+fn lit_tracks(project: &ProjectState) -> u64 {
+    project
+        .items
+        .all()
+        .iter()
+        .filter(|item| item.kind == lighting_item::KIND)
+        .map(|item| item.track)
+        .collect::<HashSet<_>>()
+        .len() as u64
 }
 
 /// What a person calls a media file: its name, without its folders.
 pub(crate) fn file_name(id: &MediaId) -> String {
-    Path::new(&id.0).file_name().map_or_else(|| id.0.clone(), |name| name.to_string_lossy().into_owned())
+    Path::new(&id.0)
+        .file_name()
+        .map_or_else(|| id.0.clone(), |name| name.to_string_lossy().into_owned())
 }
 
 /// A media store that reports each file it loads into the feed: its name
@@ -231,22 +307,27 @@ pub(crate) struct Reporting {
     pub(crate) folder: Mutex<PathBuf>,
 }
 
+impl Reporting {
+    /// `id` is ready to play: counted once, by name, with its size on disk.
+    fn reached(&self, id: &MediaId) {
+        let path = self.folder.lock().unwrap_or_else(PoisonError::into_inner).join(&id.0);
+        let bytes = std::fs::metadata(path).map_or(0, |found| found.len());
+        self.feed.item_once(Stage::Media, &file_name(id), bytes);
+    }
+}
+
 impl MediaStore for Reporting {
     fn load(&self, id: MediaId) -> Result<MediaInfo, MediaError> {
         let loaded = self.inner.load(id.clone());
         if self.feed.loading() {
-            let name = file_name(&id);
             match &loaded {
-                Ok(_) => {
-                    let path = self.folder.lock().unwrap_or_else(PoisonError::into_inner).join(&id.0);
-                    let bytes = std::fs::metadata(path).map_or(0, |found| found.len());
-                    self.feed.item_once(Stage::Media, &name, bytes);
-                }
+                Ok(_) => self.reached(&id),
                 Err(why) => {
                     let kind = match why {
                         MediaError::NotFound { .. } => ProblemKind::Missing,
                         MediaError::Unreadable { .. } => ProblemKind::Unreadable,
                     };
+                    let name = file_name(&id);
                     self.feed.problem_once(Stage::Media, &name, kind, why.to_string());
                     // Counted as reached, so the bar still gets there.
                     self.feed.item_once(Stage::Media, &name, 0);
@@ -266,7 +347,13 @@ impl MediaStore for Reporting {
     }
 
     fn stream(&self, id: MediaId, from: u64, way: media::Way) -> Option<Arc<media::Window>> {
-        self.inner.stream(id, from, way)
+        // A long file streams instead of loading: opened is reached (one
+        // that won't open is loaded next, and reports why there).
+        let window = self.inner.stream(id.clone(), from, way);
+        if window.is_some() && self.feed.loading() {
+            self.reached(&id);
+        }
+        window
     }
 
     fn underruns(&self) -> u64 {
@@ -290,7 +377,10 @@ mod tests {
     fn a_load_counts_each_file_once_and_keeps_its_problems_going_on() {
         let feed = Feed::default();
         feed.begin("Song", Opening::Session);
-        feed.report(Report::Stage { stage: Stage::Media, total: 2 });
+        feed.report(Report::Stage {
+            stage: Stage::Media,
+            total: 2,
+        });
         feed.item_once(Stage::Media, "Kick.wav", 10);
         feed.item_once(Stage::Media, "Kick.wav", 10);
         feed.problem_once(Stage::Media, "Gone.wav", ProblemKind::Missing, "no file".into());
