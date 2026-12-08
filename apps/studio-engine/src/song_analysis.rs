@@ -246,3 +246,134 @@ pub(crate) fn analyse_folder(folder: &Path) -> Result<&'static str, String> {
         .map_err(|why| format!("{}: {why}", kept.display()))?;
     Ok("analysed")
 }
+
+/// A song's analysis as read from beside it: read again only when its
+/// file changes (or the song does).
+#[derive(Debug, Default)]
+pub(crate) struct KeptAnalysis {
+    file: std::path::PathBuf,
+    stamp: Option<std::time::SystemTime>,
+    analysed: Option<std::sync::Arc<render_engine::analyze::Analysed>>,
+}
+
+/// The analysis kept beside the song in `folder`, if it is of the song as
+/// it is (`content_key`), read when the file is new or changed since `was`.
+pub(crate) fn kept_analysis(
+    folder: &Path,
+    state: &ProjectState,
+    was: &mut KeptAnalysis,
+) -> Option<std::sync::Arc<render_engine::analyze::Analysed>> {
+    let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let file = render_engine::analyze::file_of(&folder.display().to_string(), &name);
+    let stamp = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    if was.file != file || was.stamp != stamp {
+        let analysed = stamp.and_then(|_| render_engine::analyze::load(&file, content_key(state)));
+        *was = KeptAnalysis {
+            file,
+            stamp,
+            analysed: analysed.map(std::sync::Arc::new),
+        };
+    }
+    was.analysed.clone()
+}
+
+/// A track's brightness, Hz, below which it counts as low, and above which high.
+const LOW_HZ: f64 = 300.0;
+const HIGH_HZ: f64 = 3_000.0;
+/// The quietest a level counts from, dBFS: 0 there.
+const FLOOR_DB: f64 = -60.0;
+
+/// The kit piece a track named `name` plays (`Kick In`: `kick`), if its
+/// name starts with or holds one; else its name in lower case.
+fn piece_of(name: &str) -> String {
+    let lower = name.to_lowercase();
+    lower
+        .split(|c: char| !c.is_alphanumeric() && c != '-')
+        .find_map(|word| drum_hits::pitch_of(word).and_then(drum_hits::drum_of))
+        .map_or(lower.clone(), str::to_string)
+}
+
+/// `power` (one a half beat) as levels from 0 to 1: from [`FLOOR_DB`] to
+/// its own loudest.
+fn levels_of(power: &[f64]) -> Vec<f32> {
+    let db = |p: f64| if p > 1e-12 { 10.0 * p.log10() } else { FLOOR_DB };
+    let top = power.iter().copied().map(db).fold(FLOOR_DB, f64::max);
+    let span = (top - FLOOR_DB).max(1.0);
+    power.iter().map(|p| ((db(*p) - FLOOR_DB) / span).clamp(0.0, 1.0) as f32).collect()
+}
+
+/// What the song's per-frame effects hear (`ctx.hits`, `ctx.section`,
+/// `ctx.audio`), worked out once when it's loaded: the hits its session
+/// holds per kit piece (hit items, and drum markers an older import left),
+/// then, for a piece it holds none of, each track's hits from `analysed`
+/// (its kept analysis); its sections (regions); and its levels by half
+/// beat from `analysed`.
+pub(crate) fn music(state: &ProjectState, analysed: Option<&render_engine::analyze::Analysed>) -> show_cook::per_frame::Music {
+    use show_cook::per_frame::{Levels, Music, Piece, SongSection};
+    let hits = drum_hits::hits_with(&state.marks, state.items.all(), &state.tempo);
+    let mut pieces: BTreeMap<String, Vec<(f64, f32)>> = BTreeMap::new();
+    for onset in hits.sections.iter().flat_map(|section| section.onsets.iter()).chain(&hits.outside) {
+        pieces.entry(onset.kind.clone()).or_default().push((onset.beats, onset.strength));
+    }
+    let held: Vec<String> = pieces.keys().cloned().collect();
+    let tracks = analysed.map(|a| a.tracks.as_slice()).unwrap_or_default();
+    for track in tracks {
+        let piece = piece_of(&track.name);
+        if !held.contains(&piece) {
+            pieces.entry(piece).or_default().extend(track.hits.iter().copied());
+        }
+    }
+    let pieces = pieces
+        .into_iter()
+        .map(|(name, mut hits)| {
+            hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+            // Two tracks of one piece (a kick in and out): one hit.
+            hits.dedup_by(|later, kept| {
+                let same = later.0 - kept.0 < 0.05;
+                if same {
+                    kept.1 = kept.1.max(later.1);
+                }
+                same
+            });
+            Piece { name, hits }
+        })
+        .collect();
+    let beat = |seconds: f64| state.tempo.beats_at(time::Seconds(seconds)).0;
+    let sections = state
+        .marks
+        .regions()
+        .iter()
+        .map(|region| SongSection {
+            name: region.name.clone(),
+            from: beat(region.start),
+            to: beat(region.end),
+        })
+        .collect();
+    let halves = tracks.iter().map(|t| t.power.len()).max().unwrap_or(0);
+    let (mut all, mut low, mut mid, mut high) = (vec![0.0; halves], vec![0.0; halves], vec![0.0; halves], vec![0.0; halves]);
+    for track in tracks {
+        for (k, power) in track.power.iter().enumerate() {
+            all[k] += power;
+            let bright = track.bright.get(k).copied().unwrap_or(0.0);
+            let band = if bright < LOW_HZ {
+                &mut low
+            } else if bright < HIGH_HZ {
+                &mut mid
+            } else {
+                &mut high
+            };
+            band[k] += power;
+        }
+    }
+    Music {
+        pieces,
+        sections,
+        levels: Levels {
+            level: levels_of(&all),
+            low: levels_of(&low),
+            mid: levels_of(&mid),
+            high: levels_of(&high),
+            tracks: tracks.iter().map(|t| (t.name.clone(), levels_of(&t.power))).collect(),
+        },
+    }
+}

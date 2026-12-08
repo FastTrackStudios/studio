@@ -161,3 +161,21 @@ fn the_engine_plays_two_seconds_to_the_null_device_with_no_dropout() {
     assert!(played >= 1.9, "the playhead kept time with the device: {played} s");
     run(&engine, "transport.stop", json!({})).unwrap();
 }
+
+/// `choose_output` is taken up while the engine runs (a sound card opened
+/// again, `SoundCard::reopen`) and kept for the next engine. A buffer is
+/// kept; a rate other than the engine's, which only a restart can take, is
+/// refused, saying why, and nothing is kept.
+#[test]
+fn an_output_choice_is_kept_and_a_rate_the_engine_cannot_take_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = engine(dir.path());
+    let answered = run(&first, "audio_output.choose_output", json!({"buffer_size": 512})).unwrap().unwrap();
+    assert_eq!(answered["buffer_size"], 512);
+    let refused = run(&first, "audio_output.choose_output", json!({"sample_rate": 44_100})).unwrap_err();
+    assert!(refused.to_string().contains("48000 Hz"), "{refused}");
+    assert_eq!(first.device_settings().output.sample_rate, 0, "a refused choice isn't kept");
+    drop(first);
+    let next = engine(dir.path());
+    assert_eq!(next.device_settings().output.buffer_size, 512, "the next engine opens what was chosen");
+}

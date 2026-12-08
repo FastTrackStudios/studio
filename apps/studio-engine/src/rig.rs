@@ -528,6 +528,7 @@ pub fn on_interface(config: crate::Config, rig: &signal_performance::setup::RigS
         input: String::new(),
         input_from: rig.input_channel,
         output_at: rig.output_channels.0,
+        buffer: 0,
     }));
     crate::Config {
         block_frames: if rig.buffer == 0 { 128 } else { rig.buffer },

@@ -893,3 +893,31 @@ track was soloed. A copy now drops the items and effects of every track
 the mixer's solo rule silences (`mixdown.rs: silent_items`), so it reads
 and hosts only what's heard. In a real session the silent tracks'
 plug-ins, made and loaded per copy, were the rest.
+
+## The graph's workers: hot between depths (2026-12-07, `rw/voyager-audio`)
+
+voyager (a Mac at rehearsal) stuttered at 256 frames with a mean block of
+3.16 ms against 5.33 ms, most of the audio thread's busy time spinning in
+`graph_engine::pool::Pool::run`. Every depth of every block woke every
+worker from park (an `unpark` call each, on the audio thread) and the
+workers parked again straight after; a worker's wake-up latency (tens of
+microseconds on macOS) is longer than most depths, so the audio thread spun
+for a step a late worker had claimed. Now a worker stays hot for 50 µs
+after a job (the gap to the block's next depth) and the audio thread wakes
+only parked workers, only as many as the job needs beyond the hot ones.
+
+thebattleship (Linux, load average 27 to 64 on 32 cores: noisy), release,
+3 workers, 12 depths of 4 steps of 20 µs a block, 400 blocks a period
+apart (the ideal on 4 threads: 240 µs). Three runs each. Command:
+`cargo test -p graph-engine --release --lib pool_cost -- --ignored --nocapture`.
+
+| | Mean block | Worst block | Waiting for workers, a block |
+|---|---|---|---|
+| Before | 472 to 672 µs | 2.4 to 9.2 ms | 140 to 230 µs |
+| After | 435 to 462 µs | 1.9 to 2.7 ms | 124 to 142 µs |
+| Workers never parked (a bound, not shipped) | 462 to 464 µs | 1.9 to 4.1 ms | 128 to 146 µs |
+
+Keeping the workers hot all through a block does no better here, so on
+Linux what remains is the machine's load and steps queued behind one
+another on a claim, not wake-ups; macOS's wake-ups and `unpark` calls cost
+more, so it gains more there. To measure on the Mac: the same command.

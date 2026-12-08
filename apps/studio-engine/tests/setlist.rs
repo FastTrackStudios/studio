@@ -51,7 +51,12 @@ fn engine() -> Engine {
 /// `Songs/Song <n>/`: a session holding one track and one item, its own
 /// media (a constant `level(n)`), made and saved through the engine.
 fn make_song(engine: &Engine, songs: &Path, n: u32) -> PathBuf {
-    let folder = songs.join(format!("Song {n}"));
+    make_song_named(engine, songs, n, &format!("Song {n}"), &format!("Song {n}"))
+}
+
+/// [`make_song`], in `Songs/<name>/`, its one track called `track`.
+fn make_song_named(engine: &Engine, songs: &Path, n: u32, name: &str, track: &str) -> PathBuf {
+    let folder = songs.join(name);
     engine.new_session(&folder).unwrap();
     let media = format!("Media/song{n}.wav");
     write_wav(&folder.join(&media), level(n), SONG);
@@ -59,7 +64,7 @@ fn make_song(engine: &Engine, songs: &Path, n: u32) -> PathBuf {
     std::fs::write(
         &description,
         format!(
-            r#"{{"tracks": [{{"id": 1, "name": "Song {n}"}}],
+            r#"{{"tracks": [{{"id": 1, "name": "{track}"}}],
                 "items": [{{"id": 1, "track": 1, "kind": "audio", "position": 0, "length": 0.5, "data": {{"source": "{media}"}}}}]}}"#
         ),
     )
@@ -400,4 +405,73 @@ fn a_setlist_switch_moves_a_songs_drum_markers_and_the_live_action_does_the_same
     // The venue: a song holding no copy of one says there's nothing to pair.
     let paired = by_name(&engine, serde_json::json!({"action": "show_import.pair_venue"})).expect("ran").expect("an answer");
     assert!(paired["venue"].is_null(), "{paired}");
+}
+
+/// `Songs/<name>/`: an empty session (no items, so only the click sounds)
+/// at `bpm`, saved.
+fn make_song_at(engine: &Engine, songs: &Path, name: &str, bpm: f64) -> PathBuf {
+    use project::Project as _;
+    let folder = songs.join(name);
+    engine.new_session(&folder).unwrap();
+    engine.project.execute_all(vec![tempo_map::TempoAction::SetSongTempo { bpm }.into()]).unwrap();
+    engine.save().unwrap();
+    folder
+}
+
+/// The frames a click starts on: loud after a stretch of silence.
+fn onsets(left: &[f32]) -> Vec<usize> {
+    let mut quiet = usize::MAX;
+    let mut found = Vec::new();
+    for (n, sample) in left.iter().enumerate() {
+        if sample.abs() > 0.25 && quiet > 2_000 {
+            found.push(n);
+        }
+        quiet = if sample.abs() > 1e-4 { 0 } else { quiet.saturating_add(1) };
+    }
+    found
+}
+
+/// voyager, at rehearsal: a setlist's song at 160 clicked at the transport's
+/// 120 over its own Click track. Opened from a setlist (and switched to), the
+/// song's tempo is the transport's, and the metronome clicks on its beats.
+#[test]
+fn a_setlist_songs_tempo_is_the_transports_and_the_clicks() {
+    use transport::Transport as _;
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let engine = engine();
+    make_song_at(&engine, &folders.songs, "Fast", 160.0);
+    make_song_at(&engine, &folders.songs, "Slow", 96.0);
+    engine.open_setlists(folders.clone());
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("gig".into());
+    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Gig".into(), details: Details::default() }).unwrap();
+    make_song_named(&engine, &folders.songs, 1, "Clicked", "Click");
+    for song in ["fast", "slow", "clicked"] {
+        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(SongId(song.into()), ""), at: None }).unwrap();
+    }
+    assert!(store.problems().is_empty(), "{:?}", store.problems());
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from: None }).unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: true })).unwrap();
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    let mut samples = Vec::new();
+    engine.render_into(u64::from(RATE) * 2, &mut samples).unwrap();
+    let left: Vec<f32> = samples.iter().step_by(2).copied().collect();
+    let found = onsets(&left);
+    let gaps: Vec<usize> = found.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert!(gaps.len() >= 3, "clicks heard: {found:?}");
+    assert!(gaps.iter().all(|gap| gap.abs_diff(18_000) <= 1), "a beat every 18,000 frames at 160: {gaps:?}");
+    assert_eq!(engine.transport.state().bpm, 160.0, "the song's tempo is the transport's");
+
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    engine.render_into(256, &mut Vec::new()).unwrap();
+    assert_eq!(engine.transport.state().bpm, 96.0, "the next song's tempo is the transport's");
+    assert!(engine.transport.sent().metronome, "a song without its own click keeps the metronome");
+
+    // A song with a Click track of its own: one click, its own.
+    performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();
+    assert!(!engine.transport.sent().metronome, "the song's own click silences the metronome");
+    performer.perform(PerformAction::GoToSong { entry: EntryId(1) }).unwrap();
+    assert!(engine.transport.sent().metronome, "and the next song without one has it back");
 }

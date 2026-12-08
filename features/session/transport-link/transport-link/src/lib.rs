@@ -493,6 +493,13 @@ impl Link {
                 next.detached = true;
             }
             LinkAction::Attach => next.detached = false,
+            LinkAction::ConnectAbleton { host, port, listen, seconds } => {
+                wait(*seconds)?;
+                let remote = Remote { host: String::from(host.trim()), port: *port };
+                let osc = self.apply(&LinkAction::FollowClock { source: Source::Osc { port: *listen } })?;
+                return osc.apply(&LinkAction::ControlRemote { remote: Some(remote) });
+            }
+            LinkAction::FindAbleton { seconds, .. } => wait(*seconds)?,
             LinkAction::SetClockOffset { seconds } => {
                 if !seconds.is_finite() {
                     return Err(LinkError::NotATime { seconds: *seconds });
@@ -623,6 +630,77 @@ pub enum LinkAction {
     Detach,
     /// Follow (and control) it again: Studio goes where it is.
     Attach,
+    /// Studio Ableton Live's remote, by Live's address: Live's Studio Link
+    /// is told where Studio is (`/studio/hello`, to `port`), Studio follows
+    /// it over OSC on `listen` and controls it, and the answer comes once
+    /// Live's transport is heard (role remote, locked), within `seconds`
+    /// ([`Connected`]). Refused, nothing changes.
+    ConnectAbleton {
+        /// Live's computer: an address or a name.
+        host: String,
+        /// Where Studio Link takes commands.
+        #[serde(default = "default_command_port")]
+        port: u16,
+        /// Where Studio hears Live's transport.
+        #[serde(default = "default_follow_port")]
+        listen: u16,
+        /// How long to wait for Live's transport.
+        #[serde(default = "default_connect_seconds")]
+        seconds: f64,
+    },
+    /// The Lives on this network with Studio Link: asked by a broadcast to
+    /// `port`, those that answer within `seconds` ([`FoundLive`]). Changes
+    /// nothing.
+    FindAbleton {
+        #[serde(default = "default_command_port")]
+        port: u16,
+        #[serde(default = "default_find_seconds")]
+        seconds: f64,
+    },
+}
+
+/// Where Studio Link (and the Studio Follow device) take commands.
+pub const COMMAND_PORT: u16 = 9001;
+/// Where Studio hears an outside player's transport over OSC.
+pub const FOLLOW_PORT: u16 = 9000;
+/// The longest a connect or a find waits, seconds.
+pub const WAIT_MAX_SECONDS: f64 = 30.0;
+
+fn default_command_port() -> u16 {
+    COMMAND_PORT
+}
+
+fn default_follow_port() -> u16 {
+    FOLLOW_PORT
+}
+
+fn default_connect_seconds() -> f64 {
+    3.0
+}
+
+fn default_find_seconds() -> f64 {
+    1.0
+}
+
+/// A connect done ([`LinkAction::ConnectAbleton`]): Live, where it was told
+/// to send (Studio's own address on the way there), and how soon it was
+/// heard.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Connected {
+    pub live: Remote,
+    pub studio: Remote,
+    pub heard_after_ms: f64,
+}
+
+/// A Live that answered [`LinkAction::FindAbleton`]: its address, its
+/// computer's name, its version, and where it sends now (none until a
+/// Studio said hello).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FoundLive {
+    pub live: Remote,
+    pub name: String,
+    pub version: String,
+    pub sends_to: Option<Remote>,
 }
 
 /// Why a link action was refused.
@@ -653,6 +731,20 @@ pub enum LinkError {
     NothingToSetDetached,
     #[error("the set has no song there")]
     NoSongThere,
+    #[error("{seconds} s isn't a wait (more than 0, at most 30)")]
+    NotAWait { seconds: f64 },
+    #[error("{host} has no address from here: {why}")]
+    NoAddress { host: String, why: String },
+    #[error(
+        "Live at {host}:{port} sent no transport within {seconds} s{hint}. Is Live open with Studio Link picked in a Control \
+         Surface slot, and do both computers' firewalls let UDP {port} (to Live) and {listen} (to Studio) through?"
+    )]
+    NotHeard { host: String, port: u16, listen: u16, seconds: f64, hint: String },
+}
+
+/// A connect's or a find's wait, seconds, if it is one.
+fn wait(seconds: f64) -> Result<(), LinkError> {
+    if seconds > 0.0 && seconds <= WAIT_MAX_SECONDS { Ok(()) } else { Err(LinkError::NotAWait { seconds }) }
 }
 
 /// The JSON Schema of [`LinkAction`], for the command line's and MCP's lists.
@@ -899,5 +991,44 @@ mod tests {
         );
         let midi = vec![Output::MidiClock { port: "out:IAC".into() }, Output::Mtc { port: "out:IAC".into() }];
         assert!(Link::default().apply(&LinkAction::LeadClock { outputs: midi }).is_ok());
+    }
+
+    #[test]
+    fn connecting_to_ableton_follows_it_over_osc_and_controls_it() {
+        let action: LinkAction = serde_json::from_str(r#"{"action": "connect_ableton", "host": " 192.168.1.9 "}"#).unwrap();
+        assert_eq!(action, LinkAction::ConnectAbleton { host: " 192.168.1.9 ".into(), port: 9001, listen: 9000, seconds: 3.0 });
+        let connected = after(&after(&Link::default(), LinkAction::FollowClock { source: mtc() }), action);
+        assert_eq!(connected.mode, Mode::Follow { source: Source::Osc { port: 9000 } });
+        assert_eq!((connected.role(), connected.commands()), (Role::Remote, Some(&ableton())), "the host trimmed");
+        let elsewhere = LinkAction::ConnectAbleton { host: "voyager".into(), port: 9101, listen: 9100, seconds: 0.5 };
+        assert_eq!(after(&connected, elsewhere).commands(), Some(&Remote { host: "voyager".into(), port: 9101 }));
+    }
+
+    #[test]
+    fn a_connect_needs_a_host_ports_and_a_wait() {
+        let connect = |host: &str, port, listen, seconds| Link::default().apply(&LinkAction::ConnectAbleton { host: host.into(), port, listen, seconds });
+        assert_eq!(connect(" ", 9001, 9000, 3.0), Err(LinkError::NoRemote));
+        assert_eq!(connect("voyager", 0, 9000, 3.0), Err(LinkError::NoRemote));
+        assert_eq!(connect("voyager", 9001, 0, 3.0), Err(LinkError::NoPort));
+        for seconds in [0.0, -1.0, 31.0, f64::NAN] {
+            assert!(matches!(connect("voyager", 9001, 9000, seconds), Err(LinkError::NotAWait { .. })), "{seconds}");
+        }
+    }
+
+    #[test]
+    fn finding_lives_changes_nothing() {
+        let remote = after(&after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } }), LinkAction::ControlRemote { remote: Some(ableton()) });
+        let find: LinkAction = serde_json::from_str(r#"{"action": "find_ableton"}"#).unwrap();
+        assert_eq!(find, LinkAction::FindAbleton { port: 9001, seconds: 1.0 });
+        assert_eq!(after(&remote, find), remote);
+        assert!(matches!(remote.apply(&LinkAction::FindAbleton { port: 9001, seconds: 0.0 }), Err(LinkError::NotAWait { .. })));
+    }
+
+    #[test]
+    fn not_heard_says_what_to_check() {
+        let why = LinkError::NotHeard { host: "192.168.1.9".into(), port: 9001, listen: 9000, seconds: 3.0, hint: " (nothing listens there)".into() };
+        let said = why.to_string();
+        assert!(said.starts_with("Live at 192.168.1.9:9001 sent no transport within 3 s (nothing listens there). Is Live open"), "{said}");
+        assert!(said.contains("UDP 9001 (to Live) and 9000 (to Studio)"), "{said}");
     }
 }

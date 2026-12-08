@@ -19,6 +19,17 @@ what it touches. It started empty and shares no history with `main`.
 Nothing here replaces `main` until every item of the gate in the plan's
 `ORCHESTRATION.md` is met.
 
+## Following Ableton Live on another computer
+
+The Ableton computer runs `studio-connect-ableton` once (one download, no Python:
+[FRIEND-SETUP.md](features/session/transport-link/midi-sync/ableton/FRIEND-SETUP.md)), then
+Studio connects to it by address:
+
+```sh
+studio connect-ableton 192.168.1.23   # studio do transport_link.connect_ableton host=192.168.1.23 [port=9001]
+studio find-ableton                   # the Lives with Studio Link on this network
+```
+
 ## Showcase
 
 Everything below is made by scripts, not by hand: `apps/showcase/README.md` says how, and

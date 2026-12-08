@@ -47,6 +47,10 @@ pub struct Stage {
     /// `phaser` files), when the stage was given them: a clip naming one
     /// plays through it rather than a recipe.
     pub per_frame: Option<std::sync::Arc<dyn crate::per_frame::PerFrameEffects>>,
+    /// What the song's per-frame effects hear (its hits, sections and
+    /// levels), worked out when the song was loaded: `ctx.hits`,
+    /// `ctx.section` and `ctx.audio`.
+    pub music: Option<std::sync::Arc<crate::per_frame::Music>>,
 }
 
 /// Why a stage couldn't be read.
@@ -179,6 +183,7 @@ impl Stage {
             scenes: std::collections::BTreeMap::new(),
             positions: std::collections::BTreeMap::new(),
             per_frame: None,
+            music: None,
         })
     }
 
@@ -243,6 +248,7 @@ impl Stage {
             profile,
             positions,
             per_frame: None,
+            music: None,
         }
     }
 

@@ -226,7 +226,7 @@ fn lighting(r: &mut Readings, now: &Now<'_>) {
 fn clock() -> String {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
     let seconds = libc::time_t::try_from(since).unwrap_or_default();
-    let mut tm: libc::tm = libc::tm { tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0, tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: std::ptr::null() };
+    let mut tm: libc::tm = libc::tm { tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0, tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: std::ptr::null_mut::<libc::c_char>() };
     // SAFETY: localtime_r writes only into `tm`, which outlives the call.
     let local = unsafe { !libc::localtime_r(&raw const seconds, &raw mut tm).is_null() };
     if local { format!("{:02}:{:02}", tm.tm_hour, tm.tm_min) } else { format!("{:02}:{:02}", since / 3600 % 24, since / 60 % 60) }

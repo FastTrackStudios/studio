@@ -12,7 +12,7 @@ return {
   params = { size = { default = 0.5, min = 0, max = 1 } },
   frame = function(ctx, fixture, p)
     local phase = ctx.bar_phase + fixture.index / fixture.count
-    return { Dimmer = p.size * (0.5 + 0.5 * math.sin(phase * 2 * math.pi)), ["ColorAdd.Red"] = ctx.hits.kick or 0 }
+    return { Dimmer = p.size * (0.5 + 0.5 * math.sin(phase * 2 * math.pi)), ["ColorAdd.Red"] = ctx.hits.kick and ctx.hits.kick.level or 0 }
   end,
 }
 "#;
@@ -63,7 +63,14 @@ fn a_frame_effect_reads_the_clock_hits_and_params() {
     assert_eq!(library.load("wave", WAVE), Loaded::Ok);
     let can = [Attribute::Dimmer];
     let fixtures = fixtures(&["Wash"], &can);
-    let hits = [("kick", 1.0)];
+    let hits = [Hit {
+        piece: "kick",
+        level: 1.0,
+        since: 0.0,
+        strength: 1.0,
+        next: 1.0,
+        next_strength: 0.5,
+    }];
     let frame = Frame {
         bar_phase: 0.25,
         hits: &hits,
@@ -85,6 +92,86 @@ fn a_frame_effect_reads_the_clock_hits_and_params() {
         }
     );
     assert!((out[1].value - 1.0).abs() < 1e-6);
+}
+
+const HEARS: &str = r#"
+return {
+  family = "intensity",
+  about = "what ctx carries of the song",
+  frame = function(ctx, fixture, p)
+    local s = ctx.section
+    local snare = ctx.hits.snare
+    return {
+      Dimmer = s and s.name == "Chorus 2" and s.index or 0,
+      Pan = s and s.phase or -1,
+      Tilt = snare and snare.next or -1,
+      Zoom = ctx.audio.tracks.Bass or -1,
+      Iris = ctx.hits.kick and 1 or 0,
+    }
+  end,
+}
+"#;
+
+/// `ctx.section` is a table (name, index, phase), a piece no longer heard
+/// is gone from `ctx.hits`, and each track's level is in `ctx.audio.tracks`.
+#[test]
+fn a_frame_effect_reads_the_section_hits_and_tracks() {
+    // A generous budget: what's tested is what ctx carries, not the time.
+    let mut library = Library::new(Limits {
+        frame: Duration::from_secs(1),
+        ..Limits::default()
+    });
+    assert_eq!(library.load("hears", HEARS), Loaded::Ok);
+    let can = [Attribute::Dimmer];
+    let fixtures = fixtures(&["Wash"], &can);
+    let hit = |piece| Hit {
+        piece,
+        level: 0.0,
+        since: 2.0,
+        strength: 1.0,
+        next: 0.25,
+        next_strength: 1.0,
+    };
+    let both = [hit("kick"), hit("snare")];
+    let tracks = [("Bass", 0.75)];
+    let section = Section {
+        name: "Chorus 2",
+        index: 3,
+        phase: 0.5,
+        beats: 8.0,
+        length: 16.0,
+    };
+    let frame = Frame {
+        section: Some(section),
+        hits: &both,
+        audio: Audio {
+            tracks: &tracks,
+            ..Audio::default()
+        },
+        ..Frame::default()
+    };
+    let mut out = Vec::new();
+    let value = |out: &[FrameValue], attr: Attribute| out.iter().find(|v| v.attr == attr).map(|v| v.value);
+    library
+        .frame("hears", &frame, &fixtures, None, &BTreeMap::new(), &mut out)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(value(&out, Attribute::Dimmer), Some(3.0));
+    assert_eq!(value(&out, Attribute::Pan), Some(0.5));
+    assert_eq!(value(&out, Attribute::Tilt), Some(0.25));
+    assert_eq!(value(&out, Attribute::Zoom), Some(0.75));
+    assert_eq!(value(&out, Attribute::Iris), Some(1.0));
+    // Out of the section, and the kick no longer heard.
+    let snare = [hit("snare")];
+    let after = Frame {
+        hits: &snare,
+        ..Frame::default()
+    };
+    library
+        .frame("hears", &after, &fixtures, None, &BTreeMap::new(), &mut out)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(value(&out, Attribute::Dimmer), Some(0.0));
+    assert_eq!(value(&out, Attribute::Pan), Some(-1.0));
+    assert_eq!(value(&out, Attribute::Iris), Some(0.0));
 }
 
 #[test]

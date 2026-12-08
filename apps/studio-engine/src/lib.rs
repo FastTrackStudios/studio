@@ -39,6 +39,8 @@ use chart_heard as heard;
 mod meters;
 mod mixdown;
 mod song_analysis;
+mod song_transport;
+mod quiet;
 mod peaks;
 pub mod rig;
 use golden_prepare as prepare;
@@ -60,6 +62,7 @@ pub(crate) use parts::midi::{MidiHost};
 pub(crate) use parts::devices::{Device};
 pub(crate) use parts::setlists::{Setlists};
 pub use parts::setlists::Readiness;
+pub use parts::songs::FoundSong;
 pub(crate) use parts::mix::{Mix, Live, wire};
 
 /// Who asked for an action [`Engine::run`] hands a part: its request's author.
@@ -312,6 +315,9 @@ pub struct Engine {
     readings: Mutex<(u64, engine_readings::Health)>,
     /// What renders and listens play the song through.
     mixdown: Arc<mixdown::EngineMixdown>,
+    /// Renders and listens of songs that aren't open, by folder: each over
+    /// that song's document, made when first asked (`parts::songs`).
+    song_listening: Mutex<BTreeMap<PathBuf, (SessionHistory, render::ListeningRef)>>,
     /// Where relative media is found now, for the copies.
     media_folder: Arc<Mutex<String>>,
     pub config: Config,
@@ -655,6 +661,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         effects_changed: 0,
         cooked_ahead: None,
         lit_at: 0,
+        song_folder: None,
+        kept_analysis: song_analysis::KeptAnalysis::default(),
         metronome,
         faders: BTreeMap::new(),
         pre_faders: BTreeMap::new(),
@@ -664,6 +672,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         players: BTreeMap::new(),
         rate: config.rate,
         effects: BTreeMap::new(),
+        unheard: std::collections::BTreeSet::new(),
+        quiet: std::collections::BTreeSet::new(),
+        parked_effects: BTreeMap::new(),
         hosting,
         max_frames: format.max_frames,
         channels: config.channels,
@@ -680,7 +691,29 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     // A peer no other engine has: two engines can share one session.
     let session = SessionHistory::new(session_history::fresh_peer());
     let following = mix.clone();
-    session.on_change(move |project| following.lock().unwrap_or_else(PoisonError::into_inner).follow(project));
+    session.on_change(move |project| {
+        let mut mix = following.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.follow(project);
+        // Effects newly unheard: parked once they've stayed so a while
+        // (the fader's fade and their tails done).
+        if mix.unheard.iter().any(|effect| !mix.quiet.contains(effect)) {
+            let waited = mix.unheard.clone();
+            drop(mix);
+            let later = std::sync::Arc::downgrade(&following);
+            let spawned = std::thread::Builder::new().name("quiet effects".into()).spawn(move || {
+                std::thread::sleep(quiet::QUIET_AFTER);
+                if let Some(mix) = later.upgrade() {
+                    mix.lock().unwrap_or_else(PoisonError::into_inner).quiet_after(&waited);
+                }
+            });
+            if let Err(why) = spawned {
+                tracing::warn!(%why, "no thread to park the effects nobody hears: they run on");
+            }
+        }
+    });
+    // The song's tempo is the transport's; its own click silences the metronome.
+    let song_transport = song_transport::SongTransport::new(transport.clone());
+    session.on_change(move |project| song_transport.follow(project));
 
     let clock: ClockRef = Arc::new(Traced(system_clock::SystemClock::new()));
     let dmx = dmx_outlet::Target::default();
@@ -706,6 +739,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         session: session.clone(),
         media_folder: media_folder.clone(),
         config,
+        live: true,
     });
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
@@ -748,6 +782,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         jobs,
         readings: Mutex::new((0, engine_readings::Health::default())),
         mixdown,
+        song_listening: Mutex::default(),
         media_folder,
         media,
         streamed,

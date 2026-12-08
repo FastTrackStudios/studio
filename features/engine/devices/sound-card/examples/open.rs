@@ -1,5 +1,5 @@
-//! Open this machine's sound card with its inputs, play silence for half a
-//! second, and say what opened: a check by hand, never a test. What the
+//! Open this machine's sound card with its inputs, play silence for three
+//! seconds (the input opens after the output), and say what opened: a check by hand, never a test. What the
 //! inputs hear is thrown away (counted only), never kept.
 
 use audio::AudioBuffer;
@@ -22,7 +22,7 @@ fn main() {
     };
     match card.open(config, Box::new(silence)) {
         Ok(()) => {
-            std::thread::sleep(std::time::Duration::from_millis(500));
+            std::thread::sleep(std::time::Duration::from_secs(3));
             let status = card.status();
             println!(
                 "opened: {} inputs named {:?}; {} frames, {} xruns, latency in {} out {} frames, input dropped {}",

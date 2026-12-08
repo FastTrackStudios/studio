@@ -96,6 +96,24 @@ Edits live in the open song until it's saved:
 studio do project_file.save_session --socket $S
 ```
 
+## Another song, not the open one
+
+Every action, script and save can run on a song other than the open one. The song open in Studio stays open, and so do its windows, the transport and an outside player Studio follows (Ableton). Name the song by its setlist entry's title, its entry's id, or its session folder:
+
+```sh
+studio do lighting.change section=Chorus colour=Red song="She's American" --socket $S
+studio do item.set_rate id=362 rate=1 song="She's American" --socket $S
+studio do history.undo song="She's American" --socket $S           # that song's own undo
+studio do project_file.save_session song="She's American" --socket $S
+studio script "/tmp/warp-pitch/She's American.luau" --song "She's American" --socket $S   # one undo step, on that song
+```
+
+`song=` is the target unless the action has a `song` field of its own; `--song` is always the target. In MCP, `studio.use_song {song}` points every later call at that song, and `{song: null}` points them back at the open one. In Luau, `script.run`'s `song` runs the whole script on that song, as one undo step there. `with_song("She's American", function() … end)` runs part of a script on another song; each of those calls is its own undo step on that song.
+
+Only the song's **document** is loaded: its tracks, items (positions, rates, stretch markers), markers, tempo and lighting, plus its own history and files. No audio is loaded. If the setlist already made the song ready for gapless, the edit goes to that copy, so going to the song plays it. Otherwise its document is read now and kept in the same place. Either way there is one copy, and a song edited this way is never read from disk again until Studio restarts. Edits stay in that copy until you save it (`project_file.save_session song=…`).
+
+Renders and `listen.*` work too (`studio do listen.render_mix --json '{"request":{}}' song=…`). They load what the render needs then, off the audio thread: an offline copy of the engine built from that song's document, with its media found from its own folder and its plug-ins from its own project. Nothing plays live. What needs the live engine (the transport, a live tap, recording, `edit.*` worked out against media) is refused with the reason; open the song to run those.
+
 ## Luau
 
 One script is one undo step. If it fails, the whole run is taken back.
@@ -149,6 +167,45 @@ studio do effect_library.read_effect_file name=breathe --socket $S   # a shipped
 ```
 
 A name is lower-case words and digits with single spaces (`bar breathe` is the file `bar-breathe.luau`); `read_effect_file` on a shipped effect shows the other shapes (`phaser`, `frame`, `params`). MAtricks presets are the same with `*_matricks_preset` and `return { matricks = { … } }`.
+
+### What a `frame` effect is given: `ctx`
+
+A `frame = function(ctx, fixture, p)` effect runs every frame for every
+fixture. `ctx` is the clock and the song around now, worked out when the
+song was loaded (never per frame):
+
+| Field | What it is |
+|---|---|
+| `ctx.secs`, `ctx.beats` | since the clip started |
+| `ctx.beat_phase`, `ctx.bar_phase` | how far through the beat and the bar, 0 to 1 |
+| `ctx.tempo` | beats a minute |
+| `ctx.hits.<piece>` | each kit piece's hits around now (`kick`, `snare`, `hat`, `tom`, `crash`, …): `level` (the last hit's strength falling to 0 over a beat: decay from it), `since` (beats since the last; `math.huge` before the first), `strength` (the last's, 0 to 1), `next` (beats to the next; `math.huge` after the last), `next_strength`. Absent when the song has none of that piece |
+| `ctx.section` | the section playing (a region), or `nil` between them: `name` (`"Chorus 2"`), `index` (from 1), `phase` (0 to 1 through it), `beats` (since it began), `length` (beats) |
+| `ctx.audio` | `level`, `low`, `mid`, `high`: 0 to 1 against their own loudest in the song, smoothed between half beats (`low` is the tracks below 300 Hz that half beat, `high` above 3 kHz); `tracks.<name>` each track's own |
+
+The hits come from the session's hit items (the drum-hits items, and drum
+markers an older import left); a piece the session has no hits of comes
+from the song's analysis (`<song>.analysis.json`, `listen.analyze_song`),
+by its track's name (`Kick In` is `kick`; another track is its name in
+lower case). `ctx.audio` is from that analysis too: a song never analysed,
+or edited since, has levels of 0. Run `listen.analyze_song` once and the
+next frames hear it.
+
+```lua
+-- the front wash hit on every kick, red through the choruses
+return {
+  family = "intensity",
+  about = "the wash on the kick, red in the chorus",
+  frame = function(ctx, fixture, p)
+    local kick = ctx.hits.kick
+    local chorus = ctx.section and ctx.section.name:find("Chorus")
+    return {
+      Dimmer = kick and kick.level or 0,
+      ["ColorAdd.Red"] = chorus and 1 or 0.3 * ctx.audio.level,
+    }
+  end,
+}
+```
 
 ## Rehearsal: reference mode and Ableton
 

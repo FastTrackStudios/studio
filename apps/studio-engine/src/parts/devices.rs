@@ -31,9 +31,19 @@ impl Engine {
                 self.set_buffer_guard(settings.render_ahead.on);
                 answer(serde_json::to_value(settings.render_ahead))
             }),
-            Action::AudioOutput(output) => self
-                .change_settings(device_settings::DeviceAction::Output(output.clone()))
-                .map(|settings| answer(serde_json::to_value(settings.output))),
+            // Opened first, kept only once it plays: a device that refuses
+            // the choice leaves the one before playing, and kept.
+            Action::AudioOutput(output) => {
+                let chosen = self.device_settings().output.apply(output);
+                self.take_up_output(&chosen).map_err(|why| {
+                    actions::Refusal::Action(actions::ActionError::BadArguments {
+                        name: action.name().to_string(),
+                        why: why.to_string(),
+                    })
+                })?;
+                self.change_settings(device_settings::DeviceAction::Output(output.clone()))
+                    .map(|settings| answer(serde_json::to_value(settings.output)))
+            }
             _ => unreachable!("routed here by `run`"),
         }
     }
@@ -47,6 +57,35 @@ impl Engine {
         guard.shared.on.store(on, std::sync::atomic::Ordering::Relaxed);
         let project = self.project.state();
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&project);
+    }
+
+    /// The sound card opened again on `chosen`'s device and buffer, while
+    /// the engine plays on (`SoundCard::reopen`); the same choice opens
+    /// nothing. A device it doesn't name (empty) keeps the one open (the
+    /// system's default, or a rig's interface); a buffer of 0 is the
+    /// engine's block. The rate is the engine's, fixed while it runs: another
+    /// is refused. Offline and null outputs open nothing.
+    pub(crate) fn take_up_output(&self, chosen: &audio_device::OutputChoice) -> Result<(), DeviceError> {
+        let rate = self.config.rate.hz();
+        if chosen.sample_rate != 0 && chosen.sample_rate != rate {
+            return Err(DeviceError::Driver(format!(
+                "the engine runs at {rate} Hz: {} Hz takes a restart of the engine",
+                chosen.sample_rate
+            )));
+        }
+        let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+        let Device::SoundCard(card) = &mut *device else { return Ok(()) };
+        let open = card.choice().clone();
+        let next = sound_card::Choice {
+            output: if chosen.output_device.trim().is_empty() { open.output.clone() } else { chosen.output_device.clone() },
+            buffer: chosen.buffer_size,
+            ..open.clone()
+        };
+        if next == open {
+            return Ok(());
+        }
+        tracing::info!(device = %next.output, buffer = next.buffer, "the sound card opened again");
+        card.reopen(next)
     }
 
     /// This device's settings now.

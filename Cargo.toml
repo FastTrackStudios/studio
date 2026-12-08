@@ -34,6 +34,7 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 ableton = { path = "features/project/import/ableton" }
+ableton-remote = { path = "features/session/transport-link/ableton-remote" }
 account = { path = "features/session/accounts/account" }
 account-auth = { path = "features/session/accounts/account-auth" }
 account-conformance = { path = "features/session/accounts/account-conformance" }

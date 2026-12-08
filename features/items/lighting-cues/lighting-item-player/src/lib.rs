@@ -288,6 +288,28 @@ impl LightingSource {
         shared.whole = true;
     }
 
+    /// From now on per-frame effects hear `music` (the song's hits,
+    /// sections and levels, worked out when it was loaded). Every player
+    /// builds again when it changed; the same again builds nothing.
+    pub fn set_music(&self, music: Option<Arc<show_cook::per_frame::Music>>) {
+        let mut lighting = self.lighting.write().unwrap_or_else(PoisonError::into_inner);
+        if lighting.stage.music.as_deref() == music.as_deref() {
+            return;
+        }
+        let stage = Stage {
+            music,
+            ..Stage::clone(&lighting.stage)
+        };
+        *lighting = Arc::new(Lighting {
+            stage: Arc::new(stage),
+            lists: lighting.lists.clone(),
+        });
+        drop(lighting);
+        let mut shared = self.lock();
+        shared.stage_changed = true;
+        shared.whole = true;
+    }
+
     /// From now on the lights go out under `rules` (the project's safety
     /// rules: its strobe ceiling, protected fixtures, panic). Every player
     /// builds again when they changed.

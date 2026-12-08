@@ -83,6 +83,10 @@ pub(crate) struct Mix {
     pub(crate) effect_library: Option<Arc<Traced<effect_library_folder::FolderLibrary>>>,
     pub(crate) effects_changed: u64,
     pub(crate) lit_at: u64,
+    /// The folder of the song open (`Engine::media_in`), and its analysis
+    /// as last read from beside it: what per-frame effects hear.
+    pub(crate) song_folder: Option<std::path::PathBuf>,
+    pub(crate) kept_analysis: crate::song_analysis::KeptAnalysis,
     /// The setlist's songs whose lights are built ahead: built again when
     /// the effect library changes what they play.
     pub(crate) cooked_ahead: Option<super::setlists::Cooking>,
@@ -105,6 +109,11 @@ pub(crate) struct Mix {
     /// Every effect node in the graph: a block of a plain chain, or a
     /// whole chain (`project_graph::effects`).
     pub(crate) effects: BTreeMap<Effect, EffectNode>,
+    /// The effects nobody hears now (`quiet`), as last followed; the ones
+    /// unheard for [`quiet::QUIET_AFTER`], to be parked; and the ones parked.
+    pub(crate) unheard: std::collections::BTreeSet<Effect>,
+    pub(crate) quiet: std::collections::BTreeSet<Effect>,
+    pub(crate) parked_effects: BTreeMap<Effect, NodeId>,
     /// What makes hosted plug-ins' sound, when a host runs. Shared with
     /// the mixdown, whose copies of the song host instances of their own.
     pub(crate) hosting: Option<Arc<Hosting>>,
@@ -552,6 +561,7 @@ impl Mix {
         if self.uncommitted && self.commit() {
             self.uncommitted = false;
         }
+        self.follow_quiet(project);
         self.live.follow(project);
         self.metronome.follow(&project.tempo);
         // Reference mode is the references alone: no click.
@@ -650,9 +660,15 @@ impl Mix {
                 if let Some(library) = &self.effect_library {
                     library.0.with(|playing| lay_library(&mut stage, playing, library.0.last_good()));
                 }
+                stage.music = self.music(project, stage.per_frame.is_some());
                 self.lit_at = self.effects_changed;
                 self.lighting.set(stage, &rig.show.lists);
                 self.lit_from = Some((rig.patch.clone().into_owned(), rig.fixtures.clone().into_owned(), rig.show.clone().into_owned()));
+            } else {
+                // The same stage: what its per-frame effects hear, if the
+                // song's hits, sections or analysis changed.
+                let music = self.music(project, self.lighting.get().stage.per_frame.is_some());
+                self.lighting.set_music(music);
             }
             self.lighting.set_safety(&rig.safety);
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
@@ -842,6 +858,51 @@ impl Mix {
         }
         self.ahead = ahead;
         self.uncommitted = true;
+    }
+
+    /// The effects nobody hears now, kept; any heard again taken out of
+    /// the park at once (and any made again since it was parked, parked
+    /// again). Whether some are newly unheard: [`quiet`](Self::quiet_after)
+    /// parks them once they've stayed so.
+    pub(crate) fn follow_quiet(&mut self, project: &ProjectState) -> bool {
+        self.unheard = crate::quiet::unheard_effects(project, self.effects.keys());
+        let unheard = &self.unheard;
+        self.quiet.retain(|effect| unheard.contains(effect));
+        self.apply_quiet();
+        self.unheard.iter().any(|effect| !self.quiet.contains(effect))
+    }
+
+    /// Of `waited` (unheard a while ago), the ones still unheard, parked.
+    pub(crate) fn quiet_after(&mut self, waited: &std::collections::BTreeSet<Effect>) {
+        let still: Vec<Effect> = waited.intersection(&self.unheard).copied().collect();
+        self.quiet.extend(still);
+        self.apply_quiet();
+    }
+
+    /// Each effect node parked when it's quiet, out of the park when not.
+    fn apply_quiet(&mut self) {
+        let mut changed = false;
+        // A node made again since it was parked isn't parked.
+        let nodes = &self.nodes;
+        self.parked_effects.retain(|effect, node| nodes.get(&Role::Effect(*effect)) == Some(node));
+        for effect in self.effects.keys() {
+            let Some(&node) = self.nodes.get(&Role::Effect(*effect)) else { continue };
+            let park = self.quiet.contains(effect);
+            if park != self.parked_effects.contains_key(effect) && self.graph.park(node, park).is_ok() {
+                changed = true;
+                if park {
+                    self.parked_effects.insert(*effect, node);
+                } else {
+                    self.parked_effects.remove(effect);
+                }
+            }
+        }
+        if changed {
+            self.uncommitted = true;
+            if self.commit() {
+                self.uncommitted = false;
+            }
+        }
     }
 
     /// A locate to `seconds` is about to be made while playing: every
@@ -1114,6 +1175,22 @@ impl Mix {
                 self.graph.add_boxed(processor)
             }
         }
+    }
+}
+
+impl Mix {
+    /// What the song's per-frame effects hear, when it `plays` any: its
+    /// hits, sections and levels ([`crate::song_analysis::music`]), with
+    /// the analysis kept beside it.
+    fn music(&mut self, project: &ProjectState, plays: bool) -> Option<Arc<show_cook::per_frame::Music>> {
+        if !plays {
+            return None;
+        }
+        let analysed = match &self.song_folder {
+            Some(folder) => crate::song_analysis::kept_analysis(folder, project, &mut self.kept_analysis),
+            None => None,
+        };
+        Some(Arc::new(crate::song_analysis::music(project, analysed.as_deref())))
     }
 }
 
