@@ -33,9 +33,12 @@ fn window_of(n: usize) -> WindowId {
 /// window's title: what the desktop places it by), and run until they're
 /// closed. `first_frame` runs as the main window draws its first frame.
 pub fn run(platforms: Vec<Platform>, titles: Vec<String>, first_frame: Box<dyn FnOnce()>) {
+    // A window that opens on Home opens titled as Home: the desktop's rules
+    // place it as a normal window, not a session's full screen.
+    let on_home = platforms.first().is_some_and(|platform| platform.screenset == studio::home::HOME);
     PLATFORMS.with(|all| *all.borrow_mut() = platforms);
     FIRST_FRAME.with(|first| *first.borrow_mut() = Some(first_frame));
-    let first = titles.first().cloned().unwrap_or_else(|| "Studio".into());
+    let first = if on_home { studio::hosted::HOME_TITLE.to_owned() } else { titles.first().cloned().unwrap_or_else(|| "Studio".into()) };
     TITLES.with(|all| *all.borrow_mut() = titles);
     let config = app_shell_native::Config {
         title: first,
