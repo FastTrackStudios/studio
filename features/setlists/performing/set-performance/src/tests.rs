@@ -7,7 +7,6 @@ use setlist::{Details, NotHere, SetlistAction, SetlistError, SetlistId};
 use setlist_fake::MemoryStore;
 use song::{LibraryAction, Song, SongId};
 use song_key::Key;
-use track::TrackAction;
 
 use super::*;
 
@@ -39,6 +38,7 @@ struct Room {
     /// Where the transport is, and whether it plays.
     at: (f64, bool),
     log: Vec<String>,
+    hearing: Hearing,
 }
 
 /// The engine, in memory: a session per folder, a transport that only
@@ -96,6 +96,16 @@ impl Engine for FakeEngine {
     fn prepare(&self, folders: &[std::path::PathBuf]) {
         let folders: Vec<String> = folders.iter().map(|folder| folder.display().to_string()).collect();
         self.room().log.push(format!("prepare {}", folders.join(" ")));
+    }
+
+    fn hear(&self, by: Hearing) {
+        let mut room = self.room();
+        room.hearing = by;
+        room.log.push(format!("hear {by:?}"));
+    }
+
+    fn hearing(&self) -> Hearing {
+        self.room().hearing
     }
 }
 
@@ -294,6 +304,40 @@ fn opening_a_setlist_that_isnt_there_is_refused() {
     );
 }
 
+#[test]
+fn reference_mode_is_the_engine_s_saved_with_the_setlist_and_changes_no_song() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    let song = engine.project();
+    engine.room().log.clear();
+    performer.perform(PerformAction::Hear { by: Hearing::Reference }).unwrap();
+    assert_eq!(engine.room().log, ["hear Reference", "prepare /One /Two /Three"], "heard, and every song made ready again");
+    assert_eq!(engine.project(), song, "no step in the song's history");
+    assert_eq!(performer.performance().unwrap().hearing, Hearing::Reference);
+    let saved = performer.store.setlists().get(&id()).map(|setlist| setlist.details.hear);
+    assert_eq!(saved, Some(Hearing::Reference), "saved with the setlist");
+    engine.room().log.clear();
+    performer.perform(PerformAction::Hear { by: Hearing::Reference }).unwrap();
+    assert!(engine.room().log.is_empty(), "already so: nothing made again");
+    // Reopened (another Studio, or after a restart): it opens in it.
+    let fresh = Performer::new(FakeEngine::default(), performer.store.clone());
+    fresh.engine().room().sessions = engine.room().sessions.clone();
+    open(&fresh);
+    assert_eq!((fresh.performance().unwrap().hearing, fresh.engine().hearing()), (Hearing::Reference, Hearing::Reference));
+    // Switched back: as each session says, and saved so.
+    performer.perform(PerformAction::Hear { by: Hearing::Stems }).unwrap();
+    assert_eq!((engine.hearing(), performer.store.setlists().get(&id()).map(|setlist| setlist.details.hear)), (Hearing::Stems, Some(Hearing::Stems)));
+}
+
+#[test]
+fn a_setlist_opened_while_the_engine_hears_references_is_heard_so() {
+    let (performer, engine) = sunday();
+    engine.hear(Hearing::Reference);
+    open(&performer);
+    assert_eq!(performer.performance().unwrap().hearing, Hearing::Reference, "the launch flag's reference mode kept");
+    assert_eq!(engine.hearing(), Hearing::Reference);
+}
+
 // ── the pure rules ──────────────────────────────────────────────────────
 
 #[test]
@@ -309,39 +353,59 @@ fn the_key_moves_from_the_session_s_key_or_the_song_s() {
     assert_eq!(key_actions(&keyless, Some(Key::major(4)), Key::major(2)).len(), 2);
 }
 
+/// A song as the setlists have them: a muted `Reference` folder (its
+/// track tagged as old Studio did), a drum folder, the guide, a vocal bus,
+/// a lone top-level `reference` track, and a lighting track. Each track
+/// but the folders holds one item of `kind` (lighting's a lighting item).
 fn band() -> ProjectState {
-    let mut project = ProjectState::default();
-    for (id, name, parent) in [
+    let tracks = [
         (1, "Reference", None),
-        (2, "Mix", Some(1)),
+        (2, "SONG REFERENCE Reference +G:REFERENCE", Some(1)),
         (3, "Drums", None),
         (4, "Kick", Some(3)),
         (5, "Guide", None),
         (6, "Click", Some(5)),
         (7, "Vocal Bus", None),
         (8, "Lead", Some(7)),
-    ] {
-        project = project
-            .apply(&ProjectAction::Track(TrackAction::AddTrack {
-                track: track::Track { parent: parent.map(TrackId), ..track::Track::new(TrackId(id), name) },
-            }))
-            .unwrap();
-    }
-    project
+        (9, " reference ", None),
+        (10, "Lights", None),
+    ];
+    let items: Vec<serde_json::Value> = [(2, "audio"), (4, "audio"), (6, "audio"), (8, "midi"), (9, "audio"), (10, "lighting")]
+        .into_iter()
+        .map(|(track, kind)| serde_json::json!({"id": track, "track": track, "kind": kind, "position": 0, "length": 1.0, "data": {"source": format!("{track}.wav")}}))
+        .collect();
+    let tracks: Vec<serde_json::Value> = tracks
+        .into_iter()
+        .map(|(id, name, parent)| serde_json::json!({"id": id, "name": name, "parent": parent}))
+        .collect();
+    let project: ProjectState = serde_json::from_value(serde_json::json!({"tracks": tracks, "items": items})).unwrap();
+    // The reference folder muted, as the sessions save it.
+    project.apply(&ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(TrackId(1)), muted: true })).unwrap()
+}
+
+fn sounds(kind: &str) -> bool {
+    matches!(kind, "audio" | "midi")
 }
 
 #[test]
-fn hearing_by_reference_mutes_the_instruments_and_by_stems_the_reference() {
+fn the_reference_tracks_are_named_or_tagged_or_in_a_reference_folder() {
+    assert_eq!(reference_tracks(&band()), [1, 2, 9].map(TrackId).into_iter().collect());
+    assert!(reference_tracks(&session(1.0, None)).is_empty());
+}
+
+#[test]
+fn heard_by_reference_only_the_references_sound_unmuted_and_nothing_else_is_there_to_load() {
     let project = band();
-    let mute = |id, muted| ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(TrackId(id)), muted });
-    assert_eq!(hearing_actions(&project, Hearing::Reference), vec![mute(3, true)]);
-    assert_eq!(hearing_actions(&project, Hearing::Stems), vec![mute(1, true)]);
-    let by_reference = hearing_actions(&project, Hearing::Reference)
-        .iter()
-        .fold(project.clone(), |project, action| project.apply(action).unwrap());
-    assert_eq!(hearing_actions(&by_reference, Hearing::Reference), vec![], "already so");
-    assert_eq!(hearing_actions(&by_reference, Hearing::Stems), vec![mute(1, true), mute(3, false)]);
-    assert_eq!(hearing_actions(&session(1.0, None), Hearing::Reference), vec![], "no reference: left as it is");
+    let heard = heard_by_reference(&project, sounds).expect("it has a reference");
+    let on: Vec<(u64, String)> = heard.items.all().iter().map(|item| (item.track.0, item.kind.clone())).collect();
+    assert_eq!(on, [(2, "audio".to_string()), (9, "audio".to_string()), (10, "lighting".to_string())], "the stems, the guide and the MIDI left out; the lights kept");
+    assert!(!heard.mixer.strip(TrackId(1)).muted, "the reference folder heard though the session mutes it");
+    assert!(project.mixer.strip(TrackId(1)).muted, "the session itself unchanged");
+    assert_eq!((heard.tracks.clone(), heard.marks.clone()), (project.tracks.clone(), project.marks.clone()), "tracks and markers as they were");
+    // No reference, or one with nothing to hear: the song as its session says.
+    assert_eq!(heard_by_reference(&session(1.0, None), sounds), None);
+    let silent = ProjectState { items: Items::from_items(project.items.all().iter().filter(|item| ![2, 9].contains(&item.track.0)).cloned()), ..project };
+    assert_eq!(heard_by_reference(&silent, sounds), None);
 }
 
 // ── set playback's promises, kept by the performer ──────────────────────
