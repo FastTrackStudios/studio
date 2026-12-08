@@ -79,3 +79,47 @@ fn a_prepared_song_whose_text_changed_opens_with_the_change() {
     assert!(matches!(session.open(&b).unwrap(), Opened::HistoryAndText { .. }));
     assert_eq!(names(&session), ["B9"]);
 }
+
+/// A song that isn't open, edited and saved while another plays: its own
+/// copy, one copy (the one a later open swaps in), its own undo; the open
+/// song and its followers never hear of it.
+#[test]
+fn a_song_not_open_is_edited_and_saved_in_its_own_copy() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = two_songs(root.path());
+    let session = SessionHistory::new(2);
+    let told = Arc::new(Mutex::new(0usize));
+    let count = told.clone();
+    session.on_change(move |_| *count.lock().unwrap() += 1);
+    session.open(&a).unwrap();
+    let heard = *told.lock().unwrap();
+
+    assert!(session.song(&a).unwrap().is_none(), "the open song is edited as the open one");
+    let song = session.song(&b).unwrap().expect("B, not open");
+    add_track(&song, 2, "B2");
+    assert_eq!(names(&song), ["B1", "B2"]);
+    assert_eq!(names(&session), ["A1"], "A is untouched");
+    assert_eq!(*told.lock().unwrap(), heard, "the open song's followers hear nothing of B");
+    assert_eq!(session.prepared_state(&b).unwrap().tracks.all().len(), 2, "what's ready is the copy as edited");
+
+    // The same copy whichever way it's reached; made ready again, kept.
+    add_track(&session.song(&b).unwrap().unwrap(), 3, "B3");
+    session.prepare(&b).unwrap();
+    session.forget_prepared();
+    assert_eq!(session.songs_edited().len(), 1, "an edited song outlives the setlist's being forgotten");
+
+    // Undo is B's own.
+    Project::execute(&song, ProjectAction::History(project::HistoryAction::Undo)).unwrap();
+    assert_eq!(names(&song), ["B1", "B2"]);
+    assert_eq!(names(&session), ["A1"]);
+
+    let saved = song.save().unwrap();
+    assert!(std::fs::read_to_string(&saved).unwrap().contains("B2"));
+    let fresh = SessionHistory::new(3);
+    fresh.open(&b).unwrap();
+    assert_eq!(names(&fresh), ["B1", "B2"], "on disk");
+
+    // Opened here later: that copy swapped in, not read again.
+    assert_eq!(session.open(&b).unwrap(), Opened::History);
+    assert_eq!(names(&session), ["B1", "B2"]);
+}

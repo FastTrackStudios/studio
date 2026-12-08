@@ -75,6 +75,9 @@ struct Shared {
     /// How many times a folder has been opened: what changes when the song
     /// does ([`SessionHistory::opens`]).
     opens: std::sync::atomic::AtomicU64,
+    /// How many times this session wrote its text ([`SessionHistory::save`]):
+    /// a song made ready whose text changed by its own save isn't stale.
+    saves: std::sync::atomic::AtomicU64,
 }
 
 /// Change notices held while a group is open, told once when it closes:
@@ -89,13 +92,51 @@ struct Held {
 /// closed doesn't leave the followers behind for good.
 const HOLD_AT_MOST: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// A song opened ahead: the document, its project as it is, and its text
-/// file as it was then (a text changed since is read again on opening, by
-/// the rules above, not swapped in stale).
+/// A song opened ahead: the document (a session of its own, which
+/// [`SessionHistory::song`] hands out to read and edit while another song
+/// is open), its project as it was worked out, and its text file as it was
+/// then (a text changed since, by anyone but this document's own save, is
+/// read again on opening, by the rules above, not swapped in stale).
 struct Prepared {
-    inner: Inner,
+    doc: SessionHistory,
     state: ProjectState,
+    /// The document's version when `state` was worked out: edited since,
+    /// it's worked out again.
+    version: Vec<u8>,
     text: Option<(u64, std::time::SystemTime)>,
+    /// The document's saves when `text` was stamped.
+    saves: u64,
+    /// Opened to be edited ([`SessionHistory::song`]): kept when the
+    /// setlist's songs are forgotten, so an edit not yet saved isn't lost.
+    pinned: bool,
+}
+
+impl Prepared {
+    /// `inner`, ready, its project `state` as it is now.
+    fn new(inner: Inner, state: ProjectState) -> Prepared {
+        let version = inner.doc.version();
+        let text = inner.folder.as_ref().and_then(|folder| stamp(&folder.text_file()));
+        Prepared {
+            doc: SessionHistory::holding(inner),
+            state,
+            version,
+            text,
+            saves: 0,
+            pinned: false,
+        }
+    }
+
+    /// Its project as it is now: as worked out, unless edited since.
+    fn state(&self) -> ProjectState {
+        let inner = self.doc.inner();
+        if inner.doc.version() == self.version { self.state.clone() } else { inner.doc.state() }
+    }
+
+    /// Whether its text on disk is still what it was made ready from (or
+    /// what it saved itself).
+    fn fresh(&self) -> bool {
+        self.doc.saves() != self.saves || self.doc.inner().folder.as_ref().and_then(|folder| stamp(&folder.text_file())) == self.text
+    }
 }
 
 /// A text file's length and when it was last written: whether it changed.
@@ -234,24 +275,21 @@ impl SessionHistory {
     /// on every device and for every person. A folder opened later gets a
     /// peer of its own.
     pub fn new(peer: u64) -> SessionHistory {
+        SessionHistory::holding(Inner::empty(peer))
+    }
+
+    /// A session holding `inner`.
+    fn holding(inner: Inner) -> SessionHistory {
         SessionHistory {
             shared: Arc::new(Shared {
-                inner: Mutex::new({
-                    let doc = LoroProject::new(peer);
-                    let version = doc.version();
-                    Inner {
-                        doc,
-                        id: fresh_document(),
-                        folder: None,
-                        kept: kept::Kept::untitled("Untitled", version),
-                    }
-                }),
+                inner: Mutex::new(inner),
                 prepared: Mutex::new(std::collections::HashMap::new()),
                 told: Mutex::new(None),
                 reading: Mutex::new(()),
                 followers: Mutex::new(Vec::new()),
                 held: Mutex::new(Held::default()),
                 opens: std::sync::atomic::AtomicU64::new(0),
+                saves: std::sync::atomic::AtomicU64::new(0),
             }),
         }
     }
@@ -350,19 +388,75 @@ impl SessionHistory {
         let before = self.inner().kept.files.clone();
         let (inner, _) = Self::read(folder, &before)?;
         let state = inner.doc.state();
-        let text = inner.folder.as_ref().and_then(|folder| stamp(&folder.text_file()));
-        self.prepared().entry(key).or_insert(Prepared { inner, state, text });
+        self.prepared().entry(key).or_insert_with(|| Prepared::new(inner, state));
         Ok(())
     }
 
-    /// The songs made ready dropped (another setlist opened).
+    /// The songs made ready dropped (another setlist opened), but for those
+    /// opened to be edited ([`song`](Self::song)).
     pub fn forget_prepared(&self) {
-        self.prepared().clear();
+        self.prepared().retain(|_, prepared| prepared.pinned);
     }
 
-    /// A prepared song's project, as it was made ready (or left).
+    /// A prepared song's project, as it was made ready, left, or edited since.
     pub fn prepared_state(&self, folder: &Path) -> Option<ProjectState> {
-        self.prepared().get(&Self::key(folder)).map(|prepared| prepared.state.clone())
+        self.prepared().get(&Self::key(folder)).map(Prepared::state)
+    }
+
+    /// The song in `folder`, to read and edit while another is open: the
+    /// copy made ready (for the setlist, gapless), or, when it isn't, its
+    /// document alone read from disk now and kept ready in the same place.
+    /// One copy of a song, whichever way it's reached: opening it later
+    /// swaps this copy in, edits and all, and a song made ready later isn't
+    /// read again. Its own history, undo and save; nothing it does is told
+    /// to this session's followers (the open song's players). `None` when
+    /// `folder` is the song open here: edit it as the open one.
+    #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
+    pub fn song(&self, folder: &Path) -> Result<Option<SessionHistory>, SessionError> {
+        let key = Self::key(folder);
+        if self.folder().is_some_and(|open| Self::key(&open) == key) {
+            return Ok(None);
+        }
+        {
+            let mut prepared = self.prepared();
+            if let Some(ready) = prepared.get_mut(&key).filter(|ready| ready.fresh()) {
+                ready.pinned = true;
+                return Ok(Some(ready.doc.clone()));
+            }
+        }
+        let _reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        // Opened here while this waited for the reading.
+        if self.folder().is_some_and(|open| Self::key(&open) == key) {
+            return Ok(None);
+        }
+        // A stale copy (its text written since by someone else) goes first:
+        // its history file is read again, never open twice.
+        self.prepared().remove(&key);
+        let before = self.inner().kept.files.clone();
+        let (inner, _) = Self::read(folder, &before)?;
+        let state = inner.doc.state();
+        let mut ready = Prepared::new(inner, state);
+        ready.pinned = true;
+        let doc = ready.doc.clone();
+        self.prepared().insert(key, ready);
+        Ok(Some(doc))
+    }
+
+    /// The songs opened to be edited while another is open
+    /// ([`song`](Self::song)), by folder.
+    pub fn songs_edited(&self) -> Vec<PathBuf> {
+        self.prepared().iter().filter(|(_, prepared)| prepared.pinned).map(|(key, _)| key.clone()).collect()
+    }
+
+    /// How many times this session wrote its text.
+    pub fn saves(&self) -> u64 {
+        self.shared.saves.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// What this session holds, taken out (an empty document left): a song
+    /// made ready, swapped in where it's opened.
+    fn take_inner(&self) -> Inner {
+        std::mem::replace(&mut *self.inner(), Inner::empty(fresh_peer()))
     }
 
     /// The prepared songs' folders.
@@ -511,10 +605,10 @@ impl SessionHistory {
     pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
         let key = Self::key(folder);
         // Ready, unless its text was written since (then read by the rules).
-        let ready = self.prepared().remove(&key).filter(|prepared| {
-            prepared.inner.folder.as_ref().and_then(|folder| stamp(&folder.text_file())) == prepared.text
-        });
-        if let Some(Prepared { mut inner, state, .. }) = ready {
+        let ready = self.prepared().remove(&key).filter(Prepared::fresh);
+        if let Some(ready) = ready {
+            let state = ready.state();
+            let mut inner = ready.doc.take_inner();
             let outgoing = {
                 let mut current = self.inner();
                 inner.kept.reopened(&current.kept.files);
@@ -528,8 +622,7 @@ impl SessionHistory {
                     Some(told) if self.shared.held.lock().unwrap_or_else(PoisonError::into_inner).since.is_none() => told,
                     _ => outgoing.doc.state(),
                 };
-                let text = outgoing.folder.as_ref().and_then(|folder| stamp(&folder.text_file()));
-                self.prepared().insert(path, Prepared { inner: outgoing, state, text });
+                self.prepared().insert(path, Prepared::new(outgoing, state));
             }
             self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.tell_state(&state);
@@ -575,6 +668,7 @@ impl SessionHistory {
         folder.note_save(&text)?;
         // The history file whole on disk, its log emptied, as of the save.
         folder.store.checkpoint().map_err(history_error(&folder.path.join(HISTORY)))?;
+        self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(file)
     }
 
@@ -610,6 +704,18 @@ impl SessionHistory {
 }
 
 impl Inner {
+    /// A new, empty document in memory, with no folder.
+    fn empty(peer: u64) -> Inner {
+        let doc = LoroProject::new(peer);
+        let version = doc.version();
+        Inner {
+            doc,
+            id: fresh_document(),
+            folder: None,
+            kept: kept::Kept::untitled("Untitled", version),
+        }
+    }
+
     /// Append to the history whatever it lacks.
     fn keep(&mut self) {
         let Inner { doc, folder, .. } = self;
