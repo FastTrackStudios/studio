@@ -48,6 +48,14 @@ impl Engine {
                 None => Err(not_served()),
             },
             Action::Read(ReadAction::GetSetlists) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.setlists()))),
+            // An event's show order, tech sheet, teams or one person's
+            // schedule: the data a screen draws, and the text `studio do` prints.
+            Action::Read(ReadAction::GetEventReport { event, report }) => {
+                let store = self.setlist_store().ok_or_else(not_served)?;
+                let made = event_report::report(&store.setlists(), event, report).map_err(Refusal::Setlist)?;
+                let text = made.text();
+                Ok(answer(serde_json::to_value(&made).map(|report| serde_json::json!({ "report": report, "text": text }))))
+            }
             Action::Read(ReadAction::GetSetlist { setlist }) => self
                 .setlist_store()
                 .ok_or_else(not_served)

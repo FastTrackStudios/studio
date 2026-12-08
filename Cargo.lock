@@ -7501,6 +7501,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "event-report"
+version = "0.1.0"
+dependencies = [
+ "people",
+ "schemars",
+ "serde",
+ "serde_json",
+ "setlist",
+ "song",
+]
+
+[[package]]
 name = "extended"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14898,6 +14910,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "people"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -18253,6 +18274,7 @@ name = "setlist"
 version = "0.1.0"
 dependencies = [
  "architect",
+ "people",
  "schemars",
  "serde",
  "serde_json",
@@ -18278,6 +18300,7 @@ dependencies = [
 name = "setlist-conformance"
 version = "0.1.0"
 dependencies = [
+ "people",
  "setlist",
  "song",
  "song-key",
@@ -18296,6 +18319,8 @@ dependencies = [
 name = "setlist-files"
 version = "0.1.0"
 dependencies = [
+ "event-report",
+ "people",
  "proptest",
  "setlist",
  "setlist-conformance",
@@ -19835,6 +19860,7 @@ dependencies = [
  "engine-readings",
  "eq",
  "eq-engine",
+ "event-report",
  "fixture",
  "gate",
  "gate-engine",

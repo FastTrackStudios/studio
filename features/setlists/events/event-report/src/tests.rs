@@ -1,0 +1,276 @@
+//! The four views of an invented recital: two slots, two bands in the
+//! first (a switch over between), one band and an open set in the second;
+//! a drummer in every band, two numbered guitars, a guitarist on acoustic
+//! and sax for one song each, keys changing hands at song 3, and keys
+//! handed over at a song not decided yet.
+
+use people::{Person, PersonKey};
+use setlist::{
+    Date, Details, Entry, EntryId, Event, EventId, EventReport, Holder, ItemKind, Lineup, Piece, Player, Position, Setlist, SetlistId,
+    Setlists, Slot, SlotItem, Takes, TimeOfDay, Transition,
+};
+
+use super::*;
+
+fn key(text: &str) -> PersonKey {
+    PersonKey::new(text)
+}
+
+fn at(hour: u8, minute: u8) -> Option<TimeOfDay> {
+    Some(TimeOfDay { hour, minute })
+}
+
+fn set(id: &str, name: &str, songs: &[&str], lineup: Lineup) -> Setlist {
+    Setlist {
+        id: SetlistId(id.into()),
+        name: name.into(),
+        details: Details {
+            event: Some(EventId("recital".into())),
+            lineup,
+            ..Details::default()
+        },
+        entries: songs
+            .iter()
+            .enumerate()
+            .map(|(at, title)| Entry {
+                id: EntryId(at as u64 + 1),
+                piece: Piece::song(song::SongId(title.to_lowercase().replace(' ', "-")), title),
+                notes: String::new(),
+                colour: None,
+                transition: Transition::Stop,
+            })
+            .collect(),
+    }
+}
+
+fn player(person: &str, monitor: &str, notes: &str) -> Player {
+    Player {
+        person: key(person),
+        monitor: monitor.into(),
+        notes: notes.into(),
+    }
+}
+
+fn numbered(seat: &str, number: u8, person: &str) -> Position {
+    Position {
+        number,
+        ..Position::held(seat, person)
+    }
+}
+
+fn on(seat: &str, person: &str, songs: &[u64]) -> Position {
+    Position {
+        songs: songs.iter().map(|id| EntryId(*id)).collect(),
+        ..Position::held(seat, person)
+    }
+}
+
+fn handed(seat: &str, first: &str, then: &str, from: Takes) -> Position {
+    Position {
+        holders: vec![
+            Holder {
+                person: key(first),
+                from: Takes::Start,
+            },
+            Holder { person: key(then), from },
+        ],
+        ..Position::held(seat, first)
+    }
+}
+
+fn recital() -> Setlists {
+    let people = [
+        ("amy-north", "Amy North"),
+        ("max-ruiz", "Max Ruiz"),
+        ("jo-park", "Jo Park"),
+        ("lee-cho", "Lee Cho"),
+        ("gus-fair", "Gus Fair"),
+        ("rae-lund", "Rae Lund"),
+        ("kim-ode", "Kim Ode"),
+        ("tess-vale", "Tess Vale"),
+        ("ollie-sand", "Ollie Sand"),
+    ]
+    .map(|(k, n)| Person::named(k, n));
+    let band_1a = Lineup {
+        positions: vec![
+            Position::held("vocals", "amy-north"),
+            Position::held("drums", "max-ruiz"),
+            numbered("guitar", 1, "jo-park"),
+            numbered("guitar", 2, "lee-cho"),
+            on("acoustic-guitar", "lee-cho", &[2]),
+            on("sax", "lee-cho", &[3]),
+            Position::held("bass", "rae-lund"),
+            handed("keys", "gus-fair", "kim-ode", Takes::At { entry: EntryId(3) }),
+            on("bgv", "rae-lund", &[1, 3]),
+        ],
+        players: vec![
+            player("amy-north", "IEM 1", ""),
+            player("max-ruiz", "Drums", ""),
+            player("jo-park", "IEM 2", ""),
+            player("lee-cho", "IEM 3", ""),
+            player("rae-lund", "AUX 1", "Wedge"),
+            player("gus-fair", "IEM 4", ""),
+            player("kim-ode", "IEM 4", ""),
+        ],
+    };
+    let band_1b = Lineup {
+        positions: vec![
+            Position::held("vocals", "kim-ode"),
+            Position::held("drums", "max-ruiz"),
+            Position::held("bass", "jo-park"),
+        ],
+        players: vec![player("kim-ode", "IEM 1", ""), player("max-ruiz", "Drums", "")],
+    };
+    let band_2a = Lineup {
+        positions: vec![
+            Position::held("vocals", "rae-lund"),
+            Position::held("drums", "max-ruiz"),
+            handed("keys", "gus-fair", "amy-north", Takes::Undecided),
+        ],
+        players: vec![player("max-ruiz", "Drums", "")],
+    };
+    let event = Event {
+        date: Some(Date {
+            year: 2027,
+            month: 5,
+            day: 1,
+        }),
+        call: at(17, 0),
+        starts: at(18, 30),
+        venue: "Hall B".into(),
+        tech: "Spare DI at stage left".into(),
+        crew: Lineup {
+            positions: vec![
+                Position::held("foh", "tess-vale"),
+                Position::held("lights", "ollie-sand"),
+                Position {
+                    holders: vec![],
+                    ..Position::held("video", "x")
+                },
+            ],
+            players: Vec::new(),
+        },
+        order: vec![
+            Slot {
+                starts: at(18, 30),
+                ends: at(19, 0),
+                items: vec![
+                    SlotItem::Set {
+                        setlist: SetlistId("band-1a".into()),
+                    },
+                    SlotItem::Item {
+                        item: ItemKind::Changeover,
+                        title: "Switch over".into(),
+                        length: None,
+                    },
+                    SlotItem::Set {
+                        setlist: SetlistId("band-1b".into()),
+                    },
+                ],
+                notes: String::new(),
+            },
+            Slot {
+                starts: at(19, 0),
+                ends: at(19, 30),
+                items: vec![
+                    SlotItem::Set {
+                        setlist: SetlistId("band-2a".into()),
+                    },
+                    SlotItem::Open { name: "Band 2b".into() },
+                ],
+                notes: String::new(),
+            },
+        ],
+        ..Event::named("recital", "Spring Recital")
+    };
+    Setlists::from_parts(
+        [
+            set("band-1a", "Band 1a", &["Paper Boats", "Slow River", "Neon Hills"], band_1a),
+            set("band-1b", "Band 1b", &["Glass Town", "Low Tide"], band_1b),
+            set("band-2a", "Band 2a", &["Late Bus", "Iron Kite"], band_2a),
+        ],
+        [event],
+    )
+    .with_people(people, [])
+}
+
+fn text(which: EventReport) -> String {
+    report(&recital(), &EventId("recital".into()), &which).unwrap().text()
+}
+
+#[test]
+fn the_tech_sheet_shows_every_assignment_and_each_hand_over() {
+    let sheet = text(EventReport::TechSheet);
+    assert_eq!(sheet, include_str!("tech-sheet.txt"));
+}
+
+#[test]
+fn the_show_order_lists_times_bands_people_and_songs() {
+    let order = text(EventReport::ShowOrder);
+    for line in [
+        "18:30–19:00",
+        "  Band 1a",
+        "    Lee Cho    Guitar 2, Acoustic (song 2), Sax (song 3)",
+        "      1. Paper Boats  [BGV: Rae Lund]",
+        "      2. Slow River  [Acoustic: Lee Cho]",
+        "      3. Neon Hills  [Sax: Lee Cho; BGV: Rae Lund; Keys: Kim Ode takes over from Gus Fair]",
+        "  — Switch over —",
+        "  Band 1b",
+        "19:00–19:30",
+        "  Band 2b: to be announced",
+    ] {
+        assert!(order.contains(line), "missing `{line}` in:\n{order}");
+    }
+}
+
+#[test]
+fn the_teams_view_has_the_crew_and_each_sets_band_and_vocals() {
+    let teams = text(EventReport::Teams);
+    for line in [
+        "Tech\n  FOH     Tess Vale",
+        "Band 1a · 18:30–19:00\n  Vocals\n    Vocals  Amy North\n    BGV     Rae Lund (songs 1, 3)\n  Band",
+        "    Keys      Gus Fair (songs 1, 2; to Kim at song 3), Kim Ode (song 3; from Gus at song 3)",
+        "    Guitar 1  Jo Park",
+        "    Guitar 2  Lee Cho",
+    ] {
+        assert!(teams.contains(line), "missing `{line}` in:\n{teams}");
+    }
+}
+
+#[test]
+fn one_persons_schedule_crosses_every_set_they_are_in() {
+    let max = text(EventReport::Schedule { person: key("max-ruiz") });
+    assert_eq!(max.matches("Drums · Drums").count(), 3, "{max}");
+    let kim = text(EventReport::Schedule { person: key("kim-ode") });
+    assert!(
+        kim.contains("18:30–19:00 · Band 1a · Keys (song 3; from Gus at song 3) · IEM 4\n    song 3, Neon Hills\n"),
+        "{kim}"
+    );
+    assert!(kim.contains("18:30–19:00 · Band 1b · Vocals · IEM 1"), "{kim}");
+    let tess = text(EventReport::Schedule { person: key("tess-vale") });
+    assert!(tess.contains("Crew · FOH"), "{tess}");
+    let nobody = report(
+        &recital(),
+        &EventId("recital".into()),
+        &EventReport::Schedule { person: key("nobody") },
+    );
+    assert_eq!(nobody, Err(people::PeopleError::NoSuchPerson { person: key("nobody") }.into()));
+    let no_event = report(&recital(), &EventId("gone".into()), &EventReport::Teams);
+    assert_eq!(
+        no_event,
+        Err(SetlistError::NoSuchEvent {
+            event: EventId("gone".into())
+        })
+    );
+}
+
+#[test]
+fn a_report_is_data_a_screen_can_draw() {
+    let Report::TechSheet(sheet) = report(&recital(), &EventId("recital".into()), &EventReport::TechSheet).unwrap() else {
+        panic!("a tech sheet");
+    };
+    assert_eq!(sheet.groups.len(), 3);
+    assert_eq!(sheet.open, ["Band 2b"]);
+    let json = serde_json::to_value(Report::TechSheet(sheet)).unwrap();
+    assert_eq!(json["report"], "tech_sheet");
+}

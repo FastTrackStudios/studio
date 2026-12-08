@@ -9,6 +9,7 @@ use setlist::{
     Availability, Details, EntryId, NotHere, PerformAction, PerformError, Piece, SetPerformer, SetlistAction, SetlistError, SetlistId,
     SetlistStore, Setlists, Transition,
 };
+use people::{Person, PersonKey, Team, TeamId};
 use song::{Library, LibraryAction, Song, SongId};
 use song_key::Key;
 
@@ -69,6 +70,69 @@ pub fn it_keeps_what_the_rule_decides<S: SetlistStore>(new: impl Fn() -> S) {
         store.execute(step.clone()).expect("each step is allowed");
         assert_eq!(store.setlists(), expected, "after {step:?}");
     }
+}
+
+/// Events, lineups, people and teams: kept as the rule decides, across
+/// every step (a store keeps a seat changing hands, numbered guitars, one
+/// person on several positions, a show order with an open set, a
+/// recurring event and its occurrence).
+pub fn it_keeps_events_lineups_and_people<S: SetlistStore>(new: impl Fn() -> S) {
+    use setlist::{
+        Date, Event, EventId, Holder, ItemKind, Lineup, Player, Position, Recurrence, Slot, SlotItem, Takes,
+    };
+    let store = sunday(&new);
+    let key = PersonKey::new;
+    let lineup = Lineup {
+        positions: vec![
+            Position { number: 1, ..Position::held("guitar", "amy-north") },
+            Position { number: 2, ..Position::held("guitar", "gus-fair") },
+            Position { songs: vec![EntryId(3)], ..Position::held("sax", "gus-fair") },
+            Position {
+                holders: vec![Holder { person: key("lee-cho"), from: Takes::Start }, Holder { person: key("amy-north"), from: Takes::At { entry: EntryId(3) } }],
+                ..Position::held("keys", "lee-cho")
+            },
+        ],
+        players: vec![Player { person: key("gus-fair"), monitor: "IEM 3".into(), notes: "Guitar 2, Sax".into() }],
+    };
+    let mut steps: Vec<SetlistAction> = [("amy-north", "Amy North"), ("gus-fair", "Gus Fair"), ("lee-cho", "Lee Cho")]
+        .into_iter()
+        .map(|(k, n)| SetlistAction::PutPerson { person: Person::named(k, n) })
+        .collect();
+    steps.extend([
+        SetlistAction::PutTeam { team: Team { id: TeamId::new("band"), name: "Band".into(), people: vec![key("amy-north")], notes: String::new() } },
+        SetlistAction::PutEvent {
+            event: Event {
+                monitors: vec!["IEM 3".into()],
+                order: vec![Slot {
+                    items: vec![
+                        SlotItem::Set { setlist: id("sunday") },
+                        SlotItem::Item { item: ItemKind::Changeover, title: "Switch over".into(), length: None },
+                        SlotItem::Open { name: "Band 2b".into() },
+                    ],
+                    ..Slot::default()
+                }],
+                ..Event::named("recital", "Recital")
+            },
+        },
+        SetlistAction::SetLineup { setlist: id("sunday"), lineup },
+        SetlistAction::SetCrew { event: EventId("recital".into()), crew: Lineup { positions: vec![Position::held("foh", "lee-cho")], players: Vec::new() } },
+        SetlistAction::PutEvent { event: Event { recurs: Some(Recurrence { days: vec![0], size: 4 }), ..Event::named("weekly", "Weekly") } },
+        SetlistAction::CreateOccurrence { event: EventId("weekly".into()), date: Date { year: 2027, month: 1, day: 3 } },
+        SetlistAction::RemoveEntry { setlist: id("sunday"), entry: EntryId(3) },
+        SetlistAction::RemoveTeam { team: TeamId::new("band") },
+    ]);
+    for step in steps {
+        let expected: Setlists = store.setlists().apply(&step, &store.library()).expect("each step is allowed");
+        store.execute(step.clone()).expect("each step is allowed");
+        assert_eq!(store.setlists(), expected, "after {step:?}");
+    }
+    let held = store.setlists();
+    let keys = &held.get(&id("sunday")).expect("still there").details.lineup.positions[3];
+    assert_eq!(keys.holders[1].from, Takes::Undecided, "the song it changed hands at is gone");
+    assert_eq!(
+        store.execute(SetlistAction::RemovePerson { person: key("lee-cho") }),
+        Err(SetlistError::PersonInUse { person: key("lee-cho"), by: "setlist `sunday`".into() })
+    );
 }
 
 /// A refused action changes nothing, and is refused for the rule's reason.
@@ -196,6 +260,11 @@ macro_rules! suite {
             #[test]
             fn it_refuses_what_the_rule_refuses() {
                 $crate::it_refuses_what_the_rule_refuses($new);
+            }
+
+            #[test]
+            fn it_keeps_events_lineups_and_people() {
+                $crate::it_keeps_events_lineups_and_people($new);
             }
 
             #[test]

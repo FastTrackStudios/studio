@@ -6,6 +6,7 @@
 use std::{fs, path::Path};
 
 use setlist::{Availability, NotHere, Piece, SetlistAction, SetlistId, SetlistStore};
+use people::{Person, Team, TeamId};
 use setlist_files::{FolderStore, Folders, OLD_KEPT};
 use song::{LibraryAction, Song, SongId};
 use song_key::Key;
@@ -235,4 +236,74 @@ fn moving_a_song_to_another_folder_moves_its_file() {
     assert!(root.path().join("Songs/Archive/Know Me/Know Me.song").is_file());
     assert!(!root.path().join("Songs/Know Me/Know Me.song").exists());
     assert_eq!(store.library().get(&SongId("know-me".into())).unwrap().folder.as_str(), "Archive/Know Me");
+}
+
+#[test]
+fn an_event_its_people_and_teams_are_files_a_person_would_find() {
+    use setlist::{
+        Event, EventId, Lineup, Position, Slot, SlotItem,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let store = library_in(root.path());
+    for (key, name) in [("amy-north", "Amy North"), ("tess-vale", "Tess Vale")] {
+        store.execute(SetlistAction::PutPerson { person: Person::named(key, name) }).unwrap();
+    }
+    let team = Team { id: TeamId::new("tech"), name: "Tech".into(), people: vec![people::PersonKey::new("tess-vale")], notes: String::new() };
+    store.execute(SetlistAction::PutTeam { team }).unwrap();
+    let event = Event {
+        crew: Lineup { positions: vec![Position::held("foh", "tess-vale")], players: Vec::new() },
+        order: vec![Slot {
+            items: vec![SlotItem::Set { setlist: SetlistId("recital".into()) }, SlotItem::Open { name: "Band 2b".into() }],
+            ..Slot::default()
+        }],
+        ..Event::named("spring", "Spring Recital")
+    };
+    store.execute(SetlistAction::PutEvent { event: event.clone() }).unwrap();
+    store
+        .execute(SetlistAction::SetLineup {
+            setlist: SetlistId("recital".into()),
+            lineup: Lineup { positions: vec![Position::held("vocals", "amy-north")], players: Vec::new() },
+        })
+        .unwrap();
+    let setlists = root.path().join("Setlists");
+    assert!(setlists.join("People/amy-north.person").is_file());
+    assert!(setlists.join("Teams/tech.team").is_file());
+    let event_text = fs::read_to_string(setlists.join("Spring Recital.event")).unwrap();
+    assert!(event_text.contains("{set recital} {open \"Band 2b\"}"), "{event_text}");
+    let set_text = fs::read_to_string(setlists.join("JT's Recital.setlist")).unwrap();
+    assert!(set_text.contains("event spring\n") && set_text.contains("{seat vocals, person amy-north}"), "{set_text}");
+    // Read back from the files alone, the same.
+    let again = store.setlists();
+    assert_eq!(again.event(&EventId("spring".into())), Some(&event));
+    assert_eq!(again.people().count(), 2);
+    assert!(store.problems().is_empty(), "{:?}", store.problems());
+}
+
+#[test]
+fn an_old_series_file_is_read_and_written_back_as_an_event() {
+    use setlist::{Date, Details, EventId};
+    let root = tempfile::tempdir().unwrap();
+    let store = store(root.path());
+    let setlists = root.path().join("Setlists");
+    fs::create_dir_all(&setlists).unwrap();
+    let old = "// A recurring event: its meetings are setlists.\nversion 1\nid main\nname \"Main Service\"\ndays (sunday)\nroom Sanctuary\n";
+    fs::write(setlists.join("main.series"), old).unwrap();
+    let event = store.setlists().event(&EventId("main".into())).cloned().expect("read as an event");
+    assert!(event.is_recurring());
+    // A meeting of it, as before.
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: SetlistId("x".into()),
+            name: String::new(),
+            details: Details { event: Some(event.id.clone()), date: Some(Date { year: 2027, month: 1, day: 3 }), ..Details::default() },
+        })
+        .unwrap();
+    assert_eq!(store.setlists().get(&SetlistId("main_2027-01-03".into())).unwrap().details.venue, "Sanctuary");
+    // Changed: written as an event, the old text kept.
+    let changed = setlist::Event { notes: "Communion first Sunday".into(), ..event };
+    store.execute(SetlistAction::PutEvent { event: changed.clone() }).unwrap();
+    assert!(setlists.join("main.event").is_file());
+    assert!(!setlists.join("main.series").exists());
+    assert_eq!(fs::read_to_string(setlists.join("main.series.v0")).unwrap(), old);
+    assert_eq!(store.setlists().event(&changed.id), Some(&changed));
 }

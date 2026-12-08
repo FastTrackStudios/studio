@@ -954,6 +954,7 @@ impl Engine {
             | Action::Room(_)
             | Action::Read(
                 ReadAction::GetSetlists
+                | ReadAction::GetEventReport { .. }
                 | ReadAction::GetSetlist { .. }
                 | ReadAction::GetLibrary { .. }
                 | ReadAction::GetSetlistProblems

@@ -144,6 +144,7 @@ eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-engine = { path = "features/dsp/eq/eq-engine" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 event-dsp = { path = "features/project/editing-tools/event-dsp" }
+event-report = { path = "features/setlists/events/event-report" }
 face = { path = "features/ui/kit/face" }
 face-form = { path = "features/ui/kit/face-form" }
 finale-import = { path = "features/music/finale-import/finale-import" }
@@ -277,6 +278,7 @@ patch-change-conformance = { path = "features/items/patch-changes/patch-change-c
 patch-change-fake = { path = "features/items/patch-changes/patch-change-fake" }
 patch-change-local = { path = "features/items/patch-changes/patch-change-local" }
 peak-store = { path = "features/project/media/peak-store" }
+people = { path = "features/setlists/people/people" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }

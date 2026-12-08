@@ -95,8 +95,16 @@ pub mod read {
             #[serde(default)]
             tracks: alloc::vec::Vec<alloc::string::String>,
         },
-        /// Every setlist and series (`setlist::Setlists`), from the setlist store.
+        /// Every setlist, event, person and team (`setlist::Setlists`), from
+        /// the setlist store.
         GetSetlists,
+        /// A view of an event: its show order, tech sheet, teams, or one
+        /// person's schedule, as data and as printable text
+        /// (`{"report": event_report::Report, "text": "…"}`).
+        GetEventReport {
+            event: setlist::EventId,
+            report: setlist::EventReport,
+        },
         /// One setlist with each entry's song here or not (`setlist::Resolved`).
         GetSetlist { setlist: setlist::SetlistId },
         /// The song library (`song::Library`), or the songs whose title or
@@ -1539,8 +1547,19 @@ actions! {
         SetEntryNotes "set_entry_notes" Changes,
         SetEntryColour "set_entry_colour" Changes,
         SetEntryTransition "set_entry_transition" Changes,
-        PutSeries "put_series" Changes,
-        RemoveSeries "remove_series" Destroys,
+        SetLineup "set_lineup" Changes,
+        PutEvent "put_event" Changes,
+        CreateOccurrence "create_occurrence" Changes,
+        RemoveEvent "remove_event" Destroys,
+        AddSlot "add_slot" Changes,
+        RemoveSlot "remove_slot" Destroys,
+        PlaceSetlist "place_setlist" Changes,
+        UnplaceSetlist "unplace_setlist" Changes,
+        SetCrew "set_crew" Changes,
+        PutPerson "put_person" Changes,
+        RemovePerson "remove_person" Destroys,
+        PutTeam "put_team" Changes,
+        RemoveTeam "remove_team" Destroys,
     }
     Library("library", song::LibraryAction, song::LibraryAction) {
         PutSong "put_song" Changes,
@@ -1955,6 +1974,7 @@ actions! {
         GetAudioHealth "get_audio_health" Reads,
         ResolveSpan "resolve_span" Reads,
         GetSetlists "get_setlists" Reads,
+        GetEventReport "get_event_report" Reads,
         GetSetlist "get_setlist" Reads,
         GetLibrary "get_library" Reads,
         GetSetlistProblems "get_setlist_problems" Reads,
