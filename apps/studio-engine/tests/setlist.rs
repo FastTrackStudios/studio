@@ -124,7 +124,9 @@ fn a_setlist_plays_song_1_into_song_2_on_the_sample_then_goes_to_song_3() {
     let after = left(&samples, handover);
     assert!(before != 0.0 && after != 0.0, "both sound: {before}, {after}");
     assert_eq!(after / before, level(2) / level(1), "frame {handover} is song 2's first; the one before is song 1's last");
-    assert_eq!(left(&samples, 100), before, "song 1 throughout");
+    // Play fades in over the declick (the master's), so song 1 is level past it.
+    let settled = transport::DECLICK_FRAMES as usize + 100;
+    assert_eq!(left(&samples, settled), before, "song 1 throughout, once play has faded in");
     assert_eq!(left(&samples, handover + 100), after, "song 2 from there on");
 
     // Go to song 3: it's loaded, plays from its start, and is current.
