@@ -467,6 +467,16 @@ impl Library {
         }
     }
 
+    /// `frame` as the last good frame of `name` (one kept from an earlier
+    /// library of the same effects), given while its frames fail. Nothing
+    /// for an effect it hasn't.
+    pub fn keep_last_frame(&mut self, name: &str, frame: &[FrameValue]) {
+        if let Some(slot) = self.slots.get_mut(name) {
+            slot.last_frame.clear();
+            slot.last_frame.extend_from_slice(frame);
+        }
+    }
+
     fn playing(&self, name: &str) -> Result<&lua::Loaded, EffectError> {
         let slot = self.slots.get(name).ok_or_else(|| missing(name))?;
         slot.good

@@ -332,8 +332,8 @@ impl Cooking {
         let rig = show_import::pairing::rig(&project);
         let mut stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
         let stamp = match self.library() {
-            Some(library) => library.0.with(|library| {
-                super::mix::lay_library(&mut stage, library);
+            Some(folder) => folder.0.with(|library| {
+                super::mix::lay_library(&mut stage, library, folder.0.last_good());
                 library_stamp(library, &timeline, &project)
             }),
             None => 0,

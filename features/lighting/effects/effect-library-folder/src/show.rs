@@ -7,19 +7,35 @@
 //! from it ([`PerFrame::player`]), so the lighting tick never waits on the
 //! one the control side edits. Each frame of a clip runs within the
 //! library's frame budget; one that fails or runs over gives its last good
-//! frame.
+//! frame, kept per effect across builds ([`LastGood`]).
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use show_cook::per_frame::{PerFrameAt, PerFrameClip, PerFrameEffects, PerFramePlayer, PerFrameTricks, PerFrameValue};
 
 use light_effect_library::matricks::{FromTo, Matricks};
 use light_effect_library::{Fixture, Frame, FrameValue, Library, Limits, MatricksRef};
 
+/// Each per-frame effect's last good frame, kept across every build of
+/// the lights (and every stage made again) that shares it: a script error
+/// after a rebuild still gives the frame before it.
+#[derive(Debug, Clone, Default)]
+pub struct LastGood(Arc<Mutex<BTreeMap<String, Vec<FrameValue>>>>);
+
+impl PartialEq for LastGood {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for LastGood {}
+
 /// The per-frame effects of a library, at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerFrame {
     limits: Limits,
+    last_good: LastGood,
     modules: BTreeMap<String, String>,
     /// MAtricks presets, then the effects: name and source.
     presets: BTreeMap<String, String>,
@@ -27,9 +43,10 @@ pub struct PerFrame {
 }
 
 /// `library`'s per-frame effects as they play now, for a stage
-/// (`show_cook::Stage::per_frame`).
+/// (`show_cook::Stage::per_frame`), their last good frames kept in
+/// `last_good`.
 #[must_use]
-pub fn per_frame(library: &Library) -> PerFrame {
+pub fn per_frame(library: &Library, last_good: &LastGood) -> PerFrame {
     let sources = |preset: bool| -> BTreeMap<String, String> {
         library
             .entries()
@@ -39,6 +56,7 @@ pub fn per_frame(library: &Library) -> PerFrame {
     };
     PerFrame {
         limits: library.limits(),
+        last_good: last_good.clone(),
         modules: library
             .modules()
             .filter_map(|m| Some((m.to_string(), library.module(m)?.to_string())))
@@ -74,9 +92,13 @@ impl PerFrameEffects for PerFrame {
         for (name, text) in self.presets.iter().chain(&self.effects) {
             library.load(name, text);
         }
+        for (name, frame) in self.last_good.0.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+            library.keep_last_frame(name, frame);
+        }
         Box::new(Player {
             library,
             values: Vec::new(),
+            last_good: self.last_good.clone(),
         })
     }
 }
@@ -85,6 +107,7 @@ impl PerFrameEffects for PerFrame {
 struct Player {
     library: Library,
     values: Vec<FrameValue>,
+    last_good: LastGood,
 }
 
 impl PerFramePlayer for Player {
@@ -119,10 +142,22 @@ impl PerFramePlayer for Player {
             ..Frame::default()
         };
         let matricks = played_with(&self.library, clip);
-        // On a failure the values are its last good frame.
-        let _failed = self
+        // On a failure the values are its last good frame; a good one is
+        // kept for the builds after this one (never waited for: a frame
+        // the control side holds the memory through is kept next frame).
+        let ran = self
             .library
             .frame(&clip.effect, &frame, &fixtures, matricks.as_ref(), &clip.params, &mut self.values);
+        if ran.is_ok()
+            && let Ok(mut kept) = self.last_good.0.try_lock()
+        {
+            match kept.get_mut(&clip.effect) {
+                Some(last) => last.clone_from(&self.values),
+                None => {
+                    kept.insert(clip.effect.clone(), self.values.clone());
+                }
+            }
+        }
         out.extend(self.values.iter().map(|v| PerFrameValue {
             chan: v.chan,
             attr: v.attr.clone(),
