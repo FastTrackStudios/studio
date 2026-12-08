@@ -61,6 +61,10 @@ fn sample(name: &str) -> Option<Value> {
         "transport_link.control_remote" => json!({}),
         "transport_link.set_link_role" => json!({"role": "local"}),
         "transport_link.detach" | "transport_link.attach" => json!({}),
+        // These two wait on the network (Live's answer): a wait of none is
+        // refused by their rule, after the engine has taken them.
+        "transport_link.connect_ableton" => json!({"host": "127.0.0.1", "seconds": 0.0}),
+        "transport_link.find_ableton" => json!({"seconds": 0.0}),
         _ => return None,
     })
 }
@@ -72,7 +76,7 @@ fn every_device_host_name_is_served() {
         .filter(|e| matches!(e.name.contract, "midi_device" | "control_surface" | "transport_link"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 23, "{names:?}");
+    assert_eq!(names.len(), 25, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let engine = offline();
@@ -89,7 +93,7 @@ fn every_device_host_name_is_served() {
             continue;
         };
         match run(&engine, name, value) {
-            Ok(Some(_)) => {}
+            Ok(Some(_)) | Err(Refusal::TransportLink(transport_link::LinkError::NotAWait { .. })) => {}
             Err(Refusal::Action(ActionError::NotServed { .. })) => problems.push(format!("{name}: not served")),
             other => problems.push(format!("{name}: {other:?}")),
         }
