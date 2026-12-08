@@ -5,9 +5,9 @@
 //! ```text
 //! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
 //! studio mcp --offline [--session <folder>]   a headless engine of its own, no window
-//! studio do <action> [field=value…] [--json '{…}'] [--window <n>]
+//! studio do <action> [field=value…] [--json '{…}'] [--window <n>] [song=<title|entry|folder>]
 //! studio do read.describe_action name=<action>   an action's argument schema
-//! studio script <file.luau | -> [--args '{…}']    Luau, one undo step
+//! studio script <file.luau | -> [--args '{…}'] [--song <title|entry|folder>]   Luau, one undo step
 //! studio look [--out picture.png] [--window <n>] [--width 1440] [--height 900]
 //! ```
 //!
@@ -81,6 +81,12 @@ impl Windows {
                 object(json!({ "window": { "type": ["integer", "string", "null"] } })),
             ),
             Op::new(
+                USE_SONG,
+                Effect::Changes,
+                "Run this connection's calls on another song from now on, open or not: a setlist entry's title (`She's American`) or id, or its session folder; none: the song open. A song that isn't open is its document alone (items, tracks, markers, tempo, lighting, its own undo and save): the open song, the transport and an outside player followed are left as they are; what needs its sound (a render, a listen, the transport) is refused. Gives back the song before.",
+                object(json!({ "song": { "type": ["string", "null"] } })),
+            ),
+            Op::new(
                 "studio.look",
                 Effect::Reads,
                 "A picture of a window as it is now, wherever it is on the desktop (covered, minimised, on another workspace or monitor, the screen locked): Studio's own drawing at the window's real size, never a screen capture. The main window on screen is its live document painted again (open menus included); a pop-out or a headless window is drawn again from its state. `anchor` crops to one element by a selector of its attributes (`[data-anchor=mixer]`, `[data-strip][data-track-name=Bass]`), `crop` to a region in points [x, y, w, h], `scale` shrinks it (0.25 is a quarter), `elements` adds the anchor tree. Not in it: what a panel draws only into a GPU texture of its own, a video frame, the stage viewer (a program of its own).",
@@ -137,6 +143,16 @@ impl Surface for Windows {
                 self.client.use_window(window);
                 Ok(json!({ "window": window }))
             }
+            USE_SONG => {
+                let song = match &args["song"] {
+                    Value::Null => None,
+                    Value::String(song) if song.trim().is_empty() => None,
+                    Value::String(song) => Some(song.clone()),
+                    other => return Err(Fault::bad_arguments(USE_SONG, format!("{other} isn't a song's title, entry id or folder"))),
+                };
+                let before = self.client.use_song(song.clone());
+                Ok(json!({ "song": song, "before": before }))
+            }
             "studio.look" => {
                 let before = self.client.window();
                 if !args["window"].is_null() {
@@ -155,6 +171,9 @@ impl Surface for Windows {
         }
     }
 }
+
+/// The op that points a connection's calls at another song.
+pub const USE_SONG: &str = "studio.use_song";
 
 /// `architect_mcp::IMAGES`, by its value: a look's picture goes as an image.
 fn architect_mcp_images() -> &'static str {
@@ -331,7 +350,7 @@ pub fn fields(args: &[String]) -> Value {
 /// answer as JSON on stdout; the exit code says what happened.
 pub fn act(args: &[String]) -> i32 {
     let Some(name) = args.first().filter(|name| !name.starts_with("--")) else {
-        eprintln!("studio do <action> [field=value…] [--json '{{…}}'] [--window <n>]   e.g. studio do mixer.set_volume id=1 gain=0.5");
+        eprintln!("studio do <action> [field=value…] [--json '{{…}}'] [--window <n>] [song=<title | entry | folder>]   e.g. studio do mixer.set_volume id=1 gain=0.5");
         return exit::REFUSED;
     };
     let client = match connect(&which(args)) {
@@ -344,11 +363,18 @@ pub fn act(args: &[String]) -> i32 {
     if let Some(window) = flag(args, "--window").and_then(|window| window.parse().ok()) {
         client.use_window(Some(window));
     }
+    let surface = surface(client.clone());
+    // `song=<title | entry | folder>` names the song to run on, unless the
+    // action has a `song` of its own; `--song` always does.
+    let own_song = surface.op(name).is_ok_and(|op| op.input["properties"].get("song").is_some());
+    let mut song = flag(args, "--song");
     let skip_flags: Vec<String> = {
         let mut kept = Vec::new();
         let mut rest = args[1..].iter();
         while let Some(arg) = rest.next() {
-            if matches!(arg.as_str(), "--json" | "--window" | "--socket" | "--session") {
+            if let Some(named) = arg.strip_prefix("song=").filter(|_| !own_song) {
+                song.get_or_insert_with(|| named.to_owned());
+            } else if matches!(arg.as_str(), "--json" | "--window" | "--socket" | "--session" | "--song") {
                 rest.next();
             } else {
                 kept.push(arg.clone());
@@ -366,7 +392,8 @@ pub fn act(args: &[String]) -> i32 {
         },
         None => fields(&skip_flags),
     };
-    match surface(client).call(name, arguments) {
+    client.use_song(song);
+    match surface.call(name, arguments) {
         Ok(answer) => {
             println!("{}", answer_without_pictures(answer));
             0
@@ -379,12 +406,13 @@ pub fn act(args: &[String]) -> i32 {
     }
 }
 
-/// `studio script <file.luau | -> [--args '{…}'] [--socket <path>]`: the
-/// script run against the running Studio as one undo step (`script.run`);
+/// `studio script <file.luau | -> [--args '{…}'] [--song <title | entry | folder>]
+/// [--socket <path>]`: the script run against the running Studio as one
+/// undo step (`script.run`), on `--song` when it names one (open or not);
 /// its answer as JSON, exit codes as `studio do`'s.
 pub fn script(args: &[String]) -> i32 {
     let Some(file) = args.first().filter(|name| !name.starts_with("--")) else {
-        eprintln!("studio script <file.luau | -> [--args '{{…}}'] [--socket <path>]   (- reads stdin)");
+        eprintln!("studio script <file.luau | -> [--args '{{…}}'] [--song <title | entry | folder>] [--socket <path>]   (- reads stdin)");
         return exit::REFUSED;
     };
     let source = if file == "-" {
@@ -408,7 +436,11 @@ pub fn script(args: &[String]) -> i32 {
             return exit::REFUSED;
         }
     };
-    let mut rest = vec!["script.run".to_owned(), "--json".to_owned(), json!({ "source": source, "args": given, "name": file }).to_string()];
+    let mut run = json!({ "source": source, "args": given, "name": file });
+    if let Some(song) = flag(args, "--song") {
+        run["song"] = json!(song);
+    }
+    let mut rest = vec!["script.run".to_owned(), "--json".to_owned(), run.to_string()];
     for name in ["--socket", "--session", "--window"] {
         if let Some(value) = flag(args, name) {
             rest.extend([name.to_owned(), value]);

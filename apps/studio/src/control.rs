@@ -208,6 +208,12 @@ impl agent_socket::Host for Host {
         }
     }
 
+    /// Another song (or the open one, by name): the engine's, never a
+    /// window's (a window holds the open song alone).
+    fn run_on(&self, song: &str, request: Request) -> Result<Option<Value>, Refusal> {
+        self.engine.run_on(song, request)
+    }
+
     fn windows(&self) -> Value {
         let described: Vec<Value> = (0..self.windows)
             .filter_map(|window| match self.ask(window, Ask::Describe) {

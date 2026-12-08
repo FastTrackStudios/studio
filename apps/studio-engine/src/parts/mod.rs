@@ -22,3 +22,4 @@ pub(crate) mod recolour;
 pub(crate) mod mix;
 pub(crate) mod footswitch;
 pub(crate) mod writing;
+pub(crate) mod songs;
