@@ -209,7 +209,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Called as `studio-mcp` (a link to this program, beside it in the
+    // installed app, where old Studio's own `studio-mcp` was): `studio mcp`.
+    if std::env::args_os().next().is_some_and(|me| Path::new(&me).file_stem().is_some_and(|name| name == "studio-mcp")) {
+        args.insert(0, "mcp".to_owned());
+    }
     match run(&args, &|name| std::env::var(name).ok()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
