@@ -60,7 +60,7 @@ fn per_frame_allocations(effect: &str) -> f64 {
     let mut player = per_frame(&library, &LastGood::default()).player();
     let clip = clip(effect);
     let mut out = Vec::with_capacity(256);
-    let at = |k: u32| PerFrameAt { secs: k as f32 / 40.0, beats: k as f32 / 20.0, bar_phase: 0.0, tempo: 120.0 };
+    let at = |k: u32| PerFrameAt { secs: k as f32 / 40.0, beats: k as f32 / 20.0, bar_phase: 0.0, tempo: 120.0, ..PerFrameAt::default() };
     for k in 0..20 {
         player.frame(&clip, at(k), &mut out);
     }

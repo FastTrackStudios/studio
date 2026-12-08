@@ -12,10 +12,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use show_cook::per_frame::{PerFrameAt, PerFrameClip, PerFrameEffects, PerFramePlayer, PerFrameTricks, PerFrameValue};
+use show_cook::per_frame::{MusicAt, PerFrameAt, PerFrameClip, PerFrameEffects, PerFramePlayer, PerFrameTricks, PerFrameValue};
 
 use light_effect_library::matricks::{FromTo, Matricks};
-use light_effect_library::{Fixture, Frame, FrameValue, Library, Limits, MatricksRef};
+use light_effect_library::{Audio, Fixture, Frame, FrameValue, Hit, Library, Limits, MatricksRef, Section};
 
 /// Each per-frame effect's last good frame, kept across every build of
 /// the lights (and every stage made again) that shares it: a script error
@@ -101,6 +101,8 @@ impl PerFrameEffects for PerFrame {
             last_good: self.last_good.clone(),
             groups: Vec::new(),
             fixtures: Vec::new(),
+            hits: Vec::new(),
+            tracks: Vec::new(),
         })
     }
 }
@@ -114,6 +116,9 @@ struct Player {
     /// room kept, so a warm frame allocates none.
     groups: Vec<&'static str>,
     fixtures: Vec<Fixture<'static>>,
+    /// A frame's hits and track levels, the same.
+    hits: Vec<Hit<'static>>,
+    tracks: Vec<(&'static str, f32)>,
 }
 
 /// `v` emptied, as a vector of another type of the same size: its room
@@ -124,7 +129,7 @@ fn recycle<T, U>(mut v: Vec<T>) -> Vec<U> {
 }
 
 impl PerFramePlayer for Player {
-    fn frame(&mut self, clip: &PerFrameClip, at: PerFrameAt, out: &mut Vec<PerFrameValue>) {
+    fn frame(&mut self, clip: &PerFrameClip, at: PerFrameAt<'_>, out: &mut Vec<PerFrameValue>) {
         out.clear();
         let mut groups: Vec<&str> = recycle(std::mem::take(&mut self.groups));
         groups.extend(clip.fixtures.iter().flat_map(|f| f.groups.iter().map(String::as_str)));
@@ -143,13 +148,24 @@ impl PerFramePlayer for Player {
                 can: &f.can,
             });
         }
+        let mut hits: Vec<Hit<'_>> = recycle(std::mem::take(&mut self.hits));
+        let mut tracks: Vec<(&str, f32)> = recycle(std::mem::take(&mut self.tracks));
+        let section = heard(&at.music, &mut hits, &mut tracks);
         let frame = Frame {
             secs: at.secs,
             beats: at.beats,
             beat_phase: at.beats.rem_euclid(1.0),
             bar_phase: at.bar_phase,
             tempo: at.tempo,
-            ..Frame::default()
+            section,
+            audio: Audio {
+                level: at.music.level,
+                low: at.music.low,
+                mid: at.music.mid,
+                high: at.music.high,
+                tracks: &tracks,
+            },
+            hits: &hits,
         };
         let matricks = played_with(&self.library, clip);
         // On a failure the values are its last good frame; a good one is
@@ -176,7 +192,34 @@ impl PerFramePlayer for Player {
         }));
         self.fixtures = recycle(fixtures);
         self.groups = recycle(groups);
+        self.hits = recycle(hits);
+        self.tracks = recycle(tracks);
     }
+}
+
+/// What `music` gives an effect: each piece's hits into `hits`, each
+/// track's level into `tracks`, and the section playing.
+fn heard<'a>(music: &MusicAt<'a>, hits: &mut Vec<Hit<'a>>, tracks: &mut Vec<(&'a str, f32)>) -> Option<Section<'a>> {
+    let song = music.music?;
+    hits.extend(music.hits.iter().filter_map(|hit| {
+        Some(Hit {
+            piece: song.pieces.get(hit.piece)?.name.as_str(),
+            level: Hit::level_of(hit.strength, hit.since),
+            since: hit.since,
+            strength: hit.strength,
+            next: hit.next,
+            next_strength: hit.next_strength,
+        })
+    }));
+    tracks.extend(song.levels.tracks.iter().zip(music.tracks).map(|((name, _), level)| (name.as_str(), *level)));
+    let now = music.section?;
+    Some(Section {
+        name: song.sections.get(now.index)?.name.as_str(),
+        index: now.index + 1,
+        phase: if now.length > 0.0 { (now.beats / now.length).clamp(0.0, 1.0) } else { 0.0 },
+        beats: now.beats,
+        length: now.length,
+    })
 }
 
 /// The MAtricks `clip` plays with: the preset it names, or the effect's

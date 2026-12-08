@@ -338,6 +338,11 @@ impl Cooking {
             }),
             None => 0,
         };
+        // What its per-frame effects hear, worked out now (as the song open's is).
+        if stage.per_frame.is_some() {
+            let analysed = crate::song_analysis::kept_analysis(&key, &project, &mut Default::default());
+            stage.music = Some(Arc::new(crate::song_analysis::music(&project, analysed.as_deref())));
+        }
         let song = lighting_item_player::Cook {
             stage,
             show: &project.show.lists,

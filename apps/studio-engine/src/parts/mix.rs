@@ -75,6 +75,10 @@ pub(crate) struct Mix {
     pub(crate) effect_library: Option<Arc<Traced<effect_library_folder::FolderLibrary>>>,
     pub(crate) effects_changed: u64,
     pub(crate) lit_at: u64,
+    /// The folder of the song open (`Engine::media_in`), and its analysis
+    /// as last read from beside it: what per-frame effects hear.
+    pub(crate) song_folder: Option<std::path::PathBuf>,
+    pub(crate) kept_analysis: crate::song_analysis::KeptAnalysis,
     /// The setlist's songs whose lights are built ahead: built again when
     /// the effect library changes what they play.
     pub(crate) cooked_ahead: Option<super::setlists::Cooking>,
@@ -593,9 +597,15 @@ impl Mix {
                 if let Some(library) = &self.effect_library {
                     library.0.with(|playing| lay_library(&mut stage, playing, library.0.last_good()));
                 }
+                stage.music = self.music(project, stage.per_frame.is_some());
                 self.lit_at = self.effects_changed;
                 self.lighting.set(stage, &rig.show.lists);
                 self.lit_from = Some((rig.patch.clone().into_owned(), rig.fixtures.clone().into_owned(), rig.show.clone().into_owned()));
+            } else {
+                // The same stage: what its per-frame effects hear, if the
+                // song's hits, sections or analysis changed.
+                let music = self.music(project, self.lighting.get().stage.per_frame.is_some());
+                self.lighting.set_music(music);
             }
             self.lighting.set_safety(&rig.safety);
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
@@ -1053,6 +1063,22 @@ impl Mix {
                 self.graph.add_boxed(processor)
             }
         }
+    }
+}
+
+impl Mix {
+    /// What the song's per-frame effects hear, when it `plays` any: its
+    /// hits, sections and levels ([`crate::song_analysis::music`]), with
+    /// the analysis kept beside it.
+    fn music(&mut self, project: &ProjectState, plays: bool) -> Option<Arc<show_cook::per_frame::Music>> {
+        if !plays {
+            return None;
+        }
+        let analysed = match &self.song_folder {
+            Some(folder) => crate::song_analysis::kept_analysis(folder, project, &mut self.kept_analysis),
+            None => None,
+        };
+        Some(Arc::new(crate::song_analysis::music(project, analysed.as_deref())))
     }
 }
 

@@ -49,7 +49,7 @@ pub mod shipped;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-pub use frame::{Audio, Fixture, Frame, FrameValue, attribute, attribute_name};
+pub use frame::{Audio, Fixture, Frame, FrameValue, HIT_FADE_BEATS, Hit, Section, attribute, attribute_name};
 use light_show::Recipe;
 use light_show::profile::{Bundle, EffectNote};
 pub use matricks::{Cell, Matricks};

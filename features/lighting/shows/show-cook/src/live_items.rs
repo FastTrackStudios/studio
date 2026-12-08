@@ -332,7 +332,7 @@ impl ItemLights {
             Some(HandTake { cue: (list, cue), player, elapsed: 0.0 })
         });
         let end = items.iter().map(|(item, _)| item.end()).fold(0.0, f64::max);
-        let per_frame = stage.per_frame.clone().filter(|_| clips.iter().any(|c| c.per_frame.is_some())).map(Playing::new);
+        let per_frame = stage.per_frame.clone().filter(|_| clips.iter().any(|c| c.per_frame.is_some())).map(|effects| Playing::new(effects, stage.music.as_deref()));
         let state = State {
             stage: stage.clone(),
             defaults: GlobalMap::collect(stage.defaults.iter().map(|(k, v)| (k.clone(), *v))),
@@ -584,6 +584,8 @@ impl ItemLights {
         let mut dimmed: Map<'_, ChanId, u8> = alloc.map();
         let (none, floor) = (alloc.set(), alloc.map());
         let position = bars_at(tempo, at);
+        // Where the song is, for what per-frame effects hear of it.
+        let song_beat = tempo.beats_at(at).0;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let bar_phase = ((position.beat - 1.0) / 4.0).rem_euclid(1.0) as f32;
         // Relative movers' pan and tilt offsets, added over the frame's once
@@ -603,14 +605,20 @@ impl ItemLights {
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                     let elapsed = (found.at * seconds_per_beat) as f32;
                     if let (Some(clip), Some(playing)) = (prepared.per_frame.as_deref(), per_frame.as_mut()) {
+                        let Playing { player, values, scratch, .. } = playing;
+                        let music = match stage.music.as_deref() {
+                            Some(music) => music.at(song_beat, scratch),
+                            None => crate::per_frame::MusicAt::default(),
+                        };
                         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                         let at = PerFrameAt {
                             secs: elapsed,
                             beats: found.at as f32,
                             bar_phase,
                             tempo: bpm as f32,
+                            music,
                         };
-                        playing.player.frame(clip, at, &mut playing.values);
+                        player.frame(clip, at, values);
                         played_per_frame = true;
                     }
                     prepared.player.set_elapsed(elapsed);
