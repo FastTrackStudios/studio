@@ -54,7 +54,8 @@ jobs:
             target/x86_64-apple-darwin/release/studio-connect-ableton
           lipo -info out/studio-connect-ableton
           out/studio-connect-ableton --help
-          ditto -c -k --keepParent out/studio-connect-ableton studio-connect-ableton-macos.zip
+          (cd out && ditto -c -k studio-connect-ableton ../studio-connect-ableton-macos.zip)
+          unzip -l studio-connect-ableton-macos.zip
       - uses: actions/upload-artifact@v4
         with:
           name: studio-connect-ableton-macos

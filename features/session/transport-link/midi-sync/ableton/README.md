@@ -29,14 +29,36 @@ device's: `current_song_time` is read on Live's main thread. Within the
 
 ## Install Studio Link (once)
 
-```sh
-sh install-studio-link.sh            # to battleship (192.168.1.128:9000)
-```
+On the Ableton computer, run **`studio-connect-ableton`**, one download with
+no Python, shell or terminal needed (`apps/studio-connect-ableton`; built by
+`just studio-connect-ableton-mac` on a Mac, `just
+studio-connect-ableton-windows` on Windows, or CI's `studio-connect-ableton`
+workflow for both). It puts `Studio_Link/` into every Live 11+ User Library
+it finds and keeps an earlier install in `Studio Link backups`. A friend's
+one-page setup is [FRIEND-SETUP.md](FRIEND-SETUP.md).
 
 Then restart Live, and in **Settings → Link, Tempo & MIDI**, pick
 **Studio Link** in a free **Control Surface** slot, Input and Output
-**None**. Live's log (`Log.txt`) says `Studio Link: to …` when it starts.
+**None**.
 
+## Connect from Studio, by Live's address
+
+No address is baked in: Studio Link sends nowhere until a Studio says hello.
+
+```sh
+studio connect-ableton <Live's IP or name> [port]   # = studio do transport_link.connect_ableton host=… [port=9001]
+studio find-ableton                                 # = studio do transport_link.find_ableton
+```
+
+`connect_ableton` sends `/studio/hello <studio's address> 9000` to Live's
+9001, using Studio's own address on the interface that reaches Live. It
+follows Live over OSC on 9000 and controls it, and answers only once Live's
+transport is heard (role remote, locked). Otherwise it is refused with what
+came back, and the link is left as it was. Studio Link keeps the address in
+`settings.json` beside the script, so a Live restart keeps sending there.
+It answers a `/studio/ping` broadcast (and each hello) with `/studio/pong
+<name> <Live version> <sends to>`, which `find_ableton` lists. Live's log
+(`Log.txt`) says `Studio Link: to …` when it starts and on each new hello.
 
 `Studio Follow.amxd` is a Max for Live audio effect. On Live's master track it
 sends Live's transport to Studio over the network as OSC, so Studio follows the

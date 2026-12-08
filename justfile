@@ -425,7 +425,7 @@ studio-connect-ableton-mac:
     cargo build --release -p studio-connect-ableton --target x86_64-apple-darwin --config 'target.x86_64-apple-darwin.rustflags=["-C", "target-cpu=x86-64"]'
     mkdir -p target/studio-connect-ableton
     lipo -create -output target/studio-connect-ableton/studio-connect-ableton target/aarch64-apple-darwin/release/studio-connect-ableton target/x86_64-apple-darwin/release/studio-connect-ableton
-    cd target/studio-connect-ableton && rm -f studio-connect-ableton-macos.zip && ditto -c -k --keepParent studio-connect-ableton studio-connect-ableton-macos.zip
+    cd target/studio-connect-ableton && rm -f studio-connect-ableton-macos.zip && ditto -c -k studio-connect-ableton studio-connect-ableton-macos.zip
     @echo "target/studio-connect-ableton/studio-connect-ableton-macos.zip"
 
 # On Windows: target\x86_64-pc-windows-msvc\release\studio-connect-ableton.exe
