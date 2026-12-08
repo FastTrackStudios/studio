@@ -1773,6 +1773,11 @@ pub fn App() -> Element {
                         screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into());
                         return;
                     }
+                    // Home isn't a session: no transport, no which-key; its
+                    // own fields take the typing.
+                    if screen.screenset().as_deref() == Some(crate::home::HOME) {
+                        return;
+                    }
                     // Typing, then the focused panel's tools (a key one used
                     // comes with its default prevented), then the bindings in
                     // that panel's context: `Screen::key`.
@@ -1791,6 +1796,9 @@ pub fn App() -> Element {
                 move |e: KeyboardEvent| {
                     // A key a panel used while it was down (the zoom tool
                     // dragged with `z`) comes with its default prevented.
+                    if screen.screenset().as_deref() == Some(crate::home::HOME) {
+                        return;
+                    }
                     if let Some(key) = crate::keys::released(&e.key().to_string()) {
                         screen.key_up(&key, !e.default_action_enabled());
                     }
