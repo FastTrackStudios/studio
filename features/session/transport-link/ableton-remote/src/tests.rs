@@ -28,6 +28,16 @@ struct FakeLive {
 
 impl FakeLive {
     fn start(blocked: bool) -> FakeLive {
+        FakeLive::run(blocked, None)
+    }
+
+    /// With the Studio Follow device on Main: it answers, says why it's
+    /// quiet, and sends nothing.
+    fn quiet() -> FakeLive {
+        FakeLive::run(true, Some("Studio Follow is on Main"))
+    }
+
+    fn run(blocked: bool, quiet: Option<&'static str>) -> FakeLive {
         let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
         socket.set_read_timeout(Some(Duration::from_millis(10))).expect("a timeout");
         let address = socket.local_addr().expect("bound");
@@ -45,7 +55,13 @@ impl FakeLive {
                     }
                     if hello.is_some() || osc::is_ping(&packet[..size]) {
                         let sends_to = told_there.lock().unwrap_or_else(PoisonError::into_inner).clone();
-                        let pong = osc::Pong { name: "voyager".into(), version: "Live 12.1.5".into(), sends_to, commands: None };
+                        let pong = osc::Pong {
+                            name: "voyager".into(),
+                            version: "Live 12.1.5".into(),
+                            sends_to,
+                            commands: None,
+                            quiet: quiet.map(str::to_owned),
+                        };
                         let _ = socket.send_to(&osc::encode_pong(&pong), from);
                     }
                 }
@@ -122,6 +138,25 @@ fn live_answering_with_its_transport_blocked_points_at_this_firewall() {
         panic!("the transport never arrives")
     };
     assert!(hint.contains("answered the hello") && hint.contains(&format!("UDP {listen}")), "{hint}");
+}
+
+/// At the recital a Studio Follow device on Live's Main track kept Studio
+/// Link quiet, and a connect blamed this computer's firewall.
+#[test]
+fn live_kept_quiet_by_the_studio_follow_device_says_so() {
+    let live = FakeLive::quiet();
+    let (follow, listen) = listening();
+    let Err(LinkError::NotHeard { hint, .. }) = connect("127.0.0.1", &[live.address], listen, Duration::from_millis(600), hears(&follow))
+    else {
+        panic!("a quiet Studio Link sends no transport")
+    };
+    assert!(hint.contains("Studio Follow is on Main") && !hint.contains("firewall"), "{hint}");
+    let found = find(&[live.address], Duration::from_millis(300)).expect("a socket");
+    assert_eq!(
+        found.first().and_then(|l| l.quiet.as_deref()),
+        Some("Studio Follow is on Main"),
+        "{found:?}"
+    );
 }
 
 #[test]

@@ -56,6 +56,9 @@ class Hello(unittest.TestCase):
         self.assertFalse(osc.is_ping(osc.encode_hello("battleship", 9000)))
         # What midi-sync's `parse_pong` test holds as this script's bytes.
         self.assertEqual(osc.pong("voyager", "Live 12", None), b"/studio/pong\0\0\0\0,sssi\0\0\0voyager\0Live 12\0" + b"\0" * 8)
+        # Quiet (the Studio Follow device on Main): why, after the port.
+        quiet = osc.pong("voyager", "Live 12", None, 47201, "Studio Follow is on Main")
+        self.assertEqual(quiet, b"/studio/pong\0\0\0\0,sssiis\0voyager\0Live 12\0" + b"\0" * 8 + struct.pack(">i", 47201) + b"Studio Follow is on Main\0\0\0\0")
         sends = osc.pong("voyager", "Live 12.1.5", ("192.168.1.128", 9000))
         self.assertTrue(sends.endswith(b"192.168.1.128\0\0\0" + struct.pack(">i", 9000)))
 

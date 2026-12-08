@@ -162,7 +162,8 @@ class StudioLink(ControlSurface):
                 # From the port it came in on, saying it: the Studio
                 # controls Live there.
                 try:
-                    held.sendto(osc.pong(socket.gethostname(), self._version(), self._target.to, port), sender)
+                    quiet = "Studio Follow is on Main" if self._device else None
+                    held.sendto(osc.pong(socket.gethostname(), self._version(), self._target.to, port, quiet), sender)
                     self._sent += 1
                 except (OSError, socket.error):
                     pass
