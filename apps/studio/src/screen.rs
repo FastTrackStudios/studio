@@ -1872,7 +1872,10 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
             }
             // The mode selector, at the bar's right end (old Studio's
             // Stems | Reference switch's place).
-            crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
+            // Not on Home: the mode is a session's.
+            if screen.screenset_read().as_deref() != Some(crate::home::HOME) {
+                crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
+            }
         }
     }
 }
@@ -2786,6 +2789,14 @@ fn WhichKeyPopup() -> Element {
     rsx! { which_key::Panel { showing: (screen.which_key)(), look } }
 }
 
+/// The developer's lines at the window's foot (the last key, the frame
+/// rate): kept in the document, shown only with `STUDIO_DEV_LINES=1`.
+fn dev_display() -> &'static str {
+    // layout:allow(static) read once: whether this run shows the developer's lines
+    static SHOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *SHOWN.get_or_init(|| std::env::var("STUDIO_DEV_LINES").is_ok_and(|v| v == "1")) { "block" } else { "none" }
+}
+
 /// What the last key did: always one line high, so it showing (or not)
 /// never moves the panels.
 #[component]
@@ -2796,7 +2807,7 @@ fn KeyLine() -> Element {
     rsx! {
         div {
             "data-testid": "key-line",
-            style: "flex:0 0 auto; height:15px; line-height:15px; padding:2px 8px; color:#a1a1aa; font-size:11px; \
+            style: "display:{dev_display()}; flex:0 0 auto; height:15px; line-height:15px; padding:2px 8px; color:#a1a1aa; font-size:11px; \
                     font-family:ui-monospace, monospace; border-top:1px solid #2b2b31; white-space:nowrap; overflow:hidden;",
             "{text}"
         }
@@ -2833,7 +2844,7 @@ fn PerfLine() -> Element {
     };
     rsx! {
         div {
-            style: "flex:0 0 auto; padding:2px 8px; border-top:1px solid #2b2b31; color:{colour}; font-size:11px; \
+            style: "display:{dev_display()}; flex:0 0 auto; padding:2px 8px; border-top:1px solid #2b2b31; color:{colour}; font-size:11px; \
                     font-family:ui-monospace, monospace;",
             "{text}"
         }
