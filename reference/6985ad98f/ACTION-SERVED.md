@@ -848,7 +848,7 @@ The transport (not the document) is heard too: `engine.rs: it_plays_a_click_on_e
 | `hand.release` | changes | engine |
 | `dmx_output_read.list_outputs` | reads | not served: a DMX output (sACN, Art-Net or a USB port) set for the engine |
 | `dmx_output_read.output_status` | reads | not served: a DMX output (sACN, Art-Net or a USB port) set for the engine |
-| `dmx_output_read.frame` | reads | not served: a DMX output (sACN, Art-Net or a USB port) set for the engine |
+| `dmx_output_read.sent_frame` | reads | not served: a DMX output (sACN, Art-Net or a USB port) set for the engine |
 | `lights_read.frame` | reads | engine |
 | `lights_read.picture` | reads | engine |
 | `playback.select_entry` | changes | engine |

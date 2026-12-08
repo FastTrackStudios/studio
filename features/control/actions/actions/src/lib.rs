@@ -1917,7 +1917,7 @@ actions! {
     DmxOutputRead("dmx_output_read", dmx_out::OutputRead, dmx_out::OutputRead) {
         ListOutputs "list_outputs" Reads,
         OutputStatus "output_status" Reads,
-        Frame "frame" Reads,
+        SentFrame "sent_frame" Reads,
     }
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
