@@ -33,7 +33,11 @@ pub struct Drive {
 
 impl Drive {
     pub fn new(engine: Arc<Engine>) -> Drive {
-        Drive { engine, last: None, ticks: 0 }
+        Drive {
+            engine,
+            last: None,
+            ticks: 0,
+        }
     }
 
     /// At `now_us` (the MIDI ports' clock): tick if [`EVERY_US`] has passed
@@ -72,7 +76,10 @@ impl Driving {
                 }
             })
             .expect("a thread for the devices");
-        Driving { stop, thread: Some(thread) }
+        Driving {
+            stop,
+            thread: Some(thread),
+        }
     }
 }
 

@@ -74,12 +74,9 @@ impl MultiPointCurve {
     /// If a point at the same `macro_value` already exists, it is replaced.
     pub fn set_point(&mut self, point: CurvePoint) {
         // Remove existing point at same position (within epsilon)
-        self.points
-            .retain(|p| (p.macro_value - point.macro_value).abs() > 1e-6);
+        self.points.retain(|p| (p.macro_value - point.macro_value).abs() > 1e-6);
         // Insert in sorted position
-        let idx = self
-            .points
-            .partition_point(|p| p.macro_value < point.macro_value);
+        let idx = self.points.partition_point(|p| p.macro_value < point.macro_value);
         self.points.insert(idx, point);
     }
 

@@ -72,10 +72,7 @@ pub fn parse(text: &str) -> Project {
     // Where most of the audio items start.
     let mut best: Option<(usize, f64)> = None;
     for (position, _) in items.iter().filter(|(_, file)| *file) {
-        let count = items
-            .iter()
-            .filter(|(p, file)| *file && (p - position).abs() < 1e-6)
-            .count();
+        let count = items.iter().filter(|(p, file)| *file && (p - position).abs() < 1e-6).count();
         if best.is_none_or(|(c, _)| count > c) {
             best = Some((count, *position));
         }
@@ -96,11 +93,7 @@ pub fn reference(path: &Path) -> Result<TempoMap, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let project = parse(&text);
     if project.points.len() < 3 {
-        return Err(format!(
-            "{}: {} tempo points, not a map",
-            path.display(),
-            project.points.len()
-        ));
+        return Err(format!("{}: {} tempo points, not a map", path.display(), project.points.len()));
     }
     let end = project.points.last().map_or(0.0, |p| p.time);
     Ok(TempoMap::from_points(&project.points, end, 1).shifted(-project.offset))

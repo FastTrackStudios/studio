@@ -16,9 +16,13 @@ use crate::plays_as_old::{at, lights};
 
 fn cue_list_frames(stage: Arc<show_cook::Stage>, tempo: &tempo_map::TempoMap, frames: usize, start: f64) -> Golden {
     let mut text = String::new();
-    flate2::read::ZlibDecoder::new(std::fs::read(lighting_data::root().join("data/songs/jt-recital/out-of-the-black.json.zz")).unwrap().as_slice())
-        .read_to_string(&mut text)
-        .unwrap();
+    flate2::read::ZlibDecoder::new(
+        std::fs::read(lighting_data::root().join("data/songs/jt-recital/out-of-the-black.json.zz"))
+            .unwrap()
+            .as_slice(),
+    )
+    .read_to_string(&mut text)
+    .unwrap();
     let song: show_import::OldSong = serde_json::from_str(&text).unwrap();
     let bars: Vec<f64> = song.sections.iter().map(|s| s.bars).collect();
     let starts = show_import::bar_starts(&bars);
@@ -64,7 +68,11 @@ fn items_vs_cue_list() {
     let stage = Arc::new(imported.stage.clone());
     let (mut items, kinds, start) = lights();
     // GOLDEN=1: against old Studio's recording instead of the cue list.
-    let reference = if std::env::var("GOLDEN").is_ok() { crate::plays_as_old::golden() } else { cue_list_frames(stage.clone(), &imported.tempo, frames, start) };
+    let reference = if std::env::var("GOLDEN").is_ok() {
+        crate::plays_as_old::golden()
+    } else {
+        cue_list_frames(stage.clone(), &imported.tempo, frames, start)
+    };
     let mut names = BTreeMap::new();
     for (chan, p) in stage.table.iter() {
         for (offset, attr) in &p.map.channels {
@@ -86,7 +94,13 @@ fn items_vs_cue_list() {
                     continue;
                 }
                 if out[c] != want[c] || only.is_some() {
-                    println!("  ch{:3} {:40} list {:3} items {:3}", c + 1, names.get(&c).cloned().unwrap_or_default(), want[c], out[c]);
+                    println!(
+                        "  ch{:3} {:40} list {:3} items {:3}",
+                        c + 1,
+                        names.get(&c).cloned().unwrap_or_default(),
+                        want[c],
+                        out[c]
+                    );
                 }
             }
         }

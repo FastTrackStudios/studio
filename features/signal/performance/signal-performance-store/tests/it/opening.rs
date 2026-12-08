@@ -8,7 +8,11 @@ fn starter() -> Profile {
 }
 
 fn beside(dir: &std::path::Path, part: &str) -> usize {
-    std::fs::read_dir(dir).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().contains(part)).count()
+    std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .filter(|f| f.file_name().to_string_lossy().contains(part))
+        .count()
 }
 
 #[test]
@@ -25,7 +29,9 @@ fn a_tuned_profile_opens_as_it_was_saved() {
     let path = dir.path().join("Worship Bass.json");
     let mut tuned = starter();
     tuned.tempo_bpm = 71.0;
-    tuned.stacks[0].patches[0].chain.lanes[0].blocks[0].params.insert("threshold".into(), -48.0);
+    tuned.stacks[0].patches[0].chain.lanes[0].blocks[0]
+        .params
+        .insert("threshold".into(), -48.0);
     save_profile(&path, &tuned).unwrap();
     assert_eq!(open_profile(&path, starter()), tuned);
     assert_eq!(beside(dir.path(), ".bak-") + beside(dir.path(), ".bad-"), 0, "nothing kept aside");

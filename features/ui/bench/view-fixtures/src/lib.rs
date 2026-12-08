@@ -21,10 +21,10 @@
 
 pub mod chains;
 pub mod charts;
+mod desk;
 pub mod golden;
 pub mod lighting;
 pub mod live;
-mod desk;
 pub mod midi;
 
 pub use desk::{Desk, RATE, Sent};
@@ -50,7 +50,25 @@ pub struct Fixture {
 }
 
 /// Every fixture's name, in the order `view-bench --fixture` lists them.
-pub const NAMES: [&str; 17] = ["empty", "one-track", "song", "automation", "band", "golden", "tempo-changes", "stress", "guitar", "vocal", "synth", "live", "midi", "lantern", "people", "harbor-lights", "paper-boats"];
+pub const NAMES: [&str; 17] = [
+    "empty",
+    "one-track",
+    "song",
+    "automation",
+    "band",
+    "golden",
+    "tempo-changes",
+    "stress",
+    "guitar",
+    "vocal",
+    "synth",
+    "live",
+    "midi",
+    "lantern",
+    "people",
+    "harbor-lights",
+    "paper-boats",
+];
 
 /// The fixture called `name`, or none.
 pub fn named(name: &str) -> Option<Fixture> {
@@ -82,8 +100,15 @@ pub fn named(name: &str) -> Option<Fixture> {
 /// When the project refuses one: a fixture is code, and a refused fixture
 /// is a bug in it.
 pub fn built(name: &'static str, actions: &[ProjectAction], timeline: Timeline) -> Fixture {
-    let project = ProjectState::default().apply_all(actions).unwrap_or_else(|why| panic!("fixture {name} builds: {why}"));
-    Fixture { name, project, timeline, people: Vec::new() }
+    let project = ProjectState::default()
+        .apply_all(actions)
+        .unwrap_or_else(|why| panic!("fixture {name} builds: {why}"));
+    Fixture {
+        name,
+        project,
+        timeline,
+        people: Vec::new(),
+    }
 }
 
 /// Nothing at all.
@@ -142,8 +167,14 @@ pub mod song {
     pub const LANE_2: LaneId = LaneId(2);
     pub const COMP: CompId = CompId(1);
     /// Its sections, in seconds at 120 bpm.
-    pub const SECTIONS: [(&str, f64, f64); 6] =
-        [("Intro", 0.0, 8.0), ("Verse 1", 8.0, 24.0), ("Chorus", 24.0, 40.0), ("Verse 2", 40.0, 56.0), ("Chorus 2", 56.0, 72.0), ("Outro", 72.0, 80.0)];
+    pub const SECTIONS: [(&str, f64, f64); 6] = [
+        ("Intro", 0.0, 8.0),
+        ("Verse 1", 8.0, 24.0),
+        ("Chorus", 24.0, 40.0),
+        ("Verse 2", 40.0, 56.0),
+        ("Chorus 2", 56.0, 72.0),
+        ("Outro", 72.0, 80.0),
+    ];
 }
 
 /// A dozen tracks (drums and guitars in folders), an item a section on
@@ -168,7 +199,15 @@ pub fn song() -> Fixture {
     ];
     let mut actions: Vec<ProjectAction> = vec![TempoAction::SetSongTempo { bpm: 120.0 }.into()];
     for (id, name, parent) in tracks {
-        actions.push(TrackAction::AddTrack { track: Track { parent, ..Track::new(id, name) } }.into());
+        actions.push(
+            TrackAction::AddTrack {
+                track: Track {
+                    parent,
+                    ..Track::new(id, name)
+                },
+            }
+            .into(),
+        );
     }
     // An item a section on every track that plays all through, named
     // after its media.
@@ -180,36 +219,98 @@ pub fn song() -> Fixture {
             if *section == "Intro" && matches!(track, GUITAR_L | GUITAR_R) {
                 continue;
             }
-            let id = if track == BASS && s == 0 { BASS_INTRO } else { ItemId(100 * (t as u64 + 1) + s as u64 + 10) };
+            let id = if track == BASS && s == 0 {
+                BASS_INTRO
+            } else {
+                ItemId(100 * (t as u64 + 1) + s as u64 + 10)
+            };
             let media = format!("media/{name} {section}.wav");
-            actions.push(ItemAction::AddItem { item: AudioItem::new(media).item(id, track, *start, end - start) }.into());
+            actions.push(
+                ItemAction::AddItem {
+                    item: AudioItem::new(media).item(id, track, *start, end - start),
+                }
+                .into(),
+            );
         }
     }
-    actions.push(ItemAction::AddItem { item: AudioItem::new("media/Click.wav").item(ItemId(1200), CLICK, 0.0, 80.0) }.into());
-    actions.push(ItemAction::AddItem { item: AudioItem::new("media/Harmony Chorus.wav").item(ItemId(1101), HARMONY, 24.0, 16.0) }.into());
+    actions.push(
+        ItemAction::AddItem {
+            item: AudioItem::new("media/Click.wav").item(ItemId(1200), CLICK, 0.0, 80.0),
+        }
+        .into(),
+    );
+    actions.push(
+        ItemAction::AddItem {
+            item: AudioItem::new("media/Harmony Chorus.wav").item(ItemId(1101), HARMONY, 24.0, 16.0),
+        }
+        .into(),
+    );
     // The vocal: two lanes, a take on each over the first verse, a comp
     // taking the first half from one and the second from the other.
     for (lane, name) in [(LANE_1, "Take 1"), (LANE_2, "Take 2")] {
-        actions.push(vocal_lanes(CompingAction::AddLane { lane: Lane::new(lane, name), at: None }));
+        actions.push(vocal_lanes(CompingAction::AddLane {
+            lane: Lane::new(lane, name),
+            at: None,
+        }));
     }
     for (id, lane) in [(VOCAL_TAKE_1, LANE_1), (VOCAL_TAKE_2, LANE_2)] {
         let take = AudioItem::new(format!("media/Vocal Verse take {}.wav", lane.0)).item(id, VOCAL, 8.0, 16.0);
-        actions.push(ItemAction::AddItem { item: Item { lane: Some(lane), ..take } }.into());
+        actions.push(
+            ItemAction::AddItem {
+                item: Item { lane: Some(lane), ..take },
+            }
+            .into(),
+        );
     }
-    actions.push(vocal_lanes(CompingAction::CreateComp { id: COMP, name: "Comp 1".into() }));
-    actions.push(vocal_lanes(CompingAction::AddCompArea { comp: COMP, area: Area::new(8.0, 16.0, LANE_1) }));
-    actions.push(vocal_lanes(CompingAction::AddCompArea { comp: COMP, area: Area::new(16.0, 24.0, LANE_2) }));
+    actions.push(vocal_lanes(CompingAction::CreateComp {
+        id: COMP,
+        name: "Comp 1".into(),
+    }));
+    actions.push(vocal_lanes(CompingAction::AddCompArea {
+        comp: COMP,
+        area: Area::new(8.0, 16.0, LANE_1),
+    }));
+    actions.push(vocal_lanes(CompingAction::AddCompArea {
+        comp: COMP,
+        area: Area::new(16.0, 24.0, LANE_2),
+    }));
     for (n, (section, start, end)) in SECTIONS.iter().enumerate() {
-        actions.push(MarkerAction::AddRegion { region: Region::new(MarkId(n as u64 + 1), *start, *end, *section) }.into());
+        actions.push(
+            MarkerAction::AddRegion {
+                region: Region::new(MarkId(n as u64 + 1), *start, *end, *section),
+            }
+            .into(),
+        );
     }
-    actions.push(MarkerAction::AddMarker { marker: Marker::new(MarkId(20), 23.0, "Fill") }.into());
-    actions.push(MarkerAction::AddMarker { marker: Marker::new(MarkId(21), 55.0, "Break") }.into());
+    actions.push(
+        MarkerAction::AddMarker {
+            marker: Marker::new(MarkId(20), 23.0, "Fill"),
+        }
+        .into(),
+    );
+    actions.push(
+        MarkerAction::AddMarker {
+            marker: Marker::new(MarkId(21), 55.0, "Break"),
+        }
+        .into(),
+    );
     // The outro slows down.
-    actions.push(TempoAction::AddTempoPoint { point: TempoPoint::new(72.0, 100.0) }.into());
+    actions.push(
+        TempoAction::AddTempoPoint {
+            point: TempoPoint::new(72.0, 100.0),
+        }
+        .into(),
+    );
 
     let timeline = [
-        TimelineAction::SelectItems { items: vec![BASS_INTRO], how: Pick::Only },
-        TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only },
+        TimelineAction::SelectItems {
+            items: vec![BASS_INTRO],
+            how: Pick::Only,
+        },
+        TimelineAction::SelectTracks {
+            tracks: vec![DRUMS],
+            how: Pick::Only,
+        },
         TimelineAction::SetEditCursor { at: 4.0 },
         TimelineAction::ShowLanes { track: VOCAL, shown: true },
     ]
@@ -235,8 +336,15 @@ pub fn automation() -> Fixture {
         lane(1, Target::Volume(song::BASS), &[(0.0, 1.0), (2.0, 1.0), (3.0, 0.35), (4.0, 1.0)]),
         lane(2, Target::Pan(song::KEYS), &[(0.0, -0.8), (4.0, 0.8), (8.0, 0.0)]),
     ];
-    let project = project.apply_all(&actions).expect("the automation fixture's envelopes are plain values the project takes");
-    Fixture { name: "automation", project, timeline, people: Vec::new() }
+    let project = project
+        .apply_all(&actions)
+        .expect("the automation fixture's envelopes are plain values the project takes");
+    Fixture {
+        name: "automation",
+        project,
+        timeline,
+        people: Vec::new(),
+    }
 }
 
 /// The song played by a band: its keys intro a MIDI item (four bars of
@@ -253,14 +361,28 @@ pub fn band() -> Fixture {
         .expect("the song has a keys intro");
     let actions: [ProjectAction; 2] = [
         ItemAction::RemoveItem { id: keys_intro }.into(),
-        ItemAction::AddItem { item: midi::content().item(song::KEYS_MIDI, song::KEYS, 0.0, 8.0) }.into(),
+        ItemAction::AddItem {
+            item: midi::content().item(song::KEYS_MIDI, song::KEYS, 0.0, 8.0),
+        }
+        .into(),
     ];
-    let project = project.apply_all(&actions).expect("the band fixture's items are plain values the project takes");
-    Fixture { name: "band", project, timeline, people: Vec::new() }
+    let project = project
+        .apply_all(&actions)
+        .expect("the band fixture's items are plain values the project takes");
+    Fixture {
+        name: "band",
+        project,
+        timeline,
+        people: Vec::new(),
+    }
 }
 
 fn vocal_lanes(action: CompingAction) -> ProjectAction {
-    LaneAction { owner: Owner::Track(song::VOCAL), action }.into()
+    LaneAction {
+        owner: Owner::Track(song::VOCAL),
+        action,
+    }
+    .into()
 }
 
 /// `stress`'s size: hundreds of tracks, thousands of items.
@@ -275,18 +397,41 @@ pub fn stress(tracks: u64, items_per_track: u64) -> Fixture {
     for n in 0..tracks {
         let id = TrackId(n + 1);
         let parent = (n % 10 != 0).then(|| TrackId(n - n % 10 + 1));
-        actions.push(TrackAction::AddTrack { track: Track { parent, ..Track::new(id, format!("Track {}", n + 1)) } }.into());
+        actions.push(
+            TrackAction::AddTrack {
+                track: Track {
+                    parent,
+                    ..Track::new(id, format!("Track {}", n + 1))
+                },
+            }
+            .into(),
+        );
         for i in 0..items_per_track {
             let item = ItemId(n * items_per_track + i + 1);
             let at = i as f64 * 8.0 + (n % 4) as f64;
-            actions.push(ItemAction::AddItem { item: Item::new(item, id, "audio", at, 4.0) }.into());
+            actions.push(
+                ItemAction::AddItem {
+                    item: Item::new(item, id, "audio", at, 4.0),
+                }
+                .into(),
+            );
         }
     }
     let marks = (items_per_track as f64 * 8.0 / 16.0).ceil() as u64;
     for n in 0..marks {
         let start = n as f64 * 16.0;
-        actions.push(MarkerAction::AddRegion { region: Region::new(MarkId(2 * n + 1), start, start + 16.0, format!("Part {}", n + 1)) }.into());
-        actions.push(MarkerAction::AddMarker { marker: Marker::new(MarkId(2 * n + 2), start + 8.0, format!("Cue {}", n + 1)) }.into());
+        actions.push(
+            MarkerAction::AddRegion {
+                region: Region::new(MarkId(2 * n + 1), start, start + 16.0, format!("Part {}", n + 1)),
+            }
+            .into(),
+        );
+        actions.push(
+            MarkerAction::AddMarker {
+                marker: Marker::new(MarkId(2 * n + 2), start + 8.0, format!("Cue {}", n + 1)),
+            }
+            .into(),
+        );
     }
     built("stress", &actions, Timeline::default())
 }

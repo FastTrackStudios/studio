@@ -15,22 +15,32 @@ fn db(x: f32) -> f64 {
 }
 
 fn main() {
-    let engine = std::sync::Arc::new(studio_engine::start(Config {
-        output: Output::Offline,
-        block_frames: 128,
-        ..Config::default()
-    })
-    .expect("offline"));
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).expect("metronome off");
+    let engine = std::sync::Arc::new(
+        studio_engine::start(Config {
+            output: Output::Offline,
+            block_frames: 128,
+            ..Config::default()
+        })
+        .expect("offline"),
+    );
+    engine
+        .transport
+        .execute(TransportAction::SetMetronome { on: false })
+        .expect("metronome off");
     // The guitar riff an octave down (every other sample twice: half the
     // pitch), looped by the offline inputs.
     // `--sine`: a steady 55 Hz (a bass A) instead, where a click stands far
     // above the music's own steps.
     let riff: Vec<Vec<f32>> = if std::env::args().any(|a| a == "--sine") {
-        let sine: Vec<f32> = (0..RATE * 4).map(|n| 0.3 * (std::f32::consts::TAU * 55.0 * n as f32 / RATE as f32).sin()).collect();
+        let sine: Vec<f32> = (0..RATE * 4)
+            .map(|n| 0.3 * (std::f32::consts::TAU * 55.0 * n as f32 / RATE as f32).sin())
+            .collect();
         vec![sine.clone(), sine]
     } else {
-        view_fixtures::live::guitar(RATE).into_iter().map(|channel| channel.iter().flat_map(|s| [*s, *s]).collect()).collect()
+        view_fixtures::live::guitar(RATE)
+            .into_iter()
+            .map(|channel| channel.iter().flat_map(|s| [*s, *s]).collect())
+            .collect()
     };
     engine.play_at_inputs(riff).expect("offline inputs");
     let patches = studio_engine::rig::starter().rig_patches();
@@ -39,7 +49,10 @@ fn main() {
     let mut out = Vec::new();
     engine.render_into(u64::from(RATE), &mut out).expect("render");
     let dry = left(&out);
-    println!("input (through Clean): peak {:.1} dBFS", db(dry.iter().fold(0.0f32, |m, s| m.max(s.abs()))));
+    println!(
+        "input (through Clean): peak {:.1} dBFS",
+        db(dry.iter().fold(0.0f32, |m, s| m.max(s.abs())))
+    );
     for id in control.patches() {
         control.play(&id);
         let mut heard = Vec::new();

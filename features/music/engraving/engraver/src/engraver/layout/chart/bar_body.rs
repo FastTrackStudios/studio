@@ -9,12 +9,14 @@ use std::collections::HashMap;
 use super::annotations::{BarNotations, volta_at};
 use super::bar_chords::BarChordFrame;
 use super::section_plan::{MeterRun, SectionPlan, change_highlight_color, key_change_indicator_node};
-use super::{ChartLayoutEngine, MeasureLayoutParams, chord_layout, chord_renderer, constants, measure_pass, melody_note_extent, notation_renderer};
+use super::{
+    ChartLayoutEngine, MeasureLayoutParams, chord_layout, chord_renderer, constants, measure_pass, melody_note_extent, notation_renderer,
+};
 use crate::Chart;
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::segment_list::SegmentList;
-use crate::engraver::layout::tlayout::BarlineType;
 use crate::engraver::layout::text_metrics::TextFontMetrics;
+use crate::engraver::layout::tlayout::BarlineType;
 use crate::engraver::layout::tlayout::HarmonyStyle;
 use crate::engraver::scene::id::{ElementType, SemanticId};
 use crate::engraver::scene::node::SceneNode;
@@ -163,13 +165,7 @@ impl ChartLayoutEngine {
         let mut measure_container = SceneNode::group(SemanticId::new(ElementType::Measure, id_counter));
         id_counter += 1;
         measure_container.transform = Affine::translate((measure_x, staff_y + 2.0 * self.config.spatium));
-        notation_renderer::add_scene_obstacles(
-            &mut system_skyline,
-            &measure_result.scene,
-            measure_container.transform,
-            true,
-            true,
-        );
+        notation_renderer::add_scene_obstacles(&mut system_skyline, &measure_result.scene, measure_container.transform, true, true);
         let measure_result_scene = measure_result.scene;
         measure_container.add_child(measure_result_scene);
         root.add_child(measure_container);
@@ -188,7 +184,6 @@ impl ChartLayoutEngine {
             id_counter += 1;
             root.add_child(measure_num_node);
         }
-
 
         // Render chord symbols using chord_renderer module
         // Look up pre-computed measurements for this measure
@@ -318,9 +313,7 @@ impl ChartLayoutEngine {
                 span.continued,
                 &mut id_counter,
             );
-            if let Some(volta_node) =
-                notation_renderer::autoplace_node(&mut system_skyline, volta_node, true, autoplace_gap)
-            {
+            if let Some(volta_node) = notation_renderer::autoplace_node(&mut system_skyline, volta_node, true, autoplace_gap) {
                 root.add_child(volta_node);
             }
         }
@@ -340,9 +333,7 @@ impl ChartLayoutEngine {
         if matches!(measure.end_repeat, crate::chart::notations::RepeatMark::Backward) {
             let label = self.create_repeat_count_label(measure.repeat_count.max(2), measure_x, staff_y, id_counter);
             id_counter += 1;
-            if let Some(label) =
-                notation_renderer::autoplace_node(&mut system_skyline, label, true, self.config.spatium * 0.1)
-            {
+            if let Some(label) = notation_renderer::autoplace_node(&mut system_skyline, label, true, self.config.spatium * 0.1) {
                 root.add_child(label);
             }
         }

@@ -48,26 +48,12 @@ struct Strip<'a> {
 fn strip_knobs(b: &mut Builder<'_>, parent: NodeId, s: &Strip<'_>, ks: &[Knob<'_>]) {
     for Knob(addr, legend, x) in ks {
         parts::knob3d(b, parent, &s.look, addr, legend, s.d, (*x, s.knob_y), s.ink);
-        parts::centred(
-            b,
-            parent,
-            legend,
-            (*x, s.legend_y),
-            Type::new(12.0, s.ink, 600.0),
-        );
+        parts::centred(b, parent, legend, (*x, s.legend_y), Type::new(12.0, s.ink, 600.0));
     }
 }
 
 /// A cream push power button with the pilot LED above it.
-fn power(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    (x, y): (f64, f64),
-    led_y: f64,
-    d: f64,
-    led: &str,
-) {
+fn power(b: &mut Builder<'_>, parent: NodeId, addr: &str, (x, y): (f64, f64), led_y: f64, d: f64, led: &str) {
     let p = Place::new("Power")
         .size(d)
         .variant("cream")
@@ -75,8 +61,7 @@ fn power(
         .options(&["nolamp"])
         .legend("")
         .touch(TOUCH_MIN);
-    let k = frame::surface::kit::place(b, parent, "button.round_cap", &p)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let k = frame::surface::kit::place(b, parent, "button.round_cap", &p).unwrap_or_else(|e| panic!("{e}"));
     ui::strip_legend(b, k);
     parts::centre_on(b, k, (x, y));
     parts::status_led(b, parent, addr, 5.0, (x, led_y), led, "dark", None);
@@ -85,29 +70,12 @@ fn power(
 /// The maker's mark: two stacked words in a heavy brush face, filled in
 /// the plate's colour with a thick dark outline, the model under them.
 #[allow(clippy::too_many_arguments)]
-fn mark(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, cy): (f64, f64),
-    fill: &str,
-    outline: &str,
-    model: &[&str],
-    model_ink: &str,
-) {
-    let t = Type::new(27.0, fill, 400.0)
-        .family(draw::family::KNEWAVE)
-        .upper()
-        .track(-0.02);
+fn mark(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), fill: &str, outline: &str, model: &[&str], model_ink: &str) {
+    let t = Type::new(27.0, fill, 400.0).family(draw::family::KNEWAVE).upper().track(-0.02);
     parts::outlined(b, parent, "Funk", (cx, cy - 14.0), t, outline, 2.2);
     parts::outlined(b, parent, "Works", (cx, cy + 12.0), t, outline, 2.2);
     for (i, l) in model.iter().enumerate() {
-        parts::centred(
-            b,
-            parent,
-            l,
-            (cx, cy + 37.0 + 11.0 * i as f64),
-            Type::new(10.5, model_ink, 700.0),
-        );
+        parts::centred(b, parent, l, (cx, cy + 37.0 + 11.0 * i as f64), Type::new(10.5, model_ink, 700.0));
     }
 }
 
@@ -122,15 +90,7 @@ fn valves(b: &mut Builder<'_>, parent: NodeId, xs: &[f64], y: f64, w: f64, h: f6
                 y,
                 w,
                 h,
-                draw::linear(
-                    90.0,
-                    &[
-                        (0.0, "#2a2320"),
-                        (0.3, "#4a403a"),
-                        (0.5, "#221c19"),
-                        (1.0, "#15110f"),
-                    ],
-                ),
+                draw::linear(90.0, &[(0.0, "#2a2320"), (0.3, "#4a403a"), (0.5, "#221c19"), (1.0, "#15110f")]),
             ),
             w / 2.0,
         );
@@ -146,10 +106,7 @@ fn valves(b: &mut Builder<'_>, parent: NodeId, xs: &[f64], y: f64, w: f64, h: f6
                 y + h * 0.25,
                 w * 0.64,
                 h * 0.5,
-                draw::linear(
-                    90.0,
-                    &[(0.0, "#3b3a38"), (0.5, "#8a8986"), (1.0, "#3b3a38")],
-                ),
+                draw::linear(90.0, &[(0.0, "#3b3a38"), (0.5, "#8a8986"), (1.0, "#3b3a38")]),
             ),
         );
         let glow = draw::rect(
@@ -160,21 +117,11 @@ fn valves(b: &mut Builder<'_>, parent: NodeId, xs: &[f64], y: f64, w: f64, h: f6
             h * 0.4,
             draw::radial(&[(0.0, "#ffd08a"), (0.5, "#ff8a2a"), (1.0, "#ff6a1000")]),
         );
-        let glow = b.add(
-            parent,
-            draw::emissive(glow, draw::hex("#ff8a2a"), 0.8, w * 0.9),
-        );
+        let glow = b.add(parent, draw::emissive(glow, draw::hex("#ff8a2a"), 0.8, w * 0.9));
         motion::add(b, glow, motion::flicker(0.12 + 0.03 * i as f64));
         b.add(
             parent,
-            draw::rect(
-                "glint",
-                x - w * 0.36,
-                y + h * 0.08,
-                w * 0.08,
-                h * 0.8,
-                draw::solid("#ffffff24"),
-            ),
+            draw::rect("glint", x - w * 0.36, y + h * 0.08, w * 0.08, h * 0.8, draw::solid("#ffffff24")),
         );
     }
 }
@@ -182,14 +129,7 @@ fn valves(b: &mut Builder<'_>, parent: NodeId, xs: &[f64], y: f64, w: f64, h: f6
 /// A moulded carry handle: a flattened arch `thick` px deep from `x0` to
 /// `x1`, its feet on `y`, rising `rise`, with grip ribs along its top and
 /// a chrome post and screw under each end.
-fn moulded_handle(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    (x0, x1): (f64, f64),
-    y: f64,
-    rise: f64,
-    thick: f64,
-) {
+fn moulded_handle(b: &mut Builder<'_>, root: NodeId, (x0, x1): (f64, f64), y: f64, rise: f64, thick: f64) {
     for x in [x0 + 16.0, x1 - 16.0] {
         let post = draw::rounded(
             draw::rect(
@@ -198,22 +138,11 @@ fn moulded_handle(
                 y - 20.0,
                 14.0,
                 24.0,
-                draw::linear(
-                    90.0,
-                    &[
-                        (0.0, "#6d6f72"),
-                        (0.35, "#f4f5f6"),
-                        (0.6, "#a4a7ab"),
-                        (1.0, "#56585b"),
-                    ],
-                ),
+                draw::linear(90.0, &[(0.0, "#6d6f72"), (0.35, "#f4f5f6"), (0.6, "#a4a7ab"), (1.0, "#56585b")]),
             ),
             3.0,
         );
-        b.add(
-            root,
-            draw::with_effects(post, vec![draw::drop_shadow("#00000080", 1.0, 2.0, 3.0)]),
-        );
+        b.add(root, draw::with_effects(post, vec![draw::drop_shadow("#00000080", 1.0, 2.0, 3.0)]));
         b.add(
             root,
             draw::circle(
@@ -241,9 +170,7 @@ fn moulded_handle(
         (-dy / l, dx / l)
     };
     // Thicker across the grip than at the ends.
-    let half = |i: usize| {
-        thick * 0.5 * (0.8 + 0.2 * (i as f64 / f64::from(n) * std::f64::consts::PI).sin())
-    };
+    let half = |i: usize| thick * 0.5 * (0.8 + 0.2 * (i as f64 / f64::from(n) * std::f64::consts::PI).sin());
     let mut outline: Vec<(f64, f64)> = (0..=n as usize)
         .map(|i| {
             let (nx, ny) = normal(i);
@@ -262,29 +189,17 @@ fn moulded_handle(
         w,
         h,
         draw::polygon(&outline),
-        draw::linear(
-            180.0,
-            &[(0.0, "#3a3b3f"), (0.45, "#1d1e21"), (1.0, "#0b0b0c")],
-        ),
+        draw::linear(180.0, &[(0.0, "#3a3b3f"), (0.45, "#1d1e21"), (1.0, "#0b0b0c")]),
     );
-    b.add(
-        root,
-        draw::with_effects(body, vec![draw::drop_shadow("#00000099", 2.0, 4.0, 6.0)]),
-    );
+    b.add(root, draw::with_effects(body, vec![draw::drop_shadow("#00000099", 2.0, 4.0, 6.0)]));
     // The top edge catches the light; ribs across the grip.
     let top: Vec<(f64, f64)> = (4..=n as usize - 4)
         .map(|i| {
             let (nx, ny) = normal(i);
-            (
-                centre[i].0 + nx * half(i) * 0.7,
-                centre[i].1 + ny * half(i) * 0.7,
-            )
+            (centre[i].0 + nx * half(i) * 0.7, centre[i].1 + ny * half(i) * 0.7)
         })
         .collect();
-    b.add(
-        root,
-        ui::strokes("handle light", &[top], 2.0, draw::solid("#ffffff3a")),
-    );
+    b.add(root, ui::strokes("handle light", &[top], 2.0, draw::solid("#ffffff3a")));
     let ribs: Vec<Vec<(f64, f64)>> = (14..=n as usize - 14)
         .step_by(2)
         .map(|i| {
@@ -296,47 +211,25 @@ fn moulded_handle(
             ]
         })
         .collect();
-    b.add(
-        root,
-        ui::strokes("grip ribs", &ribs, 2.2, draw::solid("#00000070")),
-    );
+    b.add(root, ui::strokes("grip ribs", &ribs, 2.2, draw::solid("#00000070")));
 }
 
 /// The grille's bars: identical zigzags stacked `pitch` apart, so they
 /// read as nested chevrons — rising stacks (`^`) at the zigzag's peaks,
 /// hanging ones (`v`) midway between — every bar `slope` steep. Peaks at
 /// `peak0 + k·period` across a grille `w × h`.
-fn zigzag_bars(
-    (peak0, period): (f64, f64),
-    slope: f64,
-    pitch: f64,
-    w: f64,
-    h: f64,
-) -> Vec<Vec<(f64, f64)>> {
+fn zigzag_bars((peak0, period): (f64, f64), slope: f64, pitch: f64, w: f64, h: f64) -> Vec<Vec<(f64, f64)>> {
     let half = period / 2.0;
     let drop = slope * half;
     // A peak at or left of the edge, then a corner every half period.
     let first = peak0 - period * (peak0 / period).ceil();
     let corners: Vec<(f64, f64)> = (0..)
-        .map(|i| {
-            (
-                first + half * f64::from(i),
-                if i % 2 == 0 { 0.0 } else { drop },
-            )
-        })
+        .map(|i| (first + half * f64::from(i), if i % 2 == 0 { 0.0 } else { drop }))
         .take_while(|(x, _)| *x < w + half)
         .collect();
-    let (n0, n1) = (
-        -(drop / pitch).ceil() as i32 - 1,
-        (h / pitch).ceil() as i32 + 1,
-    );
+    let (n0, n1) = (-(drop / pitch).ceil() as i32 - 1, (h / pitch).ceil() as i32 + 1);
     (n0..=n1)
-        .map(|k| {
-            corners
-                .iter()
-                .map(|(x, dy)| (*x, f64::from(k) * pitch + dy))
-                .collect()
-        })
+        .map(|k| corners.iter().map(|(x, dy)| (*x, f64::from(k) * pitch + dy)).collect())
         .collect()
 }
 
@@ -366,26 +259,13 @@ pub(super) fn critic() -> Face {
                     bottom - 10.0,
                     70.0,
                     h - bottom + 10.0,
-                    draw::linear(
-                        90.0,
-                        &[(0.0, "#1a1a1c"), (0.3, "#3a3a3e"), (1.0, "#0d0d0e")],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#1a1a1c"), (0.3, "#3a3a3e"), (1.0, "#0d0d0e")]),
                 ),
                 8.0,
             );
-            b.add(
-                root,
-                draw::with_effects(foot, vec![draw::drop_shadow("#00000080", 0.0, 3.0, 5.0)]),
-            );
+            b.add(root, draw::with_effects(foot, vec![draw::drop_shadow("#00000080", 0.0, 3.0, 5.0)]));
         }
-        moulded_handle(
-            b,
-            root,
-            (w / 2.0 - 190.0, w / 2.0 + 190.0),
-            top + 2.0,
-            30.0,
-            24.0,
-        );
+        moulded_handle(b, root, (w / 2.0 - 190.0, w / 2.0 + 190.0), top + 2.0, 30.0, 24.0);
         // The tolex box and its corners.
         let mut shell = draw::rounded(draw::frame("tolex box", 0.0, top, w, bottom - top), 10.0);
         shell.effects = vec![draw::drop_shadow("#00000080", 0.0, 6.0, 14.0)];
@@ -401,14 +281,7 @@ pub(super) fn critic() -> Face {
                 scale: 1.4,
             },
         );
-        for n in frame::surface::kit::materials::light::edge(
-            "tolex edge",
-            (0.0, 0.0, w, bottom - top),
-            10.0,
-            6.0,
-            0.8,
-            true,
-        ) {
+        for n in frame::surface::kit::materials::light::edge("tolex edge", (0.0, 0.0, w, bottom - top), 10.0, 6.0, 0.8, true) {
             b.add(shell, n);
         }
         for (x, y, fx, fy) in [
@@ -419,20 +292,8 @@ pub(super) fn critic() -> Face {
         ] {
             // A moulded corner: an L of black plastic round the box's edge,
             // mirrored into each corner.
-            let m = |px: f64, py: f64| {
-                (
-                    if fx { 64.0 - px } else { px },
-                    if fy { 64.0 - py } else { py },
-                )
-            };
-            let l = draw::polygon(&[
-                m(0.0, 0.0),
-                m(64.0, 0.0),
-                m(64.0, 16.0),
-                m(16.0, 16.0),
-                m(16.0, 64.0),
-                m(0.0, 64.0),
-            ]);
+            let m = |px: f64, py: f64| (if fx { 64.0 - px } else { px }, if fy { 64.0 - py } else { py });
+            let l = draw::polygon(&[m(0.0, 0.0), m(64.0, 0.0), m(64.0, 16.0), m(16.0, 16.0), m(16.0, 64.0), m(0.0, 64.0)]);
             let c = draw::path(
                 "corner",
                 x,
@@ -440,15 +301,9 @@ pub(super) fn critic() -> Face {
                 64.0,
                 64.0,
                 l,
-                draw::linear(
-                    160.0,
-                    &[(0.0, "#4a4a4e"), (0.4, "#1b1b1d"), (1.0, "#060607")],
-                ),
+                draw::linear(160.0, &[(0.0, "#4a4a4e"), (0.4, "#1b1b1d"), (1.0, "#060607")]),
             );
-            b.add(
-                root,
-                draw::with_effects(c, vec![draw::drop_shadow("#00000080", 0.0, 2.0, 3.0)]),
-            );
+            b.add(root, draw::with_effects(c, vec![draw::drop_shadow("#00000080", 0.0, 2.0, 3.0)]));
             let (sx, sy) = m(8.0, 8.0);
             b.add(
                 root,
@@ -474,14 +329,7 @@ pub(super) fn critic() -> Face {
         opening.fills = vec![draw::linear(180.0, &[(0.0, "#07080a"), (1.0, "#101114")])];
         opening.clips_content = true;
         let opening = b.add(grille, opening);
-        valves(
-            b,
-            opening,
-            &[250.0, 380.0, 530.0, 670.0, 820.0],
-            60.0,
-            64.0,
-            170.0,
-        );
+        valves(b, opening, &[250.0, 380.0, 530.0, 670.0, 820.0], 60.0, 64.0, 170.0);
         // Peaks 456 apart from x = 110; a bar every 47 px down a column,
         // 20 px of it bar, 0.95 steep; the first bar's peak 39 px down.
         let bars: Vec<Vec<(f64, f64)>> = zigzag_bars((110.0, 456.0), 0.95, 47.0, ow, oh)
@@ -494,49 +342,19 @@ pub(super) fn critic() -> Face {
                 .collect::<Vec<Vec<(f64, f64)>>>()
         };
         let thick = 20.0 / 0.95_f64.hypot(1.0);
+        b.add(opening, ui::strokes("bar shade", &off(2.0, 4.0), thick, draw::solid("#00000099")));
+        b.add(opening, ui::strokes("bars", &bars, thick, draw::solid(plate)));
         b.add(
             opening,
-            ui::strokes("bar shade", &off(2.0, 4.0), thick, draw::solid("#00000099")),
+            ui::strokes("bar light", &off(0.0, -thick * 0.5 + 1.0), 1.6, draw::solid("#8fb0dc55")),
         );
-        b.add(
-            opening,
-            ui::strokes("bars", &bars, thick, draw::solid(plate)),
-        );
-        b.add(
-            opening,
-            ui::strokes(
-                "bar light",
-                &off(0.0, -thick * 0.5 + 1.0),
-                1.6,
-                draw::solid("#8fb0dc55"),
-            ),
-        );
-        for n in frame::surface::kit::materials::light::edge(
-            "grille recess",
-            (0.0, 0.0, ow, oh),
-            0.0,
-            4.0,
-            1.0,
-            false,
-        ) {
+        for n in frame::surface::kit::materials::light::edge("grille recess", (0.0, 0.0, ow, oh), 0.0, 4.0, 1.0, false) {
             b.add(opening, n);
         }
-        for n in frame::surface::kit::materials::light::edge(
-            "plate edge",
-            (0.0, 0.0, gw, gh),
-            0.0,
-            3.0,
-            0.7,
-            true,
-        ) {
+        for n in frame::surface::kit::materials::light::edge("plate edge", (0.0, 0.0, gw, gh), 0.0, 3.0, 0.7, true) {
             b.add(grille, n);
         }
-        for (sx, sy) in [
-            (5.0, 4.0),
-            (gw - 5.0, 4.0),
-            (5.0, gh - 12.0),
-            (gw - 5.0, gh - 12.0),
-        ] {
+        for (sx, sy) in [(5.0, 4.0), (gw - 5.0, 4.0), (5.0, gh - 12.0), (gw - 5.0, gh - 12.0)] {
             parts::screw(b, grille, sx, sy, 2.6, "#2a3440");
         }
         // The cream strip.
@@ -549,10 +367,7 @@ pub(super) fn critic() -> Face {
             sh,
             draw::linear(180.0, &[(0.0, "#f1e8d4"), (1.0, "#ddd0b5")]),
         );
-        let strip = b.add(
-            root,
-            draw::with_effects(strip, vec![draw::drop_shadow("#00000066", 0.0, 1.0, 2.0)]),
-        );
+        let strip = b.add(root, draw::with_effects(strip, vec![draw::drop_shadow("#00000066", 0.0, 1.0, 2.0)]));
         let ink = "#232120";
         let knob_y = 66.0;
         let s = Strip {
@@ -591,38 +406,13 @@ pub(super) fn critic() -> Face {
                 Knob("critic/output", "output", 842.0),
             ],
         );
-        for (addr, legend, x) in [
-            ("critic/bright", "bright", 267.0),
-            ("critic/drive", "drive", 913.0),
-        ] {
+        for (addr, legend, x) in [("critic/bright", "bright", 267.0), ("critic/drive", "drive", 913.0)] {
             parts::toggle(b, strip, addr, legend, 17.0, "black", (x, knob_y));
             parts::centred(b, strip, legend, (x, 28.0), Type::new(12.0, ink, 600.0));
         }
-        power(
-            b,
-            strip,
-            "critic/power",
-            (968.0, knob_y),
-            36.0,
-            24.0,
-            "#8ef0ff",
-        );
-        mark(
-            b,
-            strip,
-            (1054.0, 54.0),
-            "#f1e8d4",
-            "#1c1b1b",
-            &["The Tone", "Critic"],
-            ink,
-        );
-        parts::cable(
-            b,
-            strip,
-            (89.0, knob_y),
-            12.0,
-            &[(80.0, 110.0), (40.0, 170.0), (-28.0, 190.0)],
-        );
+        power(b, strip, "critic/power", (968.0, knob_y), 36.0, 24.0, "#8ef0ff");
+        mark(b, strip, (1054.0, 54.0), "#f1e8d4", "#1c1b1b", &["The Tone", "Critic"], ink);
+        parts::cable(b, strip, (89.0, knob_y), 12.0, &[(80.0, 110.0), (40.0, 170.0), (-28.0, 190.0)]);
     });
     // The knobs as the reference photo turns them.
     let params = vec![
@@ -655,17 +445,11 @@ pub(super) fn engine() -> Face {
                     bottom - 10.0,
                     80.0,
                     h - bottom + 10.0,
-                    draw::linear(
-                        90.0,
-                        &[(0.0, "#1c1c1e"), (0.3, "#3c3c40"), (1.0, "#0e0e0f")],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#1c1c1e"), (0.3, "#3c3c40"), (1.0, "#0e0e0f")]),
                 ),
                 8.0,
             );
-            b.add(
-                root,
-                draw::with_effects(foot, vec![draw::drop_shadow("#00000080", 0.0, 3.0, 5.0)]),
-            );
+            b.add(root, draw::with_effects(foot, vec![draw::drop_shadow("#00000080", 0.0, 3.0, 5.0)]));
         }
         // The walnut box.
         let mut shell = draw::rounded(draw::frame("walnut box", 0.0, 0.0, w, bottom), 26.0);
@@ -681,14 +465,7 @@ pub(super) fn engine() -> Face {
                 dir: Dir::Horizontal,
             },
         );
-        for n in frame::surface::kit::materials::light::edge(
-            "box edge",
-            (0.0, 0.0, w, bottom),
-            26.0,
-            10.0,
-            1.0,
-            true,
-        ) {
+        for n in frame::surface::kit::materials::light::edge("box edge", (0.0, 0.0, w, bottom), 26.0, 10.0, 1.0, true) {
             b.add(wood, n);
         }
         // The cream perforated grille.
@@ -702,10 +479,7 @@ pub(super) fn engine() -> Face {
         for r in 0..rows {
             for c in 0..cols {
                 let (x, y) = (60.0 + f64::from(c) * 25.75, 50.0 + f64::from(r) * 25.0);
-                holes.push_str(&format!(
-                    "M {:.2} {y:.2} a 4 4 0 1 0 8 0 a 4 4 0 1 0 -8 0 Z ",
-                    x - 4.0
-                ));
+                holes.push_str(&format!("M {:.2} {y:.2} a 4 4 0 1 0 8 0 a 4 4 0 1 0 -8 0 Z ", x - 4.0));
             }
         }
         b.add(
@@ -715,22 +489,10 @@ pub(super) fn engine() -> Face {
                 vec![draw::drop_shadow("#ffffff66", 0.4, 1.0, 0.5)],
             ),
         );
-        for n in frame::surface::kit::materials::light::edge(
-            "grille recess",
-            (0.0, 0.0, gw, gh),
-            0.0,
-            5.0,
-            1.0,
-            false,
-        ) {
+        for n in frame::surface::kit::materials::light::edge("grille recess", (0.0, 0.0, gw, gh), 0.0, 5.0, 1.0, false) {
             b.add(grille, n);
         }
-        for (sx, sy) in [
-            (12.0, 14.0),
-            (gw - 12.0, 14.0),
-            (12.0, gh - 14.0),
-            (gw - 12.0, gh - 14.0),
-        ] {
+        for (sx, sy) in [(12.0, 14.0), (gw - 12.0, 14.0), (12.0, gh - 14.0), (gw - 12.0, gh - 14.0)] {
             parts::screw(b, grille, sx, sy, 7.0, "#2a2a2a");
         }
         // The green strip.
@@ -779,47 +541,11 @@ pub(super) fn engine() -> Face {
                 Knob("engine/output", "output", 838.0),
             ],
         );
-        parts::toggle(
-            b,
-            strip,
-            "engine/bright",
-            "bright",
-            18.0,
-            "chrome",
-            (281.0, knob_y),
-        );
-        parts::centred(
-            b,
-            strip,
-            "bright",
-            (281.0, 40.0),
-            Type::new(12.0, ink, 600.0),
-        );
-        power(
-            b,
-            strip,
-            "engine/power",
-            (955.0, knob_y),
-            42.0,
-            26.0,
-            "#ff5a3c",
-        );
-        mark(
-            b,
-            strip,
-            (1047.0, 60.0),
-            "#235a44",
-            "#f7f3ea",
-            &["The Clean", "Engine"],
-            ink,
-        );
-        parts::cable(
-            b,
-            strip,
-            (93.0, knob_y),
-            13.0,
-            &[(88.0, 125.0), (60.0, 190.0), (-30.0, 250.0)],
-        );
+        parts::toggle(b, strip, "engine/bright", "bright", 18.0, "chrome", (281.0, knob_y));
+        parts::centred(b, strip, "bright", (281.0, 40.0), Type::new(12.0, ink, 600.0));
+        power(b, strip, "engine/power", (955.0, knob_y), 42.0, 26.0, "#ff5a3c");
+        mark(b, strip, (1047.0, 60.0), "#235a44", "#f7f3ea", &["The Clean", "Engine"], ink);
+        parts::cable(b, strip, (93.0, knob_y), 13.0, &[(88.0, 125.0), (60.0, 190.0), (-30.0, 250.0)]);
     });
     let params = vec![
         parts::dial10("engine/volume", "Volume", 5.0),
@@ -858,28 +584,17 @@ pub(super) fn desk() -> Face {
                     w,
                     h,
                     leg,
-                    draw::linear(
-                        90.0,
-                        &[(0.0, "#a86e3c"), (0.5, "#d49a5e"), (1.0, "#9c6534")],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#a86e3c"), (0.5, "#d49a5e"), (1.0, "#9c6534")]),
                 ),
             );
         }
         let bar = ui::strokes(
             "handle",
-            &[vec![
-                (443.0, top + 4.0),
-                (443.0, 8.0),
-                (750.0, 8.0),
-                (750.0, top + 4.0),
-            ]],
+            &[vec![(443.0, top + 4.0), (443.0, 8.0), (750.0, 8.0), (750.0, top + 4.0)]],
             10.0,
             draw::solid("#d4d6d9"),
         );
-        b.add(
-            root,
-            draw::with_effects(bar, vec![draw::drop_shadow("#00000066", 0.0, 2.0, 3.0)]),
-        );
+        b.add(root, draw::with_effects(bar, vec![draw::drop_shadow("#00000066", 0.0, 2.0, 3.0)]));
         // The white chassis.
         let mut body = draw::rounded(draw::frame("chassis", 0.0, top, w, bottom - top), 30.0);
         body.effects = vec![draw::drop_shadow("#0000008c", 0.0, 6.0, 14.0)];
@@ -894,14 +609,7 @@ pub(super) fn desk() -> Face {
                 coarse: false,
             },
         );
-        for n in frame::surface::kit::materials::light::edge(
-            "chassis edge",
-            (0.0, 0.0, w, bottom - top),
-            30.0,
-            10.0,
-            1.0,
-            true,
-        ) {
+        for n in frame::surface::kit::materials::light::edge("chassis edge", (0.0, 0.0, w, bottom - top), 30.0, 10.0, 1.0, true) {
             b.add(body, n);
         }
         // Valves behind the middle vent, then the three vents' slots.
@@ -927,10 +635,7 @@ pub(super) fn desk() -> Face {
                     ),
                     5.0,
                 );
-                b.add(
-                    body,
-                    draw::with_effects(slot, vec![draw::drop_shadow("#ffffffb0", 0.0, 1.0, 0.0)]),
-                );
+                b.add(body, draw::with_effects(slot, vec![draw::drop_shadow("#ffffffb0", 0.0, 1.0, 0.0)]));
             }
         }
         for r in 0..11 {
@@ -952,14 +657,7 @@ pub(super) fn desk() -> Face {
         let mut strip = draw::rounded(draw::frame("faceplate", sx, sy, sw, sh), 12.0);
         strip.fills = vec![draw::linear(180.0, &[(0.0, "#f2ecdd"), (1.0, "#e6dcc6")])];
         let strip = b.add(body, strip);
-        for n in frame::surface::kit::materials::light::edge(
-            "strip recess",
-            (0.0, 0.0, sw, sh),
-            12.0,
-            5.0,
-            1.0,
-            false,
-        ) {
+        for n in frame::surface::kit::materials::light::edge("strip recess", (0.0, 0.0, sw, sh), 12.0, 5.0, 1.0, false) {
             b.add(strip, n);
         }
         let ink = "#262422";
@@ -1008,50 +706,16 @@ pub(super) fn desk() -> Face {
             parts::centred(b, strip, up, (x, 49.0), Type::new(10.5, ink, 600.0));
             parts::centred(b, strip, down, (x, 108.0), Type::new(10.5, ink, 600.0));
         }
-        power(
-            b,
-            strip,
-            "desk/power",
-            (1012.0, knob_y),
-            44.0,
-            24.0,
-            "#8ef0ff",
-        );
-        mark(
-            b,
-            strip,
-            (1081.0, 58.0),
-            "#f2ecdd",
-            "#2a2826",
-            &["Studio Funk", "Desk"],
-            ink,
-        );
-        parts::cable(
-            b,
-            strip,
-            (56.0, knob_y),
-            12.0,
-            &[(50.0, 125.0), (20.0, 200.0), (-40.0, 250.0)],
-        );
+        power(b, strip, "desk/power", (1012.0, knob_y), 44.0, 24.0, "#8ef0ff");
+        mark(b, strip, (1081.0, 58.0), "#f2ecdd", "#2a2826", &["Studio Funk", "Desk"], ink);
+        parts::cable(b, strip, (56.0, knob_y), 12.0, &[(50.0, 125.0), (20.0, 200.0), (-40.0, 250.0)]);
     });
     // Every knob at noon, as the reference sets them.
     let params = vec![
         parts::pct("desk/comp", "Comp", 50.0),
         parts::pct("desk/sat", "Tube Sat", 50.0),
-        parts::hz(
-            "desk/hpf",
-            "High Pass",
-            20.0,
-            500.0,
-            parts::log_at(20.0, 500.0, 0.5),
-        ),
-        parts::hz(
-            "desk/lpf",
-            "Low Pass",
-            2000.0,
-            20000.0,
-            parts::log_at(2000.0, 20000.0, 0.5),
-        ),
+        parts::hz("desk/hpf", "High Pass", 20.0, 500.0, parts::log_at(20.0, 500.0, 0.5)),
+        parts::hz("desk/lpf", "Low Pass", 2000.0, 20000.0, parts::log_at(2000.0, 20000.0, 0.5)),
         parts::db("desk/lows", "Lows", -12.0, 12.0, 0.0),
         parts::db("desk/mids", "Mids", -12.0, 12.0, 0.0),
         parts::db("desk/highs", "Highs", -12.0, 12.0, 0.0),

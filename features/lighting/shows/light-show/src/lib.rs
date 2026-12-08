@@ -20,8 +20,8 @@
 //! See `docs/spec/recipes.md`, `docs/spec/cues.md`, `docs/spec/profile.md`.
 
 pub mod bump;
-pub mod contract;
 pub mod canvas;
+pub mod contract;
 pub mod cue;
 pub mod library;
 mod num;
@@ -55,6 +55,8 @@ pub use trigger::{Trigger, TriggerBus};
 // one crate, which is why twenty-two thousand lines of cue and recipe
 // code needed no edit to be split out.
 #[allow(unused_imports)]
+use fixture::{Attribute, ChanId, ColorChannel};
+#[allow(unused_imports)]
 use light_colour::{ColorPreset, ColorSplit, Distribute, FocusPointPreset, Palettes, Ref, SplitProblem};
 #[allow(unused_imports)]
 use light_colour::{color, preset};
@@ -64,8 +66,6 @@ use light_patch::{
 };
 #[allow(unused_imports)]
 use light_patch::{focus, group, selection, tricks};
-#[allow(unused_imports)]
-use fixture::{Attribute, ChanId, ColorChannel};
 #[allow(unused_imports)]
 use patch::{PatchEntry, Placement, Quat, Vec3};
 #[allow(unused_imports)]

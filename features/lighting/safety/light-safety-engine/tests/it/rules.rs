@@ -29,7 +29,11 @@ fn flash(flash_hz: usize, seconds: usize, rules: &SafetyRules) -> (Vec<f32>, u32
 
 #[test]
 fn a_twelve_hertz_flash_comes_out_at_three_or_less() {
-    let rules = SafetyRules::default().apply(&light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::BROADCAST_MAX_HZ }).unwrap();
+    let rules = SafetyRules::default()
+        .apply(&light_safety::SafetyAction::SetVenueCeiling {
+            hz: light_safety::BROADCAST_MAX_HZ,
+        })
+        .unwrap();
     let asked: Vec<f32> = (0..HZ * 4).map(|k| if k % 4 < 2 { 1.0 } else { 0.0 }).collect();
     assert_eq!(peak_hz(&asked, HZ), 12);
     let (out, limited) = flash(12, 4, &rules);
@@ -41,7 +45,11 @@ fn a_twelve_hertz_flash_comes_out_at_three_or_less() {
 
 #[test]
 fn a_two_hertz_flash_passes_untouched() {
-    let rules = SafetyRules::default().apply(&light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::BROADCAST_MAX_HZ }).unwrap();
+    let rules = SafetyRules::default()
+        .apply(&light_safety::SafetyAction::SetVenueCeiling {
+            hz: light_safety::BROADCAST_MAX_HZ,
+        })
+        .unwrap();
     let (out, limited) = flash(2, 4, &rules);
     let asked: Vec<f32> = (0..HZ * 4).map(|k| if k % 24 < 12 { 1.0 } else { 0.0 }).collect();
     assert_eq!(out, asked);
@@ -50,14 +58,24 @@ fn a_two_hertz_flash_passes_untouched() {
 
 #[test]
 fn a_lower_ceiling_limits_further() {
-    let rules = SafetyRules::default().apply(&SafetyAction::SetStrobe { max_hz: 1.0, enabled: true }).unwrap();
+    let rules = SafetyRules::default()
+        .apply(&SafetyAction::SetStrobe {
+            max_hz: 1.0,
+            enabled: true,
+        })
+        .unwrap();
     let (out, _) = flash(12, 4, &rules);
     assert_eq!(peak_hz(&out, HZ), 1);
 }
 
 #[test]
 fn the_shutter_strobe_is_closed_when_strobes_are_off() {
-    let off = SafetyRules::default().apply(&SafetyAction::SetStrobe { max_hz: 3.0, enabled: false }).unwrap();
+    let off = SafetyRules::default()
+        .apply(&SafetyAction::SetStrobe {
+            max_hz: 3.0,
+            enabled: false,
+        })
+        .unwrap();
     let mut state = SafetyState::new([1, 2], []);
     let mut map = values(&[(1, 1.0)], &[(1, 0.8), (2, 0.4)]);
     clamp(&mut map, &off, &mut state, FRAME);
@@ -118,10 +136,25 @@ fn panic_beats_everything() {
     // A fixture the state doesn't know, a strobe open, a colour up.
     let mut state = SafetyState::new([1], []);
     let mut map = values(&[(1, 1.0), (7, 1.0)], &[(1, 1.0)]);
-    map.insert((1, Attribute::ColorAdd { channel: fixture::ColorChannel::Red }), 1.0);
+    map.insert(
+        (
+            1,
+            Attribute::ColorAdd {
+                channel: fixture::ColorChannel::Red,
+            },
+        ),
+        1.0,
+    );
     let reading = clamp(&mut map, &rules, &mut state, FRAME);
     assert!(map.values().all(|v| *v == 0.0), "{map:?}");
-    assert_eq!(reading, SafetyReading { strobe_limited: 0, clamped: 0, panic: true });
+    assert_eq!(
+        reading,
+        SafetyReading {
+            strobe_limited: 0,
+            clamped: 0,
+            panic: true
+        }
+    );
     // Cleared: the programmer's levels come back.
     let cleared = rules.apply(&SafetyAction::ClearPanic).unwrap();
     let mut map = values(&[(1, 1.0)], &[]);
@@ -132,7 +165,11 @@ fn panic_beats_everything() {
 #[test]
 fn a_guard_made_by_hand_and_by_rules_agree() {
     let (_, from_rules) = house();
-    let guard = Guard { min_level: 0.3, max_level: 0.8, survives_blackout: true };
+    let guard = Guard {
+        min_level: 0.3,
+        max_level: 0.8,
+        survives_blackout: true,
+    };
     let by_hand = SafetyState::new([1, 2, 9], [(9, guard)]);
     assert_eq!(format!("{from_rules:?}"), format!("{by_hand:?}"));
 }

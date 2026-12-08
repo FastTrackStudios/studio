@@ -168,12 +168,19 @@ impl ProfileDocument for SessionProfile {
 
     fn edit(&self, profile: &Profile) -> Result<(), RigError> {
         let refused = |why: String| RigError::Refused { why };
-        let edit = studio_engine::rig::profile_edit(&self.studio.borrow().project(), self.track, profile).ok_or_else(|| refused("the track holds no rig".into()))?;
+        let edit = studio_engine::rig::profile_edit(&self.studio.borrow().project(), self.track, profile)
+            .ok_or_else(|| refused("the track holds no rig".into()))?;
         let by = self.studio.borrow().who().author;
         let now = (self.now_ms)();
         self.studio
             .borrow_mut()
-            .execute(Request { by, action: actions::Action::Effects(edit) }, now)
+            .execute(
+                Request {
+                    by,
+                    action: actions::Action::Effects(edit),
+                },
+                now,
+            )
             .map_err(|why| refused(format!("{why:?}")))?;
         if let Some(library) = &self.library {
             library.save_profile(profile);
@@ -192,10 +199,18 @@ impl ProfileDocument for SessionProfile {
 pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Started, String> {
     let home = plan.home.clone().unwrap_or_else(studio_engine::rig::home);
     let setup = studio_engine::rig::open_setup(&home);
-    let channel = plan.channel.unwrap_or_else(|| u32::from(studio_engine::rig::choose_interface(&setup).input_channel));
+    let channel = plan
+        .channel
+        .unwrap_or_else(|| u32::from(studio_engine::rig::choose_interface(&setup).input_channel));
     let (path, profile) = studio_engine::rig::open_profile(&home, &plan.profile);
-    let (track, rig) = engine.load_profile(&profile, None, channel).map_err(|why| format!("the rig didn't build: {why}"))?;
-    let footswitch = setup.controller.clone().filter(|_| plan.foot_controller).and_then(|controller| engine.listen_footswitch(controller));
+    let (track, rig) = engine
+        .load_profile(&profile, None, channel)
+        .map_err(|why| format!("the rig didn't build: {why}"))?;
+    let footswitch = setup
+        .controller
+        .clone()
+        .filter(|_| plan.foot_controller)
+        .and_then(|controller| engine.listen_footswitch(controller));
     tracing::info!(
         device = %engine.device_name(),
         input = channel + 1,
@@ -285,7 +300,9 @@ mod tests {
 
     #[test]
     fn the_flags_parse_and_the_rest_go_back() {
-        let args: Vec<String> = ["--device", "Galaxy", "--input", "5", "--block", "64", "--null", "--profile", "Gig"].map(String::from).to_vec();
+        let args: Vec<String> = ["--device", "Galaxy", "--input", "5", "--block", "64", "--null", "--profile", "Gig"]
+            .map(String::from)
+            .to_vec();
         let (options, rest) = Options::parse(&args).unwrap();
         assert_eq!(options.device.as_deref(), Some("Galaxy"));
         assert_eq!(options.input, Some(5));

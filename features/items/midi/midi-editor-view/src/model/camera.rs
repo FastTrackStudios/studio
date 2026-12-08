@@ -25,7 +25,12 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Camera {
-        Camera { zoom: 80.0, row: 12.0, left: 0.0, top: 96.0 }
+        Camera {
+            zoom: 80.0,
+            row: 12.0,
+            left: 0.0,
+            top: 96.0,
+        }
     }
 }
 
@@ -56,7 +61,11 @@ impl Camera {
     pub fn zoom_around(self, factor: f64, x: f64) -> Camera {
         let at = self.ticks_at(x);
         let zoom = (self.zoom * factor).clamp(ZOOM.0, ZOOM.1);
-        Camera { zoom, left: (at - x * TPQ / zoom).max(0.0), ..self }
+        Camera {
+            zoom,
+            left: (at - x * TPQ / zoom).max(0.0),
+            ..self
+        }
     }
 
     /// Rows made taller by `factor`, the pitch under `y` staying there, in
@@ -64,19 +73,33 @@ impl Camera {
     pub fn rows_around(self, factor: f64, y: f64, height: f64) -> Camera {
         let at = self.top - y / self.row;
         let row = (self.row * factor).clamp(ROW.0, ROW.1);
-        Camera { row, top: at + y / row, ..self }.held(height)
+        Camera {
+            row,
+            top: at + y / row,
+            ..self
+        }
+        .held(height)
     }
 
     /// Scrolled `dx` pixels right and `dy` pixels down, in a roll `height`
     /// pixels tall.
     pub fn scrolled(self, dx: f64, dy: f64, height: f64) -> Camera {
-        Camera { left: (self.left + dx * TPQ / self.zoom).max(0.0), top: self.top - dy / self.row, ..self }.held(height)
+        Camera {
+            left: (self.left + dx * TPQ / self.zoom).max(0.0),
+            top: self.top - dy / self.row,
+            ..self
+        }
+        .held(height)
     }
 
     /// Kept so the rows fill `height`: never above 127's row, never below 0's.
     pub fn held(self, height: f64) -> Camera {
         let shown = height / self.row;
-        let top = if shown >= PITCHES { PITCHES } else { self.top.clamp(shown, PITCHES) };
+        let top = if shown >= PITCHES {
+            PITCHES
+        } else {
+            self.top.clamp(shown, PITCHES)
+        };
         Camera { top, ..self }
     }
 
@@ -89,6 +112,12 @@ impl Camera {
         let row = (height / rows).clamp(ROW.0, Camera::default().row.max(ROW.0));
         let middle = (f64::from(low) + f64::from(high) + 1.0) / 2.0;
         let left = (start as f64 - width * 0.03 * TPQ / zoom).max(0.0);
-        Camera { zoom, row, left, top: middle + height / row / 2.0 }.held(height)
+        Camera {
+            zoom,
+            row,
+            left,
+            top: middle + height / row / 2.0,
+        }
+        .held(height)
     }
 }

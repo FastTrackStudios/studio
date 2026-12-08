@@ -191,12 +191,11 @@ pub const EMPH_SHAPE_LABELS: &[&str] = &["Bell", "Low Shelf", "High Shelf"];
 impl EmphBandParams {
     fn new(default_freq: f32) -> Self {
         Self {
-            shape: IntParam::new("Emph Shape", 0, IntRange::Linear { min: 0, max: 2 })
-                .with_value_to_string(Arc::new(|v| {
-                    EMPH_SHAPE_LABELS
-                        .get(v.max(0) as usize)
-                        .map_or_else(|| v.to_string(), std::string::ToString::to_string)
-                })),
+            shape: IntParam::new("Emph Shape", 0, IntRange::Linear { min: 0, max: 2 }).with_value_to_string(Arc::new(|v| {
+                EMPH_SHAPE_LABELS
+                    .get(v.max(0) as usize)
+                    .map_or_else(|| v.to_string(), std::string::ToString::to_string)
+            })),
             freq_hz: FloatParam::new(
                 "Emph Freq",
                 default_freq,
@@ -211,16 +210,9 @@ impl EmphBandParams {
             // top printed "1.3 kHz Hz".
             .with_value_to_string(formatters::v2s_f32_hz_then_khz(1))
             .with_string_to_value(formatters::s2v_f32_hz_then_khz()),
-            gain_db: FloatParam::new(
-                "Emph Gain",
-                0.0,
-                FloatRange::Linear {
-                    min: -12.0,
-                    max: 12.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            gain_db: FloatParam::new("Emph Gain", 0.0, FloatRange::Linear { min: -12.0, max: 12.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             q: FloatParam::new(
                 "Emph Q",
                 0.707,
@@ -247,8 +239,7 @@ impl EmphBandParams {
 
 /// The default emphasis band frequencies — a useful spread, all at 0 dB
 /// (idle) until moved.
-pub const EMPH_DEFAULT_FREQS: [f32; saturation_dsp::emphasis::BANDS] =
-    [80.0, 250.0, 700.0, 1_800.0, 4_500.0, 10_000.0];
+pub const EMPH_DEFAULT_FREQS: [f32; saturation_dsp::emphasis::BANDS] = [80.0, 250.0, 700.0, 1_800.0, 4_500.0, 10_000.0];
 
 impl Default for SatStageParams {
     fn default() -> Self {
@@ -302,34 +293,19 @@ impl SatStageParams {
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
                 .with_string_to_value(formatters::s2v_f32_percentage()),
 
-            output: FloatParam::new(
-                "Output",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 12.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            output: FloatParam::new("Output", 0.0, FloatRange::Linear { min: -24.0, max: 12.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
 
-            character_a: FloatParam::new(
-                "Character A",
-                0.5,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            character_a: FloatParam::new("Character A", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
 
-            character_b: FloatParam::new(
-                "Character B",
-                0.5,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            character_b: FloatParam::new("Character B", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
 
             profile_id: parking_lot::RwLock::new(String::new()),
             emph: std::array::from_fn(|i| EmphBandParams::new(EMPH_DEFAULT_FREQS[i])),
@@ -343,9 +319,8 @@ impl SatStageParams {
     /// index, which is what a pre-id session has.
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        saturation::profiles::profile_index(&id).unwrap_or_else(|| {
-            (self.profile.value().max(0) as usize).min(saturation::profiles::PROFILES.len() - 1)
-        })
+        saturation::profiles::profile_index(&id)
+            .unwrap_or_else(|| (self.profile.value().max(0) as usize).min(saturation::profiles::PROFILES.len() - 1))
     }
 
     /// The active profile.
@@ -355,9 +330,7 @@ impl SatStageParams {
 
     /// Record the id for `index` — call wherever the profile changes.
     pub fn store_profile_id(&self, index: usize) {
-        let id = saturation::profiles::PROFILES
-            .get(index)
-            .map_or("triode", |p| p.id);
+        let id = saturation::profiles::PROFILES.get(index).map_or("triode", |p| p.id);
         *self.profile_id.write() = id.to_string();
     }
 }

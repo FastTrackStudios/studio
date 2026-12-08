@@ -85,16 +85,8 @@ impl ViewPreset {
                 Vec3::Z,
             ),
             Self::Stage => (
-                Vec3::new(
-                    center.x,
-                    size.y.mul_add(-0.35, max.y),
-                    size.z.mul_add(0.55, min.z),
-                ),
-                Vec3::new(
-                    center.x,
-                    size.y.mul_add(0.15, min.y),
-                    size.z.mul_add(0.22, min.z),
-                ),
+                Vec3::new(center.x, size.y.mul_add(-0.35, max.y), size.z.mul_add(0.55, min.z)),
+                Vec3::new(center.x, size.y.mul_add(0.15, min.y), size.z.mul_add(0.22, min.z)),
                 Vec3::Z,
             ),
             Self::Top => {
@@ -186,7 +178,10 @@ impl ViewPreset {
                 return None;
             }
             // Under 4% of the width apart on the picture: one hides another.
-            let stacked = apart.iter().filter(|(a, b)| (on[*a].0 - on[*b].0).hypot((on[*a].1 - on[*b].1) / aspect) < 0.04).count();
+            let stacked = apart
+                .iter()
+                .filter(|(a, b)| (on[*a].0 - on[*b].0).hypot((on[*a].1 - on[*b].1) / aspect) < 0.04)
+                .count();
             let stacked = stacked as f32 * 0.05;
             Some((across - 0.7).abs() + stacked + (fov - 60.0) / 240.0)
         };
@@ -237,4 +232,3 @@ impl ViewPreset {
         (max - min).length().max(4.0).mul_add(4.0, 10.0)
     }
 }
-

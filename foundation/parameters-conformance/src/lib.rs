@@ -10,7 +10,10 @@ pub fn every_listed_parameter_describes_as_listed<C: Catalogue>(new: impl Fn() -
     let catalogue = new();
     for holder in holders {
         let listed = catalogue.list(*holder);
-        assert!(!listed.is_empty(), "{holder:?} was given as a holder with parameters, and lists none");
+        assert!(
+            !listed.is_empty(),
+            "{holder:?} was given as a holder with parameters, and lists none"
+        );
         for parameter in listed {
             let address = Address::new(*holder, parameter.id.clone());
             assert_eq!(catalogue.describe(address.clone()), Ok(parameter), "{address:?}");
@@ -42,7 +45,9 @@ pub fn text_and_parse_round_trip<C: Catalogue>(new: impl Fn() -> C, holders: &[H
         for parameter in catalogue.list(*holder).into_iter().filter(|parameter| !parameter.own_text) {
             for plain in [parameter.min, parameter.default, parameter.max] {
                 let text = parameter.text(plain);
-                let read = parameter.parse(&text).unwrap_or_else(|why| panic!("{holder:?} {:?}: {why}", parameter.id));
+                let read = parameter
+                    .parse(&text)
+                    .unwrap_or_else(|why| panic!("{holder:?} {:?}: {why}", parameter.id));
                 assert_eq!(parameter.text(read), text, "{holder:?} {:?}", parameter.id);
             }
         }
@@ -54,7 +59,11 @@ pub fn an_unknown_parameter_is_unresolved<C: Catalogue>(new: impl Fn() -> C, hol
     let catalogue = new();
     for holder in holders {
         for id in [ParameterId::name("no such parameter"), ParameterId::Number(u32::MAX)] {
-            assert_eq!(catalogue.describe(Address::new(*holder, id.clone())), Err(Unresolved::NoParameter), "{holder:?} {id:?}");
+            assert_eq!(
+                catalogue.describe(Address::new(*holder, id.clone())),
+                Err(Unresolved::NoParameter),
+                "{holder:?} {id:?}"
+            );
         }
     }
 }

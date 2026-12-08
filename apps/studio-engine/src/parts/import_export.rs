@@ -6,24 +6,29 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
 impl Engine {
     /// [`run`](Self::run)'s import export actions (its arms, as they were).
-    pub(crate) fn run_import_export(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    pub(crate) fn run_import_export(
+        &self,
+        action: &actions::Action,
+        _request: Asked,
+    ) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, Refusal};
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
             // The song as a REAPER project, beside its own file.
-            Action::ProjectExport(project_export::ExportAction::ExportProject { request }) => {
-                self.export_project(request).map(|exported| answer(serde_json::to_value(exported))).map_err(Refusal::ProjectExport)
-            }
+            Action::ProjectExport(project_export::ExportAction::ExportProject { request }) => self
+                .export_project(request)
+                .map(|exported| answer(serde_json::to_value(exported)))
+                .map_err(Refusal::ProjectExport),
             _ => unreachable!("routed here by `run`"),
         }
     }
@@ -32,9 +37,15 @@ impl Engine {
     /// Write the song as `request` asks (a REAPER project) beside its
     /// session's text file, so its media paths still find the audio; what
     /// the file can't hold is said in the answer (`project-to-rpp`).
-    pub(crate) fn export_project(&self, request: &project_export::ExportRequest) -> Result<project_export::Exported, project_export::ExportError> {
+    pub(crate) fn export_project(
+        &self,
+        request: &project_export::ExportRequest,
+    ) -> Result<project_export::Exported, project_export::ExportError> {
         let opened_from = self.session.text_file();
-        let name = opened_from.as_ref().and_then(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned());
+        let name = opened_from
+            .as_ref()
+            .and_then(|file| file.file_name())
+            .map(|name| name.to_string_lossy().into_owned());
         let file = project_export::file_name(request, &self.song_title(), name.as_deref())?;
         let folder = self.session_folder().ok_or(project_export::ExportError::NoFile)?;
         let state = self.project.state();

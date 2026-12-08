@@ -137,7 +137,12 @@ mod virtual_ports {
         };
         let before = ids();
         let made = match direction {
-            Direction::Input => Made::Source(midir::MidiOutput::new("studio test device").unwrap().create_virtual(name).expect("a virtual source")),
+            Direction::Input => Made::Source(
+                midir::MidiOutput::new("studio test device")
+                    .unwrap()
+                    .create_virtual(name)
+                    .expect("a virtual source"),
+            ),
             Direction::Output => Made::Destination(
                 midir::MidiInput::new("studio test device")
                     .unwrap()
@@ -159,7 +164,9 @@ mod virtual_ports {
     /// The source a test sends through.
     pub fn source<R>(rig: &Rig, port: &PortId, send: impl FnOnce(&mut midir::MidiOutputConnection) -> R) -> R {
         let mut made = rig.made.lock().unwrap();
-        let Some((_, Made::Source(source))) = made.iter_mut().find(|(id, _)| id == port) else { panic!("no source {port:?}") };
+        let Some((_, Made::Source(source))) = made.iter_mut().find(|(id, _)| id == port) else {
+            panic!("no source {port:?}")
+        };
         send(source)
     }
 }
@@ -181,8 +188,16 @@ fn a_note_in_reaches_the_audio_thread_at_the_frame_the_rule_gives() {
     let clock = Clock::manual(1_000);
     let rig = Rig::with_clock(clock.clone());
     let keys = virtual_ports::plug(&rig, PortInfo::input("", "Keys"));
-    rig.execute(MidiDeviceAction::EnableInput { port: keys.clone(), enabled: true }).unwrap();
-    rig.execute(MidiDeviceAction::MapInputChannel { port: keys.clone(), to: Some(2) }).unwrap();
+    rig.execute(MidiDeviceAction::EnableInput {
+        port: keys.clone(),
+        enabled: true,
+    })
+    .unwrap();
+    rig.execute(MidiDeviceAction::MapInputChannel {
+        port: keys.clone(),
+        to: Some(2),
+    })
+    .unwrap();
     let slot = rig.ports.input_slot(&keys).expect("an open input has a slot");
     let mut reader = rig.ports.take_reader().expect("the reader, once");
     // The block before: its window opens at 1 ms.
@@ -192,7 +207,11 @@ fn a_note_in_reaches_the_audio_thread_at_the_frame_the_rule_gives() {
     until("the note arrives", || rig.ports.arrived() == 1);
     let mut got = Vec::new();
     reader.read_block(11_000, 480, 48_000, |slot, event| got.push((slot, event)));
-    assert_eq!(got, [(slot, midi::MidiEvent::note_on(120, 1, 60, 100))], "2.5 ms into the window, moved to channel 2");
+    assert_eq!(
+        got,
+        [(slot, midi::MidiEvent::note_on(120, 1, 60, 100))],
+        "2.5 ms into the window, moved to channel 2"
+    );
 }
 
 #[cfg(unix)]
@@ -203,7 +222,11 @@ fn a_note_out_leaves_when_it_is_due() {
     let rig = Rig::stepped(clock.clone());
     let heard = Arc::new(Mutex::new(Vec::new()));
     let synth = virtual_ports::plug_hearing(&rig, PortInfo::output("", "Synth"), heard.clone());
-    rig.execute(MidiDeviceAction::EnableOutput { port: synth.clone(), enabled: true }).unwrap();
+    rig.execute(MidiDeviceAction::EnableOutput {
+        port: synth.clone(),
+        enabled: true,
+    })
+    .unwrap();
     let slot = rig.ports.output_slot(&synth).expect("an open output has a slot");
     let mut writer = rig.ports.take_writer().expect("the writer, once");
     // Frame 240 of a 10 ms block that started at 50 ms: due at 65 ms.
@@ -230,9 +253,16 @@ fn identical_devices_keep_distinct_ids_while_one_is_away() {
     let (first, second) = (plug(), plug());
     assert_ne!(first, second, "two ids");
     assert!(second.0.ends_with(" (2)"), "the second numbered: {second:?}");
-    rig.execute(MidiDeviceAction::MapInputChannel { port: second.clone(), to: Some(9) }).unwrap();
+    rig.execute(MidiDeviceAction::MapInputChannel {
+        port: second.clone(),
+        to: Some(9),
+    })
+    .unwrap();
     virtual_ports::unplug(&rig, &first);
-    assert!(rig.state().port(&second).is_some(), "the second keeps its id while the first is away");
+    assert!(
+        rig.state().port(&second).is_some(),
+        "the second keeps its id while the first is away"
+    );
     assert_eq!(rig.state().input(&second).map_to, Some(9));
     assert_eq!(plug(), first, "the first gets its own id back");
     assert_eq!(rig.state().input(&second).map_to, Some(9), "the second's settings stay its");
@@ -252,7 +282,11 @@ fn on_alsa_an_id_is_client_and_port_name() {
     virtual_ports::unplug(&rig, &id);
     assert_eq!(virtual_ports::plug(&rig, PortInfo::input("", "Pads")), id);
     // Open, it has a connection, which ALSA lists as a port of ours.
-    rig.execute(MidiDeviceAction::EnableInput { port: id.clone(), enabled: true }).unwrap();
+    rig.execute(MidiDeviceAction::EnableInput {
+        port: id.clone(),
+        enabled: true,
+    })
+    .unwrap();
     assert!(
         rig.state().ports.iter().all(|port| !port.id.0.contains(":studio tests:")),
         "the ports' own connections aren't listed as devices"

@@ -3,15 +3,29 @@ use alloc::{string::ToString, vec, vec::Vec};
 use super::*;
 
 fn colour(name: &str) -> Content {
-    Content::Palette { palette: PaletteRef { kind: PaletteKind::Colour, name: name.into() } }
+    Content::Palette {
+        palette: PaletteRef {
+            kind: PaletteKind::Colour,
+            name: name.into(),
+        },
+    }
 }
 
 fn entry(id: u32, name: &str, content: Content) -> Entry {
-    Entry { id: EntryId(id), name: name.into(), content, mode: Mode::Latch, releases_all: false }
+    Entry {
+        id: EntryId(id),
+        name: name.into(),
+        content,
+        mode: Mode::Latch,
+        releases_all: false,
+    }
 }
 
 fn flash(id: u32, name: &str, content: Content) -> Entry {
-    Entry { mode: Mode::Flash, ..entry(id, name, content) }
+    Entry {
+        mode: Mode::Flash,
+        ..entry(id, name, content)
+    }
 }
 
 const WASH: ColumnId = ColumnId(1);
@@ -25,19 +39,51 @@ const AUTO: ColumnId = ColumnId(5);
 /// zone (protected), the automation's buttons (protected).
 fn desk() -> Desk {
     let mut desk = Desk::default();
-    let wash = Column { entries: vec![entry(1, "Primary", colour("Primary")), entry(2, "Accent", colour("Accent")), entry(3, "OFF", Content::Off)], ..Column::new(WASH, "Wash colour", Some(Target::Role("Wash".into())), Family::Colour) };
+    let wash = Column {
+        entries: vec![
+            entry(1, "Primary", colour("Primary")),
+            entry(2, "Accent", colour("Accent")),
+            entry(3, "OFF", Content::Off),
+        ],
+        ..Column::new(WASH, "Wash colour", Some(Target::Role("Wash".into())), Family::Colour)
+    };
     let hits = Column {
         exclusive: Exclusive::Any,
         tier: Tier::Hit,
-        entries: vec![flash(1, "White flash", Content::Palette { palette: PaletteRef { kind: PaletteKind::Intensity, name: "Full".into() } })],
+        entries: vec![flash(
+            1,
+            "White flash",
+            Content::Palette {
+                palette: PaletteRef {
+                    kind: PaletteKind::Intensity,
+                    name: "Full".into(),
+                },
+            },
+        )],
         ..Column::new(HITS, "Hits", Some(Target::Role("Audience".into())), Family::Hit)
     };
     let looks = Column {
-        entries: vec![entry(1, "Walk-in", Content::Scene { scene: "Walk-in".into() }), Entry { releases_all: true, ..entry(2, "Blackout", Content::Off) }],
+        entries: vec![
+            entry(1, "Walk-in", Content::Scene { scene: "Walk-in".into() }),
+            Entry {
+                releases_all: true,
+                ..entry(2, "Blackout", Content::Off)
+            },
+        ],
         ..Column::new(LOOKS, "Looks", None, Family::Look)
     };
-    let zones = Column { tier: Tier::Pin, protected: true, exclusive: Exclusive::Any, entries: vec![entry(1, "Soloist", Content::Scene { scene: "Soloist".into() })], ..Column::new(ZONES, "Zones", None, Family::Special) };
-    let auto = Column { protected: true, entries: vec![entry(1, "AUTO", Content::Nothing)], ..Column::new(AUTO, "Auto", None, Family::Auto) };
+    let zones = Column {
+        tier: Tier::Pin,
+        protected: true,
+        exclusive: Exclusive::Any,
+        entries: vec![entry(1, "Soloist", Content::Scene { scene: "Soloist".into() })],
+        ..Column::new(ZONES, "Zones", None, Family::Special)
+    };
+    let auto = Column {
+        protected: true,
+        entries: vec![entry(1, "AUTO", Content::Nothing)],
+        ..Column::new(AUTO, "Auto", None, Family::Auto)
+    };
     for (index, column) in [wash, hits, looks, zones, auto].into_iter().enumerate() {
         desk = desk.apply(&DeskAction::AddColumn { column, index }).unwrap();
     }
@@ -49,58 +95,193 @@ fn hand() -> Owner {
 }
 
 fn press(live: &Live, action: PlaybackAction, by: &Owner) -> Live {
-    live.apply(&desk(), &action, by, 0.0).unwrap_or_else(|why| panic!("{action:?}: {why}"))
+    live.apply(&desk(), &action, by, 0.0)
+        .unwrap_or_else(|why| panic!("{action:?}: {why}"))
 }
 
 #[test]
 fn a_column_holds_only_what_its_family_sets() {
     let desk = desk();
-    let add = |column: ColumnId, content: Content| desk.apply(&DeskAction::AddDeskEntry { column, entry: entry(9, "New", content), index: 9 });
+    let add = |column: ColumnId, content: Content| {
+        desk.apply(&DeskAction::AddDeskEntry {
+            column,
+            entry: entry(9, "New", content),
+            index: 9,
+        })
+    };
     assert!(add(WASH, colour("Secondary")).is_ok());
-    let position = Content::Palette { palette: PaletteRef { kind: PaletteKind::Position, name: "Front".into() } };
-    assert_eq!(add(WASH, position.clone()), Err(PlaybackError::WrongContent { family: Family::Colour, what: "a Position palette".into() }));
-    assert!(matches!(add(HITS, position), Err(PlaybackError::WrongContent { family: Family::Hit, .. })), "a hit holds no position");
-    assert!(matches!(add(WASH, Content::Scene { scene: "Walk-in".into() }), Err(PlaybackError::WrongContent { .. })), "a scene belongs to looks and specials");
-    assert!(matches!(add(WASH, Content::Nothing), Err(PlaybackError::WrongContent { .. })), "only the automation's buttons hold nothing");
+    let position = Content::Palette {
+        palette: PaletteRef {
+            kind: PaletteKind::Position,
+            name: "Front".into(),
+        },
+    };
+    assert_eq!(
+        add(WASH, position.clone()),
+        Err(PlaybackError::WrongContent {
+            family: Family::Colour,
+            what: "a Position palette".into()
+        })
+    );
+    assert!(
+        matches!(add(HITS, position), Err(PlaybackError::WrongContent { family: Family::Hit, .. })),
+        "a hit holds no position"
+    );
+    assert!(
+        matches!(
+            add(WASH, Content::Scene { scene: "Walk-in".into() }),
+            Err(PlaybackError::WrongContent { .. })
+        ),
+        "a scene belongs to looks and specials"
+    );
+    assert!(
+        matches!(add(WASH, Content::Nothing), Err(PlaybackError::WrongContent { .. })),
+        "only the automation's buttons hold nothing"
+    );
     assert!(matches!(add(AUTO, Content::Off), Err(PlaybackError::WrongContent { .. })));
     assert!(add(ZONES, colour("Primary")).is_ok(), "a special holds anything");
-    assert!(matches!(
-        desk.apply(&DeskAction::SetColumn { id: WASH, fields: ColumnFields { name: "Wash".into(), target: None, family: Family::Position, exclusive: Exclusive::One, tier: Tier::Look, protected: false } }),
-        Err(PlaybackError::WrongContent { family: Family::Position, .. })
-    ), "a family its entries don't fit");
+    assert!(
+        matches!(
+            desk.apply(&DeskAction::SetColumn {
+                id: WASH,
+                fields: ColumnFields {
+                    name: "Wash".into(),
+                    target: None,
+                    family: Family::Position,
+                    exclusive: Exclusive::One,
+                    tier: Tier::Look,
+                    protected: false
+                }
+            }),
+            Err(PlaybackError::WrongContent {
+                family: Family::Position,
+                ..
+            })
+        ),
+        "a family its entries don't fit"
+    );
 }
 
 #[test]
 fn names_and_numbers_are_unique() {
     let desk = desk();
-    assert_eq!(desk.apply(&DeskAction::AddColumn { column: Column::new(WASH, "Other", None, Family::Colour), index: 0 }), Err(PlaybackError::ColumnTaken { column: 1 }));
-    assert_eq!(desk.apply(&DeskAction::AddColumn { column: Column::new(ColumnId(9), "Hits", None, Family::Hit), index: 0 }), Err(PlaybackError::DuplicateColumn { name: "Hits".into() }));
-    assert_eq!(desk.apply(&DeskAction::AddColumn { column: Column::new(ColumnId(9), " ", None, Family::Hit), index: 0 }), Err(PlaybackError::NoName));
-    assert_eq!(desk.apply(&DeskAction::AddDeskEntry { column: WASH, entry: entry(1, "Again", colour("Red")), index: 0 }), Err(PlaybackError::EntryTaken { column: 1, entry: 1 }));
-    assert_eq!(desk.apply(&DeskAction::AddDeskEntry { column: WASH, entry: entry(7, "Accent", colour("Red")), index: 0 }), Err(PlaybackError::DuplicateEntry { column: 1, name: "Accent".into() }));
-    assert_eq!(desk.apply(&DeskAction::AddDeskEntry { column: ColumnId(9), entry: entry(7, "Red", colour("Red")), index: 0 }), Err(PlaybackError::UnknownColumn { column: 9 }));
-    let twice = Column { entries: vec![entry(1, "A", colour("A")), entry(1, "B", colour("B"))], ..Column::new(ColumnId(9), "Twice", None, Family::Colour) };
-    assert_eq!(desk.apply(&DeskAction::AddColumn { column: twice, index: 0 }), Err(PlaybackError::EntryTaken { column: 9, entry: 1 }));
+    assert_eq!(
+        desk.apply(&DeskAction::AddColumn {
+            column: Column::new(WASH, "Other", None, Family::Colour),
+            index: 0
+        }),
+        Err(PlaybackError::ColumnTaken { column: 1 })
+    );
+    assert_eq!(
+        desk.apply(&DeskAction::AddColumn {
+            column: Column::new(ColumnId(9), "Hits", None, Family::Hit),
+            index: 0
+        }),
+        Err(PlaybackError::DuplicateColumn { name: "Hits".into() })
+    );
+    assert_eq!(
+        desk.apply(&DeskAction::AddColumn {
+            column: Column::new(ColumnId(9), " ", None, Family::Hit),
+            index: 0
+        }),
+        Err(PlaybackError::NoName)
+    );
+    assert_eq!(
+        desk.apply(&DeskAction::AddDeskEntry {
+            column: WASH,
+            entry: entry(1, "Again", colour("Red")),
+            index: 0
+        }),
+        Err(PlaybackError::EntryTaken { column: 1, entry: 1 })
+    );
+    assert_eq!(
+        desk.apply(&DeskAction::AddDeskEntry {
+            column: WASH,
+            entry: entry(7, "Accent", colour("Red")),
+            index: 0
+        }),
+        Err(PlaybackError::DuplicateEntry {
+            column: 1,
+            name: "Accent".into()
+        })
+    );
+    assert_eq!(
+        desk.apply(&DeskAction::AddDeskEntry {
+            column: ColumnId(9),
+            entry: entry(7, "Red", colour("Red")),
+            index: 0
+        }),
+        Err(PlaybackError::UnknownColumn { column: 9 })
+    );
+    let twice = Column {
+        entries: vec![entry(1, "A", colour("A")), entry(1, "B", colour("B"))],
+        ..Column::new(ColumnId(9), "Twice", None, Family::Colour)
+    };
+    assert_eq!(
+        desk.apply(&DeskAction::AddColumn { column: twice, index: 0 }),
+        Err(PlaybackError::EntryTaken { column: 9, entry: 1 })
+    );
 }
 
 #[test]
 fn columns_and_entries_are_changed_moved_and_removed() {
     let desk = desk();
-    let renamed = Entry { name: "Secondary".into(), ..entry(2, "Accent", colour("Secondary")) };
-    let next = desk.apply(&DeskAction::SetDeskEntry { column: WASH, entry: renamed.clone() }).unwrap();
+    let renamed = Entry {
+        name: "Secondary".into(),
+        ..entry(2, "Accent", colour("Secondary"))
+    };
+    let next = desk
+        .apply(&DeskAction::SetDeskEntry {
+            column: WASH,
+            entry: renamed.clone(),
+        })
+        .unwrap();
     assert_eq!(next.column(WASH).unwrap().entries[1], renamed);
-    assert_eq!(desk.apply(&DeskAction::SetDeskEntry { column: WASH, entry: entry(8, "X", colour("X")) }), Err(PlaybackError::UnknownEntry { column: 1, entry: 8 }));
-    let moved = desk.apply(&DeskAction::MoveDeskEntry { column: WASH, entry: EntryId(3), index: 0 }).unwrap();
-    assert_eq!(moved.column(WASH).unwrap().entries.iter().map(|e| e.id.0).collect::<Vec<_>>(), vec![3, 1, 2]);
-    let gone = desk.apply(&DeskAction::RemoveDeskEntry { column: WASH, entry: EntryId(1) }).unwrap();
+    assert_eq!(
+        desk.apply(&DeskAction::SetDeskEntry {
+            column: WASH,
+            entry: entry(8, "X", colour("X"))
+        }),
+        Err(PlaybackError::UnknownEntry { column: 1, entry: 8 })
+    );
+    let moved = desk
+        .apply(&DeskAction::MoveDeskEntry {
+            column: WASH,
+            entry: EntryId(3),
+            index: 0,
+        })
+        .unwrap();
+    assert_eq!(
+        moved.column(WASH).unwrap().entries.iter().map(|e| e.id.0).collect::<Vec<_>>(),
+        vec![3, 1, 2]
+    );
+    let gone = desk
+        .apply(&DeskAction::RemoveDeskEntry {
+            column: WASH,
+            entry: EntryId(1),
+        })
+        .unwrap();
     assert_eq!(gone.column(WASH).unwrap().entries.len(), 2);
     let last = desk.apply(&DeskAction::MoveColumn { id: WASH, index: 99 }).unwrap();
     assert_eq!(last.columns.last().map(|c| c.id), Some(WASH));
-    let fields = ColumnFields { name: "Front colour".into(), target: Some(Target::Group("Front".into())), family: Family::Colour, exclusive: Exclusive::One, tier: Tier::Look, protected: false };
+    let fields = ColumnFields {
+        name: "Front colour".into(),
+        target: Some(Target::Group("Front".into())),
+        family: Family::Colour,
+        exclusive: Exclusive::One,
+        tier: Tier::Look,
+        protected: false,
+    };
     let set = desk.apply(&DeskAction::SetColumn { id: WASH, fields }).unwrap();
-    assert_eq!((set.column(WASH).unwrap().name.as_str(), set.column(WASH).unwrap().target.clone()), ("Front colour", Some(Target::Group("Front".into()))));
+    assert_eq!(
+        (set.column(WASH).unwrap().name.as_str(), set.column(WASH).unwrap().target.clone()),
+        ("Front colour", Some(Target::Group("Front".into())))
+    );
     assert!(desk.apply(&DeskAction::RemoveColumn { id: WASH }).unwrap().column(WASH).is_none());
-    assert_eq!(desk.apply(&DeskAction::RemoveColumn { id: ColumnId(9) }), Err(PlaybackError::UnknownColumn { column: 9 }));
+    assert_eq!(
+        desk.apply(&DeskAction::RemoveColumn { id: ColumnId(9) }),
+        Err(PlaybackError::UnknownColumn { column: 9 })
+    );
 }
 
 #[test]
@@ -109,32 +290,149 @@ fn building_actions_make_the_desk_from_any_other() {
     let rebuilt = desk.actions().iter().try_fold(Desk::default(), |d, a| d.apply(a)).unwrap();
     assert_eq!(rebuilt, desk);
     let other = desk.apply(&DeskAction::MoveColumn { id: LOOKS, index: 0 }).unwrap();
-    assert_eq!(desk.actions_to(&other).iter().try_fold(desk.clone(), |d, a| d.apply(a)).unwrap(), other);
-    assert_eq!(other.actions_to(&Desk::default()).iter().try_fold(other.clone(), |d, a| d.apply(a)).unwrap(), Desk::default());
+    assert_eq!(
+        desk.actions_to(&other).iter().try_fold(desk.clone(), |d, a| d.apply(a)).unwrap(),
+        other
+    );
+    assert_eq!(
+        other
+            .actions_to(&Desk::default())
+            .iter()
+            .try_fold(other.clone(), |d, a| d.apply(a))
+            .unwrap(),
+        Desk::default()
+    );
 }
 
 #[test]
 fn a_select_in_an_exclusive_column_releases_the_one_before_and_is_the_same_twice() {
-    let live = press(&Live::default(), PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &Owner::Timeline);
-    let accent = press(&live, PlaybackAction::SelectEntry { column: WASH, entry: EntryId(2) }, &hand());
+    let live = press(
+        &Live::default(),
+        PlaybackAction::SelectEntry {
+            column: WASH,
+            entry: EntryId(1),
+        },
+        &Owner::Timeline,
+    );
+    let accent = press(
+        &live,
+        PlaybackAction::SelectEntry {
+            column: WASH,
+            entry: EntryId(2),
+        },
+        &hand(),
+    );
     assert_eq!(accent.columns[&WASH].live, vec![EntryId(2)], "one live in an exclusive column");
     assert_eq!(accent.columns[&WASH].owner, hand(), "a hand's press takes the column");
-    assert_eq!(press(&accent, PlaybackAction::SelectEntry { column: WASH, entry: EntryId(2) }, &hand()), accent, "the same press twice");
-    let zones = press(&press(&Live::default(), PlaybackAction::SelectEntry { column: ZONES, entry: EntryId(1) }, &hand()), PlaybackAction::SelectEntry { column: ZONES, entry: EntryId(1) }, &hand());
+    assert_eq!(
+        press(
+            &accent,
+            PlaybackAction::SelectEntry {
+                column: WASH,
+                entry: EntryId(2)
+            },
+            &hand()
+        ),
+        accent,
+        "the same press twice"
+    );
+    let zones = press(
+        &press(
+            &Live::default(),
+            PlaybackAction::SelectEntry {
+                column: ZONES,
+                entry: EntryId(1),
+            },
+            &hand(),
+        ),
+        PlaybackAction::SelectEntry {
+            column: ZONES,
+            entry: EntryId(1),
+        },
+        &hand(),
+    );
     assert_eq!(zones.columns[&ZONES].live, vec![EntryId(1)], "stacked once in a column of any");
-    assert_eq!(Live::default().apply(&desk(), &PlaybackAction::SelectEntry { column: WASH, entry: EntryId(9) }, &hand(), 0.0), Err(PlaybackError::UnknownEntry { column: 1, entry: 9 }));
-    assert_eq!(Live::default().apply(&desk(), &PlaybackAction::SelectEntry { column: ColumnId(9), entry: EntryId(1) }, &hand(), 0.0), Err(PlaybackError::UnknownColumn { column: 9 }));
+    assert_eq!(
+        Live::default().apply(
+            &desk(),
+            &PlaybackAction::SelectEntry {
+                column: WASH,
+                entry: EntryId(9)
+            },
+            &hand(),
+            0.0
+        ),
+        Err(PlaybackError::UnknownEntry { column: 1, entry: 9 })
+    );
+    assert_eq!(
+        Live::default().apply(
+            &desk(),
+            &PlaybackAction::SelectEntry {
+                column: ColumnId(9),
+                entry: EntryId(1)
+            },
+            &hand(),
+            0.0
+        ),
+        Err(PlaybackError::UnknownColumn { column: 9 })
+    );
 }
 
 #[test]
 fn a_flash_is_held_never_selected_and_never_takes_the_column() {
-    let live = press(&Live::default(), PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &Owner::Auto);
-    assert_eq!(live.apply(&desk(), &PlaybackAction::SelectEntry { column: HITS, entry: EntryId(1) }, &hand(), 0.0), Err(PlaybackError::FlashSelected { column: 2, entry: 1 }));
-    assert_eq!(live.apply(&desk(), &PlaybackAction::FlashEntry { column: WASH, entry: EntryId(1), down: true }, &hand(), 0.0), Err(PlaybackError::LatchFlashed { column: 1, entry: 1 }));
-    let held = press(&live, PlaybackAction::FlashEntry { column: HITS, entry: EntryId(1), down: true }, &hand());
+    let live = press(
+        &Live::default(),
+        PlaybackAction::SelectEntry {
+            column: WASH,
+            entry: EntryId(1),
+        },
+        &Owner::Auto,
+    );
+    assert_eq!(
+        live.apply(
+            &desk(),
+            &PlaybackAction::SelectEntry {
+                column: HITS,
+                entry: EntryId(1)
+            },
+            &hand(),
+            0.0
+        ),
+        Err(PlaybackError::FlashSelected { column: 2, entry: 1 })
+    );
+    assert_eq!(
+        live.apply(
+            &desk(),
+            &PlaybackAction::FlashEntry {
+                column: WASH,
+                entry: EntryId(1),
+                down: true
+            },
+            &hand(),
+            0.0
+        ),
+        Err(PlaybackError::LatchFlashed { column: 1, entry: 1 })
+    );
+    let held = press(
+        &live,
+        PlaybackAction::FlashEntry {
+            column: HITS,
+            entry: EntryId(1),
+            down: true,
+        },
+        &hand(),
+    );
     assert_eq!(held.columns[&HITS].held, vec![EntryId(1)]);
     assert_eq!(held.columns[&HITS].owner, Owner::Timeline, "a flash doesn't change the owner");
-    let up = press(&held, PlaybackAction::FlashEntry { column: HITS, entry: EntryId(1), down: false }, &hand());
+    let up = press(
+        &held,
+        PlaybackAction::FlashEntry {
+            column: HITS,
+            entry: EntryId(1),
+            down: false,
+        },
+        &hand(),
+    );
     assert!(!up.columns.contains_key(&HITS), "let go: nothing left of it");
 }
 
@@ -142,13 +440,27 @@ fn a_flash_is_held_never_selected_and_never_takes_the_column() {
 fn releasing_all_leaves_the_protected_and_a_blackout_releases_all() {
     let mut live = Live::default();
     for (column, entry) in [(WASH, 2), (ZONES, 1), (AUTO, 1)] {
-        live = press(&live, PlaybackAction::SelectEntry { column, entry: EntryId(entry) }, &hand());
+        live = press(
+            &live,
+            PlaybackAction::SelectEntry {
+                column,
+                entry: EntryId(entry),
+            },
+            &hand(),
+        );
     }
     let released = press(&live, PlaybackAction::ReleaseAll, &hand());
     assert!(!released.columns.contains_key(&WASH), "the wash released");
     assert_eq!(released.columns[&ZONES].live, vec![EntryId(1)], "a zone is protected");
     assert_eq!(released.columns[&AUTO].live, vec![EntryId(1)], "the automation's buttons too");
-    let blackout = press(&live, PlaybackAction::SelectEntry { column: LOOKS, entry: EntryId(2) }, &hand());
+    let blackout = press(
+        &live,
+        PlaybackAction::SelectEntry {
+            column: LOOKS,
+            entry: EntryId(2),
+        },
+        &hand(),
+    );
     assert!(!blackout.columns.contains_key(&WASH), "a look that releases all");
     assert_eq!(blackout.columns[&LOOKS].live, vec![EntryId(2)]);
     assert_eq!(blackout.columns[&ZONES].live, vec![EntryId(1)]);
@@ -156,29 +468,99 @@ fn releasing_all_leaves_the_protected_and_a_blackout_releases_all() {
 
 #[test]
 fn a_release_lets_go_of_the_lock_and_a_lock_holds() {
-    let live = press(&Live::default(), PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &hand());
+    let live = press(
+        &Live::default(),
+        PlaybackAction::SelectEntry {
+            column: WASH,
+            entry: EntryId(1),
+        },
+        &hand(),
+    );
     let locked = press(&live, PlaybackAction::LockColumn { column: WASH, on: true }, &hand());
     assert!(locked.columns[&WASH].locked);
     let released = press(&locked, PlaybackAction::ReleaseColumn { column: WASH }, &hand());
     assert_eq!((released.columns[&WASH].live.len(), released.columns[&WASH].locked), (0, false));
-    assert_eq!(live.apply(&desk(), &PlaybackAction::LockColumn { column: ColumnId(9), on: true }, &hand(), 0.0), Err(PlaybackError::UnknownColumn { column: 9 }));
+    assert_eq!(
+        live.apply(
+            &desk(),
+            &PlaybackAction::LockColumn {
+                column: ColumnId(9),
+                on: true
+            },
+            &hand(),
+            0.0
+        ),
+        Err(PlaybackError::UnknownColumn { column: 9 })
+    );
 }
 
 #[test]
 fn a_parameter_is_set_within_its_range() {
-    let live = press(&Live::default(), PlaybackAction::SetColumnParam { column: WASH, param: Param::Level, value: 0.4 }, &hand());
+    let live = press(
+        &Live::default(),
+        PlaybackAction::SetColumnParam {
+            column: WASH,
+            param: Param::Level,
+            value: 0.4,
+        },
+        &hand(),
+    );
     assert_eq!(live.columns[&WASH].params.level, 0.4);
-    let half = press(&live, PlaybackAction::SetColumnParam { column: WASH, param: Param::Rate, value: 0.5 }, &hand());
+    let half = press(
+        &live,
+        PlaybackAction::SetColumnParam {
+            column: WASH,
+            param: Param::Rate,
+            value: 0.5,
+        },
+        &hand(),
+    );
     assert_eq!((half.columns[&WASH].params.rate, half.columns[&WASH].params.level), (0.5, 0.4));
-    for (param, value) in [(Param::Level, 1.5), (Param::Rate, 16.0), (Param::Size, -0.1), (Param::Phase, 400.0), (Param::Fade, f32::NAN)] {
-        assert!(matches!(live.apply(&desk(), &PlaybackAction::SetColumnParam { column: WASH, param, value }, &hand(), 0.0), Err(PlaybackError::ParamOutOfRange { .. })), "{param:?} {value}");
+    for (param, value) in [
+        (Param::Level, 1.5),
+        (Param::Rate, 16.0),
+        (Param::Size, -0.1),
+        (Param::Phase, 400.0),
+        (Param::Fade, f32::NAN),
+    ] {
+        assert!(
+            matches!(
+                live.apply(
+                    &desk(),
+                    &PlaybackAction::SetColumnParam {
+                        column: WASH,
+                        param,
+                        value
+                    },
+                    &hand(),
+                    0.0
+                ),
+                Err(PlaybackError::ParamOutOfRange { .. })
+            ),
+            "{param:?} {value}"
+        );
     }
 }
 
 #[test]
 fn the_automation_never_changes_a_pin() {
-    for action in [PlaybackAction::SelectEntry { column: ZONES, entry: EntryId(1) }, PlaybackAction::ReleaseColumn { column: ZONES }, PlaybackAction::SetColumnParam { column: ZONES, param: Param::Level, value: 0.5 }] {
-        assert_eq!(Live::default().apply(&desk(), &action, &Owner::Auto, 0.0), Err(PlaybackError::PinnedColumn { column: 4 }), "{action:?}");
+    for action in [
+        PlaybackAction::SelectEntry {
+            column: ZONES,
+            entry: EntryId(1),
+        },
+        PlaybackAction::ReleaseColumn { column: ZONES },
+        PlaybackAction::SetColumnParam {
+            column: ZONES,
+            param: Param::Level,
+            value: 0.5,
+        },
+    ] {
+        assert_eq!(
+            Live::default().apply(&desk(), &action, &Owner::Auto, 0.0),
+            Err(PlaybackError::PinnedColumn { column: 4 }),
+            "{action:?}"
+        );
         assert!(Live::default().apply(&desk(), &action, &hand(), 0.0).is_ok(), "a hand may");
     }
 }
@@ -186,7 +568,13 @@ fn the_automation_never_changes_a_pin() {
 #[test]
 fn the_actions_read_from_their_names() {
     let select: PlaybackAction = serde_json::from_value(serde_json::json!({ "action": "select_entry", "column": 1, "entry": 2 })).unwrap();
-    assert_eq!(select, PlaybackAction::SelectEntry { column: WASH, entry: EntryId(2) });
+    assert_eq!(
+        select,
+        PlaybackAction::SelectEntry {
+            column: WASH,
+            entry: EntryId(2)
+        }
+    );
     let add: DeskAction = serde_json::from_value(serde_json::json!({
         "action": "add_desk_entry", "column": 1, "index": 0,
         "entry": { "id": 4, "name": "Secondary", "content": { "content": "palette", "palette": { "kind": "colour", "name": "Secondary" } } }
@@ -198,10 +586,33 @@ fn the_actions_read_from_their_names() {
 
 #[test]
 fn a_press_takes_the_column_from_the_playhead_and_the_timeline_from_nowhere() {
-    let by_hand = Live::default().apply(&desk(), &PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &hand(), 12.5).unwrap();
+    let by_hand = Live::default()
+        .apply(
+            &desk(),
+            &PlaybackAction::SelectEntry {
+                column: WASH,
+                entry: EntryId(1),
+            },
+            &hand(),
+            12.5,
+        )
+        .unwrap();
     assert_eq!(by_hand.columns[&WASH].since, Some(12.5));
-    let by_timeline = Live::default().apply(&desk(), &PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &Owner::Timeline, 12.5).unwrap();
-    assert_eq!(by_timeline.columns[&WASH].since, None, "the timeline holds nothing: its clips say when");
+    let by_timeline = Live::default()
+        .apply(
+            &desk(),
+            &PlaybackAction::SelectEntry {
+                column: WASH,
+                entry: EntryId(1),
+            },
+            &Owner::Timeline,
+            12.5,
+        )
+        .unwrap();
+    assert_eq!(
+        by_timeline.columns[&WASH].since, None,
+        "the timeline holds nothing: its clips say when"
+    );
     let all = by_hand.apply(&desk(), &PlaybackAction::ReleaseAll, &hand(), 20.0).unwrap();
     assert!(all.columns.get(&WASH).is_none_or(|state| state.since.is_none()));
 }

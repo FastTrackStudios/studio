@@ -28,7 +28,8 @@ pub fn capture_bytes(which: u32) -> Vec<u8> {
 
 /// The capture as `amp-sim-dsp` loads it, prepared for blocks of `max_frames`.
 pub fn capture(which: u32, max_frames: u32) -> NamProcessor {
-    NamProcessor::from_bytes(&capture_bytes(which), format!("test-{which}"), f64::from(RATE), max_frames as usize).expect("the test capture loads")
+    NamProcessor::from_bytes(&capture_bytes(which), format!("test-{which}"), f64::from(RATE), max_frames as usize)
+        .expect("the test capture loads")
 }
 
 /// Sound in: bursts of a ramp and silence, different per side.
@@ -42,7 +43,9 @@ pub fn input(n: usize, channel: usize) -> f32 {
 
 /// A cabinet's impulse response: a decaying, alternating tail of `taps`.
 pub fn cabinet_ir(taps: usize) -> Vec<f32> {
-    (0..taps).map(|k| 0.9_f32.powi(k as i32) * if k % 3 == 1 { -0.5 } else { 0.7 }).collect()
+    (0..taps)
+        .map(|k| 0.9_f32.powi(k as i32) * if k % 3 == 1 { -0.5 } else { 0.7 })
+        .collect()
 }
 
 /// The amp, and (`cab`) the cabinet, as the engine plays them.

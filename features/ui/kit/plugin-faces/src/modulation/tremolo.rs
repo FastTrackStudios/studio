@@ -40,14 +40,7 @@ fn opto(b: &mut Builder<'_>, lid: NodeId, cx: f64, cy: f64) {
     );
     b.add(
         lid,
-        draw::rect(
-            "base",
-            cx - 51.0,
-            cy + 13.0,
-            14.0,
-            6.0,
-            draw::solid(&ui::alpha(INK, 0.45)),
-        ),
+        draw::rect("base", cx - 51.0, cy + 13.0, 14.0, 6.0, draw::solid(&ui::alpha(INK, 0.45))),
     );
     // Light.
     for dy in [-8.0, 0.0, 8.0] {
@@ -66,10 +59,7 @@ fn opto(b: &mut Builder<'_>, lid: NodeId, cx: f64, cy: f64) {
     let track: Vec<(f64, f64)> = (0..=40)
         .map(|i| {
             let u = f64::from(i) / 40.0;
-            (
-                cx + 29.0 + 18.0 * u,
-                cy + 6.0 * (u * std::f64::consts::TAU * 3.0).sin(),
-            )
+            (cx + 29.0 + 18.0 * u, cy + 6.0 * (u * std::f64::consts::TAU * 3.0).sin())
         })
         .collect();
     ui::line(b, lid, "track", &track, 1.0, &ui::alpha("#e08a3a", 0.7));
@@ -83,16 +73,8 @@ pub fn face() -> Face {
             .scale(&["", "", "", "", "", ""])
             .legend(10.0)
             .legend_at(128.0);
-        pedal::knob_row(
-            b,
-            lid,
-            &[("tremolo/rate", "Speed"), ("tremolo/depth", "Depth")],
-            72.0,
-            &big,
-        );
-        let small = Dial::new("knob.pointer", "black", 32.0, INK, DIM)
-            .legend(7.5)
-            .legend_at(214.0);
+        pedal::knob_row(b, lid, &[("tremolo/rate", "Speed"), ("tremolo/depth", "Depth")], 72.0, &big);
+        let small = Dial::new("knob.pointer", "black", 32.0, INK, DIM).legend(7.5).legend_at(214.0);
         pedal::knob_row(
             b,
             lid,
@@ -107,15 +89,7 @@ pub fn face() -> Face {
         );
 
         pedal::rule(b, lid, 236.0, &ui::alpha(INK, 0.3));
-        pedal::title(
-            b,
-            lid,
-            "Tremolo",
-            "Optical · lamp and photocell",
-            262.0,
-            INK,
-            DIM,
-        );
+        pedal::title(b, lid, "Tremolo", "Optical · lamp and photocell", 262.0, INK, DIM);
         opto(b, lid, LW / 2.0, 318.0);
         pedal::rule(b, lid, 346.0, &ui::alpha(INK, 0.3));
 

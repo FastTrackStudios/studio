@@ -18,16 +18,20 @@ const ENGINE_FRAMES_A_FRAME: u64 = 800;
 
 /// Intro 0–0.25 s, Verse 0.25–8.25 s, Chorus 8.25–16.25 s, each coloured.
 fn sections() -> Vec<ProjectAction> {
-    [(1, 0.0, 0.25, "Intro", 0xcc3333), (2, 0.25, 8.25, "Verse", 0x33cc33), (3, 8.25, 16.25, "Chorus", 0x3366cc)]
-        .map(|(id, start, end, name, colour)| {
-            ProjectAction::Marker(MarkerAction::AddRegion {
-                region: Region {
-                    color: Some(colour),
-                    ..Region::new(MarkId(id), start, end, name)
-                },
-            })
+    [
+        (1, 0.0, 0.25, "Intro", 0xcc3333),
+        (2, 0.25, 8.25, "Verse", 0x33cc33),
+        (3, 8.25, 16.25, "Chorus", 0x3366cc),
+    ]
+    .map(|(id, start, end, name, colour)| {
+        ProjectAction::Marker(MarkerAction::AddRegion {
+            region: Region {
+                color: Some(colour),
+                ..Region::new(MarkId(id), start, end, name)
+            },
         })
-        .to_vec()
+    })
+    .to_vec()
 }
 
 fn counts(window: &Window) -> Vec<(&'static str, u32)> {
@@ -35,7 +39,11 @@ fn counts(window: &Window) -> Vec<(&'static str, u32)> {
 }
 
 fn rendered(before: &[(&'static str, u32)], after: &[(&'static str, u32)]) -> Vec<(&'static str, u32)> {
-    before.iter().zip(after).map(|((name, then), (_, now))| (*name, now - then)).collect()
+    before
+        .iter()
+        .zip(after)
+        .map(|((name, then), (_, now))| (*name, now - then))
+        .collect()
 }
 
 #[test]

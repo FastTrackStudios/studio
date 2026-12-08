@@ -119,11 +119,7 @@ fn piece_key(rel: &Path) -> String {
             .filter(|t| !is_variant_component(t))
             .collect::<Vec<_>>()
             .join(" ");
-        if cleaned.is_empty() {
-            stem.to_string()
-        } else {
-            cleaned
-        }
+        if cleaned.is_empty() { stem.to_string() } else { cleaned }
     } else {
         dirs.join("/")
     }
@@ -145,13 +141,7 @@ pub struct BuildReport {
 ///
 /// `previous` supplies reusable analyses keyed by (rel path, size, mtime) —
 /// in `Piece` mode the key is (piece key, total bytes, max mtime).
-pub fn build(
-    name: &str,
-    root: &Path,
-    granularity: Granularity,
-    previous: Option<(&Space, &[f32])>,
-    progress: &Progress,
-) -> BuildReport {
+pub fn build(name: &str, root: &Path, granularity: Granularity, previous: Option<(&Space, &[f32])>, progress: &Progress) -> BuildReport {
     // ── discover ──
     let mut files: Vec<(PathBuf, u64, u64)> = walkdir::WalkDir::new(root)
         .follow_links(false)
@@ -166,12 +156,7 @@ pub fn build(
         })
         .filter_map(|e| {
             let md = e.metadata().ok()?;
-            let mtime = md
-                .modified()
-                .ok()?
-                .duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_secs();
+            let mtime = md.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
             Some((e.into_path(), md.len(), mtime))
         })
         .collect();
@@ -182,8 +167,7 @@ pub fn build(
     }
 
     // ── reuse map from the previous build ──
-    let mut reusable: std::collections::HashMap<(String, u64, u64), usize> =
-        std::collections::HashMap::new();
+    let mut reusable: std::collections::HashMap<(String, u64, u64), usize> = std::collections::HashMap::new();
     if let Some((prev, _)) = previous {
         for (i, it) in prev.items.iter().enumerate() {
             reusable.insert((it.path.clone(), it.size_bytes, it.mtime_s), i);
@@ -204,18 +188,12 @@ pub fn build(
     let rows: Vec<Out> = files
         .par_iter()
         .map(|(path, size, mtime)| {
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(path)
-                .to_string_lossy()
-                .into_owned();
+            let rel = path.strip_prefix(root).unwrap_or(path).to_string_lossy().into_owned();
             let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             if n.is_multiple_of(500) {
                 progress(n, total);
             }
-            if let (Some((prev, prev_feats)), Some(&pi)) =
-                (previous, reusable.get(&(rel.clone(), *size, *mtime)))
-            {
+            if let (Some((prev, prev_feats)), Some(&pi)) = (previous, reusable.get(&(rel.clone(), *size, *mtime))) {
                 let mut item = prev.items[pi].clone();
                 item.x = 0.0;
                 item.y = 0.0;
@@ -231,10 +209,7 @@ pub fn build(
             let Some(a) = analyze::analyze(&mono, dur) else {
                 return Out::Err(path.clone(), "too short".into());
             };
-            let name_lc = path
-                .file_name()
-                .map(|s| s.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
+            let name_lc = path.file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
             let class = crate::engine::classify::classify(&a, &name_lc);
             Out::Ok(Box::new(Row {
                 item: SpaceItem {
@@ -314,8 +289,7 @@ fn build_pieces(
         let rel = f.0.strip_prefix(root).unwrap_or(&f.0);
         groups.entry(piece_key(rel)).or_default().push(f);
     }
-    let mut reusable: std::collections::HashMap<(String, u64, u64), usize> =
-        std::collections::HashMap::new();
+    let mut reusable: std::collections::HashMap<(String, u64, u64), usize> = std::collections::HashMap::new();
     if let Some((prev, _)) = previous {
         for (i, it) in prev.items.iter().enumerate() {
             reusable.insert((it.path.clone(), it.size_bytes, it.mtime_s), i);
@@ -337,19 +311,12 @@ fn build_pieces(
             }
             let total_bytes: u64 = members.iter().map(|m| m.1).sum();
             let max_mtime: u64 = members.iter().map(|m| m.2).max().unwrap_or(0);
-            if let (Some((prev, prev_feats)), Some(&pi)) = (
-                previous,
-                reusable.get(&(key.clone(), total_bytes, max_mtime)),
-            ) {
+            if let (Some((prev, prev_feats)), Some(&pi)) = (previous, reusable.get(&(key.clone(), total_bytes, max_mtime))) {
                 let mut item = prev.items[pi].clone();
                 item.x = 0.0;
                 item.y = 0.0;
                 let dim = prev.dim;
-                return Out::Ok(
-                    Box::new(item),
-                    prev_feats[pi * dim..(pi + 1) * dim].to_vec(),
-                    true,
-                );
+                return Out::Ok(Box::new(item), prev_feats[pi * dim..(pi + 1) * dim].to_vec(), true);
             }
             // Evenly spaced member subset across the sorted group.
             let stride = (members.len() / PIECE_ANALYSIS_CAP).max(1);
@@ -358,9 +325,8 @@ fn build_pieces(
             let mut n_ok = 0usize;
             let mut last_err: Option<String> = None;
             for m in members.iter().step_by(stride).take(PIECE_ANALYSIS_CAP) {
-                match analyze::decode_wav_mono(&m.0).and_then(|(mono, dur)| {
-                    analyze::analyze(&mono, dur).ok_or_else(|| "too short".into())
-                }) {
+                match analyze::decode_wav_mono(&m.0).and_then(|(mono, dur)| analyze::analyze(&mono, dur).ok_or_else(|| "too short".into()))
+                {
                     Ok(a) => {
                         for (dst, src) in acc.iter_mut().zip(a.features.iter()) {
                             *dst += f64::from(*src);
@@ -375,10 +341,7 @@ fn build_pieces(
                 }
             }
             if n_ok == 0 {
-                return Out::Err(
-                    members[0].0.clone(),
-                    last_err.unwrap_or_else(|| "no analyzable members".into()),
-                );
+                return Out::Err(members[0].0.clone(), last_err.unwrap_or_else(|| "no analyzable members".into()));
             }
             let mut features = vec![0.0f32; DIM];
             for (dst, src) in features.iter_mut().zip(acc.iter()) {
@@ -392,9 +355,7 @@ fn build_pieces(
                 .ok()
                 .and_then(|(mono, dur)| analyze::analyze(&mono, dur));
             let hint = key.to_lowercase();
-            let class = rep_a
-                .as_ref()
-                .map_or("perc", |a| crate::engine::classify::classify(a, &hint));
+            let class = rep_a.as_ref().map_or("perc", |a| crate::engine::classify::classify(a, &hint));
             Out::Ok(
                 Box::new(SpaceItem {
                     path: key.clone(),

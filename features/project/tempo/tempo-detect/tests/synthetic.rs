@@ -56,9 +56,7 @@ fn kick() -> Vec<f32> {
             // Faded to nothing: a tail cut short is a click, and a click
             // is a hit.
             let fade = 1.0 - i as f32 / len as f32;
-            0.9 * fade
-                * (-t / 0.03).exp()
-                * (2.0 * std::f32::consts::PI * (55.0 + 80.0 * (-t / 0.01).exp()) * t).sin()
+            0.9 * fade * (-t / 0.03).exp() * (2.0 * std::f32::consts::PI * (55.0 + 80.0 * (-t / 0.01).exp()) * t).sin()
         })
         .collect()
 }
@@ -89,9 +87,7 @@ fn bass(hz: f32, seconds: f64) -> Vec<f32> {
     (0..(seconds * f64::from(RATE)) as usize)
         .map(|i| {
             let t = i as f32 / RATE as f32;
-            0.5 * (1.0 - (-t / 0.004).exp())
-                * (-t / 0.25).exp()
-                * (2.0 * std::f32::consts::PI * hz * t).sin()
+            0.5 * (1.0 - (-t / 0.004).exp()) * (-t / 0.25).exp() * (2.0 * std::f32::consts::PI * hz * t).sin()
         })
         .collect()
 }
@@ -103,12 +99,9 @@ fn write(folder: &Path, name: &str, samples: &[f32]) {
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    let mut writer =
-        hound::WavWriter::create(folder.join(format!("Song ({name}).wav")), spec).unwrap();
+    let mut writer = hound::WavWriter::create(folder.join(format!("Song ({name}).wav")), spec).unwrap();
     for s in samples {
-        writer
-            .write_sample((s.clamp(-1.0, 1.0) * 32_000.0) as i16)
-            .unwrap();
+        writer.write_sample((s.clamp(-1.0, 1.0) * 32_000.0) as i16).unwrap();
     }
     writer.finalize().unwrap();
 }
@@ -126,16 +119,8 @@ fn render(folder: &Path, bars: &[BarPlan]) {
     let end = bars.last().and_then(|b| b.beats.last()).copied().unwrap() + 2.0;
     let len = (end * f64::from(RATE)) as usize;
     let mut noise = Noise(7);
-    let (mut k, mut s, mut h, mut b) = (
-        vec![0.0_f32; len],
-        vec![0.0_f32; len],
-        vec![0.0_f32; len],
-        vec![0.0_f32; len],
-    );
-    let all: Vec<f64> = bars
-        .iter()
-        .flat_map(|bar| bar.beats.iter().copied())
-        .collect();
+    let (mut k, mut s, mut h, mut b) = (vec![0.0_f32; len], vec![0.0_f32; len], vec![0.0_f32; len], vec![0.0_f32; len]);
+    let all: Vec<f64> = bars.iter().flat_map(|bar| bar.beats.iter().copied()).collect();
     for (n, bar) in bars.iter().enumerate() {
         for (i, t) in bar.beats.iter().enumerate() {
             if i == 0 {
@@ -163,11 +148,7 @@ fn render(folder: &Path, bars: &[BarPlan]) {
 
 /// Bars of `pulses` beats each, the beat `period(bar)` seconds long, from
 /// `start`.
-fn plan(
-    start: f64,
-    spec: &[(usize, usize, Vec<usize>)],
-    period: impl Fn(usize) -> f64,
-) -> (Vec<BarPlan>, Vec<f64>) {
+fn plan(start: f64, spec: &[(usize, usize, Vec<usize>)], period: impl Fn(usize) -> f64) -> (Vec<BarPlan>, Vec<f64>) {
     let mut t = start;
     let mut bars = Vec::new();
     let mut downbeats = Vec::new();
@@ -191,12 +172,7 @@ fn plan(
     (bars, downbeats)
 }
 
-fn analysed(
-    folder: &Path,
-    bpm: f64,
-    meter: Option<Meter>,
-    changes: Vec<MeterChange>,
-) -> (Features, Analysis) {
+fn analysed(folder: &Path, bpm: f64, meter: Option<Meter>, changes: Vec<MeterChange>) -> (Features, Analysis) {
     let measured = features::extract(folder).unwrap();
     let found = analysis::analyse(
         &measured,
@@ -243,9 +219,7 @@ fn assert_downbeats(map: &TempoMap, truth: &[f64], within: f64) {
 fn four_four_with_a_drifting_tempo() {
     let dir = tempfile::tempdir().unwrap();
     // 24 bars from 118 to 124 bpm, the snare on 2 and 4.
-    let (bars, truth) = plan(1.0, &[(24, 4, vec![1, 3])], |bar| {
-        60.0 / (118.0 + 6.0 * bar as f64 / 23.0)
-    });
+    let (bars, truth) = plan(1.0, &[(24, 4, vec![1, 3])], |bar| 60.0 / (118.0 + 6.0 * bar as f64 / 23.0));
     render(dir.path(), &bars);
     let (measured, mut found) = analysed(dir.path(), 120.0, None, Vec::new());
     assert_eq!(found.layout.meter, Meter::COMMON, "{:?}", found.meter_guess);
@@ -257,27 +231,14 @@ fn four_four_with_a_drifting_tempo() {
     assert_downbeats(&map, &truth, 0.006);
     // The tempo follows the drift.
     assert!((map.bars[0].bpm - 118.0).abs() < 0.8, "{}", map.bars[0].bpm);
-    assert!(
-        (map.bars[22].bpm - 123.7).abs() < 0.8,
-        "{}",
-        map.bars[22].bpm
-    );
+    assert!((map.bars[22].bpm - 123.7).abs() < 0.8, "{}", map.bars[22].bpm);
     let measured_map = found.evaluate(&measured);
     assert!(
-        measured_map
-            .phase_line
-            .chars()
-            .filter(|c| *c == '+')
-            .count()
-            >= 22,
+        measured_map.phase_line.chars().filter(|c| *c == '+').count() >= 22,
         "{}",
         measured_map.phase_line
     );
-    assert!(
-        measured_map.beat_error.median < 5.0,
-        "{:?}",
-        measured_map.beat_error
-    );
+    assert!(measured_map.beat_error.median < 5.0, "{:?}", measured_map.beat_error);
     assert!(measured_map.on_hits > 0.95);
     assert!(measured_map.grid_error.is_some_and(|g| g.median < 3.0));
     assert!(measured_map.confidence > 0.8, "{}", measured_map.confidence);
@@ -288,10 +249,7 @@ fn four_four_with_a_drifting_tempo() {
         kick.len(),
         24,
         "{:?}",
-        kick.iter()
-            .take(6)
-            .map(|h| (h.time, h.strength, h.beat))
-            .collect::<Vec<_>>()
+        kick.iter().take(6).map(|h| (h.time, h.strength, h.beat)).collect::<Vec<_>>()
     );
     assert!(kick.iter().all(|h| (h.beat - 1.0).abs() < 0.1), "{kick:?}");
     assert_eq!(kick[4].bar, 5);
@@ -304,29 +262,15 @@ fn three_four_is_heard_and_mapped_in_threes() {
     let (bars, truth) = plan(0.8, &[(28, 3, vec![1, 2])], |_| 0.6);
     render(dir.path(), &bars);
     let (measured, mut found) = analysed(dir.path(), 100.0, None, Vec::new());
-    assert_eq!(
-        found.layout.meter,
-        Meter::new(3, 4),
-        "{:?}",
-        found.meter_guess
-    );
+    assert_eq!(found.layout.meter, Meter::new(3, 4), "{:?}", found.meter_guess);
     let best = found.candidates[0].clone();
-    assert!(
-        (best.time - truth[0]).abs() < 0.03,
-        "{:?}",
-        found.candidates
-    );
+    assert!((best.time - truth[0]).abs() < 0.03, "{:?}", found.candidates);
     found.set_bar1(best.beat).unwrap();
     let map = found.map();
     assert_downbeats(&map, &truth, 0.006);
     for bar in &map.bars {
         assert_eq!(bar.meter, Meter::new(3, 4));
-        assert!(
-            (bar.bpm - 100.0).abs() < 0.5,
-            "bar {}: {}",
-            bar.number,
-            bar.bpm
-        );
+        assert!((bar.bpm - 100.0).abs() < 0.5, "bar {}: {}", bar.number, bar.bpm);
     }
     // The first point sets the meter; no other does.
     let points = map.points();
@@ -340,11 +284,7 @@ fn three_four_is_heard_and_mapped_in_threes() {
 fn a_change_of_meter_moves_the_bar_lines() {
     let dir = tempfile::tempdir().unwrap();
     // Eight bars of 4/4, one of 2/4, then eight of 3/4, all at 120.
-    let (bars, truth) = plan(
-        1.0,
-        &[(8, 4, vec![1, 3]), (1, 2, vec![1]), (8, 3, vec![1, 2])],
-        |_| 0.5,
-    );
+    let (bars, truth) = plan(1.0, &[(8, 4, vec![1, 3]), (1, 2, vec![1]), (8, 3, vec![1, 2])], |_| 0.5);
     render(dir.path(), &bars);
     let changes = vec![
         MeterChange {
@@ -361,11 +301,7 @@ fn a_change_of_meter_moves_the_bar_lines() {
     found.set_bar1(bar1).unwrap();
     let map = found.map();
     assert_downbeats(&map, &truth, 0.006);
-    let meters: Vec<(f64, Meter)> = map
-        .points()
-        .iter()
-        .filter_map(|p| p.meter.map(|m| (p.time, m)))
-        .collect();
+    let meters: Vec<(f64, Meter)> = map.points().iter().filter_map(|p| p.meter.map(|m| (p.time, m))).collect();
     // The count-in and bar 1 share 4/4: three meters are set.
     assert_eq!(meters.len(), 3, "{meters:?}");
     assert_eq!(meters[1].1, Meter::new(2, 4));

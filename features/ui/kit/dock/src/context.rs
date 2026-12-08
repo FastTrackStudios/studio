@@ -51,11 +51,7 @@ impl WhenExpr {
             return Self::True;
         }
 
-        let parts: Vec<_> = trimmed
-            .split("&&")
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .collect();
+        let parts: Vec<_> = trimmed.split("&&").map(str::trim).filter(|s| !s.is_empty()).collect();
         if parts.len() > 1 {
             return Self::And(parts.into_iter().map(Self::parse_atom).collect());
         }
@@ -76,10 +72,7 @@ impl WhenExpr {
         match self {
             Self::True => true,
             Self::Tag(tag) => ctx.has_tag(tag),
-            Self::VarEq { key, value } => {
-                ctx.get_var(key).is_some_and(|v| v == value)
-                    || ctx.has_tag(&format!("{key}:{value}"))
-            }
+            Self::VarEq { key, value } => ctx.get_var(key).is_some_and(|v| v == value) || ctx.has_tag(&format!("{key}:{value}")),
             Self::And(items) => items.iter().all(|expr| expr.evaluate(ctx)),
         }
     }

@@ -121,11 +121,7 @@ impl StreamCursor {
         if let Some(stream) = self.head.as_ref() {
             return stream.head.get(index).map(|s| *s as f32 * SCALE);
         }
-        let v = self
-            .chunk
-            .as_ref()?
-            .get(index - self.lo)
-            .map(|s| *s as f32 * SCALE);
+        let v = self.chunk.as_ref()?.get(index - self.lo).map(|s| *s as f32 * SCALE);
         // Approaching the end of this chunk: ask for the next one now, so it
         // is resident before the read gets there. `request` is two atomic
         // loads once the chunk is already wanted, so this costs nothing on
@@ -150,12 +146,7 @@ impl StreamCursor {
     /// head vs chunk, re-testing the prefetch). `None` when the pair is not
     /// wholly inside what the cursor holds. Issues the read-ahead like `get`.
     #[inline]
-    pub fn frame_pair(
-        &mut self,
-        a: usize,
-        b: usize,
-        ch: usize,
-    ) -> Option<((f32, f32), (f32, f32))> {
+    pub fn frame_pair(&mut self, a: usize, b: usize, ch: usize) -> Option<((f32, f32), (f32, f32))> {
         const SCALE: f32 = 1.0 / 32768.0;
         let hi_needed = b + ch.max(1);
         if a < self.lo || hi_needed > self.hi {
@@ -347,9 +338,7 @@ const MAX_CHUNKS: usize = WANTED_WORDS * 64;
 /// The chunk slots a sample of `num_frames` needs: one per chunk of it,
 /// at least one, at most [`MAX_CHUNKS`].
 fn chunk_slots(num_frames: usize) -> usize {
-    num_frames
-        .div_ceil(CHUNK_FRAMES as usize)
-        .clamp(1, MAX_CHUNKS)
+    num_frames.div_ceil(CHUNK_FRAMES as usize).clamp(1, MAX_CHUNKS)
 }
 
 /// A sample that lives compressed in a pack and is decoded a chunk at a time.
@@ -624,12 +613,7 @@ impl StreamedSample {
     /// Anonymous bytes this sample holds right now: its head plus whatever
     /// chunks are resident.
     pub fn resident_bytes(&self) -> usize {
-        let chunks: usize = self
-            .chunks
-            .iter()
-            .filter_map(|slot| slot.load_full())
-            .map(|c| c.len() * 2)
-            .sum();
+        let chunks: usize = self.chunks.iter().filter_map(|slot| slot.load_full()).map(|c| c.len() * 2).sum();
         self.head.len() * 2 + chunks
     }
 
@@ -743,11 +727,7 @@ impl StreamedSample {
         let ch = self.channels.max(1) as usize;
         let frame = index / ch;
         let chunk_no = frame as u32 / CHUNK_FRAMES;
-        let Some(chunk) = self
-            .chunks
-            .get(chunk_no as usize)
-            .and_then(|slot| slot.load_full())
-        else {
+        let Some(chunk) = self.chunks.get(chunk_no as usize).and_then(|slot| slot.load_full()) else {
             STREAM_MISSES.fetch_add(1, Ordering::Relaxed);
             // Was this chunk already on order? If not, no read-ahead ever
             // predicted this read and the voice was always going to gap.
@@ -836,11 +816,7 @@ impl StreamedSample {
         // jobs (and allocated an `Arc` clone per call), which wedged the
         // whole tab. One job per sample until a worker drains it; `fill`
         // clears the flag and re-arms if anything is still wanted.
-        #[cfg(all(
-            not(feature = "engine-native"),
-            target_arch = "wasm32",
-            target_feature = "atomics"
-        ))]
+        #[cfg(all(not(feature = "engine-native"), target_arch = "wasm32", target_feature = "atomics"))]
         if !self.queued.swap(true, Ordering::AcqRel) {
             crate::stream_wasm::enqueue(self);
         }
@@ -890,11 +866,7 @@ impl StreamedSample {
             return;
         }
         let Some(stream) = self.map.get(self.offset..self.offset + self.bytes) else {
-            tracing::warn!(
-                offset = self.offset,
-                bytes = self.bytes,
-                "stream: entry out of range"
-            );
+            tracing::warn!(offset = self.offset, bytes = self.bytes, "stream: entry out of range");
             return;
         };
         let tick = self.tick.fetch_add(1, Ordering::Relaxed);
@@ -908,8 +880,7 @@ impl StreamedSample {
             }
             let from = chunk_no * CHUNK_FRAMES;
             let decode_started = std::time::Instant::now();
-            let pcm = match decode_chunk_why(stream, &self.index, from, CHUNK_FRAMES, self.channels)
-            {
+            let pcm = match decode_chunk_why(stream, &self.index, from, CHUNK_FRAMES, self.channels) {
                 Ok(pcm) => pcm,
                 Err(why) => {
                     tracing::warn!(
@@ -924,10 +895,7 @@ impl StreamedSample {
                 }
             };
             DECODE_NS.fetch_add(
-                decode_started
-                    .elapsed()
-                    .as_nanos()
-                    .min(u128::from(u64::MAX)) as u64,
+                decode_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
                 Ordering::Relaxed,
             );
             CHUNKS_DECODED.fetch_add(1, Ordering::Relaxed);
@@ -1001,24 +969,12 @@ const MAX_RESIDENT_CHUNKS: usize = 24;
 
 /// Decode `frames` starting at `from_frame` out of a FLAC stream, as
 /// interleaved i16.
-fn decode_chunk(
-    stream: &[u8],
-    index: &FlacIndex,
-    from_frame: u32,
-    frames: u32,
-    channels: u16,
-) -> Option<Vec<i16>> {
+fn decode_chunk(stream: &[u8], index: &FlacIndex, from_frame: u32, frames: u32, channels: u16) -> Option<Vec<i16>> {
     decode_chunk_why(stream, index, from_frame, frames, channels).ok()
 }
 
 /// [`decode_chunk`], saying which step failed — the streamer logs it.
-fn decode_chunk_why(
-    stream: &[u8],
-    index: &FlacIndex,
-    from_frame: u32,
-    frames: u32,
-    channels: u16,
-) -> Result<Vec<i16>, String> {
+fn decode_chunk_why(stream: &[u8], index: &FlacIndex, from_frame: u32, frames: u32, channels: u16) -> Result<Vec<i16>, String> {
     let (bytes, starts_at) = index.chunk(stream, from_frame, frames).ok_or_else(|| {
         format!(
             "no frame covers it (stream {} bytes, {} total frames)",
@@ -1040,9 +996,7 @@ fn decode_chunk_why(
         if i < skip {
             continue;
         }
-        let v = s.map_err(|e| {
-            format!("sample {i}: {e} ({n_bytes} bytes from frame {starts_at}, wanted {from_frame})")
-        })?;
+        let v = s.map_err(|e| format!("sample {i}: {e} ({n_bytes} bytes from frame {starts_at}, wanted {from_frame})"))?;
         let v = if shift > 0 { v >> shift } else { v << (-shift) };
         out.push(v.clamp(i16::MIN as i32, i16::MAX as i32) as i16);
         if out.len() >= want {
@@ -1089,9 +1043,7 @@ fn streamer() -> &'static Streamer {
         // A pool, not a thread: one decoder is fine until the machine is
         // busy, and then it is the difference between a held note and a
         // dropout. Two to four workers drain the same queue.
-        let workers = std::thread::available_parallelism()
-            .map(|n| (n.get() / 4).clamp(2, 4))
-            .unwrap_or(2);
+        let workers = std::thread::available_parallelism().map(|n| (n.get() / 4).clamp(2, 4)).unwrap_or(2);
         for i in 0..workers {
             let _ = std::thread::Builder::new()
                 .name(format!("signal-streamer-{i}"))
@@ -1224,10 +1176,7 @@ mod tests {
                 [v, -v]
             })
             .collect();
-        let ints: Vec<i32> = pcm
-            .iter()
-            .map(|s| (s.clamp(-1.0, 1.0) * 8_388_607.0) as i32)
-            .collect();
+        let ints: Vec<i32> = pcm.iter().map(|s| (s.clamp(-1.0, 1.0) * 8_388_607.0) as i32).collect();
         let Ok(flac) = crate::cache::encode_flac_i24_for_test(&ints, ch, sr) else {
             return;
         };
@@ -1235,8 +1184,7 @@ mod tests {
         std::fs::write(&tmp, &flac).expect("write");
         let file = std::fs::File::open(&tmp).expect("open");
         let map = Arc::new(unsafe { memmap2::Mmap::map(&file) }.expect("map"));
-        let s =
-            StreamedSample::open(Arc::clone(&map), 0, flac.len(), ch, sr, n).expect("index + head");
+        let s = StreamedSample::open(Arc::clone(&map), 0, flac.len(), ch, sr, n).expect("index + head");
 
         // Nothing beyond the head has been fetched, which is exactly the
         // state that used to yield silence.
@@ -1250,19 +1198,9 @@ mod tests {
 
         // Correct well past the head, where the streamer had fetched nothing.
         let far = (HEAD_FRAMES as usize + CHUNK_FRAMES as usize + 500) * ch as usize;
-        assert!(
-            (all[far] - pcm[far]).abs() < 0.01,
-            "far sample {far}: {} vs {}",
-            all[far],
-            pcm[far]
-        );
+        assert!((all[far] - pcm[far]).abs() < 0.01, "far sample {far}: {} vs {}", all[far], pcm[far]);
         let tail = n * ch as usize - 4;
-        assert!(
-            (all[tail] - pcm[tail]).abs() < 0.01,
-            "tail sample: {} vs {}",
-            all[tail],
-            pcm[tail]
-        );
+        assert!((all[tail] - pcm[tail]).abs() < 0.01, "tail sample: {} vs {}", all[tail], pcm[tail]);
         // Same answer regardless of what streaming has done in between.
         assert_eq!(all, s.decode_all(), "bulk decode must be deterministic");
         let _ = std::fs::remove_file(&tmp);
@@ -1283,10 +1221,7 @@ mod tests {
                 [v, -v]
             })
             .collect();
-        let ints: Vec<i32> = pcm
-            .iter()
-            .map(|s| (s.clamp(-1.0, 1.0) * 8_388_607.0) as i32)
-            .collect();
+        let ints: Vec<i32> = pcm.iter().map(|s| (s.clamp(-1.0, 1.0) * 8_388_607.0) as i32).collect();
         let Ok(flac) = crate::cache::encode_flac_i24_for_test(&ints, ch, sr) else {
             return;
         };
@@ -1296,19 +1231,14 @@ mod tests {
         let file = std::fs::File::open(&tmp).expect("open");
         let map = Arc::new(unsafe { memmap2::Mmap::map(&file) }.expect("map"));
 
-        let s =
-            StreamedSample::open(Arc::clone(&map), 0, flac.len(), ch, sr, n).expect("index + head");
+        let s = StreamedSample::open(Arc::clone(&map), 0, flac.len(), ch, sr, n).expect("index + head");
         // Only the head is resident to begin with.
         assert!(s.resident_bytes() <= (HEAD_FRAMES as usize * ch as usize * 2) + 64);
 
         // Reading inside the head works immediately.
         for i in [0usize, 100, 1_000] {
             let got = s.sample(i);
-            assert!(
-                (got - pcm[i]).abs() < 0.01,
-                "head sample {i}: {got} vs {}",
-                pcm[i]
-            );
+            assert!((got - pcm[i]).abs() < 0.01, "head sample {i}: {got} vs {}", pcm[i]);
         }
 
         // Past the head: the first read misses, the streamer fills, the
@@ -1323,18 +1253,10 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let got = s.sample(far);
-        assert!(
-            (got - pcm[far]).abs() < 0.01,
-            "streamed sample {far}: {got} vs {}",
-            pcm[far]
-        );
+        assert!((got - pcm[far]).abs() < 0.01, "streamed sample {far}: {got} vs {}", pcm[far]);
         // Still nowhere near the whole file: head + a couple of chunks.
         let whole = n * ch as usize * 4;
-        assert!(
-            s.resident_bytes() < whole / 4,
-            "resident {} of {whole} bytes",
-            s.resident_bytes()
-        );
+        assert!(s.resident_bytes() < whole / 4, "resident {} of {whole} bytes", s.resident_bytes());
 
         // Now walk the WHOLE sample the way a voice does, waiting for the
         // streamer the way an audio thread cannot. Every sample must match
@@ -1385,9 +1307,7 @@ mod tests {
         // residency budget (chunks), plus the head — a fixed cap however long
         // the sample, not a share of it (at a budget of 24 a 1.5 MB sample is
         // half resident, a 100 MB one about 1%).
-        let cap = (MAX_RESIDENT_CHUNKS as usize * CHUNK_FRAMES as usize + HEAD_FRAMES as usize)
-            * ch as usize
-            * std::mem::size_of::<f32>();
+        let cap = (MAX_RESIDENT_CHUNKS as usize * CHUNK_FRAMES as usize + HEAD_FRAMES as usize) * ch as usize * std::mem::size_of::<f32>();
         assert!(
             s.resident_bytes() <= cap,
             "resident {} bytes after a full pass, over the {cap}-byte working set",

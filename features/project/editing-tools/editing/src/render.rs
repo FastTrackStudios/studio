@@ -94,6 +94,10 @@ impl Warp {
     /// once drawn.
     #[must_use]
     pub fn at(self, t: f64) -> f64 {
-        if t <= self.from { t } else { self.from + (t - self.from) / self.rate }
+        if t <= self.from {
+            t
+        } else {
+            self.from + (t - self.from) / self.rate
+        }
     }
 }

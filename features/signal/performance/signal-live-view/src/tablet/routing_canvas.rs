@@ -94,19 +94,10 @@ pub fn core_ids(modules: &[CanvasModule]) -> Vec<String> {
                     out.extend(c.iter().filter(|c| all || c.core).map(|c| c.id.clone()));
                 }
                 CanvasItem::Lanes(c) => {
-                    out.extend(
-                        c.iter()
-                            .filter(|(_, c)| all || c.core)
-                            .map(|(_, c)| c.id.clone()),
-                    );
+                    out.extend(c.iter().filter(|(_, c)| all || c.core).map(|(_, c)| c.id.clone()));
                 }
                 CanvasItem::Merge(c, into) => {
-                    out.extend(
-                        c.iter()
-                            .chain([into])
-                            .filter(|(_, c)| all || c.core)
-                            .map(|(_, c)| c.id.clone()),
-                    );
+                    out.extend(c.iter().chain([into]).filter(|(_, c)| all || c.core).map(|(_, c)| c.id.clone()));
                 }
             }
         }
@@ -126,9 +117,7 @@ impl CanvasModule {
             .flat_map(|i| match i {
                 CanvasItem::Col(c) => c.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
                 CanvasItem::Lanes(c) => c.iter().map(|(_, c)| c.id.clone()).collect(),
-                CanvasItem::Merge(c, into) => {
-                    c.iter().chain([into]).map(|(_, c)| c.id.clone()).collect()
-                }
+                CanvasItem::Merge(c, into) => c.iter().chain([into]).map(|(_, c)| c.id.clone()).collect(),
             })
             .collect()
     }
@@ -185,10 +174,7 @@ mod native {
     use blitz_traits::events::{BlitzPointerId, BlitzWheelDelta, UiEvent};
     use dioxus::prelude::*;
     use kurbo::{Affine, BezPath, Circle, Point, Rect, RoundedRect, Stroke};
-    use parley::{
-        FontContext, FontFamily, FontWeight, Layout, LayoutContext, PositionedLayoutItem,
-        StyleProperty,
-    };
+    use parley::{FontContext, FontFamily, FontWeight, Layout, LayoutContext, PositionedLayoutItem, StyleProperty};
     use vello::peniko::{Color, Fill};
 
     use super::{CanvasCell, CanvasItem, CanvasModule, CanvasPick, CanvasSel};
@@ -257,10 +243,7 @@ mod native {
                 let l = lanes(i);
                 let lo = l.iter().copied().min().unwrap_or(0).min(0);
                 let hi = l.iter().copied().max().unwrap_or(0).max(0);
-                (
-                    f64::from(-lo) * LANE + CELL / 2.0,
-                    f64::from(hi) * LANE + CELL / 2.0,
-                )
+                (f64::from(-lo) * LANE + CELL / 2.0, f64::from(hi) * LANE + CELL / 2.0)
             }
         }
     }
@@ -268,15 +251,11 @@ mod native {
         items
             .iter()
             .map(ext)
-            .fold((CELL / 2.0, CELL / 2.0), |(a, b), (x, y)| {
-                (a.max(x), b.max(y))
-            })
+            .fold((CELL / 2.0, CELL / 2.0), |(a, b), (x, y)| (a.max(x), b.max(y)))
     }
     /// A module's box round `items`, side by side.
     fn box_w(items: &[CanvasItem]) -> f64 {
-        PAD * 2.0
-            + items.iter().map(item_w).sum::<f64>()
-            + items.len().saturating_sub(1) as f64 * GAP
+        PAD * 2.0 + items.iter().map(item_w).sum::<f64>() + items.len().saturating_sub(1) as f64 * GAP
     }
 
     /// Lay the modules out at zoom 1: in rows `width` wide (fold), or one
@@ -399,24 +378,14 @@ mod native {
                 }
                 CanvasItem::Merge(cells, (il, into)) => {
                     let rects: Vec<Rect> = cells.iter().map(|(l, _)| cell(*l)).collect();
-                    out.cells.extend(
-                        rects
-                            .iter()
-                            .copied()
-                            .zip(cells.iter().map(|(_, c)| c.clone())),
-                    );
+                    out.cells.extend(rects.iter().copied().zip(cells.iter().map(|(_, c)| c.clone())));
                     out.stages.push(Stage::Split(rects, None));
                     out.stages.push(Stage::Block(cell(*il)));
                     out.cells.push((cell(*il), into.clone()));
                 }
                 CanvasItem::Lanes(cells) => {
                     let rects: Vec<Rect> = cells.iter().map(|(l, _)| cell(*l)).collect();
-                    out.cells.extend(
-                        rects
-                            .iter()
-                            .copied()
-                            .zip(cells.iter().map(|(_, c)| c.clone())),
-                    );
+                    out.cells.extend(rects.iter().copied().zip(cells.iter().map(|(_, c)| c.clone())));
                     out.stages.push(if rects.len() == 1 {
                         Stage::Block(rects[0])
                     } else {
@@ -526,9 +495,7 @@ mod native {
 
     /// The manifest's block faces.
     fn load_block_faces() -> Vec<BlockFaceDef> {
-        let path = super::super::faces_dir()
-            .join("rig-faces")
-            .join("faces.json");
+        let path = super::super::faces_dir().join("rig-faces").join("faces.json");
         let Some(doc) = std::fs::read_to_string(&path)
             .ok()
             .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
@@ -537,11 +504,7 @@ mod native {
         };
         let strs = |v: &serde_json::Value| {
             v.as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|s| s.as_str().map(str::to_string))
-                        .collect()
-                })
+                .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
                 .unwrap_or_default()
         };
         doc.get("blocks")
@@ -553,10 +516,7 @@ mod native {
                             matches: strs(e.get("match")?),
                             face: e.get("face")?.as_str()?.to_string(),
                             ns: e.get("ns")?.as_str()?.to_string(),
-                            bleed: e
-                                .get("bleed")
-                                .and_then(serde_json::Value::as_f64)
-                                .unwrap_or(0.0),
+                            bleed: e.get("bleed").and_then(serde_json::Value::as_f64).unwrap_or(0.0),
                         })
                     })
                     .collect()
@@ -568,9 +528,7 @@ mod native {
         let dir = super::super::faces_dir().join("rig-faces");
         let (markup, catalog) = frame::live::face_paths(&dir, face);
         frame::live::LiveSurface::open(&markup, catalog)
-            .map_err(
-                |e| tracing::warn!(target: "frame", face, error = %e, "block face did not open"),
-            )
+            .map_err(|e| tracing::warn!(target: "frame", face, error = %e, "block face did not open"))
             .ok()
     }
 
@@ -706,9 +664,7 @@ mod native {
                     let p = (f64::from(e.element.x), f64::from(e.element.y));
                     s.fingers.insert(key, p);
                     match s.gesture {
-                        Gesture::Pending { at, pan0 }
-                            if ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() > 6.0 =>
-                        {
+                        Gesture::Pending { at, pan0 } if ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() > 6.0 => {
                             s.gesture = Gesture::Pan { at, pan0 };
                         }
                         _ => {}
@@ -742,18 +698,11 @@ mod native {
                     if let Gesture::Pending { .. } = s.gesture {
                         // A tap: what is under it.
                         let at = Point::new((p.0 - s.pan.0) / s.zoom, (p.1 - s.pan.1) / s.zoom);
-                        let hit = s
-                            .hits
-                            .iter()
-                            .rev()
-                            .find(|(r, _)| r.contains(at))
-                            .map(|(_, h)| h.clone());
+                        let hit = s.hits.iter().rev().find(|(r, _)| r.contains(at)).map(|(_, h)| h.clone());
                         let pick = match hit {
                             Some(Hit::Cell(id)) => CanvasPick::Block(id),
                             Some(Hit::Module(name, ids)) => CanvasPick::Module(name, ids),
-                            Some(Hit::Core) => {
-                                CanvasPick::Module("Core".into(), super::core_ids(&s.modules))
-                            }
+                            Some(Hit::Core) => CanvasPick::Module("Core".into(), super::core_ids(&s.modules)),
                             None => CanvasPick::Clear,
                         };
                         s.picks.push(pick);
@@ -787,14 +736,7 @@ mod native {
                 .is_ok_and(|s| s.dirty || s.surfaces.values().flatten().any(|b| b.live.is_moving()))
         }
 
-        fn paint(
-            &mut self,
-            _render_ctx: &mut dyn RenderContext,
-            _styles: &ComputedStyles,
-            width: u32,
-            height: u32,
-            scale: f64,
-        ) -> Scene {
+        fn paint(&mut self, _render_ctx: &mut dyn RenderContext, _styles: &ComputedStyles, width: u32, height: u32, scale: f64) -> Scene {
             let mut scene = Scene::new();
             if width < 2 || height < 2 {
                 return scene;
@@ -811,35 +753,18 @@ mod native {
             let span = {
                 let (pieces, _, _) = &natural;
                 let (from, to) = &s.focus;
-                let x0 = pieces
-                    .iter()
-                    .find(|p| s.modules[p.module].name == *from)
-                    .map(|p| p.x);
-                let x1 = pieces
-                    .iter()
-                    .rev()
-                    .find(|p| s.modules[p.module].name == *to)
-                    .map(|p| p.x + p.w);
+                let x0 = pieces.iter().find(|p| s.modules[p.module].name == *from).map(|p| p.x);
+                let x1 = pieces.iter().rev().find(|p| s.modules[p.module].name == *to).map(|p| p.x + p.w);
                 // Ending on the chain's last module, the span takes in the
                 // OUT pill after it too, so nothing sits on the view's edge.
                 let end = pieces.iter().map(|p| p.x + p.w).fold(0.0, f64::max);
-                let x1 = x1.map(|x| {
-                    if (x - end).abs() < 0.5 {
-                        x + MOD_GAP + END
-                    } else {
-                        x
-                    }
-                });
+                let x1 = x1.map(|x| if (x - end).abs() < 0.5 { x + MOD_GAP + END } else { x });
                 x0.zip(x1).filter(|(a, b)| b > a)
             };
             if s.fitted {
                 let tall = gh / natural.2;
                 let wide = span.map_or(f64::INFINITY, |(a, b)| view.0 / (b - a + 2.0 * EDGE));
-                s.zoom = if s.fold {
-                    1.0
-                } else {
-                    tall.min(wide).clamp(0.35, 1.8)
-                };
+                s.zoom = if s.fold { 1.0 } else { tall.min(wide).clamp(0.35, 1.8) };
             }
             let wrap = s.fold.then(|| view.0 / s.zoom);
             let (pieces, cw, ch) = layout(&s.modules, wrap);
@@ -858,19 +783,13 @@ mod native {
                 s.pan.1.clamp(spare_y, 0.0)
             };
             s.pan = (s.pan.0.clamp(min_x, 0.0), pan_y);
-            let t = Affine::scale(scale)
-                * Affine::translate((s.pan.0, s.pan.1))
-                * Affine::scale(s.zoom);
+            let t = Affine::scale(scale) * Affine::translate((s.pan.0, s.pan.1)) * Affine::scale(s.zoom);
             let mut hits: Vec<(Rect, Hit)> = Vec::new();
             let st = &mut *s;
             let mut due: Vec<(std::time::Instant, String)> = st
                 .surfaces
                 .iter()
-                .filter_map(|(id, b)| {
-                    b.as_ref()
-                        .filter(|b| b.live.needs_redraw())
-                        .map(|b| (b.recorded_at, id.clone()))
-                })
+                .filter_map(|(id, b)| b.as_ref().filter(|b| b.live.needs_redraw()).map(|b| (b.recorded_at, id.clone())))
                 .collect();
             due.sort();
             st.repaint = due.into_iter().map(|(_, id)| id).collect();
@@ -882,12 +801,7 @@ mod native {
                 .iter()
                 .map(|p| {
                     let mut out = Placed::default();
-                    place(
-                        &st.modules[p.module].items[p.items.clone()],
-                        p.x + PAD,
-                        p.y + p.line,
-                        &mut out,
-                    );
+                    place(&st.modules[p.module].items[p.items.clone()], p.x + PAD, p.y + p.line, &mut out);
                     (p.clone(), out)
                 })
                 .collect();
@@ -919,24 +833,14 @@ mod native {
                     let base = Color::from_rgba8(0x14, 0x14, 0x18, 0xff);
                     let n = pl.cells.len();
                     for (i, (cr, c)) in pl.cells.iter().enumerate() {
-                        let y0 = if i == 0 {
-                            r.y0 + HEAD - 4.0
-                        } else {
-                            cr.y0 - GAP / 2.0
-                        };
+                        let y0 = if i == 0 { r.y0 + HEAD - 4.0 } else { cr.y0 - GAP / 2.0 };
                         let y1 = if i + 1 == n { r.y1 } else { cr.y1 + GAP / 2.0 };
                         let bottom = if i + 1 == n { 10.0 } else { 0.0 };
                         let band = RoundedRect::from_rect(
                             Rect::new(r.x0, y0, r.x1, y1),
                             kurbo::RoundedRectRadii::new(0.0, 0.0, bottom, bottom),
                         );
-                        scene.fill(
-                            Fill::NonZero,
-                            t,
-                            mix(hex(&c.colour), base, 0.2),
-                            None,
-                            &band,
-                        );
+                        scene.fill(Fill::NonZero, t, mix(hex(&c.colour), base, 0.2), None, &band);
                     }
                 }
                 for (r, inner) in &pl.boxes {
@@ -946,33 +850,16 @@ mod native {
             // The cables, through the chain's stages:
             // down a column, on to the next, out to parallel effects and
             // back.
-            let stages: Vec<Stage> = placed
-                .iter()
-                .flat_map(|(_, pl)| pl.stages.iter().cloned())
-                .collect();
+            let stages: Vec<Stage> = placed.iter().flat_map(|(_, pl)| pl.stages.iter().cloned()).collect();
             let cable = Color::from_rgba8(0x52, 0x52, 0x5b, 0xff);
             let stroke = Stroke::new(2.0);
-            let line = |scene: &mut Scene, a: Point, b: Point| {
-                scene.stroke(&stroke, t, cable, None, &wire(a, b, ROW_GAP))
-            };
+            let line = |scene: &mut Scene, a: Point, b: Point| scene.stroke(&stroke, t, cable, None, &wire(a, b, ROW_GAP));
             if let (Some(first), Some(last)) = (stages.first(), stages.last()) {
                 let y_in = first.ins().last().map_or(0.0, |p| p.y);
                 let y_out = last.outs().last().map_or(0.0, |p| p.y);
                 let x_end = pieces.iter().map(|p| p.x + p.w).fold(0.0, f64::max) + MOD_GAP;
-                end_pill(
-                    &mut scene,
-                    st,
-                    t,
-                    Rect::new(EDGE, y_in - 15.0, EDGE + END, y_in + 15.0),
-                    "IN",
-                );
-                end_pill(
-                    &mut scene,
-                    st,
-                    t,
-                    Rect::new(x_end, y_out - 15.0, x_end + END, y_out + 15.0),
-                    "OUT",
-                );
+                end_pill(&mut scene, st, t, Rect::new(EDGE, y_in - 15.0, EDGE + END, y_in + 15.0), "IN");
+                end_pill(&mut scene, st, t, Rect::new(x_end, y_out - 15.0, x_end + END, y_out + 15.0), "OUT");
                 for i in first.ins() {
                     line(&mut scene, Point::new(EDGE + END, y_in), i);
                 }
@@ -990,9 +877,7 @@ mod native {
                     // Parallel lanes into the block under them: each out along
                     // the gap at its right, down, along the gap above the
                     // block, and into its top.
-                    (Stage::Split(rs, None), Stage::Block(b))
-                        if rs.first().is_some_and(|r| (r.x0 - b.x0).abs() < 0.5) =>
-                    {
+                    (Stage::Split(rs, None), Stage::Block(b)) if rs.first().is_some_and(|r| (r.x0 - b.x0).abs() < 0.5) => {
                         let gx = b.x1 + GAP / 2.0;
                         let gy = b.y0 - GAP / 2.0;
                         for r in rs {
@@ -1006,9 +891,7 @@ mod native {
                             scene.stroke(&stroke, t, cable, None, &rounded_path(&pts, 6.0));
                         }
                     }
-                    (Stage::Block(a), Stage::Block(b))
-                        if (a.x0 - b.x0).abs() < 0.5 && b.y0 > a.y0 =>
-                    {
+                    (Stage::Block(a), Stage::Block(b)) if (a.x0 - b.x0).abs() < 0.5 && b.y0 > a.y0 => {
                         // Down the column.
                         scene.stroke(
                             &stroke,
@@ -1020,9 +903,7 @@ mod native {
                     }
                     (a, b) => {
                         let (outs, ins) = (a.outs(), b.ins());
-                        let pairs =
-                            matches!((a, b), (Stage::Split(_, None), Stage::Split(_, None)))
-                                && outs.len() == ins.len();
+                        let pairs = matches!((a, b), (Stage::Split(_, None), Stage::Split(_, None))) && outs.len() == ins.len();
                         if pairs {
                             // A stereo pair into a pair: lane to lane.
                             for (o, i) in outs.iter().zip(&ins) {
@@ -1053,13 +934,7 @@ mod native {
                     draw_cell(&mut scene, st, t, *rect, c);
                     hits.push((*rect, Hit::Cell(c.id.clone())));
                     if c.core {
-                        core_tag(
-                            &mut scene,
-                            st,
-                            t,
-                            Point::new(rect.x1 - 13.0, rect.y1 - 13.0),
-                            &mut hits,
-                        );
+                        core_tag(&mut scene, st, t, Point::new(rect.x1 - 13.0, rect.y1 - 13.0), &mut hits);
                     }
                 }
             }
@@ -1119,34 +994,18 @@ mod native {
     }
 
     /// A module's box and its header: a mark, its name, what it plays.
-    fn draw_box(
-        scene: &mut Scene,
-        st: &mut State,
-        t: Affine,
-        r: Rect,
-        m: &CanvasModule,
-        first: bool,
-        hits: &mut Vec<(Rect, Hit)>,
-    ) {
+    fn draw_box(scene: &mut Scene, st: &mut State, t: Affine, r: Rect, m: &CanvasModule, first: bool, hits: &mut Vec<(Rect, Hit)>) {
         let colour = hex(&m.colour);
         let on = matches!(&st.selected, Some(CanvasSel::Module(n)) if *n == m.name || (m.core && n == "Core"));
         let rr = RoundedRect::from_rect(r, 10.0);
         scene.fill(
             Fill::NonZero,
             t,
-            mix(
-                colour,
-                Color::from_rgba8(0x14, 0x14, 0x18, 0xff),
-                if on { 0.16 } else { 0.07 },
-            ),
+            mix(colour, Color::from_rgba8(0x14, 0x14, 0x18, 0xff), if on { 0.16 } else { 0.07 }),
             None,
             &rr,
         );
-        let edge = if on {
-            colour
-        } else {
-            Color::from_rgba8(0x2a, 0x2a, 0x31, 0xff)
-        };
+        let edge = if on { colour } else { Color::from_rgba8(0x2a, 0x2a, 0x31, 0xff) };
         scene.stroke(&Stroke::new(if on { 2.0 } else { 1.0 }), t, edge, None, &rr);
         // The header's band: lighter, the module's handle.
         let head = RoundedRect::from_rect(
@@ -1156,23 +1015,11 @@ mod native {
         scene.fill(
             Fill::NonZero,
             t,
-            mix(
-                colour,
-                Color::from_rgba8(0x14, 0x14, 0x18, 0xff),
-                if on { 0.3 } else { 0.12 },
-            ),
+            mix(colour, Color::from_rgba8(0x14, 0x14, 0x18, 0xff), if on { 0.3 } else { 0.12 }),
             None,
             &head,
         );
-        glyph(
-            scene,
-            t,
-            &m.name.to_lowercase(),
-            r.x0 + PAD + 2.0,
-            r.y0 + 8.0,
-            16.0,
-            colour,
-        );
+        glyph(scene, t, &m.name.to_lowercase(), r.x0 + PAD + 2.0, r.y0 + 8.0, 16.0, colour);
         let name = if first {
             m.name.to_uppercase()
         } else {
@@ -1186,23 +1033,14 @@ mod native {
         let mut natural = measure(st, &name, 12.5, 800.0);
         // Still too long at the smallest: the short name the macro bar
         // uses (MODULATION → MOD).
-        let name =
-            if natural * 9.5 / 12.5 > avail * 0.92 && m.name.eq_ignore_ascii_case("modulation") {
-                let short = if first {
-                    "MOD".to_string()
-                } else {
-                    "MOD ›".to_string()
-                };
-                natural = measure(st, &short, 12.5, 800.0);
-                short
-            } else {
-                name
-            };
-        let size = if natural > avail {
-            (12.5 * avail / natural).max(9.5)
+        let name = if natural * 9.5 / 12.5 > avail * 0.92 && m.name.eq_ignore_ascii_case("modulation") {
+            let short = if first { "MOD".to_string() } else { "MOD ›".to_string() };
+            natural = measure(st, &short, 12.5, 800.0);
+            short
         } else {
-            12.5
+            name
         };
+        let size = if natural > avail { (12.5 * avail / natural).max(9.5) } else { 12.5 };
         let nw = text(
             scene,
             st,
@@ -1234,13 +1072,7 @@ mod native {
         // Anywhere in its box that isn't a block picks the module.
         hits.push((r, Hit::Module(m.name.clone(), m.ids())));
         if m.core {
-            core_tag(
-                scene,
-                st,
-                t,
-                Point::new(r.x1 - PAD - 10.0, r.y0 + 16.0),
-                hits,
-            );
+            core_tag(scene, st, t, Point::new(r.x1 - PAD - 10.0, r.y0 + 16.0), hits);
         }
     }
 
@@ -1256,13 +1088,7 @@ mod native {
             } else {
                 Color::from_rgba8(0x3f, 0x3f, 0x46, 0xff)
             };
-            scene.stroke(
-                &Stroke::new(1.5).with_dashes(0.0, [5.0, 4.0]),
-                t,
-                edge,
-                None,
-                &rr,
-            );
+            scene.stroke(&Stroke::new(1.5).with_dashes(0.0, [5.0, 4.0]), t, edge, None, &rr);
             for x in [r.x0, r.x1] {
                 scene.fill(
                     Fill::NonZero,
@@ -1298,13 +1124,7 @@ mod native {
         }
         let faced = paint_face(scene, st, t, r, c) || paint_art(scene, t, r, c);
         if !faced {
-            scene.fill(
-                Fill::NonZero,
-                t,
-                if c.lit { mix(colour, base, 0.16) } else { base },
-                None,
-                &rr,
-            );
+            scene.fill(Fill::NonZero, t, if c.lit { mix(colour, base, 0.16) } else { base }, None, &rr);
         } else {
             // Its preset and its name each on a band of their own, whatever
             // the picture under them; off, the picture dimmed.
@@ -1321,13 +1141,7 @@ mod native {
             scene.fill(Fill::NonZero, t, band, None, &foot);
             if !c.lit {
                 // Off: muted, the picture sunk into the desk.
-                scene.fill(
-                    Fill::NonZero,
-                    t,
-                    Color::from_rgba8(0x18, 0x18, 0x1c, 0xb8),
-                    None,
-                    &rr,
-                );
+                scene.fill(Fill::NonZero, t, Color::from_rgba8(0x18, 0x18, 0x1c, 0xb8), None, &rr);
             }
         }
         let edge = if on {
@@ -1339,19 +1153,9 @@ mod native {
         };
         scene.stroke(&Stroke::new(if on { 2.5 } else { 1.5 }), t, edge, None, &rr);
         // Its ports.
-        let port = if c.lit {
-            colour
-        } else {
-            Color::from_rgba8(0x3f, 0x3f, 0x46, 0xff)
-        };
+        let port = if c.lit { colour } else { Color::from_rgba8(0x3f, 0x3f, 0x46, 0xff) };
         for x in [r.x0, r.x1] {
-            scene.fill(
-                Fill::NonZero,
-                t,
-                port,
-                None,
-                &Circle::new((x, r.center().y), PORT),
-            );
+            scene.fill(Fill::NonZero, t, port, None, &Circle::new((x, r.center().y), PORT));
         }
         // Its preset along the top, what it is and its name along the
         // foot; an edit marked at the top right.
@@ -1391,29 +1195,13 @@ mod native {
         }
         // A level block: its level large in the middle, its name at the foot.
         if let (Some(v), false) = (&c.value, faced) {
-            text(
-                scene,
-                st,
-                t,
-                v,
-                17.0,
-                800.0,
-                ink,
-                r.x0 + 6.0,
-                r.center().y + 4.0,
-                CELL - 12.0,
-                true,
-            );
+            text(scene, st, t, v, 17.0, 800.0, ink, r.x0 + 6.0, r.center().y + 4.0, CELL - 12.0, true);
         }
         let (size, icon) = (12.0, 13.0);
         // A dynamics or EQ face keeps its own switch in the foot's right
         // corner: the name stays clear of it. A name too long for its room
         // is set a little smaller (to 10.5), and only past that cut.
-        let switch_corner = faced
-            && matches!(
-                c.kind.as_str(),
-                "dynamics" | "compressor" | "limiter" | "gate" | "eq"
-            );
+        let switch_corner = faced && matches!(c.kind.as_str(), "dynamics" | "compressor" | "limiter" | "gate" | "eq");
         let corner = if switch_corner { 16.0 } else { 0.0 };
         // There, the face says what it is: its type's glyph gives the name
         // its room.
@@ -1440,36 +1228,19 @@ mod native {
                 x,
                 base - 10.5,
                 icon,
-                if c.lit {
-                    colour
-                } else {
-                    Color::from_rgba8(0x52, 0x52, 0x5b, 0xff)
-                },
+                if c.lit { colour } else { Color::from_rgba8(0x52, 0x52, 0x5b, 0xff) },
             );
         }
-        text(
-            scene,
-            st,
-            t,
-            &c.name,
-            size,
-            750.0,
-            ink,
-            x + icon + 4.0,
-            base,
-            room,
-            false,
-        );
+        text(scene, st, t, &c.name, size, 750.0, ink, x + icon + 4.0, base, room, false);
     }
 
     /// A block's frame face over its box (grown by the face's margin), when
     /// the manifest has one for it; whether it drew.
     fn paint_face(scene: &mut Scene, st: &mut State, t: Affine, r: Rect, c: &CanvasCell) -> bool {
-        let def = c.keys.iter().find_map(|k| {
-            st.block_faces
-                .iter()
-                .find(|d| d.matches.iter().any(|m| m == k))
-        });
+        let def = c
+            .keys
+            .iter()
+            .find_map(|k| st.block_faces.iter().find(|d| d.matches.iter().any(|m| m == k)));
         // A block face fills the block; a unit's own face (a pedal, an amp)
         // sits whole between the bands.
         let unit = def.is_none() && !c.fallback.as_ref().is_some_and(|f| f.2);
@@ -1493,11 +1264,7 @@ mod native {
             });
         }
         let Some(s) = slot.as_mut() else { return false };
-        let values: Vec<(String, f64)> = c
-            .params
-            .iter()
-            .map(|(n, v)| (format!("{ns}/{n}"), *v))
-            .collect();
+        let values: Vec<(String, f64)> = c.params.iter().map(|(n, v)| (format!("{ns}/{n}"), *v)).collect();
         if s.applied != values {
             s.live.apply_real(values.clone());
             s.applied = values;
@@ -1524,14 +1291,12 @@ mod native {
         let fresh = s.recorded.as_ref().is_none_or(|(_, was)| *was != size);
         // Due, and its turn: none waited longer still unpainted, and the
         // frame's budget not spent.
-        let turn = st.repaint.first() == Some(&c.id)
-            || (st.repaint.contains(&c.id) && st.repaint_from.elapsed() < FACE_BUDGET);
+        let turn = st.repaint.first() == Some(&c.id) || (st.repaint.contains(&c.id) && st.repaint_from.elapsed() < FACE_BUDGET);
         if fresh || turn {
             st.repaint.retain(|id| id != &c.id);
             s.recorded_at = std::time::Instant::now();
             let mut rec = Scene::new();
-            s.live
-                .paint_vectors_at(&mut rec, size.0, size.1, Affine::IDENTITY.as_coeffs());
+            s.live.paint_vectors_at(&mut rec, size.0, size.1, Affine::IDENTITY.as_coeffs());
             s.recorded = Some((rec, size));
         }
         if let Some((rec, _)) = &s.recorded {
@@ -1545,15 +1310,9 @@ mod native {
         let Some(img) = &c.art else { return false };
         let (iw, ih) = (f64::from(img.width.max(1)), f64::from(img.height.max(1)));
         let k = (r.width() / iw).max(r.height() / ih);
-        let (dx, dy) = (
-            r.x0 + (r.width() - iw * k) / 2.0,
-            r.y0 + (r.height() - ih * k) / 2.0,
-        );
+        let (dx, dy) = (r.x0 + (r.width() - iw * k) / 2.0, r.y0 + (r.height() - ih * k) / 2.0);
         scene.push_clip_layer(Fill::NonZero, t, &RoundedRect::from_rect(r, 9.0));
-        scene.draw_image(
-            img.into(),
-            t * Affine::translate((dx, dy)) * Affine::scale(k),
-        );
+        scene.draw_image(img.into(), t * Affine::translate((dx, dy)) * Affine::scale(k));
         scene.pop_layer();
         true
     }
@@ -1568,28 +1327,13 @@ mod native {
             Color::from_rgba8(0xa1, 0xa1, 0xaa, 0xff)
         };
         glyph(scene, t, "core", at.x - 6.0, at.y - 6.0, 12.0, ink);
-        hits.push((
-            Rect::new(at.x - 14.0, at.y - 14.0, at.x + 14.0, at.y + 14.0),
-            Hit::Core,
-        ));
+        hits.push((Rect::new(at.x - 14.0, at.y - 14.0, at.x + 14.0, at.y + 14.0), Hit::Core));
     }
 
     fn end_pill(scene: &mut Scene, st: &mut State, t: Affine, r: Rect, label: &str) {
         let rr = RoundedRect::from_rect(r, r.height() / 2.0);
-        scene.fill(
-            Fill::NonZero,
-            t,
-            Color::from_rgba8(0x0b, 0x0b, 0x0e, 0xff),
-            None,
-            &rr,
-        );
-        scene.stroke(
-            &Stroke::new(1.5),
-            t,
-            Color::from_rgba8(0x3f, 0x3f, 0x46, 0xff),
-            None,
-            &rr,
-        );
+        scene.fill(Fill::NonZero, t, Color::from_rgba8(0x0b, 0x0b, 0x0e, 0xff), None, &rr);
+        scene.stroke(&Stroke::new(1.5), t, Color::from_rgba8(0x3f, 0x3f, 0x46, 0xff), None, &rr);
         text(
             scene,
             st,
@@ -1622,9 +1366,7 @@ mod native {
         let key = (s.to_string(), size.to_bits(), weight.to_bits());
         if !st.texts.contains_key(&key) {
             let mut b = st.layouts.ranged_builder(&mut st.fonts, s, 1.0, true);
-            b.push_default(StyleProperty::FontFamily(FontFamily::Source(
-                "system-ui".into(),
-            )));
+            b.push_default(StyleProperty::FontFamily(FontFamily::Source("system-ui".into())));
             b.push_default(StyleProperty::FontSize(size));
             b.push_default(StyleProperty::FontWeight(FontWeight::new(weight)));
             let mut layout: Layout<()> = b.build(s);
@@ -1661,11 +1403,7 @@ mod native {
             None
         };
         let layout = &st.texts[&key];
-        let x = if centre {
-            x + ((max_w - w) / 2.0).max(0.0)
-        } else {
-            x
-        };
+        let x = if centre { x + ((max_w - w) / 2.0).max(0.0) } else { x };
         let at = t * Affine::translate((x, y));
         let limit = (max_w - ell.as_ref().map_or(0.0, |e| e.1)) as f32;
         let mut end = 0.0f32;
@@ -1741,13 +1479,8 @@ mod native {
         const DYN: &[&str] = &["M4 5v14h16", "M4 19l6-6 10-4"];
         match key {
             "input" => &["M12 3v6", "M8 9h8v4a4 4 0 0 1-8 0z", "M12 17v4"],
-            "master" => &[
-                "M6 4v16", "M12 4v16", "M18 4v16", "M4 9h4", "M10 15h4", "M16 7h4",
-            ],
-            "core" => &[
-                "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z",
-                "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z",
-            ],
+            "master" => &["M6 4v16", "M12 4v16", "M18 4v16", "M4 9h4", "M10 15h4", "M16 7h4"],
+            "core" => &["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z"],
             "drive" | "boost" | "saturator" => &["M13 2 4 14h7l-1 8 9-12h-7z"],
             "amp" => &["M3 7h18v12H3z", "M3 11h18", "M7 15h.01", "M11 15h.01"],
             "cabinet" => &["M4 4h16v16H4z", "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z"],
@@ -1768,9 +1501,7 @@ mod native {
             "dynamics" | "compressor" | "limiter" | "gate" => DYN,
             "eq" | "filter" => &["M3 17c4 0 5-10 9-10s5 10 9 10"],
             "wah" => &["M4 6c0 9 4 12 8 12s8-3 8-12"],
-            "utility" => &[
-                "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z",
-            ],
+            "utility" => &["M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"],
             "volume" => &["M11 5 6 9H3v6h3l5 4z", "M15.5 8.5a5 5 0 0 1 0 7"],
             "special" | "pitch" | "doubler" => &[
                 "M9 18V5l11-2v13",
@@ -1783,9 +1514,7 @@ mod native {
 
     fn glyph(scene: &mut Scene, t: Affine, key: &str, x: f64, y: f64, size: f64, colour: Color) {
         let at = t * Affine::translate((x, y)) * Affine::scale(size / 24.0);
-        let stroke = Stroke::new(2.2)
-            .with_caps(kurbo::Cap::Round)
-            .with_join(kurbo::Join::Round);
+        let stroke = Stroke::new(2.2).with_caps(kurbo::Cap::Round).with_join(kurbo::Join::Round);
         for d in glyph_paths(key) {
             if let Ok(path) = BezPath::from_svg(d) {
                 scene.stroke(&stroke, at, colour, None, &path);
@@ -1795,19 +1524,14 @@ mod native {
 
     fn hex(s: &str) -> Color {
         let h = s.trim_start_matches('#');
-        let v = |i: usize| {
-            h.get(i..i + 2)
-                .and_then(|x| u8::from_str_radix(x, 16).ok())
-                .unwrap_or(0x71)
-        };
+        let v = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).unwrap_or(0x71);
         Color::from_rgba8(v(0), v(2), v(4), 0xff)
     }
 
     /// `a` over `b` at `amount`.
     fn mix(a: Color, b: Color, amount: f32) -> Color {
         let (a, b) = (a.to_rgba8(), b.to_rgba8());
-        let m =
-            |x: u8, y: u8| (f32::from(x) * amount + f32::from(y) * (1.0 - amount)).round() as u8;
+        let m = |x: u8, y: u8| (f32::from(x) * amount + f32::from(y) * (1.0 - amount)).round() as u8;
         Color::from_rgba8(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), 0xff)
     }
 

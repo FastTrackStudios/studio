@@ -131,7 +131,11 @@ fn the_controller_reads_what_the_block_just_applied() {
         controller.execute(Play).unwrap();
         let block = block.next();
         rig.run(&mut processor, &block);
-        assert_eq!(processor.state().position_at(block.start).0, 96_000, "applied on the block's first frame");
+        assert_eq!(
+            processor.state().position_at(block.start).0,
+            96_000,
+            "applied on the block's first frame"
+        );
         let state = controller.state();
         assert!(state.playing, "and read by the controller once the block returns");
         assert_eq!(state.position_at(controller.now()).0, 96_256, "the playhead a block on from 2 s");
@@ -146,7 +150,14 @@ fn ten_blocks_round_the_loop(from: i64) -> Vec<Vec<(u32, i64, bool)>> {
     const FORMAT_128: Format = Format { max_frames: 128, ..FORMAT };
     let (controller, mut processor) = transport(START);
     let mut rig = Rig::new(&processor, &FORMAT_128);
-    for action in [SetLoopRange { start: 1.0, end: 2.0 }, SetLooping { on: true }, Seek { seconds: from as f64 / 48_000.0 }, Play] {
+    for action in [
+        SetLoopRange { start: 1.0, end: 2.0 },
+        SetLooping { on: true },
+        Seek {
+            seconds: from as f64 / 48_000.0,
+        },
+        Play,
+    ] {
         controller.execute(action).unwrap();
     }
     let mut block = Block::new(0, 128, RATE);
@@ -198,7 +209,11 @@ fn a_locate_on_a_block_lands_on_the_first_block_from_its_frame() {
     assert_eq!(timeline(&rig), [(0, 256, true)], "not yet: the old place plays on");
     block = block.next();
     rig.run(&mut processor, &block);
-    assert_eq!(timeline(&rig), [(0, 512, true)], "the block from 512 holds frame 600 but doesn't land it inside");
+    assert_eq!(
+        timeline(&rig),
+        [(0, 512, true)],
+        "the block from 512 holds frame 600 but doesn't land it inside"
+    );
     assert!(rig.output::<Timeline>(1).unwrap().iter().next().is_none(), "no declick");
     block = block.next();
     rig.run(&mut processor, &block);
@@ -210,7 +225,12 @@ fn a_locate_on_a_block_lands_on_the_first_block_from_its_frame() {
 
     let (controller, mut processor) = transport(START);
     let mut rig = Rig::new(&processor, &FORMAT);
-    controller.execute(LocateOnBlock { seconds: 2.0, from: 10_000 }).unwrap();
+    controller
+        .execute(LocateOnBlock {
+            seconds: 2.0,
+            from: 10_000,
+        })
+        .unwrap();
     rig.run(&mut processor, &Block::new(0, 256, RATE));
     assert_eq!(timeline(&rig), [(0, 96_000, false)], "stopped: at once");
 }

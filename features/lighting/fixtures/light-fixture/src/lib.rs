@@ -289,7 +289,13 @@ impl FixtureType {
             .keys()
             .map(|name| {
                 let (channels, _) = self.channel_map(name);
-                (name.clone(), fixture::Mode { channels, rest: self.rest_defaults(name) })
+                (
+                    name.clone(),
+                    fixture::Mode {
+                        channels,
+                        rest: self.rest_defaults(name),
+                    },
+                )
             })
             .filter(|(_, mode)| mode.channels.footprint > 0)
             .collect();
@@ -302,7 +308,11 @@ impl FixtureType {
             .unwrap_or_default()
             .into_iter()
             .map(|slot| fixture::WheelSlot {
-                colour: if named_is(&slot.name, &slot.colour) { String::new() } else { slot.colour.clone() },
+                colour: if named_is(&slot.name, &slot.colour) {
+                    String::new()
+                } else {
+                    slot.colour.clone()
+                },
                 name: slot.name,
                 value: slot.byte,
             })
@@ -316,12 +326,20 @@ impl FixtureType {
             colour: fixture::ColourSystem {
                 emitters: Vec::new(),
                 wheel,
-                wheel_guessed: self.wheels.as_ref().is_some_and(|w| w.extra.get("color_order_guess").and_then(serde_json::Value::as_bool) == Some(true)),
+                wheel_guessed: self
+                    .wheels
+                    .as_ref()
+                    .is_some_and(|w| w.extra.get("color_order_guess").and_then(serde_json::Value::as_bool) == Some(true)),
             },
             beam: fixture::Beam::default(),
             // How far it turns, where the document knows both ranges: what
             // makes it a mover to the stage, the desk and an agent.
-            movement: self.movement.as_ref().and_then(|m| Some(fixture::Movement { pan_deg: m.pan_deg?, tilt_deg: m.tilt_deg? })),
+            movement: self.movement.as_ref().and_then(|m| {
+                Some(fixture::Movement {
+                    pan_deg: m.pan_deg?,
+                    tilt_deg: m.tilt_deg?,
+                })
+            }),
             confidence: match self.confidence {
                 Confidence::ManualFound => fixture::Confidence::ManualFound,
                 Confidence::ListingOnly => fixture::Confidence::ListingOnly,
@@ -383,16 +401,10 @@ mod hint_tests {
         .unwrap();
         let (map, complaints) = doc.channel_map("2ch");
         assert!(complaints.is_empty(), "{complaints:?}");
-        assert_eq!(
-            map.curve_of(&fixture::Attribute::Dimmer),
-            &fixture::Curve::Range { lo: 0, hi: 200 }
-        );
+        assert_eq!(map.curve_of(&fixture::Attribute::Dimmer), &fixture::Curve::Range { lo: 0, hi: 200 });
         // Full sends 200, not 255.
         assert_eq!(map.curve_of(&fixture::Attribute::Dimmer).apply(1.0), 200);
         // And a channel with no curve is linear.
-        assert_eq!(
-            map.curve_of(&fixture::Attribute::Strobe),
-            &fixture::Curve::Linear
-        );
+        assert_eq!(map.curve_of(&fixture::Attribute::Strobe), &fixture::Curve::Linear);
     }
 }

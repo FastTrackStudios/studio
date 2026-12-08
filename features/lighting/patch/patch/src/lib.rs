@@ -226,7 +226,11 @@ impl Patch {
             let before = group.chans.len();
             group.chans.retain(|chan| self.fixtures.contains_key(chan));
             if group.chans.len() < before {
-                notes.push(alloc::format!("group {} holds {} fixtures not patched, left out of it", group.name, before - group.chans.len()));
+                notes.push(alloc::format!(
+                    "group {} holds {} fixtures not patched, left out of it",
+                    group.name,
+                    before - group.chans.len()
+                ));
             }
         }
         (next, notes)
@@ -236,7 +240,12 @@ impl Patch {
     /// it's refused: a role with no name. The rule of the `SetBindings`
     /// action `features/lighting/WIRING.md` asks for.
     pub fn set_bindings(&self, bindings: &Bindings) -> Result<Patch, PatchError> {
-        let roles = bindings.roles.keys().chain(bindings.focus.keys()).chain(bindings.areas.keys()).chain(bindings.canvases.keys());
+        let roles = bindings
+            .roles
+            .keys()
+            .chain(bindings.focus.keys())
+            .chain(bindings.areas.keys())
+            .chain(bindings.canvases.keys());
         if roles.into_iter().any(|role| role.trim().is_empty()) {
             return Err(PatchError::UnnamedRole);
         }
@@ -260,15 +269,33 @@ impl Patch {
     /// the same first address as one of them, by channel number.
     #[must_use]
     pub fn lamps_of(&self, chans: &[ChanId]) -> Vec<ChanId> {
-        let masters: Vec<&DmxAddress> = chans.iter().filter_map(|chan| self.fixtures.get(chan)).filter(|p| p.cell == Some(0)).filter_map(|p| p.addresses.first()).collect();
-        self.fixtures.values().filter(|p| p.cell.is_some_and(|cell| cell > 0) && p.addresses.first().is_some_and(|a| masters.contains(&a))).map(|p| p.fixture.chan).collect()
+        let masters: Vec<&DmxAddress> = chans
+            .iter()
+            .filter_map(|chan| self.fixtures.get(chan))
+            .filter(|p| p.cell == Some(0))
+            .filter_map(|p| p.addresses.first())
+            .collect();
+        self.fixtures
+            .values()
+            .filter(|p| p.cell.is_some_and(|cell| cell > 0) && p.addresses.first().is_some_and(|a| masters.contains(&a)))
+            .map(|p| p.fixture.chan)
+            .collect()
     }
 
     /// The masters (lamp 0's records) of the lamps among `chans`.
     #[must_use]
     pub fn masters_of(&self, chans: &[ChanId]) -> Vec<ChanId> {
-        let lamps: Vec<&DmxAddress> = chans.iter().filter_map(|chan| self.fixtures.get(chan)).filter(|p| p.cell.is_some_and(|cell| cell > 0)).filter_map(|p| p.addresses.first()).collect();
-        self.fixtures.values().filter(|p| p.cell == Some(0) && p.addresses.first().is_some_and(|a| lamps.contains(&a))).map(|p| p.fixture.chan).collect()
+        let lamps: Vec<&DmxAddress> = chans
+            .iter()
+            .filter_map(|chan| self.fixtures.get(chan))
+            .filter(|p| p.cell.is_some_and(|cell| cell > 0))
+            .filter_map(|p| p.addresses.first())
+            .collect();
+        self.fixtures
+            .values()
+            .filter(|p| p.cell == Some(0) && p.addresses.first().is_some_and(|a| lamps.contains(&a)))
+            .map(|p| p.fixture.chan)
+            .collect()
     }
 
     /// The rig, compact ([`RigRead`]), its channel layouts from `library`.
@@ -288,7 +315,12 @@ impl Patch {
                     channels: mode.map(|m| m.channels.channels.clone()).unwrap_or_default(),
                     footprint: mode.map(|m| m.channels.footprint),
                     placement: p.placement.clone(),
-                    groups: self.groups.iter().filter(|g| g.chans.contains(&p.fixture.chan)).map(|g| g.name.clone()).collect(),
+                    groups: self
+                        .groups
+                        .iter()
+                        .filter(|g| g.chans.contains(&p.fixture.chan))
+                        .map(|g| g.name.clone())
+                        .collect(),
                     cell: p.cell,
                 }
             })
@@ -320,9 +352,22 @@ impl Patch {
                     name: group.name.clone(),
                     covers: names(&|g| other(g) && inside(&g.chans, &group.chans)),
                     within: names(&|g| other(g) && inside(&group.chans, &g.chans) && !inside(&g.chans, &group.chans)),
-                    overlaps: names(&|g| other(g) && g.chans.iter().any(|c| group.chans.contains(c)) && !inside(&g.chans, &group.chans) && !inside(&group.chans, &g.chans)),
-                    needs_master: if missing(&masters) { names(&|g| other(g) && masters.iter().all(|m| g.chans.contains(m)) && !masters.is_empty()) } else { Vec::new() },
-                    lamps_in: if missing(&lamps) { names(&|g| other(g) && !lamps.is_empty() && inside(&g.chans, &lamps)) } else { Vec::new() },
+                    overlaps: names(&|g| {
+                        other(g)
+                            && g.chans.iter().any(|c| group.chans.contains(c))
+                            && !inside(&g.chans, &group.chans)
+                            && !inside(&group.chans, &g.chans)
+                    }),
+                    needs_master: if missing(&masters) {
+                        names(&|g| other(g) && masters.iter().all(|m| g.chans.contains(m)) && !masters.is_empty())
+                    } else {
+                        Vec::new()
+                    },
+                    lamps_in: if missing(&lamps) {
+                        names(&|g| other(g) && !lamps.is_empty() && inside(&g.chans, &lamps))
+                    } else {
+                        Vec::new()
+                    },
                 }
             })
             .collect()
@@ -431,7 +476,11 @@ impl Patch {
         let occupied = self.occupancy(library, universe);
         let footprint = usize::from(footprint.max(1));
         (0..occupied.len())
-            .find(|&start| occupied.get(start..start + footprint).is_some_and(|run| run.iter().all(Option::is_none)))
+            .find(|&start| {
+                occupied
+                    .get(start..start + footprint)
+                    .is_some_and(|run| run.iter().all(Option::is_none))
+            })
             .and_then(|start| u16::try_from(start + 1).ok())
             .map(|start_channel| DmxAddress { universe, start_channel })
     }
@@ -440,7 +489,10 @@ impl Patch {
     /// a type or mode the library lacks, a group member with no fixture.
     #[must_use]
     pub fn problems(&self, library: &FixtureLibrary) -> Vec<PatchError> {
-        let types = self.fixtures.values().filter_map(|p| library.check_fixture(&p.fixture).err().map(PatchError::Fixture));
+        let types = self
+            .fixtures
+            .values()
+            .filter_map(|p| library.check_fixture(&p.fixture).err().map(PatchError::Fixture));
         let members = self.groups.iter().flat_map(|g| {
             g.chans
                 .iter()
@@ -457,7 +509,13 @@ impl Patch {
     /// Whether `addresses` fit the wire for `fixture` (each starts at 1 or
     /// more, in a universe from 1, ends by 512) and, unless `force`,
     /// overlap no other fixture.
-    fn check_addresses(&self, library: &FixtureLibrary, fixture: &Fixture, addresses: &[DmxAddress], force: bool) -> Result<(), PatchError> {
+    fn check_addresses(
+        &self,
+        library: &FixtureLibrary,
+        fixture: &Fixture,
+        addresses: &[DmxAddress],
+        force: bool,
+    ) -> Result<(), PatchError> {
         let footprint = library.check_fixture(fixture)?.channels.footprint;
         for address in addresses {
             let end = u32::from(address.start_channel) + u32::from(footprint) - 1;
@@ -534,7 +592,12 @@ impl Patch {
                     },
                 );
             }
-            PatchAction::AddFixtures { fixture, count, start, force } => {
+            PatchAction::AddFixtures {
+                fixture,
+                count,
+                start,
+                force,
+            } => {
                 // The console idiom `10@2.20`: `count` fixtures from channel
                 // `fixture.chan`, addressed one after another from `start`.
                 let footprint = library.check_fixture(fixture)?.channels.footprint;
@@ -546,10 +609,7 @@ impl Patch {
                         start_channel: u16::try_from(u32::from(start.start_channel) + n * u32::from(footprint)).unwrap_or(u16::MAX),
                     };
                     let one = PatchAction::AddFixture {
-                        fixture: Fixture {
-                            chan,
-                            ..fixture.clone()
-                        },
+                        fixture: Fixture { chan, ..fixture.clone() },
                         address: Some(address),
                         force: *force,
                     };
@@ -775,7 +835,9 @@ pub enum PatchAction {
         force: bool,
     },
     /// Take a fixture out of the show (and out of its groups).
-    RemoveFixture { chan: ChanId },
+    RemoveFixture {
+        chan: ChanId,
+    },
     /// Put a fixture on the wire at these addresses; none unpatches it and
     /// keeps it in the show.
     SetAddresses {
@@ -793,11 +855,26 @@ pub enum PatchAction {
         force: bool,
     },
     /// Give a fixture another channel number (its groups follow).
-    RenumberFixture { chan: ChanId, to: ChanId },
-    SetName { chan: ChanId, name: String },
-    SetLabel { chan: ChanId, label: String },
-    SetGel { chan: ChanId, gel: String },
-    SetTags { chan: ChanId, tags: Vec<String> },
+    RenumberFixture {
+        chan: ChanId,
+        to: ChanId,
+    },
+    SetName {
+        chan: ChanId,
+        name: String,
+    },
+    SetLabel {
+        chan: ChanId,
+        label: String,
+    },
+    SetGel {
+        chan: ChanId,
+        gel: String,
+    },
+    SetTags {
+        chan: ChanId,
+        tags: Vec<String>,
+    },
     /// Make a record one lamp of a fixture patched lamp by lamp (`None`:
     /// the whole fixture).
     SetCell {
@@ -811,20 +888,41 @@ pub enum PatchAction {
         #[serde(default)]
         placement: Option<Placement>,
     },
-    AddFixtureGroup { group: Group },
+    AddFixtureGroup {
+        group: Group,
+    },
     /// Set a group's members, in order.
-    SetFixtureGroup { name: String, chans: Vec<ChanId> },
-    RenameFixtureGroup { name: String, to: String },
-    RemoveFixtureGroup { name: String },
+    SetFixtureGroup {
+        name: String,
+        chans: Vec<ChanId>,
+    },
+    RenameFixtureGroup {
+        name: String,
+        to: String,
+    },
+    RemoveFixtureGroup {
+        name: String,
+    },
     /// Move a group to `to` in the pool.
-    MoveFixtureGroup { name: String, to: usize },
+    MoveFixtureGroup {
+        name: String,
+        to: usize,
+    },
     /// Add a focus point, or move the one with its name.
-    SetFocusPoint { point: FocusPoint },
-    RemoveFocusPoint { name: String },
-    SetVenue { venue: String },
+    SetFocusPoint {
+        point: FocusPoint,
+    },
+    RemoveFocusPoint {
+        name: String,
+    },
+    SetVenue {
+        venue: String,
+    },
     /// Bind the profile's roles to this venue's fixtures (its whole binding,
     /// as its `profile.json` has it). Refused when a role has no name.
-    SetBindings { bindings: Bindings },
+    SetBindings {
+        bindings: Bindings,
+    },
 }
 
 /// A session paired with a venue (#927's import; #1149, the owner: "pair
@@ -866,7 +964,10 @@ pub enum PatchImport {
     /// the one of that name: raw attribute values (`[[attribute, level],
     /// …]`, each level 0 to 1), these fixtures' own. Refused when the
     /// session isn't paired.
-    SetVenueBeam { name: String, values: Vec<(fixture::Attribute, f32)> },
+    SetVenueBeam {
+        name: String,
+        values: Vec<(fixture::Attribute, f32)>,
+    },
     /// Take a beam preset out of the paired venue.
     RemoveVenueBeam { name: String },
     /// The rig as it plays (the paired venue's, else the session's own),

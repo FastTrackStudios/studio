@@ -25,11 +25,7 @@ pub const SIGNATURE: &str = "Hana K.";
 
 /// A face in this suite, its readouts formatted.
 #[must_use]
-pub fn face(
-    file: &'static str,
-    scene: frame::document::proto::Scene,
-    params: Vec<frame::surface::proto::ParamInfo>,
-) -> Face {
+pub fn face(file: &'static str, scene: frame::document::proto::Scene, params: Vec<frame::surface::proto::ParamInfo>) -> Face {
     ui::formatted(Face {
         file,
         plugin: PLUGIN,
@@ -58,13 +54,7 @@ pub fn face_with(
 
 /// The maker's mark: the invented name brush-lettered (a marker brush
 /// hand), `s` px tall, centred at (`cx`, `cy`).
-pub fn brush_mark(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, cy): (f64, f64),
-    s: f64,
-    color: &str,
-) -> NodeId {
+pub fn brush_mark(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), s: f64, color: &str) -> NodeId {
     parts::centred(
         b,
         parent,
@@ -76,26 +66,13 @@ pub fn brush_mark(
 
 /// The invented signature in a flowing script, `s` px tall, centred at
 /// (`cx`, `cy`), leaning a little uphill.
-pub fn signature(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, cy): (f64, f64),
-    s: f64,
-    color: &str,
-) -> NodeId {
+pub fn signature(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), s: f64, color: &str) -> NodeId {
     let t = Type::new(s, color, 500.0).family(draw::family::DANCING_SCRIPT);
     let w = s * 5.0;
     b.add(
         parent,
         draw::rotated(
-            parts::set(
-                SIGNATURE,
-                cx - w / 2.0,
-                cy,
-                w,
-                frame::document::proto::TextAlign::Center,
-                t,
-            ),
+            parts::set(SIGNATURE, cx - w / 2.0, cy, w, frame::document::proto::TextAlign::Center, t),
             -8.0,
         ),
     )
@@ -143,27 +120,14 @@ pub fn walnut(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64,
 /// Finish a carved plate: its rebate (shadow in along the top and left,
 /// a lit lip at the bottom) over the carving.
 pub fn plate_edge(b: &mut Builder<'_>, plate: NodeId) {
-    let (w, h) = b
-        .scene
-        .node(plate)
-        .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
-    for n in frame::surface::kit::materials::light::edge(
-        "rebate",
-        (0.0, 0.0, w, h),
-        3.5,
-        3.0,
-        1.0,
-        false,
-    ) {
+    let (w, h) = b.scene.node(plate).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+    for n in frame::surface::kit::materials::light::edge("rebate", (0.0, 0.0, w, h), 3.5, 3.0, 1.0, false) {
         b.add(plate, n);
     }
     b.add(
         plate,
         draw::stroked(
-            draw::rounded(
-                draw::rect("rim", 0.0, 0.0, w, h, draw::solid("#00000000")),
-                3.5,
-            ),
+            draw::rounded(draw::rect("rim", 0.0, 0.0, w, h, draw::solid("#00000000")), 3.5),
             "#2c150c",
             1.2,
         ),
@@ -174,31 +138,15 @@ pub fn plate_edge(b: &mut Builder<'_>, plate: NodeId) {
 pub fn carve(b: &mut Builder<'_>, plate: NodeId, lines: &[Vec<(f64, f64)>], weight: f64) {
     let lit: Vec<Vec<(f64, f64)>> = lines
         .iter()
-        .map(|l| {
-            l.iter()
-                .map(|(x, y)| (*x + weight * 0.35, *y + weight * 0.45))
-                .collect()
-        })
+        .map(|l| l.iter().map(|(x, y)| (*x + weight * 0.35, *y + weight * 0.45)).collect())
         .collect();
-    b.add(
-        plate,
-        ui::strokes("carve light", &lit, weight * 0.8, draw::solid("#d08a6a60")),
-    );
-    b.add(
-        plate,
-        ui::strokes("carve", lines, weight, draw::solid("#2e140bd8")),
-    );
+    b.add(plate, ui::strokes("carve light", &lit, weight * 0.8, draw::solid("#d08a6a60")));
+    b.add(plate, ui::strokes("carve", lines, weight, draw::solid("#2e140bd8")));
 }
 
 /// The `> >>>> NAME >>>> >` row across a pedal at `cy`.
 pub fn name_row(b: &mut Builder<'_>, parent: NodeId, name: &str, w: f64, cy: f64, ink: &str) {
-    let chevron = |x: f64, h: f64| {
-        vec![
-            (x - h * 0.45, cy - h),
-            (x + h * 0.45, cy),
-            (x - h * 0.45, cy + h),
-        ]
-    };
+    let chevron = |x: f64, h: f64| vec![(x - h * 0.45, cy - h), (x + h * 0.45, cy), (x - h * 0.45, cy + h)];
     let big = vec![chevron(12.0, 5.0), chevron(w - 12.0, 5.0)];
     let mut small = Vec::new();
     for i in 0..4 {
@@ -207,37 +155,18 @@ pub fn name_row(b: &mut Builder<'_>, parent: NodeId, name: &str, w: f64, cy: f64
     }
     parts::art(b, parent, &big, 1.9, ink);
     parts::art(b, parent, &small, 0.7, ink);
-    parts::centred(
-        b,
-        parent,
-        name,
-        (w / 2.0, cy),
-        Type::new(12.5, ink, 700.0).track(0.06),
-    );
+    parts::centred(b, parent, name, (w / 2.0, cy), Type::new(12.5, ink, 700.0).track(0.06));
 }
 
 /// A tick ring printed round a knob at (`cx`, `cy`): `n` ticks over a
 /// 300° travel from `r` out `len`, every fifth (and the ends) longer, and
 /// `min` / `max` under its ends when `minmax`.
 #[allow(clippy::too_many_arguments)]
-pub fn tick_ring(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, cy): (f64, f64),
-    r: f64,
-    len: f64,
-    n: usize,
-    ink: &str,
-    minmax: bool,
-) {
+pub fn tick_ring(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), r: f64, len: f64, n: usize, ink: &str, minmax: bool) {
     let lines: Vec<Vec<(f64, f64)>> = (0..n)
         .map(|i| {
             let a = -150.0 + 300.0 * i as f64 / (n - 1) as f64;
-            let l = if i == 0 || i == n - 1 || i % 5 == 0 {
-                len * 1.5
-            } else {
-                len
-            };
+            let l = if i == 0 || i == n - 1 || i % 5 == 0 { len * 1.5 } else { len };
             vec![draw::polar(cx, cy, r, a), draw::polar(cx, cy, r + l, a)]
         })
         .collect();
@@ -324,14 +253,7 @@ pub fn set_format(b: &mut Builder<'_>, control: NodeId, f: frame::surface::proto
 ///
 /// # Panics
 /// If the kit's enclosure has no `lid` frame.
-pub fn stompbox(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    (w, h): (f64, f64),
-    color: &str,
-    finish: &str,
-    radius: f64,
-) -> Lid {
+pub fn stompbox(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), color: &str, finish: &str, radius: f64) -> Lid {
     parts::page(b, root, w, h);
     let opts = vec![
         format!("w={w}"),
@@ -357,74 +279,31 @@ pub fn stompbox(
                 .find(|c| b.scene.node(*c).is_some_and(|k| k.name == "lid"))
         })
         .expect("panel.pedal_3d has a lid");
-    let (lw, lh) = b
-        .scene
-        .node(lid)
-        .map_or((w, h), |n| (n.size.width, n.size.height));
-    Lid {
-        id: lid,
-        w: lw,
-        h: lh,
-    }
+    let (lw, lh) = b.scene.node(lid).map_or((w, h), |n| (n.size.width, n.size.height));
+    Lid { id: lid, w: lw, h: lh }
 }
 
 /// A brass stomp on `addr`, its cap `d` across, centred at `at`.
-pub fn stomp(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    d: f64,
-    at: (f64, f64),
-    variant: &str,
-) -> NodeId {
-    let p = Place::new("Bypass")
-        .size(d)
-        .variant(variant)
-        .bind(ui::bind(addr))
-        .touch(TOUCH_MIN);
+pub fn stomp(b: &mut Builder<'_>, parent: NodeId, addr: &str, d: f64, at: (f64, f64), variant: &str) -> NodeId {
+    let p = Place::new("Bypass").size(d).variant(variant).bind(ui::bind(addr)).touch(TOUCH_MIN);
     parts::part(b, parent, "switch.brass_stomp", p, &["cap"], at)
 }
 
 /// A brass bat toggle on toggle `addr`, nut `d`, centred at `at`.
-pub fn brass_toggle(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    name: &str,
-    d: f64,
-    at: (f64, f64),
-) -> NodeId {
-    let p = Place::new(name)
-        .size(d)
-        .bind(ui::bind(addr))
-        .touch(TOUCH_MIN);
+pub fn brass_toggle(b: &mut Builder<'_>, parent: NodeId, addr: &str, name: &str, d: f64, at: (f64, f64)) -> NodeId {
+    let p = Place::new(name).size(d).bind(ui::bind(addr)).touch(TOUCH_MIN);
     parts::part(b, parent, "switch.brass_toggle", p, &["bushing"], at)
 }
 
 /// A three-way brass toggle on choice `addr` (options right, down, left).
-pub fn brass_toggle3(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    name: &str,
-    d: f64,
-    at: (f64, f64),
-) -> NodeId {
-    let p = Place::new(name)
-        .size(d)
-        .bind(ui::bind(addr))
-        .touch(TOUCH_MIN);
+pub fn brass_toggle3(b: &mut Builder<'_>, parent: NodeId, addr: &str, name: &str, d: f64, at: (f64, f64)) -> NodeId {
+    let p = Place::new(name).size(d).bind(ui::bind(addr)).touch(TOUCH_MIN);
     parts::part(b, parent, "switch.brass_toggle3", p, &["bushing"], at)
 }
 
 /// A rounded-rect frame with fills — the building block of cabinets.
 #[must_use]
-pub fn slab(
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    r: f64,
-    fills: Vec<frame::document::proto::Paint>,
-) -> Node {
+pub fn slab(name: &str, (x, y, w, h): (f64, f64, f64, f64), r: f64, fills: Vec<frame::document::proto::Paint>) -> Node {
     let mut n = draw::frame(name, x, y, w, h);
     n.fills = fills;
     n.corner_radii = frame::document::proto::CornerRadii::uniform(r);

@@ -36,8 +36,8 @@ pub mod viz;
 pub(crate) use fts_audio_ui::hardware;
 
 pub use profile_view::{
-    ProfileControlGroup, ProfileControlKind, ProfileControlView, ProfileParamWrite, ProfileSkin,
-    ProfileSkinGroup, ProfileView, profile_skin,
+    ProfileControlGroup, ProfileControlKind, ProfileControlView, ProfileParamWrite, ProfileSkin, ProfileSkinGroup, ProfileView,
+    profile_skin,
 };
 
 // ── The Blitz/vello plugin editor ──

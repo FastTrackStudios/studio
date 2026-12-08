@@ -74,10 +74,7 @@ pub fn feel_at(plain: &[(f64, f64)], t: f64) -> f64 {
     let at = plain.partition_point(|(h, _)| *h < t);
     let (mut lo, mut hi) = (at, at);
     while hi.saturating_sub(lo) < FEEL_OF {
-        let left = lo
-            .checked_sub(1)
-            .and_then(|i| plain.get(i))
-            .map(|p| t - p.0);
+        let left = lo.checked_sub(1).and_then(|i| plain.get(i)).map(|p| t - p.0);
         let right = plain.get(hi).map(|p| p.0 - t);
         match (left, right) {
             (Some(l), Some(r)) if l <= r => lo = lo.saturating_sub(1),
@@ -86,12 +83,7 @@ pub fn feel_at(plain: &[(f64, f64)], t: f64) -> f64 {
             (None, None) => break,
         }
     }
-    let mut near: Vec<f64> = plain
-        .get(lo..hi)
-        .unwrap_or_default()
-        .iter()
-        .map(|p| p.1)
-        .collect();
+    let mut near: Vec<f64> = plain.get(lo..hi).unwrap_or_default().iter().map(|p| p.1).collect();
     near.sort_by(f64::total_cmp);
     near.get(near.len() / 2).copied().unwrap_or(0.0)
 }
@@ -146,11 +138,7 @@ pub fn align(hits: &[f64], notes: &[f64], step: f64, feel: impl Fn(f64) -> f64) 
         if of_hit.get(i).copied().flatten().is_some() {
             continue;
         }
-        let Some((j, n)) = notes
-            .iter()
-            .enumerate()
-            .min_by(|a, b| (a.1 - h).abs().total_cmp(&(b.1 - h).abs()))
-        else {
+        let Some((j, n)) = notes.iter().enumerate().min_by(|a, b| (a.1 - h).abs().total_cmp(&(b.1 - h).abs())) else {
             continue;
         };
         let theirs = hits
@@ -172,10 +160,7 @@ pub fn align(hits: &[f64], notes: &[f64], step: f64, feel: impl Fn(f64) -> f64) 
         }
     }
     Aligned {
-        notes: of_hit
-            .into_iter()
-            .map(|j| j.and_then(|j| notes.get(j).copied()))
-            .collect(),
+        notes: of_hit.into_iter().map(|j| j.and_then(|j| notes.get(j).copied())).collect(),
     }
 }
 
@@ -288,10 +273,7 @@ mod tests {
         let notes = [1.0, 1.375, 1.75, 2.125];
         let hits = [0.99, 1.37, 1.47, 1.75, 2.12];
         let aligned = align(&hits, &notes, STEP, |_| 0.0);
-        assert_eq!(
-            aligned.notes,
-            [Some(1.0), Some(1.375), None, Some(1.75), Some(2.125)]
-        );
+        assert_eq!(aligned.notes, [Some(1.0), Some(1.375), None, Some(1.75), Some(2.125)]);
     }
 
     /// Too few plain matches is no feel; nothing written is nothing
@@ -299,17 +281,9 @@ mod tests {
     #[test]
     fn no_notes_no_matches() {
         let aligned = align(&[1.0, 2.0], &[], STEP, |_| 0.0);
-        assert_eq!(
-            aligned,
-            Aligned {
-                notes: vec![None, None]
-            }
-        );
+        assert_eq!(aligned, Aligned { notes: vec![None, None] });
         let plain = plain(&[1.0, 2.0], &[1.01, 2.01], STEP);
-        assert!(
-            feel_at(&plain, 1.5).abs() < 1e-12,
-            "two matches are no feel"
-        );
+        assert!(feel_at(&plain, 1.5).abs() < 1e-12, "two matches are no feel");
         let aligned = align(&[1.0, 2.0], &[1.01, 2.01], STEP, |t| feel_at(&plain, t));
         assert_eq!(aligned.notes, [Some(1.01), Some(2.01)]);
     }
@@ -346,10 +320,7 @@ mod tests {
         let plain = plain(&hits, &notes, STEP);
         let mut all: Vec<f64> = plain.iter().map(|p| p.1).collect();
         all.sort_by(f64::total_cmp);
-        assert!(
-            all[all.len() / 2].abs() <= 0.040,
-            "the section on the whole"
-        );
+        assert!(all[all.len() / 2].abs() <= 0.040, "the section on the whole");
         assert!((feel_at(&plain, hits[3]) - 0.040).abs() < 1e-9);
         assert!((feel_at(&plain, hits[28]) + 0.040).abs() < 1e-9);
         let aligned = align(&hits, &notes, STEP, |t| feel_at(&plain, t));

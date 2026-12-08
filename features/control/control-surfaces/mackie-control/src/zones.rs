@@ -232,9 +232,7 @@ fn parse_global_widget(s: &str) -> Option<GlobalWidget> {
         "assign_inst" => GlobalWidget::Button(Button::Assign(crate::mcu::AssignKey::Inst)),
         s if s.starts_with('f') => {
             let n: u8 = s[1..].parse().ok()?;
-            (1..=8)
-                .contains(&n)
-                .then(|| GlobalWidget::Button(Button::Function(n - 1)))?
+            (1..=8).contains(&n).then(|| GlobalWidget::Button(Button::Function(n - 1)))?
         }
         _ => return None,
     })
@@ -279,15 +277,11 @@ impl CompiledZone {
     /// unmodified binding (CSI's fallback rule — a missing
     /// `shift+mute` falls back to `mute`).
     pub fn strip_action(&self, mods: Modifiers, widget: StripWidget) -> Option<&Action> {
-        self.strip
-            .get(&(mods, widget))
-            .or_else(|| self.strip.get(&(0, widget)))
+        self.strip.get(&(mods, widget)).or_else(|| self.strip.get(&(0, widget)))
     }
 
     pub fn global_action(&self, mods: Modifiers, widget: GlobalWidget) -> Option<&Action> {
-        self.global
-            .get(&(mods, widget))
-            .or_else(|| self.global.get(&(0, widget)))
+        self.global.get(&(mods, widget)).or_else(|| self.global.get(&(0, widget)))
     }
 
     /// Whether an EXACT binding exists (no unmodified fallback). The
@@ -312,8 +306,7 @@ pub struct ZoneSet {
 impl ZoneSet {
     /// Parse + compile a zones file.
     pub fn parse(source: &str) -> eyre::Result<Self> {
-        let file: ZonesFile =
-            facet_styx::from_str(source).map_err(|e| eyre!("zones file parse: {e}"))?;
+        let file: ZonesFile = facet_styx::from_str(source).map_err(|e| eyre!("zones file parse: {e}"))?;
         Self::compile(file)
     }
 
@@ -326,8 +319,7 @@ impl ZoneSet {
     pub fn load() -> eyre::Result<Self> {
         match std::env::var("FTS_CSI_ZONES") {
             Ok(path) if !path.is_empty() => {
-                let text = std::fs::read_to_string(&path)
-                    .wrap_err_with(|| format!("read zones file {path}"))?;
+                let text = std::fs::read_to_string(&path).wrap_err_with(|| format!("read zones file {path}"))?;
                 Self::parse(&text).wrap_err_with(|| format!("compile zones file {path}"))
             }
             _ => Ok(Self::builtin()),
@@ -347,10 +339,7 @@ impl ZoneSet {
         for name in file.zones.keys() {
             compile_zone(name, &file.zones, &mut compiled, &mut Vec::new())?;
         }
-        Ok(Self {
-            home,
-            zones: compiled,
-        })
+        Ok(Self { home, zones: compiled })
     }
 }
 
@@ -368,9 +357,7 @@ fn compile_zone(
     if visiting.iter().any(|v| v == name) {
         return Err(eyre!("include cycle through zone '{name}'"));
     }
-    let def = defs
-        .get(name)
-        .ok_or_else(|| eyre!("zone '{name}' referenced but not defined"))?;
+    let def = defs.get(name).ok_or_else(|| eyre!("zone '{name}' referenced but not defined"))?;
 
     visiting.push(name.to_string());
     let mut zone = CompiledZone::default();
@@ -397,16 +384,14 @@ fn compile_zone(
     if let Some(strip) = &def.strip {
         for (key, action) in strip {
             let (mods, widget) = parse_qualified(key)?;
-            let widget = StripWidget::parse(widget)
-                .ok_or_else(|| eyre!("zone '{name}': unknown strip widget '{key}'"))?;
+            let widget = StripWidget::parse(widget).ok_or_else(|| eyre!("zone '{name}': unknown strip widget '{key}'"))?;
             zone.strip.insert((mods, widget), action.clone());
         }
     }
     if let Some(buttons) = &def.buttons {
         for (key, action) in buttons {
             let (mods, widget) = parse_qualified(key)?;
-            let widget = parse_global_widget(widget)
-                .ok_or_else(|| eyre!("zone '{name}': unknown button widget '{key}'"))?;
+            let widget = parse_global_widget(widget).ok_or_else(|| eyre!("zone '{name}': unknown button widget '{key}'"))?;
             zone.global.insert((mods, widget), action.clone());
         }
     }
@@ -423,24 +408,12 @@ mod tests {
         let set = ZoneSet::builtin();
         assert_eq!(set.home, "folder");
         let home = set.zone("home").expect("home zone");
-        assert_eq!(
-            home.strip_action(0, StripWidget::Fader),
-            Some(&Action::TrackVolume)
-        );
-        assert_eq!(
-            home.global_action(0, GlobalWidget::Button(Button::Play)),
-            Some(&Action::Play)
-        );
+        assert_eq!(home.strip_action(0, StripWidget::Fader), Some(&Action::TrackVolume));
+        assert_eq!(home.global_action(0, GlobalWidget::Button(Button::Play)), Some(&Action::Play));
         // Folder zone inherits home's fader binding and overrides select.
         let folder = set.zone("folder").expect("folder zone");
-        assert_eq!(
-            folder.strip_action(0, StripWidget::Fader),
-            Some(&Action::TrackVolume)
-        );
-        assert_eq!(
-            folder.strip_action(0, StripWidget::Select),
-            Some(&Action::FolderSpill)
-        );
+        assert_eq!(folder.strip_action(0, StripWidget::Fader), Some(&Action::TrackVolume));
+        assert_eq!(folder.strip_action(0, StripWidget::Select), Some(&Action::FolderSpill));
         assert_eq!(folder.navigator, Some(NavMode::Folder));
     }
 
@@ -449,42 +422,23 @@ mod tests {
         // The zon2styx conversion of CSI's official X-Touch zone set
         // must stay parseable (regenerate with:
         // cargo run -p daw-csi --bin zon2styx -- <CSI/Surfaces/X_Touch/Zones>).
-        let set = ZoneSet::parse(include_str!("../config/xtouch-csi.zones.styx"))
-            .expect("converted CSI zones must compile");
+        let set = ZoneSet::parse(include_str!("../config/xtouch-csi.zones.styx")).expect("converted CSI zones must compile");
         // Home merges CSI's IncludedZones (Track + MasterTrack).
         let home = set.zone("home").expect("home zone");
-        assert_eq!(
-            home.strip_action(0, StripWidget::Fader),
-            Some(&Action::TrackVolume)
-        );
-        assert_eq!(
-            home.global_action(0, GlobalWidget::MasterFader),
-            Some(&Action::MasterVolume)
-        );
+        assert_eq!(home.strip_action(0, StripWidget::Fader), Some(&Action::TrackVolume));
+        assert_eq!(home.global_action(0, GlobalWidget::MasterFader), Some(&Action::MasterVolume));
         // CSI's official folder spill is HOLD+Select.
         let folder = set.zone("folder").expect("folder zone");
-        assert_eq!(
-            folder.strip_action(HOLD, StripWidget::Select),
-            Some(&Action::FolderSpill)
-        );
-        assert_eq!(
-            folder.strip_action(0, StripWidget::Select),
-            Some(&Action::TrackSelect)
-        );
+        assert_eq!(folder.strip_action(HOLD, StripWidget::Select), Some(&Action::FolderSpill));
+        assert_eq!(folder.strip_action(0, StripWidget::Select), Some(&Action::TrackSelect));
         assert_eq!(folder.display_color, Some(crate::mcu::StripColor::Yellow));
         // The sends zone landed with send actions + cyan scribbles.
         let sends = set.zone("selected_track_send").expect("sends zone");
-        assert_eq!(
-            sends.strip_action(0, StripWidget::Fader),
-            Some(&Action::SendVolume)
-        );
+        assert_eq!(sends.strip_action(0, StripWidget::Fader), Some(&Action::SendVolume));
         assert_eq!(sends.display_color, Some(crate::mcu::StripColor::Cyan));
         // VCA zone: hold+select spills.
         let vca = set.zone("vca").expect("vca zone");
-        assert_eq!(
-            vca.strip_action(HOLD, StripWidget::Select),
-            Some(&Action::VcaSpill)
-        );
+        assert_eq!(vca.strip_action(HOLD, StripWidget::Select), Some(&Action::VcaSpill));
     }
 
     #[test]
@@ -506,24 +460,12 @@ zones {
         )
         .unwrap();
         let home = set.zone("home").unwrap();
-        assert_eq!(
-            home.strip_action(0, StripWidget::Select),
-            Some(&Action::TrackSelect)
-        );
-        assert_eq!(
-            home.strip_action(SHIFT, StripWidget::Select),
-            Some(&Action::TrackRecordArm)
-        );
+        assert_eq!(home.strip_action(0, StripWidget::Select), Some(&Action::TrackSelect));
+        assert_eq!(home.strip_action(SHIFT, StripWidget::Select), Some(&Action::TrackRecordArm));
         // Unbound modifier combo falls back to the plain binding.
-        assert_eq!(
-            home.strip_action(SHIFT | ALT, StripWidget::Select),
-            Some(&Action::TrackSelect)
-        );
+        assert_eq!(home.strip_action(SHIFT | ALT, StripWidget::Select), Some(&Action::TrackSelect));
         // Modified button with no modified binding → plain binding.
-        assert_eq!(
-            home.global_action(SHIFT, GlobalWidget::Button(Button::Play)),
-            Some(&Action::Play)
-        );
+        assert_eq!(home.global_action(SHIFT, GlobalWidget::Button(Button::Play)), Some(&Action::Play));
     }
 
     #[test]
@@ -579,9 +521,7 @@ zones {
         );
         assert_eq!(
             home.global_action(0, GlobalWidget::Button(Button::GlobalView)),
-            Some(&Action::GoZone {
-                zone: "folder".into()
-            })
+            Some(&Action::GoZone { zone: "folder".into() })
         );
     }
 }

@@ -16,8 +16,8 @@ use setlist::{EntryId, PerformAction, SetlistId};
 use project::Project as _;
 
 use carrier::{CarrierRef, Connection, Invite};
-use studio_engine::SessionHost as Host;
 use session_link::link::Arrived;
+use studio_engine::SessionHost as Host;
 use studio_engine::{Engine, Output};
 
 /// The most an offline engine renders at once to catch up: a second.
@@ -144,7 +144,11 @@ impl Hub {
         }
         let Some(out) = self.engine.dmx_out() else { return };
         use dmx_out::DmxOut as _;
-        let mut wanted: Vec<(u16, u16)> = self.stages.values().flat_map(|(port, universes)| universes.iter().map(move |universe| (*port, *universe))).collect();
+        let mut wanted: Vec<(u16, u16)> = self
+            .stages
+            .values()
+            .flat_map(|(port, universes)| universes.iter().map(move |universe| (*port, *universe)))
+            .collect();
         wanted.sort_unstable();
         wanted.dedup();
         for (port, universe) in self.routed.iter().filter(|routed| !wanted.contains(routed)) {
@@ -202,7 +206,10 @@ impl Hub {
     /// Where the engine's playhead is, seconds.
     fn position(&self) -> f64 {
         use transport::Transport as _;
-        f64::from(crate::screen::playhead_seconds(&self.engine.transport.state(), self.engine.transport.now()))
+        f64::from(crate::screen::playhead_seconds(
+            &self.engine.transport.state(),
+            self.engine.transport.now(),
+        ))
     }
 
     /// Do a setlist's `action` (`perform.*`) on the engine, as the bar, a
@@ -221,7 +228,11 @@ impl Hub {
     /// when there are no setlists to play.
     pub fn perform_typed(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
         use setlist::SetPerformer as _;
-        let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        let not_here = || {
+            actions::Refusal::Action(actions::ActionError::NotServed {
+                name: actions::Action::Perform(action.clone()).name().to_string(),
+            })
+        };
         // Studio a remote: the outside player moves, the setlist as it's heard to.
         if let Some(sent) = self.engine.remote_perform(&action) {
             return sent;
@@ -235,7 +246,9 @@ impl Hub {
                 self.sets.after(&action, performer.performance().as_ref())
             }
             crate::sets::Before::CloseThenOpen(open) => {
-                self.engine.perform(PerformAction::CloseSetlist).map_err(actions::Refusal::Perform)?;
+                self.engine
+                    .perform(PerformAction::CloseSetlist)
+                    .map_err(actions::Refusal::Perform)?;
                 self.sets.after(&PerformAction::CloseSetlist, None);
                 self.engine.perform(open.clone()).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&open, performer.performance().as_ref())
@@ -264,7 +277,9 @@ impl Hub {
         let performance = self.engine.performer().and_then(|performer| performer.performance());
         let song = performance.as_ref().map(|p| (p.setlist.clone(), p.current));
         let now = (self.engine.session_folder(), song);
-        let Some(was) = self.following.session.replace(now.clone()) else { return false };
+        let Some(was) = self.following.session.replace(now.clone()) else {
+            return false;
+        };
         if was == now {
             return false;
         }
@@ -273,9 +288,15 @@ impl Hub {
         let replaced = was.0 != now.0;
         // Switched to by someone else (MCP, a hand-over): the sets follow too.
         if let Some(performance) = &performance
-            && (self.sets.shown.as_ref() != Some(&performance.setlist) || self.sets.shown().and_then(|open| open.current) != Some(performance.current))
+            && (self.sets.shown.as_ref() != Some(&performance.setlist)
+                || self.sets.shown().and_then(|open| open.current) != Some(performance.current))
         {
-            self.sets.after(&PerformAction::GoToSong { entry: performance.current }, Some(performance));
+            self.sets.after(
+                &PerformAction::GoToSong {
+                    entry: performance.current,
+                },
+                Some(performance),
+            );
             self.following.revision += 1;
         }
         if !replaced {
@@ -335,9 +356,14 @@ impl Hub {
         let set = setlist_bar::model::Set::of(&resolved, &store.library(), performance.as_ref());
         let mut outlines = BTreeMap::new();
         for (entry, available) in resolved.setlist.entries.iter().zip(&resolved.availability) {
-            let setlist::Availability::Here { folder, .. } = available else { continue };
+            let setlist::Availability::Here { folder, .. } = available else {
+                continue;
+            };
             // A part of a show is cut to its part by the bar (`Song::part`).
-            let outline = self.outlines.entry(folder.clone()).or_insert_with(|| outline_of(std::path::Path::new(folder)));
+            let outline = self
+                .outlines
+                .entry(folder.clone())
+                .or_insert_with(|| outline_of(std::path::Path::new(folder)));
             if let Some(outline) = outline {
                 outlines.insert(entry.id, outline.clone());
             }
@@ -349,7 +375,9 @@ impl Hub {
     /// whether it's open here and shown.
     pub fn listed(&self) -> Vec<setlist_bar::model::Listed> {
         use setlist::SetlistStore as _;
-        let Some(store) = self.engine.setlist_store() else { return Vec::new() };
+        let Some(store) = self.engine.setlist_store() else {
+            return Vec::new();
+        };
         let mut listed: Vec<setlist_bar::model::Listed> = store
             .setlists()
             .setlists()
@@ -398,7 +426,13 @@ impl Hub {
         }
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let folder = Arc::new(std::sync::Mutex::new(self.engine.session_folder()));
-        let (engine, host, names, stopping, folder_now) = (self.engine.clone(), self.host.clone(), self.names.clone(), stop.clone(), folder.clone());
+        let (engine, host, names, stopping, folder_now) = (
+            self.engine.clone(),
+            self.host.clone(),
+            self.names.clone(),
+            stop.clone(),
+            folder.clone(),
+        );
         let thread = std::thread::Builder::new()
             .name("engine-receive".into())
             .spawn(move || {
@@ -420,7 +454,11 @@ impl Hub {
                 }
             })
             .ok();
-        self.apart = thread.map(|thread| Apart { stop, folder, thread: Some(thread) });
+        self.apart = thread.map(|thread| Apart {
+            stop,
+            folder,
+            thread: Some(thread),
+        });
     }
 
     pub fn engine(&self) -> &Arc<Engine> {

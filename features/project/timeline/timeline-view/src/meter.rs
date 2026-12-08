@@ -50,7 +50,10 @@ impl ArrangementMeter {
     /// A render begun: it's counted, and timed until the returned guard
     /// drops (as the render returns).
     pub(crate) fn rendering(&self) -> Rendering {
-        Rendering { view: self.view.clone(), started: web_time::Instant::now() }
+        Rendering {
+            view: self.view.clone(),
+            started: web_time::Instant::now(),
+        }
     }
 
     pub(crate) fn published(&self, took: Duration) {

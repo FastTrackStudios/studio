@@ -22,10 +22,13 @@
 
 use std::sync::Arc;
 
-use {eq::profiles::core::{ParamMapping, Profile, ProfileControl}, dynamics_dsp::comp::profiles::map_control_value};
 use fts_audio_ui::ParamHandle;
 use nice_plug::prelude::ParamPtr;
 use nice_plug_dioxus::prelude::ParamContext;
+use {
+    dynamics_dsp::comp::profiles::map_control_value,
+    eq::profiles::core::{ParamMapping, Profile, ProfileControl},
+};
 
 use crate::ui::param_map::core_param_ptr;
 use crate::ui::params::CompParams;
@@ -91,29 +94,25 @@ pub fn profile_control_handle(
     // Display. A stepped control reads its own label ("Limit", "8"); the
     // others defer to the engine param they front, which already knows its
     // unit and formatting.
-    let display: Arc<dyn Fn() -> String + Send + Sync> =
-        if let ParamMapping::Stepped { labels, .. } = &control.mapping {
-            let ptr = targets[0];
-            let labels = *labels;
-            let values = match &control.mapping {
-                ParamMapping::Stepped { values, .. } => *values,
-                _ => unreachable!(),
-            };
-            Arc::new(move || {
-                let plain = f64::from(unsafe { ptr.modulated_plain_value() });
-                let index = step_index(values, plain);
-                labels
-                    .get(index)
-                    .map(std::string::ToString::to_string)
-                    .unwrap_or_default()
-            })
-        } else {
-            let ptr = targets[0];
-            Arc::new(move || unsafe {
-                let n = ptr.modulated_normalized_value();
-                ptr.normalized_value_to_string(n, true)
-            })
+    let display: Arc<dyn Fn() -> String + Send + Sync> = if let ParamMapping::Stepped { labels, .. } = &control.mapping {
+        let ptr = targets[0];
+        let labels = *labels;
+        let values = match &control.mapping {
+            ParamMapping::Stepped { values, .. } => *values,
+            _ => unreachable!(),
         };
+        Arc::new(move || {
+            let plain = f64::from(unsafe { ptr.modulated_plain_value() });
+            let index = step_index(values, plain);
+            labels.get(index).map(std::string::ToString::to_string).unwrap_or_default()
+        })
+    } else {
+        let ptr = targets[0];
+        Arc::new(move || unsafe {
+            let n = ptr.modulated_normalized_value();
+            ptr.normalized_value_to_string(n, true)
+        })
+    };
 
     let write = {
         let params = params;
@@ -124,9 +123,7 @@ pub fn profile_control_handle(
                     ctx.set_normalized_raw(slot, normalized.clamp(0.0, 1.0));
                 }
             }
-            for (name, plain) in
-                map_control_value(profile, control_id, f64::from(normalized)).unwrap_or_default()
-            {
+            for (name, plain) in map_control_value(profile, control_id, f64::from(normalized)).unwrap_or_default() {
                 let Some(ptr) = core_param_ptr(params.stage(stage), name) else {
                     continue;
                 };
@@ -187,9 +184,7 @@ pub fn profile_control_handle(
 fn target_params(control: &'static ProfileControl) -> Vec<&'static str> {
     match &control.mapping {
         ParamMapping::Direct { param, .. } | ParamMapping::Stepped { param, .. } => vec![*param],
-        ParamMapping::Compound { mappings, .. } => {
-            mappings.iter().map(|(param, _)| *param).collect()
-        }
+        ParamMapping::Compound { mappings, .. } => mappings.iter().map(|(param, _)| *param).collect(),
     }
 }
 
@@ -236,10 +231,7 @@ pub fn macro_slot_index(profile: &'static (dyn Profile + Sync), control_id: &str
 }
 
 /// Look a control up on a profile by id.
-pub fn profile_control(
-    profile: &'static (dyn Profile + Sync),
-    control_id: &str,
-) -> Option<&'static ProfileControl> {
+pub fn profile_control(profile: &'static (dyn Profile + Sync), control_id: &str) -> Option<&'static ProfileControl> {
     profile.controls().iter().find(|c| c.id == control_id)
 }
 

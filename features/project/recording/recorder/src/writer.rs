@@ -64,10 +64,16 @@ pub(crate) struct Track {
 
 /// What the writer is told.
 pub(crate) enum ToWriter {
-    Begin { epoch: u64, files: Vec<Track> },
+    Begin {
+        epoch: u64,
+        files: Vec<Track>,
+    },
     /// Write out everything for `epoch`, close its files, and say what was
     /// written.
-    Finish { epoch: u64, reply: Sender<Result<Written, WriteFailed>> },
+    Finish {
+        epoch: u64,
+        reply: Sender<Result<Written, WriteFailed>>,
+    },
 }
 
 /// A run of frames the timeline played straight through: a pass.
@@ -160,7 +166,9 @@ impl Session {
     }
 
     fn flush(&mut self) -> Option<(PathBuf, hound::Error)> {
-        self.files.iter_mut().find_map(|track| track.wav.flush().err().map(|why| (track.path.clone(), why)))
+        self.files
+            .iter_mut()
+            .find_map(|track| track.wav.flush().err().map(|why| (track.path.clone(), why)))
     }
 
     fn finish(mut self, shared: &Shared) -> Result<Written, WriteFailed> {
@@ -267,7 +275,9 @@ pub(crate) fn run(told: Receiver<ToWriter>, mut samples: rtrb::Consumer<f32>, mu
             ToWriter::Finish { epoch, reply } => {
                 // What the capture wrote before it stopped is on the rings.
                 drain(&mut samples, &mut pieces, &mut sessions, &mut scratch, &shared, &told, &mut later);
-                let result = sessions.remove(&epoch).map_or(Ok(Written::default()), |session| session.finish(&shared));
+                let result = sessions
+                    .remove(&epoch)
+                    .map_or(Ok(Written::default()), |session| session.finish(&shared));
                 shared.failed.store(false, Ordering::Release);
                 let _ = reply.send(result);
             }

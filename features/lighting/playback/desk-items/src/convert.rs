@@ -48,11 +48,22 @@ fn kind_of(clip: &Clip) -> Option<Kind> {
         return None;
     }
     match &clip.content {
-        ClipContent::Preset { kind: lighting_item::PresetKind::Set, name, palettes } if palettes.is_empty() => Some(Kind::Scene(name.clone())),
+        ClipContent::Preset {
+            kind: lighting_item::PresetKind::Set,
+            name,
+            palettes,
+        } if palettes.is_empty() => Some(Kind::Scene(name.clone())),
         // A profile look: a scene entry naming it, which the stage plays
         // as the look (`show_cook::Stage::looks_named`).
         ClipContent::Look { look } => Some(Kind::Scene(look.clone())),
-        ClipContent::Effect { effect, bars, params, tricks: None, trick_preset, timing } if timing.is_default() => Some(Kind::Effect(Fx {
+        ClipContent::Effect {
+            effect,
+            bars,
+            params,
+            tricks: None,
+            trick_preset,
+            timing,
+        } if timing.is_default() => Some(Kind::Effect(Fx {
             effect: effect.clone(),
             bars: *bars,
             params: params.clone(),
@@ -90,8 +101,16 @@ impl Making {
             unique = format!("{name} {n}");
             n += 1;
         }
-        let (family, exclusive) = if scenes { (Family::Look, Exclusive::One) } else { (Family::Fx, Exclusive::Any) };
-        self.columns.push(Column { exclusive, tier: Tier::Look, ..Column::new(id, unique, target.cloned(), family) });
+        let (family, exclusive) = if scenes {
+            (Family::Look, Exclusive::One)
+        } else {
+            (Family::Fx, Exclusive::Any)
+        };
+        self.columns.push(Column {
+            exclusive,
+            tier: Tier::Look,
+            ..Column::new(id, unique, target.cloned(), family)
+        });
         self.by.insert(key, id);
         id
     }
@@ -104,7 +123,12 @@ impl Making {
         };
         let content = match (kind, &palette) {
             (Kind::Scene(scene), _) => Content::Scene { scene: scene.clone() },
-            (Kind::Effect(_), Some(name)) => Content::Palette { palette: PaletteRef { kind: PaletteKind::Fx, name: name.clone() } },
+            (Kind::Effect(_), Some(name)) => Content::Palette {
+                palette: PaletteRef {
+                    kind: PaletteKind::Fx,
+                    name: name.clone(),
+                },
+            },
             (Kind::Effect(_), None) => unreachable!("an effect has its palette"),
         };
         let name = match kind {
@@ -114,7 +138,13 @@ impl Making {
         let column = self.columns.iter_mut().find(|c| c.id == column).expect("made above");
         if !column.entries.iter().any(|e| e.name == name) {
             let id = EntryId(u32::try_from(column.entries.len() + 1).unwrap_or(u32::MAX));
-            column.entries.push(Entry { id, name: name.clone(), content, mode: Mode::Latch, releases_all: false });
+            column.entries.push(Entry {
+                id,
+                name: name.clone(),
+                content,
+                mode: Mode::Latch,
+                releases_all: false,
+            });
         }
         name
     }
@@ -145,7 +175,10 @@ impl Making {
 /// Never: the desk is made of columns and entries named uniquely here.
 #[must_use]
 pub fn convert(items: &[LightingItem], palettes: &palette::Palettes) -> Converted {
-    let mut making = Making { taken: palettes.clone(), ..Making::default() };
+    let mut making = Making {
+        taken: palettes.clone(),
+        ..Making::default()
+    };
     let mut out = Vec::with_capacity(items.len());
     for item in items {
         let mut lit = item.clone();
@@ -186,7 +219,9 @@ pub fn convert(items: &[LightingItem], palettes: &palette::Palettes) -> Converte
             let target = clip.target.as_ref().or(lane.target.as_ref());
             let column = making.column(false, target, &format!("{} FX", lane.name));
             let entry = making.entry(column, &kind);
-            let free = fx_lanes.iter_mut().find(|(c, _, free_at)| *c == column && *free_at <= clip.start + 1e-9);
+            let free = fx_lanes
+                .iter_mut()
+                .find(|(c, _, free_at)| *c == column && *free_at <= clip.start + 1e-9);
             let lane_id = match free {
                 Some((_, id, free_at)) => {
                     *free_at = clip.end();
@@ -195,8 +230,17 @@ pub fn convert(items: &[LightingItem], palettes: &palette::Palettes) -> Converte
                 None => {
                     let id = LaneId(next_lane);
                     next_lane += 1;
-                    let name = making.columns.iter().find(|c| c.id == column).map(|c| c.name.clone()).unwrap_or_default();
-                    lit.lanes.push(Lane { target: target.cloned(), column: Some(column), ..Lane::new(id, name) });
+                    let name = making
+                        .columns
+                        .iter()
+                        .find(|c| c.id == column)
+                        .map(|c| c.name.clone())
+                        .unwrap_or_default();
+                    lit.lanes.push(Lane {
+                        target: target.cloned(),
+                        column: Some(column),
+                        ..Lane::new(id, name)
+                    });
                     fx_lanes.push((column, id, clip.end()));
                     id
                 }
@@ -209,12 +253,19 @@ pub fn convert(items: &[LightingItem], palettes: &palette::Palettes) -> Converte
         }
         // A lane its clips all left is gone.
         let used: std::collections::BTreeSet<LaneId> = lit.clips.values().map(|clip| clip.lane).collect();
-        lit.lanes.retain(|lane| used.contains(&lane.id) || item.clips_on(lane.id).next().is_none());
+        lit.lanes
+            .retain(|lane| used.contains(&lane.id) || item.clips_on(lane.id).next().is_none());
         out.push(lit);
     }
     let mut desk = Desk::default();
     for (index, column) in making.columns.into_iter().enumerate() {
-        desk = desk.apply(&DeskAction::AddColumn { column, index }).expect("columns and entries named uniquely here");
+        desk = desk
+            .apply(&DeskAction::AddColumn { column, index })
+            .expect("columns and entries named uniquely here");
     }
-    Converted { items: out, desk, palettes: making.fx }
+    Converted {
+        items: out,
+        desk,
+        palettes: making.fx,
+    }
 }

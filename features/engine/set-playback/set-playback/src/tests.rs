@@ -8,7 +8,9 @@ const B: SongId = SongId(2);
 
 /// Song A playing from 0 since frame 0.
 fn playing() -> SetState {
-    SetState::default().apply(&SetAction::PlaySong { song: A, from: 0.0 }, 0, RATE).unwrap()
+    SetState::default()
+        .apply(&SetAction::PlaySong { song: A, from: 0.0 }, 0, RATE)
+        .unwrap()
 }
 
 fn queued(at: f64) -> SetState {
@@ -119,14 +121,19 @@ fn a_point_the_song_has_passed_is_refused() {
 
 #[test]
 fn queueing_again_replaces_what_was_queued_until_it_is_scheduled() {
-    let again = queued(60.0).apply(&SetAction::QueueSong { song: SongId(3), at: 50.0 }, 0, RATE).unwrap();
+    let again = queued(60.0)
+        .apply(&SetAction::QueueSong { song: SongId(3), at: 50.0 }, 0, RATE)
+        .unwrap();
     assert_eq!(again.queued.unwrap().song, SongId(3));
     let scheduled = queued(1.0).tick(30_000, RATE);
     assert_eq!(
         scheduled.apply(&SetAction::QueueSong { song: SongId(3), at: 1.0 }, 30_000, RATE),
         Err(SetError::Scheduled { frame: 48_000 })
     );
-    assert_eq!(scheduled.apply(&SetAction::Unqueue, 30_000, RATE), Err(SetError::Scheduled { frame: 48_000 }));
+    assert_eq!(
+        scheduled.apply(&SetAction::Unqueue, 30_000, RATE),
+        Err(SetError::Scheduled { frame: 48_000 })
+    );
 }
 
 #[test]

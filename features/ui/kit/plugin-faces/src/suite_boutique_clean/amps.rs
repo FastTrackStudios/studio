@@ -35,16 +35,7 @@ use crate::suite_funk_rhythm::parts::{self, HEAD_W, Type};
 /// A carry handle: a strap (`strap` paint, `thick` px) arching between two
 /// brass fittings at `x0`/`x1`, its feet on `y`, rising `rise`.
 #[allow(clippy::too_many_arguments)]
-fn handle(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    x0: f64,
-    x1: f64,
-    y: f64,
-    rise: f64,
-    thick: f64,
-    strap: &str,
-) {
+fn handle(b: &mut Builder<'_>, root: NodeId, x0: f64, x1: f64, y: f64, rise: f64, thick: f64, strap: &str) {
     let pts: Vec<(f64, f64)> = (0..=40)
         .map(|i| {
             let u = f64::from(i) / 40.0;
@@ -55,12 +46,7 @@ fn handle(
     b.add(
         root,
         draw::with_effects(
-            ui::strokes(
-                "strap",
-                std::slice::from_ref(&pts),
-                thick,
-                draw::solid(strap),
-            ),
+            ui::strokes("strap", std::slice::from_ref(&pts), thick, draw::solid(strap)),
             vec![draw::drop_shadow("#00000059", 0.0, 3.0, 5.0)],
         ),
     );
@@ -72,21 +58,12 @@ fn handle(
             vec![(ax, ay - thick * 0.3), (bx, by + thick * 0.3)]
         })
         .collect();
-    b.add(
-        root,
-        ui::strokes("braid", &lays, thick * 0.18, draw::solid("#ffffff1c")),
-    );
+    b.add(root, ui::strokes("braid", &lays, thick * 0.18, draw::solid("#ffffff1c")));
     let hi: Vec<(f64, f64)> = pts.iter().map(|(x, y)| (*x, y - thick * 0.22)).collect();
-    b.add(
-        root,
-        ui::strokes("strap light", &[hi], thick * 0.2, draw::solid("#ffffff22")),
-    );
+    b.add(root, ui::strokes("strap light", &[hi], thick * 0.2, draw::solid("#ffffff22")));
     for x in [x0, x1] {
         let loop_ = parts::ring(x, y - 6.0, 9.0);
-        b.add(
-            root,
-            ui::strokes("fitting", &[loop_], 4.0, draw::solid("#c49a52")),
-        );
+        b.add(root, ui::strokes("fitting", &[loop_], 4.0, draw::solid("#c49a52")));
         b.add(
             root,
             draw::rounded(
@@ -105,14 +82,7 @@ fn handle(
 }
 
 /// A round push cap (bright, shift, power), its lamp over it in teal.
-fn push(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    d: f64,
-    at: (f64, f64),
-    lamp: bool,
-) -> NodeId {
+fn push(b: &mut Builder<'_>, parent: NodeId, addr: &str, d: f64, at: (f64, f64), lamp: bool) -> NodeId {
     let mut p = Place::new(addr)
         .size(d)
         .variant("grey")
@@ -124,34 +94,17 @@ fn push(
     parts::part(b, parent, "button.round_cap", p, &["cap"], at)
 }
 
-fn amp_face(
-    file: &'static str,
-    scene: frame::document::proto::Scene,
-    params: Vec<ParamInfo>,
-) -> Face {
+fn amp_face(file: &'static str, scene: frame::document::proto::Scene, params: Vec<ParamInfo>) -> Face {
     look::face(file, scene, params)
 }
 
 /// A covered box `(x, y, w, h)` in `m`, its edges lit: returns the box.
-fn covered(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    r: f64,
-    m: &Material,
-) -> NodeId {
+fn covered(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), r: f64, m: &Material) -> NodeId {
     let mut n = draw::rounded(draw::frame("Covering", x, y, w, h), r);
     n.effects = vec![draw::drop_shadow("#00000066", 0.0, 10.0, 22.0)];
     let n = b.add(parent, n);
     fill(b, n, (0.0, 0.0, w, h), r, m);
-    for e in frame::surface::kit::materials::light::edge(
-        "covering edge",
-        (0.0, 0.0, w, h),
-        r,
-        10.0,
-        1.0,
-        true,
-    ) {
+    for e in frame::surface::kit::materials::light::edge("covering edge", (0.0, 0.0, w, h), r, 10.0, 1.0, true) {
         b.add(n, e);
     }
     n
@@ -167,12 +120,7 @@ fn maze(x: f64, y: f64, w: f64, h: f64, v: usize) -> Vec<Vec<(f64, f64)>> {
     let (l, r, t, bt) = (x + 16.0, x + w - 16.0, y + 15.0, y + h - 15.0);
     let flip = |pts: Vec<(f64, f64)>, fx: bool, fy: bool| -> Vec<(f64, f64)> {
         pts.into_iter()
-            .map(|(px, py)| {
-                (
-                    if fx { l + r - px } else { px },
-                    if fy { t + bt - py } else { py },
-                )
-            })
+            .map(|(px, py)| (if fx { l + r - px } else { px }, if fy { t + bt - py } else { py }))
             .collect()
     };
     // A squared spiral winding in from the bottom-left: up, right, down,
@@ -212,10 +160,7 @@ fn maze(x: f64, y: f64, w: f64, h: f64, v: usize) -> Vec<Vec<(f64, f64)>> {
                 lines.push(vec![(l, yy), (reach, yy)]);
             }
             lines.push(vec![(r, t), (r, t + step)]);
-            lines
-                .into_iter()
-                .map(|p| flip(p, v % 8 == 5, false))
-                .collect()
+            lines.into_iter().map(|p| flip(p, v % 8 == 5, false)).collect()
         }
         2 => vec![flip(spiral(), true, true)],
         _ => {
@@ -250,12 +195,7 @@ pub(super) fn blush() -> Face {
                     0.0,
                     w,
                     h,
-                    draw::polygon(&[
-                        (x - 60.0, top + 560.0),
-                        (x + 60.0, top + 560.0),
-                        (x + 30.0, h),
-                        (x - 30.0, h),
-                    ]),
+                    draw::polygon(&[(x - 60.0, top + 560.0), (x + 60.0, top + 560.0), (x + 30.0, h), (x - 30.0, h)]),
                     draw::linear(180.0, &[(0.0, "#2d2c3a"), (1.0, "#12121a")]),
                 ),
             );
@@ -272,12 +212,7 @@ pub(super) fn blush() -> Face {
             },
         );
         // The recessed front: the control shelf over the grille.
-        let front = look::slab(
-            "Front",
-            (34.0, 36.0, w - 68.0, 510.0),
-            96.0,
-            vec![draw::solid("#e8bac1")],
-        );
+        let front = look::slab("Front", (34.0, 36.0, w - 68.0, 510.0), 96.0, vec![draw::solid("#e8bac1")]);
         let front = b.add(
             shell,
             draw::with_effects(front, vec![draw::inner_shadow("#8a4a5577", 0.0, 6.0, 12.0)]),
@@ -300,12 +235,7 @@ pub(super) fn blush() -> Face {
         );
         // Grille panel: woven cloth with a bold maze of raised keys.
         let (gw, gh) = (w - 180.0, 250.0);
-        let grille = look::slab(
-            "Grille",
-            (56.0, 226.0, gw, gh),
-            22.0,
-            vec![draw::solid("#dcb0b7")],
-        );
+        let grille = look::slab("Grille", (56.0, 226.0, gw, gh), 22.0, vec![draw::solid("#dcb0b7")]);
         let grille = b.add(
             front,
             draw::with_effects(grille, vec![draw::inner_shadow("#7a3a4566", 0.0, 3.0, 6.0)]),
@@ -340,18 +270,9 @@ pub(super) fn blush() -> Face {
                 .map(|l| l.iter().map(|(x, y)| (x + dx, y + dy)).collect())
                 .collect::<Vec<Vec<(f64, f64)>>>()
         };
-        b.add(
-            grille,
-            ui::strokes("key shade", &off(2.6, 3.2), 11.0, draw::solid("#8a4a58a0")),
-        );
-        b.add(
-            grille,
-            ui::strokes("key light", &off(-1.3, -1.3), 10.0, draw::solid("#fff0f2")),
-        );
-        b.add(
-            grille,
-            ui::strokes("keys", &keys, 9.4, draw::solid("#ebbec5")),
-        );
+        b.add(grille, ui::strokes("key shade", &off(2.6, 3.2), 11.0, draw::solid("#8a4a58a0")));
+        b.add(grille, ui::strokes("key light", &off(-1.3, -1.3), 10.0, draw::solid("#fff0f2")));
+        b.add(grille, ui::strokes("keys", &keys, 9.4, draw::solid("#ebbec5")));
         look::brush_mark(b, front, (w - 150.0, 440.0), 34.0, INK);
         // The control shelf. Coordinates in the shelf's space.
         let plate = look::slab(
@@ -411,31 +332,12 @@ pub(super) fn blush() -> Face {
         ];
         for (i, (addr, legend)) in knobs.iter().enumerate() {
             let x = 358.0 + 133.0 * i as f64;
-            look::knob(
-                b,
-                shelf,
-                &knob,
-                addr,
-                70.0,
-                (x, 104.0),
-                41,
-                "#5a4046",
-                false,
-            );
+            look::knob(b, shelf, &knob, addr, 70.0, (x, 104.0), 41, "#5a4046", false);
             parts::centred(b, shelf, legend, (x, 166.0), t);
         }
         parts::centred(b, shelf, "Power", (1003.0, 50.0), t);
         look::brass_toggle(b, shelf, "blush/power", "Power", 22.0, (1003.0, 100.0));
-        parts::status_led(
-            b,
-            shelf,
-            "blush/power",
-            13.0,
-            (1003.0, 148.0),
-            TEAL,
-            "light",
-            None,
-        );
+        parts::status_led(b, shelf, "blush/power", 13.0, (1003.0, 148.0), TEAL, "light", None);
         // Input jack, and the cable over the grille and off the unit.
         let (jx, jy) = (34.0 + 8.0 + 245.0, top + 36.0 + 8.0 + 104.0);
         parts::cable(
@@ -489,27 +391,14 @@ pub(super) fn ranch() -> Face {
                 ),
             );
         }
-        let body = covered(
-            b,
-            root,
-            (0.0, top, w, bh),
-            30.0,
-            &Material::Leather {
-                color: "#8e4524".into(),
-            },
-        );
+        let body = covered(b, root, (0.0, top, w, bh), 30.0, &Material::Leather { color: "#8e4524".into() });
         // The grille: brass circle lattice over black cloth.
         let (gx, gy, gw, gh) = (54.0, 170.0, w - 108.0, bh - 170.0 - 54.0);
         let mut g = look::slab(
             "Grille",
             (gx, gy, gw, gh),
             4.0,
-            vec![draw::radial_at(
-                0.5,
-                0.5,
-                0.8,
-                &[(0.0, "#1a1714"), (1.0, "#090807")],
-            )],
+            vec![draw::radial_at(0.5, 0.5, 0.8, &[(0.0, "#1a1714"), (1.0, "#090807")])],
         );
         g.clips_content = true;
         let grille = b.add(body, g);
@@ -517,11 +406,7 @@ pub(super) fn ranch() -> Face {
         let mut circles = Vec::new();
         for row in 0..((gh / pitch) as i32 + 2) {
             for col in 0..((gw / pitch) as i32 + 2) {
-                circles.push(parts::ring(
-                    f64::from(col) * pitch,
-                    f64::from(row) * pitch,
-                    pitch * 0.5,
-                ));
+                circles.push(parts::ring(f64::from(col) * pitch, f64::from(row) * pitch, pitch * 0.5));
                 circles.push(parts::ring(
                     f64::from(col) * pitch + pitch / 2.0,
                     f64::from(row) * pitch + pitch / 2.0,
@@ -541,18 +426,8 @@ pub(super) fn ranch() -> Face {
                 draw::solid("#00000099"),
             ),
         );
-        b.add(
-            grille,
-            ui::strokes("lattice", &circles, 3.4, draw::solid("#bf954c")),
-        );
-        for n in frame::surface::kit::materials::light::edge(
-            "grille recess",
-            (0.0, 0.0, gw, gh),
-            4.0,
-            6.0,
-            1.0,
-            false,
-        ) {
+        b.add(grille, ui::strokes("lattice", &circles, 3.4, draw::solid("#bf954c")));
+        for n in frame::surface::kit::materials::light::edge("grille recess", (0.0, 0.0, gw, gh), 4.0, 6.0, 1.0, false) {
             b.add(grille, n);
         }
         // The faceplate, its lower edge swooping up in the middle.
@@ -560,10 +435,7 @@ pub(super) fn ranch() -> Face {
         let mut edge = vec![(0.0, 0.0), (fw, 0.0), (fw, 248.0)];
         edge.extend((0..=40).map(|i| {
             let u = f64::from(i) / 40.0;
-            (
-                fw * (1.0 - u),
-                248.0 - 56.0 * (u * std::f64::consts::PI).sin().powf(0.8),
-            )
+            (fw * (1.0 - u), 248.0 - 56.0 * (u * std::f64::consts::PI).sin().powf(0.8))
         }));
         let mut face = draw::path(
             "Faceplate",
@@ -635,16 +507,7 @@ pub(super) fn ranch() -> Face {
         ui::rule(b, plate, 897.0, 98.0, 40.0, 1.0, "#4a423880");
         parts::centred(b, plate, "Power", (955.0, 60.0), t);
         look::brass_toggle(b, plate, "ranch/power", "Power", 22.0, (955.0, 98.0));
-        parts::status_led(
-            b,
-            plate,
-            "ranch/power",
-            14.0,
-            (955.0, 148.0),
-            TEAL,
-            "dark",
-            None,
-        );
+        parts::status_led(b, plate, "ranch/power", 14.0, (955.0, 148.0), TEAL, "dark", None);
         look::emblem(b, plate, (44.0, 190.0), 22.0, INK);
         look::signature(b, plate, (fw - 72.0, 188.0), 22.0, "#4a4238");
         // The plaque on the grille.
@@ -662,12 +525,7 @@ pub(super) fn ranch() -> Face {
                 vec![draw::drop_shadow("#000000a0", 0.0, 4.0, 8.0)],
             ),
         );
-        for (x, y) in [
-            (12.0, 12.0),
-            (pw - 12.0, 12.0),
-            (12.0, ph - 12.0),
-            (pw - 12.0, ph - 12.0),
-        ] {
+        for (x, y) in [(12.0, 12.0), (pw - 12.0, 12.0), (12.0, ph - 12.0), (pw - 12.0, ph - 12.0)] {
             b.add(
                 plq,
                 draw::circle(
@@ -684,33 +542,17 @@ pub(super) fn ranch() -> Face {
             let wave: Vec<(f64, f64)> = (0..=20)
                 .map(|i| {
                     let u = f64::from(i) / 20.0;
-                    (
-                        x0 + dir * 40.0 * u,
-                        ph / 2.0 + 10.0 - 12.0 * (u * 3.2).sin(),
-                    )
+                    (x0 + dir * 40.0 * u, ph / 2.0 + 10.0 - 12.0 * (u * 3.2).sin())
                 })
                 .collect();
             parts::art(b, plq, &[wave], 2.4, "#4d5a52");
         }
         // Leather corners.
-        for (cx, cy) in [
-            (0.0, top),
-            (w - 64.0, top),
-            (0.0, top + bh - 64.0),
-            (w - 64.0, top + bh - 64.0),
-        ] {
+        for (cx, cy) in [(0.0, top), (w - 64.0, top), (0.0, top + bh - 64.0), (w - 64.0, top + bh - 64.0)] {
             let mut c = draw::rounded(draw::frame("Corner", cx, cy, 64.0, 64.0), 22.0);
             c.effects = vec![draw::drop_shadow("#00000080", 0.0, 2.0, 4.0)];
             let c = b.add(root, c);
-            fill(
-                b,
-                c,
-                (0.0, 0.0, 64.0, 64.0),
-                22.0,
-                &Material::Leather {
-                    color: "#6a2f16".into(),
-                },
-            );
+            fill(b, c, (0.0, 0.0, 64.0, 64.0), 22.0, &Material::Leather { color: "#6a2f16".into() });
             for (rx, ry) in [(16.0, 16.0), (48.0, 16.0), (16.0, 48.0), (48.0, 48.0)] {
                 b.add(
                     c,
@@ -808,11 +650,7 @@ fn jag(pts: &[(f64, f64)], n: &mut Noise, amp: f64) -> Vec<(f64, f64)> {
         let (nx, ny) = (-(by - ay) / len.max(1e-6), (bx - ax) / len.max(1e-6));
         for s in 1..=steps {
             let u = s as f64 / steps as f64;
-            let off = if s == steps {
-                0.0
-            } else {
-                (n.next() - 0.5) * 2.0 * amp
-            };
+            let off = if s == steps { 0.0 } else { (n.next() - 0.5) * 2.0 * amp };
             out.push((ax + (bx - ax) * u + nx * off, ay + (by - ay) * u + ny * off));
         }
     }
@@ -831,31 +669,18 @@ fn tapered(spine: &[(f64, f64)], w0: f64, w1: f64) -> String {
     };
     let half = |i: usize| (w0 + (w1 - w0) * i as f64 / (n - 1) as f64) / 2.0;
     let mut pts: Vec<(f64, f64)> = (0..n)
-        .map(|i| {
-            (
-                spine[i].0 + norm(i).0 * half(i),
-                spine[i].1 + norm(i).1 * half(i),
-            )
-        })
+        .map(|i| (spine[i].0 + norm(i).0 * half(i), spine[i].1 + norm(i).1 * half(i)))
         .collect();
-    pts.extend((0..n).rev().map(|i| {
-        (
-            spine[i].0 - norm(i).0 * half(i),
-            spine[i].1 - norm(i).1 * half(i),
-        )
-    }));
+    pts.extend(
+        (0..n)
+            .rev()
+            .map(|i| (spine[i].0 - norm(i).0 * half(i), spine[i].1 - norm(i).1 * half(i))),
+    );
     draw::polygon(&pts)
 }
 
 /// An ellipse filling `(x, y, w, h)`.
-fn oval(
-    name: &str,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    paint: frame::document::proto::Paint,
-) -> frame::document::proto::Node {
+fn oval(name: &str, x: f64, y: f64, w: f64, h: f64, paint: frame::document::proto::Paint) -> frame::document::proto::Node {
     let mut n = draw::circle(name, x + w / 2.0, y + w / 2.0, w / 2.0, paint);
     n.size.height = h;
     n.transform.ty = y;
@@ -880,14 +705,7 @@ fn curve(a: (f64, f64), c: (f64, f64), z: (f64, f64), n: usize) -> Vec<(f64, f64
 /// `sag`, the lashes fanning down from it (longer toward the outer
 /// corner), a blue wash of shadow over the lid, a warm glint at the inner
 /// corner.
-fn eye(
-    b: &mut Builder<'_>,
-    art: NodeId,
-    (w, h): (f64, f64),
-    inner: (f64, f64),
-    outer: (f64, f64),
-    sag: (f64, f64),
-) {
+fn eye(b: &mut Builder<'_>, art: NodeId, (w, h): (f64, f64), inner: (f64, f64), outer: (f64, f64), sag: (f64, f64)) {
     let (mx, my) = ((inner.0 + outer.0) / 2.0, (inner.1 + outer.1) / 2.0);
     let span = (outer.0 - inner.0).abs();
     b.add(
@@ -908,22 +726,11 @@ fn eye(
         (outer.0, outer.1 - span * 0.12),
         24,
     );
-    b.add(
-        art,
-        ui::strokes("crease", &[crease], 1.6, draw::solid("#7a6f8060")),
-    );
+    b.add(art, ui::strokes("crease", &[crease], 1.6, draw::solid("#7a6f8060")));
     let lid = curve(inner, sag, outer, 30);
     b.add(
         art,
-        draw::path(
-            "lid",
-            0.0,
-            0.0,
-            w,
-            h,
-            tapered(&lid, 3.0, 6.5),
-            draw::solid("#1f1c2a"),
-        ),
+        draw::path("lid", 0.0, 0.0, w, h, tapered(&lid, 3.0, 6.5), draw::solid("#1f1c2a")),
     );
     let lashes: Vec<Vec<(f64, f64)>> = lid
         .iter()
@@ -933,17 +740,10 @@ fn eye(
             let u = i as f64 / 30.0;
             let len = 8.0 + 16.0 * u.powf(1.6);
             let lean = (outer.0 - inner.0).signum() * (4.0 + 10.0 * u);
-            vec![
-                (*x, *y),
-                (x + lean * 0.5, y + len * 0.6),
-                (x + lean, y + len),
-            ]
+            vec![(*x, *y), (x + lean * 0.5, y + len * 0.6), (x + lean, y + len)]
         })
         .collect();
-    b.add(
-        art,
-        ui::strokes("lashes", &lashes, 1.5, draw::solid("#1f1c2a")),
-    );
+    b.add(art, ui::strokes("lashes", &lashes, 1.5, draw::solid("#1f1c2a")));
     b.add(
         art,
         oval(
@@ -973,12 +773,7 @@ fn kintsugi_art(b: &mut Builder<'_>, art: NodeId, w: f64, h: f64) {
                 0.47,
                 0.42,
                 0.62,
-                &[
-                    (0.0, "#f4efec"),
-                    (0.45, "#e6e0de"),
-                    (0.75, "#b9b4b8"),
-                    (1.0, "#6a676d"),
-                ],
+                &[(0.0, "#f4efec"), (0.45, "#e6e0de"), (0.75, "#b9b4b8"), (1.0, "#6a676d")],
             ),
         ),
     );
@@ -1001,19 +796,11 @@ fn kintsugi_art(b: &mut Builder<'_>, art: NodeId, w: f64, h: f64) {
             .map(|i| {
                 let v = f64::from(i) / 24.0;
                 let bulge = (v * std::f64::consts::PI).sin() * 0.05;
-                let x = if flip {
-                    x0 - bulge + 0.02 * v
-                } else {
-                    x1 + bulge - 0.03 * v
-                };
+                let x = if flip { x0 - bulge + 0.02 * v } else { x1 + bulge - 0.03 * v };
                 (w * x, h * v)
             })
             .collect();
-        let mut poly = if flip {
-            vec![(w, 0.0)]
-        } else {
-            vec![(0.0, 0.0)]
-        };
+        let mut poly = if flip { vec![(w, 0.0)] } else { vec![(0.0, 0.0)] };
         poly.extend(edge.iter().copied());
         poly.push(if flip { (w, h) } else { (0.0, h) });
         let hair = draw::path(
@@ -1030,15 +817,7 @@ fn kintsugi_art(b: &mut Builder<'_>, art: NodeId, w: f64, h: f64) {
         );
         b.add(
             art,
-            draw::with_effects(
-                hair,
-                vec![draw::drop_shadow(
-                    "#00000080",
-                    if flip { -8.0 } else { 8.0 },
-                    0.0,
-                    18.0,
-                )],
-            ),
+            draw::with_effects(hair, vec![draw::drop_shadow("#00000080", if flip { -8.0 } else { 8.0 }, 0.0, 18.0)]),
         );
         let strands: Vec<Vec<(f64, f64)>> = (0..40)
             .map(|i| {
@@ -1047,18 +826,12 @@ fn kintsugi_art(b: &mut Builder<'_>, art: NodeId, w: f64, h: f64) {
                 curve(
                     (w * u, -10.0),
                     (w * (u + drift), h * 0.5),
-                    (
-                        w * (u + drift * 2.0 + if flip { 0.03 } else { -0.03 }),
-                        h + 10.0,
-                    ),
+                    (w * (u + drift * 2.0 + if flip { 0.03 } else { -0.03 }), h + 10.0),
                     16,
                 )
             })
             .collect();
-        b.add(
-            art,
-            ui::strokes("strands", &strands, 1.1, draw::solid("#ffffff16")),
-        );
+        b.add(art, ui::strokes("strands", &strands, 1.1, draw::solid("#ffffff16")));
     }
     // The brows: tapered strokes, thick at the inner end.
     b.add(
@@ -1069,11 +842,7 @@ fn kintsugi_art(b: &mut Builder<'_>, art: NodeId, w: f64, h: f64) {
             0.0,
             w,
             h,
-            tapered(
-                &curve(at(0.4, 0.34), at(0.31, 0.2), at(0.22, 0.34), 30),
-                19.0,
-                4.0,
-            ),
+            tapered(&curve(at(0.4, 0.34), at(0.31, 0.2), at(0.22, 0.34), 30), 19.0, 4.0),
             draw::linear(90.0, &[(0.0, "#232233"), (1.0, "#3c3b52")]),
         ),
     );
@@ -1085,31 +854,13 @@ fn kintsugi_art(b: &mut Builder<'_>, art: NodeId, w: f64, h: f64) {
             0.0,
             w,
             h,
-            tapered(
-                &curve(at(0.56, 0.17), at(0.67, 0.02), at(0.78, 0.13), 30),
-                19.0,
-                4.0,
-            ),
+            tapered(&curve(at(0.56, 0.17), at(0.67, 0.02), at(0.78, 0.13), 30), 19.0, 4.0),
             draw::linear(90.0, &[(0.0, "#232233"), (1.0, "#3c3b52")]),
         ),
     );
     // The closed eyes, the face turned a little: the right eye higher.
-    eye(
-        b,
-        art,
-        (w, h),
-        at(0.42, 0.6),
-        at(0.25, 0.57),
-        at(0.33, 0.71),
-    );
-    eye(
-        b,
-        art,
-        (w, h),
-        at(0.575, 0.47),
-        at(0.745, 0.41),
-        at(0.665, 0.57),
-    );
+    eye(b, art, (w, h), at(0.42, 0.6), at(0.25, 0.57), at(0.33, 0.71));
+    eye(b, art, (w, h), at(0.575, 0.47), at(0.745, 0.41), at(0.665, 0.57));
     // The gold seams: long breaks across the face, branching.
     let mut n = Noise(0x2545_f491);
     let mains: Vec<Vec<(f64, f64)>> = vec![
@@ -1122,13 +873,7 @@ fn kintsugi_art(b: &mut Builder<'_>, art: NodeId, w: f64, h: f64) {
             at(0.4, 1.0),
         ],
         vec![at(0.34, 0.2), at(0.46, 0.18), at(0.52, 0.0)],
-        vec![
-            at(0.46, 0.18),
-            at(0.5, 0.42),
-            at(0.6, 0.5),
-            at(0.64, 0.8),
-            at(0.6, 1.0),
-        ],
+        vec![at(0.46, 0.18), at(0.5, 0.42), at(0.6, 0.5), at(0.64, 0.8), at(0.6, 1.0)],
         vec![at(0.5, 0.42), at(0.41, 0.5), at(0.36, 0.55)],
         vec![at(0.6, 0.5), at(0.72, 0.3), at(0.86, 0.36), at(1.0, 0.33)],
         vec![at(0.0, 0.3), at(0.1, 0.27), at(0.19, 0.12), at(0.24, 0.0)],
@@ -1158,14 +903,8 @@ fn kintsugi_art(b: &mut Builder<'_>, art: NodeId, w: f64, h: f64) {
             .map(|l| l.iter().map(|(x, y)| (x + 1.2, y + 1.6)).collect())
             .collect::<Vec<Vec<(f64, f64)>>>()
     };
-    b.add(
-        art,
-        ui::strokes("seam shade", &shade(&cracks), 4.2, draw::solid("#00000050")),
-    );
-    b.add(
-        art,
-        ui::strokes("twig shade", &shade(&twigs), 2.0, draw::solid("#00000040")),
-    );
+    b.add(art, ui::strokes("seam shade", &shade(&cracks), 4.2, draw::solid("#00000050")));
+    b.add(art, ui::strokes("twig shade", &shade(&twigs), 2.0, draw::solid("#00000040")));
     let gold = draw::solid("#dcb257");
     let seams = ui::strokes("seams", &cracks, 3.2, gold.clone());
     b.add(art, seams);
@@ -1225,10 +964,7 @@ fn kintsugi_art(b: &mut Builder<'_>, art: NodeId, w: f64, h: f64) {
             }
         }
     }
-    let leaf_gold = draw::linear(
-        140.0,
-        &[(0.0, "#fbe7a8"), (0.5, "#cfa24a"), (1.0, "#f2d88a")],
-    );
+    let leaf_gold = draw::linear(140.0, &[(0.0, "#fbe7a8"), (0.5, "#cfa24a"), (1.0, "#f2d88a")]);
     b.add(
         art,
         draw::with_effects(
@@ -1246,10 +982,7 @@ fn kintsugi_art(b: &mut Builder<'_>, art: NodeId, w: f64, h: f64) {
             0.0,
             w,
             h,
-            draw::linear(
-                160.0,
-                &[(0.0, "#ffffff1c"), (0.3, "#ffffff00"), (1.0, "#00000026")],
-            ),
+            draw::linear(160.0, &[(0.0, "#ffffff1c"), (0.3, "#ffffff00"), (1.0, "#00000026")]),
         ),
     );
 }
@@ -1294,14 +1027,7 @@ pub(super) fn kintsugi() -> Face {
         art.effects = vec![draw::drop_shadow("#ffffff80", 0.0, 1.5, 0.0)];
         let art = b.add(body, art);
         kintsugi_art(b, art, aw, ah);
-        for n in frame::surface::kit::materials::light::edge(
-            "art recess",
-            (0.0, 0.0, aw, ah),
-            10.0,
-            6.0,
-            1.0,
-            false,
-        ) {
+        for n in frame::surface::kit::materials::light::edge("art recess", (0.0, 0.0, aw, ah), 10.0, 6.0, 1.0, false) {
             b.add(art, n);
         }
         // The gold control strip: brushed brass.
@@ -1324,22 +1050,10 @@ pub(super) fn kintsugi() -> Face {
                 dir: Dir::Horizontal,
             },
         );
-        for n in frame::surface::kit::materials::light::edge(
-            "strip edge",
-            (0.0, 0.0, sw, sh),
-            8.0,
-            4.0,
-            1.0,
-            true,
-        ) {
+        for n in frame::surface::kit::materials::light::edge("strip edge", (0.0, 0.0, sw, sh), 8.0, 4.0, 1.0, true) {
             b.add(strip, n);
         }
-        for (x, y) in [
-            (14.0, 14.0),
-            (sw - 14.0, 14.0),
-            (14.0, sh - 14.0),
-            (sw - 14.0, sh - 14.0),
-        ] {
+        for (x, y) in [(14.0, 14.0), (sw - 14.0, 14.0), (14.0, sh - 14.0), (sw - 14.0, sh - 14.0)] {
             parts::screw(b, strip, x, y, 5.0, "#7a5a26");
         }
         let cy = 53.0;
@@ -1393,11 +1107,7 @@ pub(super) fn kintsugi() -> Face {
             root,
             (jx, jy),
             12.0,
-            &[
-                (jx - 60.0, jy + 26.0),
-                (jx - 140.0, jy + 70.0),
-                (jx - 200.0, h - 6.0),
-            ],
+            &[(jx - 60.0, jy + 26.0), (jx - 140.0, jy + 70.0), (jx - 200.0, h - 6.0)],
         );
         handle(b, root, 390.0, 810.0, top + 4.0, 46.0, 14.0, "#2a2224");
     });

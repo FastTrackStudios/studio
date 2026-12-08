@@ -152,9 +152,17 @@ mod tests {
         let wave = Parameter::choice("wave", "Wave", &["Sine", "Square"]);
         let listed = ParameterListing::of(1, &wave, Normalized::new(1.0), "Square".to_string(), true);
         assert_eq!((listed.index, listed.value.as_str(), listed.choices.len()), (1, "Square", 2));
-        assert!(ParameterListing::of(1, &wave, Normalized::new(1.0), "Square".to_string(), false).choices.is_empty());
+        assert!(
+            ParameterListing::of(1, &wave, Normalized::new(1.0), "Square".to_string(), false)
+                .choices
+                .is_empty()
+        );
         let gain = Parameter::new(0, "Gain", Unit::Decibels, -60.0, 12.0, 0.0);
-        assert!(ParameterListing::of(0, &gain, Normalized::new(0.5), "-24.0 dB".to_string(), true).choices.is_empty());
+        assert!(
+            ParameterListing::of(0, &gain, Normalized::new(0.5), "-24.0 dB".to_string(), true)
+                .choices
+                .is_empty()
+        );
     }
 
     #[test]
@@ -184,6 +192,12 @@ mod tests {
             parameters: 2,
             instance: None,
         }];
-        assert!(ReloadError::NoInstances { path: "a.clap".to_string() }.to_string().contains("a.clap"));
+        assert!(
+            ReloadError::NoInstances {
+                path: "a.clap".to_string()
+            }
+            .to_string()
+            .contains("a.clap")
+        );
     }
 }

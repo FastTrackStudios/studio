@@ -49,12 +49,7 @@ pub struct EqZone {
 }
 
 const fn z(lo_hz: f32, hi_hz: f32, role: &'static str, dir: ZoneDir) -> EqZone {
-    EqZone {
-        lo_hz,
-        hi_hz,
-        role,
-        dir,
-    }
+    EqZone { lo_hz, hi_hz, role, dir }
 }
 
 /// A named EQ profile: the zones to show plus the track-name keywords that select
@@ -74,15 +69,7 @@ use ZoneDir::{Boost, Cut, Sweep, Sweet};
 
 pub const KICK_ACOUSTIC: InstrumentProfile = InstrumentProfile {
     name: "Kick (Acoustic)",
-    aliases: &[
-        "kick in",
-        "kick out",
-        "kick",
-        "kik",
-        "bass drum",
-        "bassdrum",
-        "bd",
-    ],
+    aliases: &["kick in", "kick out", "kick", "kik", "bass drum", "bassdrum", "bd"],
     zones: &[
         z(40.0, 60.0, "rumble", Sweet),
         z(60.0, 145.0, "body / weight", Boost),
@@ -157,10 +144,7 @@ pub const CYMBALS: InstrumentProfile = InstrumentProfile {
         "crash",
         "oh",
     ],
-    zones: &[
-        z(200.0, 400.0, "clank / gong", Cut),
-        z(6000.0, 15000.0, "brightness / air", Boost),
-    ],
+    zones: &[z(200.0, 400.0, "clank / gong", Cut), z(6000.0, 15000.0, "brightness / air", Boost)],
     highpass_hz: Some(150.0),
 };
 
@@ -179,15 +163,7 @@ pub const BASS: InstrumentProfile = InstrumentProfile {
 
 pub const GUITAR_ELECTRIC: InstrumentProfile = InstrumentProfile {
     name: "Electric Guitar",
-    aliases: &[
-        "electric guitar",
-        "elec gtr",
-        "egtr",
-        "e gtr",
-        "el gtr",
-        "guitar",
-        "gtr",
-    ],
+    aliases: &["electric guitar", "elec gtr", "egtr", "e gtr", "el gtr", "guitar", "gtr"],
     zones: &[
         z(150.0, 300.0, "body / thickness", Sweet),
         z(300.0, 1000.0, "character / power", Sweet),
@@ -199,14 +175,7 @@ pub const GUITAR_ELECTRIC: InstrumentProfile = InstrumentProfile {
 
 pub const GUITAR_ACOUSTIC: InstrumentProfile = InstrumentProfile {
     name: "Acoustic Guitar",
-    aliases: &[
-        "acoustic guitar",
-        "acoustic gtr",
-        "ac gtr",
-        "acgtr",
-        "acoustic",
-        "acou gtr",
-    ],
+    aliases: &["acoustic guitar", "acoustic gtr", "ac gtr", "acgtr", "acoustic", "acou gtr"],
     zones: &[
         z(80.0, 400.0, "body / wood", Sweet),
         z(200.0, 400.0, "wood (excess)", Cut),
@@ -254,16 +223,7 @@ pub const STRINGS: InstrumentProfile = InstrumentProfile {
 
 pub const BRASS: InstrumentProfile = InstrumentProfile {
     name: "Brass",
-    aliases: &[
-        "brass",
-        "trumpet",
-        "trombone",
-        "sax",
-        "saxophone",
-        "horn",
-        "horns",
-        "tuba",
-    ],
+    aliases: &["brass", "trumpet", "trombone", "sax", "saxophone", "horn", "horns", "tuba"],
     zones: &[
         z(200.0, 500.0, "fullness / mud", Cut),
         z(1000.0, 2000.0, "squawk / harsh", Cut),
@@ -276,10 +236,7 @@ pub const BRASS: InstrumentProfile = InstrumentProfile {
 pub const SYNTH_PAD: InstrumentProfile = InstrumentProfile {
     name: "Pad",
     aliases: &["pad", "pads", "atmos", "ambient"],
-    zones: &[
-        z(250.0, 450.0, "mud", Cut),
-        z(400.0, 600.0, "thickness", Sweet),
-    ],
+    zones: &[z(250.0, 450.0, "mud", Cut), z(400.0, 600.0, "thickness", Sweet)],
     highpass_hz: Some(120.0),
 };
 
@@ -300,16 +257,7 @@ pub const SYNTH_LEAD: InstrumentProfile = InstrumentProfile {
 
 pub const VOCAL_LEAD: InstrumentProfile = InstrumentProfile {
     name: "Lead Vocal",
-    aliases: &[
-        "lead vocal",
-        "lead vox",
-        "lead voc",
-        "main vocal",
-        "vocal",
-        "vox",
-        "vocals",
-        "voc",
-    ],
+    aliases: &["lead vocal", "lead vox", "lead voc", "main vocal", "vocal", "vox", "vocals", "voc"],
     zones: &[
         z(200.0, 500.0, "mud", Cut),
         z(800.0, 1500.0, "honk / nasal", Cut),
@@ -322,15 +270,7 @@ pub const VOCAL_LEAD: InstrumentProfile = InstrumentProfile {
 
 pub const VOCAL_BACKING: InstrumentProfile = InstrumentProfile {
     name: "Backing Vocal",
-    aliases: &[
-        "backing vocal",
-        "background vocal",
-        "backing vox",
-        "bgv",
-        "bv",
-        "harmony",
-        "harm",
-    ],
+    aliases: &["backing vocal", "background vocal", "backing vox", "bgv", "bv", "harmony", "harm"],
     zones: &[
         z(200.0, 500.0, "mud", Cut),
         z(800.0, 1500.0, "honk", Cut),
@@ -342,9 +282,7 @@ pub const VOCAL_BACKING: InstrumentProfile = InstrumentProfile {
 
 pub const FX_IMPACT: InstrumentProfile = InstrumentProfile {
     name: "FX / Impact",
-    aliases: &[
-        "impact", "boom", "fx", "riser", "sweep", "whoosh", "laser", "noise",
-    ],
+    aliases: &["impact", "boom", "fx", "riser", "sweep", "whoosh", "laser", "noise"],
     zones: &[
         z(100.0, 400.0, "mud", Cut),
         z(2000.0, 4000.0, "impact / bite", Boost),
@@ -456,9 +394,7 @@ pub struct StaticTrackProvider {
 
 impl StaticTrackProvider {
     pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: Some(name.into()),
-        }
+        Self { name: Some(name.into()) }
     }
 
     /// No track (overlay "Auto" resolves to off).
@@ -473,9 +409,7 @@ impl StaticTrackProvider {
     #[must_use]
     pub fn from_env() -> Self {
         Self {
-            name: std::env::var("FTS_EQ_TRACK_NAME")
-                .ok()
-                .filter(|s| !s.is_empty()),
+            name: std::env::var("FTS_EQ_TRACK_NAME").ok().filter(|s| !s.is_empty()),
         }
     }
 }

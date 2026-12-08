@@ -51,7 +51,10 @@ fn a_trigger_is_a_whole_token() {
 #[test]
 fn a_kit_outscores_a_folder_of_stems() {
     let p = drums();
-    let kit = score_group(&p, &[("Kick", true), ("K In", false), ("Snare", true), ("S Top", false), ("T1", false)]);
+    let kit = score_group(
+        &p,
+        &[("Kick", true), ("K In", false), ("Snare", true), ("S Top", false), ("T1", false)],
+    );
     let stems = score_group(&p, &[("Kick", false), ("Snare", false), ("Drums", false), ("Room", false)]);
     assert!(kit > stems);
 }

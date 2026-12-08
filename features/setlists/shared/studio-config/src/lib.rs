@@ -202,17 +202,23 @@ const fn this_os() -> plugin_host::Os {
 /// platform's CLAP folders (`~` the home folder, `%NAME%` a variable; one
 /// naming what isn't set is left out). Each once.
 fn plugin_folders(env: &dyn Fn(&str) -> Option<String>, platform: &Platform, configured: Vec<PathBuf>) -> Vec<PathBuf> {
-    let listed = |name: &str| env(name).map(|list| std::env::split_paths(&list).collect::<Vec<_>>()).unwrap_or_default();
-    let standard = plugin_host::search_folders(plugin_host::Format::Clap, this_os()).iter().filter_map(|folder| {
-        if let Some(rest) = folder.strip_prefix("~/") {
-            return platform.home_dir.as_ref().map(|home| home.join(rest));
-        }
-        if let Some(rest) = folder.strip_prefix('%') {
-            let (name, rest) = rest.split_once('%')?;
-            return env(name).map(|value| PathBuf::from(value).join(rest.trim_start_matches('\\')));
-        }
-        Some(PathBuf::from(folder))
-    });
+    let listed = |name: &str| {
+        env(name)
+            .map(|list| std::env::split_paths(&list).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    let standard = plugin_host::search_folders(plugin_host::Format::Clap, this_os())
+        .iter()
+        .filter_map(|folder| {
+            if let Some(rest) = folder.strip_prefix("~/") {
+                return platform.home_dir.as_ref().map(|home| home.join(rest));
+            }
+            if let Some(rest) = folder.strip_prefix('%') {
+                let (name, rest) = rest.split_once('%')?;
+                return env(name).map(|value| PathBuf::from(value).join(rest.trim_start_matches('\\')));
+            }
+            Some(PathBuf::from(folder))
+        });
     let mut folders: Vec<PathBuf> = Vec::new();
     for folder in configured
         .into_iter()
@@ -276,7 +282,12 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
         let value = scalar(&entry.value)?;
         match name.as_str() {
             "version" if value == "1" => version = true,
-            "version" => return Err(refused(entry.value.span, format!("it's version {value}; this build reads version 1"))),
+            "version" => {
+                return Err(refused(
+                    entry.value.span,
+                    format!("it's version {value}; this build reads version 1"),
+                ));
+            }
             "songs" => config.songs = expand(&value, &base, platform),
             "setlists" => config.setlists = expand(&value, &base, platform),
             "presets" => config.presets = expand(&value, &base, platform),
@@ -285,11 +296,15 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
             "factory_presets" => config.factory_presets = Some(expand(&value, &base, platform)),
             "device_settings" => config.device_settings = Some(expand(&value, &base, platform)),
             "person" => config.person = Some(value).filter(|name| !name.trim().is_empty()),
-            "plugin_folders" => plugin_folders.extend(std::env::split_paths(&value).map(|folder| expand(&folder.to_string_lossy(), &base, platform))),
+            "plugin_folders" => {
+                plugin_folders.extend(std::env::split_paths(&value).map(|folder| expand(&folder.to_string_lossy(), &base, platform)))
+            }
             other => {
                 return Err(refused(
                     entry.key.span,
-                    format!("there's no setting called `{other}` (songs, setlists, presets, rooms, themes, factory_presets, device_settings, person, plugin_folders)"),
+                    format!(
+                        "there's no setting called `{other}` (songs, setlists, presets, rooms, themes, factory_presets, device_settings, person, plugin_folders)"
+                    ),
                 ));
             }
         }

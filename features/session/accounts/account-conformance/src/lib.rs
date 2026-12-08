@@ -46,14 +46,22 @@ pub fn it_signs_in_and_out<A: Accounts>(new: impl Fn() -> A) {
     assert_eq!(state.current.as_ref(), Some(&state.organisations[0].id));
     assert_eq!(
         accounts.execute(AccountAction::SignIn),
-        Err(AccountError::AlreadySignedIn { name: state.me.name.clone() })
+        Err(AccountError::AlreadySignedIn {
+            name: state.me.name.clone()
+        })
     );
     let last = state.organisations.last().expect("one").id.clone();
-    accounts.execute(AccountAction::SwitchOrganisation { org: last.clone() }).expect("mine");
+    accounts
+        .execute(AccountAction::SwitchOrganisation { org: last.clone() })
+        .expect("mine");
     assert_eq!(accounts.state().current, Some(last));
     assert_eq!(
-        accounts.execute(AccountAction::SwitchOrganisation { org: OrgId("not-mine".into()) }),
-        Err(AccountError::NotAMember { org: OrgId("not-mine".into()) })
+        accounts.execute(AccountAction::SwitchOrganisation {
+            org: OrgId("not-mine".into())
+        }),
+        Err(AccountError::NotAMember {
+            org: OrgId("not-mine".into())
+        })
     );
     accounts.execute(AccountAction::Refresh).expect("it asks again");
     assert!(accounts.state().signed_in);

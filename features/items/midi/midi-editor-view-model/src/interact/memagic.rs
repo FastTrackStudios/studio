@@ -65,12 +65,5 @@ pub fn vertical_range(
     view: (f64, f64),
     cfg: &Config,
 ) -> Option<(f64, f64)> {
-    ctx::vertical_range(
-        &spans(doc),
-        (content.t_start, content.t_end),
-        mode,
-        anchor,
-        view,
-        cfg,
-    )
+    ctx::vertical_range(&spans(doc), (content.t_start, content.t_end), mode, anchor, view, cfg)
 }

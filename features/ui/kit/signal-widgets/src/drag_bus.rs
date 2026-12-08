@@ -39,9 +39,7 @@ impl DragBus {
     /// the root component, and wire [`root_move`](Self::root_move) /
     /// [`root_up`](Self::root_up) onto the root element.
     pub fn provide() -> Self {
-        use_context_provider(|| Self {
-            active: Signal::new(None),
-        })
+        use_context_provider(|| Self { active: Signal::new(None) })
     }
 
     /// The bus above, if the host provides one.

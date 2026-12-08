@@ -96,16 +96,22 @@ impl NoteFilter {
                 let (point, k) = on.grid.nearest(note.start);
                 on.cycle > 0 && point == note.start && on.steps.contains(&(k.rem_euclid(i64::from(on.cycle)) as u32))
             })
-            && self.in_scale.as_ref().is_none_or(|scale| scale.scale.contains(i32::from(note.pitch)) == scale.inside)
+            && self
+                .in_scale
+                .as_ref()
+                .is_none_or(|scale| scale.scale.contains(i32::from(note.pitch)) == scale.inside)
             && self.muted.is_none_or(|muted| note.muted == muted)
-            && self.has_notation.is_none_or(|has| content.notation.get(&id).is_some_and(|list| !list.is_empty()) == has)
+            && self
+                .has_notation
+                .is_none_or(|has| content.notation.get(&id).is_some_and(|list| !list.is_empty()) == has)
             && self.spelled.is_none_or(|spelled| note.spelling.is_some() == spelled)
     }
 
     /// Whether every term it has is one a rule can read: a beat cycle of
     /// at least 1 on a valid grid, a scale that is one.
     pub(crate) fn is_valid(&self) -> bool {
-        self.beat_positions.as_ref().is_none_or(|on| on.cycle >= 1 && on.grid.is_valid()) && self.in_scale.as_ref().is_none_or(|scale| scale.scale.check().is_ok())
+        self.beat_positions.as_ref().is_none_or(|on| on.cycle >= 1 && on.grid.is_valid())
+            && self.in_scale.as_ref().is_none_or(|scale| scale.scale.check().is_ok())
     }
 }
 
@@ -160,7 +166,11 @@ impl MidiItem {
     /// Every note `filter` holds for, in id order.
     #[must_use]
     pub fn matching(&self, filter: &NoteFilter) -> Vec<NoteId> {
-        self.notes.iter().filter(|(id, note)| filter.holds(self, **id, note)).map(|(id, _)| *id).collect()
+        self.notes
+            .iter()
+            .filter(|(id, note)| filter.holds(self, **id, note))
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// Every channel message `filter` holds for, in id order.

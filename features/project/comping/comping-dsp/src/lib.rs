@@ -54,7 +54,10 @@ pub const SEAM_LEAD: f64 = 0.010;
 /// instant, both attacks would play: a flam.
 pub fn clear_seam(seam: f64, attacks: &[f64]) -> f64 {
     let first = attacks.partition_point(|at| *at < seam - SEAM_REACH);
-    attacks.get(first).filter(|at| **at <= seam + SEAM_REACH).map_or(seam, |earliest| earliest - SEAM_LEAD)
+    attacks
+        .get(first)
+        .filter(|at| **at <= seam + SEAM_REACH)
+        .map_or(seam, |earliest| earliest - SEAM_LEAD)
 }
 
 /// `phrases` (in order) with each seam where two meet moved clear of
@@ -155,7 +158,11 @@ pub fn allowed(at: f64, all: &[f64], held: &[(f64, f64)]) -> (f64, f64) {
 /// `fills` and the kept stretches of `holds`, as the stretches seams keep
 /// out of.
 pub fn held(fills: &[(f64, f64)], holds: &CompHolds) -> Vec<(f64, f64)> {
-    fills.iter().copied().chain(holds.kept().iter().map(|kept| (kept.start, kept.end))).collect()
+    fills
+        .iter()
+        .copied()
+        .chain(holds.kept().iter().map(|kept| (kept.start, kept.end)))
+        .collect()
 }
 
 /// A seam moved less than this stays where it is, seconds.

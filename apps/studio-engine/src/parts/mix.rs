@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -164,7 +164,14 @@ pub(crate) struct Live {
     pub(crate) taps: BTreeMap<TrackId, (midi_ports::live::TapId, midi_ports::live::Route, Arc<std::sync::atomic::AtomicU8>)>,
     /// Tracks' MIDI outputs: each one's ring, where it sends, and where to
     /// tell it another.
-    pub(crate) outs: BTreeMap<TrackId, (midi_ports::live::OutId, midi_ports::track_out::Sending, rtrb::Producer<midi_ports::track_out::Sending>)>,
+    pub(crate) outs: BTreeMap<
+        TrackId,
+        (
+            midi_ports::live::OutId,
+            midi_ports::track_out::Sending,
+            rtrb::Producer<midi_ports::track_out::Sending>,
+        ),
+    >,
     /// A recording is under way: an armed track on auto hears its input
     /// (the recording contract's `hears_input`), stopped or playing.
     pub(crate) recording: bool,
@@ -184,7 +191,13 @@ impl Live {
                 .as_ref()
                 .and_then(|ports| {
                     let listed = ports.listed();
-                    let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Input).nth(usize::from(n))?.id.clone();
+                    let port = listed
+                        .ports
+                        .iter()
+                        .filter(|port| port.direction == midi_device::Direction::Input)
+                        .nth(usize::from(n))?
+                        .id
+                        .clone();
                     ports.input_slot(&port)
                 })
                 .unwrap_or(usize::MAX)
@@ -230,7 +243,13 @@ impl Live {
         };
         let slot = self.ports.as_ref().and_then(|ports| {
             let listed = ports.listed();
-            let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Output).nth(usize::from(device))?.id.clone();
+            let port = listed
+                .ports
+                .iter()
+                .filter(|port| port.direction == midi_device::Direction::Output)
+                .nth(usize::from(device))?
+                .id
+                .clone();
             ports.output_slot(&port).and_then(|slot| u16::try_from(slot).ok())
         });
         Sending { slot, channel }
@@ -256,7 +275,9 @@ impl Live {
         let outs: Vec<TrackId> = self.outs.keys().copied().collect();
         for track in outs {
             let sending = self.sending(&project.mixer.strip(track));
-            let Some((_, held, tell)) = self.outs.get_mut(&track) else { continue };
+            let Some((_, held, tell)) = self.outs.get_mut(&track) else {
+                continue;
+            };
             if *held != sending && tell.push(sending).is_ok() {
                 *held = sending;
             }
@@ -265,7 +286,9 @@ impl Live {
         for track in tracks {
             let strip = project.mixer.strip(track);
             let route = self.route(&strip);
-            let Some((tap, held, hearing)) = self.taps.get_mut(&track) else { continue };
+            let Some((tap, held, hearing)) = self.taps.get_mut(&track) else {
+                continue;
+            };
             midi_ports::live::set_heard(hearing, Live::heard(&strip, self.recording));
             if *held != route && self.control.route(*tap, route) {
                 *held = route;
@@ -289,7 +312,10 @@ fn followed(
     kinds: &ItemKinds,
     checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>,
 ) -> Vec<item::Item> {
-    let muted = plays.iter().find(|plays| plays.kind == kind).is_some_and(|plays| project_graph::muted_with_its_fader(project, track, plays));
+    let muted = plays
+        .iter()
+        .find(|plays| plays.kind == kind)
+        .is_some_and(|plays| project_graph::muted_with_its_fader(project, track, plays));
     if muted {
         return Vec::new();
     }
@@ -306,7 +332,11 @@ fn followed(
 /// Whether `item` plays, from `checked` when its data's map was checked
 /// before (as this kind), else checked now and kept. Kept for a few
 /// hundred thousand maps at most, then begun again.
-fn item_plays(checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>, kinds: &ItemKinds, item: &item::Item) -> bool {
+fn item_plays(
+    checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>,
+    kinds: &ItemKinds,
+    item: &item::Item,
+) -> bool {
     let key = item.data.address();
     if let Some((kind, data, plays)) = checked.get(&key)
         && *kind == item.kind
@@ -516,7 +546,9 @@ impl Mix {
             send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
         }
         for (id, node) in &mut self.effects {
-            let Some(run) = project_graph::effects::find(&project.effects, *id) else { continue };
+            let Some(run) = project_graph::effects::find(&project.effects, *id) else {
+                continue;
+            };
             if let Some(controller) = &node.controller {
                 controller.follow(run.on, run.wet);
                 // Its automation, sent when it changed (a busy queue: the next follow).
@@ -527,7 +559,11 @@ impl Mix {
                 controller.collect();
                 // A hosted plug-in is told its ramps in steps, not on every frame.
                 let made = effect_slot::Lanes::new(lanes.clone());
-                let made = if node.instance.is_some() { made.stepped(effect_slot::HOSTED_STEP) } else { made };
+                let made = if node.instance.is_some() {
+                    made.stepped(effect_slot::HOSTED_STEP)
+                } else {
+                    made
+                };
                 if lanes != node.lanes && controller.play(made).is_ok() {
                     node.lanes = lanes;
                 }
@@ -587,7 +623,10 @@ impl Mix {
             // venue edited is a stage made again too.
             let rig = show_import::pairing::rig(project);
             let same = self.lit_at == self.effects_changed
-                && self.lit_from.as_ref().is_some_and(|(patch, fixtures, show)| *patch == *rig.patch && *fixtures == *rig.fixtures && *show == *rig.show);
+                && self
+                    .lit_from
+                    .as_ref()
+                    .is_some_and(|(patch, fixtures, show)| *patch == *rig.patch && *fixtures == *rig.fixtures && *show == *rig.show);
             if !same {
                 let mut stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
                 if let Some(library) = &self.effect_library {
@@ -595,7 +634,11 @@ impl Mix {
                 }
                 self.lit_at = self.effects_changed;
                 self.lighting.set(stage, &rig.show.lists);
-                self.lit_from = Some((rig.patch.clone().into_owned(), rig.fixtures.clone().into_owned(), rig.show.clone().into_owned()));
+                self.lit_from = Some((
+                    rig.patch.clone().into_owned(),
+                    rig.fixtures.clone().into_owned(),
+                    rig.show.clone().into_owned(),
+                ));
             }
             self.lighting.set_safety(&rig.safety);
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
@@ -628,9 +671,20 @@ impl Mix {
         if self.open_song.as_ref() == Some(&song) || self.ready.contains_key(&song) {
             return;
         }
-        let plays: Vec<Plays> = self.kinds.players().map(|part| Plays { kind: part.kind(), outputs: part.outputs() }).collect();
+        let plays: Vec<Plays> = self
+            .kinds
+            .players()
+            .map(|part| Plays {
+                kind: part.kind(),
+                outputs: part.outputs(),
+            })
+            .collect();
         let envelopes = automate::item_envelopes(project);
-        let tune = Song { tempo: &project.tempo, timebases: &project.timebases, envelopes: &envelopes };
+        let tune = Song {
+            tempo: &project.tempo,
+            timebases: &project.timebases,
+            envelopes: &envelopes,
+        };
         let mut wanted: Vec<(TrackId, &'static str)> = Vec::new();
         for track in project.tracks.all() {
             for part in &plays {
@@ -642,7 +696,9 @@ impl Mix {
         let mut checked = std::mem::take(&mut self.checked);
         let mut set = Players::new();
         for (track, kind) in wanted {
-            let Some(part) = self.kinds.players().find(|part| part.kind() == kind) else { continue };
+            let Some(part) = self.kinds.players().find(|part| part.kind() == kind) else {
+                continue;
+            };
             let (processor, player) = part.player();
             let Ok(node) = self.graph.add_boxed(processor) else { continue };
             // Parked from its first commit: made ready, never run until heard.
@@ -652,7 +708,9 @@ impl Mix {
             // from the song open's, which isn't this one yet.
             for item in sounding.iter_mut().filter(|item| item.kind == audio_item::KIND) {
                 let relative = match item.data.get(audio_item::SOURCE) {
-                    Some(item::KindValue::Text(source)) if std::path::Path::new(source).is_relative() => Some(song.join(source).to_string_lossy().into_owned()),
+                    Some(item::KindValue::Text(source)) if std::path::Path::new(source).is_relative() => {
+                        Some(song.join(source).to_string_lossy().into_owned())
+                    }
                     _ => None,
                 };
                 if let Some(full) = relative {
@@ -690,12 +748,26 @@ impl Mix {
         let mut gone: Vec<Role> = Vec::new();
         let mut cut: Vec<graph::Connection<Role>> = Vec::new();
         let mut kept = Players::new();
-        let outgoing: Vec<(TrackId, &'static str)> = self.players.keys().copied().filter(|(_, kind)| *kind != lighting_item::KIND).collect();
+        let outgoing: Vec<(TrackId, &'static str)> = self
+            .players
+            .keys()
+            .copied()
+            .filter(|(_, kind)| *kind != lighting_item::KIND)
+            .collect();
         for key in outgoing {
             let role = Role::Player { track: key.0, kind: key.1 };
-            let (Some(node), Some(player)) = (self.nodes.remove(&role), self.players.remove(&key)) else { continue };
+            let (Some(node), Some(player)) = (self.nodes.remove(&role), self.players.remove(&key)) else {
+                continue;
+            };
             for connection in self.applied.connections().iter().filter(|c| c.from == role || c.to == role) {
-                let (from, to) = (if connection.from == role { node } else { self.nodes[&connection.from] }, if connection.to == role { node } else { self.nodes[&connection.to] });
+                let (from, to) = (
+                    if connection.from == role {
+                        node
+                    } else {
+                        self.nodes[&connection.from]
+                    },
+                    if connection.to == role { node } else { self.nodes[&connection.to] },
+                );
                 // Refused only for a connection the graph doesn't have: nothing to cut.
                 let _ = self.graph.disconnect(from, connection.output, to, connection.input);
                 cut.push(*connection);
@@ -704,7 +776,12 @@ impl Mix {
             gone.push(role);
             kept.insert(key, (node, player));
         }
-        self.applied = self.applied.with(&Changes { remove: gone, add: Vec::new(), disconnect: cut, connect: Vec::new() });
+        self.applied = self.applied.with(&Changes {
+            remove: gone,
+            add: Vec::new(),
+            disconnect: cut,
+            connect: Vec::new(),
+        });
         if let Some(leaving) = leaving {
             self.ready.insert(leaving, kept);
         } else {
@@ -757,7 +834,11 @@ impl Mix {
         let on = guard.on.load(std::sync::atomic::Ordering::Relaxed);
         let live = crate::guard::live_tracks(project, &std::collections::BTreeSet::new());
         let ahead: std::collections::BTreeSet<Role> = if on {
-            self.nodes.keys().filter(|role| crate::guard::asked_ahead(role, project, &live)).copied().collect()
+            self.nodes
+                .keys()
+                .filter(|role| crate::guard::asked_ahead(role, project, &live))
+                .copied()
+                .collect()
         } else {
             std::collections::BTreeSet::new()
         };
@@ -794,8 +875,12 @@ impl Mix {
     /// Make `changes`: break, remove, add, connect.
     pub(crate) fn change(&mut self, changes: &Changes<Role>, project: &ProjectState) -> Result<(), GraphError> {
         for connection in &changes.disconnect {
-            self.graph
-                .disconnect(self.nodes[&connection.from], connection.output, self.nodes[&connection.to], connection.input)?;
+            self.graph.disconnect(
+                self.nodes[&connection.from],
+                connection.output,
+                self.nodes[&connection.to],
+                connection.input,
+            )?;
         }
         for role in &changes.remove {
             // A lighting player kept parked, not removed (its tick thread).
@@ -835,7 +920,10 @@ impl Mix {
                     // commit's block, which Buffer Guard may take a while
                     // to reach (it plays what it rendered ahead first).
                     if let Some(controller) = self.inputs.remove(&track) {
-                        controller.follow(device_input::Hearing { channel: 0, heard: device_input::Heard::Never });
+                        controller.follow(device_input::Hearing {
+                            channel: 0,
+                            heard: device_input::Heard::Never,
+                        });
                     }
                 }
                 // Its entry went when it closed: nothing holds its ring but the reader's.
@@ -878,8 +966,12 @@ impl Mix {
             self.nodes.insert(*role, node);
         }
         for connection in &changes.connect {
-            self.graph
-                .connect(self.nodes[&connection.from], connection.output, self.nodes[&connection.to], connection.input)?;
+            self.graph.connect(
+                self.nodes[&connection.from],
+                connection.output,
+                self.nodes[&connection.to],
+                connection.input,
+            )?;
         }
         Ok(())
     }
@@ -978,7 +1070,8 @@ impl Mix {
                 unreachable!("the engine's own processors are made once, by `wire`")
             }
             Role::Effect(id) => {
-                let run = project_graph::effects::find(&project.effects, id).expect("an effect is described only for a node the project's chains have");
+                let run = project_graph::effects::find(&project.effects, id)
+                    .expect("an effect is described only for a node the project's chains have");
                 let block = run.block.into_owned();
                 let hosting = self.hosting.as_deref();
                 let making = effects::Making {
@@ -1003,10 +1096,14 @@ impl Mix {
                         // Hosted: the plug-in's own ids, as its host lists them;
                         // built in: its contract's.
                         let ids: Vec<parameters::ParameterId> = match (made.instance, hosting) {
-                            (Some(instance), Some(hosting)) => {
-                                hosting.host.parameters(instance).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default()
-                            }
-                            _ => effects::parameters_of(&block).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default(),
+                            (Some(instance), Some(hosting)) => hosting
+                                .host
+                                .parameters(instance)
+                                .map(|listed| listed.into_iter().map(|p| p.id).collect())
+                                .unwrap_or_default(),
+                            _ => effects::parameters_of(&block)
+                                .map(|listed| listed.into_iter().map(|p| p.id).collect())
+                                .unwrap_or_default(),
                         };
                         let (controller, processor) =
                             EffectSlot::with_most_latency(made.processor, self.rate, self.channels, run.on, run.wet, made.most_latency);
@@ -1014,39 +1111,48 @@ impl Mix {
                             name: processor::Processor::name(&processor),
                             latency,
                         };
-                        (Box::new(processor) as Box<dyn processor::Processor>, EffectNode {
-                            // Its values follow (a chain of it alone holds its own).
-                            made: match effects::by_its_processor(&block) {
-                                true => signal::Block { params: BTreeMap::new(), ..block },
-                                false => block,
+                        (
+                            Box::new(processor) as Box<dyn processor::Processor>,
+                            EffectNode {
+                                // Its values follow (a chain of it alone holds its own).
+                                made: match effects::by_its_processor(&block) {
+                                    true => signal::Block {
+                                        params: BTreeMap::new(),
+                                        ..block
+                                    },
+                                    false => block,
+                                },
+                                controller: Some(controller),
+                                parameters: made.parameters,
+                                latency,
+                                on: run.on,
+                                collect: made.collect,
+                                lanes: Vec::new(),
+                                ids,
+                                instance: made.instance,
+                                status,
+                                patches,
                             },
-                            controller: Some(controller),
-                            parameters: made.parameters,
-                            latency,
-                            on: run.on,
-                            collect: made.collect,
-                            lanes: Vec::new(),
-                            ids,
-                            instance: made.instance,
-                            status,
-                            patches,
-                        })
+                        )
                     }
                     Err(why) => {
                         tracing::warn!(node = ?id, effect = %block.kind.processor(), %why, "effect unavailable: its sound passes through");
-                        (effects::unavailable(effects::takes(&block, hosting)), EffectNode {
-                            made: block,
-                            controller: None,
-                            parameters: Box::new(|_| None),
-                            latency: 0,
-                            on: run.on,
-                            collect: Box::new(|| {}),
-                            lanes: Vec::new(),
-                            ids: Vec::new(),
-                            instance: None,
-                            status: EffectStatus::Unavailable { why },
-                            patches: None,
-                        })
+                        (
+                            effects::unavailable(effects::takes(&block, hosting)),
+                            EffectNode {
+                                made: block,
+                                controller: None,
+                                parameters: Box::new(|_| None),
+                                latency: 0,
+                                on: run.on,
+                                collect: Box::new(|| {}),
+                                lanes: Vec::new(),
+                                ids: Vec::new(),
+                                instance: None,
+                                status: EffectStatus::Unavailable { why },
+                                patches: None,
+                            },
+                        )
                     }
                 };
                 self.effects.insert(id, node);
@@ -1062,7 +1168,11 @@ impl Mix {
 /// way to the library's, so editing a library file changes every show
 /// that plays it. What the show carries under names the library hasn't
 /// plays as the show has it.
-pub(crate) fn lay_library(stage: &mut show_cook::Stage, library: &light_effect_library::Library, last_good: &effect_library_folder::show::LastGood) {
+pub(crate) fn lay_library(
+    stage: &mut show_cook::Stage,
+    library: &light_effect_library::Library,
+    last_good: &effect_library_folder::show::LastGood,
+) {
     for (name, recipe) in library.recipes() {
         stage.profile.effects.insert(name, recipe);
     }
@@ -1112,14 +1222,26 @@ mod tests {
         stage.profile.effects = copies.recipes();
 
         lay_library(&mut stage, &library, &Default::default());
-        assert_eq!(stage.profile.effects.get("glow"), library.recipes().get("glow"), "the library's version plays");
-        assert_eq!(stage.profile.effects.get("own glow"), copies.recipes().get("own glow"), "the show's own effect stays");
+        assert_eq!(
+            stage.profile.effects.get("glow"),
+            library.recipes().get("glow"),
+            "the library's version plays"
+        );
+        assert_eq!(
+            stage.profile.effects.get("own glow"),
+            copies.recipes().get("own glow"),
+            "the show's own effect stays"
+        );
 
         library.load("glow", &glow("0.9"));
         let mut again = show_cook::Stage::default();
         again.profile.effects = copies.recipes();
         lay_library(&mut again, &library, &Default::default());
-        assert_eq!(again.profile.effects.get("glow"), library.recipes().get("glow"), "the edit plays in every show");
+        assert_eq!(
+            again.profile.effects.get("glow"),
+            library.recipes().get("glow"),
+            "the edit plays in every show"
+        );
         assert_ne!(again.profile.effects.get("glow"), stage.profile.effects.get("glow"));
     }
 }

@@ -12,8 +12,7 @@
 use frame::document::proto::{CornerRadii, NodeId, TextAlign};
 use frame::surface::kit::draw;
 use frame::surface::proto::{
-    Axis, Binding, ButtonMode, Condition, Control, ControlKind, HandleAxis, Orientation, Range,
-    SlotRole, Unit, ValueFormat,
+    Axis, Binding, ButtonMode, Condition, Control, ControlKind, HandleAxis, Orientation, Range, SlotRole, Unit, ValueFormat,
 };
 use frame::surface::widgets::Builder;
 
@@ -31,19 +30,10 @@ const TEXT: &str = "#e6e6e8";
 const DIM: &str = "#8a8a90";
 const VIEW: &str = "voices/view";
 const INTERVALS: [&str; 15] = [
-    "-8TH", "-7TH", "-6TH", "-5TH", "-4TH", "-3RD", "-2ND", "UNISON", "+2ND", "+3RD", "+4TH",
-    "+5TH", "+6TH", "+7TH", "+8TH",
+    "-8TH", "-7TH", "-6TH", "-5TH", "-4TH", "-3RD", "-2ND", "UNISON", "+2ND", "+3RD", "+4TH", "+5TH", "+6TH", "+7TH", "+8TH",
 ];
-const KEYS: [&str; 12] = [
-    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-];
-const SCALES: [&str; 5] = [
-    "Major",
-    "Natural Minor",
-    "Harmonic Minor",
-    "Dorian",
-    "Mixolydian",
-];
+const KEYS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const SCALES: [&str; 5] = ["Major", "Natural Minor", "Harmonic Minor", "Dorian", "Mixolydian"];
 const VOICINGS: [&str; 5] = ["<Select chord>", "Triad", "Sus2", "Sus4", "Seventh"];
 
 /// Shown while the view tab is on `tab` (0 = level/pan, 1 = detune/delay).
@@ -72,10 +62,7 @@ fn screen_text(
 
 fn label(b: &mut Builder<'_>, parent: NodeId, s: &str, x: f64, cy: f64, size: f64, color: &str) {
     let w = s.chars().count() as f64 * size * 0.75 + 4.0;
-    b.add(
-        parent,
-        screen_text("label", s, x, cy, w, size, color, TextAlign::Left, 500.0),
-    );
+    b.add(parent, screen_text("label", s, x, cy, w, size, color, TextAlign::Left, 500.0));
 }
 
 /// A value box: a dark bar whose fill (or a marker, for a stepped
@@ -95,30 +82,13 @@ fn value_bar(
     b.add(
         root,
         draw::rounded(
-            draw::rect(
-                "well",
-                0.0,
-                0.0,
-                w,
-                h,
-                draw::linear(180.0, &[(0.0, "#46464a"), (1.0, "#39393c")]),
-            ),
+            draw::rect("well", 0.0, 0.0, w, h, draw::linear(180.0, &[(0.0, "#46464a"), (1.0, "#39393c")])),
             2.0,
         ),
     );
     let lane = b.add(root, draw::frame("lane", 0.0, 0.0, w, h));
     let slot = if marker {
-        let m = b.add(
-            lane,
-            draw::rect(
-                "marker",
-                0.0,
-                0.0,
-                7.0,
-                h,
-                draw::solid(&ui::alpha(PURPLE, 0.8)),
-            ),
-        );
+        let m = b.add(lane, draw::rect("marker", 0.0, 0.0, 7.0, h, draw::solid(&ui::alpha(PURPLE, 0.8))));
         (SlotRole::Thumb, m)
     } else {
         let f = b.add(
@@ -129,41 +99,18 @@ fn value_bar(
                 0.0,
                 w,
                 h,
-                draw::linear(
-                    90.0,
-                    &[
-                        (0.0, &ui::alpha(PURPLE, 0.75)),
-                        (1.0, &ui::alpha(PURPLE, 0.55)),
-                    ],
-                ),
+                draw::linear(90.0, &[(0.0, &ui::alpha(PURPLE, 0.75)), (1.0, &ui::alpha(PURPLE, 0.55))]),
             ),
         );
         (SlotRole::Fill, f)
     };
     b.add(
         root,
-        draw::rect(
-            "underline",
-            0.0,
-            h - 1.0,
-            w,
-            1.0,
-            draw::solid(&ui::alpha(PURPLE, 0.9)),
-        ),
+        draw::rect("underline", 0.0, h - 1.0, w, 1.0, draw::solid(&ui::alpha(PURPLE, 0.9))),
     );
     let t = b.add(
         root,
-        screen_text(
-            "value",
-            "",
-            0.0,
-            h / 2.0,
-            w,
-            h * 0.62,
-            TEXT,
-            TextAlign::Center,
-            500.0,
-        ),
+        screen_text("value", "", 0.0, h / 2.0, w, h * 0.62, TEXT, TextAlign::Center, 500.0),
     );
     let mut c = Control::new(ControlKind::Fader {
         orientation: Orientation::Horizontal,
@@ -192,52 +139,21 @@ fn value_box(
     b.add(
         root,
         draw::rounded(
-            draw::rect(
-                "well",
-                0.0,
-                0.0,
-                w,
-                h,
-                draw::linear(180.0, &[(0.0, "#2a2a2d"), (1.0, "#222225")]),
-            ),
+            draw::rect("well", 0.0, 0.0, w, h, draw::linear(180.0, &[(0.0, "#2a2a2d"), (1.0, "#222225")])),
             2.0,
         ),
     );
     b.add(
         root,
-        draw::rect(
-            "tint",
-            w * 0.45,
-            0.0,
-            w * 0.18,
-            h,
-            draw::solid(&ui::alpha(color, 0.35)),
-        ),
+        draw::rect("tint", w * 0.45, 0.0, w * 0.18, h, draw::solid(&ui::alpha(color, 0.35))),
     );
     b.add(
         root,
-        draw::rect(
-            "underline",
-            0.0,
-            h - 1.0,
-            w,
-            1.0,
-            draw::solid(&ui::alpha(color, 0.9)),
-        ),
+        draw::rect("underline", 0.0, h - 1.0, w, 1.0, draw::solid(&ui::alpha(color, 0.9))),
     );
     let t = b.add(
         root,
-        screen_text(
-            "value",
-            "",
-            0.0,
-            h / 2.0,
-            w,
-            h * 0.62,
-            TEXT,
-            TextAlign::Center,
-            500.0,
-        ),
+        screen_text("value", "", 0.0, h / 2.0, w, h * 0.62, TEXT, TextAlign::Center, 500.0),
     );
     let mut c = Control::new(ControlKind::Readout).slot(SlotRole::Value, t.0);
     c.binding = Some(ui::bind(addr));
@@ -247,44 +163,18 @@ fn value_box(
 }
 
 /// A dropdown: a dark box printing the chosen option, a chevron.
-fn dropdown(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    addr: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-) {
+fn dropdown(b: &mut Builder<'_>, parent: NodeId, name: &str, addr: &str, (x, y, w, h): (f64, f64, f64, f64)) {
     let root = b.add(parent, draw::frame(name, x, y, w, h));
-    b.add(
-        root,
-        draw::rounded(
-            draw::rect("box", 0.0, 0.0, w, h, draw::solid("#2c2c2f")),
-            2.5,
-        ),
-    );
+    b.add(root, draw::rounded(draw::rect("box", 0.0, 0.0, w, h, draw::solid("#2c2c2f")), 2.5));
     let t = b.add(
         root,
-        screen_text(
-            "value",
-            "",
-            3.5,
-            h / 2.0,
-            w - 12.0,
-            h * 0.55,
-            TEXT,
-            TextAlign::Left,
-            500.0,
-        ),
+        screen_text("value", "", 3.5, h / 2.0, w - 12.0, h * 0.55, TEXT, TextAlign::Left, 500.0),
     );
     ui::line(
         b,
         root,
         "chevron",
-        &[
-            (w - 8.0, h / 2.0 - 1.2),
-            (w - 5.5, h / 2.0 + 1.2),
-            (w - 3.0, h / 2.0 - 1.2),
-        ],
+        &[(w - 8.0, h / 2.0 - 1.2), (w - 5.5, h / 2.0 + 1.2), (w - 3.0, h / 2.0 - 1.2)],
         0.8,
         TEXT,
     );
@@ -294,25 +184,12 @@ fn dropdown(
 }
 
 /// A toggle pill (a voice's on switch, drawn in its header box).
-fn header(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    n: usize,
-    addr: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-) {
+fn header(b: &mut Builder<'_>, parent: NodeId, n: usize, addr: &str, (x, y, w, h): (f64, f64, f64, f64)) {
     let root = b.add(parent, draw::frame(&format!("Voice {n}"), x, y, w, h));
     b.add(
         root,
         draw::rounded(
-            draw::rect(
-                "box",
-                0.0,
-                0.0,
-                w,
-                h,
-                draw::linear(180.0, &[(0.0, "#4a4a4e"), (1.0, "#404044")]),
-            ),
+            draw::rect("box", 0.0, 0.0, w, h, draw::linear(180.0, &[(0.0, "#4a4a4e"), (1.0, "#404044")])),
             1.5,
         ),
     );
@@ -332,58 +209,30 @@ fn header(
     );
     let (px, py, pw, ph) = (w - 15.0, h / 2.0 - 2.5, 10.0, 5.0);
     let on = b.add(root, draw::frame("on", 0.0, 0.0, w, h));
-    b.add(
-        on,
-        draw::rounded(
-            draw::rect("pill", px, py, pw, ph, draw::solid("#f4f4f4")),
-            2.5,
-        ),
-    );
-    b.add(
-        on,
-        draw::circle("dot", px + pw - 2.5, py + 2.5, 1.6, draw::solid("#3a3a3d")),
-    );
+    b.add(on, draw::rounded(draw::rect("pill", px, py, pw, ph, draw::solid("#f4f4f4")), 2.5));
+    b.add(on, draw::circle("dot", px + pw - 2.5, py + 2.5, 1.6, draw::solid("#3a3a3d")));
     let off = b.add(root, draw::frame("off", 0.0, 0.0, w, h));
     b.add(
         off,
         draw::stroked(
-            draw::rounded(
-                draw::rect("pill", px, py, pw, ph, draw::solid("#00000000")),
-                2.5,
-            ),
+            draw::rounded(draw::rect("pill", px, py, pw, ph, draw::solid("#00000000")), 2.5),
             "#f4f4f4",
             0.7,
         ),
     );
-    b.add(
-        off,
-        draw::circle("dot", px + 2.5, py + 2.5, 1.4, draw::solid("#f4f4f4")),
-    );
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::On, on.0)
-    .slot(SlotRole::Off, off.0);
+    b.add(off, draw::circle("dot", px + 2.5, py + 2.5, 1.4, draw::solid("#f4f4f4")));
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
+        .slot(SlotRole::On, on.0)
+        .slot(SlotRole::Off, off.0);
     c.binding = Some(ui::bind(addr));
     b.controls.insert(root, c);
 }
 
 /// A voice's stem in the level/pan view: the level as a stem, its number
 /// on a ring at the top.
-fn stem(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    tag: &str,
-    addr: &str,
-    cx: f64,
-    (top, h): (f64, f64),
-    bright: bool,
-) {
+fn stem(b: &mut Builder<'_>, parent: NodeId, tag: &str, addr: &str, cx: f64, (top, h): (f64, f64), bright: bool) {
     let w = 16.0;
-    let root = b.add(
-        parent,
-        draw::frame(&format!("Stem {tag}"), cx - w / 2.0, top, w, h),
-    );
+    let root = b.add(parent, draw::frame(&format!("Stem {tag}"), cx - w / 2.0, top, w, h));
     let color = if tag == "DI" {
         "#f03cd8"
     } else if bright {
@@ -392,20 +241,11 @@ fn stem(
         "#5a3a86"
     };
     let lane = b.add(root, draw::frame("lane", 0.0, 0.0, w, h));
-    let fill = b.add(
-        lane,
-        draw::rect("stem", w / 2.0 - 1.2, 0.0, 2.4, h, draw::solid(color)),
-    );
+    let fill = b.add(lane, draw::rect("stem", w / 2.0 - 1.2, 0.0, 2.4, h, draw::solid(color)));
     let ring = b.add(lane, draw::frame("ring", 0.0, 0.0, w, w));
     b.add(
         ring,
-        draw::circle(
-            "halo",
-            w / 2.0,
-            w / 2.0,
-            7.5,
-            draw::solid(&ui::alpha(color, 0.45)),
-        ),
+        draw::circle("halo", w / 2.0, w / 2.0, 7.5, draw::solid(&ui::alpha(color, 0.45))),
     );
     b.add(
         ring,
@@ -445,33 +285,18 @@ fn stem(
 /// ms), up its detune (±50 cents); a short tail marks its colour.
 fn voice_handle(b: &mut Builder<'_>, area: NodeId, n: usize, color: &str, bright: bool) {
     let touch = 24.0;
-    let root = b.add(
-        area,
-        draw::frame(&format!("Voice {n} handle"), 0.0, 0.0, touch, touch),
-    );
+    let root = b.add(area, draw::frame(&format!("Voice {n} handle"), 0.0, 0.0, touch, touch));
     let c0 = touch / 2.0;
     let col = if bright {
         color.to_string()
     } else {
         ui::blend(color, "#2a2a2d", 0.55)
     };
+    b.add(root, draw::rect("tail", c0 - 1.2, c0 + 4.0, 2.4, 9.0, draw::solid(&col)));
+    b.add(root, draw::circle("halo", c0, c0, 8.5, draw::solid(&ui::alpha(&col, 0.5))));
     b.add(
         root,
-        draw::rect("tail", c0 - 1.2, c0 + 4.0, 2.4, 9.0, draw::solid(&col)),
-    );
-    b.add(
-        root,
-        draw::circle("halo", c0, c0, 8.5, draw::solid(&ui::alpha(&col, 0.5))),
-    );
-    b.add(
-        root,
-        draw::circle(
-            "cap",
-            c0,
-            c0,
-            6.0,
-            draw::solid(if bright { "#fafafa" } else { "#5a5a60" }),
-        ),
+        draw::circle("cap", c0, c0, 6.0, draw::solid(if bright { "#fafafa" } else { "#5a5a60" })),
     );
     b.add(
         root,
@@ -491,14 +316,8 @@ fn voice_handle(b: &mut Builder<'_>, area: NodeId, n: usize, color: &str, bright
         x: Some(Binding::param(format!("{NS}/v{n}_delay"))),
         y: Some(Binding::param(format!("{NS}/v{n}_detune"))),
         wheel: None,
-        x_map: HandleAxis::new(Axis::Linear {
-            min: 0.0,
-            max: 500.0,
-        }),
-        y_map: HandleAxis::new(Axis::Linear {
-            min: -50.0,
-            max: 50.0,
-        }),
+        x_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 500.0 }),
+        y_map: HandleAxis::new(Axis::Linear { min: -50.0, max: 50.0 }),
     };
     let mut c = Control::new(kind);
     c.show_if = Some(on_tab(1.0));
@@ -508,43 +327,14 @@ fn voice_handle(b: &mut Builder<'_>, area: NodeId, n: usize, color: &str, bright
 /// A bottom-row knob and its caption with the live value.
 fn screen_knob(b: &mut Builder<'_>, parent: NodeId, id: &str, caption: &str, cx: f64) {
     let addr = format!("{NS}/{id}");
-    knob(
-        b,
-        parent,
-        &parts::SCREEN,
-        &addr,
-        caption,
-        20.0,
-        cx,
-        170.0,
-        TEXT,
-    );
+    knob(b, parent, &parts::SCREEN, &addr, caption, 20.0, cx, 170.0, TEXT);
     let cw = caption.chars().count() as f64 * 5.0;
     label(b, parent, caption, cx - (cw + 26.0) / 2.0, 192.0, 7.0, TEXT);
     let r = b.add(
         parent,
-        draw::frame(
-            &format!("{caption} value"),
-            cx - (cw + 26.0) / 2.0 + cw + 1.0,
-            187.0,
-            30.0,
-            10.0,
-        ),
+        draw::frame(&format!("{caption} value"), cx - (cw + 26.0) / 2.0 + cw + 1.0, 187.0, 30.0, 10.0),
     );
-    let t = b.add(
-        r,
-        screen_text(
-            "value",
-            "",
-            0.0,
-            5.0,
-            30.0,
-            7.0,
-            TEXT,
-            TextAlign::Left,
-            700.0,
-        ),
-    );
+    let t = b.add(r, screen_text("value", "", 0.0, 5.0, 30.0, 7.0, TEXT, TextAlign::Left, 700.0));
     let mut c = Control::new(ControlKind::Readout).slot(SlotRole::Value, t.0);
     c.binding = Some(ui::bind(&addr));
     if id == "output" {
@@ -557,29 +347,10 @@ fn screen_knob(b: &mut Builder<'_>, parent: NodeId, id: &str, caption: &str, cx:
 /// The view's tab: a label that lights, and its underline, while chosen.
 fn tab(b: &mut Builder<'_>, view: NodeId, s: &str, i: u32, x: f64, w: f64) {
     let root = b.add(view, draw::frame(&format!("{s} tab"), x, 0.0, w, 16.0));
-    b.add(
-        root,
-        screen_text("tab", s, 0.0, 8.0, w, 6.5, DIM, TextAlign::Center, 500.0),
-    );
+    b.add(root, screen_text("tab", s, 0.0, 8.0, w, 6.5, DIM, TextAlign::Center, 500.0));
     let lit = b.add(root, draw::frame("lit", 0.0, 0.0, w, 16.0));
-    b.add(
-        lit,
-        screen_text(
-            "tab lit",
-            s,
-            0.0,
-            8.0,
-            w,
-            6.5,
-            TEXT,
-            TextAlign::Center,
-            500.0,
-        ),
-    );
-    b.add(
-        lit,
-        draw::rect("tab rule", 2.0, 14.5, w - 4.0, 1.0, draw::solid(TEXT)),
-    );
+    b.add(lit, screen_text("tab lit", s, 0.0, 8.0, w, 6.5, TEXT, TextAlign::Center, 500.0));
+    b.add(lit, draw::rect("tab rule", 2.0, 14.5, w - 4.0, 1.0, draw::solid(TEXT)));
     let mut c = Control::new(ControlKind::Button {
         mode: ButtonMode::Select { index: i, count: 2 },
     })
@@ -590,22 +361,12 @@ fn tab(b: &mut Builder<'_>, view: NodeId, s: &str, i: u32, x: f64, w: f64) {
 
 pub fn face() -> Face {
     let scene = canvas("Voices Harmonizer (floor unit, 480×286)", |b, root| {
-        let lid = pedal(
-            b,
-            root,
-            W,
-            PEDAL_H,
-            ["#d0dad7", "#c3cecb", "#b3bfbc"],
-            "#f2f8f6",
-        );
+        let lid = pedal(b, root, W, PEDAL_H, ["#d0dad7", "#c3cecb", "#b3bfbc"], "#f2f8f6");
         // The screen.
         let (sx, sy, sw, sh) = (19.0, 20.0, 442.0, 200.0);
         let mut screen = draw::frame("Screen", sx, sy, sw, sh);
         screen.fills = vec![
-            draw::linear(
-                160.0,
-                &[(0.0, "#1e1e20"), (0.5, "#19191b"), (1.0, "#1d1d1f")],
-            ),
+            draw::linear(160.0, &[(0.0, "#1e1e20"), (0.5, "#19191b"), (1.0, "#1d1d1f")]),
             draw::radial_at(0.3, 0.6, 0.6, &[(0.0, "#ffffff08"), (1.0, "#ffffff00")]),
         ];
         screen.corner_radii = CornerRadii::uniform(6.0);
@@ -618,20 +379,7 @@ pub fn face() -> Face {
         // Tuning, key, scale, voicing, quantize.
         label(b, scr, "TUNING", 6.0, 10.0, 6.5, TEXT);
         let r = b.add(scr, draw::frame("Tuning", 34.0, 5.0, 38.0, 10.0));
-        let t = b.add(
-            r,
-            screen_text(
-                "value",
-                "",
-                0.0,
-                5.0,
-                38.0,
-                6.5,
-                TEXT,
-                TextAlign::Left,
-                600.0,
-            ),
-        );
+        let t = b.add(r, screen_text("value", "", 0.0, 5.0, 38.0, 6.5, TEXT, TextAlign::Left, 600.0));
         let mut c = Control::new(ControlKind::Readout).slot(SlotRole::Value, t.0);
         c.binding = Some(ui::bind("voices/tuning"));
         b.controls.insert(r, c);
@@ -640,71 +388,28 @@ pub fn face() -> Face {
         label(b, scr, "SCALE", 130.0, 10.0, 6.5, TEXT);
         dropdown(b, scr, "Scale", "voices/scale", (152.0, 4.0, 68.0, 12.0));
         label(b, scr, "VOICING", 226.0, 10.0, 6.5, TEXT);
-        dropdown(
-            b,
-            scr,
-            "Voicing",
-            "voices/voicing",
-            (256.0, 4.0, 108.0, 12.0),
-        );
+        dropdown(b, scr, "Voicing", "voices/voicing", (256.0, 4.0, 108.0, 12.0));
         label(b, scr, "QUANTIZE", 372.0, 10.0, 6.0, TEXT);
         let q = b.add(scr, draw::frame("Quantize", 406.0, 4.0, 32.0, 12.0));
         b.add(
             q,
-            draw::rounded(
-                draw::rect("well", 0.0, 0.0, 32.0, 12.0, draw::solid("#2c2c2f")),
-                2.5,
-            ),
+            draw::rounded(draw::rect("well", 0.0, 0.0, 32.0, 12.0, draw::solid("#2c2c2f")), 2.5),
         );
         let off = b.add(q, draw::frame("off", 0.0, 0.0, 32.0, 12.0));
         b.add(
             off,
-            draw::rounded(
-                draw::rect("seg", 1.0, 1.0, 15.0, 10.0, draw::solid("#4a4a4e")),
-                2.0,
-            ),
+            draw::rounded(draw::rect("seg", 1.0, 1.0, 15.0, 10.0, draw::solid("#4a4a4e")), 2.0),
         );
         let on = b.add(q, draw::frame("on", 0.0, 0.0, 32.0, 12.0));
         b.add(
             on,
-            draw::rounded(
-                draw::rect("seg", 16.0, 1.0, 15.0, 10.0, draw::solid("#4a4a4e")),
-                2.0,
-            ),
+            draw::rounded(draw::rect("seg", 16.0, 1.0, 15.0, 10.0, draw::solid("#4a4a4e")), 2.0),
         );
-        b.add(
-            q,
-            screen_text(
-                "OFF",
-                "OFF",
-                1.0,
-                6.0,
-                15.0,
-                5.5,
-                TEXT,
-                TextAlign::Center,
-                600.0,
-            ),
-        );
-        b.add(
-            q,
-            screen_text(
-                "ON",
-                "ON",
-                16.0,
-                6.0,
-                15.0,
-                5.5,
-                DIM,
-                TextAlign::Center,
-                600.0,
-            ),
-        );
-        let mut c = Control::new(ControlKind::Button {
-            mode: ButtonMode::Toggle,
-        })
-        .slot(SlotRole::Off, off.0)
-        .slot(SlotRole::On, on.0);
+        b.add(q, screen_text("OFF", "OFF", 1.0, 6.0, 15.0, 5.5, TEXT, TextAlign::Center, 600.0));
+        b.add(q, screen_text("ON", "ON", 16.0, 6.0, 15.0, 5.5, DIM, TextAlign::Center, 600.0));
+        let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
+            .slot(SlotRole::Off, off.0)
+            .slot(SlotRole::On, on.0);
         c.binding = Some(ui::bind("voices/quantize"));
         b.controls.insert(q, c);
 
@@ -727,30 +432,14 @@ pub fn face() -> Face {
             );
             // Row labels for both tabs, each shown with its tab's controls.
             for ((a, bb), y) in [(("LEVEL", "DETUNE"), 94.0), (("PAN", "DELAY"), 124.0)] {
-                let holder = b.add(
-                    scr,
-                    draw::frame(&format!("Voice {n} {a} label"), x, y - 6.0, 55.0, 12.0),
-                );
+                let holder = b.add(scr, draw::frame(&format!("Voice {n} {a} label"), x, y - 6.0, 55.0, 12.0));
                 label(b, holder, a, 0.0, 6.0, 6.5, ink);
-                let alt = b.add(
-                    scr,
-                    draw::frame(&format!("Voice {n} {bb} label"), x, y - 6.0, 55.0, 12.0),
-                );
+                let alt = b.add(scr, draw::frame(&format!("Voice {n} {bb} label"), x, y - 6.0, 55.0, 12.0));
                 label(b, alt, bb, 0.0, 6.0, 6.5, ink);
                 // The labels follow the tab through readouts of the tab
                 // itself (value slot left hidden).
                 for (node, tab_i) in [(holder, 0.0), (alt, 1.0)] {
-                    let mut hidden = screen_text(
-                        "tab value",
-                        "",
-                        0.0,
-                        6.0,
-                        1.0,
-                        1.0,
-                        TEXT,
-                        TextAlign::Left,
-                        400.0,
-                    );
+                    let mut hidden = screen_text("tab value", "", 0.0, 6.0, 1.0, 1.0, TEXT, TextAlign::Left, 400.0);
                     hidden.opacity = 0.0;
                     let hv = b.add(node, hidden);
                     let mut c = Control::new(ControlKind::Readout).slot(SlotRole::Value, hv.0);
@@ -808,10 +497,7 @@ pub fn face() -> Face {
         let view = b.add(scr, view);
         tab(b, view, "LEVEL/PAN", 0, 38.0, 54.0);
         tab(b, view, "DETUNE/DELAY", 1, 94.0, 66.0);
-        b.add(
-            view,
-            draw::rect("rule", 0.0, 15.5, 194.0, 0.6, draw::solid("#ffffff1f")),
-        );
+        b.add(view, draw::rect("rule", 0.0, 15.5, 194.0, 0.6, draw::solid("#ffffff1f")));
         for (tag, addr, x, bright) in [
             ("1", "voices/v1_level", 0.24, true),
             ("2", "voices/v2_level", 0.37, false),
@@ -821,29 +507,14 @@ pub fn face() -> Face {
         ] {
             stem(b, view, tag, addr, 194.0 * x, (20.0, 76.0), bright);
         }
-        let area = b.add(
-            view,
-            draw::frame("Detune delay area", 22.0, 22.0, 150.0, 70.0),
-        );
-        for (n, color, bright) in [
-            (1, CYAN, true),
-            (2, CYAN, false),
-            (3, MAGENTA, false),
-            (4, MAGENTA, true),
-        ] {
+        let area = b.add(view, draw::frame("Detune delay area", 22.0, 22.0, 150.0, 70.0));
+        for (n, color, bright) in [(1, CYAN, true), (2, CYAN, false), (3, MAGENTA, false), (4, MAGENTA, true)] {
             voice_handle(b, area, n, color, bright);
         }
 
         // The bottom row.
         screen_knob(b, scr, "unisons", "UNISONS", 48.0);
-        ui::line(
-            b,
-            scr,
-            "unison rail",
-            &[(96.0, 191.0), (134.0, 191.0)],
-            0.6,
-            DIM,
-        );
+        ui::line(b, scr, "unison rail", &[(96.0, 191.0), (134.0, 191.0)], 0.6, DIM);
         screen_knob(b, scr, "width", "WIDTH", 164.0);
         screen_knob(b, scr, "tone", "TONE", 282.0);
         screen_knob(b, scr, "output", "OUTPUT", 398.0);
@@ -876,36 +547,11 @@ pub fn face() -> Face {
             &["led=left"],
             &["cap"],
         );
-        word(
-            b,
-            lid,
-            "engage",
-            W - 108.0,
-            246.0,
-            10.0,
-            "#50575a",
-            500.0,
-            0.04,
-        );
-        word(
-            b,
-            lid,
-            "harmonizer",
-            W / 2.0,
-            246.0,
-            21.0,
-            "#3c4244",
-            700.0,
-            0.05,
-        );
+        word(b, lid, "engage", W - 108.0, 246.0, 10.0, "#50575a", 500.0, 0.04);
+        word(b, lid, "harmonizer", W / 2.0, 246.0, 21.0, "#3c4244", 700.0, 0.05);
     });
     let mut params = vec![
-        ui::param(
-            "voices/tuning",
-            "Tuning",
-            Range::linear(430.0, 450.0, Unit::Hz),
-            440.0,
-        ),
+        ui::param("voices/tuning", "Tuning", Range::linear(430.0, 450.0, Unit::Hz), 440.0),
         parts::pick(NS, "key", "Key", &KEYS, 4),
         parts::pick(NS, "scale", "Scale", &SCALES, 1),
         parts::pick(NS, "voicing", "Voicing", &VOICINGS, 0),
@@ -918,12 +564,7 @@ pub fn face() -> Face {
         (3, false, 11, -6.0, 25.0, -25.0, 300.0),
         (4, true, 14, -12.0, 50.0, -50.0, 400.0),
     ] {
-        params.push(parts::on(
-            NS,
-            &format!("v{n}_on"),
-            &format!("Voice {n}"),
-            on,
-        ));
+        params.push(parts::on(NS, &format!("v{n}_on"), &format!("Voice {n}"), on));
         params.push(parts::pick(
             NS,
             &format!("v{n}_interval"),
@@ -931,14 +572,7 @@ pub fn face() -> Face {
             &INTERVALS,
             iv,
         ));
-        params.push(parts::db(
-            NS,
-            &format!("v{n}_level"),
-            &format!("Voice {n} Level"),
-            -36.0,
-            0.0,
-            lvl,
-        ));
+        params.push(parts::db(NS, &format!("v{n}_level"), &format!("Voice {n} Level"), -36.0, 0.0, lvl));
         params.push(
             ui::param(
                 &format!("voices/v{n}_pan"),

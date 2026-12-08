@@ -51,9 +51,8 @@ impl Default for Gate {
 
 /// Thresholds a [`Scan`] can answer for, dBFS, ascending.
 pub const THRESHOLDS: [f64; 27] = [
-    -66.0, -64.0, -62.0, -60.0, -58.0, -56.0, -54.0, -52.0, -50.0, -48.0, -46.0, -44.0, -42.0,
-    -40.0, -38.0, -36.0, -34.0, -32.0, -30.0, -28.0, -26.0, -24.0, -22.0, -20.0, -18.0, -16.0,
-    -14.0,
+    -66.0, -64.0, -62.0, -60.0, -58.0, -56.0, -54.0, -52.0, -50.0, -48.0, -46.0, -44.0, -42.0, -40.0, -38.0, -36.0, -34.0, -32.0, -30.0,
+    -28.0, -26.0, -24.0, -22.0, -20.0, -18.0, -16.0, -14.0,
 ];
 /// Crests a [`Scan`] can answer for, dB.
 pub const CRESTS: [f64; 5] = [3.0, 5.0, 8.0, 12.0, 16.0];
@@ -95,17 +94,9 @@ impl Followers {
     /// Step to `x`; the two envelopes after it.
     fn step(&mut self, x: f32) -> (f64, f64) {
         let x = f64::from(x.abs());
-        let g = if self.fast < x {
-            self.fast_attack
-        } else {
-            self.fast_release
-        };
+        let g = if self.fast < x { self.fast_attack } else { self.fast_release };
         self.fast = g.mul_add(self.fast - x, x);
-        let g = if self.slow < x {
-            self.slow_attack
-        } else {
-            self.slow_release
-        };
+        let g = if self.slow < x { self.slow_attack } else { self.slow_release };
         self.slow = g.mul_add(self.slow - x, x);
         (self.fast, self.slow)
     }
@@ -130,13 +121,7 @@ type Open = Option<(Stretch, usize)>;
 /// The envelopes are warmed on the [`WARM`] before `from`, and a
 /// stretch already under way at `from` is the previous piece's. One
 /// that starts before `to` is followed past it to its end.
-fn walk(
-    samples: &[f32],
-    rate: f64,
-    (from, to): (usize, usize),
-    crests: &[f64],
-    levels: &[f64],
-) -> Vec<Vec<Stretch>> {
+fn walk(samples: &[f32], rate: f64, (from, to): (usize, usize), crests: &[f64], levels: &[f64]) -> Vec<Vec<Stretch>> {
     let warm_from = from.saturating_sub(super::samples(WARM, rate));
     let mut followers = Followers::new(rate, samples.get(warm_from).copied().unwrap_or(0.0));
     let mut inherited = vec![false; crests.len()];
@@ -208,15 +193,7 @@ fn walk_all(samples: &[f32], rate: f64, crests: &[f64], levels: &[f64]) -> Vec<V
     let starts: Vec<usize> = (0..samples.len()).step_by(chunk).collect();
     let pieces: Vec<Vec<Vec<Stretch>>> = starts
         .par_iter()
-        .map(|&from| {
-            walk(
-                samples,
-                rate,
-                (from, from.saturating_add(chunk).min(samples.len())),
-                crests,
-                levels,
-            )
-        })
+        .map(|&from| walk(samples, rate, (from, from.saturating_add(chunk).min(samples.len())), crests, levels))
         .collect();
     let mut out: Vec<Vec<Stretch>> = vec![Vec::new(); crests.len()];
     for piece in pieces {
@@ -244,11 +221,7 @@ fn retrigger(fires: impl Iterator<Item = usize>, retrig: usize) -> Vec<usize> {
 /// Where a stretch fires at the level it crossed `level`-th.
 fn fires_at(stretch: &Stretch, level: usize) -> Option<usize> {
     let offset = *stretch.crossed.get(level)?;
-    (offset != NEVER).then(|| {
-        stretch
-            .start
-            .saturating_add(usize::try_from(offset).unwrap_or(usize::MAX))
-    })
+    (offset != NEVER).then(|| stretch.start.saturating_add(usize::try_from(offset).unwrap_or(usize::MAX)))
 }
 
 /// A signal walked once, answering the gate at any setting on the grid.
@@ -296,41 +269,27 @@ impl Scan {
     #[must_use]
     pub fn gate(&self, crest: usize, threshold: usize, retrig_secs: f64) -> Vec<usize> {
         let retrig = super::samples(retrig_secs.max(0.0), self.rate);
-        self.stretches
-            .get(crest)
-            .map_or_else(Vec::new, |stretches| {
-                retrigger(
-                    stretches.iter().filter_map(|s| fires_at(s, threshold)),
-                    retrig,
-                )
-            })
+        self.stretches.get(crest).map_or_else(Vec::new, |stretches| {
+            retrigger(stretches.iter().filter_map(|s| fires_at(s, threshold)), retrig)
+        })
     }
 
     /// The gate at `gate`, if it is on the grid.
     #[must_use]
     pub fn gate_at(&self, gate: &Gate) -> Option<Vec<usize>> {
         let on = |grid: &[f64], v: f64| grid.iter().position(|g| (g - v).abs() < 1e-9);
-        Some(self.gate(
-            on(&CRESTS, gate.crest_db)?,
-            on(&THRESHOLDS, gate.threshold_db)?,
-            gate.retrig_secs,
-        ))
+        Some(self.gate(on(&CRESTS, gate.crest_db)?, on(&THRESHOLDS, gate.threshold_db)?, gate.retrig_secs))
     }
 }
 
 /// Where the gate fires on `samples` at any setting: one parallel walk.
 #[must_use]
 pub fn gate(samples: &[f32], rate: f64, gate: &Gate) -> Vec<usize> {
-    let stretches = walk_all(
-        samples,
-        rate,
-        &[super::gain(gate.crest_db)],
-        &[super::gain(gate.threshold_db)],
-    );
+    let stretches = walk_all(samples, rate, &[super::gain(gate.crest_db)], &[super::gain(gate.threshold_db)]);
     let retrig = super::samples(gate.retrig_secs.max(0.0), rate);
-    stretches.first().map_or_else(Vec::new, |s| {
-        retrigger(s.iter().filter_map(|s| fires_at(s, 0)), retrig)
-    })
+    stretches
+        .first()
+        .map_or_else(Vec::new, |s| retrigger(s.iter().filter_map(|s| fires_at(s, 0)), retrig))
 }
 
 #[cfg(test)]
@@ -396,11 +355,7 @@ mod tests {
                     crest_db: *crest_db,
                     retrig_secs: 0.04,
                 };
-                assert_eq!(
-                    scan.gate(c, t, 0.04),
-                    gate(&sig, rate, &g),
-                    "{threshold_db} dB / {crest_db} dB"
-                );
+                assert_eq!(scan.gate(c, t, 0.04), gate(&sig, rate, &g), "{threshold_db} dB / {crest_db} dB");
             }
         }
     }

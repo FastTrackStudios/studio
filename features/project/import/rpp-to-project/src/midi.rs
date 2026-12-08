@@ -65,7 +65,10 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
                 match status {
                     0x90 if byte(2) > 0 => open.entry((channel, byte(1))).or_default().push((at, byte(2), event.muted)),
                     0x80 | 0x90 => {
-                        if let Some((start, velocity, muted)) = open.get_mut(&(channel, byte(1))).and_then(|starts| (!starts.is_empty()).then(|| starts.remove(0))) {
+                        if let Some((start, velocity, muted)) = open
+                            .get_mut(&(channel, byte(1)))
+                            .and_then(|starts| (!starts.is_empty()).then(|| starts.remove(0)))
+                        {
                             let note = Note {
                                 channel,
                                 // REAPER mutes a note by its note-on (`Em`).
@@ -78,28 +81,49 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
                         }
                     }
                     0xb0 if byte(1) == 0x7b && n + 1 == stream.len() => content.length = scale(at),
-                    0xb0 => add(&mut content, Event {
-                        at: scale(at),
-                        body: message(Message::Controller { controller: byte(1), value: byte(2) }),
-                    }),
-                    0xc0 => add(&mut content, Event {
-                        at: scale(at),
-                        body: message(Message::Program { program: byte(1) }),
-                    }),
-                    0xd0 => add(&mut content, Event {
-                        at: scale(at),
-                        body: message(Message::ChannelPressure { pressure: byte(1) }),
-                    }),
-                    0xa0 => add(&mut content, Event {
-                        at: scale(at),
-                        body: message(Message::PolyPressure { note: byte(1), pressure: byte(2) }),
-                    }),
-                    0xe0 => add(&mut content, Event {
-                        at: scale(at),
-                        body: message(Message::PitchBend {
-                            value: ((i16::from(byte(2)) << 7) | i16::from(byte(1))) - 8192,
-                        }),
-                    }),
+                    0xb0 => add(
+                        &mut content,
+                        Event {
+                            at: scale(at),
+                            body: message(Message::Controller {
+                                controller: byte(1),
+                                value: byte(2),
+                            }),
+                        },
+                    ),
+                    0xc0 => add(
+                        &mut content,
+                        Event {
+                            at: scale(at),
+                            body: message(Message::Program { program: byte(1) }),
+                        },
+                    ),
+                    0xd0 => add(
+                        &mut content,
+                        Event {
+                            at: scale(at),
+                            body: message(Message::ChannelPressure { pressure: byte(1) }),
+                        },
+                    ),
+                    0xa0 => add(
+                        &mut content,
+                        Event {
+                            at: scale(at),
+                            body: message(Message::PolyPressure {
+                                note: byte(1),
+                                pressure: byte(2),
+                            }),
+                        },
+                    ),
+                    0xe0 => add(
+                        &mut content,
+                        Event {
+                            at: scale(at),
+                            body: message(Message::PitchBend {
+                                value: ((i16::from(byte(2)) << 7) | i16::from(byte(1))) - 8192,
+                            }),
+                        },
+                    ),
                     _ => {}
                 }
             }
@@ -107,10 +131,28 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
                 at += i64::from(block.delta_ticks());
                 last = at;
                 match extended(block) {
-                    Some(Body::Text { kind: TextKind::Notation, text }) => match notation::read(&text) {
-                        Some(Read::Place(notation)) => add(&mut content, Event { at: scale(at), body: Body::Notation { notation } }),
+                    Some(Body::Text {
+                        kind: TextKind::Notation,
+                        text,
+                    }) => match notation::read(&text) {
+                        Some(Read::Place(notation)) => add(
+                            &mut content,
+                            Event {
+                                at: scale(at),
+                                body: Body::Notation { notation },
+                            },
+                        ),
                         Some(Read::Note { channel, pitch, notation }) => on_notes.push((scale(at), channel, pitch, notation)),
-                        None => add(&mut content, Event { at: scale(at), body: Body::Text { kind: TextKind::Notation, text } }),
+                        None => add(
+                            &mut content,
+                            Event {
+                                at: scale(at),
+                                body: Body::Text {
+                                    kind: TextKind::Notation,
+                                    text,
+                                },
+                            },
+                        ),
                     },
                     Some(body) => add(&mut content, Event { at: scale(at), body }),
                     None => {}
@@ -130,18 +172,28 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
         }
     }
     for (at, channel, pitch, list) in on_notes {
-        let note = content.notes.iter().find(|(_, n)| n.start == at && n.channel == channel && n.pitch == pitch).map(|(id, _)| *id);
+        let note = content
+            .notes
+            .iter()
+            .find(|(_, n)| n.start == at && n.channel == channel && n.pitch == pitch)
+            .map(|(id, _)| *id);
         match note.filter(|id| !content.notation.contains_key(id)) {
             Some(id) => {
                 content.notation.insert(id, list);
             }
             // No such note, or a second text for one: kept at its place, as written.
-            None => add(&mut content, Event {
-                at,
-                body: Body::Notation {
-                    notation: Notation::custom(notation::RAW_NOTE, [notation::note_text(channel, pitch, &list)["NOTE ".len()..].to_string()]),
+            None => add(
+                &mut content,
+                Event {
+                    at,
+                    body: Body::Notation {
+                        notation: Notation::custom(
+                            notation::RAW_NOTE,
+                            [notation::note_text(channel, pitch, &list)["NOTE ".len()..].to_string()],
+                        ),
+                    },
                 },
-            }),
+            ),
         }
     }
     content
@@ -175,7 +227,9 @@ fn extended(block: &MidiExtendedEvent) -> Option<Body> {
     match bytes.as_slice() {
         [0xff, 0x59, rest @ ..] => {
             // With or without its length byte.
-            let [sharps, minor] = rest.get(rest.len().checked_sub(2)?..)? else { return None };
+            let [sharps, minor] = rest.get(rest.len().checked_sub(2)?..)? else {
+                return None;
+            };
             Some(Body::Key {
                 sharps: *sharps as i8,
                 minor: *minor == 1,
@@ -234,7 +288,11 @@ mod tests {
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut out = Vec::new();
-        for dir in ["../rpp/resources", "../rpp/tests/fixtures", "../../../../reference/6985ad98f/sessions"] {
+        for dir in [
+            "../rpp/resources",
+            "../rpp/tests/fixtures",
+            "../../../../reference/6985ad98f/sessions",
+        ] {
             walk(&root.join(dir), &mut out);
         }
         out.sort();
@@ -243,7 +301,10 @@ mod tests {
 
     fn sources(project: &rpp::ReaperProject) -> Vec<&MidiSource> {
         let items = project.tracks.iter().flat_map(|t| t.items.iter()).chain(project.items.iter());
-        items.flat_map(|i| i.takes.iter()).filter_map(|t| t.source.as_ref()?.midi_data.as_ref()).collect()
+        items
+            .flat_map(|i| i.takes.iter())
+            .filter_map(|t| t.source.as_ref()?.midi_data.as_ref())
+            .collect()
     }
 
     /// The type-15 texts a source holds, `(tick, text)` at 960 to the quarter.
@@ -257,7 +318,10 @@ mod tests {
                 MidiSourceEvent::Extended(block) => {
                     at += i64::from(block.delta_ticks());
                     if let Some([0xff, 0x0f, text @ ..]) = base64(&block.data_lines.concat()).as_deref() {
-                        out.push(((at * TICKS_PER_QUARTER + per_quarter / 2).div_euclid(per_quarter), String::from_utf8_lossy(text).into_owned()));
+                        out.push((
+                            (at * TICKS_PER_QUARTER + per_quarter / 2).div_euclid(per_quarter),
+                            String::from_utf8_lossy(text).into_owned(),
+                        ));
                     }
                 }
             }
@@ -299,7 +363,13 @@ mod tests {
                 .chunks(3)
                 .flat_map(|chunk| {
                     let word = chunk.iter().enumerate().fold(0u32, |w, (n, b)| w | (u32::from(*b) << (16 - 8 * n)));
-                    (0..4).map(move |n| if n <= chunk.len() { DIGITS[((word >> (18 - 6 * n)) & 63) as usize] as char } else { '=' })
+                    (0..4).map(move |n| {
+                        if n <= chunk.len() {
+                            DIGITS[((word >> (18 - 6 * n)) & 63) as usize] as char
+                        } else {
+                            '='
+                        }
+                    })
                 })
                 .collect()
         };
@@ -317,11 +387,16 @@ mod tests {
         assert_eq!(note.pitch, 61);
         assert_eq!(
             content.notation[id],
-            [midi_item::Notation::new(midi_item::NotationKind::Articulation, "staccato"), midi_item::Notation::new(midi_item::NotationKind::Text, "let ring")]
+            [
+                midi_item::Notation::new(midi_item::NotationKind::Articulation, "staccato"),
+                midi_item::Notation::new(midi_item::NotationKind::Text, "let ring")
+            ]
         );
         assert_eq!(note.spelling, None, "REAPER's spelling form isn't known for certain: not guessed");
         let places: Vec<&Body> = content.events.values().map(|e| &e.body).collect();
-        assert!(places.contains(&&Body::Notation { notation: midi_item::Notation::new(midi_item::NotationKind::Dynamic, "mf") }));
+        assert!(places.contains(&&Body::Notation {
+            notation: midi_item::Notation::new(midi_item::NotationKind::Dynamic, "mf")
+        }));
         assert_eq!(reaper_notation(&content), texts(source), "and every text goes back out as it came");
     }
 

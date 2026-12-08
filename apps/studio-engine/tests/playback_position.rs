@@ -9,8 +9,8 @@
 
 use std::path::Path;
 
-use project::ProjectState;
 use project::Project as _;
+use project::ProjectState;
 use studio_engine::{Config, Engine, Output};
 use transport::{Transport, TransportAction};
 
@@ -27,12 +27,20 @@ fn mono(wav: &[u8]) -> Vec<f32> {
             reader.samples::<i32>().map(|s| s.unwrap() as f32 * scale).collect()
         }
     };
-    samples.chunks(channels).map(|frame| frame.iter().sum::<f32>() / channels as f32).collect()
+    samples
+        .chunks(channels)
+        .map(|frame| frame.iter().sum::<f32>() / channels as f32)
+        .collect()
 }
 
 /// An engine playing `project`, offline, the metronome off.
 fn engine_with(project: &ProjectState) -> Engine {
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 480,
+        ..Config::default()
+    })
+    .expect("offline opens");
     // One step, as opening it does (video items need no device offline).
     engine.project.execute_all(project.building_actions()).expect("the session builds");
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
@@ -65,8 +73,12 @@ fn found_at(source: &[f32], heard: &[f32], expected: i64, span: i64) -> i64 {
         }
         sh / ss.sqrt()
     };
-    let coarse = ((expected - span) / 8..=(expected + span) / 8).max_by(|a, b| score(&s8, &h8, *a).total_cmp(&score(&s8, &h8, *b))).unwrap();
-    (coarse * 8 - 16..=coarse * 8 + 16).max_by(|a, b| score(source, heard, *a).total_cmp(&score(source, heard, *b))).unwrap()
+    let coarse = ((expected - span) / 8..=(expected + span) / 8)
+        .max_by(|a, b| score(&s8, &h8, *a).total_cmp(&score(&s8, &h8, *b)))
+        .unwrap();
+    (coarse * 8 - 16..=coarse * 8 + 16)
+        .max_by(|a, b| score(source, heard, *a).total_cmp(&score(source, heard, *b)))
+        .unwrap()
 }
 
 #[test]
@@ -74,7 +86,13 @@ fn found_at(source: &[f32], heard: &[f32], expected: i64, span: i64) -> i64 {
 fn measure_a_session() {
     let path = std::env::var("PLAYBACK_SESSION").expect("PLAYBACK_SESSION");
     let project = session_text::from_text(&std::fs::read_to_string(&path).unwrap()).expect("reads");
-    let item = project.items.all().iter().find(|item| item.kind == "audio").expect("an audio item").clone();
+    let item = project
+        .items
+        .all()
+        .iter()
+        .find(|item| item.kind == "audio")
+        .expect("an audio item")
+        .clone();
     let source_path = audio_item::AudioItem::from_data(&item.data).expect("its data").source.0.clone();
     let source = mono(&std::fs::read(Path::new(&source_path)).unwrap());
     let beat = 60.0 / std::env::var("PLAYBACK_BPM").map_or(85.001, |bpm| bpm.parse().unwrap());
@@ -87,7 +105,13 @@ fn measure_a_session() {
         let expected = ((at - item.position) * f64::from(RATE)) as i64 + skip as i64;
         let found = found_at(&source, &heard[skip..], expected, (2.0 * f64::from(RATE)) as i64);
         let off = (found - expected) as f64 / f64::from(RATE);
-        eprintln!("seek {at:>8.3} s: plays source {:>8.3} s, expected {:>8.3}: offset {:+8.1} ms = {:+.3} beats", found as f64 / 48e3, expected as f64 / 48e3, off * 1e3, off / beat);
+        eprintln!(
+            "seek {at:>8.3} s: plays source {:>8.3} s, expected {:>8.3}: offset {:+8.1} ms = {:+.3} beats",
+            found as f64 / 48e3,
+            expected as f64 / 48e3,
+            off * 1e3,
+            off / beat
+        );
     }
     // Played through: from 0, the window at each time.
     let all = play_from(&engine, 0.0, 95.0);
@@ -107,7 +131,10 @@ fn measure_a_session() {
 /// then against where what was heard last had got to.
 fn live_from(engine: &Engine, source: &[f32], item_at: f64, at: f64) -> (f64, f64) {
     use render::{Point, Tap};
-    let point = Point { track: track::TrackId(1), at: Tap::PostFader };
+    let point = Point {
+        track: track::TrackId(1),
+        at: Tap::PostFader,
+    };
     let _ = engine.transport.execute(TransportAction::Stop);
     std::thread::sleep(std::time::Duration::from_millis(400));
     engine.live_taps.close(&point);
@@ -136,23 +163,47 @@ fn live_from(engine: &Engine, source: &[f32], item_at: f64, at: f64) -> (f64, f6
 fn measure_a_session_live() {
     let path = std::env::var("PLAYBACK_SESSION").expect("PLAYBACK_SESSION");
     let project = session_text::from_text(&std::fs::read_to_string(&path).unwrap()).expect("reads");
-    let item = project.items.all().iter().find(|item| item.kind == "audio").expect("an audio item").clone();
+    let item = project
+        .items
+        .all()
+        .iter()
+        .find(|item| item.kind == "audio")
+        .expect("an audio item")
+        .clone();
     let source_path = audio_item::AudioItem::from_data(&item.data).expect("its data").source.0.clone();
     let source = mono(&std::fs::read(Path::new(&source_path)).unwrap());
     let beat = 60.0 / 85.001;
-    let engine = studio_engine::start(Config { output: Output::Null, buffer_guard: Some(studio_engine::BufferGuard::default()), ..Config::default() }).expect("null opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        buffer_guard: Some(studio_engine::BufferGuard::default()),
+        ..Config::default()
+    })
+    .expect("null opens");
     engine.project.execute_all(project.building_actions()).expect("builds");
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     if std::env::var_os("PLAYBACK_GUARD").is_some() {
-        let action = actions::Action::from_value(serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": true})).unwrap()).expect("the action");
-        engine.run(actions::Request { by: session::Author::LOCAL, action }).expect("Buffer Guard on");
+        let action = actions::Action::from_value(
+            serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": true})).unwrap(),
+        )
+        .expect("the action");
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action,
+            })
+            .expect("Buffer Guard on");
         eprintln!("Buffer Guard on");
     }
     let _ = play_from_live_warm(&engine);
     eprintln!("graph latency {:?} frames", engine.latency());
     for at in [3.0, 6.252, 28.84, 60.0, 90.0] {
         let (offset, cursor_ahead) = live_from(&engine, &source, item.position, at);
-        eprintln!("live seek {at:>7.3} s: sound began at source+item {:+8.1} ms = {:+.3} beats from the seek; the transport is {:+7.1} ms past the last frame heard", offset * 1e3, offset / beat, cursor_ahead * 1e3);
+        eprintln!(
+            "live seek {at:>7.3} s: sound began at source+item {:+8.1} ms = {:+.3} beats from the seek; the transport is {:+7.1} ms past the last frame heard",
+            offset * 1e3,
+            offset / beat,
+            cursor_ahead * 1e3
+        );
     }
 }
 
@@ -174,28 +225,65 @@ fn measure_a_setlist_song() {
     let beat = 60.0 / 85.001;
     for live in [false, true] {
         let output = if live { Output::Null } else { Output::Offline };
-        let engine = studio_engine::start(Config { output, block_frames: 480, buffer_guard: Some(studio_engine::BufferGuard::default()), ..Config::default() }).expect("opens");
-        engine.open_setlists(Folders { songs: data.join("Songs"), setlists: data.join("Setlists") });
+        let engine = studio_engine::start(Config {
+            output,
+            block_frames: 480,
+            buffer_guard: Some(studio_engine::BufferGuard::default()),
+            ..Config::default()
+        })
+        .expect("opens");
+        engine.open_setlists(Folders {
+            songs: data.join("Songs"),
+            setlists: data.join("Setlists"),
+        });
         let performer = engine.performer().unwrap();
-        { use setlist::SetPerformer as _; performer.perform(setlist::PerformAction::OpenSetlist { setlist: id.clone(), from: None }).expect("opens"); }
+        {
+            use setlist::SetPerformer as _;
+            performer
+                .perform(setlist::PerformAction::OpenSetlist {
+                    setlist: id.clone(),
+                    from: None,
+                })
+                .expect("opens");
+        }
         eprintln!("{} loaded {:?}", if live { "live" } else { "offline" }, engine.session_folder());
         let project = engine.project.state();
-        let item = project.items.all().iter().find(|item| item.kind == "audio").expect("an audio item").clone();
-        eprintln!("  item at {} s, {} tempo points: {:?}", item.position, project.tempo.points().len(), project.tempo.points().iter().map(|p| (p.at, p.bpm)).collect::<Vec<_>>());
+        let item = project
+            .items
+            .all()
+            .iter()
+            .find(|item| item.kind == "audio")
+            .expect("an audio item")
+            .clone();
+        eprintln!(
+            "  item at {} s, {} tempo points: {:?}",
+            item.position,
+            project.tempo.points().len(),
+            project.tempo.points().iter().map(|p| (p.at, p.bpm)).collect::<Vec<_>>()
+        );
         let source_path = audio_item::AudioItem::from_data(&item.data).expect("its data").source.0.clone();
         let source = mono(&std::fs::read(Path::new(&source_path)).unwrap());
         engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
         for at in [3.0, 6.252, 28.2352, 60.0, 90.0] {
             if live {
                 let (offset, cursor) = live_from(&engine, &source, item.position, at);
-                eprintln!("  live seek {at:>8.3} s: offset {:+8.1} ms = {:+.3} beats; transport {:+7.1} ms past what was heard", offset * 1e3, offset / beat, cursor * 1e3);
+                eprintln!(
+                    "  live seek {at:>8.3} s: offset {:+8.1} ms = {:+.3} beats; transport {:+7.1} ms past what was heard",
+                    offset * 1e3,
+                    offset / beat,
+                    cursor * 1e3
+                );
             } else {
                 let heard = play_from(&engine, at, 1.0);
                 let skip = 4800;
                 let expected = ((at - item.position) * f64::from(RATE)) as i64 + skip as i64;
                 let found = found_at(&source, &heard[skip..], expected, (2.0 * f64::from(RATE)) as i64);
                 let off = (found - expected) as f64 / f64::from(RATE);
-                eprintln!("  offline seek {at:>8.3} s: offset {:+8.1} ms = {:+.3} beats", off * 1e3, off / beat);
+                eprintln!(
+                    "  offline seek {at:>8.3} s: offset {:+8.1} ms = {:+.3} beats",
+                    off * 1e3,
+                    off / beat
+                );
             }
         }
     }
@@ -208,7 +296,12 @@ fn measure_a_setlist_song() {
 /// noise makes every place in it unique, so a match a beat off can't pass).
 fn shaped_like_sleigh_ride(dir: &Path, seconds: f64) -> (ProjectState, Vec<f32>) {
     let path = dir.join("song.wav");
-    let spec = hound::WavSpec { channels: 2, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut writer = hound::WavWriter::create(&path, spec).unwrap();
     let beat = 60.0 / 85.001;
     let mut seed = 0x9e37_79b9_7f4a_7c15u64;
@@ -254,14 +347,22 @@ fn what_plays_from_a_seek_is_the_source_there() {
     let engine = engine_with(&project);
     for at in [1.0, 5.6, 5.647, 6.252, 28.2352, 50.8235, 87.0, 87.5294, 90.0] {
         let offset = offset_offline(&engine, &source, at);
-        assert!(offset.abs() <= 480.0 / f64::from(RATE), "from {at} s the source plays {:.1} ms off", offset * 1e3);
+        assert!(
+            offset.abs() <= 480.0 / f64::from(RATE),
+            "from {at} s the source plays {:.1} ms off",
+            offset * 1e3
+        );
     }
     let through = play_from(&engine, 0.0, 92.0);
     for at in [10.0, 30.0, 88.0] {
         let start = (at * f64::from(RATE)) as usize;
         let expected = ((at - 0.101) * f64::from(RATE)) as i64;
         let found = found_at(&source, &through[start..start + 24_000], expected, (2.0 * f64::from(RATE)) as i64);
-        assert!((found - expected).abs() <= 480, "played through, at {at} s the source is {} frames off", found - expected);
+        assert!(
+            (found - expected).abs() <= 480,
+            "played through, at {at} s the source is {} frames off",
+            found - expected
+        );
     }
 }
 
@@ -272,7 +373,12 @@ fn what_plays_from_a_seek_is_the_source_there() {
 fn what_plays_live_from_a_seek_is_the_source_there() {
     let dir = tempfile::tempdir().unwrap();
     let (project, source) = shaped_like_sleigh_ride(dir.path(), 100.0);
-    let engine = studio_engine::start(Config { output: Output::Null, buffer_guard: Some(studio_engine::BufferGuard::default()), ..Config::default() }).expect("null opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        buffer_guard: Some(studio_engine::BufferGuard::default()),
+        ..Config::default()
+    })
+    .expect("null opens");
     engine.project.execute_all(project.building_actions()).expect("builds");
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     for at in [28.2352, 90.0] {

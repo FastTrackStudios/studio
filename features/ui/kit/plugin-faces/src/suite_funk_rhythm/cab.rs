@@ -20,14 +20,7 @@ use super::pedals::PLUGIN;
 use crate::face::{Face, canvas};
 use crate::reverb::ui;
 
-pub(crate) const MICS: &[&str] = &[
-    "Dynamic 1",
-    "Dynamic 2",
-    "Condenser",
-    "Ribbon 1",
-    "Ribbon 2",
-    "Small Condenser",
-];
+pub(crate) const MICS: &[&str] = &["Dynamic 1", "Dynamic 2", "Condenser", "Ribbon 1", "Ribbon 2", "Small Condenser"];
 const CABS: &[&str] = &["White 4x12", "Blue 4x12", "Green 4x12"];
 /// Each cab's baffle.
 const BAFFLES: [&str; 3] = ["#e9e9e7", "#a9bcc8", "#a7cbb9"];
@@ -55,10 +48,7 @@ fn cabinet(b: &mut Builder<'_>, parent: NodeId, (x, y, s): (f64, f64, f64), baff
                 CAB,
                 CAB,
                 foot,
-                draw::linear(
-                    90.0,
-                    &[(0.0, "#a8764a"), (0.5, "#d3a171"), (1.0, "#96643c")],
-                ),
+                draw::linear(90.0, &[(0.0, "#a8764a"), (0.5, "#d3a171"), (1.0, "#96643c")]),
             ),
         );
     }
@@ -75,14 +65,7 @@ fn cabinet(b: &mut Builder<'_>, parent: NodeId, (x, y, s): (f64, f64, f64), baff
             dir: Dir::Horizontal,
         },
     );
-    for n in frame::surface::kit::materials::light::edge(
-        "frame edge",
-        (0.0, 0.0, s, s),
-        10.0,
-        6.0,
-        1.0,
-        true,
-    ) {
+    for n in frame::surface::kit::materials::light::edge("frame edge", (0.0, 0.0, s, s), 10.0, 6.0, 1.0, true) {
         b.add(frame, n);
     }
     let m = s * 0.07;
@@ -113,14 +96,7 @@ fn cabinet(b: &mut Builder<'_>, parent: NodeId, (x, y, s): (f64, f64, f64), baff
         ],
     )];
     let panel = b.add(frame, panel);
-    for n in frame::surface::kit::materials::light::edge(
-        "baffle recess",
-        (0.0, 0.0, s - 2.0 * m, s - 2.0 * m),
-        0.0,
-        6.0,
-        1.0,
-        false,
-    ) {
+    for n in frame::surface::kit::materials::light::edge("baffle recess", (0.0, 0.0, s - 2.0 * m, s - 2.0 * m), 0.0, 6.0, 1.0, false) {
         b.add(panel, n);
     }
     let q = (s - 2.0 * m) / 4.0;
@@ -172,13 +148,8 @@ fn cabinet(b: &mut Builder<'_>, parent: NodeId, (x, y, s): (f64, f64, f64), baff
             ),
         );
         b.add(parent, cone);
-        let rings: Vec<Vec<(f64, f64)>> = (1..9)
-            .map(|k| parts::ring(cx, cy, r * (0.3 + 0.065 * f64::from(k))))
-            .collect();
-        b.add(
-            parent,
-            ui::strokes("ridges", &rings, 1.0, draw::solid("#4a4a4e66")),
-        );
+        let rings: Vec<Vec<(f64, f64)>> = (1..9).map(|k| parts::ring(cx, cy, r * (0.3 + 0.065 * f64::from(k)))).collect();
+        b.add(parent, ui::strokes("ridges", &rings, 1.0, draw::solid("#4a4a4e66")));
         b.add(
             parent,
             draw::circle(
@@ -186,20 +157,12 @@ fn cabinet(b: &mut Builder<'_>, parent: NodeId, (x, y, s): (f64, f64, f64), baff
                 cx,
                 cy,
                 r * 0.22,
-                draw::radial_at(
-                    0.38,
-                    0.32,
-                    0.8,
-                    &[(0.0, "#9a9a9e"), (0.4, "#303033"), (1.0, "#0a0a0b")],
-                ),
+                draw::radial_at(0.38, 0.32, 0.8, &[(0.0, "#9a9a9e"), (0.4, "#303033"), (1.0, "#0a0a0b")]),
             ),
         );
         for a in 0..8 {
             let (sx, sy) = draw::polar(cx, cy, r * 0.93, 22.5 + 45.0 * f64::from(a));
-            b.add(
-                parent,
-                draw::circle("bolt", sx, sy, 2.2, draw::solid("#3a3a3c")),
-            );
+            b.add(parent, draw::circle("bolt", sx, sy, 2.2, draw::solid("#3a3a3c")));
         }
     }
 }
@@ -209,11 +172,7 @@ fn speaker(i: usize) -> (f64, f64, f64) {
     let (x, y, s) = BOX;
     let m = s * 0.07;
     let q = (s - 2.0 * m) / 4.0;
-    (
-        x + m + q * if i == 0 { 1.0 } else { 3.0 },
-        y + m + q,
-        q * 0.9,
-    )
+    (x + m + q * if i == 0 { 1.0 } else { 3.0 }, y + m + q, q * 0.9)
 }
 
 /// Mic `m` on a handle over speaker `i`.
@@ -234,10 +193,7 @@ fn cab_glyph(b: &mut Builder<'_>, parent: NodeId, i: usize, (x, y): (f64, f64)) 
     let root = b.add(parent, draw::frame(&format!("Cab {}", i + 1), x, y, w, h));
     let on = b.add(
         root,
-        draw::rounded(
-            draw::rect("chosen", 0.0, 0.0, w, h, draw::solid("#fbf7f4")),
-            3.0,
-        ),
+        draw::rounded(draw::rect("chosen", 0.0, 0.0, w, h, draw::solid("#fbf7f4")), 3.0),
     );
     let lines = vec![
         parts::round_rect(6.0, 5.0, w - 12.0, 13.0, 1.0),
@@ -247,10 +203,7 @@ fn cab_glyph(b: &mut Builder<'_>, parent: NodeId, i: usize, (x, y): (f64, f64)) 
     ];
     b.add(root, ui::strokes("glyph", &lines, 2.0, draw::solid(INK)));
     let c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Select {
-            index: i as u32,
-            count: 3,
-        },
+        mode: ButtonMode::Select { index: i as u32, count: 3 },
     })
     .slot(SlotRole::On, on.0);
     let mut c = c;
@@ -260,32 +213,14 @@ fn cab_glyph(b: &mut Builder<'_>, parent: NodeId, i: usize, (x, y): (f64, f64)) 
 
 /// A dropdown of `options` on `addr`: a dark pill whose text is the
 /// choice, stepped by wheel or arrows.
-fn dropdown(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    options: &[&str],
-) {
+fn dropdown(b: &mut Builder<'_>, parent: NodeId, addr: &str, name: &str, (x, y, w, h): (f64, f64, f64, f64), options: &[&str]) {
     let root = b.add(parent, draw::rounded(draw::frame(name, x, y, w, h), 6.0));
     if let Some(n) = b.scene.node_mut(root) {
         n.fills = vec![draw::solid("#141414")];
     }
     let value = b.add(
         root,
-        ui::text(
-            "value",
-            "",
-            14.0,
-            h / 2.0,
-            w - 44.0,
-            15.0,
-            "#f4f4f2",
-            TextAlign::Left,
-            500.0,
-            false,
-        ),
+        ui::text("value", "", 14.0, h / 2.0, w - 44.0, 15.0, "#f4f4f2", TextAlign::Left, 500.0, false),
     );
     b.add(
         root,
@@ -307,69 +242,30 @@ fn dropdown(
 }
 
 /// A latching square toggle with a legend: dark when on.
-fn toggle_button(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    legend: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-) {
+fn toggle_button(b: &mut Builder<'_>, parent: NodeId, addr: &str, legend: &str, (x, y, w, h): (f64, f64, f64, f64)) {
     let root = b.add(parent, draw::frame(legend, x, y, w, h));
     let off = b.add(
         root,
         draw::stroked(
-            draw::rounded(
-                draw::rect("off", 0.0, 0.0, w, h, draw::solid("#fbf8f6")),
-                6.0,
-            ),
+            draw::rounded(draw::rect("off", 0.0, 0.0, w, h, draw::solid("#fbf8f6")), 6.0),
             "#b9aeaa",
             1.2,
         ),
     );
-    let on = b.add(
-        root,
-        draw::rounded(
-            draw::rect("on", 0.0, 0.0, w, h, draw::solid("#2b2624")),
-            6.0,
-        ),
-    );
+    let on = b.add(root, draw::rounded(draw::rect("on", 0.0, 0.0, w, h, draw::solid("#2b2624")), 6.0));
     let t_off = b.add(
         root,
-        ui::text(
-            "legend",
-            legend,
-            0.0,
-            h / 2.0,
-            w,
-            13.0,
-            INK,
-            TextAlign::Center,
-            600.0,
-            true,
-        ),
+        ui::text("legend", legend, 0.0, h / 2.0, w, 13.0, INK, TextAlign::Center, 600.0, true),
     );
     let t_on = b.add(
         root,
-        ui::text(
-            "legend",
-            legend,
-            0.0,
-            h / 2.0,
-            w,
-            13.0,
-            "#fbf8f6",
-            TextAlign::Center,
-            600.0,
-            true,
-        ),
+        ui::text("legend", legend, 0.0, h / 2.0, w, 13.0, "#fbf8f6", TextAlign::Center, 600.0, true),
     );
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::On, on.0)
-    .slot(SlotRole::On, t_on.0)
-    .slot(SlotRole::Off, t_off.0)
-    .slot(SlotRole::Off, off.0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
+        .slot(SlotRole::On, on.0)
+        .slot(SlotRole::On, t_on.0)
+        .slot(SlotRole::Off, t_off.0)
+        .slot(SlotRole::Off, off.0);
     c.binding = Some(ui::bind(addr));
     b.controls.insert(root, c);
 }
@@ -391,13 +287,7 @@ fn flat(b: &mut Builder<'_>, parent: NodeId, addr: &str, caption: &str, (cx, cy)
     } else if addr.ends_with("level") {
         parts::format(b, k, ValueFormat::decimals(1).signed());
     }
-    parts::centred(
-        b,
-        parent,
-        caption,
-        (cx, cy + 58.0),
-        Type::new(10.5, DIM, 600.0).upper().track(0.04),
-    );
+    parts::centred(b, parent, caption, (cx, cy + 58.0), Type::new(10.5, DIM, 600.0).upper().track(0.04));
 }
 
 fn mic_panel(b: &mut Builder<'_>, parent: NodeId, m: &str, x0: f64) {
@@ -412,24 +302,13 @@ fn mic_panel(b: &mut Builder<'_>, parent: NodeId, m: &str, x0: f64) {
         MICS,
     );
     toggle_button(b, parent, &a("on"), "On", (x0 + 262.0, 560.0, 60.0, 44.0));
-    for (i, (id, cap)) in [
-        ("pos", "Position"),
-        ("dist", "Distance"),
-        ("level", "Mic Level"),
-        ("pan", "Pan"),
-    ]
-    .iter()
-    .enumerate()
+    for (i, (id, cap)) in [("pos", "Position"), ("dist", "Distance"), ("level", "Mic Level"), ("pan", "Pan")]
+        .iter()
+        .enumerate()
     {
         flat(b, parent, &a(id), cap, (x0 + 40.0 + 82.0 * i as f64, 676.0));
     }
-    toggle_button(
-        b,
-        parent,
-        &a("phase"),
-        "Phase Ø",
-        (x0 + 100.0, 790.0, 120.0, 44.0),
-    );
+    toggle_button(b, parent, &a("phase"), "Phase Ø", (x0 + 100.0, 790.0, 120.0, 44.0));
 }
 
 pub(super) fn face() -> Face {
@@ -438,12 +317,7 @@ pub(super) fn face() -> Face {
         let mut bg = draw::frame("room", 0.0, 0.0, CAB, CAB);
         bg.fills = vec![draw::linear(
             180.0,
-            &[
-                (0.0, "#f6ddd4"),
-                (0.56, "#f3d6cc"),
-                (0.561, "#e8c9bd"),
-                (1.0, "#f3d9cf"),
-            ],
+            &[(0.0, "#f6ddd4"), (0.56, "#f3d6cc"), (0.561, "#e8c9bd"), (1.0, "#f3d9cf")],
         )];
         let bg = b.add(root, bg);
         // The cab, in the chosen look.
@@ -456,41 +330,13 @@ pub(super) fn face() -> Face {
         for i in 0..3 {
             cab_glyph(b, bg, i, (365.0 + 58.0 * i as f64, 474.0));
         }
-        parts::centred(
-            b,
-            bg,
-            "MIC A",
-            (192.0, 540.0),
-            Type::new(11.0, DIM, 700.0).track(0.08),
-        );
-        parts::centred(
-            b,
-            bg,
-            "MIC B",
-            (707.0, 540.0),
-            Type::new(11.0, DIM, 700.0).track(0.08),
-        );
+        parts::centred(b, bg, "MIC A", (192.0, 540.0), Type::new(11.0, DIM, 700.0).track(0.08));
+        parts::centred(b, bg, "MIC B", (707.0, 540.0), Type::new(11.0, DIM, 700.0).track(0.08));
         mic_panel(b, bg, "a", 30.0);
         mic_panel(b, bg, "b", 548.0);
         // The room send, between the mics.
-        b.add(
-            bg,
-            draw::rect(
-                "rule",
-                400.0,
-                870.0 - 40.0,
-                100.0,
-                1.0,
-                draw::solid("#0000001f"),
-            ),
-        );
-        parts::centred(
-            b,
-            bg,
-            "ROOM SEND",
-            (450.0, 842.0),
-            Type::new(10.5, DIM, 700.0).track(0.06),
-        );
+        b.add(bg, draw::rect("rule", 400.0, 870.0 - 40.0, 100.0, 1.0, draw::solid("#0000001f")));
+        parts::centred(b, bg, "ROOM SEND", (450.0, 842.0), Type::new(10.5, DIM, 700.0).track(0.06));
         toggle_button(b, bg, "cab/room_on", "Room", (412.0, 850.0, 76.0, 44.0));
         let p = Place::new("Room level")
             .size(40.0)
@@ -507,27 +353,10 @@ pub(super) fn face() -> Face {
         let a = |s: &str| format!("cab/{m}_{s}");
         let up = m.to_uppercase();
         params.extend([
-            parts::pick(
-                &a("mic"),
-                &format!("Mic {up}"),
-                MICS,
-                if m == "a" { 0 } else { 3 },
-            ),
+            parts::pick(&a("mic"), &format!("Mic {up}"), MICS, if m == "a" { 0 } else { 3 }),
             parts::switch(&a("on"), &format!("Mic {up} On"), true),
-            ui::param(
-                &a("pos"),
-                &format!("Mic {up} Position"),
-                Range::linear(0.0, 1.0, Unit::None),
-                0.35,
-            )
-            .featured(),
-            ui::param(
-                &a("dist"),
-                &format!("Mic {up} Distance"),
-                Range::linear(0.0, 1.0, Unit::None),
-                0.15,
-            )
-            .featured(),
+            ui::param(&a("pos"), &format!("Mic {up} Position"), Range::linear(0.0, 1.0, Unit::None), 0.35).featured(),
+            ui::param(&a("dist"), &format!("Mic {up} Distance"), Range::linear(0.0, 1.0, Unit::None), 0.15).featured(),
             parts::db(&a("level"), &format!("Mic {up} Level"), -24.0, 12.0, 0.0),
             ui::param(
                 &a("pan"),

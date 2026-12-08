@@ -50,11 +50,7 @@ pub fn shadow_budget(candidates: &[ShadowCandidate], budget: usize) -> Vec<bool>
     ranked_budget(candidates, budget, |c| c.cuts_a_shaft && c.moves)
 }
 
-fn ranked_budget(
-    candidates: &[ShadowCandidate],
-    budget: usize,
-    eligible: impl Fn(&ShadowCandidate) -> bool,
-) -> Vec<bool> {
+fn ranked_budget(candidates: &[ShadowCandidate], budget: usize, eligible: impl Fn(&ShadowCandidate) -> bool) -> Vec<bool> {
     let mut ranked: Vec<(usize, f32)> = candidates
         .iter()
         .enumerate()
@@ -108,4 +104,3 @@ pub struct ShadowCandidate {
     /// moves, and is never missed.
     pub moves: bool,
 }
-

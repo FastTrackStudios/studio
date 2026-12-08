@@ -43,11 +43,7 @@ pub mod convert;
 mod data;
 mod play;
 
-use alloc::{
-    collections::BTreeMap,
-    string::String,
-    vec::Vec,
-};
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
 use item::{Item, ItemAction, ItemId, Items};
 use schemars::JsonSchema;
@@ -251,7 +247,11 @@ impl TimingOverride {
     fn check(&self) -> Result<(), LightingItemError> {
         let phases = [self.phase_x, self.phase_y, self.phase_z];
         let speed_ok = self.speed.is_none_or(|s| s.finite() && s.from >= 0.0 && s.to >= 0.0);
-        if phases.iter().flatten().all(|p| p.finite()) && speed_ok { Ok(()) } else { Err(LightingItemError::BadTiming) }
+        if phases.iter().flatten().all(|p| p.finite()) && speed_ok {
+            Ok(())
+        } else {
+            Err(LightingItemError::BadTiming)
+        }
     }
 }
 
@@ -282,7 +282,11 @@ pub struct ClipFan {
 impl ClipFan {
     fn check(&self) -> Result<(), LightingItemError> {
         let ok = |v: FromTo| v.finite() && v.from >= 0.0 && v.to >= 0.0;
-        if ok(self.fade) && ok(self.delay) { Ok(()) } else { Err(LightingItemError::BadFan) }
+        if ok(self.fade) && ok(self.delay) {
+            Ok(())
+        } else {
+            Err(LightingItemError::BadFan)
+        }
     }
 }
 
@@ -363,8 +367,7 @@ impl Palettes {
 
     fn check(&self) -> Result<(), LightingItemError> {
         let names = [&self.colour, &self.position, &self.beam];
-        if names.iter().any(|n| n.as_ref().is_some_and(|n| n.trim().is_empty()))
-            || self.effects.iter().any(|e| e.effect.trim().is_empty())
+        if names.iter().any(|n| n.as_ref().is_some_and(|n| n.trim().is_empty())) || self.effects.iter().any(|e| e.effect.trim().is_empty())
         {
             return Err(LightingItemError::NoName);
         }
@@ -475,7 +478,11 @@ impl ClipContent {
     #[must_use]
     pub fn set(&self) -> Option<&Palettes> {
         match self {
-            ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => Some(palettes),
+            ClipContent::Preset {
+                kind: PresetKind::Set,
+                palettes,
+                ..
+            } => Some(palettes),
             _ => None,
         }
     }
@@ -635,7 +642,16 @@ impl Clip {
 
     fn check(&self) -> Result<(), LightingItemError> {
         let id = self.id;
-        let finite = [self.start, self.length, self.offset, self.fade_in, self.fade_out, self.speed, self.phase, self.intensity];
+        let finite = [
+            self.start,
+            self.length,
+            self.offset,
+            self.fade_in,
+            self.fade_out,
+            self.speed,
+            self.phase,
+            self.intensity,
+        ];
         if finite.iter().any(|v| !v.is_finite()) || self.loop_beats.is_some_and(|b| !b.is_finite()) {
             return Err(LightingItemError::NotFinite { clip: id });
         }
@@ -684,7 +700,11 @@ fn check_content(content: &ClipContent) -> Result<(), LightingItemError> {
             check_matricks(trick_preset.as_ref(), timing)?;
             effect
         }
-        ClipContent::Preset { kind: PresetKind::Set, name, palettes } => {
+        ClipContent::Preset {
+            kind: PresetKind::Set,
+            name,
+            palettes,
+        } => {
             palettes.check()?;
             name
         }
@@ -697,7 +717,11 @@ fn check_content(content: &ClipContent) -> Result<(), LightingItemError> {
         ClipContent::Press { entry } => entry,
         ClipContent::Cue { .. } | ClipContent::Item { .. } => return Ok(()),
     };
-    if name.trim().is_empty() { Err(LightingItemError::NoName) } else { Ok(()) }
+    if name.trim().is_empty() {
+        Err(LightingItemError::NoName)
+    } else {
+        Ok(())
+    }
 }
 
 /// A lighting item's own fields: its lanes, top to bottom, and its clips.
@@ -781,14 +805,21 @@ impl LightingItem {
             .filter(|other| other.id != clip.id && other.lane == clip.lane)
             .find(|other| other.start < clip.end() && clip.start < other.end());
         match overlapping {
-            Some(other) => Err(LightingItemError::ClipsOverlap { clip: clip.id, with: other.id }),
+            Some(other) => Err(LightingItemError::ClipsOverlap {
+                clip: clip.id,
+                with: other.id,
+            }),
             None => Ok(()),
         }
     }
 
     fn unlocked(&self, lane: LaneId) -> Result<&Lane, LightingItemError> {
         let lane = self.lane(lane).ok_or(LightingItemError::NoSuchLane { lane })?;
-        if lane.locked { Err(LightingItemError::LaneLocked { lane: lane.id }) } else { Ok(lane) }
+        if lane.locked {
+            Err(LightingItemError::LaneLocked { lane: lane.id })
+        } else {
+            Ok(lane)
+        }
     }
 
     fn editable(&self, clip: ClipId) -> Result<&Clip, LightingItemError> {
@@ -808,7 +839,10 @@ impl LightingItem {
     }
 
     fn lane_index(&self, lane: LaneId) -> Result<usize, LightingItemError> {
-        self.lanes.iter().position(|l| l.id == lane).ok_or(LightingItemError::NoSuchLane { lane })
+        self.lanes
+            .iter()
+            .position(|l| l.id == lane)
+            .ok_or(LightingItemError::NoSuchLane { lane })
     }
 
     /// This item after `edit`, or why it's refused. Nested items are
@@ -978,10 +1012,16 @@ impl LightingItem {
                 params.insert(name.clone(), *value);
                 next.put(changed)?;
             }
-            Edit::SetEffectTricks { clip, tricks, trick_preset } => {
+            Edit::SetEffectTricks {
+                clip,
+                tricks,
+                trick_preset,
+            } => {
                 let mut changed = self.editable(*clip)?.clone();
                 let ClipContent::Effect {
-                    tricks: own, trick_preset: preset, ..
+                    tricks: own,
+                    trick_preset: preset,
+                    ..
                 } = &mut changed.content
                 else {
                     return Err(LightingItemError::NotAnEffect { clip: *clip });
@@ -1038,7 +1078,14 @@ impl LightingItem {
 fn palette_effect(clip: &mut Clip, index: usize) -> Result<&mut EffectRef, LightingItemError> {
     let id = clip.id;
     match &mut clip.content {
-        ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => palettes.effects.get_mut(index).ok_or(LightingItemError::NoSuchEffect { clip: id, index }),
+        ClipContent::Preset {
+            kind: PresetKind::Set,
+            palettes,
+            ..
+        } => palettes
+            .effects
+            .get_mut(index)
+            .ok_or(LightingItemError::NoSuchEffect { clip: id, index }),
         _ => Err(LightingItemError::NoSuchEffect { clip: id, index }),
     }
 }
@@ -1048,49 +1095,120 @@ fn palette_effect(clip: &mut Clip, index: usize) -> Result<&mut EffectRef, Light
 #[serde(tag = "edit", rename_all = "snake_case")]
 pub enum Edit {
     /// A new lane at `index` (the bottom if past it).
-    AddLane { lane: LaneId, name: String, index: usize },
+    AddLane {
+        lane: LaneId,
+        name: String,
+        index: usize,
+    },
     /// A lane goes, with its clips.
-    RemoveLane { lane: LaneId },
-    RenameLane { lane: LaneId, name: String },
+    RemoveLane {
+        lane: LaneId,
+    },
+    RenameLane {
+        lane: LaneId,
+        name: String,
+    },
     /// Who every clip on the lane plays on, or nobody in particular.
-    SetLaneTarget { lane: LaneId, target: Option<Target> },
-    MoveLane { lane: LaneId, index: usize },
+    SetLaneTarget {
+        lane: LaneId,
+        target: Option<Target>,
+    },
+    MoveLane {
+        lane: LaneId,
+        index: usize,
+    },
     /// The desk column the lane plays, its clips presses of its entries;
     /// `None` for none.
-    SetLaneColumn { lane: LaneId, column: Option<ColumnId> },
-    SetLaneMuted { lane: LaneId, muted: bool },
-    SetLaneLocked { lane: LaneId, locked: bool },
-    AddClip { clip: Clip },
+    SetLaneColumn {
+        lane: LaneId,
+        column: Option<ColumnId>,
+    },
+    SetLaneMuted {
+        lane: LaneId,
+        muted: bool,
+    },
+    SetLaneLocked {
+        lane: LaneId,
+        locked: bool,
+    },
+    AddClip {
+        clip: Clip,
+    },
     /// Onto another lane, or to another start, keeping its length.
-    MoveClip { clip: ClipId, lane: LaneId, start: f64 },
+    MoveClip {
+        clip: ClipId,
+        lane: LaneId,
+        start: f64,
+    },
     /// New start and end; its content stays where it was in time.
-    ResizeClip { clip: ClipId, start: f64, end: f64 },
+    ResizeClip {
+        clip: ClipId,
+        start: f64,
+        end: f64,
+    },
     /// Cut in two at `at`; the right half is `new_id`.
-    SplitClip { clip: ClipId, at: f64, new_id: ClipId },
+    SplitClip {
+        clip: ClipId,
+        at: f64,
+        new_id: ClipId,
+    },
     DuplicateClip {
         clip: ClipId,
         new_id: ClipId,
         lane: LaneId,
         start: f64,
     },
-    DeleteClip { clip: ClipId },
+    DeleteClip {
+        clip: ClipId,
+    },
     /// Play something else.
-    SetClipContent { clip: ClipId, content: ClipContent },
-    SetClipFades { clip: ClipId, fade_in: f64, fade_out: f64 },
-    SetClipSpeed { clip: ClipId, speed: f64, phase: f64 },
-    SetClipIntensity { clip: ClipId, intensity: f64 },
-    SetClipBlend { clip: ClipId, blend: Blend, priority: u8 },
+    SetClipContent {
+        clip: ClipId,
+        content: ClipContent,
+    },
+    SetClipFades {
+        clip: ClipId,
+        fade_in: f64,
+        fade_out: f64,
+    },
+    SetClipSpeed {
+        clip: ClipId,
+        speed: f64,
+        phase: f64,
+    },
+    SetClipIntensity {
+        clip: ClipId,
+        intensity: f64,
+    },
+    SetClipBlend {
+        clip: ClipId,
+        blend: Blend,
+        priority: u8,
+    },
     SetClipLoop {
         clip: ClipId,
         looped: bool,
         loop_beats: Option<f64>,
     },
-    SetClipMuted { clip: ClipId, muted: bool },
-    SetEffectParam { clip: ClipId, name: String, value: f64 },
+    SetClipMuted {
+        clip: ClipId,
+        muted: bool,
+    },
+    SetEffectParam {
+        clip: ClipId,
+        name: String,
+        value: f64,
+    },
     /// Who the clip plays on, over its lane's target; `None` for the lane's.
-    SetClipTarget { clip: ClipId, target: Option<Target> },
+    SetClipTarget {
+        clip: ClipId,
+        target: Option<Target>,
+    },
     /// Whether a palettes clip keeps what the clip before it set.
-    SetClipTracks { clip: ClipId, tracks: bool },
+    SetClipTracks {
+        clip: ClipId,
+        tracks: bool,
+    },
     /// An effect clip's tricks (`None`: the effect's own) and trick
     /// preset (`None`: none).
     SetEffectTricks {
@@ -1099,7 +1217,10 @@ pub enum Edit {
         trick_preset: Option<String>,
     },
     /// An effect clip's timing over the effect's own.
-    SetEffectTiming { clip: ClipId, timing: TimingOverride },
+    SetEffectTiming {
+        clip: ClipId,
+        timing: TimingOverride,
+    },
     /// [`Edit::SetEffectTricks`] for effect `index` of a palettes clip.
     SetPaletteEffectTricks {
         clip: ClipId,
@@ -1108,9 +1229,16 @@ pub enum Edit {
         trick_preset: Option<String>,
     },
     /// [`Edit::SetEffectTiming`] for effect `index` of a palettes clip.
-    SetPaletteEffectTiming { clip: ClipId, index: usize, timing: TimingOverride },
+    SetPaletteEffectTiming {
+        clip: ClipId,
+        index: usize,
+        timing: TimingOverride,
+    },
     /// The clip's fade and delay fan, or none.
-    SetClipFan { clip: ClipId, fan: Option<ClipFan> },
+    SetClipFan {
+        clip: ClipId,
+        fan: Option<ClipFan>,
+    },
 }
 
 /// Everything anyone can do to lighting items beyond what any item allows.
@@ -1228,7 +1356,9 @@ fn depth(items: &Items, root: ItemId, id: ItemId, level: usize) -> Result<usize,
         return Err(LightingItemError::PlaysItself { id: root });
     }
     let Ok((_, inner)) = lighting(items, id) else { return Ok(level) };
-    inner.nested().try_fold(level, |deepest, nested| Ok(deepest.max(depth(items, root, nested, level + 1)?)))
+    inner
+        .nested()
+        .try_fold(level, |deepest, nested| Ok(deepest.max(depth(items, root, nested, level + 1)?)))
 }
 
 impl LightingItemAction {
@@ -1263,10 +1393,7 @@ impl LightingItemAction {
                 if items.get(*new_item).is_some() {
                     return Err(LightingItemError::ItemTaken { id: *new_item });
                 }
-                let grouped: Vec<&Clip> = clips
-                    .iter()
-                    .map(|c| lighting_item.editable(*c))
-                    .collect::<Result<_, _>>()?;
+                let grouped: Vec<&Clip> = clips.iter().map(|c| lighting_item.editable(*c)).collect::<Result<_, _>>()?;
                 let first = grouped.iter().map(|c| c.start).fold(f64::INFINITY, f64::min);
                 let last = grouped.iter().map(|c| c.end()).fold(0.0, f64::max);
                 if grouped.is_empty() {
@@ -1292,7 +1419,13 @@ impl LightingItemAction {
                 }
                 let mut outer = lighting_item.clone();
                 outer.clips.retain(|c, _| !clips.contains(c));
-                outer.put(Clip::new(*new_clip, *lane, first, last - first, ClipContent::Item { item: *new_item }))?;
+                outer.put(Clip::new(
+                    *new_clip,
+                    *lane,
+                    first,
+                    last - first,
+                    ClipContent::Item { item: *new_item },
+                ))?;
                 let nested = Item {
                     id: *new_item,
                     data: inner.to_data(),

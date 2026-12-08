@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use blitz_dom::{BaseDocument, Document as _, DocumentConfig, Node};
 use blitz_traits::events::{
-    BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, Code, Key, KeyState, Location, Modifiers, MouseEventButton,
-    MouseEventButtons, PointerCoords, PointerDetails, UiEvent,
+    BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, Code, Key, KeyState, Location, Modifiers,
+    MouseEventButton, MouseEventButtons, PointerCoords, PointerDetails, UiEvent,
 };
 use blitz_traits::shell::{ColorScheme, Viewport};
 use dioxus::prelude::VirtualDom;
@@ -155,9 +155,9 @@ impl Headless {
     /// is moved a few pixels, so separate steps never make one however long
     /// the frames between them took to draw.
     pub fn down(&mut self, at: At, now_ms: f64) {
-        let again = self.pressed.is_some_and(|(was, when)| {
-            when != now_ms && (was.0 - at.0).abs() <= SAME_SPOT_PX && (was.1 - at.1).abs() <= SAME_SPOT_PX
-        });
+        let again = self
+            .pressed
+            .is_some_and(|(was, when)| when != now_ms && (was.0 - at.0).abs() <= SAME_SPOT_PX && (was.1 - at.1).abs() <= SAME_SPOT_PX);
         self.nudged = if again { (SAME_SPOT_PX + 1.0, 0.0) } else { (0.0, 0.0) };
         let at = self.moved(at);
         self.pressed = Some((at, now_ms));
@@ -173,7 +173,11 @@ impl Headless {
     pub fn move_to(&mut self, at: At, pressed: bool, now_ms: f64) {
         let at = if pressed { self.moved(at) } else { at };
         self.pointer = Some(at);
-        let buttons = if pressed { MouseEventButtons::Primary } else { MouseEventButtons::None };
+        let buttons = if pressed {
+            MouseEventButtons::Primary
+        } else {
+            MouseEventButtons::None
+        };
         self.send(UiEvent::PointerMove(self.pointer_event(at, buttons)), now_ms);
     }
 
@@ -259,7 +263,11 @@ impl Headless {
 
     fn key_as(&mut self, name: &str, states: &[KeyState], now_ms: f64) {
         let single = name.chars().count() == 1;
-        let key = if single { Key::Character(name.into()) } else { name.parse().unwrap_or_else(|_| Key::Character(name.into())) };
+        let key = if single {
+            Key::Character(name.into())
+        } else {
+            name.parse().unwrap_or_else(|_| Key::Character(name.into()))
+        };
         for &state in states {
             let event = BlitzKeyEvent {
                 key: key.clone(),
@@ -271,7 +279,14 @@ impl Headless {
                 state,
                 text: single.then(|| name.into()),
             };
-            self.send(if state == KeyState::Pressed { UiEvent::KeyDown(event) } else { UiEvent::KeyUp(event) }, now_ms);
+            self.send(
+                if state == KeyState::Pressed {
+                    UiEvent::KeyDown(event)
+                } else {
+                    UiEvent::KeyUp(event)
+                },
+                now_ms,
+            );
         }
     }
 
@@ -383,7 +398,13 @@ impl Headless {
             let mut inner = self.document.inner_mut();
             blitz_paint::paint_scene(&mut scene, &mut inner, 1.0, w, h, 0, 0);
         }
-        FrameCost { work, resolve, scene: started.elapsed(), commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>(), page_changed }
+        FrameCost {
+            work,
+            resolve,
+            scene: started.elapsed(),
+            commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>(),
+            page_changed,
+        }
     }
 
     /// What's due run and the page laid out, as a frame begins: the time
@@ -453,7 +474,11 @@ impl Headless {
             },
             &mut buffer,
         );
-        Picture { width: w, height: h, rgba: buffer }
+        Picture {
+            width: w,
+            height: h,
+            rgba: buffer,
+        }
     }
 }
 
@@ -467,7 +492,13 @@ pub fn missing_glyphs(tree: &Tree) -> Vec<(String, char)> {
     let charmap = font.charmap();
     tree.elements
         .iter()
-        .flat_map(|element| element.text.chars().filter(|c| !c.is_whitespace() && !c.is_control()).map(move |c| (element.text.clone(), c)))
+        .flat_map(|element| {
+            element
+                .text
+                .chars()
+                .filter(|c| !c.is_whitespace() && !c.is_control())
+                .map(move |c| (element.text.clone(), c))
+        })
         .filter(|(_, c)| charmap.map(*c).is_none())
         .collect()
 }
@@ -607,8 +638,16 @@ mod tests {
         let mut screen = Headless::new(VirtualDom::new(Clicks), (300, 300), 0.0);
         let counts = |screen: &Headless| {
             let tree = screen.tree();
-            let button = tree.elements.iter().find(|e| e.attr("data-clicks").is_some()).expect("the button").clone();
-            (button.attr("data-clicks").unwrap().to_owned(), button.attr("data-doubles").unwrap().to_owned())
+            let button = tree
+                .elements
+                .iter()
+                .find(|e| e.attr("data-clicks").is_some())
+                .expect("the button")
+                .clone();
+            (
+                button.attr("data-clicks").unwrap().to_owned(),
+                button.attr("data-doubles").unwrap().to_owned(),
+            )
         };
         let click = |screen: &mut Headless, now_ms: f64| {
             screen.down((50.0, 50.0), now_ms);
@@ -634,7 +673,11 @@ mod tests {
         assert_eq!(header.shown, header.rect, "the header itself is seen");
         let below = header.rect.1 + header.rect.3;
         assert_eq!(below - row.rect.1, 20.0, "the row starts under the header");
-        assert_eq!((row.shown.1, row.shown.3), (below, 10.0), "only the row's part below the header is seen");
+        assert_eq!(
+            (row.shown.1, row.shown.3),
+            (below, 10.0),
+            "only the row's part below the header is seen"
+        );
     }
 }
 

@@ -93,10 +93,7 @@ fn lane_panel(
 ) -> frame::document::proto::NodeId {
     let mut p = draw::frame("Panel", 0.0, 0.0, w, LANE.1);
     p.fills = vec![fill];
-    b.add(
-        root,
-        draw::with_effects(p, vec![draw::inner_shadow(sheen, 0.0, 1.5, 0.0)]),
-    )
+    b.add(root, draw::with_effects(p, vec![draw::inner_shadow(sheen, 0.0, 1.5, 0.0)]))
 }
 
 const AQUA: &str = "aquapuss";
@@ -111,26 +108,13 @@ const AQUA_KNOB: [&str; 6] = [
 ];
 
 fn aqua_fill() -> frame::document::proto::Paint {
-    draw::linear(
-        160.0,
-        &[(0.0, "#5fd0e2"), (0.5, "#3fb4c8"), (1.0, "#2c95a8")],
-    )
+    draw::linear(160.0, &[(0.0, "#5fd0e2"), (0.5, "#3fb4c8"), (1.0, "#2c95a8")])
 }
 
 /// The Aqua-Puss's head where every Time face has it: the nameplate (its
 /// presets, its name in its bubbly hand), the bypass and the arrow.
-fn aqua_head(
-    b: &mut frame::surface::widgets::Builder<'_>,
-    p: frame::document::proto::NodeId,
-    tier: kit::Tier,
-    sp: &Spots,
-    back: bool,
-) {
-    let (h, size, fs) = if sp.small {
-        (30.0, 12.0, 22.0)
-    } else {
-        (26.0, 10.0, 19.0)
-    };
+fn aqua_head(b: &mut frame::surface::widgets::Builder<'_>, p: frame::document::proto::NodeId, tier: kit::Tier, sp: &Spots, back: bool) {
+    let (h, size, fs) = if sp.small { (30.0, 12.0, 22.0) } else { (26.0, 10.0, 19.0) };
     let tw = if sp.small { 140.0 } else { 120.0 };
     kit::head(b, p, AQUA, back, |b, head| {
         kit::nameplate_right(
@@ -198,13 +182,9 @@ pub fn aqua_at(tier: kit::Tier) -> Face {
             },
         );
         let (xs, ky, kd) = sp.knobs;
-        for (i, (id, legend)) in [
-            ("feedback", "Feedback"),
-            ("level", "Blend"),
-            ("high_cut", "Tone"),
-        ]
-        .iter()
-        .enumerate()
+        for (i, (id, legend)) in [("feedback", "Feedback"), ("level", "Blend"), ("high_cut", "Tone")]
+            .iter()
+            .enumerate()
         {
             kit::knob3d(
                 b,
@@ -248,27 +228,9 @@ pub fn aqua_back(tier: kit::Tier) -> Face {
             ("pan", "Pan"),
             ("dry", "Dry"),
         ];
-        kit::back_knobs_w(
-            b,
-            p,
-            tier,
-            sp.w,
-            &knobs,
-            AQUA_INK,
-            |b, pp, id, legend, d, at| {
-                kit::knob3d(
-                    b,
-                    pp,
-                    &format!("{AQUA}/{id}"),
-                    legend,
-                    d,
-                    at,
-                    &AQUA_KNOB,
-                    AQUA_INK,
-                    AQUA_INK,
-                );
-            },
-        );
+        kit::back_knobs_w(b, p, tier, sp.w, &knobs, AQUA_INK, |b, pp, id, legend, d, at| {
+            kit::knob3d(b, pp, &format!("{AQUA}/{id}"), legend, d, at, &AQUA_KNOB, AQUA_INK, AQUA_INK);
+        });
         aqua_head(b, p, tier, &sp, true);
     });
     Face {
@@ -327,10 +289,7 @@ fn tank(
                         18.0,
                         16.0,
                         th - 36.0,
-                        draw::linear(
-                            90.0,
-                            &[(0.0, "#3a2a5c"), (0.5, "#6b58a0"), (1.0, "#2a1d45")],
-                        ),
+                        draw::linear(90.0, &[(0.0, "#3a2a5c"), (0.5, "#6b58a0"), (1.0, "#2a1d45")]),
                     ),
                     3.0,
                 ),
@@ -344,12 +303,7 @@ fn tank(
         b.add(
             g,
             ui::glowing(
-                ui::strokes(
-                    "coil",
-                    &[coil(26.0, tw - 26.0, *y, turns, 5.0)],
-                    1.3,
-                    draw::solid(COIL),
-                ),
+                ui::strokes("coil", &[coil(26.0, tw - 26.0, *y, turns, 5.0)], 1.3, draw::solid(COIL)),
                 "#a78bfa",
                 0.5,
                 4.0,
@@ -360,13 +314,7 @@ fn tank(
             38.0 + 7.0 * i as f64,
             i as f64 * 0.21
         );
-        motion::add(
-            b,
-            g,
-            Motion::new(Target::Y)
-                .input(format!("0.5 + 0.5 * {ring}"))
-                .range(-3.0, 3.0),
-        );
+        motion::add(b, g, Motion::new(Target::Y).input(format!("0.5 + 0.5 * {ring}")).range(-3.0, 3.0));
     }
     for k in 0..8 {
         let f = f64::from(k);
@@ -385,23 +333,23 @@ fn tank(
                 5.0,
             ),
         );
-        motion::add(b, gl, Motion::new(Target::Opacity).input(format!("pow(0.5 + 0.5 * sin(time * {:.2} + {:.2}), 10) * norm({NS}/modulation) * param({NS}/on)", 1.3 + 0.4 * f, f * 1.9)).range(0.0, 1.0));
+        motion::add(
+            b,
+            gl,
+            Motion::new(Target::Opacity)
+                .input(format!(
+                    "pow(0.5 + 0.5 * sin(time * {:.2} + {:.2}), 10) * norm({NS}/modulation) * param({NS}/on)",
+                    1.3 + 0.4 * f,
+                    f * 1.9
+                ))
+                .range(0.0, 1.0),
+        );
     }
     t
 }
 
-fn spring_head(
-    b: &mut frame::surface::widgets::Builder<'_>,
-    p: frame::document::proto::NodeId,
-    tier: kit::Tier,
-    sp: &Spots,
-    back: bool,
-) {
-    let (h, size, fs) = if sp.small {
-        (30.0, 12.0, 22.0)
-    } else {
-        (26.0, 10.0, 19.0)
-    };
+fn spring_head(b: &mut frame::surface::widgets::Builder<'_>, p: frame::document::proto::NodeId, tier: kit::Tier, sp: &Spots, back: bool) {
+    let (h, size, fs) = if sp.small { (30.0, 12.0, 22.0) } else { (26.0, 10.0, 19.0) };
     let tw = if sp.small { 104.0 } else { 92.0 };
     let serif = Lettering::family(family::PLAYFAIR_DISPLAY).weight(700.0);
     kit::head(b, p, SPRING, back, |b, head| {
@@ -416,17 +364,7 @@ fn spring_head(
             size,
             (kit::PURPLE_LAMP, SPRING_DIM),
             |b, t| {
-                set(
-                    b,
-                    t,
-                    "Spring",
-                    (tw - 14.0) / 2.0,
-                    h / 2.0,
-                    fs,
-                    SPRING_INK,
-                    &serif,
-                    0.02,
-                );
+                set(b, t, "Spring", (tw - 14.0) / 2.0, h / 2.0, fs, SPRING_INK, &serif, 0.02);
             },
         );
     });
@@ -470,10 +408,7 @@ pub fn spring_at(tier: kit::Tier) -> Face {
             },
         );
         let (xs, ky, kd) = sp.knobs;
-        for (i, (id, legend)) in [("tone", "Tone"), ("modulation", "Drip"), ("level", "Mix")]
-            .iter()
-            .enumerate()
-        {
+        for (i, (id, legend)) in [("tone", "Tone"), ("modulation", "Drip"), ("level", "Mix")].iter().enumerate() {
             kit::knob3d(
                 b,
                 p,
@@ -517,27 +452,19 @@ pub fn spring_back(tier: kit::Tier) -> Face {
             ("duck_release", "Duck Rel"),
             ("pan_a", "Pan"),
         ];
-        kit::back_knobs_w(
-            b,
-            p,
-            tier,
-            sp.w,
-            &knobs,
-            SPRING_INK,
-            |b, pp, id, legend, d, at| {
-                kit::knob3d(
-                    b,
-                    pp,
-                    &format!("{SPRING}/{id}"),
-                    legend,
-                    d,
-                    at,
-                    &SPRING_KNOB,
-                    SPRING_INK,
-                    SPRING_DIM,
-                );
-            },
-        );
+        kit::back_knobs_w(b, p, tier, sp.w, &knobs, SPRING_INK, |b, pp, id, legend, d, at| {
+            kit::knob3d(
+                b,
+                pp,
+                &format!("{SPRING}/{id}"),
+                legend,
+                d,
+                at,
+                &SPRING_KNOB,
+                SPRING_INK,
+                SPRING_DIM,
+            );
+        });
         spring_head(b, p, tier, &sp, true);
     });
     Face {
@@ -571,10 +498,7 @@ pub fn tank_trem_phone() -> Face {
         let mut case = draw::frame("Case", 0.0, 0.0, w, h);
         case.corner_radii = CornerRadii::uniform(14.0);
         case.stroke = frame::document::proto::Stroke {
-            paints: vec![draw::linear(
-                90.0,
-                &[(0.0, "#a8664a"), (0.5, "#5a3a34"), (1.0, "#a8664a")],
-            )],
+            paints: vec![draw::linear(90.0, &[(0.0, "#a8664a"), (0.5, "#5a3a34"), (1.0, "#a8664a")])],
             weight: 3.0,
             ..frame::document::proto::Stroke::default()
         };
@@ -602,10 +526,7 @@ pub fn tank_trem_phone() -> Face {
                     my - 4.0,
                     mw + 8.0,
                     mh + 8.0,
-                    draw::linear(
-                        180.0,
-                        &[(0.0, "#f2c7a6"), (0.5, "#c98a66"), (1.0, "#f0c09c")],
-                    ),
+                    draw::linear(180.0, &[(0.0, "#f2c7a6"), (0.5, "#c98a66"), (1.0, "#f0c09c")]),
                 ),
                 12.0,
             ),
@@ -621,11 +542,7 @@ pub fn tank_trem_phone() -> Face {
         // The cloth wider than its window (the window clips it), so it fills
         // the window however wide the lane is drawn.
         let mesh = frame::surface::kit::Place {
-            options: Some(vec![
-                format!("w={}", mw * 2.0),
-                format!("h={mh}"),
-                "r=9".into(),
-            ]),
+            options: Some(vec![format!("w={}", mw * 2.0), format!("h={mh}"), "r=9".into()]),
             ..frame::surface::kit::Place::new("Mesh").variant("mesh")
         };
         let m = ui::put_at(b, win, "panel.amp_grille", &mesh, 0.0, 0.0);
@@ -644,71 +561,31 @@ pub fn tank_trem_phone() -> Face {
                     mw / 2.0,
                     mh / 2.0,
                     mh * 0.42,
-                    draw::radial_at(
-                        0.5,
-                        0.5,
-                        0.5,
-                        &[(0.0, "#ffcf8a90"), (0.7, "#e08a3c30"), (1.0, "#e08a3c00")],
-                    ),
+                    draw::radial_at(0.5, 0.5, 0.5, &[(0.0, "#ffcf8a90"), (0.7, "#e08a3c30"), (1.0, "#e08a3c00")]),
                 ),
                 draw::hex("#ffb060"),
                 0.8,
                 18.0,
             ),
         );
-        let pulse = format!(
-            "(1 - norm({TREM}/depth) * (0.5 - 0.5 * cos(6.2832 * time * param({TREM}/rate)))) * param({TREM}/on)"
-        );
-        motion::add(
-            b,
-            lit,
-            Motion::new(Target::Opacity)
-                .input(pulse.clone())
-                .range(0.0, 1.0),
-        );
+        let pulse = format!("(1 - norm({TREM}/depth) * (0.5 - 0.5 * cos(6.2832 * time * param({TREM}/rate)))) * param({TREM}/on)");
+        motion::add(b, lit, Motion::new(Target::Opacity).input(pulse.clone()).range(0.0, 1.0));
         for mut e in light::edge("mesh recess", (mx, my, mw, mh), 9.0, 3.0, 1.2, false) {
             e.layout_child.resize_x = Some(ResizeX::Stretch);
             b.add(case, e);
         }
         // Speed: the Time knob, a cream cap.
         let (tx, ty, td) = kit::PHONE_TIME;
-        kit::time_knob(
-            b,
-            case,
-            TREM,
-            (tx, ty, td),
-            11.0,
-            (INK, "#a9a7bd", "#c98a6699"),
-            |b, pp, addr| {
-                cap_knob(b, pp, Cap::Cream, addr, "SPEED", td * 0.92, tx, ty);
-            },
-        );
+        kit::time_knob(b, case, TREM, (tx, ty, td), 11.0, (INK, "#a9a7bd", "#c98a6699"), |b, pp, addr| {
+            cap_knob(b, pp, Cap::Cream, addr, "SPEED", td * 0.92, tx, ty);
+        });
         // The cream knobs, a little higher: the unit's bracket and name run
         // under them.
         let (xs, _, kd) = kit::PHONE_KNOBS;
         let ky = 72.0;
         for (i, (id, legend)) in [("depth", "INTENSITY"), ("mix", "MIX")].iter().enumerate() {
-            cap_knob(
-                b,
-                case,
-                Cap::Cream,
-                &format!("{TREM}/{id}"),
-                legend,
-                kd,
-                xs[i],
-                ky,
-            );
-            print(
-                b,
-                case,
-                legend,
-                xs[i],
-                ky + kd / 2.0 + 15.0,
-                10.5,
-                INK,
-                500.0,
-                0.12,
-            );
+            cap_knob(b, case, Cap::Cream, &format!("{TREM}/{id}"), legend, kd, xs[i], ky);
+            print(b, case, legend, xs[i], ky + kd / 2.0 + 15.0, 10.5, INK, 500.0, 0.12);
         }
         // Its ON / OFF toggle at the bypass spot, the lamp in its bezel
         // beside it, pulsing with the volume.
@@ -726,10 +603,7 @@ pub fn tank_trem_phone() -> Face {
                     lx,
                     by,
                     lr + 3.0,
-                    draw::linear(
-                        180.0,
-                        &[(0.0, "#d9d9de"), (0.5, "#7d7f88"), (1.0, "#3a3c44")],
-                    ),
+                    draw::linear(180.0, &[(0.0, "#d9d9de"), (0.5, "#7d7f88"), (1.0, "#3a3c44")]),
                 ),
                 vec![draw::drop_shadow("#00000090", 0.0, 1.5, 2.0)],
             ),
@@ -752,38 +626,19 @@ pub fn tank_trem_phone() -> Face {
                     lx,
                     by,
                     lr,
-                    draw::radial_at(
-                        0.4,
-                        0.35,
-                        0.9,
-                        &[(0.0, "#e8fff4"), (0.4, "#3cf0a0"), (1.0, "#159060")],
-                    ),
+                    draw::radial_at(0.4, 0.35, 0.9, &[(0.0, "#e8fff4"), (0.4, "#3cf0a0"), (1.0, "#159060")]),
                 ),
                 draw::hex("#3cf0a0"),
                 1.0,
                 12.0,
             ),
         );
-        motion::add(
-            b,
-            lamp,
-            Motion::new(Target::Opacity).input(pulse).range(0.05, 1.0),
-        );
+        motion::add(b, lamp, Motion::new(Target::Opacity).input(pulse).range(0.05, 1.0));
         // The unit's bracket under its controls, and its name.
         let (x0, x1, yb) = (xs[0] - 50.0, lx + 18.0, h - 26.0);
         let line = vec![(x0, yb - 8.0), (x0, yb), (x1, yb), (x1, yb - 8.0)];
         b.add(case, ui::strokes("bracket", &[line], 1.4, draw::solid(INK)));
-        print(
-            b,
-            case,
-            "Harmonic Tremolo",
-            (x0 + x1) / 2.0,
-            h - 13.0,
-            12.5,
-            INK,
-            500.0,
-            0.03,
-        );
+        print(b, case, "Harmonic Tremolo", (x0 + x1) / 2.0, h - 13.0, 12.5, INK, 500.0, 0.03);
         // The nameplate: the preset, then the maker's name.
         kit::nameplate_top_right(
             b,
@@ -803,13 +658,7 @@ pub fn tank_trem_phone() -> Face {
     });
     let mut params = vec![
         ui::param("trem/rate", "Speed", Range::log(0.05, 12.0, Unit::Hz), 4.0).featured(),
-        ui::param(
-            "trem/depth",
-            "Intensity",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        )
-        .featured(),
+        ui::param("trem/depth", "Intensity", Range::linear(0.0, 1.0, Unit::None), 0.5).featured(),
         ui::param("trem/mix", "Mix", Range::linear(0.0, 1.0, Unit::None), 1.0),
         ui::toggle("trem/on", "Tremolo", true),
     ];

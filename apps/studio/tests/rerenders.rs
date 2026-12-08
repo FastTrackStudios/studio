@@ -20,7 +20,11 @@ fn counts(window: &Window) -> Vec<(&'static str, u32)> {
 
 /// What rendered between `before` and `after`, by part.
 fn rendered(before: &[(&'static str, u32)], after: &[(&'static str, u32)]) -> Vec<(&'static str, u32)> {
-    before.iter().zip(after).map(|((name, then), (_, now))| (*name, now - then)).collect()
+    before
+        .iter()
+        .zip(after)
+        .map(|((name, then), (_, now))| (*name, now - then))
+        .collect()
 }
 
 #[test]
@@ -45,7 +49,11 @@ fn moving_the_pointer_re_renders_nothing_but_the_pointer() {
 
     for n in 0..MOVES {
         // What the arrangement reports as the pointer moves: time and track.
-        let at = timeline_view_model::gesture::PointerAt { seconds: 3.0 + f64::from(n) * 0.1, track: Some(TrackId(1 + u64::from(n) % 8)), across: 0.5 };
+        let at = timeline_view_model::gesture::PointerAt {
+            seconds: 3.0 + f64::from(n) * 0.1,
+            track: Some(TrackId(1 + u64::from(n) % 8)),
+            across: 0.5,
+        };
         mine.does(|screen| screen.pointer_at(Some(at)));
         mine.tick();
         theirs.tick();
@@ -64,7 +72,10 @@ fn moving_the_pointer_re_renders_nothing_but_the_pointer() {
     for (part, renders) in &theirs_rendered {
         match *part {
             // Presence goes out every other frame: at most one draw each.
-            "others" => assert!((1..=MOVES / 2 + 1).contains(renders), "the other window draws Cody's pointer at the presence rate: {renders}"),
+            "others" => assert!(
+                (1..=MOVES / 2 + 1).contains(renders),
+                "the other window draws Cody's pointer at the presence rate: {renders}"
+            ),
             other => assert_eq!(*renders, 0, "{other} re-rendered {renders} times in the other window"),
         }
     }
@@ -165,7 +176,14 @@ fn an_idle_window_never_reads_the_project_and_an_edit_reads_it_again() {
         window.tick();
     }
     assert_eq!(reads::take(), 0, "a second of idle frames reads nothing");
-    window.does(|screen| screen.run_action(track::TrackAction::AddTrack { track: Track::new(TrackId(9), "Keys") }.into()));
+    window.does(|screen| {
+        screen.run_action(
+            track::TrackAction::AddTrack {
+                track: Track::new(TrackId(9), "Keys"),
+            }
+            .into(),
+        )
+    });
     window.tick();
     assert!(reads::take() >= 1, "an edit is read");
     assert!(window.html().contains("Keys"));

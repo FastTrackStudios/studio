@@ -96,8 +96,21 @@ pub enum NotLaid {
 /// words), or the session refuses what it makes.
 pub fn lay(project: &ProjectState, kf: &str, lrc: Option<&str>, title: &str) -> Result<Charted, NotLaid> {
     let before = sections_of(project);
-    let song_start = project.marks.markers().iter().find(|marker| marker.name == chart_apply::SONG_START).map(|marker| marker.at);
-    let mut next = project.marks.markers().iter().map(|m| m.id.0).chain(project.marks.regions().iter().map(|r| r.id.0)).max().unwrap_or(0) + 1000;
+    let song_start = project
+        .marks
+        .markers()
+        .iter()
+        .find(|marker| marker.name == chart_apply::SONG_START)
+        .map(|marker| marker.at);
+    let mut next = project
+        .marks
+        .markers()
+        .iter()
+        .map(|m| m.id.0)
+        .chain(project.marks.regions().iter().map(|r| r.id.0))
+        .max()
+        .unwrap_or(0)
+        + 1000;
     let mut fresh = || {
         next += 1;
         next
@@ -107,7 +120,11 @@ pub fn lay(project: &ProjectState, kf: &str, lrc: Option<&str>, title: &str) -> 
         return conformed(project, applied, before, song_start);
     }
     let moved = song_start.map_or(0.0, |at| at - applied.layout.song_start).max(0.0);
-    let actions = if moved > MOVED_AT_LEAST { later(applied.actions, moved, &applied.layout) } else { applied.actions };
+    let actions = if moved > MOVED_AT_LEAST {
+        later(applied.actions, moved, &applied.layout)
+    } else {
+        applied.actions
+    };
     let laid = project.apply_all(&actions).map_err(|why| NotLaid::Refused(why.to_string()))?;
     let moved = if moved > MOVED_AT_LEAST { moved } else { 0.0 };
     let sections = applied
@@ -138,7 +155,12 @@ fn has_a_timeline(project: &ProjectState) -> bool {
 
 /// `applied` made to fit `project`, which keeps its tempo map, regions and
 /// markers: see the module's documentation.
-fn conformed(project: &ProjectState, applied: chart_apply::Applied, before: Vec<(String, f64)>, song_start: Option<f64>) -> Result<Charted, NotLaid> {
+fn conformed(
+    project: &ProjectState,
+    applied: chart_apply::Applied,
+    before: Vec<(String, f64)>,
+    song_start: Option<f64>,
+) -> Result<Charted, NotLaid> {
     let chart = &applied.layout.tempo;
     let session = &project.tempo;
     // Bar 1: the chart's, on the session's SONGSTART (else where the chart
@@ -162,11 +184,16 @@ fn conformed(project: &ProjectState, applied: chart_apply::Applied, before: Vec<
             // The session's timeline is the truth: never replaced.
             ProjectAction::Tempo(_) | ProjectAction::Marker(_) => None,
             ProjectAction::SongKey(SongKeyAction::SetKeyChange { change }) if change.at > 0.0 => {
-                Some(ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: KeyChange { at: place(change.at), ..change } }))
+                Some(ProjectAction::SongKey(SongKeyAction::SetKeyChange {
+                    change: KeyChange {
+                        at: place(change.at),
+                        ..change
+                    },
+                }))
             }
-            ProjectAction::Item(ItemAction::AddItem { item }) => {
-                Some(ProjectAction::Item(ItemAction::AddItem { item: fitted(item, chart, session, &beat, &place, seconds_after) }))
-            }
+            ProjectAction::Item(ItemAction::AddItem { item }) => Some(ProjectAction::Item(ItemAction::AddItem {
+                item: fitted(item, chart, session, &beat, &place, seconds_after),
+            })),
             other => Some(other),
         })
         .collect();
@@ -318,39 +345,83 @@ const MOVED_AT_LEAST: f64 = 1e-3;
 /// still from 0), markers and items.
 fn later(mut actions: Vec<ProjectAction>, by: f64, layout: &chart_apply::Layout) -> Vec<ProjectAction> {
     // The chart's map is the song's already (laid before): it moves too.
-    if !actions.iter().any(|action| matches!(action, ProjectAction::Tempo(TempoAction::ReplaceTempoMap { .. }))) {
-        actions.insert(0, ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
-            bpm: layout.tempo.bpm,
-            signature: layout.tempo.signature,
-            points: layout.tempo.points().to_vec(),
-        }));
+    if !actions
+        .iter()
+        .any(|action| matches!(action, ProjectAction::Tempo(TempoAction::ReplaceTempoMap { .. })))
+    {
+        actions.insert(
+            0,
+            ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
+                bpm: layout.tempo.bpm,
+                signature: layout.tempo.signature,
+                points: layout.tempo.points().to_vec(),
+            }),
+        );
     }
     actions
         .into_iter()
         .map(|action| match action {
             ProjectAction::Tempo(TempoAction::ReplaceTempoMap { bpm, signature, points }) => {
-                let mut moved: Vec<TempoPoint> = points.into_iter().map(|point| TempoPoint { at: point.at + by, ..point }).collect();
+                let mut moved: Vec<TempoPoint> = points
+                    .into_iter()
+                    .map(|point| TempoPoint {
+                        at: point.at + by,
+                        ..point
+                    })
+                    .collect();
                 if moved.first().is_none_or(|first| first.at > by + MOVED_AT_LEAST) {
-                    moved.insert(0, TempoPoint {
-                        at: by,
-                        bpm: layout.tempo.bpm,
-                        signature: Some(layout.tempo.signature),
-                        ..TempoPoint::new(by, layout.tempo.bpm)
-                    });
+                    moved.insert(
+                        0,
+                        TempoPoint {
+                            at: by,
+                            bpm: layout.tempo.bpm,
+                            signature: Some(layout.tempo.signature),
+                            ..TempoPoint::new(by, layout.tempo.bpm)
+                        },
+                    );
                 } else if let Some(first) = moved.first_mut() {
                     first.signature = first.signature.or(Some(layout.tempo.signature));
                 }
-                ProjectAction::Tempo(TempoAction::ReplaceTempoMap { bpm, signature, points: moved })
+                ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
+                    bpm,
+                    signature,
+                    points: moved,
+                })
             }
             ProjectAction::SongKey(SongKeyAction::SetKeyChange { change }) if change.at > 0.0 => {
-                ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: KeyChange { at: change.at + by, ..change } })
+                ProjectAction::SongKey(SongKeyAction::SetKeyChange {
+                    change: KeyChange {
+                        at: change.at + by,
+                        ..change
+                    },
+                })
             }
             ProjectAction::Marker(MarkerAction::AddRegion { region }) => {
-                let start = if region.lane == Some(chart_apply::SONG_LANE) && region.start <= 0.0 { region.start } else { region.start + by };
-                ProjectAction::Marker(MarkerAction::AddRegion { region: Region { start, end: region.end + by, ..region } })
+                let start = if region.lane == Some(chart_apply::SONG_LANE) && region.start <= 0.0 {
+                    region.start
+                } else {
+                    region.start + by
+                };
+                ProjectAction::Marker(MarkerAction::AddRegion {
+                    region: Region {
+                        start,
+                        end: region.end + by,
+                        ..region
+                    },
+                })
             }
-            ProjectAction::Marker(MarkerAction::AddMarker { marker }) => ProjectAction::Marker(MarkerAction::AddMarker { marker: Marker { at: marker.at + by, ..marker } }),
-            ProjectAction::Item(ItemAction::AddItem { item }) => ProjectAction::Item(ItemAction::AddItem { item: Item { position: item.position + by, ..item } }),
+            ProjectAction::Marker(MarkerAction::AddMarker { marker }) => ProjectAction::Marker(MarkerAction::AddMarker {
+                marker: Marker {
+                    at: marker.at + by,
+                    ..marker
+                },
+            }),
+            ProjectAction::Item(ItemAction::AddItem { item }) => ProjectAction::Item(ItemAction::AddItem {
+                item: Item {
+                    position: item.position + by,
+                    ..item
+                },
+            }),
             other => other,
         })
         .collect()
@@ -378,16 +449,29 @@ fn sections_of(project: &ProjectState) -> Vec<(String, f64)> {
 #[must_use]
 pub fn chart_at_the_top(project: &ProjectState) -> ProjectState {
     let tracks = project.tracks.all();
-    let top = |name: &str| tracks.iter().find(|t| t.parent.is_none() && t.name.eq_ignore_ascii_case(name)).map(|t| t.id);
-    let Some(chart) = top(chart_apply::midi::FOLDER) else { return project.clone() };
+    let top = |name: &str| {
+        tracks
+            .iter()
+            .find(|t| t.parent.is_none() && t.name.eq_ignore_ascii_case(name))
+            .map(|t| t.id)
+    };
+    let Some(chart) = top(chart_apply::midi::FOLDER) else {
+        return project.clone();
+    };
     let within = |id: track::TrackId, folder: track::TrackId| id == folder || project.tracks.is_within(id, folder);
     let moving: Vec<&track::Track> = tracks.iter().filter(|t| within(t.id, chart)).collect();
     // Where it goes: after the Guide family's last row, else first.
-    let after_guide = top("Guide").and_then(|guide| tracks.iter().rposition(|t| within(t.id, guide))).map_or(0, |last| last + 1);
+    let after_guide = top("Guide")
+        .and_then(|guide| tracks.iter().rposition(|t| within(t.id, guide)))
+        .map_or(0, |last| last + 1);
     let mut moved = project.clone();
     for (n, track) in moving.iter().enumerate() {
         let to = (after_guide + n) as u32;
-        let action = project::ProjectAction::Track(track::TrackAction::MoveTrack { id: track.id, to, parent: track.parent });
+        let action = project::ProjectAction::Track(track::TrackAction::MoveTrack {
+            id: track.id,
+            to,
+            parent: track.parent,
+        });
         match moved.apply_all(std::slice::from_ref(&action)) {
             Ok(next) => moved = next,
             Err(_) => return project.clone(),

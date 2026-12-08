@@ -32,8 +32,8 @@ use mixer::{MixerAction, StripId};
 use project::{ProjectAction, ProjectState};
 use set_playback::{SetAction, SetError, SetPlayback, SetState, SongId as PlayingId};
 use setlist::{
-    Availability, EntryId, Followed, Hearing, PerformAction, PerformError, Performance, Piece, Resolved, SetPerformer, SetlistStore, SetlistStoreRef, Stage,
-    Transition,
+    Availability, EntryId, Followed, Hearing, PerformAction, PerformError, Performance, Piece, Resolved, SetPerformer, SetlistStore,
+    SetlistStoreRef, Stage, Transition,
 };
 use song_key::{Key, KeyChange, SongKeyAction};
 use track::TrackId;
@@ -230,20 +230,36 @@ impl<E: Engine> Performer<E> {
             self.engine.change(actions).map_err(stage_error(folder))?;
         }
         Ok(match part {
-            Some(part) => Span { start: part.start, end: part.end },
-            None => Span { start: 0.0, end: self.engine.project().end() },
+            Some(part) => Span {
+                start: part.start,
+                end: part.end,
+            },
+            None => Span {
+                start: 0.0,
+                end: self.engine.project().end(),
+            },
         })
     }
 
     /// Where the song now loaded starts and ends, without loading it.
     fn span_of(&self, inner: &Inner, entry: EntryId) -> Span {
-        let part = inner.resolved.as_ref().and_then(|resolved| resolved.find(entry)).and_then(|(entry, _)| match &entry.piece {
-            Piece::Song { part, .. } => *part,
-            _ => None,
-        });
+        let part = inner
+            .resolved
+            .as_ref()
+            .and_then(|resolved| resolved.find(entry))
+            .and_then(|(entry, _)| match &entry.piece {
+                Piece::Song { part, .. } => *part,
+                _ => None,
+            });
         match part {
-            Some(part) => Span { start: part.start, end: part.end },
-            None => Span { start: 0.0, end: self.engine.project().end() },
+            Some(part) => Span {
+                start: part.start,
+                end: part.end,
+            },
+            None => Span {
+                start: 0.0,
+                end: self.engine.project().end(),
+            },
         }
     }
 
@@ -272,7 +288,14 @@ impl<E: Engine> Performer<E> {
         }
         inner.set = inner
             .set
-            .apply(&SetAction::QueueSong { song: PlayingId(next.0), at: end }, inner.now, rate)
+            .apply(
+                &SetAction::QueueSong {
+                    song: PlayingId(next.0),
+                    at: end,
+                },
+                inner.now,
+                rate,
+            )
             .map_err(set_refused)?;
         Ok(())
     }
@@ -285,7 +308,14 @@ impl<E: Engine> Performer<E> {
         }
         inner.set = inner
             .set
-            .apply(&SetAction::PlaySong { song: PlayingId(performance.current.0), from: span.start }, inner.now, rate)
+            .apply(
+                &SetAction::PlaySong {
+                    song: PlayingId(performance.current.0),
+                    from: span.start,
+                },
+                inner.now,
+                rate,
+            )
             .map_err(set_refused)?;
         self.engine.locate(span.start, true).map_err(stage_error(""))?;
         self.queue_after(inner, performance, span.end)
@@ -354,7 +384,13 @@ impl<E: Engine> Performer<E> {
         let performance = inner.stage.performance.as_ref()?;
         let resolved = inner.resolved.as_ref()?;
         let (entry, availability) = resolved.find(performance.current)?;
-        let (Piece::Song { song, title, key, .. }, Availability::Here { folder, chart, key: own, .. }) = (&entry.piece, availability) else {
+        let (
+            Piece::Song { song, title, key, .. },
+            Availability::Here {
+                folder, chart, key: own, ..
+            },
+        ) = (&entry.piece, availability)
+        else {
             return None;
         };
         Some(Followed {
@@ -391,17 +427,21 @@ impl<E: Engine> SetPerformer for Performer<E> {
                 .as_ref()
                 .map(|performance| self.store.resolve(performance.setlist.clone()))
                 .transpose()?,
-            PerformAction::CloseSetlist | PerformAction::PlaySetlist | PerformAction::StopSetlist | PerformAction::SetLive { .. } | PerformAction::Hear { .. } => {
-                None
-            }
+            PerformAction::CloseSetlist
+            | PerformAction::PlaySetlist
+            | PerformAction::StopSetlist
+            | PerformAction::SetLive { .. }
+            | PerformAction::Hear { .. } => None,
         };
         // A changed setlist (or songs come and gone) keeps its place.
         let stage = match (&resolved, &inner.stage.performance, &action) {
-            (Some(resolved), Some(performance), PerformAction::GoToSong { .. } | PerformAction::NextSong | PerformAction::PreviousSong) => Stage {
-                performance: Some(performance.follow(resolved).ok_or_else(|| PerformError::NothingToPlay {
-                    setlist: performance.setlist.clone(),
-                })?),
-            },
+            (Some(resolved), Some(performance), PerformAction::GoToSong { .. } | PerformAction::NextSong | PerformAction::PreviousSong) => {
+                Stage {
+                    performance: Some(performance.follow(resolved).ok_or_else(|| PerformError::NothingToPlay {
+                        setlist: performance.setlist.clone(),
+                    })?),
+                }
+            }
             _ => inner.stage.clone(),
         };
         let next = stage.apply(&action, resolved.as_ref())?;
@@ -501,7 +541,9 @@ impl<E: Engine> SetPlayback for Performer<E> {
                         current: EntryId(song.0),
                         ..performance
                     };
-                    let span = self.enter(&mut inner, &performance, performance.current).map_err(|_| SetError::NotHere { song })?;
+                    let span = self
+                        .enter(&mut inner, &performance, performance.current)
+                        .map_err(|_| SetError::NotHere { song })?;
                     at = at.max(span.start);
                     inner.stage.performance = Some(performance);
                 }

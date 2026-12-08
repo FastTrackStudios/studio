@@ -51,7 +51,11 @@ impl InputTap {
         }
         for frame in 0..frames {
             for channel in 0..self.channels {
-                let sample = if channel < input.channels() { input.channel(channel)[frame] } else { 0.0 };
+                let sample = if channel < input.channels() {
+                    input.channel(channel)[frame]
+                } else {
+                    0.0
+                };
                 let _ = self.ring.push(sample);
             }
         }
@@ -132,7 +136,13 @@ pub(crate) enum Piece {
     /// `frames` frames of `channels` interleaved samples on the sample ring
     /// (or, `dropped`, none: there was no room), the first on timeline
     /// frame `at`.
-    Frames { epoch: u64, at: i64, frames: u32, channels: u8, dropped: bool },
+    Frames {
+        epoch: u64,
+        at: i64,
+        frames: u32,
+        channels: u8,
+        dropped: bool,
+    },
     /// A MIDI message from input slot `slot`, on timeline frame `at`.
     Midi { epoch: u64, at: i64, slot: u16, bytes: [u8; 3] },
 }
@@ -214,7 +224,11 @@ impl Capture {
         if room {
             for frame in offset as usize..(offset + frames) as usize {
                 for &channel in &plan.channels[..channels] {
-                    let sample = if usize::from(channel) < self.input.channels() { self.input.channel(usize::from(channel))[frame] } else { 0.0 };
+                    let sample = if usize::from(channel) < self.input.channels() {
+                        self.input.channel(usize::from(channel))[frame]
+                    } else {
+                        0.0
+                    };
                     let _ = self.samples.push(sample);
                 }
             }
@@ -284,10 +298,23 @@ impl Processor for Capture {
             let _ = self.midi.pop();
             let Some(plan) = capturing.filter(|plan| plan.midi) else { continue };
             let offset = frame.saturating_sub(block.start).min(u64::from(frames.saturating_sub(1))) as u32;
-            let run = self.runs[..count].iter().flatten().find(|run| (run.offset..run.offset + run.frames).contains(&offset));
+            let run = self.runs[..count]
+                .iter()
+                .flatten()
+                .find(|run| (run.offset..run.offset + run.frames).contains(&offset));
             let Some(run) = run.filter(|run| run.playing) else { continue };
             let at = run.position.0 + i64::from(offset - run.offset);
-            if (plan.from..plan.to).contains(&at) && self.pieces.push(Piece::Midi { epoch: plan.epoch, at, slot, bytes }).is_err() {
+            if (plan.from..plan.to).contains(&at)
+                && self
+                    .pieces
+                    .push(Piece::Midi {
+                        epoch: plan.epoch,
+                        at,
+                        slot,
+                        bytes,
+                    })
+                    .is_err()
+            {
                 self.shared.lost.fetch_add(1, Ordering::Relaxed);
             }
         }

@@ -1,7 +1,7 @@
 //! Editor state and initialization. Behavior is organized by responsibility below.
 use crate::{
-    blob, camera, cc, chord, clipboard, doc, draft, edit, flam, handles, harmony, memagic, menu,
-    mode, mouse, reference, rows, shape, tools, tracks, tuning,
+    blob, camera, cc, chord, clipboard, doc, draft, edit, flam, handles, harmony, memagic, menu, mode, mouse, reference, rows, shape,
+    tools, tracks, tuning,
 };
 use camera::{Bounds, Camera, Content, Viewport};
 use cc::CcDisplay;
@@ -227,8 +227,7 @@ pub struct Editor {
 impl Editor {
     pub fn new(doc: ExpressionDoc, viewport: Viewport) -> Self {
         let content = content_of(&doc);
-        let camera =
-            camera::reset_view(content, viewport, CUSHION, PAD, camera::RowFold::default());
+        let camera = camera::reset_view(content, viewport, CUSHION, PAD, camera::RowFold::default());
         let tracks = Workspace::single("Track 1", doc.clone());
         let mut editor = Self {
             doc,
@@ -301,12 +300,7 @@ impl Editor {
 
     /// Lanes to draw, back to front: overlays first, active dimension last.
     pub fn draw_order(&self) -> Vec<Dimension> {
-        let mut lanes: Vec<Dimension> = self
-            .overlays
-            .iter()
-            .copied()
-            .filter(|&l| l != self.dimension)
-            .collect();
+        let mut lanes: Vec<Dimension> = self.overlays.iter().copied().filter(|&l| l != self.dimension).collect();
         lanes.push(self.dimension);
         lanes
     }

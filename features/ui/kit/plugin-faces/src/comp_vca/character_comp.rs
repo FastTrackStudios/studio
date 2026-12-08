@@ -52,29 +52,12 @@ fn fx(f: f64) -> f64 {
 
 /// A patch of panel paint, knocking a frame line out behind print.
 fn knock(b: &mut Builder<'_>, panel: NodeId, cx: f64, cy: f64, w: f64, h: f64) {
-    b.add(
-        panel,
-        draw::rect(
-            "knockout",
-            cx - w / 2.0,
-            cy - h / 2.0,
-            w,
-            h,
-            draw::solid(PAINT),
-        ),
-    );
+    b.add(panel, draw::rect("knockout", cx - w / 2.0, cy - h / 2.0, w, h, draw::solid(PAINT)));
 }
 
 /// A header set on the frame line.
 fn header(b: &mut Builder<'_>, panel: NodeId, s: &str, cx: f64, cy: f64, size: f64) {
-    knock(
-        b,
-        panel,
-        cx,
-        cy,
-        ui::text_w(s, size) + size * 1.2,
-        size * 1.5,
-    );
+    knock(b, panel, cx, cy, ui::text_w(s, size) + size * 1.2, size * 1.5);
     ui::silk(b, panel, s, cx, cy, size, INK, 800.0);
 }
 
@@ -84,21 +67,10 @@ type Cell = ((f64, f64), (f64, f64), (f64, f64, f64, f64));
 /// Radio lamps over a choice param: each option a lamp in its own colour
 /// with its legend, a `Select` button whose `Led` is the lit lens.
 /// `cells` = (lamp centre, legend centre, cell box).
-fn lamp_select(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    addr: &str,
-    opts: &[&str],
-    colors: &[&str],
-    cells: &[Cell],
-    size: f64,
-) {
+fn lamp_select(b: &mut Builder<'_>, panel: NodeId, addr: &str, opts: &[&str], colors: &[&str], cells: &[Cell], size: f64) {
     let n = opts.len() as u32;
     for (i, (label, ((lx, ly), (tx, ty), (x, y, w, h)))) in opts.iter().zip(cells).enumerate() {
-        let cell = b.add(
-            panel,
-            draw::frame(&format!("{addr} {label}"), *x, *y, *w, *h),
-        );
+        let cell = b.add(panel, draw::frame(&format!("{addr} {label}"), *x, *y, *w, *h));
         let d = 8.0;
         b.add(
             cell,
@@ -129,10 +101,7 @@ fn lamp_select(
             ),
         );
         let mut c = Control::new(ControlKind::Button {
-            mode: ButtonMode::Select {
-                index: i as u32,
-                count: n,
-            },
+            mode: ButtonMode::Select { index: i as u32, count: n },
         })
         .slot(SlotRole::Led, lit.0)
         .slot(SlotRole::Label, t.0);
@@ -143,15 +112,7 @@ fn lamp_select(
 
 /// A light-grey key with the pill-shaped dimple the unit's keys have —
 /// decoration: the lamps above it are the switch.
-fn grey_key(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    cx: f64,
-    cy: f64,
-    w: f64,
-    h: f64,
-    dark: bool,
-) -> Node {
+fn grey_key(b: &mut Builder<'_>, panel: NodeId, cx: f64, cy: f64, w: f64, h: f64, dark: bool) -> Node {
     let (c0, c1, c2) = if dark {
         ("#56585c", "#3a3c40", "#26282b")
     } else {
@@ -191,19 +152,8 @@ fn grey_key(
 }
 
 /// A big cream dial under its header, with a fixed index on the line.
-fn dial(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    addr: &str,
-    legend: &str,
-    format: Option<ValueFormat>,
-    cx: f64,
-) {
-    let mut p = Place::new(legend)
-        .size(DIAL)
-        .variant("cream")
-        .touch(TOUCH_MIN)
-        .bind(bind(addr));
+fn dial(b: &mut Builder<'_>, panel: NodeId, addr: &str, legend: &str, format: Option<ValueFormat>, cx: f64) {
+    let mut p = Place::new(legend).size(DIAL).variant("cream").touch(TOUCH_MIN).bind(bind(addr));
     p.format = format;
     let k = ui::put(b, panel, "knob.numbered_cream", &p, cx, DIAL_ROW);
     ui::strip_legend(b, k);
@@ -216,25 +166,11 @@ fn dial(
             n.visible = false;
         }
     }
-    ui::rule(
-        b,
-        panel,
-        cx - 1.0,
-        HEADER,
-        2.0,
-        DIAL_ROW - DIAL / 2.0 - HEADER - 1.0,
-        INK,
-    );
+    ui::rule(b, panel, cx - 1.0, HEADER, 2.0, DIAL_ROW - DIAL / 2.0 - HEADER - 1.0, INK);
 }
 
 pub fn face() -> Face {
-    let scene = unit(
-        "charcomp",
-        "Character",
-        "charcomp/input",
-        "charcomp/output",
-        "charcomp/in",
-    );
+    let scene = unit("charcomp", "Character", "charcomp/input", "charcomp/output", "charcomp/in");
     let params = vec![
         ui::param(
             "charcomp/input",
@@ -272,54 +208,20 @@ pub const RATIO_NAMES: &[&str] = RATIOS;
 /// `name`, its INPUT and OUTPUT dials bound to `input` and `output` (a
 /// host may drive a threshold and a level with them) and its IN key to
 /// `on`.
-pub fn unit(
-    ns: &str,
-    name: &str,
-    input: &str,
-    output: &str,
-    on: &str,
-) -> frame::document::proto::Scene {
+pub fn unit(ns: &str, name: &str, input: &str, output: &str, on: &str) -> frame::document::proto::Scene {
     let a = |id: &str| format!("{ns}/{id}");
     canvas("Character Compressor", |b, root| {
         ui::fit_root(b, root, W, H);
         let panel = ui::panel(b, root, "panel.painted", "black", W, H, "ears");
         if let Some(n) = b.scene.node_mut(panel) {
-            n.fills = vec![draw::linear(
-                178.0,
-                &[(0.0, "#232427"), (0.5, "#1b1c1e"), (1.0, "#141517")],
-            )];
+            n.fills = vec![draw::linear(178.0, &[(0.0, "#232427"), (0.5, "#1b1c1e"), (1.0, "#141517")])];
         }
 
         // ── The frames ─────────────────────────────────────────────────
-        ui::section(
-            b,
-            panel,
-            fx(0.055),
-            HEADER,
-            fx(0.363) - fx(0.055),
-            112.0,
-            LINE,
-            1.6,
-        );
-        ui::section(
-            b,
-            panel,
-            fx(0.363),
-            HEADER,
-            fx(0.937) - fx(0.363),
-            112.0,
-            LINE,
-            1.6,
-        );
+        ui::section(b, panel, fx(0.055), HEADER, fx(0.363) - fx(0.055), 112.0, LINE, 1.6);
+        ui::section(b, panel, fx(0.363), HEADER, fx(0.937) - fx(0.363), 112.0, LINE, 1.6);
         // The ladder stands in the left frame's top line.
-        knock(
-            b,
-            panel,
-            (fx(0.105) + fx(0.360)) / 2.0,
-            HEADER,
-            fx(0.360) - fx(0.105),
-            8.0,
-        );
+        knock(b, panel, (fx(0.105) + fx(0.360)) / 2.0, HEADER, fx(0.360) - fx(0.105), 8.0);
 
         // ── The name, set as the unit's logotype (big, heavy, slanted
         // white), and the IN key ─────────────────────────────────────
@@ -329,17 +231,7 @@ pub fn unit(
             italic: true,
             tracking: -0.02,
         };
-        logo::mark(
-            b,
-            panel,
-            name,
-            fx(0.057),
-            62.0,
-            200.0,
-            script,
-            "#f2f2f0",
-            TextAlign::Left,
-        );
+        logo::mark(b, panel, name, fx(0.057), 62.0, 200.0, script, "#f2f2f0", TextAlign::Left);
         let dimple = grey_key(b, panel, fx(0.2), 67.0, 44.0, 20.0, true);
         b.add(panel, dimple);
         lamp_toggle(b, panel, on, fx(0.2) - 24.0, fx(0.245), 67.0);
@@ -363,16 +255,7 @@ pub fn unit(
         for (i, l) in LADDER.iter().rev().enumerate() {
             ui::silk(b, panel, l, x0 + i as f64 * pitch, HEADER, 8.5, INK, 800.0);
         }
-        ui::silk(
-            b,
-            panel,
-            "Gain Reduction",
-            fx(0.231),
-            44.0,
-            10.0,
-            INK,
-            800.0,
-        );
+        ui::silk(b, panel, "Gain Reduction", fx(0.231), 44.0, 10.0, INK, 800.0);
 
         // ── Ratio: the lamps are the switch ────────────────────────────
         let cells: Vec<_> = (0..RATIOS.len())
@@ -452,28 +335,10 @@ pub fn unit(
 
         // ── The dials ──────────────────────────────────────────────────
         for (addr, legend, format, f, hx) in [
-            (
-                input.to_string(),
-                "Input",
-                Some(ValueFormat::decimals(1)),
-                0.517,
-                0.4875,
-            ),
-            (
-                a("attack"),
-                "Attack",
-                Some(ValueFormat::decimals(1)),
-                0.622,
-                0.592,
-            ),
+            (input.to_string(), "Input", Some(ValueFormat::decimals(1)), 0.517, 0.4875),
+            (a("attack"), "Attack", Some(ValueFormat::decimals(1)), 0.622, 0.592),
             (a("release"), "Release", None, 0.727, 0.696),
-            (
-                output.to_string(),
-                "Output",
-                Some(ValueFormat::decimals(1)),
-                0.833,
-                0.803,
-            ),
+            (output.to_string(), "Output", Some(ValueFormat::decimals(1)), 0.833, 0.803),
         ] {
             header(b, panel, legend, fx(hx), HEADER, 11.5);
             dial(b, panel, &addr, legend, format, fx(f));
@@ -506,22 +371,11 @@ pub fn unit(
             py - 25.0,
             24.0,
             50.0,
-            draw::linear(
-                180.0,
-                &[
-                    (0.0, "#3a3b3e"),
-                    (0.48, "#1d1e20"),
-                    (0.52, "#0d0d0e"),
-                    (1.0, "#1a1b1d"),
-                ],
-            ),
+            draw::linear(180.0, &[(0.0, "#3a3b3e"), (0.48, "#1d1e20"), (0.52, "#0d0d0e"), (1.0, "#1a1b1d")]),
         );
         b.add(
             panel,
-            draw::with_effects(
-                draw::rounded(rocker, 1.5),
-                vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)],
-            ),
+            draw::with_effects(draw::rounded(rocker, 1.5), vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)]),
         );
     })
 }
@@ -530,43 +384,21 @@ pub fn unit(
 /// dark key to its left.
 fn lamp_toggle(b: &mut Builder<'_>, panel: NodeId, addr: &str, x0: f64, cx: f64, cy: f64) {
     let h = TOUCH_MIN;
-    let cell = b.add(
-        panel,
-        draw::frame("In", x0, cy - h / 2.0, cx - x0 + 36.0, h),
-    );
+    let cell = b.add(panel, draw::frame("In", x0, cy - h / 2.0, cx - x0 + 36.0, h));
     let (lx, ly) = (cx - x0, h / 2.0);
     b.add(
         cell,
-        draw::circle(
-            "bezel",
-            lx,
-            ly,
-            5.4,
-            draw::linear(180.0, &[(0.0, "#2a2b2e"), (1.0, "#060607")]),
-        ),
+        draw::circle("bezel", lx, ly, 5.4, draw::linear(180.0, &[(0.0, "#2a2b2e"), (1.0, "#060607")])),
     );
     b.add(cell, ui::dark_lens(lx, ly, 4.0, "#ff3b2f"));
     let lit = b.add(cell, ui::lens(lx, ly, 4.0, "#ff3b2f"));
     let t = b.add(
         cell,
-        ui::text(
-            "legend",
-            "In",
-            lx + 8.0,
-            ly,
-            40.0,
-            10.5,
-            INK,
-            TextAlign::Left,
-            800.0,
-            true,
-        ),
+        ui::text("legend", "In", lx + 8.0, ly, 40.0, 10.5, INK, TextAlign::Left, 800.0, true),
     );
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, lit.0)
-    .slot(SlotRole::Label, t.0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
+        .slot(SlotRole::Led, lit.0)
+        .slot(SlotRole::Label, t.0);
     c.binding = Some(bind(addr));
     b.controls.insert(cell, c);
 }
@@ -584,11 +416,7 @@ fn dial_at(
     d: f64,
     line: f64,
 ) {
-    let mut p = Place::new(legend)
-        .size(d)
-        .variant("cream")
-        .touch(TOUCH_MIN)
-        .bind(bind(addr));
+    let mut p = Place::new(legend).size(d).variant("cream").touch(TOUCH_MIN).bind(bind(addr));
     p.format = format;
     let k = ui::put(b, panel, "knob.numbered_cream", &p, cx, cy);
     ui::strip_legend(b, k);
@@ -600,15 +428,7 @@ fn dial_at(
         }
     }
     header(b, panel, legend, cx, line, (d * 0.105).clamp(10.0, 15.0));
-    ui::rule(
-        b,
-        panel,
-        cx - 1.0,
-        line + 6.0,
-        2.0,
-        (cy - d / 2.0 - line - 7.0).max(2.0),
-        INK,
-    );
+    ui::rule(b, panel, cx - 1.0, line + 6.0, 2.0, (cy - d / 2.0 - line - 7.0).max(2.0), INK);
 }
 
 /// The same unit, not a rackspace: its front laid out to fill a `w` × `h`
@@ -622,24 +442,13 @@ fn dial_at(
 /// RELEASE and OUTPUT on their header line — INPUT the big numbered dial —
 /// and POWER with the maker's mark. Addresses as [`unit`].
 #[allow(clippy::too_many_lines)]
-pub fn unit_box(
-    ns: &str,
-    name: &str,
-    input: &str,
-    output: &str,
-    on: &str,
-    w: f64,
-    h: f64,
-) -> frame::document::proto::Scene {
+pub fn unit_box(ns: &str, name: &str, input: &str, output: &str, on: &str, w: f64, h: f64) -> frame::document::proto::Scene {
     let a = |id: &str| format!("{ns}/{id}");
     canvas("Character Compressor", |b, root| {
         ui::fit_root(b, root, w, h);
         let panel = ui::panel(b, root, "panel.painted", "black", w, h, "none");
         if let Some(n) = b.scene.node_mut(panel) {
-            n.fills = vec![draw::linear(
-                178.0,
-                &[(0.0, "#232427"), (0.5, "#1b1c1e"), (1.0, "#141517")],
-            )];
+            n.fills = vec![draw::linear(178.0, &[(0.0, "#232427"), (0.5, "#1b1c1e"), (1.0, "#141517")])];
             n.corner_radii = frame::document::proto::CornerRadii::uniform(6.0);
         }
         let pad = (h * 0.045).max(10.0);
@@ -681,25 +490,9 @@ pub fn unit_box(
             }
         }
         let numbers = (pitch * 0.34).clamp(7.5, 12.0);
-        knock(
-            b,
-            panel,
-            (lx0 + lx1) / 2.0,
-            at,
-            lx1 - lx0 + 6.0,
-            numbers * 1.4,
-        );
+        knock(b, panel, (lx0 + lx1) / 2.0, at, lx1 - lx0 + 6.0, numbers * 1.4);
         for (i, l) in LADDER.iter().rev().enumerate() {
-            ui::silk(
-                b,
-                panel,
-                l,
-                lx0 + pitch * (i as f64 + 0.5),
-                at,
-                numbers,
-                INK,
-                800.0,
-            );
+            ui::silk(b, panel, l, lx0 + pitch * (i as f64 + 0.5), at, numbers, INK, 800.0);
         }
         ui::silk(
             b,
@@ -736,16 +529,7 @@ pub fn unit_box(
         let key = grey_key(b, panel, bx, row(0.45), 40.0 * k, 18.0 * k, true);
         b.add(panel, key);
         lamp_toggle(b, panel, on, bx + 24.0 * k, bx + 30.0 * k, row(0.45));
-        ui::silk(
-            b,
-            panel,
-            "By Pass",
-            bx,
-            row(0.45) + 14.0 * k,
-            8.0 * k,
-            INK,
-            800.0,
-        );
+        ui::silk(b, panel, "By Pass", bx, row(0.45) + 14.0 * k, 8.0 * k, INK, 800.0);
 
         // The sine, with REDLINE and 1% THD.
         let sx = (ax0 + aw * 0.66).max(bx + 76.0 * k);
@@ -779,27 +563,9 @@ pub fn unit_box(
         ui::rule(b, panel, sx - 16.0 * k, sy, 32.0 * k, 1.0, INK);
         let rx = sx + 26.0 * k;
         ui::lamp(b, panel, rx, sy - 9.0 * k, 6.5 * k, "#ff3b2f", false);
-        ui::silk_left(
-            b,
-            panel,
-            "Redline",
-            rx + 7.0 * k,
-            sy - 9.0 * k,
-            8.0 * k,
-            INK,
-            800.0,
-        );
+        ui::silk_left(b, panel, "Redline", rx + 7.0 * k, sy - 9.0 * k, 8.0 * k, INK, 800.0);
         ui::lamp(b, panel, rx, sy + 9.0 * k, 6.5 * k, "#f6d43c", false);
-        ui::silk_left(
-            b,
-            panel,
-            "1% THD",
-            rx + 7.0 * k,
-            sy + 9.0 * k,
-            8.0 * k,
-            INK,
-            800.0,
-        );
+        ui::silk_left(b, panel, "1% THD", rx + 7.0 * k, sy + 9.0 * k, 8.0 * k, INK, 800.0);
 
         // The ratio lamps, legends above ("Opto" under 10:1), over the
         // RATIO bracket; the RATIO key at the row's end.
@@ -810,56 +576,24 @@ pub fn unit_box(
         let cells: Vec<_> = (0..RATIOS.len())
             .map(|i| {
                 let x = rx0 + rp * (i as f64 + 0.5);
-                (
-                    (x, ry),
-                    (x, row(0.69)),
-                    (x - rp / 2.0, row(0.64), rp, ry - row(0.64) + 8.0 * k),
-                )
+                ((x, ry), (x, row(0.69)), (x - rp / 2.0, row(0.64), rp, ry - row(0.64) + 8.0 * k))
             })
             .collect();
         lamp_select(b, panel, &a("ratio"), RATIOS, RATIO_COLORS, &cells, label);
-        ui::silk(
-            b,
-            panel,
-            "Opto",
-            rx0 + rp * 5.5,
-            ry + 11.0 * k,
-            7.5 * k,
-            INK,
-            700.0,
-        );
+        ui::silk(b, panel, "Opto", rx0 + rp * 5.5, ry + 11.0 * k, 7.5 * k, INK, 700.0);
         header(b, panel, "Ratio", (rx0 + rx1) / 2.0, ab, 11.0 * k);
         let kx = ax0 + aw * 0.91;
         let rk = grey_key(b, panel, kx, row(0.72), 36.0 * k, 20.0 * k, false);
         b.add(panel, rk);
-        ui::silk(
-            b,
-            panel,
-            "Ratio",
-            kx,
-            row(0.72) + 18.0 * k,
-            9.0 * k,
-            INK,
-            800.0,
-        );
+        ui::silk(b, panel, "Ratio", kx, row(0.72) + 18.0 * k, 9.0 * k, INK, 800.0);
 
         // ── The switch section: DETECTOR and AUDIO lamp columns over their
         // keys ───────────────────────────────────────────────────────────
         let bx0 = ax1 + gap;
         ui::section(b, panel, bx0, at, bw, ah, LINE, 1.6);
         for (gi, (addr, opts, colors, legend)) in [
-            (
-                a("detector"),
-                ["HP", "Band", "Link"],
-                ["#46e05a", "#f6d43c", "#ff8a24"],
-                "Detector",
-            ),
-            (
-                a("audio"),
-                ["HP", "Dist 2", "Dist 3"],
-                ["#46e05a", "#f6d43c", "#ff3b2f"],
-                "Audio",
-            ),
+            (a("detector"), ["HP", "Band", "Link"], ["#46e05a", "#f6d43c", "#ff8a24"], "Detector"),
+            (a("audio"), ["HP", "Dist 2", "Dist 3"], ["#46e05a", "#f6d43c", "#ff3b2f"], "Audio"),
         ]
         .iter()
         .enumerate()
@@ -876,15 +610,7 @@ pub fn unit_box(
                     )
                 })
                 .collect();
-            lamp_select(
-                b,
-                panel,
-                addr,
-                &opts[..],
-                &colors[..],
-                &cells,
-                (8.5 * k).min(10.0),
-            );
+            lamp_select(b, panel, addr, &opts[..], &colors[..], &cells, (8.5 * k).min(10.0));
             let key = grey_key(b, panel, cx, row(0.74), 36.0 * k, 20.0 * k, false);
             b.add(panel, key);
             header(b, panel, legend, cx, ab, 10.0 * k);
@@ -901,13 +627,7 @@ pub fn unit_box(
         );
         ui::rule(b, panel, dx0, line, dx1 - dx0, 1.6, LINE);
         for (i, (addr, legend, format, d, note)) in [
-            (
-                input.to_string(),
-                "Input",
-                Some(ValueFormat::decimals(1)),
-                big,
-                "",
-            ),
+            (input.to_string(), "Input", Some(ValueFormat::decimals(1)), big, ""),
             (
                 a("attack"),
                 "Attack",
@@ -915,20 +635,8 @@ pub fn unit_box(
                 big * 0.88,
                 "Stereo Image Link",
             ),
-            (
-                a("release"),
-                "Release",
-                None,
-                big * 0.88,
-                "British Mode (1:1)",
-            ),
-            (
-                output.to_string(),
-                "Output",
-                Some(ValueFormat::decimals(1)),
-                big * 0.88,
-                "",
-            ),
+            (a("release"), "Release", None, big * 0.88, "British Mode (1:1)"),
+            (output.to_string(), "Output", Some(ValueFormat::decimals(1)), big * 0.88, ""),
         ]
         .iter()
         .enumerate()
@@ -937,16 +645,7 @@ pub fn unit_box(
             let cy = line + 6.0 + room / 2.0;
             dial_at(b, panel, addr, legend, format.clone(), (cx, cy), *d, line);
             if !note.is_empty() && (dx1 - dx0) / 4.0 > d * 1.7 {
-                ui::silk_left(
-                    b,
-                    panel,
-                    note,
-                    cx + d * 0.46,
-                    line + 13.0 * k,
-                    7.0 * k,
-                    "#e8c547",
-                    700.0,
-                );
+                ui::silk_left(b, panel, note, cx + d * 0.46, line + 13.0 * k, 7.0 * k, "#e8c547", 700.0);
             }
         }
         // POWER, and the maker's mark beside it.
@@ -977,43 +676,14 @@ pub fn unit_box(
             py - 25.0 * k,
             24.0 * k,
             50.0 * k,
-            draw::linear(
-                180.0,
-                &[
-                    (0.0, "#3a3b3e"),
-                    (0.48, "#1d1e20"),
-                    (0.52, "#0d0d0e"),
-                    (1.0, "#1a1b1d"),
-                ],
-            ),
+            draw::linear(180.0, &[(0.0, "#3a3b3e"), (0.48, "#1d1e20"), (0.52, "#0d0d0e"), (1.0, "#1a1b1d")]),
         );
         b.add(
             panel,
-            draw::with_effects(
-                draw::rounded(rocker, 1.5),
-                vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)],
-            ),
+            draw::with_effects(draw::rounded(rocker, 1.5), vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)]),
         );
-        ui::silk(
-            b,
-            panel,
-            "Empirical",
-            px,
-            py + 42.0 * k,
-            9.0 * k,
-            "#e8c547",
-            800.0,
-        );
-        ui::silk(
-            b,
-            panel,
-            "Labs",
-            px,
-            py + 54.0 * k,
-            9.0 * k,
-            "#e8c547",
-            800.0,
-        );
+        ui::silk(b, panel, "Empirical", px, py + 42.0 * k, 9.0 * k, "#e8c547", 800.0);
+        ui::silk(b, panel, "Labs", px, py + 54.0 * k, 9.0 * k, "#e8c547", 800.0);
         crate::reverb::ui::flush(b, root, w, h);
     })
 }
@@ -1026,14 +696,7 @@ pub fn unit_box(
 /// the switch section instead — the DETECTOR and AUDIO lamps, side by
 /// side. Addresses as [`unit`].
 #[allow(clippy::too_many_arguments)]
-pub fn unit_phone(
-    ns: &str,
-    name: &str,
-    input: &str,
-    output: &str,
-    on: &str,
-    back: bool,
-) -> frame::document::proto::Scene {
+pub fn unit_phone(ns: &str, name: &str, input: &str, output: &str, on: &str, back: bool) -> frame::document::proto::Scene {
     use crate::rig_time::kit;
     use frame::document::proto::ResizeX;
     let a = |id: &str| format!("{ns}/{id}");
@@ -1043,10 +706,7 @@ pub fn unit_phone(
         ui::fit_root(b, root, w, h);
         let panel = ui::panel(b, root, "panel.painted", "black", w, h, "none");
         if let Some(n) = b.scene.node_mut(panel) {
-            n.fills = vec![draw::linear(
-                178.0,
-                &[(0.0, "#232427"), (0.5, "#1b1c1e"), (1.0, "#141517")],
-            )];
+            n.fills = vec![draw::linear(178.0, &[(0.0, "#232427"), (0.5, "#1b1c1e"), (1.0, "#141517")])];
             n.corner_radii = frame::document::proto::CornerRadii::uniform(6.0);
         }
         // A wider picture than the Time faces': the ladder needs its room.
@@ -1056,18 +716,8 @@ pub fn unit_phone(
             // The switch section, its lamp columns side by side.
             ui::silk_left(b, panel, "Advanced", 16.0, 20.0, 10.0, INK, 800.0);
             for (gi, (addr, opts, colors, legend)) in [
-                (
-                    a("detector"),
-                    ["HP", "Band", "Link"],
-                    ["#46e05a", "#f6d43c", "#ff8a24"],
-                    "Detector",
-                ),
-                (
-                    a("audio"),
-                    ["HP", "Dist 2", "Dist 3"],
-                    ["#46e05a", "#f6d43c", "#ff3b2f"],
-                    "Audio",
-                ),
+                (a("detector"), ["HP", "Band", "Link"], ["#46e05a", "#f6d43c", "#ff8a24"], "Detector"),
+                (a("audio"), ["HP", "Dist 2", "Dist 3"], ["#46e05a", "#f6d43c", "#ff3b2f"], "Audio"),
             ]
             .iter()
             .enumerate()
@@ -1097,10 +747,7 @@ pub fn unit_phone(
             let sec = b.add(panel, sec);
             picture = Some(sec);
             let mut frame = draw::stroked(
-                draw::rounded(
-                    draw::rect("section", 0.0, 0.0, pw, ph, draw::solid("#00000000")),
-                    2.0,
-                ),
+                draw::rounded(draw::rect("section", 0.0, 0.0, pw, ph, draw::solid("#00000000")), 2.0),
                 LINE,
                 1.6,
             );
@@ -1132,17 +779,7 @@ pub fn unit_phone(
                 italic: true,
                 tracking: -0.02,
             };
-            logo::mark(
-                b,
-                sec,
-                name,
-                10.0,
-                54.0,
-                pw - 20.0,
-                script,
-                "#f2f2f0",
-                TextAlign::Left,
-            );
+            logo::mark(b, sec, name, 10.0, 54.0, pw - 20.0, script, "#f2f2f0", TextAlign::Left);
             // The ratio lamps, two rows of four, the switch.
             let (gx0, gy0) = (4.0, 72.0);
             let (cw, chh) = ((pw - 8.0) / 4.0, (ph - gy0 - 4.0) / 2.0);
@@ -1150,11 +787,7 @@ pub fn unit_phone(
                 .map(|i| {
                     let (c, r) = ((i % 4) as f64, (i / 4) as f64);
                     let (x, y) = (gx0 + cw * c, gy0 + chh * r);
-                    (
-                        (x + cw / 2.0, y + chh * 0.66),
-                        (x + cw / 2.0, y + chh * 0.28),
-                        (x, y, cw, chh),
-                    )
+                    ((x + cw / 2.0, y + chh * 0.66), (x + cw / 2.0, y + chh * 0.28), (x, y, cw, chh))
                 })
                 .collect();
             lamp_select(b, sec, &a("ratio"), RATIOS, RATIO_COLORS, &cells, 9.5);
@@ -1211,18 +844,8 @@ pub fn unit_phone(
         });
         // The picture takes a wider lane; on the back, the room between
         // the switch section and the key.
-        let stretch = picture.unwrap_or_else(|| {
-            b.add(
-                panel,
-                draw::frame(
-                    "room",
-                    520.0,
-                    0.0,
-                    kit::bypass_spot(tier).0 - 60.0 - 520.0,
-                    1.0,
-                ),
-            )
-        });
+        let stretch =
+            picture.unwrap_or_else(|| b.add(panel, draw::frame("room", 520.0, 0.0, kit::bypass_spot(tier).0 - 60.0 - 520.0, 1.0)));
         kit::responsive(b, panel, &[stretch]);
         crate::reverb::ui::flush(b, root, w, h);
     })

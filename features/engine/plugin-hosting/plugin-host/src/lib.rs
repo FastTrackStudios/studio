@@ -284,10 +284,20 @@ pub enum Lifecycle {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum InstanceAction {
     /// Make it ready to process at `rate`, in blocks of at most `max_frames`.
-    Activate { instance: InstanceId, rate: u32, max_frames: u32 },
-    Deactivate { instance: InstanceId },
-    StartProcessing { instance: InstanceId },
-    StopProcessing { instance: InstanceId },
+    Activate {
+        instance: InstanceId,
+        rate: u32,
+        max_frames: u32,
+    },
+    Deactivate {
+        instance: InstanceId,
+    },
+    StartProcessing {
+        instance: InstanceId,
+    },
+    StopProcessing {
+        instance: InstanceId,
+    },
 }
 
 impl InstanceAction {

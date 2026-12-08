@@ -25,7 +25,12 @@ fn cue(id: u64, values: Vec<CueValue>) -> Cue {
 
 /// List 1 with cues 1, 2, 3 numbered 1, 2, 3: fixture 1 at 0.5, 0.8, unset.
 fn show() -> ShowDocument {
-    let mut doc = ShowDocument::default().apply(&AddList { list: L, name: "Song".into() }).unwrap();
+    let mut doc = ShowDocument::default()
+        .apply(&AddList {
+            list: L,
+            name: "Song".into(),
+        })
+        .unwrap();
     for (i, values) in [vec![value(1, 0.5)], vec![value(1, 0.8)], vec![]].into_iter().enumerate() {
         doc = doc
             .apply(&AddCue {
@@ -55,7 +60,11 @@ fn cues_are_numbered_where_they_land() {
         cue: cue(4, vec![]),
     })
     .unwrap();
-    assert_eq!(ids(&between), [(1, 1.0), (4, 1.5), (2, 2.0), (3, 3.0)], "a cue put between 1 and 2 is 1.5");
+    assert_eq!(
+        ids(&between),
+        [(1, 1.0), (4, 1.5), (2, 2.0), (3, 3.0)],
+        "a cue put between 1 and 2 is 1.5"
+    );
     let first = apply(AddCue {
         list: L,
         index: 0,
@@ -69,7 +78,11 @@ fn cues_are_numbered_where_they_land() {
 
 #[test]
 fn lists_are_added_renamed_set_and_removed() {
-    let doc = apply(RenameList { list: L, name: "Bye".into() }).unwrap();
+    let doc = apply(RenameList {
+        list: L,
+        name: "Bye".into(),
+    })
+    .unwrap();
     assert_eq!(doc.list(L).unwrap().name, "Bye");
     let doc = doc
         .apply(&SetListPlayback {
@@ -125,13 +138,21 @@ fn every_field_of_a_cue_can_be_set() {
     };
     let mut doc = show();
     for action in [
-        SetCueName { list: L, cue: c, name: "Chorus".into() },
+        SetCueName {
+            list: L,
+            cue: c,
+            name: "Chorus".into(),
+        },
         SetCueNumber {
             list: L,
             cue: c,
             number: Some(2.5),
         },
-        SetCueNote { list: L, cue: c, note: "hold".into() },
+        SetCueNote {
+            list: L,
+            cue: c,
+            note: "hold".into(),
+        },
         SetCueAppearance {
             list: L,
             cue: c,
@@ -222,7 +243,9 @@ fn parts_are_added_replaced_tuned_and_removed() {
             value: 0.5,
         })
         .unwrap();
-    let Part::Effect(effect) = &doc.cue(L, CueId(1)).unwrap().parts[0] else { panic!("an effect") };
+    let Part::Effect(effect) = &doc.cue(L, CueId(1)).unwrap().parts[0] else {
+        panic!("an effect")
+    };
     assert_eq!(effect.params.get("depth"), Some(&0.5));
     let doc = doc
         .apply(&ReplacePart {
@@ -242,10 +265,20 @@ fn parts_are_added_replaced_tuned_and_removed() {
         }),
         Err(ShowError::NotAnEffect { index: 0 })
     );
-    let doc = doc.apply(&RemovePart { list: L, cue: CueId(1), index: 0 }).unwrap();
+    let doc = doc
+        .apply(&RemovePart {
+            list: L,
+            cue: CueId(1),
+            index: 0,
+        })
+        .unwrap();
     assert!(doc.cue(L, CueId(1)).unwrap().parts.is_empty());
     assert_eq!(
-        doc.apply(&RemovePart { list: L, cue: CueId(1), index: 0 }),
+        doc.apply(&RemovePart {
+            list: L,
+            cue: CueId(1),
+            index: 0
+        }),
         Err(ShowError::NoSuchPart { index: 0 })
     );
 }
@@ -273,7 +306,11 @@ fn recording_follows_the_store_rule() {
         mode: StoreMode::CueOnly,
     })
     .unwrap();
-    assert_eq!(cue_only.cue(L, CueId(3)).unwrap().values, [value(1, 0.8)], "cue 3 gets cue 2's old value back");
+    assert_eq!(
+        cue_only.cue(L, CueId(3)).unwrap().values,
+        [value(1, 0.8)],
+        "cue 3 gets cue 2's old value back"
+    );
 
     let new = apply(Record {
         list: L,
@@ -307,8 +344,18 @@ fn shielding_stops_where_the_fixture_comes_up() {
         value,
     };
     let mut doc = ShowDocument::default().apply(&AddList { list: L, name: "s".into() }).unwrap();
-    for (id, values) in [(1, vec![value(2, 0.5), pan(10.0)]), (2, vec![value(2, 0.0)]), (3, vec![value(2, 1.0)])] {
-        doc = doc.apply(&AddCue { list: L, index: 9, cue: cue(id, values) }).unwrap();
+    for (id, values) in [
+        (1, vec![value(2, 0.5), pan(10.0)]),
+        (2, vec![value(2, 0.0)]),
+        (3, vec![value(2, 1.0)]),
+    ] {
+        doc = doc
+            .apply(&AddCue {
+                list: L,
+                index: 9,
+                cue: cue(id, values),
+            })
+            .unwrap();
     }
     let stored = |mode| {
         doc.apply(&Record {
@@ -326,7 +373,10 @@ fn shielding_stops_where_the_fixture_comes_up() {
         assert_eq!(shielded.cue(L, CueId(3)).unwrap().values, [value(2, 1.0), pan(10.0)], "{mode:?}");
     }
     assert_eq!(stored(StoreMode::Track).cue(L, CueId(3)).unwrap().values, [value(2, 1.0)]);
-    assert_eq!(stored(StoreMode::CueOnly).cue(L, CueId(2)).unwrap().values, [value(2, 0.0), pan(10.0)]);
+    assert_eq!(
+        stored(StoreMode::CueOnly).cue(L, CueId(2)).unwrap().values,
+        [value(2, 0.0), pan(10.0)]
+    );
 }
 
 #[test]
@@ -349,7 +399,14 @@ fn generated_cues_replace_a_lists() {
 #[test]
 fn each_refusal_says_why() {
     let nan = f32::NAN;
-    assert_eq!(apply(AddCue { list: L, index: 0, cue: cue(1, vec![]) }), Err(ShowError::CueTaken { cue: CueId(1) }));
+    assert_eq!(
+        apply(AddCue {
+            list: L,
+            index: 0,
+            cue: cue(1, vec![])
+        }),
+        Err(ShowError::CueTaken { cue: CueId(1) })
+    );
     assert_eq!(
         apply(AddCue {
             list: L,
@@ -433,7 +490,16 @@ fn each_refusal_says_why() {
 #[test]
 fn every_action_is_in_the_schema() {
     let schema = serde_json::to_string(&action_schema()).unwrap();
-    for name in ["add_cue", "move_cue", "delete_cue", "set_timing", "record", "add_part", "set_effect_param", "replace_cues"] {
+    for name in [
+        "add_cue",
+        "move_cue",
+        "delete_cue",
+        "set_timing",
+        "record",
+        "add_part",
+        "set_effect_param",
+        "replace_cues",
+    ] {
         assert!(schema.contains(name), "{name}");
     }
 }
@@ -449,7 +515,6 @@ fn moved_types_read_the_files_json() {
     assert!(Class::Song > Class::Show && Layer::Hand > Layer::CuePlayer);
 }
 
-
 #[test]
 fn the_shows_own_fields_and_a_lists_triggers_are_set() {
     let doc = show()
@@ -463,7 +528,10 @@ fn the_shows_own_fields_and_a_lists_triggers_are_set() {
             })
         })
         .unwrap();
-    assert_eq!((doc.name.as_str(), doc.profile.as_str(), doc.venue.as_str()), ("Tour", "house", "norco"));
+    assert_eq!(
+        (doc.name.as_str(), doc.profile.as_str(), doc.venue.as_str()),
+        ("Tour", "house", "norco")
+    );
     assert_eq!(doc.list(L).unwrap().triggers, vec![Json("{\"at\":\"chorus\"}".into())]);
     assert_eq!(
         doc.apply(&SetTriggers {
@@ -493,7 +561,10 @@ fn from_lists_keeps_what_the_actions_would() {
     assert_eq!(doc.list(L).unwrap().cues.len(), 3);
     let ids: Vec<u64> = doc.list(CueListId(2)).unwrap().cues.iter().map(|c| c.id.0).collect();
     assert_eq!(ids, vec![8], "cue 1 is list 1's, 7's fade is negative, 8 is there once");
-    assert_eq!(ShowDocument::from_lists(String::new(), String::new(), String::new(), show().lists), show());
+    assert_eq!(
+        ShowDocument::from_lists(String::new(), String::new(), String::new(), show().lists),
+        show()
+    );
 }
 
 #[test]
@@ -523,5 +594,9 @@ fn a_cue_put_before_cue_one_is_numbered_half_and_every_number_stays_positive() {
             ..cue(11, vec![])
         },
     });
-    assert_eq!(later, Err(ShowError::BadNumber { number: 0.0 }), "what an action gives, an action takes");
+    assert_eq!(
+        later,
+        Err(ShowError::BadNumber { number: 0.0 }),
+        "what an action gives, an action takes"
+    );
 }

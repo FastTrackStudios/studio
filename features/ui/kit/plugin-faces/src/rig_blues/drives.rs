@@ -34,14 +34,7 @@ pub const H: f64 = 286.0;
 /// The rendered enclosure, `w` wide, in `color` and `finish` (plus
 /// `extra` options), sized into `root`. Returns its lid (the parent for
 /// controls and print) and the lid's size.
-pub(super) fn enclosure(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    w: f64,
-    color: &str,
-    finish: &str,
-    extra: &[&str],
-) -> (NodeId, f64, f64) {
+pub(super) fn enclosure(b: &mut Builder<'_>, root: NodeId, w: f64, color: &str, finish: &str, extra: &[&str]) -> (NodeId, f64, f64) {
     ui::fit_root(b, root, w, H);
     let mut opts = vec![
         format!("w={w}"),
@@ -65,10 +58,7 @@ pub(super) fn enclosure(
                 .find(|c| b.scene.node(*c).is_some_and(|c| c.name == "lid"))
         })
         .expect("pedal_3d has a lid");
-    let (lw, lh) = b
-        .scene
-        .node(lid)
-        .map_or((w, H), |n| (n.size.width, n.size.height));
+    let (lw, lh) = b.scene.node(lid).map_or((w, H), |n| (n.size.width, n.size.height));
     (lid, lw, lh)
 }
 
@@ -103,34 +93,17 @@ pub(super) fn inter(weight: f64) -> Lettering {
 
 /// The capture's drive — the rig block's `drive`, 0..1.
 fn drive(ns: &str, name: &str) -> frame::surface::proto::ParamInfo {
-    ui::param(
-        &format!("{ns}/drive"),
-        name,
-        Range::linear(0.0, 1.0, Unit::None),
-        0.5,
-    )
-    .featured()
+    ui::param(&format!("{ns}/drive"), name, Range::linear(0.0, 1.0, Unit::None), 0.5).featured()
 }
 
 /// The pedal's tone — the drive block's own EQ (to come), 0..1.
 fn tone(ns: &str, name: &str) -> frame::surface::proto::ParamInfo {
-    ui::param(
-        &format!("{ns}/tone"),
-        name,
-        Range::linear(0.0, 1.0, Unit::None),
-        0.5,
-    )
+    ui::param(&format!("{ns}/tone"), name, Range::linear(0.0, 1.0, Unit::None), 0.5)
 }
 
 /// The output — the rig block's output level, dB.
 pub fn level(ns: &str) -> frame::surface::proto::ParamInfo {
-    ui::param(
-        &format!("{ns}/level"),
-        "Output",
-        Range::linear(-24.0, 12.0, Unit::Db),
-        0.0,
-    )
-    .featured()
+    ui::param(&format!("{ns}/level"), "Output", Range::linear(-24.0, 12.0, Unit::Db), 0.0).featured()
 }
 
 pub(super) fn on(ns: &str) -> frame::surface::proto::ParamInfo {
@@ -139,14 +112,7 @@ pub(super) fn on(ns: &str) -> frame::surface::proto::ParamInfo {
 
 /// The footswitch alone (its LED is where the pedal puts it: [`led`]),
 /// `d` across the nut, at (`cx`, `cy`).
-pub(super) fn stomp(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    ns: &str,
-    d: f64,
-    cx: f64,
-    cy: f64,
-) -> NodeId {
+pub(super) fn stomp(b: &mut Builder<'_>, parent: NodeId, ns: &str, d: f64, cx: f64, cy: f64) -> NodeId {
     let p = Place::new("Bypass")
         .size(d)
         .variant("none")
@@ -157,15 +123,7 @@ pub(super) fn stomp(
 }
 
 /// The status LED at (`cx`, `cy`), `d` across, lit while `ns/on` is.
-pub(super) fn led(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    ns: &str,
-    cx: f64,
-    cy: f64,
-    d: f64,
-    color: &str,
-) -> NodeId {
+pub(super) fn led(b: &mut Builder<'_>, parent: NodeId, ns: &str, cx: f64, cy: f64, d: f64, color: &str) -> NodeId {
     let r = d / 2.0;
     let f = b.add(parent, draw::frame("LED", cx - d, cy - d, 2.0 * d, 2.0 * d));
     b.add(
@@ -196,12 +154,7 @@ pub(super) fn led(
         d,
         d,
         r,
-        draw::radial_at(
-            0.4,
-            0.35,
-            0.9,
-            &[(0.0, "#ffffff"), (0.35, color), (1.0, color)],
-        ),
+        draw::radial_at(0.4, 0.35, 0.9, &[(0.0, "#ffffff"), (0.35, color), (1.0, color)]),
     );
     let lit = b.add(f, draw::emissive(lit, draw::hex(color), 0.9, d * 2.5));
     let mut c = Control::new(ControlKind::Readout)
@@ -224,37 +177,17 @@ pub fn blade() -> Face {
 /// (its knobs sized to the box).
 #[must_use]
 pub fn blade_at(tier: crate::rig_time::kit::Tier) -> Face {
-    let small = matches!(
-        tier,
-        crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip
-    );
+    let small = matches!(tier, crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip);
     #[allow(non_snake_case)]
     let W: f64 = if small { 165.0 } else { 172.0 };
     const NS: &str = "katana";
     const INK: &str = "#e9e9ec";
     let scene = canvas("Katana", |b, root| {
-        let (lid, lw, lh) = enclosure(
-            b,
-            root,
-            W,
-            "#111113",
-            "gloss",
-            &["jack_inset=10", "radius=14"],
-        );
+        let (lid, lw, lh) = enclosure(b, root, W, "#111113", "gloss", &["jack_inset=10", "radius=14"]);
         b.add(
             lid,
             draw::stroked(
-                draw::rounded(
-                    draw::rect(
-                        "border",
-                        6.0,
-                        16.0,
-                        lw - 12.0,
-                        lh - 26.0,
-                        draw::solid("#00000000"),
-                    ),
-                    9.0,
-                ),
+                draw::rounded(draw::rect("border", 6.0, 16.0, lw - 12.0, lh - 26.0, draw::solid("#00000000")), 9.0),
                 INK,
                 1.4,
             ),
@@ -278,17 +211,7 @@ pub fn blade_at(tier: crate::rig_time::kit::Tier) -> Face {
             lw * 0.5,
             lh * 0.34,
         );
-        parts::print(
-            b,
-            lid,
-            "VOLUME",
-            lw * 0.5,
-            lh * 0.34 + 52.0,
-            9.0,
-            INK,
-            650.0,
-            0.14,
-        );
+        parts::print(b, lid, "VOLUME", lw * 0.5, lh * 0.34 + 52.0, 9.0, INK, 650.0, 0.14);
         set(
             b,
             lid,
@@ -305,25 +228,12 @@ pub fn blade_at(tier: crate::rig_time::kit::Tier) -> Face {
         b.add(
             lid,
             draw::stroked(
-                draw::rounded(
-                    draw::rect("mark", mx, my, ms, ms, draw::solid("#00000000")),
-                    3.0,
-                ),
+                draw::rounded(draw::rect("mark", mx, my, ms, ms, draw::solid("#00000000")), 3.0),
                 INK,
                 1.4,
             ),
         );
-        set(
-            b,
-            lid,
-            "K",
-            lw * 0.5,
-            my + ms * 0.52,
-            14.0,
-            INK,
-            &inter(800.0).italic(),
-            0.0,
-        );
+        set(b, lid, "K", lw * 0.5, my + ms * 0.52, 14.0, INK, &inter(800.0).italic(), 0.0);
     });
     let params = vec![drive(NS, "Volume"), level(NS), on(NS)];
     Face {
@@ -348,10 +258,7 @@ pub fn pegasus() -> Face {
 /// foot — the same paint, knobs and lettering.
 #[must_use]
 pub fn pegasus_at(tier: crate::rig_time::kit::Tier) -> Face {
-    let small = matches!(
-        tier,
-        crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip
-    );
+    let small = matches!(tier, crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip);
     #[allow(non_snake_case)]
     let W: f64 = if small { 165.0 } else { 400.0 };
     const NS: &str = "klon";
@@ -369,12 +276,7 @@ pub fn pegasus_at(tier: crate::rig_time::kit::Tier) -> Face {
                 lh,
                 draw::linear(
                     115.0,
-                    &[
-                        (0.0, "#ffe2a02a"),
-                        (0.4, "#ffffff00"),
-                        (0.75, "#4a2c0620"),
-                        (1.0, "#ffe2a014"),
-                    ],
+                    &[(0.0, "#ffe2a02a"), (0.4, "#ffffff00"), (0.75, "#4a2c0620"), (1.0, "#ffe2a014")],
                 ),
             ),
         );
@@ -389,63 +291,20 @@ pub fn pegasus_at(tier: crate::rig_time::kit::Tier) -> Face {
             "coat=0.8",
         ];
         if small {
-            knob(
-                b,
-                lid,
-                "domed",
-                &dome,
-                &format!("{NS}/drive"),
-                "GAIN",
-                56.0,
-                lw * 0.5,
-                lh * 0.19,
-            );
-            set(
-                b,
-                lid,
-                "GAIN",
-                lw * 0.5,
-                lh * 0.19 + 38.0,
-                11.0,
-                INK,
-                &serif,
-                0.12,
-            );
+            knob(b, lid, "domed", &dome, &format!("{NS}/drive"), "GAIN", 56.0, lw * 0.5, lh * 0.19);
+            set(b, lid, "GAIN", lw * 0.5, lh * 0.19 + 38.0, 11.0, INK, &serif, 0.12);
             for (i, (id, name)) in [("tone", "TREBLE"), ("level", "OUTPUT")].iter().enumerate() {
                 let cx = lw * (0.27 + 0.46 * i as f64);
-                knob(
-                    b,
-                    lid,
-                    "domed",
-                    &dome,
-                    &format!("{NS}/{id}"),
-                    name,
-                    44.0,
-                    cx,
-                    lh * 0.46,
-                );
+                knob(b, lid, "domed", &dome, &format!("{NS}/{id}"), name, 44.0, cx, lh * 0.46);
                 set(b, lid, name, cx, lh * 0.46 + 32.0, 10.0, INK, &serif, 0.1);
             }
             led(b, lid, NS, lw * 0.14, lh * 0.08, 5.0, "#d0261a");
             centaur(b, lid, (lw * 0.5, lh * 0.68), 42.0, INK);
             stomp(b, lid, NS, 36.0, lw * 0.5, lh * 0.83);
-            set(
-                b,
-                lid,
-                "KLON CENTAUR",
-                lw * 0.5,
-                lh * 0.94,
-                11.0,
-                INK,
-                &serif,
-                0.14,
-            );
+            set(b, lid, "KLON CENTAUR", lw * 0.5, lh * 0.94, 11.0, INK, &serif, 0.14);
             return;
         }
-        for (i, (id, name)) in [("drive", "GAIN"), ("tone", "TREBLE"), ("level", "OUTPUT")]
-            .iter()
-            .enumerate()
-        {
+        for (i, (id, name)) in [("drive", "GAIN"), ("tone", "TREBLE"), ("level", "OUTPUT")].iter().enumerate() {
             let cx = lw * (0.2 + 0.3 * i as f64);
             knob(
                 b,
@@ -473,17 +332,7 @@ pub fn pegasus_at(tier: crate::rig_time::kit::Tier) -> Face {
         centaur(b, lid, (lw * 0.36, lh * 0.78), 76.0, INK);
         stomp(b, lid, NS, 34.0, lw * 0.64, lh * 0.8);
         set(b, lid, "KLON", lw * 0.16, lh * 0.8, 15.0, INK, &serif, 0.16);
-        set(
-            b,
-            lid,
-            "CENTAUR",
-            lw * 0.84,
-            lh * 0.8,
-            15.0,
-            INK,
-            &serif,
-            0.16,
-        );
+        set(b, lid, "CENTAUR", lw * 0.84, lh * 0.8, 15.0, INK, &serif, 0.16);
     });
     let params = vec![drive(NS, "Gain"), tone(NS, "Treble"), level(NS), on(NS)];
     Face {
@@ -508,10 +357,7 @@ pub fn british_blues() -> Face {
 /// (its knobs sized to the box).
 #[must_use]
 pub fn british_blues_at(tier: crate::rig_time::kit::Tier) -> Face {
-    let small = matches!(
-        tier,
-        crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip
-    );
+    let small = matches!(tier, crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip);
     #[allow(non_snake_case)]
     let W: f64 = if small { 165.0 } else { 240.0 };
     const NS: &str = "bluesbreaker";
@@ -559,23 +405,14 @@ pub fn british_blues_at(tier: crate::rig_time::kit::Tier) -> Face {
                 vec![],
             ),
         );
-        for (i, (id, name)) in [("drive", "Gain"), ("tone", "Tone"), ("level", "Volume")]
-            .iter()
-            .enumerate()
-        {
+        for (i, (id, name)) in [("drive", "Gain"), ("tone", "Tone"), ("level", "Volume")].iter().enumerate() {
             let cx = lw * (0.18 + 0.32 * i as f64);
             let kd = if small { 44.0 } else { 56.0 };
             knob(
                 b,
                 lid,
                 "knurled",
-                &[
-                    "color=#141416",
-                    &format!("pointer={BLUE}"),
-                    "index=line",
-                    "index_w=0.12",
-                    "ribs=36",
-                ],
+                &["color=#141416", &format!("pointer={BLUE}"), "index=line", "index_w=0.12", "ribs=36"],
                 &format!("{NS}/{id}"),
                 name,
                 kd,
@@ -598,10 +435,7 @@ pub fn british_blues_at(tier: crate::rig_time::kit::Tier) -> Face {
         let logo = Lettering::family(family::OSWALD).weight(700.0).italic();
         let ly = lh * 0.58;
         for dy in [-15.0, -12.0, 12.0, 15.0] {
-            b.add(
-                lid,
-                draw::rect("rule", 10.0, ly + dy, lw - 20.0, 1.3, draw::solid(BLUE)),
-            );
+            b.add(lid, draw::rect("rule", 10.0, ly + dy, lw - 20.0, 1.3, draw::solid(BLUE)));
         }
         set(
             b,
@@ -639,29 +473,16 @@ pub fn tube_drive() -> Face {
 /// (its knobs sized to the box).
 #[must_use]
 pub fn tube_drive_at(tier: crate::rig_time::kit::Tier) -> Face {
-    let small = matches!(
-        tier,
-        crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip
-    );
+    let small = matches!(tier, crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip);
     #[allow(non_snake_case)]
     let W: f64 = if small { 165.0 } else { 200.0 };
     const NS: &str = "tubescreamer";
     const GREEN: &str = "#57c23f";
     const DARK: &str = "#0d2a08";
     let scene = canvas("Tube Screamer", |b, root| {
-        let (lid, lw, lh) = enclosure(
-            b,
-            root,
-            W,
-            GREEN,
-            "gloss",
-            &["jack_inset=6", "front=0", "radius=10"],
-        );
+        let (lid, lw, lh) = enclosure(b, root, W, GREEN, "gloss", &["jack_inset=6", "front=0", "radius=10"]);
         led(b, lid, NS, lw * 0.5, 8.0, 5.0, "#e01818");
-        for (i, (id, name)) in [("drive", "DRIVE"), ("tone", "TONE"), ("level", "LEVEL")]
-            .iter()
-            .enumerate()
-        {
+        for (i, (id, name)) in [("drive", "DRIVE"), ("tone", "TONE"), ("level", "LEVEL")].iter().enumerate() {
             let cx = lw * (0.18 + 0.32 * i as f64);
             let cy = lh * 0.23;
             let kd = if small { 44.0 } else { 54.0 };
@@ -700,14 +521,7 @@ pub fn tube_drive_at(tier: crate::rig_time::kit::Tier) -> Face {
         let (by, bh) = (lh * 0.41, lh * 0.1);
         b.add(
             lid,
-            draw::rect(
-                "band",
-                0.0,
-                by,
-                lw,
-                bh,
-                draw::linear(180.0, &[(0.0, "#46494c"), (1.0, "#2a2c2f")]),
-            ),
+            draw::rect("band", 0.0, by, lw, bh, draw::linear(180.0, &[(0.0, "#46494c"), (1.0, "#2a2c2f")])),
         );
         set(
             b,
@@ -724,10 +538,7 @@ pub fn tube_drive_at(tier: crate::rig_time::kit::Tier) -> Face {
         let (tx, ty) = (lw * 0.08, by + bh + 6.0);
         let (tw, th) = (lw * 0.84, lh - ty - 8.0);
         let mut tread = draw::frame("treadle", tx, ty, tw, th);
-        tread.fills = vec![draw::linear(
-            180.0,
-            &[(0.0, "#2c2c2e"), (0.08, "#18181a"), (1.0, "#0c0c0d")],
-        )];
+        tread.fills = vec![draw::linear(180.0, &[(0.0, "#2c2c2e"), (0.08, "#18181a"), (1.0, "#0c0c0d")])];
         tread.corner_radii = CornerRadii::uniform(6.0);
         tread.clips_content = true;
         tread.effects = vec![draw::drop_shadow("#000000c0", 0.0, 3.0, 6.0)];
@@ -737,43 +548,19 @@ pub fn tube_drive_at(tier: crate::rig_time::kit::Tier) -> Face {
         for r in 0..8 {
             let y = th * 0.08 + f64::from(r) * th * 0.1;
             for k in 0..3 {
-                let (x0, x1) = (
-                    tw * (0.06 + 0.3 * f64::from(k)),
-                    tw * (0.3 + 0.3 * f64::from(k)),
-                );
+                let (x0, x1) = (tw * (0.06 + 0.3 * f64::from(k)), tw * (0.3 + 0.3 * f64::from(k)));
                 let xm = (x0 + x1) / 2.0;
                 dark.push(vec![(x0, y + 5.0), (xm, y), (x1, y + 5.0)]);
                 lit.push(vec![(x0, y + 6.4), (xm, y + 1.4), (x1, y + 6.4)]);
             }
         }
-        b.add(
-            tread,
-            ui::strokes("rib shadow", &dark, 2.4, draw::solid("#050506")),
-        );
-        b.add(
-            tread,
-            ui::strokes("rib light", &lit, 1.0, draw::solid("#3a3a3e")),
-        );
-        let brand = Lettering::family(family::DANCING_SCRIPT)
-            .weight(700.0)
-            .italic();
-        set(
-            b,
-            tread,
-            "Ibanez",
-            tw * 0.5,
-            th * 0.9,
-            17.0,
-            "#303034",
-            &brand,
-            0.0,
-        );
+        b.add(tread, ui::strokes("rib shadow", &dark, 2.4, draw::solid("#050506")));
+        b.add(tread, ui::strokes("rib light", &lit, 1.0, draw::solid("#3a3a3e")));
+        let brand = Lettering::family(family::DANCING_SCRIPT).weight(700.0).italic();
+        set(b, tread, "Ibanez", tw * 0.5, th * 0.9, 17.0, "#303034", &brand, 0.0);
         b.controls.insert(
             tread,
-            Control::new(ControlKind::Button {
-                mode: ButtonMode::Toggle,
-            })
-            .bound(Binding::param(format!("{NS}/on"))),
+            Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).bound(Binding::param(format!("{NS}/on"))),
         );
     });
     let params = vec![drive(NS, "Drive"), tone(NS, "Tone"), level(NS), on(NS)];
@@ -789,18 +576,10 @@ pub fn tube_drive_at(tier: crate::rig_time::kit::Tier) -> Face {
 /// The centaur of the gold overdrive's lid, drawn in its ink: a horse's
 /// body at a gallop, the archer's torso rising from its shoulders, the bow
 /// drawn forward. `size` across, centred on (`cx`, `cy`).
-pub(crate) fn centaur(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, cy): (f64, f64),
-    size: f64,
-    ink: &str,
-) {
+pub(crate) fn centaur(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), size: f64, ink: &str) {
     let k = size / 100.0;
     let (x0, y0) = (cx - 50.0 * k, cy - 50.0 * k);
-    let p = |pts: &[(f64, f64)]| {
-        draw::polygon(&pts.iter().map(|(x, y)| (x * k, y * k)).collect::<Vec<_>>())
-    };
+    let p = |pts: &[(f64, f64)]| draw::polygon(&pts.iter().map(|(x, y)| (x * k, y * k)).collect::<Vec<_>>());
     let shapes = [
         // The body, barrel-deep, the chest high.
         p(&[
@@ -816,48 +595,13 @@ pub(crate) fn centaur(
             (31.0, 60.0),
         ]),
         // Forelegs, one reaching, one tucked.
-        p(&[
-            (33.0, 62.0),
-            (39.0, 63.0),
-            (28.0, 78.0),
-            (20.0, 82.0),
-            (19.0, 79.0),
-            (25.0, 76.0),
-        ]),
-        p(&[
-            (41.0, 64.0),
-            (46.0, 65.0),
-            (46.0, 80.0),
-            (43.0, 90.0),
-            (39.0, 90.0),
-            (41.0, 80.0),
-        ]),
+        p(&[(33.0, 62.0), (39.0, 63.0), (28.0, 78.0), (20.0, 82.0), (19.0, 79.0), (25.0, 76.0)]),
+        p(&[(41.0, 64.0), (46.0, 65.0), (46.0, 80.0), (43.0, 90.0), (39.0, 90.0), (41.0, 80.0)]),
         // Hind legs, driving.
-        p(&[
-            (66.0, 62.0),
-            (73.0, 61.0),
-            (76.0, 76.0),
-            (84.0, 88.0),
-            (80.0, 90.0),
-            (71.0, 78.0),
-        ]),
-        p(&[
-            (72.0, 60.0),
-            (79.0, 58.0),
-            (88.0, 72.0),
-            (92.0, 84.0),
-            (88.0, 85.0),
-            (82.0, 73.0),
-        ]),
+        p(&[(66.0, 62.0), (73.0, 61.0), (76.0, 76.0), (84.0, 88.0), (80.0, 90.0), (71.0, 78.0)]),
+        p(&[(72.0, 60.0), (79.0, 58.0), (88.0, 72.0), (92.0, 84.0), (88.0, 85.0), (82.0, 73.0)]),
         // The tail, streaming.
-        p(&[
-            (80.0, 47.0),
-            (90.0, 44.0),
-            (98.0, 50.0),
-            (94.0, 51.0),
-            (88.0, 50.0),
-            (82.0, 53.0),
-        ]),
+        p(&[(80.0, 47.0), (90.0, 44.0), (98.0, 50.0), (94.0, 51.0), (88.0, 50.0), (82.0, 53.0)]),
         // The torso and the arm holding the bow.
         p(&[
             (31.0, 50.0),
@@ -875,20 +619,14 @@ pub(crate) fn centaur(
     let d = shapes.join(" ");
     b.add(
         parent,
-        draw::with_opacity(
-            draw::path("centaur", x0, y0, size, size, d, draw::solid(ink)),
-            0.9,
-        ),
+        draw::with_opacity(draw::path("centaur", x0, y0, size, size, d, draw::solid(ink)), 0.9),
     );
     // The bow and its string, drawn back to the archer's hand.
     let bow: Vec<(f64, f64)> = (0..=16)
         .map(|i| {
             let t = f64::from(i) / 16.0;
             let a = (-60.0 + 120.0 * t).to_radians();
-            (
-                x0 + (20.0 - 12.0 * a.cos()) * k,
-                y0 + (29.0 + 19.0 * a.sin()) * k,
-            )
+            (x0 + (20.0 - 12.0 * a.cos()) * k, y0 + (29.0 + 19.0 * a.sin()) * k)
         })
         .collect();
     let (top, bottom) = (bow[0], bow[16]);
@@ -915,10 +653,7 @@ pub fn king_of_tone() -> Face {
 /// (its knobs sized to the box).
 #[must_use]
 pub fn king_of_tone_at(tier: crate::rig_time::kit::Tier) -> Face {
-    let small = matches!(
-        tier,
-        crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip
-    );
+    let small = matches!(tier, crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip);
     #[allow(non_snake_case)]
     let W: f64 = if small { 165.0 } else { 240.0 };
     const NS: &str = "kingoftone";
@@ -935,10 +670,7 @@ pub fn king_of_tone_at(tier: crate::rig_time::kit::Tier) -> Face {
             ),
         );
         let _ = other;
-        for (i, (id, name)) in [("level", "VOLUME"), ("drive", "DRIVE"), ("tone", "TONE")]
-            .iter()
-            .enumerate()
-        {
+        for (i, (id, name)) in [("level", "VOLUME"), ("drive", "DRIVE"), ("tone", "TONE")].iter().enumerate() {
             let cx = lw * (0.18 + 0.32 * i as f64);
             let cy = lh * 0.2;
             let kd = if small { 44.0 } else { 56.0 };
@@ -960,17 +692,7 @@ pub fn king_of_tone_at(tier: crate::rig_time::kit::Tier) -> Face {
                 cx,
                 cy,
             );
-            parts::print(
-                b,
-                lid,
-                name,
-                cx,
-                cy + kd * 0.5 + 10.0,
-                8.5,
-                INK,
-                750.0,
-                0.08,
-            );
+            parts::print(b, lid, name, cx, cy + kd * 0.5 + 10.0, 8.5, INK, 750.0, 0.08);
         }
         // The crown over the name.
         let (cx, cy, k) = (lw * 0.5, lh * 0.45, 1.3);
@@ -983,10 +705,7 @@ pub fn king_of_tone_at(tier: crate::rig_time::kit::Tier) -> Face {
             (cx + 20.0 * k, cy - 8.0 * k),
             (cx + 18.0 * k, cy + 8.0 * k),
         ]);
-        b.add(
-            lid,
-            draw::path("crown", 0.0, 0.0, lw, lh, crown, draw::solid("#b8201a")),
-        );
+        b.add(lid, draw::path("crown", 0.0, 0.0, lw, lh, crown, draw::solid("#b8201a")));
         set(
             b,
             lid,
@@ -999,17 +718,7 @@ pub fn king_of_tone_at(tier: crate::rig_time::kit::Tier) -> Face {
             0.04,
         );
         stomp(b, lid, NS, 34.0, lw * 0.5, lh * 0.76);
-        parts::print(
-            b,
-            lid,
-            "ANALOGMAN",
-            lw * 0.5,
-            lh * 0.92,
-            8.0,
-            INK,
-            800.0,
-            0.2,
-        );
+        parts::print(b, lid, "ANALOGMAN", lw * 0.5, lh * 0.92, 8.0, INK, 800.0, 0.2);
     });
     let params = vec![drive(NS, "Drive"), tone(NS, "Tone"), level(NS), on(NS)];
     Face {
@@ -1033,10 +742,7 @@ pub fn morning_glory() -> Face {
 /// (its knobs sized to the box).
 #[must_use]
 pub fn morning_glory_at(tier: crate::rig_time::kit::Tier) -> Face {
-    let small = matches!(
-        tier,
-        crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip
-    );
+    let small = matches!(tier, crate::rig_time::kit::Tier::Phone | crate::rig_time::kit::Tier::Strip);
     #[allow(non_snake_case)]
     let W: f64 = if small { 165.0 } else { 200.0 };
     const NS: &str = "morningglory";
@@ -1044,10 +750,7 @@ pub fn morning_glory_at(tier: crate::rig_time::kit::Tier) -> Face {
     let scene = canvas("Morning Glory", |b, root| {
         let (lid, lw, lh) = enclosure(b, root, W, "#3f7fc4", "gloss", &["jack_inset=8"]);
         led(b, lid, NS, lw * 0.5, 10.0, 5.0, "#e0281c");
-        for (i, (id, name)) in [("level", "VOLUME"), ("drive", "DRIVE"), ("tone", "TONE")]
-            .iter()
-            .enumerate()
-        {
+        for (i, (id, name)) in [("level", "VOLUME"), ("drive", "DRIVE"), ("tone", "TONE")].iter().enumerate() {
             let cx = lw * (0.19 + 0.31 * i as f64);
             let cy = lh * 0.21;
             let kd = if small { 44.0 } else { 52.0 };
@@ -1069,17 +772,7 @@ pub fn morning_glory_at(tier: crate::rig_time::kit::Tier) -> Face {
                 cx,
                 cy,
             );
-            parts::print(
-                b,
-                lid,
-                name,
-                cx,
-                cy + kd * 0.5 + 10.0,
-                8.5,
-                INK,
-                750.0,
-                0.08,
-            );
+            parts::print(b, lid, name, cx, cy + kd * 0.5 + 10.0, 8.5, INK, 750.0, 0.08);
         }
         // The gain switch: which capture plays.
         parts::print(b, lid, "GAIN", lw * 0.5, lh * 0.43, 8.0, INK, 750.0, 0.1);
@@ -1091,17 +784,7 @@ pub fn morning_glory_at(tier: crate::rig_time::kit::Tier) -> Face {
             .options(&["touch=44"]);
         place::centred_at(b, lid, "switch.brass_toggle3", &gain, lw * 0.5, lh * 0.5);
         let script = Lettering::family(family::DANCING_SCRIPT).weight(700.0);
-        set(
-            b,
-            lid,
-            "Morning Glory",
-            lw * 0.5,
-            lh * 0.63,
-            26.0,
-            INK,
-            &script,
-            0.0,
-        );
+        set(b, lid, "Morning Glory", lw * 0.5, lh * 0.63, 26.0, INK, &script, 0.0);
         stomp(b, lid, NS, 34.0, lw * 0.5, lh * 0.77);
         parts::print(b, lid, "JHS", lw * 0.5, lh * 0.92, 10.0, INK, 900.0, 0.2);
     });
@@ -1109,12 +792,7 @@ pub fn morning_glory_at(tier: crate::rig_time::kit::Tier) -> Face {
         drive(NS, "Drive"),
         tone(NS, "Tone"),
         level(NS),
-        ui::choice(
-            &format!("{NS}/option"),
-            "Gain",
-            &["Low Gain", "Medium Gain", "High Gain"],
-            1,
-        ),
+        ui::choice(&format!("{NS}/option"), "Gain", &["Low Gain", "Medium Gain", "High Gain"], 1),
         on(NS),
     ];
     Face {
@@ -1138,14 +816,7 @@ pub fn aqua_puss() -> Face {
     let scene = canvas("Aqua-Puss", |b, root| {
         let (lid, lw, lh) = enclosure(b, root, W, "#3fb4c8", "gloss", &["jack_inset=8"]);
         led(b, lid, NS, lw * 0.5, 10.0, 5.0, "#e0281c");
-        for (i, (id, name)) in [
-            ("time", "DELAY"),
-            ("feedback", "FEEDBACK"),
-            ("level", "BLEND"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        for (i, (id, name)) in [("time", "DELAY"), ("feedback", "FEEDBACK"), ("level", "BLEND")].iter().enumerate() {
             let cx = lw * (0.19 + 0.31 * i as f64);
             let cy = lh * 0.22;
             knob(
@@ -1169,63 +840,15 @@ pub fn aqua_puss() -> Face {
             parts::print(b, lid, name, cx, cy + 35.0, 8.0, INK, 800.0, 0.06);
         }
         let bubbly = Lettering::family(family::KNEWAVE);
-        set(
-            b,
-            lid,
-            "Aqua-Puss",
-            lw * 0.5,
-            lh * 0.49,
-            30.0,
-            "#f4fbfd",
-            &bubbly,
-            0.0,
-        );
-        parts::print(
-            b,
-            lid,
-            "ANALOG DELAY",
-            lw * 0.5,
-            lh * 0.62,
-            7.5,
-            INK,
-            800.0,
-            0.2,
-        );
+        set(b, lid, "Aqua-Puss", lw * 0.5, lh * 0.49, 30.0, "#f4fbfd", &bubbly, 0.0);
+        parts::print(b, lid, "ANALOG DELAY", lw * 0.5, lh * 0.62, 7.5, INK, 800.0, 0.2);
         stomp(b, lid, NS, 34.0, lw * 0.5, lh * 0.77);
-        parts::print(
-            b,
-            lid,
-            "WAY HUGE",
-            lw * 0.5,
-            lh * 0.92,
-            9.0,
-            INK,
-            900.0,
-            0.2,
-        );
+        parts::print(b, lid, "WAY HUGE", lw * 0.5, lh * 0.92, 9.0, INK, 900.0, 0.2);
     });
     let params = vec![
-        ui::param(
-            &format!("{NS}/time"),
-            "Delay",
-            Range::log(20.0, 600.0, Unit::Milliseconds),
-            120.0,
-        )
-        .featured(),
-        ui::param(
-            &format!("{NS}/feedback"),
-            "Feedback",
-            Range::linear(0.0, 0.95, Unit::None),
-            0.15,
-        )
-        .featured(),
-        ui::param(
-            &format!("{NS}/level"),
-            "Blend",
-            Range::linear(-60.0, 12.0, Unit::Db),
-            -16.0,
-        )
-        .featured(),
+        ui::param(&format!("{NS}/time"), "Delay", Range::log(20.0, 600.0, Unit::Milliseconds), 120.0).featured(),
+        ui::param(&format!("{NS}/feedback"), "Feedback", Range::linear(0.0, 0.95, Unit::None), 0.15).featured(),
+        ui::param(&format!("{NS}/level"), "Blend", Range::linear(-60.0, 12.0, Unit::Db), -16.0).featured(),
         on(NS),
     ];
     Face {
@@ -1259,22 +882,11 @@ pub fn cry_baby() -> Face {
                 0.0,
                 W - 12.0,
                 H,
-                draw::linear(
-                    90.0,
-                    &[
-                        (0.0, "#0c0c0d"),
-                        (0.3, "#232326"),
-                        (0.7, "#1b1b1e"),
-                        (1.0, "#0a0a0b"),
-                    ],
-                ),
+                draw::linear(90.0, &[(0.0, "#0c0c0d"), (0.3, "#232326"), (0.7, "#1b1b1e"), (1.0, "#0a0a0b")]),
             ),
             18.0,
         );
-        b.add(
-            root,
-            draw::with_effects(base, vec![draw::drop_shadow("#000000a0", 0.0, 4.0, 10.0)]),
-        );
+        b.add(root, draw::with_effects(base, vec![draw::drop_shadow("#000000a0", 0.0, 4.0, 10.0)]));
         led(b, root, NS, W / 2.0, 12.0, 5.0, "#e0281c");
         // The rocker, in two halves about the axle (62 % down).
         let (rx, ry, rw, rh) = (12.0, 24.0, W - 24.0, H - 36.0);
@@ -1317,22 +929,11 @@ pub fn cry_baby() -> Face {
             };
             b.add(g, chrome);
             let (tx, tw) = (9.0, gw - 18.0);
-            let (ty, th) = if toe {
-                (9.0, gh - 9.0)
-            } else {
-                (0.0, gh - 38.0)
-            };
+            let (ty, th) = if toe { (9.0, gh - 9.0) } else { (0.0, gh - 38.0) };
             b.add(
                 g,
                 draw::rounded(
-                    draw::rect(
-                        "tread",
-                        tx,
-                        ty,
-                        tw,
-                        th,
-                        draw::linear(180.0, &[(0.0, "#2a2b2e"), (1.0, "#121315")]),
-                    ),
+                    draw::rect("tread", tx, ty, tw, th, draw::linear(180.0, &[(0.0, "#2a2b2e"), (1.0, "#121315")])),
                     5.0,
                 ),
             );
@@ -1345,33 +946,12 @@ pub fn cry_baby() -> Face {
             b.add(g, ui::strokes("ribs", &ribs, 2.2, draw::solid("#3a3b3f")));
             if !toe {
                 let script = Lettering::family(family::PACIFICO);
-                set(
-                    b,
-                    g,
-                    "cry baby",
-                    gw / 2.0,
-                    gh - 20.0,
-                    17.0,
-                    "#101012",
-                    &script,
-                    0.0,
-                );
+                set(b, g, "cry baby", gw / 2.0, gh - 20.0, 17.0, "#101012", &script, 0.0);
             }
             // The shade it falls into as it tips away.
-            let shade = draw::rect(
-                "shade",
-                0.0,
-                0.0,
-                gw,
-                gh,
-                draw::solid(if toe { "#000000" } else { "#000000" }),
-            );
+            let shade = draw::rect("shade", 0.0, 0.0, gw, gh, draw::solid(if toe { "#000000" } else { "#000000" }));
             let shade = b.add(g, draw::with_opacity(shade, 0.0));
-            let tip = if toe {
-                pos.clone()
-            } else {
-                format!("1 - {pos}")
-            };
+            let tip = if toe { pos.clone() } else { format!("1 - {pos}") };
             motion::add(
                 b,
                 shade,
@@ -1406,10 +986,7 @@ pub fn cry_baby() -> Face {
         half(b, "Toe", ry, axle, true);
         half(b, "Heel", axle, ry + rh, false);
         // The axle's line across.
-        b.add(
-            root,
-            draw::rect("axle", rx, axle - 1.0, rw, 2.0, draw::solid("#00000080")),
-        );
+        b.add(root, draw::rect("axle", rx, axle - 1.0, rw, 2.0, draw::solid("#00000080")));
         // The tread is the control: a light rides it toe-ward with the
         // position.
         let lane = b.add(root, draw::frame("lane", rx, ry + 10.0, rw, rh - 20.0));
@@ -1423,10 +1000,7 @@ pub fn cry_baby() -> Face {
                 0.0,
                 rw,
                 band_h,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#ffffff00"), (0.5, "#ffffff22"), (1.0, "#ffffff00")],
-                ),
+                draw::linear(180.0, &[(0.0, "#ffffff00"), (0.5, "#ffffff22"), (1.0, "#ffffff00")]),
             ),
         );
         let mut c = Control::new(ControlKind::Fader {
@@ -1436,23 +1010,14 @@ pub fn cry_baby() -> Face {
         c.binding = Some(ui::bind(&format!("{NS}/position")));
         b.controls.insert(lane, c);
         // The toe engages it.
-        let toe = b.add(
-            root,
-            draw::frame("Toe switch", rx + 20.0, ry, rw - 40.0, 16.0),
-        );
+        let toe = b.add(root, draw::frame("Toe switch", rx + 20.0, ry, rw - 40.0, 16.0));
         b.controls.insert(
             toe,
             Control::new(ControlKind::footswitch()).bound(Binding::param(format!("{NS}/on"))),
         );
     });
     let params = vec![
-        ui::param(
-            &format!("{NS}/position"),
-            "Position",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        )
-        .featured(),
+        ui::param(&format!("{NS}/position"), "Position", Range::linear(0.0, 1.0, Unit::None), 0.5).featured(),
         on(NS),
     ];
     Face {
@@ -1510,36 +1075,12 @@ pub fn q_tron() -> Face {
             parts::print(b, lid, name, cx, row + 30.0, 7.5, INK, 800.0, 0.04);
         }
         parts::print(b, lid, "SWEEP", lw * 0.2, lh * 0.385, 7.5, INK, 800.0, 0.06);
-        parts::toggle(
-            b,
-            lid,
-            &format!("{NS}/sweep"),
-            "Sweep",
-            11.0,
-            lw * 0.3,
-            lh * 0.385,
-        );
-        parts::print(
-            b,
-            lid,
-            "OVERLOAD",
-            lw * 0.67,
-            lh * 0.385,
-            7.5,
-            INK,
-            800.0,
-            0.06,
-        );
+        parts::toggle(b, lid, &format!("{NS}/sweep"), "Sweep", 11.0, lw * 0.3, lh * 0.385);
+        parts::print(b, lid, "OVERLOAD", lw * 0.67, lh * 0.385, 7.5, INK, 800.0, 0.06);
         b.add(
             lid,
             draw::with_effects(
-                draw::circle(
-                    "overload",
-                    lw * 0.77,
-                    lh * 0.385,
-                    4.0,
-                    draw::solid("#e0281c"),
-                ),
+                draw::circle("overload", lw * 0.77, lh * 0.385, 4.0, draw::solid("#e0281c")),
                 vec![draw::drop_shadow("#ff2a1890", 0.0, 0.0, 5.0)],
             ),
         );
@@ -1556,28 +1097,8 @@ pub fn q_tron() -> Face {
         );
         // The name: the big magenta Q, TRON in orange, the +.
         let bubble = Lettering::family(family::KNEWAVE);
-        set(
-            b,
-            lid,
-            "Q",
-            lw * 0.21,
-            lh * 0.66,
-            110.0,
-            "#d6247f",
-            &bubble,
-            0.0,
-        );
-        set(
-            b,
-            lid,
-            "TRON",
-            lw * 0.62,
-            lh * 0.64,
-            62.0,
-            "#f7811e",
-            &bubble,
-            0.04,
-        );
+        set(b, lid, "Q", lw * 0.21, lh * 0.66, 110.0, "#d6247f", &bubble, 0.0);
+        set(b, lid, "TRON", lw * 0.62, lh * 0.64, 62.0, "#f7811e", &bubble, 0.04);
         set(
             b,
             lid,
@@ -1596,20 +1117,8 @@ pub fn q_tron() -> Face {
         ui::choice(&format!("{NS}/mode"), "Mode", &["LP", "BP", "HP", "Mix"], 1),
         ui::choice(&format!("{NS}/response"), "Response", &["Fast", "Slow"], 0),
         ui::choice(&format!("{NS}/range"), "Range", &["Hi", "Lo"], 1),
-        ui::param(
-            &format!("{NS}/peak"),
-            "Peak",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.6,
-        )
-        .featured(),
-        ui::param(
-            &format!("{NS}/gain"),
-            "Gain",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        )
-        .featured(),
+        ui::param(&format!("{NS}/peak"), "Peak", Range::linear(0.0, 1.0, Unit::None), 0.6).featured(),
+        ui::param(&format!("{NS}/gain"), "Gain", Range::linear(0.0, 1.0, Unit::None), 0.5).featured(),
         ui::choice(&format!("{NS}/boost"), "Boost", &["Off", "On"], 0),
         ui::choice(&format!("{NS}/sweep"), "Sweep", &["Down", "Up"], 1),
         on(NS),
@@ -1653,17 +1162,7 @@ pub fn pitch_voices() -> Face {
         for (i, (v, st, lv, live)) in voices.iter().enumerate() {
             let cx = 18.0 + col * (i as f64 + 0.5);
             let ink = if *live { INK } else { DIM };
-            parts::print(
-                b,
-                panel,
-                &format!("VOICE {v}"),
-                cx,
-                42.0,
-                8.0,
-                ink,
-                800.0,
-                0.1,
-            );
+            parts::print(b, panel, &format!("VOICE {v}"), cx, 42.0, 8.0, ink, 800.0, 0.1);
             knob(
                 b,
                 panel,
@@ -1712,14 +1211,7 @@ pub fn pitch_voices() -> Face {
         let x = W - 70.0;
         b.add(
             panel,
-            draw::rect(
-                "divider",
-                x - 30.0,
-                36.0,
-                1.0,
-                H - 56.0,
-                draw::solid("#ffffff14"),
-            ),
+            draw::rect("divider", x - 30.0, 36.0, 1.0, H - 56.0, draw::solid("#ffffff14")),
         );
         let f = Place::new("Dry")
             .size(110.0)
@@ -1732,12 +1224,7 @@ pub fn pitch_voices() -> Face {
             b,
             panel,
             "flat",
-            &[
-                "color=#222428",
-                "pointer=#e8e6e1",
-                "index=line",
-                "skirt=plain",
-            ],
+            &["color=#222428", "pointer=#e8e6e1", "index=line", "skirt=plain"],
             &format!("{NS}/mix"),
             "Mix",
             34.0,
@@ -1746,22 +1233,8 @@ pub fn pitch_voices() -> Face {
         );
         parts::print(b, panel, "MIX", x - 8.0, 264.0, 7.5, INK, 700.0, 0.1);
     });
-    let semis = |id: &str, name: &str, d: f64| {
-        ui::param(
-            &format!("{NS}/{id}"),
-            name,
-            Range::linear(-24.0, 24.0, Unit::None),
-            d,
-        )
-    };
-    let level = |id: &str, name: &str, d: f64| {
-        ui::param(
-            &format!("{NS}/{id}"),
-            name,
-            Range::linear(0.0, 1.0, Unit::None),
-            d,
-        )
-    };
+    let semis = |id: &str, name: &str, d: f64| ui::param(&format!("{NS}/{id}"), name, Range::linear(-24.0, 24.0, Unit::None), d);
+    let level = |id: &str, name: &str, d: f64| ui::param(&format!("{NS}/{id}"), name, Range::linear(0.0, 1.0, Unit::None), d);
     let params = vec![
         semis("semitones", "Voice A", 12.0).featured(),
         level("a_level", "Voice A level", 0.7).featured(),
@@ -1801,18 +1274,8 @@ pub fn filter_viz() -> Face {
         filter_screen(b, screen, W, H);
     });
     let params = vec![
-        ui::param(
-            "qtron/gain",
-            "Gain",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        ),
-        ui::param(
-            "qtron/peak",
-            "Peak",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.6,
-        ),
+        ui::param("qtron/gain", "Gain", Range::linear(0.0, 1.0, Unit::None), 0.5),
+        ui::param("qtron/peak", "Peak", Range::linear(0.0, 1.0, Unit::None), 0.6),
         ui::toggle("qtron/range", "Range high", false),
     ];
     Face {
@@ -1837,10 +1300,7 @@ fn filter_screen(b: &mut Builder<'_>, screen: NodeId, w: f64, h: f64) {
         let y = 12.0 + (h - 34.0) * f64::from(i) / 4.0;
         grid.push(vec![(0.0, y), (w, y)]);
     }
-    b.add(
-        screen,
-        ui::strokes("grid", &grid, 1.0, draw::solid("#ffffff10")),
-    );
+    b.add(screen, ui::strokes("grid", &grid, 1.0, draw::solid("#ffffff10")));
     for (i, l) in ["100", "300", "1k", "3k"].iter().enumerate() {
         b.add(
             screen,
@@ -1915,9 +1375,7 @@ fn filter_screen(b: &mut Builder<'_>, screen: NodeId, w: f64, h: f64) {
     motion::add(
         b,
         curve,
-        Motion::new(Target::X)
-            .input(sweep)
-            .dynamics(Dynamics::spring(400.0, 30.0)),
+        Motion::new(Target::X).input(sweep).dynamics(Dynamics::spring(400.0, 30.0)),
     );
     motion::add(
         b,
@@ -1945,11 +1403,7 @@ fn filter_screen(b: &mut Builder<'_>, screen: NodeId, w: f64, h: f64) {
 #[must_use]
 pub fn filter_block() -> Face {
     let s = crate::rig_cells::S;
-    let scene = crate::rig_cells::block(
-        "Filter",
-        &[(0.0, "#0c1220"), (1.0, "#060a12")],
-        |b, v, _| filter_screen(b, v, s, s),
-    );
+    let scene = crate::rig_cells::block("Filter", &[(0.0, "#0c1220"), (1.0, "#060a12")], |b, v, _| filter_screen(b, v, s, s));
     let mut f = filter_viz();
     f.params.push(ui::toggle("qtron/on", "Bypass", true));
     Face {
@@ -1969,14 +1423,7 @@ pub fn all() -> Vec<Face> {
 /// Every drive face.
 #[must_use]
 pub fn every() -> Vec<Face> {
-    vec![
-        blade(),
-        pegasus(),
-        british_blues(),
-        tube_drive(),
-        king_of_tone(),
-        morning_glory(),
-    ]
+    vec![blade(), pegasus(), british_blues(), tube_drive(), king_of_tone(), morning_glory()]
 }
 
 /// The compressor at the head of the board: a satin red box, two big
@@ -1990,14 +1437,7 @@ pub fn compressor() -> Face {
     const NS: &str = "precomp";
     const INK: &str = "#fbeee9";
     let scene = canvas("Compressor", |b, root| {
-        let (lid, lw, lh) = enclosure(
-            b,
-            root,
-            W,
-            "#b8221c",
-            "satin",
-            &["jack_inset=8", "radius=12"],
-        );
+        let (lid, lw, lh) = enclosure(b, root, W, "#b8221c", "satin", &["jack_inset=8", "radius=12"]);
         b.add(
             lid,
             draw::rect(
@@ -2006,10 +1446,7 @@ pub fn compressor() -> Face {
                 0.0,
                 lw,
                 lh,
-                draw::linear(
-                    120.0,
-                    &[(0.0, "#ffffff1c"), (0.45, "#ffffff00"), (1.0, "#00000026")],
-                ),
+                draw::linear(120.0, &[(0.0, "#ffffff1c"), (0.45, "#ffffff00"), (1.0, "#00000026")]),
             ),
         );
         led(b, lid, NS, lw * 0.5, 10.0, 5.0, "#ff3a2e");
@@ -2021,22 +1458,9 @@ pub fn compressor() -> Face {
             "skirt=plain",
             "skirt_color=#0b0b0c",
         ];
-        for (i, (id, name)) in [("sustain", "SUSTAIN"), ("makeup", "LEVEL")]
-            .iter()
-            .enumerate()
-        {
+        for (i, (id, name)) in [("sustain", "SUSTAIN"), ("makeup", "LEVEL")].iter().enumerate() {
             let cx = lw * (0.28 + 0.44 * i as f64);
-            knob(
-                b,
-                lid,
-                "flat",
-                &big,
-                &format!("{NS}/{id}"),
-                name,
-                52.0,
-                cx,
-                lh * 0.16,
-            );
+            knob(b, lid, "flat", &big, &format!("{NS}/{id}"), name, 52.0, cx, lh * 0.16);
             parts::print(b, lid, name, cx, lh * 0.16 + 35.0, 8.5, INK, 750.0, 0.12);
         }
         let small = [
@@ -2049,60 +1473,18 @@ pub fn compressor() -> Face {
         ];
         for (i, (id, name)) in [("attack", "ATTACK"), ("mix", "BLEND")].iter().enumerate() {
             let cx = lw * (0.28 + 0.44 * i as f64);
-            knob(
-                b,
-                lid,
-                "flat",
-                &small,
-                &format!("{NS}/{id}"),
-                name,
-                36.0,
-                cx,
-                lh * 0.43,
-            );
+            knob(b, lid, "flat", &small, &format!("{NS}/{id}"), name, 36.0, cx, lh * 0.43);
             parts::print(b, lid, name, cx, lh * 0.43 + 25.0, 7.5, INK, 750.0, 0.12);
         }
         let script = Lettering::family(family::DANCING_SCRIPT).weight(700.0);
-        set(
-            b,
-            lid,
-            "Compressor",
-            lw * 0.5,
-            lh * 0.62,
-            26.0,
-            INK,
-            &script,
-            0.0,
-        );
+        set(b, lid, "Compressor", lw * 0.5, lh * 0.62, 26.0, INK, &script, 0.0);
         stomp(b, lid, NS, 34.0, lw * 0.5, lh * 0.8);
     });
     let params = vec![
-        ui::param(
-            &format!("{NS}/sustain"),
-            "Sustain",
-            Range::linear(0.0, 10.0, Unit::None),
-            6.0,
-        )
-        .featured(),
-        ui::param(
-            &format!("{NS}/makeup"),
-            "Level",
-            Range::linear(-24.0, 24.0, Unit::Db),
-            0.0,
-        )
-        .featured(),
-        ui::param(
-            &format!("{NS}/attack"),
-            "Attack",
-            Range::log(0.1, 200.0, Unit::Milliseconds),
-            20.0,
-        ),
-        ui::param(
-            &format!("{NS}/mix"),
-            "Blend",
-            Range::linear(0.0, 1.0, Unit::None),
-            1.0,
-        ),
+        ui::param(&format!("{NS}/sustain"), "Sustain", Range::linear(0.0, 10.0, Unit::None), 6.0).featured(),
+        ui::param(&format!("{NS}/makeup"), "Level", Range::linear(-24.0, 24.0, Unit::Db), 0.0).featured(),
+        ui::param(&format!("{NS}/attack"), "Attack", Range::log(0.1, 200.0, Unit::Milliseconds), 20.0),
+        ui::param(&format!("{NS}/mix"), "Blend", Range::linear(0.0, 1.0, Unit::None), 1.0),
         on(NS),
     ];
     Face {

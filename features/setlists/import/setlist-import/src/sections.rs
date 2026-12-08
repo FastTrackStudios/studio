@@ -32,7 +32,10 @@ pub fn kind_of(name: &str) -> Option<SectionType> {
     if let Some(bare) = token.strip_suffix(':') {
         token = bare;
     }
-    SectionType::parse(token).ok().or_else(|| SectionType::parse(trimmed).ok()).or_else(|| loosely(trimmed))
+    SectionType::parse(token)
+        .ok()
+        .or_else(|| SectionType::parse(trimmed).ok())
+        .or_else(|| loosely(trimmed))
 }
 
 /// Old `parse_loose`: a region named for two things is named for the first
@@ -87,7 +90,10 @@ pub fn coloured(project: &ProjectState) -> (ProjectState, usize) {
             match kind_of(&region.name).filter(|_| on_sections).map(|kind| colour_of(&kind)) {
                 Some(colour) if region.color != Some(colour) => {
                     changed += 1;
-                    Region { color: Some(colour), ..region.clone() }
+                    Region {
+                        color: Some(colour),
+                        ..region.clone()
+                    }
                 }
                 _ => region.clone(),
             }

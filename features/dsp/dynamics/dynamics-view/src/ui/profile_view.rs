@@ -3,7 +3,10 @@
 //! This is a generic renderer that takes a `Profile` definition and creates
 //! appropriate UI controls for each `ProfileControl` entry.
 
-use {eq::profiles::core::{ParamMapping, Profile}, dynamics_dsp::comp::profiles::map_control_value};
+use {
+    dynamics_dsp::comp::profiles::map_control_value,
+    eq::profiles::core::{ParamMapping, Profile},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProfileSkin {
@@ -31,12 +34,7 @@ const CONTROL_STRIP: &[ProfileSkinGroup] = &[
     },
     ProfileSkinGroup {
         label: "Mix",
-        controls: &[
-            "fold",
-            "channel_link",
-            "detector_rms_mix",
-            "multiband_amount",
-        ],
+        controls: &["fold", "channel_link", "detector_rms_mix", "multiband_amount"],
     },
     ProfileSkinGroup {
         label: "Character",
@@ -72,12 +70,7 @@ const PROFILE_STRIP: &[ProfileSkinGroup] = &[
     },
     ProfileSkinGroup {
         label: "Blend",
-        controls: &[
-            "fold",
-            "channel_link",
-            "detector_rms_mix",
-            "multiband_amount",
-        ],
+        controls: &["fold", "channel_link", "detector_rms_mix", "multiband_amount"],
     },
     ProfileSkinGroup {
         label: "Tone",
@@ -112,20 +105,9 @@ pub struct ProfileControlView {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProfileControlKind {
-    Knob {
-        min: f64,
-        max: f64,
-        default: f64,
-    },
-    Selector {
-        labels: Vec<&'static str>,
-        default_index: usize,
-    },
-    Macro {
-        min: f64,
-        max: f64,
-        default: f64,
-    },
+    Knob { min: f64, max: f64, default: f64 },
+    Selector { labels: Vec<&'static str>, default_index: usize },
+    Macro { min: f64, max: f64, default: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -317,20 +299,12 @@ impl ProfileView {
 }
 
 impl ProfileControlView {
-    pub fn writes_for(
-        &self,
-        profile: &dyn Profile,
-        normalized_value: f64,
-    ) -> Vec<ProfileParamWrite> {
+    pub fn writes_for(&self, profile: &dyn Profile, normalized_value: f64) -> Vec<ProfileParamWrite> {
         map_writes(profile, self.id, normalized_value)
     }
 }
 
-fn map_writes(
-    profile: &dyn Profile,
-    control_id: &str,
-    normalized_value: f64,
-) -> Vec<ProfileParamWrite> {
+fn map_writes(profile: &dyn Profile, control_id: &str, normalized_value: f64) -> Vec<ProfileParamWrite> {
     map_control_value(profile, control_id, normalized_value)
         .unwrap_or_default()
         .into_iter()

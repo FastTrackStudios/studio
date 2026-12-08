@@ -187,7 +187,10 @@ pub fn reading_gives_the_files_own_frames<S: MediaStore>(new: impl Fn(u32) -> S)
         at += read;
     }
     assert!(all.iter().step_by(2).zip(&left).all(|(a, b)| a == b));
-    assert!(matches!(store.read(MediaId(folder.path("none.wav"))), Err(MediaError::NotFound { .. })));
+    assert!(matches!(
+        store.read(MediaId(folder.path("none.wav"))),
+        Err(MediaError::NotFound { .. })
+    ));
 }
 
 /// A file that's here is here, one that isn't is offline (and isn't loaded).
@@ -197,18 +200,28 @@ pub fn a_missing_file_is_offline<S: MediaStore>(new: impl Fn(u32) -> S) {
     let store = new(48_000);
     assert_eq!(store.availability(MediaId(folder.path("here.wav"))), media::Availability::Here);
     assert_eq!(store.availability(MediaId(folder.path("gone.wav"))), media::Availability::Offline);
-    assert!(matches!(store.load(MediaId(folder.path("gone.wav"))), Err(MediaError::NotFound { .. })));
+    assert!(matches!(
+        store.load(MediaId(folder.path("gone.wav"))),
+        Err(MediaError::NotFound { .. })
+    ));
 }
 
 /// A peak store's media: a file whose frames are a growing sine on the
 /// left and a quarter on the right, 3 s at 48 kHz.
 fn peak_media() -> (MediaStoreRef, Vec<Vec<f32>>) {
     let frames = 144_000;
-    let left: Vec<f32> = (0..frames).map(|n| (n as f32 / frames as f32) * (TAU * 440.0 * n as f32 / 48_000.0).sin()).collect();
+    let left: Vec<f32> = (0..frames)
+        .map(|n| (n as f32 / frames as f32) * (TAU * 440.0 * n as f32 / 48_000.0).sin())
+        .collect();
     let channels = vec![left, vec![0.25; frames]];
     let fake = FakeMediaStore::new();
     let held = channels.clone();
-    fake.on_read(move |_| Ok(Box::new(Planar { rate: 48_000, channels: held.clone() })));
+    fake.on_read(move |_| {
+        Ok(Box::new(Planar {
+            rate: 48_000,
+            channels: held.clone(),
+        }))
+    });
     (Arc::new(fake), channels)
 }
 
@@ -233,7 +246,10 @@ pub fn a_files_peaks_are_built_once_and_held<S: PeakStore>(new: impl Fn(MediaSto
     for (level, want) in peaks.levels.iter().zip(&expected.levels) {
         assert_eq!((level.samples_per_peak, level.count()), (want.samples_per_peak, want.count()));
         for (got, want) in level.pairs.iter().zip(&want.pairs) {
-            assert!((got.0 - want.0).abs() <= 1.0 / 32_000.0 && (got.1 - want.1).abs() <= 1.0 / 32_000.0, "{got:?} against {want:?}");
+            assert!(
+                (got.0 - want.0).abs() <= 1.0 / 32_000.0 && (got.1 - want.1).abs() <= 1.0 / 32_000.0,
+                "{got:?} against {want:?}"
+            );
         }
     }
     assert_eq!(store.build(id).expect("held"), Built::Held);

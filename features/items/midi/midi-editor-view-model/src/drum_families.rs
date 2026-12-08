@@ -136,21 +136,13 @@ impl LaneRole {
     }
 
     /// Every role, top to bottom.
-    pub const ALL: [LaneRole; 4] = [
-        LaneRole::Other,
-        LaneRole::Toms,
-        LaneRole::Snare,
-        LaneRole::Kick,
-    ];
+    pub const ALL: [LaneRole; 4] = [LaneRole::Other, LaneRole::Toms, LaneRole::Snare, LaneRole::Kick];
 }
 
 /// Whether a folder name is the kit itself (`Drums`, `Drum`, `Kit`).
 pub fn is_kit_folder(name: &str) -> bool {
     let n = name.trim().to_ascii_lowercase();
-    matches!(
-        n.as_str(),
-        "drums" | "drum" | "kit" | "drum kit" | "drumkit"
-    )
+    matches!(n.as_str(), "drums" | "drum" | "kit" | "drum kit" | "drumkit")
 }
 
 /// How much a folder looks like a real drum kit, for picking between
@@ -281,15 +273,13 @@ pub fn is_trigger_name(name: &str) -> bool {
 /// it. Any token may carry the number, because the mic name comes first
 /// in some sessions and last in others (`T2 Close`, `Close T2`).
 pub fn tom_number(name: &str) -> Option<u8> {
-    name.to_ascii_lowercase()
-        .split([' ', '-', '_'])
-        .find_map(|t| match t {
-            "t1" => Some(1),
-            "t2" => Some(2),
-            "t3" => Some(3),
-            "t4" => Some(4),
-            _ => None,
-        })
+    name.to_ascii_lowercase().split([' ', '-', '_']).find_map(|t| match t {
+        "t1" => Some(1),
+        "t2" => Some(2),
+        "t3" => Some(3),
+        "t4" => Some(4),
+        _ => None,
+    })
 }
 
 #[cfg(test)]
@@ -325,19 +315,8 @@ mod tests {
 
     #[test]
     fn a_kit_outscores_a_folder_of_stems() {
-        let kit = score_kit(&[
-            ("Kick", true),
-            ("K In", false),
-            ("Snare", true),
-            ("S Top", false),
-            ("T1", false),
-        ]);
-        let stems = score_kit(&[
-            ("Kick", false),
-            ("Snare", false),
-            ("Drums", false),
-            ("Room", false),
-        ]);
+        let kit = score_kit(&[("Kick", true), ("K In", false), ("Snare", true), ("S Top", false), ("T1", false)]);
+        let stems = score_kit(&[("Kick", false), ("Snare", false), ("Drums", false), ("Room", false)]);
         assert!(kit > stems);
     }
 }

@@ -43,9 +43,7 @@ impl CcLane {
 
     /// The 0..127 value at `t`.
     pub fn value(&self, t: f64) -> u8 {
-        (self.curve.sample(t, self.default_value()) * 127.0)
-            .round()
-            .clamp(0.0, 127.0) as u8
+        (self.curve.sample(t, self.default_value()) * 127.0).round().clamp(0.0, 127.0) as u8
     }
 
     /// Where a lane rests when nothing is authored.
@@ -114,9 +112,7 @@ impl CcSet {
         cc1.pinned = true;
         let mut cc11 = CcLane::new(11, standard_name(11), 1);
         cc11.pinned = true;
-        Self {
-            lanes: vec![cc1, cc11],
-        }
+        Self { lanes: vec![cc1, cc11] }
     }
 
     pub fn get(&self, number: u8) -> Option<&CcLane> {
@@ -133,8 +129,7 @@ impl CcSet {
             return i;
         }
         let color = self.lanes.len() % CC_COLORS.len();
-        self.lanes
-            .push(CcLane::new(number, standard_name(number), color));
+        self.lanes.push(CcLane::new(number, standard_name(number), color));
         self.lanes.len() - 1
     }
 

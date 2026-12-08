@@ -45,15 +45,69 @@ pub const TABLE: &[(&str, FormFactor, &str, &str)] = &[
 /// Faces chosen by the block's name (an amp, a pedal): (processor, a word
 /// of the name, form, plugin, file).
 pub const NAMED: &[(&str, &str, FormFactor, &str, &str)] = &[
-    ("fts:saturation", "mild drive", FormFactor::Pedal, "suite-studio-blues", "03-pedal-standard-mild-drive"),
-    ("fts:saturation", "teal drive", FormFactor::Pedal, "suite-studio-blues", "04-pedal-standard-teal-drive"),
-    ("fts:saturation", "boost", FormFactor::Pedal, "suite-studio-blues", "01-pedal-micro-plain-boost"),
-    ("fts:delay", "short delay", FormFactor::Pedal, "suite-studio-blues", "05-pedal-standard-short-delay"),
-    ("fts:delay", "haze delay", FormFactor::Pedal, "suite-studio-blues", "06-pedal-large-haze-delay"),
-    ("fts:amp-sim", "clean head", FormFactor::AmpHead, "suite-studio-blues", "07-amp-head-clean-head"),
-    ("fts:amp-sim", "lead head", FormFactor::AmpHead, "suite-studio-blues", "08-amp-head-lead-head"),
-    ("fts:nam", "clean head", FormFactor::AmpHead, "suite-studio-blues", "07-amp-head-clean-head"),
-    ("fts:nam", "lead head", FormFactor::AmpHead, "suite-studio-blues", "08-amp-head-lead-head"),
+    (
+        "fts:saturation",
+        "mild drive",
+        FormFactor::Pedal,
+        "suite-studio-blues",
+        "03-pedal-standard-mild-drive",
+    ),
+    (
+        "fts:saturation",
+        "teal drive",
+        FormFactor::Pedal,
+        "suite-studio-blues",
+        "04-pedal-standard-teal-drive",
+    ),
+    (
+        "fts:saturation",
+        "boost",
+        FormFactor::Pedal,
+        "suite-studio-blues",
+        "01-pedal-micro-plain-boost",
+    ),
+    (
+        "fts:delay",
+        "short delay",
+        FormFactor::Pedal,
+        "suite-studio-blues",
+        "05-pedal-standard-short-delay",
+    ),
+    (
+        "fts:delay",
+        "haze delay",
+        FormFactor::Pedal,
+        "suite-studio-blues",
+        "06-pedal-large-haze-delay",
+    ),
+    (
+        "fts:amp-sim",
+        "clean head",
+        FormFactor::AmpHead,
+        "suite-studio-blues",
+        "07-amp-head-clean-head",
+    ),
+    (
+        "fts:amp-sim",
+        "lead head",
+        FormFactor::AmpHead,
+        "suite-studio-blues",
+        "08-amp-head-lead-head",
+    ),
+    (
+        "fts:nam",
+        "clean head",
+        FormFactor::AmpHead,
+        "suite-studio-blues",
+        "07-amp-head-clean-head",
+    ),
+    (
+        "fts:nam",
+        "lead head",
+        FormFactor::AmpHead,
+        "suite-studio-blues",
+        "08-amp-head-lead-head",
+    ),
 ];
 
 /// The face a block shows: a named one whose word its name holds, else the
@@ -64,12 +118,21 @@ pub fn chosen(processor: &str, name: &str, form: FormFactor) -> Option<(&'static
         .iter()
         .find(|(own, word, at, _, _)| *own == processor && *at == form && name.contains(word))
         .map(|(_, _, _, plugin, file)| (*plugin, *file))
-        .or_else(|| TABLE.iter().find(|(own, at, _, _)| *own == processor && *at == form).map(|(_, _, plugin, file)| (*plugin, *file)))
+        .or_else(|| {
+            TABLE
+                .iter()
+                .find(|(own, at, _, _)| *own == processor && *at == form)
+                .map(|(_, _, plugin, file)| (*plugin, *file))
+        })
 }
 
 /// The forms `processor` has a face for (unnamed), for its declaration.
 pub fn forms_of(processor: &str) -> Vec<FormFactor> {
-    TABLE.iter().filter(|(own, ..)| *own == processor).map(|(_, form, ..)| *form).collect()
+    TABLE
+        .iter()
+        .filter(|(own, ..)| *own == processor)
+        .map(|(_, form, ..)| *form)
+        .collect()
 }
 
 /// One plugin's faces, built (only that module's), with the looks
@@ -124,7 +187,11 @@ pub fn picture(plugin: &'static str, file: &'static str, width: u32, height: u32
     if let Some(made) = pictures().lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
         return made.clone();
     }
-    let made = built(plugin).into_iter().find(|face| face.file == file).and_then(|face| paint(&face, width, height)).map(Arc::from);
+    let made = built(plugin)
+        .into_iter()
+        .find(|face| face.file == file)
+        .and_then(|face| paint(&face, width, height))
+        .map(Arc::from);
     pictures().lock().unwrap_or_else(PoisonError::into_inner).insert(key, made.clone());
     made
 }
@@ -168,7 +235,11 @@ fn base64(bytes: &[u8]) -> String {
     for chunk in bytes.chunks(3) {
         let n = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
         for (k, shift) in [18, 12, 6, 0].into_iter().enumerate() {
-            out.push(if k <= chunk.len() { ALPHABET[(n >> shift) as usize & 63] as char } else { '=' });
+            out.push(if k <= chunk.len() {
+                ALPHABET[(n >> shift) as usize & 63] as char
+            } else {
+                '='
+            });
         }
     }
     out
@@ -201,12 +272,18 @@ pub fn frame_face(props: FaceProps) -> Element {
 pub static AMP_SIM: ProcessorFaces = ProcessorFaces {
     processor: "fts:amp-sim",
     faces: &[],
-    named: &[("clean head", FormFactor::AmpHead, frame_face), ("lead head", FormFactor::AmpHead, frame_face)],
+    named: &[
+        ("clean head", FormFactor::AmpHead, frame_face),
+        ("lead head", FormFactor::AmpHead, frame_face),
+    ],
 };
 
 /// The NAM player's: the same heads, by the capture's name.
 pub static NAM: ProcessorFaces = ProcessorFaces {
     processor: "fts:nam",
     faces: &[],
-    named: &[("clean head", FormFactor::AmpHead, frame_face), ("lead head", FormFactor::AmpHead, frame_face)],
+    named: &[
+        ("clean head", FormFactor::AmpHead, frame_face),
+        ("lead head", FormFactor::AmpHead, frame_face),
+    ],
 };

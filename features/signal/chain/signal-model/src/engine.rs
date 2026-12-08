@@ -176,9 +176,7 @@ impl Engine {
 
     #[must_use]
     pub fn default_variant(&self) -> Option<&EngineScene> {
-        self.variants
-            .iter()
-            .find(|v| v.id == self.default_variant_id)
+        self.variants.iter().find(|v| v.id == self.default_variant_id)
     }
 
     #[must_use]
@@ -220,17 +218,10 @@ mod tests {
     #[test]
     fn test_engine_creation() {
         let layer_id = LayerId::new();
-        let variant = EngineScene::new(EngineSceneId::new(), "Default Scene").with_layer(
-            LayerSelection::new(layer_id.clone(), LayerSnapshotId::new()),
-        );
+        let variant = EngineScene::new(EngineSceneId::new(), "Default Scene")
+            .with_layer(LayerSelection::new(layer_id.clone(), LayerSnapshotId::new()));
 
-        let engine = Engine::new(
-            EngineId::new(),
-            "Guitar Engine",
-            EngineType::Guitar,
-            vec![layer_id],
-            variant,
-        );
+        let engine = Engine::new(EngineId::new(), "Guitar Engine", EngineType::Guitar, vec![layer_id], variant);
 
         assert_eq!(engine.name, "Guitar Engine");
         assert_eq!(engine.engine_type, EngineType::Guitar);

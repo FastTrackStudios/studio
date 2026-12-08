@@ -11,7 +11,10 @@ struct InFolder {
 
 fn fresh() -> InFolder {
     let folder = tempfile::tempdir().expect("a folder");
-    InFolder { files: Files::under(folder.path().to_owned(), folder.path().join("profiles/p.json")), _folder: folder }
+    InFolder {
+        files: Files::under(folder.path().to_owned(), folder.path().join("profiles/p.json")),
+        _folder: folder,
+    }
 }
 
 impl RigFiles for InFolder {

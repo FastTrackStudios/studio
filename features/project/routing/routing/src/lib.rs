@@ -230,11 +230,19 @@ impl Send {
 }
 
 fn check_gain(gain: f64) -> Result<(), RoutingError> {
-    if (0.0..=MAX_GAIN).contains(&gain) { Ok(()) } else { Err(RoutingError::GainOutOfRange { gain }) }
+    if (0.0..=MAX_GAIN).contains(&gain) {
+        Ok(())
+    } else {
+        Err(RoutingError::GainOutOfRange { gain })
+    }
 }
 
 fn check_pan(pan: f64) -> Result<(), RoutingError> {
-    if (-1.0..=1.0).contains(&pan) { Ok(()) } else { Err(RoutingError::PanOutOfRange { pan }) }
+    if (-1.0..=1.0).contains(&pan) {
+        Ok(())
+    } else {
+        Err(RoutingError::PanOutOfRange { pan })
+    }
 }
 
 /// Every send, and which tracks don't go to their parent.
@@ -254,7 +262,11 @@ impl Routing {
     /// holds, against `tracks`: a send naming a track that isn't there, a
     /// repeated id, a value out of range, or a send that would close a
     /// loop with those kept before it, is dropped. Nothing else is refused.
-    pub fn from_parts(sends: impl IntoIterator<Item = Send>, parent_send_off: impl IntoIterator<Item = TrackId>, tracks: &Tracks) -> Routing {
+    pub fn from_parts(
+        sends: impl IntoIterator<Item = Send>,
+        parent_send_off: impl IntoIterator<Item = TrackId>,
+        tracks: &Tracks,
+    ) -> Routing {
         let mut routing = Routing::default();
         for track in parent_send_off {
             if tracks.get(track).is_some() && !routing.parent_send_off.contains(&track) {
@@ -458,23 +470,49 @@ impl Routing {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum RoutingAction {
     /// Add a send: to a track (refused if it would feed back) or to hardware.
-    AddSend { send: Send },
+    AddSend {
+        send: Send,
+    },
     /// Take a send off.
-    RemoveSend { id: SendId },
+    RemoveSend {
+        id: SendId,
+    },
     /// Send from another track, or to another place, its level, pan and
     /// the rest kept. Refused where it would close a loop.
-    SetSendRoute { id: SendId, from: TrackId, to: Destination },
+    SetSendRoute {
+        id: SendId,
+        from: TrackId,
+        to: Destination,
+    },
     /// Set a send's level as a gain: 1 unchanged, 0 silent, at most 4.
-    SetSendLevel { id: SendId, gain: f64 },
+    SetSendLevel {
+        id: SendId,
+        gain: f64,
+    },
     /// Set a send's pan: −1 hard left, 0 middle, 1 hard right.
-    SetSendPan { id: SendId, pan: f64 },
-    SetSendMute { id: SendId, muted: bool },
+    SetSendPan {
+        id: SendId,
+        pan: f64,
+    },
+    SetSendMute {
+        id: SendId,
+        muted: bool,
+    },
     /// Sum a send to mono, or not.
-    SetSendMono { id: SendId, mono: bool },
+    SetSendMono {
+        id: SendId,
+        mono: bool,
+    },
     /// Invert a send's polarity, or not.
-    SetSendPolarity { id: SendId, inverted: bool },
+    SetSendPolarity {
+        id: SendId,
+        inverted: bool,
+    },
     /// Where a send takes its sound: post-fader, pre-fader (post-FX) or pre-FX.
-    SetSendTap { id: SendId, tap: Tap },
+    SetSendTap {
+        id: SendId,
+        tap: Tap,
+    },
     /// The channels a send takes (none: MIDI only), and those it lands on
     /// (left as they are when not given).
     SetSendChannels {
@@ -491,7 +529,10 @@ pub enum RoutingAction {
         midi: Option<MidiRoute>,
     },
     /// Whether a track goes to its folder (or the master) as well as its sends.
-    SetParentSend { track: TrackId, on: bool },
+    SetParentSend {
+        track: TrackId,
+        on: bool,
+    },
 }
 
 /// Why a routing action was refused.

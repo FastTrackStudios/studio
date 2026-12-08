@@ -40,13 +40,7 @@ pub struct TextEditState {
 }
 
 /// Begin a drag. Call from a knob/slider's `onmousedown`.
-pub fn begin_drag(
-    drag: &mut Signal<DragState>,
-    ctx: &ParamContext,
-    param_ptr: ParamPtr,
-    start_y: f64,
-    sensitivity: f64,
-) {
+pub fn begin_drag(drag: &mut Signal<DragState>, ctx: &ParamContext, param_ptr: ParamPtr, start_y: f64, sensitivity: f64) {
     let normalized = unsafe { param_ptr.modulated_normalized_value() } as f64;
     ctx.begin_set_raw(param_ptr);
     drag.set(DragState {

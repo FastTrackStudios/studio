@@ -77,7 +77,12 @@ impl Processor for ClickInstrument {
         };
         let mut clicks = midi
             .iter()
-            .filter_map(|event: &MidiEvent| event.started_note().filter(|(note, _)| is_click(*note)).map(|(_, velocity)| (event.offset, velocity)))
+            .filter_map(|event: &MidiEvent| {
+                event
+                    .started_note()
+                    .filter(|(note, _)| is_click(*note))
+                    .map(|(_, velocity)| (event.offset, velocity))
+            })
             .peekable();
         for frame in 0..block.frames {
             while let Some((_, velocity)) = clicks.next_if(|(offset, _)| *offset <= frame) {

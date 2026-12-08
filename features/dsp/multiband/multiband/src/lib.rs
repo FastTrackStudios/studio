@@ -61,7 +61,14 @@ mod tests {
 
     #[test]
     fn a_band_starts_at_unity_and_sounding() {
-        assert_eq!(BandControls::default(), BandControls { gain_db: 0.0, mute: false, solo: false });
+        assert_eq!(
+            BandControls::default(),
+            BandControls {
+                gain_db: 0.0,
+                mute: false,
+                solo: false
+            }
+        );
         assert_eq!(MAX_CROSSOVERS + 1, MAX_BANDS);
     }
 }

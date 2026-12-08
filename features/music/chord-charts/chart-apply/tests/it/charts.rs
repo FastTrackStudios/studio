@@ -54,7 +54,13 @@ fn songs() -> Vec<(String, PathBuf)> {
     recital.sort();
     let mut out: Vec<(String, PathBuf)> = merry.into_iter().enumerate().map(|(n, p)| (format!("M{}", n + 1), p)).collect();
     for path in recital {
-        let number: String = path.file_name().unwrap().to_string_lossy().chars().take_while(char::is_ascii_digit).collect();
+        let number: String = path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
         out.push((format!("R{number}"), path));
     }
     out
@@ -82,7 +88,8 @@ fn engrave(engine: &ChartLayoutEngine, chart: &Chart) -> (usize, usize) {
     let config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
     let layout = engine.layout_chart_with_config(chart, &LayoutMode::paginated_a4(), &config);
     for page in &layout.pages {
-        let svg = SvgSerializer::new(SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height)).serialize(&layout.scene);
+        let svg =
+            SvgSerializer::new(SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height)).serialize(&layout.scene);
         assert!(svg.contains("<svg"), "a page exports as SVG");
     }
     (layout.pages.len(), layout.pages.iter().map(|p| p.systems.len()).sum())
@@ -91,7 +98,12 @@ fn engrave(engine: &ChartLayoutEngine, chart: &Chart) -> (usize, usize) {
 /// The pages of a PDF, by its page objects (`/Type /Page`, not `/Pages`).
 fn pdf_pages(path: &Path) -> Option<usize> {
     let bytes = std::fs::read(path).ok()?;
-    let count = |needle: &[u8]| bytes.windows(needle.len() + 1).filter(|w| w.starts_with(needle) && w[needle.len()] != b's').count();
+    let count = |needle: &[u8]| {
+        bytes
+            .windows(needle.len() + 1)
+            .filter(|w| w.starts_with(needle) && w[needle.len()] != b's')
+            .count()
+    };
     Some(count(b"/Type /Page") + count(b"/Type/Page"))
 }
 
@@ -99,10 +111,15 @@ fn pdf_pages(path: &Path) -> Option<usize> {
 fn beside(path: &Path, ends: &[&str]) -> Option<PathBuf> {
     let stem = path.file_stem()?.to_string_lossy().into_owned();
     let dir = path.parent()?;
-    let mut found: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|f| f.path()).filter(|p| {
-        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        name.starts_with(&stem) && ends.iter().any(|e| name.ends_with(e))
-    }).collect();
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            name.starts_with(&stem) && ends.iter().any(|e| name.ends_with(e))
+        })
+        .collect();
     found.sort();
     found.into_iter().next()
 }
@@ -111,7 +128,12 @@ fn beside(path: &Path, ends: &[&str]) -> Option<PathBuf> {
 fn lyric_bars(text: &str, lrc: &str) -> Option<Vec<i32>> {
     let layout = chart_apply::layout(text).ok()?;
     let (lines, _) = chart_apply::lyric_lines(lrc, &layout);
-    Some(lines.iter().map(|(start, _, _)| layout.tempo.bar_at(time::Seconds(*start + 1e-6)).bar).collect())
+    Some(
+        lines
+            .iter()
+            .map(|(start, _, _)| layout.tempo.bar_at(time::Seconds(*start + 1e-6)).bar)
+            .collect(),
+    )
 }
 
 pub(crate) fn check(engine: &ChartLayoutEngine, path: &Path) -> Row {
@@ -149,7 +171,11 @@ pub(crate) fn check(engine: &ChartLayoutEngine, path: &Path) -> Row {
         eprintln!("{back_text}\n{differences:#?}");
     }
     row.not_carried = differences.iter().map(|(f, _)| f.name()).collect();
-    row.round_trip = if differences.is_empty() { "same".into() } else { format!("{} features differ", differences.len()) };
+    row.round_trip = if differences.is_empty() {
+        "same".into()
+    } else {
+        format!("{} features differ", differences.len())
+    };
     // (c) Spelling: every chord's name, and every note against its chord.
     let (before, after) = (chart_midi::shape::chord_names(&chart), chart_midi::shape::chord_names(&back));
     row.spelling_changes = before.iter().zip(&after).filter(|(a, b)| a != b && same_pitches(a, b)).count();
@@ -174,7 +200,15 @@ pub(crate) fn check(engine: &ChartLayoutEngine, path: &Path) -> Row {
 
 /// Two symbols of one sound, spelt differently (`C#m` and `Dbm`).
 fn same_pitches(a: &str, b: &str) -> bool {
-    let root = |s: &str| spelling::Spelling::parse(&s[..s.char_indices().skip(1).find(|(_, c)| !matches!(c, '#' | 'b')).map_or(s.len(), |(i, _)| i)]);
+    let root = |s: &str| {
+        spelling::Spelling::parse(
+            &s[..s
+                .char_indices()
+                .skip(1)
+                .find(|(_, c)| !matches!(c, '#' | 'b'))
+                .map_or(s.len(), |(i, _)| i)],
+        )
+    };
     match (root(a), root(b)) {
         (Some(x), Some(y)) => x.pitch_class() == y.pitch_class() && x != y,
         _ => false,
@@ -204,7 +238,11 @@ fn every_setlist_chart_comes_back_from_its_midi() {
         for feature in &row.uses {
             *used.entry(feature).or_default() += 1;
         }
-        let not_carried = if row.not_carried.is_empty() { "—".to_string() } else { row.not_carried.iter().copied().collect::<Vec<_>>().join(", ") };
+        let not_carried = if row.not_carried.is_empty() {
+            "—".to_string()
+        } else {
+            row.not_carried.iter().copied().collect::<Vec<_>>().join(", ")
+        };
         let parse = if row.parse == "ok" { "ok".to_string() } else { "error".to_string() };
         let engraved = match row.engraved {
             Some((original, back)) if original == back => format!("{}/{}", back.0, back.1),
@@ -212,16 +250,31 @@ fn every_setlist_chart_comes_back_from_its_midi() {
             None => "—".into(),
         };
         let pdf = row.pdf_pages.map_or("—".to_string(), |p| p.to_string());
-        let lyrics = row.lyric_lines.map_or("—".to_string(), |(lines, moved)| format!("{lines} lines, {moved} moved"));
-        let _ = writeln!(table, "| {number} | {parse} | {} | {} | {not_carried} | {engraved} | {pdf} | {lyrics} |", row.round_trip, row.spelling_changes);
-        println!("{number}\t{}\t{}\t{}\t{not_carried}\t{engraved}\t{pdf}\t{lyrics}", row.parse, row.round_trip, row.spelling_changes);
+        let lyrics = row
+            .lyric_lines
+            .map_or("—".to_string(), |(lines, moved)| format!("{lines} lines, {moved} moved"));
+        let _ = writeln!(
+            table,
+            "| {number} | {parse} | {} | {} | {not_carried} | {engraved} | {pdf} | {lyrics} |",
+            row.round_trip, row.spelling_changes
+        );
+        println!(
+            "{number}\t{}\t{}\t{}\t{not_carried}\t{engraved}\t{pdf}\t{lyrics}",
+            row.parse, row.round_trip, row.spelling_changes
+        );
         match (row.passed, expected.contains_key(number.as_str())) {
             (true, true) => wrong.push(format!("{number} passes now: take it off EXPECTED")),
-            (false, false) => wrong.push(format!("{number} fails: {} / {} / {} / {not_carried}", row.parse, row.round_trip, row.spelling_changes)),
+            (false, false) => wrong.push(format!(
+                "{number} fails: {} / {} / {} / {not_carried}",
+                row.parse, row.round_trip, row.spelling_changes
+            )),
             _ => {}
         }
     }
-    let _ = writeln!(table, "\n## What the charts use\n\nHow many of the charts use each feature the round trip checks (every one is carried):\n\n| Feature | Charts |\n|---|---|");
+    let _ = writeln!(
+        table,
+        "\n## What the charts use\n\nHow many of the charts use each feature the round trip checks (every one is carried):\n\n| Feature | Charts |\n|---|---|"
+    );
     for (feature, charts) in &used {
         let _ = writeln!(table, "| {feature} | {charts} |");
     }
@@ -229,6 +282,10 @@ fn every_setlist_chart_comes_back_from_its_midi() {
     if std::env::var_os("UPDATE_CHARTS").is_some() {
         std::fs::write(&committed, &table).expect("write CHARTS.md");
     }
-    assert_eq!(std::fs::read_to_string(&committed).unwrap_or_default(), table, "CHARTS.md is stale: run `UPDATE_CHARTS=1 just charts`");
+    assert_eq!(
+        std::fs::read_to_string(&committed).unwrap_or_default(),
+        table,
+        "CHARTS.md is stale: run `UPDATE_CHARTS=1 just charts`"
+    );
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

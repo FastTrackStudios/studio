@@ -36,17 +36,30 @@ fn run<R: Rig>(rig: &mut R, inputs: &[Input]) -> Vec<Out<<R::Tool as Tool>::Acti
 pub fn marks_come_from_the_geometry<R: Rig>(mut rig: R) {
     let geometry = rig.geometry();
     let first = rig.tool().marks(&geometry);
-    assert_eq!(rig.tool().marks(&geometry), first, "{}: the same marks for the same geometry", rig.tool().id());
+    assert_eq!(
+        rig.tool().marks(&geometry),
+        first,
+        "{}: the same marks for the same geometry",
+        rig.tool().id()
+    );
 }
 
 /// Nothing is written while a gesture runs: only a finish commits.
 pub fn nothing_is_committed_until_the_gesture_finishes<R: Rig>(mut rig: R) {
     let inputs = rig.start();
     let outs = run(&mut rig, &inputs);
-    assert!(!outs.iter().any(|out| matches!(out, Out::Commit(_))), "{}: committed before it finished", rig.tool().id());
+    assert!(
+        !outs.iter().any(|out| matches!(out, Out::Commit(_))),
+        "{}: committed before it finished",
+        rig.tool().id()
+    );
     let finish = rig.finish();
     let done = run(&mut rig, &[finish]);
-    assert!(matches!(done.as_slice(), [Out::Commit(actions)] if !actions.is_empty()), "{}: the finish commits", rig.tool().id());
+    assert!(
+        matches!(done.as_slice(), [Out::Commit(actions)] if !actions.is_empty()),
+        "{}: the finish commits",
+        rig.tool().id()
+    );
 }
 
 /// A cancel leaves nothing: it says so, and what would have finished the
@@ -55,10 +68,18 @@ pub fn a_cancelled_gesture_commits_nothing<R: Rig>(mut rig: R) {
     let inputs = rig.start();
     run(&mut rig, &inputs);
     let cancelled = run(&mut rig, &[Input::Cancel]);
-    assert!(matches!(cancelled.as_slice(), [Out::Cancel]), "{}: a cancel says so", rig.tool().id());
+    assert!(
+        matches!(cancelled.as_slice(), [Out::Cancel]),
+        "{}: a cancel says so",
+        rig.tool().id()
+    );
     let finish = rig.finish();
     let after = run(&mut rig, &[finish]);
-    assert!(!matches!(after.as_slice(), [Out::Commit(_)]), "{}: nothing to commit after a cancel", rig.tool().id());
+    assert!(
+        !matches!(after.as_slice(), [Out::Commit(_)]),
+        "{}: nothing to commit after a cancel",
+        rig.tool().id()
+    );
 }
 
 /// Once it has committed, the tool lets go: the same gesture's inputs
@@ -69,7 +90,11 @@ pub fn a_committed_gesture_starts_over<R: Rig>(mut rig: R) {
     let first = run(&mut rig, &[finish.clone()]);
     run(&mut rig, &inputs);
     let second = run(&mut rig, &[finish]);
-    assert!(matches!(first.as_slice(), [Out::Commit(_)]) && matches!(second.as_slice(), [Out::Commit(_)]), "{}: each gesture commits once", rig.tool().id());
+    assert!(
+        matches!(first.as_slice(), [Out::Commit(_)]) && matches!(second.as_slice(), [Out::Commit(_)]),
+        "{}: each gesture commits once",
+        rig.tool().id()
+    );
 }
 
 /// Each promise is a test in the crate that calls this.

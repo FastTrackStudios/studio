@@ -55,9 +55,19 @@ fn a_chains_parameters_are_numbered_host_first_then_every_block_in_order() {
     let numbered = slot.numbered();
     assert!(matches!(numbered[0], SlotParameter::Host { n: 0, .. }));
     assert!(matches!(numbered[HOST_PARAMETERS - 1], SlotParameter::Host { n, .. } if n == HOST_PARAMETERS - 1));
-    assert!(matches!(numbered[HOST_PARAMETERS], SlotParameter::Block { lane: 0, block: 0, param: 0, .. }));
+    assert!(matches!(
+        numbered[HOST_PARAMETERS],
+        SlotParameter::Block {
+            lane: 0,
+            block: 0,
+            param: 0,
+            ..
+        }
+    ));
     let graph = chain();
-    let blocks: usize = (0..graph.block_count(0)).map(|b| graph.block(0, b).map_or(0, |b| b.params().specs().len())).sum();
+    let blocks: usize = (0..graph.block_count(0))
+        .map(|b| graph.block(0, b).map_or(0, |b| b.params().specs().len()))
+        .sum();
     assert_eq!(numbered.len(), HOST_PARAMETERS + blocks);
 }
 
@@ -68,7 +78,13 @@ fn preset_parameter(numbered: &[SlotParameter]) -> (usize, usize, usize, f32) {
         .iter()
         .enumerate()
         .find_map(|(n, p)| match p {
-            SlotParameter::Block { lane: 0, block, param, spec, preset } if *preset != spec.default => Some((n, *block, *param, *preset)),
+            SlotParameter::Block {
+                lane: 0,
+                block,
+                param,
+                spec,
+                preset,
+            } if *preset != spec.default => Some((n, *block, *param, *preset)),
             _ => None,
         })
         .expect("dsp_chain sets some block value")
@@ -78,7 +94,9 @@ fn preset_parameter(numbered: &[SlotParameter]) -> (usize, usize, usize, f32) {
 fn the_slots_values_are_heard_as_the_same_changes_called_directly() {
     let (slot, mut processor) = with_slot(FRAMES, chain());
     let (n, block, param, _) = preset_parameter(slot.numbered());
-    let SlotParameter::Block { spec, .. } = slot.numbered()[n] else { unreachable!() };
+    let SlotParameter::Block { spec, .. } = slot.numbered()[n] else {
+        unreachable!()
+    };
     let (gain, macro_1) = (1_u32, 3_u32);
     let mut rig = Rig::new(&processor, &FORMAT);
     let (mut controller, mut direct) = signal_dsp::processor_pair();
@@ -87,10 +105,30 @@ fn the_slots_values_are_heard_as_the_same_changes_called_directly() {
     for k in 0..24 {
         let mut events = Vec::new();
         if k == 6 {
-            slot.set_all([(gain, Normalized::new(0.5)), (macro_1, Normalized::new(0.75)), (n as u32, Normalized::new(0.2))]);
-            events.push(HostParamEvent { offset: 0, param: HostParam::OutputGain, value: host_plain(1, 0.5) });
-            events.push(HostParamEvent { offset: 0, param: HostParam::Macro(0), value: 0.75 });
-            controller.send(signal_dsp::engine::Command::Param { lane: 0, block, param, change: ParamChange::Set(spec.denormalize(0.2)) }).ok().expect("room");
+            slot.set_all([
+                (gain, Normalized::new(0.5)),
+                (macro_1, Normalized::new(0.75)),
+                (n as u32, Normalized::new(0.2)),
+            ]);
+            events.push(HostParamEvent {
+                offset: 0,
+                param: HostParam::OutputGain,
+                value: host_plain(1, 0.5),
+            });
+            events.push(HostParamEvent {
+                offset: 0,
+                param: HostParam::Macro(0),
+                value: 0.75,
+            });
+            controller
+                .send(signal_dsp::engine::Command::Param {
+                    lane: 0,
+                    block,
+                    param,
+                    change: ParamChange::Set(spec.denormalize(0.2)),
+                })
+                .ok()
+                .expect("room");
         }
         rig.clear_inputs(FRAMES);
         let sound = rig.input::<Audio>(0).expect("in");
@@ -140,7 +178,10 @@ fn nothing_is_allocated_on_the_audio_thread_while_another_thread_sets_the_slot()
             while !done.load(Ordering::Relaxed) {
                 // Wrapping: how many turns this makes depends on how long the
                 // audio side takes (a loaded machine reached u32::MAX / 7).
-                slot.set_all([(k % count, Normalized::new(f64::from(k % 10) / 10.0)), (k.wrapping_mul(7) % count, Normalized::new(0.3))]);
+                slot.set_all([
+                    (k % count, Normalized::new(f64::from(k % 10) / 10.0)),
+                    (k.wrapping_mul(7) % count, Normalized::new(0.3)),
+                ]);
                 slot.collect();
                 k = k.wrapping_add(1);
                 turns += 1;

@@ -5,13 +5,13 @@
 use automation::{EnvelopeTime, Mode, Placement};
 use curve::Shape;
 use group::{Family, Modifier, Role};
+use item::FadeShape;
 use mix_snapshot::Category;
 use mixer::{Monitoring, PanMode, Record, SoloMode};
-use item::FadeShape;
 use recording::LanePolicy;
-use timebase::Timebase;
 use routing::Tap;
 use tempo_map::TempoShape;
+use timebase::Timebase;
 
 /// An enum written as one word.
 pub trait Word: Sized + Copy + 'static {
@@ -179,8 +179,7 @@ impl Word for SoloMode {
 
 impl Word for Family {
     const ALL: &'static [Self] = &Family::ALL;
-    const WHAT: &'static str =
-        "a family (volume, vca, pan, width, mute, solo, record-arm, polarity, automation-mode or media-edit)";
+    const WHAT: &'static str = "a family (volume, vca, pan, width, mute, solo, record-arm, polarity, automation-mode or media-edit)";
     fn word(self) -> &'static str {
         match self {
             Family::Volume => "volume",

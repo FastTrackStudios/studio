@@ -39,10 +39,18 @@ fn close(a: f64, b: f64) -> bool {
 fn the_sections_are_spans_of_the_song_in_their_colours() {
     let song = song(&three_sections());
     assert_eq!((song.start, song.end), (0.0, 16.0), "the song ends where its last region does");
-    let spans: Vec<_> = song.sections.iter().map(|s| (s.name.as_str(), s.colour.as_str(), s.from, s.to)).collect();
+    let spans: Vec<_> = song
+        .sections
+        .iter()
+        .map(|s| (s.name.as_str(), s.colour.as_str(), s.from, s.to))
+        .collect();
     assert_eq!(
         spans,
-        [("Intro", "#ff0000", 0.0, 0.25), ("Verse 1", "#00ff00", 0.25, 0.75), ("Chorus 1", NO_COLOUR, 0.75, 1.0)]
+        [
+            ("Intro", "#ff0000", 0.0, 0.25),
+            ("Verse 1", "#00ff00", 0.25, 0.75),
+            ("Chorus 1", NO_COLOUR, 0.75, 1.0)
+        ]
     );
     assert!(close(song.sections[1].width(), 0.5));
 }
@@ -93,8 +101,22 @@ fn with_no_regions_the_bar_is_the_song_alone() {
     assert_eq!((song.end, song.sections.len()), (10.0, 0));
     let at = place(&song, 5.0);
     assert_eq!((at.through_song, at.section, at.through_section), (0.5, None, 0.0));
-    assert_eq!(heading(&song, 5.0), Heading { current: None, colour: NO_SECTION_COLOUR.into(), next: None });
-    assert_eq!(strip(&song, None), Strip { colour: NO_SECTION_COLOUR.into(), bars: Vec::new(), phrases: Vec::new() });
+    assert_eq!(
+        heading(&song, 5.0),
+        Heading {
+            current: None,
+            colour: NO_SECTION_COLOUR.into(),
+            next: None
+        }
+    );
+    assert_eq!(
+        strip(&song, None),
+        Strip {
+            colour: NO_SECTION_COLOUR.into(),
+            bars: Vec::new(),
+            phrases: Vec::new()
+        }
+    );
 }
 
 #[test]
@@ -117,7 +139,14 @@ fn after_the_last_section_is_in_none_and_the_bar_is_full() {
     assert_eq!(at.section, None);
     assert!(close(at.through_song, 0.9));
     assert_eq!(place(&song, 99.0).through_song, 1.0);
-    assert_eq!(heading(&song, 18.0), Heading { current: None, colour: NO_SECTION_COLOUR.into(), next: None });
+    assert_eq!(
+        heading(&song, 18.0),
+        Heading {
+            current: None,
+            colour: NO_SECTION_COLOUR.into(),
+            next: None
+        }
+    );
 }
 
 #[test]
@@ -133,7 +162,14 @@ fn between_two_sections_is_in_none_and_the_later_is_next() {
 fn a_zero_length_song_draws_nothing_moving() {
     let song = song(&ProjectState::default());
     assert_eq!((song.start, song.end, song.length()), (0.0, 0.0, 0.0));
-    assert_eq!(place(&song, 0.0), Place { through_song: 0.0, section: None, through_section: 0.0 });
+    assert_eq!(
+        place(&song, 0.0),
+        Place {
+            through_song: 0.0,
+            section: None,
+            through_section: 0.0
+        }
+    );
     assert_eq!(place(&song, 5.0).through_song, 0.0, "no division by zero");
 }
 
@@ -153,7 +189,14 @@ fn a_tempo_change_moves_the_bars_and_gets_a_card() {
     let song = song(&project);
     assert_eq!(song.sections[0].bars, [0.0, 0.25, 0.5]);
     let cards: Vec<_> = song.cards.iter().map(|c| (c.at, c.label.as_str(), c.kind)).collect();
-    assert_eq!(cards, [(0.0, "120 bpm", CardKind::Tempo), (0.0, "4/4", CardKind::Meter), (0.5, "60 bpm", CardKind::Tempo)]);
+    assert_eq!(
+        cards,
+        [
+            (0.0, "120 bpm", CardKind::Tempo),
+            (0.0, "4/4", CardKind::Meter),
+            (0.5, "60 bpm", CardKind::Tempo)
+        ]
+    );
 }
 
 #[test]
@@ -194,10 +237,12 @@ fn the_section_bar_draws_a_phrase_line_after_every_four_bars() {
 fn the_sections_are_the_lane_with_the_most_regions() {
     // A song-long region on lane 0, its parts on lane 1 (old Studio's chart import).
     let mut parts = vec![region(1, 0.0, 16.0, "SONG", None)];
-    parts.extend([(2, 0.0, 8.0, "Verse"), (3, 8.0, 16.0, "Chorus")].map(|(id, from, to, name)| Region {
-        lane: Some(1),
-        ..region(id, from, to, name, None)
-    }));
+    parts.extend(
+        [(2, 0.0, 8.0, "Verse"), (3, 8.0, 16.0, "Chorus")].map(|(id, from, to, name)| Region {
+            lane: Some(1),
+            ..region(id, from, to, name, None)
+        }),
+    );
     let song = song(&project(parts));
     let names: Vec<_> = song.sections.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["Verse", "Chorus"]);
@@ -206,8 +251,14 @@ fn the_sections_are_the_lane_with_the_most_regions() {
 #[test]
 fn of_two_lanes_with_as_many_regions_the_lower_is_the_sections() {
     let regions = vec![
-        Region { lane: Some(2), ..region(1, 0.0, 4.0, "Two", None) },
-        Region { lane: Some(1), ..region(2, 0.0, 4.0, "One", None) },
+        Region {
+            lane: Some(2),
+            ..region(1, 0.0, 4.0, "Two", None)
+        },
+        Region {
+            lane: Some(1),
+            ..region(2, 0.0, 4.0, "One", None)
+        },
     ];
     let song = song(&project(regions));
     assert_eq!(song.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["One"]);

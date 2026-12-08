@@ -87,7 +87,8 @@ fn default_model() -> Option<MicModel> {
 #[test]
 #[ignore = "needs the private mic models (mic-models repository; FTS_MIC_MODELS or ~/.local/share/fts/mic-models; assets.txt): run with --ignored where they are"]
 fn ld47k_renders_as_recorded() {
-    let model = default_model().expect("this test needs the mic models: 48000/LD-47K.micm under FTS_MIC_MODELS or ~/.local/share/fts/mic-models (assets.txt)");
+    let model = default_model()
+        .expect("this test needs the mic models: 48000/LD-47K.micm under FTS_MIC_MODELS or ~/.local/share/fts/mic-models (assets.txt)");
     let mut chain = MicChain::new(model);
     chain.apply(
         Settings {

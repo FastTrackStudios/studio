@@ -146,11 +146,9 @@ pub fn MeterFeed(levels: ReadSignal<Vec<(StripId, TrackLevels)>>) -> Element {
 
     use_effect(move || {
         let mut meters = meters.clone();
-        let (order, frame): (Vec<String>, Vec<TrackLevels>) =
-            mixer_view_model::levels_by_guid(&levels.read()).into_iter().unzip();
+        let (order, frame): (Vec<String>, Vec<TrackLevels>) = mixer_view_model::levels_by_guid(&levels.read()).into_iter().unzip();
         meters.apply(&order, &frame);
     });
 
     rsx! {}
 }
-

@@ -13,9 +13,9 @@
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
+use sampler_bank::SamplerRig;
 use sampler_bank::document::{DocEvent, DocNote, DocumentRenderOptions, TrackDocument, annotate};
 use sampler_dsp::ArticClass;
-use sampler_bank::SamplerRig;
 
 const SR: u32 = 48_000;
 /// Fixture legato pre-delay for velocities 0–64 (see the styx below).
@@ -46,31 +46,19 @@ fn write_sine_wav(path: &Path, frames: usize, freq: f64, amp: f32) {
 fn build_fixture(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(dir).expect("mkdir");
     write_sine_wav(&dir.join("sus.wav"), SR as usize, 220.0, 0.5);
-    let mut zones = String::from(
-        "    { file sus.wav, key_min 0, key_max 127, root_key 60, articulation Sus }\n",
-    );
+    let mut zones = String::from("    { file sus.wav, key_min 0, key_max 127, root_key 60, articulation Sus }\n");
     for rr in 0..4u32 {
         for dirn in ["up", "down"] {
             let f = format!("leg_{dirn}_{rr}.wav");
             // Distinct frequency per RR slot so slot choice is audible.
-            write_sine_wav(
-                &dir.join(&f),
-                SR as usize,
-                40.0f64.mul_add(f64::from(rr), 300.0),
-                0.4,
-            );
+            write_sine_wav(&dir.join(&f), SR as usize, 40.0f64.mul_add(f64::from(rr), 300.0), 0.4);
             let _ = writeln!(
                 zones,
                 "    {{ file {f}, key_min 0, key_max 127, root_key 64, articulation Leg, direction {dirn}, rr_index {rr} }}"
             );
         }
         let f = format!("stac_{rr}.wav");
-        write_sine_wav(
-            &dir.join(&f),
-            SR as usize / 4,
-            60.0f64.mul_add(f64::from(rr), 500.0),
-            0.4,
-        );
+        write_sine_wav(&dir.join(&f), SR as usize / 4, 60.0f64.mul_add(f64::from(rr), 500.0), 0.4);
         let _ = writeln!(
             zones,
             "    {{ file {f}, key_min 0, key_max 127, root_key 60, articulation Stac, rr_index {rr} }}"
@@ -112,8 +100,7 @@ zones (
 }
 
 fn fixture_rig(tag: &str) -> (SamplerRig, tempdir::Guard) {
-    let dir =
-        std::env::temp_dir().join(format!("signal-document-mode-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("signal-document-mode-{tag}-{}", std::process::id()));
     let spec_path = build_fixture(&dir);
     let rig = SamplerRig::new_offline(SR);
     rig.load_instrument("fixture", &spec_path, Some(&dir), "", "")
@@ -175,13 +162,9 @@ fn document_render_is_byte_identical_across_runs() {
     };
 
     let (rig_a, _ga) = fixture_rig("det-a");
-    let a = rig_a
-        .render_offline_document("fixture", &doc, &opts)
-        .expect("render a");
+    let a = rig_a.render_offline_document("fixture", &doc, &opts).expect("render a");
     let (rig_b, _gb) = fixture_rig("det-b");
-    let b = rig_b
-        .render_offline_document("fixture", &doc, &opts)
-        .expect("render b");
+    let b = rig_b.render_offline_document("fixture", &doc, &opts).expect("render b");
 
     assert!(!a.audio.is_empty());
     assert!(a.audio.iter().any(|s| *s != 0.0), "render produced audio");
@@ -192,11 +175,7 @@ fn document_render_is_byte_identical_across_runs() {
         "same document + seed must render byte-identically"
     );
     assert_eq!(a.transitions, b.transitions);
-    assert_eq!(
-        a.transitions.len(),
-        2,
-        "both legato notes fired transitions"
-    );
+    assert_eq!(a.transitions.len(), 2, "both legato notes fired transitions");
     assert_eq!(a.reactive_fallbacks, 0, "document playback never reacts");
 }
 
@@ -328,11 +307,7 @@ fn mid_piece_start_matches_full_render_and_rr_slots() {
     );
 
     // The phrase-2 transition fired at the same absolute frame in both runs.
-    let full_p2: Vec<_> = full
-        .transitions
-        .iter()
-        .filter(|t| t.frame >= phrase2_frame)
-        .collect();
+    let full_p2: Vec<_> = full.transitions.iter().filter(|t| t.frame >= phrase2_frame).collect();
     assert_eq!(full_p2.len(), 1);
     assert_eq!(mid.transitions.len(), 1);
     assert_eq!(full_p2[0], &mid.transitions[0]);
@@ -346,9 +321,7 @@ fn mid_piece_start_matches_full_render_and_rr_slots() {
         s.events
             .iter()
             .filter_map(|e| match e.kind {
-                DocEvent::NoteOn { rr, .. }
-                | DocEvent::NoteOff { rr, .. }
-                | DocEvent::LegatoPrefire { rr, .. } => Some(rr),
+                DocEvent::NoteOn { rr, .. } | DocEvent::NoteOff { rr, .. } | DocEvent::LegatoPrefire { rr, .. } => Some(rr),
                 DocEvent::Cc { .. } => None,
             })
             .collect()
@@ -392,9 +365,7 @@ fn class_bus_split_sums_to_main_and_isolates_shorts() {
 
     // Reference: the plain (phase-1) main-out document render.
     let (rig_main, _gm) = fixture_rig("bus-main");
-    let main = rig_main
-        .render_offline_document("fixture", &doc, &opts)
-        .expect("main render");
+    let main = rig_main.render_offline_document("fixture", &doc, &opts).expect("main render");
     assert_eq!(main.reactive_fallbacks, 0);
     assert!(main.audio.iter().any(|s| *s != 0.0));
 
@@ -427,11 +398,7 @@ fn class_bus_split_sums_to_main_and_isolates_shorts() {
     assert_eq!(shorts.len(), main.audio.len());
 
     // Sum of the stems == the main render, bit for bit.
-    let sum: Vec<f32> = longs
-        .iter()
-        .zip(shorts.iter())
-        .map(|(l, s)| l + s)
-        .collect();
+    let sum: Vec<f32> = longs.iter().zip(shorts.iter()).map(|(l, s)| l + s).collect();
     assert_eq!(
         audio_bits(&sum),
         audio_bits(&main.audio),
@@ -444,24 +411,10 @@ fn class_bus_split_sums_to_main_and_isolates_shorts() {
     let stac_start = 2 * (10 * SR as usize - 60 * SR as usize / 1000); // interleaved index
     let legato_end = 2 * 4 * SR as usize;
     let energy = |buf: &[f32]| -> f64 { buf.iter().map(|s| f64::from(*s) * f64::from(*s)).sum() };
-    assert!(
-        energy(&shorts[stac_start..]) > 0.0,
-        "staccato energy in the Shorts bus"
-    );
-    assert_eq!(
-        energy(&longs[stac_start..]),
-        0.0,
-        "no Longs energy in the staccato-only region"
-    );
-    assert!(
-        energy(&longs[..legato_end]) > 0.0,
-        "legato energy in the Longs bus"
-    );
-    assert_eq!(
-        energy(&shorts[..legato_end]),
-        0.0,
-        "no Shorts energy in the legato region"
-    );
+    assert!(energy(&shorts[stac_start..]) > 0.0, "staccato energy in the Shorts bus");
+    assert_eq!(energy(&longs[stac_start..]), 0.0, "no Longs energy in the staccato-only region");
+    assert!(energy(&longs[..legato_end]) > 0.0, "legato energy in the Longs bus");
+    assert_eq!(energy(&shorts[..legato_end]), 0.0, "no Shorts energy in the legato region");
 }
 
 // ── 1c². Lookahead auto-divisi (annotate-side allocator) ─────────────────────
@@ -499,10 +452,7 @@ fn auto_divisi_held_top_note_keeps_its_line_over_moving_lower_voice() {
         })
         .collect();
     assert_eq!(top_events.len(), 2);
-    assert!(
-        top_events.iter().all(|e| e.line == 0),
-        "held top note keeps line 0 throughout"
-    );
+    assert!(top_events.iter().all(|e| e.line == 0), "held top note keeps line 0 throughout");
 
     // Lower voice: line 1 for every event, with its own legato edges.
     assert_eq!(sched.legato_count, 2, "62 and 64 arrive via prefire");
@@ -560,11 +510,7 @@ fn auto_divisi_counterpoint_is_deterministic_from_mid_piece() {
     let mut lines: Vec<u8> = sched.events.iter().map(|e| e.line).collect();
     lines.sort_unstable();
     lines.dedup();
-    assert_eq!(
-        lines,
-        vec![0, 1],
-        "counterpoint splits into exactly 2 lines"
-    );
+    assert_eq!(lines, vec![0, 1], "counterpoint splits into exactly 2 lines");
 
     let full = rig_full
         .render_offline_document(
@@ -626,10 +572,7 @@ fn strict_live_uses_low_latency_tables_and_lookahead_uses_expressive() {
         .expect("fixture declares a legato engine");
     let low_latency_ms = cfg.overlap_delay_ms(50.0, 30, false);
     let expressive_ms = cfg.overlap_delay_ms(50.0, 30, true);
-    assert_ne!(
-        low_latency_ms, expressive_ms,
-        "the probe must sit where the two tables differ"
-    );
+    assert_ne!(low_latency_ms, expressive_ms, "the probe must sit where the two tables differ");
     let ll_frames = u64::from(low_latency_ms) * u64::from(SR) / 1000;
 
     live.set_legato_fire_log_enabled("fixture", true);
@@ -837,8 +780,7 @@ fn reactive_vs_document_arrival_differs_by_configured_delay() {
     // live block), which is what puts its arrival on the tick.
     let delta = live_fire - doc_fire;
     assert!(
-        (SLOW_DELAY_FRAMES + wait_frames - block as u64..=SLOW_DELAY_FRAMES + wait_frames)
-            .contains(&delta),
+        (SLOW_DELAY_FRAMES + wait_frames - block as u64..=SLOW_DELAY_FRAMES + wait_frames).contains(&delta),
         "document must fire the configured delay ahead of the reactive path \
          (delay {SLOW_DELAY_FRAMES}, measured {delta})"
     );

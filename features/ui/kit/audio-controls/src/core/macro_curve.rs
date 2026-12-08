@@ -25,12 +25,7 @@ pub enum CurveType {
     /// Step function (quantized levels)
     Stepped { steps: u8 },
     /// Custom bezier curve defined by control points
-    Bezier {
-        cx1: f32,
-        cy1: f32,
-        cx2: f32,
-        cy2: f32,
-    },
+    Bezier { cx1: f32, cy1: f32, cx2: f32, cy2: f32 },
 }
 
 impl CurveType {
@@ -225,11 +220,7 @@ impl ParameterMapping {
 
         // Normalize macro position within our range
         let range = self.macro_max - self.macro_min;
-        let normalized = if range > 0.0 {
-            (macro_value - self.macro_min) / range
-        } else {
-            0.5
-        };
+        let normalized = if range > 0.0 { (macro_value - self.macro_min) / range } else { 0.5 };
 
         // Apply the curve
         let curved = self.curve.apply(normalized);

@@ -45,7 +45,10 @@ impl BlockParameter {
     /// Its address, on the chain held by `holder`.
     #[must_use]
     pub fn address(&self, holder: Holder) -> Address {
-        Address::new(holder, ParameterId::Name(format!("{}{SEPARATOR}{}{SEPARATOR}{}", self.layer, self.block, self.parameter)))
+        Address::new(
+            holder,
+            ParameterId::Name(format!("{}{SEPARATOR}{}{SEPARATOR}{}", self.layer, self.block, self.parameter)),
+        )
     }
 
     /// The block parameter `address` names, if it names one.

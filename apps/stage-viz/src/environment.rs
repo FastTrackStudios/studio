@@ -154,16 +154,10 @@ impl Environment {
     pub fn apply_edits(&mut self, raw: &str) -> Result<(), serde_json::Error> {
         let edits: serde_json::Value = serde_json::from_str(raw)?;
         let empty = serde_json::Map::new();
-        let objects = edits
-            .get("objects")
-            .and_then(|o| o.as_object())
-            .unwrap_or(&empty);
+        let objects = edits.get("objects").and_then(|o| o.as_object()).unwrap_or(&empty);
         for (name, edit) in objects {
             let Some(object) = self.objects.iter_mut().find(|o| &o.name == name) else {
-                tracing::warn!(
-                    object = name,
-                    "an edit names an object the room no longer has"
-                );
+                tracing::warn!(object = name, "an edit names an object the room no longer has");
                 continue;
             };
             if let Some(position) = edit.get("position") {
@@ -176,10 +170,7 @@ impl Environment {
                 object.visible = visible;
             }
         }
-        let groups = edits
-            .get("light_groups")
-            .and_then(|g| g.as_object())
-            .unwrap_or(&empty);
+        let groups = edits.get("light_groups").and_then(|g| g.as_object()).unwrap_or(&empty);
         for (name, on) in groups {
             if let Some(on) = on.as_bool() {
                 self.switch(name, on);
@@ -199,8 +190,7 @@ impl Environment {
         let Ok(raw) = std::fs::read_to_string(venue_dir.join(FILE)) else {
             return Ok(None);
         };
-        let mut environment = Self::from_json(&raw)
-            .map_err(|e| anyhow::anyhow!("{}: {e}", venue_dir.join(FILE).display()))?;
+        let mut environment = Self::from_json(&raw).map_err(|e| anyhow::anyhow!("{}: {e}", venue_dir.join(FILE).display()))?;
         if let Ok(edits) = std::fs::read_to_string(venue_dir.join(EDITS)) {
             environment
                 .apply_edits(&edits)
@@ -289,10 +279,7 @@ impl Plugin for EnvironmentSourcePlugin {
         use bevy::asset::io::AssetSourceBuilder;
         use bevy::asset::io::file::FileAssetReader;
         let Some(dir) = self.0.clone() else { return };
-        app.register_asset_source(
-            SOURCE,
-            AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(dir.clone()))),
-        );
+        app.register_asset_source(SOURCE, AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(dir.clone()))));
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -316,11 +303,7 @@ fn model_frame(position: Vec3, yaw_deg: f32) -> Transform {
     reason = "a Bevy system's Res parameters are taken by value, and the Vec3 \
               arithmetic is float and component-wise (docs/lighting/ops/clippy.md)"
 )]
-pub fn spawn_environment(
-    mut commands: Commands,
-    venue: Res<crate::spawn::VenueRes>,
-    asset_server: Res<AssetServer>,
-) {
+pub fn spawn_environment(mut commands: Commands, venue: Res<crate::spawn::VenueRes>, asset_server: Res<AssetServer>) {
     let Some(environment) = venue.0.environment.as_ref().filter(|e| e.has_model()) else {
         return;
     };
@@ -405,16 +388,9 @@ pub fn apply_environment(
     }
     let environment = &environment.0;
     for (entity, light) in &lights {
-        let on = environment
-            .lights
-            .get(light.0)
-            .is_some_and(|l| environment.group_on(&l.group));
+        let on = environment.lights.get(light.0).is_some_and(|l| environment.group_on(&l.group));
         if let Ok(mut seen) = visibility.get_mut(entity) {
-            *seen = if on {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            };
+            *seen = if on { Visibility::Visible } else { Visibility::Hidden };
         }
     }
     let mut found = 0usize;
@@ -470,11 +446,7 @@ pub fn see_through_drapes(
     let Some(environment) = environment else {
         return;
     };
-    let Some(eye) = cameras
-        .iter()
-        .find(|(camera, _)| camera.is_active)
-        .map(|(_, at)| at.translation())
-    else {
+    let Some(eye) = cameras.iter().find(|(camera, _)| camera.is_active).map(|(_, at)| at.translation()) else {
         return;
     };
     for root in &roots {
@@ -482,12 +454,7 @@ pub fn see_through_drapes(
             let Ok(name) = names.get(entity) else {
                 continue;
             };
-            let Some(object) = environment
-                .0
-                .objects
-                .iter()
-                .find(|o| o.name == name.as_str())
-            else {
+            let Some(object) = environment.0.objects.iter().find(|o| o.name == name.as_str()) else {
                 continue;
             };
             let (size, at) = (object.size.to_vec3(), object.position.to_vec3());
@@ -515,4 +482,3 @@ pub fn see_through_drapes(
         }
     }
 }
-

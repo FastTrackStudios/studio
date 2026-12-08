@@ -16,7 +16,14 @@ pub fn changed_share(a: &Picture, b: &Picture) -> f64 {
         return 1.0;
     }
     let light = |px: &[u8; 4]| (u32::from(px[0]) * 299 + u32::from(px[1]) * 587 + u32::from(px[2]) * 114) / 1000;
-    let moved = a.rgba.as_chunks::<4>().0.iter().zip(b.rgba.as_chunks::<4>().0).filter(|(x, y)| light(x).abs_diff(light(y)) > u32::from(LEVELS)).count();
+    let moved = a
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.rgba.as_chunks::<4>().0)
+        .filter(|(x, y)| light(x).abs_diff(light(y)) > u32::from(LEVELS))
+        .count();
     moved as f64 / (a.rgba.len() / 4) as f64
 }
 
@@ -26,7 +33,11 @@ mod tests {
 
     #[test]
     fn a_few_levels_are_the_same_and_a_new_box_is_not() {
-        let a = Picture { width: 10, height: 10, rgba: [40, 40, 40, 255].repeat(100) };
+        let a = Picture {
+            width: 10,
+            height: 10,
+            rgba: [40, 40, 40, 255].repeat(100),
+        };
         let mut b = a.clone();
         b.rgba[0] = 50;
         assert_eq!(changed_share(&a, &b), 0.0);

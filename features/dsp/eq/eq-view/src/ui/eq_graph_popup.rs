@@ -212,13 +212,7 @@ pub fn held_panel_x(live: f64, pinned: Option<f64>, in_use: bool) -> f64 {
 /// Shared with `EqGraph`'s focus logic — the graph needs the same rect to know
 /// that a pointer heading for the panel has not left the band.
 #[must_use]
-pub fn band_popup_rect(
-    bx: f64,
-    by: f64,
-    graph_w: f64,
-    graph_h: f64,
-    is_dragging: bool,
-) -> (f64, f64, f64, f64) {
+pub fn band_popup_rect(bx: f64, by: f64, graph_w: f64, graph_h: f64, is_dragging: bool) -> (f64, f64, f64, f64) {
     // A Pro-Q-style band strip: three dials across the middle, flanked by the
     // shape/routing clusters, with the dynamics row beneath.
     // Full size always: the panel no longer shrinks mid-drag.
@@ -261,15 +255,7 @@ pub fn band_popup_rect(
 /// of it. Without this the panel fades out from under the cursor on the way
 /// there and its controls can never be clicked.
 #[must_use]
-pub fn point_in_popup_region(
-    px: f64,
-    py: f64,
-    bx: f64,
-    by: f64,
-    graph_w: f64,
-    graph_h: f64,
-    is_dragging: bool,
-) -> bool {
+pub fn point_in_popup_region(px: f64, py: f64, bx: f64, by: f64, graph_w: f64, graph_h: f64, is_dragging: bool) -> bool {
     let (x, y, w, h) = band_popup_rect(bx, by, graph_w, graph_h, is_dragging);
     let x0 = x.min(bx) - POPUP_REGION_PAD;
     let x1 = (x + w).max(bx) + POPUP_REGION_PAD;
@@ -343,14 +329,12 @@ pub fn BandPopup(
     // graph, so it has to feed this itself — see the handlers below.
     let mut drag: Signal<fts_audio_ui::drag::DragState> = use_context();
 
-    let (live_x, _popup_y, popup_w, popup_h) =
-        band_popup_rect(bx, by, graph_w, graph_h, is_dragging);
+    let (live_x, _popup_y, popup_w, popup_h) = band_popup_rect(bx, by, graph_w, graph_h, is_dragging);
 
     // Where the panel is pinned while it is being used. Set from the panel's
     // own pointer handlers — never during render — and consulted here.
     let mut pinned_x = use_signal(|| None::<f64>);
-    let in_use = drag.read().active
-        || crate::ui::eq_graph::now_ms() - *popup_activity.read() < PANEL_HOLD_MS;
+    let in_use = drag.read().active || crate::ui::eq_graph::now_ms() - *popup_activity.read() < PANEL_HOLD_MS;
     let popup_x = held_panel_x(live_x, *pinned_x.read(), in_use);
 
     rsx! {
@@ -802,11 +786,7 @@ fn menu_shell(x: f64, y: f64, w: f64) -> String {
 }
 
 fn menu_row(hovered: bool, danger: bool) -> String {
-    let colour = if danger {
-        "rgba(255,110,110,0.95)"
-    } else {
-        MENU_TEXT
-    };
+    let colour = if danger { "rgba(255,110,110,0.95)" } else { MENU_TEXT };
     let bg = if hovered { MENU_HOVER } else { "transparent" };
     format!(
         "display:flex; align-items:center; gap:6px; padding:4px 10px; height:20px; \
@@ -867,9 +847,7 @@ pub fn BandContextMenu(
     let cur_shape = band.shape;
     let cur_slope = band.slope.unwrap_or(2.0);
     let cur_place = band.stereo_mode;
-    let mode = dyn_state
-        .as_ref()
-        .map_or(crate::ui::dynamics::DynMode::Static, |d| d.mode());
+    let mode = dyn_state.as_ref().map_or(crate::ui::dynamics::DynMode::Static, |d| d.mode());
 
     // Flyouts open to the right unless that would leave the graph, in which
     // case they hinge to the left of the menu instead.
@@ -1239,14 +1217,7 @@ const LABEL_H: f64 = 14.0;
 /// Deliberately inert — `pointer-events:none` — so it can sit over the curve
 /// while a drag is in flight without ever swallowing the drag.
 #[component]
-pub fn BandReadoutChip(
-    band_idx: usize,
-    bx: f64,
-    by: f64,
-    graph_w: f64,
-    graph_h: f64,
-    bands: Signal<Vec<EqBand>>,
-) -> Element {
+pub fn BandReadoutChip(band_idx: usize, bx: f64, by: f64, graph_w: f64, graph_h: f64, bands: Signal<Vec<EqBand>>) -> Element {
     let Some(band) = bands.read().get(band_idx).cloned() else {
         return rsx! {};
     };

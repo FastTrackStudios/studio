@@ -73,12 +73,7 @@ pub const PEDAL_KNOB: &[&str] = &[
 /// A knob of the suite in any `knob.3d` preset, colour and extra options
 /// (`color=`, `profile=`, `skirt=`, `index=`, `ticks=`, …).
 #[must_use]
-pub const fn knob(
-    cap: &'static str,
-    d: f64,
-    ink: &'static str,
-    opts: &'static [&'static str],
-) -> rk::KnobStyle<'static> {
+pub const fn knob(cap: &'static str, d: f64, ink: &'static str, opts: &'static [&'static str]) -> rk::KnobStyle<'static> {
     rk::KnobStyle::new(KNOB_ID, cap, d, ink).opts(opts)
 }
 
@@ -90,17 +85,12 @@ pub mod type_ {
     /// Model names across a pedal: wide engraved capitals, widely spaced.
     #[must_use]
     pub const fn name(size: f64, color: &str) -> Letter<'_> {
-        Letter::new(size, 400.0, color)
-            .family(family::MICHROMA)
-            .track(0.14)
+        Letter::new(size, 400.0, color).family(family::MICHROMA).track(0.14)
     }
     /// Control legends: a semi-condensed bold technical sans.
     #[must_use]
     pub const fn legend(size: f64, color: &str) -> Letter<'_> {
-        Letter::new(size, 650.0, color)
-            .family(family::SAIRA)
-            .stretch(0.92)
-            .track(0.02)
+        Letter::new(size, 650.0, color).family(family::SAIRA).stretch(0.92).track(0.02)
     }
     /// The maker's mark: heavy geometric tech capitals.
     #[must_use]
@@ -110,9 +100,7 @@ pub mod type_ {
     /// Fine print ("designed in …"): the engraved face, small and spaced.
     #[must_use]
     pub const fn fine(size: f64, color: &str) -> Letter<'_> {
-        Letter::new(size, 400.0, color)
-            .family(family::MICHROMA)
-            .track(0.2)
+        Letter::new(size, 400.0, color).family(family::MICHROMA).track(0.2)
     }
 }
 

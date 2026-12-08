@@ -41,11 +41,7 @@ impl StyleSheet for SSLTheme {
             fill_color,
             pointer_color: Self::LIGHT.to_string(),
             modulation_color: Self::MOD_GREEN.to_string(),
-            center_color: if bipolar {
-                Some(Self::GRAY.to_string())
-            } else {
-                None
-            },
+            center_color: if bipolar { Some(Self::GRAY.to_string()) } else { None },
             stroke_width: 5.0,
             pointer_width: 2.0,
             svg_texture: None,

@@ -66,10 +66,7 @@ impl<'de> Deserialize<'de> for Count {
 struct CountVisitor;
 
 impl CountVisitor {
-    fn bounded<E: de::Error>(
-        v: usize,
-        unexpected: Unexpected<'_>,
-    ) -> std::result::Result<usize, E> {
+    fn bounded<E: de::Error>(v: usize, unexpected: Unexpected<'_>) -> std::result::Result<usize, E> {
         if v <= super::MAX_COUNT {
             Ok(v)
         } else {
@@ -82,11 +79,7 @@ impl Visitor<'_> for CountVisitor {
     type Value = usize;
 
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(
-            f,
-            "a non-negative integer no larger than {}",
-            super::MAX_COUNT
-        )
+        write!(f, "a non-negative integer no larger than {}", super::MAX_COUNT)
     }
 
     fn visit_u64<E: de::Error>(self, v: u64) -> std::result::Result<usize, E> {
@@ -115,10 +108,7 @@ impl Visitor<'_> for CountVisitor {
 
 /// `get<std::vector<int>>()` restricted to non-negative values.
 pub fn count_vec<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<usize>, D::Error> {
-    Ok(Vec::<Count>::deserialize(d)?
-        .into_iter()
-        .map(|c| c.0)
-        .collect())
+    Ok(Vec::<Count>::deserialize(d)?.into_iter().map(|c| c.0).collect())
 }
 
 /// `get<float>()`: the double is narrowed exactly as the reference's
@@ -278,11 +268,7 @@ mod tests {
         // being exactly as strict as `get<bool>()`.
         assert!(from_value::<Flag>(&json!({"active": 1}), "x").is_err());
         assert!(from_value::<Flag>(&json!({"active": "true"}), "x").is_err());
-        assert!(
-            from_value::<Flag>(&json!({"active": true}), "x")
-                .unwrap()
-                .active
-        );
+        assert!(from_value::<Flag>(&json!({"active": true}), "x").unwrap().active);
     }
 
     #[test]
@@ -290,9 +276,7 @@ mod tests {
         let e = probe(json!({"a": "3"})).unwrap_err().to_string();
         assert!(e.contains("x: "), "{e}");
         // Serde names a missing field on its own, so the two compose.
-        let e = from_value::<Probe>(&json!({}), "x")
-            .unwrap_err()
-            .to_string();
+        let e = from_value::<Probe>(&json!({}), "x").unwrap_err().to_string();
         assert!(e.contains("x: ") && e.contains("required"), "{e}");
     }
 }

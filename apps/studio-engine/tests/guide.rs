@@ -41,7 +41,9 @@ fn song() -> Engine {
         points: vec![change],
     })];
     for (id, start, end, name) in [(1, 0.0, 4.0, "Verse"), (2, 4.0, 8.0, "Chorus")] {
-        actions.push(ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(id), start, end, name) }));
+        actions.push(ProjectAction::Marker(MarkerAction::AddRegion {
+            region: Region::new(MarkId(id), start, end, name),
+        }));
     }
     engine.project.execute_all(actions).unwrap();
     assert!(engine.regenerate_guide().unwrap() > 0, "the guide made");
@@ -50,7 +52,15 @@ fn song() -> Engine {
 
 /// The guide's track called `name` (not the Guide folder).
 fn track(engine: &Engine, name: &str) -> TrackId {
-    engine.project.state().tracks.all().iter().find(|t| t.name == name && t.parent.is_some()).unwrap_or_else(|| panic!("no {name}")).id
+    engine
+        .project
+        .state()
+        .tracks
+        .all()
+        .iter()
+        .find(|t| t.name == name && t.parent.is_some())
+        .unwrap_or_else(|| panic!("no {name}"))
+        .id
 }
 
 /// The song rendered with only `heard` of the guide's tracks heard; its
@@ -58,7 +68,12 @@ fn track(engine: &Engine, name: &str) -> TrackId {
 fn heard(engine: &Engine, heard: &str) -> Vec<f32> {
     let mutes = ["Click", "Count", "Guide"]
         .into_iter()
-        .map(|name| ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(track(engine, name)), muted: name != heard }))
+        .map(|name| {
+            ProjectAction::Mixer(MixerAction::SetMute {
+                id: StripId::Track(track(engine, name)),
+                muted: name != heard,
+            })
+        })
         .collect();
     engine.project.execute_all(mutes).unwrap();
     left(engine)
@@ -83,7 +98,10 @@ fn notes_of(engine: &Engine, role: &str) -> Vec<(usize, bool)> {
         .filter(|n| n.velocity > midi_conventions::count::UNDER_CUE_VELOCITY)
         .map(|n| {
             let at = state.tempo.seconds_at(time::Beats(start + n.start as f64 / 960.0)).0;
-            ((at * f64::from(RATE)).round() as usize, n.channel == midi_conventions::EARLY_CHANNEL)
+            (
+                (at * f64::from(RATE)).round() as usize,
+                n.channel == midi_conventions::EARLY_CHANNEL,
+            )
         })
         .collect();
     out.sort();
@@ -117,7 +135,11 @@ fn the_click_lands_on_the_frames_worked_out_by_hand_through_a_tempo_and_meter_ch
     let mut onsets: Vec<usize> = (0..8).map(|k| k * 24_000).collect();
     onsets.extend((0..12).map(|k| 192_000 + k * 16_000));
     let notes = notes_of(&engine, "Click");
-    assert_eq!(notes.iter().map(|(at, _)| *at).collect::<Vec<_>>(), onsets, "the item's notes on those frames");
+    assert_eq!(
+        notes.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
+        onsets,
+        "the item's notes on those frames"
+    );
     // The accent (35 ms) is the longest click: 1,680 frames.
     sounds_only_from(&samples, &notes, 1_680);
     // The accent on each bar's first: 0 and 96,000, then 192,000 and 288,000.
@@ -141,9 +163,16 @@ fn the_count_sounds_where_old_studios_rule_puts_it() {
     // bar is 2 s): into the chorus from 2 s ("1" under its cue, silent;
     // 2 3 4 at 2.5, 3 and 3.5 s), and out over the last two bars from 4 s
     // ("1" under "Ending", silent; "2" at 5 s; then 1 2 3 4 from 6 s).
-    let onsets: Vec<usize> = [2.5, 3.0, 3.5, 5.0, 6.0, 6.5, 7.0, 7.5].iter().map(|s: &f64| (s * f64::from(RATE)) as usize).collect();
+    let onsets: Vec<usize> = [2.5, 3.0, 3.5, 5.0, 6.0, 6.5, 7.0, 7.5]
+        .iter()
+        .map(|s: &f64| (s * f64::from(RATE)) as usize)
+        .collect();
     let notes = notes_of(&engine, "Count");
-    assert_eq!(notes.iter().map(|(at, _)| *at).collect::<Vec<_>>(), onsets, "the item's heard notes on those frames");
+    assert_eq!(
+        notes.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
+        onsets,
+        "the item's heard notes on those frames"
+    );
     sounds_only_from(&samples, &notes, 2_640);
 }
 
@@ -170,18 +199,33 @@ fn the_cues_are_a_bar_before_each_section_and_the_ending_two_before_the_end() {
 fn a_bass_song(dir: &Path) -> Engine {
     let engine = offline();
     let path = dir.join("bass.wav");
-    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut writer = hound::WavWriter::create(&path, spec).unwrap();
     for n in 0..8 * RATE {
-        writer.write_sample(((std::f64::consts::TAU * 110.0 * f64::from(n) / f64::from(RATE)).sin() * 0.3) as f32).unwrap();
+        writer
+            .write_sample(((std::f64::consts::TAU * 110.0 * f64::from(n) / f64::from(RATE)).sin() * 0.3) as f32)
+            .unwrap();
     }
     writer.finalize().unwrap();
     let mut actions: Vec<ProjectAction> = vec![
-        TrackAction::AddTrack { track: Track::new(TrackId(1), "Bass") }.into(),
-        item::ItemAction::AddItem { item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 8.0) }.into(),
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Bass"),
+        }
+        .into(),
+        item::ItemAction::AddItem {
+            item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 8.0),
+        }
+        .into(),
     ];
     for (id, start, end, name) in [(1, 0.0, 4.0, "Verse 1"), (2, 4.0, 8.0, "Chorus 1")] {
-        actions.push(ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(id), start, end, name) }));
+        actions.push(ProjectAction::Marker(MarkerAction::AddRegion {
+            region: Region::new(MarkId(id), start, end, name),
+        }));
     }
     engine.project.execute_all(actions).unwrap();
     engine
@@ -199,9 +243,20 @@ fn prepared_with_its_guide_muted_a_song_renders_as_with_no_guide_at_all() {
     assert_ne!(with_guide, muted, "the guide is heard when it isn't muted");
     // The guide's tracks and folder taken away altogether.
     let state = engine.project.state();
-    let folder = state.tracks.all().iter().find(|t| t.name == "Guide" && t.parent.is_none()).unwrap().id;
-    let mut gone: Vec<ProjectAction> =
-        state.tracks.all().iter().filter(|t| t.parent == Some(folder)).map(|t| TrackAction::RemoveTrack { id: t.id }.into()).collect();
+    let folder = state
+        .tracks
+        .all()
+        .iter()
+        .find(|t| t.name == "Guide" && t.parent.is_none())
+        .unwrap()
+        .id;
+    let mut gone: Vec<ProjectAction> = state
+        .tracks
+        .all()
+        .iter()
+        .filter(|t| t.parent == Some(folder))
+        .map(|t| TrackAction::RemoveTrack { id: t.id }.into())
+        .collect();
     gone.push(TrackAction::RemoveTrack { id: folder }.into());
     // And the bus the Guide folder came with (the song had no click of its
     // own, so without the guide there'd be no Guide folder to file).
@@ -216,9 +271,15 @@ fn prepared_with_its_guide_muted_a_song_renders_as_with_no_guide_at_all() {
 /// A song of `sections` at `bpm` in `num`/4, its guide generated.
 fn constant(bpm: f64, num: u32, sections: &[(f64, f64, &str)]) -> Engine {
     let engine = offline();
-    let mut actions = vec![ProjectAction::Tempo(TempoAction::ReplaceTempoMap { bpm, signature: TimeSignature::new(num, 4), points: Vec::new() })];
+    let mut actions = vec![ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
+        bpm,
+        signature: TimeSignature::new(num, 4),
+        points: Vec::new(),
+    })];
     for (n, (start, end, name)) in sections.iter().enumerate() {
-        actions.push(ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(n as u64 + 1), *start, *end, *name) }));
+        actions.push(ProjectAction::Marker(MarkerAction::AddRegion {
+            region: Region::new(MarkId(n as u64 + 1), *start, *end, *name),
+        }));
     }
     engine.project.execute_all(actions).unwrap();
     engine.regenerate_guide().unwrap();
@@ -250,7 +311,11 @@ fn each_kind_sounds_from_its_own_frame() {
     assert_eq!(sounds_from(&count, 287_000), 288_001, "the count's 1");
     // arrangements (120 bpm, 4/4): bar 8's accent on 14 s (672,000).
     let arrangements = constant(120.0, 4, &[(0.0, 4.0, "Intro"), (4.0, 12.0, "Verse 1"), (12.0, 16.0, "Chorus 1")]);
-    assert_eq!(sounds_from(&heard(&arrangements, "Click"), 671_000), 672_001, "an accent (window 14.0 s)");
+    assert_eq!(
+        sounds_from(&heard(&arrangements, "Click"), 671_000),
+        672_001,
+        "an accent (window 14.0 s)"
+    );
     // No note of a project's guide is on the early channel.
     for engine in [&markers_only, &same_name, &arrangements] {
         for role in ["Click", "Count", "Guide"] {
@@ -265,14 +330,34 @@ fn each_kind_sounds_from_its_own_frame() {
 fn old_studios_early_placement_only_when_asked() {
     let engine = offline();
     let actions = vec![
-        ProjectAction::Tempo(TempoAction::ReplaceTempoMap { bpm: 90.0, signature: TimeSignature::new(3, 4), points: Vec::new() }),
-        ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(1), 0.0, 8.0, "Verse 1") }),
-        ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(2), 8.0, 12.0, "Bridge") }),
+        ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
+            bpm: 90.0,
+            signature: TimeSignature::new(3, 4),
+            points: Vec::new(),
+        }),
+        ProjectAction::Marker(MarkerAction::AddRegion {
+            region: Region::new(MarkId(1), 0.0, 8.0, "Verse 1"),
+        }),
+        ProjectAction::Marker(MarkerAction::AddRegion {
+            region: Region::new(MarkId(2), 8.0, 12.0, "Bridge"),
+        }),
     ];
     engine.project.execute_all(actions).unwrap();
-    let old = guide::Options { old_placement: Some(guide::OldPlacement::REFERENCES), ..guide::Options::default() };
-    engine.prepare_with(studio_engine::PrepareOptions { guide: old, ..Default::default() }).unwrap();
+    let old = guide::Options {
+        old_placement: Some(guide::OldPlacement::REFERENCES),
+        ..guide::Options::default()
+    };
+    engine
+        .prepare_with(studio_engine::PrepareOptions {
+            guide: old,
+            ..Default::default()
+        })
+        .unwrap();
     let click = heard(&engine, "Click");
     assert_eq!(sounds_from(&click, 31_000), 32_000, "begun on 31,999, as old Studio played it");
-    assert_eq!(sounds_from(&click, 95_000), 96_001, "the accent on its own frame, as old Studio's was");
+    assert_eq!(
+        sounds_from(&click, 95_000),
+        96_001,
+        "the accent on its own frame, as old Studio's was"
+    );
 }

@@ -105,13 +105,19 @@ pub fn read_project(folder: &Path) -> Result<ProjectState, GoldenError> {
 /// Its session file isn't there.
 pub fn session_text_in(folder: &Path) -> Result<String, GoldenError> {
     let path = folder.join(SESSION_FILE);
-    std::fs::read_to_string(&path).map_err(|why| GoldenError::Read { path: path.display().to_string(), why: why.to_string() })
+    std::fs::read_to_string(&path).map_err(|why| GoldenError::Read {
+        path: path.display().to_string(),
+        why: why.to_string(),
+    })
 }
 
 /// Where media id `id`'s peaks are kept in a fixture folder: the id with
 /// its leading `..` dropped, under [`PEAKS_FOLDER`], `.reapeaks` added.
 pub fn peaks_path(folder: &Path, id: &str) -> PathBuf {
-    let kept: PathBuf = Path::new(id).components().filter(|part| matches!(part, Component::Normal(_))).collect();
+    let kept: PathBuf = Path::new(id)
+        .components()
+        .filter(|part| matches!(part, Component::Normal(_)))
+        .collect();
     let mut name = kept.into_os_string();
     name.push(".reapeaks");
     folder.join(PEAKS_FOLDER).join(name)
@@ -142,7 +148,9 @@ pub fn media_peaks(file: &rpp::reapeaks::ReaPeaks) -> MediaPeaks {
             .map(|level| PeakLevel {
                 samples_per_peak: level.samples_per_peak,
                 channels: u16::try_from(channels).unwrap_or(u16::MAX),
-                pairs: (0..level.count).flat_map(|peak| (0..channels).map(move |channel| level.pair(channels, channel, peak))).collect(),
+                pairs: (0..level.count)
+                    .flat_map(|peak| (0..channels).map(move |channel| level.pair(channels, channel, peak)))
+                    .collect(),
             })
             .collect(),
     }
@@ -169,7 +177,10 @@ pub fn played_media(project: &ProjectState) -> BTreeSet<String> {
         let Some(audio) = AudioItem::from_data(&item.data) else { continue };
         let (start, end) = (item.position, item.position + item.length);
         let plays = match (item.lane, project.compings.get(Owner::Track(item.track))) {
-            (Some(lane), Some(comping)) => comping.segments().iter().any(|segment| segment.lane == lane && segment.start < end && segment.end > start),
+            (Some(lane), Some(comping)) => comping
+                .segments()
+                .iter()
+                .any(|segment| segment.lane == lane && segment.start < end && segment.end > start),
             _ => true,
         };
         if plays {

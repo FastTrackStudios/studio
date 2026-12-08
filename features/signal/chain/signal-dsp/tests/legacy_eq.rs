@@ -214,7 +214,6 @@ fn hash(samples: &[f32]) -> u64 {
 /// Whether this is where the old engine's hashes were taken.
 const HASHES_HOLD: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
 
-
 fn check(name: &str, preset: &Preset, before: u64) {
     let samples = render(preset);
     let now = hash(&samples);

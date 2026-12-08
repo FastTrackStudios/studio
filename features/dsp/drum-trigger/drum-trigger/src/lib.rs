@@ -85,7 +85,12 @@ pub enum VelocityCurve {
 
 impl VelocityCurve {
     /// Every one, in the order of the plug-in's choice.
-    pub const ALL: [VelocityCurve; 4] = [VelocityCurve::Linear, VelocityCurve::Logarithmic, VelocityCurve::Exponential, VelocityCurve::Fixed];
+    pub const ALL: [VelocityCurve; 4] = [
+        VelocityCurve::Linear,
+        VelocityCurve::Logarithmic,
+        VelocityCurve::Exponential,
+        VelocityCurve::Fixed,
+    ];
 
     /// The curve at a choice's index (anything else is linear).
     #[must_use]

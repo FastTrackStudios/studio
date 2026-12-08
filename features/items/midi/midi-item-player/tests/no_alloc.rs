@@ -91,7 +91,10 @@ fn processing_allocates_nothing_while_the_document_changes() {
     });
     done.store(true, Ordering::Relaxed);
     let edits = editor.join().expect("the editor finished");
-    assert!(edits > 0 && heard > 0, "it played {heard} messages while {edits} edits were published");
+    assert!(
+        edits > 0 && heard > 0,
+        "it played {heard} messages while {edits} edits were published"
+    );
 }
 
 /// What one message costs on the real-time thread: a block of 256 frames

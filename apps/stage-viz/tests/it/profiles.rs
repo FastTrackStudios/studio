@@ -24,5 +24,9 @@ fn every_fixture_room_138_patches_draws_from_a_profile() {
     // they draw from their category's mesh, as they did there.
     missing.remove("Strip Section");
     assert!(missing.is_empty(), "no profile for {missing:?}");
-    assert_eq!(found.len(), 3, "the movers, the pars and the blinder rings each find theirs: {found:?}");
+    assert_eq!(
+        found.len(),
+        3,
+        "the movers, the pars and the blinder rings each find theirs: {found:?}"
+    );
 }

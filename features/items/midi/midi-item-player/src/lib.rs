@@ -40,7 +40,7 @@ use item::{Item, ItemPlayer, KindPlayer, Song};
 use midi::{Midi, MidiEvent};
 use midi_item::{Body, Message, MidiItem, TICKS_PER_QUARTER};
 use processor::{Inputs, Outputs, Port, Processor};
-use time::{Block, Beats, SampleRate, Seconds};
+use time::{Beats, Block, SampleRate, Seconds};
 use timebase::{Placed, Ruler};
 use transport::{Follow, Timeline};
 
@@ -128,7 +128,12 @@ pub fn schedule(items: &[&Item], song: &Song<'_>, rate: SampleRate) -> Schedule 
 
 /// [`schedule`], each item's content as `content` gives it (decoded, or
 /// kept from before).
-fn schedule_with(items: &[&Item], song: &Song<'_>, rate: SampleRate, mut content: impl FnMut(&Item) -> Option<std::sync::Arc<MidiItem>>) -> Schedule {
+fn schedule_with(
+    items: &[&Item],
+    song: &Song<'_>,
+    rate: SampleRate,
+    mut content: impl FnMut(&Item) -> Option<std::sync::Arc<MidiItem>>,
+) -> Schedule {
     let mut schedule = Schedule::default();
     for item in items.iter().filter(|item| !item.muted) {
         if let Some(content) = content(item) {
@@ -179,7 +184,9 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
             if lapping && note.start >= lap {
                 continue;
             }
-            let Some(on) = at(base + note.start as f64).filter(|on| (first..end).contains(on)) else { continue };
+            let Some(on) = at(base + note.start as f64).filter(|on| (first..end).contains(on)) else {
+                continue;
+            };
             let until = if lapping { note.end().min(lap) } else { note.end() };
             // At least a frame long, so its note-off never comes before its note-on.
             let off = at(base + until as f64).unwrap_or(end).min(end).max(on + 1);
@@ -201,7 +208,9 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
             });
         }
         for event in content.events.values() {
-            let Body::Channel { channel, message, .. } = event.body else { continue };
+            let Body::Channel { channel, message, .. } = event.body else {
+                continue;
+            };
             if lapping && event.at >= lap {
                 continue;
             }
@@ -382,7 +391,14 @@ impl KindPlayer for MidiItems {
 
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
         let (controller, processor) = MidiItemPlayer::pair();
-        (Box::new(processor), Box::new(Follower { controller, rate: self.rate, decoded: std::sync::Mutex::default() }))
+        (
+            Box::new(processor),
+            Box::new(Follower {
+                controller,
+                rate: self.rate,
+                decoded: std::sync::Mutex::default(),
+            }),
+        )
     }
 }
 

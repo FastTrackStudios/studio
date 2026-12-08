@@ -123,16 +123,7 @@ fn rate() -> String {
 
 /// A head at `deg` round the drum (`c`, radius `r`): its block facing the
 /// drum, its gap, and its name outside it; a lamp beside a playback head.
-fn head(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    c: (f64, f64),
-    r: f64,
-    deg: f64,
-    name: &str,
-    playback: bool,
-    compact: bool,
-) {
+fn head(b: &mut Builder<'_>, parent: NodeId, c: (f64, f64), r: f64, deg: f64, name: &str, playback: bool, compact: bool) {
     let (hw, hh) = if compact { (6.0, 9.0) } else { (8.0, 12.0) };
     let (x, y) = draw::polar(c.0, c.1, r + hh / 2.0 + 1.5, deg);
     let block = draw::rounded(
@@ -142,46 +133,23 @@ fn head(
             y - hh / 2.0,
             hw,
             hh,
-            draw::linear(
-                90.0,
-                &[(0.0, "#55595e"), (0.5, "#c9cdd2"), (1.0, "#4a4e53")],
-            ),
+            draw::linear(90.0, &[(0.0, "#55595e"), (0.5, "#c9cdd2"), (1.0, "#4a4e53")]),
         ),
         1.5,
     );
     b.add(
         parent,
-        draw::with_effects(
-            draw::rotated(block, deg),
-            vec![draw::drop_shadow("#000000a0", 0.0, 1.5, 2.0)],
-        ),
+        draw::with_effects(draw::rotated(block, deg), vec![draw::drop_shadow("#000000a0", 0.0, 1.5, 2.0)]),
     );
     let (gx, gy) = draw::polar(c.0, c.1, r + 1.6, deg);
-    b.add(
-        parent,
-        draw::circle("gap", gx, gy, 0.9, draw::solid("#141414")),
-    );
+    b.add(parent, draw::circle("gap", gx, gy, 0.9, draw::solid("#141414")));
     let (lx, ly) = draw::polar(c.0, c.1, r + hh + if compact { 7.0 } else { 9.0 }, deg);
-    ui::silk(
-        b,
-        parent,
-        name,
-        lx,
-        ly,
-        if compact { 5.0 } else { 6.0 },
-        "#d8d2c6",
-        800.0,
-    );
+    ui::silk(b, parent, name, lx, ly, if compact { 5.0 } else { 6.0 }, "#d8d2c6", 800.0);
     if playback && !compact {
         let (px, py) = draw::polar(c.0, c.1, r + hh + 9.0, deg + 9.0);
         let lamp = b.add(
             parent,
-            ui::glowing(
-                draw::circle("lamp", px, py, 1.8, draw::solid(FLUX)),
-                FLUX,
-                1.1,
-                kit::GLOW,
-            ),
+            ui::glowing(draw::circle("lamp", px, py, 1.8, draw::solid(FLUX)), FLUX, 1.1, kit::GLOW),
         );
         motion::add(
             b,
@@ -238,10 +206,7 @@ fn drum(b: &mut Builder<'_>, parent: NodeId, c: (f64, f64), r: f64, compact: boo
         );
     }
     // The drum, turning: the oxide band, the spun face, the hub.
-    let spin = b.add(
-        parent,
-        draw::frame("Drum", c.0 - r, c.1 - r, 2.0 * r, 2.0 * r),
-    );
+    let spin = b.add(parent, draw::frame("Drum", c.0 - r, c.1 - r, 2.0 * r, 2.0 * r));
     motion::add(
         b,
         spin,
@@ -275,16 +240,10 @@ fn drum(b: &mut Builder<'_>, parent: NodeId, c: (f64, f64), r: f64, compact: boo
     let grain: Vec<Vec<(f64, f64)>> = (0..36)
         .map(|i| {
             let d = f64::from(i) * 10.0 + 3.0 * crate::reverb::jitter(f64::from(i));
-            vec![
-                draw::polar(k, k, kr - 4.0, d),
-                draw::polar(k, k, kr - 1.0, d),
-            ]
+            vec![draw::polar(k, k, kr - 4.0, d), draw::polar(k, k, kr - 1.0, d)]
         })
         .collect();
-    b.add(
-        spin,
-        ui::strokes("grain", &grain, 0.7, draw::solid("#ffffff1c")),
-    );
+    b.add(spin, ui::strokes("grain", &grain, 0.7, draw::solid("#ffffff1c")));
     let face = draw::circle(
         "spun face",
         k,
@@ -305,10 +264,7 @@ fn drum(b: &mut Builder<'_>, parent: NodeId, c: (f64, f64), r: f64, compact: boo
             ],
         ),
     );
-    b.add(
-        spin,
-        draw::with_effects(face, vec![draw::drop_shadow("#00000080", 0.0, 1.0, 2.0)]),
-    );
+    b.add(spin, draw::with_effects(face, vec![draw::drop_shadow("#00000080", 0.0, 1.0, 2.0)]));
     b.add(
         spin,
         draw::circle(
@@ -344,33 +300,19 @@ fn drum(b: &mut Builder<'_>, parent: NodeId, c: (f64, f64), r: f64, compact: boo
         let m = b.add(
             spin,
             ui::glowing(
-                draw::circle(
-                    "mark",
-                    mx,
-                    my,
-                    if compact { 2.0 } else { 2.6 },
-                    draw::solid("#f1e8ff"),
-                ),
+                draw::circle("mark", mx, my, if compact { 2.0 } else { 2.6 }, draw::solid("#f1e8ff")),
                 FLUX,
                 1.4,
                 kit::GLOW,
             ),
         );
-        let age = format!(
-            "fract(time * {} + {:.4})",
-            rate(),
-            (at - RECORD).rem_euclid(360.0) / 360.0
-        );
+        let age = format!("fract(time * {} + {:.4})", rate(), (at - RECORD).rem_euclid(360.0) / 360.0);
         let fade = format!(
             "param({VERB}/on) * step({age}, {:.4}) * pow(1 - {age} / {:.4}, lerp(3.5, 0.6, norm({VERB}/decay)))",
             sweep / 360.0,
             sweep / 360.0
         );
-        motion::add(
-            b,
-            m,
-            Motion::new(Target::Opacity).input(fade).range(0.0, 1.0),
-        );
+        motion::add(b, m, Motion::new(Target::Opacity).input(fade).range(0.0, 1.0));
     }
     // The heads round it.
     head(b, parent, c, r, RECORD, "Rec", false, compact);
@@ -385,32 +327,11 @@ fn drum(b: &mut Builder<'_>, parent: NodeId, c: (f64, f64), r: f64, compact: boo
 /// speed (the size), lasting with the decay.
 fn taps(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
     let line = "#d8d2c6";
-    ui::silk_left(
-        b,
-        parent,
-        "Heads 1 · 2 · 3 · 4, and their repeats",
-        x,
-        y - 8.0,
-        5.5,
-        line,
-        800.0,
-    );
+    ui::silk_left(b, parent, "Heads 1 · 2 · 3 · 4, and their repeats", x, y - 8.0, 5.5, line, 800.0);
     let base = y + h;
-    ui::line(
-        b,
-        parent,
-        "axis",
-        &[(x, base), (x + w, base)],
-        0.8,
-        &ui::alpha(line, 0.55),
-    );
+    ui::line(b, parent, "axis", &[(x, base), (x + w, base)], 0.8, &ui::alpha(line, 0.55));
     // The wash the repeats run into.
-    kit::decay(
-        b,
-        parent,
-        (x, y + h * 0.35, w, h * 0.65),
-        &ui::alpha(FLUX, 0.5),
-    );
+    kit::decay(b, parent, (x, y + h * 0.35, w, h * 0.65), &ui::alpha(FLUX, 0.5));
     let level = [0.95, 0.78, 0.86, 0.7];
     let reps = 5;
     let span = f64::from(4 * reps + 1);
@@ -419,10 +340,7 @@ fn taps(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64))
             let t = (hd as f64 + 1.0 + 4.0 * f64::from(r)) / span;
             let tall = (h - 6.0) * lv;
             let bw = 2.2 + 1.3 * f64::from(r);
-            let bar = b.add(
-                parent,
-                draw::frame("tap", x - bw / 2.0, base - tall, bw, tall),
-            );
+            let bar = b.add(parent, draw::frame("tap", x - bw / 2.0, base - tall, bw, tall));
             let fill = ui::alpha(FLUX, 1.0 - 0.15 * f64::from(r));
             let body = draw::rect(
                 "line",
@@ -432,14 +350,7 @@ fn taps(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64))
                 tall,
                 draw::linear(180.0, &[(0.0, &fill), (1.0, &ui::alpha(FLUX, 0.35))]),
             );
-            b.add(
-                bar,
-                if r == 0 {
-                    ui::glowing(body, FLUX, 1.0, kit::GLOW)
-                } else {
-                    body
-                },
-            );
+            b.add(bar, if r == 0 { ui::glowing(body, FLUX, 1.0, kit::GLOW) } else { body });
             motion::add(
                 b,
                 bar,
@@ -471,14 +382,7 @@ fn swell(b: &mut Builder<'_>, parent: NodeId, (x0, x1): (f64, f64), y: f64) {
         parent,
         draw::with_effects(
             draw::rounded(
-                draw::rect(
-                    "slot",
-                    x0 - 4.0,
-                    y - 2.5,
-                    x1 - x0 + 8.0,
-                    5.0,
-                    draw::solid("#050505"),
-                ),
+                draw::rect("slot", x0 - 4.0, y - 2.5, x1 - x0 + 8.0, 5.0, draw::solid("#050505")),
                 2.5,
             ),
             vec![
@@ -487,15 +391,9 @@ fn swell(b: &mut Builder<'_>, parent: NodeId, (x0, x1): (f64, f64), y: f64) {
             ],
         ),
     );
-    let area = b.add(
-        parent,
-        draw::frame("swell travel", x0, y - 9.0, x1 - x0, 18.0),
-    );
+    let area = b.add(parent, draw::frame("swell travel", x0, y - 9.0, x1 - x0, 18.0));
     let hw = 18.0;
-    let g = b.add(
-        area,
-        draw::frame("Swell", 0.4 * (x1 - x0) - hw / 2.0, 0.0, hw, 18.0),
-    );
+    let g = b.add(area, draw::frame("Swell", 0.4 * (x1 - x0) - hw / 2.0, 0.0, hw, 18.0));
     b.add(
         g,
         draw::with_effects(
@@ -504,24 +402,14 @@ fn swell(b: &mut Builder<'_>, parent: NodeId, (x0, x1): (f64, f64), y: f64) {
                 9.0,
                 9.0,
                 7.0,
-                draw::radial_at(
-                    0.38,
-                    0.3,
-                    0.85,
-                    &[(0.0, "#ffffff"), (0.45, "#c3c7cc"), (1.0, "#575b60")],
-                ),
+                draw::radial_at(0.38, 0.3, 0.85, &[(0.0, "#ffffff"), (0.45, "#c3c7cc"), (1.0, "#575b60")]),
             ),
             vec![draw::drop_shadow("#000000b0", 0.0, 2.0, 3.0)],
         ),
     );
     b.add(
         g,
-        ui::glowing(
-            draw::circle("index", 9.0, 9.0, 2.0, draw::solid(FLUX)),
-            FLUX,
-            1.0,
-            kit::GLOW,
-        ),
+        ui::glowing(draw::circle("index", 9.0, 9.0, 2.0, draw::solid(FLUX)), FLUX, 1.0, kit::GLOW),
     );
     let kind = ControlKind::Handle {
         x: Some(ui::bind(&a("decay"))),
@@ -530,19 +418,13 @@ fn swell(b: &mut Builder<'_>, parent: NodeId, (x0, x1): (f64, f64), y: f64) {
         x_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
         y_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
     };
-    b.controls
-        .insert(g, Control::new(kind).bound(ui::bind(&a("decay"))));
+    b.controls.insert(g, Control::new(kind).bound(ui::bind(&a("decay"))));
 }
 
 /// The picture in (`x`, `y`, `w`, `h`) on `panel`: the deck with its drum
 /// and, where it is wide, the taps and the Swell lever from `top` down
 /// (below a nameplate over the picture). Returns its well.
-fn picture(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    top: f64,
-) -> NodeId {
+fn picture(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), top: f64) -> NodeId {
     let mut well = draw::frame("Deck", x, y, w, h);
     well.fills = vec![draw::linear(180.0, &[(0.0, "#1b1917"), (1.0, "#0e0d0c")])];
     well.clips_content = true;
@@ -561,16 +443,7 @@ fn picture(
         let ry = top.max(24.0);
         taps(b, well, (rx, ry, rw, h - ry - 32.0));
         swell(b, well, (rx + 34.0, rx + rw * 0.55), h - 13.0);
-        ui::silk_right(
-            b,
-            well,
-            "Drum · 4 heads",
-            rx + rw,
-            h - 13.0,
-            5.5,
-            "#8f877c",
-            700.0,
-        );
+        ui::silk_right(b, well, "Drum · 4 heads", rx + rw, h - 13.0, 5.5, "#8f877c", 700.0);
     }
     kit::glass(b, well);
     well
@@ -597,30 +470,14 @@ fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), l: &Look) -> No
         let f = f64::from(i);
         let px = w * (0.5 + 0.5 * crate::reverb::jitter(f * 1.618 + 0.2));
         let py = h * (0.5 + 0.5 * crate::reverb::jitter(f * 2.414 + 0.7));
-        dots.push_str(&draw::regular(
-            px,
-            py,
-            0.6 + 0.6 * crate::reverb::jitter(f).abs(),
-            5,
-            0.0,
-        ));
+        dots.push_str(&draw::regular(px, py, 0.6 + 0.6 * crate::reverb::jitter(f).abs(), 5, 0.0));
         dots.push(' ');
     }
-    b.add(
-        panel,
-        ui::area("speckle", dots, w, h, draw::solid(l.speckle)),
-    );
+    b.add(panel, ui::area("speckle", dots, w, h, draw::solid(l.speckle)));
     // The stripe along the top, a chrome line under it.
     b.add(
         panel,
-        draw::rect(
-            "stripe",
-            8.0,
-            3.0,
-            w - 16.0,
-            3.0,
-            draw::solid(&ui::alpha(l.stripe, 0.85)),
-        ),
+        draw::rect("stripe", 8.0, 3.0, w - 16.0, 3.0, draw::solid(&ui::alpha(l.stripe, 0.85))),
     );
     b.add(
         panel,
@@ -630,10 +487,7 @@ fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), l: &Look) -> No
             6.0,
             w - 16.0,
             1.0,
-            draw::linear(
-                90.0,
-                &[(0.0, "#9aa0a6"), (0.5, "#f0f2f4"), (1.0, "#9aa0a6")],
-            ),
+            draw::linear(90.0, &[(0.0, "#9aa0a6"), (0.5, "#f0f2f4"), (1.0, "#9aa0a6")]),
         ),
     );
     panel
@@ -660,11 +514,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let panel = ground(b, root, (w, kit::H), l);
-        let sw = if small_room {
-            kit::PHONE_PICTURE_R - 10.0
-        } else {
-            560.0
-        };
+        let sw = if small_room { kit::PHONE_PICTURE_R - 10.0 } else { 560.0 };
         let well = picture(b, panel, (10.0, 10.0, sw, kit::H - 20.0), 0.0);
         let lit = ui::alpha(kit::PURPLE_LAMP, 0.55);
         if small_room {
@@ -681,30 +531,12 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 |b, t| title(b, t, 30.0, 16.0, l.title),
             );
             let (tx, ty, td) = kit::PHONE_TIME;
-            kit::time_knob(
-                b,
-                panel,
-                VERB,
-                (tx, ty, td),
-                11.0,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, panel, VERB, (tx, ty, td), 11.0, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             let (xs, ky, kd) = kit::PHONE_KNOBS;
             for (i, (id, legend)) in [("size", "Size"), ("level", "Level")].iter().enumerate() {
-                kit::knob3d(
-                    b,
-                    panel,
-                    &a(id),
-                    legend,
-                    kd,
-                    (xs[i], ky),
-                    &l.knob,
-                    l.ink,
-                    l.dim,
-                );
+                kit::knob3d(b, panel, &a(id), legend, kd, (xs[i], ky), &l.knob, l.ink, l.dim);
             }
         } else {
             kit::nameplate_top_right(
@@ -721,25 +553,10 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             );
             let x0 = 10.0 + sw + 20.0;
             let (tx, ty, td) = (x0 + 40.0, 78.0, 52.0);
-            kit::time_knob(
-                b,
-                panel,
-                VERB,
-                (tx, ty, td),
-                8.5,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
-            for (i, (id, legend)) in [
-                ("size", "Size"),
-                ("predelay", "Pre-Delay"),
-                ("level", "Level"),
-            ]
-            .iter()
-            .enumerate()
-            {
+            kit::time_knob(b, panel, VERB, (tx, ty, td), 8.5, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
+            for (i, (id, legend)) in [("size", "Size"), ("predelay", "Pre-Delay"), ("level", "Level")].iter().enumerate() {
                 kit::knob3d(
                     b,
                     panel,
@@ -773,34 +590,18 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let panel = ground(b, root, (w, kit::H), l);
-        kit::back_knobs(
-            b,
-            panel,
-            tier,
-            &kit::VERB_MORE,
-            l.ink,
-            |b, p, id, legend, d, at| {
-                kit::knob3d(b, p, &a(id), legend, d, at, &l.knob, l.ink, l.dim);
-            },
-        );
+        kit::back_knobs(b, panel, tier, &kit::VERB_MORE, l.ink, |b, p, id, legend, d, at| {
+            kit::knob3d(b, p, &a(id), legend, d, at, &l.knob, l.ink, l.dim);
+        });
         let (np, preset_w, size, ts) = if small_room {
             ((6.0, 30.0), 210.0, 12.0, 16.0)
         } else {
             ((10.0, 28.0), 200.0, 10.0, 15.0)
         };
         kit::head(b, panel, VERB, true, |b, head| {
-            kit::nameplate_top_right(
-                b,
-                head,
-                VERB,
-                tier,
-                np,
-                TITLE_W,
-                preset_w,
-                size,
-                (l.accent, l.dim),
-                |b, t| title(b, t, np.1, ts, l.title),
-            );
+            kit::nameplate_top_right(b, head, VERB, tier, np, TITLE_W, preset_w, size, (l.accent, l.dim), |b, t| {
+                title(b, t, np.1, ts, l.title)
+            });
             kit::face_bypass(b, head, VERB, tier, "purple", "On");
         });
         kit::flip_arrow(b, panel, VERB, tier, true, (l.ink, &ui::alpha(l.dim, 0.3)));
@@ -818,12 +619,7 @@ pub fn tall(dark: bool) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
     let scene = kit::tall_lane(NAME, |b, root| {
         let panel = ground(b, root, (kit::TALL_W, kit::TALL_H), l);
-        picture(
-            b,
-            panel,
-            (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0),
-            48.0,
-        );
+        picture(b, panel, (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0), 48.0);
         let t = kit::Tall {
             ns: VERB,
             main: &[

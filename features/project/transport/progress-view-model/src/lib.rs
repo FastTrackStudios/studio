@@ -186,7 +186,11 @@ pub fn sections(marks: &Marks) -> Vec<&Region> {
             None => counts.push((lane_of(region), 1)),
         }
     }
-    let Some(lane) = counts.iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(lane, _)| *lane) else {
+    let Some(lane) = counts
+        .iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+        .map(|(lane, _)| *lane)
+    else {
         return Vec::new();
     };
     marks.regions().iter().filter(|region| lane_of(region) == lane).collect()
@@ -207,7 +211,9 @@ pub fn place(song: &Song, seconds: f64) -> Place {
 /// The section `seconds` is in: from its start up to its end. Of two that
 /// overlap, the one that started later.
 pub fn current(song: &Song, seconds: f64) -> Option<usize> {
-    song.sections.iter().rposition(|section| section.start <= seconds && seconds < section.end)
+    song.sections
+        .iter()
+        .rposition(|section| section.start <= seconds && seconds < section.end)
 }
 
 /// What the line over the section bar says with the playhead at `seconds`.
@@ -292,7 +298,13 @@ fn bars(tempo: &TempoMap, start: f64, end: f64) -> Vec<f64> {
     let mut bar = tempo.bar_at(Seconds(start)).bar;
     while starts.len() < MOST_BARS {
         bar += 1;
-        let at = tempo.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+        let at = tempo
+            .seconds_at_bar(BarPosition {
+                bar,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0;
         if at >= end - SAME_TIME {
             break;
         }

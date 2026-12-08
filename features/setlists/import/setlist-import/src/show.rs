@@ -61,7 +61,10 @@ fn without_parenthesis(title: &str) -> &str {
 
 /// A name as words: lower case, letters and digits, numbers spelled.
 fn words(name: &str) -> String {
-    let cleaned: String = name.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { ' ' }).collect();
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { ' ' })
+        .collect();
     cleaned
         .split_whitespace()
         .map(|word| match word {
@@ -94,14 +97,20 @@ pub struct Card {
 /// the text doesn't read.
 #[must_use]
 pub fn cards(text: &str) -> Vec<Card> {
-    let Ok(file) = rpp::parse_project_text(text) else { return Vec::new() };
+    let Ok(file) = rpp::parse_project_text(text) else {
+        return Vec::new();
+    };
     let mut cards: Vec<Card> = file
         .tracks
         .iter()
         .filter(|track| track.name.trim().to_ascii_uppercase().starts_with("SECTION"))
         .flat_map(|track| &track.items)
         .filter(|item| !item.name.trim().is_empty() && item.length > 0.0)
-        .map(|item| Card { start: item.position, end: item.position + item.length, name: item.name.trim().to_owned() })
+        .map(|item| Card {
+            start: item.position,
+            end: item.position + item.length,
+            name: item.name.trim().to_owned(),
+        })
         .collect();
     cards.sort_by(|a, b| a.start.total_cmp(&b.start));
     cards
@@ -114,10 +123,24 @@ pub fn with_cards(project: &ProjectState, cards: &[Card]) -> (ProjectState, usiz
     if cards.is_empty() {
         return (project.clone(), 0);
     }
-    let next = project.marks.markers().iter().map(|m| m.id.0).chain(project.marks.regions().iter().map(|r| r.id.0)).max().unwrap_or(0);
-    let regions = cards.iter().enumerate().map(|(n, card)| marker::Region::new(MarkId(next + 1 + n as u64), card.start, card.end, card.name.clone()));
+    let next = project
+        .marks
+        .markers()
+        .iter()
+        .map(|m| m.id.0)
+        .chain(project.marks.regions().iter().map(|r| r.id.0))
+        .max()
+        .unwrap_or(0);
+    let regions = cards
+        .iter()
+        .enumerate()
+        .map(|(n, card)| marker::Region::new(MarkId(next + 1 + n as u64), card.start, card.end, card.name.clone()));
     let mut parts = Parts::from(project.clone());
-    parts.marks = Marks::from_parts(project.marks.markers().to_vec(), project.marks.regions().iter().cloned().chain(regions), project.marks.lanes().to_vec());
+    parts.marks = Marks::from_parts(
+        project.marks.markers().to_vec(),
+        project.marks.regions().iter().cloned().chain(regions),
+        project.marks.lanes().to_vec(),
+    );
     (ProjectState::from(parts), cards.len())
 }
 
@@ -129,20 +152,50 @@ pub fn with_cards(project: &ProjectState, cards: &[Card]) -> (ProjectState, usiz
 /// report: what the session keeps of them and what it can't.
 #[must_use]
 pub fn track_look_notes(text: &str) -> Vec<String> {
-    let Ok(file) = rpp::parse_project_text(text) else { return Vec::new() };
+    let Ok(file) = rpp::parse_project_text(text) else {
+        return Vec::new();
+    };
     const CUSTOM: i32 = 0x0100_0000;
     let tracks = &file.tracks;
     let own_colour = tracks.iter().filter(|t| t.peak_color.is_some_and(|c| c & CUSTOM != 0)).count();
     let default_colour = tracks.iter().filter(|t| t.peak_color.is_some_and(|c| c & CUSTOM == 0)).count();
-    let item_colours = tracks.iter().flat_map(|t| &t.items).filter(|i| i.color.is_some_and(|c| c & CUSTOM != 0)).count();
-    let opened = tracks.iter().filter(|t| t.folder.as_ref().is_some_and(|f| f.indentation > 0)).count();
-    let closed: i32 = tracks.iter().filter_map(|t| t.folder.as_ref()).filter(|f| f.indentation < 0).map(|f| -f.indentation).sum();
-    let heights = tracks.iter().filter(|t| t.track_height.as_ref().is_some_and(|h| h.height > 0)).count();
-    let hidden = tracks.iter().filter(|t| t.show_in_mixer.as_ref().is_some_and(|m| !m.show_in_track_list)).count();
+    let item_colours = tracks
+        .iter()
+        .flat_map(|t| &t.items)
+        .filter(|i| i.color.is_some_and(|c| c & CUSTOM != 0))
+        .count();
+    let opened = tracks
+        .iter()
+        .filter(|t| t.folder.as_ref().is_some_and(|f| f.indentation > 0))
+        .count();
+    let closed: i32 = tracks
+        .iter()
+        .filter_map(|t| t.folder.as_ref())
+        .filter(|f| f.indentation < 0)
+        .map(|f| -f.indentation)
+        .sum();
+    let heights = tracks
+        .iter()
+        .filter(|t| t.track_height.as_ref().is_some_and(|h| h.height > 0))
+        .count();
+    let hidden = tracks
+        .iter()
+        .filter(|t| t.show_in_mixer.as_ref().is_some_and(|m| !m.show_in_track_list))
+        .count();
     vec![
-        format!("track colours: {own_colour} of {} set by hand; {default_colour} REAPER's default (PEAKCOL without the custom flag, which old Studio ignored too): every track coloured by its group", tracks.len()),
+        format!(
+            "track colours: {own_colour} of {} set by hand; {default_colour} REAPER's default (PEAKCOL without the custom flag, which old Studio ignored too): every track coloured by its group",
+            tracks.len()
+        ),
         format!("item colours: {item_colours} set (old Studio carried none)"),
-        format!("folders: {opened} opened, {closed} closed{}", if opened as i32 > closed { " (folders never closed: the Live set's groups didn't survive its conversion; the template's folders instead)" } else { "" }),
+        format!(
+            "folders: {opened} opened, {closed} closed{}",
+            if opened as i32 > closed {
+                " (folders never closed: the Live set's groups didn't survive its conversion; the template's folders instead)"
+            } else {
+                ""
+            }
+        ),
         format!("track heights: {heights} set (the look's otherwise)"),
         format!("hidden from the track list: {hidden}"),
     ]
@@ -167,7 +220,11 @@ pub fn is_count_in(name: &str) -> bool {
 /// KNOWS`) is its `Intro` (old `section_name`).
 fn section_name(section: &str, title: &str) -> String {
     let key = |text: &str| -> String { text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() };
-    if !key(section).is_empty() && key(section) == key(title) { "Intro".to_owned() } else { section.to_owned() }
+    if !key(section).is_empty() && key(section) == key(title) {
+        "Intro".to_owned()
+    } else {
+        section.to_owned()
+    }
 }
 
 /// `item` cut to `[start, end)` and moved earlier by `start`, as old Studio
@@ -251,7 +308,11 @@ pub fn cut(show: &ProjectState, part: Part, title: &str) -> ProjectState {
         .regions()
         .iter()
         .filter(|r| r.end > start && r.start < end)
-        .map(|r| marker::Region { start: r.start.max(start) - start, end: r.end.min(end) - start, ..r.clone() })
+        .map(|r| marker::Region {
+            start: r.start.max(start) - start,
+            end: r.end.min(end) - start,
+            ..r.clone()
+        })
         .collect();
     regions.sort_by(|a, b| a.start.total_cmp(&b.start));
     let mut markers: Vec<marker::Marker> = show
@@ -259,9 +320,17 @@ pub fn cut(show: &ProjectState, part: Part, title: &str) -> ProjectState {
         .markers()
         .iter()
         .filter(|m| m.at >= start && m.at < end && !structural(&m.name))
-        .map(|m| marker::Marker { at: m.at - start, ..m.clone() })
+        .map(|m| marker::Marker {
+            at: m.at - start,
+            ..m.clone()
+        })
         .collect();
-    let mut next = markers.iter().map(|m| m.id.0).chain(regions.iter().map(|r| r.id.0)).max().unwrap_or(0);
+    let mut next = markers
+        .iter()
+        .map(|m| m.id.0)
+        .chain(regions.iter().map(|r| r.id.0))
+        .max()
+        .unwrap_or(0);
     let mut mark = |markers: &mut Vec<marker::Marker>, name: &str, at: f64| {
         next += 1;
         markers.push(marker::Marker::new(MarkId(next), at, name));
@@ -278,7 +347,10 @@ pub fn cut(show: &ProjectState, part: Part, title: &str) -> ProjectState {
             continue;
         }
         sectioned = true;
-        sections.push(marker::Region { name: section_name(&region.name, title), ..region });
+        sections.push(marker::Region {
+            name: section_name(&region.name, title),
+            ..region
+        });
     }
     mark(&mut markers, "SONGSTART", song_start.unwrap_or(0.0).clamp(0.0, length));
     mark(&mut markers, "SONGEND", length);
@@ -287,8 +359,12 @@ pub fn cut(show: &ProjectState, part: Part, title: &str) -> ProjectState {
     // are saved apart, Fire's 3e-13 s) is the song's own starting tempo.
     let tempo = {
         let at = time::Seconds(start + AT_START);
-        let points =
-            show.tempo.points().iter().filter(|p| p.at > start + AT_START && p.at < end).map(|p| tempo_map::TempoPoint { at: p.at - start, ..*p });
+        let points = show
+            .tempo
+            .points()
+            .iter()
+            .filter(|p| p.at > start + AT_START && p.at < end)
+            .map(|p| tempo_map::TempoPoint { at: p.at - start, ..*p });
         tempo_map::TempoMap::from_points(show.tempo.tempo_at(at), show.tempo.signature_at(at), points)
     };
     let mut parts = Parts::from(show.clone());
@@ -365,7 +441,12 @@ pub fn lay_in(show: &ProjectState, song: &ProjectState, at: f64) -> Result<Laid,
         }
         (into.fixtures, into.patch, into.show) = (from.fixtures.clone(), from.patch.clone(), from.show.clone());
     }
-    let audio: Vec<track::TrackId> = from.items.iter().filter(|item| item.kind == "audio").map(|item| item.track).collect();
+    let audio: Vec<track::TrackId> = from
+        .items
+        .iter()
+        .filter(|item| item.kind == "audio")
+        .map(|item| item.track)
+        .collect();
     let next_track = into.tracks.iter().map(|entry| entry.track.id.0).max().unwrap_or(0);
     let moved = |id: track::TrackId| track::TrackId(next_track + id.0);
     let (mut tracks, mut left) = (Vec::new(), Vec::new());
@@ -389,14 +470,43 @@ pub fn lay_in(show: &ProjectState, song: &ProjectState, at: f64) -> Result<Laid,
         items += 1;
     }
     // The song's own sections take its stretch: the show's (its cards) there go.
-    let span_end = at + song.items.all().iter().map(|item| item.position + item.length).chain(song.marks.regions().iter().map(|r| r.end)).fold(0.0_f64, f64::max);
-    let regions_kept: Vec<marker::Region> = into.marks.regions().iter().filter(|r| !(r.start >= at - 1e-6 && r.start < span_end - 1e-6)).cloned().collect();
+    let span_end = at
+        + song
+            .items
+            .all()
+            .iter()
+            .map(|item| item.position + item.length)
+            .chain(song.marks.regions().iter().map(|r| r.end))
+            .fold(0.0_f64, f64::max);
+    let regions_kept: Vec<marker::Region> = into
+        .marks
+        .regions()
+        .iter()
+        .filter(|r| !(r.start >= at - 1e-6 && r.start < span_end - 1e-6))
+        .cloned()
+        .collect();
     let replaced = into.marks.regions().len() - regions_kept.len();
     into.marks = Marks::from_parts(into.marks.markers().to_vec(), regions_kept, into.marks.lanes().to_vec());
-    let next_mark = into.marks.markers().iter().map(|m| m.id.0).chain(into.marks.regions().iter().map(|r| r.id.0)).max().unwrap_or(0);
+    let next_mark = into
+        .marks
+        .markers()
+        .iter()
+        .map(|m| m.id.0)
+        .chain(into.marks.regions().iter().map(|r| r.id.0))
+        .max()
+        .unwrap_or(0);
     let mark = |id: MarkId| MarkId(next_mark + id.0);
-    let markers = from.marks.markers().iter().map(|m| marker::Marker { id: mark(m.id), at: m.at + at, ..m.clone() });
-    let regions = from.marks.regions().iter().map(|r| marker::Region { id: mark(r.id), start: r.start + at, end: r.end + at, ..r.clone() });
+    let markers = from.marks.markers().iter().map(|m| marker::Marker {
+        id: mark(m.id),
+        at: m.at + at,
+        ..m.clone()
+    });
+    let regions = from.marks.regions().iter().map(|r| marker::Region {
+        id: mark(r.id),
+        start: r.start + at,
+        end: r.end + at,
+        ..r.clone()
+    });
     let (markers, regions): (Vec<_>, Vec<_>) = (markers.collect(), regions.collect());
     let (marker_count, region_count) = (markers.len(), regions.len());
     into.marks = Marks::from_parts(
@@ -404,14 +514,29 @@ pub fn lay_in(show: &ProjectState, song: &ProjectState, at: f64) -> Result<Laid,
         into.marks.regions().iter().cloned().chain(regions),
         into.marks.lanes().to_vec(),
     );
-    Ok(Laid { project: ProjectState::from(into), tracks, left, items, regions: region_count, markers: marker_count, lighting, tempo_apart, replaced })
+    Ok(Laid {
+        project: ProjectState::from(into),
+        tracks,
+        left,
+        items,
+        regions: region_count,
+        markers: marker_count,
+        lighting,
+        tempo_apart,
+        replaced,
+    })
 }
 
 /// The most `show`'s tempo map and `song`'s, moved to `at`, put one of the
 /// song's beats apart, seconds: each whole beat, and its last item's end
 /// (never past it: the show's next song has a clock of its own).
 pub fn tempo_apart(show: &ProjectState, song: &ProjectState, at: f64) -> f64 {
-    let end = song.items.all().iter().map(|item| item.position + item.length).fold(0.0_f64, f64::max);
+    let end = song
+        .items
+        .all()
+        .iter()
+        .map(|item| item.position + item.length)
+        .fold(0.0_f64, f64::max);
     let last = song.tempo.beats_at(Seconds(end)).0;
     let first = show.tempo.beats_at(Seconds(at)).0;
     let apart_at = |beat: f64| (show.tempo.seconds_at(Beats(first + beat)).0 - (at + song.tempo.seconds_at(Beats(beat)).0)).abs();

@@ -58,12 +58,18 @@ fn a_page_with_glyph_outlines_needs_no_music_font() {
     }
     let style: &'static engraver::style::MStyle = Box::leak(Box::new(engraver::style::MStyle::new()));
     let (chart, _) = keyflow_lang::text::chart::parse_document("S\n120bpm 4/4\n\nVS 2\nG // D //\nC_2 r2\n").expect("reads");
-    let layout = fonts.create_layout_engine(style).layout_chart_with_config(&chart, &LayoutMode::paginated_a4(), &ChartLayoutConfig::master_rhythm().with_page_offsets(true));
+    let layout = fonts.create_layout_engine(style).layout_chart_with_config(
+        &chart,
+        &LayoutMode::paginated_a4(),
+        &ChartLayoutConfig::master_rhythm().with_page_offsets(true),
+    );
     let page = &layout.pages[0];
     let config = || SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height);
     let plain = SvgSerializer::new(config()).serialize(&layout.scene);
     assert!(plain.contains(r#"font-family="Bravura""#), "glyphs are text by default");
-    let outlined = SvgSerializer::new(config()).with_glyph_outlines(move |cp, size| fonts.glyph_outline(cp, size)).serialize(&layout.scene);
+    let outlined = SvgSerializer::new(config())
+        .with_glyph_outlines(move |cp, size| fonts.glyph_outline(cp, size))
+        .serialize(&layout.scene);
     assert!(!outlined.contains(r#"font-family="Bravura""#), "every glyph an outline");
     assert!(outlined.matches("<path").count() > plain.matches("<path").count());
     let whole = SvgSerializer::new(config())
@@ -72,5 +78,8 @@ fn a_page_with_glyph_outlines_needs_no_music_font() {
         .serialize(&layout.scene);
     assert!(!whole.contains("<text"), "no text needs a font");
     let (chord, width) = fonts.text_outline("Cmaj7", "MuseJazz Text", 20.0, false);
-    assert!(width > 20.0 && !chord.elements().is_empty(), "a chord symbol outlines, {width} wide");
+    assert!(
+        width > 20.0 && !chord.elements().is_empty(),
+        "a chord symbol outlines, {width} wide"
+    );
 }

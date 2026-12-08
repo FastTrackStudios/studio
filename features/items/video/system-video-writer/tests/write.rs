@@ -13,7 +13,9 @@ fn every_frame_written_is_in_the_file() {
     let folder = tempfile::tempdir().unwrap();
     let writer = SystemWriter::new();
     writer.set_folder(&folder.path().display().to_string());
-    let mut file = writer.create(&MediaId::from("Media/take.mov"), 64, 36, FrameRate::PAL).expect("a file");
+    let mut file = writer
+        .create(&MediaId::from("Media/take.mov"), 64, 36, FrameRate::PAL)
+        .expect("a file");
     for n in 0..24_u64 {
         let colour = card::numbered(n).to_be_bytes();
         let frame: Vec<u8> = (0..64 * 36).flat_map(|_| colour).collect();

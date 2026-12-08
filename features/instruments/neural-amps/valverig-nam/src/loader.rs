@@ -228,11 +228,7 @@ mod tests {
         m.reset(48_000.0, 77);
         assert_eq!(m.max_buffer_size(), 77);
         m.prewarm();
-        assert_eq!(
-            m.max_buffer_size(),
-            77,
-            "prewarm must not resize a sized model"
-        );
+        assert_eq!(m.max_buffer_size(), 77, "prewarm must not resize a sized model");
     }
 
     #[test]
@@ -275,10 +271,7 @@ mod tests {
         ] {
             match Model::from_value(&wrapper) {
                 Err(Error::UnsupportedArchitecture(m)) => {
-                    assert!(
-                        m.contains("Linear"),
-                        "message should name the architecture: {m}"
-                    )
+                    assert!(m.contains("Linear"), "message should name the architecture: {m}")
                 }
                 other => panic!("expected a clear refusal, got {other:?}"),
             }

@@ -60,7 +60,10 @@ fn spans(comping: &Comping, comp: u64) -> Vec<(f64, f64, u64)> {
 #[test]
 fn a_comp_s_segments_are_its_areas_in_order() {
     let segments = comping().segments();
-    let lanes: Vec<(f64, f64, u64)> = segments.iter().map(|segment| (segment.start, segment.end, segment.lane.0)).collect();
+    let lanes: Vec<(f64, f64, u64)> = segments
+        .iter()
+        .map(|segment| (segment.start, segment.end, segment.lane.0))
+        .collect();
     assert_eq!(lanes, [(0.0, 4.0, 1), (4.0, 8.0, 2)]);
     assert_eq!((segments[0].fade_out, segments[1].fade_in), (0.1, 0.1));
 }
@@ -70,7 +73,10 @@ fn a_lane_chosen_throughout_is_one_unbounded_segment_and_no_choice_is_nothing() 
     let take = apply(PlayLane { lane: l(2) }).unwrap();
     let segments = take.segments();
     assert_eq!(segments.len(), 1);
-    assert_eq!((segments[0].start, segments[0].end, segments[0].lane), (f64::NEG_INFINITY, f64::INFINITY, l(2)));
+    assert_eq!(
+        (segments[0].start, segments[0].end, segments[0].lane),
+        (f64::NEG_INFINITY, f64::INFINITY, l(2))
+    );
     assert!(apply(SetActiveComp { id: None }).unwrap().segments().is_empty());
 }
 
@@ -78,15 +84,42 @@ fn a_lane_chosen_throughout_is_one_unbounded_segment_and_no_choice_is_nothing() 
 
 #[test]
 fn add_lane_at_a_place_or_the_bottom() {
-    assert_eq!(lane_ids(&apply(AddLane { lane: Lane::new(l(4), "4"), at: None }).unwrap()), [1, 2, 3, 4]);
-    assert_eq!(lane_ids(&apply(AddLane { lane: Lane::new(l(4), "4"), at: Some(0) }).unwrap()), [4, 1, 2, 3]);
+    assert_eq!(
+        lane_ids(
+            &apply(AddLane {
+                lane: Lane::new(l(4), "4"),
+                at: None
+            })
+            .unwrap()
+        ),
+        [1, 2, 3, 4]
+    );
+    assert_eq!(
+        lane_ids(
+            &apply(AddLane {
+                lane: Lane::new(l(4), "4"),
+                at: Some(0)
+            })
+            .unwrap()
+        ),
+        [4, 1, 2, 3]
+    );
 }
 
 #[test]
 fn add_lane_is_refused_for_a_taken_id_or_off_the_end() {
-    assert_eq!(apply(AddLane { lane: Lane::new(l(2), "x"), at: None }), Err(CompingError::LaneExists { id: l(2) }));
     assert_eq!(
-        apply(AddLane { lane: Lane::new(l(4), "x"), at: Some(4) }),
+        apply(AddLane {
+            lane: Lane::new(l(2), "x"),
+            at: None
+        }),
+        Err(CompingError::LaneExists { id: l(2) })
+    );
+    assert_eq!(
+        apply(AddLane {
+            lane: Lane::new(l(4), "x"),
+            at: Some(4)
+        }),
         Err(CompingError::OutOfRange { to: 4, count: 3 })
     );
 }
@@ -121,19 +154,29 @@ fn rename_and_move_a_lane() {
         }),
         Err(CompingError::NoSuchLane { id: l(9) })
     );
-    assert_eq!(apply(MoveLane { id: l(1), to: 3 }), Err(CompingError::OutOfRange { to: 3, count: 3 }));
+    assert_eq!(
+        apply(MoveLane { id: l(1), to: 3 }),
+        Err(CompingError::OutOfRange { to: 3, count: 3 })
+    );
     assert_eq!(apply(MoveLane { id: l(9), to: 0 }), Err(CompingError::NoSuchLane { id: l(9) }));
 }
 
 #[test]
 fn move_a_comp() {
-    let two = apply(CreateComp { id: c(11), name: "C2".to_string() }).unwrap();
+    let two = apply(CreateComp {
+        id: c(11),
+        name: "C2".to_string(),
+    })
+    .unwrap();
     let ids = |comping: &Comping| comping.comps().iter().map(|comp| comp.id.0).collect::<std::vec::Vec<_>>();
     assert_eq!(ids(&two), [10, 11]);
     let moved = two.apply(&MoveComp { id: c(11), to: 0 }).unwrap();
     assert_eq!(ids(&moved), [11, 10]);
     assert_eq!(moved.active(), two.active(), "what plays is the same comp");
-    assert_eq!(two.apply(&MoveComp { id: c(11), to: 2 }), Err(CompingError::OutOfRange { to: 2, count: 2 }));
+    assert_eq!(
+        two.apply(&MoveComp { id: c(11), to: 2 }),
+        Err(CompingError::OutOfRange { to: 2, count: 2 })
+    );
     assert_eq!(two.apply(&MoveComp { id: c(9), to: 0 }), Err(CompingError::NoSuchComp { id: c(9) }));
 }
 
@@ -141,7 +184,10 @@ fn move_a_comp() {
 fn the_record_lane() {
     assert_eq!(apply(SetRecordLane { lane: Some(l(1)) }).unwrap().record_lane(), Some(l(1)));
     assert_eq!(apply(SetRecordLane { lane: None }).unwrap().record_lane(), None);
-    assert_eq!(apply(SetRecordLane { lane: Some(l(9)) }), Err(CompingError::NoSuchLane { id: l(9) }));
+    assert_eq!(
+        apply(SetRecordLane { lane: Some(l(9)) }),
+        Err(CompingError::NoSuchLane { id: l(9) })
+    );
 }
 
 #[test]
@@ -152,7 +198,10 @@ fn play_a_lane_and_step_through_them() {
     assert_eq!(first.active(), Some(Choice::Lane(l(1))), "from a comp, the first");
     let third = first.apply(&PlayNextLane { back: true }).unwrap();
     assert_eq!(third.active(), Some(Choice::Lane(l(3))), "round the top");
-    assert_eq!(third.apply(&PlayNextLane { back: false }).unwrap().active(), Some(Choice::Lane(l(1))));
+    assert_eq!(
+        third.apply(&PlayNextLane { back: false }).unwrap().active(),
+        Some(Choice::Lane(l(1)))
+    );
     assert_eq!(Comping::default().apply(&PlayNextLane { back: false }), Err(CompingError::NoLanes));
 }
 
@@ -165,7 +214,10 @@ fn create_a_comp_and_it_is_chosen() {
         name: "C2".to_string(),
     })
     .unwrap();
-    assert_eq!((made.active(), made.comp(c(11)).unwrap().areas.len()), (Some(Choice::Comp(c(11))), 0));
+    assert_eq!(
+        (made.active(), made.comp(c(11)).unwrap().areas.len()),
+        (Some(Choice::Comp(c(11))), 0)
+    );
     assert_eq!(
         apply(CreateComp {
             id: c(10),
@@ -222,7 +274,10 @@ fn duplicate_rename_and_delete_a_comp() {
 fn set_the_active_comp_or_none() {
     let none = apply(SetActiveComp { id: None }).unwrap();
     assert_eq!(none.active(), None);
-    assert_eq!(none.apply(&SetActiveComp { id: Some(c(10)) }).unwrap().active(), Some(Choice::Comp(c(10))));
+    assert_eq!(
+        none.apply(&SetActiveComp { id: Some(c(10)) }).unwrap().active(),
+        Some(Choice::Comp(c(10)))
+    );
     assert_eq!(apply(SetActiveComp { id: Some(c(9)) }), Err(CompingError::NoSuchComp { id: c(9) }));
 }
 
@@ -273,8 +328,14 @@ fn a_swipe_is_refused_on_a_missing_lane_or_comp_with_no_length_or_fades_that_don
         ..Area::new(1.0, 2.0, l(1))
     };
     assert_eq!(
-        apply(AddCompArea { comp: c(10), area: long_fades }),
-        Err(CompingError::FadesDontFit { fade_in: 1.0, fade_out: 0.5 })
+        apply(AddCompArea {
+            comp: c(10),
+            area: long_fades
+        }),
+        Err(CompingError::FadesDontFit {
+            fade_in: 1.0,
+            fade_out: 0.5
+        })
     );
 }
 
@@ -436,7 +497,10 @@ fn split_and_join_are_refused_where_they_make_no_sense() {
 
 #[test]
 fn remove_an_area_and_clear_a_comp() {
-    assert_eq!(spans(&apply(RemoveCompArea { comp: c(10), index: 0 }).unwrap(), 10), [(4.0, 8.0, 2)]);
+    assert_eq!(
+        spans(&apply(RemoveCompArea { comp: c(10), index: 0 }).unwrap(), 10),
+        [(4.0, 8.0, 2)]
+    );
     assert_eq!(
         apply(RemoveCompArea { comp: c(10), index: 2 }),
         Err(CompingError::NoSuchArea { comp: c(10), index: 2 })
@@ -463,7 +527,10 @@ fn set_an_area_s_crossfades() {
             fade_in: 3.0,
             fade_out: 2.0
         }),
-        Err(CompingError::FadesDontFit { fade_in: 3.0, fade_out: 2.0 })
+        Err(CompingError::FadesDontFit {
+            fade_in: 3.0,
+            fade_out: 2.0
+        })
     );
     assert_eq!(
         apply(SetCompAreaFades {
@@ -472,7 +539,10 @@ fn set_an_area_s_crossfades() {
             fade_in: -0.1,
             fade_out: 0.0
         }),
-        Err(CompingError::FadesDontFit { fade_in: -0.1, fade_out: 0.0 })
+        Err(CompingError::FadesDontFit {
+            fade_in: -0.1,
+            fade_out: 0.0
+        })
     );
     assert_eq!(
         apply(SetCompAreaFades {
@@ -661,8 +731,16 @@ fn a_sliver_left_by_a_swipe_keeps_fades_that_fit() {
         None,
         [Comp {
             areas: vec![
-                Area { fade_in: 0.01, fade_out: 0.01, ..Area::new(175.5, 175.513_666_666_666_67, l(1)) },
-                Area { fade_in: 0.01, fade_out: 0.01, ..Area::new(175.503_666_666_666_67, 196.484_791_666_666_67, l(2)) },
+                Area {
+                    fade_in: 0.01,
+                    fade_out: 0.01,
+                    ..Area::new(175.5, 175.513_666_666_666_67, l(1))
+                },
+                Area {
+                    fade_in: 0.01,
+                    fade_out: 0.01,
+                    ..Area::new(175.503_666_666_666_67, 196.484_791_666_666_67, l(2))
+                },
             ],
             ..Comp::new(c(10), "C1")
         }],

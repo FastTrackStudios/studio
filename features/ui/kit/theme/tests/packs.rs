@@ -30,7 +30,9 @@ fn themes_folder() -> Option<PathBuf> {
     Some(if cfg!(target_os = "macos") {
         home.join("Library/Application Support/studio/Themes")
     } else {
-        std::env::var_os("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from).join("studio/Themes")
+        std::env::var_os("XDG_DATA_HOME")
+            .map_or_else(|| home.join(".local/share"), PathBuf::from)
+            .join("studio/Themes")
     })
 }
 
@@ -52,20 +54,38 @@ fn every_outside_pack_that_is_here_is_at_its_pin_and_passes_the_audit() {
     let folder = themes_folder();
     for (pack, repository, commit) in pins {
         let found = folder.as_ref().and_then(|folder| {
-            [folder.join(&pack), folder.join(format!("studio-{pack}-theme"))].into_iter().find(|dir| dir.join("pack.styx").is_file())
+            [folder.join(&pack), folder.join(format!("studio-{pack}-theme"))]
+                .into_iter()
+                .find(|dir| dir.join("pack.styx").is_file())
         });
         let Some(dir) = found else {
-            println!("skipped {pack}: not in {} (`just themes` fetches {repository} at {})", folder.as_ref().map_or_else(|| "a themes folder".into(), |f| f.display().to_string()), &commit[..12]);
+            println!(
+                "skipped {pack}: not in {} (`just themes` fetches {repository} at {})",
+                folder
+                    .as_ref()
+                    .map_or_else(|| "a themes folder".into(), |f| f.display().to_string()),
+                &commit[..12]
+            );
             continue;
         };
         if let Some(at) = head(&dir) {
-            assert_eq!(at, commit, "{pack} in {} is at {at}, pinned at {commit}: `just themes` fetches the pin", dir.display());
+            assert_eq!(
+                at,
+                commit,
+                "{pack} in {} is at {at}, pinned at {commit}: `just themes` fetches the pin",
+                dir.display()
+            );
         }
         let opened = theme::Pack::open(&dir).unwrap_or_else(|why| panic!("{pack}: {why}"));
         for def in &opened.themes {
             let compiled = def.compile().unwrap_or_else(|why| panic!("{pack}/{}: {why}", def.name));
             let found = theme::audit::audit(&compiled);
-            assert!(found.is_empty(), "{pack}/{}:\n{}", def.name, found.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
+            assert!(
+                found.is_empty(),
+                "{pack}/{}:\n{}",
+                def.name,
+                found.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")
+            );
             println!("{pack}/{} at {}: passes", def.name, &commit[..12]);
         }
     }

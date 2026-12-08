@@ -52,7 +52,10 @@ fn a_tracks_midi_leaves_by_the_output_its_strip_names_on_its_channel() {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Keys") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Keys"),
+            }
+            .into(),
             item::ItemAction::AddItem {
                 item: content.item(item::ItemId(1), TrackId(1), 0.0, 1.0),
             }

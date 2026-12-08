@@ -96,7 +96,10 @@ impl Loaded {
             budget,
             recipe,
             frame,
-            inputs: Inputs { written, ..Inputs::default() },
+            inputs: Inputs {
+                written,
+                ..Inputs::default()
+            },
         };
         if loaded.recipe.is_some() {
             loaded.effect.recipe = Some(loaded.recipe_with(&BTreeMap::new(), limits)?);
@@ -156,7 +159,11 @@ impl Loaded {
         let ctx = self.ctx(frame)?;
         let params = self.params_kept(params)?;
         let lua = &self.lua;
-        let Inputs { fixtures: tables, attributes, .. } = &mut self.inputs;
+        let Inputs {
+            fixtures: tables,
+            attributes,
+            ..
+        } = &mut self.inputs;
         for (k, (fixture, cell)) in fixtures.iter().zip(cells).enumerate() {
             if tables.get(k).is_none_or(|t| !t.is_for(fixture)) {
                 let made = FixtureTable::new(lua, fixture)?;

@@ -82,7 +82,13 @@ impl Show {
         // On the paired venue's rig (features/lighting/WIRING.md).
         let rig = show_import::pairing::rig(&project);
         let stage = Arc::new(Stage::from_project(&rig.patch, &rig.fixtures, &rig.show));
-        let items: Vec<item::Item> = project.items.all().iter().filter(|i| i.kind == lighting_item::KIND).cloned().collect();
+        let items: Vec<item::Item> = project
+            .items
+            .all()
+            .iter()
+            .filter(|i| i.kind == lighting_item::KIND)
+            .cloned()
+            .collect();
         let lists = show_cook::items::lists(&project.show.lists);
         let lights = ItemLights::build_growing(&PlayingItems {
             stage: stage.clone(),
@@ -100,7 +106,16 @@ impl Show {
         let placed = stage_picture::picture(&patch, &fixtures, |_| None).fixtures;
         let chans = placed.iter().map(|f| f.chan).collect();
         let places = placed.iter().map(|f| (f.x, f.y)).collect();
-        Show { lights, project, patch, fixtures, stage, chans, places, frames: 0 }
+        Show {
+            lights,
+            project,
+            patch,
+            fixtures,
+            stage,
+            chans,
+            places,
+            frames: 0,
+        }
     }
 
     /// Every fixture's colour at `at` seconds on the timeline, at its level
@@ -127,18 +142,34 @@ impl Show {
 /// a clip that names none on a lane with none).
 #[must_use]
 pub fn rows(show: &Show, item: &item::Item) -> Vec<usize> {
-    let Some(read) = lighting_item::LightingItem::from_data(&item.data) else { return Vec::new() };
+    let Some(read) = lighting_item::LightingItem::from_data(&item.data) else {
+        return Vec::new();
+    };
     let stage = &show.stage;
     let mut chans: HashSet<ChanId> = HashSet::new();
     for clip in read.clips.values() {
-        let lane = read.lanes.iter().find(|lane| lane.id == clip.lane).and_then(|lane| lane.target.as_ref());
+        let lane = read
+            .lanes
+            .iter()
+            .find(|lane| lane.id == clip.lane)
+            .and_then(|lane| lane.target.as_ref());
         match clip.target.as_ref().or(lane) {
-            Some(target) => chans.extend(light_patch::selection::resolve_with(&target.selection(), &stage.groups, &stage.rig, &stage.roles)),
+            Some(target) => chans.extend(light_patch::selection::resolve_with(
+                &target.selection(),
+                &stage.groups,
+                &stage.rig,
+                &stage.roles,
+            )),
             None => chans.extend(show.chans.iter().copied()),
         }
     }
     let places = stage_picture::picture(&show.patch, &show.fixtures, |_| None);
-    let mut rows: Vec<(f64, f64, ChanId)> = places.fixtures.iter().filter(|f| chans.contains(&f.chan)).map(|f| (f.x, f.y, f.chan)).collect();
+    let mut rows: Vec<(f64, f64, ChanId)> = places
+        .fixtures
+        .iter()
+        .filter(|f| chans.contains(&f.chan))
+        .map(|f| (f.x, f.y, f.chan))
+        .collect();
     rows.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
     rows.into_iter().filter_map(|(_, _, chan)| show.index(chan)).collect()
 }
@@ -191,7 +222,11 @@ pub fn tile(chunk: &mut dyn FnMut(i32, usize) -> Chunk, item: &item::Item, rows:
     let height = height.max(1);
     let mut rgba = vec![0u8; TILE * height as usize * 4];
     if rows.is_empty() {
-        return Tile { width: TILE as u32, height, rgba };
+        return Tile {
+            width: TILE as u32,
+            height,
+            rgba,
+        };
     }
     let step = 2f64.powi(level);
     let shown = rows.len().min(MOST_ROWS);
@@ -207,7 +242,10 @@ pub fn tile(chunk: &mut dyn FnMut(i32, usize) -> Chunk, item: &item::Item, rows:
         for y in 0..height as usize {
             // The row this pixel row shows; the fixtures merged into it averaged.
             let row = y * shown / height as usize;
-            let (first, last) = (row * rows.len() / shown, ((row + 1) * rows.len() / shown).max(row * rows.len() / shown + 1));
+            let (first, last) = (
+                row * rows.len() / shown,
+                ((row + 1) * rows.len() / shown).max(row * rows.len() / shown + 1),
+            );
             let mut sum = [0u32; 3];
             let mut count = 0;
             for &index in &rows[first..last.min(rows.len())] {
@@ -225,7 +263,11 @@ pub fn tile(chunk: &mut dyn FnMut(i32, usize) -> Chunk, item: &item::Item, rows:
             rgba[at + 3] = 255;
         }
     }
-    Tile { width: TILE as u32, height, rgba }
+    Tile {
+        width: TILE as u32,
+        height,
+        rgba,
+    }
 }
 
 impl Tile {
@@ -386,10 +428,16 @@ impl Pictures {
     /// Workers started, nothing made.
     #[must_use]
     pub fn new() -> Pictures {
-        let inner = Arc::new(Inner { shared: Mutex::new(Shared::default()), wake: Condvar::new() });
+        let inner = Arc::new(Inner {
+            shared: Mutex::new(Shared::default()),
+            wake: Condvar::new(),
+        });
         for n in 0..WORKERS {
             let weak = Arc::downgrade(&inner);
-            std::thread::Builder::new().name(format!("lighting pictures {n}")).spawn(move || work(&weak)).expect("a thread starts");
+            std::thread::Builder::new()
+                .name(format!("lighting pictures {n}"))
+                .spawn(move || work(&weak))
+                .expect("a thread starts");
         }
         Pictures { inner }
     }
@@ -401,7 +449,14 @@ impl Pictures {
     #[must_use]
     pub fn picture(&self, project: Arc<ProjectState>, item: ItemId, (show_key, item_key): (u64, u64)) -> Option<Picture> {
         let found = project.items.get(item)?;
-        (found.kind == lighting_item::KIND).then(|| Picture { pictures: self.clone(), length: found.length, project: project.clone(), item, show_key, item_key })
+        (found.kind == lighting_item::KIND).then(|| Picture {
+            pictures: self.clone(),
+            length: found.length,
+            project: project.clone(),
+            item,
+            show_key,
+            item_key,
+        })
     }
 
     /// Counts up each time a tile is made.
@@ -425,7 +480,12 @@ impl Pictures {
             if left.is_zero() {
                 let mut frames: Vec<u64> = shared.frames_waiting.iter().map(|(_, frame)| *frame).collect();
                 frames.sort_unstable();
-                return Err(format!("after {limit:?}, still waiting for {} tiles and stage frames {frames:?} ({} frame jobs and {} tile jobs queued)", shared.waiting.len(), shared.frames_asked.len(), shared.asked.len()));
+                return Err(format!(
+                    "after {limit:?}, still waiting for {} tiles and stage frames {frames:?} ({} frame jobs and {} tile jobs queued)",
+                    shared.waiting.len(),
+                    shared.frames_asked.len(),
+                    shared.asked.len()
+                ));
             }
             shared = self.inner.wake.wait_timeout(shared, left).unwrap_or_else(PoisonError::into_inner).0;
         }
@@ -515,9 +575,18 @@ fn work(inner: &Weak<Inner>) {
         let made = match project.items.get(item) {
             Some(found) => {
                 let rows = all_rows.entry((item_key, item)).or_insert_with(|| rows(show, found)).clone();
-                tile(&mut |level, g| shared_chunk(&strong, show, show_key, (level, g)), found, &rows, (level, n, height_of(&rows)))
+                tile(
+                    &mut |level, g| shared_chunk(&strong, show, show_key, (level, g)),
+                    found,
+                    &rows,
+                    (level, n, height_of(&rows)),
+                )
             }
-            None => Tile { width: TILE as u32, height: 1, rgba: vec![0; TILE * 4] },
+            None => Tile {
+                width: TILE as u32,
+                height: 1,
+                rgba: vec![0; TILE * 4],
+            },
         };
         let mut shared = strong.lock();
         let age = shared.asks;
@@ -602,7 +671,13 @@ impl Picture {
     /// Counts up each time one of its tiles is made.
     #[must_use]
     pub fn version(&self) -> u64 {
-        self.pictures.inner.lock().made_of.get(&(self.show_key, self.item_key)).copied().unwrap_or(0)
+        self.pictures
+            .inner
+            .lock()
+            .made_of
+            .get(&(self.show_key, self.item_key))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Stage frame `frame` of it moving ([`stage_frame`], [`MOVING_FPS`] a
@@ -623,7 +698,9 @@ impl Picture {
             self.ask_frame(&mut shared, of, frame + 1);
             return Some((image, true));
         }
-        let before = kept.and_then(|kept| kept.iter().rev().find(|(at, _)| *at < frame).or_else(|| kept.last())).map(|(_, image)| image.clone());
+        let before = kept
+            .and_then(|kept| kept.iter().rev().find(|(at, _)| *at < frame).or_else(|| kept.last()))
+            .map(|(_, image)| image.clone());
         self.ask_frame(&mut shared, of, frame);
         self.ask_frame(&mut shared, of, frame + 1);
         drop(shared);

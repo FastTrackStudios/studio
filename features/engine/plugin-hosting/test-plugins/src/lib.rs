@@ -136,7 +136,9 @@ fn cargo_build(arguments: &[&str]) -> Result<Vec<Artifact>, String> {
     }
     let mut made = Vec::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
         if message["reason"] != "compiler-artifact" {
             continue;
         }
@@ -190,9 +192,14 @@ fn lay_out(library: &Path, folder: &Path, name: &str, id: &str) -> Result<PathBu
     }
     // Already laid out from this very library: left alone, so a test in
     // another process loading it never finds it half replaced.
-    let laid = if cfg!(target_os = "macos") { bundle.join("Contents").join("MacOS").join(name) } else { bundle.clone() };
+    let laid = if cfg!(target_os = "macos") {
+        bundle.join("Contents").join("MacOS").join(name)
+    } else {
+        bundle.clone()
+    };
     let same = |a: &Path, b: &Path| matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b);
-    let plist_same = !cfg!(target_os = "macos") || std::fs::read_to_string(bundle.join("Contents").join("Info.plist")).is_ok_and(|text| text == info_plist(name, id));
+    let plist_same = !cfg!(target_os = "macos")
+        || std::fs::read_to_string(bundle.join("Contents").join("Info.plist")).is_ok_and(|text| text == info_plist(name, id));
     if same(library, &laid) && plist_same {
         return Ok(bundle);
     }

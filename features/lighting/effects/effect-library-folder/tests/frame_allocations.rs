@@ -44,23 +44,39 @@ fn clip(effect: &str) -> PerFrameClip {
     PerFrameClip {
         effect: effect.into(),
         matricks: None,
-        tricks: Some(PerFrameTricks { phase: Some((0.0, 360.0)), ..PerFrameTricks::default() }),
+        tricks: Some(PerFrameTricks {
+            phase: Some((0.0, 360.0)),
+            ..PerFrameTricks::default()
+        }),
         params: BTreeMap::from([("size".to_string(), 0.8)]),
         fixtures: (1..=16)
-            .map(|chan| PerFrameFixture { chan, place: [chan as f32, 0.0, 3.0], groups: vec!["Pars".into(), "Front".into()], can: vec![fixture::Attribute::Dimmer] })
+            .map(|chan| PerFrameFixture {
+                chan,
+                place: [chan as f32, 0.0, 3.0],
+                groups: vec!["Pars".into(), "Front".into()],
+                can: vec![fixture::Attribute::Dimmer],
+            })
             .collect(),
     }
 }
 
 /// Allocations a frame of `effect` makes, warm, averaged over 200 frames.
 fn per_frame_allocations(effect: &str) -> f64 {
-    let mut library = Library::new(Limits { frame: std::time::Duration::from_secs(1), ..Limits::default() });
+    let mut library = Library::new(Limits {
+        frame: std::time::Duration::from_secs(1),
+        ..Limits::default()
+    });
     assert_eq!(library.load("wave", WAVE), Loaded::Ok);
     assert_eq!(library.load("flash", FLASH), Loaded::Ok);
     let mut player = per_frame(&library, &LastGood::default()).player();
     let clip = clip(effect);
     let mut out = Vec::with_capacity(256);
-    let at = |k: u32| PerFrameAt { secs: k as f32 / 40.0, beats: k as f32 / 20.0, bar_phase: 0.0, tempo: 120.0 };
+    let at = |k: u32| PerFrameAt {
+        secs: k as f32 / 40.0,
+        beats: k as f32 / 20.0,
+        bar_phase: 0.0,
+        tempo: 120.0,
+    };
     for k in 0..20 {
         player.frame(&clip, at(k), &mut out);
     }

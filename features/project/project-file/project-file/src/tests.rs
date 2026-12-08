@@ -29,13 +29,22 @@ fn files() -> ProjectFile {
 }
 
 fn names(files: &ProjectFile) -> Vec<String> {
-    files.song.as_ref().unwrap().versions.iter().map(|version| version.name.clone()).collect()
+    files
+        .song
+        .as_ref()
+        .unwrap()
+        .versions
+        .iter()
+        .map(|version| version.name.clone())
+        .collect()
 }
 
 #[test]
 fn opened_puts_the_song_first_of_the_recent_ones_once() {
     let other = ProjectFile::default().opened(SongFile::at("Other", "/songs/Other.session", NOW), When(1));
-    let both = other.opened(files().song.unwrap(), When(2)).opened(SongFile::at("Other", "/songs/Other.session", NOW), When(3));
+    let both = other
+        .opened(files().song.unwrap(), When(2))
+        .opened(SongFile::at("Other", "/songs/Other.session", NOW), When(3));
     let recent: Vec<&str> = both.recent().iter().map(|recent| recent.title.as_str()).collect();
     assert_eq!(recent, ["Other", "Song"]);
     assert_eq!(both.recent()[1].alternatives.len(), 4);
@@ -44,13 +53,22 @@ fn opened_puts_the_song_first_of_the_recent_ones_once() {
         files.opened(SongFile::at("S", format!("/s{n}.session"), NOW), When(n))
     });
     assert_eq!(many.recent().len(), MAX_RECENT);
-    assert_eq!(ProjectFile::default().opened(SongFile::untitled("New"), NOW).recent(), [], "an untitled song isn't recent");
+    assert_eq!(
+        ProjectFile::default().opened(SongFile::untitled("New"), NOW).recent(),
+        [],
+        "an untitled song isn't recent"
+    );
 }
 
 #[test]
 fn failed_keeps_the_song_open_before() {
     let failed = files().failed("no such file");
-    assert_eq!(failed.opening, Opening::Failed { why: "no such file".to_string() });
+    assert_eq!(
+        failed.opening,
+        Opening::Failed {
+            why: "no such file".to_string()
+        }
+    );
     assert_eq!(failed.song, files().song);
 }
 
@@ -84,7 +102,9 @@ fn new_session_is_refused_for_a_bad_form_tempo_or_template() {
             form: vec!["Verse 0".to_string()],
             ..NewSong::default()
         }),
-        Err(ProjectFileError::NotASection { text: "Verse 0".to_string() })
+        Err(ProjectFileError::NotASection {
+            text: "Verse 0".to_string()
+        })
     );
     assert_eq!(
         new(NewSong {
@@ -98,7 +118,9 @@ fn new_session_is_refused_for_a_bad_form_tempo_or_template() {
             template: Some("Worship".to_string()),
             ..NewSong::default()
         }),
-        Err(ProjectFileError::NoSuchTemplate { name: "Worship".to_string() })
+        Err(ProjectFileError::NoSuchTemplate {
+            name: "Worship".to_string()
+        })
     );
     assert_eq!(
         new(NewSong {
@@ -123,11 +145,13 @@ fn a_section_is_its_kind_then_its_bars() {
     assert_eq!(parse_section("OUTRO"), Ok(section("OUTRO", 4)));
     assert!(parse_section("").is_err());
     assert!(parse_section("Verse 99999999999").is_err());
-    assert!(NewSong {
-        from: Some("x/Song.rpp".to_string()),
-        ..NewSong::default()
-    }
-    .is_from_project());
+    assert!(
+        NewSong {
+            from: Some("x/Song.rpp".to_string()),
+            ..NewSong::default()
+        }
+        .is_from_project()
+    );
 }
 
 #[test]
@@ -167,7 +191,10 @@ fn open_session_is_refused_for_neither_both_or_a_version_that_isnt_there() {
     };
     assert_eq!(open(None, None), Err(ProjectFileError::OpenWhat));
     assert_eq!(open(Some("Mix A"), Some("/x")), Err(ProjectFileError::OpenWhat));
-    assert_eq!(open(Some("Nope"), None), Err(ProjectFileError::NoSuchVersion { name: "Nope".to_string() }));
+    assert_eq!(
+        open(Some("Nope"), None),
+        Err(ProjectFileError::NoSuchVersion { name: "Nope".to_string() })
+    );
     assert_eq!(
         ProjectFile::default().apply(
             &OpenSession {
@@ -186,7 +213,15 @@ fn save_session_clears_unsaved_and_dates_the_open_version() {
     let song = saved.song.unwrap();
     assert!(!song.unsaved);
     assert_eq!(song.version(MAIN_VERSION).unwrap().when, When(NOW.0 + 5));
-    let elsewhere = files().edited().apply(&SaveSession { to: Some("/tmp/x".to_string()) }, NOW).unwrap();
+    let elsewhere = files()
+        .edited()
+        .apply(
+            &SaveSession {
+                to: Some("/tmp/x".to_string()),
+            },
+            NOW,
+        )
+        .unwrap();
     assert!(elsewhere.song.unwrap().unsaved, "saving elsewhere leaves the song's own alone");
 }
 
@@ -194,14 +229,31 @@ fn save_session_clears_unsaved_and_dates_the_open_version() {
 fn save_session_names_an_untitled_song_and_refuses_one_with_nowhere_to_go() {
     let untitled = ProjectFile::default().opened(SongFile::untitled("New"), NOW);
     assert_eq!(untitled.apply(&SaveSession { to: None }, NOW), Err(ProjectFileError::Untitled));
-    let named = untitled.apply(&SaveSession { to: Some("/songs/New".to_string()) }, NOW).unwrap();
+    let named = untitled
+        .apply(
+            &SaveSession {
+                to: Some("/songs/New".to_string()),
+            },
+            NOW,
+        )
+        .unwrap();
     assert_eq!(named.song.unwrap().path.as_deref(), Some("/songs/New.session"));
-    assert_eq!(ProjectFile::default().apply(&SaveSession { to: None }, NOW), Err(ProjectFileError::NoSong));
+    assert_eq!(
+        ProjectFile::default().apply(&SaveSession { to: None }, NOW),
+        Err(ProjectFileError::NoSong)
+    );
 }
 
 #[test]
 fn checkpoint_session_forks_a_version_from_the_one_open() {
-    let forked = files().apply(&CheckpointSession { name: "Organized".to_string() }, NOW).unwrap();
+    let forked = files()
+        .apply(
+            &CheckpointSession {
+                name: "Organized".to_string(),
+            },
+            NOW,
+        )
+        .unwrap();
     let song = forked.song.unwrap();
     assert_eq!(song.open, MAIN_VERSION, "the song stays open under its own name");
     assert_eq!(song.version("Organized"), Some(&version("Organized", NOW.0, Some(MAIN_VERSION))));
@@ -213,15 +265,29 @@ fn checkpoint_session_is_refused_for_a_taken_or_empty_name_or_an_untitled_song()
         files().apply(&CheckpointSession { name: "Mix A".to_string() }, NOW),
         Err(ProjectFileError::VersionExists { name: "Mix A".to_string() })
     );
-    assert_eq!(files().apply(&CheckpointSession { name: " ".to_string() }, NOW), Err(ProjectFileError::NoName));
+    assert_eq!(
+        files().apply(&CheckpointSession { name: " ".to_string() }, NOW),
+        Err(ProjectFileError::NoName)
+    );
     let untitled = ProjectFile::default().opened(SongFile::untitled("New"), NOW);
-    assert_eq!(untitled.apply(&CheckpointSession { name: "A".to_string() }, NOW), Err(ProjectFileError::Untitled));
+    assert_eq!(
+        untitled.apply(&CheckpointSession { name: "A".to_string() }, NOW),
+        Err(ProjectFileError::Untitled)
+    );
 }
 
 #[test]
 fn backup_and_check_saved_change_nothing_and_need_a_saved_song() {
     assert_eq!(files().apply(&BackupSession { to: None }, NOW), Ok(files()));
-    assert_eq!(files().apply(&CheckSavedSession { path: "/songs/Song.session".to_string() }, NOW), Ok(files()));
+    assert_eq!(
+        files().apply(
+            &CheckSavedSession {
+                path: "/songs/Song.session".to_string()
+            },
+            NOW
+        ),
+        Ok(files())
+    );
     let untitled = ProjectFile::default().opened(SongFile::untitled("New"), NOW);
     assert_eq!(untitled.apply(&BackupSession { to: None }, NOW), Err(ProjectFileError::Untitled));
     assert_eq!(
@@ -234,7 +300,10 @@ fn backup_and_check_saved_change_nothing_and_need_a_saved_song() {
 #[test]
 fn a_backup_goes_beside_the_song_or_where_it_is_told() {
     let song = "/songs/Unbreakable.session";
-    assert_eq!(backup_path(song, None, "2026-11-23 101500"), "/songs/Backups/Unbreakable 2026-11-23 101500.session");
+    assert_eq!(
+        backup_path(song, None, "2026-11-23 101500"),
+        "/songs/Backups/Unbreakable 2026-11-23 101500.session"
+    );
     assert_eq!(backup_path(song, Some("/backups/"), "s"), "/backups/Unbreakable s.session");
     assert_eq!(backup_path(song, Some("/backups/mine.session"), "s"), "/backups/mine.session");
     assert_eq!(backup_path("Song.session", None, "s"), "Backups/Song s.session");
@@ -291,14 +360,25 @@ fn prune_checkpoints_is_refused_without_a_keep_or_an_age() {
     };
     assert_eq!(prune(None, None), Err(ProjectFileError::PruneByWhat));
     assert_eq!(prune(None, Some(-1.0)), Err(ProjectFileError::PruneByWhat));
-    assert_eq!(ProjectFile::default().apply(&PruneCheckpoints { keep: Some(1), older_than_days: None, dry_run: true }, NOW), Err(ProjectFileError::NoSong));
+    assert_eq!(
+        ProjectFile::default().apply(
+            &PruneCheckpoints {
+                keep: Some(1),
+                older_than_days: None,
+                dry_run: true
+            },
+            NOW
+        ),
+        Err(ProjectFileError::NoSong)
+    );
 }
 
 #[test]
 fn prune_plan_never_lets_go_of_the_version_open_or_a_parent() {
     let mut song = files().song.unwrap();
     song.open = "Before QUANTIZE 2026-10-01 10:00".to_string();
-    song.versions.push(version("Child", NOW.0, Some("Before QUANTIZE 2026-10-02 10:00")));
+    song.versions
+        .push(version("Child", NOW.0, Some("Before QUANTIZE 2026-10-02 10:00")));
     let plan = prune_plan(&song, Some(0), None, NOW);
     assert_eq!(plan.removed, ["Before QUANTIZE 2026-10-03 10:00"]);
     assert_eq!((plan.kept, plan.left.len()), (2, 2));
@@ -321,13 +401,17 @@ fn the_reads_answer_from_the_files() {
     assert_eq!(versions[0].name, MAIN_VERSION, "the newest first");
     assert!(versions[0].open && !versions[1].open);
     assert_eq!(unsaved, Some(true));
-    let ProjectFileAnswer::Versions { unsaved, .. } =
-        ProjectFile::default().opened(SongFile::untitled("New"), NOW).answer(&ProjectFileQuery::ListVersions)
+    let ProjectFileAnswer::Versions { unsaved, .. } = ProjectFile::default()
+        .opened(SongFile::untitled("New"), NOW)
+        .answer(&ProjectFileQuery::ListVersions)
     else {
         panic!("versions")
     };
     assert_eq!(unsaved, None, "no file, nothing to be unsaved against");
-    assert_eq!(files().answer(&ProjectFileQuery::GetOpening), ProjectFileAnswer::Opening(Opening::Idle));
+    assert_eq!(
+        files().answer(&ProjectFileQuery::GetOpening),
+        ProjectFileAnswer::Opening(Opening::Idle)
+    );
     assert!(matches!(files().answer(&ProjectFileQuery::ListRecent), ProjectFileAnswer::Recent(recent) if recent.len() == 1));
     assert_eq!(
         files().answer(&ProjectFileQuery::GetSongFile),

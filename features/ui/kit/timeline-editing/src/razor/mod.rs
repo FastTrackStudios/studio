@@ -276,18 +276,8 @@ impl RazorGesture {
             // Resizing: the dragged edge, which may not cross the fixed
             // one — an inverted area is not a smaller area, it is a
             // broken one.
-            Grab::Edge { start: true, .. } => RazorArea::new(
-                snap(t).min(was.t1 - self.min_width),
-                was.t1,
-                was.row_lo,
-                was.row_hi,
-            ),
-            Grab::Edge { start: false, .. } => RazorArea::new(
-                was.t0,
-                snap(t).max(was.t0 + self.min_width),
-                was.row_lo,
-                was.row_hi,
-            ),
+            Grab::Edge { start: true, .. } => RazorArea::new(snap(t).min(was.t1 - self.min_width), was.t1, was.row_lo, was.row_hi),
+            Grab::Edge { start: false, .. } => RazorArea::new(was.t0, snap(t).max(was.t0 + self.min_width), was.row_lo, was.row_hi),
         };
         self.area != before
     }
@@ -295,10 +285,7 @@ impl RazorGesture {
     /// How far the area has travelled from where it was: `(time, rows)`.
     #[must_use]
     pub const fn delta(&self) -> (f64, i32) {
-        (
-            self.area.t0 - self.was.t0,
-            self.area.row_lo.saturating_sub(self.was.row_lo),
-        )
+        (self.area.t0 - self.was.t0, self.area.row_lo.saturating_sub(self.was.row_lo))
     }
 
     /// Let go, into `set`.
@@ -346,10 +333,7 @@ mod tests {
         let area = RazorArea::new(2.0, 4.0, 0, 1);
         assert!(area.touches(0, 3.0, 3.5), "inside");
         assert!(area.touches(1, 1.0, 9.0), "straddling is touching");
-        assert!(
-            !area.touches(2, 3.0, 3.5),
-            "on a row the area does not cover"
-        );
+        assert!(!area.touches(2, 3.0, 3.5), "on a row the area does not cover");
         // Abutting is not overlapping, or every razor would take the
         // thing that merely ends where it begins.
         assert!(!area.touches(0, 0.0, 2.0));
@@ -361,11 +345,7 @@ mod tests {
         let mut set = RazorSet::default();
         set.add(RazorArea::new(0.0, 2.0, 0, 0));
         set.add(RazorArea::new(1.0, 4.0, 0, 0));
-        assert_eq!(
-            set.areas.len(),
-            1,
-            "overlapping on the same rows is one area"
-        );
+        assert_eq!(set.areas.len(), 1, "overlapping on the same rows is one area");
         assert!((set.areas[0].t1 - 4.0).abs() < f64::EPSILON);
 
         // The same span on different rows is a different area — merging
@@ -441,11 +421,7 @@ mod tests {
         end.moved(6.2, 9, on_the_beat);
         assert_eq!(end.area, RazorArea::new(2.0, 6.0, 0, 1), "rows stay");
         end.moved(0.0, 0, on_the_beat);
-        assert_eq!(
-            end.area,
-            RazorArea::new(2.0, 2.25, 0, 1),
-            "not past the start"
-        );
+        assert_eq!(end.area, RazorArea::new(2.0, 2.25, 0, 1), "not past the start");
         let mut start = RazorGesture::edge(0, area, true, 0.25);
         start.moved(1.0, 0, |t| t);
         assert_eq!(start.area, RazorArea::new(1.0, 4.0, 0, 1));

@@ -23,17 +23,31 @@ fn a_scenario_makes_what_its_numbers_say() {
     assert_eq!(layout.folders.len(), 3, "folders of 4: 4 + 4 + 2");
     assert_eq!(layout.returns.len(), RETURNS);
     assert_eq!(layout.items, 40);
-    assert_eq!(layout.effects, 10 * 3 + RETURNS + 3 + 2 + 1, "each track's, a reverb per return and per folder, two on the master, the synth");
+    assert_eq!(
+        layout.effects,
+        10 * 3 + RETURNS + 3 + 2 + 1,
+        "each track's, a reverb per return and per folder, two on the master, the synth"
+    );
     assert_eq!(layout.sends, 10);
     assert!(layout.instrument.is_some());
-    let armed = actions.iter().filter(|a| matches!(a, ProjectAction::Mixer(MixerAction::SetRecordArm { armed: true, .. }))).count();
+    let armed = actions
+        .iter()
+        .filter(|a| matches!(a, ProjectAction::Mixer(MixerAction::SetRecordArm { armed: true, .. })))
+        .count();
     assert_eq!(armed, 2, "the first two tracks are live");
 }
 
 #[test]
 fn every_id_is_its_own() {
     let (_, layout) = scenario().actions(&["a.wav".into()]);
-    let mut ids: Vec<u64> = layout.tracks.iter().chain(&layout.folders).chain(&layout.returns).chain(&layout.instrument).map(|t| t.0).collect();
+    let mut ids: Vec<u64> = layout
+        .tracks
+        .iter()
+        .chain(&layout.folders)
+        .chain(&layout.returns)
+        .chain(&layout.instrument)
+        .map(|t| t.0)
+        .collect();
     let all = ids.len();
     ids.sort_unstable();
     ids.dedup();
@@ -42,7 +56,10 @@ fn every_id_is_its_own() {
 
 #[test]
 fn a_medium_chain_takes_turns() {
-    assert_eq!((0..4).map(|n| Weight::Medium.effect(n)).collect::<Vec<_>>(), ["fts:eq", "fts:comp", "fts:eq", "fts:comp"]);
+    assert_eq!(
+        (0..4).map(|n| Weight::Medium.effect(n)).collect::<Vec<_>>(),
+        ["fts:eq", "fts:comp", "fts:eq", "fts:comp"]
+    );
     assert_eq!(Weight::named("heavy"), Some(Weight::Heavy));
     assert_eq!(Weight::named("feather"), None);
 }
@@ -67,7 +84,11 @@ fn a_result_line_is_one_line_of_json_and_says_its_share_of_the_deadline() {
 
 #[test]
 fn media_extents_are_how_far_each_file_is_read() {
-    let (actions, _) = Scenario { items_per_track: 3, ..scenario() }.actions(&["a.wav".into(), "b.wav".into()]);
+    let (actions, _) = Scenario {
+        items_per_track: 3,
+        ..scenario()
+    }
+    .actions(&["a.wav".into(), "b.wav".into()]);
     let mut project = project::ProjectState::default();
     for action in actions {
         match action {

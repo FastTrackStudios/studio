@@ -345,7 +345,10 @@ pub(crate) fn building_actions(owner: Owner, comping: &Comping) -> Vec<LaneActio
             id: comp.id,
             name: comp.name.clone(),
         });
-        actions.extend(comp.areas.iter().map(|area| CompingAction::AddCompArea { comp: comp.id, area: *area }));
+        actions.extend(comp.areas.iter().map(|area| CompingAction::AddCompArea {
+            comp: comp.id,
+            area: *area,
+        }));
     }
     if comping.record_lane().is_some() {
         actions.push(CompingAction::SetRecordLane {

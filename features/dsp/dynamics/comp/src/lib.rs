@@ -115,7 +115,11 @@ pub mod id {
 /// bare, so a single-stage session loads into it unchanged.
 #[must_use]
 pub fn stage_id(stage: usize, id: &str) -> String {
-    if stage == 0 { String::from(id) } else { format!("s{}_{id}", stage + 1) }
+    if stage == 0 {
+        String::from(id)
+    } else {
+        format!("s{}_{id}", stage + 1)
+    }
 }
 
 /// Band `band`'s (0 is the first) id for band parameter `id`: nice-plug
@@ -149,7 +153,15 @@ fn choice(id: &str, name: &str, names: &[&str], default: usize) -> Parameter {
 }
 
 fn note(id: &str, name: &str, default: u32) -> Parameter {
-    Parameter::new(id, name, Unit::Number { decimals: 0 }, 0.0, f64::from(NOTE_VALUES - 1), f64::from(default)).with_steps(NOTE_VALUES)
+    Parameter::new(
+        id,
+        name,
+        Unit::Number { decimals: 0 },
+        0.0,
+        f64::from(NOTE_VALUES - 1),
+        f64::from(default),
+    )
+    .with_steps(NOTE_VALUES)
 }
 
 fn band(id_base: &str, band: usize, parameter: Parameter) -> Parameter {
@@ -178,7 +190,8 @@ pub fn parameters() -> Vec<Parameter> {
         decibels(id::THRESHOLD, "Threshold", -60.0, 0.0, -20.0),
         // Pro-C 3 reaches 100:1, which is how it limits.
         ratio(id::RATIO, "Ratio", 100.0, 4.0),
-        Parameter::new(id::ATTACK, "Attack", Unit::Milliseconds, MIN_ATTACK_MS, MAX_ATTACK_MS, 3.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::ATTACK, "Attack", Unit::Milliseconds, MIN_ATTACK_MS, MAX_ATTACK_MS, 3.0)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         Parameter::new(id::RELEASE, "Release", Unit::Milliseconds, MIN_RELEASE_MS, MAX_RELEASE_MS, 100.0)
             .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         decibels(id::KNEE, "Knee", 0.0, 72.0, 6.0),
@@ -202,8 +215,10 @@ pub fn parameters() -> Vec<Parameter> {
         percent(id::INERTIA, "Inertia", 0.0),
         Parameter::new(id::INERTIA_DECAY, "Inertia Decay", Unit::Percent, 0.0, 0.999, 0.0),
         // 20 Hz is the engine's bypass floor for both, so the defaults sit on "off".
-        Parameter::new(id::SIDECHAIN_HIGH_PASS, "SC High-Pass", Unit::Hertz, 20.0, 2000.0, 20.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
-        Parameter::new(id::SIDECHAIN_LOW_PASS, "SC Low-Pass", Unit::Hertz, 20.0, 20_000.0, 20.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::SIDECHAIN_HIGH_PASS, "SC High-Pass", Unit::Hertz, 20.0, 2000.0, 20.0)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::SIDECHAIN_LOW_PASS, "SC Low-Pass", Unit::Hertz, 20.0, 20_000.0, 20.0)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         decibels(id::RANGE, "Range", 0.0, 60.0, 60.0),
         decibels(id::EXPANDER_THRESHOLD, "Exp Threshold", -80.0, 0.0, -80.0),
         ratio(id::EXPANDER_RATIO, "Exp Ratio", 8.0, 1.0),
@@ -218,9 +233,18 @@ pub fn parameters() -> Vec<Parameter> {
     ];
     for (i, freq) in SC_DEFAULT_FREQS.iter().enumerate() {
         all.push(band(id::SC_SHAPE, i, choice(id::SC_SHAPE, "SC Shape", SC_SHAPE_LABELS, 0)));
-        all.push(band(id::SC_FREQ, i, Parameter::new(id::SC_FREQ, "SC Freq", Unit::Hertz, 20.0, 20_000.0, *freq).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 })));
+        all.push(band(
+            id::SC_FREQ,
+            i,
+            Parameter::new(id::SC_FREQ, "SC Freq", Unit::Hertz, 20.0, 20_000.0, *freq).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        ));
         all.push(band(id::SC_GAIN, i, decibels(id::SC_GAIN, "SC Gain", -24.0, 24.0, 0.0)));
-        all.push(band(id::SC_Q, i, Parameter::new(id::SC_Q, "SC Q", Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 })));
+        all.push(band(
+            id::SC_Q,
+            i,
+            Parameter::new(id::SC_Q, "SC Q", Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707)
+                .with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
+        ));
     }
     all
 }

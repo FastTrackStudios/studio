@@ -22,12 +22,8 @@ const H: f64 = 282.0;
 const BODY_H: f64 = 263.0;
 const PRINT: &str = "#e2e2e0";
 const BLUE: &str = "#7fc4ff";
-const BANDS: &[&str] = &[
-    "65 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz",
-];
-const XS: [f64; 9] = [
-    233.0, 299.0, 366.0, 433.0, 499.0, 566.0, 633.0, 700.0, 767.0,
-];
+const BANDS: &[&str] = &["65 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"];
+const XS: [f64; 9] = [233.0, 299.0, 366.0, 433.0, 499.0, 566.0, 633.0, 700.0, 767.0];
 
 fn a(s: &str) -> String {
     format!("bgeq/{s}")
@@ -48,20 +44,12 @@ pub fn face() -> Face {
                 ),
                 4.0,
             );
-            b.add(
-                root,
-                draw::with_effects(foot, vec![draw::drop_shadow("#000000a0", 0.0, 3.0, 4.0)]),
-            );
+            b.add(root, draw::with_effects(foot, vec![draw::drop_shadow("#000000a0", 0.0, 3.0, 4.0)]));
         }
         let mut body = draw::frame("Body", 0.0, 0.0, W, BODY_H);
         body.fills = vec![draw::linear(
             180.0,
-            &[
-                (0.0, "#2a2a2c"),
-                (0.04, "#161617"),
-                (0.9, "#111112"),
-                (1.0, "#060606"),
-            ],
+            &[(0.0, "#2a2a2c"), (0.04, "#161617"), (0.9, "#111112"), (1.0, "#060606")],
         )];
         let body = draw::with_effects(
             draw::stroked(draw::rounded(body, 14.0), "#000000", 1.5),
@@ -78,10 +66,7 @@ pub fn face() -> Face {
             d.push_str(&format!("M 0 {y:.1} H {W} V {:.1} H 0 Z ", y + 0.6));
             y += 2.7;
         }
-        b.add(
-            body,
-            draw::path("brushing", 0.0, 0.0, W, BODY_H, d, draw::solid("#ffffff04")),
-        );
+        b.add(body, draw::path("brushing", 0.0, 0.0, W, BODY_H, d, draw::solid("#ffffff04")));
 
         let legend = Ink::new(10.0, PRINT).weight(700.0).track(0.02).plain();
         for (i, x) in XS.iter().enumerate() {
@@ -94,16 +79,7 @@ pub fn face() -> Face {
         badge(b, root, (864.0, 204.0));
     });
     let mut params: Vec<frame::surface::proto::ParamInfo> = (1..=9)
-        .map(|i| {
-            rk::db(
-                &a(&format!("b{i}")),
-                &format!("{} Gain", BANDS[i - 1]),
-                -12.0,
-                12.0,
-                0.0,
-            )
-            .featured()
-        })
+        .map(|i| rk::db(&a(&format!("b{i}")), &format!("{} Gain", BANDS[i - 1]), -12.0, 12.0, 0.0).featured())
         .collect();
     params.push(rk::hz(&a("hpf"), "High-Pass", 20.0, 400.0, 20.0));
     params.push(rk::hz(&a("lpf"), "Low-Pass", 2000.0, 20000.0, 20000.0));
@@ -132,10 +108,7 @@ fn fader(b: &mut Builder<'_>, root: NodeId, i: usize, x: f64, legend: Ink<'_>) {
             0.0,
             11.0,
             bot - top,
-            draw::linear(
-                90.0,
-                &[(0.0, "#000000"), (0.5, "#0a0a0a"), (1.0, "#1c1c1c")],
-            ),
+            draw::linear(90.0, &[(0.0, "#000000"), (0.5, "#0a0a0a"), (1.0, "#1c1c1c")]),
         ),
         5.5,
     );
@@ -149,10 +122,7 @@ fn fader(b: &mut Builder<'_>, root: NodeId, i: usize, x: f64, legend: Ink<'_>) {
             ],
         ),
     );
-    let lane = b.add(
-        f,
-        draw::frame("lane", w / 2.0 - cw / 2.0, 0.0, cw, travel + ch),
-    );
+    let lane = b.add(f, draw::frame("lane", w / 2.0 - cw / 2.0, 0.0, cw, travel + ch));
     let cap = b.add(lane, draw::frame("cap", 0.0, 0.0, cw, ch));
     let body = draw::rounded(
         draw::rect(
@@ -161,10 +131,7 @@ fn fader(b: &mut Builder<'_>, root: NodeId, i: usize, x: f64, legend: Ink<'_>) {
             0.0,
             cw,
             ch,
-            draw::linear(
-                180.0,
-                &[(0.0, "#2a4a66"), (0.5, "#1c3a55"), (1.0, "#12283c")],
-            ),
+            draw::linear(180.0, &[(0.0, "#2a4a66"), (0.5, "#1c3a55"), (1.0, "#12283c")]),
         ),
         2.5,
     );
@@ -176,10 +143,7 @@ fn fader(b: &mut Builder<'_>, root: NodeId, i: usize, x: f64, legend: Ink<'_>) {
             3.0,
             cw - 5.0,
             ch - 6.0,
-            draw::linear(
-                90.0,
-                &[(0.0, "#7ab8f0"), (0.5, "#e6f4ff"), (1.0, "#7ab8f0")],
-            ),
+            draw::linear(90.0, &[(0.0, "#7ab8f0"), (0.5, "#e6f4ff"), (1.0, "#7ab8f0")]),
         ),
         2.0,
     );
@@ -221,16 +185,7 @@ fn unlit(b: &mut Builder<'_>, readout: NodeId) {
 /// A filter knob: the chrome-capped knob, its setting read over it and the
 /// slope glyph under it.
 #[allow(clippy::too_many_arguments)]
-fn filter_knob(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    addr: &str,
-    name: &str,
-    x: f64,
-    slope: &str,
-    legend: Ink<'_>,
-    stop: f64,
-) {
+fn filter_knob(b: &mut Builder<'_>, root: NodeId, addr: &str, name: &str, x: f64, slope: &str, legend: Ink<'_>, stop: f64) {
     let mut p = Place::new(name)
         .size(54.0)
         .variant("spun_metal")
@@ -268,14 +223,7 @@ fn filter_knob(
 fn badge(b: &mut Builder<'_>, root: NodeId, (cx, cy): (f64, f64)) {
     let (w, h) = (92.0, 22.0);
     let plate = draw::stroked(
-        draw::rect(
-            "badge",
-            cx - w / 2.0,
-            cy - h / 2.0,
-            w,
-            h,
-            draw::solid("#0c0c0c"),
-        ),
+        draw::rect("badge", cx - w / 2.0, cy - h / 2.0, w, h, draw::solid("#0c0c0c")),
         "#cfcfcf",
         1.2,
     );

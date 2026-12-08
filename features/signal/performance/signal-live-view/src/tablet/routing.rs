@@ -130,7 +130,10 @@ pub(super) fn canvas_modules(blocks: &[Block]) -> Vec<CanvasModule> {
 /// interval.
 fn sub_of(b: &Block) -> String {
     if let Some(path) = b.state.as_deref().filter(|_| kind(b) == "nam") {
-        let stem = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let stem = std::path::Path::new(path)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
         return stem.split(" - ").next().unwrap_or(&stem).chars().take(18).collect();
     }
     if kind(b) == "pitch"
@@ -186,7 +189,14 @@ mod tests {
     #[test]
     fn tonights_scenes_fall_into_their_modules() {
         let profile = signal_performance::worship_bass("/signal/captures");
-        let chain_of = |id: &str| profile.stacks.iter().find(|s| s.id.0 == id).unwrap().patches[0].chain.lanes.iter().flat_map(|l| l.blocks.clone()).collect::<Vec<Block>>();
+        let chain_of = |id: &str| {
+            profile.stacks.iter().find(|s| s.id.0 == id).unwrap().patches[0]
+                .chain
+                .lanes
+                .iter()
+                .flat_map(|l| l.blocks.clone())
+                .collect::<Vec<Block>>()
+        };
         let names = |blocks: Vec<Block>| canvas_modules(&blocks).into_iter().map(|m| m.name).collect::<Vec<_>>();
         assert_eq!(names(chain_of("flame")), ["Input", "Drive", "Amp", "Core"]);
         assert_eq!(names(chain_of("clean")), ["Input", "Amp", "Core"]);

@@ -325,7 +325,14 @@ impl Painter {
 
     /// The strips the camera sees, at `scale` device pixels a logical one,
     /// each strip's live parts with its meter's reading.
-    pub fn paint(&mut self, strips: &Strips, camera: &Camera, (meters, hover): (Option<&Meters>, Option<&Hover>), scale: f64, scene: &mut anyrender::Scene) -> Painted {
+    pub fn paint(
+        &mut self,
+        strips: &Strips,
+        camera: &Camera,
+        (meters, hover): (Option<&Meters>, Option<&Hover>),
+        scale: f64,
+        scene: &mut anyrender::Scene,
+    ) -> Painted {
         if self.pages.as_ref() != Some(&strips.pages) {
             self.kept.clear();
             self.pages = Some(strips.pages.clone());
@@ -359,7 +366,10 @@ impl Painter {
             // field it's recorded with: this strip alone is recorded again).
             let over = hover.and_then(|hover| hover.on(&strip.guid));
             let (values, key) = match over {
-                Some(area) => (std::borrow::Cow::Owned(strip.values.clone().text("ui.hover", area)), strip.key ^ area.len() as u64 ^ (u64::from(area.as_bytes()[0]) << 40)),
+                Some(area) => (
+                    std::borrow::Cow::Owned(strip.values.clone().text("ui.hover", area)),
+                    strip.key ^ area.len() as u64 ^ (u64::from(area.as_bytes()[0]) << 40),
+                ),
                 None => (std::borrow::Cow::Borrowed(&strip.values), strip.key),
             };
             let recorded = self.recorded(strips, key, STRIP, size, &values, &mut painted);
@@ -370,7 +380,18 @@ impl Painter {
             let live_key = {
                 use std::hash::{Hash as _, Hasher as _};
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                (over, size.0.to_bits(), size.1.to_bits(), reading.left.to_bits(), reading.right.to_bits(), reading.hold_left.to_bits(), reading.hold_right.to_bits(), reading.peak.to_bits(), reading.clip).hash(&mut hasher);
+                (
+                    over,
+                    size.0.to_bits(),
+                    size.1.to_bits(),
+                    reading.left.to_bits(),
+                    reading.right.to_bits(),
+                    reading.hold_left.to_bits(),
+                    reading.hold_right.to_bits(),
+                    reading.peak.to_bits(),
+                    reading.clip,
+                )
+                    .hash(&mut hasher);
                 hasher.finish()
             };
             let live = match self.live.get(&index) {
@@ -386,7 +407,13 @@ impl Painter {
                         .num("meter.peak", reading.peak)
                         .flag("meter.clip", reading.clip);
                     let mut recording = anyrender::Scene::new();
-                    strips.pages.live(STRIP, size, &values, &mut frame::theme::runtime::AnyRender(&mut recording), Affine::IDENTITY);
+                    strips.pages.live(
+                        STRIP,
+                        size,
+                        &values,
+                        &mut frame::theme::runtime::AnyRender(&mut recording),
+                        Affine::IDENTITY,
+                    );
                     let live = Arc::new(recording.flattened());
                     self.live.insert(index, (live_key, live.clone()));
                     painted.live += 1;
@@ -400,13 +427,29 @@ impl Painter {
         painted
     }
 
-    fn recorded(&mut self, strips: &Strips, key: u64, page: &'static str, size: (f64, f64), values: &Values, painted: &mut Painted) -> Recorded {
+    fn recorded(
+        &mut self,
+        strips: &Strips,
+        key: u64,
+        page: &'static str,
+        size: (f64, f64),
+        values: &Values,
+        painted: &mut Painted,
+    ) -> Recorded {
         let at = (key, page, size.0.round() as u32, (size.1 * 4.0).round() as u32);
         if let Some(recorded) = self.kept.get(&at) {
             return recorded.clone();
         }
         let mut recording = anyrender::Scene::new();
-        strips.pages.record(page, size, values, &mut frame::theme::runtime::AnyRender(&mut recording), Affine::IDENTITY, strips.ink, &mut |_, _| {});
+        strips.pages.record(
+            page,
+            size,
+            values,
+            &mut frame::theme::runtime::AnyRender(&mut recording),
+            Affine::IDENTITY,
+            strips.ink,
+            &mut |_, _| {},
+        );
         painted.recorded += 1;
         let recorded = Arc::new(recording.flattened());
         self.kept.insert(at, recorded.clone());
@@ -439,16 +482,34 @@ struct Widget {
 type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
 impl blitz_dom::Widget for Widget {
-    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+    fn paint(
+        &mut self,
+        _ctx: &mut dyn anyrender::RenderContext,
+        _styles: &blitz_dom::node::ComputedStyles,
+        width: u32,
+        height: u32,
+        scale: f64,
+    ) -> anyrender::Scene {
         let logical = (f64::from(width) / scale, f64::from(height) / scale);
         if self.size.replace(logical) != logical
             && let Some(told) = self.resized.borrow().clone()
         {
             told();
         }
-        let Some(strips) = self.strips.borrow().clone() else { return anyrender::Scene::new() };
-        let camera = Camera { width: logical.0, height: logical.1, ..self.aim.get().unwrap_or_default() };
-        let drawn = (Rc::as_ptr(&strips) as usize, camera, self.meters.as_ref().map_or(0, Meters::changes), self.hover.as_ref().map_or(0, Hover::changes));
+        let Some(strips) = self.strips.borrow().clone() else {
+            return anyrender::Scene::new();
+        };
+        let camera = Camera {
+            width: logical.0,
+            height: logical.1,
+            ..self.aim.get().unwrap_or_default()
+        };
+        let drawn = (
+            Rc::as_ptr(&strips) as usize,
+            camera,
+            self.meters.as_ref().map_or(0, Meters::changes),
+            self.hover.as_ref().map_or(0, Hover::changes),
+        );
         if let Some((from, size, scene)) = &self.kept
             && *from == drawn
             && *size == (width, height)
@@ -463,9 +524,16 @@ impl blitz_dom::Widget for Widget {
         }
         let mut scene = anyrender::Scene::new();
         let started = web_time::Instant::now();
-        let span = tracing::info_span!("mixer.paint", placed = tracing::field::Empty, recorded = tracing::field::Empty, live = tracing::field::Empty);
+        let span = tracing::info_span!(
+            "mixer.paint",
+            placed = tracing::field::Empty,
+            recorded = tracing::field::Empty,
+            live = tracing::field::Empty
+        );
         let _painting = span.enter();
-        let painted = self.painter.paint(&strips, &camera, (self.meters.as_ref(), self.hover.as_ref()), scale, &mut scene);
+        let painted = self
+            .painter
+            .paint(&strips, &camera, (self.meters.as_ref(), self.hover.as_ref()), scale, &mut scene);
         span.record("placed", painted.placed);
         span.record("recorded", painted.recorded);
         span.record("live", painted.live);
@@ -522,8 +590,29 @@ pub fn Canvas(
     // asks for a frame (`needs_redraw`). No attribute changes: an element
     // changing restyles the page, and the window then paints all of it.
     let widget = use_hook({
-        let (shared, aim, meters, hover, meter, size, resized) = (strips.0.clone(), aim.clone(), meters.clone(), hover.clone(), meter.clone(), size.clone(), resized.clone());
-        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { strips: shared, aim, meters, hover, meter, painter: Painter::new(), kept: None, size, resized, moved: None }))
+        let (shared, aim, meters, hover, meter, size, resized) = (
+            strips.0.clone(),
+            aim.clone(),
+            meters.clone(),
+            hover.clone(),
+            meter.clone(),
+            size.clone(),
+            resized.clone(),
+        );
+        move || {
+            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget {
+                strips: shared,
+                aim,
+                meters,
+                hover,
+                meter,
+                painter: Painter::new(),
+                kept: None,
+                size,
+                resized,
+                moved: None,
+            }))
+        }
     });
     rsx! {
         object {
@@ -539,24 +628,60 @@ mod tests {
     use super::*;
 
     fn strips(count: usize) -> Strips {
-        let strip = |n: usize| Strip { guid: format!("{n}"), values: Values::new().text("track.name", &format!("Track {n}")), key: n as u64, step: None };
-        Strips { pages: Pages::fts(), ink: peniko::Color::WHITE, strips: (0..count).map(strip).collect(), width: 86.0, step_h: 22.0 }
+        let strip = |n: usize| Strip {
+            guid: format!("{n}"),
+            values: Values::new().text("track.name", &format!("Track {n}")),
+            key: n as u64,
+            step: None,
+        };
+        Strips {
+            pages: Pages::fts(),
+            ink: peniko::Color::WHITE,
+            strips: (0..count).map(strip).collect(),
+            width: 86.0,
+            step_h: 22.0,
+        }
     }
 
     #[test]
     fn only_the_strips_on_screen_are_drawn_and_each_is_recorded_once() {
         let strips = strips(100);
         let mut painter = Painter::new();
-        let camera = Camera { scroll: 0.0, width: 860.0, height: 600.0 };
+        let camera = Camera {
+            scroll: 0.0,
+            width: 860.0,
+            height: 600.0,
+        };
         let first = painter.paint(&strips, &camera, (None, None), 1.0, &mut anyrender::Scene::new());
         assert_eq!((first.placed, first.recorded), (10, 10), "ten strips across 860 px");
         let meters = Meters::new();
-        meters.set("3", Reading { left: 0.8, right: 0.6, ..Reading::default() });
+        meters.set(
+            "3",
+            Reading {
+                left: 0.8,
+                right: 0.6,
+                ..Reading::default()
+            },
+        );
         let again = painter.paint(&strips, &camera, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
-        assert_eq!((again.recorded, again.live), (0, 1), "a meter moving records nothing: its strip's live parts alone are painted again");
+        assert_eq!(
+            (again.recorded, again.live),
+            (0, 1),
+            "a meter moving records nothing: its strip's live parts alone are painted again"
+        );
         let still = painter.paint(&strips, &camera, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
         assert_eq!(still.live, 0, "nothing moved: every strip's live parts as last painted");
-        let scrolled = painter.paint(&strips, &Camera { scroll: 43.0, ..camera }, (Some(&meters), None), 1.0, &mut anyrender::Scene::new());
-        assert_eq!((scrolled.placed, scrolled.recorded), (11, 1), "half a strip along: one more on screen, recorded once");
+        let scrolled = painter.paint(
+            &strips,
+            &Camera { scroll: 43.0, ..camera },
+            (Some(&meters), None),
+            1.0,
+            &mut anyrender::Scene::new(),
+        );
+        assert_eq!(
+            (scrolled.placed, scrolled.recorded),
+            (11, 1),
+            "half a strip along: one more on screen, recorded once"
+        );
     }
 }

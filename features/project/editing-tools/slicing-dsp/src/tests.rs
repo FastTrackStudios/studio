@@ -124,7 +124,9 @@ fn a_fill_is_rendered_as_the_algorithm_says_on_every_mic() {
     // The kick, as the old single item with 3 markers: [0, 0.995],
     // [0.084, 1.079], [0.354, 1.295] — now an item as recorded up to the
     // stretch and one drawn after it.
-    let [kick, drawn, snare] = items.as_slice() else { panic!("{items:?}") };
+    let [kick, drawn, snare] = items.as_slice() else {
+        panic!("{items:?}")
+    };
     // Placed from its start, as long as it now sounds.
     assert!(near(kick.position, 0.995) && near(drawn.end() - kick.position, 1.349 - 0.995));
     // The snare: from where it says, not a crossfade earlier.
@@ -157,7 +159,8 @@ fn rendered(items: &[Item]) -> Vec<Rendered> {
     let mut last: Option<&Item> = None;
     for item in items {
         let content = item.length * item.rate;
-        let joins_last = last.is_some_and(|l| near(l.end(), item.position) && near(l.offset + l.length * l.rate, item.offset) && l.data == item.data);
+        let joins_last =
+            last.is_some_and(|l| near(l.end(), item.position) && near(l.offset + l.length * l.rate, item.offset) && l.data == item.data);
         match out.last_mut() {
             Some(r) if joins_last => {
                 r.length += item.length;
@@ -189,7 +192,10 @@ fn a_stretch_across_a_take_switch_is_drawn_at_its_one_rate() {
     // stretched: drawn over 20.4 ms, it played at 0.019. Each item
     // under the drawn span now plays at the piece's rate, one after
     // the other, the last reaching where the piece is drawn to.
-    let lanes = lanes(vec![slice(1, "420134.wav", (250.0, 3.5, 10.0)), slice(2, "078d8b.wav", (253.5, 6.0, 20.0))]);
+    let lanes = lanes(vec![
+        slice(1, "420134.wav", (250.0, 3.5, 10.0)),
+        slice(2, "078d8b.wav", (253.5, 6.0, 20.0)),
+    ]);
     let drawn = Piece {
         start: 253.4763,
         end: 253.5419,
@@ -300,19 +306,31 @@ fn one_edit_slice_over_the_stretch_is_trimmed_either_side_and_the_comp_copied_in
     assert_eq!(made.copied, 1);
     assert_eq!(made.crossfades, 2);
     let start: Vec<Item> = edit.iter().chain(&comp).cloned().collect();
-    let p: Vec<(f64, f64, f64)> = places(&start, &made.actions).iter().map(|i| (i.position, i.length, i.offset)).collect();
+    let p: Vec<(f64, f64, f64)> = places(&start, &made.actions)
+        .iter()
+        .map(|i| (i.position, i.length, i.offset))
+        .collect();
     // The rest after, from 6 − 10 ms; the head before, to 4 + 10 ms;
     // the comp's copy over 4..6, as recorded.
     assert!((p[0].0 - 5.99).abs() < 1e-9 && (p[0].2 - (0.02 + 5.99)).abs() < 1e-9, "{p:?}");
     assert!((p[1].0 - 0.0).abs() < 1e-9 && (p[1].1 - 4.01).abs() < 1e-9, "{p:?}");
     assert!((p[2].0 - 4.0).abs() < 1e-9 && (p[2].1 - 2.0).abs() < 1e-9 && (p[2].2 - 4.0).abs() < 1e-9);
-    assert!(made.actions.iter().any(|a| matches!(a, ItemAction::AddItem { item } if item.lane == Some(LaneId(3)))));
+    assert!(
+        made.actions
+            .iter()
+            .any(|a| matches!(a, ItemAction::AddItem { item } if item.lane == Some(LaneId(3))))
+    );
 }
 
 #[test]
 fn slices_inside_the_stretch_are_taken_out_and_those_outside_left() {
     let before = ItemId(1);
-    let edit = [kick(1, 0.0, 3.0, 0.0), kick(2, 4.2, 0.5, 4.2), kick(3, 4.7, 1.0, 4.71), kick(4, 7.0, 2.0, 7.0)];
+    let edit = [
+        kick(1, 0.0, 3.0, 0.0),
+        kick(2, 4.2, 0.5, 4.2),
+        kick(3, 4.7, 1.0, 4.71),
+        kick(4, 7.0, 2.0, 7.0),
+    ];
     let comp = [kick(5, 0.0, 10.0, 0.0)];
     let made = restore(&edit, &comp, LaneId(1), (4.0, 6.0), 0.01, &mut ids());
     let deleted = made.actions.iter().filter(|a| matches!(a, ItemAction::RemoveItem { .. })).count();

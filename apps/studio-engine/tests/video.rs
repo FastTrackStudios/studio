@@ -19,7 +19,11 @@ const HZ: u64 = 48_000;
 const BLOCK: u32 = 480;
 
 fn engine(folder: &std::path::Path) -> Engine {
-    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/card.mp4"), folder.join("card.mp4")).unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/card.mp4"),
+        folder.join("card.mp4"),
+    )
+    .unwrap();
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
@@ -33,7 +37,13 @@ fn engine(folder: &std::path::Path) -> Engine {
     item.offset = 0.12;
     engine
         .project
-        .execute_all(vec![TrackAction::AddTrack { track: Track::new(TrackId(1), "Picture") }.into(), ItemAction::AddItem { item }.into()])
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Picture"),
+            }
+            .into(),
+            ItemAction::AddItem { item }.into(),
+        ])
         .unwrap();
     engine
 }
@@ -103,18 +113,33 @@ fn the_edit_list_is_the_items_the_engine_holds() {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(2), "Sound") }.into(),
-            ItemAction::AddItem { item: audio_item::AudioItem::new("card.mp4").item(ItemId(2), TrackId(2), 0.2, 0.88) }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(2), "Sound"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: audio_item::AudioItem::new("card.mp4").item(ItemId(2), TrackId(2), 0.2, 0.88),
+            }
+            .into(),
         ])
         .unwrap();
-    engine.execute(studio_engine::EngineAction::VideoItem(video_item::VideoItemAction::LinkAudio { id: ItemId(1), audio: ItemId(2) })).unwrap();
+    engine
+        .execute(studio_engine::EngineAction::VideoItem(video_item::VideoItemAction::LinkAudio {
+            id: ItemId(1),
+            audio: ItemId(2),
+        }))
+        .unwrap();
     let list = engine.edit_list("Card", video::FrameRate::PAL);
     if cfg!(target_os = "macos") {
         let edl = video_edit_list::cmx3600(&list, 25 * 3_600);
         let events: Vec<&str> = edl.lines().filter(|line| line.starts_with("00")).collect();
         // From 0.2 s (frame 5) for 0.88 s (22 frames), 0.12 s (3 frames) in:
         // source 3 to 25 (one second, 1:00 at 25 fps).
-        assert_eq!(events, ["001  AX       B     C        00:00:00:03 00:00:01:00 01:00:00:05 01:00:01:02"], "{edl}");
+        assert_eq!(
+            events,
+            ["001  AX       B     C        00:00:00:03 00:00:01:00 01:00:00:05 01:00:01:02"],
+            "{edl}"
+        );
         assert!(list.left_out.is_empty());
     } else {
         assert!(list.clips.is_empty());

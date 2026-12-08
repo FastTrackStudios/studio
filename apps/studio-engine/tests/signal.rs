@@ -24,7 +24,11 @@ use transport::{Transport, TransportAction};
 fn add(owner: Owner, block: BlockSpec) -> ProjectAction {
     ProjectAction::Effects(EffectsAction {
         owner,
-        action: ChainAction::AddBlock { layer: MAIN.into(), block, at: None },
+        action: ChainAction::AddBlock {
+            layer: MAIN.into(),
+            block,
+            at: None,
+        },
     })
 }
 
@@ -66,7 +70,10 @@ fn render(engine: &Engine) -> Vec<f32> {
 
 /// An eq cutting lows and a compressor squeezing hard, so each is heard.
 fn eq() -> BlockSpec {
-    BlockSpec::signal("eq", "eq").algorithm("channel").param("low_cut", 300.0).param("high_gain", 6.0)
+    BlockSpec::signal("eq", "eq")
+        .algorithm("channel")
+        .param("low_cut", 300.0)
+        .param("high_gain", 6.0)
 }
 
 fn comp() -> BlockSpec {
@@ -105,7 +112,10 @@ fn a_two_block_chain_in_one_slot_plays_what_the_two_blocks_play_as_two_slots() {
     let two = engine(vec![signal_slot(2, vec![eq()]), signal_slot(3, vec![comp()])]);
     for engine in [&one, &two] {
         assert!(
-            engine.effects().iter().all(|report| matches!(report.status, EffectStatus::Ready { latency: 0, .. })),
+            engine
+                .effects()
+                .iter()
+                .all(|report| matches!(report.status, EffectStatus::Ready { latency: 0, .. })),
             "{:?}",
             engine.effects()
         );
@@ -130,7 +140,6 @@ fn a_chain_that_isnt_one_is_unavailable_and_passes_the_sound_through() {
     assert!(matches!(broken.effects()[1].status, EffectStatus::Unavailable { .. }));
     assert_eq!(render(&broken), render(&engine(Vec::new())));
 }
-
 
 /// The project's own chains (`effects`), set whole: what the engine hears
 /// is the chain, not a slot view of it.
@@ -181,13 +190,18 @@ mod project_chains {
     #[test]
     fn a_plain_chain_with_values_by_name_is_heard_block_by_block() {
         let synth = BlockSpec::new("1", BlockKind::Signal("synth".into()));
-        let chain = Preset { name: "Track 1".into(), ..layers(vec![("Main", vec![synth, numbered(eq(), 2), numbered(comp(), 3)])]) };
+        let chain = Preset {
+            name: "Track 1".into(),
+            ..layers(vec![("Main", vec![synth, numbered(eq(), 2), numbered(comp(), 3)])])
+        };
         let heard = render(&with_chain(Owner::Track(TrackId(1)), chain));
         let parameters = comp::parameters();
         let at = |id: &str| comp::position(id).unwrap();
         let mut by_number = BlockSpec::signal("3", "comp");
         for (id, plain) in [(comp::id::THRESHOLD, -60.0), (comp::id::RATIO, 20.0)] {
-            by_number.params.insert(at(id).to_string(), parameters[at(id)].normalize(plain).get());
+            by_number
+                .params
+                .insert(at(id).to_string(), parameters[at(id)].normalize(plain).get());
         }
         let expected = render(&engine(vec![signal_slot(2, vec![eq()]), by_number]));
         assert!(heard.iter().any(|sample| sample.abs() > 1e-3), "it sounds");

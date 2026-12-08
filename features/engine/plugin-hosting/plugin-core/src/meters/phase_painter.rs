@@ -63,14 +63,7 @@ impl PhasePainter {
 }
 
 impl SceneOverlay for PhasePainter {
-    fn paint(
-        &mut self,
-        scene: &mut Scene,
-        transform: Affine,
-        width: u32,
-        height: u32,
-        _scale: f64,
-    ) {
+    fn paint(&mut self, scene: &mut Scene, transform: Affine, width: u32, height: u32, _scale: f64) {
         let w = width as f64;
         let h = height as f64;
         if w < 4.0 || h < 2.0 {
@@ -80,20 +73,8 @@ impl SceneOverlay for PhasePainter {
         let correlation = *self.state.correlation.read() as f64;
 
         // Background
-        scene.fill(
-            Fill::NonZero,
-            transform,
-            COLOR_BG,
-            None,
-            &Rect::new(0.0, 0.0, w, h),
-        );
-        scene.fill(
-            Fill::NonZero,
-            transform,
-            COLOR_TRACK,
-            None,
-            &Rect::new(0.0, 0.0, w, h),
-        );
+        scene.fill(Fill::NonZero, transform, COLOR_BG, None, &Rect::new(0.0, 0.0, w, h));
+        scene.fill(Fill::NonZero, transform, COLOR_TRACK, None, &Rect::new(0.0, 0.0, w, h));
 
         // Map correlation [−1, +1] → x pixel [0, w]
         let corr_to_x = |c: f64| -> f64 { (c + 1.0) * 0.5 * w };
@@ -104,53 +85,23 @@ impl SceneOverlay for PhasePainter {
         if correlation > 0.0 {
             // Green fill: center → needle
             let fill = Rect::new(center_x, 0.0, needle_x, h);
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                COLOR_GREEN.with_alpha(0.6),
-                None,
-                &fill,
-            );
+            scene.fill(Fill::NonZero, transform, COLOR_GREEN.with_alpha(0.6), None, &fill);
         } else if correlation > -0.3 {
             // Yellow fill
             let fill = Rect::new(needle_x, 0.0, center_x, h);
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                COLOR_YELLOW.with_alpha(0.6),
-                None,
-                &fill,
-            );
+            scene.fill(Fill::NonZero, transform, COLOR_YELLOW.with_alpha(0.6), None, &fill);
         } else {
             // Red fill
             let fill = Rect::new(needle_x, 0.0, center_x, h);
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                COLOR_RED.with_alpha(0.6),
-                None,
-                &fill,
-            );
+            scene.fill(Fill::NonZero, transform, COLOR_RED.with_alpha(0.6), None, &fill);
         }
 
         // Center tick
         let center_line = Line::new((center_x, 0.0), (center_x, h));
-        scene.stroke(
-            &Stroke::new(1.0),
-            transform,
-            COLOR_CENTER,
-            None,
-            &center_line,
-        );
+        scene.stroke(&Stroke::new(1.0), transform, COLOR_CENTER, None, &center_line);
 
         // Needle
         let needle_line = Line::new((needle_x, 0.0), (needle_x, h));
-        scene.stroke(
-            &Stroke::new(2.0),
-            transform,
-            COLOR_NEEDLE,
-            None,
-            &needle_line,
-        );
+        scene.stroke(&Stroke::new(2.0), transform, COLOR_NEEDLE, None, &needle_line);
     }
 }

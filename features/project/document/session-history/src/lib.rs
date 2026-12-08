@@ -37,8 +37,8 @@ use project::{ProjectAction, ProjectError, ProjectState};
 use session_text::TextError;
 use track::{TrackAction, TrackError, Tracks};
 
-pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use store::Store;
+pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use sync::{SyncError, Update, Version};
 
 /// The history's file name, in the session folder.
@@ -403,7 +403,12 @@ impl SessionHistory {
         let text = match fs::read_to_string(&text_file) {
             Ok(text) => Some(text),
             Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
-            Err(why) => return Err(SessionError::File { path: shown(&text_file), why }),
+            Err(why) => {
+                return Err(SessionError::File {
+                    path: shown(&text_file),
+                    why,
+                });
+            }
         };
         let last_save = folder.store.last_save().map_err(history_error(&history))?;
         let opened = match (had_history, text) {
@@ -423,13 +428,25 @@ impl SessionHistory {
                 folder.keep(&doc);
                 folder.check()?;
                 folder.note_save(&text)?;
-                if had_history { Opened::HistoryAndText { actions: count } } else { Opened::Text }
+                if had_history {
+                    Opened::HistoryAndText { actions: count }
+                } else {
+                    Opened::Text
+                }
             }
             (true, None) => Opened::History,
             (false, None) => Opened::New,
         };
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
-        Ok((Inner { doc, id: fresh_document(), folder: Some(folder), kept }, opened))
+        Ok((
+            Inner {
+                doc,
+                id: fresh_document(),
+                folder: Some(folder),
+                kept,
+            },
+            opened,
+        ))
     }
 
     /// The project as it is now.
@@ -511,9 +528,10 @@ impl SessionHistory {
     pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
         let key = Self::key(folder);
         // Ready, unless its text was written since (then read by the rules).
-        let ready = self.prepared().remove(&key).filter(|prepared| {
-            prepared.inner.folder.as_ref().and_then(|folder| stamp(&folder.text_file())) == prepared.text
-        });
+        let ready = self
+            .prepared()
+            .remove(&key)
+            .filter(|prepared| prepared.inner.folder.as_ref().and_then(|folder| stamp(&folder.text_file())) == prepared.text);
         if let Some(Prepared { mut inner, state, .. }) = ready {
             let outgoing = {
                 let mut current = self.inner();
@@ -529,7 +547,14 @@ impl SessionHistory {
                     _ => outgoing.doc.state(),
                 };
                 let text = outgoing.folder.as_ref().and_then(|folder| stamp(&folder.text_file()));
-                self.prepared().insert(path, Prepared { inner: outgoing, state, text });
+                self.prepared().insert(
+                    path,
+                    Prepared {
+                        inner: outgoing,
+                        state,
+                        text,
+                    },
+                );
             }
             self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.tell_state(&state);
@@ -586,12 +611,13 @@ impl SessionHistory {
         let text = fs::read_to_string(file).map_err(file_error(file))?;
         let count = {
             let mut inner = self.inner();
-            let actions = session_text::import(&text, &inner.doc.state()).map_err(|error| SessionError::Text {
-                path: shown(file),
-                error,
-            })?;
+            let actions =
+                session_text::import(&text, &inner.doc.state()).map_err(|error| SessionError::Text { path: shown(file), error })?;
             if !actions.is_empty() {
-                inner.doc.execute_all(&actions).map_err(|why| SessionError::Refused { path: shown(file), why })?;
+                inner
+                    .doc
+                    .execute_all(&actions)
+                    .map_err(|why| SessionError::Refused { path: shown(file), why })?;
             }
             let Inner { doc, folder, .. } = &mut *inner;
             if let Some(folder) = folder {
@@ -689,7 +715,12 @@ impl sync::SharedDocument for SessionHistory {
         let taken = {
             let mut inner = self.inner();
             let taken = {
-                let _span = tracing::info_span!("history.import", changes = changes.len(), bytes = changes.iter().map(Vec::len).sum::<usize>()).entered();
+                let _span = tracing::info_span!(
+                    "history.import",
+                    changes = changes.len(),
+                    bytes = changes.iter().map(Vec::len).sum::<usize>()
+                )
+                .entered();
                 inner.doc.receive(&changes)
             };
             let _span = tracing::info_span!("history.keep").entered();

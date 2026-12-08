@@ -78,10 +78,7 @@ impl Drafts {
 
     /// The value to render for this track's `what`, if the UI is holding one.
     pub fn get(&self, guid: &str, what: Held) -> Option<f64> {
-        self.held
-            .read()
-            .get(&(guid.to_string(), what))
-            .map(|d| d.value)
+        self.held.read().get(&(guid.to_string(), what)).map(|d| d.value)
     }
 
     /// Is this value being held — and so should an inbound event for it be

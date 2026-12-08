@@ -23,13 +23,12 @@ use crate::ui::widget::CustomWidgetAttr;
 use dioxus::prelude::*;
 
 use super::eq_graph_interaction::{
-    CreateMode, DotAction, DragMode, GraphMapper, Mods, WheelTarget, bands_in_rect, create_mode,
-    dot_action, drag_gain_for_shape, drag_mode, dyn_range_step, filter_type_for_position,
-    fine_scale, gain_step, nearest_band, wheel_band, wheel_target,
+    CreateMode, DotAction, DragMode, GraphMapper, Mods, WheelTarget, bands_in_rect, create_mode, dot_action, drag_gain_for_shape,
+    drag_mode, dyn_range_step, filter_type_for_position, fine_scale, gain_step, nearest_band, wheel_band, wheel_target,
 };
 pub use super::eq_graph_model::{
-    BAND_COLORS, EqBand, EqBandShape, EqGraphRenderState, GraphConfig, InteractionState, MAX_BANDS,
-    StereoMode, get_band_color, get_band_fill_color, slope_db,
+    BAND_COLORS, EqBand, EqBandShape, EqGraphRenderState, GraphConfig, InteractionState, MAX_BANDS, StereoMode, get_band_color,
+    get_band_fill_color, slope_db,
 };
 use super::eq_graph_painter::EqGraphWidget;
 use super::eq_graph_popup::{BandContextMenu, BandPopup, BandReadoutChip, EmptyGraphContextMenu};
@@ -474,8 +473,7 @@ pub fn EqGraph(
     let mut overlay_sel: Signal<OverlayChoice> = overlay_sel.unwrap_or(overlay_sel_internal);
     // Track-name source. Optional: standalone/plugin inject it via context; if
     // absent, `Auto` simply resolves to off.
-    let track_provider =
-        use_hook(try_consume_context::<Arc<dyn crate::ui::cheatsheet::TrackInfoProvider>>);
+    let track_provider = use_hook(try_consume_context::<Arc<dyn crate::ui::cheatsheet::TrackInfoProvider>>);
 
     // Empirically-discovered wrapper bounds. The canvas's content_box
     // (cfg.rect_w/rect_h) and the wrapper's element_coordinate space
@@ -502,12 +500,10 @@ pub fn EqGraph(
         let state = render_state.clone();
         let fresh = graph_fresh.clone();
         use_memo(move || {
-            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(
-                fts_audio_ui::widget::Freshened::new(
-                    EqGraphWidget::new(state.clone()),
-                    fresh.clone(),
-                ),
-            ))
+            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(fts_audio_ui::widget::Freshened::new(
+                EqGraphWidget::new(state.clone()),
+                fresh.clone(),
+            )))
         })
     };
     // Each render may have moved the graph (bands, curve, spectrum), and
@@ -617,14 +613,11 @@ pub fn EqGraph(
     // Resolve the cheat-sheet overlay each render: `Auto` reads the track name
     // fresh from the provider (so host renames update live), `Pick` forces a
     // profile, `Off` hides it. Reused below for the painter sync + DOM labels.
-    let active_overlay: Option<&'static crate::ui::cheatsheet::InstrumentProfile> =
-        match *overlay_sel.read() {
-            OverlayChoice::Off => None,
-            OverlayChoice::Pick(p) => Some(p),
-            OverlayChoice::Auto => track_provider
-                .as_ref()
-                .and_then(|p| crate::ui::cheatsheet::overlay_for(p.as_ref())),
-        };
+    let active_overlay: Option<&'static crate::ui::cheatsheet::InstrumentProfile> = match *overlay_sel.read() {
+        OverlayChoice::Off => None,
+        OverlayChoice::Pick(p) => Some(p),
+        OverlayChoice::Auto => track_provider.as_ref().and_then(|p| crate::ui::cheatsheet::overlay_for(p.as_ref())),
+    };
 
     // Sync component state → painter each render. Note: we deliberately
     // do NOT touch `rect_w/rect_h/scale` here — those are owned by the
@@ -693,14 +686,7 @@ pub fn EqGraph(
     }
 
     // Coordinate conversions (CSS pixels, matching the vello painter).
-    let mapper = GraphMapper::new(
-        min_freq,
-        max_freq,
-        db_range,
-        graph_width,
-        graph_height,
-        padding,
-    );
+    let mapper = GraphMapper::new(min_freq, max_freq, db_range, graph_width, graph_height, padding);
 
     // `evt.element_coordinates()` is already wrapper-local (0,0 at the
     // top-left of the listener element), so no further translation is

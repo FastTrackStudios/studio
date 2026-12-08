@@ -89,10 +89,7 @@ impl SignalChain {
     #[must_use]
     pub fn serial(blocks: Vec<ModuleBlock>) -> Self {
         Self {
-            nodes: blocks
-                .into_iter()
-                .map(|b| SignalNode::Block(Box::new(b)))
-                .collect(),
+            nodes: blocks.into_iter().map(|b| SignalNode::Block(Box::new(b))).collect(),
         }
     }
 
@@ -240,10 +237,7 @@ mod tests {
                         SignalNode::Split {
                             lanes: vec![
                                 SignalChain::serial(vec![test_block("chorus", BlockType::Chorus)]),
-                                SignalChain::serial(vec![test_block(
-                                    "flanger",
-                                    BlockType::Flanger,
-                                )]),
+                                SignalChain::serial(vec![test_block("flanger", BlockType::Flanger)]),
                             ],
                         },
                     ]),
@@ -280,10 +274,7 @@ mod tests {
         assert!(block_node.as_split().is_none());
 
         let split_node = SignalNode::Split {
-            lanes: vec![SignalChain::serial(vec![test_block(
-                "delay",
-                BlockType::Delay,
-            )])],
+            lanes: vec![SignalChain::serial(vec![test_block("delay", BlockType::Delay)])],
         };
         assert!(split_node.as_block().is_none());
         assert!(split_node.as_split().is_some());
@@ -295,10 +286,7 @@ mod tests {
         let mut chain = SignalChain::new(vec![
             SignalNode::Block(Box::new(test_block("drive", BlockType::Drive))),
             SignalNode::Split {
-                lanes: vec![SignalChain::serial(vec![test_block(
-                    "delay",
-                    BlockType::Delay,
-                )])],
+                lanes: vec![SignalChain::serial(vec![test_block("delay", BlockType::Delay)])],
             },
         ]);
 
@@ -308,10 +296,7 @@ mod tests {
 
     #[test]
     fn serde_round_trip_serial() {
-        let chain = SignalChain::serial(vec![
-            test_block("drive", BlockType::Drive),
-            test_block("amp", BlockType::Amp),
-        ]);
+        let chain = SignalChain::serial(vec![test_block("drive", BlockType::Drive), test_block("amp", BlockType::Amp)]);
 
         let json = serde_json::to_string(&chain).unwrap();
         let deserialized: SignalChain = serde_json::from_str(&json).unwrap();

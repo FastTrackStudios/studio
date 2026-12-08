@@ -82,18 +82,10 @@ impl Default for HazeLook {
     fn default() -> Self {
         Self {
             uneven: env_flag("IGNITION_HAZE_ANIMATE").is_none_or(|on| on),
-            unevenness: env_num::<f32>("IGNITION_HAZE_SWING")
-                .unwrap_or(SWING)
-                .clamp(0.0, 1.0),
-            banks: env_num::<i32>("IGNITION_HAZE_BANKS")
-                .unwrap_or(BASE_PERIOD)
-                .clamp(1, 32),
-            drift: env_num::<f32>("IGNITION_HAZE_DRIFT")
-                .unwrap_or(1.0)
-                .max(0.0),
-            dilution: env_num::<f32>("IGNITION_HAZE_DILUTION")
-                .unwrap_or(2.0)
-                .clamp(0.0, 2.0),
+            unevenness: env_num::<f32>("IGNITION_HAZE_SWING").unwrap_or(SWING).clamp(0.0, 1.0),
+            banks: env_num::<i32>("IGNITION_HAZE_BANKS").unwrap_or(BASE_PERIOD).clamp(1, 32),
+            drift: env_num::<f32>("IGNITION_HAZE_DRIFT").unwrap_or(1.0).max(0.0),
+            dilution: env_num::<f32>("IGNITION_HAZE_DILUTION").unwrap_or(2.0).clamp(0.0, 2.0),
         }
     }
 }
@@ -127,8 +119,7 @@ pub struct HazeTexturePlugin;
 
 impl Plugin for HazeTexturePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<HazeLook>()
-            .add_systems(Update, (follow_look, drift).chain());
+        app.init_resource::<HazeLook>().add_systems(Update, (follow_look, drift).chain());
     }
 }
 
@@ -175,8 +166,7 @@ const fn f16_bits(value: f32) -> u16 {
     reason = "masked to 0..=16_777_215, exactly representable in f32; see the doc comment"
 )]
 fn hash(x: i32, y: i32, z: i32) -> f32 {
-    let n =
-        x.wrapping_mul(374_761_393) ^ y.wrapping_mul(668_265_263) ^ z.wrapping_mul(1_274_126_177);
+    let n = x.wrapping_mul(374_761_393) ^ y.wrapping_mul(668_265_263) ^ z.wrapping_mul(1_274_126_177);
     let n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
     ((n ^ (n >> 16)) & 0x00ff_ffff) as f32 / 16_777_215.0
 }
@@ -212,11 +202,7 @@ fn value_noise(p: Vec3, period: i32) -> f32 {
     for dz in 0..2 {
         for dy in 0..2 {
             for dx in 0..2 {
-                let corner = hash(
-                    wrap(i.x + dx as f32),
-                    wrap(i.y + dy as f32),
-                    wrap(i.z + dz as f32),
-                );
+                let corner = hash(wrap(i.x + dx as f32), wrap(i.y + dy as f32), wrap(i.z + dz as f32));
                 let weight = (if dx == 1 { w.x } else { 1.0 - w.x })
                     * (if dy == 1 { w.y } else { 1.0 - w.y })
                     * (if dz == 1 { w.z } else { 1.0 - w.z });

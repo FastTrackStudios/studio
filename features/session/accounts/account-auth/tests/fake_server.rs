@@ -84,7 +84,9 @@ fn signing_in_keeps_the_session_and_lists_my_organisations() {
 #[test]
 fn starting_with_a_kept_session_asks_no_network() {
     let store = Arc::new(MemoryTokenStore::new());
-    store.save(&StoredSession::new("token-1").with_user_id("u-1").with_email("c@example.org")).unwrap();
+    store
+        .save(&StoredSession::new("token-1").with_user_id("u-1").with_email("c@example.org"))
+        .unwrap();
     let server = Arc::new(FakeServer::default());
     let accounts = accounts(store, server.clone(), true);
     let state = accounts.state();
@@ -107,7 +109,13 @@ fn signing_out_forgets_the_session_even_when_the_server_cant_be_reached() {
     assert!(store.load().unwrap().is_none());
     assert_eq!(accounts.state().me, Me::local(Some("Cody")));
     let asked = server.asked.lock().unwrap();
-    assert!(asked.last().unwrap().starts_with("POST /oauth2/revoke token=refresh-1&client_id=studio"), "{asked:?}");
+    assert!(
+        asked
+            .last()
+            .unwrap()
+            .starts_with("POST /oauth2/revoke token=refresh-1&client_id=studio"),
+        "{asked:?}"
+    );
 }
 
 #[test]
@@ -116,7 +124,9 @@ fn a_sign_in_that_doesnt_finish_changes_nothing() {
     let accounts = accounts(store.clone(), Arc::new(FakeServer::default()), false);
     assert_eq!(
         accounts.execute(AccountAction::SignIn),
-        Err(AccountError::SignInStopped { why: "the browser was closed".into() })
+        Err(AccountError::SignInStopped {
+            why: "the browser was closed".into()
+        })
     );
     assert!(!accounts.state().signed_in);
     assert!(store.load().unwrap().is_none());
@@ -126,10 +136,16 @@ fn a_sign_in_that_doesnt_finish_changes_nothing() {
 fn a_session_ended_at_the_server_is_said_so() {
     let store = Arc::new(MemoryTokenStore::new());
     store.save(&StoredSession::new("token-1").with_user_id("u-1")).unwrap();
-    let server = Arc::new(FakeServer { ended: true, ..FakeServer::default() });
+    let server = Arc::new(FakeServer {
+        ended: true,
+        ..FakeServer::default()
+    });
     let accounts = accounts(store, server, true);
     let refused = accounts.execute(AccountAction::Refresh).unwrap_err();
-    assert!(matches!(&refused, AccountError::Server { why } if why.contains("sign in again")), "{refused:?}");
+    assert!(
+        matches!(&refused, AccountError::Server { why } if why.contains("sign in again")),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -138,6 +154,11 @@ fn the_organisation_list_is_read_or_refused() {
     assert_eq!(organisations_from(200, "[]").unwrap(), vec![]);
     assert!(organisations_from(200, "{}").is_err());
     assert!(organisations_from(200, r#"[{"organization": {"name": "x"}}]"#).is_err());
-    assert!(organisations_from(500, r#"{"message": "down"}"#).unwrap_err().to_string().contains("500: down"));
+    assert!(
+        organisations_from(500, r#"{"message": "down"}"#)
+            .unwrap_err()
+            .to_string()
+            .contains("500: down")
+    );
     assert!(organisations_from(401, "").is_err());
 }

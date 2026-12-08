@@ -9,11 +9,7 @@
 //! tempo-map hits song.json
 //! tempo-map bench <songs folder> [--alt <folder>] [--scripts <folder>]
 //! ```
-#![allow(
-    clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "a command line prints"
-)]
+#![allow(clippy::print_stdout, clippy::print_stderr, reason = "a command line prints")]
 #![allow(
     clippy::too_many_lines,
     clippy::or_fun_call,
@@ -119,10 +115,7 @@ fn load_analysis(path: &Path) -> Result<Analysis, String> {
 
 /// A map from a REAPER project, a saved analysis or a saved map.
 fn load_map(path: &Path) -> Result<TempoMap, String> {
-    if path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("rpp"))
-    {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpp")) {
         return rpp::reference(path);
     }
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -133,10 +126,7 @@ fn load_map(path: &Path) -> Result<TempoMap, String> {
 }
 
 fn json<T: serde::Serialize>(value: &T) -> Result<(), String> {
-    println!(
-        "{}",
-        serde_json::to_string_pretty(value).map_err(|e| e.to_string())?
-    );
+    println!("{}", serde_json::to_string_pretty(value).map_err(|e| e.to_string())?);
     Ok(())
 }
 
@@ -152,9 +142,7 @@ fn run(cli: Cli) -> Result<(), String> {
             no_repair,
             out,
         } => {
-            let meter = meter
-                .map(|m| Meter::parse(&m).ok_or(format!("{m} is not a meter")))
-                .transpose()?;
+            let meter = meter.map(|m| Meter::parse(&m).ok_or(format!("{m} is not a meter"))).transpose()?;
             let changes = changes
                 .iter()
                 .map(|c| {
@@ -223,12 +211,7 @@ fn run(cli: Cli) -> Result<(), String> {
             }
             json(&result)
         }
-        Command::Compare {
-            a,
-            b,
-            tolerance_ms,
-            bars,
-        } => {
+        Command::Compare { a, b, tolerance_ms, bars } => {
             let mut diff = eval::compare(&load_map(&a)?, &load_map(&b)?, tolerance_ms);
             if !bars {
                 diff.per_bar.retain(|d| d.ms.abs() > tolerance_ms);
@@ -246,10 +229,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 eprintln!("{song}");
             });
             if report.rows.is_empty() {
-                return Err(format!(
-                    "{}: no song with stems and a `*Tempo Mapped*.RPP`",
-                    songs.display()
-                ));
+                return Err(format!("{}: no song with stems and a `*Tempo Mapped*.RPP`", songs.display()));
             }
             if let Some(out) = out {
                 let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;

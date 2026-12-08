@@ -107,10 +107,15 @@ pub fn window_camera_input(
     if scroll.delta != Vec2::ZERO {
         match scroll.unit {
             // A mouse wheel's notches dolly.
-            MouseScrollUnit::Line => inputs.0.push(CameraInput::Dolly { dy: -scroll.delta.y * LINE }),
+            MouseScrollUnit::Line => inputs.0.push(CameraInput::Dolly {
+                dy: -scroll.delta.y * LINE,
+            }),
             // A trackpad's two fingers pan; with Ctrl they dolly.
             MouseScrollUnit::Pixel if ctrl => inputs.0.push(CameraInput::Dolly { dy: -scroll.delta.y }),
-            MouseScrollUnit::Pixel => inputs.0.push(CameraInput::Pan { dx: -scroll.delta.x, dy: -scroll.delta.y }),
+            MouseScrollUnit::Pixel => inputs.0.push(CameraInput::Pan {
+                dx: -scroll.delta.x,
+                dy: -scroll.delta.y,
+            }),
         }
     }
     for pinch in pinches.read() {
@@ -220,7 +225,11 @@ fn save_view(active: &mut ActiveCamera, now: f32, separate: bool, slot: Option<u
     let mut preset = CameraPreset::new(&name, state.eye.to_array(), state.look.to_array(), state.fov_deg);
     "saved from the viewer".clone_into(&mut preset.about);
     active.cameras.store(preset);
-    let free = slot.or_else(|| (0..10).filter_map(crate::camera::slot_key).find(|key| active.cameras.slot(*key, None).is_none_or(str::is_empty)));
+    let free = slot.or_else(|| {
+        (0..10)
+            .filter_map(crate::camera::slot_key)
+            .find(|key| active.cameras.slot(*key, None).is_none_or(str::is_empty))
+    });
     if let Some(key) = free {
         active.cameras.set_slot(key, &name);
     }

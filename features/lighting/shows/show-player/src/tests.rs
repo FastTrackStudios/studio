@@ -2,7 +2,6 @@ extern crate std;
 
 use alloc::vec::Vec;
 
-
 use time::{Block, SampleRate};
 
 use super::*;
@@ -32,7 +31,10 @@ fn every_dmx_frame_is_made_once_and_one_holds_the_downbeat() {
                 frames.extend(frames_in(&block(start, size), hz));
                 start += u64::from(size);
             }
-            assert!(frames.windows(2).all(|w| w[1].index == w[0].index + 1), "{hz} Hz, {size}: no frame skipped or repeated");
+            assert!(
+                frames.windows(2).all(|w| w[1].index == w[0].index + 1),
+                "{hz} Hz, {size}: no frame skipped or repeated"
+            );
             let holding: Vec<&DmxFrame> = frames
                 .iter()
                 .filter(|f| frame_start(f.index, 48_000, hz) <= downbeat && downbeat <= f.shows)
@@ -85,7 +87,10 @@ fn player_commands_are_checked() {
 fn frames_on_the_timeline_start_where_the_timeline_says() {
     // A run from timeline sample 1,000 holds the frames starting at 1,200 and 2,400.
     let frames: Vec<DmxFrame> = frames_in_run(1_000, 1_500, 48_000, 40).collect();
-    assert_eq!(frames.iter().map(|f| (f.index, f.offset)).collect::<Vec<_>>(), [(1, 200), (2, 1_400)]);
+    assert_eq!(
+        frames.iter().map(|f| (f.index, f.offset)).collect::<Vec<_>>(),
+        [(1, 200), (2, 1_400)]
+    );
     // Before the start (pre-roll), frame 0 starts where the timeline reaches 0.
     let frames: Vec<DmxFrame> = frames_in_run(-100, 200, 48_000, 40).collect();
     assert_eq!(frames.iter().map(|f| (f.index, f.offset)).collect::<Vec<_>>(), [(0, 100)]);

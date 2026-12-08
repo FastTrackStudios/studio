@@ -146,21 +146,13 @@ impl Words {
     /// `lyrics` against the song's sections (`regions`, in any order),
     /// for the song called `title` (by `artist`).
     #[must_use]
-    pub fn new(
-        lyrics: Lyrics,
-        regions: Vec<ColoredSpan>,
-        title: String,
-        artist: Option<String>,
-    ) -> Self {
+    pub fn new(lyrics: Lyrics, regions: Vec<ColoredSpan>, title: String, artist: Option<String>) -> Self {
         let mut regions = regions;
         regions.sort_by(|a, b| a.span.start.total_cmp(&b.span.start));
         let spans: Vec<SectionSpan> = regions.iter().map(|r| r.span.clone()).collect();
         let sections = lyrics.sections(&spans);
         let slides = lyrics.slides(&sections, SLIDE_LINES);
-        let song = (
-            spans.first().map_or(0.0, |s| s.start),
-            spans.last().map_or(0.0, |s| s.end),
-        );
+        let song = (spans.first().map_or(0.0, |s| s.start), spans.last().map_or(0.0, |s| s.end));
         Self {
             lyrics,
             sections,
@@ -199,15 +191,8 @@ impl Words {
             .collect();
         let last_section = sections.iter().map(|s| s.span.end).fold(f64::NAN, f64::max);
         let mut lyrics = Lyrics::from_stamps(stamps, f64::NAN);
-        let hold = lyrics
-            .lines
-            .last()
-            .map_or(0.0, |l| l.start + LAST_LINE_HOLD);
-        let end = if last_section.is_finite() {
-            last_section
-        } else {
-            hold
-        };
+        let hold = lyrics.lines.last().map_or(0.0, |l| l.start + LAST_LINE_HOLD);
+        let end = if last_section.is_finite() { last_section } else { hold };
         // Held only when nothing ended it (a timed gap after it does).
         if let Some(last) = lyrics.lines.last_mut().filter(|l| l.end <= l.start) {
             last.end = end.max(last.start);
@@ -256,9 +241,7 @@ impl Words {
     /// The slide showing at `at`: up [`SWITCH_EARLY`] before it is sung,
     /// and held through a gap after it until the section changes.
     fn slide_at(&self, at: f64) -> Option<usize> {
-        self.slides
-            .iter()
-            .rposition(|s| s.start <= at + SWITCH_EARLY)
+        self.slides.iter().rposition(|s| s.start <= at + SWITCH_EARLY)
     }
 
     /// The line lit at `at`, [`LINE_EARLY`] ahead of the singer.
@@ -268,10 +251,7 @@ impl Words {
     }
 
     fn color(&self, section: usize) -> String {
-        self.colors
-            .get(section)
-            .cloned()
-            .unwrap_or_else(|| ACCENT.to_owned())
+        self.colors.get(section).cloned().unwrap_or_else(|| ACCENT.to_owned())
     }
 }
 
@@ -280,8 +260,7 @@ impl Words {
     /// through a breath, gone in an instrumental; `None` before the words.
     fn slide_on_screen(&self, at: f64) -> Option<usize> {
         let section = self.section_at(at);
-        self.slide_at(at)
-            .filter(|&i| Some(self.slides[i].section) == section)
+        self.slide_at(at).filter(|&i| Some(self.slides[i].section) == section)
     }
 
     /// The slide after `at`'s: the next to go up.
@@ -293,11 +272,7 @@ impl Words {
     /// A slide's lines' texts.
     fn texts(&self, slide: Option<usize>) -> Vec<String> {
         slide.map_or_else(Vec::new, |i| {
-            self.slides[i]
-                .lines
-                .clone()
-                .map(|k| self.lyrics.lines[k].text.clone())
-                .collect()
+            self.slides[i].lines.clone().map(|k| self.lyrics.lines[k].text.clone()).collect()
         })
     }
 }
@@ -306,16 +281,9 @@ impl Words {
 /// shared by the lines, the width by the longest of them (a character is
 /// about half an em of this face).
 fn fit(lines: &[String], w: f64, h: f64, max: f64) -> f64 {
-    let longest = lines
-        .iter()
-        .map(|l| l.chars().count())
-        .max()
-        .unwrap_or(1)
-        .max(8) as f64;
+    let longest = lines.iter().map(|l| l.chars().count()).max().unwrap_or(1).max(8) as f64;
     let count = lines.len().max(1) as f64;
-    ((h * 0.82) / (count * 1.18))
-        .min((w * 0.9) / (longest * 0.52))
-        .clamp(14.0, max)
+    ((h * 0.82) / (count * 1.18)).min((w * 0.9) / (longest * 0.52)).clamp(14.0, max)
 }
 
 /// The Confidence Monitor's yellow: ProPresenter's for the next slide,
@@ -401,22 +369,14 @@ fn SectionRail(color: String, name: String) -> Element {
 /// A section's colour as the next slide's text: itself, unless it is
 /// whitish (bright and barely tinted) or not a `#rrggbb` — then yellow.
 fn next_color(color: &str) -> String {
-    let channel = |at: usize| {
-        color
-            .get(at..at + 2)
-            .and_then(|h| u8::from_str_radix(h, 16).ok())
-    };
+    let channel = |at: usize| color.get(at..at + 2).and_then(|h| u8::from_str_radix(h, 16).ok());
     let rgb = (color.len() == 7 && color.starts_with('#'))
         .then(|| Some((channel(1)?, channel(3)?, channel(5)?)))
         .flatten();
     let Some((r, g, b)) = rgb else {
         return NEXT_YELLOW.to_owned();
     };
-    let (r, g, b) = (
-        f64::from(r) / 255.0,
-        f64::from(g) / 255.0,
-        f64::from(b) / 255.0,
-    );
+    let (r, g, b) = (f64::from(r) / 255.0, f64::from(g) / 255.0, f64::from(b) / 255.0);
     let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
     let saturation = if hi > 0.0 { (hi - lo) / hi } else { 0.0 };
@@ -538,10 +498,7 @@ pub fn LyricsView(
     #[props(default)] only: Option<View>,
 ) -> Element {
     let own = use_hook(move || only.map_or_else(LyricsChoice::new, LyricsChoice::of));
-    let LyricsChoice {
-        mut view,
-        mut layer,
-    } = try_use_context::<LyricsChoice>().unwrap_or(own);
+    let LyricsChoice { mut view, mut layer } = try_use_context::<LyricsChoice>().unwrap_or(own);
     let (size, mut node) = use_size(start_size.unwrap_or_default());
     let mut open = use_signal(|| false);
     let (mut awake, mut moved) = use_controls(open);
@@ -683,21 +640,13 @@ fn Audience(words: Words, layer: Layer, at: f64, size: (f64, f64)) -> Element {
     let lines = &words.lyrics.lines;
     let section = words.section_at(at);
     let color = section.map_or_else(|| ACCENT.to_owned(), |i| words.color(i));
-    let before_words = lines
-        .first()
-        .is_some_and(|first| at + SWITCH_EARLY < first.start);
+    let before_words = lines.first().is_some_and(|first| at + SWITCH_EARLY < first.start);
     let shown: Vec<usize> = if before_words {
         Vec::new()
     } else {
         match layer {
-            Layer::Section => section
-                .map(|i| words.sections[i].lines.clone().collect())
-                .unwrap_or_default(),
-            Layer::Line => words
-                .lyrics
-                .line_at(at + SWITCH_EARLY)
-                .into_iter()
-                .collect(),
+            Layer::Section => section.map(|i| words.sections[i].lines.clone().collect()).unwrap_or_default(),
+            Layer::Line => words.lyrics.line_at(at + SWITCH_EARLY).into_iter().collect(),
             // A slide holds through a breath, but not into the next
             // section's instrumental: then the screen goes dark.
             _ => words
@@ -710,16 +659,9 @@ fn Audience(words: Words, layer: Layer, at: f64, size: (f64, f64)) -> Element {
     let (w, h) = (size.0.max(1.0), size.1.max(1.0));
     // As large as fits: the height shared by the lines, the width by the
     // longest of them (a character is about half an em of this face).
-    let longest = shown
-        .iter()
-        .map(|&k| lines[k].text.chars().count())
-        .max()
-        .unwrap_or(1)
-        .max(8) as f64;
+    let longest = shown.iter().map(|&k| lines[k].text.chars().count()).max().unwrap_or(1).max(8) as f64;
     let count = shown.len().max(1) as f64;
-    let font = ((h * 0.78) / (count * 1.2))
-        .min((w * 0.86) / (longest * 0.52))
-        .clamp(18.0, 140.0);
+    let font = ((h * 0.78) / (count * 1.2)).min((w * 0.86) / (longest * 0.52)).clamp(18.0, 140.0);
     let glow = tint(&color, 0x38);
     let title_size = (font * 0.9).min(72.0);
     let artist_gap = (font * 0.25).min(18.0);
@@ -770,20 +712,14 @@ enum Row {
 /// The band's view: where the song is, over the lyrics as a teleprompter
 /// that runs itself.
 #[component]
-fn Performer(
-    words: Words,
-    at: f64,
-    size: (f64, f64),
-    on_seek: Option<EventHandler<f64>>,
-) -> Element {
+fn Performer(words: Words, at: f64, size: (f64, f64), on_seek: Option<EventHandler<f64>>) -> Element {
     let lines = &words.lyrics.lines;
     let Some(i) = words.section_at(at) else {
         return rsx! {};
     };
     let section = &words.sections[i];
     let color = words.color(i);
-    let through =
-        ((at - section.start) / (section.end - section.start).max(1e-6)).clamp(0.0, 1.0) * 100.0;
+    let through = ((at - section.start) / (section.end - section.start).max(1e-6)).clamp(0.0, 1.0) * 100.0;
     let lit = words.line_lit(at);
     // The line the prompter is on: the one lit, or else the next to come.
     let focus = lit.or_else(|| lines.iter().position(|l| l.start > at + LINE_EARLY));
@@ -807,24 +743,19 @@ fn Performer(
         .and_then(|f| rows.iter().position(|r| *r == Row::Line(f)))
         .or_else(|| rows.iter().position(|r| *r == Row::Heading(i)))
         .unwrap_or(0);
-    let from = at_row.saturating_sub(
-        if matches!(rows.get(at_row.wrapping_sub(1)), Some(Row::Heading(_))) {
-            2
-        } else {
-            1
-        },
-    );
+    let from = at_row.saturating_sub(if matches!(rows.get(at_row.wrapping_sub(1)), Some(Row::Heading(_))) {
+        2
+    } else {
+        1
+    });
     let w = size.0.max(1.0);
     let big = (w / 19.0).clamp(20.0, 40.0);
     let mid = (big * 0.66).max(15.0);
     let small = (big * 0.52).max(13.0);
-    let next = words.sections.get(i + 1).map(|s| {
-        (
-            s.name.clone(),
-            (words.shows_from(s) - at).max(0.0),
-            words.color(i + 1),
-        )
-    });
+    let next = words
+        .sections
+        .get(i + 1)
+        .map(|s| (s.name.clone(), (words.shows_from(s) - at).max(0.0), words.color(i + 1)));
     let strip_words = words.clone();
     let row = |r: Row, n: usize| -> Element {
         match r {
@@ -851,17 +782,11 @@ fn Performer(
                         "font-size:{big}px; line-height:1.16; font-weight:800; color:{}; margin:2px 0 8px 0; \
                          padding-left:8px; border-left:3px solid {};",
                         if lit == Some(k) { "#ffffff" } else { "#cfd3da" },
-                        words.color(
-                            words
-                                .sections
-                                .iter()
-                                .position(|s| s.lines.contains(&k))
-                                .unwrap_or(i)
-                        ),
+                        words.color(words.sections.iter().position(|s| s.lines.contains(&k)).unwrap_or(i)),
                     ),
-                    Some(f) if k == f + 1 => format!(
-                        "font-size:{mid}px; line-height:1.22; font-weight:700; color:#a9afba; margin:0 0 7px 0; padding-left:11px;"
-                    ),
+                    Some(f) if k == f + 1 => {
+                        format!("font-size:{mid}px; line-height:1.22; font-weight:700; color:#a9afba; margin:0 0 7px 0; padding-left:11px;")
+                    }
                     Some(f) if k < f => format!(
                         "font-size:{small}px; line-height:1.28; font-weight:500; color:#474c55; margin:0 0 6px 0; padding-left:11px;"
                     ),
@@ -953,10 +878,7 @@ fn Confidence(words: Words, at: f64, size: (f64, f64)) -> Element {
         let s = words.slides[n].section;
         (words.color(s), spelled(&words.sections[s].name))
     });
-    let next_color = next_slide.map_or_else(
-        || NEXT_YELLOW.to_owned(),
-        |n| next_color(&words.color(words.slides[n].section)),
-    );
+    let next_color = next_slide.map_or_else(|| NEXT_YELLOW.to_owned(), |n| next_color(&words.color(words.slides[n].section)));
     // The next slide's section, when it is a new one: said on the rule.
     let next_section = next_slide
         .map(|n| words.slides[n].section)
@@ -1067,26 +989,12 @@ mod tests {
         // Each line until the next; the gap ends the fourth; the last held
         // to the end of the last section.
         let spans: Vec<(f64, f64)> = w.lyrics.lines.iter().map(|l| (l.start, l.end)).collect();
-        assert_eq!(
-            spans,
-            [
-                (5.0, 7.0),
-                (7.0, 9.0),
-                (9.0, 11.0),
-                (11.0, 13.0),
-                (24.0, 30.0)
-            ]
-        );
+        assert_eq!(spans, [(5.0, 7.0), (7.0, 9.0), (9.0, 11.0), (11.0, 13.0), (24.0, 30.0)]);
         // The lines in their sections; the instrumental has none.
-        let lines: Vec<std::ops::Range<usize>> =
-            w.sections.iter().map(|s| s.lines.clone()).collect();
+        let lines: Vec<std::ops::Range<usize>> = w.sections.iter().map(|s| s.lines.clone()).collect();
         assert_eq!(lines, [0..4, 0..0, 4..5]);
         // Slides two lines at a time, never across a section.
-        let slides: Vec<(usize, std::ops::Range<usize>)> = w
-            .slides
-            .iter()
-            .map(|s| (s.section, s.lines.clone()))
-            .collect();
+        let slides: Vec<(usize, std::ops::Range<usize>)> = w.slides.iter().map(|s| (s.section, s.lines.clone())).collect();
         assert_eq!(slides, [(0, 0..2), (0, 2..4), (2, 4..5)]);
         // Its colours: as given, a colour that is no `#…` the panel's own.
         assert_eq!(w.colors, ["#3b82f6", "#f5f5f5", ACCENT]);
@@ -1141,10 +1049,7 @@ mod tests {
         // A section that is no span is dropped.
         let w = Words::from_page(
             vec![(1.0, "A".to_owned())],
-            vec![
-                ("Bad".to_owned(), 5.0, 5.0, None),
-                ("VS".to_owned(), 0.0, f64::INFINITY, None),
-            ],
+            vec![("Bad".to_owned(), 5.0, 5.0, None), ("VS".to_owned(), 0.0, f64::INFINITY, None)],
             "Song".to_owned(),
             None,
         );

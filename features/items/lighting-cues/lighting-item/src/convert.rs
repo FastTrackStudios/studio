@@ -23,7 +23,12 @@ use time::{Beats, Seconds};
 use crate::{Clip, ClipContent, ClipId, Lane, LaneId, LightingItem};
 
 /// The largest whole number not above a non-negative `x`.
-#[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a bar's beat, small and non-negative")]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a bar's beat, small and non-negative"
+)]
 fn floor(x: f64) -> f64 {
     (x.max(0.0) as u64) as f64
 }
@@ -45,7 +50,10 @@ pub fn beats_of(bars: Bars, tempo: &TempoMap) -> f64 {
 #[must_use]
 pub fn bars_of(beats: f64, tempo: &TempoMap) -> Bars {
     let position = tempo.bar_at_beats(Beats(beats));
-    Bars::new(u32::try_from(position.bar.max(1)).unwrap_or(1), f64::from(position.beat.max(1)) + position.fraction)
+    Bars::new(
+        u32::try_from(position.bar.max(1)).unwrap_or(1),
+        f64::from(position.beat.max(1)) + position.fraction,
+    )
 }
 
 /// A span of seconds starting at `beat`, in beats at the tempo there.
@@ -91,7 +99,16 @@ pub fn from_cue_list(list: &CueList, tempo: &TempoMap, lane: LaneId, name: &str,
         let id = ClipId(u32::try_from(i + 1).unwrap_or(u32::MAX));
         let clip = Clip {
             fade_in: beats_for(f64::from(cue.fade_secs), *start, tempo).clamp(0.0, length),
-            ..Clip::new(id, lane, *start, length, ClipContent::Cue { list: list.id, cue: cue.id })
+            ..Clip::new(
+                id,
+                lane,
+                *start,
+                length,
+                ClipContent::Cue {
+                    list: list.id,
+                    cue: cue.id,
+                },
+            )
         };
         item.clips.insert(id, clip);
     }
@@ -152,7 +169,11 @@ pub fn to_cue_list(item: &LightingItem, lane: LaneId, list: CueListId, tempo: &T
                 };
                 (effect.clone(), Part::Effect(part))
             }
-            ClipContent::Cue { .. } | ClipContent::Effect { .. } | ClipContent::Preset { .. } | ClipContent::Item { .. } | ClipContent::Press { .. } => {
+            ClipContent::Cue { .. }
+            | ClipContent::Effect { .. }
+            | ClipContent::Preset { .. }
+            | ClipContent::Item { .. }
+            | ClipContent::Press { .. } => {
                 skipped.push(clip.id);
                 continue;
             }
@@ -166,7 +187,11 @@ pub fn to_cue_list(item: &LightingItem, lane: LaneId, list: CueListId, tempo: &T
             ..show::Cue::new(CueId(next_id), name)
         };
         next_id += 1;
-        actions.push(ShowAction::AddCue { list, index: usize::MAX, cue });
+        actions.push(ShowAction::AddCue {
+            list,
+            index: usize::MAX,
+            cue,
+        });
     }
     (actions, NotCues { clips: skipped })
 }

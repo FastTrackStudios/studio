@@ -55,7 +55,10 @@ pub struct LightingItemPlayerProcessor {
     inline: Option<Tick<ItemLights>>,
 }
 
-const PORTS: &[Port] = &[Port::input::<Timeline>(show_player::TIMELINE), Port::output::<Dmx>(show_player::DMX)];
+const PORTS: &[Port] = &[
+    Port::input::<Timeline>(show_player::TIMELINE),
+    Port::output::<Dmx>(show_player::DMX),
+];
 
 /// The engine rate and DMX rate a player assumes until it's handed items.
 const START: (u32, u32) = (48_000, show_player::DEFAULT_RATE_HZ);
@@ -387,7 +390,9 @@ impl LightingSource {
         shared.whole |= changed;
         if let Some(track) = *own {
             let was = shared.items.get(&track);
-            changed |= was.map_or(!items.is_empty(), |was| was.len() != items.len() || was.iter().zip(items).any(|(a, b)| a != *b));
+            changed |= was.map_or(!items.is_empty(), |was| {
+                was.len() != items.len() || was.iter().zip(items).any(|(a, b)| a != *b)
+            });
             if items.is_empty() {
                 shared.items.remove(&track);
             } else if changed {
@@ -419,16 +424,53 @@ impl LightingSource {
     /// that song comes in.
     #[must_use]
     pub fn cook(&self, song: Cook<'_>, rate: SampleRate, hz: u32) -> Cooked {
-        let Cook { stage, show, timeline, tempo, safety, desk, palettes } = song;
+        let Cook {
+            stage,
+            show,
+            timeline,
+            tempo,
+            safety,
+            desk,
+            palettes,
+        } = song;
         let (hand, live) = {
             let shared = self.lock();
             (shared.hand, shared.live.clone())
         };
         let (desk, palettes) = (desk.clone(), palettes.clone());
-        let made_from = MadeFrom { timeline, tempo: tempo.clone(), hand, safety: safety.clone(), desk, palettes, live, rate, hz };
+        let made_from = MadeFrom {
+            timeline,
+            tempo: tempo.clone(),
+            hand,
+            safety: safety.clone(),
+            desk,
+            palettes,
+            live,
+            rate,
+            hz,
+        };
         let lists = lists(show);
-        let all = desk_items::played(&made_from.timeline, &made_from.desk, &made_from.live, &made_from.palettes, tempo, DESK);
-        let lights = ItemLights::rebuild(&PlayingItems { stage: Arc::new(stage), lists: &lists, items: &all, tempo, rate, hz, hand }, 0).with_safety(safety);
+        let all = desk_items::played(
+            &made_from.timeline,
+            &made_from.desk,
+            &made_from.live,
+            &made_from.palettes,
+            tempo,
+            DESK,
+        );
+        let lights = ItemLights::rebuild(
+            &PlayingItems {
+                stage: Arc::new(stage),
+                lists: &lists,
+                items: &all,
+                tempo,
+                rate,
+                hz,
+                hand,
+            },
+            0,
+        )
+        .with_safety(safety);
         let played = lights.played();
         Cooked { made_from, lights, played }
     }
@@ -493,14 +535,24 @@ impl LightingSource {
         drop(shared);
         // Made ahead from the same: taken as it is (and the desk's items,
         // which only a build needs, not worked out).
-        if offered.as_ref().is_some_and(|cooked| Some(&cooked.made_from) != leader_made_from.as_ref()) {
+        if offered
+            .as_ref()
+            .is_some_and(|cooked| Some(&cooked.made_from) != leader_made_from.as_ref())
+        {
             offered = None;
         }
-        let all = if offered.is_some() { Vec::new() } else { desk_items::played(&timeline, &desk, &live, &palettes, &tempo, DESK) };
+        let all = if offered.is_some() {
+            Vec::new()
+        } else {
+            desk_items::played(&timeline, &desk, &live, &palettes, &tempo, DESK)
+        };
         let lighting = self.get();
         for player in players {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
-            let lights = if track.is_some() && track == leader && let Some(cooked) = offered.take() {
+            let lights = if track.is_some()
+                && track == leader
+                && let Some(cooked) = offered.take()
+            {
                 let mut shared = self.lock();
                 shared.taken += 1;
                 shared.played = cooked.played;
@@ -532,10 +584,10 @@ impl LightingSource {
                 self.lock().played = played;
                 player.memory.store(built.working_memory(), std::sync::atomic::Ordering::Relaxed);
                 built
-                // The safety stage, last before the wire: the project's own
-                // rules (`set_safety`; the default until the assembly sets
-                // them), a venue's ceiling among them.
-                .with_safety(&safety)
+                    // The safety stage, last before the wire: the project's own
+                    // rules (`set_safety`; the default until the assembly sets
+                    // them), a venue's ceiling among them.
+                    .with_safety(&safety)
             } else {
                 ItemLights::silent(lighting.stage.clone(), player.rate, player.hz)
             };
@@ -588,7 +640,11 @@ impl KindPlayer for LightingItems {
     }
 
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
-        let (controller, processor) = if self.source.offline { LightingItemPlayer::offline() } else { LightingItemPlayer::new() };
+        let (controller, processor) = if self.source.offline {
+            LightingItemPlayer::offline()
+        } else {
+            LightingItemPlayer::new()
+        };
         let follower = Follower::new(controller, self.rate, self.hz, self.source.clone());
         (Box::new(processor), Box::new(follower))
     }

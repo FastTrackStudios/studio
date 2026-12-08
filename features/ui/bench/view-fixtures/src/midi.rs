@@ -30,7 +30,10 @@ const Q: i64 = midi_item::TICKS_PER_QUARTER;
 
 /// The item's content.
 pub fn content() -> MidiItem {
-    let mut content = MidiItem { length: 4 * BAR, ..MidiItem::new() };
+    let mut content = MidiItem {
+        length: 4 * BAR,
+        ..MidiItem::new()
+    };
     // E♭ (E♭3 G3 B♭3), Cm (C3 E♭3 G3), A♭ (A♭2 C3 E♭3), B♭ (B♭2 D3 F3).
     let chords: [[u8; 3]; 4] = [[51, 55, 58], [48, 51, 55], [44, 48, 51], [46, 50, 53]];
     let mut id = 1;
@@ -64,9 +67,19 @@ pub fn content() -> MidiItem {
     c_sharp.spelling = spelling::Spelling::parse("C#");
     // Bar 3's melody is longer: B♭5 held into bar 4.
     content.notes.insert(NoteId(114), Note::new(12 * Q, 2 * Q, 82, 90));
-    content.events.insert(EventId(1), Event { at: 0, body: Body::Key { sharps: -3, minor: false } });
+    content.events.insert(
+        EventId(1),
+        Event {
+            at: 0,
+            body: Body::Key { sharps: -3, minor: false },
+        },
+    );
     for (n, (at, value)) in [(0, 20u8), (BAR, 60), (2 * BAR, 100), (3 * BAR, 70)].into_iter().enumerate() {
-        let body = Body::Channel { channel: 0, message: Message::Controller { controller: 1, value }, shape: CurveShape::Square };
+        let body = Body::Channel {
+            channel: 0,
+            message: Message::Controller { controller: 1, value },
+            shape: CurveShape::Square,
+        };
         content.events.insert(EventId(10 + n as u64), Event { at, body });
     }
     content
@@ -76,11 +89,20 @@ pub fn content() -> MidiItem {
 pub fn midi() -> Fixture {
     let actions: Vec<ProjectAction> = vec![
         TempoAction::SetSongTempo { bpm: 120.0 }.into(),
-        TrackAction::AddTrack { track: Track::new(ids::TRACK, "Keys") }.into(),
-        ItemAction::AddItem { item: content().item(ids::ITEM, ids::TRACK, 0.0, 8.0) }.into(),
+        TrackAction::AddTrack {
+            track: Track::new(ids::TRACK, "Keys"),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: content().item(ids::ITEM, ids::TRACK, 0.0, 8.0),
+        }
+        .into(),
     ];
     let timeline = Timeline::default()
-        .apply(&TimelineAction::SelectItems { items: vec![ids::ITEM], how: Pick::Only })
+        .apply(&TimelineAction::SelectItems {
+            items: vec![ids::ITEM],
+            how: Pick::Only,
+        })
         .expect("selecting an item is a plain value");
     built("midi", &actions, timeline)
 }

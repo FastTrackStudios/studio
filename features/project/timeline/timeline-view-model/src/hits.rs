@@ -29,7 +29,11 @@ pub struct HitMark {
 /// away by an edit) plays nowhere and isn't shown.
 #[must_use]
 pub fn hit_marks(project: &ProjectState) -> Vec<HitMark> {
-    let song = editing::service::Song { editing: project.editing.clone(), items: project.items.clone(), ..editing::service::Song::default() };
+    let song = editing::service::Song {
+        editing: project.editing.clone(),
+        items: project.items.clone(),
+        ..editing::service::Song::default()
+    };
     let mut out = Vec::new();
     let mut seen: HashSet<(TrackId, String)> = HashSet::new();
     for group in project.editing.groups() {
@@ -88,14 +92,26 @@ mod tests {
     fn a_hit_shows_on_its_source_and_every_folder_over_it() {
         let mut project = ProjectState::default();
         let (drums, kick, snare) = (TrackId(1), TrackId(2), TrackId(3));
-        let under = |id, name: &str| track::Track { parent: Some(drums), ..track::Track::new(id, name) };
+        let under = |id, name: &str| track::Track {
+            parent: Some(drums),
+            ..track::Track::new(id, name)
+        };
         project.tracks = track::Tracks::from_tracks(vec![track::Track::new(drums, "Drums"), under(kick, "Kick"), under(snare, "Snare")]);
         let mut group = EditGroup::new(EditGroupId(1), "Drums", Preset::plain());
-        group.tracks = vec![GroupTrack::new(kick, [ClassLabel::new("Kick")]), GroupTrack::new(snare, [ClassLabel::new("Snare")])];
+        group.tracks = vec![
+            GroupTrack::new(kick, [ClassLabel::new("Kick")]),
+            GroupTrack::new(snare, [ClassLabel::new("Snare")]),
+        ];
         group.events = vec![event("k1", "Kick", 1.0), event("s1", "Snare", 1.5)];
         project.editing = editing::Editing::from_groups([group]);
         let marks = hit_marks(&project);
-        let on = |track: TrackId| marks.iter().filter(|mark| mark.track == track).map(|mark| (mark.class.as_str(), mark.at)).collect::<Vec<_>>();
+        let on = |track: TrackId| {
+            marks
+                .iter()
+                .filter(|mark| mark.track == track)
+                .map(|mark| (mark.class.as_str(), mark.at))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(on(kick), [("Kick", 1.0)], "a kick on the kick's row");
         assert_eq!(on(snare), [("Snare", 1.5)]);
         assert_eq!(on(drums), [("Kick", 1.0), ("Snare", 1.5)], "and both on the kit's folder");

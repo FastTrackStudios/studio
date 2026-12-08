@@ -31,8 +31,14 @@ fn a_selector_matches_names_as_the_old_backends_did() {
     assert!(PortSelector::NameContains(String::new()).matches(name));
     assert!(!PortSelector::NameContains("launchpad".into()).matches(name));
     assert!(PortSelector::Id(PortId(name.into())).matches(name));
-    assert!(!PortSelector::Id(PortId("Keystation".into())).matches(name), "an id is the whole name");
-    assert!(!PortSelector::Virtual(name.into()).matches(name), "a virtual port is made, not found");
+    assert!(
+        !PortSelector::Id(PortId("Keystation".into())).matches(name),
+        "an id is the whole name"
+    );
+    assert!(
+        !PortSelector::Virtual(name.into()).matches(name),
+        "a virtual port is made, not found"
+    );
 }
 
 #[test]
@@ -45,7 +51,10 @@ fn select_chooses_ports_of_one_direction() {
     assert_eq!(ids(PortSelector::All, Direction::Input), ["hw:1,0", "hw:3,0"]);
     assert_eq!(ids(PortSelector::NameContains("launch".into()), Direction::Input), ["hw:3,0"]);
     assert_eq!(ids(PortSelector::Id("hw:2,0".into()), Direction::Output), ["hw:2,0"]);
-    assert_eq!(ids(PortSelector::Id("hw:2,0".into()), Direction::Input), std::vec::Vec::<String>::new());
+    assert_eq!(
+        ids(PortSelector::Id("hw:2,0".into()), Direction::Input),
+        std::vec::Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -93,7 +102,12 @@ fn each_action_sets_what_it_says() {
                 channels: Channels::only(10)?,
             })
         })
-        .and_then(|s| s.apply(&MidiDeviceAction::MapInputChannel { port: port.clone(), to: Some(1) }))
+        .and_then(|s| {
+            s.apply(&MidiDeviceAction::MapInputChannel {
+                port: port.clone(),
+                to: Some(1),
+            })
+        })
         .and_then(|s| {
             s.apply(&MidiDeviceAction::SetInputSync {
                 port: port.clone(),
@@ -151,7 +165,10 @@ fn a_port_not_plugged_in_can_be_set_ahead() {
 fn a_bad_channel_or_the_wrong_direction_is_refused() {
     let port = keys().id;
     assert_eq!(
-        plugged().apply(&MidiDeviceAction::MapInputChannel { port: port.clone(), to: Some(17) }),
+        plugged().apply(&MidiDeviceAction::MapInputChannel {
+            port: port.clone(),
+            to: Some(17)
+        }),
         Err(MidiDeviceError::BadChannel { channel: 17 })
     );
     assert_eq!(Channels::only(0), Err(MidiDeviceError::BadChannel { channel: 0 }));
@@ -190,9 +207,18 @@ fn an_input_lets_through_its_channels_mapped_and_its_sync_only_when_followed() {
     assert_eq!(input.pass(drum), Some(MidiEvent::note_on(3, 0, 36, 100)), "moved to channel 1");
     assert_eq!(input.pass(piano), None, "channel 1 isn't let through");
 
-    let clock = MidiEvent { offset: 0, bytes: [0xf8, 0, 0] };
-    let start = MidiEvent { offset: 0, bytes: [0xfa, 0, 0] };
-    let sensing = MidiEvent { offset: 0, bytes: [0xfe, 0, 0] };
+    let clock = MidiEvent {
+        offset: 0,
+        bytes: [0xf8, 0, 0],
+    };
+    let start = MidiEvent {
+        offset: 0,
+        bytes: [0xfa, 0, 0],
+    };
+    let sensing = MidiEvent {
+        offset: 0,
+        bytes: [0xfe, 0, 0],
+    };
     assert_eq!((input.pass(clock), input.pass(start)), (None, None));
     assert_eq!(input.pass(sensing), Some(sensing));
     input.clock = true;
@@ -210,7 +236,12 @@ fn every_channel_message_is_moved_to_the_mapped_channel() {
         ..InputSettings::default()
     };
     for status in 0x80..=0xef_u8 {
-        let passed = input.pass(MidiEvent { offset: 0, bytes: [status, 1, 2] }).unwrap();
+        let passed = input
+            .pass(MidiEvent {
+                offset: 0,
+                bytes: [status, 1, 2],
+            })
+            .unwrap();
         assert_eq!(passed.bytes, [(status & 0xf0) | 0x0f, 1, 2]);
     }
 }
@@ -219,7 +250,10 @@ fn every_channel_message_is_moved_to_the_mapped_channel() {
 fn a_message_is_sent_only_to_a_plugged_in_output_that_is_on() {
     let out = synth().id;
     let state = plugged();
-    assert_eq!(state.check_send(&out, &[0x90, 60, 100]), Err(MidiDeviceError::Disabled { port: out.clone() }));
+    assert_eq!(
+        state.check_send(&out, &[0x90, 60, 100]),
+        Err(MidiDeviceError::Disabled { port: out.clone() })
+    );
     let state = state
         .apply(&MidiDeviceAction::EnableOutput {
             port: out.clone(),
@@ -227,9 +261,15 @@ fn a_message_is_sent_only_to_a_plugged_in_output_that_is_on() {
         })
         .unwrap();
     assert_eq!(state.check_send(&out, &[0x90, 60, 100]), Ok(()));
-    assert!(matches!(state.check_send(&out, &[60, 100]), Err(MidiDeviceError::NotAMessage { .. })));
+    assert!(matches!(
+        state.check_send(&out, &[60, 100]),
+        Err(MidiDeviceError::NotAMessage { .. })
+    ));
     assert!(matches!(state.check_send(&out, &[]), Err(MidiDeviceError::NotAMessage { .. })));
-    assert!(matches!(state.check_send(&keys().id, &[0x90]), Err(MidiDeviceError::WrongDirection { .. })));
+    assert!(matches!(
+        state.check_send(&keys().id, &[0x90]),
+        Err(MidiDeviceError::WrongDirection { .. })
+    ));
     assert!(matches!(
         state.check_send(&"gone".into(), &[0x90]),
         Err(MidiDeviceError::NoSuchPort { .. })

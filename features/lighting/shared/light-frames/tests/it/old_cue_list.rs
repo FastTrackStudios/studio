@@ -62,7 +62,17 @@ fn diagnose() {
             }
         }
     }
-    for slot in ["Primary", "Secondary", "Tertiary", "Accent", "White", "White 2", "Amber", "Deep Amber", "Red"] {
+    for slot in [
+        "Primary",
+        "Secondary",
+        "Tertiary",
+        "Accent",
+        "White",
+        "White 2",
+        "Amber",
+        "Deep Amber",
+        "Red",
+    ] {
         println!("colour {slot}: {:?}", stage.palettes.color(slot).map(|c| (c.red, c.green, c.blue)));
     }
     for cue in list.cues.iter().take(8) {
@@ -76,22 +86,43 @@ fn diagnose() {
         hz: ootb::HZ,
         master: 1.0,
     });
-    let frames: Vec<usize> = std::env::var("FRAMES").unwrap_or_else(|_| "0".into()).split(',').map(|f| f.parse().unwrap()).collect();
+    let frames: Vec<usize> = std::env::var("FRAMES")
+        .unwrap_or_else(|_| "0".into())
+        .split(',')
+        .map(|f| f.parse().unwrap())
+        .collect();
     for g in frames {
         let got = lights.evaluate_at(g as u64, ootb::at(g), 0.0).universe(1).unwrap().to_vec();
         let want = golden.universe(g, 1).unwrap();
         let at = ootb::at(g);
-        println!("golden frame {g}: project {:.3} s, beat {:.3}, bar {:?}", at.0, tempo.beats_at(at).0, tempo.bar_at(at));
+        println!(
+            "golden frame {g}: project {:.3} s, beat {:.3}, bar {:?}",
+            at.0,
+            tempo.beats_at(at).0,
+            tempo.bar_at(at)
+        );
         if std::env::var("ALL").is_ok() {
             for c in 0..512 {
                 if got[c] != 0 || want[c] != 0 {
-                    println!("  all ch{:3} {:40} golden {:3} got {:3}", c + 1, names.get(&u16::try_from(c).unwrap()).cloned().unwrap_or_default(), want[c], got[c]);
+                    println!(
+                        "  all ch{:3} {:40} golden {:3} got {:3}",
+                        c + 1,
+                        names.get(&u16::try_from(c).unwrap()).cloned().unwrap_or_default(),
+                        want[c],
+                        got[c]
+                    );
                 }
             }
         }
         for c in 0..512 {
             if got[c] != want[c] {
-                println!("  ch{:3} {:40} golden {:3} got {:3}", c + 1, names.get(&u16::try_from(c).unwrap()).cloned().unwrap_or_default(), want[c], got[c]);
+                println!(
+                    "  ch{:3} {:40} golden {:3} got {:3}",
+                    c + 1,
+                    names.get(&u16::try_from(c).unwrap()).cloned().unwrap_or_default(),
+                    want[c],
+                    got[c]
+                );
             }
         }
     }
@@ -130,7 +161,9 @@ fn diagnose_by_fixture() {
         let want = golden.universe(g, 1).unwrap();
         for c in 0..512 {
             if got[c] != want[c] {
-                let e = off.entry(names.get(&c).cloned().unwrap_or_else(|| format!("unpatched ch{}", c + 1))).or_insert((0, usize::MAX, 0));
+                let e = off
+                    .entry(names.get(&c).cloned().unwrap_or_else(|| format!("unpatched ch{}", c + 1)))
+                    .or_insert((0, usize::MAX, 0));
                 e.0 += 1;
                 e.1 = e.1.min(g);
                 e.2 = e.2.max(usize::from(got[c].abs_diff(want[c])));
@@ -195,9 +228,15 @@ fn a_tower_of_27_emitters_solves_its_colour() {
     let (want, got) = played_to(10);
     for tower in [1, 34, 67, 100] {
         let (got, want) = (&got[tower - 1..tower + 10], &want[tower - 1..tower + 10]);
-        assert!(got[..8].iter().zip(&want[..8]).all(|(g, w)| g.abs_diff(*w) <= 1), "tower at {tower}: {got:?} against {want:?}");
+        assert!(
+            got[..8].iter().zip(&want[..8]).all(|(g, w)| g.abs_diff(*w) <= 1),
+            "tower at {tower}: {got:?} against {want:?}"
+        );
         assert!(got[8].abs_diff(want[8]) <= 1, "tower at {tower}'s red: {got:?} against {want:?}");
-        assert!(got[9] <= 32 && got[10] <= 16, "tower at {tower}: a trim of green and blue under the red, {got:?}");
+        assert!(
+            got[9] <= 32 && got[10] <= 16,
+            "tower at {tower}: a trim of green and blue under the red, {got:?}"
+        );
     }
     assert!(got[8] >= 178, "the tower's red");
 }

@@ -25,28 +25,31 @@
 //! [`Canvas`] mounts it in one.
 
 pub mod cursor;
-mod meter;
-mod meters;
-mod overlay;
-mod model;
 mod fits;
 mod instanced;
+mod meter;
+mod meters;
+mod model;
+mod overlay;
 mod paint;
 mod picture;
 mod record;
-mod wave;
 pub mod ruler;
+mod wave;
 mod widget;
 
+pub use self::cursor::{Edits, Play};
+pub use self::fits::Fitters;
+pub use self::instanced::Instanced;
 pub use self::meter::{CanvasReport, Meter};
 pub use self::meters::Levels;
+pub use self::model::{
+    Band, BandMark, Camera, Colours, Detail, Dot, Drop, Fill, Follow, Head, Hit, LANE_MIN_PX, Lanes, Layer, MOST_MOVING, MeterSlot,
+    PLAYING_PAGE, Plan, RUN_PX, Row, Run, SEAMLESS, Shown,
+};
 pub use self::overlay::{Over, Overlay};
-pub use self::model::{Band, BandMark, Camera, Hit, Colours, Dot, Drop, Fill, Follow, Head, Lanes, Layer, MeterSlot, Plan, Row, Run, Shown, Detail, MOST_MOVING, PLAYING_PAGE, LANE_MIN_PX, RUN_PX, SEAMLESS};
-pub use self::paint::{Painter, Painted, Recorded};
-pub use self::record::Recorders;
-pub use self::instanced::Instanced;
+pub use self::paint::{Painted, Painter, Recorded};
 pub use self::picture::{PictureDetail, Tiles, level_at};
-pub use self::fits::Fitters;
+pub use self::record::Recorders;
 pub use self::wave::{Joined, Layered, Wave, WaveLayer, Waves};
-pub use self::cursor::{Edits, Play};
 pub use self::widget::{Aim, Canvas, FitInPlace};

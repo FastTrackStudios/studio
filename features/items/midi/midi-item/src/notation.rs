@@ -50,7 +50,11 @@ impl NotationKind {
 
     /// The word that stores it.
     pub fn word(self) -> &'static str {
-        NotationKind::ALL.iter().find(|(kind, _)| *kind == self).expect("every kind is listed").1
+        NotationKind::ALL
+            .iter()
+            .find(|(kind, _)| *kind == self)
+            .expect("every kind is listed")
+            .1
     }
 
     pub fn from_word(word: &str) -> Option<NotationKind> {

@@ -62,7 +62,19 @@ impl Live {
     ) -> Live {
         let rate = rig.rate();
         let tuner = Tuner::start(Arc::downgrade(&rig), rate);
-        Live { rig, document, files, footswitch, device, block, rate, profile, starter, autosaves: false, tuner }
+        Live {
+            rig,
+            document,
+            files,
+            footswitch,
+            device,
+            block,
+            rate,
+            profile,
+            starter,
+            autosaves: false,
+            tuner,
+        }
     }
 }
 
@@ -77,7 +89,10 @@ pub struct Tuner {
 impl Tuner {
     /// Starts its thread, listening to `rig` at `rate` while the rig is there.
     fn start(rig: Weak<dyn LiveRig>, rate: u32) -> Self {
-        let tuner = Tuner { shown: Arc::new(AtomicBool::new(false)), latest: Arc::new(Mutex::new(None)) };
+        let tuner = Tuner {
+            shown: Arc::new(AtomicBool::new(false)),
+            latest: Arc::new(Mutex::new(None)),
+        };
         let (shown, latest) = (tuner.shown.clone(), tuner.latest.clone());
         std::thread::Builder::new()
             .name("tuner".into())
@@ -199,7 +214,11 @@ impl Rig {
     /// A main-row switch went down.
     pub fn switch_down(&self, switch: usize) {
         let mut pressed = self.pressed;
-        pressed.set(Some(Press { switch, at: Instant::now(), held: false }));
+        pressed.set(Some(Press {
+            switch,
+            at: Instant::now(),
+            held: false,
+        }));
     }
 
     /// A main-row switch came up: a tap, unless its hold already fired.
@@ -230,7 +249,10 @@ impl Rig {
     }
 
     pub fn play_patch(&self, stack: &StackId, patch: &PatchId) {
-        self.perform(PerformAction::PlayPatch { stack: stack.clone(), patch: patch.clone() });
+        self.perform(PerformAction::PlayPatch {
+            stack: stack.clone(),
+            patch: patch.clone(),
+        });
     }
 
     /// Pick a block in the chain (`None`: let it go).
@@ -280,7 +302,10 @@ impl Rig {
         self.live.rig.mute_input(shown);
         self.live.tuner.show(shown);
         let mut tuner = self.tuner;
-        tuner.set(TunerView { shown, ..TunerView::default() });
+        tuner.set(TunerView {
+            shown,
+            ..TunerView::default()
+        });
         tracing::info!(shown, "tuner");
     }
 
@@ -355,7 +380,14 @@ impl Rig {
     #[must_use]
     pub fn as_preset(&self, block: &str) -> Option<signal_performance::presets::BlockPreset> {
         let profile = self.profile.peek();
-        profile.blocks().into_iter().find(|b| b.id == block).map(|b| signal_performance::presets::BlockPreset { params: b.params, bypass: b.bypass })
+        profile
+            .blocks()
+            .into_iter()
+            .find(|b| b.id == block)
+            .map(|b| signal_performance::presets::BlockPreset {
+                params: b.params,
+                bypass: b.bypass,
+            })
     }
 
     /// Save block `block` as preset `name` of its kind (over one of that name).
@@ -477,7 +509,12 @@ impl Rig {
     #[must_use]
     pub fn value(&self, block: &str, key: &str, parameter: &Parameter) -> f64 {
         let profile = self.profile.peek();
-        profile.blocks().into_iter().find(|b| b.id == block).and_then(|b| b.params.get(key).copied()).unwrap_or(parameter.default)
+        profile
+            .blocks()
+            .into_iter()
+            .find(|b| b.id == block)
+            .and_then(|b| b.params.get(key).copied())
+            .unwrap_or(parameter.default)
     }
 
     /// Ten times a second: the meter, the device's health, a hold that's
@@ -497,7 +534,11 @@ impl Rig {
         health.round_trip_ms = f64::from(status.round_trip_frames) / f64::from(self.live.rate.max(1)) * 1000.0;
         let db = if peak > 0.0 { 20.0 * peak.log10() } else { -90.0 };
         health.peak_db = db.max(health.peak_db - 3.0).max(-90.0);
-        health.midi = self.live.footswitch.as_ref().is_some_and(|footswitch| footswitch.connected().is_some());
+        health.midi = self
+            .live
+            .footswitch
+            .as_ref()
+            .is_some_and(|footswitch| footswitch.connected().is_some());
         if *signal.peek() != health {
             signal.set(health);
         }
@@ -515,7 +556,10 @@ impl Rig {
             && logic::is_hold(press.at.elapsed())
         {
             pressed.set(Some(Press { held: true, ..press }));
-            self.perform(PerformAction::Press { switch: press.switch, hold: true });
+            self.perform(PerformAction::Press {
+                switch: press.switch,
+                hold: true,
+            });
         }
         if let Some(reading) = self.live.tuner.take() {
             let mut tuner = self.tuner;
@@ -569,7 +613,16 @@ mod tests {
     fn after(gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
         let document = Rc::new(FakeDocument::holding(profile()));
         let rig = Arc::new(FakeRig::new(&profile().rig_patches()));
-        let live = Rc::new(Live::new(rig.clone(), document.clone(), Arc::new(FakeFiles::default()), None, "made up".into(), 128, profile(), profile()));
+        let live = Rc::new(Live::new(
+            rig.clone(),
+            document.clone(),
+            Arc::new(FakeFiles::default()),
+            None,
+            "made up".into(),
+            128,
+            profile(),
+            profile(),
+        ));
         let shown = Rc::new(RefCell::new(None));
         #[derive(Clone)]
         struct Props(Rc<Live>, Rc<FakeDocument>, fn(&Rig, &FakeDocument), Rc<RefCell<Option<Profile>>>);
@@ -599,7 +652,10 @@ mod tests {
         let (document, _, shown) = after(|rig, _| rig.set_bypass("comp", Some(true)));
         let edits = document.edits();
         assert_eq!(edits.len(), 1, "one edit");
-        assert!(edits[0].blocks().iter().any(|b| b.id == "comp" && b.bypass), "the session's profile has it");
+        assert!(
+            edits[0].blocks().iter().any(|b| b.id == "comp" && b.bypass),
+            "the session's profile has it"
+        );
         assert_eq!(document.profile(), Some(shown));
     }
 
@@ -607,7 +663,11 @@ mod tests {
     fn a_patch_switched_plays_and_isnt_an_edit() {
         let (document, rig, shown) = after(|rig, _| rig.perform(PerformAction::Press { switch: 1, hold: false }));
         assert!(document.edits().is_empty(), "playing, not editing");
-        assert_eq!(signal_performance::LiveRig::playing(&*rig), shown.playing_id(), "the rig plays what the screen shows");
+        assert_eq!(
+            signal_performance::LiveRig::playing(&*rig),
+            shown.playing_id(),
+            "the rig plays what the screen shows"
+        );
         assert_ne!(shown.playing, profile().playing);
     }
 

@@ -25,11 +25,7 @@ fn targets(pairs: &[(&str, f64)]) -> Edit {
 
 fn by_of(s: &crate::solve::Solution, id: &str) -> f64 {
     let k = s.strokes.iter().position(|x| x.id == id).expect("a stroke");
-    s.moments
-        .iter()
-        .find(|m| m.hits.contains(&k))
-        .expect("its moment")
-        .by
+    s.moments.iter().find(|m| m.hits.contains(&k)).expect("its moment").by
 }
 
 fn approx(a: f64, b: f64) -> bool {
@@ -44,12 +40,7 @@ fn a_run_of_close_strokes_moves_as_one_set_whatever_the_order() {
     let run: Vec<Stroke> = (0..8)
         .map(|i| stroke(&format!("t{i}"), "Tom 1", 10.0 + f64::from(i) * 0.047))
         .collect();
-    let edit = targets(
-        &run.iter()
-            .rev()
-            .map(|s| (s.id.as_str(), s.now - 0.015))
-            .collect::<Vec<_>>(),
-    );
+    let edit = targets(&run.iter().rev().map(|s| (s.id.as_str(), s.now - 0.015)).collect::<Vec<_>>());
     let s = solve(&run, &edit, Limits::default());
     assert!(s.conflicts.is_empty(), "{:?}", s.conflicts);
     for st in &run {
@@ -72,11 +63,7 @@ fn sending_a_hit_onto_another_is_refused_unless_a_ride_or_delete_covers_it() {
     let hits = vec![stroke("k", "Kick", 5.0), stroke("s", "Snare", 5.06)];
     let onto = targets(&[("s", 5.004)]);
     let s = solve(&hits, &onto, Limits::default());
-    assert!(
-        s.conflicts.iter().any(|c| c.kind == "swallow"),
-        "{:?}",
-        s.conflicts
-    );
+    assert!(s.conflicts.iter().any(|c| c.kind == "swallow"), "{:?}", s.conflicts);
     // Deleting the kick covers it: nothing is swallowed.
     let mut covered = onto.clone();
     covered.delete.insert("k".to_owned());
@@ -99,17 +86,9 @@ fn a_hit_sent_past_another_is_an_order_conflict() {
 
 #[test]
 fn two_hits_of_one_drum_on_one_line_are_refused() {
-    let hits = vec![
-        stroke("k1", "Kick", 3.0),
-        stroke("h", "Hat", 3.03),
-        stroke("k2", "Kick", 3.05),
-    ];
+    let hits = vec![stroke("k1", "Kick", 3.0), stroke("h", "Hat", 3.03), stroke("k2", "Kick", 3.05)];
     let s = solve(&hits, &targets(&[("k1", 3.045)]), Limits::default());
-    assert!(
-        s.conflicts.iter().any(|c| c.kind == "line"),
-        "{:?}",
-        s.conflicts
-    );
+    assert!(s.conflicts.iter().any(|c| c.kind == "line"), "{:?}", s.conflicts);
 }
 
 #[test]
@@ -155,11 +134,7 @@ fn a_slice_cut_short_plays_at_its_own_speed() {
 
 #[test]
 fn a_deleted_stroke_goes_and_the_slice_before_reaches_the_next() {
-    let hits = vec![
-        stroke("a", "Kick", 1.0),
-        stroke("d", "Kick", 1.05),
-        stroke("b", "Snare", 1.1),
-    ];
+    let hits = vec![stroke("a", "Kick", 1.0), stroke("d", "Kick", 1.05), stroke("b", "Snare", 1.1)];
     let mut edit = Edit::default();
     edit.delete.insert("d".to_owned());
     let s = solve(&hits, &edit, Limits::default());
@@ -209,11 +184,7 @@ fn a_whole_song_solves_well_inside_a_second() {
         took.as_millis() < 250,
         "1,400 hits solved in {took:?}: the solve is the apply's cheap part"
     );
-    assert!(
-        s.conflicts.is_empty(),
-        "{:?}",
-        s.conflicts.iter().take(5).collect::<Vec<_>>()
-    );
+    assert!(s.conflicts.is_empty(), "{:?}", s.conflicts.iter().take(5).collect::<Vec<_>>());
 }
 
 /// The wall-clock test's claim made machine-independent: the solve's
@@ -227,11 +198,7 @@ fn a_whole_song_solves_in_linear_work() {
     assert_eq!(strokes.len(), 1_400);
     let s = solve(&strokes, &edit, Limits::default());
     assert!(s.moved() > 500, "moved {}", s.moved());
-    assert!(
-        s.conflicts.is_empty(),
-        "{:?}",
-        s.conflicts.iter().take(5).collect::<Vec<_>>()
-    );
+    assert!(s.conflicts.is_empty(), "{:?}", s.conflicts.iter().take(5).collect::<Vec<_>>());
     assert!(s.work <= 8 * 1_400, "1,400 hits took {} steps", s.work);
     let (strokes, edit) = synthetic(5_600);
     let big = solve(&strokes, &edit, Limits::default());
@@ -289,10 +256,7 @@ fn a_list_matches_by_drum_take_and_recorded_time() {
     // Detected and not in the list: removed.
     assert_eq!(
         m.removed,
-        vec![
-            "abc.snare.0004@0~e0a36f".to_owned(),
-            "abc.kick.0005@0~e0a36f".to_owned()
-        ]
+        vec!["abc.snare.0004@0~e0a36f".to_owned(), "abc.kick.0005@0~e0a36f".to_owned()]
     );
     assert_eq!(take_of("abc.kick.0005@0~e0a36f"), "e0a36f");
     assert_eq!(take_of("old-id"), "");
@@ -333,11 +297,7 @@ fn bar_beat_addresses_parse_as_the_owner_writes_them() {
 
 #[test]
 fn an_address_names_the_hit_playing_nearest_and_what_is_struck_with_it() {
-    let strokes = vec![
-        stroke("k", "Kick", 10.0),
-        stroke("s", "Snare", 10.006),
-        stroke("h", "Hat", 10.2),
-    ];
+    let strokes = vec![stroke("k", "Kick", 10.0), stroke("s", "Snare", 10.006), stroke("h", "Hat", 10.2)];
     let (near, with) = named_at(&strokes, 10.03, None).expect("found");
     assert_eq!(near, 1);
     assert_eq!(with, vec![0, 1]);
@@ -381,15 +341,9 @@ fn a_fix_moves_the_whole_moment_or_one_drum_with_the_rest_riding() {
 #[test]
 fn the_bench_reads_a_plans_targets_either_way() {
     let map = serde_json::json!({"targets": {"a": 1.0}});
-    assert_eq!(
-        crate::bench::plan_targets(&map).map(|m| m.len()),
-        Some(1)
-    );
+    assert_eq!(crate::bench::plan_targets(&map).map(|m| m.len()), Some(1));
     let cols = serde_json::json!({"ids": ["a", "b"], "targets": [1.0, 2.0]});
-    assert_eq!(
-        crate::bench::plan_targets(&cols).map(|m| m.len()),
-        Some(2)
-    );
+    assert_eq!(crate::bench::plan_targets(&cols).map(|m| m.len()), Some(2));
     let s = crate::bench::summary("apply", &[3.0, 1.0, 2.0]);
     assert_eq!((s.min_ms, s.median_ms, s.max_ms), (1.0, 2.0, 3.0));
 }
@@ -416,8 +370,16 @@ fn a_click_on_two_plain_tracks_is_solved_like_any_other_material() {
     assert!(approx(by_of(&s, "right.2~a"), -0.01));
     assert_eq!(s.moved(), 2);
     // A click sent onto the next one's line: refused, named by its class.
-    let onto = solve(&hits[..1].iter().chain(&hits[2..3]).cloned().collect::<Vec<_>>(), &targets(&[("left.1~a", 1.495)]), Limits::default());
-    assert!(onto.conflicts.iter().any(|c| c.kind == "line" && c.why.contains("Click")), "{:?}", onto.conflicts);
+    let onto = solve(
+        &hits[..1].iter().chain(&hits[2..3]).cloned().collect::<Vec<_>>(),
+        &targets(&[("left.1~a", 1.495)]),
+        Limits::default(),
+    );
+    assert!(
+        onto.conflicts.iter().any(|c| c.kind == "line" && c.why.contains("Click")),
+        "{:?}",
+        onto.conflicts
+    );
     let m = match_list(&list(vec![entry("click", "a", 1.5005, 1.48)]), &hits);
     assert_eq!(m.targets.get("left.2~a"), Some(&1.48));
 }

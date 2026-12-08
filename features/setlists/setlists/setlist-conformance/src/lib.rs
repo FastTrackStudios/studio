@@ -26,7 +26,13 @@ fn put(store: &impl SetlistStore, song: Song) {
 fn sunday<S: SetlistStore>(new: impl Fn() -> S) -> S {
     let store = new();
     put(&store, Song::titled("Know Me"));
-    put(&store, Song { session: None, ..Song::titled("Amazing Grace") });
+    put(
+        &store,
+        Song {
+            session: None,
+            ..Song::titled("Amazing Grace")
+        },
+    );
     store
         .execute(SetlistAction::CreateSetlist {
             id: id("sunday"),
@@ -55,13 +61,39 @@ fn sunday<S: SetlistStore>(new: impl Fn() -> S) -> S {
 pub fn it_keeps_what_the_rule_decides<S: SetlistStore>(new: impl Fn() -> S) {
     let store = sunday(&new);
     let steps = [
-        SetlistAction::MoveEntry { setlist: id("sunday"), entry: EntryId(3), to: 0 },
-        SetlistAction::SetEntryKey { setlist: id("sunday"), entry: EntryId(2), key: Some(Key::minor(4)) },
-        SetlistAction::SetEntryTransition { setlist: id("sunday"), entry: EntryId(2), transition: Transition::Segue },
-        SetlistAction::SetEntryNotes { setlist: id("sunday"), entry: EntryId(1), notes: "Pad in E".into() },
-        SetlistAction::RenameSetlist { setlist: id("sunday"), name: "Sunday AM".into() },
-        SetlistAction::DuplicateSetlist { setlist: id("sunday"), id: id("next"), name: "Next Sunday".into() },
-        SetlistAction::RemoveEntry { setlist: id("next"), entry: EntryId(1) },
+        SetlistAction::MoveEntry {
+            setlist: id("sunday"),
+            entry: EntryId(3),
+            to: 0,
+        },
+        SetlistAction::SetEntryKey {
+            setlist: id("sunday"),
+            entry: EntryId(2),
+            key: Some(Key::minor(4)),
+        },
+        SetlistAction::SetEntryTransition {
+            setlist: id("sunday"),
+            entry: EntryId(2),
+            transition: Transition::Segue,
+        },
+        SetlistAction::SetEntryNotes {
+            setlist: id("sunday"),
+            entry: EntryId(1),
+            notes: "Pad in E".into(),
+        },
+        SetlistAction::RenameSetlist {
+            setlist: id("sunday"),
+            name: "Sunday AM".into(),
+        },
+        SetlistAction::DuplicateSetlist {
+            setlist: id("sunday"),
+            id: id("next"),
+            name: "Next Sunday".into(),
+        },
+        SetlistAction::RemoveEntry {
+            setlist: id("next"),
+            entry: EntryId(1),
+        },
         SetlistAction::DeleteSetlist { setlist: id("sunday") },
     ];
     for step in steps {
@@ -77,18 +109,35 @@ pub fn it_refuses_what_the_rule_refuses<S: SetlistStore>(new: impl Fn() -> S) {
     let before = (store.setlists(), store.library());
     let refusals = [
         (
-            SetlistAction::AddEntry { setlist: id("sunday"), piece: Piece::song(SongId("nope".into()), ""), at: None },
-            SetlistError::NoSuchSong { song: SongId("nope".into()) },
+            SetlistAction::AddEntry {
+                setlist: id("sunday"),
+                piece: Piece::song(SongId("nope".into()), ""),
+                at: None,
+            },
+            SetlistError::NoSuchSong {
+                song: SongId("nope".into()),
+            },
         ),
         (
-            SetlistAction::CreateSetlist { id: id("sunday"), name: "x".into(), details: Details::default() },
+            SetlistAction::CreateSetlist {
+                id: id("sunday"),
+                name: "x".into(),
+                details: Details::default(),
+            },
             SetlistError::SetlistTaken { setlist: id("sunday") },
         ),
         (
-            SetlistAction::SetEntryKey { setlist: id("sunday"), entry: EntryId(1), key: None },
+            SetlistAction::SetEntryKey {
+                setlist: id("sunday"),
+                entry: EntryId(1),
+                key: None,
+            },
             SetlistError::NotASong { entry: EntryId(1) },
         ),
-        (SetlistAction::DeleteSetlist { setlist: id("gone") }, SetlistError::NoSuchSetlist { setlist: id("gone") }),
+        (
+            SetlistAction::DeleteSetlist { setlist: id("gone") },
+            SetlistError::NoSuchSetlist { setlist: id("gone") },
+        ),
     ];
     for (action, why) in refusals {
         assert_eq!(store.execute(action), Err(why));
@@ -104,12 +153,19 @@ pub fn it_refuses_what_the_rule_refuses<S: SetlistStore>(new: impl Fn() -> S) {
 pub fn it_keeps_the_library<S: SetlistStore>(new: impl Fn() -> S) {
     let store = new();
     assert_eq!(store.library(), Library::default());
-    let song = Song { tempo: Some(72.0), key: Some(Key::major(4)), ..Song::titled("Know Me") };
+    let song = Song {
+        tempo: Some(72.0),
+        key: Some(Key::major(4)),
+        ..Song::titled("Know Me")
+    };
     put(&store, song.clone());
     let placed = store.library().get(&song.id).cloned().expect("it's in");
     assert_eq!(placed.song, song);
     assert_eq!(placed.folder.as_str(), "Know Me");
-    let changed = Song { tempo: Some(80.0), ..song.clone() };
+    let changed = Song {
+        tempo: Some(80.0),
+        ..song.clone()
+    };
     put(&store, changed.clone());
     assert_eq!(store.library().get(&song.id).map(|p| &p.song), Some(&changed));
     store
@@ -124,13 +180,21 @@ pub fn it_keeps_the_library<S: SetlistStore>(new: impl Fn() -> S) {
 pub fn it_says_what_isnt_here<S: SetlistStore>(new: impl Fn() -> S) {
     let store = sunday(&new);
     store
-        .change_library(LibraryAction::RemoveSong { id: SongId("amazing-grace".into()) })
+        .change_library(LibraryAction::RemoveSong {
+            id: SongId("amazing-grace".into()),
+        })
         .expect("it comes out");
     let resolved = store.resolve(id("sunday")).expect("it resolves");
     assert_eq!(resolved.availability.len(), 3);
     assert_eq!(resolved.availability[0], Availability::NotASong);
     assert_eq!(resolved.availability[2], Availability::NotHere(NotHere::NotInLibrary));
-    put(&store, Song { session: None, ..Song::titled("Amazing Grace") });
+    put(
+        &store,
+        Song {
+            session: None,
+            ..Song::titled("Amazing Grace")
+        },
+    );
     let resolved = store.resolve(id("sunday")).expect("it resolves");
     assert_eq!(resolved.availability[2], Availability::NotHere(NotHere::NoSession));
     assert_eq!(store.resolve(id("gone")), Err(SetlistError::NoSuchSetlist { setlist: id("gone") }));
@@ -145,10 +209,18 @@ pub fn it_performs<P: SetPerformer>(new: impl Fn() -> P) {
     assert_eq!(performer.performance(), None);
     assert_eq!(performer.perform(PerformAction::NextSong), Err(PerformError::NothingOpen));
     assert_eq!(
-        performer.perform(PerformAction::OpenSetlist { setlist: id("nope"), from: None }),
+        performer.perform(PerformAction::OpenSetlist {
+            setlist: id("nope"),
+            from: None
+        }),
         Err(PerformError::Setlist(SetlistError::NoSuchSetlist { setlist: id("nope") }))
     );
-    performer.perform(PerformAction::OpenSetlist { setlist: id("sunday"), from: None }).expect("it opens");
+    performer
+        .perform(PerformAction::OpenSetlist {
+            setlist: id("sunday"),
+            from: None,
+        })
+        .expect("it opens");
     let current = || performer.performance().expect("open").current;
     assert_eq!(current(), EntryId(2));
     assert_eq!(performer.followed().map(|followed| followed.entry), Some(EntryId(2)));
@@ -156,9 +228,14 @@ pub fn it_performs<P: SetPerformer>(new: impl Fn() -> P) {
     performer.perform(PerformAction::NextSong).expect("a next song");
     assert_eq!(current(), EntryId(3));
     assert_eq!(performer.perform(PerformAction::NextSong), Err(PerformError::AtTheEnd));
-    assert_eq!(performer.perform(PerformAction::GoToSong { entry: EntryId(1) }), Err(PerformError::NotASong { entry: EntryId(1) }));
+    assert_eq!(
+        performer.perform(PerformAction::GoToSong { entry: EntryId(1) }),
+        Err(PerformError::NotASong { entry: EntryId(1) })
+    );
     assert_eq!(current(), EntryId(3));
-    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).expect("a song that's here");
+    performer
+        .perform(PerformAction::GoToSong { entry: EntryId(2) })
+        .expect("a song that's here");
     assert_eq!(current(), EntryId(2));
     performer.perform(PerformAction::CloseSetlist).expect("it closes");
     assert_eq!(performer.performance(), None);

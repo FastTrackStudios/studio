@@ -64,28 +64,42 @@ fn build(engine: &Engine, dir: &Path) {
     for (id, name, hz, at) in [(1, "One", 220.0, 0.25), (2, "Two", 330.0, 0.5)] {
         let path = dir.join(format!("{name}.wav"));
         write(&path, &tone(hz, 1.2));
-        run(engine, ProjectAction::Track(TrackAction::AddTrack {
-            track: Track::new(TrackId(id), name),
-        }));
+        run(
+            engine,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(TrackId(id), name),
+            }),
+        );
         let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), at, 1.2);
         run(engine, ProjectAction::Item(ItemAction::AddItem { item }));
     }
-    run(engine, ProjectAction::Mixer(MixerAction::SetVolume {
-        id: StripId::Track(TrackId(2)),
-        gain: 0.5,
-    }));
-    run(engine, ProjectAction::Mixer(MixerAction::SetPan {
-        id: StripId::Track(TrackId(2)),
-        pan: -0.5,
-    }));
-    run(engine, ProjectAction::Marker(marker::MarkerAction::AddMarker {
-        marker: marker::Marker::new(marker::MarkId(1), 2.0, "Out"),
-    }));
+    run(
+        engine,
+        ProjectAction::Mixer(MixerAction::SetVolume {
+            id: StripId::Track(TrackId(2)),
+            gain: 0.5,
+        }),
+    );
+    run(
+        engine,
+        ProjectAction::Mixer(MixerAction::SetPan {
+            id: StripId::Track(TrackId(2)),
+            pan: -0.5,
+        }),
+    );
+    run(
+        engine,
+        ProjectAction::Marker(marker::MarkerAction::AddMarker {
+            marker: marker::Marker::new(marker::MarkId(1), 2.0, "Out"),
+        }),
+    );
 }
 
 /// FNV-1a, 64-bit: a file's fingerprint.
 fn fnv(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// What `render_song_wav` gave for [`small_song`] before the render
@@ -135,30 +149,44 @@ fn stems_sum_to_the_master_and_a_region_is_its_span_of_the_whole_song() {
     let folder = dir.path().join("Song");
     let master = render_mix(&engine, render::RenderRequest::default());
     assert_eq!((master[0].path.as_str(), master[0].frames), ("Renders/Song.wav", 96_000));
-    let stems = render_mix(&engine, render::RenderRequest {
-        source: render::Source::Stems {
-            tracks: [TrackId(1), TrackId(2)].into(),
+    let stems = render_mix(
+        &engine,
+        render::RenderRequest {
+            source: render::Source::Stems {
+                tracks: [TrackId(1), TrackId(2)].into(),
+            },
+            naming: render::Naming {
+                folder: "Stems".into(),
+                pattern: "$track".into(),
+            },
+            ..render::RenderRequest::default()
         },
-        naming: render::Naming {
-            folder: "Stems".into(),
-            pattern: "$track".into(),
-        },
-        ..render::RenderRequest::default()
-    });
+    );
     let whole = samples(&folder.join(&master[0].path));
     let (one, two) = (samples(&folder.join(&stems[0].path)), samples(&folder.join(&stems[1].path)));
-    let worst = whole.iter().zip(one.iter().zip(&two)).map(|(m, (a, b))| (m - (a + b)).abs()).fold(0.0_f32, f32::max);
+    let worst = whole
+        .iter()
+        .zip(one.iter().zip(&two))
+        .map(|(m, (a, b))| (m - (a + b)).abs())
+        .fold(0.0_f32, f32::max);
     eprintln!("stems against the master: worst {worst:e}");
     assert_eq!(worst, 0.0, "nothing nonlinear on the master: the stems sum to it exactly");
-    let span = render_mix(&engine, render::RenderRequest {
-        range: render::Range::Span { from: 0.5, to: 1.5 },
-        naming: render::Naming {
-            folder: "Span".into(),
-            pattern: "$project".into(),
+    let span = render_mix(
+        &engine,
+        render::RenderRequest {
+            range: render::Range::Span { from: 0.5, to: 1.5 },
+            naming: render::Naming {
+                folder: "Span".into(),
+                pattern: "$project".into(),
+            },
+            ..render::RenderRequest::default()
         },
-        ..render::RenderRequest::default()
-    });
-    assert_eq!(samples(&folder.join(&span[0].path))[..], whole[2 * 24_000..2 * 72_000], "0.5 s to 1.5 s, sample for sample");
+    );
+    assert_eq!(
+        samples(&folder.join(&span[0].path))[..],
+        whole[2 * 24_000..2 * 72_000],
+        "0.5 s to 1.5 s, sample for sample"
+    );
 }
 
 #[test]
@@ -172,7 +200,10 @@ fn a_render_while_playing_changes_nothing_that_is_heard() {
     assert_eq!(before.0, before.1);
     render_mix(&playing, render::RenderRequest::default());
     let after = (playing.render_wav(48_000).unwrap(), alone.render_wav(48_000).unwrap());
-    assert!(after.0 == after.1, "the engine that rendered plays on exactly as the one that didn't");
+    assert!(
+        after.0 == after.1,
+        "the engine that rendered plays on exactly as the one that didn't"
+    );
 }
 
 /// How fast a render runs, against real time: a speed, which is the
@@ -189,12 +220,17 @@ fn how_fast_a_render_is() {
     let big = offline();
     big.new_session(&dir.path().join("Big")).unwrap();
     for id in 1..=16_u64 {
-        let tone: Vec<f32> = (0..10 * RATE as usize).map(|n| ((n as f64 * 0.01 * id as f64).sin() * 0.05) as f32).collect();
+        let tone: Vec<f32> = (0..10 * RATE as usize)
+            .map(|n| ((n as f64 * 0.01 * id as f64).sin() * 0.05) as f32)
+            .collect();
         let path = dir.path().join(format!("t{id}.wav"));
         write(&path, &tone);
-        run(&big, ProjectAction::Track(TrackAction::AddTrack {
-            track: Track::new(TrackId(id), format!("T{id}")),
-        }));
+        run(
+            &big,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(TrackId(id), format!("T{id}")),
+            }),
+        );
         let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), 0.0, 10.0);
         run(&big, ProjectAction::Item(ItemAction::AddItem { item }));
     }
@@ -222,7 +258,11 @@ fn sample(name: &str) -> Option<serde_json::Value> {
         "listen.read_track_peaks" => json!({"track": 1, "span": span}),
         "listen.set_listen_cache_limit" => json!({"limit_mb": 10}),
         "listen.open_live_tap" | "listen.close_live_tap" => json!({"point": {"track": 1}}),
-        "listen.read_live_taps" | "listen.read_listen_cache" | "listen.forget_listen_cache" | "listen.measure_sections" | "listen.analyze_song" => json!({}),
+        "listen.read_live_taps"
+        | "listen.read_listen_cache"
+        | "listen.forget_listen_cache"
+        | "listen.measure_sections"
+        | "listen.analyze_song" => json!({}),
         // The engine's, not the render engine's: it needs a setlist store (tests/setlist_analysis.rs).
         "listen.analyze_setlist" => return Some(json!(null)),
         _ => return None,
@@ -232,14 +272,20 @@ fn sample(name: &str) -> Option<serde_json::Value> {
 #[test]
 fn every_listening_name_is_answered_or_waits_with_its_reason() {
     use actions::{Action, ActionError, Refusal, Request};
-    let names: Vec<String> = actions::CATALOG.iter().filter(|e| e.name.contract == "listen").map(|e| e.name.to_string()).collect();
+    let names: Vec<String> = actions::CATALOG
+        .iter()
+        .filter(|e| e.name.contract == "listen")
+        .map(|e| e.name.to_string())
+        .collect();
     assert_eq!(names.len(), 17);
     let dir = tempfile::tempdir().unwrap();
     let engine = session(dir.path());
     let mut problems = Vec::new();
     for name in &names {
         let Some(mut value) = sample(name) else {
-            problems.push(format!("{name}: no sample here: answer it and give it one, or list it in render_engine::WAITING"));
+            problems.push(format!(
+                "{name}: no sample here: answer it and give it one, or list it in render_engine::WAITING"
+            ));
             continue;
         };
         if value.is_null() {
@@ -268,9 +314,12 @@ struct Listens(Engine);
 fn listens(tracks: Vec<TrackId>) -> Listens {
     let engine = offline();
     for id in tracks {
-        run(&engine, ProjectAction::Track(TrackAction::AddTrack {
-            track: Track::new(id, format!("Track {}", id.0)),
-        }));
+        run(
+            &engine,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(id, format!("Track {}", id.0)),
+            }),
+        );
     }
     Listens(engine)
 }
@@ -336,7 +385,9 @@ render_conformance::suite!(listens);
 /// quarter second over half a second; and a reversed SECTION take.
 fn warped_rpp() -> String {
     let item = |position: f64, lines: &str| {
-        format!("    <ITEM\n      POSITION {position}\n      LENGTH 1\n{lines}\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/ramp.wav\"\n      >\n    >\n")
+        format!(
+            "    <ITEM\n      POSITION {position}\n      LENGTH 1\n{lines}\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/ramp.wav\"\n      >\n    >\n"
+        )
     };
     let track = |n: u32, item: String| format!("  <TRACK\n    NAME \"T{n}\"\n{item}  >\n");
     let body = [
@@ -375,7 +426,12 @@ fn a_reaper_file_s_rate_pitch_loop_and_stretch_markers_open_and_play() {
     assert!(items[2].loop_source);
     assert_eq!(items[3].stretch_markers.len(), 2);
     let (wav, _) = engine.render_song_wav().unwrap();
-    let left: Vec<f32> = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap().into_samples::<f32>().step_by(2).map(Result::unwrap).collect();
+    let left: Vec<f32> = hound::WavReader::new(std::io::Cursor::new(wav))
+        .unwrap()
+        .into_samples::<f32>()
+        .step_by(2)
+        .map(Result::unwrap)
+        .collect();
     let second = |n: usize| &left[n * RATE as usize..(n + 1) * RATE as usize];
     // Rate 2, tape: item frame k plays media frame 2k, to the media's end
     // (half a second of item), then silence.
@@ -387,7 +443,10 @@ fn a_reaper_file_s_rate_pitch_loop_and_stretch_markers_open_and_play() {
     assert!(second(2)[2_000..22_000].iter().any(|s| s.abs() > 0.05), "the shifted item sounds");
     // Looped: its media again from 0.5 s, frame for frame.
     let looped = second(4);
-    assert!((0..24_000).all(|k| (looped[k] - ramp[k]).abs() < 1e-6 && (looped[24_000 + k] - ramp[k]).abs() < 1e-6), "looped twice");
+    assert!(
+        (0..24_000).all(|k| (looped[k] - ramp[k]).abs() < 1e-6 && (looped[24_000 + k] - ramp[k]).abs() < 1e-6),
+        "looped twice"
+    );
     // Markers: media 0 to 0.25 s over item 0 to 0.5 s (half speed; with
     // no PLAYRATE the pitch is kept, REAPER's default, so the vocoder).
     assert!(second(6)[4_000..20_000].iter().any(|s| s.abs() > 0.01), "the stretched item sounds");
@@ -422,9 +481,12 @@ fn how_fast_a_listen_and_an_analysis_are() {
             writer.write_sample(v).unwrap();
         }
         writer.finalize().unwrap();
-        run(&engine, ProjectAction::Track(TrackAction::AddTrack {
-            track: Track::new(TrackId(id), format!("T{id}")),
-        }));
+        run(
+            &engine,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(TrackId(id), format!("T{id}")),
+            }),
+        );
         let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), 0.0, secs as f64);
         run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
     }
@@ -435,7 +497,11 @@ fn how_fast_a_listen_and_an_analysis_are() {
             .listen(serde_json::from_value(serde_json::json!({"points": [{"track": 3}], "span": {"from": from, "to": to}})).unwrap())
             .unwrap();
         let took = t.elapsed().as_secs_f64();
-        eprintln!("listen {from} to {to} s: {:.1}x real time ({:.0} ms)", (to - from) / took, took * 1000.0);
+        eprintln!(
+            "listen {from} to {to} s: {:.1}x real time ({:.0} ms)",
+            (to - from) / took,
+            took * 1000.0
+        );
     }
     let t = std::time::Instant::now();
     let analysed = engine.listening.analyze_song(render::AnalyzeSong::default()).unwrap();

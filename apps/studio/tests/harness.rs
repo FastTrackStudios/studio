@@ -8,11 +8,16 @@ use std::path::Path;
 
 fn run(out: &Path) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let folder = studio::bench::stage(&root.join("features/ui/bench/golden-session/fixture"), &out.join("session")).expect("a fresh copy of the fixture");
+    let folder = studio::bench::stage(&root.join("features/ui/bench/golden-session/fixture"), &out.join("session"))
+        .expect("a fresh copy of the fixture");
     let script = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/together.harness")).expect("the script");
     let mut harness = studio::harness::Harness::open(&folder, studio::harness::Options::default()).expect("the session opens");
     studio::harness::script(&mut harness, &script, out).expect("every step done, every expectation met");
-    assert!(harness.differences().is_empty(), "every copy the engine's: {:?}", harness.differences());
+    assert!(
+        harness.differences().is_empty(),
+        "every copy the engine's: {:?}",
+        harness.differences()
+    );
     harness.state()
 }
 
@@ -26,7 +31,11 @@ fn a_script_run_twice_ends_the_same() {
     }
     assert_eq!(run(&first), run(&second), "the same state");
     for shot in ["cody.png", "sam.png"] {
-        assert_eq!(std::fs::read(first.join(shot)).expect("pictured"), std::fs::read(second.join(shot)).expect("pictured"), "{shot} the same");
+        assert_eq!(
+            std::fs::read(first.join(shot)).expect("pictured"),
+            std::fs::read(second.join(shot)).expect("pictured"),
+            "{shot} the same"
+        );
     }
 }
 
@@ -48,7 +57,9 @@ fn a_setlist_opened_shows_in_the_shells_title_bar() {
         let item = audio_item::AudioItem::new("not-here.wav").item(item::ItemId(1), track, 0.0, 30.0);
         let project = project::ProjectState::default()
             .apply_all(&[
-                project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Reference") }),
+                project::ProjectAction::Track(track::TrackAction::AddTrack {
+                    track: track::Track::new(track, "Reference"),
+                }),
                 project::ProjectAction::Item(item::ItemAction::AddItem { item }),
             ])
             .expect("a song");
@@ -60,18 +71,32 @@ fn a_setlist_opened_shows_in_the_shells_title_bar() {
         "version 1\nid set\nname \"Set\"\nentries (\n    {id 1, song one, title \"One\"}\n    {id 2, song two, title \"Two\"}\n)\n",
     )
     .expect("the setlist");
-    let options = studio::harness::Options { size: (1600, 900), shell: true, ..studio::harness::Options::default() };
+    let options = studio::harness::Options {
+        size: (1600, 900),
+        shell: true,
+        ..studio::harness::Options::default()
+    };
     let mut harness = studio::harness::Harness::open(&songs.join("One"), options).expect("the session opens");
     harness.join("Cody").expect("a window in the shell");
-    harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+    harness
+        .setlist(&songs.display().to_string(), &setlists.display().to_string(), "set")
+        .expect("the setlist opens");
     harness.frames(10);
     harness.shot("Cody", &base.join("shell.png")).expect("pictured");
     let window = &harness.people[0].window;
     let tab = window.find("[data-setlist-song]").expect("a song's tab is drawn");
     let bar = window.find("[data-setlist-bar]").expect("the setlist's part of the bar");
-    assert!(tab.1 + tab.3 <= app_shell::ui::TOP_BAR_H as f32 + 0.5, "the tabs in the shell's title bar (its top {} px): {tab:?}", app_shell::ui::TOP_BAR_H);
+    assert!(
+        tab.1 + tab.3 <= app_shell::ui::TOP_BAR_H as f32 + 0.5,
+        "the tabs in the shell's title bar (its top {} px): {tab:?}",
+        app_shell::ui::TOP_BAR_H
+    );
     assert!(bar.1 < 1.0, "from the window's top: {bar:?}");
-    assert_eq!(harness.people[0].screen.setlist_bar_height(), 0.0, "no row of its own under the title bar");
+    assert_eq!(
+        harness.people[0].screen.setlist_bar_height(),
+        0.0,
+        "no row of its own under the title bar"
+    );
 }
 
 /// The stage desk's chart window (Chart and Lyrics, `studio::stage`) on
@@ -91,10 +116,16 @@ fn the_stage_desks_chart_window_is_the_chart_over_the_lyrics() {
         next
     })
     .expect("the song lays out");
-    let project = project::ProjectState::default().apply_all(&laid.actions).expect("the project takes it");
+    let project = project::ProjectState::default()
+        .apply_all(&laid.actions)
+        .expect("the project takes it");
     std::fs::write(folder.join("Morning Lantern.session"), session_text::to_text(&project)).expect("its session");
     let (width, height) = (1440, 2560);
-    let options = studio::harness::Options { size: (width, height), screenset: studio::studio::CHART_AND_LYRICS.into(), ..studio::harness::Options::default() };
+    let options = studio::harness::Options {
+        size: (width, height),
+        screenset: studio::studio::CHART_AND_LYRICS.into(),
+        ..studio::harness::Options::default()
+    };
     let mut harness = studio::harness::Harness::open(&folder, options).expect("the session opens");
     harness.join("Cody").expect("a window");
     until_the_chart_is_drawn(&mut harness);
@@ -105,21 +136,35 @@ fn the_stage_desks_chart_window_is_the_chart_over_the_lyrics() {
     let (width, height) = (width as f32, height as f32);
     // The dock's height: the window less the lines along its foot (keys, frame times).
     let dock = lyrics.1 + lyrics.3;
-    assert!(dock <= height && dock > height - 60.0, "the lyrics reach the dock's foot: {lyrics:?}");
+    assert!(
+        dock <= height && dock > height - 60.0,
+        "the lyrics reach the dock's foot: {lyrics:?}"
+    );
     assert!((chart.2 - width).abs() < 2.0, "the chart fills the width: {chart:?}");
-    assert!(chart.1 < 1.0 && (chart.3 - 0.67 * dock).abs() < 4.0, "the chart takes 0.67 of the height from the top: {chart:?}");
-    assert!((lyrics.1 - chart.3).abs() <= 8.0, "the lyrics under it (past the split's divider): {lyrics:?}, the chart {chart:?}");
+    assert!(
+        chart.1 < 1.0 && (chart.3 - 0.67 * dock).abs() < 4.0,
+        "the chart takes 0.67 of the height from the top: {chart:?}"
+    );
+    assert!(
+        (lyrics.1 - chart.3).abs() <= 8.0,
+        "the lyrics under it (past the split's divider): {lyrics:?}, the chart {chart:?}"
+    );
     assert!((lyrics.2 - width).abs() < 2.0, "the lyrics fill the width: {lyrics:?}");
     // A one-page chart: the page fitted to the pane's height (above 100%),
     // centred, with a margin either side; no sidebar while reading.
     let bars = |window: &headless_window::Headless| -> (f32, f32) {
-        let found: Vec<_> = (1..=12).filter_map(|bar| window.find(&format!("[data-kind=bar][data-bar={bar}]"))).collect();
+        let found: Vec<_> = (1..=12)
+            .filter_map(|bar| window.find(&format!("[data-kind=bar][data-bar={bar}]")))
+            .collect();
         assert_eq!(found.len(), 12, "the song's own chart, engraved");
         let left = found.iter().map(|bar| bar.0).fold(f32::MAX, f32::min);
         (left, found.iter().map(|bar| bar.0 + bar.2).fold(0.0, f32::max) - left)
     };
     let (left, across) = bars(window);
-    assert!(across > 0.55 * width && across < 0.9 * width, "the page fitted by height, wider than at 100%, a margin either side: its bars {across} px across of {width}");
+    assert!(
+        across > 0.55 * width && across < 0.9 * width,
+        "the page fitted by height, wider than at 100%, a margin either side: its bars {across} px across of {width}"
+    );
     assert!(window.find("[data-input-sidebar]").is_none(), "no sidebar while reading");
     // Note input (N): the sidebar opens in the margin; the page keeps its size.
     harness.key("Cody", "n", blitz_traits::events::Modifiers::empty()).expect("a key");
@@ -128,10 +173,22 @@ fn the_stage_desks_chart_window_is_the_chart_over_the_lyrics() {
     let window = &harness.people[0].window;
     let sidebar = window.find("[data-input-sidebar]").expect("the input sidebar, editing");
     let (left_editing, across_editing) = bars(window);
-    assert!((across_editing - across).abs() < 2.0, "the page the same size: {across_editing} px, was {across}");
-    assert!(sidebar.0 < 1.0 && left_editing >= sidebar.2 && left_editing < left + sidebar.2, "the sidebar in the margin, the page beside it: {sidebar:?}, the bars from {left_editing}");
-    assert!(window.find("[data-input-mode=note-name][data-lit=true]").is_some(), "its modes, note name's lit");
-    let words = studio::screen::lyrics_of(&chart_editing::page(&harness.people[0].studio.borrow().state(), chart_editing::UNTITLED));
+    assert!(
+        (across_editing - across).abs() < 2.0,
+        "the page the same size: {across_editing} px, was {across}"
+    );
+    assert!(
+        sidebar.0 < 1.0 && left_editing >= sidebar.2 && left_editing < left + sidebar.2,
+        "the sidebar in the margin, the page beside it: {sidebar:?}, the bars from {left_editing}"
+    );
+    assert!(
+        window.find("[data-input-mode=note-name][data-lit=true]").is_some(),
+        "its modes, note name's lit"
+    );
+    let words = studio::screen::lyrics_of(&chart_editing::page(
+        &harness.people[0].studio.borrow().state(),
+        chart_editing::UNTITLED,
+    ));
     assert!(!words.is_empty(), "the lyrics are the chart's own");
 }
 
@@ -141,19 +198,35 @@ fn the_stage_desks_chart_window_is_the_chart_over_the_lyrics() {
 fn a_gpu_here() -> bool {
     use anyrender_vello::wgpu;
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("a runtime to wait on the adapter");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime to wait on the adapter");
     runtime
         .block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-        .is_ok_and(|adapter| adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION))
+        .is_ok_and(|adapter| {
+            adapter
+                .get_downlevel_capabilities()
+                .flags
+                .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION)
+        })
 }
 
 /// Edit and scroll in `name`'s window: the item on Reference dragged on,
 /// the wheel turned over the arrangement, and a scroll by action.
 fn edit_and_scroll(harness: &mut studio::harness::Harness, name: &str, base: &Path) {
-    harness.drag(name, (10.0, "Reference"), (14.0, "Reference"), 6).expect("the item dragged");
+    harness
+        .drag(name, (10.0, "Reference"), (14.0, "Reference"), 6)
+        .expect("the item dragged");
     harness.point(name, 20.0, "Reference").expect("over the arrangement");
-    harness.wheel(name, 3.0, blitz_traits::events::Modifiers::empty()).expect("the wheel turned");
-    studio::harness::script(harness, &format!(r#"{name}: do {{"action": "timeline.scroll_to", "at": 6.0}}"#), base).expect("scrolled");
+    harness
+        .wheel(name, 3.0, blitz_traits::events::Modifiers::empty())
+        .expect("the wheel turned");
+    studio::harness::script(
+        harness,
+        &format!(r#"{name}: do {{"action": "timeline.scroll_to", "at": 6.0}}"#),
+        base,
+    )
+    .expect("scrolled");
     harness.frames(10);
 }
 
@@ -161,11 +234,24 @@ fn edit_and_scroll(harness: &mut studio::harness::Harness, name: &str, base: &Pa
 /// rasterised widgets (the arrangement's lanes and moving layer, drawn in
 /// textures of their own) rendered in more than one.
 fn painted_on_its_gpu(harness: &studio::harness::Harness, name: &str, from: usize) {
-    let frames: Vec<&studio::harness::Frame> = harness.frames.iter().skip(from).filter(|(_, who, _)| who == name).map(|(_, _, frame)| frame).collect();
+    let frames: Vec<&studio::harness::Frame> = harness
+        .frames
+        .iter()
+        .skip(from)
+        .filter(|(_, who, _)| who == name)
+        .map(|(_, _, frame)| frame)
+        .collect();
     assert!(!frames.is_empty(), "{name}: frames drawn");
-    assert!(frames.iter().all(|frame| frame.gpu > 0.0), "{name}: every frame rendered on its GPU");
+    assert!(
+        frames.iter().all(|frame| frame.gpu > 0.0),
+        "{name}: every frame rendered on its GPU"
+    );
     let rendered = frames.iter().filter(|frame| frame.raster > 0.0).count();
-    assert!(rendered > 1, "{name}: its rasterised widgets rendered, frame after frame (in {rendered} of {} frames)", frames.len());
+    assert!(
+        rendered > 1,
+        "{name}: its rasterised widgets rendered, frame after frame (in {rendered} of {} frames)",
+        frames.len()
+    );
 }
 
 /// Three windows in one process, each with an arrangement, each rendering
@@ -184,9 +270,17 @@ fn three_windows_each_with_an_arrangement_paint_on_their_own_gpus() {
     }
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/three-windows");
     let (songs, _) = two_songs(&base);
-    let options = studio::harness::Options { size: (1280, 720), gpu: true, ..studio::harness::Options::default() };
+    let options = studio::harness::Options {
+        size: (1280, 720),
+        gpu: true,
+        ..studio::harness::Options::default()
+    };
     let mut harness = studio::harness::Harness::open(&songs.join("One"), options).expect("the session opens");
-    let windows = [("Middle", "Session"), ("Left", studio::studio::SCORE), ("Right", studio::studio::COLLABORATE)];
+    let windows = [
+        ("Middle", "Session"),
+        ("Left", studio::studio::SCORE),
+        ("Right", studio::studio::COLLABORATE),
+    ];
     for (name, screenset) in windows {
         harness.join_on(name, screenset).expect("a window on its own GPU");
     }
@@ -222,7 +316,11 @@ fn one_window_with_two_arrangement_panes_paints_both() {
     }
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/two-panes");
     let (songs, _) = two_songs(&base);
-    let options = studio::harness::Options { size: (1600, 900), gpu: true, ..studio::harness::Options::default() };
+    let options = studio::harness::Options {
+        size: (1600, 900),
+        gpu: true,
+        ..studio::harness::Options::default()
+    };
     let mut harness = studio::harness::Harness::open(&songs.join("One"), options).expect("the session opens");
     harness.join_on("Cody", "Session").expect("a window");
     studio::harness::script(&mut harness, "Cody: play", &base).expect("playing");
@@ -243,7 +341,10 @@ fn one_window_with_two_arrangement_panes_paints_both() {
     edit_and_scroll(&mut harness, "Cody", &base);
     painted_on_its_gpu(&harness, "Cody", from);
     let two = paints(&mut harness);
-    assert!(two * 10 >= one * 18, "both panes paint: {two} paints in 20 frames, one pane alone {one}");
+    assert!(
+        two * 10 >= one * 18,
+        "both panes paint: {two} paints in 20 frames, one pane alone {one}"
+    );
 }
 
 /// The stage desk's chart while the song plays: its pages are drawn once,
@@ -253,7 +354,11 @@ fn one_window_with_two_arrangement_panes_paints_both() {
 fn the_stage_desks_chart_draws_its_pages_once_while_the_song_plays() {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/stage-chart-playing");
     let folder = charted_song(&base);
-    let options = studio::harness::Options { size: (1440, 2560), screenset: studio::studio::CHART_AND_LYRICS.into(), ..studio::harness::Options::default() };
+    let options = studio::harness::Options {
+        size: (1440, 2560),
+        screenset: studio::studio::CHART_AND_LYRICS.into(),
+        ..studio::harness::Options::default()
+    };
     let mut harness = studio::harness::Harness::open(&folder, options).expect("the session opens");
     harness.join("Cody").expect("a window");
     until_the_chart_is_drawn(&mut harness);
@@ -275,7 +380,9 @@ fn the_stage_desks_chart_draws_its_pages_once_while_the_song_plays() {
     let again = notation_view::pages_placed() - placed;
     // Every drawer's, any test's: what this one painted is none of it.
     let painted = notation_view::pictures::painted() - painted;
-    eprintln!("stage chart playing: a frame {median:.2} ms median, {worst:.2} ms at worst (tick, network, layout and scene, headless); pages placed again: {again}, painted anywhere meanwhile: {painted}");
+    eprintln!(
+        "stage chart playing: a frame {median:.2} ms median, {worst:.2} ms at worst (tick, network, layout and scene, headless); pages placed again: {again}, painted anywhere meanwhile: {painted}"
+    );
     assert!(to > from + 0.5, "the song played: {from} s to {to} s");
     assert_eq!(again, 0, "no page placed again while it plays");
 }
@@ -301,9 +408,15 @@ fn the_stage_desks_chart_follows_the_song_and_charts_one_without_chords() {
     let lantern = project::ProjectState::default().apply_all(&laid.actions).expect("Lantern");
     let bare = project::ProjectState::default()
         .apply_all(&[
-            project::ProjectAction::Marker(marker::MarkerAction::AddRegion { region: marker::Region::new(marker::MarkId(1), 0.0, 8.0, "Intro") }),
-            project::ProjectAction::Marker(marker::MarkerAction::AddRegion { region: marker::Region::new(marker::MarkId(2), 8.0, 16.0, "Verse 1") }),
-            project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(3), 9.0, "stop") }),
+            project::ProjectAction::Marker(marker::MarkerAction::AddRegion {
+                region: marker::Region::new(marker::MarkId(1), 0.0, 8.0, "Intro"),
+            }),
+            project::ProjectAction::Marker(marker::MarkerAction::AddRegion {
+                region: marker::Region::new(marker::MarkId(2), 8.0, 16.0, "Verse 1"),
+            }),
+            project::ProjectAction::Marker(marker::MarkerAction::AddMarker {
+                marker: marker::Marker::new(marker::MarkId(3), 9.0, "stop"),
+            }),
         ])
         .expect("Bare");
     for (title, project) in [("Lantern", &lantern), ("Bare", &bare)] {
@@ -313,12 +426,27 @@ fn the_stage_desks_chart_follows_the_song_and_charts_one_without_chords() {
     }
     std::fs::create_dir_all(&setlists).expect("the setlists' folder");
     std::fs::write(setlists.join("set.setlist"), "version 1\nid set\nname \"Set\"\nentries (\n    {id 1, song lantern, title \"Lantern\"}\n    {id 2, song bare, title \"Bare\"}\n)\n").expect("the setlist");
-    let options = studio::harness::Options { size: (1440, 2560), screenset: studio::studio::CHART_AND_LYRICS.into(), ..studio::harness::Options::default() };
+    let options = studio::harness::Options {
+        size: (1440, 2560),
+        screenset: studio::studio::CHART_AND_LYRICS.into(),
+        ..studio::harness::Options::default()
+    };
     let mut harness = studio::harness::Harness::open(&songs.join("Lantern"), options).expect("the session opens");
     harness.join("Cody").expect("a window");
-    harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
-    let status = |harness: &studio::harness::Harness| harness.people[0].window.tree().elements.iter().find_map(|e| e.attr("data-notation-status").map(str::to_owned)).unwrap_or_default();
-    let bar = |harness: &studio::harness::Harness, n: u32| harness.people[0].window.find(&format!("[data-kind=bar][data-bar={n}]")).is_some();
+    harness
+        .setlist(&songs.display().to_string(), &setlists.display().to_string(), "set")
+        .expect("the setlist opens");
+    let status = |harness: &studio::harness::Harness| {
+        harness.people[0]
+            .window
+            .tree()
+            .elements
+            .iter()
+            .find_map(|e| e.attr("data-notation-status").map(str::to_owned))
+            .unwrap_or_default()
+    };
+    let bar =
+        |harness: &studio::harness::Harness, n: u32| harness.people[0].window.find(&format!("[data-kind=bar][data-bar={n}]")).is_some();
     let until = |harness: &mut studio::harness::Harness, what: &str, done: &dyn Fn(&studio::harness::Harness) -> bool| {
         for _ in 0..20_000 {
             harness.frames(1);
@@ -328,12 +456,19 @@ fn the_stage_desks_chart_follows_the_song_and_charts_one_without_chords() {
         }
         panic!("{what}: never came (status {:?})", status(harness));
     };
-    until(&mut harness, "Lantern's chart", &|h| status(h).starts_with("Lantern") && bar(h, 12) && h.people[0].window.find("[data-page]").is_some());
+    until(&mut harness, "Lantern's chart", &|h| {
+        status(h).starts_with("Lantern") && bar(h, 12) && h.people[0].window.find("[data-page]").is_some()
+    });
     studio::harness::script(&mut harness, r#"Cody: do {"action": "perform.next_song"}"#, &base).expect("the next song");
     harness.settle_on_the_engines().expect("the windows follow");
-    until(&mut harness, "Bare's chart", &|h| status(h).starts_with("Bare") && bar(h, 8) && h.people[0].window.find("[data-page]").is_some());
+    until(&mut harness, "Bare's chart", &|h| {
+        status(h).starts_with("Bare") && bar(h, 8) && h.people[0].window.find("[data-page]").is_some()
+    });
     assert!(!bar(&harness, 9) && !bar(&harness, 12), "Bare's eight bars, none of Lantern's left");
-    assert!(harness.people[0].window.find("[data-engraved-page-none]").is_none(), "a chart, not \"no chart\"");
+    assert!(
+        harness.people[0].window.find("[data-engraved-page-none]").is_none(),
+        "a chart, not \"no chart\""
+    );
     harness.shot("Cody", &base.join("bare.png")).expect("pictured");
 }
 
@@ -363,7 +498,9 @@ fn charted_song(base: &Path) -> std::path::PathBuf {
         next
     })
     .expect("the song lays out");
-    let project = project::ProjectState::default().apply_all(&laid.actions).expect("the project takes it");
+    let project = project::ProjectState::default()
+        .apply_all(&laid.actions)
+        .expect("the project takes it");
     std::fs::write(folder.join("Morning Lantern.session"), session_text::to_text(&project)).expect("its session");
     folder
 }
@@ -388,7 +525,9 @@ fn songs(base: &Path, songs: &[(&str, f64, f64)]) -> (std::path::PathBuf, std::p
         let item = audio_item::AudioItem::new("not-here.wav").item(item::ItemId(1), track, *at, *length);
         let project = project::ProjectState::default()
             .apply_all(&[
-                project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Reference") }),
+                project::ProjectAction::Track(track::TrackAction::AddTrack {
+                    track: track::Track::new(track, "Reference"),
+                }),
                 project::ProjectAction::Item(item::ItemAction::AddItem { item }),
             ])
             .expect("a song");
@@ -396,7 +535,11 @@ fn songs(base: &Path, songs: &[(&str, f64, f64)]) -> (std::path::PathBuf, std::p
         entries.push_str(&format!("    {{id {}, song {}, title \"{title}\"}}\n", n + 1, title.to_lowercase()));
     }
     std::fs::create_dir_all(&setlists).expect("the setlists' folder");
-    std::fs::write(setlists.join("set.setlist"), format!("version 1\nid set\nname \"Set\"\nentries (\n{entries})\n")).expect("the setlist");
+    std::fs::write(
+        setlists.join("set.setlist"),
+        format!("version 1\nid set\nname \"Set\"\nentries (\n{entries})\n"),
+    )
+    .expect("the setlist");
     (folder_of_songs, setlists)
 }
 
@@ -409,16 +552,24 @@ fn songs(base: &Path, songs: &[(&str, f64, f64)]) -> (std::path::PathBuf, std::p
 fn the_arrangement_draws_the_songs(shell: bool, before: bool, name: &str) {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test").join(name);
     let (songs, setlists) = two_songs(&base);
-    let options = studio::harness::Options { mode: studio::harness::Mode::Live, shell, ..studio::harness::Options::default() };
+    let options = studio::harness::Options {
+        mode: studio::harness::Mode::Live,
+        shell,
+        ..studio::harness::Options::default()
+    };
     let mut harness = studio::harness::Harness::open(&songs.join("One"), options).expect("the session opens");
     // The app opens the setlist before it makes its windows (`main`); a
     // setlist can also be opened with a window there.
     if before {
-        harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+        harness
+            .setlist(&songs.display().to_string(), &setlists.display().to_string(), "set")
+            .expect("the setlist opens");
         harness.join("Cody").expect("a window");
     } else {
         harness.join("Cody").expect("a window");
-        harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+        harness
+            .setlist(&songs.display().to_string(), &setlists.display().to_string(), "set")
+            .expect("the setlist opens");
     }
     let drawn = |harness: &mut studio::harness::Harness| {
         for _ in 0..600 {
@@ -460,7 +611,10 @@ fn view_and_width(harness: &studio::harness::Harness) -> (f64, f64, Option<f64>)
     let person = &harness.people[0];
     let view = person.studio.borrow().timeline().view.clone();
     let geometry = person.screen.geometry.borrow().clone();
-    let width = geometry.as_deref().and_then(|geometry| studio::keys::zoom::Lanes::of(geometry, view.rows)).map(|lanes| lanes.width);
+    let width = geometry
+        .as_deref()
+        .and_then(|geometry| studio::keys::zoom::Lanes::of(geometry, view.rows))
+        .map(|lanes| lanes.width);
     (view.zoom, view.scroll, width)
 }
 
@@ -489,11 +643,20 @@ fn fits(harness: &studio::harness::Harness, end: f64) -> bool {
 fn each_song_fits_when_first_shown_and_keeps_a_hands_view() {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/song-views");
     let (songs_folder, setlists) = songs(&base, &[("One", 2.0, 30.0), ("Two", 5.0, 60.0), ("Three", 0.0, 90.0)]);
-    let mut harness = studio::harness::Harness::open(&songs_folder.join("One"), studio::harness::Options::default()).expect("the session opens");
-    harness.setlist(&songs_folder.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+    let mut harness =
+        studio::harness::Harness::open(&songs_folder.join("One"), studio::harness::Options::default()).expect("the session opens");
+    harness
+        .setlist(&songs_folder.display().to_string(), &setlists.display().to_string(), "set")
+        .expect("the setlist opens");
     harness.join("Cody").expect("a window");
-    assert!(until(&mut harness, 900, |h| fits(h, 32.0)), "the song open at the start fits its 32 s: {:?}", view_and_width(&harness));
-    let run = |harness: &mut studio::harness::Harness, action: &str| studio::harness::script(harness, &format!("Cody: do {action}"), &base).expect(action);
+    assert!(
+        until(&mut harness, 900, |h| fits(h, 32.0)),
+        "the song open at the start fits its 32 s: {:?}",
+        view_and_width(&harness)
+    );
+    let run = |harness: &mut studio::harness::Harness, action: &str| {
+        studio::harness::script(harness, &format!("Cody: do {action}"), &base).expect(action)
+    };
     // By hand: zoomed in, scrolled on.
     run(&mut harness, r#"{"action": "timeline.set_zoom", "zoom": 240}"#);
     run(&mut harness, r#"{"action": "timeline.scroll_to", "at": 3.5}"#);
@@ -503,18 +666,33 @@ fn each_song_fits_when_first_shown_and_keeps_a_hands_view() {
     // A song never shown fits, the hand's zoom on another notwithstanding.
     run(&mut harness, r#"{"action": "perform.go_to_song", "entry": 3}"#);
     harness.settle_on_the_engines().expect("the windows follow");
-    assert!(until(&mut harness, 900, |h| fits(h, 90.0)), "Three fits its 90 s: {:?}", view_and_width(&harness));
+    assert!(
+        until(&mut harness, 900, |h| fits(h, 90.0)),
+        "Three fits its 90 s: {:?}",
+        view_and_width(&harness)
+    );
     // Back: as it was left.
     run(&mut harness, r#"{"action": "perform.go_to_song", "entry": 1}"#);
     harness.settle_on_the_engines().expect("the windows follow");
-    assert!(until(&mut harness, 900, |h| { let (zoom, scroll, _) = view_and_width(h); (zoom, scroll) == (240.0, 3.5) }), "One as it was left: {:?}", view_and_width(&harness));
+    assert!(
+        until(&mut harness, 900, |h| {
+            let (zoom, scroll, _) = view_and_width(h);
+            (zoom, scroll) == (240.0, 3.5)
+        }),
+        "One as it was left: {:?}",
+        view_and_width(&harness)
+    );
     harness.frames(60);
     let (zoom, scroll, _) = view_and_width(&harness);
     assert_eq!((zoom, scroll), (240.0, 3.5), "and it stays");
     // And Two, never shown, fits its 65 s.
     run(&mut harness, r#"{"action": "perform.go_to_song", "entry": 2}"#);
     harness.settle_on_the_engines().expect("the windows follow");
-    assert!(until(&mut harness, 900, |h| fits(h, 65.0)), "Two fits its 65 s: {:?}", view_and_width(&harness));
+    assert!(
+        until(&mut harness, 900, |h| fits(h, 65.0)),
+        "Two fits its 65 s: {:?}",
+        view_and_width(&harness)
+    );
 }
 
 /// The owner's crash: playing a song, a press on another song's tab. The
@@ -525,7 +703,9 @@ fn a_tab_pressed_while_a_song_plays_switches_without_a_panic() {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/tab-press");
     let (songs, setlists) = two_songs(&base);
     let mut harness = studio::harness::Harness::open(&songs.join("One"), studio::harness::Options::default()).expect("the session opens");
-    harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+    harness
+        .setlist(&songs.display().to_string(), &setlists.display().to_string(), "set")
+        .expect("the setlist opens");
     harness.join("Cody").expect("a window");
     harness.frames(30);
     studio::harness::script(&mut harness, r#"Cody: do {"action": "transport.play"}"#, &base).expect("plays");

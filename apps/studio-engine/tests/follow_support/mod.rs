@@ -20,7 +20,12 @@ fn par() -> FixtureType {
         "4ch",
         ChannelMap::new(
             4,
-            vec![(0, Attribute::Dimmer), colour(1, ColorChannel::Red), colour(2, ColorChannel::Green), colour(3, ColorChannel::Blue)],
+            vec![
+                (0, Attribute::Dimmer),
+                colour(1, ColorChannel::Red),
+                colour(2, ColorChannel::Green),
+                colour(3, ColorChannel::Blue),
+            ],
         ),
     )
 }
@@ -55,15 +60,31 @@ fn lights() -> LightingItem {
     let (left, right) = (LaneId(1), LaneId(2));
     let mut item = LightingItem {
         lanes: vec![
-            Lane { target: Some(Target::Group("Left".into())), ..Lane::new(left, "Left") },
-            Lane { target: Some(Target::Group("Right".into())), ..Lane::new(right, "Right") },
+            Lane {
+                target: Some(Target::Group("Left".into())),
+                ..Lane::new(left, "Left")
+            },
+            Lane {
+                target: Some(Target::Group("Right".into())),
+                ..Lane::new(right, "Right")
+            },
         ],
         clips: BTreeMap::new(),
     };
-    let cue = |id| ClipContent::Cue { list: CueListId(1), cue: CueId(id) };
+    let cue = |id| ClipContent::Cue {
+        list: CueListId(1),
+        cue: CueId(id),
+    };
     for clip in [
-        Clip { fade_in: 2.0, ..Clip::new(ClipId(1), left, 0.0, 8.0, cue(1)) },
-        Clip { intensity: 0.5, fade_out: 4.0, ..Clip::new(ClipId(2), right, 4.0, 8.0, cue(2)) },
+        Clip {
+            fade_in: 2.0,
+            ..Clip::new(ClipId(1), left, 0.0, 8.0, cue(1))
+        },
+        Clip {
+            intensity: 0.5,
+            fade_out: 4.0,
+            ..Clip::new(ClipId(2), right, 4.0, 8.0, cue(2))
+        },
     ] {
         item = item.apply(&Edit::AddClip { clip }).unwrap();
     }
@@ -81,10 +102,27 @@ pub fn lit_song_from(start: f64) -> ProjectState {
     let (fixtures, refused) = FixtureLibrary::from_types([par()]);
     assert!(refused.is_empty());
     let pars = (1..=4_u16).map(|chan| Patched {
-        addresses: vec![DmxAddress { universe: 1, start_channel: 1 + 4 * (chan - 1) }],
-        ..Patched::new(Fixture { chan: u32::from(chan), fixture_type: "Par".into(), mode: "4ch".into(), name: String::new() })
+        addresses: vec![DmxAddress {
+            universe: 1,
+            start_channel: 1 + 4 * (chan - 1),
+        }],
+        ..Patched::new(Fixture {
+            chan: u32::from(chan),
+            fixture_type: "Par".into(),
+            mode: "4ch".into(),
+            name: String::new(),
+        })
     });
-    let groups = [Group { name: "Left".into(), chans: vec![1, 2] }, Group { name: "Right".into(), chans: vec![3, 4] }];
+    let groups = [
+        Group {
+            name: "Left".into(),
+            chans: vec![1, 2],
+        },
+        Group {
+            name: "Right".into(),
+            chans: vec![3, 4],
+        },
+    ];
     ProjectState::from(Parts {
         tracks: vec![Track::new(TrackId(1), "Lights").into()],
         items: vec![lights().item(ItemId(1), TrackId(1), start, 8.0)],

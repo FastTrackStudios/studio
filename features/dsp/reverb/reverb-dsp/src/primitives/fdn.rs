@@ -791,8 +791,8 @@ impl Fdn {
                 }
                 line.jitter_count = line.jitter_count.saturating_sub(1);
                 line.jitter_cur += line.jitter_step;
-                let pos = (num::count_to_f64(line.delay_samples) + line.jitter_cur)
-                    .clamp(1.0, num::count_to_f64(line.len.saturating_sub(2)));
+                let pos =
+                    (num::count_to_f64(line.delay_samples) + line.jitter_cur).clamp(1.0, num::count_to_f64(line.len.saturating_sub(2)));
                 *fb = line.delay.read_linear(pos);
             }
         } else {

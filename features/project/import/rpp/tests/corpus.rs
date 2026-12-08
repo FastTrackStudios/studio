@@ -9,7 +9,11 @@ use std::path::{Path, PathBuf};
 /// folder, every one in it (old Studio's corpus, say, kept outside the tree).
 pub fn corpus() -> Vec<PathBuf> {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut roots = vec![here.join("resources"), here.join("tests/fixtures"), here.join("../../../../reference/6985ad98f/sessions")];
+    let mut roots = vec![
+        here.join("resources"),
+        here.join("tests/fixtures"),
+        here.join("../../../../reference/6985ad98f/sessions"),
+    ];
     roots.extend(std::env::var_os("RPP_CORPUS").map(PathBuf::from));
     let mut files = Vec::new();
     for root in roots {
@@ -55,7 +59,8 @@ fn every_fixture_reads_back_the_same_after_the_typed_writer() {
         let text = std::fs::read_to_string(&file).expect("readable");
         let read = rpp::parse_project_text(&text).unwrap_or_else(|why| panic!("{}: {why}", file.display()));
         let written = read.to_rpp_string();
-        let back = rpp::parse_project_text(&written).unwrap_or_else(|why| panic!("{}: what was written doesn't read: {why}", file.display()));
+        let back =
+            rpp::parse_project_text(&written).unwrap_or_else(|why| panic!("{}: what was written doesn't read: {why}", file.display()));
         assert_eq!(read, back, "{}", file.display());
         let form = |project: &rpp::ReaperProject| serde_json::to_string(project).expect("serializes");
         assert_eq!(form(&read), form(&back), "{}: the same order", file.display());

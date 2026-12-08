@@ -294,12 +294,7 @@ pub fn DynBadge(mode: DynMode, on_cycle: EventHandler<DynMode>) -> Element {
 /// control changes — which is the property that lets every face adopt it
 /// incrementally.
 #[component]
-pub fn ModKnob(
-    label: String,
-    value: String,
-    handle: ParamHandle,
-    #[props(default)] dynamics: Option<DynState>,
-) -> Element {
+pub fn ModKnob(label: String, value: String, handle: ParamHandle, #[props(default)] dynamics: Option<DynState>) -> Element {
     let mode = dynamics.as_ref().map_or(DynMode::Static, DynState::mode);
     let base = f64::from(handle.normalized());
 
@@ -307,10 +302,7 @@ pub fn ModKnob(
     // meaningful as a fraction of the control's own span.
     let (range_frac, live_frac) = dynamics.as_ref().map_or((0.0, 0.0), |d| {
         let span = f64::from(d.range_max_db).max(1.0);
-        (
-            f64::from(d.range_db()) / (2.0 * span),
-            f64::from(d.live_db) / (2.0 * span),
-        )
+        (f64::from(d.range_db()) / (2.0 * span), f64::from(d.live_db) / (2.0 * span))
     });
 
     let cycle = dynamics.clone();

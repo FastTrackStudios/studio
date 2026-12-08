@@ -31,9 +31,7 @@ use std::collections::{BTreeMap, HashMap};
 use editing::PlanRequest;
 
 use crate::preset::PlanPreset;
-use editing::plan::{
-    BarLine, Doubt, Heard, Lean, Plan, Planned, PlayedEvent, Prefer, Reason, ZoneKind,
-};
+use editing::plan::{BarLine, Doubt, Heard, Lean, Plan, Planned, PlayedEvent, Prefer, Reason, ZoneKind};
 
 /// Strokes this close sound as one (a unison, a flam's second stroke).
 pub const UNISON: f64 = 0.030;
@@ -176,10 +174,7 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
         false_doubles(&hits, &mut fate, preset);
         seam_doubles(&hits, &mut fate);
         let removed = fate.iter().filter(|f| matches!(f, Fate::Removed)).count();
-        let seams = fate
-            .iter()
-            .filter(|f| matches!(f, Fate::Rides(_, Reason::SeamDouble)))
-            .count();
+        let seams = fate.iter().filter(|f| matches!(f, Fate::Rides(_, Reason::SeamDouble))).count();
         tracing::info!(removed, seams, "doubles");
     }
     {
@@ -188,11 +183,7 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
             if !matches!(fate[i], Fate::Lead) {
                 continue;
             }
-            if let Some(z) = request
-                .zones
-                .iter()
-                .find(|z| h.time >= z.start - 0.010 && h.time < z.end)
-            {
+            if let Some(z) = request.zones.iter().find(|z| h.time >= z.start - 0.010 && h.time < z.end) {
                 fate[i] = match (z.kind, z.grid) {
                     (ZoneKind::Fill, Some(g)) => Fate::FillGrid(g),
                     (ZoneKind::Fill, None) if request.settings.plan_fills => Fate::Lead,
@@ -220,19 +211,13 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
         .iter()
         .map(|((i, half), l)| {
             let quarter = f64::from(request.bars[*i].beats) / 4.0;
-            (
-                beats.first[*i] + quarter * (1.0 + 2.0 * f64::from(*half)),
-                l.lean,
-            )
+            (beats.first[*i] + quarter * (1.0 + 2.0 * f64::from(*half)), l.lean)
         })
         .collect();
     let lean_at = |t: f64| -> f64 {
         let b = beats.beat_of(t);
         let k = middles.partition_point(|(m, _)| *m <= b);
-        match (
-            k.checked_sub(1).and_then(|k| middles.get(k)),
-            middles.get(k),
-        ) {
+        match (k.checked_sub(1).and_then(|k| middles.get(k)), middles.get(k)) {
             (Some(&(m0, l0)), Some(&(m1, l1))) if m1 > m0 => l0 + (l1 - l0) * (b - m0) / (m1 - m0),
             (Some(&(_, l)), _) | (None, Some(&(_, l))) => l,
             (None, None) => 0.0,
@@ -257,16 +242,7 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
         let mut solved = 0usize;
         for (class, idx) in by_class {
             let class_notes = notes.get(class).map_or(&[][..], Vec::as_slice);
-            let fit = fit_lines(
-                request,
-                &hits,
-                &idx,
-                &fate,
-                &beats,
-                class_notes,
-                &triplet,
-                &lean_at,
-            );
+            let fit = fit_lines(request, &hits, &idx, &fate, &beats, class_notes, &triplet, &lean_at);
             for (k, i) in idx.iter().enumerate() {
                 target[*i] = fit[k].clone();
             }
@@ -287,10 +263,7 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
             Fate::Rides(lead, why) => {
                 let shift = lead_shift(*lead, &hits, &fate, &target);
                 let gap = (hits[*lead].time - h.time).abs();
-                if matches!(why, Reason::Rides(_))
-                    && h.class != hits[*lead].class
-                    && (0.010..0.020).contains(&gap)
-                {
+                if matches!(why, Reason::Rides(_)) && h.class != hits[*lead].class && (0.010..0.020).contains(&gap) {
                     let own = nearest_line(&beats, h.time - lean_at(h.time), 16);
                     if (own - (h.time + shift)).abs() > 0.0005 {
                         out.doubts.push(Doubt {
@@ -317,12 +290,11 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
                 Some(fit) => {
                     out.targets.insert(h.id.clone(), fit.line);
                     let moved = (fit.line - h.time).abs();
-                    let doubt = fit.doubt.clone().or_else(|| {
-                        (moved > LONG_MOVE)
-                            .then(|| (fit.near, format!("moves {:.0} ms", moved * 1000.0)))
-                    });
-                    if let Some((other, why)) = doubt.filter(|(o, _)| (o - fit.line).abs() > 0.0005)
-                    {
+                    let doubt = fit
+                        .doubt
+                        .clone()
+                        .or_else(|| (moved > LONG_MOVE).then(|| (fit.near, format!("moves {:.0} ms", moved * 1000.0))));
+                    if let Some((other, why)) = doubt.filter(|(o, _)| (o - fit.line).abs() > 0.0005) {
                         out.doubts.push(Doubt {
                             id: h.id.clone(),
                             class: h.class.clone(),
@@ -346,24 +318,18 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
     // A fill planned like the groove: one question for the whole fill,
     // on its first stroke — or left as played?
     if request.settings.plan_fills {
-        for z in request
-            .zones
-            .iter()
-            .filter(|z| z.kind == ZoneKind::Fill && z.grid.is_none())
-        {
-            let first = hits.iter().zip(&out.hits).find(|(h, p)| {
-                h.time >= z.start - 0.010 && h.time < z.end && (p.target - h.time).abs() > 0.0005
-            });
+        for z in request.zones.iter().filter(|z| z.kind == ZoneKind::Fill && z.grid.is_none()) {
+            let first = hits
+                .iter()
+                .zip(&out.hits)
+                .find(|(h, p)| h.time >= z.start - 0.010 && h.time < z.end && (p.target - h.time).abs() > 0.0005);
             if let Some((h, p)) = first {
                 out.doubts.push(Doubt {
                     id: h.id.clone(),
                     class: h.class.clone(),
                     time: h.time,
                     candidates: [p.target, h.time],
-                    why: format!(
-                        "a fill ({:.2}–{:.2} s) planned on the grid, or left as played",
-                        z.start, z.end
-                    ),
+                    why: format!("a fill ({:.2}–{:.2} s) planned on the grid, or left as played", z.start, z.end),
                 });
             }
         }
@@ -393,9 +359,7 @@ fn lead_shift(mut lead: usize, hits: &[&PlayedEvent], fate: &[Fate], target: &[O
             _ => break,
         }
     }
-    target[lead]
-        .as_ref()
-        .map_or(0.0, |f| f.line - hits[lead].time)
+    target[lead].as_ref().map_or(0.0, |f| f.line - hits[lead].time)
 }
 
 /// The written notes per class, by time.
@@ -429,16 +393,10 @@ fn false_doubles(hits: &[&PlayedEvent], fate: &mut [Fate], preset: &PlanPreset) 
             fate[i] = Fate::Removed;
             continue;
         }
-        let before = hits[..i]
-            .iter()
-            .rev()
-            .take_while(|o| h.time - o.time <= FALSE_DOUBLE_WITHIN);
+        let before = hits[..i].iter().rev().take_while(|o| h.time - o.time <= FALSE_DOUBLE_WITHIN);
         let mut double = false;
         for o in before {
-            if o.class == h.class
-                && h.heard == Heard::Key
-                && o.peak_db - h.peak_db >= FALSE_DOUBLE_DB
-            {
+            if o.class == h.class && h.heard == Heard::Key && o.peak_db - h.peak_db >= FALSE_DOUBLE_DB {
                 double = true;
             }
         }
@@ -511,9 +469,7 @@ fn rides(hits: &[&PlayedEvent], fate: &mut [Fate], notes: &HashMap<&str, Vec<f64
         }
         let leader = (i + 1..hits.len())
             .take_while(|&j| hits[j].time - hits[i].time <= within)
-            .find(|&j| {
-                preset.is_under_leader(&hits[j].class) && leads(&fate[j]) && hits[j].time - hits[i].time >= UNISON
-            });
+            .find(|&j| preset.is_under_leader(&hits[j].class) && leads(&fate[j]) && hits[j].time - hits[i].time >= UNISON);
         if let Some(j) = leader {
             fate[i] = Fate::Rides(j, Reason::Rides(hits[j].id.clone()));
         }
@@ -679,9 +635,7 @@ fn leans(
         cost = next;
         back.push(from);
     }
-    let mut s = (0..ns)
-        .min_by(|a, b| cost[*a].total_cmp(&cost[*b]))
-        .unwrap_or(ns / 2);
+    let mut s = (0..ns).min_by(|a, b| cost[*a].total_cmp(&cost[*b])).unwrap_or(ns / 2);
     let mut path = vec![0usize; halves];
     for k in (0..halves).rev() {
         path[k] = s;
@@ -705,13 +659,7 @@ fn leans(
 
 /// The sections whose backbeat class is on its half-time beats more than
 /// on its backbeat (the drums: the snare on 3 more than on 2 and 4).
-fn half_time_sections(
-    request: &PlanRequest,
-    hits: &[&PlayedEvent],
-    fate: &[Fate],
-    beats: &Beats<'_>,
-    preset: &PlanPreset,
-) -> Vec<bool> {
+fn half_time_sections(request: &PlanRequest, hits: &[&PlayedEvent], fate: &[Fate], beats: &Beats<'_>, preset: &PlanPreset) -> Vec<bool> {
     let on = |within: f64, beats: &[f64]| beats.iter().any(|b| (within - (b - 1.0)).abs() < 0.2);
     request
         .sections
@@ -719,11 +667,7 @@ fn half_time_sections(
         .map(|s| {
             let (mut on3, mut on24) = (0, 0);
             for (i, h) in hits.iter().enumerate() {
-                if !matches!(fate[i], Fate::Lead)
-                    || !preset.is_backbeat(&h.class)
-                    || h.time < s.from
-                    || h.time >= s.to
-                {
+                if !matches!(fate[i], Fate::Lead) || !preset.is_backbeat(&h.class) || h.time < s.from || h.time >= s.to {
                     continue;
                 }
                 let (bi, within) = beats.in_bar(beats.beat_of(h.time));
@@ -745,10 +689,7 @@ fn half_time_sections(
 /// section, else the preset's backbeat (the drums: the snare, 3 in half
 /// time, else 2 and 4).
 fn anchors_at(request: &PlanRequest, half_time: &[bool], class: &str, t: f64, preset: &PlanPreset) -> Vec<f64> {
-    let section = request
-        .sections
-        .iter()
-        .position(|s| t >= s.from && t < s.to);
+    let section = request.sections.iter().position(|s| t >= s.from && t < s.to);
     let name = section.map(|i| request.sections[i].name.as_str());
     let set: Vec<&editing::plan::Anchor> = request
         .settings
@@ -833,10 +774,7 @@ fn triplet_beats(
             continue;
         }
         let b = beats.beat_of(h.time - lean_at(h.time)) + 1.0 / 12.0;
-        played
-            .entry(b.floor() as i64)
-            .or_default()
-            .push(b - 1.0 / 12.0 - b.floor());
+        played.entry(b.floor() as i64).or_default().push(b - 1.0 / 12.0 - b.floor());
     }
     let hinted = |beat: i64| {
         let t = beats.time_of(beat as f64 + 0.5);
@@ -877,12 +815,7 @@ fn triplet_beats(
         if p.len() < 3 {
             continue;
         }
-        let err = |div: f64| {
-            p.iter()
-                .map(|x| ((x * div) - (x * div).round()).abs() / div)
-                .sum::<f64>()
-                / p.len() as f64
-        };
+        let err = |div: f64| p.iter().map(|x| ((x * div) - (x * div).round()).abs() / div).sum::<f64>() / p.len() as f64;
         let (e16, e8t, e16t) = (err(4.0), err(3.0), err(6.0));
         // In beats: 0.03 beat is ~11 ms at 160.
         if e16 > 0.05 && e16t < e16 * 0.45 {
@@ -945,10 +878,7 @@ fn candidates(
             // Past half a line from the stroke, every bit counts twice:
             // a stroke goes to a farther line only when it must.
             let half = step * beats.bars[bi].beat / 2.0;
-            if let Some(e) = out
-                .last_mut()
-                .filter(|e| (e.0 - line).abs() < 0.0005 && !e.2)
-            {
+            if let Some(e) = out.last_mut().filter(|e| (e.0 - line).abs() < 0.0005 && !e.2) {
                 e.1 += 2.0 * (e.1 - half).max(0.0);
             }
         }
@@ -996,10 +926,7 @@ fn fit_lines(
     if n == 0 {
         return Vec::new();
     }
-    let corrected: Vec<f64> = idx
-        .iter()
-        .map(|&i| hits[i].time - lean_at(hits[i].time))
-        .collect();
+    let corrected: Vec<f64> = idx.iter().map(|&i| hits[i].time - lean_at(hits[i].time)).collect();
     let cands: Vec<Vec<(f64, f64, bool)>> = idx
         .iter()
         .zip(&corrected)
@@ -1079,9 +1006,7 @@ fn fit_lines(
     }
     let mut choice = vec![usize::MAX; n];
     let last = &cost[n - 1];
-    let mut c = (0..last.len())
-        .min_by(|a, b| last[*a].total_cmp(&last[*b]))
-        .unwrap_or(usize::MAX);
+    let mut c = (0..last.len()).min_by(|a, b| last[*a].total_cmp(&last[*b])).unwrap_or(usize::MAX);
     for k in (0..n).rev() {
         choice[k] = c;
         if c == usize::MAX {
@@ -1091,9 +1016,7 @@ fn fit_lines(
         if k > 0 && p == usize::MAX {
             // A broken chain: the stroke before chooses alone.
             let prev = &cost[k - 1];
-            c = (0..prev.len())
-                .min_by(|a, b| prev[*a].total_cmp(&prev[*b]))
-                .unwrap_or(usize::MAX);
+            c = (0..prev.len()).min_by(|a, b| prev[*a].total_cmp(&prev[*b])).unwrap_or(usize::MAX);
         } else {
             c = p;
         }
@@ -1103,13 +1026,21 @@ fn fit_lines(
             let c = choice[k];
             let (line, own, written) = *cands[k].get(c)?;
             // The next best line for this stroke, its neighbours held.
-            let lo = if k > 0 && choice[k - 1] != usize::MAX { cands[k - 1][choice[k - 1]].0 } else { f64::NEG_INFINITY };
-            let hi = if k + 1 < n && choice[k + 1] != usize::MAX { cands[k + 1][choice[k + 1]].0 } else { f64::INFINITY };
+            let lo = if k > 0 && choice[k - 1] != usize::MAX {
+                cands[k - 1][choice[k - 1]].0
+            } else {
+                f64::NEG_INFINITY
+            };
+            let hi = if k + 1 < n && choice[k + 1] != usize::MAX {
+                cands[k + 1][choice[k + 1]].0
+            } else {
+                f64::INFINITY
+            };
             let other = cands[k]
                 .iter()
                 .enumerate()
                 .filter(|(o, (l, ..))| *o != c && *l > lo + 0.0005 && *l < hi - 0.0005)
-                .min_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
+                .min_by(|a, b| a.1.1.total_cmp(&b.1.1))
                 .map(|(_, e)| *e);
             let margin = other.map_or(0.05, |o| o.1 - own);
             let confidence = (margin / 0.03).clamp(0.0, 1.0);
@@ -1154,7 +1085,13 @@ fn fit_lines(
                 plan.candidates = ?cands[k].iter().map(|(l, cost, w)| (l, cost, w)).collect::<Vec<_>>(),
                 "plan.line"
             );
-            Some(Fit { line, reason, confidence, near, doubt })
+            Some(Fit {
+                line,
+                reason,
+                confidence,
+                near,
+                doubt,
+            })
         })
         .collect()
 }

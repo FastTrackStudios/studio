@@ -70,26 +70,41 @@ impl Golden {
             let parent = match &bus.parent {
                 None => None,
                 Some(parent) => {
-                    let at = self.buses.iter().position(|other| other.name == *parent).filter(|at| first_bus + at < tracks.len());
-                    Some(TemplateKey(at.ok_or_else(|| TemplateProblem::NoSuchParent {
-                        bus: bus.name.clone(),
-                        parent: parent.clone(),
-                    })? as u32 + first_bus as u32))
+                    let at = self
+                        .buses
+                        .iter()
+                        .position(|other| other.name == *parent)
+                        .filter(|at| first_bus + at < tracks.len());
+                    Some(TemplateKey(
+                        at.ok_or_else(|| TemplateProblem::NoSuchParent {
+                            bus: bus.name.clone(),
+                            parent: parent.clone(),
+                        })? as u32
+                            + first_bus as u32,
+                    ))
                 }
             };
             tracks.push(TemplateTrack {
                 parent,
                 patterns: Vec::new(),
                 aliases: bus.aliases.clone(),
-                look: Look { color: bus.color, icon: None, notes: None },
+                look: Look {
+                    color: bus.color,
+                    icon: None,
+                    notes: None,
+                },
                 ..TemplateTrack::new(bus.name.clone())
             });
         }
         for (at, bus) in feeds {
-            let to = self.buses.iter().position(|each| each.name == bus).ok_or_else(|| TemplateProblem::NoSuchBus {
-                group: tracks[at].name.clone(),
-                bus: bus.clone(),
-            })?;
+            let to = self
+                .buses
+                .iter()
+                .position(|each| each.name == bus)
+                .ok_or_else(|| TemplateProblem::NoSuchBus {
+                    group: tracks[at].name.clone(),
+                    bus: bus.clone(),
+                })?;
             tracks[at].routes_to = Some(TemplateKey((first_bus + to) as u32));
         }
         Ok(TrackTemplate {

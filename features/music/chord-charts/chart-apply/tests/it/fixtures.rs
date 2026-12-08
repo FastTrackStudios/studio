@@ -92,9 +92,15 @@ fn used_by_fixtures() -> Vec<(String, BTreeSet<Feature>)> {
 fn fixtures_cover_every_feature_the_owners_charts_use() {
     let owners = used_by_the_owners_charts();
     assert!(!owners.is_empty(), "CHARTS.md lists what the charts use");
-    let covered: BTreeSet<&str> = used_by_fixtures().iter().flat_map(|(_, used)| used.iter().map(|f| f.name())).collect();
+    let covered: BTreeSet<&str> = used_by_fixtures()
+        .iter()
+        .flat_map(|(_, used)| used.iter().map(|f| f.name()))
+        .collect();
     let missing: Vec<&String> = owners.iter().filter(|f| !covered.contains(f.as_str())).collect();
-    assert!(missing.is_empty(), "no fixture uses {missing:?}: add it to a chart in keyflow-lang/fixtures/charts");
+    assert!(
+        missing.is_empty(),
+        "no fixture uses {missing:?}: add it to a chart in keyflow-lang/fixtures/charts"
+    );
 }
 
 /// How far a stage gets with a feature.
@@ -131,7 +137,15 @@ struct Row {
 }
 
 const fn row(feature: &'static str, counted: Option<Feature>, parsed: Can, engraved: Can, chart: Can, gui: Can, text: Can) -> Row {
-    Row { feature, counted, parsed, engraved, chart, gui, text }
+    Row {
+        feature,
+        counted,
+        parsed,
+        engraved,
+        chart,
+        gui,
+        text,
+    }
 }
 
 use Can::{No, Partly, Yes};
@@ -140,22 +154,70 @@ use Can::{No, Partly, Yes};
 /// need (#942's list), as of `rw/keyflow-editor`.
 const MATRIX: &[Row] = &[
     row("title, subtitle, credit", Some(Feature::Title), Yes, Yes, No, No, Yes),
-    row("header: key, tempo, meter", Some(Feature::Header), Yes, Yes, Partly("key only"), No, Yes),
+    row(
+        "header: key, tempo, meter",
+        Some(Feature::Header),
+        Yes,
+        Yes,
+        Partly("key only"),
+        No,
+        Yes,
+    ),
     row("settings (`\\directives`)", Some(Feature::Setting), Yes, Yes, No, No, Yes),
     row("count-in", None, Yes, Yes, No, No, Yes),
-    row("sections: built-in, custom, subtitle", Some(Feature::Section), Yes, Yes, Partly("name and move"), No, Yes),
+    row(
+        "sections: built-in, custom, subtitle",
+        Some(Feature::Section),
+        Yes,
+        Yes,
+        Partly("name and move"),
+        No,
+        Yes,
+    ),
     row("sections: recall, `= VS`", None, Yes, Yes, No, No, Yes),
     row("bars", Some(Feature::Bar), Yes, Yes, Yes, No, Yes),
-    row("chords, slash chords, number degrees", Some(Feature::Chord), Yes, Yes, Yes, Partly("type a chord on a selected beat"), Yes),
+    row(
+        "chords, slash chords, number degrees",
+        Some(Feature::Chord),
+        Yes,
+        Yes,
+        Yes,
+        Partly("type a chord on a selected beat"),
+        Yes,
+    ),
     row("beat slashes, note values, dots", Some(Feature::Rhythm), Yes, Yes, No, No, Yes),
     row("tuplets", None, Yes, Yes, No, No, Yes),
     row("rests", Some(Feature::Rest), Yes, Yes, Yes, No, Yes),
     row("spaces", Some(Feature::Space), Yes, Yes, No, No, Yes),
     row("simile `%`, `.`, `x2`", Some(Feature::Simile), Yes, Yes, No, No, Yes),
-    row("pushes and pulls", Some(Feature::Push), Yes, Partly("a pull draws no mark"), Partly("an eighth push only"), No, Yes),
-    row("accent, staccato, marcato, fermata, stop", Some(Feature::Articulation), Yes, Yes, No, No, Yes),
+    row(
+        "pushes and pulls",
+        Some(Feature::Push),
+        Yes,
+        Partly("a pull draws no mark"),
+        Partly("an eighth push only"),
+        No,
+        Yes,
+    ),
+    row(
+        "accent, staccato, marcato, fermata, stop",
+        Some(Feature::Articulation),
+        Yes,
+        Yes,
+        No,
+        No,
+        Yes,
+    ),
     row("ties", None, Yes, Yes, No, No, Yes),
-    row("slurs", None, Partly("melody lanes only"), Partly("melody lanes only"), No, No, Partly("melody lanes only")),
+    row(
+        "slurs",
+        None,
+        Partly("melody lanes only"),
+        Partly("melody lanes only"),
+        No,
+        No,
+        Partly("melody lanes only"),
+    ),
     row("text cues above and below", Some(Feature::StaffText), Yes, Yes, No, No, Yes),
     row("instrument cues", Some(Feature::Cue), Yes, Yes, No, No, Yes),
     row("dynamics, mid-bar dynamics", Some(Feature::Dynamic), Yes, Yes, No, No, Yes),
@@ -163,11 +225,35 @@ const MATRIX: &[Row] = &[
     row("key changes", Some(Feature::KeyChange), Yes, Yes, Yes, No, Yes),
     row("meter changes, one-bar and lasting", Some(Feature::Meter), Yes, Yes, No, No, Yes),
     row("tempo changes", Some(Feature::TempoChange), Yes, No, No, No, Yes),
-    row("lyric lanes: stamps, hyphens, melisma", Some(Feature::Lyrics), Yes, Yes, Partly("one line per bar"), No, Yes),
+    row(
+        "lyric lanes: stamps, hyphens, melisma",
+        Some(Feature::Lyrics),
+        Yes,
+        Yes,
+        Partly("one line per bar"),
+        No,
+        Yes,
+    ),
     row("lyrics: verses", None, No, No, No, No, No),
-    row("melody lanes", Some(Feature::Melody), Yes, Partly("bass clef unless the header says `treble`"), No, No, Yes),
+    row(
+        "melody lanes",
+        Some(Feature::Melody),
+        Yes,
+        Partly("bass clef unless the header says `treble`"),
+        No,
+        No,
+        Yes,
+    ),
     row("voices", None, Yes, Yes, No, No, Yes),
-    row("repeat signs", Some(Feature::Repeat), Yes, Partly("bars squeezed, empty bars padded"), No, No, Yes),
+    row(
+        "repeat signs",
+        Some(Feature::Repeat),
+        Yes,
+        Partly("bars squeezed, empty bars padded"),
+        No,
+        No,
+        Yes,
+    ),
     row("voltas", None, Partly("parsed, not laid"), No, No, No, No),
     row("segno, coda, D.S., D.C., Fine", None, No, No, No, No, No),
     row("multi-measure rests", None, No, No, No, No, No),
@@ -186,13 +272,16 @@ fn matrix() -> String {
         .iter()
         .flat_map(|(_, used)| used.iter().copied())
         .filter(|feature| {
-            fixtures().iter().filter(|path| !EXPECTED.iter().any(|(expected, _)| *expected == name(path))).all(|path| {
-                let text = std::fs::read_to_string(path).expect("readable");
-                let (chart, _) = parse_document(&text).expect("reads");
-                let back = chart_midi::read(&chart_midi::write(&chart, &chart_midi::written_bars(&chart))).expect("reads back");
-                let (back, _) = parse_document(&back).expect("reparses");
-                !shape(&chart).differences(&shape(&back)).iter().any(|(f, _)| f == feature)
-            })
+            fixtures()
+                .iter()
+                .filter(|path| !EXPECTED.iter().any(|(expected, _)| *expected == name(path)))
+                .all(|path| {
+                    let text = std::fs::read_to_string(path).expect("readable");
+                    let (chart, _) = parse_document(&text).expect("reads");
+                    let back = chart_midi::read(&chart_midi::write(&chart, &chart_midi::written_bars(&chart))).expect("reads back");
+                    let (back, _) = parse_document(&back).expect("reparses");
+                    !shape(&chart).differences(&shape(&back)).iter().any(|(f, _)| f == feature)
+                })
         })
         .collect();
     let mut out = String::from(
@@ -207,7 +296,11 @@ fn matrix() -> String {
     for row in MATRIX {
         let (used, midi) = match row.counted {
             Some(feature) => {
-                let users: Vec<&str> = using.iter().filter(|(_, used)| used.contains(&feature)).map(|(name, _)| name.as_str()).collect();
+                let users: Vec<&str> = using
+                    .iter()
+                    .filter(|(_, used)| used.contains(&feature))
+                    .map(|(name, _)| name.as_str())
+                    .collect();
                 let checked = users.iter().any(|user| !EXPECTED.iter().any(|(expected, _)| expected == user));
                 let midi = if users.is_empty() {
                     "—"
@@ -218,7 +311,10 @@ fn matrix() -> String {
                 } else {
                     "no"
                 };
-                (if users.is_empty() { "none".to_string() } else { users.join(", ") }, midi.to_string())
+                (
+                    if users.is_empty() { "none".to_string() } else { users.join(", ") },
+                    midi.to_string(),
+                )
             }
             None => ("not counted".to_string(), "—".to_string()),
         };
@@ -233,7 +329,15 @@ fn matrix() -> String {
             row.text.cell()
         );
     }
-    let gaps = MATRIX.iter().map(|row| [row.parsed, row.engraved, row.chart, row.gui, row.text].iter().filter(|c| !matches!(c, Yes)).count()).sum::<usize>();
+    let gaps = MATRIX
+        .iter()
+        .map(|row| {
+            [row.parsed, row.engraved, row.chart, row.gui, row.text]
+                .iter()
+                .filter(|c| !matches!(c, Yes))
+                .count()
+        })
+        .sum::<usize>();
     let _ = writeln!(out, "\n{gaps} gaps of {} cells.", MATRIX.len() * 5);
     if !EXPECTED.is_empty() {
         let _ = writeln!(out, "\n*MIDI* leaves out the fixtures that don't come back from the MIDI yet:\n");
@@ -247,7 +351,10 @@ fn matrix() -> String {
 #[test]
 fn every_counted_feature_has_a_row() {
     let counted: BTreeSet<&str> = MATRIX.iter().filter_map(|row| row.counted).map(Feature::name).collect();
-    let used: BTreeSet<String> = used_by_fixtures().into_iter().flat_map(|(_, used)| used.into_iter().map(|f| f.name().to_owned())).collect();
+    let used: BTreeSet<String> = used_by_fixtures()
+        .into_iter()
+        .flat_map(|(_, used)| used.into_iter().map(|f| f.name().to_owned()))
+        .collect();
     let missing: Vec<&String> = used.iter().filter(|f| !counted.contains(f.as_str())).collect();
     assert!(missing.is_empty(), "the matrix has no row for {missing:?}");
 }
@@ -259,5 +366,9 @@ fn matrix_is_current() {
     if std::env::var_os("UPDATE_FEATURES").is_some() {
         std::fs::write(&committed, &table).expect("write FEATURES.md");
     }
-    assert_eq!(std::fs::read_to_string(&committed).unwrap_or_default(), table, "FEATURES.md is stale: UPDATE_FEATURES=1 cargo test -p chart-apply --test it fixtures");
+    assert_eq!(
+        std::fs::read_to_string(&committed).unwrap_or_default(),
+        table,
+        "FEATURES.md is stale: UPDATE_FEATURES=1 cargo test -p chart-apply --test it fixtures"
+    );
 }

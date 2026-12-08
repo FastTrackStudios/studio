@@ -6,18 +6,18 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
 impl Engine {
     /// [`run`](Self::run)'s midi actions (its arms, as they were).
     pub(crate) fn run_midi(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        use actions::{Action};
+        use actions::Action;
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
             // The computer's MIDI ports: their settings, kept until the
@@ -91,7 +91,11 @@ impl Engine {
             }
             midi.state()
         };
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).live.follow(&self.project.state());
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .live
+            .follow(&self.project.state());
         Ok(state)
     }
 
@@ -141,7 +145,12 @@ impl Engine {
     /// through the dispatch every front end uses. The refusals, if any.
     pub fn surface_bytes(&self, surface: &str, bytes: &[u8]) -> Vec<actions::Refusal> {
         let state = self.project.state();
-        let calls = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner).host.input(surface, bytes, &state);
+        let calls = self
+            .surfaces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .host
+            .input(surface, bytes, &state);
         calls
             .into_iter()
             .filter_map(|call| {
@@ -149,7 +158,11 @@ impl Engine {
                     Ok(action) => action,
                     Err(why) => return Some(actions::Refusal::Action(why)),
                 };
-                self.run(actions::Request { by: session::Author::LOCAL, action }).err()
+                self.run(actions::Request {
+                    by: session::Author::LOCAL,
+                    action,
+                })
+                .err()
             })
             .collect()
     }
@@ -158,7 +171,11 @@ impl Engine {
     /// what changed since it was last sent.
     pub fn surface_feedback(&self, surface: &str) -> Vec<Vec<u8>> {
         let state = self.project.state();
-        self.surfaces.lock().unwrap_or_else(PoisonError::into_inner).host.feedback(surface, &state)
+        self.surfaces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .host
+            .feedback(surface, &state)
     }
 
     /// What surface `surface`'s meters must show at `now_us`: each strip's
@@ -169,7 +186,11 @@ impl Engine {
         let state = self.project.state();
         let levels = self.levels();
         let peak = |track: TrackId| levels.track(track).map(|l| f64::from(l.peak_left.max(l.peak_right)));
-        self.surfaces.lock().unwrap_or_else(PoisonError::into_inner).host.meters(surface, &state, now_us, peak)
+        self.surfaces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .host
+            .meters(surface, &state, now_us, peak)
     }
 
     /// Once every few milliseconds, from the app's control loop: what
@@ -180,7 +201,11 @@ impl Engine {
         self.writing_tick();
         let heard: Vec<(String, Vec<Vec<u8>>)> = {
             let hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
-            hosted.heard.iter().map(|(id, from)| (id.clone(), from.try_iter().map(|(_, bytes)| bytes).collect())).collect()
+            hosted
+                .heard
+                .iter()
+                .map(|(id, from)| (id.clone(), from.try_iter().map(|(_, bytes)| bytes).collect()))
+                .collect()
         };
         for (id, messages) in &heard {
             for bytes in messages {
@@ -192,7 +217,13 @@ impl Engine {
         let Some(ports) = self.midi_ports() else { return };
         let outputs: Vec<(String, String)> = {
             let hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
-            hosted.host.surfaces().all().iter().filter_map(|s| s.output.clone().map(|out| (s.id.clone(), out))).collect()
+            hosted
+                .host
+                .surfaces()
+                .all()
+                .iter()
+                .filter_map(|s| s.output.clone().map(|out| (s.id.clone(), out)))
+                .collect()
         };
         let now_us = ports.clock().now_us();
         for (id, output) in outputs {
@@ -222,14 +253,34 @@ pub(crate) fn settings_of(state: &midi_device::MidiState) -> Vec<midi_device::Mi
     use midi_device::MidiDeviceAction as A;
     let mut actions = Vec::new();
     for (port, input) in &state.inputs {
-        actions.push(A::SetInputChannels { port: port.clone(), channels: input.channels });
-        actions.push(A::MapInputChannel { port: port.clone(), to: input.map_to });
-        actions.push(A::SetInputSync { port: port.clone(), clock: input.clock, transport: input.transport });
-        actions.push(A::EnableInput { port: port.clone(), enabled: input.enabled });
+        actions.push(A::SetInputChannels {
+            port: port.clone(),
+            channels: input.channels,
+        });
+        actions.push(A::MapInputChannel {
+            port: port.clone(),
+            to: input.map_to,
+        });
+        actions.push(A::SetInputSync {
+            port: port.clone(),
+            clock: input.clock,
+            transport: input.transport,
+        });
+        actions.push(A::EnableInput {
+            port: port.clone(),
+            enabled: input.enabled,
+        });
     }
     for (port, output) in &state.outputs {
-        actions.push(A::SetOutputSync { port: port.clone(), clock: output.clock, transport: output.transport });
-        actions.push(A::EnableOutput { port: port.clone(), enabled: output.enabled });
+        actions.push(A::SetOutputSync {
+            port: port.clone(),
+            clock: output.clock,
+            transport: output.transport,
+        });
+        actions.push(A::EnableOutput {
+            port: port.clone(),
+            enabled: output.enabled,
+        });
     }
     actions
 }

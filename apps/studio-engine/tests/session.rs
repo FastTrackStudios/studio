@@ -30,8 +30,15 @@ fn run(engine: &Engine, by: u64, json: serde_json::Value) -> Result<Option<serde
 }
 
 fn people(engine: &Engine) -> Vec<String> {
-    let session = run(engine, 0, serde_json::json!({"action": "get_session"})).expect("read").expect("an answer");
-    session["people"].as_array().expect("people").iter().map(|person| person["name"].as_str().unwrap_or("?").to_owned()).collect()
+    let session = run(engine, 0, serde_json::json!({"action": "get_session"}))
+        .expect("read")
+        .expect("an answer");
+    session["people"]
+        .as_array()
+        .expect("people")
+        .iter()
+        .map(|person| person["name"].as_str().unwrap_or("?").to_owned())
+        .collect()
 }
 
 /// Take in what arrived on each, until a round brings nothing.
@@ -49,13 +56,25 @@ fn pump(engines: &[&Engine]) {
 fn a_person_joining_one_engine_is_seen_by_the_other_and_leaving_drops_everyone() {
     let network = carrier_fake::FakeNetwork::new();
     let (first, second) = (engine(&network), engine(&network));
-    let shared = run(&first, 0, serde_json::json!({"action": "share"})).expect("shares").expect("its status");
+    let shared = run(&first, 0, serde_json::json!({"action": "share"}))
+        .expect("shares")
+        .expect("its status");
     let invite = shared["invite"].as_str().expect("an invite").to_owned();
     assert!(invite.starts_with("127.0.0.1:"), "{invite}");
     run(&second, 0, serde_json::json!({"action": "connect", "invite": invite})).expect("connects");
 
-    run(&first, 1, serde_json::json!({"action": "join", "name": "Cody", "role": "leader", "device": "desktop", "at_ms": 0})).expect("joins");
-    run(&second, 2, serde_json::json!({"action": "join", "name": "Carter", "role": "member", "device": "desktop", "at_ms": 0})).expect("joins");
+    run(
+        &first,
+        1,
+        serde_json::json!({"action": "join", "name": "Cody", "role": "leader", "device": "desktop", "at_ms": 0}),
+    )
+    .expect("joins");
+    run(
+        &second,
+        2,
+        serde_json::json!({"action": "join", "name": "Carter", "role": "member", "device": "desktop", "at_ms": 0}),
+    )
+    .expect("joins");
     pump(&[&first, &second]);
     assert_eq!(people(&first), ["Cody", "Carter"]);
     assert_eq!(people(&second), ["Cody", "Carter"], "the same people on both");
@@ -72,9 +91,15 @@ fn a_person_joining_one_engine_is_seen_by_the_other_and_leaving_drops_everyone()
 fn only_this_machine_is_reached_and_the_lock_keeps_its_rule() {
     let engine = engine(&carrier_fake::FakeNetwork::new());
     let refused = run(&engine, 0, serde_json::json!({"action": "connect", "invite": "192.168.1.20:4100"}));
-    assert!(matches!(refused, Err(actions::Refusal::Connection(carrier::CarrierError::NotLoopback))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(actions::Refusal::Connection(carrier::CarrierError::NotLoopback))),
+        "{refused:?}"
+    );
     run(&engine, 0, serde_json::json!({"action": "lock"})).expect("locks");
-    assert!(matches!(run(&engine, 0, serde_json::json!({"action": "lock"})), Err(actions::Refusal::Sync(_))));
+    assert!(matches!(
+        run(&engine, 0, serde_json::json!({"action": "lock"})),
+        Err(actions::Refusal::Sync(_))
+    ));
     run(&engine, 0, serde_json::json!({"action": "unlock"})).expect("unlocks");
 }
 
@@ -86,26 +111,63 @@ fn only_this_machine_is_reached_and_the_lock_keeps_its_rule() {
 fn an_agent_s_selection_and_razor_reach_the_others_and_its_zoom_is_a_window_s_own() {
     let network = carrier_fake::FakeNetwork::new();
     let (first, second) = (engine(&network), engine(&network));
-    let shared = run(&first, 0, serde_json::json!({"action": "share"})).expect("shares").expect("its status");
+    let shared = run(&first, 0, serde_json::json!({"action": "share"}))
+        .expect("shares")
+        .expect("its status");
     run(&second, 0, serde_json::json!({"action": "connect", "invite": shared["invite"]})).expect("connects");
-    run(&first, 7, serde_json::json!({"action": "join", "name": "Agent", "role": "member", "device": "desktop", "at_ms": 0})).expect("joins");
+    run(
+        &first,
+        7,
+        serde_json::json!({"action": "join", "name": "Agent", "role": "member", "device": "desktop", "at_ms": 0}),
+    )
+    .expect("joins");
     pump(&[&first, &second]);
 
-    run(&first, 7, serde_json::json!({"action": "timeline.set_time_selection", "range": {"start": 1.0, "end": 3.0}})).expect("a time selection");
-    run(&first, 7, serde_json::json!({"action": "timeline.set_razor", "areas": [{"track": 1, "range": {"start": 2.0, "end": 4.0}}]})).expect("a razor area");
+    run(
+        &first,
+        7,
+        serde_json::json!({"action": "timeline.set_time_selection", "range": {"start": 1.0, "end": 3.0}}),
+    )
+    .expect("a time selection");
+    run(
+        &first,
+        7,
+        serde_json::json!({"action": "timeline.set_razor", "areas": [{"track": 1, "range": {"start": 2.0, "end": 4.0}}]}),
+    )
+    .expect("a razor area");
     run(&first, 7, serde_json::json!({"action": "timeline.select_items", "items": [10]})).expect("a selection");
     pump(&[&first, &second]);
-    let session = run(&second, 0, serde_json::json!({"action": "get_session"})).expect("read").expect("an answer");
-    let agent = session["devices"].as_array().expect("devices").iter().find(|device| device["author"]["person"] == 7).expect("the agent's device");
+    let session = run(&second, 0, serde_json::json!({"action": "get_session"}))
+        .expect("read")
+        .expect("an answer");
+    let agent = session["devices"]
+        .as_array()
+        .expect("devices")
+        .iter()
+        .find(|device| device["author"]["person"] == 7)
+        .expect("the agent's device");
     let timeline = &agent["presence"]["timeline"];
-    assert_eq!(timeline["time_selection"], serde_json::json!({"start": 1.0, "end": 3.0}), "{timeline}");
-    assert_eq!(timeline["razor"], serde_json::json!([{"track": 1, "range": {"start": 2.0, "end": 4.0}}]));
+    assert_eq!(
+        timeline["time_selection"],
+        serde_json::json!({"start": 1.0, "end": 3.0}),
+        "{timeline}"
+    );
+    assert_eq!(
+        timeline["razor"],
+        serde_json::json!([{"track": 1, "range": {"start": 2.0, "end": 4.0}}])
+    );
     assert_eq!(timeline["items"], serde_json::json!([10]));
 
     let zoom = run(&first, 7, serde_json::json!({"action": "timeline.set_zoom", "zoom": 50.0}));
-    assert!(matches!(zoom, Err(actions::Refusal::Action(actions::ActionError::WindowsOwn { .. }))), "{zoom:?}");
+    assert!(
+        matches!(zoom, Err(actions::Refusal::Action(actions::ActionError::WindowsOwn { .. }))),
+        "{zoom:?}"
+    );
     let nobody = run(&first, 9, serde_json::json!({"action": "timeline.set_edit_cursor", "at": 1.0}));
-    assert!(matches!(nobody, Err(actions::Refusal::Session(_))), "a presence is a person's: {nobody:?}");
+    assert!(
+        matches!(nobody, Err(actions::Refusal::Session(_))),
+        "a presence is a person's: {nobody:?}"
+    );
 }
 
 /// A person's selection in the MIDI editor (#836), asked by name: decided
@@ -116,27 +178,65 @@ fn a_midi_selection_by_filter_reaches_the_others_and_edits_nothing() {
     use midi_item::{MidiItem, Note, NoteId};
     let network = carrier_fake::FakeNetwork::new();
     let (first, second) = (engine(&network), engine(&network));
-    let shared = run(&first, 0, serde_json::json!({"action": "share"})).expect("shares").expect("its status");
+    let shared = run(&first, 0, serde_json::json!({"action": "share"}))
+        .expect("shares")
+        .expect("its status");
     run(&second, 0, serde_json::json!({"action": "connect", "invite": shared["invite"]})).expect("connects");
-    run(&first, 7, serde_json::json!({"action": "join", "name": "Agent", "role": "member", "device": "desktop", "at_ms": 0})).expect("joins");
-    run(&first, 0, serde_json::json!({"action": "add_track", "track": {"id": 1, "name": "Hats"}})).expect("a track");
+    run(
+        &first,
+        7,
+        serde_json::json!({"action": "join", "name": "Agent", "role": "member", "device": "desktop", "at_ms": 0}),
+    )
+    .expect("joins");
+    run(
+        &first,
+        0,
+        serde_json::json!({"action": "add_track", "track": {"id": 1, "name": "Hats"}}),
+    )
+    .expect("a track");
     let mut content = MidiItem::new();
     for k in 0..8u64 {
-        content.notes.insert(NoteId(k + 1), Note::new(k as i64 * 240, 120, if k % 2 == 0 { 42 } else { 46 }, 90));
+        content
+            .notes
+            .insert(NoteId(k + 1), Note::new(k as i64 * 240, 120, if k % 2 == 0 { 42 } else { 46 }, 90));
     }
     let item = serde_json::to_value(content.item(item::ItemId(5), track::TrackId(1), 0.0, 2.0)).expect("an item");
     run(&first, 0, serde_json::json!({"action": "add_item", "item": item})).expect("the MIDI item");
     let before = run(&first, 0, serde_json::json!({"action": "get_project"})).ok().flatten();
     pump(&[&first, &second]);
 
-    run(&first, 7, serde_json::json!({"action": "midi_selection.select_where", "item": 5, "filter": {"pitches": [46]}})).expect("selected by a filter");
+    run(
+        &first,
+        7,
+        serde_json::json!({"action": "midi_selection.select_where", "item": 5, "filter": {"pitches": [46]}}),
+    )
+    .expect("selected by a filter");
     pump(&[&first, &second]);
-    let session = run(&second, 0, serde_json::json!({"action": "get_session"})).expect("read").expect("an answer");
-    let agent = session["devices"].as_array().expect("devices").iter().find(|device| device["author"]["person"] == 7).expect("the agent's device");
+    let session = run(&second, 0, serde_json::json!({"action": "get_session"}))
+        .expect("read")
+        .expect("an answer");
+    let agent = session["devices"]
+        .as_array()
+        .expect("devices")
+        .iter()
+        .find(|device| device["author"]["person"] == 7)
+        .expect("the agent's device");
     assert_eq!(agent["presence"]["midi"]["item"], 5);
-    assert_eq!(agent["presence"]["midi"]["notes"], serde_json::json!([2, 4, 6, 8]), "the open hi-hats, seen on the other engine");
-    assert_eq!(run(&first, 0, serde_json::json!({"action": "get_project"})).ok().flatten(), before, "selecting edits nothing");
+    assert_eq!(
+        agent["presence"]["midi"]["notes"],
+        serde_json::json!([2, 4, 6, 8]),
+        "the open hi-hats, seen on the other engine"
+    );
+    assert_eq!(
+        run(&first, 0, serde_json::json!({"action": "get_project"})).ok().flatten(),
+        before,
+        "selecting edits nothing"
+    );
 
-    let missing = run(&first, 7, serde_json::json!({"action": "midi_selection.select_notes", "item": 5, "notes": [99]}));
+    let missing = run(
+        &first,
+        7,
+        serde_json::json!({"action": "midi_selection.select_notes", "item": 5, "notes": [99]}),
+    );
     assert!(matches!(missing, Err(actions::Refusal::MidiSelection(_))), "{missing:?}");
 }

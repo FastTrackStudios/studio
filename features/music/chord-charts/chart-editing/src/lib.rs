@@ -30,18 +30,31 @@ use song_chart::SongChartAction;
 
 /// The song's chart item: its MIDI is the chart.
 pub fn chart_item(project: &ProjectState) -> Option<&Item> {
-    project.items.all().iter().find(|item| midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart))
+    project
+        .items
+        .all()
+        .iter()
+        .find(|item| midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart))
 }
 
 /// The chart's text as edits see it: the chart item's MIDI read back, else
 /// the song's written chart, else the one generated from its sections, in
 /// `chart_midi`'s one-bar-a-line form. None when none of them reads.
 pub fn chart_text(project: &ProjectState, title: &str) -> Option<String> {
-    if let Some(text) = chart_item(project).and_then(midi_item::MidiItem::of).and_then(|content| chart_midi::read(&content).ok()) {
+    if let Some(text) = chart_item(project)
+        .and_then(midi_item::MidiItem::of)
+        .and_then(|content| chart_midi::read(&content).ok())
+    {
         return Some(text);
     }
     let regions = project.marks.regions();
-    let song = chart_reader::Song { title, regions, tempo: &project.tempo, key: project.key.key(), notes: &[] };
+    let song = chart_reader::Song {
+        title,
+        regions,
+        tempo: &project.tempo,
+        key: project.key.key(),
+        notes: &[],
+    };
     let shown = chart_reader::shown_marked(&project.chart, &song, project.marks.markers());
     match shown.summary.source {
         // A song with no chords written: its structure chart as generated
@@ -71,7 +84,11 @@ pub fn chart_source(project: &ProjectState, title: &str) -> Option<String> {
         _ => None,
     });
     let same = |a: &str, b: &str| {
-        let shape = |text: &str| keyflow_lang::text::chart::parse_chart(text).ok().map(|chart| chart_midi::shape::shape(&chart));
+        let shape = |text: &str| {
+            keyflow_lang::text::chart::parse_chart(text)
+                .ok()
+                .map(|chart| chart_midi::shape::shape(&chart))
+        };
         matches!((shape(a), shape(b)), (Some(a), Some(b)) if a == b)
     };
     Some(stored.filter(|stored| same(stored, &midi)).unwrap_or(midi))
@@ -86,7 +103,9 @@ fn canonical(text: &str) -> Option<String> {
 
 /// The page the song's chart draws. An empty page when it has none.
 pub fn page(project: &ProjectState, title: &str) -> ChartPage {
-    chart_text(project, title).and_then(|text| page_of(&text, &project.tempo, title).ok()).unwrap_or_default()
+    chart_text(project, title)
+        .and_then(|text| page_of(&text, &project.tempo, title).ok())
+        .unwrap_or_default()
 }
 
 /// `action` done to the song's chart, as the project's actions: one step.
@@ -96,7 +115,12 @@ pub fn page(project: &ProjectState, title: &str) -> ChartPage {
 /// # Errors
 ///
 /// [`ChartRefusal`]: the chart's rule, or a text the edit can't make.
-pub fn edit(project: &ProjectState, title: &str, action: &ChartAction, fresh: &mut dyn FnMut() -> u64) -> Result<Vec<ProjectAction>, ChartRefusal> {
+pub fn edit(
+    project: &ProjectState,
+    title: &str,
+    action: &ChartAction,
+    fresh: &mut dyn FnMut() -> u64,
+) -> Result<Vec<ProjectAction>, ChartRefusal> {
     // A whole text: read, then laid over the song as any chart is. A song
     // with no chart gets one.
     if let ChartAction::SetChartText { text } = action {
@@ -136,13 +160,19 @@ struct Relays {
 impl Relays {
     fn of(action: &ChartAction) -> Relays {
         match action {
-            ChartAction::AddBar { .. } | ChartAction::RemoveBar { .. } | ChartAction::NameSection { .. } | ChartAction::MoveSection { .. } => {
-                Relays { sections: true, key: true }
-            }
-            ChartAction::SetKey { .. } => Relays { sections: false, key: true },
+            ChartAction::AddBar { .. }
+            | ChartAction::RemoveBar { .. }
+            | ChartAction::NameSection { .. }
+            | ChartAction::MoveSection { .. } => Relays { sections: true, key: true },
+            ChartAction::SetKey { .. } => Relays {
+                sections: false,
+                key: true,
+            },
             // A whole new text may change anything its bars and keys say.
             ChartAction::SetChartText { .. } => Relays { sections: true, key: true },
-            ChartAction::SetChord { .. } | ChartAction::SetRest { .. } | ChartAction::SetPush { .. } | ChartAction::SetLyric { .. } => Relays::default(),
+            ChartAction::SetChord { .. } | ChartAction::SetRest { .. } | ChartAction::SetPush { .. } | ChartAction::SetLyric { .. } => {
+                Relays::default()
+            }
         }
     }
 }
@@ -160,7 +190,12 @@ pub const UNTITLED: &str = "Song";
 pub fn edit_song(project: &ProjectState, action: &ChartAction) -> Result<Vec<ProjectAction>, ChartRefusal> {
     let tracks = project.tracks.all().iter().map(|track| track.id.0);
     let items = project.items.all().iter().map(|item| item.id.0);
-    let marks = project.marks.markers().iter().map(|mark| mark.id.0).chain(project.marks.regions().iter().map(|region| region.id.0));
+    let marks = project
+        .marks
+        .markers()
+        .iter()
+        .map(|mark| mark.id.0)
+        .chain(project.marks.regions().iter().map(|region| region.id.0));
     let mut next = tracks.chain(items).chain(marks).max().unwrap_or(0);
     edit(project, UNTITLED, action, &mut || {
         next += 1;
@@ -181,15 +216,26 @@ fn in_place(project: &ProjectState, actions: Vec<ProjectAction>, relays: Relays)
             ProjectAction::Marker(_) if !relays.sections => {}
             ProjectAction::SongKey(_) if !relays.key => {}
             ProjectAction::Item(ItemAction::RemoveItem { id }) if old.is_some_and(|item| item.id == id) => {}
-            ProjectAction::Item(ItemAction::AddItem { item }) if midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart) => match old {
-                Some(old) => {
-                    out.push(ProjectAction::Item(ItemAction::SetItemData { id: old.id, data: item.data }));
-                    if (old.position - item.position).abs() > 1e-9 || (old.length - item.length).abs() > 1e-9 {
-                        out.push(ProjectAction::Item(ItemAction::TrimItem { id: old.id, start: item.position, end: item.position + item.length }));
+            ProjectAction::Item(ItemAction::AddItem { item })
+                if midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart) =>
+            {
+                match old {
+                    Some(old) => {
+                        out.push(ProjectAction::Item(ItemAction::SetItemData {
+                            id: old.id,
+                            data: item.data,
+                        }));
+                        if (old.position - item.position).abs() > 1e-9 || (old.length - item.length).abs() > 1e-9 {
+                            out.push(ProjectAction::Item(ItemAction::TrimItem {
+                                id: old.id,
+                                start: item.position,
+                                end: item.position + item.length,
+                            }));
+                        }
                     }
+                    None => out.push(ProjectAction::Item(ItemAction::AddItem { item })),
                 }
-                None => out.push(ProjectAction::Item(ItemAction::AddItem { item })),
-            },
+            }
             other => out.push(other),
         }
     }

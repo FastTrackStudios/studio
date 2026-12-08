@@ -13,7 +13,12 @@ use project::lanes::Owner;
 fn main() {
     let filter = std::env::args().nth(1).unwrap_or_default();
     let project = golden_session::project();
-    let item_compings = project.compings.all().iter().filter(|owned| matches!(owned.owner, Owner::Item(_))).count();
+    let item_compings = project
+        .compings
+        .all()
+        .iter()
+        .filter(|owned| matches!(owned.owner, Owner::Item(_)))
+        .count();
     println!("item-owned compings (takes): {item_compings}");
     for track in project.tracks.all() {
         if !track.name.contains(filter.as_str()) {
@@ -36,8 +41,24 @@ fn main() {
             }
         }
         let comping = project.compings.get(Owner::Track(track.id));
-        let lanes = comping.map(|c| c.lanes().iter().map(|lane| format!("{}:{}", lane.id.0, lane.name)).collect::<Vec<_>>().join(" ")).unwrap_or_default();
-        let comps = comping.map(|c| c.comps().iter().map(|comp| format!("{}({} areas)", comp.name, comp.areas.len())).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+        let lanes = comping
+            .map(|c| {
+                c.lanes()
+                    .iter()
+                    .map(|lane| format!("{}:{}", lane.id.0, lane.name))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        let comps = comping
+            .map(|c| {
+                c.comps()
+                    .iter()
+                    .map(|comp| format!("{}({} areas)", comp.name, comp.areas.len()))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
         let active = comping.and_then(|c| c.active()).map(|choice| match choice {
             Choice::Lane(lane) => format!("lane {}", lane.0),
             Choice::Comp(comp) => format!("comp {}", comp.0),

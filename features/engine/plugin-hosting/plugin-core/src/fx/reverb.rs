@@ -24,9 +24,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use atomic_float::AtomicF32;
 use crossbeam_channel::{Sender, TrySendError};
-use reverb_dsp::ir::PreparedIrPair;
 use nice_plug::prelude::*;
 use parking_lot::Mutex;
+use reverb_dsp::ir::PreparedIrPair;
 
 /// How many stages the reverb stack can hold (`fx.stack.limits`).
 pub const MAX_STAGES: usize = 8;
@@ -96,27 +96,18 @@ impl ReverbUiState {
         state.ir_loading[stage].store(true, Ordering::Relaxed);
         *state.ir_error[stage].lock() = None;
         std::thread::spawn(move || {
-            let name = path.file_stem().map_or_else(
-                || path.display().to_string(),
-                |s| s.to_string_lossy().into_owned(),
-            );
+            let name = path
+                .file_stem()
+                .map_or_else(|| path.display().to_string(), |s| s.to_string_lossy().into_owned());
             let sample_rate = f64::from(state.sample_rate.load(Ordering::Relaxed));
-            let sample_rate = if sample_rate > 0.0 {
-                sample_rate
-            } else {
-                48_000.0
-            };
+            let sample_rate = if sample_rate > 0.0 { sample_rate } else { 48_000.0 };
 
             let loaded = reverb_dsp::ir::IrAsset::load(&path, sample_rate).map(|asset| {
                 // A mono file convolves to both sides; a stereo one keeps
                 // its own image, which is most of why you record a space
                 // in stereo in the first place.
                 let left = asset.channels[0].clone();
-                let right = asset
-                    .channels
-                    .get(1)
-                    .cloned()
-                    .unwrap_or_else(|| left.clone());
+                let right = asset.channels.get(1).cloned().unwrap_or_else(|| left.clone());
                 PreparedIrPair::build(&left, &right)
             });
 
@@ -162,10 +153,7 @@ pub fn ir_library_root() -> PathBuf {
     if let Some(dir) = std::env::var_os("FTS_IR_DIR") {
         return PathBuf::from(dir);
     }
-    dirs_home().map_or_else(
-        || PathBuf::from("irs"),
-        |home| home.join(".local/share/fts/irs"),
-    )
+    dirs_home().map_or_else(|| PathBuf::from("irs"), |home| home.join(".local/share/fts/irs"))
 }
 
 fn dirs_home() -> Option<PathBuf> {
@@ -384,10 +372,8 @@ pub const MAX_DECAY_S: f64 = 120.0;
 
 /// The note a synced tail lasts until someone picks another: a half note,
 /// gone before the next backbeat.
-pub const DECAY_DEFAULT_DIV: dsp_core::time::MusicalTime = dsp_core::time::MusicalTime::new(
-    dsp_core::time::NoteValue::Half,
-    dsp_core::time::Flavour::Straight,
-);
+pub const DECAY_DEFAULT_DIV: dsp_core::time::MusicalTime =
+    dsp_core::time::MusicalTime::new(dsp_core::time::NoteValue::Half, dsp_core::time::Flavour::Straight);
 
 /// One Post EQ band (`fx.embed-eq.band-params`).
 #[derive(Params)]
@@ -408,23 +394,15 @@ pub const POST_SHAPE_LABELS: &[&str] = &["Bell", "Low Shelf", "High Shelf", "Low
 impl PostBandParams {
     fn new(default_freq: f32) -> Self {
         Self {
-            shape: IntParam::new("Post Shape", 0, IntRange::Linear { min: 0, max: 4 })
-                .with_value_to_string(Arc::new(|v| {
-                    POST_SHAPE_LABELS
-                        .get(v.max(0) as usize)
-                        .map_or_else(|| v.to_string(), std::string::ToString::to_string)
-                })),
+            shape: IntParam::new("Post Shape", 0, IntRange::Linear { min: 0, max: 4 }).with_value_to_string(Arc::new(|v| {
+                POST_SHAPE_LABELS
+                    .get(v.max(0) as usize)
+                    .map_or_else(|| v.to_string(), std::string::ToString::to_string)
+            })),
             freq_hz: band_freq_param("Post Freq", default_freq),
-            gain_db: FloatParam::new(
-                "Post Gain",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            gain_db: FloatParam::new("Post Gain", 0.0, FloatRange::Linear { min: -24.0, max: 24.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             q: band_q_param("Post Q"),
         }
     }
@@ -461,36 +439,28 @@ pub const DECAY_SHAPE_LABELS: &[&str] = &["Bell", "Low Shelf", "High Shelf"];
 impl DecayBandParams {
     fn new(default_freq: f32) -> Self {
         Self {
-            shape: IntParam::new("Decay Shape", 0, IntRange::Linear { min: 0, max: 2 })
-                .with_value_to_string(Arc::new(|v| {
-                    DECAY_SHAPE_LABELS
-                        .get(v.max(0) as usize)
-                        .map_or_else(|| v.to_string(), std::string::ToString::to_string)
-                })),
-            freq_hz: band_freq_param("Decay Freq", default_freq),
-            rate_db: FloatParam::new(
-                "Decay Rate",
-                0.0,
-                FloatRange::Linear {
-                    min: -12.0,
-                    max: 12.0,
-                },
-            )
-            // Stored in dB so it shares the EQ display's gain axis, shown as
-            // the multiplier it means. The parser is the same conversion
-            // backwards — without it the field is read-only in every host,
-            // and this is the one control on the decay EQ you would want to
-            // type an exact value into.
-            .with_value_to_string(Arc::new(|v| format!("{:.2}×", 10.0f32.powf(v / 20.0))))
-            .with_string_to_value(Arc::new(|s| {
-                s.trim()
-                    .trim_end_matches(['×', 'x', 'X'])
-                    .trim()
-                    .parse::<f32>()
-                    .ok()
-                    .filter(|m| *m > 0.0)
-                    .map(|m| 20.0 * m.log10())
+            shape: IntParam::new("Decay Shape", 0, IntRange::Linear { min: 0, max: 2 }).with_value_to_string(Arc::new(|v| {
+                DECAY_SHAPE_LABELS
+                    .get(v.max(0) as usize)
+                    .map_or_else(|| v.to_string(), std::string::ToString::to_string)
             })),
+            freq_hz: band_freq_param("Decay Freq", default_freq),
+            rate_db: FloatParam::new("Decay Rate", 0.0, FloatRange::Linear { min: -12.0, max: 12.0 })
+                // Stored in dB so it shares the EQ display's gain axis, shown as
+                // the multiplier it means. The parser is the same conversion
+                // backwards — without it the field is read-only in every host,
+                // and this is the one control on the decay EQ you would want to
+                // type an exact value into.
+                .with_value_to_string(Arc::new(|v| format!("{:.2}×", 10.0f32.powf(v / 20.0))))
+                .with_string_to_value(Arc::new(|s| {
+                    s.trim()
+                        .trim_end_matches(['×', 'x', 'X'])
+                        .trim()
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|m| *m > 0.0)
+                        .map(|m| 20.0 * m.log10())
+                })),
             q: band_q_param("Decay Q"),
         }
     }
@@ -638,46 +608,27 @@ impl ReverbStageParams {
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
                 .with_string_to_value(formatters::s2v_f32_percentage()),
 
-            modulation: FloatParam::new(
-                "Modulation",
-                0.2,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            modulation: FloatParam::new("Modulation", 0.2, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
 
             bass: FloatParam::new("Bass", 1.0, FloatRange::Linear { min: 0.0, max: 2.0 })
                 .with_value_to_string(formatters::v2s_f32_rounded(2)),
 
-            character_a: FloatParam::new(
-                "Character A",
-                0.5,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            character_a: FloatParam::new("Character A", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
 
-            character_b: FloatParam::new(
-                "Character B",
-                0.5,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            character_b: FloatParam::new("Character B", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
 
-            shimmer_interval: FloatParam::new(
-                "Interval",
-                12.0,
-                FloatRange::Linear {
-                    min: -12.0,
-                    max: 12.0,
-                },
-            )
-            .with_unit(" st")
-            .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            shimmer_interval: FloatParam::new("Interval", 12.0, FloatRange::Linear { min: -12.0, max: 12.0 })
+                .with_unit(" st")
+                .with_value_to_string(formatters::v2s_f32_rounded(0)),
 
             springs: IntParam::new("Springs", 2, IntRange::Linear { min: 1, max: 3 }),
 
@@ -703,12 +654,8 @@ impl ReverbStageParams {
 
             ir_path: parking_lot::RwLock::new(String::new()),
             profile_id: parking_lot::RwLock::new(String::new()),
-            post_eq: std::array::from_fn(|i| {
-                PostBandParams::new(eq_default_freq(i, reverb_dsp::chain::POST_EQ_BANDS))
-            }),
-            decay_eq: std::array::from_fn(|i| {
-                DecayBandParams::new(eq_default_freq(i, reverb_dsp::algorithm::DECAY_BANDS))
-            }),
+            post_eq: std::array::from_fn(|i| PostBandParams::new(eq_default_freq(i, reverb_dsp::chain::POST_EQ_BANDS))),
+            decay_eq: std::array::from_fn(|i| DecayBandParams::new(eq_default_freq(i, reverb_dsp::algorithm::DECAY_BANDS))),
 
             // `%` until asked: a session saved before times opens as it was.
             decay_mode: IntParam::new(
@@ -757,10 +704,8 @@ pub const MAX_PREDELAY_MS: f64 = reverb_dsp::chain::MAX_PREDELAY_S * 1000.0;
 ///
 /// A sixteenth: the pre-delay that puts the reverb's onset on the next
 /// subdivision instead of smearing across it.
-pub const PREDELAY_DEFAULT_DIV: dsp_core::time::MusicalTime = dsp_core::time::MusicalTime::new(
-    dsp_core::time::NoteValue::Sixteenth,
-    dsp_core::time::Flavour::Straight,
-);
+pub const PREDELAY_DEFAULT_DIV: dsp_core::time::MusicalTime =
+    dsp_core::time::MusicalTime::new(dsp_core::time::NoteValue::Sixteenth, dsp_core::time::Flavour::Straight);
 
 impl ReverbStageParams {
     /// The tail the audio thread should ask the engine for, in seconds —
@@ -809,9 +754,8 @@ impl ReverbStageParams {
     /// index, which is what a pre-id session has.
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        reverb::profiles::profile_index(&id).unwrap_or_else(|| {
-            (self.profile.value().max(0) as usize).min(reverb::profiles::PROFILES.len() - 1)
-        })
+        reverb::profiles::profile_index(&id)
+            .unwrap_or_else(|| (self.profile.value().max(0) as usize).min(reverb::profiles::PROFILES.len() - 1))
     }
 
     /// The active profile.
@@ -821,9 +765,7 @@ impl ReverbStageParams {
 
     /// Record the id for `index` — call wherever the profile changes.
     pub fn store_profile_id(&self, index: usize) {
-        let id = reverb::profiles::PROFILES
-            .get(index)
-            .map_or("hall_concert", |p| p.id);
+        let id = reverb::profiles::PROFILES.get(index).map_or("hall_concert", |p| p.id);
         *self.profile_id.write() = id.to_string();
     }
 }

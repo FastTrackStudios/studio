@@ -145,7 +145,6 @@ impl<K: Eq + core::hash::Hash, V> GlobalMap<K, V> {
     }
 }
 
-
 /// An arena with room for `bytes`, made on the control side.
 #[must_use]
 pub fn arena(bytes: usize) -> Arena {

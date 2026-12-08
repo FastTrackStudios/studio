@@ -116,10 +116,7 @@ mod tests {
         assert!(c.copy([Box3(12.0, 13.0, 7), Box3(10.0, 11.0, 5)]));
         assert_eq!(c.origin_row(), 5);
         assert_eq!(c.span(), 3.0);
-        assert_eq!(
-            c.placed(100.0, 2),
-            vec![Box3(100.0, 101.0, 2), Box3(102.0, 103.0, 4)]
-        );
+        assert_eq!(c.placed(100.0, 2), vec![Box3(100.0, 101.0, 2), Box3(102.0, 103.0, 4)]);
     }
 
     #[test]

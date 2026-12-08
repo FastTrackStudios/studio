@@ -5,7 +5,6 @@ use song::LibraryAction;
 
 use crate::{chart, plan, session, vault};
 
-
 const NOTE: &str = "---
 sets:
 - name: First
@@ -36,7 +35,10 @@ fn a_note_reads_as_its_sets_and_songs() {
     let songs: Vec<_> = note.songs().collect();
     assert_eq!(songs.len(), 3);
     assert_eq!(songs[0].folder, "Libraries/Christmas/Silent Night");
-    assert_eq!((songs[0].key.as_deref(), songs[0].tempo, songs[0].meter.as_deref()), (Some("A"), Some(83.0), Some("3/4")));
+    assert_eq!(
+        (songs[0].key.as_deref(), songs[0].tempo, songs[0].meter.as_deref()),
+        (Some("A"), Some(83.0), Some("3/4"))
+    );
     assert_eq!((songs[0].artist.as_deref(), songs[0].length), (Some("Someone"), Some(300.0)));
     assert_eq!((songs[1].tempo, songs[1].artist.as_deref()), (Some(128.0), None));
     assert_eq!((songs[2].key.as_deref(), songs[2].tempo), (None, None));
@@ -63,14 +65,22 @@ fn the_plan_makes_every_song_a_section_a_set_and_songs_without_a_session_none() 
     assert!(planned[2].song.session.is_none() && planned[0].song.session.is_some());
     assert_eq!(planned[0].song.key, plan::key("A"));
     assert_eq!(planned[0].song.colour, Some(song::title_colour("Silent Night")));
-    let LibraryAction::PutSong { folder, .. } = &library[0] else { panic!() };
+    let LibraryAction::PutSong { folder, .. } = &library[0] else {
+        panic!()
+    };
     assert_eq!(folder.as_ref().map(ToString::to_string).as_deref(), Some("Silent Night"));
     let pieces: Vec<String> = setlist
         .iter()
         .skip(1)
         .map(|action| match action {
-            SetlistAction::AddEntry { piece: Piece::Section { name }, .. } => format!("[{name}]"),
-            SetlistAction::AddEntry { piece: Piece::Song { title, .. }, .. } => title.clone(),
+            SetlistAction::AddEntry {
+                piece: Piece::Section { name },
+                ..
+            } => format!("[{name}]"),
+            SetlistAction::AddEntry {
+                piece: Piece::Song { title, .. },
+                ..
+            } => title.clone(),
             other => panic!("{other:?}"),
         })
         .collect();
@@ -123,7 +133,10 @@ fn a_reaper_project_imports_with_its_media_played_where_it_is() {
 
 #[test]
 fn text_that_isnt_a_reaper_project_is_refused() {
-    assert!(matches!(session::from_rpp("hello", Path::new("/x")), Err(session::NotImported::NotAReaperProject(_))));
+    assert!(matches!(
+        session::from_rpp("hello", Path::new("/x")),
+        Err(session::NotImported::NotAReaperProject(_))
+    ));
 }
 
 const KF: &str = "Title - Artist\n120bpm 4/4 #C\n\nIn\nC G Am F\n\nVs\nC G Am F\nC G Am F\n";
@@ -152,8 +165,16 @@ fn laying_a_chart_never_moves_the_sessions_timeline() {
     assert_eq!(after.tempo, before.tempo, "the tempo map");
     assert_eq!(after.marks, before.marks, "every marker and region");
     assert_eq!(after.items.get(item::ItemId(1)), before.items.get(item::ItemId(1)), "the recording");
-    assert!((charted.song_start.0 - 2.0).abs() < 1e-9, "bar 1 on SONGSTART: {:?}", charted.song_start);
-    assert!(charted.worst().unwrap() < 1e-9, "the chart's sections on the session's: {:?}", charted.sections);
+    assert!(
+        (charted.song_start.0 - 2.0).abs() < 1e-9,
+        "bar 1 on SONGSTART: {:?}",
+        charted.song_start
+    );
+    assert!(
+        charted.worst().unwrap() < 1e-9,
+        "the chart's sections on the session's: {:?}",
+        charted.sections
+    );
     assert_eq!(after.chart.text.as_deref(), Some(KF));
     assert!(after.items.all().iter().all(|item| item.position >= 0.0));
 }
@@ -277,7 +298,12 @@ fn the_lyrics_stay_at_their_seconds_from_the_song_start() {
     let mut heard: Vec<f64> = content
         .events
         .values()
-        .map(|event| project.tempo.seconds_at(time::Beats(start + event.at as f64 / midi_item::TICKS_PER_QUARTER as f64)).0)
+        .map(|event| {
+            project
+                .tempo
+                .seconds_at(time::Beats(start + event.at as f64 / midi_item::TICKS_PER_QUARTER as f64))
+                .0
+        })
         .collect();
     heard.sort_by(f64::total_cmp);
     assert!(heard.iter().any(|t| (t - 6.0).abs() < 0.01), "4 s after SONGSTART (2 s): {heard:?}");
@@ -301,10 +327,23 @@ fn a_chart_laid_twice_lands_once() {
     let once = chart::lay(&imported.project, KF, None, "Song").unwrap();
     let twice = chart::lay(&once.project, KF, None, "Song").unwrap();
     let places = |project: &project::ProjectState| {
-        let mut regions: Vec<(String, u64, u64)> =
-            project.marks.regions().iter().map(|r| (r.name.clone(), (r.start * 1e6).round() as u64, (r.end * 1e6).round() as u64)).collect();
+        let mut regions: Vec<(String, u64, u64)> = project
+            .marks
+            .regions()
+            .iter()
+            .map(|r| (r.name.clone(), (r.start * 1e6).round() as u64, (r.end * 1e6).round() as u64))
+            .collect();
         regions.sort();
-        (regions, project.tempo.clone(), project.items.all().iter().map(|i| (i.track, (i.position * 1e6).round() as u64)).collect::<Vec<_>>())
+        (
+            regions,
+            project.tempo.clone(),
+            project
+                .items
+                .all()
+                .iter()
+                .map(|i| (i.track, (i.position * 1e6).round() as u64))
+                .collect::<Vec<_>>(),
+        )
     };
     assert_eq!(places(&once.project), places(&twice.project));
 }
@@ -324,7 +363,10 @@ title: 'A Recital'
 #[test]
 fn a_note_with_its_sets_inside_one_block_and_arrangements_reads() {
     let note = vault::read(ONE_BLOCK).unwrap();
-    assert_eq!(note.sets.iter().map(|s| (s.name.as_str(), s.songs.len())).collect::<Vec<_>>(), [("Act I", 2), ("Act II", 1)]);
+    assert_eq!(
+        note.sets.iter().map(|s| (s.name.as_str(), s.songs.len())).collect::<Vec<_>>(),
+        [("Act I", 2), ("Act II", 1)]
+    );
     let songs: Vec<_> = note.songs().collect();
     assert_eq!(songs[1].folder, "Lib/Know Me");
     assert_eq!(songs[1].arrangement.as_deref(), Some("Extended"));
@@ -360,7 +402,11 @@ fn each_song_of_a_show_is_the_stretch_from_its_marker_to_its_song_end() {
     let show = session::from_rpp(SHOW, Path::new("/here/Show Project")).unwrap().project;
     let part = |title: &str| crate::show::part_of(&show, title).map(|p| (p.start, p.end));
     assert_eq!(part("DTLA Cinematic Intro"), Some((0.0, 119.5)), "the title's end");
-    assert_eq!(part("Know Me (Extended)"), Some((123.0, 300.0)), "its arrangement aside; a `>` mark isn't an end");
+    assert_eq!(
+        part("Know Me (Extended)"),
+        Some((123.0, 300.0)),
+        "its arrangement aside; a `>` mark isn't an end"
+    );
     assert_eq!(part("Seven Nation Army"), Some((302.0, 500.0)), "7 is seven");
     assert_eq!(part("Not In The Show"), None);
 }
@@ -381,10 +427,18 @@ fn songs_of_a_show_are_entries_of_the_shows_song_with_their_parts() {
     let note = vault::read(ONE_BLOCK).unwrap();
     let mut show = song::Song::titled("The Show");
     show.id = song::SongId("the-show".into());
-    let show = plan::Planned { song: show, folder: "The Show".into(), has_session: true };
+    let show = plan::Planned {
+        song: show,
+        folder: "The Show".into(),
+        has_session: true,
+    };
     let id = SetlistId("recital".into());
     let (_, library, setlist) = plan::plan_shaped(&note, &id, Some(&show), &|line| {
-        if line.title.starts_with("Seven") { plan::Shape::Own } else { plan::Shape::PartOf(setlist::Part { start: 1.0, end: 2.0 }) }
+        if line.title.starts_with("Seven") {
+            plan::Shape::Own
+        } else {
+            plan::Shape::PartOf(setlist::Part { start: 1.0, end: 2.0 })
+        }
     });
     let put: Vec<String> = library
         .iter()
@@ -397,11 +451,17 @@ fn songs_of_a_show_are_entries_of_the_shows_song_with_their_parts() {
     let parts: Vec<(String, Option<setlist::Part>)> = setlist
         .iter()
         .filter_map(|action| match action {
-            SetlistAction::AddEntry { piece: Piece::Song { song, title, part, .. }, .. } => Some((format!("{}:{title}", song.0), *part)),
+            SetlistAction::AddEntry {
+                piece: Piece::Song { song, title, part, .. },
+                ..
+            } => Some((format!("{}:{title}", song.0), *part)),
             _ => None,
         })
         .collect();
-    assert_eq!(parts[0], ("the-show:DTLA Cinematic Intro".into(), Some(setlist::Part { start: 1.0, end: 2.0 })));
+    assert_eq!(
+        parts[0],
+        ("the-show:DTLA Cinematic Intro".into(), Some(setlist::Part { start: 1.0, end: 2.0 }))
+    );
     assert_eq!(parts[2].1, None);
 }
 
@@ -415,19 +475,39 @@ fn light_show() -> project::ProjectState {
     let mut parts = project::Parts {
         tracks: vec![
             track::Track::new(ignition, "Ignition").into(),
-            track::Track { parent: Some(ignition), ..track::Track::new(wash, "Wash") }.into(),
+            track::Track {
+                parent: Some(ignition),
+                ..track::Track::new(wash, "Wash")
+            }
+            .into(),
             track::Track::new(reference, "Reference").into(),
         ],
-        items: vec![item::Item::new(item::ItemId(1), wash, "lighting", 3.0, 8.0), item::Item::new(item::ItemId(2), reference, "audio", 2.877, 30.0)],
+        items: vec![
+            item::Item::new(item::ItemId(1), wash, "lighting", 3.0, 8.0),
+            item::Item::new(item::ItemId(2), reference, "audio", 2.877, 30.0),
+        ],
         tempo: tempo_map::TempoMap::from_points(
             159.0,
             tempo_map::TimeSignature::COMMON,
             [
-                tempo_map::TempoPoint { signature: Some(tempo_map::TimeSignature::new(3, 4)), ..tempo_map::TempoPoint::new(27.17, 159.0) },
-                tempo_map::TempoPoint { signature: Some(tempo_map::TimeSignature::COMMON), ..tempo_map::TempoPoint::new(27.17 + 3.0 * 60.0 / 159.0, 159.0) },
+                tempo_map::TempoPoint {
+                    signature: Some(tempo_map::TimeSignature::new(3, 4)),
+                    ..tempo_map::TempoPoint::new(27.17, 159.0)
+                },
+                tempo_map::TempoPoint {
+                    signature: Some(tempo_map::TimeSignature::COMMON),
+                    ..tempo_map::TempoPoint::new(27.17 + 3.0 * 60.0 / 159.0, 159.0)
+                },
             ],
         ),
-        marks: marker::Marks::from_parts([], [marker::Region::new(marker::MarkId(1), 0.0, 12.0, "intro"), marker::Region::new(marker::MarkId(2), 12.0, 30.0, "verse")], []),
+        marks: marker::Marks::from_parts(
+            [],
+            [
+                marker::Region::new(marker::MarkId(1), 0.0, 12.0, "intro"),
+                marker::Region::new(marker::MarkId(2), 12.0, 30.0, "verse"),
+            ],
+            [],
+        ),
         ..project::Parts::default()
     };
     parts.show.library.name = "Ignition".into();
@@ -448,11 +528,24 @@ fn the_show() -> project::ProjectState {
             tempo_map::TimeSignature::COMMON,
             [
                 tempo_map::TempoPoint::new(at, 159.0),
-                tempo_map::TempoPoint { signature: Some(tempo_map::TimeSignature::new(3, 4)), ..tempo_map::TempoPoint::new(at + 27.17, 159.0) },
-                tempo_map::TempoPoint { signature: Some(tempo_map::TimeSignature::COMMON), ..tempo_map::TempoPoint::new(at + 27.17 + 3.0 * 60.0 / 159.0, 159.0) },
+                tempo_map::TempoPoint {
+                    signature: Some(tempo_map::TimeSignature::new(3, 4)),
+                    ..tempo_map::TempoPoint::new(at + 27.17, 159.0)
+                },
+                tempo_map::TempoPoint {
+                    signature: Some(tempo_map::TimeSignature::COMMON),
+                    ..tempo_map::TempoPoint::new(at + 27.17 + 3.0 * 60.0 / 159.0, 159.0)
+                },
             ],
         ),
-        marks: marker::Marks::from_parts([marker::Marker::new(marker::MarkId(1), at, "Out Of The Black"), marker::Marker::new(marker::MarkId(2), at + 40.0, "SONG END")], [], []),
+        marks: marker::Marks::from_parts(
+            [
+                marker::Marker::new(marker::MarkId(1), at, "Out Of The Black"),
+                marker::Marker::new(marker::MarkId(2), at + 40.0, "SONG END"),
+            ],
+            [],
+            [],
+        ),
         ..project::Parts::default()
     })
 }
@@ -463,16 +556,32 @@ fn a_light_show_lays_into_the_show_where_its_part_starts() {
     let part = crate::show::part_of(&show, "Out Of The Black").unwrap();
     let laid = crate::show::lay_in(&show, &song, part.start).unwrap();
     // Its lighting tracks, in their folder; its recording left to the show's own.
-    assert_eq!((laid.tracks.as_slice(), laid.left.as_slice()), (&["Ignition".to_owned(), "Wash".to_owned()][..], &["Reference".to_owned()][..]));
+    assert_eq!(
+        (laid.tracks.as_slice(), laid.left.as_slice()),
+        (&["Ignition".to_owned(), "Wash".to_owned()][..], &["Reference".to_owned()][..])
+    );
     let tracks = laid.project.tracks.all();
     let wash = tracks.iter().find(|t| t.name == "Wash").unwrap();
-    assert_eq!(tracks.iter().find(|t| Some(t.id) == wash.parent).map(|t| t.name.as_str()), Some("Ignition"));
-    assert_eq!(laid.project.items.all().iter().filter(|i| i.kind == "audio").count(), 1, "the show's recording, not a second");
+    assert_eq!(
+        tracks.iter().find(|t| Some(t.id) == wash.parent).map(|t| t.name.as_str()),
+        Some("Ignition")
+    );
+    assert_eq!(
+        laid.project.items.all().iter().filter(|i| i.kind == "audio").count(),
+        1,
+        "the show's recording, not a second"
+    );
     // The show's own timeline is as it was: its tempo map and its markers.
     assert_eq!(laid.project.tempo, show.tempo);
     assert!(show.marks.markers().iter().all(|m| laid.project.marks.markers().contains(m)));
     // The song's sections at its place; its show library with it.
-    let regions: Vec<(f64, f64, &str)> = laid.project.marks.regions().iter().map(|r| (r.start, r.end, r.name.as_str())).collect();
+    let regions: Vec<(f64, f64, &str)> = laid
+        .project
+        .marks
+        .regions()
+        .iter()
+        .map(|r| (r.start, r.end, r.name.as_str()))
+        .collect();
     assert_eq!(regions, [(100.0, 112.0, "intro"), (112.0, 130.0, "verse")]);
     assert!(laid.lighting && laid.project.show.library.name == "Ignition");
     assert!(laid.tempo_apart < 1e-6, "{}", laid.tempo_apart);
@@ -481,7 +590,10 @@ fn a_light_show_lays_into_the_show_where_its_part_starts() {
     let own = &song.items.all()[0];
     assert_eq!(lit.len(), 1);
     assert_eq!(lit[0].position, own.position + part.start);
-    assert_eq!((lit[0].length, lit[0].offset, &lit[0].data, lit[0].track), (own.length, own.offset, &own.data, wash.id));
+    assert_eq!(
+        (lit[0].length, lit[0].offset, &lit[0].data, lit[0].track),
+        (own.length, own.offset, &own.data, wash.id)
+    );
 }
 
 #[test]
@@ -489,7 +601,10 @@ fn a_light_show_on_another_clock_than_the_shows_is_refused() {
     let mut song = light_show();
     song.tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
     let laid = crate::show::lay_in(&the_show(), &song, 100.0);
-    assert!(matches!(laid, Err(crate::show::LayError::Tempo { apart }) if apart > 1.0), "{laid:?}");
+    assert!(
+        matches!(laid, Err(crate::show::LayError::Tempo { apart }) if apart > 1.0),
+        "{laid:?}"
+    );
 }
 
 #[test]
@@ -503,8 +618,15 @@ fn a_light_show_isnt_laid_over_a_shows_own_lighting() {
 #[test]
 fn a_song_the_show_marks_is_a_part_of_it_even_with_a_session_of_its_own() {
     use crate::plan::Shape;
-    let part = setlist::Part { start: 3846.609, end: 4173.61 };
-    assert_eq!(Shape::of(Some(part), true), Shape::PartOf(part), "a light show besides: laid into the show");
+    let part = setlist::Part {
+        start: 3846.609,
+        end: 4173.61,
+    };
+    assert_eq!(
+        Shape::of(Some(part), true),
+        Shape::PartOf(part),
+        "a light show besides: laid into the show"
+    );
     assert_eq!(Shape::of(Some(part), false), Shape::PartOf(part));
     assert_eq!(Shape::of(None, true), Shape::Own);
     assert_eq!(Shape::of(None, false), Shape::Nothing);
@@ -514,16 +636,29 @@ fn a_song_the_show_marks_is_a_part_of_it_even_with_a_session_of_its_own() {
 fn the_clocks_are_compared_only_as_far_as_the_song_goes() {
     // The show's next song, at 60 bpm, from where the light show's last item ends.
     let song = light_show();
-    let end = song.items.all().iter().map(|item| item.position + item.length).fold(0.0_f64, f64::max);
+    let end = song
+        .items
+        .all()
+        .iter()
+        .map(|item| item.position + item.length)
+        .fold(0.0_f64, f64::max);
     let mut show = the_show();
-    show.tempo = show.tempo.apply(&tempo_map::TempoAction::AddTempoPoint { point: tempo_map::TempoPoint::new(100.0 + end, 60.0) }).unwrap();
-    assert!(crate::show::tempo_apart(&show, &song, 100.0) < 1e-6, "the next song's clock isn't the song's");
+    show.tempo = show
+        .tempo
+        .apply(&tempo_map::TempoAction::AddTempoPoint {
+            point: tempo_map::TempoPoint::new(100.0 + end, 60.0),
+        })
+        .unwrap();
+    assert!(
+        crate::show::tempo_apart(&show, &song, 100.0) < 1e-6,
+        "the next song's clock isn't the song's"
+    );
 }
 
 #[test]
 fn a_regions_name_says_its_kind_as_old_studio_read_it() {
-    use chord_chart::sections::SectionType;
     use crate::sections::kind_of;
+    use chord_chart::sections::SectionType;
     let pre_chorus = Some(SectionType::Pre(Box::new(SectionType::Chorus)));
     assert_eq!(kind_of("Verse 1"), Some(SectionType::Verse));
     assert_eq!(kind_of("Pre-Chorus 1"), pre_chorus);
@@ -541,13 +676,22 @@ fn a_regions_name_says_its_kind_as_old_studio_read_it() {
 
 #[test]
 fn the_sections_are_coloured_by_kind_and_nothing_else_is() {
-    use chord_chart::sections::SectionType;
     use crate::sections::{colour_of, coloured};
-    let region = |id: u64, start: f64, name: &str, lane: Option<u32>| marker::Region { lane, ..marker::Region::new(marker::MarkId(id), start, start + 10.0, name) };
+    use chord_chart::sections::SectionType;
+    let region = |id: u64, start: f64, name: &str, lane: Option<u32>| marker::Region {
+        lane,
+        ..marker::Region::new(marker::MarkId(id), start, start + 10.0, name)
+    };
     let project = project::ProjectState::from(project::Parts {
         marks: marker::Marks::from_parts(
             [marker::Marker::new(marker::MarkId(9), 0.0, "Verse marker")],
-            [region(1, 0.0, "Verse 1", None), region(2, 10.0, "Chorus", Some(1)), region(3, 20.0, "Sleigh Ride", None), region(4, 0.0, "Verse", Some(0)), region(5, 30.0, "Count In", None)],
+            [
+                region(1, 0.0, "Verse 1", None),
+                region(2, 10.0, "Chorus", Some(1)),
+                region(3, 20.0, "Sleigh Ride", None),
+                region(4, 0.0, "Verse", Some(0)),
+                region(5, 30.0, "Count In", None),
+            ],
             [],
         ),
         ..project::Parts::default()
@@ -617,7 +761,11 @@ const SHOW_WITH_CARDS: &str = r#"<REAPER_PROJECT 0.1 "7.0" 1700000000
 fn a_shows_sections_are_its_cards_as_old_studio_read_them() {
     let cards = crate::show::cards(SHOW_WITH_CARDS);
     let read: Vec<(f64, f64, &str)> = cards.iter().map(|c| (c.start, c.end, c.name.as_str())).collect();
-    assert_eq!(read, [(0.0, 30.0, "Verse 1"), (30.0, 60.0, "Chorus")], "in order, trimmed; unnamed and other tracks' items aren't cards");
+    assert_eq!(
+        read,
+        [(0.0, 30.0, "Verse 1"), (30.0, 60.0, "Chorus")],
+        "in order, trimmed; unnamed and other tracks' items aren't cards"
+    );
     let show = session::from_rpp(SHOW_WITH_CARDS, Path::new("/here")).unwrap().project;
     let (with, added) = crate::show::with_cards(&show, &cards);
     assert_eq!(added, 2);
@@ -630,15 +778,45 @@ fn a_shows_sections_are_its_cards_as_old_studio_read_them() {
 fn a_song_laid_in_brings_its_sections_in_place_of_the_shows_cards() {
     let show = the_show();
     let cards = [
-        crate::show::Card { start: 90.0, end: 100.0, name: "Outro".into() },
-        crate::show::Card { start: 100.0, end: 110.0, name: "Intro".into() },
-        crate::show::Card { start: 110.0, end: 132.0, name: "Verse".into() },
-        crate::show::Card { start: 140.0, end: 150.0, name: "Next".into() },
+        crate::show::Card {
+            start: 90.0,
+            end: 100.0,
+            name: "Outro".into(),
+        },
+        crate::show::Card {
+            start: 100.0,
+            end: 110.0,
+            name: "Intro".into(),
+        },
+        crate::show::Card {
+            start: 110.0,
+            end: 132.0,
+            name: "Verse".into(),
+        },
+        crate::show::Card {
+            start: 140.0,
+            end: 150.0,
+            name: "Next".into(),
+        },
     ];
     let (show, _) = crate::show::with_cards(&show, &cards);
     let laid = crate::show::lay_in(&show, &light_show(), 100.0).unwrap();
-    let regions: Vec<(f64, f64, &str)> = laid.project.marks.regions().iter().map(|r| (r.start, r.end, r.name.as_str())).collect();
-    assert_eq!(regions, [(90.0, 100.0, "Outro"), (100.0, 112.0, "intro"), (112.0, 130.0, "verse"), (140.0, 150.0, "Next")]);
+    let regions: Vec<(f64, f64, &str)> = laid
+        .project
+        .marks
+        .regions()
+        .iter()
+        .map(|r| (r.start, r.end, r.name.as_str()))
+        .collect();
+    assert_eq!(
+        regions,
+        [
+            (90.0, 100.0, "Outro"),
+            (100.0, 112.0, "intro"),
+            (112.0, 130.0, "verse"),
+            (140.0, 150.0, "Next")
+        ]
+    );
     assert_eq!(laid.replaced, 2, "the cards in its stretch");
 }
 
@@ -729,8 +907,14 @@ const SHOW_TRACKS: &str = r#"<REAPER_PROJECT 0.1 "7.0" 1700000000
 #[test]
 fn what_a_shows_tracks_carry_of_their_look_is_said() {
     let notes = crate::show::track_look_notes(SHOW_TRACKS);
-    assert!(notes[0].starts_with("track colours: 1 of 6 set by hand; 4 REAPER's default"), "{notes:?}");
-    assert!(notes[2].starts_with("folders: 1 opened, 0 closed (folders never closed"), "{notes:?}");
+    assert!(
+        notes[0].starts_with("track colours: 1 of 6 set by hand; 4 REAPER's default"),
+        "{notes:?}"
+    );
+    assert!(
+        notes[2].starts_with("folders: 1 opened, 0 closed (folders never closed"),
+        "{notes:?}"
+    );
 }
 
 /// A show of two songs as a Live set saved as a REAPER project: One from 0
@@ -844,19 +1028,41 @@ fn a_song_is_cut_from_the_show_from_its_own_zero_as_old_studio_split_it() {
     // its zero 1.5 s into its file, its fade-in gone (the cut edge), its
     // fade-out kept; the part over its end stops at its end, its fade-out
     // gone; One's own isn't in it.
-    let items: Vec<(f64, f64, f64)> = two.items.all().iter().filter(|i| i.kind != "midi" || i.length > 9.0).map(|i| (i.position, i.length, i.offset)).collect();
+    let items: Vec<(f64, f64, f64)> = two
+        .items
+        .all()
+        .iter()
+        .filter(|i| i.kind != "midi" || i.length > 9.0)
+        .map(|i| (i.position, i.length, i.offset))
+        .collect();
     let audio = two.items.all().iter().find(|i| i.kind == "audio").expect("Two's recording");
     assert_eq!((audio.position, audio.length, audio.offset), (0.0, 1.5, 1.5), "{items:?}");
     assert_eq!((audio.fade_in.seconds, audio.fade_out.seconds), (0.0, 0.25));
-    assert_eq!(two.items.all().iter().filter(|i| i.kind == "audio").count(), 1, "One's recording isn't Two's");
-    let pad = two.items.all().iter().find(|i| i.position > 9.0 && i.kind == "midi" && i.length > 9.0).expect("the pad");
-    assert!((pad.position - 9.5).abs() < 1e-9 && (pad.length - 10.0).abs() < 1e-9 && pad.offset == 0.0, "{pad:?}");
+    assert_eq!(
+        two.items.all().iter().filter(|i| i.kind == "audio").count(),
+        1,
+        "One's recording isn't Two's"
+    );
+    let pad = two
+        .items
+        .all()
+        .iter()
+        .find(|i| i.position > 9.0 && i.kind == "midi" && i.length > 9.0)
+        .expect("the pad");
+    assert!(
+        (pad.position - 9.5).abs() < 1e-9 && (pad.length - 10.0).abs() < 1e-9 && pad.offset == 0.0,
+        "{pad:?}"
+    );
     // Its marks: its own marker and the section marker moved; the count-in
     // before its first section the COUNT-IN, SONGSTART where it ends; its
     // end SONGEND and =END; the show's SONG END not.
     let markers: Vec<(String, f64)> = two.marks.markers().iter().map(|m| (m.name.clone(), m.at)).collect();
     let at = |name: &str| markers.iter().find(|(n, _)| n == name).map(|(_, at)| *at);
-    assert_eq!((at("Two"), at(">"), at("COUNT-IN"), at("SONGSTART"), at("SONGEND"), at("=END")), (Some(0.0), Some(4.5), Some(0.0), Some(2.0), Some(19.5), Some(19.5)), "{markers:?}");
+    assert_eq!(
+        (at("Two"), at(">"), at("COUNT-IN"), at("SONGSTART"), at("SONGEND"), at("=END")),
+        (Some(0.0), Some(4.5), Some(0.0), Some(2.0), Some(19.5), Some(19.5)),
+        "{markers:?}"
+    );
     assert_eq!(at("SONG END"), None);
     // Its sections: the card named for it its Intro; the next song's
     // count-in not one of them.
@@ -896,7 +1102,11 @@ fn a_song_cut_from_the_show_is_as_long_as_its_stretch() {
     let show = two_songs();
     let one = crate::show::cut(&show, crate::show::part_of(&show, "One").unwrap(), "One");
     assert_eq!(one.end(), 10.0, "=END at its length");
-    assert_eq!(one.items.all().iter().filter(|i| i.kind == "audio").count(), 2, "One's recording, and Two's from 9 s (it sounds before 10)");
+    assert_eq!(
+        one.items.all().iter().filter(|i| i.kind == "audio").count(),
+        2,
+        "One's recording, and Two's from 9 s (it sounds before 10)"
+    );
 }
 
 /// She's American's drums: one item following the show's tempo by stretch
@@ -905,19 +1115,30 @@ fn a_song_cut_from_the_show_is_as_long_as_its_stretch() {
 #[test]
 fn a_cut_item_keeps_its_stretch_markers_where_they_were() {
     let mut parts = project::Parts::from(two_songs());
-    let recording = parts.items.iter_mut().find(|i| i.kind == "audio" && (i.position - 9.0).abs() < 1e-9).expect("Two's recording");
+    let recording = parts
+        .items
+        .iter_mut()
+        .find(|i| i.kind == "audio" && (i.position - 9.0).abs() < 1e-9)
+        .expect("Two's recording");
     let pin = item::StretchMarker::new;
     recording.stretch_markers = vec![pin(0.0, 0.0), pin(1.0, 0.8), pin(2.0, 1.6), pin(3.0, 2.6)];
     let show = project::ProjectState::from(parts);
     let two = crate::show::cut(&show, setlist::Part { start: 10.5, end: 30.0 }, "Two");
     let audio = two.items.all().iter().find(|i| i.kind == "audio").expect("Two's recording");
     let kept: Vec<(f64, f64)> = audio.stretch_markers.iter().map(|m| (m.position, m.source)).collect();
-    assert_eq!(kept, [(-0.5, 0.8), (0.5, 1.6), (1.5, 2.6)], "moved 1.5 s earlier, the one before 0 that still shapes it kept");
+    assert_eq!(
+        kept,
+        [(-0.5, 0.8), (0.5, 1.6), (1.5, 2.6)],
+        "moved 1.5 s earlier, the one before 0 that still shapes it kept"
+    );
 }
 
 #[test]
 fn a_songs_chart_sits_at_the_top_under_the_guide() {
-    let t = |id: u64, name: &str, parent: Option<u64>| track::Track { parent: parent.map(track::TrackId), ..track::Track::new(track::TrackId(id), name) };
+    let t = |id: u64, name: &str, parent: Option<u64>| track::Track {
+        parent: parent.map(track::TrackId),
+        ..track::Track::new(track::TrackId(id), name)
+    };
     let project = project::ProjectState::from(project::Parts {
         tracks: vec![
             t(1, "Guide", None).into(),
@@ -931,8 +1152,31 @@ fn a_songs_chart_sits_at_the_top_under_the_guide() {
         ..project::Parts::default()
     });
     let moved = crate::chart::chart_at_the_top(&project);
-    let order: Vec<(&str, Option<u64>)> = moved.tracks.all().iter().map(|t| (t.name.as_str(), t.parent.map(|p| p.0))).collect();
-    assert_eq!(order, [("Guide", None), ("Click", Some(1)), ("Chart", None), ("CHORD", Some(5)), ("Lyrics", Some(5)), ("Drums", None), ("Kick", Some(3))]);
-    let none = project::ProjectState::from(project::Parts { tracks: vec![t(1, "Drums", None).into()], ..project::Parts::default() });
-    assert_eq!(crate::chart::chart_at_the_top(&none).tracks.all(), none.tracks.all(), "no chart: as it was");
+    let order: Vec<(&str, Option<u64>)> = moved
+        .tracks
+        .all()
+        .iter()
+        .map(|t| (t.name.as_str(), t.parent.map(|p| p.0)))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("Guide", None),
+            ("Click", Some(1)),
+            ("Chart", None),
+            ("CHORD", Some(5)),
+            ("Lyrics", Some(5)),
+            ("Drums", None),
+            ("Kick", Some(3))
+        ]
+    );
+    let none = project::ProjectState::from(project::Parts {
+        tracks: vec![t(1, "Drums", None).into()],
+        ..project::Parts::default()
+    });
+    assert_eq!(
+        crate::chart::chart_at_the_top(&none).tracks.all(),
+        none.tracks.all(),
+        "no chart: as it was"
+    );
 }

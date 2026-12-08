@@ -148,7 +148,11 @@ impl Default for Channels {
 }
 
 fn check_channel(channel: u8) -> Result<(), MidiDeviceError> {
-    if (1..=16).contains(&channel) { Ok(()) } else { Err(MidiDeviceError::BadChannel { channel }) }
+    if (1..=16).contains(&channel) {
+        Ok(())
+    } else {
+        Err(MidiDeviceError::BadChannel { channel })
+    }
 }
 
 /// How an input is used. New inputs are off, as REAPER has them, with every

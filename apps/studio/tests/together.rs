@@ -39,9 +39,30 @@ fn an_edit_in_one_appears_in_the_other_and_in_the_engine() {
     let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
     room.pump();
 
-    run(&cody, ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: 4.0 }).expect("the item moves");
-    run(&cody, MixerAction::SetVolume { id: StripId::Track(TrackId(1)), gain: 0.5 }).expect("the fader moves");
-    run(&carter, TrackAction::AddTrack { track: Track::new(TrackId(3), "Keys") }).expect("a track is added");
+    run(
+        &cody,
+        ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(2),
+            position: 4.0,
+        },
+    )
+    .expect("the item moves");
+    run(
+        &cody,
+        MixerAction::SetVolume {
+            id: StripId::Track(TrackId(1)),
+            gain: 0.5,
+        },
+    )
+    .expect("the fader moves");
+    run(
+        &carter,
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(3), "Keys"),
+        },
+    )
+    .expect("a track is added");
     room.pump();
 
     let seen = carter.borrow().project();
@@ -58,16 +79,35 @@ fn each_undoes_their_own_steps_only() {
     let mut room = room(0);
     let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
     room.pump();
-    run(&cody, ItemAction::MoveItem { id: ItemId(10), track: TrackId(1), position: 6.0 }).expect("Cody moves the item");
+    run(
+        &cody,
+        ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(1),
+            position: 6.0,
+        },
+    )
+    .expect("Cody moves the item");
     room.pump();
-    run(&carter, MixerAction::SetVolume { id: StripId::Track(TrackId(2)), gain: 0.25 }).expect("Carter's fader");
+    run(
+        &carter,
+        MixerAction::SetVolume {
+            id: StripId::Track(TrackId(2)),
+            gain: 0.25,
+        },
+    )
+    .expect("Carter's fader");
     room.pump();
 
     // Carter undoes: his fader goes back; Cody's move stays.
     run(&carter, HistoryAction::Undo).expect("Carter has a step to undo");
     room.pump();
     let project = cody.borrow().project();
-    assert_eq!(project.items.get(ItemId(10)).expect("the item").position, 6.0, "Cody's move survives Carter's undo");
+    assert_eq!(
+        project.items.get(ItemId(10)).expect("the item").position,
+        6.0,
+        "Cody's move survives Carter's undo"
+    );
     assert_eq!(project.mixer.strip(TrackId(2)).gain, 1.0, "Carter's fader is undone everywhere");
 
     // Carter has nothing more of his own to undo, and Cody's step is still Cody's.
@@ -83,18 +123,37 @@ fn presence_travels_and_is_never_the_documents() {
     let mut room = room(0);
     let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
     room.pump();
-    run(&cody, timeline::TimelineAction::SelectItems { items: vec![ItemId(10)], how: timeline::Pick::Only }).expect("a selection");
-    cody.borrow_mut().point(Some(session::Pointer { seconds: 3.5, track: Some(TrackId(1)), tool: timeline::Tool::Pointer, down: 0.5 }));
+    run(
+        &cody,
+        timeline::TimelineAction::SelectItems {
+            items: vec![ItemId(10)],
+            how: timeline::Pick::Only,
+        },
+    )
+    .expect("a selection");
+    cody.borrow_mut().point(Some(session::Pointer {
+        seconds: 3.5,
+        track: Some(TrackId(1)),
+        tool: timeline::Tool::Pointer,
+        down: 0.5,
+    }));
     cody.borrow_mut().send_presence(room.now_ms);
     room.pump();
 
     let others = carter.borrow().others();
-    assert_eq!(others.len(), 1, "Cody is here (the engine's hub never joins the session): {others:?}");
+    assert_eq!(
+        others.len(),
+        1,
+        "Cody is here (the engine's hub never joins the session): {others:?}"
+    );
     let presence = &others[0].presence;
     assert_eq!(others[0].author, common::author(1));
     assert_eq!(presence.timeline.items, [ItemId(10)], "Cody's selection");
     assert_eq!(presence.pointer.map(|pointer| pointer.seconds), Some(3.5), "Cody's pointer");
-    assert!(carter.borrow().timeline().presence.items.is_empty(), "Carter's own selection is his");
+    assert!(
+        carter.borrow().timeline().presence.items.is_empty(),
+        "Carter's own selection is his"
+    );
     assert_eq!(carter.borrow().project(), song(), "and none of it is in the document");
 }
 
@@ -119,11 +178,29 @@ fn everyone_converges_over_a_network_that_loses_a_fifth() {
     for n in 0..edits {
         let who = &people[next(3) as usize];
         let edit = match next(3) {
-            0 => run(who, MixerAction::SetVolume { id: StripId::Track(TrackId(1 + next(2))), gain: (next(100) as f64) / 100.0 }),
-            1 => run(who, ItemAction::MoveItem { id: ItemId(10), track: TrackId(1 + next(2)), position: next(32) as f64 }),
+            0 => run(
+                who,
+                MixerAction::SetVolume {
+                    id: StripId::Track(TrackId(1 + next(2))),
+                    gain: (next(100) as f64) / 100.0,
+                },
+            ),
+            1 => run(
+                who,
+                ItemAction::MoveItem {
+                    id: ItemId(10),
+                    track: TrackId(1 + next(2)),
+                    position: next(32) as f64,
+                },
+            ),
             _ => {
                 added += 1;
-                run(who, TrackAction::AddTrack { track: Track::new(TrackId(100 + n), format!("Track {n}")) })
+                run(
+                    who,
+                    TrackAction::AddTrack {
+                        track: Track::new(TrackId(100 + n), format!("Track {n}")),
+                    },
+                )
             }
         };
         edit.expect("every edit is one the contract takes");
@@ -157,7 +234,10 @@ fn everyone_converges_over_a_network_that_loses_a_fifth() {
         room.sent()
     );
     // At least a tenth of the deliveries (about three a frame) were lost.
-    assert!(lost * 10 >= sent_before_repair * 3, "messages really were lost: {lost} deliveries of {sent_before_repair} frames");
+    assert!(
+        lost * 10 >= sent_before_repair * 3,
+        "messages really were lost: {lost} deliveries of {sent_before_repair} frames"
+    );
 }
 
 /// An action run on the engine directly, the way `engine do`, HTTP and MCP
@@ -172,10 +252,12 @@ fn an_action_run_on_the_engine_appears_in_an_open_window() {
     let mut window = common::Window::open(cody.clone(), Some(room.hub.clone()));
     window.tick();
 
-    let request = actions::Request::from_value(serde_json::from_value::<action_call::Value>(serde_json::json!({
-        "action": "track.rename_track", "id": 2, "name": "Bass DI"
-    }))
-    .expect("JSON reads as a value"))
+    let request = actions::Request::from_value(
+        serde_json::from_value::<action_call::Value>(serde_json::json!({
+            "action": "track.rename_track", "id": 2, "name": "Bass DI"
+        }))
+        .expect("JSON reads as a value"),
+    )
     .expect("a named request, as the command line sends it");
     room.engine.run(request).expect("the engine runs it");
     // The window's next frame sends what the engine was told; the frame
@@ -186,8 +268,15 @@ fn an_action_run_on_the_engine_appears_in_an_open_window() {
     window.tick();
 
     assert_eq!(cody.borrow().project().tracks.get(TrackId(2)).expect("bass").name, "Bass DI");
-    assert_eq!(window.does(|screen| screen.project.peek().tracks.get(TrackId(2)).map(|t| t.name.clone())), Some("Bass DI".into()), "and on screen");
-    assert!(window.named("lane").iter().any(|lane| lane == "Bass DI"), "drawn: its lane is named so");
+    assert_eq!(
+        window.does(|screen| screen.project.peek().tracks.get(TrackId(2)).map(|t| t.name.clone())),
+        Some("Bass DI".into()),
+        "and on screen"
+    );
+    assert!(
+        window.named("lane").iter().any(|lane| lane == "Bass DI"),
+        "drawn: its lane is named so"
+    );
 }
 
 /// What one window shows of another in the arrangement: their edit
@@ -204,33 +293,91 @@ fn a_second_window_sees_the_others_presence_and_nothing_of_their_view() {
     let range = |start: f64, end: f64| Range { start, end };
     // Presence: what Cody is doing.
     run(&cody, TimelineAction::SetEditCursor { at: 1.5 }).expect("the edit cursor");
-    run(&cody, TimelineAction::SetTimeSelection { range: Some(range(1.0, 3.0)) }).expect("a time selection");
-    run(&cody, TimelineAction::SelectItems { items: vec![ItemId(10)], how: Pick::Only }).expect("an item selected");
-    run(&cody, TimelineAction::SelectTracks { tracks: vec![TrackId(2)], how: Pick::Only }).expect("a track selected");
-    let area = RazorArea { track: TrackId(1), range: range(2.0, 4.0) };
-    run(&cody, TimelineAction::SetRazor { areas: vec![area], how: Pick::Only }).expect("a razor area");
+    run(
+        &cody,
+        TimelineAction::SetTimeSelection {
+            range: Some(range(1.0, 3.0)),
+        },
+    )
+    .expect("a time selection");
+    run(
+        &cody,
+        TimelineAction::SelectItems {
+            items: vec![ItemId(10)],
+            how: Pick::Only,
+        },
+    )
+    .expect("an item selected");
+    run(
+        &cody,
+        TimelineAction::SelectTracks {
+            tracks: vec![TrackId(2)],
+            how: Pick::Only,
+        },
+    )
+    .expect("a track selected");
+    let area = RazorArea {
+        track: TrackId(1),
+        range: range(2.0, 4.0),
+    };
+    run(
+        &cody,
+        TimelineAction::SetRazor {
+            areas: vec![area],
+            how: Pick::Only,
+        },
+    )
+    .expect("a razor area");
     // Cody's window's own.
     run(&cody, TimelineAction::SetZoom { zoom: 400.0 }).expect("zoomed");
     run(&cody, TimelineAction::ScrollTo { at: 7.0 }).expect("scrolled");
-    run(&cody, TimelineAction::FoldTrack { track: TrackId(1), folded: true }).expect("folded");
+    run(
+        &cody,
+        TimelineAction::FoldTrack {
+            track: TrackId(1),
+            folded: true,
+        },
+    )
+    .expect("folded");
     run(&cody, TimelineAction::SetSnap { on: false }).expect("snap off");
-    run(&cody, ArrangementAction::SetItemStyle { style: ItemStyle::Outlined }).expect("outlined");
+    run(
+        &cody,
+        ArrangementAction::SetItemStyle {
+            style: ItemStyle::Outlined,
+        },
+    )
+    .expect("outlined");
     cody.borrow_mut().send_presence(1_000.0);
     room.pump();
 
     let carter = carter.borrow();
-    let seen = carter.others().into_iter().find(|device| device.author.person == session::PersonId(1)).expect("Cody, seen by Carter");
+    let seen = carter
+        .others()
+        .into_iter()
+        .find(|device| device.author.person == session::PersonId(1))
+        .expect("Cody, seen by Carter");
     let shown = &seen.presence.timeline;
     assert_eq!(shown, &cody.borrow().timeline().presence, "Carter sees all of Cody's presence");
     // The time selection put the edit cursor at its start.
     assert_eq!((shown.edit_cursor, shown.time_selection), (1.0, Some(range(1.0, 3.0))));
-    assert_eq!((shown.items.as_slice(), shown.tracks.as_slice(), shown.razor.as_slice()), (&[ItemId(10)][..], &[TrackId(2)][..], &[area][..]));
+    assert_eq!(
+        (shown.items.as_slice(), shown.tracks.as_slice(), shown.razor.as_slice()),
+        (&[ItemId(10)][..], &[TrackId(2)][..], &[area][..])
+    );
     // Nothing of Cody's view reaches Carter's window, and none of it is the project's.
-    assert_eq!(carter.timeline(), &timeline::Timeline::default(), "Carter's own view and presence are untouched");
+    assert_eq!(
+        carter.timeline(),
+        &timeline::Timeline::default(),
+        "Carter's own view and presence are untouched"
+    );
     assert_eq!(carter.arrangement(), &timeline::Arrangement::default());
     assert_eq!(carter.project(), song(), "a presence and a view change nothing in the project");
     let cody = cody.borrow();
-    assert_eq!((cody.timeline().view.zoom, cody.timeline().view.scroll, cody.timeline().view.snap), (400.0, 7.0, false), "Cody's view is Cody's");
+    assert_eq!(
+        (cody.timeline().view.zoom, cody.timeline().view.scroll, cody.timeline().view.snap),
+        (400.0, 7.0, false),
+        "Cody's view is Cody's"
+    );
     assert!(cody.timeline().view.is_folded(TrackId(1)));
     assert_eq!(cody.arrangement().item_style, ItemStyle::Outlined);
 }
@@ -247,15 +394,35 @@ fn a_batch_in_a_window_is_sent_once_when_its_step_closes() {
     room.pump();
     let sent = cody.borrow().sent();
     let step = |action: history::HistoryAction| run(&cody, actions::Action::ProjectHistory(action)).expect("the step");
-    step(history::HistoryAction::BeginHistoryStep { name: "Agent: batch".into(), timeout_s: None });
+    step(history::HistoryAction::BeginHistoryStep {
+        name: "Agent: batch".into(),
+        timeout_s: None,
+    });
     for n in 0..20 {
-        run(&cody, MixerAction::SetVolume { id: StripId::Track(TrackId(1)), gain: f64::from(n) / 20.0 }).expect("the fader moves");
+        run(
+            &cody,
+            MixerAction::SetVolume {
+                id: StripId::Track(TrackId(1)),
+                gain: f64::from(n) / 20.0,
+            },
+        )
+        .expect("the fader moves");
     }
     assert_eq!(cody.borrow().sent(), sent, "nothing sent while the step is open");
     room.pump();
-    assert_ne!(room.engine.project.state().mixer.strip(TrackId(1)).gain, 0.95, "the engine hasn't the batch yet");
-    step(history::HistoryAction::EndHistoryStep { name: "Agent: batch".into() });
+    assert_ne!(
+        room.engine.project.state().mixer.strip(TrackId(1)).gain,
+        0.95,
+        "the engine hasn't the batch yet"
+    );
+    step(history::HistoryAction::EndHistoryStep {
+        name: "Agent: batch".into(),
+    });
     assert_eq!(cody.borrow().sent(), sent + 1, "the batch, in one update");
     room.pump();
-    assert_eq!(room.engine.project.state(), cody.borrow().project(), "the engine has what the window has");
+    assert_eq!(
+        room.engine.project.state(),
+        cody.borrow().project(),
+        "the engine has what the window has"
+    );
 }

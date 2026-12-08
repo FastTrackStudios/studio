@@ -48,7 +48,9 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
     let mut block = Block::new(0, FRAMES, RATE);
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a transient parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a transient parameter");
         }
         rig.clear_inputs(FRAMES);
         let sound = rig.input::<Audio>(0).expect("a sound in");
@@ -126,8 +128,15 @@ fn it_plays_what_transient_dsp_plays_called_directly_through_parameter_changes()
     let plain = through_the_engine(180, &[]);
     assert!(engine[0].iter().zip(&plain[0]).any(|(a, b)| (a - b).abs() > 1e-3), "it shaped");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
 }
@@ -152,30 +161,53 @@ fn its_declared_latency_is_what_an_impulse_measures() {
         heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
         block = block.next();
     }
-    let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
+    let peak = heard
+        .iter()
+        .enumerate()
+        .fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
     assert!(peak.1 > 0.5, "the impulse came through: {}", peak.1);
-    assert_eq!(peak.0 as u32 - (FRAMES + 100), transient.latency(), "the impulse lands {} frames late", peak.0 as i64 - i64::from(FRAMES + 100));
+    assert_eq!(
+        peak.0 as u32 - (FRAMES + 100),
+        transient.latency(),
+        "the impulse lands {} frames late",
+        peak.0 as i64 - i64::from(FRAMES + 100)
+    );
     assert_eq!(transient.latency(), 0);
 }
 
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Transient::new(RATE);
-    assert!(matches!(controller.set(&ParameterId::name("release"), Normalized::new(0.5)), Err(TransientError::NoSuchParameter { .. })));
+    assert!(matches!(
+        controller.set(&ParameterId::name("release"), Normalized::new(0.5)),
+        Err(TransientError::NoSuchParameter { .. })
+    ));
     assert!(matches!(
         controller.set_index(transient::PARAMETER_COUNT as u32, Normalized::new(0.5)),
         Err(TransientError::NoSuchParameter { .. })
     ));
-    controller.set_index(transient::position(id::OUTPUT).unwrap() as u32, Normalized::new(0.75)).unwrap();
+    controller
+        .set_index(transient::position(id::OUTPUT).unwrap() as u32, Normalized::new(0.75))
+        .unwrap();
     assert_eq!(controller.values().get(id::OUTPUT), 12.0);
 }
 
 #[test]
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = Transient::new(RATE);
-    let (attack, output) = (transient::position(id::ATTACK).unwrap() as u32, transient::position(id::OUTPUT).unwrap() as u32);
-    controller.set_all([(attack, Normalized::new(1.0)), (output, Normalized::new(0.25)), (9_999, Normalized::new(0.1))]);
-    assert_eq!((controller.values().get(id::ATTACK), controller.values().get(id::OUTPUT)), (24.0, -12.0));
+    let (attack, output) = (
+        transient::position(id::ATTACK).unwrap() as u32,
+        transient::position(id::OUTPUT).unwrap() as u32,
+    );
+    controller.set_all([
+        (attack, Normalized::new(1.0)),
+        (output, Normalized::new(0.25)),
+        (9_999, Normalized::new(0.1)),
+    ]);
+    assert_eq!(
+        (controller.values().get(id::ATTACK), controller.values().get(id::OUTPUT)),
+        (24.0, -12.0)
+    );
     controller.set_all([(output, Normalized::new(0.25))]);
     assert_eq!(controller.values().get(id::ATTACK), 0.0, "the contract's default attack");
 }
@@ -190,7 +222,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters() {
             let mut n = 0_u32;
             while !done.load(Ordering::Relaxed) {
                 let value = Normalized::new(f64::from(n % 100) / 100.0);
-                controller.set_index(n % transient::PARAMETER_COUNT as u32, value).expect("a transient parameter");
+                controller
+                    .set_index(n % transient::PARAMETER_COUNT as u32, value)
+                    .expect("a transient parameter");
                 n += 1;
             }
             n
@@ -208,7 +242,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters() {
                 }
             }
             rig.run(&mut transient, &block);
-            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            peak = rig
+                .output::<Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
             block = block.next();
         }
         peak

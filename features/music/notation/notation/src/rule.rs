@@ -73,7 +73,10 @@ impl Score {
                     return Err(NotationRefusal::NoSuchVoice { voice: *voice });
                 }
                 for id in ids {
-                    let at = Address { voice: *voice, ..self.placed(*id)?.at };
+                    let at = Address {
+                        voice: *voice,
+                        ..self.placed(*id)?.at
+                    };
                     self.relocate(*id, at);
                 }
                 Ok(())
@@ -89,7 +92,12 @@ impl Score {
                     return Err(NotationRefusal::CannotTie { from: *from, to: *to });
                 }
                 let at = a.at;
-                self.add(Placed { id: *id, at, element: Element::Tie { to: *to }, on: Some(*from) })
+                self.add(Placed {
+                    id: *id,
+                    at,
+                    element: Element::Tie { to: *to },
+                    on: Some(*from),
+                })
             }
             NotationAction::Slur { id, from, to } => {
                 let (a, b) = (self.note(*from)?, self.note(*to)?);
@@ -97,19 +105,36 @@ impl Score {
                     return Err(NotationRefusal::CannotSlur);
                 }
                 let at = a.at;
-                self.add(Placed { id: *id, at, element: Element::Slur { to: *to }, on: Some(*from) })
+                self.add(Placed {
+                    id: *id,
+                    at,
+                    element: Element::Slur { to: *to },
+                    on: Some(*from),
+                })
             }
             NotationAction::MakeTuplet { id, ids, actual, normal } => self.tuplet(*id, ids, *actual, *normal),
             NotationAction::SetBeam { id, on, breaks } => {
                 let at = self.note(*on)?.at;
                 self.elements.retain(|p| !(p.on == Some(*on) && p.element == Element::BeamBreak));
                 if *breaks {
-                    self.add(Placed { id: *id, at, element: Element::BeamBreak, on: Some(*on) })?;
+                    self.add(Placed {
+                        id: *id,
+                        at,
+                        element: Element::BeamBreak,
+                        on: Some(*on),
+                    })?;
                 }
                 Ok(())
             }
             NotationAction::Attach { id, mark, to } => {
-                if !matches!(mark, Element::Articulation { .. } | Element::Dynamic { .. } | Element::Hairpin { .. } | Element::Text { .. } | Element::Lyric { .. }) {
+                if !matches!(
+                    mark,
+                    Element::Articulation { .. }
+                        | Element::Dynamic { .. }
+                        | Element::Hairpin { .. }
+                        | Element::Text { .. }
+                        | Element::Lyric { .. }
+                ) {
                     return Err(NotationRefusal::CannotAttach);
                 }
                 let target = self.placed(*to)?;
@@ -117,7 +142,12 @@ impl Score {
                     return Err(NotationRefusal::NotANote { id: *to });
                 }
                 let at = target.at;
-                self.add(Placed { id: *id, at, element: mark.clone(), on: Some(*to) })
+                self.add(Placed {
+                    id: *id,
+                    at,
+                    element: mark.clone(),
+                    on: Some(*to),
+                })
             }
             NotationAction::Respell { id, spelling } => {
                 let placed = self.note_mut(*id)?;
@@ -127,7 +157,11 @@ impl Score {
                 Ok(())
             }
             NotationAction::Transpose { range, interval, mode } => {
-                let parts: Vec<PartId> = if range.parts.is_empty() { alloc::vec![range.from.part] } else { range.parts.clone() };
+                let parts: Vec<PartId> = if range.parts.is_empty() {
+                    alloc::vec![range.from.part]
+                } else {
+                    range.parts.clone()
+                };
                 let (from, to) = (self.absolute(range.from), self.absolute(range.to));
                 let notes: Vec<usize> = (0..self.elements.len())
                     .filter(|&i| {
@@ -147,11 +181,16 @@ impl Score {
                                 let index = was.letter.index() + interval.steps;
                                 let letter = Letter::at(index);
                                 let now = Spelling::new(letter, key.accidental_on(letter));
-                                let semitones = letter.natural() + i32::from(now.accidental) - was.letter.natural() - i32::from(was.accidental) + 12 * index.div_euclid(7);
+                                let semitones =
+                                    letter.natural() + i32::from(now.accidental) - was.letter.natural() - i32::from(was.accidental)
+                                        + 12 * index.div_euclid(7);
                                 (i32::from(*pitch) + semitones, spelling.map(|_| now))
                             }
                         };
-                        *pitch = u8::try_from(moved).ok().filter(|p| *p < 128).ok_or(NotationRefusal::OutOfRange { instrument, pitch: moved.clamp(0, 127) as u8 })?;
+                        *pitch = u8::try_from(moved).ok().filter(|p| *p < 128).ok_or(NotationRefusal::OutOfRange {
+                            instrument,
+                            pitch: moved.clamp(0, 127) as u8,
+                        })?;
                         *spelling = spelt;
                     }
                 }
@@ -159,7 +198,10 @@ impl Score {
             }
             NotationAction::Paste { at, clip, first } => {
                 for (n, clipped) in clip.elements.iter().enumerate() {
-                    let start = Address { voice: clipped.voice, ..*at };
+                    let start = Address {
+                        voice: clipped.voice,
+                        ..*at
+                    };
                     let place = self.address_at(start, i64::try_from(clipped.after).unwrap_or(i64::MAX))?;
                     self.insert(ElementId(first.0 + n as u64), clipped.element.clone(), place)?;
                 }
@@ -167,9 +209,15 @@ impl Score {
             }
             NotationAction::SetBreak { id, bar, kind } => {
                 self.bar(*bar)?;
-                self.elements.retain(|p| !(p.at.bar == *bar && matches!(p.element, Element::LayoutBreak { .. })));
+                self.elements
+                    .retain(|p| !(p.at.bar == *bar && matches!(p.element, Element::LayoutBreak { .. })));
                 if let Some(kind) = kind {
-                    self.add(Placed { id: *id, at: Address::new(PartId::CHART, *bar, 1, 0), element: Element::LayoutBreak { kind: *kind }, on: None })?;
+                    self.add(Placed {
+                        id: *id,
+                        at: Address::new(PartId::CHART, *bar, 1, 0),
+                        element: Element::LayoutBreak { kind: *kind },
+                        on: None,
+                    })?;
                 }
                 Ok(())
             }
@@ -192,7 +240,12 @@ impl Score {
                 if *count >= self.bars {
                     return Err(NotationRefusal::LastBar);
                 }
-                let gone = self.elements.iter().filter(|p| (*from..=last).contains(&p.at.bar)).map(|p| p.id).collect();
+                let gone = self
+                    .elements
+                    .iter()
+                    .filter(|p| (*from..=last).contains(&p.at.bar))
+                    .map(|p| p.id)
+                    .collect();
                 self.remove(gone);
                 for placed in &mut self.elements {
                     if placed.at.bar > last {
@@ -270,7 +323,10 @@ impl Score {
                 .elements
                 .iter()
                 .filter(|p| !ids.contains(&p.id))
-                .filter(|p| p.on.is_some_and(|on| ids.contains(&on)) || matches!(p.element, Element::Tie { to } | Element::Slur { to } if ids.contains(&to)))
+                .filter(|p| {
+                    p.on.is_some_and(|on| ids.contains(&on))
+                        || matches!(p.element, Element::Tie { to } | Element::Slur { to } if ids.contains(&to))
+                })
                 .map(|p| p.id)
                 .collect();
             if more.is_empty() {
@@ -296,7 +352,10 @@ impl Score {
         let at = self.placed(first)?.at;
         let mut voice: Vec<&Placed> = self.in_voice(at.part, at.bar, at.voice).collect();
         voice.sort_by_key(|p| p.at.at);
-        let start = voice.iter().position(|p| p.id == first).ok_or(NotationRefusal::NotANote { id: first })?;
+        let start = voice
+            .iter()
+            .position(|p| p.id == first)
+            .ok_or(NotationRefusal::NotANote { id: first })?;
         let run = voice.get(start..start + ids.len()).ok_or(incomplete.clone())?;
         if ids.len() < 2 || normal == 0 || actual <= normal || run.iter().zip(ids).any(|(p, id)| p.id != *id) {
             return Err(incomplete);
@@ -315,7 +374,16 @@ impl Score {
         for (note, tick) in places {
             self.relocate(note, Address { at: tick, ..at });
         }
-        self.add(Placed { id, at, element: Element::Tuplet { actual, normal, notes: ids.len() as u8 }, on: Some(first) })
+        self.add(Placed {
+            id,
+            at,
+            element: Element::Tuplet {
+                actual,
+                normal,
+                notes: ids.len() as u8,
+            },
+            on: Some(first),
+        })
     }
 
     /// Whether the score holds: every place is in its bar, every bar's
@@ -339,12 +407,18 @@ impl Score {
             }
             if let Element::Note { pitch, spelling, .. } = &placed.element {
                 if *pitch > 127 || *pitch < part.range.0 || *pitch > part.range.1 {
-                    return Err(NotationRefusal::OutOfRange { instrument: part.name.clone(), pitch: *pitch });
+                    return Err(NotationRefusal::OutOfRange {
+                        instrument: part.name.clone(),
+                        pitch: *pitch,
+                    });
                 }
                 if let Some(spelling) = spelling
                     && !(spelling.is_valid() && spelling.names(*pitch))
                 {
-                    return Err(NotationRefusal::CannotSpell { pitch: *pitch, spelling: *spelling });
+                    return Err(NotationRefusal::CannotSpell {
+                        pitch: *pitch,
+                        spelling: *spelling,
+                    });
                 }
             }
         }
@@ -367,7 +441,12 @@ impl Score {
         let mut left = 0;
         let mut ratio = (1, 1);
         for p in &voiced {
-            if let Some(Element::Tuplet { actual, normal, notes }) = self.elements.iter().find(|t| t.on == Some(p.id) && matches!(t.element, Element::Tuplet { .. })).map(|t| &t.element) {
+            if let Some(Element::Tuplet { actual, normal, notes }) = self
+                .elements
+                .iter()
+                .find(|t| t.on == Some(p.id) && matches!(t.element, Element::Tuplet { .. }))
+                .map(|t| &t.element)
+            {
                 left = *notes;
                 ratio = (*actual, *normal);
             }
@@ -378,13 +457,22 @@ impl Score {
         }
         for p in voiced {
             let written = p.element.duration().map_or(0, |d| d.ticks());
-            let ticks = scaled.iter().find(|(id, ..)| *id == p.id).map_or(written, |(_, actual, normal)| written * u32::from(*normal) / u32::from(*actual));
+            let ticks = scaled
+                .iter()
+                .find(|(id, ..)| *id == p.id)
+                .map_or(written, |(_, actual, normal)| written * u32::from(*normal) / u32::from(*actual));
             let end = p.at.at + ticks;
             if end > length {
-                return Err(NotationRefusal::DoesNotFit { bar, over_by: end - length });
+                return Err(NotationRefusal::DoesNotFit {
+                    bar,
+                    over_by: end - length,
+                });
             }
             let chord = |q: &Placed| matches!((&p.element, &q.element), (Element::Note { duration: a, .. }, Element::Note { duration: b, .. }) if a == b);
-            if spans.iter().any(|(start, stop, q)| p.at.at < *stop && *start < end && !(p.at.at == *start && chord(q))) {
+            if spans
+                .iter()
+                .any(|(start, stop, q)| p.at.at < *stop && *start < end && !(p.at.at == *start && chord(q)))
+            {
                 return Err(NotationRefusal::VoiceFull { bar, voice });
             }
             spans.push((p.at.at, end, p));
@@ -408,12 +496,19 @@ impl Score {
     }
 
     fn placed_mut(&mut self, id: ElementId) -> Refused<&mut Placed> {
-        self.elements.iter_mut().find(|p| p.id == id).ok_or(NotationRefusal::NoSuchElement { id })
+        self.elements
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or(NotationRefusal::NoSuchElement { id })
     }
 
     fn note(&self, id: ElementId) -> Refused<&Placed> {
         let placed = self.placed(id)?;
-        if matches!(placed.element, Element::Note { .. }) { Ok(placed) } else { Err(NotationRefusal::NotANote { id }) }
+        if matches!(placed.element, Element::Note { .. }) {
+            Ok(placed)
+        } else {
+            Err(NotationRefusal::NotANote { id })
+        }
     }
 
     fn note_mut(&mut self, id: ElementId) -> Refused<&mut Placed> {
@@ -433,7 +528,11 @@ impl Score {
         for bar in 1..=self.bars {
             let length = u64::from(self.bar_ticks(bar));
             if left < length {
-                return Ok(Address { bar, at: left as u32, ..at });
+                return Ok(Address {
+                    bar,
+                    at: left as u32,
+                    ..at
+                });
             }
             left -= length;
         }

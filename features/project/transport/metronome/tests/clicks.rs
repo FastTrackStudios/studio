@@ -145,7 +145,11 @@ fn meter(at: f64, bpm: f64, numerator: u32, denominator: u32) -> TempoPoint {
 fn every_beat_clicks_on_its_own_frame() {
     // 120 bpm at 48 kHz: a beat every 24,000 samples. Two seconds of blocks.
     let left = render(188, from(0));
-    assert_clicks(&left, 188 * 512, &[(0, true), (24_000, false), (48_000, false), (72_000, false), (96_000, true)]);
+    assert_clicks(
+        &left,
+        188 * 512,
+        &[(0, true), (24_000, false), (48_000, false), (72_000, false), (96_000, true)],
+    );
 }
 
 #[test]
@@ -155,7 +159,11 @@ fn its_measured_latency_is_its_declared_latency() {
     let left = render(4, from(beat - 100 - 512));
     let first = left.iter().position(|sample| *sample != 0.0).expect("it clicked");
     let (_, metronome) = metronome::metronome(RATE);
-    assert_eq!(first, 512 + 100 + metronome.latency() as usize, "the beat's frame, plus the latency it declares");
+    assert_eq!(
+        first,
+        512 + 100 + metronome.latency() as usize,
+        "the beat's frame, plus the latency it declares"
+    );
     assert_eq!(metronome.latency(), 0);
 }
 
@@ -233,7 +241,11 @@ fn a_tempo_change_mid_song_moves_the_beats_after_it() {
     // beat later, 1.4 s; then a beat a second.
     let song = map(120.0, TimeSignature::COMMON, [TempoPoint::new(0.6, 60.0)]);
     let left = render_map(&song, 330, from(0));
-    assert_clicks(&left, 330 * 512, &[(0, true), (24_000, false), (67_200, false), (115_200, false), (163_200, true)]);
+    assert_clicks(
+        &left,
+        330 * 512,
+        &[(0, true), (24_000, false), (67_200, false), (115_200, false), (163_200, true)],
+    );
 }
 
 #[test]
@@ -283,7 +295,18 @@ fn a_meter_change_inside_a_bar_starts_a_bar_there() {
     // tempo map starts bar 2 there, so its downbeat is on 60,000.
     let song = map(120.0, TimeSignature::COMMON, [meter(1.25, 120.0, 3, 4)]);
     let left = render_map(&song, 300, from(0));
-    assert_eq!(onsets(&left), [(0, true), (24_000, false), (48_000, false), (60_000, true), (84_000, false), (108_000, false), (132_000, true)]);
+    assert_eq!(
+        onsets(&left),
+        [
+            (0, true),
+            (24_000, false),
+            (48_000, false),
+            (60_000, true),
+            (84_000, false),
+            (108_000, false),
+            (132_000, true)
+        ]
+    );
 }
 
 #[test]
@@ -301,7 +324,11 @@ fn a_seek_across_a_tempo_change_clicks_on_the_beats_after_it() {
         let position = if n == 0 { 0 } else { 143_900 - 512 + i64::from(n * FRAMES) };
         vec![playing(0, position, 120.0)]
     });
-    assert_eq!(onsets(&left), [(0, true), (512 + 100, true), (512 + 100 + 48_000, false)], "beat 4 is bar 2's downbeat");
+    assert_eq!(
+        onsets(&left),
+        [(0, true), (512 + 100, true), (512 + 100 + 48_000, false)],
+        "beat 4 is bar 2's downbeat"
+    );
 }
 
 #[test]
@@ -323,7 +350,9 @@ fn a_loop_across_a_tempo_change_clicks_on_every_beat_each_time_round() {
         }
         events
     });
-    let wanted: Vec<(usize, bool)> = (0..3).flat_map(|round| [(round * 60_000 + 8_000, false), (round * 60_000 + 56_000, false)]).collect();
+    let wanted: Vec<(usize, bool)> = (0..3)
+        .flat_map(|round| [(round * 60_000 + 8_000, false), (round * 60_000 + 56_000, false)])
+        .collect();
     assert_eq!(onsets(&left), wanted);
 }
 
@@ -344,10 +373,23 @@ fn the_grid_lists_the_maps_beats_then_steps_on_for_ever() {
     // A change at 2 s; from bar 2 (2 s) on, 90 bpm in 4/4.
     let song = map(120.0, TimeSignature::COMMON, [TempoPoint::new(2.0, 90.0)]);
     let grid = metronome::Grid::of(&song, RATE);
-    let clicks: Vec<(i64, bool)> = grid.between(0, 96_000 + 5 * 32_000).map(|click| (click.frame, click.accent)).collect();
+    let clicks: Vec<(i64, bool)> = grid
+        .between(0, 96_000 + 5 * 32_000)
+        .map(|click| (click.frame, click.accent))
+        .collect();
     assert_eq!(
         clicks,
-        [(0, true), (24_000, false), (48_000, false), (72_000, false), (96_000, true), (128_000, false), (160_000, false), (192_000, false), (224_000, true)]
+        [
+            (0, true),
+            (24_000, false),
+            (48_000, false),
+            (72_000, false),
+            (96_000, true),
+            (128_000, false),
+            (160_000, false),
+            (192_000, false),
+            (224_000, true)
+        ]
     );
     // An hour in, still on the map's beats.
     let hour = 3_600 * 48_000;

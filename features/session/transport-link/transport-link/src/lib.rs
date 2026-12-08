@@ -328,7 +328,11 @@ impl Following {
         match lock {
             Lock::Seeking | Lock::Lost => Health::Lost,
             Lock::Riding => Health::Late,
-            Lock::Locked if over(self.quiet_ms, QUIET_MS) || over(self.late_ms, LATE_MS) || over(self.error_ms, ERROR_MS) || self.unheard => Health::Late,
+            Lock::Locked
+                if over(self.quiet_ms, QUIET_MS) || over(self.late_ms, LATE_MS) || over(self.error_ms, ERROR_MS) || self.unheard =>
+            {
+                Health::Late
+            }
             Lock::Locked => Health::Good,
         }
     }
@@ -360,7 +364,12 @@ impl Link {
     /// Who moves the transport, detached or not.
     pub fn role(&self) -> Role {
         match (&self.mode, &self.remote) {
-            (Mode::Follow { source: Source::Osc { .. } }, Some(_)) if self.controlling => Role::Remote,
+            (
+                Mode::Follow {
+                    source: Source::Osc { .. },
+                },
+                Some(_),
+            ) if self.controlling => Role::Remote,
             (Mode::Follow { .. }, _) => Role::Follow,
             (Mode::Free | Mode::Lead { .. }, _) => Role::Local,
         }
@@ -369,7 +378,9 @@ impl Link {
     /// Where Studio's play, stop and seek go now: the remote, unless
     /// detached.
     pub fn commands(&self) -> Option<&Remote> {
-        (self.role() == Role::Remote && !self.detached).then_some(self.remote.as_ref()).flatten()
+        (self.role() == Role::Remote && !self.detached)
+            .then_some(self.remote.as_ref())
+            .flatten()
     }
 
     /// Whether what's heard moves the transport now: following, attached.
@@ -409,7 +420,10 @@ impl Link {
                 if outputs.is_empty() {
                     return Err(LinkError::NothingToLead);
                 }
-                if outputs.iter().any(|output| matches!(output, Output::MidiClock { port } | Output::Mtc { port } if port.trim().is_empty())) {
+                if outputs
+                    .iter()
+                    .any(|output| matches!(output, Output::MidiClock { port } | Output::Mtc { port } if port.trim().is_empty()))
+                {
                     return Err(LinkError::NoPort);
                 }
                 for (n, output) in outputs.iter().enumerate() {
@@ -432,7 +446,12 @@ impl Link {
             }
             LinkAction::ControlRemote { remote } => {
                 if let Some(remote) = remote {
-                    if !matches!(self.mode, Mode::Follow { source: Source::Osc { .. } }) {
+                    if !matches!(
+                        self.mode,
+                        Mode::Follow {
+                            source: Source::Osc { .. }
+                        }
+                    ) {
                         return Err(LinkError::RemoteNeedsOsc);
                     }
                     if remote.host.trim().is_empty() || remote.port == 0 {
@@ -453,7 +472,12 @@ impl Link {
                     next.controlling = false;
                 }
                 Role::Remote => {
-                    if !matches!(self.mode, Mode::Follow { source: Source::Osc { .. } }) {
+                    if !matches!(
+                        self.mode,
+                        Mode::Follow {
+                            source: Source::Osc { .. }
+                        }
+                    ) {
                         return Err(LinkError::RemoteNeedsOsc);
                     }
                     if self.remote.is_none() {
@@ -585,7 +609,9 @@ mod tests {
     use super::*;
 
     fn mtc() -> Source {
-        Source::Mtc { port: "IAC Bus 1".to_string() }
+        Source::Mtc {
+            port: "IAC Bus 1".to_string(),
+        }
     }
 
     fn after(link: &Link, action: LinkAction) -> Link {
@@ -606,12 +632,21 @@ mod tests {
 
     #[test]
     fn following_midi_or_osc_needs_a_port() {
-        for source in [Source::Mtc { port: " ".to_string() }, Source::MidiClock { port: String::new() }, Source::Osc { port: 0 }] {
+        for source in [
+            Source::Mtc { port: " ".to_string() },
+            Source::MidiClock { port: String::new() },
+            Source::Osc { port: 0 },
+        ] {
             assert_eq!(Link::default().apply(&LinkAction::FollowClock { source }), Err(LinkError::NoPort));
         }
         let action: LinkAction = serde_json::from_str(r#"{"action": "follow_clock", "source": {"kind": "osc", "port": 9000}}"#).unwrap();
         let link = after(&Link::default(), action);
-        assert_eq!(link.mode, Mode::Follow { source: Source::Osc { port: 9000 } });
+        assert_eq!(
+            link.mode,
+            Mode::Follow {
+                source: Source::Osc { port: 9000 }
+            }
+        );
         assert_eq!(link.lock_at(0.0), Some(Lock::Seeking));
     }
 
@@ -626,7 +661,10 @@ mod tests {
 
     #[test]
     fn leading_nowhere_or_somewhere_twice_is_refused() {
-        assert_eq!(Link::default().apply(&LinkAction::LeadClock { outputs: vec![] }), Err(LinkError::NothingToLead));
+        assert_eq!(
+            Link::default().apply(&LinkAction::LeadClock { outputs: vec![] }),
+            Err(LinkError::NothingToLead)
+        );
         assert_eq!(
             Link::default().apply(&LinkAction::LeadClock {
                 outputs: vec![Output::ArtNet, Output::Studio, Output::ArtNet]
@@ -661,16 +699,40 @@ mod tests {
         let link = after(&Link::default(), LinkAction::SetFollowOffset { ms: 12.5 });
         assert_eq!((link.follow_offset_ms, link.arrangement), (12.5, None));
         for ms in [f64::NAN, f64::INFINITY, 1_000.5, -1_000.5] {
-            assert!(matches!(Link::default().apply(&LinkAction::SetFollowOffset { ms }), Err(LinkError::NotALatency { .. })), "{ms}");
+            assert!(
+                matches!(
+                    Link::default().apply(&LinkAction::SetFollowOffset { ms }),
+                    Err(LinkError::NotALatency { .. })
+                ),
+                "{ms}"
+            );
         }
         // With a table: written into it (the setlist's follow settings),
         // and a table given brings its own.
-        let table = Arrangement { tempo: vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 120.0 }], ..Arrangement::default() };
-        let tabled = after(&Link::default(), LinkAction::SetArrangement { arrangement: Some(table.clone()) });
+        let table = Arrangement {
+            tempo: vec![TempoPoint {
+                beats: 0.0,
+                seconds: 0.0,
+                bpm: 120.0,
+            }],
+            ..Arrangement::default()
+        };
+        let tabled = after(
+            &Link::default(),
+            LinkAction::SetArrangement {
+                arrangement: Some(table.clone()),
+            },
+        );
         let set = after(&tabled, LinkAction::SetFollowOffset { ms: -4.0 });
         assert_eq!(set.arrangement.as_ref().map(|table| table.follow_offset_ms), Some(-4.0));
-        let saved = Arrangement { follow_offset_ms: 9.0, ..table };
-        assert_eq!(after(&set, LinkAction::SetArrangement { arrangement: Some(saved) }).follow_offset_ms, 9.0);
+        let saved = Arrangement {
+            follow_offset_ms: 9.0,
+            ..table
+        };
+        assert_eq!(
+            after(&set, LinkAction::SetArrangement { arrangement: Some(saved) }).follow_offset_ms,
+            9.0
+        );
         let action: LinkAction = serde_json::from_str(r#"{"action": "set_follow_offset", "ms": 11.6}"#).unwrap();
         assert_eq!(action, LinkAction::SetFollowOffset { ms: 11.6 });
     }
@@ -687,88 +749,210 @@ mod tests {
     }
 
     fn ableton() -> Remote {
-        Remote { host: "192.168.1.9".to_string(), port: 9001 }
+        Remote {
+            host: "192.168.1.9".to_string(),
+            port: 9001,
+        }
     }
 
     #[test]
     fn a_remote_is_an_osc_source_controlled_too() {
-        let osc = after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } });
+        let osc = after(
+            &Link::default(),
+            LinkAction::FollowClock {
+                source: Source::Osc { port: 9000 },
+            },
+        );
         assert_eq!((osc.role(), osc.commands()), (Role::Follow, None));
         let remote = after(&osc, LinkAction::ControlRemote { remote: Some(ableton()) });
-        assert_eq!((remote.role(), remote.commands(), remote.follows()), (Role::Remote, Some(&ableton()), true));
+        assert_eq!(
+            (remote.role(), remote.commands(), remote.follows()),
+            (Role::Remote, Some(&ableton()), true)
+        );
         assert_eq!(after(&remote, LinkAction::ControlRemote { remote: None }).role(), Role::Follow);
         let following = after(&remote, LinkAction::SetRole { role: Role::Follow });
-        assert_eq!((following.role(), &following.remote), (Role::Follow, &Some(ableton())), "following only keeps the remote");
+        assert_eq!(
+            (following.role(), &following.remote),
+            (Role::Follow, &Some(ableton())),
+            "following only keeps the remote"
+        );
         assert_eq!(after(&following, LinkAction::SetRole { role: Role::Remote }), remote);
         assert_eq!(osc.apply(&LinkAction::SetRole { role: Role::Remote }), Err(LinkError::NoRemote));
-        assert_eq!(Link::default().apply(&LinkAction::SetRole { role: Role::Follow }), Err(LinkError::NothingFollowed));
+        assert_eq!(
+            Link::default().apply(&LinkAction::SetRole { role: Role::Follow }),
+            Err(LinkError::NothingFollowed)
+        );
         let local = after(&remote, LinkAction::SetRole { role: Role::Local });
-        assert!(local.detached && local.commands().is_none() && !local.follows(), "local is detached, the link kept");
+        assert!(
+            local.detached && local.commands().is_none() && !local.follows(),
+            "local is detached, the link kept"
+        );
         assert_eq!(after(&local, LinkAction::SetRole { role: Role::Remote }), remote);
         assert_eq!(after(&Link::default(), LinkAction::SetRole { role: Role::Local }), Link::default());
         let midi = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
-        assert_eq!(midi.apply(&LinkAction::ControlRemote { remote: Some(ableton()) }), Err(LinkError::RemoteNeedsOsc));
-        assert_eq!(Link::default().apply(&LinkAction::ControlRemote { remote: Some(ableton()) }), Err(LinkError::RemoteNeedsOsc));
-        for bad in [Remote { host: " ".to_string(), port: 9001 }, Remote { host: "voyager".to_string(), port: 0 }] {
-            assert_eq!(osc.apply(&LinkAction::ControlRemote { remote: Some(bad) }), Err(LinkError::NoRemote));
+        assert_eq!(
+            midi.apply(&LinkAction::ControlRemote { remote: Some(ableton()) }),
+            Err(LinkError::RemoteNeedsOsc)
+        );
+        assert_eq!(
+            Link::default().apply(&LinkAction::ControlRemote { remote: Some(ableton()) }),
+            Err(LinkError::RemoteNeedsOsc)
+        );
+        for bad in [
+            Remote {
+                host: " ".to_string(),
+                port: 9001,
+            },
+            Remote {
+                host: "voyager".to_string(),
+                port: 0,
+            },
+        ] {
+            assert_eq!(
+                osc.apply(&LinkAction::ControlRemote { remote: Some(bad) }),
+                Err(LinkError::NoRemote)
+            );
         }
         assert_eq!(Link::default().role(), Role::Local);
     }
 
     #[test]
     fn another_source_or_none_drops_the_remote() {
-        let remote = after(&after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } }), LinkAction::ControlRemote { remote: Some(ableton()) });
+        let remote = after(
+            &after(
+                &Link::default(),
+                LinkAction::FollowClock {
+                    source: Source::Osc { port: 9000 },
+                },
+            ),
+            LinkAction::ControlRemote { remote: Some(ableton()) },
+        );
         assert_eq!(after(&remote, LinkAction::FollowClock { source: mtc() }).remote, None);
-        assert_eq!(after(&remote, LinkAction::FollowClock { source: Source::Osc { port: 9002 } }).remote, Some(ableton()), "another OSC port keeps it");
+        assert_eq!(
+            after(
+                &remote,
+                LinkAction::FollowClock {
+                    source: Source::Osc { port: 9002 }
+                }
+            )
+            .remote,
+            Some(ableton()),
+            "another OSC port keeps it"
+        );
         assert_eq!(after(&remote, LinkAction::FreeClock).remote, None);
-        assert_eq!(after(&remote, LinkAction::LeadClock { outputs: vec![Output::ArtNet] }).remote, None);
+        assert_eq!(
+            after(
+                &remote,
+                LinkAction::LeadClock {
+                    outputs: vec![Output::ArtNet]
+                }
+            )
+            .remote,
+            None
+        );
     }
 
     #[test]
     fn detached_keeps_the_link_and_lets_go_of_the_transport() {
-        let remote = after(&after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } }), LinkAction::ControlRemote { remote: Some(ableton()) });
+        let remote = after(
+            &after(
+                &Link::default(),
+                LinkAction::FollowClock {
+                    source: Source::Osc { port: 9000 },
+                },
+            ),
+            LinkAction::ControlRemote { remote: Some(ableton()) },
+        );
         let detached = after(&remote, LinkAction::Detach);
         assert!(detached.detached);
-        assert_eq!((detached.role(), detached.commands(), detached.follows()), (Role::Remote, None, false), "the role kept, nothing sent or followed");
+        assert_eq!(
+            (detached.role(), detached.commands(), detached.follows()),
+            (Role::Remote, None, false),
+            "the role kept, nothing sent or followed"
+        );
         assert_eq!((&detached.mode, &detached.remote), (&remote.mode, &remote.remote));
         assert_eq!(after(&detached, LinkAction::Detach), detached, "twice is once");
         assert_eq!(after(&detached, LinkAction::Attach), remote);
-        assert!(!after(&detached, LinkAction::FollowClock { source: Source::Osc { port: 9000 } }).detached, "following again is attached");
+        assert!(
+            !after(
+                &detached,
+                LinkAction::FollowClock {
+                    source: Source::Osc { port: 9000 }
+                }
+            )
+            .detached,
+            "following again is attached"
+        );
         assert!(!after(&detached, LinkAction::FreeClock).detached);
         assert_eq!(Link::default().apply(&LinkAction::Detach), Err(LinkError::NothingToDetach));
         let midi = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
         assert_eq!(after(&midi, LinkAction::Detach).follows(), false, "a MIDI clock is let go of too");
-        let json: LinkAction = serde_json::from_str(r#"{"action": "control_remote", "remote": {"host": "192.168.1.9", "port": 9001}}"#).unwrap();
+        let json: LinkAction =
+            serde_json::from_str(r#"{"action": "control_remote", "remote": {"host": "192.168.1.9", "port": 9001}}"#).unwrap();
         assert_eq!(json, LinkAction::ControlRemote { remote: Some(ableton()) });
-        assert_eq!(serde_json::from_str::<LinkAction>(r#"{"action": "detach"}"#).unwrap(), LinkAction::Detach);
+        assert_eq!(
+            serde_json::from_str::<LinkAction>(r#"{"action": "detach"}"#).unwrap(),
+            LinkAction::Detach
+        );
     }
 
     #[test]
     fn health_at_a_glance() {
-        let good = Following { lock: Some(Lock::Locked), role: Role::Remote, quiet_ms: Some(4.0), late_ms: Some(1.0), error_ms: Some(0.3), ..Following::default() };
+        let good = Following {
+            lock: Some(Lock::Locked),
+            role: Role::Remote,
+            quiet_ms: Some(4.0),
+            late_ms: Some(1.0),
+            error_ms: Some(0.3),
+            ..Following::default()
+        };
         assert_eq!(good.health(), Health::Good);
         assert_eq!(Following::default().health(), Health::Off, "Studio's own engine");
         assert_eq!(Following { detached: true, ..good }.health(), Health::Off, "detached");
         for late in [
-            Following { quiet_ms: Some(80.0), ..good },
-            Following { late_ms: Some(30.0), ..good },
-            Following { error_ms: Some(-40.0), ..good },
+            Following {
+                quiet_ms: Some(80.0),
+                ..good
+            },
+            Following {
+                late_ms: Some(30.0),
+                ..good
+            },
+            Following {
+                error_ms: Some(-40.0),
+                ..good
+            },
             Following { unheard: true, ..good },
-            Following { lock: Some(Lock::Riding), ..good },
+            Following {
+                lock: Some(Lock::Riding),
+                ..good
+            },
         ] {
             assert_eq!(late.health(), Health::Late, "{late:?}");
         }
         for lost in [Lock::Seeking, Lock::Lost] {
             assert_eq!(Following { lock: Some(lost), ..good }.health(), Health::Lost);
         }
-        assert_eq!(Following { role: Role::Follow, ..good }.health(), Health::Good, "following only");
+        assert_eq!(
+            Following {
+                role: Role::Follow,
+                ..good
+            }
+            .health(),
+            Health::Good,
+            "following only"
+        );
     }
 
     #[test]
     fn as_json() {
-        let action: LinkAction = serde_json::from_str(r#"{"action": "follow_clock", "source": {"kind": "mtc", "port": "IAC Bus 1"}}"#).unwrap();
+        let action: LinkAction =
+            serde_json::from_str(r#"{"action": "follow_clock", "source": {"kind": "mtc", "port": "IAC Bus 1"}}"#).unwrap();
         assert_eq!(action, LinkAction::FollowClock { source: mtc() });
-        assert_eq!(serde_json::to_value(LinkError::NoPort).unwrap(), serde_json::json!({"error": "no_port"}));
+        assert_eq!(
+            serde_json::to_value(LinkError::NoPort).unwrap(),
+            serde_json::json!({"error": "no_port"})
+        );
         assert_eq!(
             Link::default().apply(&LinkAction::LeadClock {
                 outputs: vec![Output::MidiClock { port: " ".into() }]

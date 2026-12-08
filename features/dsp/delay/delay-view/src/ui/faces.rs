@@ -67,13 +67,7 @@ pub struct EchoDesign {
 
 /// The control row. Eight across, on the line that leaves room for the
 /// biggest knob's box *and* its legend above the bottom edge.
-const fn knob(
-    param: &'static str,
-    legend: &'static str,
-    x: f64,
-    d: f64,
-    style: KnobStyle,
-) -> KnobSpec {
+const fn knob(param: &'static str, legend: &'static str, x: f64, d: f64, style: KnobStyle) -> KnobSpec {
     KnobSpec {
         param,
         legend,
@@ -244,9 +238,7 @@ pub static SPECIAL: EchoDesign = EchoDesign {
 /// silkscreened and its accent shifted so the variants are still distinct.
 #[must_use]
 pub fn design_for(profile_id: &str) -> &'static EchoDesign {
-    match delay::profiles::category_of(profile_id)
-        .map(|(c, _)| delay::profiles::CATEGORIES[c].id)
-    {
+    match delay::profiles::category_of(profile_id).map(|(c, _)| delay::profiles::CATEGORIES[c].id) {
         Some("digital") => &DIGITAL,
         Some("tape") => &TAPE,
         Some("analog") => &ANALOG,
@@ -296,13 +288,7 @@ pub fn character_legends(profile_id: &str) -> (&'static str, &'static str) {
 /// fit the strip between the switch above and the knob row below, and this
 /// control belongs with the switch rather than with the dials.
 #[component]
-fn LinkChip(
-    handle: ParamHandle,
-    testid: String,
-    ink: String,
-    accent: String,
-    scale: f64,
-) -> Element {
+fn LinkChip(handle: ParamHandle, testid: String, ink: String, accent: String, scale: f64) -> Element {
     let on = handle.normalized() >= 0.5;
     let px = |v: f64| format!("{:.1}px", v * scale);
     let style = format!(
@@ -335,11 +321,7 @@ fn LinkChip(
 /// side and a quarter on the other is a whole family of sounds, and the two
 /// parameters were always separate — this is just where the user reaches
 /// them. (Link still mirrors L onto R; that is what Link is for.)
-fn note_div_for(
-    param: &str,
-    synced: bool,
-    handles: &std::collections::HashMap<String, ParamHandle>,
-) -> Option<ParamHandle> {
+fn note_div_for(param: &str, synced: bool, handles: &std::collections::HashMap<String, ParamHandle>) -> Option<ParamHandle> {
     if !synced {
         return None;
     }
@@ -370,8 +352,7 @@ pub fn EchoFace(
 ) -> Element {
     let _ = frame;
     let design = design_for(&profile_id);
-    let profile = delay::profiles::profile_by_id(&profile_id)
-        .unwrap_or(&delay::profiles::PROFILES[0]);
+    let profile = delay::profiles::profile_by_id(&profile_id).unwrap_or(&delay::profiles::PROFILES[0]);
     let scale = fts_audio_ui::hardware::panel::panel_scale(W, H, fts_audio_ui::shell::RAIL_W);
 
     let value = |name: &str| handles.get(name).map_or(0.5, |h| f64::from(h.normalized()));
@@ -389,9 +370,7 @@ pub fn EchoFace(
 
     // Whether the times are locked to the tempo — the knobs' readouts change
     // meaning when they are.
-    let synced = handles
-        .get("time_sync")
-        .is_some_and(|h| h.normalized() >= 0.5);
+    let synced = handles.get("time_sync").is_some_and(|h| h.normalized() >= 0.5);
     let linked = handles.get("link").is_some_and(|h| h.normalized() >= 0.5);
 
     let value_row_y = design
@@ -562,15 +541,7 @@ pub fn EchoFace(
 /// number of repeats it draws is the number you will hear, so the panel tells
 /// you what a setting does before you play a note through it.
 #[component]
-fn CentreView(
-    kind: Centrepiece,
-    accent: String,
-    ink: String,
-    feedback: f64,
-    time: f64,
-    tone: f64,
-    lift: f64,
-) -> Element {
+fn CentreView(kind: Centrepiece, accent: String, ink: String, feedback: f64, time: f64, tone: f64, lift: f64) -> Element {
     let (w, h) = (620.0, 150.0);
     let body = accent;
     let glow = feedback.mul_add(0.55, 0.30).min(0.95) * lift.min(1.5);

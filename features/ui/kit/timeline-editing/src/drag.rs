@@ -32,10 +32,7 @@ impl DragGate {
     /// A press at `at` (screen px).
     #[must_use]
     pub const fn press(at: (f64, f64)) -> Self {
-        Self {
-            from: at,
-            begun: false,
-        }
+        Self { from: at, begun: false }
     }
 
     /// The pointer moved to `at`: `None` while still within the slop,
@@ -60,11 +57,7 @@ impl DragGate {
     /// Let go: [`Phase::Commit`] if it began, else [`Phase::Cancel`].
     #[must_use]
     pub const fn release(self) -> Phase {
-        if self.begun {
-            Phase::Commit
-        } else {
-            Phase::Cancel
-        }
+        if self.begun { Phase::Commit } else { Phase::Cancel }
     }
 }
 
@@ -90,11 +83,7 @@ mod tests {
         let mut g = DragGate::press((10.0, 10.0));
         assert_eq!(g.moved((12.0, 11.0)), None);
         assert_eq!(g.moved((20.0, 10.0)), Some(Phase::Begin));
-        assert_eq!(
-            g.moved((19.0, 10.0)),
-            Some(Phase::Live),
-            "once begun, always live"
-        );
+        assert_eq!(g.moved((19.0, 10.0)), Some(Phase::Live), "once begun, always live");
         assert_eq!(g.release(), Phase::Commit);
         let click = DragGate::press((0.0, 0.0));
         assert_eq!(click.release(), Phase::Cancel);

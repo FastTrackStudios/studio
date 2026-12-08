@@ -32,7 +32,11 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 
 /// `block` added at the end of `owner`'s chain.
 fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 

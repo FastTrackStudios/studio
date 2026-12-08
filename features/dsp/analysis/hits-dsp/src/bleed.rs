@@ -46,11 +46,7 @@ pub const LEAST: f64 = 0.2;
 #[must_use]
 pub fn attack_level(samples: &[f32], rate: f64, at: usize) -> f64 {
     let from = at.saturating_sub(crate::samples(0.001, rate));
-    f64::from(attack_peak(samples, rate, from).max(attack_peak(
-        samples,
-        rate,
-        at.saturating_add(crate::samples(0.002, rate)),
-    )))
+    f64::from(attack_peak(samples, rate, from).max(attack_peak(samples, rate, at.saturating_add(crate::samples(0.002, rate)))))
 }
 
 /// The valley between two clusters of levels (dB): Otsu's split on a
@@ -72,11 +68,7 @@ pub fn otsu_db(levels: &[f64]) -> Option<f64> {
     }
     let index = |i: usize| crate::seconds(i, 1.0);
     let total: f64 = histogram.iter().sum();
-    let sum_all: f64 = histogram
-        .iter()
-        .enumerate()
-        .map(|(i, c)| index(i) * c)
-        .sum();
+    let sum_all: f64 = histogram.iter().enumerate().map(|(i, c)| index(i) * c).sum();
     let (mut below, mut below_sum) = (0.0, 0.0);
     let mut best = (f64::NEG_INFINITY, 0_usize);
     for (i, c) in histogram.iter().enumerate() {
@@ -102,17 +94,9 @@ pub fn otsu_db(levels: &[f64]) -> Option<f64> {
 #[must_use]
 pub fn confident(samples: &[f32], scan: &Scan, crest_db: f64) -> (Vec<usize>, f64) {
     let rate = scan.rate();
-    let propose = Gate {
-        crest_db,
-        ..PROPOSE
-    };
-    let moments = scan
-        .gate_at(&propose)
-        .unwrap_or_else(|| gate(samples, rate, &propose));
-    let levels: Vec<f64> = moments
-        .iter()
-        .map(|&t| crate::db(attack_level(samples, rate, t)))
-        .collect();
+    let propose = Gate { crest_db, ..PROPOSE };
+    let moments = scan.gate_at(&propose).unwrap_or_else(|| gate(samples, rate, &propose));
+    let levels: Vec<f64> = moments.iter().map(|&t| crate::db(attack_level(samples, rate, t))).collect();
     let Some(valley) = otsu_db(&levels) else {
         return (moments, f64::NEG_INFINITY);
     };
@@ -171,9 +155,7 @@ pub fn without_trigger(own: &[f32], scan: &Scan, others: &[Other<'_>], crest_db:
     let gains: Vec<(usize, f64)> = others
         .iter()
         .enumerate()
-        .filter_map(|(n, other)| {
-            bleed_gain(own, other.samples, rate, other.strokes).map(|g| (n, g))
-        })
+        .filter_map(|(n, other)| bleed_gain(own, other.samples, rate, other.strokes).map(|g| (n, g)))
         .collect();
     let hits = moments
         .into_iter()
@@ -183,11 +165,7 @@ pub fn without_trigger(own: &[f32], scan: &Scan, others: &[Other<'_>], crest_db:
                 .iter()
                 .filter_map(|(n, g)| others.get(*n).map(|o| g * attack_level(o.samples, rate, t)))
                 .fold(0.0_f64, f64::max);
-            let over = if predicted > 0.0 {
-                mine / predicted
-            } else {
-                f64::INFINITY
-            };
+            let over = if predicted > 0.0 { mine / predicted } else { f64::INFINITY };
             (over >= MARGIN).then(|| {
                 // 6 dB over the prediction is the least kept; 18 dB over
                 // is as sure as a mic alone gets.

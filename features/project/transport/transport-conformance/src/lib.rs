@@ -112,7 +112,9 @@ pub fn each_action_is_checked_against_the_ones_before<R: Rig>(new: impl Fn(Trans
 pub fn what_was_sent_is_readable_before_any_block_runs<R: Rig>(new: impl Fn(TransportState) -> R) {
     let rig = new(START);
     assert_eq!(rig.transport().sent(), START);
-    rig.transport().execute(SetMetronome { on: !START.metronome }).expect("the metronome switches");
+    rig.transport()
+        .execute(SetMetronome { on: !START.metronome })
+        .expect("the metronome switches");
     rig.transport().execute(Play).expect("a stopped transport plays");
     let sent = rig.transport().sent();
     assert_eq!(sent.metronome, !START.metronome, "no block ran, and the switch is there");

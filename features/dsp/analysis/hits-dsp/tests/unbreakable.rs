@@ -18,8 +18,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use hits_dsp::calibrate::TOLERANCE;
 use analysis::Trust;
+use hits_dsp::calibrate::TOLERANCE;
 use hits_dsp::{Health, Method, Piece, Settings, agree, detect_kit, samples, spikes};
 use rayon::prelude::*;
 
@@ -60,15 +60,9 @@ fn load(dir: &Path, prefix: &str, take: &str) -> Option<(Vec<f32>, f64)> {
                 .map(|s| num_traits::ToPrimitive::to_f32(&s.ok()?).map(|v| v / scale))
                 .collect::<Option<_>>()?
         }
-        hound::SampleFormat::Float => reader
-            .samples::<f32>()
-            .map(Result::ok)
-            .collect::<Option<_>>()?,
+        hound::SampleFormat::Float => reader.samples::<f32>().map(Result::ok).collect::<Option<_>>()?,
     };
-    let mono = raw
-        .chunks(channels)
-        .map(|c| c.iter().sum::<f32>())
-        .collect();
+    let mono = raw.chunks(channels).map(|c| c.iter().sum::<f32>()).collect();
     Some((mono, f64::from(spec.sample_rate)))
 }
 
@@ -108,21 +102,11 @@ fn report(piece: &str, f: &hits_dsp::Found, truth: &[usize], rate: f64) {
         .hits
         .iter()
         .filter(|h| h.from_trigger && h.from_mic)
-        .filter_map(|h| {
-            truth
-                .iter()
-                .min_by_key(|t| t.abs_diff(h.at))
-                .map(|&t| (h.at, t))
-        })
+        .filter_map(|h| truth.iter().min_by_key(|t| t.abs_diff(h.at)).map(|&t| (h.at, t)))
         .map(|(a, t)| (hits_dsp::seconds(a, rate) - hits_dsp::seconds(t, rate)) * 1e3)
         .collect();
     offsets.sort_by(f64::total_cmp);
-    let at = |q: usize| {
-        offsets
-            .get(offsets.len().saturating_mul(q) / 20)
-            .copied()
-            .unwrap_or(f64::NAN)
-    };
+    let at = |q: usize| offsets.get(offsets.len().saturating_mul(q) / 20).copied().unwrap_or(f64::NAN);
     println!(
         "         attack vs trigger {:+.2} ms (5–95%: {:+.2} … {:+.2})",
         at(10),
@@ -143,15 +127,8 @@ fn against_the_triggers() {
     let take = take();
 
     let started = Instant::now();
-    let files: Vec<&str> = PIECES
-        .iter()
-        .flat_map(|p| [p.1, p.2])
-        .chain(EXTRA)
-        .collect();
-    let loaded: Vec<(Vec<f32>, f64)> = files
-        .par_iter()
-        .map(|f| load(&dir, f, &take).unwrap())
-        .collect();
+    let files: Vec<&str> = PIECES.iter().flat_map(|p| [p.1, p.2]).chain(EXTRA).collect();
+    let loaded: Vec<(Vec<f32>, f64)> = files.par_iter().map(|f| load(&dir, f, &take).unwrap()).collect();
     let rate = loaded[0].1;
     println!(
         "take {take}, {rate} Hz, {:.0} s: {} files read in {:.2} s",
@@ -166,12 +143,8 @@ fn against_the_triggers() {
             trigger: Some(signal(2 * i + 1)),
         })
         .collect();
-    let extra: Vec<&[f32]> = (0..EXTRA.len())
-        .map(|i| signal(2 * PIECES.len() + i))
-        .collect();
-    let truths: Vec<Vec<usize>> = (0..PIECES.len())
-        .map(|i| spikes(signal(2 * i + 1), rate, 24.0, 0.04))
-        .collect();
+    let extra: Vec<&[f32]> = (0..EXTRA.len()).map(|i| signal(2 * PIECES.len() + i)).collect();
+    let truths: Vec<Vec<usize>> = (0..PIECES.len()).map(|i| spikes(signal(2 * i + 1), rate, 24.0, 0.04)).collect();
     // The kit as it will be detected: triggers where they work.
     let started = Instant::now();
     let found = detect_kit(&pieces, &extra, rate, &Settings::default());
@@ -195,10 +168,7 @@ fn against_the_triggers() {
             ..Settings::default()
         },
     );
-    println!(
-        "\nwithout triggers ({:.3} s):",
-        started.elapsed().as_secs_f64()
-    );
+    println!("\nwithout triggers ({:.3} s):", started.elapsed().as_secs_f64());
     for ((piece, _, _), (f, truth)) in PIECES.iter().zip(alone.iter().zip(&truths)) {
         let hits: Vec<usize> = f.hits.iter().map(|h| h.at).collect();
         let s = agree(&hits, truth, samples(TOLERANCE, rate));
@@ -214,17 +184,10 @@ fn against_the_triggers() {
     for ((piece, _, _), f) in PIECES.iter().zip(&found) {
         if *piece == "T4" {
             // Unbreakable's floor-tom trigger is dead: it must be caught.
-            assert!(
-                matches!(f.trigger, Some(Health::Dead(_))),
-                "T4's dead trigger was believed"
-            );
+            assert!(matches!(f.trigger, Some(Health::Dead(_))), "T4's dead trigger was believed");
             assert!(!f.hits.is_empty(), "T4 got no hits from its mic");
         } else {
-            assert_eq!(
-                f.trigger,
-                Some(Health::Working),
-                "{piece}'s trigger was refused"
-            );
+            assert_eq!(f.trigger, Some(Health::Working), "{piece}'s trigger was refused");
             let f1 = f.calibration.map_or(0.0, |c| c.agreement.f1());
             assert!(f1 >= 0.9, "{piece}: calibrated F1 {f1:.3}");
         }
@@ -238,25 +201,14 @@ fn against_the_triggers() {
 /// played on each tom whose trigger can score it.
 fn one_trigger_lost(pieces: &[Piece<'_>], extra: &[&[f32]], truths: &[Vec<usize>], rate: f64) {
     println!("\none trigger lost at a time:");
-    for (lost, (piece, _, _)) in PIECES
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| p.0.starts_with('T') && p.0 != "T4")
-    {
+    for (lost, (piece, _, _)) in PIECES.iter().enumerate().filter(|(_, p)| p.0.starts_with('T') && p.0 != "T4") {
         let mut kit = pieces.to_vec();
         if let Some(p) = kit.get_mut(lost) {
             p.trigger = None;
         }
         let found = detect_kit(&kit, extra, rate, &Settings::default());
-        let hits: Vec<usize> = found
-            .get(lost)
-            .map(|f| f.hits.iter().map(|h| h.at).collect())
-            .unwrap_or_default();
-        let s = agree(
-            &hits,
-            truths.get(lost).map_or(&[][..], Vec::as_slice),
-            samples(TOLERANCE, rate),
-        );
+        let hits: Vec<usize> = found.get(lost).map(|f| f.hits.iter().map(|h| h.at).collect()).unwrap_or_default();
+        let s = agree(&hits, truths.get(lost).map_or(&[][..], Vec::as_slice), samples(TOLERANCE, rate));
         println!(
             "{piece:<6} {:>5} hits  P {:.3} R {:.3} F {:.3}",
             hits.len(),

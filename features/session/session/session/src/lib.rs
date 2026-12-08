@@ -146,7 +146,9 @@ pub enum PersonKind {
     Human,
     /// An agent editing through `person`'s MCP: listed while it works,
     /// with its own steps to undo, and always its person's role.
-    Agent { person: PersonId },
+    Agent {
+        person: PersonId,
+    },
 }
 
 /// Someone in the session.
@@ -230,7 +232,11 @@ impl Playhead {
     /// Where the playhead is at `now_ms`: where it was, moved on by the
     /// time since if it's playing.
     pub fn seconds_at(&self, now_ms: f64) -> f64 {
-        if self.playing { self.seconds + (now_ms - self.at_ms) / 1000.0 * self.rate } else { self.seconds }
+        if self.playing {
+            self.seconds + (now_ms - self.at_ms) / 1000.0 * self.rate
+        } else {
+            self.seconds
+        }
     }
 }
 
@@ -320,23 +326,33 @@ impl Session {
 
     /// Who leads, if anyone.
     pub fn leader(&self) -> Option<PersonId> {
-        self.people.iter().find(|person| person.role == Role::Leader).map(|person| person.id)
+        self.people
+            .iter()
+            .find(|person| person.role == Role::Leader)
+            .map(|person| person.id)
     }
 
     /// Whom `person` follows.
     pub fn follows(&self, person: PersonId) -> Option<PersonId> {
-        self.following.iter().find(|(follower, _)| *follower == person).map(|(_, followed)| *followed)
+        self.following
+            .iter()
+            .find(|(follower, _)| *follower == person)
+            .map(|(_, followed)| *followed)
     }
 
     /// Everyone following `person`, directly.
     pub fn followers(&self, person: PersonId) -> impl Iterator<Item = PersonId> + '_ {
-        self.following.iter().filter(move |(_, followed)| *followed == person).map(|(follower, _)| *follower)
+        self.following
+            .iter()
+            .filter(move |(_, followed)| *followed == person)
+            .map(|(follower, _)| *follower)
     }
 
     /// Whether `person` may do `what` now. Someone who isn't here may do
     /// nothing.
     pub fn allows(&self, person: PersonId, what: Permission) -> bool {
-        self.person(person).is_some_and(|person| person.role.may(what, self.leader().is_some()))
+        self.person(person)
+            .is_some_and(|person| person.role.may(what, self.leader().is_some()))
     }
 
     /// [`allows`](Self::allows), as the refusal to give.
@@ -344,7 +360,11 @@ impl Session {
         if self.person(by.person).is_none() {
             return Err(SessionError::NotHere { author: by });
         }
-        if self.allows(by.person, what) { Ok(()) } else { Err(SessionError::NotAllowed { person: by.person, what }) }
+        if self.allows(by.person, what) {
+            Ok(())
+        } else {
+            Err(SessionError::NotAllowed { person: by.person, what })
+        }
     }
 
     /// The session without the devices not heard from within
@@ -375,7 +395,8 @@ impl Session {
             }
             self.people.retain(|person| !gone.contains(&person.id));
             self.devices.retain(|device| !gone.contains(&device.author.person));
-            self.following.retain(|(follower, followed)| !gone.contains(follower) && !gone.contains(followed));
+            self.following
+                .retain(|(follower, followed)| !gone.contains(follower) && !gone.contains(followed));
         }
     }
 
@@ -383,7 +404,13 @@ impl Session {
     pub fn apply(&self, by: Author, action: &SessionAction) -> Result<Session, SessionError> {
         let mut next = self.clone();
         match action {
-            SessionAction::Join { name, kind, role, device, at_ms } => {
+            SessionAction::Join {
+                name,
+                kind,
+                role,
+                device,
+                at_ms,
+            } => {
                 check_time(*at_ms)?;
                 check_name(name)?;
                 if self.device(by).is_some() {
@@ -393,14 +420,24 @@ impl Session {
                     // An agent takes its person's role, whatever it asked for.
                     PersonKind::Agent { person } => match self.person(*person) {
                         Some(owner) if owner.role == *role => *role,
-                        Some(owner) => return Err(SessionError::RoleDiffers { person: *person, role: owner.role }),
+                        Some(owner) => {
+                            return Err(SessionError::RoleDiffers {
+                                person: *person,
+                                role: owner.role,
+                            });
+                        }
                         None => return Err(SessionError::NoSuchPerson { person: *person }),
                     },
                     PersonKind::Human => *role,
                 };
                 match self.person(by.person) {
                     // Another device of someone already here: their role stays.
-                    Some(here) if here.role != role => return Err(SessionError::RoleDiffers { person: here.id, role: here.role }),
+                    Some(here) if here.role != role => {
+                        return Err(SessionError::RoleDiffers {
+                            person: here.id,
+                            role: here.role,
+                        });
+                    }
                     Some(_) => {}
                     None => {
                         if let (Role::Leader, Some(leader)) = (role, self.leader()) {
@@ -433,7 +470,11 @@ impl Session {
             SessionAction::SetPresence { presence, at_ms } => {
                 check_time(*at_ms)?;
                 check_presence(presence)?;
-                let device = next.devices.iter_mut().find(|device| device.author == by).ok_or(SessionError::NotHere { author: by })?;
+                let device = next
+                    .devices
+                    .iter_mut()
+                    .find(|device| device.author == by)
+                    .ok_or(SessionError::NotHere { author: by })?;
                 device.presence = presence.clone();
                 device.heard_ms = *at_ms;
             }
@@ -493,7 +534,11 @@ impl Session {
             SessionAction::Rename { name } => {
                 self.check_here(by)?;
                 check_name(name)?;
-                let person = next.people.iter_mut().find(|person| person.id == by.person).expect("checked: they're here");
+                let person = next
+                    .people
+                    .iter_mut()
+                    .find(|person| person.id == by.person)
+                    .expect("checked: they're here");
                 person.name = name.clone();
             }
             SessionAction::SetTogether { together } => {
@@ -505,16 +550,28 @@ impl Session {
     }
 
     fn check_here(&self, by: Author) -> Result<(), SessionError> {
-        if self.device(by).is_some() { Ok(()) } else { Err(SessionError::NotHere { author: by }) }
+        if self.device(by).is_some() {
+            Ok(())
+        } else {
+            Err(SessionError::NotHere { author: by })
+        }
     }
 }
 
 fn check_time(at: f64) -> Result<(), SessionError> {
-    if at.is_finite() { Ok(()) } else { Err(SessionError::NotATime { at }) }
+    if at.is_finite() {
+        Ok(())
+    } else {
+        Err(SessionError::NotATime { at })
+    }
 }
 
 fn check_name(name: &str) -> Result<(), SessionError> {
-    if name.trim().is_empty() { Err(SessionError::NoName) } else { Ok(()) }
+    if name.trim().is_empty() {
+        Err(SessionError::NoName)
+    } else {
+        Ok(())
+    }
 }
 
 /// A presence is in the document's units: every time is a time, every
@@ -701,7 +758,11 @@ mod hue_tests {
                 assert!(apart(*a, *b) >= 4, "32 people whose ids are all 7 modulo 360: {hues:?}");
             }
         }
-        assert_eq!(session_of(&[3, 1, 2]).hue_of(PersonId(2)), session_of(&[1, 2, 3]).hue_of(PersonId(2)), "the same on every screen");
+        assert_eq!(
+            session_of(&[3, 1, 2]).hue_of(PersonId(2)),
+            session_of(&[1, 2, 3]).hue_of(PersonId(2)),
+            "the same on every screen"
+        );
     }
 
     /// Someone not in the session: by their id alone, ids one apart far

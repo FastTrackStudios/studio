@@ -84,13 +84,22 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 
 /// `block` added at the end of `owner`'s chain.
 fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 
 /// Block `id`'s value number `index` set (normalized), on `owner`'s chain.
 fn set_value(owner: effect_chains::Owner, id: u64, index: u32, value: f64) -> ProjectAction {
-    let action = signal::ChainAction::SetBlockParameter { layer: signal::MAIN.into(), block: id.to_string(), parameter: index.to_string(), value };
+    let action = signal::ChainAction::SetBlockParameter {
+        layer: signal::MAIN.into(),
+        block: id.to_string(),
+        parameter: index.to_string(),
+        value,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 

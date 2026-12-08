@@ -101,7 +101,11 @@ impl Sequence {
     /// After a binding ran: back to the first key if it's still held (a
     /// sticky prefix: the next key is its sibling), else nothing pending.
     fn settle(&mut self) {
-        let anchor = self.pending.first().filter(|anchor| self.pending.len() > 1 && self.held.contains(&anchor.key) && !self.anchor_released).cloned();
+        let anchor = self
+            .pending
+            .first()
+            .filter(|anchor| self.pending.len() > 1 && self.held.contains(&anchor.key) && !self.anchor_released)
+            .cloned();
         self.pending.clear();
         if let Some(anchor) = anchor {
             self.pending.push(anchor.clone());

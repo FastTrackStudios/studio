@@ -162,7 +162,11 @@ pub struct ChainView {
 
 impl ChainView {
     pub fn block(&self, layer: &str, block: &str) -> Option<&BlockView> {
-        self.layers.iter().find(|each| each.name == layer)?.blocks().find(|each| each.id == block)
+        self.layers
+            .iter()
+            .find(|each| each.name == layer)?
+            .blocks()
+            .find(|each| each.id == block)
     }
 }
 
@@ -176,7 +180,13 @@ pub fn processor_of(block: &Block) -> String {
 /// says it has one (else the generic) and its parameters from `catalog`
 /// (none for a processor it doesn't know: the generic face draws what
 /// there is).
-pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, FormFactor) -> bool, catalog: &Catalog, form: FormFactor) -> ChainView {
+pub fn chain_view(
+    chain: &Chain,
+    owner: Owner,
+    own_face: &dyn Fn(&str, &str, FormFactor) -> bool,
+    catalog: &Catalog,
+    form: FormFactor,
+) -> ChainView {
     let macros_on = |layer: &str, block: &str| -> Vec<String> {
         chain
             .macros
@@ -197,9 +207,19 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, For
                 let parameters = catalog.get(&processor).map(|known| known.parameters.clone()).unwrap_or_default();
                 let values = parameters
                     .iter()
-                    .map(|parameter| block.params.get(&signal::parameter_key(&parameter.id)).copied().unwrap_or(parameter.default))
+                    .map(|parameter| {
+                        block
+                            .params
+                            .get(&signal::parameter_key(&parameter.id))
+                            .copied()
+                            .unwrap_or(parameter.default)
+                    })
                     .collect();
-                let face = if own_face(&processor, block.shown_name(), shown) { FaceChoice::Own } else { FaceChoice::Generic };
+                let face = if own_face(&processor, block.shown_name(), shown) {
+                    FaceChoice::Own
+                } else {
+                    FaceChoice::Generic
+                };
                 let view = BlockView {
                     id: block.id.clone(),
                     name: block.shown_name().to_owned(),
@@ -214,14 +234,21 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, For
                     macros: macros_on(&layer.name, &block.id),
                     module: block.module.clone(),
                 };
-                let module = block.module.as_ref().and_then(|id| layer.modules.iter().find(|module| &module.id == id)).map(|module| ModuleView {
-                    id: module.id.clone(),
-                    name: module.name.clone(),
-                    bypass: module.bypass,
-                });
+                let module = block
+                    .module
+                    .as_ref()
+                    .and_then(|id| layer.modules.iter().find(|module| &module.id == id))
+                    .map(|module| ModuleView {
+                        id: module.id.clone(),
+                        name: module.name.clone(),
+                        bypass: module.bypass,
+                    });
                 match groups.last_mut() {
                     Some(last) if last.module == module => last.blocks.push(view),
-                    _ => groups.push(Group { module, blocks: vec![view] }),
+                    _ => groups.push(Group {
+                        module,
+                        blocks: vec![view],
+                    }),
                 }
             }
             LayerView {
@@ -231,7 +258,15 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, For
                 gain_db: layer.gain_db,
                 mute: layer.mute,
                 to: layer.to.clone(),
-                sends: layer.sends.iter().map(|send| SendView { to: send.to.clone(), gain_db: send.gain_db, pre: send.pre }).collect(),
+                sends: layer
+                    .sends
+                    .iter()
+                    .map(|send| SendView {
+                        to: send.to.clone(),
+                        gain_db: send.gain_db,
+                        pre: send.pre,
+                    })
+                    .collect(),
                 groups,
             }
         })
@@ -244,7 +279,11 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, For
         macros: chain
             .macros
             .iter()
-            .map(|each| MacroView { name: each.name.clone(), value: f64::from(each.value.get()), targets: each.targets.len() })
+            .map(|each| MacroView {
+                name: each.name.clone(),
+                value: f64::from(each.value.get()),
+                targets: each.targets.len(),
+            })
             .collect(),
     }
 }

@@ -16,7 +16,6 @@
 
 use facet::Facet;
 
-
 /// Summary of a profile (directory of section files).
 #[derive(Facet, Debug, Clone, PartialEq)]
 pub struct ProfileInfo {
@@ -61,10 +60,7 @@ pub struct WriteResult {
 
 impl WriteResult {
     pub fn ok() -> Self {
-        Self {
-            ok: true,
-            message: None,
-        }
+        Self { ok: true, message: None }
     }
 
     pub fn err(message: impl Into<String>) -> Self {

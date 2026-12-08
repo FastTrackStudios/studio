@@ -12,8 +12,8 @@ use dmx_encode::{PatchTable, Universes, VenueFixture, encode_values};
 use fixture::{Attribute, ChanId, ColorChannel};
 use item::{Item, ItemId, ItemPlayer, Song};
 use lighting_item::{Blend, Clip, ClipContent, ClipId, Contribution, Edit, Lane, LaneId, LightingItem};
-use palette::Target;
 use lighting_item_player::{Follower, LightingItemPlayer, LightingSource};
+use palette::Target;
 use processor::{Format, Rig};
 use show::{CueId, CueListId};
 use show_cook::Stage;
@@ -73,7 +73,9 @@ fn show() -> Vec<show::CueList> {
         fade_secs: 0.0,
         values: (1..=4)
             .flat_map(|chan| {
-                cue_values(CueId(id)).into_iter().map(move |(attr, value)| light_show::CueValue { chan, attr, value })
+                cue_values(CueId(id))
+                    .into_iter()
+                    .map(move |(attr, value)| light_show::CueValue { chan, attr, value })
             })
             .collect(),
         ..light_show::Cue::default()
@@ -145,7 +147,9 @@ fn predicted(stage: &Stage, item: &Item, k: u64) -> Universes {
     let contributions: Vec<Contribution> = read.contributions(item, at, &tempo(), &|_| None);
     let mut values: HashMap<(ChanId, Attribute), f32> = HashMap::new();
     for c in &contributions {
-        let ClipContent::Cue { cue, .. } = c.content else { panic!("cues only") };
+        let ClipContent::Cue { cue, .. } = c.content else {
+            panic!("cues only")
+        };
         let on = match &c.target {
             Some(Target::Group(name)) => stage.groups.iter().find(|g| &g.name == name).unwrap().chans.clone(),
             _ => vec![1, 2, 3, 4],
@@ -298,11 +302,23 @@ fn an_edit_to_a_clip_shows_from_the_next_frame() {
     }
     // The block after the edit sends the frame under the playhead at once…
     let k = edited_at as u64 * u64::from(HZ) / u64::from(RATE.hz());
-    assert_eq!(&desk.state_at(edited_at), predicted(&stage, &edited, k).universe(1).unwrap(), "on the block after the edit");
-    assert_ne!(predicted(&stage, &item, k), predicted(&stage, &edited, k), "the edit changes that frame");
+    assert_eq!(
+        &desk.state_at(edited_at),
+        predicted(&stage, &edited, k).universe(1).unwrap(),
+        "on the block after the edit"
+    );
+    assert_ne!(
+        predicted(&stage, &item, k),
+        predicted(&stage, &edited, k),
+        "the edit changes that frame"
+    );
     // …and every frame after is the edited item's.
     for k in k + 1..k + 4 {
-        assert_eq!(&desk.state_at(start(k)), predicted(&stage, &edited, k).universe(1).unwrap(), "frame {k}");
+        assert_eq!(
+            &desk.state_at(start(k)),
+            predicted(&stage, &edited, k).universe(1).unwrap(),
+            "frame {k}"
+        );
     }
 }
 
@@ -317,11 +333,25 @@ struct Lit {
 
 impl Lit {
     fn new() -> Lit {
-        Lit { show: show(), tempo: tempo(), safety: light_safety::SafetyRules::default(), desk: playback::Desk::default(), palettes: palette::Palettes::default() }
+        Lit {
+            show: show(),
+            tempo: tempo(),
+            safety: light_safety::SafetyRules::default(),
+            desk: playback::Desk::default(),
+            palettes: palette::Palettes::default(),
+        }
     }
 
     fn cook(&self, item: &Item) -> lighting_item_player::Cook<'_> {
-        lighting_item_player::Cook { stage: stage(), show: &self.show, timeline: vec![item.clone()], tempo: &self.tempo, safety: &self.safety, desk: &self.desk, palettes: &self.palettes }
+        lighting_item_player::Cook {
+            stage: stage(),
+            show: &self.show,
+            timeline: vec![item.clone()],
+            tempo: &self.tempo,
+            safety: &self.safety,
+            desk: &self.desk,
+            palettes: &self.palettes,
+        }
     }
 }
 
@@ -342,7 +372,11 @@ fn lights_built_ahead_are_taken_when_made_from_the_same_items() {
         desk.block();
     }
     for k in 0..120 {
-        assert_eq!(&desk.state_at(start(k)), predicted(&stage, &item, k).universe(1).unwrap(), "frame {k}");
+        assert_eq!(
+            &desk.state_at(start(k)),
+            predicted(&stage, &item, k).universe(1).unwrap(),
+            "frame {k}"
+        );
     }
 
     let mut desk = Desk::new(256);
@@ -354,6 +388,10 @@ fn lights_built_ahead_are_taken_when_made_from_the_same_items() {
         desk.block();
     }
     for k in 0..120 {
-        assert_eq!(&desk.state_at(start(k)), predicted(&stage, &other, k).universe(1).unwrap(), "frame {k}");
+        assert_eq!(
+            &desk.state_at(start(k)),
+            predicted(&stage, &other, k).universe(1).unwrap(),
+            "frame {k}"
+        );
     }
 }

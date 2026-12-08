@@ -78,7 +78,9 @@ impl Processor for Lookahead {
         self.granted = Some(frames);
     }
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let (delay, size) = (self.delay(), self.line.len());
         for k in 0..block.frames as usize {
             self.line[self.at] = input.channel(0)[k];
@@ -144,16 +146,31 @@ fn two_paths_stay_aligned_when_a_lookahead_changes_while_playing() {
         }
     });
     graph.collect();
-    let clicks = |heard: &[f32]| heard.iter().enumerate().filter(|(_, s)| **s != 0.0).map(|(k, _)| k as u64).collect::<Vec<_>>();
+    let clicks = |heard: &[f32]| {
+        heard
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| **s != 0.0)
+            .map(|(k, _)| k as u64)
+            .collect::<Vec<_>>()
+    };
     let change = changed_at.unwrap();
     // Δ = 200 frames after the change are the move itself: the graph's
     // line, 200 longer, plays them silent; the lookahead, replaying its
     // own history, may sound in them. Outside them every click lands on
     // the same frame on both paths.
-    let outside = |heard: &[f32]| clicks(heard).into_iter().filter(|k| *k < change || *k >= change + 200).collect::<Vec<_>>();
+    let outside = |heard: &[f32]| {
+        clicks(heard)
+            .into_iter()
+            .filter(|k| *k < change || *k >= change + 200)
+            .collect::<Vec<_>>()
+    };
     let (through, straight) = (outside(&heard_through), outside(&heard_straight));
     assert_eq!(through, straight, "the two paths land every click on the same frame");
-    assert!(heard_straight[change as usize..change as usize + 200].iter().all(|s| *s == 0.0), "the lengthened line plays Δ frames of silence");
+    assert!(
+        heard_straight[change as usize..change as usize + 200].iter().all(|s| *s == 0.0),
+        "the lengthened line plays Δ frames of silence"
+    );
     let before: Vec<u64> = through.iter().copied().filter(|k| *k < change).collect();
     let after: Vec<u64> = through.iter().copied().filter(|k| *k >= change + 300).collect();
     assert!(before.iter().all(|k| k % EVERY == 100), "100 frames late before: {before:?}");

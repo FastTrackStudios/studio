@@ -231,7 +231,11 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
         }
         if cue.fade_secs > 0.0 && cue.timing.as_ref().is_some_and(|t| !t.is_null()) {
             out.not_carried.push(NotCarried {
-                what: format!("cue {:?}: per-class timing {}", cue.name, cue.timing.as_ref().map(Value::to_string).unwrap_or_default()),
+                what: format!(
+                    "cue {:?}: per-class timing {}",
+                    cue.name,
+                    cue.timing.as_ref().map(Value::to_string).unwrap_or_default()
+                ),
                 why: "a clip crossfades every attribute over one time".into(),
             });
         }
@@ -399,7 +403,10 @@ pub fn translate(song: &OldSong, end_beat: f64, bpm_at: &dyn Fn(f64) -> f64) -> 
     }
     out.counts.hit_lanes = usize::try_from(hit_lanes).unwrap_or(0);
     out.counts.clips = clips.len();
-    let mut item = LightingItem { lanes, clips: BTreeMap::new() };
+    let mut item = LightingItem {
+        lanes,
+        clips: BTreeMap::new(),
+    };
     for clip in clips {
         item.clips.insert(clip.id, clip);
     }
@@ -424,17 +431,28 @@ fn sections(song: &OldSong, out: &mut Translation) {
 fn markers(song: &OldSong, starts: &[f64], out: &mut Translation) {
     let mut unread = 0;
     for marker in &song.markers {
-        let (Some(bar), Some(beat), Some(kind)) = (marker["bar"].as_u64().and_then(|b| u32::try_from(b).ok()), marker["beat"].as_f64(), marker["kind"].as_str()) else {
+        let (Some(bar), Some(beat), Some(kind)) = (
+            marker["bar"].as_u64().and_then(|b| u32::try_from(b).ok()),
+            marker["beat"].as_f64(),
+            marker["kind"].as_str(),
+        ) else {
             unread += 1;
             continue;
         };
         let strength = marker["strength"].as_f64().unwrap_or(1.0);
         #[expect(clippy::cast_possible_truncation, clippy::as_conversions, reason = "a percentage")]
-        let name = if strength < 0.995 { format!("{kind} {}%", (strength * 100.0).round() as i64) } else { kind.to_string() };
+        let name = if strength < 0.995 {
+            format!("{kind} {}%", (strength * 100.0).round() as i64)
+        } else {
+            kind.to_string()
+        };
         out.markers.push((crate::clock::beat_of(starts, bar, beat), name));
     }
     if unread > 0 {
-        out.not_carried.push(NotCarried { what: format!("{unread} markers"), why: "no bar, beat or kind".into() });
+        out.not_carried.push(NotCarried {
+            what: format!("{unread} markers"),
+            why: "no bar, beat or kind".into(),
+        });
     }
 }
 
@@ -503,10 +521,14 @@ fn raw_beam(raw: &[Value], beams: &mut BTreeMap<String, Value>) -> String {
         .map(|pair| {
             let attr = pair.get(0).map(|a| match a {
                 Value::String(s) => s.clone(),
-                Value::Object(o) => o.iter().next().map(|(k, v)| match v.as_object().and_then(|v| v.values().next()) {
-                    Some(inner) => format!("{k} {}", inner.as_str().map_or_else(|| inner.to_string(), str::to_string)),
-                    None => k.clone(),
-                }).unwrap_or_default(),
+                Value::Object(o) => o
+                    .iter()
+                    .next()
+                    .map(|(k, v)| match v.as_object().and_then(|v| v.values().next()) {
+                        Some(inner) => format!("{k} {}", inner.as_str().map_or_else(|| inner.to_string(), str::to_string)),
+                        None => k.clone(),
+                    })
+                    .unwrap_or_default(),
                 other => other.to_string(),
             });
             let level = pair.get(1).and_then(Value::as_f64).unwrap_or(0.0);
@@ -530,20 +552,38 @@ fn role_lane(roles: &[String], role: &str) -> LaneId {
 /// One cue recipe, read.
 enum Recipe {
     Look(String),
-    Steps { role: String, target: Target, apply: Vec<(String, Value)> },
-    Effect { role: String, target: Target, effect: EffectRef },
+    Steps {
+        role: String,
+        target: Target,
+        apply: Vec<(String, Value)>,
+    },
+    Effect {
+        role: String,
+        target: Target,
+        effect: EffectRef,
+    },
 }
 
 /// A recipe's target, and the name of the lane it plays on.
 fn role_of(recipe: &Value) -> Result<(String, Target), String> {
-    let target = recipe.get("target").and_then(target_of).ok_or_else(|| "its target has a form an item can't name".to_string())?;
+    let target = recipe
+        .get("target")
+        .and_then(target_of)
+        .ok_or_else(|| "its target has a form an item can't name".to_string())?;
     Ok((target_name(&target), target))
 }
 
 fn read_recipe(recipe: &Value) -> Result<Recipe, String> {
-    let keys: Vec<&str> = recipe.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+    let keys: Vec<&str> = recipe
+        .as_object()
+        .map(|o| o.keys().map(String::as_str).collect())
+        .unwrap_or_default();
     if let Some(look) = recipe.get("look").and_then(Value::as_str) {
-        return if keys.len() == 1 { Ok(Recipe::Look(look.to_string())) } else { Err("a look with more than its name".into()) };
+        return if keys.len() == 1 {
+            Ok(Recipe::Look(look.to_string()))
+        } else {
+            Err("a look with more than its name".into())
+        };
     }
     if let Some(effect) = recipe.get("effect").and_then(Value::as_str) {
         if let Some(extra) = keys.iter().find(|k| !matches!(**k, "effect" | "target" | "bars" | "tricks")) {
@@ -564,7 +604,10 @@ fn read_recipe(recipe: &Value) -> Result<Recipe, String> {
             },
         });
     }
-    let steps = recipe.get("steps").and_then(Value::as_array).ok_or("neither a look, an effect nor steps")?;
+    let steps = recipe
+        .get("steps")
+        .and_then(Value::as_array)
+        .ok_or("neither a look, an effect nor steps")?;
     if keys.iter().any(|k| !matches!(*k, "steps" | "target")) {
         return Err("steps with timing or a name of their own".into());
     }
@@ -582,7 +625,10 @@ fn read_recipe(recipe: &Value) -> Result<Recipe, String> {
         let Some((key, value)) = entry.as_object().and_then(|o| o.iter().next()) else {
             return Err(format!("an apply that isn't one attribute: {entry}"));
         };
-        if !matches!(key.as_str(), "Dimmer" | "Color" | "Split" | "FocusPoint" | "Beam" | "FocusDirection" | "FocusDelta" | "Raw") {
+        if !matches!(
+            key.as_str(),
+            "Dimmer" | "Color" | "Split" | "FocusPoint" | "Beam" | "FocusDirection" | "FocusDelta" | "Raw"
+        ) {
             return Err(format!("{key}, which a palettes clip doesn't carry"));
         }
         apply.push((key.clone(), value.clone()));
@@ -663,10 +709,7 @@ fn shape_name(recipe: &Value) -> String {
         .into_iter()
         .flatten()
         .map(|step| {
-            let level = step
-                .pointer("/apply/0/Delta/0/1")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0);
+            let level = step.pointer("/apply/0/Delta/0/1").and_then(Value::as_f64).unwrap_or(0.0);
             format!("{:.0}%", level * 100.0)
         })
         .collect();
@@ -692,11 +735,22 @@ fn ring_beats(recipe: &Value) -> f64 {
 
 /// Every hit as a clip on the first hits lane it fits on; returns how many
 /// lanes that took.
-fn hits(song: &OldSong, starts: &[f64], end_beat: f64, clips: &mut Vec<Clip>, id: &mut dyn FnMut() -> ClipId, out: &mut Translation) -> u32 {
+fn hits(
+    song: &OldSong,
+    starts: &[f64],
+    end_beat: f64,
+    clips: &mut Vec<Clip>,
+    id: &mut dyn FnMut() -> ClipId,
+    out: &mut Translation,
+) -> u32 {
     out.counts.hits = song.triggers.len();
     let mut lane_ends: Vec<f64> = Vec::new();
     let mut shapes: BTreeMap<String, Value> = BTreeMap::new();
-    let mut placed: Vec<(f64, &OldTrigger)> = song.triggers.iter().map(|t| (beat_of(starts, t.resolved.bar, t.resolved.beat), t)).collect();
+    let mut placed: Vec<(f64, &OldTrigger)> = song
+        .triggers
+        .iter()
+        .map(|t| (beat_of(starts, t.resolved.bar, t.resolved.beat), t))
+        .collect();
     placed.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (start, trigger) in placed {
         let Some(target) = trigger.recipe.get("target").and_then(target_of) else {

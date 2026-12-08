@@ -32,27 +32,66 @@ fn main() {
         println!("  (drop alone {:.1} ms)", from.elapsed().as_secs_f64() * 1e3);
     });
     let track = state.tracks.all()[10].id;
-    time("execute: a volume", &mut || drop(doc.execute_all(&[mixer::MixerAction::SetVolume { id: mixer::StripId::Track(track), gain: 0.5 }.into()]).unwrap()));
+    time("execute: a volume", &mut || {
+        drop(
+            doc.execute_all(&[mixer::MixerAction::SetVolume {
+                id: mixer::StripId::Track(track),
+                gain: 0.5,
+            }
+            .into()])
+                .unwrap(),
+        )
+    });
     time("state after a volume", &mut || drop(doc.state()));
     let item = state.items.all()[100].clone();
-    time("execute: a clip moved", &mut || drop(doc.execute_all(&[item::ItemAction::MoveItem { id: item.id, track: item.track, position: item.position + 0.5 }.into()]).unwrap()));
+    time("execute: a clip moved", &mut || {
+        drop(
+            doc.execute_all(&[item::ItemAction::MoveItem {
+                id: item.id,
+                track: item.track,
+                position: item.position + 0.5,
+            }
+            .into()])
+                .unwrap(),
+        )
+    });
     time("state after a clip moved", &mut || drop(doc.state()));
     // The same edits arriving from another copy (a collaborator's).
     let mut theirs = loro_project::LoroProject::new(2);
     theirs.import_all(&[doc.snapshot()]).expect("a copy");
     time("their copy, first read", &mut || drop(theirs.state()));
-    let change = doc.execute_all(&[mixer::MixerAction::SetVolume { id: mixer::StripId::Track(track), gain: 0.3 }.into()]).unwrap();
+    let change = doc
+        .execute_all(&[mixer::MixerAction::SetVolume {
+            id: mixer::StripId::Track(track),
+            gain: 0.3,
+        }
+        .into()])
+        .unwrap();
     time("a volume arriving", &mut || theirs.receive(&[change.clone()]).unwrap());
     time("their read after it", &mut || drop(theirs.state()));
-    let change = doc.execute_all(&[item::ItemAction::MoveItem { id: item.id, track: item.track, position: item.position + 1.0 }.into()]).unwrap();
+    let change = doc
+        .execute_all(&[item::ItemAction::MoveItem {
+            id: item.id,
+            track: item.track,
+            position: item.position + 1.0,
+        }
+        .into()])
+        .unwrap();
     time("a clip move arriving", &mut || theirs.receive(&[change.clone()]).unwrap());
     time("their read after it", &mut || drop(theirs.state()));
-    time("ProjectState from its own actions (apply_all)", &mut || drop(project::ProjectState::default().apply_all(&actions)));
+    time("ProjectState from its own actions (apply_all)", &mut || {
+        drop(project::ProjectState::default().apply_all(&actions))
+    });
     // Repeated, to profile: `REPEAT=30` (a volume, then the project read).
     let repeat: usize = std::env::var("REPEAT").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
     for n in 0..repeat {
         let gain = if n % 2 == 0 { 0.4 } else { 0.6 };
-        doc.execute_all(&[mixer::MixerAction::SetVolume { id: mixer::StripId::Track(track), gain }.into()]).unwrap();
+        doc.execute_all(&[mixer::MixerAction::SetVolume {
+            id: mixer::StripId::Track(track),
+            gain,
+        }
+        .into()])
+            .unwrap();
         drop(doc.state());
     }
 }

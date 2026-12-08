@@ -133,7 +133,10 @@ impl Wave for Joined {
         out.fill(0.0);
         let to = from + step * out.len() as f64;
         // The first that may reach `from`: members are in order of start.
-        let first = self.members.partition_point(|(at, wave)| at + wave.length() < from - step).saturating_sub(1);
+        let first = self
+            .members
+            .partition_point(|(at, wave)| at + wave.length() < from - step)
+            .saturating_sub(1);
         let mut own = Vec::new();
         let mut any = false;
         for (at, wave) in &self.members[first..] {
@@ -212,7 +215,10 @@ impl Waves {
         // Layers, each in its ink, then the one centre line.
         if let Some(layers) = wave.layers() {
             for (layer, ink) in layers {
-                let own = SlotAt { ink: ink.unwrap_or(slot.ink), ..*slot };
+                let own = SlotAt {
+                    ink: ink.unwrap_or(slot.ink),
+                    ..*slot
+                };
                 self.draw_shape(&**layer, canvas, &own, (from, pixels_per_second));
             }
             self.centre_line(canvas, slot);
@@ -243,7 +249,8 @@ impl Waves {
         let (a, b) = ((first / span).floor() as usize, (last / span).ceil() as usize);
         let (mid, half) = (at.y0 + at.height() / 2.0, at.height() / 2.0);
         // Item seconds and amplitude to the slot: up is louder, either way.
-        let place = slot.at * Affine::translate((-from * pixels_per_second, mid)) * Affine::scale_non_uniform(pixels_per_second, -0.96 * half);
+        let place =
+            slot.at * Affine::translate((-from * pixels_per_second, mid)) * Affine::scale_non_uniform(pixels_per_second, -0.96 * half);
         let chunks = self.kept.entry((wave.key(), level)).or_default();
         if chunks.len() < b {
             chunks.resize(b, None);
@@ -271,7 +278,13 @@ impl Waves {
         }
         let (mid, half) = (at.y0 + at.height() / 2.0, at.height() / 2.0);
         let line = Rect::new(at.x0, mid - 0.015 * half, at.x1, mid + 0.015 * half);
-        canvas.fill(slot.at, Fill::NonZero, &Brush::Solid(slot.ink.multiply_alpha(0.5)), None, &line.to_path(0.1));
+        canvas.fill(
+            slot.at,
+            Fill::NonZero,
+            &Brush::Solid(slot.ink.multiply_alpha(0.5)),
+            None,
+            &line.to_path(0.1),
+        );
     }
 }
 

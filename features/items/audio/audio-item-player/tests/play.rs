@@ -276,14 +276,20 @@ fn half_as_fast_plays_each_frame_and_the_halfway_between_by_hand() {
     let (left, _) = player.run(480);
     for k in 0..480usize {
         let a = (k / 2) as f32 / 1_000.0;
-        let expected = if k % 2 == 0 { a } else { a + ((k / 2 + 1) as f32 / 1_000.0 - a) * 0.5 };
+        let expected = if k % 2 == 0 {
+            a
+        } else {
+            a + ((k / 2 + 1) as f32 / 1_000.0 - a) * 0.5
+        };
         assert_eq!(left[k], expected, "frame {k}");
     }
 }
 
 /// `frames` of a sine at `hz`, amplitude 0.5, on both channels.
 fn sine(frames: usize, hz: f64) -> Arc<Decoded> {
-    let wave: Vec<f32> = (0..frames).map(|n| (0.5 * (std::f64::consts::TAU * hz * n as f64 / 48_000.0).sin()) as f32).collect();
+    let wave: Vec<f32> = (0..frames)
+        .map(|n| (0.5 * (std::f64::consts::TAU * hz * n as f64 / 48_000.0).sin()) as f32)
+        .collect();
     Arc::new(Decoded::new(48_000, 48_000, vec![wave.clone(), wave]))
 }
 
@@ -409,7 +415,13 @@ impl stretch_dsp::pv::Source for Direct {
     fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
         for (j, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let at = self.base + self.direction * (start + j as i64);
-            let frame = |n: usize| (at >= self.floor && at <= self.ceiling).then_some(at).and_then(|at| usize::try_from(at).ok()).and_then(|at| self.media.channel(n).get(at).copied()).unwrap_or(0.0);
+            let frame = |n: usize| {
+                (at >= self.floor && at <= self.ceiling)
+                    .then_some(at)
+                    .and_then(|at| usize::try_from(at).ok())
+                    .and_then(|at| self.media.channel(n).get(at).copied())
+                    .unwrap_or(0.0)
+            };
             (*l, *r) = (frame(0), frame(1));
         }
     }
@@ -440,7 +452,13 @@ fn a_kept_pitch_rate_and_a_pitch_shift_play_what_the_vocoder_plays_called_direct
         let mut player = Player::new();
         player.controller.play(clips(&[kept(9_600.0, rate, semitones)], &media));
         let (left, right) = player.run(9_600);
-        let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
+        let mut direct = Direct {
+            media: media.clone(),
+            base: 0,
+            direction: 1,
+            floor: 4_800,
+            ceiling: i64::MAX,
+        };
         let (l, r) = vocoder(&mut direct, 4_800.0, rate, (semitones / 12.0).exp2() as f32, 9_600);
         assert_eq!((left, right), (l, r), "rate {rate}, {semitones} semitones: sample for sample");
     }
@@ -462,7 +480,13 @@ fn a_reversed_kept_pitch_rate_plays_the_vocoder_over_the_media_backwards() {
     let first = 4_800.0f64 + 9_599.0 * 1.5;
     let base = first.round();
     // Its frames above its first played one (19,198) aren't the item's.
-    let mut direct = Direct { media: media.clone(), base: base as i64, direction: -1, floor: i64::MIN, ceiling: first.floor() as i64 };
+    let mut direct = Direct {
+        media: media.clone(),
+        base: base as i64,
+        direction: -1,
+        floor: i64::MIN,
+        ceiling: first.floor() as i64,
+    };
     let (l, _) = vocoder(&mut direct, base - first, 1.5, 1.0, 9_600);
     assert_eq!(left, l);
 }
@@ -487,7 +511,10 @@ fn the_vocoder_adds_no_latency_a_burst_is_where_it_was() {
         player.controller.play(clips(&[item], &media));
         let (left, _) = player.run(48_000);
         let heard = centroid(&left, (0, 48_000));
-        println!("pitch {semitones:+}: the burst's energy centred {:+.1} frames from where it was ({written:.1})", heard - written);
+        println!(
+            "pitch {semitones:+}: the burst's energy centred {:+.1} frames from where it was ({written:.1})",
+            heard - written
+        );
         // Measured: +12 −3.4 frames, −7 +152.2, +3 (see the output): the
         // vocoder's own, the player being it sample for sample (above).
         assert!((heard - written).abs() < 192.0, "{semitones}: {heard} against {written}");
@@ -520,11 +547,18 @@ fn stretch_markers_with_kept_pitch_land_each_marker_where_it_says() {
     // 19,680 at rate 1 after its marker: item 14,400..14,880, centred at
     // 14,640.
     let (first, second) = (centroid(&left, (2_000, 9_600)), centroid(&left, (11_000, 18_000)));
-    println!("markers: bursts centred {:+.1} and {:+.1} frames from where the warp puts them", first - 5_280.0, second - 14_640.0);
+    println!(
+        "markers: bursts centred {:+.1} and {:+.1} frames from where the warp puts them",
+        first - 5_280.0,
+        second - 14_640.0
+    );
     // Measured −273.1 and +232.2: a new speed takes effect from the
     // vocoder's next hop (1,024 frames), and the voice steers it a chunk
     // (256) at a time. Within 320 frames (6.7 ms).
-    assert!((first - 5_280.0).abs() < 320.0 && (second - 14_640.0).abs() < 320.0, "{first}, {second}");
+    assert!(
+        (first - 5_280.0).abs() < 320.0 && (second - 14_640.0).abs() < 320.0,
+        "{first}, {second}"
+    );
 }
 
 #[test]
@@ -533,7 +567,10 @@ fn stretch_markers_without_kept_pitch_play_the_warp_s_frames() {
     // as fast up to frame 100, then unstretched at the item's rate (1).
     let media = ramp(48_000);
     let mut item = varispeed(1, 300.0, 1.0);
-    item.stretch_markers = vec![item::StretchMarker::new(0.0, 0.0), item::StretchMarker::new(100.0 / 48_000.0, 200.0 / 48_000.0)];
+    item.stretch_markers = vec![
+        item::StretchMarker::new(0.0, 0.0),
+        item::StretchMarker::new(100.0 / 48_000.0, 200.0 / 48_000.0),
+    ];
     let mut player = Player::new();
     player.controller.play(clips(&[item], &media));
     let (left, _) = player.run(300);
@@ -571,7 +608,13 @@ fn a_jump_into_a_vocoder_clip_plays_what_the_vocoder_started_there_plays() {
     player.run(1_024);
     player.at = 6_400;
     let (left, _) = player.run(4_096);
-    let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
+    let mut direct = Direct {
+        media: media.clone(),
+        base: 0,
+        direction: 1,
+        floor: 4_800,
+        ceiling: i64::MAX,
+    };
     let (l, _) = vocoder(&mut direct, 4_800.0 + 6_400.0 * 1.5, 1.5, 1.0, 4_096);
     assert_eq!(left, l);
 }
@@ -594,9 +637,15 @@ fn a_volume_envelope_scales_every_frame_as_worked_out_by_hand() {
     // gain 1 − k/480, on both sides; past 480 the last point's 0.
     let media = ramp(48_000);
     let item = audio(1, 0.0, 960.0 / 48_000.0);
-    let curves = item::ItemCurves { origin: 0.0, volume: vec![point(0.0, 1.0), point(480.0, 0.0)], ..Default::default() };
+    let curves = item::ItemCurves {
+        origin: 0.0,
+        volume: vec![point(0.0, 1.0), point(480.0, 0.0)],
+        ..Default::default()
+    };
     let mut player = Player::new();
-    player.controller.play(clips_with(&[item], &media, &[(ItemId(1), curves)].into_iter().collect()));
+    player
+        .controller
+        .play(clips_with(&[item], &media, &[(ItemId(1), curves)].into_iter().collect()));
     let (left, right) = player.run(960);
     for k in 0..960usize {
         let gain = if k < 480 { 1.0 - k as f64 / 480.0 } else { 0.0 };
@@ -617,14 +666,25 @@ fn a_mute_envelope_silences_from_its_frame_and_pan_turns_down_the_far_side() {
     off.shape = curve::Shape::Square;
     let mut start = point(0.0, 0.0);
     start.shape = curve::Shape::Square;
-    let curves = item::ItemCurves { origin: 0.0, mute: vec![start, on, off], pan: vec![point(0.0, -1.0)], ..Default::default() };
+    let curves = item::ItemCurves {
+        origin: 0.0,
+        mute: vec![start, on, off],
+        pan: vec![point(0.0, -1.0)],
+        ..Default::default()
+    };
     let mut player = Player::new();
-    player.controller.play(clips_with(&[item], &media, &[(ItemId(1), curves)].into_iter().collect()));
+    player
+        .controller
+        .play(clips_with(&[item], &media, &[(ItemId(1), curves)].into_iter().collect()));
     let (left, right) = player.run(300);
     for k in 0..300usize {
         let sounds = !(100..200).contains(&k);
         let expected = if sounds { k as f32 / 1_000.0 } else { 0.0 };
-        assert_eq!((left[k], right[k]), (expected, 0.0), "frame {k}: left as is, right turned down by the pan");
+        assert_eq!(
+            (left[k], right[k]),
+            (expected, 0.0),
+            "frame {k}: left as is, right turned down by the pan"
+        );
     }
 }
 
@@ -635,9 +695,15 @@ fn a_piece_of_an_item_plays_its_envelopes_from_where_it_is_in_them() {
     let media = ramp(48_000);
     let mut piece = audio(1, 240.0 / 48_000.0, 240.0 / 48_000.0);
     piece.offset = 240.0 / 48_000.0;
-    let curves = item::ItemCurves { origin: 0.0, volume: vec![point(0.0, 1.0), point(480.0, 0.0)], ..Default::default() };
+    let curves = item::ItemCurves {
+        origin: 0.0,
+        volume: vec![point(0.0, 1.0), point(480.0, 0.0)],
+        ..Default::default()
+    };
     let mut player = Player::new();
-    player.controller.play(clips_with(&[piece], &media, &[(ItemId(1), curves)].into_iter().collect()));
+    player
+        .controller
+        .play(clips_with(&[piece], &media, &[(ItemId(1), curves)].into_iter().collect()));
     let (left, _) = player.run(480);
     for k in 240..480usize {
         let gain = (1.0 - k as f64 / 480.0) as f32;
@@ -653,10 +719,20 @@ fn the_playing_take_s_volume_envelope_is_its_own() {
     let first = audio(1, 0.0, 240.0 / 48_000.0);
     let mut second = audio(1, 240.0 / 48_000.0, 240.0 / 48_000.0);
     second.offset = 240.0 / 48_000.0;
-    let take = |from: f64, to: f64, value: f64| item::TakeCurve { from: from / 48_000.0, to: to / 48_000.0, volume: vec![point(0.0, value)] };
-    let curves = item::ItemCurves { origin: 0.0, takes: vec![take(0.0, 240.0, 0.5), take(240.0, 480.0, 0.25)], ..Default::default() };
+    let take = |from: f64, to: f64, value: f64| item::TakeCurve {
+        from: from / 48_000.0,
+        to: to / 48_000.0,
+        volume: vec![point(0.0, value)],
+    };
+    let curves = item::ItemCurves {
+        origin: 0.0,
+        takes: vec![take(0.0, 240.0, 0.5), take(240.0, 480.0, 0.25)],
+        ..Default::default()
+    };
     let mut player = Player::new();
-    player.controller.play(clips_with(&[first, second], &media, &[(ItemId(1), curves)].into_iter().collect()));
+    player
+        .controller
+        .play(clips_with(&[first, second], &media, &[(ItemId(1), curves)].into_iter().collect()));
     let (left, _) = player.run(480);
     assert_eq!(left[100], 0.1 * 0.5);
     assert_eq!(left[300], 0.3 * 0.25);
@@ -670,11 +746,23 @@ fn a_pitch_envelope_plays_through_the_vocoder_its_value_taken_each_chunk() {
     let media = noise(96_000);
     let mut item = kept(9_600.0, 1.0, 0.0);
     item.preserve_pitch = true;
-    let curves = item::ItemCurves { origin: 0.0, pitch: vec![point(0.0, 0.0), point(9_600.0, 12.0)], ..Default::default() };
+    let curves = item::ItemCurves {
+        origin: 0.0,
+        pitch: vec![point(0.0, 0.0), point(9_600.0, 12.0)],
+        ..Default::default()
+    };
     let mut player = Player::new();
-    player.controller.play(clips_with(&[item], &media, &[(ItemId(1), curves.clone())].into_iter().collect()));
+    player
+        .controller
+        .play(clips_with(&[item], &media, &[(ItemId(1), curves.clone())].into_iter().collect()));
     let (left, _) = player.run(9_600);
-    let mut source = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
+    let mut source = Direct {
+        media: media.clone(),
+        base: 0,
+        direction: 1,
+        floor: 4_800,
+        ceiling: i64::MAX,
+    };
     let transpose = |k: usize| ((curve::value_at(&curves.pitch, k as f64 / 48_000.0).unwrap() / 12.0).exp2()) as f32;
     let mut stretcher = stretch_dsp::pv::Stretcher::new(stretch_dsp::pv::Config::for_sample_rate(48_000.0));
     stretcher.seek(4_800.0, 1.0, transpose(0), &mut source);

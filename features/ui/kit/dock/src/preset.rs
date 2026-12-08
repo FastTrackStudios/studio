@@ -95,10 +95,7 @@ pub struct PresetCollection {
 
 impl PresetCollection {
     pub fn new(presets: Vec<DockPreset>) -> Self {
-        Self {
-            presets,
-            active_index: 0,
-        }
+        Self { presets, active_index: 0 }
     }
 
     pub fn active_preset(&self) -> Option<&DockPreset> {
@@ -155,11 +152,7 @@ impl PresetCollection {
     }
 
     /// Save one panel's state into the active preset.
-    pub fn save_active_panel_state(
-        &mut self,
-        panel_id: impl Into<String>,
-        state_json: impl Into<String>,
-    ) {
+    pub fn save_active_panel_state(&mut self, panel_id: impl Into<String>, state_json: impl Into<String>) {
         if let Some(preset) = self.presets.get_mut(self.active_index) {
             preset.save_panel_state(panel_id, state_json);
         }

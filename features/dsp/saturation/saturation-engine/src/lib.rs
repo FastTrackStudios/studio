@@ -130,7 +130,10 @@ pub fn places() -> Vec<(usize, String)> {
     .map(|(at, id)| (at, id.to_owned()))
     .collect();
     for band in 0..EMPHASIS_BANDS {
-        for (k, base) in [id::EMPHASIS_SHAPE, id::EMPHASIS_FREQ, id::EMPHASIS_GAIN, id::EMPHASIS_Q].into_iter().enumerate() {
+        for (k, base) in [id::EMPHASIS_SHAPE, id::EMPHASIS_FREQ, id::EMPHASIS_GAIN, id::EMPHASIS_Q]
+            .into_iter()
+            .enumerate()
+        {
             places.push((EMPHASIS + 4 * band + k, saturation::band_id(base, band)));
         }
     }
@@ -269,7 +272,11 @@ pub fn stage(values: &Values, rate: SampleRate) -> Stage {
 /// on a Bluebox, none on the other engines.
 #[must_use]
 pub fn latency_of(values: &Values, bluebox: u32) -> u32 {
-    if matches!(values.profile().engine, Engine::Bluebox { .. }) { bluebox } else { 0 }
+    if matches!(values.profile().engine, Engine::Bluebox { .. }) {
+        bluebox
+    } else {
+        0
+    }
 }
 
 /// Why a parameter wasn't set.
@@ -370,7 +377,12 @@ impl SaturationController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), SaturationError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(SaturationError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(SaturationError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -451,7 +463,9 @@ impl Processor for SaturationProcessor {
             self.taken = *self.values.read();
             self.follow();
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
@@ -488,7 +502,9 @@ impl SaturationProcessor {
 /// Values with a profile on the engine a stage made by hand plays, as far
 /// as its latency goes (the first profile on that engine).
 fn stage_values(stage: &Stage) -> Option<Values> {
-    let at = PROFILES.iter().position(|p| core::mem::discriminant(&p.engine) == core::mem::discriminant(&stage.engine))?;
+    let at = PROFILES
+        .iter()
+        .position(|p| core::mem::discriminant(&p.engine) == core::mem::discriminant(&stage.engine))?;
     let mut values = Values::default();
     values.0[PROFILE] = at as f64;
     Some(values)

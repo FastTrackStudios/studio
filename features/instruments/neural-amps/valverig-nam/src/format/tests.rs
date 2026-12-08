@@ -39,11 +39,7 @@ fn nam_files_in(dir: &Path) -> Vec<PathBuf> {
 /// this module, so that a defaulting bug shows up as a disagreement instead of
 /// being reproduced on both sides.
 fn cross_check(parsed: &NamFile, raw: &Value, what: &str) {
-    assert_eq!(
-        parsed.version,
-        raw["version"].as_str().unwrap(),
-        "{what}: version"
-    );
+    assert_eq!(parsed.version, raw["version"].as_str().unwrap(), "{what}: version");
     let arch = raw["architecture"].as_str().unwrap();
     let variant = match &parsed.config {
         ArchConfig::WaveNet(_) => "WaveNet",
@@ -58,16 +54,11 @@ fn cross_check(parsed: &NamFile, raw: &Value, what: &str) {
         raw["weights"].as_array().unwrap().len(),
         "{what}: weight count"
     );
-    let sr = raw
-        .get("sample_rate")
-        .and_then(Value::as_f64)
-        .filter(|r| *r != -1.0);
+    let sr = raw.get("sample_rate").and_then(Value::as_f64).filter(|r| *r != -1.0);
     assert_eq!(parsed.sample_rate, sr, "{what}: sample_rate");
     assert_eq!(
         parsed.metadata.loudness,
-        raw.get("metadata")
-            .and_then(|m| m.get("loudness"))
-            .and_then(Value::as_f64),
+        raw.get("metadata").and_then(|m| m.get("loudness")).and_then(Value::as_f64),
         "{what}: loudness"
     );
 
@@ -78,14 +69,8 @@ fn cross_check(parsed: &NamFile, raw: &Value, what: &str) {
             assert_eq!(l.num_layers as u64, cfg["num_layers"].as_u64().unwrap());
             assert_eq!(l.input_size as u64, cfg["input_size"].as_u64().unwrap());
             assert_eq!(l.hidden_size as u64, cfg["hidden_size"].as_u64().unwrap());
-            assert_eq!(
-                l.in_channels as u64,
-                cfg.get("in_channels").and_then(Value::as_u64).unwrap_or(1)
-            );
-            assert_eq!(
-                l.out_channels as u64,
-                cfg.get("out_channels").and_then(Value::as_u64).unwrap_or(1)
-            );
+            assert_eq!(l.in_channels as u64, cfg.get("in_channels").and_then(Value::as_u64).unwrap_or(1));
+            assert_eq!(l.out_channels as u64, cfg.get("out_channels").and_then(Value::as_u64).unwrap_or(1));
         }
         ArchConfig::SlimmableContainer(c) => {
             let subs = cfg["submodels"].as_array().unwrap();
@@ -109,16 +94,8 @@ fn cross_check(parsed: &NamFile, raw: &Value, what: &str) {
 }
 
 fn cross_check_wavenet(w: &WaveNetConfig, cfg: &Value, what: &str) {
-    assert_eq!(
-        w.head_scale,
-        cfg["head_scale"].as_f64().unwrap() as f32,
-        "{what}: head_scale"
-    );
-    assert_eq!(
-        w.head.is_some(),
-        cfg.get("head").is_some_and(|h| !h.is_null()),
-        "{what}: head"
-    );
+    assert_eq!(w.head_scale, cfg["head_scale"].as_f64().unwrap() as f32, "{what}: head_scale");
+    assert_eq!(w.head.is_some(), cfg.get("head").is_some_and(|h| !h.is_null()), "{what}: head");
     assert_eq!(
         w.in_channels as u64,
         cfg.get("in_channels").and_then(Value::as_u64).unwrap_or(1),
@@ -131,70 +108,38 @@ fn cross_check_wavenet(w: &WaveNetConfig, cfg: &Value, what: &str) {
             cd,
             &format!("{what}/condition_dsp"),
         ),
-        None => assert!(
-            w.condition_dsp.is_none(),
-            "{what}: unexpected condition_dsp"
-        ),
+        None => assert!(w.condition_dsp.is_none(), "{what}: unexpected condition_dsp"),
     }
 
     let layers = cfg["layers"].as_array().unwrap();
-    assert_eq!(
-        w.layer_arrays.len(),
-        layers.len(),
-        "{what}: layer array count"
-    );
+    assert_eq!(w.layer_arrays.len(), layers.len(), "{what}: layer array count");
     for (i, (la, raw_la)) in w.layer_arrays.iter().zip(layers).enumerate() {
         let at = format!("{what}/layer array {i}");
         let u = |k: &str| raw_la[k].as_u64().unwrap() as usize;
         assert_eq!(la.input_size, u("input_size"), "{at}: input_size");
-        assert_eq!(
-            la.condition_size,
-            u("condition_size"),
-            "{at}: condition_size"
-        );
+        assert_eq!(la.condition_size, u("condition_size"), "{at}: condition_size");
         assert_eq!(la.channels, u("channels"), "{at}: channels");
         assert_eq!(
             la.bottleneck,
-            raw_la
-                .get("bottleneck")
-                .and_then(Value::as_u64)
-                .map_or(la.channels, |b| b as usize),
+            raw_la.get("bottleneck").and_then(Value::as_u64).map_or(la.channels, |b| b as usize),
             "{at}: bottleneck"
         );
         assert_eq!(
             la.groups_input,
-            raw_la
-                .get("groups_input")
-                .and_then(Value::as_u64)
-                .unwrap_or(1) as usize,
+            raw_la.get("groups_input").and_then(Value::as_u64).unwrap_or(1) as usize,
             "{at}: groups_input"
         );
         assert_eq!(
             la.groups_input_mixin,
-            raw_la
-                .get("groups_input_mixin")
-                .and_then(Value::as_u64)
-                .unwrap_or(1) as usize,
+            raw_la.get("groups_input_mixin").and_then(Value::as_u64).unwrap_or(1) as usize,
             "{at}: groups_input_mixin"
         );
 
         match raw_la.get("head").filter(|h| !h.is_null()) {
             Some(h) => {
-                assert_eq!(
-                    la.head_size,
-                    h["out_channels"].as_u64().unwrap() as usize,
-                    "{at}: head_size"
-                );
-                assert_eq!(
-                    la.head_kernel_size,
-                    h["kernel_size"].as_u64().unwrap() as usize,
-                    "{at}: head ks"
-                );
-                assert_eq!(
-                    la.head_bias,
-                    h["bias"].as_bool().unwrap(),
-                    "{at}: head bias"
-                );
+                assert_eq!(la.head_size, h["out_channels"].as_u64().unwrap() as usize, "{at}: head_size");
+                assert_eq!(la.head_kernel_size, h["kernel_size"].as_u64().unwrap() as usize, "{at}: head ks");
+                assert_eq!(la.head_bias, h["bias"].as_bool().unwrap(), "{at}: head bias");
                 assert_eq!(
                     la.head_dilation,
                     h.get("head_dilation").and_then(Value::as_u64).unwrap_or(1) as usize,
@@ -205,30 +150,19 @@ fn cross_check_wavenet(w: &WaveNetConfig, cfg: &Value, what: &str) {
                 assert_eq!(la.head_size, u("head_size"), "{at}: legacy head_size");
                 assert_eq!(la.head_kernel_size, 1, "{at}: legacy head kernel size");
                 assert_eq!(la.head_dilation, 1, "{at}: legacy head dilation");
-                assert_eq!(
-                    la.head_bias,
-                    raw_la["head_bias"].as_bool().unwrap(),
-                    "{at}: legacy head bias"
-                );
+                assert_eq!(la.head_bias, raw_la["head_bias"].as_bool().unwrap(), "{at}: legacy head bias");
             }
         }
 
         let dilations = raw_la["dilations"].as_array().unwrap();
         assert_eq!(la.layers.len(), dilations.len(), "{at}: layer count");
         for (l, (layer, d)) in la.layers.iter().zip(dilations).enumerate() {
-            assert_eq!(
-                layer.dilation,
-                d.as_u64().unwrap() as usize,
-                "{at}/layer {l}: dilation"
-            );
+            assert_eq!(layer.dilation, d.as_u64().unwrap() as usize, "{at}/layer {l}: dilation");
             let expected_ks = match raw_la.get("kernel_sizes") {
                 Some(ks) => ks[l].as_u64().unwrap(),
                 None => raw_la["kernel_size"].as_u64().unwrap(),
             };
-            assert_eq!(
-                layer.kernel_size as u64, expected_ks,
-                "{at}/layer {l}: kernel_size"
-            );
+            assert_eq!(layer.kernel_size as u64, expected_ks, "{at}/layer {l}: kernel_size");
 
             let expected_mode = match raw_la.get("gating_mode") {
                 Some(Value::Array(a)) => a[l].as_str().unwrap(),
@@ -243,10 +177,7 @@ fn cross_check_wavenet(w: &WaveNetConfig, cfg: &Value, what: &str) {
                 "blended" => GatingMode::Blended,
                 _ => GatingMode::None,
             };
-            assert_eq!(
-                layer.gating_mode, expected_mode,
-                "{at}/layer {l}: gating_mode"
-            );
+            assert_eq!(layer.gating_mode, expected_mode, "{at}/layer {l}: gating_mode");
             if expected_mode == GatingMode::None {
                 assert_eq!(
                     layer.secondary_activation,
@@ -294,20 +225,12 @@ fn weight_bitsum(f: &NamFile) -> (usize, u32) {
 fn every_bundled_model_parses_and_agrees_with_its_json() {
     let dir = models_dir();
     let files = nam_files_in(&dir);
-    assert_eq!(
-        files.len(),
-        12,
-        "expected the bundled model set, found {files:?}"
-    );
+    assert_eq!(files.len(), 12, "expected the bundled model set, found {files:?}");
     for path in &files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(path).unwrap();
         let parsed = parse_json(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(
-            parsed,
-            load_file(path).unwrap(),
-            "{name}: load_file differs from parse_json"
-        );
+        assert_eq!(parsed, load_file(path).unwrap(), "{name}: load_file differs from parse_json");
         let raw: Value = serde_json::from_str(&text).unwrap();
         cross_check(&parsed, &raw, &name);
     }
@@ -350,63 +273,20 @@ fn bundled_model_shapes_are_what_the_json_says() {
     type Pinned = (&'static str, &'static str, Option<f64>, usize, usize, u32);
     let expected: [Pinned; 7] = [
         ("lstm.nam", "0.5.4", Some(48000.0), 70, 70, 0x9E3A_77FB),
-        (
-            "slimmable_container.nam",
-            "0.7.0",
-            Some(48000.0),
-            0,
-            1043,
-            0x2E33_F4F7,
-        ),
-        (
-            "slimmable_wavenet.nam",
-            "0.7.0",
-            Some(48000.0),
-            457,
-            457,
-            0x997C_156A,
-        ),
+        ("slimmable_container.nam", "0.7.0", Some(48000.0), 0, 1043, 0x2E33_F4F7),
+        ("slimmable_wavenet.nam", "0.7.0", Some(48000.0), 457, 457, 0x997C_156A),
         ("wavenet.nam", "0.5.4", Some(48000.0), 131, 131, 0x7EF3_A9B5),
-        (
-            "wavenet_a1_standard.nam",
-            "0.5.0",
-            None,
-            13802,
-            13802,
-            0xEC2E_B2CD,
-        ),
-        (
-            "wavenet_a2_feature_test.nam",
-            "0.6.0",
-            Some(48000.0),
-            818,
-            1870,
-            0xEC94_6EE7,
-        ),
-        (
-            "wavenet_condition_dsp.nam",
-            "0.6.0",
-            Some(48000.0),
-            147,
-            284,
-            0x1074_B9EE,
-        ),
+        ("wavenet_a1_standard.nam", "0.5.0", None, 13802, 13802, 0xEC2E_B2CD),
+        ("wavenet_a2_feature_test.nam", "0.6.0", Some(48000.0), 818, 1870, 0xEC94_6EE7),
+        ("wavenet_condition_dsp.nam", "0.6.0", Some(48000.0), 147, 284, 0x1074_B9EE),
     ];
     let dir = models_dir();
     for (file, version, sample_rate, top_weights, all_weights, bitsum) in expected {
         let f = load_file(dir.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
         assert_eq!(f.version, version, "{file}: version");
         assert_eq!(f.sample_rate, sample_rate, "{file}: sample_rate");
-        assert_eq!(
-            f.weights.len(),
-            top_weights,
-            "{file}: top-level weight count"
-        );
-        assert_eq!(
-            weight_bitsum(&f),
-            (all_weights, bitsum),
-            "{file}: recursive weight bits"
-        );
+        assert_eq!(f.weights.len(), top_weights, "{file}: top-level weight count");
+        assert_eq!(weight_bitsum(&f), (all_weights, bitsum), "{file}: recursive weight bits");
     }
 }
 
@@ -426,12 +306,7 @@ fn wavenet_weights_round_exactly_as_python_does() {
     ];
     let f = load_file(models_dir().join("wavenet.nam")).unwrap();
     for (i, bits) in expected {
-        assert_eq!(
-            f.weights[i].to_bits(),
-            bits,
-            "weights[{i}] = {}",
-            f.weights[i]
-        );
+        assert_eq!(f.weights[i].to_bits(), bits, "weights[{i}] = {}", f.weights[i]);
     }
 }
 
@@ -465,13 +340,7 @@ fn feature_test_model_exercises_every_wavenet_field() {
             groups: 3
         }
     );
-    assert_eq!(
-        la.layer1x1,
-        Layer1x1Config {
-            active: true,
-            groups: 3
-        }
-    );
+    assert_eq!(la.layer1x1, Layer1x1Config { active: true, groups: 3 });
     for l in &la.layers {
         assert_eq!(l.gating_mode, GatingMode::Gated);
         assert_eq!(l.activation, Activation::SiLU);
@@ -508,11 +377,7 @@ fn feature_test_model_exercises_every_wavenet_field() {
     );
     assert_eq!(la.layers[2].activation, Activation::Softsign);
     assert_eq!(
-        [
-            la.layers[0].gating_mode,
-            la.layers[1].gating_mode,
-            la.layers[2].gating_mode
-        ],
+        [la.layers[0].gating_mode, la.layers[1].gating_mode, la.layers[2].gating_mode],
         [GatingMode::Blended, GatingMode::Gated, GatingMode::Gated]
     );
     assert_eq!(
@@ -556,23 +421,14 @@ fn a2_ships_null_secondary_activations_next_to_ungated_layers() {
         }
     });
     let f = parse_value(&cfg).unwrap();
-    let ArchConfig::WaveNet(w) = &f.config else {
-        panic!()
-    };
-    assert!(
-        w.layer_arrays[0]
-            .layers
-            .iter()
-            .all(|l| l.gating_mode == GatingMode::None)
-    );
+    let ArchConfig::WaveNet(w) = &f.config else { panic!() };
+    assert!(w.layer_arrays[0].layers.iter().all(|l| l.gating_mode == GatingMode::None));
 }
 
 #[test]
 fn a_slimmable_file_is_read_at_full_width() {
     let f = load_file(models_dir().join("slimmable_wavenet.nam")).unwrap();
-    let ArchConfig::WaveNet(w) = &f.config else {
-        panic!()
-    };
+    let ArchConfig::WaveNet(w) = &f.config else { panic!() };
     // An ordinary WaveNet, at the channel counts the file states. The
     // narrower widths the `slimmable` block offers are not built; full width
     // is where the reference starts and where the reference vectors are
@@ -580,10 +436,7 @@ fn a_slimmable_file_is_read_at_full_width() {
     let raw = std::fs::read_to_string(models_dir().join("slimmable_wavenet.nam")).unwrap();
     let raw: Value = serde_json::from_str(&raw).unwrap();
     for (i, la) in w.layer_arrays.iter().enumerate() {
-        assert_eq!(
-            la.channels,
-            raw["config"]["layers"][i]["channels"].as_u64().unwrap() as usize
-        );
+        assert_eq!(la.channels, raw["config"]["layers"][i]["channels"].as_u64().unwrap() as usize);
     }
 }
 
@@ -601,9 +454,7 @@ fn a_slimmable_block_needs_nothing_but_its_method() {
     });
     cfg["config"]["layers"][0]["slimmable"] = json!({"method": "slice_channels_uniform"});
     let f = parse_value(&cfg).unwrap();
-    let ArchConfig::WaveNet(w) = &f.config else {
-        panic!()
-    };
+    let ArchConfig::WaveNet(w) = &f.config else { panic!() };
     assert_eq!(w.layer_arrays[0].channels, 4);
 }
 
@@ -652,18 +503,14 @@ fn a_key_the_taken_branch_never_reads_is_never_converted() {
     layer["head_size"] = json!(null);
     layer["head_bias"] = json!(null);
     let f = parse_value(&wavenet_with_layer(layer)).unwrap();
-    let ArchConfig::WaveNet(w) = &f.config else {
-        panic!()
-    };
+    let ArchConfig::WaveNet(w) = &f.config else { panic!() };
     assert_eq!(w.layer_arrays[0].head_size, 2);
 
     // ...and an activation never reads another activation's parameters.
     let mut layer = legacy_layer(3);
     layer["activation"] = json!({"type": "Tanh", "negative_slope": null, "min_val": null});
     let f = parse_value(&wavenet_with_layer(layer)).unwrap();
-    let ArchConfig::WaveNet(w) = &f.config else {
-        panic!()
-    };
+    let ArchConfig::WaveNet(w) = &f.config else { panic!() };
     assert_eq!(w.layer_arrays[0].layers[0].activation, Activation::Tanh);
 
     // The same key on the branch that *does* read it is still a type error.
@@ -683,27 +530,16 @@ fn a_key_the_taken_branch_never_reads_is_never_converted() {
 #[test]
 fn a_legacy_layer_array_gets_the_reference_defaults() {
     let f = parse_value(&legacy_wavenet()).unwrap();
-    let ArchConfig::WaveNet(w) = &f.config else {
-        panic!()
-    };
+    let ArchConfig::WaveNet(w) = &f.config else { panic!() };
     assert!(w.head.is_none());
     assert_eq!(w.in_channels, 1);
     assert_eq!(w.head_scale, 0.02f64 as f32);
 
     let la = &w.layer_arrays[0];
-    assert_eq!(
-        la.bottleneck, la.channels,
-        "bottleneck defaults to channels"
-    );
+    assert_eq!(la.bottleneck, la.channels, "bottleneck defaults to channels");
     assert_eq!(la.groups_input, 1);
     assert_eq!(la.groups_input_mixin, 1);
-    assert_eq!(
-        la.layer1x1,
-        Layer1x1Config {
-            active: true,
-            groups: 1
-        }
-    );
+    assert_eq!(la.layer1x1, Layer1x1Config { active: true, groups: 1 });
     assert_eq!(
         la.head1x1,
         Head1x1Config {
@@ -713,12 +549,7 @@ fn a_legacy_layer_array_gets_the_reference_defaults() {
         }
     );
     assert_eq!(
-        (
-            la.head_size,
-            la.head_kernel_size,
-            la.head_dilation,
-            la.head_bias
-        ),
+        (la.head_size, la.head_kernel_size, la.head_dilation, la.head_bias),
         (2, 1, 1, false)
     );
     let off = FilmConfig {
@@ -748,9 +579,7 @@ fn gating_defaults_the_secondary_activation_to_sigmoid() {
             layer["gating_mode"] = gating.clone();
         }
         let f = parse_value(&wavenet_with_layer(layer)).unwrap();
-        let ArchConfig::WaveNet(w) = &f.config else {
-            panic!()
-        };
+        let ArchConfig::WaveNet(w) = &f.config else { panic!() };
         for l in &w.layer_arrays[0].layers {
             assert_ne!(l.gating_mode, GatingMode::None, "{gating}");
             assert_eq!(l.secondary_activation, Activation::Sigmoid, "{gating}");
@@ -764,9 +593,7 @@ fn film_false_is_shorthand_for_inactive() {
     layer["conv_pre_film"] = json!(false);
     layer["conv_post_film"] = json!({"active": true});
     let f = parse_value(&wavenet_with_layer(layer)).unwrap();
-    let ArchConfig::WaveNet(w) = &f.config else {
-        panic!()
-    };
+    let ArchConfig::WaveNet(w) = &f.config else { panic!() };
     let la = &w.layer_arrays[0];
     assert_eq!(
         la.films[film_site::CONV_PRE],
@@ -795,9 +622,7 @@ fn an_inactive_film_object_keeps_its_shift_flag() {
     let mut layer = legacy_layer(3);
     layer["activation_post_film"] = json!({"active": false, "shift": true, "groups": 2});
     let f = parse_value(&wavenet_with_layer(layer)).unwrap();
-    let ArchConfig::WaveNet(w) = &f.config else {
-        panic!()
-    };
+    let ArchConfig::WaveNet(w) = &f.config else { panic!() };
     assert_eq!(
         w.layer_arrays[0].films[film_site::ACTIVATION_POST],
         FilmConfig {
@@ -812,17 +637,10 @@ fn an_inactive_film_object_keeps_its_shift_flag() {
 fn activation_objects_get_the_references_parameter_defaults() {
     let cases: [(Value, Activation); 8] = [
         (json!("Tanh"), Activation::Tanh),
-        (
-            json!({"type": "LeakyReLU"}),
-            Activation::LeakyReLU {
-                negative_slope: 0.01,
-            },
-        ),
+        (json!({"type": "LeakyReLU"}), Activation::LeakyReLU { negative_slope: 0.01 }),
         (
             json!({"type": "LeakyReLU", "negative_slope": 0.2}),
-            Activation::LeakyReLU {
-                negative_slope: 0.2,
-            },
+            Activation::LeakyReLU { negative_slope: 0.2 },
         ),
         (
             json!({"type": "PReLU"}),
@@ -902,27 +720,14 @@ fn activation_rejects_what_the_reference_rejects() {
 
 #[test]
 fn root_must_be_an_object_with_the_four_required_keys() {
-    assert!(
-        parse_json("[]")
-            .unwrap_err()
-            .to_string()
-            .contains("must be an object")
-    );
-    assert!(
-        parse_json("3")
-            .unwrap_err()
-            .to_string()
-            .contains("must be an object")
-    );
+    assert!(parse_json("[]").unwrap_err().to_string().contains("must be an object"));
+    assert!(parse_json("3").unwrap_err().to_string().contains("must be an object"));
     assert!(matches!(parse_json("{"), Err(Error::Json(_))));
     for key in ["version", "architecture", "config", "weights"] {
         let mut v = legacy_wavenet();
         v.as_object_mut().unwrap().remove(key);
         let msg = err_of(&v);
-        assert!(
-            msg.contains(&format!("missing required key \"{key}\"")),
-            "{key}: {msg}"
-        );
+        assert!(msg.contains(&format!("missing required key \"{key}\"")), "{key}: {msg}");
     }
 }
 
@@ -962,50 +767,32 @@ fn weights_must_be_an_array_of_numbers() {
 fn kernel_size_and_kernel_sizes_are_exclusive() {
     let mut layer = legacy_layer(3);
     layer["kernel_sizes"] = json!([3, 3]);
-    assert!(
-        err_of(&wavenet_with_layer(layer.clone()))
-            .contains("only one of kernel_size (int) or kernel_sizes (array) may be provided")
-    );
+    assert!(err_of(&wavenet_with_layer(layer.clone())).contains("only one of kernel_size (int) or kernel_sizes (array) may be provided"));
 
     layer.as_object_mut().unwrap().remove("kernel_size");
     layer.as_object_mut().unwrap().remove("kernel_sizes");
-    assert!(
-        err_of(&wavenet_with_layer(layer.clone()))
-            .contains("either kernel_size (int) or kernel_sizes (array) must be provided")
-    );
+    assert!(err_of(&wavenet_with_layer(layer.clone())).contains("either kernel_size (int) or kernel_sizes (array) must be provided"));
 
     layer["kernel_sizes"] = json!([3]);
-    assert!(
-        err_of(&wavenet_with_layer(layer))
-            .contains("kernel_sizes array size (1) must match dilations size (2)")
-    );
+    assert!(err_of(&wavenet_with_layer(layer)).contains("kernel_sizes array size (1) must match dilations size (2)"));
 }
 
 #[test]
 fn per_layer_array_lengths_must_match_the_dilations() {
     let mut layer = legacy_layer(3);
     layer["activation"] = json!(["Tanh"]);
-    assert!(
-        err_of(&wavenet_with_layer(layer))
-            .contains("activation array size (1) must match dilations size (2)")
-    );
+    assert!(err_of(&wavenet_with_layer(layer)).contains("activation array size (1) must match dilations size (2)"));
 
     let mut layer = legacy_layer(3);
     layer.as_object_mut().unwrap().remove("gated");
     layer["gating_mode"] = json!(["none"]);
-    assert!(
-        err_of(&wavenet_with_layer(layer))
-            .contains("gating_mode array size (1) must match dilations size (2)")
-    );
+    assert!(err_of(&wavenet_with_layer(layer)).contains("gating_mode array size (1) must match dilations size (2)"));
 
     let mut layer = legacy_layer(3);
     layer.as_object_mut().unwrap().remove("gated");
     layer["gating_mode"] = json!(["none", "none"]);
     layer["secondary_activation"] = json!(["Sigmoid"]);
-    assert!(
-        err_of(&wavenet_with_layer(layer))
-            .contains("secondary_activation array size (1) must match dilations size (2)")
-    );
+    assert!(err_of(&wavenet_with_layer(layer)).contains("secondary_activation array size (1) must match dilations size (2)"));
 
     // The "at least" message fires earlier, while walking the gating array,
     // when a gated layer would index past the secondary array.
@@ -1013,10 +800,7 @@ fn per_layer_array_lengths_must_match_the_dilations() {
     layer.as_object_mut().unwrap().remove("gated");
     layer["gating_mode"] = json!(["none", "gated"]);
     layer["secondary_activation"] = json!(["Sigmoid"]);
-    assert!(
-        err_of(&wavenet_with_layer(layer))
-            .contains("secondary_activation array size must be at least 2")
-    );
+    assert!(err_of(&wavenet_with_layer(layer)).contains("secondary_activation array size must be at least 2"));
 }
 
 #[test]
@@ -1052,10 +836,7 @@ fn layer1x1_post_film_requires_layer1x1() {
     let mut layer = legacy_layer(3);
     layer["layer1x1"] = json!({"active": false, "groups": 1});
     layer["layer1x1_post_film"] = json!({"active": true, "shift": true, "groups": 1});
-    assert!(
-        err_of(&wavenet_with_layer(layer))
-            .contains("layer1x1_post_film cannot be active when layer1x1.active is false")
-    );
+    assert!(err_of(&wavenet_with_layer(layer)).contains("layer1x1_post_film cannot be active when layer1x1.active is false"));
 }
 
 #[test]
@@ -1087,9 +868,7 @@ fn post_stack_head_is_checked_against_the_last_layer_arrays_head_size() {
     // last layer array.
     v["config"]["head"]["in_channels"] = json!(2);
     let f = parse_value(&v).unwrap();
-    let ArchConfig::WaveNet(w) = &f.config else {
-        panic!()
-    };
+    let ArchConfig::WaveNet(w) = &f.config else { panic!() };
     assert_eq!(w.head.as_ref().unwrap().in_channels, 2);
 
     v["config"]["head"] = json!({
@@ -1102,10 +881,7 @@ fn post_stack_head_is_checked_against_the_last_layer_arrays_head_size() {
 fn slimmable_method_must_be_the_one_the_reference_implements() {
     let mut layer = legacy_layer(3);
     layer["slimmable"] = json!({"method": "magic"});
-    assert!(
-        err_of(&wavenet_with_layer(layer))
-            .contains("SlimmableWavenet: unsupported slimmable method 'magic'")
-    );
+    assert!(err_of(&wavenet_with_layer(layer)).contains("SlimmableWavenet: unsupported slimmable method 'magic'"));
 
     // A null or non-object slimmable field is ignored, which is how A2.nam
     // ships "slimmable": null on a non-slimmable model.
@@ -1169,9 +945,7 @@ fn sequential_requires_empty_weights_and_complete_children() {
         "config": {"models": [child.clone(), child.clone()]}
     });
     let f = parse_value(&v).unwrap();
-    let ArchConfig::Sequential(s) = &f.config else {
-        panic!()
-    };
+    let ArchConfig::Sequential(s) = &f.config else { panic!() };
     assert_eq!(s.models.len(), 2);
 
     let mut bad = v.clone();
@@ -1207,29 +981,15 @@ fn container_submodels_must_be_ordered_and_cover_one() {
 
     let ok = container(json!([sub(0.5, 48000.0), sub(1.0, 48000.0)]));
     let f = parse_value(&ok).unwrap();
-    let ArchConfig::SlimmableContainer(c) = &f.config else {
-        panic!()
-    };
+    let ArchConfig::SlimmableContainer(c) = &f.config else { panic!() };
     assert_eq!(c.submodels.len(), 2);
     assert_eq!(c.submodels[0].max_value, 0.5);
 
     assert!(err_of(&container(json!([]))).contains("'submodels' must be a non-empty array"));
-    assert!(
-        err_of(&container(json!([sub(1.0, 48000.0), sub(0.5, 48000.0)])))
-            .contains("submodels must be sorted by ascending max_value")
-    );
-    assert!(
-        err_of(&container(json!([sub(0.5, 48000.0), sub(0.5, 48000.0)])))
-            .contains("submodels must be sorted by ascending max_value")
-    );
-    assert!(
-        err_of(&container(json!([sub(0.5, 48000.0), sub(0.9, 48000.0)])))
-            .contains("last submodel max_value must be >= 1.0")
-    );
-    assert!(
-        err_of(&container(json!([sub(0.5, 44100.0), sub(1.0, 48000.0)])))
-            .contains("submodel sample rate mismatch")
-    );
+    assert!(err_of(&container(json!([sub(1.0, 48000.0), sub(0.5, 48000.0)]))).contains("submodels must be sorted by ascending max_value"));
+    assert!(err_of(&container(json!([sub(0.5, 48000.0), sub(0.5, 48000.0)]))).contains("submodels must be sorted by ascending max_value"));
+    assert!(err_of(&container(json!([sub(0.5, 48000.0), sub(0.9, 48000.0)]))).contains("last submodel max_value must be >= 1.0"));
+    assert!(err_of(&container(json!([sub(0.5, 44100.0), sub(1.0, 48000.0)]))).contains("submodel sample rate mismatch"));
     // An unknown (-1.0) rate on either side is exempt.
     assert!(parse_value(&container(json!([sub(0.5, -1.0), sub(1.0, 48000.0)]))).is_ok());
 }
@@ -1252,13 +1012,8 @@ fn sequential_children_must_agree_on_a_sample_rate() {
     // An unknown rate anywhere is exempt; the first known one becomes the
     // expectation for the rest.
     assert!(parse_value(&seq(json!([child(-1.0), child(48000.0)]), -1.0)).is_ok());
-    assert!(
-        err_of(&seq(json!([child(44100.0), child(48000.0)]), -1.0))
-            .contains("submodel sample rate mismatch")
-    );
-    assert!(
-        err_of(&seq(json!([child(44100.0)]), 48000.0)).contains("submodel sample rate mismatch")
-    );
+    assert!(err_of(&seq(json!([child(44100.0), child(48000.0)]), -1.0)).contains("submodel sample rate mismatch"));
+    assert!(err_of(&seq(json!([child(44100.0)]), 48000.0)).contains("submodel sample rate mismatch"));
 }
 
 #[test]
@@ -1316,9 +1071,7 @@ fn a_sample_rate_must_be_one_a_host_could_run_at() {
 
 #[test]
 fn load_file_reports_a_missing_path() {
-    let e = load_file("/nonexistent/nowhere.nam")
-        .unwrap_err()
-        .to_string();
+    let e = load_file("/nonexistent/nowhere.nam").unwrap_err().to_string();
     assert!(e.contains("file does not exist"), "{e}");
 }
 
@@ -1332,19 +1085,10 @@ fn load_file_reports_a_missing_path() {
 fn film_keys_are_in_site_order() {
     assert_eq!(FILM_KEYS[film_site::CONV_PRE], "conv_pre_film");
     assert_eq!(FILM_KEYS[film_site::CONV_POST], "conv_post_film");
-    assert_eq!(
-        FILM_KEYS[film_site::INPUT_MIXIN_PRE],
-        "input_mixin_pre_film"
-    );
-    assert_eq!(
-        FILM_KEYS[film_site::INPUT_MIXIN_POST],
-        "input_mixin_post_film"
-    );
+    assert_eq!(FILM_KEYS[film_site::INPUT_MIXIN_PRE], "input_mixin_pre_film");
+    assert_eq!(FILM_KEYS[film_site::INPUT_MIXIN_POST], "input_mixin_post_film");
     assert_eq!(FILM_KEYS[film_site::ACTIVATION_PRE], "activation_pre_film");
-    assert_eq!(
-        FILM_KEYS[film_site::ACTIVATION_POST],
-        "activation_post_film"
-    );
+    assert_eq!(FILM_KEYS[film_site::ACTIVATION_POST], "activation_post_film");
     assert_eq!(FILM_KEYS[film_site::LAYER1X1_POST], "layer1x1_post_film");
     assert_eq!(FILM_KEYS[film_site::HEAD1X1_POST], "head1x1_post_film");
 }

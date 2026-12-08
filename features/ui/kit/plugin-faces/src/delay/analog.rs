@@ -54,22 +54,8 @@ pub fn face() -> Face {
             74.0,
             Ink::new(7.5, DIM).weight(700.0).track(0.24),
         );
-        parts::silk_left(
-            b,
-            lid,
-            "← Output",
-            40.0,
-            30.0,
-            Ink::new(6.5, DIM).weight(700.0).track(0.2),
-        );
-        parts::silk_right(
-            b,
-            lid,
-            "Input →",
-            W - 48.0,
-            30.0,
-            Ink::new(6.5, DIM).weight(700.0).track(0.2),
-        );
+        parts::silk_left(b, lid, "← Output", 40.0, 30.0, Ink::new(6.5, DIM).weight(700.0).track(0.2));
+        parts::silk_right(b, lid, "Input →", W - 48.0, 30.0, Ink::new(6.5, DIM).weight(700.0).track(0.2));
 
         let scale = Ink::new(7.0, DIM).weight(700.0).track(0.0).plain();
         let legend = Ink::new(10.0, INK).weight(800.0).track(0.16);
@@ -84,16 +70,7 @@ pub fn face() -> Face {
             ("mix", "Mix", 700.0, parts::PCT_MARKS),
         ];
         for (addr, name, x, marks) in big {
-            let k = parts::knob(
-                b,
-                lid,
-                "knob.skirted",
-                "black",
-                &a(addr),
-                name,
-                (x, r1),
-                74.0,
-            );
+            let k = parts::knob(b, lid, "knob.skirted", "black", &a(addr), name, (x, r1), 74.0);
             let sweep = parts::sweep_of(b, k);
             parts::marks(b, lid, (x, r1), 44.0, sweep, marks, 11, scale);
             parts::legend_at(b, k, name, r1 + 64.0, legend);
@@ -122,16 +99,7 @@ pub fn face() -> Face {
             LED,
             TextAlign::Center,
         );
-        parts::note_picker(
-            b,
-            win,
-            "Note",
-            &a("div"),
-            (54.0, 47.0, 68.0),
-            11.0,
-            LED,
-            "#7a1a14",
-        );
+        parts::note_picker(b, win, "Note", &a("div"), (54.0, 47.0, 68.0), 11.0, LED, "#7a1a14");
         let sync = Place::new("Sync")
             .size(34.0)
             .variant("chrome")
@@ -151,16 +119,7 @@ pub fn face() -> Face {
             ("duck", "Duck", 720.0),
         ];
         for (addr, name, x) in small {
-            let k = parts::knob(
-                b,
-                lid,
-                "knob.skirted",
-                "black",
-                &a(addr),
-                name,
-                (x, r2),
-                52.0,
-            );
+            let k = parts::knob(b, lid, "knob.skirted", "black", &a(addr), name, (x, r2), 52.0);
             let sweep = parts::sweep_of(b, k);
             parts::marks(b, lid, (x, r2), 32.0, sweep, parts::PCT_MARKS, 11, scale);
             parts::legend_at(b, k, name, r2 + 50.0, legend.size(9.0));
@@ -169,10 +128,7 @@ pub fn face() -> Face {
         // ── Foot: bypass | window onto the chip | tap ──────────────────
         let fy = 452.0;
         let foot = Ink::new(7.0, DIM).weight(700.0).track(0.2);
-        let bypass = Place::new("Bypass")
-            .size(34.0)
-            .variant("red")
-            .bind(bind(&a("on")));
+        let bypass = Place::new("Bypass").size(34.0).variant("red").bind(bind(&a("on")));
         let on = parts::footswitch(b, lid, &bypass, (150.0, fy));
         parts::label_at(b, on, "On", (180.0, fy - 36.0), foot);
         let tap = Place::new("Tap")
@@ -194,36 +150,14 @@ pub fn face() -> Face {
         let traces: Vec<Vec<(f64, f64)>> = (0..6)
             .map(|i| {
                 let y = 14.0 + f64::from(i) * 13.0;
-                vec![
-                    (0.0, y),
-                    (60.0, y),
-                    (74.0, y + 6.0),
-                    (230.0, y + 6.0),
-                    (244.0, y),
-                    (296.0, y),
-                ]
+                vec![(0.0, y), (60.0, y), (74.0, y + 6.0), (230.0, y + 6.0), (244.0, y), (296.0, y)]
             })
             .collect();
         b.add(
             board,
-            parts::stroke_path(
-                "traces",
-                (0.0, 0.0, 296.0, 96.0),
-                &traces,
-                1.6,
-                "#c9a24a55",
-                false,
-            ),
+            parts::stroke_path("traces", (0.0, 0.0, 296.0, 96.0), &traces, 1.6, "#c9a24a55", false),
         );
-        art::chip(
-            b,
-            board,
-            (148.0, 48.0),
-            (150.0, 44.0),
-            8,
-            "BBD-4096",
-            "Dual · low noise",
-        );
+        art::chip(b, board, (148.0, 48.0), (150.0, 44.0), 8, "BBD-4096", "Dual · low noise");
         for (x, y) in [(22.0, 20.0), (22.0, 76.0), (274.0, 20.0), (274.0, 76.0)] {
             b.add(
                 board,

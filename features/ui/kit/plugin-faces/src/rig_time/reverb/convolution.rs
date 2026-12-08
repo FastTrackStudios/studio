@@ -24,17 +24,8 @@ const UNIT: Unit = Unit {
     base: "94-verb-convolution",
     title_w: 132.0,
     legend: "On",
-    lane: [
-        ("size", "Stretch"),
-        ("predelay", "Pre-Delay"),
-        ("level", "Level"),
-    ],
-    tall: [
-        ("size", "Stretch"),
-        ("predelay", "Pre-Delay"),
-        ("tone", "Tone"),
-        ("level", "Level"),
-    ],
+    lane: [("size", "Stretch"), ("predelay", "Pre-Delay"), ("level", "Level")],
+    tall: [("size", "Stretch"), ("predelay", "Pre-Delay"), ("tone", "Tone"), ("level", "Level")],
     look,
     ground,
     picture,
@@ -142,14 +133,7 @@ fn trim() -> String {
 /// direct spike, early reflections, then the dense tail.
 fn ir(t: f64, i: f64) -> f64 {
     let j = crate::reverb::jitter(i * 1.73);
-    let early = [
-        (0.035, 0.62),
-        (0.05, 0.48),
-        (0.066, 0.55),
-        (0.081, 0.36),
-        (0.1, 0.42),
-        (0.118, 0.3),
-    ];
+    let early = [(0.035, 0.62), (0.05, 0.48), (0.066, 0.55), (0.081, 0.36), (0.1, 0.42), (0.118, 0.3)];
     if t < 0.012 {
         return 0.04 * j;
     }
@@ -179,27 +163,15 @@ fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), dark: bool) -> 
         b,
         root,
         (w, h),
-        &[
-            (0.0, f.plate[0].1),
-            (0.5, f.plate[2].1),
-            (1.0, f.plate[4].1),
-        ],
+        &[(0.0, f.plate[0].1), (0.5, f.plate[2].1), (1.0, f.plate[4].1)],
         5.0,
     );
     let brushed = b.add(
         panel,
-        draw::rounded(
-            draw::rect("brushed", 0.0, 0.0, w, h, draw::linear(100.0, &f.plate)),
-            5.0,
-        ),
+        draw::rounded(draw::rect("brushed", 0.0, 0.0, w, h, draw::linear(100.0, &f.plate)), 5.0),
     );
     kit::steel(b, brushed);
-    for (x, y) in [
-        (7.0, 8.0),
-        (7.0, h - 8.0),
-        (w - 7.0, 8.0),
-        (w - 7.0, h - 8.0),
-    ] {
+    for (x, y) in [(7.0, 8.0), (7.0, h - 8.0), (w - 7.0, 8.0), (w - 7.0, h - 8.0)] {
         b.add(
             panel,
             draw::with_effects(
@@ -213,14 +185,8 @@ fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), dark: bool) -> 
                 vec![draw::drop_shadow("#00000060", 0.0, 0.8, 1.0)],
             ),
         );
-        b.add(
-            panel,
-            ui::line_node("cross", &[(x - 1.6, y), (x + 1.6, y)], 0.6, "#1b1c20"),
-        );
-        b.add(
-            panel,
-            ui::line_node("cross", &[(x, y - 1.6), (x, y + 1.6)], 0.6, "#1b1c20"),
-        );
+        b.add(panel, ui::line_node("cross", &[(x - 1.6, y), (x + 1.6, y)], 0.6, "#1b1c20"));
+        b.add(panel, ui::line_node("cross", &[(x, y - 1.6), (x, y + 1.6)], 0.6, "#1b1c20"));
     }
     panel
 }
@@ -245,16 +211,7 @@ fn display(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), room: Room, f:
     ui::silk_left(b, well, name, ix, 8.0, 5.5, f.print, 800.0);
     if room == Room::Lane {
         ui::silk_right(b, well, "Pre-delay ms", w - 50.0, 9.0, 5.0, f.print, 800.0);
-        kit::seg_readout(
-            b,
-            well,
-            &format!("{VERB}/predelay"),
-            (w - 48.0, 9.0, 38.0),
-            10.0,
-            3,
-            0,
-            TRACE,
-        );
+        kit::seg_readout(b, well, &format!("{VERB}/predelay"), (w - 48.0, 9.0, 38.0), 10.0, 3, 0, TRACE);
     }
     // The ruler.
     let ticks: Vec<Vec<(f64, f64)>> = (0..=16)
@@ -263,10 +220,7 @@ fn display(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), room: Room, f:
             vec![(x, 17.0), (x, if k % 4 == 0 { 22.0 } else { 19.5 })]
         })
         .collect();
-    b.add(
-        well,
-        ui::strokes("ruler", &ticks, 0.6, draw::solid(&ui::alpha(f.print, 0.8))),
-    );
+    b.add(well, ui::strokes("ruler", &ticks, 0.6, draw::solid(&ui::alpha(f.print, 0.8))));
     if !compact {
         for k in 1..4 {
             ui::silk_left(
@@ -283,26 +237,11 @@ fn display(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), room: Room, f:
     }
     b.add(
         well,
-        ui::line_node(
-            "zero",
-            &[(ix, mid), (ix + iw, mid)],
-            0.5,
-            &ui::alpha(TRACE, 0.3),
-        ),
+        ui::line_node("zero", &[(ix, mid), (ix + iw, mid)], 0.5, &ui::alpha(TRACE, 0.3)),
     );
     // The IR: drawn at full length, time-stretched by the size.
-    let g = b.add(
-        well,
-        draw::frame("IR", ix, wave_top, iw, spec_y + spec_h - wave_top),
-    );
-    motion::add(
-        b,
-        g,
-        Motion::new(Target::StretchX)
-            .input(stretch())
-            .range(0.0, 1.0)
-            .pivot(0.0, 0.5),
-    );
+    let g = b.add(well, draw::frame("IR", ix, wave_top, iw, spec_y + spec_h - wave_top));
+    motion::add(b, g, Motion::new(Target::StretchX).input(stretch()).range(0.0, 1.0).pivot(0.0, 0.5));
     let n = if compact { 160 } else { 360 };
     let half = wave_h / 2.0;
     let (mut top, mut bottom) = (Vec::new(), Vec::new());
@@ -342,10 +281,7 @@ fn display(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), room: Room, f:
         let e = |band: f64| {
             let k = 1.6 + 6.0 * band;
             let onset = if t < 0.015 { 0.2 } else { 1.0 };
-            (onset
-                * (-k * t).exp()
-                * (0.75 + 0.25 * crate::reverb::jitter(f64::from(c) * 3.1 + band)))
-            .clamp(0.0, 1.0)
+            (onset * (-k * t).exp() * (0.75 + 0.25 * crate::reverb::jitter(f64::from(c) * 3.1 + band))).clamp(0.0, 1.0)
         };
         let stops = [
             (0.0, ui::alpha(HOT, e(1.0))),
@@ -370,41 +306,24 @@ fn display(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), room: Room, f:
     let ph = b.add(g, draw::frame("playhead", -1.0, 0.0, 2.0, wave_h));
     b.add(
         ph,
-        ui::glowing(
-            draw::rect("line", 0.0, 0.0, 2.0, wave_h, draw::solid(HOT)),
-            TRACE,
-            1.2,
-            kit::BLOOM,
-        ),
+        ui::glowing(draw::rect("line", 0.0, 0.0, 2.0, wave_h, draw::solid(HOT)), TRACE, 1.2, kit::BLOOM),
     );
     motion::add(
         b,
         ph,
         Motion::new(Target::X)
-            .input(format!(
-                "fract(time * 0.3) * min(1, {} / {})",
-                trim(),
-                stretch()
-            ))
+            .input(format!("fract(time * 0.3) * min(1, {} / {})", trim(), stretch()))
             .range(0.0, iw),
     );
     motion::add(
         b,
         ph,
-        Motion::new(Target::Opacity)
-            .input(format!("param({VERB}/on)"))
-            .range(0.0, 0.9),
+        Motion::new(Target::Opacity).input(format!("param({VERB}/on)")).range(0.0, 0.9),
     );
     // Past the trim, dark: pinned at the right, stretched back to the flag.
     let past = b.add(
         well,
-        draw::frame(
-            "trimmed",
-            ix,
-            wave_top - 2.0,
-            iw,
-            spec_y + spec_h - wave_top + 4.0,
-        ),
+        draw::frame("trimmed", ix, wave_top - 2.0, iw, spec_y + spec_h - wave_top + 4.0),
     );
     b.add(
         past,
@@ -414,10 +333,7 @@ fn display(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), room: Room, f:
             0.0,
             iw,
             spec_y + spec_h - wave_top + 4.0,
-            draw::linear(
-                90.0,
-                &[(0.0, "#0a090dd0"), (0.06, "#0a090de8"), (1.0, "#0a090df0")],
-            ),
+            draw::linear(90.0, &[(0.0, "#0a090dd0"), (0.06, "#0a090de8"), (1.0, "#0a090df0")]),
         ),
     );
     motion::add(
@@ -430,46 +346,25 @@ fn display(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), room: Room, f:
     );
     // The trim flag: drag it for the decay.
     let fh = h - wave_top - 2.0;
-    shell::decay_handle(
-        b,
-        well,
-        "Trim",
-        (ix + 0.2 * iw, ix + iw, wave_top),
-        (28.0, fh),
-        |b, t| {
-            let mut l = ui::line_node(
-                "cut",
-                &[(14.0, 0.0), (14.0, fh - 12.0)],
-                0.9,
-                &ui::alpha(HOT, 0.8),
-            );
-            l.stroke.dash_pattern = vec![3.0, 2.0];
-            b.add(t, l);
-            b.add(
-                t,
-                ui::glowing(
-                    draw::rounded(
-                        draw::rect("flag", 0.0, fh - 12.0, 28.0, 10.0, draw::solid(TRACE)),
-                        2.5,
-                    ),
-                    TRACE,
-                    0.6,
-                    kit::GLOW,
-                ),
-            );
-            ui::plain(b, t, "Trim", 14.0, fh - 7.0, 5.5, "#1a0f2c", 800.0);
-        },
-    );
+    shell::decay_handle(b, well, "Trim", (ix + 0.2 * iw, ix + iw, wave_top), (28.0, fh), |b, t| {
+        let mut l = ui::line_node("cut", &[(14.0, 0.0), (14.0, fh - 12.0)], 0.9, &ui::alpha(HOT, 0.8));
+        l.stroke.dash_pattern = vec![3.0, 2.0];
+        b.add(t, l);
+        b.add(
+            t,
+            ui::glowing(
+                draw::rounded(draw::rect("flag", 0.0, fh - 12.0, 28.0, 10.0, draw::solid(TRACE)), 2.5),
+                TRACE,
+                0.6,
+                kit::GLOW,
+            ),
+        );
+        ui::plain(b, t, "Trim", 14.0, fh - 7.0, 5.5, "#1a0f2c", 800.0);
+    });
 }
 
 /// The picture: the display in its black bezel, under glass.
-fn picture(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    room: Room,
-    dark: bool,
-) -> Vec<NodeId> {
+fn picture(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), room: Room, dark: bool) -> Vec<NodeId> {
     let f = finish(dark);
     b.add(
         panel,
@@ -492,14 +387,7 @@ fn picture(
         ),
     );
     let bezel = b.scene.node(panel).and_then(|n| n.children.last().copied());
-    let well = shell::well(
-        b,
-        panel,
-        "Display",
-        (x, y, w, h),
-        &[(0.0, "#141218"), (1.0, "#0a090d")],
-        5.0,
-    );
+    let well = shell::well(b, panel, "Display", (x, y, w, h), &[(0.0, "#141218"), (1.0, "#0a090d")], 5.0);
     display(b, well, (w, h), room, f);
     kit::glass(b, well);
     let mut v = vec![well];
@@ -510,17 +398,7 @@ fn picture(
 /// The nameplate's title: "Convolution" in a technical sans.
 fn title(b: &mut Builder<'_>, t: NodeId, h: f64, size: f64, dark: bool) {
     let l = draw::Lettering::family(draw::family::SAIRA).weight(600.0);
-    crate::suite_studio_blues::parts::set(
-        b,
-        t,
-        "Convolution",
-        58.0,
-        h / 2.0,
-        size * 0.8,
-        finish(dark).look.ink,
-        &l,
-        -0.08,
-    );
+    crate::suite_studio_blues::parts::set(b, t, "Convolution", 58.0, h / 2.0, size * 0.8, finish(dark).look.ink, &l, -0.08);
 }
 
 #[must_use]

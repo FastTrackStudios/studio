@@ -151,15 +151,9 @@ impl Beam {
             right_x_beam: right.extend(profile.x_beam),
             up_lens_radius: up.extend(self.lens_radius.max(1.0e-3)),
             colour_candela: self.colour.to_vec3().extend(candela),
-            profile_haze_fade: Vec4::new(
-                profile.exponent,
-                profile.x_field,
-                self.haze_response,
-                FADE_START,
-            ),
+            profile_haze_fade: Vec4::new(profile.exponent, profile.x_field, self.haze_response, FADE_START),
             gobo_knee: gobo.extend(self.knee.max(1.0e-3)),
             occluders: Vec4::ZERO,
         })
     }
 }
-

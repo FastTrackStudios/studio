@@ -17,11 +17,7 @@ const INK: &str = "#2f2416";
 const DIM: &str = "#6d5c43";
 
 /// A carrier whose frequency swings: the vibrato, drawn.
-fn swing(
-    b: &mut frame::surface::widgets::Builder<'_>,
-    lid: frame::document::proto::NodeId,
-    cy: f64,
-) {
+fn swing(b: &mut frame::surface::widgets::Builder<'_>, lid: frame::document::proto::NodeId, cy: f64) {
     let (x0, x1) = (40.0, LW - 40.0);
     let mut phase = 0.0;
     let mut pts = Vec::new();
@@ -29,10 +25,7 @@ fn swing(
         let u = f64::from(i) / 320.0;
         let f = 9.0 + 5.0 * (u * std::f64::consts::TAU * 1.5).sin();
         phase += f / 320.0;
-        pts.push((
-            x0 + (x1 - x0) * u,
-            cy - 16.0 * (phase * std::f64::consts::TAU).sin(),
-        ));
+        pts.push((x0 + (x1 - x0) * u, cy - 16.0 * (phase * std::f64::consts::TAU).sin()));
     }
     ui::line(b, lid, "swing", &pts, 1.3, &ui::alpha("#8a5a24", 0.28));
 }
@@ -45,16 +38,8 @@ pub fn face() -> Face {
             .scale(&["", "", "", "", "", ""])
             .legend(10.0)
             .legend_at(128.0);
-        pedal::knob_row(
-            b,
-            lid,
-            &[("vibrato/rate", "Speed"), ("vibrato/depth", "Intensity")],
-            72.0,
-            &big,
-        );
-        let small = Dial::new("knob.bakelite", "brown", 32.0, INK, DIM)
-            .legend(7.5)
-            .legend_at(214.0);
+        pedal::knob_row(b, lid, &[("vibrato/rate", "Speed"), ("vibrato/depth", "Intensity")], 72.0, &big);
+        let small = Dial::new("knob.bakelite", "brown", 32.0, INK, DIM).legend(7.5).legend_at(214.0);
         pedal::knob_row(
             b,
             lid,
@@ -70,15 +55,7 @@ pub fn face() -> Face {
 
         pedal::rule(b, lid, 236.0, &ui::alpha(INK, 0.3));
         swing(b, lid, 290.0);
-        pedal::title(
-            b,
-            lid,
-            "Vibrato",
-            "True pitch vibrato · wet only",
-            290.0,
-            INK,
-            DIM,
-        );
+        pedal::title(b, lid, "Vibrato", "True pitch vibrato · wet only", 290.0, INK, DIM);
         pedal::rule(b, lid, 340.0, &ui::alpha(INK, 0.3));
 
         let bat = Place::new("Circuit")

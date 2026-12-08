@@ -259,14 +259,16 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
     }
     fn can_create_surfaces(&mut self, render_ctx: &mut dyn anyrender::RenderContext) {
         self.texture = None;
-        self.raster = render_ctx
-            .renderer_specific_context()
-            .and_then(anyrender_vello::Rasterizer::new);
+        self.raster = render_ctx.renderer_specific_context().and_then(anyrender_vello::Rasterizer::new);
         if let (Some(raster), Some(make)) = (self.raster.as_mut(), &self.post_pass) {
             raster.set_post_pass(Some(make()));
         }
         if std::env::var_os("FTS_DEBUG_RASTER").is_some() {
-            eprintln!("rasterized: surfaces, raster {}, post pass {}", self.raster.is_some(), self.post_pass.is_some());
+            eprintln!(
+                "rasterized: surfaces, raster {}, post pass {}",
+                self.raster.is_some(),
+                self.post_pass.is_some()
+            );
         }
         match self.raster.as_mut() {
             Some(raster) => self.inner.can_create_surfaces(raster),
@@ -302,9 +304,7 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
             return self.inner.paint(render_ctx, styles, width, height, scale);
         };
         // Nothing new to draw: the texture already shows it.
-        let current = self
-            .texture
-            .is_some_and(|(_, size)| size == (width, height));
+        let current = self.texture.is_some_and(|(_, size)| size == (width, height));
         if !(current && !self.inner.needs_redraw()) {
             let started = std::time::Instant::now();
             let scene = self.inner.paint(raster, styles, width, height, scale);
@@ -312,7 +312,10 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
                 let _span = tracing::info_span!("raster.render", width, height).entered();
                 raster.render(scene, (width, height))
             };
-            WIDGET_NANOS.fetch_add(u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX), std::sync::atomic::Ordering::Relaxed);
+            WIDGET_NANOS.fetch_add(
+                u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             let Some((texture, fresh)) = rendered else {
                 return Scene::new();
             };

@@ -114,17 +114,28 @@ pub fn step_values(forward: bool, enabled: bool) -> Values {
 
 /// What the switcher's page binds.
 pub fn switcher_values(name: &str, open: bool, hover: bool) -> Values {
-    Values::new().text("setlist.name", name).flag("button.on", open).flag("button.hover", hover)
+    Values::new()
+        .text("setlist.name", name)
+        .flag("button.on", open)
+        .flag("button.hover", hover)
 }
 
 /// What a row of the switcher's menu binds.
 pub fn row_values(listed: &model::Listed, hover: bool) -> Values {
-    Values::new().text("setlist.name", &listed.name).flag("setlist.open", listed.open).flag("setlist.shown", listed.shown).flag("button.hover", hover)
+    Values::new()
+        .text("setlist.name", &listed.name)
+        .flag("setlist.open", listed.open)
+        .flag("setlist.shown", listed.shown)
+        .flag("button.hover", hover)
 }
 
 /// What a bar of the navigator binds.
 pub fn nav_values(label: &str, rgb: u32, progress: f64, lit: bool) -> Values {
-    Values::new().text("nav.label", label).color("nav.color", colour(rgb)).num("nav.progress", progress).flag("nav.lit", lit)
+    Values::new()
+        .text("nav.label", label)
+        .color("nav.color", colour(rgb))
+        .num("nav.progress", progress)
+        .flag("nav.lit", lit)
 }
 
 /// The setlist's part of the title bar. `setlists` is the library's (which
@@ -307,7 +318,13 @@ pub fn Navigator(
     if !navigator() || set.read().songs.is_empty() {
         return rsx! {};
     }
-    let rows = model::navigator(&set.read(), &outlines.read(), current.read().as_ref(), f64::from(playhead()), &left_at.read());
+    let rows = model::navigator(
+        &set.read(),
+        &outlines.read(),
+        current.read().as_ref(),
+        f64::from(playhead()),
+        &left_at.read(),
+    );
     let ink = theme::pages::paint_of(look.chrome.text);
     let ground = look.chrome.surface.css();
     let border = look.chrome.border.css();

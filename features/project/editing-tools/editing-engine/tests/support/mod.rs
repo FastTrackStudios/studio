@@ -33,7 +33,12 @@ impl Memory {
 
 impl MediaStore for Memory {
     fn load(&self, id: MediaId) -> Result<MediaInfo, MediaError> {
-        self.held.lock().unwrap().get(&id).map(|d| d.info).ok_or(MediaError::NotFound { id })
+        self.held
+            .lock()
+            .unwrap()
+            .get(&id)
+            .map(|d| d.info)
+            .ok_or(MediaError::NotFound { id })
     }
 
     fn audio(&self, id: MediaId) -> Option<Arc<Decoded>> {
@@ -52,13 +57,20 @@ impl MediaStore for Memory {
     }
 
     fn availability(&self, id: MediaId) -> media::Availability {
-        if self.held.lock().unwrap().contains_key(&id) { media::Availability::Here } else { media::Availability::Offline }
+        if self.held.lock().unwrap().contains_key(&id) {
+            media::Availability::Here
+        } else {
+            media::Availability::Offline
+        }
     }
 
     fn read(&self, id: MediaId) -> Result<Box<dyn media::Frames>, MediaError> {
         let decoded = self.audio(id.clone()).ok_or(MediaError::NotFound { id })?;
         let channels = (0..decoded.channel_count()).map(|n| decoded.channel(n).to_vec()).collect();
-        Ok(Box::new(media::Planar { rate: decoded.info.rate, channels }))
+        Ok(Box::new(media::Planar {
+            rate: decoded.info.rate,
+            channels,
+        }))
     }
 }
 

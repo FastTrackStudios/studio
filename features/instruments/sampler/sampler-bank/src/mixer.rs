@@ -159,11 +159,7 @@ impl FxChain {
 #[must_use]
 pub fn mic_is_bus(id: &str) -> bool {
     let l = id.to_ascii_lowercase();
-    l == "oh"
-        || l.contains("overhead")
-        || l.starts_with("room")
-        || l.contains("ambien")
-        || l.contains("ambc")
+    l == "oh" || l.contains("overhead") || l.starts_with("room") || l.contains("ambien") || l.contains("ambc")
 }
 
 /// UI snapshot of one FX-chain slot. `slot_idx` matches the index taken by

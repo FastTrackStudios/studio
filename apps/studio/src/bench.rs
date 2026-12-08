@@ -68,7 +68,14 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { size: (5120, 1440), hz: 120.0, screensets: vec!["Session".into(), "Mix".into()], rounds: 1, probe: None, setlist: false }
+        Options {
+            size: (5120, 1440),
+            hz: 120.0,
+            screensets: vec!["Session".into(), "Mix".into()],
+            rounds: 1,
+            probe: None,
+            setlist: false,
+        }
     }
 }
 
@@ -108,30 +115,30 @@ fn script(arrangement: bool, mixer: bool) -> Vec<(Step, u32)> {
     let mut steps = vec![(Step::Idle, 60)];
     if arrangement {
         steps.extend([
-        (lanes(1.0, false, false, false), 60),
-        (lanes(-1.0, false, false, false), 60),
-        (lanes(1.0, false, false, true), 40),
-        (lanes(-1.0, true, false, false), 30),
-        (lanes(1.0, true, false, false), 50),
-        (lanes(-1.0, true, false, false), 20),
-        (lanes(-1.0, false, true, false), 15),
-        (lanes(1.0, false, true, false), 25),
-        (lanes(-1.0, false, true, false), 10),
-        (lanes(1.0, false, false, false), 40),
-        (Step::Idle, 60),
-        // Deep: out to the whole song, far in, across while far in, out.
-        (Step::Named("zoom out to the song", 1.0, true, false, false), 30),
-        (Step::Named("zoom in deep", -1.0, true, false, false), 60),
-        (Step::Named("scroll across deep", 1.0, false, false, true), 60),
-        (Step::Named("zoom out from deep", 1.0, true, false, false), 40),
-        (Step::Idle, 30),
-        // Panned left and right fast, held with the middle button: at a
-        // working zoom, then far in.
-        (Step::Named("zoom in to work", -1.0, true, false, false), 12),
-        (Step::Pan("pan fast", 300.0, 8), 240),
-        (Step::Named("zoom in further", -1.0, true, false, false), 16),
-        (Step::Pan("pan fast deep", 300.0, 8), 240),
-        (Step::Idle, 30),
+            (lanes(1.0, false, false, false), 60),
+            (lanes(-1.0, false, false, false), 60),
+            (lanes(1.0, false, false, true), 40),
+            (lanes(-1.0, true, false, false), 30),
+            (lanes(1.0, true, false, false), 50),
+            (lanes(-1.0, true, false, false), 20),
+            (lanes(-1.0, false, true, false), 15),
+            (lanes(1.0, false, true, false), 25),
+            (lanes(-1.0, false, true, false), 10),
+            (lanes(1.0, false, false, false), 40),
+            (Step::Idle, 60),
+            // Deep: out to the whole song, far in, across while far in, out.
+            (Step::Named("zoom out to the song", 1.0, true, false, false), 30),
+            (Step::Named("zoom in deep", -1.0, true, false, false), 60),
+            (Step::Named("scroll across deep", 1.0, false, false, true), 60),
+            (Step::Named("zoom out from deep", 1.0, true, false, false), 40),
+            (Step::Idle, 30),
+            // Panned left and right fast, held with the middle button: at a
+            // working zoom, then far in.
+            (Step::Named("zoom in to work", -1.0, true, false, false), 12),
+            (Step::Pan("pan fast", 300.0, 8), 240),
+            (Step::Named("zoom in further", -1.0, true, false, false), 16),
+            (Step::Pan("pan fast deep", 300.0, 8), 240),
+            (Step::Idle, 30),
         ]);
     }
     if mixer {
@@ -157,7 +164,12 @@ pub struct Frame {
 
 /// One frame drawn as the window draws it, on the GPU: what's due run, the
 /// page laid out, painted into vello (timed: `encode`) and rendered.
-fn gpu_frame(window: &mut Headless, renderer: &mut anyrender_vello::VelloImageRenderer, pixels: &mut Vec<u8>, now: f64) -> (f64, f64, f64, f64) {
+fn gpu_frame(
+    window: &mut Headless,
+    renderer: &mut anyrender_vello::VelloImageRenderer,
+    pixels: &mut Vec<u8>,
+    now: f64,
+) -> (f64, f64, f64, f64) {
     use anyrender::ImageRenderer as _;
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
     let (work, resolve) = {
@@ -210,7 +222,9 @@ pub fn stage(fixture: &Path, into: &Path) -> Result<std::path::PathBuf, String> 
         .map(|entry| entry.path())
         .find(|path| path.extension().is_some_and(|ext| ext == "session"))
         .ok_or_else(|| format!("{}: no .session file", fixture.display()))?;
-    let name = session.file_stem().map_or_else(|| "session".to_owned(), |stem| stem.to_string_lossy().into_owned());
+    let name = session
+        .file_stem()
+        .map_or_else(|| "session".to_owned(), |stem| stem.to_string_lossy().into_owned());
     let folder = into.join(&name);
     if folder.exists() {
         // Only ever the bench's own copy, under the target folder it was given.
@@ -250,19 +264,35 @@ fn open_as_a_setlist(engine: &studio_engine::Engine, hub: &mut Hub, folder: &Pat
         studio_config::ENV_SETLISTS => Some(songs.join("Setlists").display().to_string()),
         _ => None,
     };
-    let platform = studio_config::Platform { config_dir: None, data_dir: Some(songs.to_path_buf()), home_dir: None };
+    let platform = studio_config::Platform {
+        config_dir: None,
+        data_dir: Some(songs.to_path_buf()),
+        home_dir: None,
+    };
     let config = studio_config::load(&env, &platform, &|_| Ok(None)).map_err(|why| why.to_string())?;
     engine.open_library(&config);
     let store = engine.setlist_store().ok_or("no setlist store")?;
     let id = setlist::SetlistId("bench".into());
     if store.setlists().get(&id).is_some() {
-        store.execute(setlist::SetlistAction::DeleteSetlist { setlist: id.clone() }).map_err(|why| why.to_string())?;
+        store
+            .execute(setlist::SetlistAction::DeleteSetlist { setlist: id.clone() })
+            .map_err(|why| why.to_string())?;
     }
-    store.execute(setlist::SetlistAction::CreateSetlist { id: id.clone(), name: "Bench".into(), details: setlist::Details::default() }).map_err(|why| why.to_string())?;
+    store
+        .execute(setlist::SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Bench".into(),
+            details: setlist::Details::default(),
+        })
+        .map_err(|why| why.to_string())?;
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let song = song::SongId::from_title(&name).ok_or("a song's id")?;
     store
-        .execute(setlist::SetlistAction::AddEntry { setlist: id.clone(), piece: setlist::Piece::song(song, &name), at: None })
+        .execute(setlist::SetlistAction::AddEntry {
+            setlist: id.clone(),
+            piece: setlist::Piece::song(song, &name),
+            at: None,
+        })
         .map_err(|why| why.to_string())?;
     hub.perform(setlist::PerformAction::OpenSetlist { setlist: id, from: None }, now_ms())
 }
@@ -270,30 +300,58 @@ fn open_as_a_setlist(engine: &studio_engine::Engine, hub: &mut Hub, folder: &Pat
 pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
     NOW_MS.with(|now| now.set(0.0));
     let opening = Instant::now();
-    let engine = studio_engine::start(Config { output: Output::Offline, capacity: 8192, ..Config::default() }).map_err(|why| format!("the engine: {why}"))?;
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        capacity: 8192,
+        ..Config::default()
+    })
+    .map_err(|why| format!("the engine: {why}"))?;
+    engine
+        .transport
+        .execute(TransportAction::SetMetronome { on: false })
+        .map_err(|why| why.to_string())?;
     let network = studio_assembly::local_network()?;
     engine.set_session_network(network.network());
     engine.open(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     let engine = Arc::new(engine);
     let status = engine
-        .run(Request { by: Author::LOCAL, action: ConnectionAction::Share.into() })
+        .run(Request {
+            by: Author::LOCAL,
+            action: ConnectionAction::Share.into(),
+        })
         .map_err(|why| format!("the session: {why}"))?;
-    let invite = carrier::Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned());
+    let invite = carrier::Invite(
+        status
+            .as_ref()
+            .and_then(|status| status["invite"].as_str())
+            .ok_or("sharing gave no invite")?
+            .to_owned(),
+    );
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
     if options.setlist {
         open_as_a_setlist(&engine, &mut hub.borrow_mut(), folder)?;
     }
-    let author = Author { person: PersonId(1), device: DeviceId(101) };
+    let author = Author {
+        person: PersonId(1),
+        device: DeviceId(101),
+    };
     let copy = studio_assembly::copy(author.peer());
     let parts = Parts {
         project: copy.project,
         shared: copy.shared,
-        carrier: network.network().connect(&invite, carrier::PeerId(author.peer())).map_err(|why| format!("joining: {why}"))?,
+        carrier: network
+            .network()
+            .connect(&invite, carrier::PeerId(author.peer()))
+            .map_err(|why| format!("joining: {why}"))?,
         invite,
         transport: engine.transport.clone(),
     };
-    let who = Who { author, name: "You".into(), role: Role::Member, device: DeviceKind::Desktop };
+    let who = Who {
+        author,
+        name: "You".into(),
+        role: Role::Member,
+        device: DeviceKind::Desktop,
+    };
     let studio = Rc::new(RefCell::new(Studio::new(who, parts, 0.0)));
     let mut result = Run::default();
     let step_ms = 1000.0 / options.hz;
@@ -311,7 +369,9 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
             control: None,
         };
         let slot = platform.screen.clone();
-        let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(options.size.0, options.size.1));
+        let vdom = VirtualDom::new(App)
+            .with_root_context(platform)
+            .with_root_context(WindowSize(options.size.0, options.size.1));
         let mut window = Headless::new(vdom, options.size, now_ms());
         let handles = slot.borrow().clone().ok_or("the window didn't build its screen")?;
         // Until the session has arrived and the window has drawn it: the
@@ -403,7 +463,19 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
                     let gpu = (gpu - readback).max(0.0);
                     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
                     let total = ms(started.elapsed()) - readback;
-                    result.frames.push((screenset.clone(), step.name(), Frame { total, tick: ms(tick), input: ms(input), work, resolve, encode, gpu }));
+                    result.frames.push((
+                        screenset.clone(),
+                        step.name(),
+                        Frame {
+                            total,
+                            tick: ms(tick),
+                            input: ms(input),
+                            work,
+                            resolve,
+                            encode,
+                            gpu,
+                        },
+                    ));
                     let perf = window.in_runtime(|| handles.perf.peek().clone());
                     if perf.is_some() && perf != last_perf {
                         let report = perf.clone().unwrap_or_else(|| unreachable!());
@@ -421,14 +493,25 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
         }
         engine.transport.execute(TransportAction::Stop).map_err(|why| why.to_string())?;
     }
-    let _ = engine.run(Request { by: Author::LOCAL, action: ConnectionAction::Disconnect.into() });
+    let _ = engine.run(Request {
+        by: Author::LOCAL,
+        action: ConnectionAction::Disconnect.into(),
+    });
     Ok(result)
 }
 
 /// A razor drag over the lanes (Ctrl held, as a person makes one), a
 /// picture mid-drag and after it, and a solo pressed as the panel presses
 /// it, each step timed until its frame is drawn.
-fn probe(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen::Screen, studio: &Rc<RefCell<Studio>>, step_ms: f64, out: &Path, notes: &mut Vec<String>) -> Result<(), String> {
+fn probe(
+    hub: &Rc<RefCell<Hub>>,
+    window: &mut Headless,
+    handles: &crate::screen::Screen,
+    studio: &Rc<RefCell<Studio>>,
+    step_ms: f64,
+    out: &Path,
+    notes: &mut Vec<String>,
+) -> Result<(), String> {
     use blitz_traits::events::Modifiers;
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
     let (x, y) = window.middle("[data-lanes]").ok_or("no arrangement on screen")?;
@@ -436,7 +519,12 @@ fn probe(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen:
         let started = Instant::now();
         advance(hub, window, handles, step_ms);
         let cost = window.frame_cost(now_ms());
-        notes.push(format!("{what}: frame {:.1} ms (work {:.1}, scene {:.1})", ms(started.elapsed()), ms(cost.work), ms(cost.scene)));
+        notes.push(format!(
+            "{what}: frame {:.1} ms (work {:.1}, scene {:.1})",
+            ms(started.elapsed()),
+            ms(cost.work),
+            ms(cost.scene)
+        ));
     };
     std::fs::create_dir_all(out).map_err(|why| why.to_string())?;
     let write = |window: &mut Headless, name: &str| -> Result<(), String> {
@@ -474,11 +562,25 @@ fn probe(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen:
     for _ in 0..30 {
         frame(window, "  after", notes);
     }
-    notes.push(format!("pan: the view scrolled from {before:.2} s to {:.2} s", studio.borrow().timeline().view.scroll));
+    notes.push(format!(
+        "pan: the view scrolled from {before:.2} s to {:.2} s",
+        studio.borrow().timeline().view.scroll
+    ));
     // A solo, as the track panel's button sends it.
-    let track = studio.borrow().project().tracks.all().first().map(|track| track.id).ok_or("no tracks")?;
+    let track = studio
+        .borrow()
+        .project()
+        .tracks
+        .all()
+        .first()
+        .map(|track| track.id)
+        .ok_or("no tracks")?;
     let soloed = studio.borrow().project().mixer.strip(track).soloed;
-    let edit: timeline_view_model::Edit = mixer_view_model::Edit::from(mixer::MixerAction::SetSolo { id: track, soloed: !soloed }).into();
+    let edit: timeline_view_model::Edit = mixer_view_model::Edit::from(mixer::MixerAction::SetSolo {
+        id: track,
+        soloed: !soloed,
+    })
+    .into();
     let _ = handles.arrangement.report();
     let started = Instant::now();
     window.in_runtime(|| handles.run(edit));
@@ -487,7 +589,14 @@ fn probe(hub: &Rc<RefCell<Hub>>, window: &mut Headless, handles: &crate::screen:
         frame(window, &format!("  solo frame {n}"), notes);
     }
     let report = handles.arrangement.report();
-    notes.push(format!("soloed now: {}; the arrangement meanwhile: {} renders, longest {:.1} ms, lanes built {}, publish longest {:.1} ms", studio.borrow().project().mixer.strip(track).soloed, report.renders, report.render_max_ms, report.lanes_built, report.publish_max_ms));
+    notes.push(format!(
+        "soloed now: {}; the arrangement meanwhile: {} renders, longest {:.1} ms, lanes built {}, publish longest {:.1} ms",
+        studio.borrow().project().mixer.strip(track).soloed,
+        report.renders,
+        report.render_max_ms,
+        report.lanes_built,
+        report.publish_max_ms
+    ));
     Ok(())
 }
 
@@ -512,7 +621,11 @@ fn percentile(values: &mut [f64], p: f64) -> f64 {
 
 /// Mean, p99 and worst of `values`.
 fn spread(mut values: Vec<f64>) -> (f64, f64, f64) {
-    let mean = if values.is_empty() { 0.0 } else { values.iter().sum::<f64>() / values.len() as f64 };
+    let mean = if values.is_empty() {
+        0.0
+    } else {
+        values.iter().sum::<f64>() / values.len() as f64
+    };
     let p99 = percentile(&mut values, 0.99);
     (mean, p99, values.last().copied().unwrap_or(0.0))
 }
@@ -528,10 +641,21 @@ impl Run {
         for note in &self.notes {
             let _ = writeln!(out, "{note}");
         }
-        let _ = writeln!(out, "golden session: {} tracks, {} items, opened and first drawn in {:.0} ms", self.tracks, self.items, self.opened_ms);
-        let _ = writeln!(out, "frame budget at {hz:.0} Hz: {budget:.2} ms (a long frame is over it); the offscreen read back, {:.2} ms a frame, taken off", self.readback_ms);
+        let _ = writeln!(
+            out,
+            "golden session: {} tracks, {} items, opened and first drawn in {:.0} ms",
+            self.tracks, self.items, self.opened_ms
+        );
+        let _ = writeln!(
+            out,
+            "frame budget at {hz:.0} Hz: {budget:.2} ms (a long frame is over it); the offscreen read back, {:.2} ms a frame, taken off",
+            self.readback_ms
+        );
         let _ = writeln!(out);
-        let _ = writeln!(out, "| screenset | step | frames | mean ms | p99 ms | worst ms | long | tick | input | work | resolve | encode | encode p99 | gpu |");
+        let _ = writeln!(
+            out,
+            "| screenset | step | frames | mean ms | p99 ms | worst ms | long | tick | input | work | resolve | encode | encode p99 | gpu |"
+        );
         let _ = writeln!(out, "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
         let mut keys: Vec<(String, &'static str)> = Vec::new();
         for (set, step, _) in &self.frames {
@@ -557,14 +681,25 @@ impl Run {
             );
         };
         for (set, step) in &keys {
-            let frames: Vec<&Frame> = self.frames.iter().filter(|(s, n, _)| s == set && n == step).map(|(_, _, f)| f).collect();
+            let frames: Vec<&Frame> = self
+                .frames
+                .iter()
+                .filter(|(s, n, _)| s == set && n == step)
+                .map(|(_, _, f)| f)
+                .collect();
             row(&mut out, set, step, frames);
         }
         row(&mut out, "all", "all", self.frames.iter().map(|(_, _, f)| f).collect());
         let _ = writeln!(out);
-        let _ = writeln!(out, "What the arrangement drew in each phase (incomplete: frames that left items undrawn for a later frame):");
+        let _ = writeln!(
+            out,
+            "What the arrangement drew in each phase (incomplete: frames that left items undrawn for a later frame):"
+        );
         let _ = writeln!(out);
-        let _ = writeln!(out, "| screenset | step | lanes frames | incomplete | most undrawn | fitted | recorded | paint ms | paint worst ms | renders | render worst ms |");
+        let _ = writeln!(
+            out,
+            "| screenset | step | lanes frames | incomplete | most undrawn | fitted | recorded | paint ms | paint worst ms | renders | render worst ms |"
+        );
         let _ = writeln!(out, "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
         let mut seen: Vec<(String, &'static str)> = Vec::new();
         for (set, step, _) in &self.phases {
@@ -572,7 +707,12 @@ impl Run {
                 continue;
             }
             seen.push((set.clone(), step));
-            let all: Vec<_> = self.phases.iter().filter(|(s, n, _)| s == set && n == step).map(|(_, _, r)| r).collect();
+            let all: Vec<_> = self
+                .phases
+                .iter()
+                .filter(|(s, n, _)| s == set && n == step)
+                .map(|(_, _, r)| r)
+                .collect();
             let sum = |f: fn(&timeline_view::ArrangementReport) -> f64| all.iter().map(|r| f(r)).sum::<f64>();
             let max = |f: fn(&timeline_view::ArrangementReport) -> f64| all.iter().map(|r| f(r)).fold(0.0, f64::max);
             let _ = writeln!(
@@ -602,16 +742,52 @@ impl Run {
         let arr: Vec<_> = self.reports.iter().filter_map(|(_, p)| p.arrangement).collect();
         let mix: Vec<_> = self.reports.iter().filter_map(|(_, p)| p.mixer).collect();
         key(&mut out, "ui_arrangement_render_ms", arr.iter().map(|a| a.render_ms).collect());
-        key(&mut out, "ui_arrangement_render_max_ms", arr.iter().map(|a| a.render_max_ms).collect());
-        key(&mut out, "ui_arrangement_renders", arr.iter().map(|a| f64::from(a.renders)).collect());
-        key(&mut out, "ui_arrangement_publish_max_ms", arr.iter().map(|a| a.publish_max_ms).collect());
-        key(&mut out, "ui_arrangement_lanes_built", arr.iter().map(|a| f64::from(a.lanes_built)).collect());
+        key(
+            &mut out,
+            "ui_arrangement_render_max_ms",
+            arr.iter().map(|a| a.render_max_ms).collect(),
+        );
+        key(
+            &mut out,
+            "ui_arrangement_renders",
+            arr.iter().map(|a| f64::from(a.renders)).collect(),
+        );
+        key(
+            &mut out,
+            "ui_arrangement_publish_max_ms",
+            arr.iter().map(|a| a.publish_max_ms).collect(),
+        );
+        key(
+            &mut out,
+            "ui_arrangement_lanes_built",
+            arr.iter().map(|a| f64::from(a.lanes_built)).collect(),
+        );
         key(&mut out, "ui_arrangement_paint_ms", arr.iter().map(|a| a.canvas.paint_ms).collect());
-        key(&mut out, "ui_arrangement_paint_max_ms", arr.iter().map(|a| a.canvas.paint_max_ms).collect());
-        key(&mut out, "ui_arrangement_pages_recorded", arr.iter().map(|a| a.canvas.recorded as f64).collect());
-        key(&mut out, "ui_arrangement_pages_stretched", arr.iter().map(|a| a.canvas.pending as f64).collect());
-        key(&mut out, "ui_arrangement_placed_max", arr.iter().map(|a| a.canvas.placed_max as f64).collect());
-        key(&mut out, "ui_arrangement_wave_columns", arr.iter().map(|a| a.canvas.columns as f64).collect());
+        key(
+            &mut out,
+            "ui_arrangement_paint_max_ms",
+            arr.iter().map(|a| a.canvas.paint_max_ms).collect(),
+        );
+        key(
+            &mut out,
+            "ui_arrangement_pages_recorded",
+            arr.iter().map(|a| a.canvas.recorded as f64).collect(),
+        );
+        key(
+            &mut out,
+            "ui_arrangement_pages_stretched",
+            arr.iter().map(|a| a.canvas.pending as f64).collect(),
+        );
+        key(
+            &mut out,
+            "ui_arrangement_placed_max",
+            arr.iter().map(|a| a.canvas.placed_max as f64).collect(),
+        );
+        key(
+            &mut out,
+            "ui_arrangement_wave_columns",
+            arr.iter().map(|a| a.canvas.columns as f64).collect(),
+        );
         key(&mut out, "ui_mixer_paint_ms", mix.iter().map(|m| m.paint_ms).collect());
         key(&mut out, "ui_mixer_paint_max_ms", mix.iter().map(|m| m.paint_max_ms).collect());
         key(&mut out, "ui_mixer_reused", mix.iter().map(|m| f64::from(m.reused)).collect());

@@ -24,7 +24,10 @@ impl FakeCatalogue {
     /// `holder` has `parameters` from now on, in this order (a processor
     /// loaded into a slot, a lighting show's controls).
     pub fn hold(&self, holder: Holder, parameters: Vec<Parameter>) {
-        self.held.lock().expect("no test panics holding the catalogue").insert(holder, parameters);
+        self.held
+            .lock()
+            .expect("no test panics holding the catalogue")
+            .insert(holder, parameters);
     }
 
     /// `holder` has nothing from now on (its processor taken away).
@@ -39,7 +42,12 @@ impl Catalogue for FakeCatalogue {
         if !listed.is_empty() {
             return listed;
         }
-        self.held.lock().expect("no test panics holding the catalogue").get(&holder).cloned().unwrap_or_default()
+        self.held
+            .lock()
+            .expect("no test panics holding the catalogue")
+            .get(&holder)
+            .cloned()
+            .unwrap_or_default()
     }
 
     fn describe(&self, address: Address) -> Result<Parameter, Unresolved> {
@@ -51,7 +59,11 @@ impl Catalogue for FakeCatalogue {
         }
         let held = self.held.lock().expect("no test panics holding the catalogue");
         let parameters = held.get(&address.holder).ok_or(Unresolved::NoHolder)?;
-        parameters.iter().find(|parameter| parameter.id == address.parameter).cloned().ok_or(Unresolved::NoParameter)
+        parameters
+            .iter()
+            .find(|parameter| parameter.id == address.parameter)
+            .cloned()
+            .ok_or(Unresolved::NoParameter)
     }
 }
 

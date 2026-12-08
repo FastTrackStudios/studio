@@ -65,7 +65,9 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> Heard {
     let mut block = Block::new(0, FRAMES, RATE);
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a trigger parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a trigger parameter");
         }
         rig.clear_inputs(FRAMES);
         let sound = rig.input::<Audio>(0).expect("a sound in");
@@ -75,7 +77,9 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> Heard {
             }
         }
         rig.run(&mut trigger, &block);
-        heard.sound.extend_from_slice(rig.output::<Audio>(0).expect("a sound out").channel(0));
+        heard
+            .sound
+            .extend_from_slice(rig.output::<Audio>(0).expect("a sound out").channel(0));
         let start = n * FRAMES as usize;
         for event in rig.output::<Midi>(1).expect("a midi out").iter() {
             match event.bytes {
@@ -156,18 +160,32 @@ fn it_finds_what_the_dsp_finds_called_directly_and_its_sound_passes_through_late
     let engine = through_the_engine(600, &changes);
     let (direct, late) = by_hand(600, &changes);
     assert!(direct.len() > 20, "it found hits: {}", direct.len());
-    assert!(direct.iter().any(|on| on.1 == 38) && direct.iter().any(|on| on.1 == 36), "on both notes");
+    assert!(
+        direct.iter().any(|on| on.1 == 38) && direct.iter().any(|on| on.1 == 36),
+        "on both notes"
+    );
     assert_eq!(engine.ons, direct);
-    assert!(late.iter().any(|l| *l > late[0]), "the latency moved with Sensitivity and the algorithm: {late:?}");
+    assert!(
+        late.iter().any(|l| *l > late[0]),
+        "the latency moved with Sensitivity and the algorithm: {late:?}"
+    );
     let sound: Vec<f32> = (0..600 * FRAMES as usize)
         .map(|n| {
             let late = late[n / FRAMES as usize] as usize;
             if n >= late { input(n - late, 0) } else { 0.0 }
         })
         .collect();
-    assert!(engine.sound.iter().zip(&sound).all(|(a, b)| a.to_bits() == b.to_bits()), "the sound passes through, late by the latency");
+    assert!(
+        engine.sound.iter().zip(&sound).all(|(a, b)| a.to_bits() == b.to_bits()),
+        "the sound passes through, late by the latency"
+    );
     // Each note ends 4 ms (192 frames) after it starts, across blocks too.
-    let ends: Vec<(usize, u8)> = engine.ons.iter().map(|(at, note, _)| (at + 192, *note)).filter(|(at, _)| *at < 600 * FRAMES as usize).collect();
+    let ends: Vec<(usize, u8)> = engine
+        .ons
+        .iter()
+        .map(|(at, note, _)| (at + 192, *note))
+        .filter(|(at, _)| *at < 600 * FRAMES as usize)
+        .collect();
     assert_eq!(engine.offs, ends);
 }
 
@@ -199,25 +217,53 @@ fn listen_mutes_the_sound_for_a_click_at_each_hit() {
     assert!(heard.ons.len() > 3);
     // Each click is 2 ms (96 frames) from the frame its hit was found.
     let clicking = heard.sound.iter().filter(|s| **s != 0.0).count();
-    assert!(clicking > 0 && clicking <= heard.ons.len() * 96, "{clicking} frames for {} hits", heard.ons.len());
-    assert!(heard.sound[..heard.ons[0].0].iter().all(|s| *s == 0.0), "silent before the first hit");
+    assert!(
+        clicking > 0 && clicking <= heard.ons.len() * 96,
+        "{clicking} frames for {} hits",
+        heard.ons.len()
+    );
+    assert!(
+        heard.sound[..heard.ons[0].0].iter().all(|s| *s == 0.0),
+        "silent before the first hit"
+    );
 }
 
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Trigger::new(RATE, FRAMES);
-    assert!(matches!(controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)), Err(TriggerError::NoSuchParameter { .. })));
-    assert!(controller.set_index(drum_trigger::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
-    controller.set_index(drum_trigger::position(id::THRESHOLD).unwrap() as u32, Normalized::new(0.5)).unwrap();
+    assert!(matches!(
+        controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)),
+        Err(TriggerError::NoSuchParameter { .. })
+    ));
+    assert!(
+        controller
+            .set_index(drum_trigger::PARAMETER_COUNT as u32, Normalized::new(0.5))
+            .is_err()
+    );
+    controller
+        .set_index(drum_trigger::position(id::THRESHOLD).unwrap() as u32, Normalized::new(0.5))
+        .unwrap();
     assert_eq!(controller.values().get(id::THRESHOLD), -30.0);
 }
 
 #[test]
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = Trigger::new(RATE, FRAMES);
-    let (note, threshold) = (drum_trigger::position(id::NOTE).unwrap() as u32, drum_trigger::position(id::THRESHOLD).unwrap() as u32);
-    controller.set_all([(note, Normalized::new(1.0)), (threshold, Normalized::new(1.0)), (9_999, Normalized::new(0.1))]).unwrap();
-    assert_eq!((controller.values().get(id::NOTE), controller.values().get(id::THRESHOLD)), (127.0, 0.0));
+    let (note, threshold) = (
+        drum_trigger::position(id::NOTE).unwrap() as u32,
+        drum_trigger::position(id::THRESHOLD).unwrap() as u32,
+    );
+    controller
+        .set_all([
+            (note, Normalized::new(1.0)),
+            (threshold, Normalized::new(1.0)),
+            (9_999, Normalized::new(0.1)),
+        ])
+        .unwrap();
+    assert_eq!(
+        (controller.values().get(id::NOTE), controller.values().get(id::THRESHOLD)),
+        (127.0, 0.0)
+    );
     controller.set_all([(threshold, Normalized::new(1.0))]).unwrap();
     assert_eq!(controller.values().get(id::NOTE), 36.0, "the contract's default note");
 }
@@ -253,7 +299,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
                 }
             }
             rig.run(&mut trigger, &block);
-            notes += rig.output::<Midi>(1).map_or(0, |events| events.iter().filter(|e| e.started_note().is_some()).count());
+            notes += rig
+                .output::<Midi>(1)
+                .map_or(0, |events| events.iter().filter(|e| e.started_note().is_some()).count());
             block = block.next();
         }
         notes
@@ -295,11 +343,14 @@ fn no_parameter_of_any_algorithm_allocates_on_the_audio_thread() {
                     }
                 });
                 if calls > 0 {
-                    allocated.push(format!("{:?} {:?} = {value}: {calls}", drum_trigger::DetectAlgorithm::ALL[algorithm], drum_trigger::parameters()[index as usize].id));
+                    allocated.push(format!(
+                        "{:?} {:?} = {value}: {calls}",
+                        drum_trigger::DetectAlgorithm::ALL[algorithm],
+                        drum_trigger::parameters()[index as usize].id
+                    ));
                 }
             }
         }
     }
     assert!(allocated.is_empty(), "{}", allocated.join("\n"));
 }
-

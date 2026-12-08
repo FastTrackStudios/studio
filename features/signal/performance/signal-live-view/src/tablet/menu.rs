@@ -105,26 +105,13 @@ pub struct Picked {
 }
 
 /// Open `items` with the menu's top-left at client `(x, y)`.
-pub fn open_menu(
-    host: Option<PopupHost>,
-    x: f64,
-    y: f64,
-    items: Vec<Item>,
-    on_pick: EventHandler<Picked>,
-) {
+pub fn open_menu(host: Option<PopupHost>, x: f64, y: f64, items: Vec<Item>, on_pick: EventHandler<Picked>) {
     open_at(host, x, y, None, items, None, on_pick, || {});
 }
 
 /// Open `items` under an opener whose top is at `above`: below it when the
 /// menu fits there, else above it — never over it.
-pub fn open_menu_by(
-    host: Option<PopupHost>,
-    x: f64,
-    y: f64,
-    above: f64,
-    items: Vec<Item>,
-    on_pick: EventHandler<Picked>,
-) {
+pub fn open_menu_by(host: Option<PopupHost>, x: f64, y: f64, above: f64, items: Vec<Item>, on_pick: EventHandler<Picked>) {
     open_at(host, x, y, Some(above), items, None, on_pick, || {});
 }
 
@@ -143,24 +130,13 @@ pub fn open_menu_closing(
 
 /// Open straight into naming: a "+ Add…" button's field, its name filled
 /// in, without the one-item menu in front of it.
-pub fn open_naming(
-    host: Option<PopupHost>,
-    x: f64,
-    y: f64,
-    item: Item,
-    on_pick: EventHandler<Picked>,
-) {
+pub fn open_naming(host: Option<PopupHost>, x: f64, y: f64, item: Item, on_pick: EventHandler<Picked>) {
     open_at(host, x, y, None, vec![item], Some(0), on_pick, || {});
 }
 
 /// Open straight into naming, anchored under `el` as a ⋯ menu is: its
 /// right edge at the element's, 4pt below it — a "+ Add…" row's field.
-pub fn open_naming_under(
-    host: Option<PopupHost>,
-    el: Option<std::rc::Rc<MountedData>>,
-    item: Item,
-    on_pick: EventHandler<Picked>,
-) {
+pub fn open_naming_under(host: Option<PopupHost>, el: Option<std::rc::Rc<MountedData>>, item: Item, on_pick: EventHandler<Picked>) {
     let Some(el) = el else { return };
     spawn(async move {
         if let Ok(r) = el.get_client_rect().await {
@@ -198,11 +174,7 @@ fn open_at(
     // And above the point when it would run off the bottom (a menu opened
     // from the foot bar): its height estimated from its rows — above its
     // opener when there is one, so the menu never covers what opened it.
-    let tall = items
-        .iter()
-        .map(|i| if matches!(i, Item::Sep) { 9.0 } else { 50.0 })
-        .sum::<f64>()
-        + 10.0;
+    let tall = items.iter().map(|i| if matches!(i, Item::Sep) { 9.0 } else { 50.0 }).sum::<f64>() + 10.0;
     let y = if h > 0.0 && y + tall > h - 8.0 {
         match above {
             Some(top) => (top - 6.0 - tall).max(8.0),
@@ -259,12 +231,7 @@ pub fn MoreButton(label: String, items: Vec<Item>, on_pick: EventHandler<Picked>
 /// The menu's contents: its items, or — once a naming item is chosen — the
 /// name field in their place.
 #[component]
-fn MenuPanel(
-    items: Vec<Item>,
-    start: Option<usize>,
-    on_pick: EventHandler<Picked>,
-    on_close: EventHandler<()>,
-) -> Element {
+fn MenuPanel(items: Vec<Item>, start: Option<usize>, on_pick: EventHandler<Picked>, on_close: EventHandler<()>) -> Element {
     let initial = start.and_then(|i| match items.get(i) {
         Some(Item::Name { initial, .. }) => Some(initial.clone()),
         _ => None,
@@ -316,9 +283,7 @@ fn MenuPanel(
         }) = items.get(i).cloned()
     {
         let typed = text();
-        let clash = taken
-            .iter()
-            .any(|t| t.eq_ignore_ascii_case(typed.trim()) && *t != initial);
+        let clash = taken.iter().any(|t| t.eq_ignore_ascii_case(typed.trim()) && *t != initial);
         let ok = !typed.trim().is_empty() && !clash;
         let title = label.trim_end_matches('…').to_string();
         let commit = {
@@ -328,10 +293,7 @@ fn MenuPanel(
                 if t.is_empty() {
                     return;
                 }
-                on_pick.call(Picked {
-                    id: id.clone(),
-                    text: t,
-                });
+                on_pick.call(Picked { id: id.clone(), text: t });
                 on_close.call(());
             }
         };
@@ -462,13 +424,7 @@ fn row(armed: bool) -> String {
 /// exactly a hold, and a scroll must never open a menu (`signal_widgets::
 /// touch`). `off`: no right-click either (a list being reordered).
 #[component]
-pub fn RowMenu(
-    items: Vec<Item>,
-    on_pick: EventHandler<Picked>,
-    style: String,
-    #[props(default)] off: bool,
-    children: Element,
-) -> Element {
+pub fn RowMenu(items: Vec<Item>, on_pick: EventHandler<Picked>, style: String, #[props(default)] off: bool, children: Element) -> Element {
     let host = PopupHost::try_use();
     rsx! {
         div {

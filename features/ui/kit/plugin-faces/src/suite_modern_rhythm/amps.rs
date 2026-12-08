@@ -103,14 +103,7 @@ fn circle_d(x: f64, y: f64, r: f64, ccw: bool) -> String {
 }
 
 /// Leather grain on a covering: fine light and dark flecks.
-fn grain(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    density: f64,
-    (light, dark): (f64, f64),
-    seed: u64,
-) {
+fn grain(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), density: f64, (light, dark): (f64, f64), seed: u64) {
     let mut r = Rng(seed | 1);
     for (c, a) in [("#ffffff", light), ("#000000", dark)] {
         let mut d = String::new();
@@ -146,10 +139,7 @@ fn feet(b: &mut Builder<'_>, root: NodeId, (x0, x1): (f64, f64), y: f64) {
             ),
             6.0,
         );
-        b.add(
-            root,
-            draw::with_effects(foot, vec![draw::drop_shadow("#00000099", 0.0, 3.0, 6.0)]),
-        );
+        b.add(root, draw::with_effects(foot, vec![draw::drop_shadow("#00000099", 0.0, 3.0, 6.0)]));
     }
 }
 
@@ -187,10 +177,7 @@ fn strap_handle(b: &mut Builder<'_>, root: NodeId, (cx, top, w): (f64, f64, f64)
         ),
         8.0,
     );
-    b.add(
-        root,
-        draw::with_effects(strap, vec![draw::drop_shadow("#000000a0", 0.0, 3.0, 5.0)]),
-    );
+    b.add(root, draw::with_effects(strap, vec![draw::drop_shadow("#000000a0", 0.0, 3.0, 5.0)]));
 }
 
 /// Black metal corner protectors at the cabinet's four corners.
@@ -213,10 +200,7 @@ fn corners(b: &mut Builder<'_>, root: NodeId, (x, y, w, h): (f64, f64, f64, f64)
                 y0,
                 s,
                 s,
-                draw::linear(
-                    160.0,
-                    &[(0.0, "#4a4c50"), (0.45, "#1c1d20"), (1.0, "#08080a")],
-                ),
+                draw::linear(160.0, &[(0.0, "#4a4c50"), (0.45, "#1c1d20"), (1.0, "#08080a")]),
             ),
             9.0,
         );
@@ -246,17 +230,8 @@ fn corners(b: &mut Builder<'_>, root: NodeId, (x, y, w, h): (f64, f64, f64, f64)
 /// The cabinet box covered in `m` (tolex, croc, powder…) from the kit's
 /// materials, lit from the upper left, its edge rolled, standing on the
 /// shelf with a cast shadow.
-fn covered(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    m: &Material,
-    radius: f64,
-) {
-    let under = draw::rounded(
-        draw::rect("cabinet", x, y, w, h, draw::solid("#101012")),
-        radius,
-    );
+fn covered(b: &mut Builder<'_>, root: NodeId, (x, y, w, h): (f64, f64, f64, f64), m: &Material, radius: f64) {
+    let under = draw::rounded(draw::rect("cabinet", x, y, w, h, draw::solid("#101012")), radius);
     b.add(root, draw::with_effects(under, light::stand(12.0, 1.0)));
     materials::fill(b, root, (x, y, w, h), radius, m);
     for n in light::edge("cabinet edge", (x, y, w, h), radius, 6.0, 1.0, true) {
@@ -265,10 +240,7 @@ fn covered(
     b.add(
         root,
         draw::stroked(
-            draw::rounded(
-                draw::rect("cabinet outline", x, y, w, h, draw::solid("#00000000")),
-                radius,
-            ),
+            draw::rounded(draw::rect("cabinet outline", x, y, w, h, draw::solid("#00000000")), radius),
             "#000000",
             1.5,
         ),
@@ -280,13 +252,7 @@ fn covered(
 /// a jittered lattice of rounded polygons, each inset from its neighbours
 /// by a pale seam, lit on its upper-left edge and shaded on its lower
 /// right, the scales running in taller rows as the hide's do.
-fn croc_scales(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    (px, py): (f64, f64),
-    seed: u64,
-) {
+fn croc_scales(b: &mut Builder<'_>, root: NodeId, (x, y, w, h): (f64, f64, f64, f64), (px, py): (f64, f64), seed: u64) {
     let mut r = Rng(seed | 1);
     let cols = (w / px).ceil() as usize + 2;
     let rows = (h / py).ceil() as usize + 2;
@@ -304,10 +270,7 @@ fn croc_scales(
     for j in 0..rows {
         for i in 0..cols {
             let q = [pts[j][i], pts[j][i + 1], pts[j + 1][i + 1], pts[j + 1][i]];
-            let (cx, cy) = (
-                q.iter().map(|p| p.0).sum::<f64>() / 4.0,
-                q.iter().map(|p| p.1).sum::<f64>() / 4.0,
-            );
+            let (cx, cy) = (q.iter().map(|p| p.0).sum::<f64>() / 4.0, q.iter().map(|p| p.1).sum::<f64>() / 4.0);
             let inset = |k: f64, dx: f64, dy: f64| -> String {
                 let v: Vec<(f64, f64)> = q
                     .iter()
@@ -319,10 +282,7 @@ fn croc_scales(
                 let mut d = format!("M {:.1} {:.1} ", m0.0, m0.1);
                 for k in 0..4 {
                     let m = mid(v[k], v[(k + 1) % 4]);
-                    d.push_str(&format!(
-                        "Q {:.1} {:.1} {:.1} {:.1} ",
-                        v[k].0, v[k].1, m.0, m.1
-                    ));
+                    d.push_str(&format!("Q {:.1} {:.1} {:.1} {:.1} ", v[k].0, v[k].1, m.0, m.1));
                 }
                 d.push_str("Z ");
                 d
@@ -336,28 +296,14 @@ fn croc_scales(
     f.clips_content = true;
     let f = b.add(root, f);
     let at = |d: &str| {
-        let mut n = draw::path(
-            "scales",
-            -x,
-            -y,
-            x + w,
-            y + h,
-            d.to_string(),
-            draw::solid("#000000"),
-        );
+        let mut n = draw::path("scales", -x, -y, x + w, y + h, d.to_string(), draw::solid("#000000"));
         n.fills = Vec::new();
         n
     };
-    b.add(
-        f,
-        draw::rect("seams", 0.0, 0.0, w, h, draw::solid("#6d6962")),
-    );
+    b.add(f, draw::rect("seams", 0.0, 0.0, w, h, draw::solid("#6d6962")));
     let mut n = at(&body);
     n.name = "scales".into();
-    n.fills = vec![draw::linear(
-        165.0,
-        &[(0.0, "#58544d"), (0.5, "#403d38"), (1.0, "#2b2926")],
-    )];
+    n.fills = vec![draw::linear(165.0, &[(0.0, "#58544d"), (0.5, "#403d38"), (1.0, "#2b2926")])];
     b.add(f, n);
     let mut n = at(&shade);
     n.name = "scale shade".into();
@@ -367,10 +313,7 @@ fn croc_scales(
     n.name = "scale light".into();
     n.fills = vec![draw::solid("#ffffff12")];
     b.add(f, n);
-    b.add(
-        f,
-        draw::rect("room light", 0.0, 0.0, w, h, light::sheen(0.12, 0.3)),
-    );
+    b.add(f, draw::rect("room light", 0.0, 0.0, w, h, light::sheen(0.12, 0.3)));
 }
 
 // ── valves ───────────────────────────────────────────────────────────────
@@ -438,10 +381,7 @@ fn valve(b: &mut Builder<'_>, parent: NodeId, (cx, top, w, h): (f64, f64, f64, f
             top + h * 0.26,
             pw,
             h * 0.5,
-            draw::linear(
-                90.0,
-                &[(0.0, "#141210"), (0.5, "#3a342e"), (1.0, "#141210")],
-            ),
+            draw::linear(90.0, &[(0.0, "#141210"), (0.5, "#3a342e"), (1.0, "#141210")]),
         ),
     );
     for i in 0..3 {
@@ -452,15 +392,9 @@ fn valve(b: &mut Builder<'_>, parent: NodeId, (cx, top, w, h): (f64, f64, f64, f
             top + h * 0.3,
             3.0,
             h * 0.42,
-            draw::linear(
-                180.0,
-                &[(0.0, "#ffb86a"), (0.5, "#ff7a1a"), (1.0, "#ffb86a")],
-            ),
+            draw::linear(180.0, &[(0.0, "#ffb86a"), (0.5, "#ff7a1a"), (1.0, "#ffb86a")]),
         );
-        let id = b.add(
-            parent,
-            draw::emissive(g, draw::hex("#ff7a1a"), 0.9 * glow, 14.0),
-        );
+        let id = b.add(parent, draw::emissive(g, draw::hex("#ff7a1a"), 0.9 * glow, 14.0));
         motion::add(b, id, motion::flicker(0.08));
     }
     let halo = draw::circle(
@@ -484,31 +418,18 @@ fn valve_row(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, 
             y,
             w,
             h,
-            draw::linear(
-                180.0,
-                &[(0.0, "#0a0908"), (0.7, "#171411"), (1.0, "#0c0a09")],
-            ),
+            draw::linear(180.0, &[(0.0, "#0a0908"), (0.7, "#171411"), (1.0, "#0c0a09")]),
         ),
     );
     let cx = x + w / 2.0;
     let pitch = w * 0.12;
     for i in 0..4 {
         let vx = cx + (f64::from(i) - 1.5) * pitch;
-        valve(
-            b,
-            parent,
-            (vx - pitch * 0.45, y + h * 0.44, pitch * 0.34, h * 0.52),
-            glow * 0.7,
-        );
+        valve(b, parent, (vx - pitch * 0.45, y + h * 0.44, pitch * 0.34, h * 0.52), glow * 0.7);
     }
     for i in 0..4 {
         let vx = cx + (f64::from(i) - 1.5) * pitch;
-        valve(
-            b,
-            parent,
-            (vx + pitch * 0.05, y + h * 0.1, pitch * 0.5, h * 0.86),
-            glow,
-        );
+        valve(b, parent, (vx + pitch * 0.05, y + h * 0.1, pitch * 0.5, h * 0.86), glow);
     }
 }
 
@@ -517,14 +438,7 @@ fn valve_row(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, 
 /// A lattice of interlocking hexagons: each cell a hexagon with a smaller
 /// one inside, joined by three spokes — cut from steel, the gaps showing
 /// what is behind.
-fn hex_lattice(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    r: f64,
-    color: &str,
-    weight: f64,
-) {
+fn hex_lattice(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), r: f64, color: &str, weight: f64) {
     let mut lines: Vec<Vec<(f64, f64)>> = Vec::new();
     let dx = r * 3f64.sqrt();
     let dy = r * 1.5;
@@ -534,46 +448,27 @@ fn hex_lattice(
         for i in -1..=cols {
             let cx = x + f64::from(i) * dx + if j % 2 == 1 { dx / 2.0 } else { 0.0 };
             let cy = y + f64::from(j) * dy;
-            let hexp = |rr: f64, rot: f64| -> Vec<(f64, f64)> {
-                (0..=6)
-                    .map(|k| draw::polar(cx, cy, rr, rot + 60.0 * f64::from(k)))
-                    .collect()
-            };
+            let hexp =
+                |rr: f64, rot: f64| -> Vec<(f64, f64)> { (0..=6).map(|k| draw::polar(cx, cy, rr, rot + 60.0 * f64::from(k))).collect() };
             lines.push(hexp(r, 0.0));
             lines.push(hexp(r * 0.48, 30.0));
             for k in 0..3 {
                 let a = 60.0 + 120.0 * f64::from(k);
-                lines.push(vec![
-                    draw::polar(cx, cy, r * 0.48 * 0.866, a),
-                    draw::polar(cx, cy, r, a - 30.0),
-                ]);
+                lines.push(vec![draw::polar(cx, cy, r * 0.48 * 0.866, a), draw::polar(cx, cy, r, a - 30.0)]);
             }
         }
     }
     let mut frame = draw::frame("lattice", x, y, w, h);
     frame.clips_content = true;
     let f = b.add(parent, frame);
-    let shifted: Vec<Vec<(f64, f64)>> = lines
-        .iter()
-        .map(|l| l.iter().map(|(px, py)| (px - x, py - y)).collect())
-        .collect();
+    let shifted: Vec<Vec<(f64, f64)>> = lines.iter().map(|l| l.iter().map(|(px, py)| (px - x, py - y)).collect()).collect();
     let n = parts::stroke_path("lattice", (0.0, 0.0, w, h), &shifted, weight, color, false);
-    b.add(
-        f,
-        draw::with_effects(n, vec![draw::drop_shadow("#000000c0", 0.0, 2.0, 3.0)]),
-    );
+    b.add(f, draw::with_effects(n, vec![draw::drop_shadow("#000000c0", 0.0, 2.0, 3.0)]));
 }
 
 /// A lattice of tumbling cubes (isometric): hexagon outlines with three
 /// edges in from alternate corners.
-fn cube_lattice(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    r: f64,
-    color: &str,
-    weight: f64,
-) {
+fn cube_lattice(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), r: f64, color: &str, weight: f64) {
     let mut lines: Vec<Vec<(f64, f64)>> = Vec::new();
     let dx = r * 3f64.sqrt();
     let dy = r * 1.5;
@@ -583,11 +478,7 @@ fn cube_lattice(
         for i in -1..=cols {
             let cx = x + f64::from(i) * dx + if j % 2 == 1 { dx / 2.0 } else { 0.0 };
             let cy = y + f64::from(j) * dy;
-            lines.push(
-                (0..=6)
-                    .map(|k| draw::polar(cx, cy, r, 60.0 * f64::from(k)))
-                    .collect(),
-            );
+            lines.push((0..=6).map(|k| draw::polar(cx, cy, r, 60.0 * f64::from(k))).collect());
             for k in 0..3 {
                 let a = 120.0 * f64::from(k) + if (i + j) % 2 == 0 { 0.0 } else { 60.0 };
                 lines.push(vec![(cx, cy), draw::polar(cx, cy, r, a)]);
@@ -602,26 +493,14 @@ fn cube_lattice(
     let mut frame = draw::frame("lattice", x, y, w, h);
     frame.clips_content = true;
     let f = b.add(parent, frame);
-    let shifted: Vec<Vec<(f64, f64)>> = lines
-        .iter()
-        .map(|l| l.iter().map(|(px, py)| (px - x, py - y)).collect())
-        .collect();
+    let shifted: Vec<Vec<(f64, f64)>> = lines.iter().map(|l| l.iter().map(|(px, py)| (px - x, py - y)).collect()).collect();
     let n = parts::stroke_path("lattice", (0.0, 0.0, w, h), &shifted, weight, color, false);
-    b.add(
-        f,
-        draw::with_effects(n, vec![draw::drop_shadow("#00000099", 0.0, 1.5, 2.0)]),
-    );
+    b.add(f, draw::with_effects(n, vec![draw::drop_shadow("#00000099", 0.0, 1.5, 2.0)]));
 }
 
 /// A perforated steel sheet: a staggered grid of round holes (cut out, so
 /// what is behind shows), with the sheet's own sheen.
-fn perforated(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    pitch: f64,
-    hole: f64,
-) {
+fn perforated(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), pitch: f64, hole: f64) {
     let mut d = format!(
         "M {x:.2} {y:.2} L {:.2} {y:.2} L {:.2} {:.2} L {x:.2} {:.2} Z ",
         x + w,
@@ -633,8 +512,7 @@ fn perforated(
     let cols = (w / pitch) as i32;
     for j in 0..rows {
         for i in 0..cols {
-            let cx =
-                x + pitch * 0.6 + f64::from(i) * pitch + if j % 2 == 1 { pitch / 2.0 } else { 0.0 };
+            let cx = x + pitch * 0.6 + f64::from(i) * pitch + if j % 2 == 1 { pitch / 2.0 } else { 0.0 };
             let cy = y + pitch * 0.55 + f64::from(j) * pitch * 0.866;
             if cx + hole > x + w - 2.0 {
                 continue;
@@ -649,36 +527,16 @@ fn perforated(
         W,
         H,
         d,
-        draw::linear(
-            170.0,
-            &[(0.0, "#3a3b3e"), (0.5, "#222326"), (1.0, "#141517")],
-        ),
+        draw::linear(170.0, &[(0.0, "#3a3b3e"), (0.5, "#222326"), (1.0, "#141517")]),
     );
-    b.add(
-        parent,
-        draw::with_effects(n, vec![draw::drop_shadow("#000000a0", 0.0, 2.0, 4.0)]),
-    );
+    b.add(parent, draw::with_effects(n, vec![draw::drop_shadow("#000000a0", 0.0, 2.0, 4.0)]));
 }
 
 // ── the strip ────────────────────────────────────────────────────────────
 
 /// The control strip plate at `(x, y, w, h)` in `paint`, a bevelled edge.
-fn strip(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    paint: (&str, &str),
-    scratches: bool,
-    seed: u64,
-) {
-    let n = draw::rect(
-        "strip",
-        x,
-        y,
-        w,
-        h,
-        draw::linear(180.0, &[(0.0, paint.0), (1.0, paint.1)]),
-    );
+fn strip(b: &mut Builder<'_>, root: NodeId, (x, y, w, h): (f64, f64, f64, f64), paint: (&str, &str), scratches: bool, seed: u64) {
+    let n = draw::rect("strip", x, y, w, h, draw::linear(180.0, &[(0.0, paint.0), (1.0, paint.1)]));
     b.add(
         root,
         draw::with_effects(
@@ -696,17 +554,11 @@ fn strip(
         for _ in 0..90 {
             let (px, py) = (x + r.f() * w, y + 4.0 + r.f() * (h - 8.0));
             let (lx, ly) = (6.0 + r.f() * 28.0, (r.f() - 0.5) * 10.0);
-            d.push_str(&format!(
-                "M {px:.1} {py:.1} l {lx:.1} {ly:.1} l 0.5 0.4 l {:.1} {:.1} Z ",
-                -lx, -ly
-            ));
+            d.push_str(&format!("M {px:.1} {py:.1} l {lx:.1} {ly:.1} l 0.5 0.4 l {:.1} {:.1} Z ", -lx, -ly));
         }
         b.add(
             root,
-            draw::with_opacity(
-                draw::path("scratches", 0.0, 0.0, W, H, d, draw::solid("#ffffff")),
-                0.07,
-            ),
+            draw::with_opacity(draw::path("scratches", 0.0, 0.0, W, H, d, draw::solid("#ffffff")), 0.07),
         );
         grain(b, root, (x, y, w, h), 0.02, (0.05, 0.08), seed ^ 0x55);
     }
@@ -723,14 +575,7 @@ enum Scale {
 
 /// The scale printed on the strip round a knob of boss diameter `d` at
 /// (`cx`, `cy`) — fixed, in the strip's ink, outside the turning knob.
-fn print_scale(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    scale: Scale,
-    (cx, cy): (f64, f64),
-    d: f64,
-    ink: &str,
-) {
+fn print_scale(b: &mut Builder<'_>, p: NodeId, scale: Scale, (cx, cy): (f64, f64), d: f64, ink: &str) {
     let k = d / 40.0;
     let r_print = d / 2.0 * 1.12 + 4.0 * k;
     let sweep = 300.0;
@@ -741,15 +586,7 @@ fn print_scale(
                 let a = (f64::from(i) / 10.0 - 0.5) * sweep;
                 b.add(
                     p,
-                    draw::radial_label(
-                        "numeral",
-                        &i.to_string(),
-                        (cx, cy),
-                        r_print + size * 0.55,
-                        a,
-                        size,
-                        ink,
-                    ),
+                    draw::radial_label("numeral", &i.to_string(), (cx, cy), r_print + size * 0.55, a, size, ink),
                 );
             }
         }
@@ -758,16 +595,10 @@ fn print_scale(
                 .map(|i| {
                     let a = (i as f64 / (n - 1) as f64 - 0.5) * sweep;
                     let len = if i % 5 == 0 { 5.5 * k } else { 3.2 * k };
-                    vec![
-                        draw::polar(cx, cy, r_print, a),
-                        draw::polar(cx, cy, r_print + len, a),
-                    ]
+                    vec![draw::polar(cx, cy, r_print, a), draw::polar(cx, cy, r_print + len, a)]
                 })
                 .collect();
-            b.add(
-                p,
-                parts::stroke_path("scale ticks", (0.0, 0.0, W, H), &lines, 0.8 * k, ink, false),
-            );
+            b.add(p, parts::stroke_path("scale ticks", (0.0, 0.0, W, H), &lines, 0.8 * k, ink, false));
         }
     }
 }
@@ -792,19 +623,12 @@ fn knob(
     let mut o: Vec<String> = vec!["ticks=none".into()];
     o.extend(opts.iter().map(ToString::to_string));
     let place = Place::new(name)
-        .size(if preset == "amp_pointer" {
-            d * KNOB_SCALE
-        } else {
-            d * 1.2
-        })
+        .size(if preset == "amp_pointer" { d * KNOB_SCALE } else { d * 1.2 })
         .variant(preset)
         .bind(rk::bind(addr))
         .touch(frame::surface::kit::TOUCH_MIN)
         .ink(frame::surface::kit::Ink::Color(ink.into()));
-    let place = Place {
-        options: Some(o),
-        ..place
-    };
+    let place = Place { options: Some(o), ..place };
     let k = parts::put(b, p, super::knob_id("knob.3d"), &place, cx, cy);
     parts::strip_legend(b, k);
     legend(
@@ -833,13 +657,7 @@ const BLACK_POINTER: &[&str] = &[
     "pointer=#f2f0ea",
 ];
 /// The cream pointer knob (Croc Clean).
-const CREAM_POINTER: &[&str] = &[
-    "color=#eeece6",
-    "skirt=none",
-    "cap_r=0.8",
-    "height=0.8",
-    "rough=0.42",
-];
+const CREAM_POINTER: &[&str] = &["color=#eeece6", "skirt=none", "cap_r=0.8", "height=0.8", "rough=0.42"];
 /// Cage Lead's black spun cap, a white index.
 const BLACK_SPUN: &[&str] = &[
     "color=#34353a",
@@ -864,10 +682,7 @@ fn jack(b: &mut Builder<'_>, root: NodeId, (cx, cy): (f64, f64)) {
         root,
         "cable shadow",
         (W, H),
-        &cable
-            .iter()
-            .map(|(x, y)| (x + 2.0, y + 5.0))
-            .collect::<Vec<_>>(),
+        &cable.iter().map(|(x, y)| (x + 2.0, y + 5.0)).collect::<Vec<_>>(),
         12.0,
         "#00000080",
     );
@@ -877,10 +692,7 @@ fn jack(b: &mut Builder<'_>, root: NodeId, (cx, cy): (f64, f64)) {
         root,
         "cable sheen",
         (W, H),
-        &cable
-            .iter()
-            .map(|(x, y)| (x - 1.5, y - 1.5))
-            .collect::<Vec<_>>(),
+        &cable.iter().map(|(x, y)| (x - 1.5, y - 1.5)).collect::<Vec<_>>(),
         2.0,
         "#ffffff22",
     );
@@ -905,13 +717,7 @@ fn jack(b: &mut Builder<'_>, root: NodeId, (cx, cy): (f64, f64)) {
     );
     b.add(
         root,
-        draw::circle(
-            "plug",
-            cx,
-            cy,
-            9.0,
-            draw::radial(&[(0.0, "#3a3b3e"), (1.0, "#0b0b0c")]),
-        ),
+        draw::circle("plug", cx, cy, 9.0, draw::radial(&[(0.0, "#3a3b3e"), (1.0, "#0b0b0c")])),
     );
 }
 
@@ -937,11 +743,7 @@ fn scribble(b: &mut Builder<'_>, root: NodeId, (cx, cy): (f64, f64), color: &str
         root,
         "scribble",
         (W, H),
-        &[
-            (cx - 30.0, cy + 18.0),
-            (cx, cy + 20.0),
-            (cx + 34.0, cy + 15.0),
-        ],
+        &[(cx - 30.0, cy + 18.0), (cx, cy + 20.0), (cx + 34.0, cy + 15.0)],
         1.3,
         color,
     );
@@ -962,11 +764,7 @@ fn separator(b: &mut Builder<'_>, root: NodeId, x: f64, (y0, y1): (f64, f64), co
     parts::vrule(b, root, x, y0, y1, 1.0, color);
 }
 
-fn params(
-    ns: &str,
-    knobs: &[(&str, &str, f64)],
-    toggles: &[(&str, &str, bool)],
-) -> Vec<frame::surface::proto::ParamInfo> {
+fn params(ns: &str, knobs: &[(&str, &str, f64)], toggles: &[(&str, &str, bool)]) -> Vec<frame::surface::proto::ParamInfo> {
     let mut v: Vec<frame::surface::proto::ParamInfo> = knobs
         .iter()
         .map(|(a, n, d)| {
@@ -1025,14 +823,7 @@ fn hex_rhythm() -> Face {
         b.add(
             root,
             draw::with_effects(
-                draw::rect(
-                    "grille frame",
-                    g.0 - 6.0,
-                    g.1 - 6.0,
-                    g.2 + 12.0,
-                    g.3 + 12.0,
-                    draw::solid("#0b0b0c"),
-                ),
+                draw::rect("grille frame", g.0 - 6.0, g.1 - 6.0, g.2 + 12.0, g.3 + 12.0, draw::solid("#0b0b0c")),
                 vec![draw::inner_shadow("#000000", 0.0, 2.0, 4.0)],
             ),
         );
@@ -1046,13 +837,7 @@ fn hex_rhythm() -> Face {
         ] {
             b.add(
                 root,
-                draw::circle(
-                    "screw",
-                    x,
-                    y,
-                    3.0,
-                    draw::radial(&[(0.0, "#8a8b8d"), (1.0, "#1a1a1c")]),
-                ),
+                draw::circle("screw", x, y, 3.0, draw::radial(&[(0.0, "#8a8b8d"), (1.0, "#1a1a1c")])),
             );
         }
         // The strip.
@@ -1121,10 +906,7 @@ fn croc_clean() -> Face {
             ),
             5.0,
         );
-        b.add(
-            root,
-            draw::with_effects(bar, vec![draw::drop_shadow("#00000099", 0.0, 3.0, 4.0)]),
-        );
+        b.add(root, draw::with_effects(bar, vec![draw::drop_shadow("#00000099", 0.0, 3.0, 4.0)]));
         for x in [355.0, 815.0] {
             b.add(
                 root,
@@ -1152,26 +934,13 @@ fn croc_clean() -> Face {
             },
             10.0,
         );
-        croc_scales(
-            b,
-            root,
-            (cab.0 + 3.0, cab.1 + 3.0, cab.2 - 6.0, cab.3 - 6.0),
-            (15.0, 21.0),
-            0xc40c,
-        );
+        croc_scales(b, root, (cab.0 + 3.0, cab.1 + 3.0, cab.2 - 6.0, cab.3 - 6.0), (15.0, 21.0), 0xc40c);
         corners(b, root, cab);
         // The front's upper edge: a dark piping line.
         b.add(
             root,
             draw::stroked(
-                draw::rect(
-                    "front frame",
-                    140.0,
-                    76.0,
-                    990.0,
-                    290.0,
-                    draw::solid("#00000000"),
-                ),
+                draw::rect("front frame", 140.0, 76.0, 990.0, 290.0, draw::solid("#00000000")),
                 "#1a1917",
                 3.0,
             ),
@@ -1195,31 +964,13 @@ fn croc_clean() -> Face {
                 384.0,
             );
         }
-        let t = rk::mini_toggle(
-            b,
-            root,
-            "Bright",
-            &format!("{ns}/bright"),
-            (279.0, 430.0 - 6.0),
-            14.0,
-            "chrome",
-        );
-        legend(
-            b,
-            t,
-            "BRIGHT",
-            (279.0, 395.0),
-            Letter::new(10.0, 760.0, INK).track(0.06),
-        );
+        let t = rk::mini_toggle(b, root, "Bright", &format!("{ns}/bright"), (279.0, 430.0 - 6.0), 14.0, "chrome");
+        legend(b, t, "BRIGHT", (279.0, 395.0), Letter::new(10.0, 760.0, INK).track(0.06));
         jack(b, root, (202.0, 426.0));
         power(b, root, &format!("{ns}/power"), (985.0, 424.0), 58.0);
         scribble(b, root, (1072.0, 424.0), "#f2f2f0");
     });
-    let params = params(
-        ns,
-        &knobs,
-        &[("bright", "Bright", false), ("power", "Power", true)],
-    );
+    let params = params(ns, &knobs, &[("bright", "Bright", false), ("power", "Power", true)]);
     Face {
         file: "06-amp-head-croc-clean",
         plugin: PLUGIN,
@@ -1279,22 +1030,14 @@ fn cube_crunch() -> Face {
                         cx,
                         cy,
                         11.0,
-                        draw::radial_at(
-                            0.4,
-                            0.35,
-                            0.8,
-                            &[(0.0, "#ffffff"), (0.5, "#a5a6a8"), (1.0, "#4b4c4e")],
-                        ),
+                        draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#ffffff"), (0.5, "#a5a6a8"), (1.0, "#4b4c4e")]),
                     ),
                     vec![draw::drop_shadow("#00000080", 0.0, 1.0, 2.0)],
                 ),
             );
         }
         let g = (120.0, 96.0, 1018.0, 244.0);
-        b.add(
-            root,
-            draw::rect("grille back", g.0, g.1, g.2, g.3, draw::solid("#0b0b0b")),
-        );
+        b.add(root, draw::rect("grille back", g.0, g.1, g.2, g.3, draw::solid("#0b0b0b")));
         valve_row(b, root, g, 0.35);
         // The lattice itself, ivory, with its own faint frosting over the valves.
         cube_lattice(b, root, g, 30.0, "#ece9e1", 5.0);
@@ -1327,31 +1070,13 @@ fn cube_crunch() -> Face {
         }
         separator(b, root, 346.0, (380.0, 465.0), "#f0f0ee70");
         separator(b, root, 608.0, (380.0, 465.0), "#f0f0ee70");
-        let t = rk::mini_toggle(
-            b,
-            root,
-            "Bright",
-            &format!("{ns}/bright"),
-            (227.0, 430.0 - 6.0),
-            14.0,
-            "chrome",
-        );
-        legend(
-            b,
-            t,
-            "BRIGHT",
-            (227.0, 392.0),
-            Letter::new(9.5, 760.0, INK).track(0.06),
-        );
+        let t = rk::mini_toggle(b, root, "Bright", &format!("{ns}/bright"), (227.0, 430.0 - 6.0), 14.0, "chrome");
+        legend(b, t, "BRIGHT", (227.0, 392.0), Letter::new(9.5, 760.0, INK).track(0.06));
         jack(b, root, (170.0, 422.0));
         power(b, root, &format!("{ns}/power"), (1000.0, 424.0), 56.0);
         scribble(b, root, (1080.0, 424.0), "#f0f0ee");
     });
-    let params = params(
-        ns,
-        &knobs,
-        &[("bright", "Bright", false), ("power", "Power", true)],
-    );
+    let params = params(ns, &knobs, &[("bright", "Bright", false), ("power", "Power", true)]);
     Face {
         file: "07-amp-head-cube-crunch",
         plugin: PLUGIN,
@@ -1392,10 +1117,7 @@ fn cage_lead() -> Face {
             b,
             root,
             "handle shadow",
-            &wire
-                .iter()
-                .map(|(x, y)| (x + 2.0, y + 3.0))
-                .collect::<Vec<_>>(),
+            &wire.iter().map(|(x, y)| (x + 2.0, y + 3.0)).collect::<Vec<_>>(),
             6.0,
             "#00000080",
         );
@@ -1404,10 +1126,7 @@ fn cage_lead() -> Face {
             b,
             root,
             "handle sheen",
-            &wire
-                .iter()
-                .map(|(x, y)| (x - 1.0, y - 1.0))
-                .collect::<Vec<_>>(),
+            &wire.iter().map(|(x, y)| (x - 1.0, y - 1.0)).collect::<Vec<_>>(),
             1.2,
             "#8a8b8d",
         );

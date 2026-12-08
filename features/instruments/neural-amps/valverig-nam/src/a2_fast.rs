@@ -190,12 +190,10 @@ impl A2Fast {
             let layer = &mut done[i];
             let pos = layer.hist.pos();
             let mut rows = layer.hist.data().chunks_exact(layer.hist.stride());
-            let rows: [&[f32]; C] =
-                std::array::from_fn(|_| rows.next().expect("a row per channel"));
+            let rows: [&[f32]; C] = std::array::from_fn(|_| rows.next().expect("a row per channel"));
             // The convolution, into the pre-activation.
             {
-                let mut zc: [&mut [[f32; L]]; MAX_C] =
-                    z.each_mut().map(|row| row[..m].as_chunks_mut::<L>().0);
+                let mut zc: [&mut [[f32; L]]; MAX_C] = z.each_mut().map(|row| row[..m].as_chunks_mut::<L>().0);
                 let taps = Planar {
                     rows: &rows,
                     w: &layer.conv_w,
@@ -223,8 +221,7 @@ impl A2Fast {
                 let b: [F4; C] = std::array::from_fn(|o| F4::splat(layer.l1x1_b[o]));
                 // The layer's input, its activation and where the sum goes,
                 // each as the block's vectors of frames.
-                let x: [&[[f32; L]]; C] =
-                    std::array::from_fn(|c| rows[c][pos..pos + m].as_chunks::<L>().0);
+                let x: [&[[f32; L]]; C] = std::array::from_fn(|c| rows[c][pos..pos + m].as_chunks::<L>().0);
                 let zc: [&[[f32; L]]; C] = std::array::from_fn(|c| z[c][..m].as_chunks::<L>().0);
                 let mut rows = next.hist.rows_mut();
                 let next: [&mut [[f32; L]]; C] = std::array::from_fn(|_| {
@@ -336,11 +333,7 @@ impl Engine for A2Fast {
 
     fn process(&mut self, input: &[&[f32]], output: &mut [&mut [f32]], n: usize) {
         debug_assert!(!input.is_empty() && !output.is_empty());
-        debug_assert!(
-            n <= self.max_buffer,
-            "block of {n} frames, but sized for {}",
-            self.max_buffer
-        );
+        debug_assert!(n <= self.max_buffer, "block of {n} frames, but sized for {}", self.max_buffer);
         self.cond[..n].copy_from_slice(&input[0][..n]);
         self.block_here(n);
         output[0][..n].copy_from_slice(&self.out[..n]);
@@ -385,16 +378,13 @@ mod tests {
 
     fn children() -> Vec<(String, serde_json::Value)> {
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/a2.nam");
-        let v: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
         v["config"]["submodels"]
             .as_array()
             .unwrap()
             .iter()
             .map(|sm| {
-                let channels = sm["model"]["config"]["layers"][0]["channels"]
-                    .as_u64()
-                    .unwrap();
+                let channels = sm["model"]["config"]["layers"][0]["channels"].as_u64().unwrap();
                 (format!("{channels} channels"), sm["model"].clone())
             })
             .collect()
@@ -412,21 +402,13 @@ mod tests {
         let mut s = seed;
         (0..n)
             .map(|_| {
-                s = s
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
+                s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
                 ((s >> 40) as f32 / (1u64 << 24) as f32) - 0.5
             })
             .collect()
     }
 
-    fn run(
-        engine: &mut dyn Engine,
-        input: &[f32],
-        blocks: &[usize],
-        max_buffer: usize,
-        prewarm: bool,
-    ) -> Vec<f32> {
+    fn run(engine: &mut dyn Engine, input: &[f32], blocks: &[usize], max_buffer: usize, prewarm: bool) -> Vec<f32> {
         engine.set_max_buffer_size(max_buffer);
         if prewarm {
             engine.prewarm();
@@ -449,17 +431,12 @@ mod tests {
     fn the_narrow_child_takes_the_fast_path_and_the_wide_one_keeps_the_generic() {
         let mut seen = Vec::new();
         for (name, v) in children() {
-            let parts = generic(&v)
-                .a2_parts()
-                .expect("both children have the A2 shape");
+            let parts = generic(&v).a2_parts().expect("both children have the A2 shape");
             let fast_path = A2Fast::takes(parts.channels);
             assert_eq!(fast_path, name.starts_with("3 "), "{name}");
             seen.push(fast_path);
         }
-        assert!(
-            seen.contains(&true) && seen.contains(&false),
-            "both shapes were exercised"
-        );
+        assert!(seen.contains(&true) && seen.contains(&false), "both shapes were exercised");
     }
 
     #[test]
@@ -476,10 +453,7 @@ mod tests {
                 let want = run(&mut g, &input, &blocks, max_buffer, prewarm);
                 let mut f = select(generic(&v));
                 let got = run(f.as_mut(), &input, &blocks, max_buffer, prewarm);
-                let first = want
-                    .iter()
-                    .zip(&got)
-                    .position(|(a, b)| a.to_bits() != b.to_bits());
+                let first = want.iter().zip(&got).position(|(a, b)| a.to_bits() != b.to_bits());
                 assert!(
                     first.is_none(),
                     "{name}, blocks {blocks:?}, prewarm {prewarm}: first difference at frame {} ({} vs {})",
@@ -487,10 +461,7 @@ mod tests {
                     want[first.unwrap()],
                     got[first.unwrap()]
                 );
-                assert!(
-                    want.iter().any(|v| v.abs() > 1e-3),
-                    "{name}: the model made no sound"
-                );
+                assert!(want.iter().any(|v| v.abs() > 1e-3), "{name}: the model made no sound");
             }
         }
     }

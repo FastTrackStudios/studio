@@ -89,11 +89,7 @@ const MACHINE: Machine = Machine {
         ("high_cut", "Tone"),
         ("level", "Level"),
     ],
-    phone: [
-        ("feedback", "Repeats"),
-        ("mod_depth", "Warble"),
-        ("level", "Level"),
-    ],
+    phone: [("feedback", "Repeats"), ("mod_depth", "Warble"), ("level", "Level")],
     main: [
         ("feedback", "Repeats"),
         ("mod_depth", "Warble"),
@@ -119,12 +115,7 @@ fn can(b: &mut Builder<'_>, well: NodeId, (cx, cy, rr): (f64, f64, f64)) {
             cx + 1.0,
             cy + 3.0,
             rr + 5.0,
-            draw::radial_at(
-                0.5,
-                0.5,
-                0.5,
-                &[(0.0, "#000000b0"), (0.85, "#00000070"), (1.0, "#00000000")],
-            ),
+            draw::radial_at(0.5, 0.5, 0.5, &[(0.0, "#000000b0"), (0.85, "#00000070"), (1.0, "#00000000")]),
         ),
     );
     // The rim: rolled steel, catching the light.
@@ -151,12 +142,7 @@ fn can(b: &mut Builder<'_>, well: NodeId, (cx, cy, rr): (f64, f64, f64)) {
     let r = rr - 7.0;
     // Inside: the dark of the can, the oil, the disc.
     let mut inside = draw::frame("inside", cx - r, cy - r, 2.0 * r, 2.0 * r);
-    inside.fills = vec![draw::radial_at(
-        0.5,
-        0.4,
-        0.7,
-        &[(0.0, "#2a1d14"), (1.0, "#0a0604")],
-    )];
+    inside.fills = vec![draw::radial_at(0.5, 0.4, 0.7, &[(0.0, "#2a1d14"), (1.0, "#0a0604")])];
     inside.corner_radii = frame::document::proto::CornerRadii::uniform(r);
     inside.clips_content = true;
     inside.effects = vec![draw::inner_shadow("#000000e0", 0.0, 2.0, 5.0)];
@@ -164,10 +150,7 @@ fn can(b: &mut Builder<'_>, well: NodeId, (cx, cy, rr): (f64, f64, f64)) {
     // The disc, turning: a dark bronze face, its vanes, the charge on its
     // edge carried from the record brush to the playback brush.
     let dr = r * 0.82;
-    let disc = b.add(
-        inside,
-        draw::frame("disc", r - dr, r - dr, 2.0 * dr, 2.0 * dr),
-    );
+    let disc = b.add(inside, draw::frame("disc", r - dr, r - dr, 2.0 * dr, 2.0 * dr));
     b.add(
         disc,
         draw::circle(
@@ -175,46 +158,28 @@ fn can(b: &mut Builder<'_>, well: NodeId, (cx, cy, rr): (f64, f64, f64)) {
             dr,
             dr,
             dr,
-            draw::radial_at(
-                0.4,
-                0.35,
-                0.9,
-                &[(0.0, "#6b5440"), (0.7, "#3a2a1c"), (1.0, "#22170e")],
-            ),
+            draw::radial_at(0.4, 0.35, 0.9, &[(0.0, "#6b5440"), (0.7, "#3a2a1c"), (1.0, "#22170e")]),
         ),
     );
     let vanes: Vec<Vec<(f64, f64)>> = (0..10)
         .map(|i| {
             let a = f64::from(i) * 36.0;
-            vec![
-                draw::polar(dr, dr, dr * 0.3, a),
-                draw::polar(dr, dr, dr * 0.92, a + 8.0),
-            ]
+            vec![draw::polar(dr, dr, dr * 0.3, a), draw::polar(dr, dr, dr * 0.92, a + 8.0)]
         })
         .collect();
-    b.add(
-        disc,
-        ui::strokes("vanes", &vanes, 1.4, draw::solid("#0d080580")),
-    );
+    b.add(disc, ui::strokes("vanes", &vanes, 1.4, draw::solid("#0d080580")));
     // The charge: the arc of the edge between the brushes, lit, written
     // at the record brush.
     let charge: Vec<Vec<(f64, f64)>> = (0..14)
         .map(|i| {
             let a = REC + (PLAY - REC) * f64::from(i) / 14.0;
-            (0..=2)
-                .map(|k| draw::polar(dr, dr, dr - 3.0, a + 3.5 * f64::from(k)))
-                .collect()
+            (0..=2).map(|k| draw::polar(dr, dr, dr - 3.0, a + 3.5 * f64::from(k))).collect()
         })
         .collect();
     b.add(
         disc,
         ui::glowing(
-            ui::strokes(
-                "charge",
-                &charge,
-                2.6,
-                draw::solid(&ui::alpha(kit::BLUE_LIGHT, 0.85)),
-            ),
+            ui::strokes("charge", &charge, 2.6, draw::solid(&ui::alpha(kit::BLUE_LIGHT, 0.85))),
             kit::BLUE,
             0.9,
             kit::GLOW,
@@ -222,20 +187,10 @@ fn can(b: &mut Builder<'_>, well: NodeId, (cx, cy, rr): (f64, f64, f64)) {
     );
     // Round once in three delay times (the brushes are 120° apart).
     let turn = format!("fract(time * 1000 / (3 * {PERIOD}))");
-    motion::add(
-        b,
-        disc,
-        Motion::new(Target::Rotate)
-            .input(turn)
-            .range(0.0, 360.0)
-            .pivot(0.5, 0.5),
-    );
+    motion::add(b, disc, Motion::new(Target::Rotate).input(turn).range(0.0, 360.0).pivot(0.5, 0.5));
     // The oil: the lower part of the can, its surface rolling with the
     // warble.
-    let pool = b.add(
-        inside,
-        draw::frame("oil", -6.0, r * 1.12, 2.0 * r + 12.0, r * 1.2),
-    );
+    let pool = b.add(inside, draw::frame("oil", -6.0, r * 1.12, 2.0 * r + 12.0, r * 1.2));
     let wave: Vec<(f64, f64)> = (0..=24)
         .map(|k| {
             let x = (2.0 * r + 12.0) * f64::from(k) / 24.0;
@@ -246,31 +201,15 @@ fn can(b: &mut Builder<'_>, well: NodeId, (cx, cy, rr): (f64, f64, f64)) {
     for (x, y) in &wave {
         d += &format!("L {x:.1} {y:.1} ");
     }
-    d += &format!(
-        "L {:.1} {:.1} L 0 {:.1} Z",
-        2.0 * r + 12.0,
-        r * 1.2,
-        r * 1.2
-    );
+    d += &format!("L {:.1} {:.1} L 0 {:.1} Z", 2.0 * r + 12.0, r * 1.2, r * 1.2);
     b.add(
         pool,
         draw::with_opacity(
-            draw::path(
-                "oil body",
-                0.0,
-                0.0,
-                2.0 * r + 12.0,
-                r * 1.2,
-                d,
-                draw::linear(180.0, &OIL),
-            ),
+            draw::path("oil body", 0.0, 0.0, 2.0 * r + 12.0, r * 1.2, d, draw::linear(180.0, &OIL)),
             0.88,
         ),
     );
-    b.add(
-        pool,
-        ui::strokes("surface", &[wave], 1.2, draw::solid("#ffd89a")),
-    );
+    b.add(pool, ui::strokes("surface", &[wave], 1.2, draw::solid("#ffd89a")));
     motion::add(
         b,
         pool,
@@ -290,17 +229,7 @@ fn can(b: &mut Builder<'_>, well: NodeId, (cx, cy, rr): (f64, f64, f64)) {
     let (fx, fy) = draw::polar(r, r, dr - 1.0, 180.0);
     b.add(
         inside,
-        draw::rounded(
-            draw::rect(
-                "felt wiper",
-                fx - 9.0,
-                fy - 3.0,
-                18.0,
-                6.0,
-                draw::solid("#3d3a32"),
-            ),
-            2.0,
-        ),
+        draw::rounded(draw::rect("felt wiper", fx - 9.0, fy - 3.0, 18.0, 6.0, draw::solid("#3d3a32")), 2.0),
     );
     // The hub.
     b.add(
@@ -317,21 +246,14 @@ fn can(b: &mut Builder<'_>, well: NodeId, (cx, cy, rr): (f64, f64, f64)) {
         ),
     );
     // The brushes: sprung wires from the rim to the disc's edge.
-    for (deg, tip, name) in [
-        (REC, "#d04848", "record brush"),
-        (PLAY, kit::BLUE_LIGHT, "playback brush"),
-    ] {
+    for (deg, tip, name) in [(REC, "#d04848", "record brush"), (PLAY, kit::BLUE_LIGHT, "playback brush")] {
         let (x0, y0) = draw::polar(cx, cy, rr - 2.0, deg + 10.0);
         let (x1, y1) = draw::polar(cx, cy, dr + 1.0, deg);
         b.add(
             well,
             ui::strokes(
                 name,
-                &[vec![
-                    (x0, y0),
-                    ((x0 + x1) / 2.0 + 1.5, (y0 + y1) / 2.0 - 1.5),
-                    (x1, y1),
-                ]],
+                &[vec![(x0, y0), ((x0 + x1) / 2.0 + 1.5, (y0 + y1) / 2.0 - 1.5), (x1, y1)]],
                 1.6,
                 draw::solid("#d8c08a"),
             ),
@@ -359,13 +281,7 @@ fn can(b: &mut Builder<'_>, well: NodeId, (cx, cy, rr): (f64, f64, f64)) {
             kit::BLOOM,
         ),
     );
-    motion::add(
-        b,
-        lamp,
-        Motion::new(Target::Opacity)
-            .input(machine::flash(1))
-            .range(0.25, 1.0),
-    );
+    motion::add(b, lamp, Motion::new(Target::Opacity).input(machine::flash(1)).range(0.25, 1.0));
 }
 
 /// The echoes as the oil smears them, in (`x, y, w, h`): ripples a delay
@@ -377,26 +293,14 @@ fn ripples(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)
     let mid = h / 2.0;
     b.add(
         f,
-        ui::strokes(
-            "axis",
-            &[vec![(0.0, mid), (w, mid)]],
-            0.8,
-            draw::solid(&ui::alpha(DIM, 0.35)),
-        ),
+        ui::strokes("axis", &[vec![(0.0, mid), (w, mid)]], 0.8, draw::solid(&ui::alpha(DIM, 0.35))),
     );
     ui::silk_left(b, f, "0", 0.0, h - 4.0, 5.0, DIM, 700.0);
     ui::silk_right(b, f, "2.5 s", w, h - 4.0, 5.0, DIM, 700.0);
     b.add(
         f,
         ui::glowing(
-            draw::rect(
-                "note",
-                1.0,
-                6.0,
-                2.0,
-                h - 16.0,
-                draw::solid(kit::BLUE_LIGHT),
-            ),
+            draw::rect("note", 1.0, 6.0, 2.0, h - 16.0, draw::solid(kit::BLUE_LIGHT)),
             kit::BLUE_LIGHT,
             1.2,
             kit::GLOW,
@@ -409,20 +313,14 @@ fn ripples(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)
         // the line.
         let amp = 1.5 + 1.1 * fi;
         let cw = 2.0 * amp + 4.0;
-        let col = b.add(
-            f,
-            draw::frame(&format!("repeat {i}"), 0.0, 6.0, cw, h - 16.0),
-        );
+        let col = b.add(f, draw::frame(&format!("repeat {i}"), 0.0, 6.0, cw, h - 16.0));
         let ch = h - 16.0;
         let turns = 2.0 + 0.6 * fi;
         let pts: Vec<(f64, f64)> = (0..=48)
             .map(|k| {
                 let t = f64::from(k) / 48.0;
                 let env = (std::f64::consts::PI * t).sin();
-                (
-                    cw / 2.0 + amp * env * (t * turns * std::f64::consts::TAU).sin(),
-                    t * ch,
-                )
+                (cw / 2.0 + amp * env * (t * turns * std::f64::consts::TAU).sin(), t * ch)
             })
             .collect();
         let wob = b.add(col, draw::frame("wobble", 0.0, 0.0, cw, ch));
@@ -452,10 +350,7 @@ fn ripples(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)
                 .range(2.0 - cw / 2.0, w - cw / 2.0)
                 .dynamics(machine::spring()),
         );
-        let fall = format!(
-            "pow(param({DLY}/feedback), {}) * (0.25 + 0.75 * {ON})",
-            i - 1
-        );
+        let fall = format!("pow(param({DLY}/feedback), {}) * (0.25 + 0.75 * {ON})", i - 1);
         motion::add(
             b,
             col,
@@ -468,14 +363,7 @@ fn ripples(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)
     }
 }
 
-fn picture(
-    b: &mut Builder<'_>,
-    well: NodeId,
-    (w, h): (f64, f64),
-    _l: &Look,
-    room: Room,
-    _dark: bool,
-) {
+fn picture(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), _l: &Look, room: Room, _dark: bool) {
     let (cx, cy, rr) = match room {
         Room::Phone => (w / 2.0, h / 2.0 + 4.0, 52.0),
         Room::Lane => (78.0, h / 2.0 + 2.0, 54.0),
@@ -488,16 +376,7 @@ fn picture(
         Room::Lane => ripples(b, well, (x, 10.0, w - x - 14.0, h - 14.0)),
         Room::Tall => ripples(b, well, (x, 40.0, w - x - 16.0, h - 44.0)),
     }
-    ui::silk_left(
-        b,
-        well,
-        "Oil can · electrostatic",
-        8.0,
-        9.0,
-        5.5,
-        DIM,
-        800.0,
-    );
+    ui::silk_left(b, well, "Oil can · electrostatic", 8.0, 9.0, 5.5, DIM, 800.0);
 }
 
 #[must_use]

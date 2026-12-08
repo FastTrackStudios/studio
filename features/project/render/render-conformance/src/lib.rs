@@ -70,7 +70,10 @@ pub fn it_refuses_what_the_rules_refuse<L: Listening>(new: impl Fn(Vec<TrackId>)
         rate: 8_000,
         channels: 1,
     };
-    assert_eq!(listening.track_samples(samples), Err(ListenError::TooManySamples { values: 480_000 }));
+    assert_eq!(
+        listening.track_samples(samples),
+        Err(ListenError::TooManySamples { values: 480_000 })
+    );
 }
 
 /// A listen answers each point, in the order asked, with the bands asked
@@ -78,14 +81,24 @@ pub fn it_refuses_what_the_rules_refuse<L: Listening>(new: impl Fn(Vec<TrackId>)
 pub fn it_answers_what_it_was_asked<L: Listening>(new: impl Fn(Vec<TrackId>) -> L) {
     let listening = new(tracks());
     let points = vec![
-        Point { track: TrackId(2), at: Tap::PreFx },
+        Point {
+            track: TrackId(2),
+            at: Tap::PreFx,
+        },
         Point::post_fader(TrackId(1)),
     ];
-    let heard = listening.listen(listen(points.clone(), Span::new(0.0, 1.0))).expect("a listen of tracks it has");
+    let heard = listening
+        .listen(listen(points.clone(), Span::new(0.0, 1.0)))
+        .expect("a listen of tracks it has");
     let answered: Vec<Point> = heard.points.iter().map(|point| point.point.clone()).collect();
     assert_eq!(answered, points);
     assert_eq!(heard.bands_hz, Bands::Third.centres());
-    assert!(heard.points.iter().all(|point| point.figures.bands_db.len() == heard.bands_hz.len()));
+    assert!(
+        heard
+            .points
+            .iter()
+            .all(|point| point.figures.bands_db.len() == heard.bands_hz.len())
+    );
 
     let measure = MeasureMix {
         tracks: [TrackId(3), TrackId(4)].into(),
@@ -135,8 +148,19 @@ pub fn it_opens_live_taps_by_the_rule<L: Listening>(new: impl Fn(Vec<TrackId>) -
     for n in 2..=8 {
         listening.open_live_tap(Point::post_fader(TrackId(n)), None).expect("up to eight");
     }
-    assert_eq!(listening.open_live_tap(Point::post_fader(TrackId(9)), None), Err(ListenError::TooManyTaps));
-    assert_eq!(listening.read_live_taps(ReadTaps { point: None, seconds: None }).len(), 8);
+    assert_eq!(
+        listening.open_live_tap(Point::post_fader(TrackId(9)), None),
+        Err(ListenError::TooManyTaps)
+    );
+    assert_eq!(
+        listening
+            .read_live_taps(ReadTaps {
+                point: None,
+                seconds: None
+            })
+            .len(),
+        8
+    );
     let one = listening.read_live_taps(ReadTaps {
         point: Some(kick.clone()),
         seconds: Some(30.0),
@@ -145,7 +169,15 @@ pub fn it_opens_live_taps_by_the_rule<L: Listening>(new: impl Fn(Vec<TrackId>) -
     assert_eq!(one[0].seconds, 5.0, "at most what it keeps");
     assert!(listening.close_live_tap(kick.clone()));
     assert!(!listening.close_live_tap(kick));
-    assert_eq!(listening.read_live_taps(ReadTaps { point: None, seconds: None }).len(), 7);
+    assert_eq!(
+        listening
+            .read_live_taps(ReadTaps {
+                point: None,
+                seconds: None
+            })
+            .len(),
+        7
+    );
 }
 
 /// The cache's bound is what was set (the default for none or 0), and

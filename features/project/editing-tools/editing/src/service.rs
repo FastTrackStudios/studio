@@ -24,8 +24,8 @@ use tempo_map::{BarPosition, TempoMap};
 use track::{TrackId, Tracks};
 
 use crate::{
-    ChangeList, ClassLabel, DetectSettings, EditGroup, EditGroupId, EditOutcome, EditQuery, EditRequest, Editing, EditingError, Event, EventId,
-    GroupTrack, ListedEvent, RequestError, Settings, Span, Zone, ZoneId, ZoneKind,
+    ChangeList, ClassLabel, DetectSettings, EditGroup, EditGroupId, EditOutcome, EditQuery, EditRequest, Editing, EditingError, Event,
+    EventId, GroupTrack, ListedEvent, RequestError, Settings, Span, Zone, ZoneId, ZoneKind,
     request::EventFilter,
     scope::{self, Node},
 };
@@ -70,7 +70,9 @@ impl Song {
     ///
     /// There is no such group.
     pub fn group(&self, id: EditGroupId) -> Result<&EditGroup, RequestError> {
-        self.editing.group(id).ok_or(RequestError::Editing(EditingError::NoSuchGroup { id }))
+        self.editing
+            .group(id)
+            .ok_or(RequestError::Editing(EditingError::NoSuchGroup { id }))
     }
 
     /// `track`'s items on `lane` (none: the items on no lane), in time order.
@@ -523,11 +525,24 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
                     tracks: group(&id).tracks.iter().map(|t| t.track).collect(),
                     spans: scope.spans.clone(),
                 }),
-                Err(why) => return Some(Err(RequestError::Scope { why: alloc::string::ToString::to_string(&why) })),
+                Err(why) => {
+                    return Some(Err(RequestError::Scope {
+                        why: alloc::string::ToString::to_string(&why),
+                    }));
+                }
             }
         }
-        EditQuery::Bars { group: id, from_bar, to_bar } => EditAnswer::Bars(bars(song, group(id), *from_bar, *to_bar)),
-        EditQuery::Slices { group: id, span, track, flagged } => EditAnswer::Slices(slices(song, group(id), *span, *track, *flagged)),
+        EditQuery::Bars {
+            group: id,
+            from_bar,
+            to_bar,
+        } => EditAnswer::Bars(bars(song, group(id), *from_bar, *to_bar)),
+        EditQuery::Slices {
+            group: id,
+            span,
+            track,
+            flagged,
+        } => EditAnswer::Slices(slices(song, group(id), *span, *track, *flagged)),
         EditQuery::Audit { group: id, span } => {
             let g = group(id);
             EditAnswer::Audit(
@@ -601,8 +616,18 @@ fn bars(song: &Song, group: &EditGroup, from: i32, to: Option<i32>) -> Vec<BarRo
                 start,
                 end,
                 events,
-                zones: group.zones.iter().filter(|z| z.start < end && z.end > start).map(|z| z.id).collect(),
-                sections: song.sections.iter().filter(|s| s.span.from < end && s.span.to > start).map(|s| s.name.clone()).collect(),
+                zones: group
+                    .zones
+                    .iter()
+                    .filter(|z| z.start < end && z.end > start)
+                    .map(|z| z.id)
+                    .collect(),
+                sections: song
+                    .sections
+                    .iter()
+                    .filter(|s| s.span.from < end && s.span.to > start)
+                    .map(|s| s.name.clone())
+                    .collect(),
             }
         })
         .collect()
@@ -638,7 +663,10 @@ pub fn answer_schema() -> schemars::Schema {
 pub fn needs_no_audio(request: &EditRequest) -> bool {
     matches!(
         request,
-        EditRequest::RenewIds { .. } | EditRequest::SetUpLanes { .. } | EditRequest::MarkKinds { .. } | EditRequest::AddSnappedEvent { snap: false, .. }
+        EditRequest::RenewIds { .. }
+            | EditRequest::SetUpLanes { .. }
+            | EditRequest::MarkKinds { .. }
+            | EditRequest::AddSnappedEvent { snap: false, .. }
     )
 }
 

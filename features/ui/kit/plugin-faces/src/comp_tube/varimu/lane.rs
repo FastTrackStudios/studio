@@ -23,9 +23,7 @@ pub fn faces() -> Vec<Face> {
     Shape::ALL
         .into_iter()
         .map(|shape| {
-            let scene = canvas(&format!("Vari-Mu ({})", shape.suffix()), |b, root| {
-                build(b, root, shape)
-            });
+            let scene = canvas(&format!("Vari-Mu ({})", shape.suffix()), |b, root| build(b, root, shape));
             let tall = shape == Shape::Tall;
             let mut params = vec![
                 ui::param(
@@ -69,30 +67,11 @@ pub fn faces() -> Vec<Face> {
                         Range::linear(-6.0, 18.0, Unit::Db),
                         0.0,
                     ),
-                    ui::toggle(
-                        &format!("varimu/limit_{ch}"),
-                        &format!("{name} Limit / Compress"),
-                        false,
-                    )
-                    .short("Limit"),
+                    ui::toggle(&format!("varimu/limit_{ch}"), &format!("{name} Limit / Compress"), false).short("Limit"),
                 ]);
                 if tall {
-                    params.push(
-                        ui::toggle(
-                            &format!("varimu/hp_sc_{ch}"),
-                            &format!("{name} HP Sidechain"),
-                            true,
-                        )
-                        .short("HP SC"),
-                    );
-                    params.push(
-                        ui::toggle(
-                            &format!("varimu/bypass_{ch}"),
-                            &format!("{name} In / Bypass"),
-                            true,
-                        )
-                        .short("In"),
-                    );
+                    params.push(ui::toggle(&format!("varimu/hp_sc_{ch}"), &format!("{name} HP Sidechain"), true).short("HP SC"));
+                    params.push(ui::toggle(&format!("varimu/bypass_{ch}"), &format!("{name} In / Bypass"), true).short("In"));
                 }
             }
             let mut streams = ui::streams("varimu", "Vari-Mu");
@@ -147,17 +126,11 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
         b,
         root,
         "panel.brushed",
-        &Place::new("Vari-Mu panel").variant("natural").options(&[
-            &format!("w={w}"),
-            &format!("h={h}"),
-            "ends=none",
-        ]),
+        &Place::new("Vari-Mu panel")
+            .variant("natural")
+            .options(&[&format!("w={w}"), &format!("h={h}"), "ends=none"]),
     );
-    ui::repaint(
-        b,
-        panel,
-        &[(0.0, "#8b8591"), (0.5, "#7a7480"), (1.0, "#68626d")],
-    );
+    ui::repaint(b, panel, &[(0.0, "#8b8591"), (0.5, "#7a7480"), (1.0, "#68626d")]);
     if let Some(n) = b.scene.node_mut(panel) {
         n.corner_radii = frame::document::proto::CornerRadii::uniform(8.0);
     }
@@ -170,12 +143,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
 
 fn lane(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64)) {
     let s = LANE;
-    for (x, y) in [
-        (12.0, 12.0),
-        (12.0, h - 12.0),
-        (w - 12.0, 12.0),
-        (w - 12.0, h - 12.0),
-    ] {
+    for (x, y) in [(12.0, 12.0), (12.0, h - 12.0), (w - 12.0, 12.0), (w - 12.0, h - 12.0)] {
         ui::phillips(b, panel, (x, y), 8.0, CHROME);
     }
     meter(b, panel, (98.0, 64.0, 150.0), "Left", "varimu/gr");
@@ -204,36 +172,12 @@ fn lane(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64)) {
         (336.0, y),
         (Some(("Slow", "Fast")), s),
     );
-    recovery(
-        b,
-        panel,
-        ("Left Recovery", "varimu/recovery_l"),
-        (440.0, y),
-        s,
-    );
-    knob(
-        b,
-        panel,
-        ("Left Output", "Output", "varimu/output_l"),
-        (544.0, y),
-        (None, s),
-    );
-    knob(
-        b,
-        panel,
-        ("Dual Input", "Dual Input", "varimu/input"),
-        (640.0, y),
-        (None, s),
-    );
+    recovery(b, panel, ("Left Recovery", "varimu/recovery_l"), (440.0, y), s);
+    knob(b, panel, ("Left Output", "Output", "varimu/output_l"), (544.0, y), (None, s));
+    knob(b, panel, ("Dual Input", "Dual Input", "varimu/input"), (640.0, y), (None, s));
     // LIMIT / COMPRESS at the sub-panel's end.
     let c = (708.0, y);
-    toggle(
-        b,
-        panel,
-        ("Left Limit / Compress", "varimu/limit_l"),
-        c,
-        30.0,
-    );
+    toggle(b, panel, ("Left Limit / Compress", "varimu/limit_l"), c, 30.0);
     let word = Ink::new(s.word, INK).weight(600.0).track(0.02);
     ui::silk(b, panel, "Limit", c.0, c.1 - 34.0, word);
     ui::silk(b, panel, "Compress", c.0, c.1 + 34.0, word);
@@ -241,12 +185,7 @@ fn lane(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64)) {
 
 fn tall(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64)) {
     let s = TALL;
-    for (x, y) in [
-        (12.0, 12.0),
-        (12.0, h - 12.0),
-        (w - 12.0, 12.0),
-        (w - 12.0, h - 12.0),
-    ] {
+    for (x, y) in [(12.0, 12.0), (12.0, h - 12.0), (w - 12.0, 12.0), (w - 12.0, h - 12.0)] {
         ui::phillips(b, panel, (x, y), 8.0, CHROME);
     }
     // ── Both meters, the name and the steel's toggles between them ───
@@ -264,31 +203,19 @@ fn tall(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64)) {
     ui::silk(b, panel, "Stereo Variable Mu", w / 2.0, 52.0, line);
     ui::silk(b, panel, "Limiter Compressor", w / 2.0, 64.0, line);
     let steel = Ink::new(8.0, "#f4f4f6").weight(700.0).track(0.02);
-    for (ch, side, limit_x, bypass_x) in [
-        ("l", "Left", 290.0, 238.0),
-        ("r", "Right", w - 290.0, w - 238.0),
-    ] {
+    for (ch, side, limit_x, bypass_x) in [("l", "Left", 290.0, 238.0), ("r", "Right", w - 290.0, w - 238.0)] {
         let c = (limit_x, 108.0);
         toggle(
             b,
             panel,
-            (
-                &format!("{side} Limit / Compress"),
-                &format!("varimu/limit_{ch}"),
-            ),
+            (&format!("{side} Limit / Compress"), &format!("varimu/limit_{ch}")),
             c,
             24.0,
         );
         ui::silk(b, panel, "Limit", c.0, 84.0, steel);
         ui::silk(b, panel, "Compress", c.0, 132.0, steel);
         let c = (bypass_x, 108.0);
-        toggle(
-            b,
-            panel,
-            (&format!("{side} Bypass"), &format!("varimu/bypass_{ch}")),
-            c,
-            24.0,
-        );
+        toggle(b, panel, (&format!("{side} Bypass"), &format!("varimu/bypass_{ch}")), c, 24.0);
         ui::silk(b, panel, "In", c.0, 84.0, steel);
         ui::silk(b, panel, "Bypass", c.0, 132.0, steel);
     }
@@ -297,41 +224,11 @@ fn tall(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64)) {
     sub_panel(b, panel, (20.0, 150.0, w - 40.0, h - 162.0));
     let xs = [92.0, 236.0, 380.0, 524.0, 668.0];
     let (r1, r2) = (200.0, 276.0);
-    recovery(
-        b,
-        panel,
-        ("Left Recovery", "varimu/recovery_l"),
-        (xs[0], r1),
-        s,
-    );
-    knob(
-        b,
-        panel,
-        ("Left Output", "Output", "varimu/output_l"),
-        (xs[1], r1),
-        (None, s),
-    );
-    knob(
-        b,
-        panel,
-        ("Dual Input", "Dual Input", "varimu/input"),
-        (xs[2], r1),
-        (None, s),
-    );
-    knob(
-        b,
-        panel,
-        ("Right Output", "Output", "varimu/output_r"),
-        (xs[3], r1),
-        (None, s),
-    );
-    recovery(
-        b,
-        panel,
-        ("Right Recovery", "varimu/recovery_r"),
-        (xs[4], r1),
-        s,
-    );
+    recovery(b, panel, ("Left Recovery", "varimu/recovery_l"), (xs[0], r1), s);
+    knob(b, panel, ("Left Output", "Output", "varimu/output_l"), (xs[1], r1), (None, s));
+    knob(b, panel, ("Dual Input", "Dual Input", "varimu/input"), (xs[2], r1), (None, s));
+    knob(b, panel, ("Right Output", "Output", "varimu/output_r"), (xs[3], r1), (None, s));
+    recovery(b, panel, ("Right Recovery", "varimu/recovery_r"), (xs[4], r1), s);
     knob(
         b,
         panel,
@@ -452,13 +349,7 @@ fn knob(
 }
 
 /// RECOVERY: a five-way fin switch with ticks only at its stops.
-fn recovery(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (name, addr): (&str, &str),
-    c: (f64, f64),
-    s: Scale,
-) {
+fn recovery(b: &mut Builder<'_>, panel: NodeId, (name, addr): (&str, &str), c: (f64, f64), s: Scale) {
     let p = Place::new(name)
         .size(s.knob)
         .legend(" ")
@@ -478,41 +369,17 @@ fn recovery(
         Ink::new(s.cap, INK).weight(600.0).track(0.02),
     );
     let word = Ink::new(s.word, INK).weight(600.0).track(0.02);
-    ui::silk_right(
-        b,
-        panel,
-        "Slow",
-        c.0 - s.ring.1,
-        c.1 - s.ring.1 * 0.45,
-        word,
-    );
-    ui::silk_left(
-        b,
-        panel,
-        "Fast",
-        c.0 + s.ring.1,
-        c.1 - s.ring.1 * 0.45,
-        word,
-    );
+    ui::silk_right(b, panel, "Slow", c.0 - s.ring.1, c.1 - s.ring.1 * 0.45, word);
+    ui::silk_left(b, panel, "Fast", c.0 + s.ring.1, c.1 - s.ring.1 * 0.45, word);
 }
 
 /// A bare bat toggle with its bushing at `c`, no printed legends.
-fn toggle(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (name, addr): (&str, &str),
-    (cx, cy): (f64, f64),
-    size: f64,
-) {
+fn toggle(b: &mut Builder<'_>, panel: NodeId, (name, addr): (&str, &str), (cx, cy): (f64, f64), size: f64) {
     let t = ui::put(
         b,
         panel,
         "switch.toggle_bare",
-        &Place::new(name)
-            .size(size)
-            .legend(" ")
-            .options(&["", ""])
-            .bind(ui::bind(addr)),
+        &Place::new(name).size(size).legend(" ").options(&["", ""]).bind(ui::bind(addr)),
     );
     super::super::opto_leveler::place_toggle(b, t, cx, cy);
 }
@@ -522,14 +389,7 @@ fn meter(b: &mut Builder<'_>, panel: NodeId, (cx, cy, w): (f64, f64, f64), side:
     let h = w * 220.0 / 292.0;
     let (x, y) = (cx - w / 2.0, cy - h / 2.0);
     let case = draw::rounded(
-        draw::rect(
-            "meter case",
-            x,
-            y,
-            w,
-            h,
-            draw::linear(180.0, &[(0.0, "#1b1b1d"), (1.0, "#0f0f10")]),
-        ),
+        draw::rect("meter case", x, y, w, h, draw::linear(180.0, &[(0.0, "#1b1b1d"), (1.0, "#0f0f10")])),
         2.0,
     );
     b.add(
@@ -571,13 +431,7 @@ fn meter(b: &mut Builder<'_>, panel: NodeId, (cx, cy, w): (f64, f64, f64), side:
     b.add(
         panel,
         draw::with_effects(
-            draw::circle(
-                "zero screw",
-                cx,
-                y + h * 0.82,
-                w * 0.03,
-                draw::solid("#141415"),
-            ),
+            draw::circle("zero screw", cx, y + h * 0.82, w * 0.03, draw::solid("#141415")),
             vec![draw::inner_shadow("#ffffff1a", 0.0, -0.6, 1.0)],
         ),
     );

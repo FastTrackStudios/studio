@@ -1,29 +1,49 @@
 use effect_chains::OwnedChain;
-use signal::{BlockKind, PluginFormat, PluginRef};
 use graph::Connection;
 use mixer::Strip;
 use project::{Parts, TrackEntry};
 use routing::{Send, SendId};
+use signal::{BlockKind, PluginFormat, PluginRef};
 use track::Track;
 
 use super::*;
 
 const AUDIO_OUT: &[Port] = &[Port::output::<Audio>("out")];
 const MIDI_OUT: &[Port] = &[Port::output::<Midi>("out")];
-const AUDIO: &[Plays] = &[Plays { kind: "audio", outputs: AUDIO_OUT }];
+const AUDIO: &[Plays] = &[Plays {
+    kind: "audio",
+    outputs: AUDIO_OUT,
+}];
 /// Every media a kind may declare, one kind each.
 const EVERY: &[Plays] = &[
-    Plays { kind: "audio", outputs: AUDIO_OUT },
-    Plays { kind: "midi", outputs: MIDI_OUT },
-    Plays { kind: "cue", outputs: &[Port::output::<Dmx>("out")] },
-    Plays { kind: "video", outputs: &[Port::output::<Video>("out")] },
+    Plays {
+        kind: "audio",
+        outputs: AUDIO_OUT,
+    },
+    Plays {
+        kind: "midi",
+        outputs: MIDI_OUT,
+    },
+    Plays {
+        kind: "cue",
+        outputs: &[Port::output::<Dmx>("out")],
+    },
+    Plays {
+        kind: "video",
+        outputs: &[Port::output::<Video>("out")],
+    },
 ];
 
 /// The project `parts` make, with an audio item on every track that holds
 /// nothing (a track has a player only for a kind it holds).
 fn project(mut parts: Parts) -> ProjectState {
     if parts.items.is_empty() {
-        parts.items = parts.tracks.iter().enumerate().map(|(n, entry)| audio_item(n as u64 + 100, entry.track.id.0)).collect();
+        parts.items = parts
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(n, entry)| audio_item(n as u64 + 100, entry.track.id.0))
+            .collect();
     }
     ProjectState::from(parts)
 }
@@ -230,7 +250,11 @@ fn a_pre_fx_envelope_puts_its_node_before_the_effects() {
     let with = |envelope: automation::Envelope, effects: Vec<signal::Block>| {
         project(Parts {
             tracks: vec![track(1, None)],
-            effects: if effects.is_empty() { Vec::new() } else { vec![owned(Chain::Track(TrackId(1)), effects)] },
+            effects: if effects.is_empty() {
+                Vec::new()
+            } else {
+                vec![owned(Chain::Track(TrackId(1)), effects)]
+            },
             envelopes: vec![envelope],
             ..Parts::default()
         })
@@ -238,10 +262,17 @@ fn a_pre_fx_envelope_puts_its_node_before_the_effects() {
     let described = describe(&with(pre.clone(), vec![slot(10, "clap:eq")]), &makes());
     assert_eq!(into(&described, Role::PreFx(TrackId(1))), [player(1)]);
     assert_eq!(into(&described, Role::Effect(Effect::Block(10))), [Role::PreFx(TrackId(1))]);
-    assert!(described.into_node(&Role::PreFx(TrackId(1))).any(|c| c.from == Role::Transport && c.input == "timeline"));
+    assert!(
+        described
+            .into_node(&Role::PreFx(TrackId(1)))
+            .any(|c| c.from == Role::Transport && c.input == "timeline")
+    );
     let no_effects = describe(&with(pre.clone(), Vec::new()), &makes());
     assert_eq!(into(&no_effects, fader(1)), [Role::PreFx(TrackId(1))]);
-    let bypassed = describe(&with(automation::Envelope { bypassed: true, ..pre }, vec![slot(10, "clap:eq")]), &makes());
+    let bypassed = describe(
+        &with(automation::Envelope { bypassed: true, ..pre }, vec![slot(10, "clap:eq")]),
+        &makes(),
+    );
     assert!(!bypassed.nodes().contains(&Role::PreFx(TrackId(1))));
     assert_eq!(into(&bypassed, Role::Effect(Effect::Block(10))), [player(1)]);
 }
@@ -254,11 +285,18 @@ fn an_offline_or_unmakeable_effect_is_passed_by_and_a_bypassed_one_stays() {
     offline.unloaded = true;
     let project = project(Parts {
         tracks: vec![track(1, None)],
-        effects: vec![owned(Chain::Track(TrackId(1)), vec![bypassed, offline, slot(12, "vst3:Pro-Q"), slot(13, "clap:gate")])],
+        effects: vec![owned(
+            Chain::Track(TrackId(1)),
+            vec![bypassed, offline, slot(12, "vst3:Pro-Q"), slot(13, "clap:gate")],
+        )],
         ..Parts::default()
     });
     let described = describe(&project, &makes());
-    assert_eq!(into(&described, Role::Effect(Effect::Block(10))), [player(1)], "bypassed: its node fades to dry");
+    assert_eq!(
+        into(&described, Role::Effect(Effect::Block(10))),
+        [player(1)],
+        "bypassed: its node fades to dry"
+    );
     assert_eq!(into(&described, Role::Effect(Effect::Block(13))), [Role::Effect(Effect::Block(10))]);
     assert_eq!(into(&described, fader(1)), [Role::Effect(Effect::Block(13))]);
     for gone in [11, 12] {
@@ -315,7 +353,13 @@ fn a_mix_change_is_no_change_to_the_graph_and_a_new_track_adds_only_its_own() {
     let mut louder = before.clone();
     louder.mixer = mixer::Mixer::from_parts(
         Strip::default(),
-        [(TrackId(1), Strip { gain: 2.0, ..Strip::default() })],
+        [(
+            TrackId(1),
+            Strip {
+                gain: 2.0,
+                ..Strip::default()
+            },
+        )],
         &louder.tracks,
     );
     let a = describe(&before, &makes());
@@ -375,8 +419,20 @@ fn a_track_has_a_player_only_for_the_kinds_it_holds() {
         ..Parts::default()
     });
     let described = describe(&project, &Makes::players(EVERY));
-    let players: Vec<Role> = described.nodes().iter().copied().filter(|role| matches!(role, Role::Player { .. })).collect();
-    assert_eq!(players, [Role::Player { track: TrackId(2), kind: "midi" }], "track 1 holds nothing");
+    let players: Vec<Role> = described
+        .nodes()
+        .iter()
+        .copied()
+        .filter(|role| matches!(role, Role::Player { .. }))
+        .collect();
+    assert_eq!(
+        players,
+        [Role::Player {
+            track: TrackId(2),
+            kind: "midi"
+        }],
+        "track 1 holds nothing"
+    );
 }
 
 #[test]
@@ -415,8 +471,14 @@ fn every_tracks_dmx_merges_into_one_lighting_outlet_and_each_picture_has_its_own
         ..Parts::default()
     });
     let described = describe(&project, &Makes::players(EVERY));
-    let cue = |track| Role::Player { track: TrackId(track), kind: "cue" };
-    let video = |track| Role::Player { track: TrackId(track), kind: "video" };
+    let cue = |track| Role::Player {
+        track: TrackId(track),
+        kind: "cue",
+    };
+    let video = |track| Role::Player {
+        track: TrackId(track),
+        kind: "video",
+    };
     assert_eq!(into(&described, Role::LightingOutlet), [cue(1), cue(2)]);
     let timeline: Vec<Role> = described
         .into_node(&Role::LightingOutlet)
@@ -434,30 +496,51 @@ fn a_tracks_midi_goes_into_its_first_instrument_and_the_click_only_where_there_i
     let with_synth = ProjectState::from(Parts {
         tracks: vec![track(1, None), track(2, None), track(3, None)],
         items: vec![midi_item(1, 1, None), midi_item(2, 2, click), midi_item(3, 3, click)],
-        effects: vec![owned(Chain::Track(TrackId(3)), vec![slot(10, "clap:eq"), slot(11, "clap:synth"), slot(12, "clap:synth two")])],
+        effects: vec![owned(
+            Chain::Track(TrackId(3)),
+            vec![slot(10, "clap:eq"), slot(11, "clap:synth"), slot(12, "clap:synth two")],
+        )],
         ..Parts::default()
     });
-    let makes = Makes {
-        players: EVERY,
-        ..makes()
-    };
+    let makes = Makes { players: EVERY, ..makes() };
     let described = describe(&with_synth, &makes);
-    let midi = |track| Role::Player { track: TrackId(track), kind: "midi" };
+    let midi = |track| Role::Player {
+        track: TrackId(track),
+        kind: "midi",
+    };
 
     // Ordinary MIDI with nothing to play it: only the track's MIDI outlet hears it.
     assert_eq!(into(&described, Role::MidiOutlet(TrackId(1))), [midi(1)]);
     assert!(!described.has_node(&Role::Click(TrackId(1))));
-    assert_eq!(into(&described, fader(1)), Vec::<Role>::new(), "no sound: nothing turns it into sound");
+    assert_eq!(
+        into(&described, fader(1)),
+        Vec::<Role>::new(),
+        "no sound: nothing turns it into sound"
+    );
 
     // The click with no instrument: the click's own sound, into the fader.
     assert_eq!(into(&described, Role::Click(TrackId(2))), [midi(2)]);
     assert_eq!(into(&described, fader(2)), [Role::Click(TrackId(2))]);
-    assert!(described.connections().contains(&Connection::new(midi(2), "out", Role::Click(TrackId(2)), "midi")));
+    assert!(
+        described
+            .connections()
+            .contains(&Connection::new(midi(2), "out", Role::Click(TrackId(2)), "midi"))
+    );
 
     // An instrument in the chain takes the track's MIDI, the click included.
     assert!(!described.has_node(&Role::Click(TrackId(3))));
-    assert!(described.connections().contains(&Connection::new(midi(3), "out", Role::Effect(Effect::Block(11)), "midi")));
-    assert!(!described.connections().iter().any(|c| c.to == Role::Effect(Effect::Block(12)) && c.input == "midi"), "the first only");
+    assert!(
+        described
+            .connections()
+            .contains(&Connection::new(midi(3), "out", Role::Effect(Effect::Block(11)), "midi"))
+    );
+    assert!(
+        !described
+            .connections()
+            .iter()
+            .any(|c| c.to == Role::Effect(Effect::Block(12)) && c.input == "midi"),
+        "the first only"
+    );
     assert_eq!(into(&described, Role::MidiOutlet(TrackId(3))), [midi(3)]);
 }
 
@@ -465,7 +548,10 @@ fn a_tracks_midi_goes_into_its_first_instrument_and_the_click_only_where_there_i
 fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the_graph() {
     // Armed: monitoring is an armed track's only (the owner's rule).
     let input = |monitoring| Strip {
-        input: Some(mixer::Input::Midi { device: None, channel: None }),
+        input: Some(mixer::Input::Midi {
+            device: None,
+            channel: None,
+        }),
         monitoring,
         armed: true,
         ..Strip::default()
@@ -477,7 +563,13 @@ fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the
             with(2, input(mixer::Monitoring::Off)),
             with(3, input(mixer::Monitoring::Auto)),
             track(4, None),
-            with(5, Strip { armed: false, ..input(mixer::Monitoring::On) }),
+            with(
+                5,
+                Strip {
+                    armed: false,
+                    ..input(mixer::Monitoring::On)
+                },
+            ),
         ],
         items: vec![midi_item(1, 3, Some(midi_conventions::Role::Click))],
         effects: vec![owned(Chain::Track(TrackId(1)), vec![slot(10, "clap:eq"), slot(11, "clap:synth")])],
@@ -491,14 +583,40 @@ fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the
     let makes = Makes { players: EVERY, ..makes() };
     let described = describe(&live, &makes);
     let input = |track| Role::MidiInput(TrackId(track));
-    assert!(described.connections().contains(&Connection::new(Role::Transport, "timeline", input(1), "timeline")));
-    assert!(described.connections().contains(&Connection::new(input(1), "out", Role::Effect(Effect::Block(11)), "midi")), "into its instrument");
+    assert!(
+        described
+            .connections()
+            .contains(&Connection::new(Role::Transport, "timeline", input(1), "timeline"))
+    );
+    assert!(
+        described
+            .connections()
+            .contains(&Connection::new(input(1), "out", Role::Effect(Effect::Block(11)), "midi")),
+        "into its instrument"
+    );
     assert_eq!(into(&described, Role::MidiOutlet(TrackId(1))), [input(1)]);
-    assert_eq!(into(&described, Role::MidiOutlet(TrackId(4))), [input(1)], "and through its MIDI send");
+    assert_eq!(
+        into(&described, Role::MidiOutlet(TrackId(4))),
+        [input(1)],
+        "and through its MIDI send"
+    );
     assert!(!described.has_node(&input(2)), "not monitored: not in the graph");
     assert!(!described.has_node(&input(4)), "its input isn't MIDI");
-    assert!(!described.has_node(&input(5)), "monitored but not armed: never heard, not in the graph");
-    assert_eq!(into(&described, Role::Click(TrackId(3))), [Role::Player { track: TrackId(3), kind: "midi" }, input(3)], "the click hears it too");
+    assert!(
+        !described.has_node(&input(5)),
+        "monitored but not armed: never heard, not in the graph"
+    );
+    assert_eq!(
+        into(&described, Role::Click(TrackId(3))),
+        [
+            Role::Player {
+                track: TrackId(3),
+                kind: "midi"
+            },
+            input(3)
+        ],
+        "the click hears it too"
+    );
     assert!(!described.has_node(&Role::ClockOut), "the engine adds the clock out");
 }
 
@@ -581,7 +699,12 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline"), Port::output::<Timeline>("declick")];
     const METRONOME: &[Port] = &[TIMELINE_IN, Port::output::<Audio>("out")];
     const METER: &[Port] = &[Port::input::<Audio>("in")];
-    const FADER: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::input::<Timeline>("declick"), Port::output::<Audio>("out")];
+    const FADER: &[Port] = &[
+        Port::input::<Audio>("in"),
+        TIMELINE_IN,
+        Port::input::<Timeline>("declick"),
+        Port::output::<Audio>("out"),
+    ];
     const LIVE: &[Port] = &[TIMELINE_IN, Port::output::<Midi>("out")];
     const CLOCK_OUT: &[Port] = &[TIMELINE_IN];
     const MIDI_IN: &[Port] = &[Port::input::<Midi>("in")];
@@ -613,8 +736,14 @@ fn the_described_graph_keeps_the_graphs_rule_and_a_kind_whose_player_lies_is_a_c
         ..Parts::default()
     });
     const KINDS: &[Plays] = &[
-        Plays { kind: "audio", outputs: AUDIO_OUT },
-        Plays { kind: "midi", outputs: MIDI_OUT },
+        Plays {
+            kind: "audio",
+            outputs: AUDIO_OUT,
+        },
+        Plays {
+            kind: "midi",
+            outputs: MIDI_OUT,
+        },
     ];
     let described = describe(&project, &Makes::players(KINDS));
     const HONEST: &[Port] = &[Port::input::<transport::Timeline>("timeline"), Port::output::<Midi>("out")];
@@ -623,7 +752,10 @@ fn the_described_graph_keeps_the_graphs_rule_and_a_kind_whose_player_lies_is_a_c
     const LYING: &[Port] = &[Port::input::<transport::Timeline>("timeline"), Port::output::<Audio>("out")];
     assert_eq!(
         described.check(|role| ports(role, LYING)),
-        Err(graph::GraphError::Connect(processor::ConnectError::KindMismatch { from: "audio", to: "midi" }))
+        Err(graph::GraphError::Connect(processor::ConnectError::KindMismatch {
+            from: "audio",
+            to: "midi"
+        }))
     );
 }
 
@@ -657,11 +789,24 @@ fn an_instrument_heads_its_chain_and_the_effects_after_it_take_its_sound() {
         vec![slot(10, "clap:synth"), slot(11, "clap:eq")],
         vec![audio_item(1, 1), midi_item(2, 1, None)],
     );
-    let midi = Role::Player { track: TrackId(1), kind: "midi" };
-    let audio = Role::Player { track: TrackId(1), kind: "audio" };
+    let midi = Role::Player {
+        track: TrackId(1),
+        kind: "midi",
+    };
+    let audio = Role::Player {
+        track: TrackId(1),
+        kind: "audio",
+    };
     assert!(described.connections().contains(&Connection::new(midi, "out", effect(10), "midi")));
-    assert!(!described.connections().iter().any(|c| c.to == effect(10) && c.input == "in"), "an instrument takes no sound");
-    assert_eq!(into(&described, effect(11)), [audio, effect(10)], "the track's sound and the instrument's, summed");
+    assert!(
+        !described.connections().iter().any(|c| c.to == effect(10) && c.input == "in"),
+        "an instrument takes no sound"
+    );
+    assert_eq!(
+        into(&described, effect(11)),
+        [audio, effect(10)],
+        "the track's sound and the instrument's, summed"
+    );
     assert_eq!(into(&described, fader(1)), [effect(11)]);
 }
 
@@ -671,7 +816,10 @@ fn an_instrument_inside_a_chain_adds_its_sound_after_the_effects_before_it() {
         vec![slot(10, "clap:eq"), slot(11, "clap:synth"), slot(12, "clap:comp")],
         vec![audio_item(1, 1), midi_item(2, 1, None)],
     );
-    let audio = Role::Player { track: TrackId(1), kind: "audio" };
+    let audio = Role::Player {
+        track: TrackId(1),
+        kind: "audio",
+    };
     assert_eq!(into(&described, effect(10)), [audio]);
     assert_eq!(into(&described, effect(12)), [effect(10), effect(11)]);
     assert_eq!(into(&described, fader(1)), [effect(12)]);
@@ -683,8 +831,14 @@ fn an_instrument_inside_a_chain_adds_its_sound_after_the_effects_before_it() {
 #[test]
 fn a_signal_chain_takes_the_tracks_sound_and_its_midi() {
     let described = chained(vec![slot(10, "clap:rig")], vec![audio_item(1, 1), midi_item(2, 1, None)]);
-    let midi = Role::Player { track: TrackId(1), kind: "midi" };
-    let audio = Role::Player { track: TrackId(1), kind: "audio" };
+    let midi = Role::Player {
+        track: TrackId(1),
+        kind: "midi",
+    };
+    let audio = Role::Player {
+        track: TrackId(1),
+        kind: "audio",
+    };
     assert_eq!(into(&described, effect(10)), [audio, midi]);
     assert!(described.connections().contains(&Connection::new(midi, "out", effect(10), "midi")));
     assert!(!described.has_node(&Role::Click(TrackId(1))));
@@ -699,7 +853,11 @@ fn a_folder_headed_by_an_instrument_hears_its_children_after_it() {
         ..Parts::default()
     });
     let described = describe(&project, &Makes { players: EVERY, ..makes() });
-    assert_eq!(into(&described, fader(1)), [effect(10), fader(2)], "the child can't go into an instrument");
+    assert_eq!(
+        into(&described, fader(1)),
+        [effect(10), fader(2)],
+        "the child can't go into an instrument"
+    );
 }
 
 #[test]
@@ -720,10 +878,20 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
     ];
     const MIDI_THROUGH: &[Port] = &[Port::input::<Midi>("in"), Port::output::<Midi>("out")];
     const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline"), Port::output::<Timeline>("declick")];
-    const FADER: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::input::<Timeline>("declick"), Port::output::<Audio>("out")];
+    const FADER: &[Port] = &[
+        Port::input::<Audio>("in"),
+        TIMELINE_IN,
+        Port::input::<Timeline>("declick"),
+        Port::output::<Audio>("out"),
+    ];
     const METER: &[Port] = &[Port::input::<Audio>("in")];
     let described = chained(
-        vec![slot(10, "clap:eq"), slot(11, "clap:synth"), slot(12, "clap:rig"), slot(13, "clap:comp")],
+        vec![
+            slot(10, "clap:eq"),
+            slot(11, "clap:synth"),
+            slot(12, "clap:rig"),
+            slot(13, "clap:comp"),
+        ],
         vec![audio_item(1, 1), midi_item(2, 1, None)],
     );
     let ports = |role: &Role| -> Option<&'static [Port]> {
@@ -745,10 +913,7 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
     // The same chain if the instrument were taken for an effect: its sound
     // in is a port it doesn't have.
     const WRONG: &[Port] = INSTRUMENT;
-    let as_effect = chained(
-        vec![slot(10, "clap:eq"), slot(11, "clap:eq")],
-        vec![audio_item(1, 1)],
-    );
+    let as_effect = chained(vec![slot(10, "clap:eq"), slot(11, "clap:eq")], vec![audio_item(1, 1)]);
     let wrong = |role: &Role| -> Option<&'static [Port]> { Some(if *role == effect(11) { WRONG } else { ports(role)? }) };
     assert!(matches!(as_effect.check(wrong), Err(graph::GraphError::UnknownPort { port, .. }) if port == "in"));
 }
@@ -757,15 +922,24 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
 fn a_muted_or_unsoloed_tracks_midi_is_muted_with_it_and_its_sound_is_left_to_the_fader() {
     let (audio, midi) = (&EVERY[0], &EVERY[1]);
     let muted = TrackEntry {
-        strip: Strip { muted: true, ..Strip::default() },
+        strip: Strip {
+            muted: true,
+            ..Strip::default()
+        },
         ..track(1, None)
     };
     let soloed = TrackEntry {
-        strip: Strip { soloed: true, ..Strip::default() },
+        strip: Strip {
+            soloed: true,
+            ..Strip::default()
+        },
         ..track(3, None)
     };
     let silent = TrackEntry {
-        strip: Strip { gain: 0.0, ..Strip::default() },
+        strip: Strip {
+            gain: 0.0,
+            ..Strip::default()
+        },
         ..track(4, None)
     };
     let project = ProjectState::from(Parts {
@@ -781,12 +955,18 @@ fn a_muted_or_unsoloed_tracks_midi_is_muted_with_it_and_its_sound_is_left_to_the
     assert!(!muted_with_its_fader(&project, TrackId(3), midi), "soloed");
     assert!(!muted_with_its_fader(&unsoloed, TrackId(4), midi), "at volume 0, not muted");
     assert!(!muted_with_its_fader(&project, TrackId(1), audio), "sound is the fader's to mute");
-    assert!(muted_with_its_fader(&project, TrackId(1), &EVERY[2]) && muted_with_its_fader(&project, TrackId(1), &EVERY[3]), "DMX and video too");
+    assert!(
+        muted_with_its_fader(&project, TrackId(1), &EVERY[2]) && muted_with_its_fader(&project, TrackId(1), &EVERY[3]),
+        "DMX and video too"
+    );
 }
 
 #[test]
 fn every_effect_hears_the_timeline_to_play_its_automation() {
-    let described = chained(vec![slot(10, "clap:eq"), slot(11, "clap:delay"), slot(12, "clap:comp")], vec![audio_item(1, 1)]);
+    let described = chained(
+        vec![slot(10, "clap:eq"), slot(11, "clap:delay"), slot(12, "clap:comp")],
+        vec![audio_item(1, 1)],
+    );
     let timeline = |role| Connection::new(Role::Transport, "timeline", role, "timeline");
     for id in [10, 11, 12] {
         assert!(described.connections().contains(&timeline(effect(id))), "{id}");
@@ -831,10 +1011,20 @@ fn an_effects_midi_is_its_tracks_and_a_midi_send_plays_it_on_the_other_tracks_in
     let sent = triggered(vec![midi_send(1)]);
     assert!(sent.connections().contains(&into_synth));
     assert!(sent.connections().contains(&into_the_others));
-    assert_eq!(into(&sent, effect(10)), [Role::Player { track: TrackId(1), kind: "audio" }], "its sound as before");
+    assert_eq!(
+        into(&sent, effect(10)),
+        [Role::Player {
+            track: TrackId(1),
+            kind: "audio"
+        }],
+        "its sound as before"
+    );
 
     // A muted send, and one carrying sound only, carry no MIDI.
-    let muted = triggered(vec![Send { muted: true, ..midi_send(1) }]);
+    let muted = triggered(vec![Send {
+        muted: true,
+        ..midi_send(1)
+    }]);
     assert!(!muted.connections().contains(&into_synth));
     let sound_only = triggered(vec![Send::to_track(SendId(1), TrackId(1), TrackId(2))]);
     assert!(!sound_only.connections().contains(&into_synth));
@@ -862,7 +1052,10 @@ fn send(id: u64, from: u64, to: u64) -> Send {
 
 #[test]
 fn a_send_taps_its_track_where_it_says_and_goes_into_the_destinations_entry() {
-    let audio = Role::Player { track: TrackId(1), kind: "audio" };
+    let audio = Role::Player {
+        track: TrackId(1),
+        kind: "audio",
+    };
     let at = |tap| routed(vec![Send { tap, ..send(1, 1, 2) }]);
     // Post-fader: the fader's output.
     let post = at(routing::Tap::PostFader);
@@ -887,7 +1080,11 @@ fn a_bus_sums_its_sends_and_a_pre_fx_tap_takes_what_the_track_receives() {
     assert_eq!(summed, [Role::Send(SendId(1)), Role::Send(SendId(2))]);
     let mut tapped = into(&described, Role::Send(SendId(3)));
     tapped.sort();
-    assert_eq!(tapped, [Role::Send(SendId(1)), Role::Send(SendId(2))], "the bus's input, sends included");
+    assert_eq!(
+        tapped,
+        [Role::Send(SendId(1)), Role::Send(SendId(2))],
+        "the bus's input, sends included"
+    );
 }
 
 #[test]
@@ -901,21 +1098,47 @@ fn a_send_into_channels_3_and_4_keys_the_destinations_gate_a_hardware_send_reach
         ..send(1, 1, 2)
     };
     let described = routed(vec![keyed, routing::Send::to_hardware(SendId(2), TrackId(3))]);
-    assert!(described.connections().contains(&Connection::new(Role::Send(SendId(1)), "out", effect(21), "key")));
-    assert!(!described.connections().iter().any(|c| c.from == Role::Send(SendId(1)) && c.input == "in"), "not into the sound");
-    assert!(described.connections().contains(&Connection::new(Role::Send(SendId(2)), "out", Role::Outlet, "in")));
+    assert!(
+        described
+            .connections()
+            .contains(&Connection::new(Role::Send(SendId(1)), "out", effect(21), "key"))
+    );
+    assert!(
+        !described
+            .connections()
+            .iter()
+            .any(|c| c.from == Role::Send(SendId(1)) && c.input == "in"),
+        "not into the sound"
+    );
+    assert!(
+        described
+            .connections()
+            .contains(&Connection::new(Role::Send(SendId(2)), "out", Role::Outlet, "in"))
+    );
 }
 
 #[test]
 fn a_muted_send_stays_in_the_graph_and_a_midi_only_send_has_no_sound() {
-    let muted = routed(vec![Send { muted: true, ..send(1, 1, 2) }]);
-    assert_eq!(into(&muted, Role::Send(SendId(1))), [fader(1)], "silenced by its level, not unwired");
+    let muted = routed(vec![Send {
+        muted: true,
+        ..send(1, 1, 2)
+    }]);
+    assert_eq!(
+        into(&muted, Role::Send(SendId(1))),
+        [fader(1)],
+        "silenced by its level, not unwired"
+    );
     let midi_only = routed(vec![Send {
         audio: None,
         midi: Some(routing::MidiRoute::default()),
         ..send(1, 1, 2)
     }]);
-    assert!(!midi_only.connections().iter().any(|c| c.to == Role::Send(SendId(1)) || c.from == Role::Send(SendId(1))));
+    assert!(
+        !midi_only
+            .connections()
+            .iter()
+            .any(|c| c.to == Role::Send(SendId(1)) || c.from == Role::Send(SendId(1)))
+    );
 }
 
 #[test]
@@ -1026,7 +1249,10 @@ fn a_chain_of_layers_is_one_node_that_runs_it_whole() {
     layered.bypass = true;
     let project = project(Parts {
         tracks: vec![track(1, None)],
-        effects: vec![OwnedChain { owner: Chain::Track(TrackId(1)), chain: layered.clone() }],
+        effects: vec![OwnedChain {
+            owner: Chain::Track(TrackId(1)),
+            chain: layered.clone(),
+        }],
         ..Parts::default()
     });
     let whole = Role::Effect(Effect::Chain(Chain::Track(TrackId(1))));
@@ -1039,7 +1265,11 @@ fn a_chain_of_layers_is_one_node_that_runs_it_whole() {
     let run = effects::find(&project.effects, Effect::Chain(Chain::Track(TrackId(1)))).expect("its node");
     assert_eq!(effect_of(&run.block), "fts:signal");
     let running: signal::Chain = serde_json::from_str(run.block.state.as_deref().unwrap()).unwrap();
-    assert_eq!(running, signal::Chain { bypass: false, ..layered }, "the chain, its bypass the node's");
+    assert_eq!(
+        running,
+        signal::Chain { bypass: false, ..layered },
+        "the chain, its bypass the node's"
+    );
     assert!(!run.on);
     assert_eq!(effects::find(&project.effects, Effect::Block(10)), None, "its blocks aren't nodes");
 }
@@ -1072,7 +1302,10 @@ fn a_chain_that_reads_as_slots_is_plain() {
     let mut numbered = slot(12, "clap:comp");
     numbered.params.insert("3".into(), 0.25);
     let mut layered = flat.clone();
-    layered.lanes.push(signal::Layer { name: "Parallel".into(), ..signal::Layer::default() });
+    layered.lanes.push(signal::Layer {
+        name: "Parallel".into(),
+        ..signal::Layer::default()
+    });
     let mut routed = flat.clone();
     routed.lanes[0].to = Some("Bus".into());
     let mut gained = flat.clone();
@@ -1090,5 +1323,8 @@ fn a_chain_that_reads_as_slots_is_plain() {
         assert_eq!(effects::plain(&chain).is_some(), as_slots, "{chain:?}");
     }
     let named = signal::Chain::serial("chain", vec![Block::signal("13", "gain").param("gain", -6.0)]);
-    assert!(effect_chains::slots::slots_of(&named).is_err() && effects::plain(&named).is_some(), "plain, though no slot holds a name");
+    assert!(
+        effect_chains::slots::slots_of(&named).is_err() && effects::plain(&named).is_some(),
+        "plain, though no slot holds a name"
+    );
 }

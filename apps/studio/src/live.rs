@@ -22,8 +22,14 @@ const READ_SECONDS: f64 = 0.15;
 
 /// The points tapped for `shown`: before its effects, then out of each block.
 fn points(shown: Shown) -> Vec<Point> {
-    let mut points = vec![Point { track: shown.track, at: Tap::PreFx }];
-    points.extend((1..=shown.blocks).map(|place| Point { track: shown.track, at: Tap::FxOut { place } }));
+    let mut points = vec![Point {
+        track: shown.track,
+        at: Tap::PreFx,
+    }];
+    points.extend((1..=shown.blocks).map(|place| Point {
+        track: shown.track,
+        at: Tap::FxOut { place },
+    }));
     points
 }
 
@@ -46,7 +52,10 @@ impl Taps {
     /// reads as not open (closed by another window) is opened again.
     pub fn follow(&mut self, engine: &Engine, project: &ProjectState) -> Option<signal_view::Live> {
         if self.open != self.wanted {
-            let (before, after) = (self.open.map(points).unwrap_or_default(), self.wanted.map(points).unwrap_or_default());
+            let (before, after) = (
+                self.open.map(points).unwrap_or_default(),
+                self.wanted.map(points).unwrap_or_default(),
+            );
             for point in before.iter().filter(|point| !after.contains(point)) {
                 engine.listening.close_live_tap(point.clone());
             }
@@ -59,19 +68,42 @@ impl Taps {
         let shown = self.open?;
         let readings: Vec<Option<render::Figures>> = points(shown)
             .into_iter()
-            .map(|point| match engine.listening.read_live_taps(ReadTaps { point: Some(point.clone()), seconds: Some(READ_SECONDS) }).into_iter().next() {
-                Some(read) => read.figures,
-                None => {
-                    // Not open: closed by another window. Open again, read next time.
-                    let _ = engine.listening.open_live_tap(point, Some(1.0));
-                    None
+            .map(|point| {
+                match engine
+                    .listening
+                    .read_live_taps(ReadTaps {
+                        point: Some(point.clone()),
+                        seconds: Some(READ_SECONDS),
+                    })
+                    .into_iter()
+                    .next()
+                {
+                    Some(read) => read.figures,
+                    None => {
+                        // Not open: closed by another window. Open again, read next time.
+                        let _ = engine.listening.open_live_tap(point, Some(1.0));
+                        None
+                    }
                 }
             })
             .collect();
-        let levels = readings.iter().map(|figures| figures.as_ref().map_or(-120.0, |figures| figures.rms_dbfs.max(-120.0) as f32)).collect();
-        let spectrum = readings.last().cloned().flatten().map(|figures| figures.bands_db.iter().map(|db| (*db).max(-120.0) as f32).collect()).unwrap_or_default();
+        let levels = readings
+            .iter()
+            .map(|figures| figures.as_ref().map_or(-120.0, |figures| figures.rms_dbfs.max(-120.0) as f32))
+            .collect();
+        let spectrum = readings
+            .last()
+            .cloned()
+            .flatten()
+            .map(|figures| figures.bands_db.iter().map(|db| (*db).max(-120.0) as f32).collect())
+            .unwrap_or_default();
         let (status, note) = heard(engine, project, shown.track);
-        Some(signal_view::Live { levels, spectrum, status, note })
+        Some(signal_view::Live {
+            levels,
+            spectrum,
+            status,
+            note,
+        })
     }
 }
 
@@ -80,7 +112,10 @@ impl Taps {
 /// why nothing is heard.
 fn heard(engine: &Engine, project: &ProjectState, track: TrackId) -> (String, Option<String>) {
     let strip = project.mixer.strip(track);
-    let name = project.tracks.get(track).map_or_else(|| format!("Track {}", track.0), |track| track.name.clone());
+    let name = project
+        .tracks
+        .get(track)
+        .map_or_else(|| format!("Track {}", track.0), |track| track.name.clone());
     let rate = f64::from(engine.config.rate.hz());
     let device = engine.device_status().latency;
     let round_trip = f64::from(device.input_frames + device.output_frames) / rate * 1_000.0;
@@ -90,7 +125,10 @@ fn heard(engine: &Engine, project: &ProjectState, track: TrackId) -> (String, Op
         Some(mixer::Input::Midi { .. }) => "MIDI in".to_owned(),
         None => "no input".to_owned(),
     };
-    let status = format!("{name}: {input} · heard {:.1} ms late (device {round_trip:.1} + mix {mix:.1})", round_trip + mix);
+    let status = format!(
+        "{name}: {input} · heard {:.1} ms late (device {round_trip:.1} + mix {mix:.1})",
+        round_trip + mix
+    );
     let note = match (strip.input, strip.armed, strip.monitoring) {
         (None, _, _) => Some("Give the track an input to play through its chain".to_owned()),
         (_, false, _) => Some("Arm the track to hear its input through the chain".to_owned()),
@@ -109,6 +147,9 @@ mod tests {
         let track = TrackId(3);
         assert_eq!(points(Shown { track, blocks: 0 }), [Point { track, at: Tap::PreFx }]);
         let three = points(Shown { track, blocks: 2 });
-        assert_eq!(three.iter().map(|point| point.at.clone()).collect::<Vec<_>>(), [Tap::PreFx, Tap::FxOut { place: 1 }, Tap::FxOut { place: 2 }]);
+        assert_eq!(
+            three.iter().map(|point| point.at.clone()).collect::<Vec<_>>(),
+            [Tap::PreFx, Tap::FxOut { place: 1 }, Tap::FxOut { place: 2 }]
+        );
     }
 }

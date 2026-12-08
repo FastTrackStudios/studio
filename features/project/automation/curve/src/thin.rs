@@ -39,7 +39,11 @@ pub fn thin(points: &[Point], tolerance: f64) -> Vec<bool> {
         let (a, b) = (&points[first], &points[last]);
         let line = |at: f64| -> f64 {
             let span = b.at - a.at;
-            if span <= 0.0 { b.value } else { a.value + (b.value - a.value) * (at - a.at) / span }
+            if span <= 0.0 {
+                b.value
+            } else {
+                a.value + (b.value - a.value) * (at - a.at) / span
+            }
         };
         let (mut far, mut distance) = (first, 0.0);
         for (n, point) in points.iter().enumerate().take(last).skip(first + 1) {

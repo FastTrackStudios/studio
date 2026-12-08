@@ -38,7 +38,10 @@ fn events_become_universes_and_reach_the_output_that_patches_them() {
     let lights: Lights = processor.lights();
     assert_eq!(lights.universe(1).unwrap()[..2], [200, 128], "the latest on a channel stays");
     assert_eq!(lights.universe(2).unwrap()[511], 7);
-    assert!(controller.wait_for_lights(lights, Duration::from_secs(5)), "the control side has them");
+    assert!(
+        controller.wait_for_lights(lights, Duration::from_secs(5)),
+        "the control side has them"
+    );
 
     // Universe 1 patched to an sACN output; universe 2 to none.
     let out: DmxOutRef = std::sync::Arc::new(InstantDmxOut::new());

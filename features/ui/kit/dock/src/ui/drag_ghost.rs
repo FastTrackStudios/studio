@@ -121,8 +121,5 @@ pub fn animate_cancel_back() {
 }
 
 fn escape_js(input: &str) -> String {
-    input
-        .replace('\\', "\\\\")
-        .replace('\'', "\\'")
-        .replace('\n', "\\n")
+    input.replace('\\', "\\\\").replace('\'', "\\'").replace('\n', "\\n")
 }

@@ -40,10 +40,10 @@ use std::collections::BTreeMap;
 
 use automation::Envelope;
 use effect_chains::old::{ChainSlots, Slot};
+use group::{Group, Groups};
 use item::{Fade, Item, ItemId, KindData, KindValue};
 use loro::{ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
 use marker::{Marker, Marks, Region};
-use group::{Group, Groups};
 use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
 use mixer::{Look, Strip};
 use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry};
@@ -266,7 +266,10 @@ impl LoroProject {
             && !roots.contains(COMPINGS)
             && !roots.contains(SONG)
         {
-            let keys = std::mem::replace(&mut *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner), ItemsChanged::none());
+            let keys = std::mem::replace(
+                &mut *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+                ItemsChanged::none(),
+            );
             if let ItemsChanged::Keys(keys) = keys {
                 let _span = tracing::info_span!("project.read.partly", items = keys.len(), parts = roots.len()).entered();
                 let mut items = was.items.clone();
@@ -314,14 +317,22 @@ impl LoroProject {
     /// The project as last read, if it has been, whatever has changed since:
     /// never a read.
     pub fn last_read(&self) -> Option<ProjectState> {
-        self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|(_, project)| project.clone())
+        self.seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|(_, project)| project.clone())
     }
 
     /// Whether the last read is the project as it is now: [`state`](Self::state)
     /// then reads nothing.
     pub fn is_read(&self) -> bool {
         let now = self.doc.state_frontiers();
-        self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|(at, _)| *at == now)
+        self.seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|(at, _)| *at == now)
     }
 
     /// Which state of the document this copy is at, encoded: two copies at
@@ -352,7 +363,10 @@ impl LoroProject {
     /// say whose).
     fn items_now(&self) -> Vec<Item> {
         let mut kept = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let changed = std::mem::replace(&mut *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner), ItemsChanged::none());
+        let changed = std::mem::replace(
+            &mut *self.items_changed.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+            ItemsChanged::none(),
+        );
         match (kept.as_mut(), changed) {
             (Some(items), ItemsChanged::Keys(keys)) => {
                 if !keys.is_empty() {
@@ -465,7 +479,12 @@ impl LoroProject {
     /// the first that isn't is returned. Loro refuses bytes that aren't
     /// changes before taking anything of them.
     pub fn receive(&mut self, changes: &[Vec<u8>]) -> Result<(), RefusedChange> {
-        let _span = tracing::info_span!("project.receive", changes = changes.len(), bytes = changes.iter().map(Vec::len).sum::<usize>()).entered();
+        let _span = tracing::info_span!(
+            "project.receive",
+            changes = changes.len(),
+            bytes = changes.iter().map(Vec::len).sum::<usize>()
+        )
+        .entered();
         let mut refused = None;
         for (index, change) in changes.iter().enumerate() {
             // What this copy has all of already (a whole session sent again
@@ -597,7 +616,10 @@ fn read_records<T: DeserializeOwned>(doc: &LoroDoc, name: &str) -> Vec<(String, 
     let LoroValue::Map(records) = doc.get_map(name).get_deep_value() else {
         unreachable!("a map's value is a map")
     };
-    records.iter().filter_map(|(key, value)| Some((key.clone(), read_record(value)?))).collect()
+    records
+        .iter()
+        .filter_map(|(key, value)| Some((key.clone(), read_record(value)?)))
+        .collect()
 }
 
 /// Write the fields of `after` that differ from `before` into `record`,
@@ -608,7 +630,11 @@ fn write_fields(record: &LoroMap, before: Option<&Fields>, after: &Fields) -> Lo
             record.insert(name, value.clone())?;
         }
     }
-    for name in before.into_iter().flat_map(|before| before.keys()).filter(|name| !after.contains_key(*name)) {
+    for name in before
+        .into_iter()
+        .flat_map(|before| before.keys())
+        .filter(|name| !after.contains_key(*name))
+    {
         record.delete(name)?;
     }
     Ok(())
@@ -641,7 +667,9 @@ fn read_envelopes(doc: &LoroDoc) -> Vec<Envelope> {
     let mut points: BTreeMap<u64, Vec<(automation::PointId, curve::Point)>> = BTreeMap::new();
     for (key, point) in read_records::<curve::Point>(doc, ENVELOPE_POINTS) {
         let Some((envelope, id)) = key.split_once('/') else { continue };
-        let (Ok(envelope), Ok(id)) = (envelope.parse::<u64>(), id.parse::<u64>()) else { continue };
+        let (Ok(envelope), Ok(id)) = (envelope.parse::<u64>(), id.parse::<u64>()) else {
+            continue;
+        };
         points.entry(envelope).or_default().push((automation::PointId(id), point));
     }
     read_records::<Envelope>(doc, ENVELOPES)
@@ -658,7 +686,10 @@ fn read_envelopes(doc: &LoroDoc) -> Vec<Envelope> {
 }
 
 fn keyed<'a, T: Serialize + 'a>(records: impl IntoIterator<Item = (u64, &'a T)>) -> BTreeMap<String, Fields> {
-    records.into_iter().map(|(id, record)| (id.to_string(), fields_of(record))).collect()
+    records
+        .into_iter()
+        .map(|(id, record)| (id.to_string(), fields_of(record)))
+        .collect()
 }
 
 fn read_list(doc: &LoroDoc, name: &str) -> Vec<String> {
@@ -754,7 +785,10 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
     let tracks: Vec<(String, TrackRecord)> = read_records(doc, TRACKS);
     let tracks: Vec<(TrackId, TrackRecord)> = in_order(
         &read_list(doc, ORDER),
-        tracks.into_iter().filter_map(|(key, record)| Some((key.clone(), (TrackId(key.parse().ok()?), record)))).collect(),
+        tracks
+            .into_iter()
+            .filter_map(|(key, record)| Some((key.clone(), (TrackId(key.parse().ok()?), record))))
+            .collect(),
     );
     let parent_send_off = tracks.iter().filter(|(_, record)| !record.parent_send).map(|(id, _)| *id).collect();
     let tracks = tracks
@@ -772,8 +806,14 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         })
         .collect();
     let song = doc.get_map(SONG);
-    let tempo = song.get(TEMPO).and_then(|value| read_record::<TempoMap>(&value.into_value().ok()?)).unwrap_or_default();
-    let recording = song.get(RECORDING).and_then(|value| read_record(&value.into_value().ok()?)).unwrap_or_default();
+    let tempo = song
+        .get(TEMPO)
+        .and_then(|value| read_record::<TempoMap>(&value.into_value().ok()?))
+        .unwrap_or_default();
+    let recording = song
+        .get(RECORDING)
+        .and_then(|value| read_record(&value.into_value().ok()?))
+        .unwrap_or_default();
     let lanes: Vec<String> = song
         .get(RULER_LANES)
         .and_then(|value| read_record(&value.into_value().ok()?))
@@ -807,16 +847,28 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         items,
         tempo,
         marks: Marks::from_parts(markers, regions, lanes),
-        sends: read_records::<routing::Send>(doc, SENDS).into_iter().map(|(_, send)| send).collect(),
+        sends: read_records::<routing::Send>(doc, SENDS)
+            .into_iter()
+            .map(|(_, send)| send)
+            .collect(),
         parent_send_off,
         master,
         effects: tracing::info_span!("project.parts.effects").in_scope(|| read_owned_chains(doc)),
         fx: Vec::new(),
         envelopes: read_envelopes(doc),
-        automation_modes: read_records::<automation::OwnedMode>(doc, AUTOMATION_MODES).into_iter().map(|(_, mode)| mode).collect(),
-        compings: tracing::info_span!("project.parts.compings").in_scope(|| read_records::<comping::Comping>(doc, COMPINGS))
+        automation_modes: read_records::<automation::OwnedMode>(doc, AUTOMATION_MODES)
             .into_iter()
-            .filter_map(|(key, comping)| Some(project::lanes::OwnedComping { owner: owner(&key)?, comping }))
+            .map(|(_, mode)| mode)
+            .collect(),
+        compings: tracing::info_span!("project.parts.compings")
+            .in_scope(|| read_records::<comping::Comping>(doc, COMPINGS))
+            .into_iter()
+            .filter_map(|(key, comping)| {
+                Some(project::lanes::OwnedComping {
+                    owner: owner(&key)?,
+                    comping,
+                })
+            })
             .collect(),
         recording,
         mixing,
@@ -824,11 +876,18 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         snapshots: MixSnapshots::from_parts(snapshots, head),
         timebase,
         editing: tracing::info_span!("project.parts.editing").in_scope(|| read_editing(doc)),
-        fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t)).0,
+        fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t))
+            .0,
         patch: read_patch(doc),
-        show: show::ShowDocument { palettes: read_palettes(doc), desk: read_desk(doc), ..read_show(doc) },
+        show: show::ShowDocument {
+            palettes: read_palettes(doc),
+            desk: read_desk(doc),
+            ..read_show(doc)
+        },
         track_marks: read_track_marks(doc),
-        points_of_interest: marker::PointsOfInterest::from_parts(read_records::<marker::PointOfInterest>(doc, POINTS).into_iter().map(|(_, p)| p)),
+        points_of_interest: marker::PointsOfInterest::from_parts(
+            read_records::<marker::PointOfInterest>(doc, POINTS).into_iter().map(|(_, p)| p),
+        ),
         mix_variants: read_mix_variants(doc),
         comp_holds: read_records::<comping::CompHolds>(doc, COMP_HOLDS)
             .into_iter()
@@ -838,12 +897,15 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         chart: song_value(doc, CHART).unwrap_or_default(),
         safety: song_value(doc, SAFETY).unwrap_or_default(),
         levelers: {
-            let levelers: serde_json::Map<String, serde_json::Value> = read_records::<serde_json::Value>(doc, LEVELERS).into_iter().collect();
+            let levelers: serde_json::Map<String, serde_json::Value> =
+                read_records::<serde_json::Value>(doc, LEVELERS).into_iter().collect();
             serde_json::from_value(serde_json::Value::Object(levelers)).unwrap_or_default()
         },
         automation_items: automation::AutomationItems::from_parts(
             read_records::<automation::Pool>(doc, POOLS).into_iter().map(|(_, pool)| pool),
-            read_records::<automation::AutomationItem>(doc, AUTOMATION_ITEMS).into_iter().map(|(_, item)| item),
+            read_records::<automation::AutomationItem>(doc, AUTOMATION_ITEMS)
+                .into_iter()
+                .map(|(_, item)| item),
         ),
         live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
         declared: song_value(doc, DECLARED).unwrap_or_default(),
@@ -857,7 +919,9 @@ fn read_desk(doc: &LoroDoc) -> playback::Desk {
     if columns.is_empty() {
         return song_value(doc, DESK).unwrap_or_default();
     }
-    playback::Desk { columns: in_order(&read_list(doc, DESK_ORDER), columns) }
+    playback::Desk {
+        columns: in_order(&read_list(doc, DESK_ORDER), columns),
+    }
 }
 
 /// The desk as column records: a changed column field by field, its order.
@@ -868,10 +932,14 @@ fn write_desk(doc: &LoroDoc, before: &playback::Desk, after: &playback::Desk) ->
     if before == after && !moving {
         return Ok(());
     }
-    let keyed = |desk: &playback::Desk| -> BTreeMap<String, Fields> { desk.columns.iter().map(|c| (c.id.0.to_string(), fields_of(c))).collect() };
+    let keyed =
+        |desk: &playback::Desk| -> BTreeMap<String, Fields> { desk.columns.iter().map(|c| (c.id.0.to_string(), fields_of(c))).collect() };
     let was = if records.is_empty() { BTreeMap::new() } else { keyed(before) };
     write_records(&records, &was, &keyed(after))?;
-    write_order(&doc.get_movable_list(DESK_ORDER), &after.columns.iter().map(|c| c.id.0.to_string()).collect::<Vec<_>>())?;
+    write_order(
+        &doc.get_movable_list(DESK_ORDER),
+        &after.columns.iter().map(|c| c.id.0.to_string()).collect::<Vec<_>>(),
+    )?;
     if moving {
         doc.get_map(SONG).delete(DESK)?;
     }
@@ -880,7 +948,14 @@ fn write_desk(doc: &LoroDoc, before: &playback::Desk, after: &playback::Desk) ->
 
 /// A palette's record key: its kind and name.
 fn palette_key(palette: &palette::Palette) -> String {
-    format!("{}/{}", serde_json::to_value(palette.kind()).ok().and_then(|k| k.as_str().map(str::to_owned)).unwrap_or_default(), palette.name)
+    format!(
+        "{}/{}",
+        serde_json::to_value(palette.kind())
+            .ok()
+            .and_then(|k| k.as_str().map(str::to_owned))
+            .unwrap_or_default(),
+        palette.name
+    )
 }
 
 /// The palettes: their records in order, the schemes and the one in use
@@ -892,7 +967,10 @@ fn read_palettes(doc: &LoroDoc) -> palette::Palettes {
     if records.is_empty() {
         return base;
     }
-    palette::Palettes { palettes: in_order(&read_list(doc, PALETTE_ORDER), records), ..base }
+    palette::Palettes {
+        palettes: in_order(&read_list(doc, PALETTE_ORDER), records),
+        ..base
+    }
 }
 
 /// The palettes as records (a changed one field by field) and their order,
@@ -900,17 +978,28 @@ fn read_palettes(doc: &LoroDoc) -> palette::Palettes {
 /// left out). A document holding them all as one value has them moved.
 fn write_palettes(doc: &LoroDoc, before: &palette::Palettes, after: &palette::Palettes) -> LoroResult<()> {
     let records = doc.get_map(PALETTE_RECORDS);
-    let rest = |palettes: &palette::Palettes| palette::Palettes { palettes: Vec::new(), ..palettes.clone() };
+    let rest = |palettes: &palette::Palettes| palette::Palettes {
+        palettes: Vec::new(),
+        ..palettes.clone()
+    };
     let moving = records.is_empty() && song_value::<palette::Palettes>(doc, PALETTES).is_some_and(|old| !old.palettes.is_empty());
     if before == after && !moving {
         return Ok(());
     }
-    let keyed = |palettes: &palette::Palettes| -> BTreeMap<String, Fields> { palettes.palettes.iter().map(|p| (palette_key(p), fields_of(p))).collect() };
+    let keyed = |palettes: &palette::Palettes| -> BTreeMap<String, Fields> {
+        palettes.palettes.iter().map(|p| (palette_key(p), fields_of(p))).collect()
+    };
     let was = if records.is_empty() { BTreeMap::new() } else { keyed(before) };
     write_records(&records, &was, &keyed(after))?;
-    write_order(&doc.get_movable_list(PALETTE_ORDER), &after.palettes.iter().map(palette_key).collect::<Vec<_>>())?;
+    write_order(
+        &doc.get_movable_list(PALETTE_ORDER),
+        &after.palettes.iter().map(palette_key).collect::<Vec<_>>(),
+    )?;
     if moving {
-        doc.get_map(SONG).insert(PALETTES, to_loro(&serde_json::to_value(rest(after)).expect("our own values serialize")))?;
+        doc.get_map(SONG).insert(
+            PALETTES,
+            to_loro(&serde_json::to_value(rest(after)).expect("our own values serialize")),
+        )?;
         return Ok(());
     }
     write_song_value(doc, PALETTES, &rest(before), &rest(after))
@@ -941,10 +1030,11 @@ fn read_track_marks(doc: &LoroDoc) -> marker::TrackMarks {
 
 /// The variant groups, each a record (its variants with it), in order.
 fn read_mix_variants(doc: &LoroDoc) -> mix_variants::MixVariants {
-    let groups: Vec<(String, (mix_variants::VariantGroupId, mix_variants::VariantGroup))> = read_records::<mix_variants::VariantGroup>(doc, VARIANT_GROUPS)
-        .into_iter()
-        .filter_map(|(key, group)| Some((key.clone(), (mix_variants::VariantGroupId(key.parse().ok()?), group))))
-        .collect();
+    let groups: Vec<(String, (mix_variants::VariantGroupId, mix_variants::VariantGroup))> =
+        read_records::<mix_variants::VariantGroup>(doc, VARIANT_GROUPS)
+            .into_iter()
+            .filter_map(|(key, group)| Some((key.clone(), (mix_variants::VariantGroupId(key.parse().ok()?), group))))
+            .collect();
     let active = song_value(doc, VARIANTS_ACTIVE);
     mix_variants::MixVariants::from_parts(in_order(&read_list(doc, VARIANT_ORDER), groups), active)
 }
@@ -958,7 +1048,9 @@ fn track_mark_records(project: &ProjectState, regions: bool) -> BTreeMap<String,
                 marks.regions.iter().map(|region| (region.id, fields_of(region))).collect(),
                 marks.markers.iter().map(|marker| (marker.id, fields_of(marker))).collect(),
             );
-            if regions { r } else { m }.into_iter().map(move |(id, fields)| (format!("{}/{}", track.0, id.0), fields))
+            if regions { r } else { m }
+                .into_iter()
+                .map(move |(id, fields)| (format!("{}/{}", track.0, id.0), fields))
         })
         .collect()
 }
@@ -976,8 +1068,16 @@ fn write_song_value<T: Serialize + PartialEq + Default>(doc: &LoroDoc, name: &st
 /// chart, the lighting safety rules, levelers, automation items and render-live tracks.
 fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
     if before.track_marks != after.track_marks {
-        write_records(&doc.get_map(TRACK_REGIONS), &track_mark_records(before, true), &track_mark_records(after, true))?;
-        write_records(&doc.get_map(TRACK_MARKERS), &track_mark_records(before, false), &track_mark_records(after, false))?;
+        write_records(
+            &doc.get_map(TRACK_REGIONS),
+            &track_mark_records(before, true),
+            &track_mark_records(after, true),
+        )?;
+        write_records(
+            &doc.get_map(TRACK_MARKERS),
+            &track_mark_records(before, false),
+            &track_mark_records(after, false),
+        )?;
     }
     if before.points_of_interest != after.points_of_interest {
         let points = |project: &ProjectState| keyed(project.points_of_interest.points().iter().map(|p| (p.id.0, p)));
@@ -1018,20 +1118,33 @@ fn read_patch(doc: &LoroDoc) -> patch::Patch {
         venue: String,
     }
     let venue: Venue = read_record(&doc.get_map(PATCH).get_deep_value()).unwrap_or_default();
-    let groups = in_order(&read_list(doc, FIXTURE_GROUP_ORDER), read_records::<patch::Group>(doc, FIXTURE_GROUPS));
-    let points = in_order(&read_list(doc, FOCUS_POINT_ORDER), read_records::<patch::FocusPoint>(doc, FOCUS_POINTS));
+    let groups = in_order(
+        &read_list(doc, FIXTURE_GROUP_ORDER),
+        read_records::<patch::Group>(doc, FIXTURE_GROUPS),
+    );
+    let points = in_order(
+        &read_list(doc, FOCUS_POINT_ORDER),
+        read_records::<patch::FocusPoint>(doc, FOCUS_POINTS),
+    );
     let fixtures = read_records::<patch::Patched>(doc, PATCHED).into_iter().map(|(_, patched)| patched);
     let patch = patch::Patch::from_parts(venue.venue, fixtures, groups, points);
     // Its role bindings, checked when they were stored: a refusal (a merge
     // left a role unnamed) keeps the patch without them.
     let bindings = bindings_of(&read_strings(doc, PATCH_BINDINGS));
-    if bindings.is_empty() { patch } else { patch.set_bindings(&bindings).unwrap_or(patch) }
+    if bindings.is_empty() {
+        patch
+    } else {
+        patch.set_bindings(&bindings).unwrap_or(patch)
+    }
 }
 
 /// A map of strings: each key and its text.
 fn read_strings(doc: &LoroDoc, name: &str) -> BTreeMap<String, String> {
     match from_loro(&doc.get_map(name).get_deep_value()) {
-        serde_json::Value::Object(entries) => entries.into_iter().filter_map(|(key, value)| Some((key, value.as_str()?.to_owned()))).collect(),
+        serde_json::Value::Object(entries) => entries
+            .into_iter()
+            .filter_map(|(key, value)| Some((key, value.as_str()?.to_owned())))
+            .collect(),
         _ => BTreeMap::new(),
     }
 }
@@ -1055,13 +1168,23 @@ fn write_strings(map: &LoroMap, before: &BTreeMap<String, String>, after: &BTree
 /// `palettes` and `name` one each.
 fn library_strings(library: &show::Library) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    for (kind, entries) in [("effects", &library.effects), ("bundles", &library.bundles), ("looks", &library.looks), ("tricks", &library.tricks), ("beams", &library.beams), ("scenes", &library.scenes)] {
+    for (kind, entries) in [
+        ("effects", &library.effects),
+        ("bundles", &library.bundles),
+        ("looks", &library.looks),
+        ("tricks", &library.tricks),
+        ("beams", &library.beams),
+        ("scenes", &library.scenes),
+    ] {
         for (name, json) in entries {
             out.insert(format!("{kind}/{name}"), json.0.clone());
         }
     }
     if !library.colours.is_empty() {
-        out.insert("colours".into(), serde_json::to_string(&library.colours).expect("strings serialize"));
+        out.insert(
+            "colours".into(),
+            serde_json::to_string(&library.colours).expect("strings serialize"),
+        );
     }
     if let Some(palettes) = &library.palettes {
         out.insert("palettes".into(), palettes.0.clone());
@@ -1098,9 +1221,21 @@ fn library_of(strings: &BTreeMap<String, String>) -> show::Library {
 /// The patch's role bindings as one string per entry: `roles/<role>` its
 /// selection's JSON, `focus/<role>` (and areas, canvases) the name.
 fn binding_strings(bindings: &patch::Bindings) -> BTreeMap<String, String> {
-    let mut out: BTreeMap<String, String> =
-        bindings.roles.iter().map(|(role, selection)| (format!("roles/{role}"), serde_json::to_string(selection).expect("a selection serializes"))).collect();
-    for (kind, entries) in [("focus", &bindings.focus), ("areas", &bindings.areas), ("canvases", &bindings.canvases)] {
+    let mut out: BTreeMap<String, String> = bindings
+        .roles
+        .iter()
+        .map(|(role, selection)| {
+            (
+                format!("roles/{role}"),
+                serde_json::to_string(selection).expect("a selection serializes"),
+            )
+        })
+        .collect();
+    for (kind, entries) in [
+        ("focus", &bindings.focus),
+        ("areas", &bindings.areas),
+        ("canvases", &bindings.canvases),
+    ] {
         out.extend(entries.iter().map(|(role, name)| (format!("{kind}/{role}"), name.clone())));
     }
     out
@@ -1140,7 +1275,10 @@ fn read_show(doc: &LoroDoc) -> show::ShowDocument {
         }
     }
     let lists: Vec<(String, serde_json::Value)> = read_records(doc, CUE_LISTS);
-    let lists = in_order(&read_list(doc, CUE_LIST_ORDER), lists.into_iter().map(|(key, list)| (key.clone(), (key, list))).collect());
+    let lists = in_order(
+        &read_list(doc, CUE_LIST_ORDER),
+        lists.into_iter().map(|(key, list)| (key.clone(), (key, list))).collect(),
+    );
     let lists = lists.into_iter().filter_map(|(key, mut list)| {
         let cues = by_list.remove(&key).unwrap_or_default();
         list.as_object_mut()?.insert("cues".into(), serde_json::Value::Array(cues));
@@ -1151,15 +1289,26 @@ fn read_show(doc: &LoroDoc) -> show::ShowDocument {
     // Its library, checked when it was stored: a refusal keeps the show
     // without it.
     let library = library_of(&read_strings(doc, SHOW_LIBRARY));
-    if library.is_empty() { show } else { show.set_library(&library).unwrap_or(show) }
+    if library.is_empty() {
+        show
+    } else {
+        show.set_library(&library).unwrap_or(show)
+    }
 }
 
 fn fixture_type_records(project: &ProjectState) -> BTreeMap<String, Fields> {
-    project.fixtures.types().map(|t| (fixture::normalize(&t.name), fields_of(t))).collect()
+    project
+        .fixtures
+        .types()
+        .map(|t| (fixture::normalize(&t.name), fields_of(t)))
+        .collect()
 }
 
 fn named<'a, T: Serialize + 'a>(records: impl IntoIterator<Item = (&'a str, &'a T)>) -> BTreeMap<String, Fields> {
-    records.into_iter().map(|(name, record)| (name.to_owned(), fields_of(record))).collect()
+    records
+        .into_iter()
+        .map(|(name, record)| (name.to_owned(), fields_of(record)))
+        .collect()
 }
 
 /// A cue list's own fields: everything but its cues.
@@ -1181,7 +1330,11 @@ fn cue_records(project: &ProjectState) -> BTreeMap<String, Fields> {
         .show
         .lists
         .iter()
-        .flat_map(|list| list.cues.iter().map(move |cue| (format!("{}/{}", list.id.0, cue.id.0), fields_of(cue))))
+        .flat_map(|list| {
+            list.cues
+                .iter()
+                .map(move |cue| (format!("{}/{}", list.id.0, cue.id.0), fields_of(cue)))
+        })
         .collect()
 }
 
@@ -1200,7 +1353,11 @@ fn show_fields(project: &ProjectState) -> Fields {
 
 fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
     if before.fixtures != after.fixtures {
-        write_records(&doc.get_map(FIXTURE_TYPES), &fixture_type_records(before), &fixture_type_records(after))?;
+        write_records(
+            &doc.get_map(FIXTURE_TYPES),
+            &fixture_type_records(before),
+            &fixture_type_records(after),
+        )?;
     }
     if before.patch != after.patch {
         let (was, will) = (&before.patch, &after.patch);
@@ -1222,7 +1379,11 @@ fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) ->
             &will.focus_points().iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
         )?;
         if was.bindings() != will.bindings() {
-            write_strings(&doc.get_map(PATCH_BINDINGS), &binding_strings(was.bindings()), &binding_strings(will.bindings()))?;
+            write_strings(
+                &doc.get_map(PATCH_BINDINGS),
+                &binding_strings(was.bindings()),
+                &binding_strings(will.bindings()),
+            )?;
         }
     }
     if before.show != after.show {
@@ -1249,7 +1410,11 @@ fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) ->
             .collect();
         write_order(&doc.get_movable_list(CUE_ORDER), &order)?;
         if before.show.library != after.show.library {
-            write_strings(&doc.get_map(SHOW_LIBRARY), &library_strings(&before.show.library), &library_strings(&after.show.library))?;
+            write_strings(
+                &doc.get_map(SHOW_LIBRARY),
+                &library_strings(&before.show.library),
+                &library_strings(&after.show.library),
+            )?;
         }
     }
     Ok(())
@@ -1447,7 +1612,6 @@ fn track_records(project: &ProjectState) -> BTreeMap<String, Fields> {
         .collect()
 }
 
-
 fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
     vec![
         ("track", LoroValue::I64(item.track.0 as i64)),
@@ -1471,14 +1635,20 @@ fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
         ("ruler", json(&item.ruler)),
         ("snap_offset", LoroValue::Double(item.snap_offset)),
         ("locked", LoroValue::Bool(item.locked)),
-        ("group", item.group.map_or(LoroValue::Null, |group| LoroValue::I64(i64::from(group)))),
+        (
+            "group",
+            item.group.map_or(LoroValue::Null, |group| LoroValue::I64(i64::from(group))),
+        ),
         ("loop_source", LoroValue::Bool(item.loop_source)),
         ("reversed", LoroValue::Bool(item.reversed)),
         ("pitch", LoroValue::Double(item.pitch)),
         ("preserve_pitch", LoroValue::Bool(item.preserve_pitch)),
         // One value: two people moving markers of one item at once keep the later edit whole.
         ("stretch_markers", json(&item.stretch_markers)),
-        ("color", item.color.map_or(LoroValue::Null, |color| LoroValue::I64(i64::from(color)))),
+        (
+            "color",
+            item.color.map_or(LoroValue::Null, |color| LoroValue::I64(i64::from(color))),
+        ),
         ("notes", LoroValue::from(item.notes.as_str())),
     ]
 }
@@ -1514,7 +1684,10 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
     // Each part compared before it's written: an edit to one item writes
     // that item, and turns no other part into Loro's values to find out
     // it didn't change (an item moved was 15 ms of writing nothing).
-    let tracks_changed = before.tracks != after.tracks || before.mixer != after.mixer || before.routing != after.routing || before.timebases != after.timebases;
+    let tracks_changed = before.tracks != after.tracks
+        || before.mixer != after.mixer
+        || before.routing != after.routing
+        || before.timebases != after.timebases;
     let first = doc.get_map(TRACKS).is_empty();
     if tracks_changed || first {
         write_records(&doc.get_map(TRACKS), &track_records(before), &track_records(after))?;
@@ -1532,13 +1705,19 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         song.insert(TEMPO, to_loro(&serde_json::to_value(&after.tempo).expect("a tempo map serializes")))?;
     }
     if before.recording != after.recording {
-        song.insert(RECORDING, to_loro(&serde_json::to_value(after.recording).expect("recording settings serialize")))?;
+        song.insert(
+            RECORDING,
+            to_loro(&serde_json::to_value(after.recording).expect("recording settings serialize")),
+        )?;
     }
     if before.timebases.project != after.timebases.project {
         song.insert(TIMEBASE, json(&after.timebases.project))?;
     }
     if before.marks.lanes() != after.marks.lanes() {
-        song.insert(RULER_LANES, to_loro(&serde_json::to_value(after.marks.lanes()).expect("names serialize")))?;
+        song.insert(
+            RULER_LANES,
+            to_loro(&serde_json::to_value(after.marks.lanes()).expect("names serialize")),
+        )?;
     }
     if before.mixer.master != after.mixer.master {
         let master = doc.get_map(MASTER);
@@ -1579,7 +1758,11 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
                 .automation
                 .envelopes()
                 .iter()
-                .flat_map(|envelope| envelope.identified().map(move |(point, at)| (format!("{}/{}", envelope.id.0, point.0), fields_of(at))))
+                .flat_map(|envelope| {
+                    envelope
+                        .identified()
+                        .map(move |(point, at)| (format!("{}/{}", envelope.id.0, point.0), fields_of(at)))
+                })
                 .collect()
         };
         write_records(&doc.get_map(ENVELOPE_POINTS), &points(before), &points(after))?;
@@ -1632,7 +1815,10 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         song.insert(GANGING, after.groups.ganging)?;
     }
     if before.snapshots.head != after.snapshots.head || song.get(SNAPSHOT_HEAD).is_none() && after.snapshots.head.is_some() {
-        song.insert(SNAPSHOT_HEAD, to_loro(&serde_json::to_value(after.snapshots.head).expect("an id serializes")))?;
+        song.insert(
+            SNAPSHOT_HEAD,
+            to_loro(&serde_json::to_value(after.snapshots.head).expect("an id serializes")),
+        )?;
     }
     // Edit groups: a group's fields one per fact, each event and zone a
     // record of its own (thousands a song), so two people marking two
@@ -1780,7 +1966,13 @@ fn block_order(chains: &effect_chains::EffectChains) -> Vec<String> {
     chains
         .chains()
         .iter()
-        .flat_map(|owned| owned.chain.lanes.iter().flat_map(|layer| layer.blocks.iter().map(|block| block.id.clone())))
+        .flat_map(|owned| {
+            owned
+                .chain
+                .lanes
+                .iter()
+                .flat_map(|layer| layer.blocks.iter().map(|block| block.id.clone()))
+        })
         .collect()
 }
 
@@ -1822,11 +2014,15 @@ fn read_slot_records(doc: &LoroDoc) -> Vec<ChainSlots> {
 pub fn read_owned_chains(doc: &LoroDoc) -> Vec<effect_chains::OwnedChain> {
     let mut owned = read_chain_records(doc);
     let has = |owned: &[effect_chains::OwnedChain], id: &str| {
-        owned.iter().any(|o| o.chain.lanes.iter().any(|layer| layer.blocks.iter().any(|block| block.id == id)))
+        owned
+            .iter()
+            .any(|o| o.chain.lanes.iter().any(|layer| layer.blocks.iter().any(|block| block.id == id)))
     };
     for ChainSlots { chain: owner, slots } in read_slot_records(doc) {
         for slot in slots {
-            let Ok(block) = effect_chains::slots::block_of(&slot) else { continue };
+            let Ok(block) = effect_chains::slots::block_of(&slot) else {
+                continue;
+            };
             if has(&owned, &block.id) {
                 continue;
             }
@@ -1906,9 +2102,9 @@ fn write_chains(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
 
 #[cfg(test)]
 mod signal_chains {
-    use effect_chains::{EffectChains, EffectsAction, Owner};
     use effect_chains::BlockId;
     use effect_chains::old::{ChainSlots, EffectId, FxAction, Slot};
+    use effect_chains::{EffectChains, EffectsAction, Owner};
     use signal::{ChainAction, Layer, MAIN};
 
     use super::*;
@@ -1920,8 +2116,14 @@ mod signal_chains {
     fn layered() -> EffectChains {
         let slot = |n| Slot::new(BlockId(n), EffectId::new("clap:fts.eq"), "EQ");
         let fx = [
-            ChainSlots { chain: Owner::Track(TrackId(1)), slots: vec![slot(1), slot(2)] },
-            ChainSlots { chain: Owner::Master, slots: vec![slot(3)] },
+            ChainSlots {
+                chain: Owner::Track(TrackId(1)),
+                slots: vec![slot(1), slot(2)],
+            },
+            ChainSlots {
+                chain: Owner::Master,
+                slots: vec![slot(3)],
+            },
         ];
         let project = two_tracks();
         let chains = effect_chains::slots::chains_of(&fx, |owner| match owner {
@@ -1932,14 +2134,22 @@ mod signal_chains {
         let parallel = EffectsAction {
             owner: Owner::Track(TrackId(1)),
             action: ChainAction::AddLayer {
-                layer: Layer { name: "Parallel".into(), ..Layer::default() },
+                layer: Layer {
+                    name: "Parallel".into(),
+                    ..Layer::default()
+                },
                 at: None,
             },
         };
         let chains = chains.apply(&parallel, |_| true).unwrap();
         let moved = EffectsAction {
             owner: Owner::Track(TrackId(1)),
-            action: ChainAction::MoveBlock { layer: MAIN.into(), block: "2".into(), to: 0, to_layer: Some("Parallel".into()) },
+            action: ChainAction::MoveBlock {
+                layer: MAIN.into(),
+                block: "2".into(),
+                to: 0,
+                to_layer: Some("Parallel".into()),
+            },
         };
         chains.apply(&moved, |_| true).unwrap()
     }
@@ -1950,10 +2160,18 @@ mod signal_chains {
         let chains = layered();
         write_effect_chains(&doc, &EffectChains::default(), &chains).unwrap();
         assert_eq!(read_effect_chains(&doc, |_| true), chains);
-        let gone = chains.apply(
-            &EffectsAction { owner: Owner::Master, action: ChainAction::RemoveBlock { layer: MAIN.into(), block: "3".into() } },
-            |_| true,
-        ).unwrap();
+        let gone = chains
+            .apply(
+                &EffectsAction {
+                    owner: Owner::Master,
+                    action: ChainAction::RemoveBlock {
+                        layer: MAIN.into(),
+                        block: "3".into(),
+                    },
+                },
+                |_| true,
+            )
+            .unwrap();
         write_effect_chains(&doc, &chains, &gone).unwrap();
         assert_eq!(read_effect_chains(&doc, |_| true), gone);
     }
@@ -1968,11 +2186,19 @@ mod signal_chains {
         other.import(&one.export(ExportMode::Snapshot).unwrap()).unwrap();
         let bypass = |block: &str| EffectsAction {
             owner: Owner::Track(TrackId(1)),
-            action: ChainAction::BypassBlock { layer: MAIN.into(), block: block.into(), bypass: true },
+            action: ChainAction::BypassBlock {
+                layer: MAIN.into(),
+                block: block.into(),
+                bypass: true,
+            },
         };
         let wet = EffectsAction {
             owner: Owner::Track(TrackId(1)),
-            action: ChainAction::SetBlockWet { layer: "Parallel".into(), block: "2".into(), wet: 0.5 },
+            action: ChainAction::SetBlockWet {
+                layer: "Parallel".into(),
+                block: "2".into(),
+                wet: 0.5,
+            },
         };
         write_effect_chains(&one, &chains, &chains.apply(&bypass("1"), |_| true).unwrap()).unwrap();
         write_effect_chains(&other, &chains, &chains.apply(&wet, |_| true).unwrap()).unwrap();
@@ -1986,19 +2212,34 @@ mod signal_chains {
         let mut old = LoroProject::new(1);
         let slot = Slot::new(BlockId(7), EffectId::new("clap:fts.comp"), "Comp");
         let actions = vec![
-            track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into(),
-            FxAction::AddEffect { chain: Owner::Track(TrackId(1)), slot, at: None }.into(),
-            FxAction::AddEffect { chain: Owner::Master, slot: Slot::new(BlockId(8), EffectId::new("clap:fts.limit"), "Limit"), at: None }.into(),
+            track::TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Vocal"),
+            }
+            .into(),
+            FxAction::AddEffect {
+                chain: Owner::Track(TrackId(1)),
+                slot,
+                at: None,
+            }
+            .into(),
+            FxAction::AddEffect {
+                chain: Owner::Master,
+                slot: Slot::new(BlockId(8), EffectId::new("clap:fts.limit"), "Limit"),
+                at: None,
+            }
+            .into(),
         ];
         old.execute_all(&actions).unwrap();
         let chains = read_effect_chains(&old.doc, |_| true);
         assert_eq!(chains, old.state().effects);
         assert!(old.doc.get_map(EFFECTS).is_empty(), "no slot records written");
-        assert_eq!(chains.block(7).map(|(owner, layer, _)| (owner, layer)), Some((Owner::Track(TrackId(1)), MAIN)));
+        assert_eq!(
+            chains.block(7).map(|(owner, layer, _)| (owner, layer)),
+            Some((Owner::Track(TrackId(1)), MAIN))
+        );
         assert_eq!(chains.block(8).map(|(owner, _, _)| owner), Some(Owner::Master));
     }
 }
-
 
 #[cfg(test)]
 mod old_targets {
@@ -2008,7 +2249,10 @@ mod old_targets {
     fn an_envelope_stored_with_its_old_target_still_loads() {
         let mut project = LoroProject::new(1);
         project
-            .execute_all(&[track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into()])
+            .execute_all(&[track::TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Vocal"),
+            }
+            .into()])
             .unwrap();
         // As a document from before the move to addresses stored it.
         let old = serde_json::json!({"id": 1, "target": {"volume": 1}, "points": [{"at": 0.0, "value": 0.5}], "visible": true});
@@ -2016,7 +2260,12 @@ mod old_targets {
         for (name, value) in old.as_object().unwrap() {
             record.insert(name, to_loro(value)).unwrap();
         }
-        let envelope = project.state().automation.get(automation::EnvelopeId(1)).cloned().expect("it loads");
+        let envelope = project
+            .state()
+            .automation
+            .get(automation::EnvelopeId(1))
+            .cloned()
+            .expect("it loads");
         assert_eq!(envelope.target, automation::Target::Volume(TrackId(1)).address());
         assert!(envelope.visible);
     }
@@ -2031,7 +2280,10 @@ mod old_targets {
         fn shared() -> (LoroProject, LoroProject) {
             let mut one = LoroProject::new(1);
             one.execute_all(&[
-                track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into(),
+                track::TrackAction::AddTrack {
+                    track: Track::new(TrackId(1), "Vocal"),
+                }
+                .into(),
                 A::AddEnvelope {
                     envelope: Envelope {
                         points: vec![curve::Point::new(0.0, 1.0), curve::Point::new(4.0, 0.5)],
@@ -2063,17 +2315,43 @@ mod old_targets {
         fn concurrent_point_adds_both_stay() {
             let (mut one, mut two) = shared();
             let (mine, theirs) = (PointId::of_person(1, 1), PointId::of_person(2, 1));
-            one.execute_all(&[A::PlacePoint { id: EnvelopeId(1), point_id: mine, point: curve::Point::new(1.0, 0.8) }.into()]).unwrap();
-            two.execute_all(&[A::PlacePoint { id: EnvelopeId(1), point_id: theirs, point: curve::Point::new(2.0, 0.6) }.into()]).unwrap();
+            one.execute_all(&[A::PlacePoint {
+                id: EnvelopeId(1),
+                point_id: mine,
+                point: curve::Point::new(1.0, 0.8),
+            }
+            .into()])
+                .unwrap();
+            two.execute_all(&[A::PlacePoint {
+                id: EnvelopeId(1),
+                point_id: theirs,
+                point: curve::Point::new(2.0, 0.6),
+            }
+            .into()])
+                .unwrap();
             let state = merged(one, two);
-            assert_eq!(points(&state), [(1, 0.0, 1.0), (mine.0, 1.0, 0.8), (theirs.0, 2.0, 0.6), (2, 4.0, 0.5)]);
+            assert_eq!(
+                points(&state),
+                [(1, 0.0, 1.0), (mine.0, 1.0, 0.8), (theirs.0, 2.0, 0.6), (2, 4.0, 0.5)]
+            );
         }
 
         #[test]
         fn a_delete_beats_a_move() {
             let (mut one, mut two) = shared();
-            one.execute_all(&[A::DeletePoint { id: EnvelopeId(1), point: PointId(2) }.into()]).unwrap();
-            two.execute_all(&[A::MovePoint { id: EnvelopeId(1), point: PointId(2), to: curve::Point::new(5.0, 0.25) }.into()]).unwrap();
+            one.execute_all(&[A::DeletePoint {
+                id: EnvelopeId(1),
+                point: PointId(2),
+            }
+            .into()])
+                .unwrap();
+            two.execute_all(&[A::MovePoint {
+                id: EnvelopeId(1),
+                point: PointId(2),
+                to: curve::Point::new(5.0, 0.25),
+            }
+            .into()])
+                .unwrap();
             let state = merged(one, two);
             assert_eq!(points(&state), [(1, 0.0, 1.0)], "the deleted point stays deleted");
         }
@@ -2082,10 +2360,26 @@ mod old_targets {
         fn two_moves_of_one_point_keep_each_ones_change() {
             let (mut one, mut two) = shared();
             // One moves the point in time, the other changes its value.
-            one.execute_all(&[A::MovePoint { id: EnvelopeId(1), point: PointId(2), to: curve::Point::new(6.0, 0.5) }.into()]).unwrap();
-            two.execute_all(&[A::MovePoint { id: EnvelopeId(1), point: PointId(2), to: curve::Point::new(4.0, 0.2) }.into()]).unwrap();
+            one.execute_all(&[A::MovePoint {
+                id: EnvelopeId(1),
+                point: PointId(2),
+                to: curve::Point::new(6.0, 0.5),
+            }
+            .into()])
+                .unwrap();
+            two.execute_all(&[A::MovePoint {
+                id: EnvelopeId(1),
+                point: PointId(2),
+                to: curve::Point::new(4.0, 0.2),
+            }
+            .into()])
+                .unwrap();
             let state = merged(one, two);
-            assert_eq!(points(&state), [(1, 0.0, 1.0), (2, 6.0, 0.2)], "the time from one, the value from the other");
+            assert_eq!(
+                points(&state),
+                [(1, 0.0, 1.0), (2, 6.0, 0.2)],
+                "the time from one, the value from the other"
+            );
         }
     }
 
@@ -2097,7 +2391,10 @@ mod old_targets {
         let mut project = LoroProject::new(1);
         project
             .execute_all(&[
-                track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into(),
+                track::TrackAction::AddTrack {
+                    track: Track::new(TrackId(1), "Vocal"),
+                }
+                .into(),
                 A::AddEnvelope {
                     envelope: Envelope {
                         points: vec![curve::Point::new(0.0, 0.5), curve::Point::new(2.0, 1.0)],
@@ -2106,9 +2403,22 @@ mod old_targets {
                     },
                 }
                 .into(),
-                A::MovePoint { id: EnvelopeId(1), point: PointId(1), to: curve::Point::new(3.0, 0.25) }.into(),
-                A::SetTrackMode { owner: ModeOwner::Track(TrackId(1)), mode: Mode::Latch }.into(),
-                A::SetTrackMode { owner: ModeOwner::Master, mode: Mode::Write }.into(),
+                A::MovePoint {
+                    id: EnvelopeId(1),
+                    point: PointId(1),
+                    to: curve::Point::new(3.0, 0.25),
+                }
+                .into(),
+                A::SetTrackMode {
+                    owner: ModeOwner::Track(TrackId(1)),
+                    mode: Mode::Latch,
+                }
+                .into(),
+                A::SetTrackMode {
+                    owner: ModeOwner::Master,
+                    mode: Mode::Write,
+                }
+                .into(),
             ])
             .unwrap();
         let mut copy = LoroProject::new(2);
@@ -2116,9 +2426,18 @@ mod old_targets {
         let read = copy.state().automation;
         assert_eq!(read, project.state().automation);
         assert_eq!(read.get(EnvelopeId(1)).unwrap().point_ids, [PointId(2), PointId(1)]);
-        assert_eq!((read.mode_of(ModeOwner::Track(TrackId(1))), read.mode_of(ModeOwner::Master)), (Mode::Latch, Mode::Write));
+        assert_eq!(
+            (read.mode_of(ModeOwner::Track(TrackId(1))), read.mode_of(ModeOwner::Master)),
+            (Mode::Latch, Mode::Write)
+        );
         // Set back to the default, the mode's record goes.
-        project.execute_all(&[A::SetTrackMode { owner: ModeOwner::Master, mode: Mode::TrimRead }.into()]).unwrap();
+        project
+            .execute_all(&[A::SetTrackMode {
+                owner: ModeOwner::Master,
+                mode: Mode::TrimRead,
+            }
+            .into()])
+            .unwrap();
         let mut again = LoroProject::new(3);
         again.import_all(&[project.snapshot()]).unwrap();
         assert_eq!(again.state().automation.mode_of(ModeOwner::Master), Mode::TrimRead);
@@ -2127,9 +2446,9 @@ mod old_targets {
 
 #[cfg(test)]
 mod slots_to_chains {
-    use effect_chains::{EffectsAction, Owner};
     use effect_chains::BlockId;
     use effect_chains::old::{EffectId, Slot};
+    use effect_chains::{EffectsAction, Owner};
     use signal::{ChainAction, MAIN};
 
     use super::*;
@@ -2139,7 +2458,10 @@ mod slots_to_chains {
     fn old_document() -> LoroProject {
         let mut project = LoroProject::new(1);
         project
-            .execute_all(&[track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into()])
+            .execute_all(&[track::TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Vocal"),
+            }
+            .into()])
             .unwrap();
         put_slot(&project.doc, 7, "fts:eq");
         put_slot(&project.doc, 8, "fts:comp");
@@ -2163,7 +2485,10 @@ mod slots_to_chains {
 
     fn ids(project: &LoroProject) -> Vec<String> {
         let state = project.state();
-        state.effects.chain(Owner::Track(TrackId(1))).map_or_else(Vec::new, |chain| chain.lanes[0].blocks.iter().map(|b| b.id.clone()).collect())
+        state
+            .effects
+            .chain(Owner::Track(TrackId(1)))
+            .map_or_else(Vec::new, |chain| chain.lanes[0].blocks.iter().map(|b| b.id.clone()).collect())
     }
 
     #[test]
@@ -2172,7 +2497,10 @@ mod slots_to_chains {
         assert_eq!(ids(&project), ["7", "8"], "read as a chain, in order");
         let remove = EffectsAction {
             owner: Owner::Track(TrackId(1)),
-            action: ChainAction::RemoveBlock { layer: MAIN.into(), block: "7".into() },
+            action: ChainAction::RemoveBlock {
+                layer: MAIN.into(),
+                block: "7".into(),
+            },
         };
         project.execute_all(&[remove.into()]).unwrap();
         assert!(project.doc.get_map(EFFECTS).is_empty(), "the slot records are gone");
@@ -2192,14 +2520,20 @@ mod slots_to_chains {
         wet.name = "Wet".into();
         wet.blocks = vec![signal::Block::signal("8", "reverb")];
         chain.lanes.push(wet);
-        let replace = EffectsAction { owner, action: ChainAction::ReplaceChain { chain } };
+        let replace = EffectsAction {
+            owner,
+            action: ChainAction::ReplaceChain { chain },
+        };
         project.execute_all(&[replace.into()]).unwrap();
         let mut copy = LoroProject::new(2);
         copy.import_all(&[project.snapshot()]).unwrap();
         assert_eq!(copy.state().effects, project.state().effects);
         let layers = copy.state().effects.chain(owner).map(|chain| chain.lanes.len());
         assert_eq!(layers, Some(2));
-        assert!(effect_chains::slots::flat_view(&copy.state().effects).chains().is_empty(), "a chain with layers isn't a slot list");
+        assert!(
+            effect_chains::slots::flat_view(&copy.state().effects).chains().is_empty(),
+            "a chain with layers isn't a slot list"
+        );
     }
 }
 
@@ -2210,7 +2544,10 @@ mod seen {
     use super::*;
 
     fn add(id: u64, name: &str) -> ProjectAction {
-        track::TrackAction::AddTrack { track: Track::new(TrackId(id), name) }.into()
+        track::TrackAction::AddTrack {
+            track: Track::new(TrackId(id), name),
+        }
+        .into()
     }
 
     /// The project kept from the last read is the one a fresh read gives,
@@ -2268,18 +2605,71 @@ mod items_kept {
             read_whole(from);
             read_whole(to);
         };
-        send(&mut ours, vec![TrackAction::AddTrack { track: Track::new(TrackId(1), "Kick") }.into()], &mut theirs);
-        let item = |id: u64, at: f64| Item { data: data("Media/Kick.wav"), ..Item::new(ItemId(id), TrackId(1), "audio", at, 1.0) };
-        send(&mut ours, vec![ItemAction::AddItem { item: item(1, 0.0) }.into(), ItemAction::AddItem { item: item(2, 1.0) }.into()], &mut theirs);
+        send(
+            &mut ours,
+            vec![
+                TrackAction::AddTrack {
+                    track: Track::new(TrackId(1), "Kick"),
+                }
+                .into(),
+            ],
+            &mut theirs,
+        );
+        let item = |id: u64, at: f64| Item {
+            data: data("Media/Kick.wav"),
+            ..Item::new(ItemId(id), TrackId(1), "audio", at, 1.0)
+        };
+        send(
+            &mut ours,
+            vec![
+                ItemAction::AddItem { item: item(1, 0.0) }.into(),
+                ItemAction::AddItem { item: item(2, 1.0) }.into(),
+            ],
+            &mut theirs,
+        );
         assert_eq!(theirs.state().items.all().len(), 2);
         // Something other than the items (a solo): the items kept, the rest read.
-        send(&mut theirs, vec![mixer::MixerAction::SetSolo { id: TrackId(1), soloed: true }.into()], &mut ours);
+        send(
+            &mut theirs,
+            vec![
+                mixer::MixerAction::SetSolo {
+                    id: TrackId(1),
+                    soloed: true,
+                }
+                .into(),
+            ],
+            &mut ours,
+        );
         assert!(ours.state().mixer.strip(TrackId(1)).soloed);
         // An item's own field, and a field of its kind's data (a map inside it).
-        send(&mut ours, vec![ItemAction::MoveItem { id: ItemId(2), track: TrackId(1), position: 3.0 }.into()], &mut theirs);
+        send(
+            &mut ours,
+            vec![
+                ItemAction::MoveItem {
+                    id: ItemId(2),
+                    track: TrackId(1),
+                    position: 3.0,
+                }
+                .into(),
+            ],
+            &mut theirs,
+        );
         assert_eq!(theirs.state().items.get(ItemId(2)).map(|item| item.position), Some(3.0));
-        send(&mut theirs, vec![ItemAction::SetItemData { id: ItemId(1), data: data("Media/Kick 2.wav") }.into()], &mut ours);
-        assert_eq!(ours.state().items.get(ItemId(1)).map(|item| item.data.clone()), Some(data("Media/Kick 2.wav")));
+        send(
+            &mut theirs,
+            vec![
+                ItemAction::SetItemData {
+                    id: ItemId(1),
+                    data: data("Media/Kick 2.wav"),
+                }
+                .into(),
+            ],
+            &mut ours,
+        );
+        assert_eq!(
+            ours.state().items.get(ItemId(1)).map(|item| item.data.clone()),
+            Some(data("Media/Kick 2.wav"))
+        );
         // Removed, and undone.
         send(&mut ours, vec![ItemAction::RemoveItem { id: ItemId(1) }.into()], &mut theirs);
         assert_eq!(theirs.state().items.all().len(), 1);
@@ -2304,15 +2694,33 @@ mod items_read_again {
     #[test]
     fn an_edit_reads_only_its_items_again_and_the_project_is_as_a_full_read() {
         let mut ours = LoroProject::new(1);
-        let mut actions: Vec<ProjectAction> = vec![track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Kit") }.into()];
-        actions.extend((1..=20).map(|n| ItemAction::AddItem { item: Item::new(ItemId(n), TrackId(1), "audio", n as f64, 0.5) }.into()));
+        let mut actions: Vec<ProjectAction> = vec![
+            track::TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Kit"),
+            }
+            .into(),
+        ];
+        actions.extend((1..=20).map(|n| {
+            ItemAction::AddItem {
+                item: Item::new(ItemId(n), TrackId(1), "audio", n as f64, 0.5),
+            }
+            .into()
+        }));
         ours.execute_all(&actions).unwrap();
         assert_eq!(ours.state(), view(&ours.doc), "an edit here reads as the document does");
         let _ = ours.items_now();
         ours.execute_all(&[
-            ItemAction::MoveItem { id: ItemId(3), track: TrackId(1), position: 30.0 }.into(),
+            ItemAction::MoveItem {
+                id: ItemId(3),
+                track: TrackId(1),
+                position: 30.0,
+            }
+            .into(),
             ItemAction::RemoveItem { id: ItemId(5) }.into(),
-            ItemAction::AddItem { item: Item::new(ItemId(21), TrackId(1), "audio", 40.0, 1.0) }.into(),
+            ItemAction::AddItem {
+                item: Item::new(ItemId(21), TrackId(1), "audio", 40.0, 1.0),
+            }
+            .into(),
         ])
         .unwrap();
         assert_eq!(keys(&ours), named(&["21", "3", "5"]), "the three items it touched, no more");
@@ -2322,14 +2730,27 @@ mod items_read_again {
         theirs.import_all(&[ours.snapshot()]).unwrap();
         assert_eq!(theirs.state(), view(&theirs.doc));
         assert_eq!(ours.state(), view(&ours.doc), "and after more edits here");
-        let change = ours.execute_all(&[ItemAction::MoveItem { id: ItemId(7), track: TrackId(1), position: 50.0 }.into()]).unwrap();
+        let change = ours
+            .execute_all(&[ItemAction::MoveItem {
+                id: ItemId(7),
+                track: TrackId(1),
+                position: 50.0,
+            }
+            .into()])
+            .unwrap();
         theirs.receive(&[change]).unwrap();
         assert_eq!(keys(&theirs), named(&["7"]), "one item arrived");
         assert_eq!(theirs.state(), view(&theirs.doc));
         assert_eq!(theirs.state().items, ours.state().items);
         // A change to no item (a track renamed): read partly, the items shared.
         let before = theirs.state();
-        let change = ours.execute_all(&[track::TrackAction::RenameTrack { id: TrackId(1), name: "Drums".into() }.into()]).unwrap();
+        let change = ours
+            .execute_all(&[track::TrackAction::RenameTrack {
+                id: TrackId(1),
+                name: "Drums".into(),
+            }
+            .into()])
+            .unwrap();
         theirs.receive(&[change]).unwrap();
         let after = theirs.state();
         assert_eq!(after, view(&theirs.doc), "as a whole read has it");
@@ -2337,7 +2758,15 @@ mod items_read_again {
         assert_eq!(after.tracks.all()[0].name, "Drums");
         // Items moved and removed there, together: as a whole read has them.
         let change = ours
-            .execute_all(&[ItemAction::MoveItem { id: ItemId(8), track: TrackId(1), position: 60.0 }.into(), ItemAction::RemoveItem { id: ItemId(9) }.into()])
+            .execute_all(&[
+                ItemAction::MoveItem {
+                    id: ItemId(8),
+                    track: TrackId(1),
+                    position: 60.0,
+                }
+                .into(),
+                ItemAction::RemoveItem { id: ItemId(9) }.into(),
+            ])
             .unwrap();
         theirs.receive(&[change]).unwrap();
         assert_eq!(theirs.state(), view(&theirs.doc));
@@ -2350,11 +2779,19 @@ mod desk_records {
 
     fn desk() -> playback::Desk {
         let column = |id: u32, name: &str| playback::Column::new(playback::ColumnId(id), name, None, playback::Family::Colour);
-        playback::Desk { columns: vec![column(1, "Front colour"), column(2, "Back colour")] }
+        playback::Desk {
+            columns: vec![column(1, "Front colour"), column(2, "Back colour")],
+        }
     }
 
     fn palettes() -> palette::Palettes {
-        palette::Palettes { palettes: vec![palette::Palette::new("Red", palette::Body::Colour(palette::Colour::rgb(1.0, 0.0, 0.0)))], ..palette::Palettes::default() }
+        palette::Palettes {
+            palettes: vec![palette::Palette::new(
+                "Red",
+                palette::Body::Colour(palette::Colour::rgb(1.0, 0.0, 0.0)),
+            )],
+            ..palette::Palettes::default()
+        }
     }
 
     /// A document from before the desk's columns and the palettes were
@@ -2370,16 +2807,44 @@ mod desk_records {
         doc.doc.commit();
         *doc.seen.lock().unwrap() = None;
         let read = doc.state();
-        assert_eq!((read.show.desk.clone(), read.show.palettes.clone()), (desk(), palettes()), "the old form reads");
-        let entry = playback::Entry { id: playback::EntryId(1), name: "OFF".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false };
-        doc.execute_all(&[ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: playback::ColumnId(2), entry: entry.clone(), index: 0 })]).unwrap();
-        assert!(doc.doc.get_map(SONG).get(DESK).is_none() && !doc.doc.get_map(DESK_COLUMNS).is_empty(), "moved to records");
+        assert_eq!(
+            (read.show.desk.clone(), read.show.palettes.clone()),
+            (desk(), palettes()),
+            "the old form reads"
+        );
+        let entry = playback::Entry {
+            id: playback::EntryId(1),
+            name: "OFF".into(),
+            content: playback::Content::Off,
+            mode: playback::Mode::Latch,
+            releases_all: false,
+        };
+        doc.execute_all(&[ProjectAction::Desk(playback::DeskAction::AddDeskEntry {
+            column: playback::ColumnId(2),
+            entry: entry.clone(),
+            index: 0,
+        })])
+        .unwrap();
+        assert!(
+            doc.doc.get_map(SONG).get(DESK).is_none() && !doc.doc.get_map(DESK_COLUMNS).is_empty(),
+            "moved to records"
+        );
         *doc.seen.lock().unwrap() = None;
         let after = doc.state();
-        assert_eq!(after.show.desk.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Front colour", "Back colour"], "in order");
+        assert_eq!(
+            after.show.desk.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["Front colour", "Back colour"],
+            "in order"
+        );
         assert_eq!(after.show.desk.columns[1].entries, vec![entry.clone()]);
         assert_eq!(after.show.palettes, palettes(), "the palettes too");
-        let one = doc.execute_all(&[ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: playback::ColumnId(1), entry, index: 0 })]).unwrap();
+        let one = doc
+            .execute_all(&[ProjectAction::Desk(playback::DeskAction::AddDeskEntry {
+                column: playback::ColumnId(1),
+                entry,
+                index: 0,
+            })])
+            .unwrap();
         assert!(one.len() < 2_000, "one column's change, {} bytes", one.len());
     }
 }
@@ -2393,8 +2858,21 @@ mod declared_findings {
     #[test]
     fn a_declaration_is_kept_and_let_go_of() {
         let mut project = LoroProject::new(1);
-        let declared = show::Declared { id: 1, kind: "dark".into(), section: "(before the first section)".into(), from: 0.0, to: 5.6, reason: "count-in".into(), programmed: "0:0".into() };
-        project.execute_all(&[show::DeclaredAction::Declare { declared: declared.clone() }.into()]).unwrap();
+        let declared = show::Declared {
+            id: 1,
+            kind: "dark".into(),
+            section: "(before the first section)".into(),
+            from: 0.0,
+            to: 5.6,
+            reason: "count-in".into(),
+            programmed: "0:0".into(),
+        };
+        project
+            .execute_all(&[show::DeclaredAction::Declare {
+                declared: declared.clone(),
+            }
+            .into()])
+            .unwrap();
         let mut copy = LoroProject::new(2);
         copy.import_all(&[project.snapshot()]).unwrap();
         assert_eq!(copy.state().declared.declared, vec![declared]);

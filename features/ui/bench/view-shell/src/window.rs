@@ -16,7 +16,11 @@ pub fn open(mut host: Host, title: &str) {
     let attributes = dioxus_native::WindowAttributes::default()
         .with_title(title)
         .with_surface_size(dioxus_native::LogicalSize::new(1440.0, 900.0));
-    let attributes = if host.windowed { attributes } else { attributes.with_fullscreen(Some(dioxus_native::winit::monitor::Fullscreen::Borderless(None))) };
+    let attributes = if host.windowed {
+        attributes
+    } else {
+        attributes.with_fullscreen(Some(dioxus_native::winit::monitor::Fullscreen::Borderless(None)))
+    };
     dioxus_native::launch_cfg_with_props(Window, WindowProps { host }, vec![], vec![Box::new(attributes)]);
 }
 

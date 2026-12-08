@@ -257,9 +257,7 @@ impl Camera {
         use timeline_editing::camera::{Align, RowsFloor, ZoomOut};
         // Rows in the slots the roll draws (the fold closes the gaps),
         // flipped top-down for the shared clamp: slot `s` is `-s`.
-        let (s_lo, s_hi) = self
-            .fold
-            .slot_bounds((bounds.row_min as i32, bounds.row_max as i32));
+        let (s_lo, s_hi) = self.fold.slot_bounds((bounds.row_min as i32, bounds.row_max as i32));
         let shared = timeline_editing::camera::Bounds {
             t_min: bounds.t_min,
             t_max: bounds.t_max,
@@ -387,14 +385,7 @@ pub fn reset_view(content: Content, vp: Viewport, cushion: f64, pad: f64, fold: 
 /// Zero through the inner `dead_zone` of the item's half-span, rising
 /// with smoothstep to full at the edge, where it leaves
 /// `whitespace` of the viewport past the edge.
-pub fn edge_magnet(
-    base: Camera,
-    mouse_t: f64,
-    content: Content,
-    vp: Viewport,
-    dead_zone: f64,
-    whitespace: f64,
-) -> Option<Influence> {
+pub fn edge_magnet(base: Camera, mouse_t: f64, content: Content, vp: Viewport, dead_zone: f64, whitespace: f64) -> Option<Influence> {
     let center = (content.t_start + content.t_end) * 0.5;
     let radius = (content.t_end - content.t_start) * 0.5;
     if radius <= 0.0 {
@@ -448,10 +439,7 @@ fn axis_progress(current: f64, target: f64) -> f64 {
 pub fn reset_tail(current: Camera, reset: Camera, tail_start: f64) -> Option<Influence> {
     let progress = reset_progress(current, reset);
     let weight = smoothstep_between(tail_start, 1.0, progress);
-    (weight > 0.0).then_some(Influence {
-        camera: reset,
-        weight,
-    })
+    (weight > 0.0).then_some(Influence { camera: reset, weight })
 }
 
 /// Guide the vertical position toward the pitch of content near the
@@ -460,13 +448,7 @@ pub fn reset_tail(current: Camera, reset: Camera, tail_start: f64) -> Option<Inf
 ///
 /// `local_pitch` is the weighted pitch center of notes near the mouse
 /// time; `mouse_pitch` is the pointer's own pitch.
-pub fn pitch_focus(
-    base: Camera,
-    local_pitch: Option<f64>,
-    mouse_pitch: f64,
-    local_weight: f64,
-    mouse_weight: f64,
-) -> Vec<Influence> {
+pub fn pitch_focus(base: Camera, local_pitch: Option<f64>, mouse_pitch: f64, local_weight: f64, mouse_weight: f64) -> Vec<Influence> {
     let mut out = Vec::new();
     if let Some(p) = local_pitch {
         out.push(Influence {
@@ -495,12 +477,7 @@ pub fn pitch_focus(
 
 /// Center pull that fades in only at deep vertical zoom, so close-up
 /// editing stays fluid and does not fight the pointer.
-pub fn deep_zoom_center(
-    base: Camera,
-    content: Content,
-    onset: f64,
-    max_px_per_semitone: f64,
-) -> Option<Influence> {
+pub fn deep_zoom_center(base: Camera, content: Content, onset: f64, max_px_per_semitone: f64) -> Option<Influence> {
     let depth = base.vertical.px_per_row / max_px_per_semitone.max(1e-6);
     let weight = smoothstep(smoothstep_between(onset, 1.0, depth));
     (weight > 0.0).then_some(Influence {

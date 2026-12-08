@@ -43,7 +43,11 @@ fn viewer(venue: Option<std::path::PathBuf>) -> App {
         .init_resource::<WindowPointer>()
         .insert_resource(VenueDir(venue))
         .add_systems(Update, (window_camera_input, apply_camera_input, camera_keys, drive_camera).chain());
-    app.world_mut().spawn((MainCamera, Transform::default(), Projection::Perspective(PerspectiveProjection::default())));
+    app.world_mut().spawn((
+        MainCamera,
+        Transform::default(),
+        Projection::Perspective(PerspectiveProjection::default()),
+    ));
     app.update();
     app
 }
@@ -60,7 +64,10 @@ fn frame(app: &mut App, input: impl FnOnce(&mut World)) {
 }
 
 fn transform(app: &mut App) -> Transform {
-    *app.world_mut().query_filtered::<&Transform, With<MainCamera>>().single(app.world()).unwrap()
+    *app.world_mut()
+        .query_filtered::<&Transform, With<MainCamera>>()
+        .single(app.world())
+        .unwrap()
 }
 
 fn close(a: Vec3, b: Vec3) -> bool {
@@ -84,10 +91,18 @@ fn a_left_drag_orbits_round_the_presets_look_point_from_its_eye() {
     expected.turn(120.0, -30.0);
     let want = expected.state().transform();
     let got = transform(&mut app);
-    assert!(close(got.translation, want.translation), "{:?} vs {:?}", got.translation, want.translation);
+    assert!(
+        close(got.translation, want.translation),
+        "{:?} vs {:?}",
+        got.translation,
+        want.translation
+    );
     assert!(got.rotation.angle_between(want.rotation) < 1e-4);
     let look = Vec3::new(0.0, 0.0, 1.0);
-    assert!((got.translation.distance(look) - wide().state().eye.distance(look)).abs() < 1e-4, "the same distance from the look point");
+    assert!(
+        (got.translation.distance(look) - wide().state().eye.distance(look)).abs() < 1e-4,
+        "the same distance from the look point"
+    );
     assert!(app.world().resource::<ActiveCamera>().held(), "held by the hand");
 }
 
@@ -103,7 +118,12 @@ fn a_right_or_middle_drag_and_two_fingers_pan_and_keep_the_angle() {
     }
     let mut app = viewer(None);
     let before = transform(&mut app);
-    frame(&mut app, |world| *world.resource_mut::<AccumulatedMouseScroll>() = AccumulatedMouseScroll { unit: MouseScrollUnit::Pixel, delta: Vec2::new(-60.0, 0.0) });
+    frame(&mut app, |world| {
+        *world.resource_mut::<AccumulatedMouseScroll>() = AccumulatedMouseScroll {
+            unit: MouseScrollUnit::Pixel,
+            delta: Vec2::new(-60.0, 0.0),
+        }
+    });
     let after = transform(&mut app);
     assert!(after.translation.distance(before.translation) > 0.3, "a trackpad's two fingers pan");
     assert!(after.rotation.angle_between(before.rotation) < 1e-4);
@@ -114,10 +134,23 @@ fn the_wheel_and_a_pinch_dolly_toward_the_focus_point() {
     let look = Vec3::new(0.0, 0.0, 1.0);
     let start = wide().state().eye.distance(look);
     let mut app = viewer(None);
-    frame(&mut app, |world| *world.resource_mut::<AccumulatedMouseScroll>() = AccumulatedMouseScroll { unit: MouseScrollUnit::Line, delta: Vec2::new(0.0, 1.0) });
+    frame(&mut app, |world| {
+        *world.resource_mut::<AccumulatedMouseScroll>() = AccumulatedMouseScroll {
+            unit: MouseScrollUnit::Line,
+            delta: Vec2::new(0.0, 1.0),
+        }
+    });
     let one_notch = transform(&mut app).translation.distance(look);
-    assert!((one_notch - start * (1.0 - 40.0 * 0.002)).abs() < 1e-3, "a notch up comes 8 % closer: {start} -> {one_notch}");
-    frame(&mut app, |world| *world.resource_mut::<AccumulatedMouseScroll>() = AccumulatedMouseScroll { unit: MouseScrollUnit::Line, delta: Vec2::new(0.0, -2.0) });
+    assert!(
+        (one_notch - start * (1.0 - 40.0 * 0.002)).abs() < 1e-3,
+        "a notch up comes 8 % closer: {start} -> {one_notch}"
+    );
+    frame(&mut app, |world| {
+        *world.resource_mut::<AccumulatedMouseScroll>() = AccumulatedMouseScroll {
+            unit: MouseScrollUnit::Line,
+            delta: Vec2::new(0.0, -2.0),
+        }
+    });
     assert!(transform(&mut app).translation.distance(look) > one_notch, "down goes back");
     let before = transform(&mut app).translation.distance(look);
     frame(&mut app, |world| {
@@ -131,11 +164,15 @@ fn esc_and_a_preset_key_put_the_preset_back_exactly() {
     let mut app = viewer(None);
     drag(&mut app, MouseButton::Left, Vec2::new(200.0, 50.0));
     assert!(!close(transform(&mut app).translation, wide().state().eye));
-    frame(&mut app, |world| world.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape));
+    frame(&mut app, |world| {
+        world.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape)
+    });
     assert_eq!(transform(&mut app), wide().state().transform(), "Esc: Wide, exactly");
     assert!(!app.world().resource::<ActiveCamera>().held());
     drag(&mut app, MouseButton::Left, Vec2::new(-90.0, 10.0));
-    frame(&mut app, |world| world.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit2));
+    frame(&mut app, |world| {
+        world.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit2)
+    });
     assert_eq!(transform(&mut app), drums().state().transform(), "key 2: Drums, exactly");
 }
 
@@ -147,7 +184,12 @@ fn a_shows_cut_leaves_a_held_view_unless_follow_cuts_is_on() {
     {
         let world = app.world_mut();
         let now = world.resource::<Time>().elapsed_secs();
-        assert!(apply_command_line(&mut world.resource_mut::<ActiveCamera>(), "camera 2", now, 120.0));
+        assert!(apply_command_line(
+            &mut world.resource_mut::<ActiveCamera>(),
+            "camera 2",
+            now,
+            120.0
+        ));
     }
     frame(&mut app, |_| {});
     assert_eq!(transform(&mut app), held, "the hand holds it");
@@ -159,7 +201,11 @@ fn a_shows_cut_leaves_a_held_view_unless_follow_cuts_is_on() {
         apply_command_line(&mut world.resource_mut::<ActiveCamera>(), "camera 2", now, 120.0);
     }
     frame(&mut app, |_| {});
-    assert_eq!(transform(&mut app), drums().state().transform(), "following the cuts, the cut moves it");
+    assert_eq!(
+        transform(&mut app),
+        drums().state().transform(),
+        "following the cuts, the cut moves it"
+    );
 }
 
 #[test]
@@ -192,7 +238,12 @@ mod pane {
     use std::time::{Duration, Instant};
 
     fn down(x: f32, y: f32, button: Button) -> ViewInput {
-        ViewInput::PointerDown { x, y, button, mods: Vec::new() }
+        ViewInput::PointerDown {
+            x,
+            y,
+            button,
+            mods: Vec::new(),
+        }
     }
 
     fn to(x: f32, y: f32) -> ViewInput {
@@ -200,7 +251,13 @@ mod pane {
     }
 
     fn wheel(dx: f32, dy: f32, mods: Vec<&'static str>) -> ViewInput {
-        ViewInput::Wheel { dx, dy, x: 0.0, y: 0.0, mods }
+        ViewInput::Wheel {
+            dx,
+            dy,
+            x: 0.0,
+            y: 0.0,
+            mods,
+        }
     }
 
     #[test]
@@ -209,15 +266,43 @@ mod pane {
         let mut pointer = PanePointer::default();
         assert!(pointer.input(&down(10.0, 10.0, Button::Primary), now).is_empty());
         assert_eq!(pointer.input(&to(130.0, -20.0), now), [CameraInput::Orbit { dx: 120.0, dy: -30.0 }]);
-        pointer.input(&ViewInput::PointerUp { x: 0.0, y: 0.0, button: Button::Primary, mods: Vec::new() }, now);
+        pointer.input(
+            &ViewInput::PointerUp {
+                x: 0.0,
+                y: 0.0,
+                button: Button::Primary,
+                mods: Vec::new(),
+            },
+            now,
+        );
         assert!(pointer.input(&to(5.0, 5.0), now).is_empty(), "no button held: nothing");
         pointer.input(&down(0.0, 0.0, Button::Secondary), now + Duration::from_secs(1));
-        assert_eq!(pointer.input(&to(80.0, 0.0), now), [CameraInput::Pan { dx: 80.0, dy: 0.0 }], "right-drag pans");
+        assert_eq!(
+            pointer.input(&to(80.0, 0.0), now),
+            [CameraInput::Pan { dx: 80.0, dy: 0.0 }],
+            "right-drag pans"
+        );
         pointer.input(&down(0.0, 0.0, Button::Middle), now + Duration::from_secs(2));
-        assert_eq!(pointer.input(&to(0.0, 40.0), now), [CameraInput::Pan { dx: 0.0, dy: 40.0 }], "middle-drag pans");
-        assert_eq!(pointer.input(&wheel(0.0, -100.0, Vec::new()), now), [CameraInput::Dolly { dy: -100.0 }], "a mouse wheel's notch dollies");
-        assert_eq!(pointer.input(&wheel(3.5, -7.25, Vec::new()), now), [CameraInput::Pan { dx: -3.5, dy: 7.25 }], "two fingers pan");
-        assert_eq!(pointer.input(&wheel(0.0, -6.0, vec!["Ctrl"]), now), [CameraInput::Dolly { dy: -6.0 }], "a pinch dollies");
+        assert_eq!(
+            pointer.input(&to(0.0, 40.0), now),
+            [CameraInput::Pan { dx: 0.0, dy: 40.0 }],
+            "middle-drag pans"
+        );
+        assert_eq!(
+            pointer.input(&wheel(0.0, -100.0, Vec::new()), now),
+            [CameraInput::Dolly { dy: -100.0 }],
+            "a mouse wheel's notch dollies"
+        );
+        assert_eq!(
+            pointer.input(&wheel(3.5, -7.25, Vec::new()), now),
+            [CameraInput::Pan { dx: -3.5, dy: 7.25 }],
+            "two fingers pan"
+        );
+        assert_eq!(
+            pointer.input(&wheel(0.0, -6.0, vec!["Ctrl"]), now),
+            [CameraInput::Dolly { dy: -6.0 }],
+            "a pinch dollies"
+        );
     }
 
     #[test]
@@ -225,8 +310,15 @@ mod pane {
         let now = Instant::now();
         let mut pointer = PanePointer::default();
         pointer.input(&down(50.0, 60.0, Button::Primary), now);
-        assert_eq!(pointer.input(&down(51.0, 60.0, Button::Primary), now + Duration::from_millis(200)), [CameraInput::FocusAt { x: 51.0, y: 60.0 }]);
-        let key = |key: &str, modifiers: Vec<&'static str>| ViewInput::Key { key: key.into(), down: true, modifiers };
+        assert_eq!(
+            pointer.input(&down(51.0, 60.0, Button::Primary), now + Duration::from_millis(200)),
+            [CameraInput::FocusAt { x: 51.0, y: 60.0 }]
+        );
+        let key = |key: &str, modifiers: Vec<&'static str>| ViewInput::Key {
+            key: key.into(),
+            down: true,
+            modifiers,
+        };
         assert_eq!(pointer.input(&key("2", Vec::new()), now), [CameraInput::Preset { slot: 2 }]);
         assert_eq!(pointer.input(&key("Escape", Vec::new()), now), [CameraInput::Back]);
         assert_eq!(pointer.input(&key("s", vec!["Mod"]), now), [CameraInput::Save { slot: None }]);

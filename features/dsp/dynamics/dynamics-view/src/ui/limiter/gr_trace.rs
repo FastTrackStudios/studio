@@ -9,9 +9,7 @@ use plugin_core::editor::prelude::*;
 use plugin_core::prelude::*;
 use std::sync::atomic::Ordering;
 
-use crate::ui::limiter::gr_trace_svg::{
-    GR_RANGE_DB, TRACE_H, TRACE_W, gr_area_path, gr_gridlines, waveform_path,
-};
+use crate::ui::limiter::gr_trace_svg::{GR_RANGE_DB, TRACE_H, TRACE_W, gr_area_path, gr_gridlines, waveform_path};
 use crate::ui::limiter::params::LimiterUiState;
 
 pub use crate::ui::limiter::gr_trace_svg::TRACE_H as GRAPH_H;
@@ -28,9 +26,7 @@ pub use crate::ui::limiter::gr_trace_svg::TRACE_H as GRAPH_H;
 pub fn GrTrace(skin: Skin, frame: u64) -> Element {
     let _ = frame;
     let shared = use_context::<SharedState>();
-    let ui = shared
-        .get::<LimiterUiState>()
-        .expect("LimiterUiState missing");
+    let ui = shared.get::<LimiterUiState>().expect("LimiterUiState missing");
 
     let gr = ui.gr_wave.snapshot();
     let peaks = ui.output_wave.snapshot();

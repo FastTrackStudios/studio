@@ -40,8 +40,8 @@ pub mod swell_export;
 pub mod look;
 
 pub use color::Color;
+pub use look::use_palette;
 pub use palette::{Chrome, Editor, Metrics, Signal, Theme};
 pub use ramp::Ramp;
 pub use reaper_export::Assignment;
 pub use swell_export::SwellSetting;
-pub use look::use_palette;

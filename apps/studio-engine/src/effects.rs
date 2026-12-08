@@ -51,17 +51,20 @@
 //! `fts:drive` is not the saturator: it's the signal block's bare preamp
 //! (one shaper, drive in dB, five parameters of its own).
 
-use std::{path::Path, sync::{Arc, Mutex, PoisonError}};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use effect_slot::Unavailable;
 use std::collections::BTreeMap;
 
-use signal::Block;
 use parameters::{Normalized, ParameterId};
 use plugin_host::{Format, InstanceAction, InstanceId, PluginError, PluginHost, PluginHostRef, PluginId};
 use processor::Processor;
 use project_graph::Takes;
 use serde::Serialize;
+use signal::Block;
 use time::SampleRate;
 
 /// The signal blocks a slot can hold on their own, as `fts:<name>`.
@@ -238,7 +241,8 @@ pub fn parameters_of(block: &Block) -> Option<Vec<parameters::Parameter>> {
 /// (its names and choices written out) was half of following a project
 /// (going to another song of a setlist took 120 ms of it).
 // layout:allow(static) a memo of the built-ins' constant parameter lists, made once each, never changed
-static LISTED: std::sync::LazyLock<Mutex<BTreeMap<String, Option<Arc<Vec<parameters::Parameter>>>>>> = std::sync::LazyLock::new(Mutex::default);
+static LISTED: std::sync::LazyLock<Mutex<BTreeMap<String, Option<Arc<Vec<parameters::Parameter>>>>>> =
+    std::sync::LazyLock::new(Mutex::default);
 
 /// [`parameters_of`], shared.
 fn listed(block: &Block) -> Option<Arc<Vec<parameters::Parameter>>> {
@@ -294,7 +298,9 @@ pub fn takes(block: &Block, hosting: Option<&Hosting>) -> Takes {
             _ => {}
         }
     }
-    let Some(described) = hosting.and_then(|hosting| hosting.host.describe(id).ok()) else { return Takes::Audio };
+    let Some(described) = hosting.and_then(|hosting| hosting.host.describe(id).ok()) else {
+        return Takes::Audio;
+    };
     let sound_in = described.ports.audio_in.iter().any(|port| port.main);
     match (sound_in, described.ports.midi_in) {
         (true, true) => Takes::AudioAndMidi,
@@ -490,7 +496,8 @@ fn built_in(name: &str, block: &Block, making: Making) -> Result<Made, Unmade> {
             // The models are private files, installed where old Studio put them.
             let env = std::env::var_os;
             let folder = mic_modeling_engine::models_folder(env("FTS_MIC_MODELS"), env("XDG_DATA_HOME"), env("HOME"));
-            let pair = mic_modeling_engine::Mic::new(making.rate, mic_modeling_engine::installed(folder)).map_err(|why| failed(why.to_string()))?;
+            let pair = mic_modeling_engine::Mic::new(making.rate, mic_modeling_engine::installed(folder))
+                .map_err(|why| failed(why.to_string()))?;
             made!(pair, collect)
         }
         "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), latency_collect),
@@ -510,7 +517,9 @@ fn built_in(name: &str, block: &Block, making: Making) -> Result<Made, Unmade> {
         "synth" => {
             let (controller, processor) = synth_engine::Synth::new(making.max_frames, making.rate.hz() as f32);
             let oscillator = synth_dsp::NativeOscillator::new(making.rate.hz());
-            controller.play(Box::new(oscillator)).map_err(|_| failed("its generator wasn't taken".into()))?;
+            controller
+                .play(Box::new(oscillator))
+                .map_err(|_| failed("its generator wasn't taken".into()))?;
             made!((controller, processor), collect)
         }
         // No folder: old Studio's synthesized kit, what its references played.
@@ -528,10 +537,14 @@ fn built_in(name: &str, block: &Block, making: Making) -> Result<Made, Unmade> {
             })
         }
         "sampler" => {
-            let spec = block.state.as_deref().ok_or_else(|| failed("its state names no instrument".into()))?;
+            let spec = block
+                .state
+                .as_deref()
+                .ok_or_else(|| failed("its state names no instrument".into()))?;
             let spec = Path::new(spec);
             let mut bank = sampler_bank::SamplerBank::new(making.rate.hz());
-            bank.load_instrument("slot", spec, spec.parent(), "", "").map_err(|why| failed(why.to_string()))?;
+            bank.load_instrument("slot", spec, spec.parent(), "", "")
+                .map_err(|why| failed(why.to_string()))?;
             bank.preload_instrument("slot").map_err(|why| failed(why.to_string()))?;
             let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
             controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
@@ -550,7 +563,9 @@ fn built_in(name: &str, block: &Block, making: Making) -> Result<Made, Unmade> {
         }
         crate::rig::NAME => Err(failed("its state holds no patches".into())),
         block if BLOCKS.contains(&block) => made!(signal_chain(&one_block(block), making).map_err(failed)?, collect),
-        other => Err(Unmade::NoSuchBuiltIn { id: format!("fts:{other}") }),
+        other => Err(Unmade::NoSuchBuiltIn {
+            id: format!("fts:{other}"),
+        }),
     }
 }
 
@@ -665,17 +680,25 @@ mod tests {
             let block = Block::signal("1", *name);
             // One that needs files it hasn't (a capture, a model) says so: nothing to look at.
             let Ok(made) = make(&block, None, making) else { continue };
-            let timeline = made.processor.ports().iter().any(|port| port.name == "timeline" && port.kind.is::<transport::Timeline>());
+            let timeline = made
+                .processor
+                .ports()
+                .iter()
+                .any(|port| port.name == "timeline" && port.kind.is::<transport::Timeline>());
             assert_eq!(timeline, FOLLOW_THE_TRANSPORT.contains(name), "{name}");
             assert_eq!(timeline, super::timeline(&block), "{name}");
-            let midi_out = made.processor.ports().iter().any(|port| {
-                port.name == "midi" && port.direction == processor::Direction::Output && port.kind.is::<midi::Midi>()
-            });
+            let midi_out = made
+                .processor
+                .ports()
+                .iter()
+                .any(|port| port.name == "midi" && port.direction == processor::Direction::Output && port.kind.is::<midi::Midi>());
             assert_eq!(midi_out, PUT_OUT_MIDI.contains(name), "{name}");
             assert_eq!(midi_out, super::midi_out(&block), "{name}");
-            let key = made.processor.ports().iter().any(|port| {
-                port.name == "key" && port.direction == processor::Direction::Input && port.kind.is::<audio::Audio>()
-            });
+            let key = made
+                .processor
+                .ports()
+                .iter()
+                .any(|port| port.name == "key" && port.direction == processor::Direction::Input && port.kind.is::<audio::Audio>());
             assert_eq!(key, TAKE_A_KEY.contains(name), "{name}");
             assert_eq!(key, super::key_in(&block), "{name}");
         }

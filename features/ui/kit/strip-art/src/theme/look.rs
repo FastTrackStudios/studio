@@ -57,7 +57,11 @@ impl From<&Look> for Theme {
                 razor: color(midi.razor),
                 pitch_classes: look.hues.pitch.iter().copied().map(color).collect(),
             },
-            metrics: Metrics { radius: look.radii.control, track_tint: look.tracks.tint, dim_unselected: look.tracks.dim },
+            metrics: Metrics {
+                radius: look.radii.control,
+                track_tint: look.tracks.tint,
+                dim_unselected: look.tracks.dim,
+            },
             overrides: Default::default(),
         }
     }

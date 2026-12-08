@@ -40,12 +40,7 @@ const SPEC: Spec = Spec {
 /// The front's knobs: on a wide panel, and on a phone after the Time knob
 /// (the rate).
 const FRONT: super::Rows = (
-    &[
-        ("rate", "Rate"),
-        ("depth", "Depth"),
-        ("feedback", "Feedback"),
-        ("mix", "Mix"),
-    ],
+    &[("rate", "Rate"), ("depth", "Depth"), ("feedback", "Feedback"), ("mix", "Mix")],
     &[("depth", "Depth"), ("feedback", "Feedback"), ("mix", "Mix")],
 );
 /// The back's.
@@ -67,27 +62,15 @@ pub(super) fn back_at(tier: kit::Tier) -> Face {
 /// The response, `len` long from x = 0 in a window `top`..`base` tall, a
 /// notch every `period`: notches `sigma` wide (of a period) and, between
 /// them, peaks `peak` high. As a closed fill (`closed`) or the curve alone.
-pub(super) fn response(
-    len: f64,
-    period: f64,
-    (top, base): (f64, f64),
-    (sigma, peak): (f64, f64),
-    closed: bool,
-) -> String {
+pub(super) fn response(len: f64, period: f64, (top, base): (f64, f64), (sigma, peak): (f64, f64), closed: bool) -> String {
     let n = 240;
-    let mut d = if closed {
-        format!("M 0 {base:.1} ")
-    } else {
-        String::new()
-    };
+    let mut d = if closed { format!("M 0 {base:.1} ") } else { String::new() };
     for k in 0..=n {
         let x = len * f64::from(k) / f64::from(n);
         let u = x / period;
         // Where in its period: the notch at the middle, a peak at the ends.
         let (notch, crest) = (u.fract() - 0.5, (u + 0.5).fract() - 0.5);
-        let g = (0.62 - 0.56 * (-(notch / sigma).powi(2)).exp()
-            + peak * (-(crest / 0.1).powi(2)).exp())
-        .clamp(0.03, 1.0);
+        let g = (0.62 - 0.56 * (-(notch / sigma).powi(2)).exp() + peak * (-(crest / 0.1).powi(2)).exp()).clamp(0.03, 1.0);
         let y = base - (base - top) * g;
         let cmd = if k == 0 && !closed { "M" } else { "L" };
         d += &format!("{cmd} {x:.2} {y:.2} ");
@@ -112,14 +95,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
     }
     b.add(v, ui::strokes("grid", &grid, 0.6, draw::solid("#ffffff0d")));
     let unity = base - (base - top) * 0.62;
-    ui::line(
-        b,
-        v,
-        "unity",
-        &[(0.0, unity), (vw, unity)],
-        0.8,
-        &ui::alpha(t.dim, 0.35),
-    );
+    ui::line(b, v, "unity", &[(0.0, unity), (vw, unity)], 0.8, &ui::alpha(t.dim, 0.35));
 
     // The curve, two notches to the window, drawn a period either side so
     // the sweep never shows an end. Feedback morphs it from gentle notches
@@ -142,21 +118,13 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
         len,
         vh,
         response(len, period, (top, base), gentle, true),
-        draw::linear(
-            180.0,
-            &[
-                (0.0, &ui::alpha(t.accent, 0.45)),
-                (1.0, &ui::alpha(t.accent, 0.04)),
-            ],
-        ),
+        draw::linear(180.0, &[(0.0, &ui::alpha(t.accent, 0.45)), (1.0, &ui::alpha(t.accent, 0.04))]),
     );
     let fill = b.add(sweep, fill);
     motion::add(
         b,
         fill,
-        Motion::new(morph(true))
-            .input(format!("norm({MOD}/feedback)"))
-            .range(0.0, 1.0),
+        Motion::new(morph(true)).input(format!("norm({MOD}/feedback)")).range(0.0, 1.0),
     );
     motion::add(
         b,
@@ -182,49 +150,29 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
     motion::add(
         b,
         curve,
-        Motion::new(morph(false))
-            .input(format!("norm({MOD}/feedback)"))
-            .range(0.0, 1.0),
+        Motion::new(morph(false)).input(format!("norm({MOD}/feedback)")).range(0.0, 1.0),
     );
     // The sweep: up and down the band on the LFO, as wide as the depth.
     let lfo = format!(
         "norm({MOD}/depth) * (0.5 + 0.5 * sin(6.2832 * time * param({MOD}/rate))) * param({MOD}/on) + 0.5 * (1 - norm({MOD}/depth))"
     );
-    motion::add(
-        b,
-        sweep,
-        Motion::new(Target::X)
-            .input(lfo)
-            .range(-period * 0.45, period * 0.45),
-    );
+    motion::add(b, sweep, Motion::new(Target::X).input(lfo).range(-period * 0.45, period * 0.45));
 
     // The four stages' lamps, chasing round at the rate.
     let (lx, ly) = (vw - 58.0, 13.0);
     ui::silk_left(b, v, "Stages", lx - 34.0, ly, 5.5, t.dim, 800.0);
     for k in 0..4 {
         let x = lx + 12.0 * f64::from(k);
-        b.add(
-            v,
-            draw::circle("stage well", x, ly, 3.4, draw::solid("#00000080")),
-        );
+        b.add(v, draw::circle("stage well", x, ly, 3.4, draw::solid("#00000080")));
         let lamp = b.add(
             v,
-            ui::glowing(
-                draw::circle("stage", x, ly, 2.4, draw::solid(t.accent)),
-                t.accent,
-                0.9,
-                5.0,
-            ),
+            ui::glowing(draw::circle("stage", x, ly, 2.4, draw::solid(t.accent)), t.accent, 0.9, 5.0),
         );
         let chase = format!(
             "(0.2 + 0.8 * pow(0.5 + 0.5 * sin(6.2832 * time * param({MOD}/rate) - {:.3}), 4)) * param({MOD}/on)",
             f64::from(k) * std::f64::consts::FRAC_PI_2
         );
-        motion::add(
-            b,
-            lamp,
-            Motion::new(Target::Opacity).input(chase).range(0.0, 1.0),
-        );
+        motion::add(b, lamp, Motion::new(Target::Opacity).input(chase).range(0.0, 1.0));
     }
     ui::silk_left(b, v, "Response", 10.0, 12.0, 5.5, t.ink, 800.0);
     ui::silk_left(b, v, "Lo", 8.0, vh - 7.0, 5.5, t.dim, 800.0);

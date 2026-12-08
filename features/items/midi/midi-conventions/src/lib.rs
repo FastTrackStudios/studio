@@ -290,7 +290,10 @@ pub mod chart {
     /// The key a text event names, if it's a key change's.
     pub fn key_name(event: &Event) -> Option<&str> {
         match &event.body {
-            Body::Text { kind: TextKind::Text, text } => text.strip_prefix(KEY_PREFIX),
+            Body::Text {
+                kind: TextKind::Text,
+                text,
+            } => text.strip_prefix(KEY_PREFIX),
             _ => None,
         }
     }
@@ -328,7 +331,10 @@ pub mod lyrics {
         let mut said: Vec<(i64, &str)> = events
             .into_iter()
             .filter_map(|event| match &event.body {
-                Body::Text { kind: TextKind::Lyric, text } => Some((event.at, text.as_str())),
+                Body::Text {
+                    kind: TextKind::Lyric,
+                    text,
+                } => Some((event.at, text.as_str())),
                 _ => None,
             })
             .collect();
@@ -363,7 +369,10 @@ mod tests {
 
     #[test]
     fn counts_are_one_to_eight() {
-        assert_eq!((count::note(1), count::note(8), count::note(0), count::note(9)), (Some(72), Some(79), None, None));
+        assert_eq!(
+            (count::note(1), count::note(8), count::note(0), count::note(9)),
+            (Some(72), Some(79), None, None)
+        );
         assert!((1..=8).all(|n| count::number(count::note(n).unwrap()) == Some(n)));
     }
 
@@ -384,28 +393,51 @@ mod tests {
             assert_eq!(Role::of(&data), Some(role));
         }
         let content = midi_item::MidiItem::new().write_into(&data);
-        assert_eq!(Role::of(&content), Some(Role::Lyrics), "a MIDI item's content leaves its role alone");
+        assert_eq!(
+            Role::of(&content),
+            Some(Role::Lyrics),
+            "a MIDI item's content leaves its role alone"
+        );
     }
 
     #[test]
     fn a_chart_is_chord_tones_and_text() {
         let major = chart::chord(3, &[4, 7], 0, 960).unwrap();
-        assert_eq!(major.iter().map(|note| note.pitch).collect::<Vec<_>>(), [63, 67, 70], "Eb major from Eb4");
+        assert_eq!(
+            major.iter().map(|note| note.pitch).collect::<Vec<_>>(),
+            [63, 67, 70],
+            "Eb major from Eb4"
+        );
         assert!(major.iter().all(|note| note.velocity == 85));
         assert_eq!(chart::chord(0, &[80], 0, 960), None);
         let [signature, name] = chart::key(0, -3, false, "Eb major");
         assert_eq!(signature.body, Body::Key { sharps: -3, minor: false });
         assert_eq!(chart::key_name(&name), Some("Eb major"));
         assert_eq!(chart::key_name(&chart::symbol(0, "Ebmaj7")), None);
-        assert_eq!(chart::section(0, "VS").body, Body::Text { kind: TextKind::Marker, text: "VS".into() });
+        assert_eq!(
+            chart::section(0, "VS").body,
+            Body::Text {
+                kind: TextKind::Marker,
+                text: "VS".into()
+            }
+        );
     }
 
     #[test]
     fn lyrics_read_back_as_their_lines_and_gaps() {
-        let events = [lyrics::line(0, "Amazing grace"), lyrics::line(960, "How sweet the sound"), lyrics::gap(1920), lyrics::line(3840, "That saved")];
+        let events = [
+            lyrics::line(0, "Amazing grace"),
+            lyrics::line(960, "How sweet the sound"),
+            lyrics::gap(1920),
+            lyrics::line(3840, "That saved"),
+        ];
         assert_eq!(
             lyrics::lines(&events, 4800),
-            [(0, 960, "Amazing grace".into()), (960, 1920, "How sweet the sound".into()), (3840, 4800, "That saved".into())]
+            [
+                (0, 960, "Amazing grace".into()),
+                (960, 1920, "How sweet the sound".into()),
+                (3840, 4800, "That saved".into())
+            ]
         );
     }
 }

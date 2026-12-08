@@ -120,9 +120,9 @@ fn processing_allocates_nothing() {
 // is visible in a per-sample test, so these run continuous signals through and
 // pin the whole tail.
 
+use saturation::SideShaper;
 use saturation_dsp::digital::DigitalStage;
 use saturation_dsp::emphasis::{BANDS, EmphBand, EmphShape, EmphasisEq};
-use saturation::SideShaper;
 use saturation_dsp::preamp::{ClassAPreamp, Makeup, Shape};
 
 const SHAPERS: [(&str, SideShaper); 6] = [

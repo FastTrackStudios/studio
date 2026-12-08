@@ -27,11 +27,7 @@ pub fn css_color_to_hex(value: &str) -> Option<String> {
         return oklch_string_to_hex(rest);
     }
     if let Some(rest) = v.strip_prefix("rgb(").and_then(|s| s.strip_suffix(')')) {
-        let parts: Vec<f32> = rest
-            .replace(',', " ")
-            .split_whitespace()
-            .filter_map(|p| p.parse().ok())
-            .collect();
+        let parts: Vec<f32> = rest.replace(',', " ").split_whitespace().filter_map(|p| p.parse().ok()).collect();
         if parts.len() >= 3 {
             return Some(rgb_to_hex(parts[0], parts[1], parts[2]));
         }
@@ -41,15 +37,8 @@ pub fn css_color_to_hex(value: &str) -> Option<String> {
 
 /// Lookup helper that returns a hex color for a theme token, falling
 /// back to `default_hex` if the token is missing or unparseable.
-pub fn theme_token_hex<'a>(
-    style: &fts_audio_ui_theme_lookup::Style<'a>,
-    key: &str,
-    default_hex: &str,
-) -> String {
-    style
-        .get(key)
-        .and_then(css_color_to_hex)
-        .unwrap_or_else(|| default_hex.to_string())
+pub fn theme_token_hex<'a>(style: &fts_audio_ui_theme_lookup::Style<'a>, key: &str, default_hex: &str) -> String {
+    style.get(key).and_then(css_color_to_hex).unwrap_or_else(|| default_hex.to_string())
 }
 
 fn oklch_string_to_hex(body: &str) -> Option<String> {
@@ -64,11 +53,7 @@ fn oklch_string_to_hex(body: &str) -> Option<String> {
     let l = parse_number(tokens[0])?; // 0..1 (or 0..100 if a percent)
     let c = parse_number(tokens[1])?;
     let h_deg = parse_number(tokens[2])?;
-    let l = if tokens[0].ends_with('%') {
-        l / 100.0
-    } else {
-        l
-    };
+    let l = if tokens[0].ends_with('%') { l / 100.0 } else { l };
     let (r, g, b) = oklch_to_srgb(l, c, h_deg);
     Some(rgb_to_hex(r * 255.0, g * 255.0, b * 255.0))
 }

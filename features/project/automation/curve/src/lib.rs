@@ -128,6 +128,5 @@ pub fn value_at(points: &[Point], at: f64) -> Option<f64> {
     }
 }
 
-
 #[cfg(test)]
 mod tests;

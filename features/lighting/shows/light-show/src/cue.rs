@@ -31,14 +31,13 @@ use crate::music::{Bars, Position, SongMap};
 use crate::num::{f32_of_f64, float_of};
 use crate::recipe::{Recipe, RecipeRef, Show, expand_recipe, expand_recipe_full};
 use crate::step::{Ease, EaseCurve};
-use song_map::Resolve;
 use crate::tricks::Fan;
 use fixture::{Attribute, ChanId};
 use patch::Vec3;
 use serde::{Deserialize, Serialize};
+use song_map::Resolve;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-
 
 /// One step of a show.
 ///
@@ -211,7 +210,6 @@ pub struct Cue {
     pub commands: Vec<String>,
 }
 
-
 impl Cue {
     /// Where the clock finds this cue: the bar `at` resolved to, an
     /// absolute `at` that never needed resolving, or a positional
@@ -254,18 +252,6 @@ impl Cue {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 /// A delay and a fade spread across the fixtures a cue covers, in
 /// beats. A flat `fade` (`0 → 0`, the default) leaves each fixture on
 /// its class fade; the delay always adds to the class delay.
@@ -277,15 +263,6 @@ pub struct CueFan {
     #[serde(default)]
     pub fade: Fan,
 }
-
-
-
-
-
-
-
-
-
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CueList {
@@ -309,9 +286,6 @@ pub struct CueList {
     #[serde(default, skip_serializing_if = "Restart::is_first")]
     pub restart: Restart,
 }
-
-
-
 
 impl CueList {
     /// What cue `index` is *called* — its stored number, or its
@@ -924,7 +898,6 @@ fn renumber(layers: &mut Layers, map: impl Fn(usize) -> usize) {
         }
     }
 }
-
 
 /// How many overlapping fades to carry before the oldest is forced to
 /// finish. Only reachable by firing GO faster than fades complete,
@@ -2234,7 +2207,12 @@ impl CuePlayer {
     // r[impl playback.relative-classes]
     // r[impl cues.tracking-carries-sources]
     // r[impl playback.output-is-pure]
-    fn resolve<'a>(&self, layers: &Layers, show: &Show<'a>, transient: &light_arena::Set<'_, (ChanId, Attribute)>) -> light_arena::Map<'a, (ChanId, Attribute), f32> {
+    fn resolve<'a>(
+        &self,
+        layers: &Layers,
+        show: &Show<'a>,
+        transient: &light_arena::Set<'_, (ChanId, Attribute)>,
+    ) -> light_arena::Map<'a, (ChanId, Attribute), f32> {
         self.resolve_with_aims(layers, show, transient, None).values
     }
 
@@ -2509,7 +2487,8 @@ impl<'a> ActiveOut<'a> {
                 out.intents.insert(emit.value.chan, intent.clone());
             }
         }
-        out.values.extend(e.emits.into_iter().map(|e| ((e.value.chan, e.value.attr), e.value.value)));
+        out.values
+            .extend(e.emits.into_iter().map(|e| ((e.value.chan, e.value.attr), e.value.value)));
         out.points.extend(e.focus_points);
         out.deltas.extend(e.focus_deltas.into_iter().map(|d| (d.chan, d.delta)));
         out
@@ -2979,7 +2958,11 @@ mod tests {
         (0..LOOK_AHEAD + 12)
             .map(|i| {
                 let pan = float_of(i) / 100.0 + if i == changed { 0.5 } else { 0.0 };
-                cue(&format!("Cue {i}"), 0.0, vec![(1, Attribute::Dimmer, float_of(i % 2)), (1, Attribute::Pan, pan)])
+                cue(
+                    &format!("Cue {i}"),
+                    0.0,
+                    vec![(1, Attribute::Dimmer, float_of(i % 2)), (1, Attribute::Pan, pan)],
+                )
             })
             .collect()
     }
@@ -2995,7 +2978,11 @@ mod tests {
         let now = dark_and_lit(changed);
         let mut fresh = CuePlayer::new(now.clone());
         fresh.jump_to_end_of(2, &show);
-        assert_eq!(fresh.output(&show).get(&(1, Attribute::Pan)), Some(&0.03), "a dark take moves the pan in black");
+        assert_eq!(
+            fresh.output(&show).get(&(1, Attribute::Pan)),
+            Some(&0.03),
+            "a dark take moves the pan in black"
+        );
         let mut resumed = CuePlayer::new(was);
         resumed.jump_to_end_of(3, &show);
         resumed.resume_with(&CuePlayer::new(now.clone()));
@@ -4336,7 +4323,10 @@ mod tests {
         let left = [at[0], at[1], at[2], at[3]];
         let right = [at[7], at[6], at[5], at[4]];
         for wing in [left, right] {
-            assert!(wing.windows(2).all(|w| w[0] > w[1]), "a wing's delays follow it to the centre: {at:?}");
+            assert!(
+                wing.windows(2).all(|w| w[0] > w[1]),
+                "a wing's delays follow it to the centre: {at:?}"
+            );
         }
         assert!(at[0] > 0.9 && at[7] > 0.4, "the ends start last: {at:?}");
         // Without tricks of its own the fan follows the shuffle, and the
@@ -4363,12 +4353,18 @@ mod tests {
         for (a, b) in [(0, 7), (1, 6), (2, 5), (3, 4)] {
             assert!((mirrored[a] - mirrored[b]).abs() < 1e-6, "pair {a}/{b}: {mirrored:?}");
         }
-        assert!(mirrored[0] < mirrored[1] && mirrored[1] < mirrored[2] && mirrored[2] < mirrored[3], "{mirrored:?}");
+        assert!(
+            mirrored[0] < mirrored[1] && mirrored[1] < mirrored[2] && mirrored[2] < mirrored[3],
+            "{mirrored:?}"
+        );
         let blocks = arrivals(fan(vec![crate::tricks::Trick::Block(2)]));
         for pair in blocks.chunks(2) {
             assert!((pair[0] - pair[1]).abs() < 1e-6, "{blocks:?}");
         }
-        assert!(blocks.chunks(2).map(|p| p[0]).collect::<Vec<_>>().windows(2).all(|w| w[0] < w[1]), "{blocks:?}");
+        assert!(
+            blocks.chunks(2).map(|p| p[0]).collect::<Vec<_>>().windows(2).all(|w| w[0] < w[1]),
+            "{blocks:?}"
+        );
     }
 
     /// A fan's tricks ride in the contract inside the fan, and come back.

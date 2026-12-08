@@ -30,19 +30,35 @@ fn engine() -> Engine {
 fn click_track(engine: &Engine) {
     let mut content = MidiItem::new();
     for beat in 0..2 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 1.0);
     MidiRole::Click.write_into(&mut item.data);
     engine
         .project
-        .execute_all(vec![TrackAction::AddTrack { track: Track::new(TrackId(1), "Click") }.into(), ItemAction::AddItem { item }.into()])
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Click"),
+            }
+            .into(),
+            ItemAction::AddItem { item }.into(),
+        ])
         .unwrap();
 }
 
 /// An empty track: a bus.
 fn bus(engine: &Engine, id: u64) {
-    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(id), "Bus") }.into()).unwrap();
+    engine
+        .project
+        .execute(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(id), "Bus"),
+            }
+            .into(),
+        )
+        .unwrap();
 }
 
 fn act(engine: &Engine, action: ProjectAction) {
@@ -54,7 +70,13 @@ fn send(engine: &Engine, send: Send) {
 }
 
 fn parent_send_off(engine: &Engine, track: u64) {
-    act(engine, ProjectAction::Routing(RoutingAction::SetParentSend { track: TrackId(track), on: false }));
+    act(
+        engine,
+        ProjectAction::Routing(RoutingAction::SetParentSend {
+            track: TrackId(track),
+            on: false,
+        }),
+    );
 }
 
 fn add(engine: &Engine, track: u64, block: signal::Block) {
@@ -80,7 +102,10 @@ fn dry() -> Vec<f32> {
 }
 
 fn to_bus(id: u64, tap: Tap) -> Send {
-    Send { tap, ..Send::to_track(SendId(id), TrackId(1), TrackId(2)) }
+    Send {
+        tap,
+        ..Send::to_track(SendId(id), TrackId(1), TrackId(2))
+    }
 }
 
 /// −6 dB as a gain.
@@ -98,7 +123,11 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 
 /// `block` added at the end of `owner`'s chain.
 fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 
@@ -112,15 +141,31 @@ fn a_send_at_minus_6_db_into_a_bus_adds_exactly_that() {
     click_track(&engine);
     bus(&engine, 2);
     parent_send_off(&engine, 1);
-    send(&engine, Send { gain: minus_6_db(), ..to_bus(1, Tap::PostFader) });
+    send(
+        &engine,
+        Send {
+            gain: minus_6_db(),
+            ..to_bus(1, Tap::PostFader)
+        },
+    );
     let gain = mixer::Mix::of(minus_6_db(), 0.0).left;
     let expected: Vec<f32> = dry.iter().map(|s| s * gain).collect();
     assert_eq!(play(&engine), expected);
     // With the parent send on too, the master hears both.
-    act(&engine, ProjectAction::Routing(RoutingAction::SetParentSend { track: TrackId(1), on: true }));
+    act(
+        &engine,
+        ProjectAction::Routing(RoutingAction::SetParentSend {
+            track: TrackId(1),
+            on: true,
+        }),
+    );
     let both = play(&engine);
     for (k, (heard, dry)) in both.iter().zip(&dry).enumerate() {
-        assert!((heard - (dry + dry * gain)).abs() < 1e-6, "frame {k}: {heard} against {}", dry + dry * gain);
+        assert!(
+            (heard - (dry + dry * gain)).abs() < 1e-6,
+            "frame {k}: {heard} against {}",
+            dry + dry * gain
+        );
     }
 }
 
@@ -131,11 +176,23 @@ fn a_muted_send_adds_nothing_and_a_panned_one_follows_the_balance_law() {
     click_track(&engine);
     bus(&engine, 2);
     parent_send_off(&engine, 1);
-    send(&engine, Send { muted: true, ..to_bus(1, Tap::PostFader) });
+    send(
+        &engine,
+        Send {
+            muted: true,
+            ..to_bus(1, Tap::PostFader)
+        },
+    );
     assert!(play(&engine).iter().all(|s| *s == 0.0), "muted: silence");
     act(&engine, ProjectAction::Routing(RoutingAction::RemoveSend { id: SendId(1) }));
     // Panned half right: the left side 6 dB-ish down (1 − 0.5), by the balance law.
-    send(&engine, Send { pan: 0.5, ..to_bus(2, Tap::PostFader) });
+    send(
+        &engine,
+        Send {
+            pan: 0.5,
+            ..to_bus(2, Tap::PostFader)
+        },
+    );
     let left = mixer::Mix::of(1.0, 0.5).left;
     assert_eq!(left, 0.5);
     assert_eq!(play(&engine), dry.iter().map(|s| s * left).collect::<Vec<_>>());
@@ -150,7 +207,13 @@ fn pre_fx_pre_fader_and_post_fader_taps_take_the_track_where_they_say() {
         let engine = engine();
         click_track(&engine);
         add(&engine, 1, effect_block(10, "fts:delay", "fts:delay"));
-        act(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(1)), gain: 0.25 }));
+        act(
+            &engine,
+            ProjectAction::Mixer(MixerAction::SetVolume {
+                id: StripId::Track(TrackId(1)),
+                gain: 0.25,
+            }),
+        );
         bus(&engine, 2);
         parent_send_off(&engine, 1);
         send(&engine, to_bus(1, tap));
@@ -159,9 +222,16 @@ fn pre_fx_pre_fader_and_post_fader_taps_take_the_track_where_they_say() {
     let (pre_fx, pre_fader, post_fader) = (tapped(Tap::PreFx), tapped(Tap::PreFader), tapped(Tap::PostFader));
     assert_eq!(pre_fx, dry, "before the delay and the fader: the click itself");
     assert_ne!(pre_fader, dry, "after the delay: its repeat");
-    assert!(pre_fader[17_000..20_000].iter().any(|s| s.abs() > 1e-3), "the delay's repeat, 375 ms on");
+    assert!(
+        pre_fader[17_000..20_000].iter().any(|s| s.abs() > 1e-3),
+        "the delay's repeat, 375 ms on"
+    );
     let quarter = mixer::Mix::of(0.25, 0.0).left;
-    assert_eq!(post_fader, pre_fader.iter().map(|s| s * quarter).collect::<Vec<_>>(), "after the fader: 12 dB down");
+    assert_eq!(
+        post_fader,
+        pre_fader.iter().map(|s| s * quarter).collect::<Vec<_>>(),
+        "after the fader: 12 dB down"
+    );
 }
 
 #[test]
@@ -171,8 +241,20 @@ fn a_bus_sums_two_sends() {
     click_track(&engine);
     bus(&engine, 2);
     parent_send_off(&engine, 1);
-    send(&engine, Send { gain: 0.5, ..to_bus(1, Tap::PostFader) });
-    send(&engine, Send { gain: 0.25, ..to_bus(2, Tap::PreFx) });
+    send(
+        &engine,
+        Send {
+            gain: 0.5,
+            ..to_bus(1, Tap::PostFader)
+        },
+    );
+    send(
+        &engine,
+        Send {
+            gain: 0.25,
+            ..to_bus(2, Tap::PreFx)
+        },
+    );
     for (k, (heard, dry)) in play(&engine).iter().zip(&dry).enumerate() {
         assert!((heard - dry * 0.75).abs() < 1e-6, "frame {k}");
     }
@@ -189,7 +271,9 @@ fn a_sent_copy_meets_the_direct_path_aligned_when_one_path_is_late() {
     let value = |index: usize, plain: f64| (index.to_string(), parameters[index].normalize(plain).get());
     let bluebox = saturation::profiles::profile_index("bluebox").unwrap() as f64;
     let saturator = signal::Block {
-        params: [value(at(saturation::id::PROFILE), bluebox), value(at(saturation::id::MIX), 0.0)].into_iter().collect(),
+        params: [value(at(saturation::id::PROFILE), bluebox), value(at(saturation::id::MIX), 0.0)]
+            .into_iter()
+            .collect(),
         ..effect_block(10, "fts:saturation", "fts:saturation")
     };
     let alone = {

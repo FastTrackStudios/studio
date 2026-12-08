@@ -79,7 +79,9 @@ impl Crop {
 
     /// Each side 0 or more, and something left in each direction.
     pub fn is_valid(&self) -> bool {
-        [self.left, self.top, self.right, self.bottom].iter().all(|side| *side >= 0.0) && self.left + self.right < 1.0 && self.top + self.bottom < 1.0
+        [self.left, self.top, self.right, self.bottom].iter().all(|side| *side >= 0.0)
+            && self.left + self.right < 1.0
+            && self.top + self.bottom < 1.0
     }
 }
 

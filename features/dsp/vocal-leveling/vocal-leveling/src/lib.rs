@@ -119,7 +119,10 @@ pub struct Dial {
 
 impl Default for Dial {
     fn default() -> Dial {
-        Dial { on: true, amount_percent: 100.0 }
+        Dial {
+            on: true,
+            amount_percent: 100.0,
+        }
     }
 }
 
@@ -233,7 +236,12 @@ impl VocalLevelers {
                 let leveler = next.leveler_mut(*track)?;
                 leveler.items.remove(item).ok_or(LevelerError::NoSuchLeveledItem { item: *item })?;
             }
-            LevelerAction::SetLevelerStage { track, stage, on, amount_percent } => {
+            LevelerAction::SetLevelerStage {
+                track,
+                stage,
+                on,
+                amount_percent,
+            } => {
                 if let Some(amount) = amount_percent
                     && !(0.0..=AMOUNT_MAX_PERCENT).contains(amount)
                 {
@@ -349,7 +357,13 @@ fn range() -> f64 {
 
 impl Default for LevelRequest {
     fn default() -> LevelRequest {
-        LevelRequest { tracks: Vec::new(), consistency_percent: consistency(), range_db: range(), target_db: None, dry_run: false }
+        LevelRequest {
+            tracks: Vec::new(),
+            consistency_percent: consistency(),
+            range_db: range(),
+            target_db: None,
+            dry_run: false,
+        }
     }
 }
 
@@ -369,7 +383,9 @@ impl LevelRequest {
     /// Whether it can be done.
     pub fn check(&self) -> Result<(), LevelRequestError> {
         if !(0.0..=100.0).contains(&self.consistency_percent) {
-            return Err(LevelRequestError::Consistency { consistency: self.consistency_percent });
+            return Err(LevelRequestError::Consistency {
+                consistency: self.consistency_percent,
+            });
         }
         if !(self.range_db > 0.0 && self.range_db.is_finite()) {
             return Err(LevelRequestError::Range { range: self.range_db });
@@ -438,7 +454,14 @@ pub fn parameters() -> Vec<parameters::Parameter> {
     use parameters::{Parameter, Unit};
     let request = LevelRequest::default();
     alloc::vec![
-        Parameter::new(id::CONSISTENCY, "Consistency", Unit::Percent, 0.0, 1.0, request.consistency_percent / 100.0),
+        Parameter::new(
+            id::CONSISTENCY,
+            "Consistency",
+            Unit::Percent,
+            0.0,
+            1.0,
+            request.consistency_percent / 100.0
+        ),
         Parameter::new(id::RANGE, "Range", Unit::Decibels, 0.5, RANGE_MAX_DB, request.range_db),
     ]
 }

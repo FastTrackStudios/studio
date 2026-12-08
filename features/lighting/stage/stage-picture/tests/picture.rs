@@ -10,20 +10,71 @@ use stage_picture::{CHANNELS, Kind, picture};
 
 fn rig() -> (patch::Patch, FixtureLibrary) {
     let colour = |offset, channel| (offset, Attribute::ColorAdd { channel });
-    let par = FixtureType::new("Par", "4ch", ChannelMap::new(4, vec![(0, Attribute::Dimmer), colour(1, ColorChannel::Red), colour(2, ColorChannel::Green), colour(3, ColorChannel::Blue)]));
+    let par = FixtureType::new(
+        "Par",
+        "4ch",
+        ChannelMap::new(
+            4,
+            vec![
+                (0, Attribute::Dimmer),
+                colour(1, ColorChannel::Red),
+                colour(2, ColorChannel::Green),
+                colour(3, ColorChannel::Blue),
+            ],
+        ),
+    );
     let head = FixtureType {
-        movement: Some(Movement { pan_deg: 540.0, tilt_deg: 270.0 }),
-        ..FixtureType::new("Head", "4ch", ChannelMap::new(4, vec![(0, Attribute::Pan), (1, Attribute::Tilt), (2, Attribute::Dimmer), colour(3, ColorChannel::Blue)]))
+        movement: Some(Movement {
+            pan_deg: 540.0,
+            tilt_deg: 270.0,
+        }),
+        ..FixtureType::new(
+            "Head",
+            "4ch",
+            ChannelMap::new(
+                4,
+                vec![
+                    (0, Attribute::Pan),
+                    (1, Attribute::Tilt),
+                    (2, Attribute::Dimmer),
+                    colour(3, ColorChannel::Blue),
+                ],
+            ),
+        )
     };
     let (library, refused) = FixtureLibrary::from_types([par, head]);
     assert!(refused.is_empty());
     let hung = |chan, fixture_type: &str, start, x| Patched {
-        addresses: vec![DmxAddress { universe: 1, start_channel: start }],
-        placement: Some(Placement { position: Vec3 { x, y: 0.0, z: 4.0 }, orientation: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 } }),
-        ..Patched::new(Fixture { chan, fixture_type: fixture_type.into(), mode: "4ch".into(), name: String::new() })
+        addresses: vec![DmxAddress {
+            universe: 1,
+            start_channel: start,
+        }],
+        placement: Some(Placement {
+            position: Vec3 { x, y: 0.0, z: 4.0 },
+            orientation: Quat {
+                w: 1.0,
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        }),
+        ..Patched::new(Fixture {
+            chan,
+            fixture_type: fixture_type.into(),
+            mode: "4ch".into(),
+            name: String::new(),
+        })
     };
-    let unhung = Patched::new(Fixture { chan: 3, fixture_type: "Par".into(), mode: "4ch".into(), name: String::new() });
-    (patch::Patch::from_parts("", [hung(1, "Par", 1, -1.0), hung(2, "Head", 5, 1.0), unhung], [], []), library)
+    let unhung = Patched::new(Fixture {
+        chan: 3,
+        fixture_type: "Par".into(),
+        mode: "4ch".into(),
+        name: String::new(),
+    });
+    (
+        patch::Patch::from_parts("", [hung(1, "Par", 1, -1.0), hung(2, "Head", 5, 1.0), unhung], [], []),
+        library,
+    )
 }
 
 #[test]
@@ -32,12 +83,36 @@ fn what_was_encoded_reads_back() {
     let table = PatchTable::from_patch(&patch, &library);
     let values: HashMap<(u32, Attribute), f32> = [
         ((1, Attribute::Dimmer), 0.5),
-        ((1, Attribute::ColorAdd { channel: ColorChannel::Red }), 1.0),
-        ((1, Attribute::ColorAdd { channel: ColorChannel::Blue }), 0.2),
+        (
+            (
+                1,
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Red,
+                },
+            ),
+            1.0,
+        ),
+        (
+            (
+                1,
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Blue,
+                },
+            ),
+            0.2,
+        ),
         ((2, Attribute::Dimmer), 1.0),
         ((2, Attribute::Pan), 90.0),
         ((2, Attribute::Tilt), -45.0),
-        ((2, Attribute::ColorAdd { channel: ColorChannel::Blue }), 1.0),
+        (
+            (
+                2,
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Blue,
+                },
+            ),
+            1.0,
+        ),
     ]
     .into_iter()
     .collect();
@@ -71,9 +146,25 @@ fn lit_universe(patch: &patch::Patch, library: &FixtureLibrary) -> [u8; CHANNELS
     let table = PatchTable::from_patch(patch, library);
     let values: HashMap<(u32, Attribute), f32> = [
         ((1, Attribute::Dimmer), 0.5),
-        ((1, Attribute::ColorAdd { channel: ColorChannel::Red }), 1.0),
+        (
+            (
+                1,
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Red,
+                },
+            ),
+            1.0,
+        ),
         ((2, Attribute::Dimmer), 1.0),
-        ((2, Attribute::ColorAdd { channel: ColorChannel::Blue }), 1.0),
+        (
+            (
+                2,
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Blue,
+                },
+            ),
+            1.0,
+        ),
     ]
     .into_iter()
     .collect();
@@ -93,7 +184,10 @@ fn every_patched_fixture_is_read_hung_or_not() {
     let (patch, library) = rig();
     let universe = lit_universe(&patch, &library);
     let read = stage_picture::readings(&patch, &library, |n| (n == 1).then_some(&universe));
-    assert_eq!(read.iter().map(|r| (r.fixture.chan, r.placed, r.address)).collect::<Vec<_>>(), vec![(1, true, Some((1, 1))), (2, true, Some((1, 5))), (3, false, None)]);
+    assert_eq!(
+        read.iter().map(|r| (r.fixture.chan, r.placed, r.address)).collect::<Vec<_>>(),
+        vec![(1, true, Some((1, 1))), (2, true, Some((1, 5))), (3, false, None)]
+    );
     assert!((read[0].fixture.intensity - 0.5).abs() < 0.01);
     assert_eq!(read[0].strobe, None, "a par with no shutter channel");
 }
@@ -108,7 +202,13 @@ fn the_stage_is_drawn_from_above_in_the_fixtures_colours() {
     let (w, h) = (200u32, 100u32);
     let rgba = stage_picture::draw(&stage, (w, h));
     assert_eq!(rgba.len(), (w * h * 4) as usize);
-    let pixel = |x: u32, y: u32| [rgba[((y * w + x) * 4) as usize], rgba[((y * w + x) * 4 + 1) as usize], rgba[((y * w + x) * 4 + 2) as usize]];
+    let pixel = |x: u32, y: u32| {
+        [
+            rgba[((y * w + x) * 4) as usize],
+            rgba[((y * w + x) * 4 + 1) as usize],
+            rgba[((y * w + x) * 4 + 2) as usize],
+        ]
+    };
     // The plan spans x -2..2, y -1..1 (a metre round the fixtures): 50 px a
     // metre across 200, so the par (x -1) is at 50, the head (x 1) at 150.
     // Within a few steps: each read back through its LEDs (a stage red and
@@ -142,7 +242,12 @@ fn a_fixtures_lamps_are_drawn_beside_it() {
     };
     let colours = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255], [255, 0, 255]];
     let mut fixtures = vec![fixture(Some(0), [255, 255, 255])];
-    fixtures.extend(colours.iter().enumerate().map(|(n, c)| fixture(Some(u8::try_from(n + 1).unwrap()), *c)));
+    fixtures.extend(
+        colours
+            .iter()
+            .enumerate()
+            .map(|(n, c)| fixture(Some(u8::try_from(n + 1).unwrap()), *c)),
+    );
     let (w, h) = (300_u32, 300_u32);
     let rgba = stage_picture::draw(&stage_picture::StagePicture { fixtures }, (w, h));
     for colour in colours {
@@ -163,15 +268,44 @@ fn a_master_with_no_colour_of_its_own_reads_as_its_lamps() {
     let (r, g, b, w) = (ColorChannel::Red, ColorChannel::Green, ColorChannel::Blue, ColorChannel::White);
     let map = ChannelMap::new(
         12,
-        vec![(0, Attribute::Dimmer), colour(1, r), colour(2, g), colour(3, b), colour(4, w), colour(5, r), colour(6, g), colour(7, b), colour(8, w), colour(9, r), colour(10, g), colour(11, b)],
+        vec![
+            (0, Attribute::Dimmer),
+            colour(1, r),
+            colour(2, g),
+            colour(3, b),
+            colour(4, w),
+            colour(5, r),
+            colour(6, g),
+            colour(7, b),
+            colour(8, w),
+            colour(9, r),
+            colour(10, g),
+            colour(11, b),
+        ],
     );
     let (library, refused) = FixtureLibrary::from_types([FixtureType::new("Tower", "12ch", map)]);
     assert!(refused.is_empty());
     let lamp = |chan, cell| Patched {
-        addresses: vec![DmxAddress { universe: 1, start_channel: 1 }],
-        placement: Some(Placement { position: Vec3 { x: 0.0, y: 0.0, z: 2.0 }, orientation: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 } }),
+        addresses: vec![DmxAddress {
+            universe: 1,
+            start_channel: 1,
+        }],
+        placement: Some(Placement {
+            position: Vec3 { x: 0.0, y: 0.0, z: 2.0 },
+            orientation: Quat {
+                w: 1.0,
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        }),
         cell: Some(cell),
-        ..Patched::new(Fixture { chan, fixture_type: "Tower".into(), mode: "12ch".into(), name: format!("lamp {cell}") })
+        ..Patched::new(Fixture {
+            chan,
+            fixture_type: "Tower".into(),
+            mode: "12ch".into(),
+            name: format!("lamp {cell}"),
+        })
     };
     let patch = patch::Patch::from_parts("", [lamp(1, 0), lamp(2, 1), lamp(3, 2)], [], []);
     let read = |bytes: &[(usize, u8)]| {
@@ -179,15 +313,25 @@ fn a_master_with_no_colour_of_its_own_reads_as_its_lamps() {
         for (channel, byte) in bytes {
             universe[channel - 1] = *byte;
         }
-        let master = stage_picture::readings(&patch, &library, |_| Some(&universe)).into_iter().find(|r| r.fixture.cell == Some(0)).unwrap().fixture;
+        let master = stage_picture::readings(&patch, &library, |_| Some(&universe))
+            .into_iter()
+            .find(|r| r.fixture.cell == Some(0))
+            .unwrap()
+            .fixture;
         (master.intensity, master.colour)
     };
     // Full, the bar's colour off, both lamps red.
     let (level, colour) = read(&[(1, 255), (6, 255), (10, 255)]);
-    assert!(level > 0.99 && colour[0] > 200 && colour[1] < 60 && colour[2] < 60, "as its red lamps: {level} {colour:?}");
+    assert!(
+        level > 0.99 && colour[0] > 200 && colour[1] < 60 && colour[2] < 60,
+        "as its red lamps: {level} {colour:?}"
+    );
     // Half, one lamp red and one blue at full: half, between the two.
     let (level, colour) = read(&[(1, 128), (6, 255), (12, 255)]);
-    assert!((level - 0.5).abs() < 0.02 && colour[0] > 60 && colour[2] > 60, "its lamps mixed: {level} {colour:?}");
+    assert!(
+        (level - 0.5).abs() < 0.02 && colour[0] > 60 && colour[2] > 60,
+        "its lamps mixed: {level} {colour:?}"
+    );
     // The bar's own colour blue: blue, whatever the lamps.
     let (_, colour) = read(&[(1, 255), (4, 255), (6, 255), (10, 255)]);
     assert!(colour[2] > 200 && colour[0] < 60, "its own colour: {colour:?}");

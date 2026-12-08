@@ -95,7 +95,9 @@ fn numbered(id: &str) -> Option<Command> {
     let id: u32 = id.parse().ok()?;
     match id {
         40161..=40170 => Some(Command::GoToMarker { number: id - 40160 }),
-        40454..=40463 => Some(Command::RecallScreenset { slot: u8::try_from(id - 40453).ok()? }),
+        40454..=40463 => Some(Command::RecallScreenset {
+            slot: u8::try_from(id - 40453).ok()?,
+        }),
         _ => None,
     }
 }
@@ -130,7 +132,11 @@ mod tests {
             let loaded = profile(slug).expect("the profile reads");
             for binding in &loaded.profile.bindings {
                 let name = binding.run.name.as_str();
-                let listed = if midi(&binding.context) { not_yet::MIDI_EDITOR } else { not_yet::ARRANGEMENT };
+                let listed = if midi(&binding.context) {
+                    not_yet::MIDI_EDITOR
+                } else {
+                    not_yet::ARRANGEMENT
+                };
                 let is = if Command::of_call(&binding.run).is_some() {
                     Is::Command
                 } else if name.contains('.') {
@@ -148,7 +154,10 @@ mod tests {
                 }
             }
         }
-        assert!(unlisted.is_empty(), "bound, but neither a command nor listed as not yet: {unlisted:#?}");
+        assert!(
+            unlisted.is_empty(),
+            "bound, but neither a command nor listed as not yet: {unlisted:#?}"
+        );
         assert!(counts["command"] >= 100, "{counts:?}");
         // 682: the zoom group dropped REAPER's preferences, marquee and
         // item-only toggle, which Studio has no command for; 684 with the
@@ -168,7 +177,10 @@ mod tests {
             for (id, what) in list {
                 let context = if in_midi { Context::Midi } else { Context::Global };
                 assert_eq!(command(id, &context), None, "{id} ({what}) is a command now: take it off the list");
-                assert!(bound.contains(&(in_midi, (*id).to_owned())), "{id} ({what}) isn't bound there any more");
+                assert!(
+                    bound.contains(&(in_midi, (*id).to_owned())),
+                    "{id} ({what}) isn't bound there any more"
+                );
             }
         }
     }
@@ -178,7 +190,12 @@ mod tests {
         let loaded = crate::embedded::fasttrackstudio().expect("reads");
         let runs = |notation: &str| {
             let keys = key_bindings::Keys::parse(notation).expect("keys");
-            let binding = loaded.profile.bindings.iter().find(|binding| binding.keys == keys && !midi(&binding.context)).expect("bound");
+            let binding = loaded
+                .profile
+                .bindings
+                .iter()
+                .find(|binding| binding.keys == keys && !midi(&binding.context))
+                .expect("bound");
             Command::of_call(&binding.run)
         };
         assert_eq!(runs("j"), Some(Command::StepTrack { by: 1, extend: false }), "j: the next track");
@@ -189,7 +206,11 @@ mod tests {
         assert_eq!(command("40458", &Context::Global), Some(Command::RecallScreenset { slot: 5 }));
         assert_eq!(command("40170", &Context::Global), Some(Command::GoToMarker { number: 10 }));
         assert_eq!(command("40044", &Context::Midi), None, "the MIDI editor's ids are its own");
-        assert_eq!(command("40078", &Context::Global), Some(Command::ToggleMixer), "X: the mixer shown or hidden");
+        assert_eq!(
+            command("40078", &Context::Global),
+            Some(Command::ToggleMixer),
+            "X: the mixer shown or hidden"
+        );
     }
 
     #[test]
@@ -197,7 +218,12 @@ mod tests {
         let loaded = crate::embedded::fasttrackstudio().expect("reads");
         let runs = |notation: &str| {
             let keys = key_bindings::Keys::parse(notation).expect("keys");
-            let binding = loaded.profile.bindings.iter().find(|binding| binding.keys == keys && !midi(&binding.context)).expect("bound");
+            let binding = loaded
+                .profile
+                .bindings
+                .iter()
+                .find(|binding| binding.keys == keys && !midi(&binding.context))
+                .expect("bound");
             Command::of_call(&binding.run)
         };
         for (keys, command) in [
@@ -218,7 +244,10 @@ mod tests {
             assert_eq!(runs(keys), Some(command), "{keys}");
         }
         let labels = &loaded.profile.labels;
-        assert!(labels.iter().any(|label| label.keys.to_string() == "z" && label.label == "Zoom"), "z is the Zoom group");
+        assert!(
+            labels.iter().any(|label| label.keys.to_string() == "z" && label.label == "Zoom"),
+            "z is the Zoom group"
+        );
         // Another profile's REAPER ids are read as the same commands.
         assert_eq!(command("40295", &Context::Global), Some(Command::ZoomSong));
         assert_eq!(command("_SWS_VZOOMFITMIN", &Context::Global), Some(Command::ZoomFitTracks));

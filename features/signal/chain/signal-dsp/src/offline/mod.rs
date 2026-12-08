@@ -195,5 +195,4 @@ mod tests {
         let s = c.spliced(Range::new(2.0, 4.0), &part);
         assert_eq!(s.0, [(1.0, 0.0), (2.5, 3.0), (3.5, 3.0), (4.0, -10.0)]);
     }
-
 }

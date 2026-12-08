@@ -423,7 +423,13 @@ impl Palettes {
     }
 
     /// `walk_split`, borrowed; `false` on what `walk_split` reports as a problem.
-    fn walk_split_refs<'p>(&'p self, r: &'p Ref<ColorSplit>, stack: &mut [&'p str; MAX_SPLIT_DEPTH], depth: usize, out: &mut light_arena::List<'_, &'p ColorPreset>) -> bool {
+    fn walk_split_refs<'p>(
+        &'p self,
+        r: &'p Ref<ColorSplit>,
+        stack: &mut [&'p str; MAX_SPLIT_DEPTH],
+        depth: usize,
+        out: &mut light_arena::List<'_, &'p ColorPreset>,
+    ) -> bool {
         let split: &ColorSplit = match r {
             Ref::Inline(s) => s,
             Ref::Named(name) => match self.split(name) {
@@ -434,7 +440,13 @@ impl Palettes {
         self.walk_split_inner(split, stack, depth, out)
     }
 
-    fn walk_split_inner<'p>(&'p self, split: &'p ColorSplit, stack: &mut [&'p str; MAX_SPLIT_DEPTH], depth: usize, out: &mut light_arena::List<'_, &'p ColorPreset>) -> bool {
+    fn walk_split_inner<'p>(
+        &'p self,
+        split: &'p ColorSplit,
+        stack: &mut [&'p str; MAX_SPLIT_DEPTH],
+        depth: usize,
+        out: &mut light_arena::List<'_, &'p ColorPreset>,
+    ) -> bool {
         for member in &split.colors {
             match member {
                 Ref::Inline(c) => out.push(c),

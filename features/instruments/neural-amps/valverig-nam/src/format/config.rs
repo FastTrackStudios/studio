@@ -83,25 +83,13 @@ pub enum ArchConfig {
 ///
 /// `weights` is the file's top-level weight array; the container architectures
 /// inspect it (`Sequential` requires it to be empty) but never consume it.
-pub(super) fn parse_arch_config(
-    architecture: &str,
-    config: &Value,
-    sample_rate: Option<f64>,
-    weights: &[f32],
-) -> Result<ArchConfig> {
+pub(super) fn parse_arch_config(architecture: &str, config: &Value, sample_rate: Option<f64>, weights: &[f32]) -> Result<ArchConfig> {
     match architecture {
-        "WaveNet" => Ok(ArchConfig::WaveNet(WaveNetConfig::from_json(
-            config,
-            sample_rate,
-        )?)),
+        "WaveNet" => Ok(ArchConfig::WaveNet(WaveNetConfig::from_json(config, sample_rate)?)),
         "LSTM" => Ok(ArchConfig::Lstm(de::from_value(config, "LSTM config")?)),
         "Linear" | "ConvNet" => Ok(ArchConfig::Dropped(architecture.to_string())),
-        "Sequential" => Ok(ArchConfig::Sequential(SequentialConfig::from_json(
-            config, weights,
-        )?)),
-        "SlimmableContainer" => Ok(ArchConfig::SlimmableContainer(ContainerConfig::from_json(
-            config,
-        )?)),
+        "Sequential" => Ok(ArchConfig::Sequential(SequentialConfig::from_json(config, weights)?)),
+        "SlimmableContainer" => Ok(ArchConfig::SlimmableContainer(ContainerConfig::from_json(config)?)),
         other => Err(Error::UnsupportedArchitecture(other.to_string())),
     }
 }
@@ -237,10 +225,7 @@ pub struct Layer1x1Config {
 
 impl Layer1x1Config {
     /// The value a layer array without a `layer1x1` key gets.
-    const ABSENT: Layer1x1Config = Layer1x1Config {
-        active: true,
-        groups: 1,
-    };
+    const ABSENT: Layer1x1Config = Layer1x1Config { active: true, groups: 1 };
 }
 
 /// `nam::wavenet::Head1x1Params`. Absent from the JSON means inactive, with
@@ -367,11 +352,7 @@ impl WaveNetConfig {
         // SlimmableWavenetConfig::create accepts a {"model": {...}} wrapper.
         // Detection above never looks inside it, so the wrapper is only
         // reachable for a config that carries both keys.
-        let model = if slimmable {
-            config.get("model").unwrap_or(config)
-        } else {
-            config
-        };
+        let model = if slimmable { config.get("model").unwrap_or(config) } else { config };
 
         let raw: WaveNetRaw = de::from_value(model, "WaveNet config")?;
 
@@ -396,9 +377,7 @@ impl WaveNetConfig {
         const NO_LAYERS: &[Value] = &[];
         let layers_json: &[Value] = match model.get("layers") {
             None => {
-                return Err(Error::Config(
-                    "WaveNet config: missing required key \"layers\"".into(),
-                ));
+                return Err(Error::Config("WaveNet config: missing required key \"layers\"".into()));
             }
             // nlohmann's `size()` on null is 0, so a null `layers` yields no
             // layer arrays and falls through to the emptiness check below.
@@ -418,16 +397,11 @@ impl WaveNetConfig {
         }
 
         if layer_arrays.is_empty() {
-            return Err(Error::Config(
-                "WaveNet config requires at least one layer array".into(),
-            ));
+            return Err(Error::Config("WaveNet config requires at least one layer array".into()));
         }
 
         let head = match de::non_null(model, "head") {
-            Some(hj) => Some(parse_post_stack_head(
-                hj,
-                layer_arrays.last().unwrap().head_size,
-            )?),
+            Some(hj) => Some(parse_post_stack_head(hj, layer_arrays.last().unwrap().head_size)?),
             None => None,
         };
 
@@ -484,9 +458,7 @@ fn detect_slimmable(config: &Value) -> Result<bool> {
         let method = de::from_value::<SlimmableRaw>(slim, "slimmable")?.method;
         if method != SLIMMABLE_METHOD {
             if !method.is_empty() {
-                return Err(Error::Config(format!(
-                    "SlimmableWavenet: unsupported slimmable method '{method}'"
-                )));
+                return Err(Error::Config(format!("SlimmableWavenet: unsupported slimmable method '{method}'")));
             }
             continue;
         }
@@ -518,15 +490,12 @@ fn parse_layer_array(lc: &Value, index: usize) -> Result<LayerArrayConfig> {
     let layer1x1 = raw.layer1x1.unwrap_or(Layer1x1Config::ABSENT);
 
     // Nested "head" wins over the legacy head_size/head_bias pair.
-    let (head_size, head_dilation, head_kernel_size, head_bias) = match (&raw.head, &raw.head_size)
-    {
+    let (head_size, head_dilation, head_kernel_size, head_bias) = match (&raw.head, &raw.head_size) {
         (Some(hj), _) => {
             // Checked here rather than by `LayerHeadRaw`, which would report
             // a bare "invalid type" for a key that has two spellings.
             if !hj.is_object() {
-                return Err(Error::Config(format!(
-                    "{ctx}: 'head' must be a JSON object"
-                )));
+                return Err(Error::Config(format!("{ctx}: 'head' must be a JSON object")));
             }
             let h: LayerHeadRaw = de::from_value(hj, &format!("{ctx}.head"))?;
             (h.out_channels, h.head_dilation, h.kernel_size, h.bias)
@@ -534,16 +503,9 @@ fn parse_layer_array(lc: &Value, index: usize) -> Result<LayerArrayConfig> {
         (None, Some(hs)) => {
             let Count(head_size) = de::from_value(hs, &format!("{ctx}.head_size"))?;
             let Some(hb) = &raw.head_bias else {
-                return Err(Error::Config(format!(
-                    "{ctx}: missing required key \"head_bias\""
-                )));
+                return Err(Error::Config(format!("{ctx}: missing required key \"head_bias\"")));
             };
-            (
-                head_size,
-                1,
-                1,
-                de::from_value(hb, &format!("{ctx}.head_bias"))?,
-            )
+            (head_size, 1, 1, de::from_value(hb, &format!("{ctx}.head_bias"))?)
         }
         (None, None) => {
             return Err(Error::Config(format!(
@@ -554,9 +516,7 @@ fn parse_layer_array(lc: &Value, index: usize) -> Result<LayerArrayConfig> {
     };
 
     if head_kernel_size < 1 {
-        return Err(Error::Config(format!(
-            "{ctx}: head.kernel_size must be >= 1"
-        )));
+        return Err(Error::Config(format!("{ctx}: head.kernel_size must be >= 1")));
     }
 
     let dilations: Vec<usize> = raw.dilations.iter().flatten().map(|c| c.0).collect();
@@ -581,9 +541,7 @@ fn parse_layer_array(lc: &Value, index: usize) -> Result<LayerArrayConfig> {
 
     // LayerArrayParams' own constructor checks, which run last.
     if kernel_sizes.is_empty() {
-        return Err(Error::Config(
-            "LayerArrayParams: kernel_sizes must not be empty".into(),
-        ));
+        return Err(Error::Config("LayerArrayParams: kernel_sizes must not be empty".into()));
     }
 
     let layers = (0..num_layers)
@@ -728,11 +686,7 @@ fn parse_activations(lc: &Value, num_layers: usize, ctx: &str) -> Result<Vec<Act
 /// The secondary activation is only ever read for a layer whose gating is on,
 /// which is what lets `A2.nam` ship `"secondary_activation": [null, ...]`
 /// alongside an all-`"none"` `gating_mode` array.
-fn parse_gating(
-    lc: &Value,
-    num_layers: usize,
-    ctx: &str,
-) -> Result<(Vec<GatingMode>, Vec<Activation>)> {
+fn parse_gating(lc: &Value, num_layers: usize, ctx: &str) -> Result<(Vec<GatingMode>, Vec<Activation>)> {
     // The value the reference leaves in an ungated layer's secondary slot is
     // Tanh on two paths and indeterminate on the third; see LayerConfig.
     let default_secondary = Activation::Tanh;
@@ -796,23 +750,12 @@ fn parse_gating(
 
     if let Some(g) = lc.get("gated") {
         let gated: bool = de::from_value(g, &format!("{ctx}.gated"))?;
-        let mode = if gated {
-            GatingMode::Gated
-        } else {
-            GatingMode::None
-        };
-        let secondary = if gated {
-            Activation::Sigmoid
-        } else {
-            default_secondary
-        };
+        let mode = if gated { GatingMode::Gated } else { GatingMode::None };
+        let secondary = if gated { Activation::Sigmoid } else { default_secondary };
         return Ok((vec![mode; num_layers], vec![secondary; num_layers]));
     }
 
-    Ok((
-        vec![GatingMode::None; num_layers],
-        vec![default_secondary; num_layers],
-    ))
+    Ok((vec![GatingMode::None; num_layers], vec![default_secondary; num_layers]))
 }
 
 /// Indices into [`LayerArrayConfig::films`], and into the matching array of
@@ -887,9 +830,7 @@ fn parse_post_stack_head(hj: &Value, implied_in_channels: usize) -> Result<PostS
         )));
     }
     if raw.kernel_sizes.is_empty() {
-        return Err(Error::Config(
-            "WaveNet config: head.kernel_sizes must be non-empty".into(),
-        ));
+        return Err(Error::Config("WaveNet config: head.kernel_sizes must be non-empty".into()));
     }
     Ok(PostStackHeadConfig {
         in_channels: implied_in_channels,
@@ -920,9 +861,7 @@ pub fn activation_from_json(j: &Value) -> Result<Activation> {
         return Activation::from_name(name);
     }
     if !j.is_object() {
-        return Err(Error::Config(
-            "Invalid activation config: expected string or object".into(),
-        ));
+        return Err(Error::Config("Invalid activation config: expected string or object".into()));
     }
     // `from_name` validates the type and supplies the same defaults the
     // bare-string form gets, which the parameter branches below override.
@@ -936,9 +875,7 @@ pub fn activation_from_json(j: &Value) -> Result<Activation> {
         Activation::PReLU { .. } => {
             let p: PReLUParams = de::from_value(j, "activation")?;
             match (p.negative_slope, p.negative_slopes) {
-                (Some(F32(s)), _) => Activation::PReLU {
-                    negative_slopes: vec![s],
-                },
+                (Some(F32(s)), _) => Activation::PReLU { negative_slopes: vec![s] },
                 (None, Some(slopes)) => Activation::PReLU {
                     negative_slopes: slopes.into_iter().map(|s| s.0).collect(),
                 },
@@ -1054,27 +991,21 @@ impl SequentialConfig {
     fn from_json(config: &Value, weights: &[f32]) -> Result<Self> {
         if !weights.is_empty() {
             return Err(Error::Config(
-                "Sequential: top-level weights must be empty; weights belong to the child models"
-                    .into(),
+                "Sequential: top-level weights must be empty; weights belong to the child models".into(),
             ));
         }
         let Some(models_json) = config.get("models") else {
-            return Err(Error::Config(
-                "Sequential: config must contain a 'models' array".into(),
-            ));
+            return Err(Error::Config("Sequential: config must contain a 'models' array".into()));
         };
         let non_empty_array = models_json.as_array().filter(|a| !a.is_empty());
         let Some(items) = non_empty_array else {
-            return Err(Error::Config(
-                "Sequential: 'models' must be a non-empty array".into(),
-            ));
+            return Err(Error::Config("Sequential: 'models' must be a non-empty array".into()));
         };
         let mut models = Vec::with_capacity(items.len());
         for child in items {
             if !is_complete_model(child) {
                 return Err(Error::Config(
-                    "Sequential: each child must be a complete NAM model with version, architecture, config, and weights"
-                        .into(),
+                    "Sequential: each child must be a complete NAM model with version, architecture, config, and weights".into(),
                 ));
             }
             models.push(super::parse_value(child)?);
@@ -1155,9 +1086,7 @@ impl ContainerConfig {
             .get("submodels")
             .and_then(|v| v.as_array())
             .filter(|a| !a.is_empty())
-            .ok_or_else(|| {
-                Error::Config("SlimmableContainer: 'submodels' must be a non-empty array".into())
-            })?;
+            .ok_or_else(|| Error::Config("SlimmableContainer: 'submodels' must be a non-empty array".into()))?;
 
         let mut submodels = Vec::with_capacity(submodels_json.len());
         for (i, entry) in submodels_json.iter().enumerate() {
@@ -1185,9 +1114,7 @@ impl ContainerConfig {
             }
         }
         if submodels.last().unwrap().max_value < 1.0 {
-            return Err(Error::Config(
-                "ContainerModel: last submodel max_value must be >= 1.0".into(),
-            ));
+            return Err(Error::Config("ContainerModel: last submodel max_value must be >= 1.0".into()));
         }
         Ok(ContainerConfig { submodels })
     }

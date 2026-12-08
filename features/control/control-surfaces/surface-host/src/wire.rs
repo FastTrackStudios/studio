@@ -10,12 +10,24 @@ use mackie_control::mcu::{self, Button, SurfaceInput};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Gesture {
     /// A fader moved to `pos` (0 to 16383).
-    Moved { control: String, pos: u16 },
+    Moved {
+        control: String,
+        pos: u16,
+    },
     /// An encoder turned `detents` (negative: counter-clockwise).
-    Turned { control: String, detents: i8 },
-    Pressed { control: String, pressed: bool },
+    Turned {
+        control: String,
+        detents: i8,
+    },
+    Pressed {
+        control: String,
+        pressed: bool,
+    },
     /// A fader's touch sensor (`strip` 8 is the master).
-    Touched { strip: u8, touched: bool },
+    Touched {
+        strip: u8,
+        touched: bool,
+    },
 }
 
 fn strip_name(kind: &str, strip: u8) -> String {
@@ -49,8 +61,14 @@ fn button_name(button: Button) -> Option<String> {
 /// The gesture a message from the surface is, if it's one.
 pub fn gesture(bytes: &[u8]) -> Option<Gesture> {
     Some(match mcu::decode(bytes)? {
-        SurfaceInput::Fader { strip, pos } if usize::from(strip) < mcu::STRIPS => Gesture::Moved { control: strip_name("fader", strip), pos },
-        SurfaceInput::Fader { pos, .. } => Gesture::Moved { control: "master".into(), pos },
+        SurfaceInput::Fader { strip, pos } if usize::from(strip) < mcu::STRIPS => Gesture::Moved {
+            control: strip_name("fader", strip),
+            pos,
+        },
+        SurfaceInput::Fader { pos, .. } => Gesture::Moved {
+            control: "master".into(),
+            pos,
+        },
         SurfaceInput::FaderTouch { strip, touched } => Gesture::Touched { strip, touched },
         SurfaceInput::VPot { strip, delta } => Gesture::Turned {
             control: strip_name("vpot", strip),
@@ -89,13 +107,46 @@ mod tests {
 
     #[test]
     fn mackie_messages_are_the_profile_s_controls() {
-        assert_eq!(gesture(&[0xe2, 0x00, 0x40]), Some(Gesture::Moved { control: "fader3".into(), pos: 8192 }));
-        assert_eq!(gesture(&[0xe8, 0x7f, 0x7f]), Some(Gesture::Moved { control: "master".into(), pos: 16383 }));
+        assert_eq!(
+            gesture(&[0xe2, 0x00, 0x40]),
+            Some(Gesture::Moved {
+                control: "fader3".into(),
+                pos: 8192
+            })
+        );
+        assert_eq!(
+            gesture(&[0xe8, 0x7f, 0x7f]),
+            Some(Gesture::Moved {
+                control: "master".into(),
+                pos: 16383
+            })
+        );
         assert_eq!(gesture(&[0x90, 0x68, 0x7f]), Some(Gesture::Touched { strip: 0, touched: true }));
-        assert_eq!(gesture(&[0x90, 0x10, 0x7f]), Some(Gesture::Pressed { control: "mute1".into(), pressed: true }));
-        assert_eq!(gesture(&[0x90, 0x5e, 0x00]), Some(Gesture::Pressed { control: "play".into(), pressed: false }));
-        assert_eq!(gesture(&[0xb0, 0x11, 0x41]), Some(Gesture::Turned { control: "vpot2".into(), detents: -1 }));
+        assert_eq!(
+            gesture(&[0x90, 0x10, 0x7f]),
+            Some(Gesture::Pressed {
+                control: "mute1".into(),
+                pressed: true
+            })
+        );
+        assert_eq!(
+            gesture(&[0x90, 0x5e, 0x00]),
+            Some(Gesture::Pressed {
+                control: "play".into(),
+                pressed: false
+            })
+        );
+        assert_eq!(
+            gesture(&[0xb0, 0x11, 0x41]),
+            Some(Gesture::Turned {
+                control: "vpot2".into(),
+                detents: -1
+            })
+        );
         assert_eq!(gesture(&[0xf8]), None);
-        assert_eq!((on_strip("value8"), on_strip("master"), light("solo4")), (Some(("value", 7)), None, Some(Button::Solo(3))));
+        assert_eq!(
+            (on_strip("value8"), on_strip("master"), light("solo4")),
+            (Some(("value", 7)), None, Some(Button::Solo(3)))
+        );
     }
 }

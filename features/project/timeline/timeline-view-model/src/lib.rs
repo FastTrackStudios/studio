@@ -27,10 +27,10 @@
 
 use std::collections::HashMap;
 
-use parameters::Address;
 use automation::{Envelope, Target};
 use item::ItemId;
 use marker::MarkId;
+use parameters::Address;
 use project::{ProjectAction, ProjectError, ProjectState};
 use timeline::{Timeline, TimelineAction, TimelineError};
 use track::TrackId;
@@ -41,13 +41,13 @@ pub mod commands;
 pub mod drag;
 pub mod editing_ui;
 pub mod envelope;
-pub mod hits;
 pub mod folds;
 pub mod gesture;
+pub mod hits;
 pub mod people;
-pub mod tools;
 pub mod song_lanes;
 pub mod templates;
+pub mod tools;
 pub mod waveform;
 
 /// A time on the timeline, in seconds: old `daw_proto`'s position type,
@@ -163,25 +163,47 @@ pub struct ScorePreview {
 impl ScorePreview {
     /// `midi` on a track named `track`, an item at `position` lasting
     /// `length`, its bars on `tempo`, its notes as bars.
-    pub fn of(midi: &midi_item::MidiItem, (position, length): (f64, f64), tempo: &tempo_map::TempoMap, track: &str, notes: Vec<NotePreview>) -> ScorePreview {
+    pub fn of(
+        midi: &midi_item::MidiItem,
+        (position, length): (f64, f64),
+        tempo: &tempo_map::TempoMap,
+        track: &str,
+        notes: Vec<NotePreview>,
+    ) -> ScorePreview {
         use std::hash::{Hash as _, Hasher as _};
         let staff = score_items::Staff::of_item(midi, (position, length), tempo, track);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         format!("{staff:?}").hash(&mut hasher);
-        ScorePreview { notes, staff: std::sync::Arc::new(staff), key: hasher.finish() }
+        ScorePreview {
+            notes,
+            staff: std::sync::Arc::new(staff),
+            key: hasher.finish(),
+        }
     }
 
     /// The song's chord chart, its Keyflow `text`, its item at `position`
     /// lasting `length` on a track named `track`: a Master Rhythm staff
     /// (#1139), each bar the written bar the chart plays there.
-    pub fn of_chart(text: &str, (position, length): (f64, f64), tempo: &tempo_map::TempoMap, track: &str, notes: Vec<NotePreview>) -> Option<ScorePreview> {
+    pub fn of_chart(
+        text: &str,
+        (position, length): (f64, f64),
+        tempo: &tempo_map::TempoMap,
+        track: &str,
+        notes: Vec<NotePreview>,
+    ) -> Option<ScorePreview> {
         use std::hash::{Hash as _, Hasher as _};
-        let layout = chart_apply::layout(text).map_err(|why| tracing::error!(error = %why, "the chart's bars aren't laid out")).ok()?;
+        let layout = chart_apply::layout(text)
+            .map_err(|why| tracing::error!(error = %why, "the chart's bars aren't laid out"))
+            .ok()?;
         let played: Vec<(f64, usize, usize)> = layout.bars.iter().map(|bar| (bar.at, bar.section, bar.index)).collect();
         let staff = score_items::Staff::of_chart(std::sync::Arc::from(text), &played, (position, length), tempo, track);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         format!("{staff:?}").hash(&mut hasher);
-        Some(ScorePreview { notes, staff: std::sync::Arc::new(staff), key: hasher.finish() })
+        Some(ScorePreview {
+            notes,
+            staff: std::sync::Arc::new(staff),
+            key: hasher.finish(),
+        })
     }
 }
 
@@ -314,7 +336,9 @@ pub fn rigs(project: &ProjectState) -> Rigs {
         .chains()
         .iter()
         .filter_map(|owned| {
-            let effect_chains::Owner::Track(track) = owned.owner else { return None };
+            let effect_chains::Owner::Track(track) = owned.owner else {
+                return None;
+            };
             let profile = owned.chain.lanes.iter().flat_map(|lane| &lane.blocks).find_map(|block| {
                 let signal = matches!(&block.kind, signal::BlockKind::Signal(kind) if kind == "signal" || kind == "rig");
                 let profile: signal_performance::Profile = serde_json::from_str(block.state.as_deref().filter(|_| signal)?).ok()?;
@@ -331,7 +355,9 @@ pub fn rigs(project: &ProjectState) -> Rigs {
 #[must_use]
 pub fn patch_look(item: &item::Item, rigs: &Rigs) -> Option<(String, Option<u32>)> {
     let change = patch_change::PatchChange::from_data(&item.data).filter(|_| item.kind == patch_change::KIND)?;
-    let resolved = rigs.get(&item.track).and_then(|profile| patch_change::resolve_in_profile(profile, &change.sound));
+    let resolved = rigs
+        .get(&item.track)
+        .and_then(|profile| patch_change::resolve_in_profile(profile, &change.sound));
     Some(match resolved {
         Some((_, name, colour)) => (name, u32::from_str_radix(colour.trim_start_matches('#'), 16).ok()),
         None => (change.sound, None),
@@ -343,7 +369,9 @@ pub fn patch_look(item: &item::Item, rigs: &Rigs) -> Option<(String, Option<u32>
 /// for one that plays nothing yet.
 fn lighting_name(item: &item::Item, show: &show::ShowDocument) -> String {
     use lighting_item::{ClipContent, LightingItem};
-    let Some(lights) = LightingItem::from_data(&item.data) else { return "Lighting".to_owned() };
+    let Some(lights) = LightingItem::from_data(&item.data) else {
+        return "Lighting".to_owned();
+    };
     let mut clips: Vec<&lighting_item::Clip> = lights.clips.values().collect();
     clips.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
     let mut names: Vec<String> = Vec::new();
@@ -352,7 +380,9 @@ fn lighting_name(item: &item::Item, show: &show::ShowDocument) -> String {
             ClipContent::Preset { name, .. } => name.clone(),
             ClipContent::Look { look } => look.clone(),
             ClipContent::Effect { effect, .. } => effect.clone(),
-            ClipContent::Cue { list, cue } => show.cue(*list, *cue).map_or_else(|| format!("cue {}", cue.0), |cue| cue.name.clone()),
+            ClipContent::Cue { list, cue } => show
+                .cue(*list, *cue)
+                .map_or_else(|| format!("cue {}", cue.0), |cue| cue.name.clone()),
             ClipContent::Item { item } => format!("item {}", item.0),
             ClipContent::Press { entry } => entry.clone(),
         };
@@ -407,14 +437,22 @@ impl ShowColours {
                 }
             }
         }
-        if let Some(pool) = show.library.palettes.as_ref().and_then(|json| serde_json::from_str::<serde_json::Value>(&json.0).ok()) {
+        if let Some(pool) = show
+            .library
+            .palettes
+            .as_ref()
+            .and_then(|json| serde_json::from_str::<serde_json::Value>(&json.0).ok())
+        {
             for colour in pool.get("colors").and_then(serde_json::Value::as_array).into_iter().flatten() {
                 if let (Some(name), Some(rgb)) = (colour.get("name").and_then(serde_json::Value::as_str), rgb(colour)) {
                     colours.entry(name.to_owned()).or_insert(rgb);
                 }
             }
             for split in pool.get("splits").and_then(serde_json::Value::as_array).into_iter().flatten() {
-                if let (Some(name), Some(first)) = (split.get("name").and_then(serde_json::Value::as_str), split.get("colors").and_then(|c| c.get(0))) {
+                if let (Some(name), Some(first)) = (
+                    split.get("name").and_then(serde_json::Value::as_str),
+                    split.get("colors").and_then(|c| c.get(0)),
+                ) {
                     splits.entry(name.to_owned()).or_insert_with(|| first.clone());
                 }
             }
@@ -426,7 +464,12 @@ impl ShowColours {
                 colours.entry(name.to_owned()).or_insert(rgb);
             }
         }
-        let scenes = show.library.scenes.iter().filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(&json.0).ok()?))).collect();
+        let scenes = show
+            .library
+            .scenes
+            .iter()
+            .filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(&json.0).ok()?)))
+            .collect();
         ShowColours { colours, splits, scenes }
     }
 
@@ -441,7 +484,11 @@ impl ShowColours {
             let first = self.splits.get(name)?;
             match first {
                 serde_json::Value::String(named) => self.colours.get(named).copied(),
-                inline => Some([inline.get("red")?.as_f64()?, inline.get("green")?.as_f64()?, inline.get("blue")?.as_f64()?]),
+                inline => Some([
+                    inline.get("red")?.as_f64()?,
+                    inline.get("green")?.as_f64()?,
+                    inline.get("blue")?.as_f64()?,
+                ]),
             }
         })?;
         let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -480,17 +527,31 @@ pub fn light_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
                     let mut level = 1.0_f64;
                     let (name, colour) = match &clip.content {
                         ClipContent::Cue { list, cue } => match project.show.cue(*list, *cue) {
-                            Some(found) => (found.name.clone(), found.appearance.as_ref().map(|a| a.color.clone()).filter(|c| !c.is_empty())),
+                            Some(found) => (
+                                found.name.clone(),
+                                found.appearance.as_ref().map(|a| a.color.clone()).filter(|c| !c.is_empty()),
+                            ),
                             None => (format!("cue {} (gone)", cue.0), None),
                         },
                         ClipContent::Look { look } => (look.clone(), None),
                         ClipContent::Effect { effect, .. } => (effect.clone(), None),
-                        ClipContent::Preset { kind: PresetKind::Set, name, palettes } => {
+                        ClipContent::Preset {
+                            kind: PresetKind::Set,
+                            name,
+                            palettes,
+                        } => {
                             let set = colours.set(name, palettes);
                             level = set.and_then(|set| set.level).unwrap_or(1.0);
-                            (name.clone(), set.and_then(|set| set.colour.as_deref()).and_then(|colour| colours.css(colour)))
+                            (
+                                name.clone(),
+                                set.and_then(|set| set.colour.as_deref()).and_then(|colour| colours.css(colour)),
+                            )
                         }
-                        ClipContent::Preset { kind: PresetKind::Colour, name, .. } => (name.clone(), colours.css(name)),
+                        ClipContent::Preset {
+                            kind: PresetKind::Colour,
+                            name,
+                            ..
+                        } => (name.clone(), colours.css(name)),
                         ClipContent::Preset { name, .. } => (name.clone(), None),
                         ClipContent::Item { item } => (format!("item {}", item.0), None),
                         ClipContent::Press { entry } => (entry.clone(), colours.css(entry)),
@@ -539,7 +600,9 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 selected: timeline.is_some_and(|timeline| timeline.presence.items.contains(&item.id)),
                 color: colour,
                 kind: item.kind.as_str().into(),
-                media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
+                media: audio_item::AudioItem::from_data(&item.data)
+                    .filter(|_| item.kind == audio_item::KIND)
+                    .map(|audio| audio.source),
                 offset: Seconds(item.offset),
                 rate: item.rate,
                 fade_in: item.fade_in.seconds,
@@ -589,7 +652,9 @@ pub fn regions(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Regio
 
 /// What an envelope is called on its lane.
 pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
-    let Some(target) = Target::from_address(address) else { return alloc_name(address) };
+    let Some(target) = Target::from_address(address) else {
+        return alloc_name(address);
+    };
     match &target {
         Target::Volume(_) | Target::MasterVolume => "Volume".to_owned(),
         Target::VolumePreFx(_) => "Volume (Pre-FX)".to_owned(),
@@ -618,16 +683,16 @@ pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
 /// volume on the fader's taper (as REAPER draws a volume envelope), any
 /// other over its range.
 pub fn lane_value(address: &Address, value: f64) -> f64 {
-    let Some(target) = Target::from_address(address) else { return value.clamp(0.0, 1.0) };
+    let Some(target) = Target::from_address(address) else {
+        return value.clamp(0.0, 1.0);
+    };
     match &target {
         Target::Volume(_)
         | Target::VolumePreFx(_)
         | Target::SendVolume(_)
         | Target::ItemVolume(_)
         | Target::TakeVolume { .. }
-        | Target::MasterVolume => {
-            mixer_view_model::fader::position(value)
-        }
+        | Target::MasterVolume => mixer_view_model::fader::position(value),
         Target::Other { .. } => value.clamp(0.0, 1.0),
         _ => {
             let (low, high) = target.range();
@@ -695,12 +760,15 @@ pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLan
             _ => automation::track_of(&envelope.target),
         };
         let Some(track) = track else { continue };
-        lanes.entry(mixer_view_model::guid_of(track.into())).or_default().push(EnvelopeLaneView {
-            id: envelope.id,
-            envelope: envelope_preview(project, envelope),
-            height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
-            automation_items: automation_item_views(project, envelope),
-        });
+        lanes
+            .entry(mixer_view_model::guid_of(track.into()))
+            .or_default()
+            .push(EnvelopeLaneView {
+                id: envelope.id,
+                envelope: envelope_preview(project, envelope),
+                height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
+                automation_items: automation_item_views(project, envelope),
+            });
     }
     lanes
 }
@@ -726,7 +794,10 @@ pub fn ruler(project: &ProjectState) -> Ruler {
 /// An edit the arrangement asks for: of the project (the document, one
 /// undo step), of the timeline (presence or view, never undone), or of the
 /// transport.
-#[allow(clippy::large_enum_variant, reason = "one a gesture, handed on at once: a project action is large (704 bytes since rewrite 2b1f4a8ce), boxing it would only move the copy")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one a gesture, handed on at once: a project action is large (704 bytes since rewrite 2b1f4a8ce), boxing it would only move the copy"
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {
     Project(ProjectAction),
@@ -811,7 +882,6 @@ fn alloc_name(address: &Address) -> String {
     format!("{:?} {:?}", address.holder, address.parameter)
 }
 
-
 /// Every pointer gesture the arrangement does today, by name, with its
 /// binding in words: what the showcase's interactions page is generated
 /// from (beside the mouse map's contexts), so a gesture without a clip is a
@@ -837,9 +907,12 @@ pub fn value_at_lane(address: &Address, lane: f64) -> f64 {
     let lane = lane.clamp(0.0, 1.0);
     let Some(target) = Target::from_address(address) else { return lane };
     match &target {
-        Target::Volume(_) | Target::VolumePreFx(_) | Target::SendVolume(_) | Target::ItemVolume(_) | Target::TakeVolume { .. } | Target::MasterVolume => {
-            mixer_view_model::fader::gain(lane)
-        }
+        Target::Volume(_)
+        | Target::VolumePreFx(_)
+        | Target::SendVolume(_)
+        | Target::ItemVolume(_)
+        | Target::TakeVolume { .. }
+        | Target::MasterVolume => mixer_view_model::fader::gain(lane),
         Target::Other { .. } => lane,
         _ => {
             let (low, high) = target.range();
@@ -863,7 +936,11 @@ pub fn note_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
             let notes = midi
                 .notes
                 .values()
-                .map(|note| NotePreview { pitch: note.pitch, start: (note.start as f64 * seconds_a_tick) as f32, length: (note.length as f64 * seconds_a_tick) as f32 })
+                .map(|note| NotePreview {
+                    pitch: note.pitch,
+                    start: (note.start as f64 * seconds_a_tick) as f32,
+                    length: (note.length as f64 * seconds_a_tick) as f32,
+                })
                 .filter(|note| f64::from(note.start) < item.length)
                 .collect();
             Some((item_guid(item.id), preview(project, item, &midi, notes)))
@@ -897,19 +974,40 @@ fn preview(project: &ProjectState, item: &item::Item, midi: &midi_item::MidiItem
         if chords.notes.is_empty() {
             return ItemPreview::Notes(notes);
         }
-        return ItemPreview::Score(std::sync::Arc::new(ScorePreview::of(&chords, (item.position, item.length), &project.tempo, track, notes)));
+        return ItemPreview::Score(std::sync::Arc::new(ScorePreview::of(
+            &chords,
+            (item.position, item.length),
+            &project.tempo,
+            track,
+            notes,
+        )));
     }
     // No notes and nothing written at a place (an instrument's cues are words): its bars.
-    if midi.notes.is_empty() && !midi.events.values().any(|event| matches!(event.body, midi_item::Body::Notation { .. })) {
+    if midi.notes.is_empty()
+        && !midi
+            .events
+            .values()
+            .any(|event| matches!(event.body, midi_item::Body::Notation { .. }))
+    {
         return ItemPreview::Notes(notes);
     }
-    ItemPreview::Score(std::sync::Arc::new(ScorePreview::of(midi, (item.position, item.length), &project.tempo, track, notes)))
+    ItemPreview::Score(std::sync::Arc::new(ScorePreview::of(
+        midi,
+        (item.position, item.length),
+        &project.tempo,
+        track,
+        notes,
+    )))
 }
 
 /// The tracks whose lanes are drawn: those the view shows lanes for (old
 /// Studio's `show_lanes`, toggled from a track's head), each with a lane.
 pub fn lanes_shown(project: &ProjectState, view: &timeline::View) -> Vec<track::TrackId> {
-    view.lanes_shown.iter().copied().filter(|track| !project.comping(project::lanes::Owner::Track(*track)).lanes().is_empty()).collect()
+    view.lanes_shown
+        .iter()
+        .copied()
+        .filter(|track| !project.comping(project::lanes::Owner::Track(*track)).lanes().is_empty())
+        .collect()
 }
 
 /// What [`items`] and [`note_previews`] make of each item's fields (its
@@ -960,16 +1058,26 @@ struct Memo {
 impl Memo {
     fn of(item: &item::Item, serial: u64, show: &show::ShowDocument, rigs: &Rigs) -> Memo {
         let patch = patch_look(item, rigs);
-        let midi = (item.kind == midi_item::KIND).then(|| midi_item::MidiItem::from_data(&item.data)).flatten().map(std::rc::Rc::new);
-        let notes = midi.as_ref().map(|midi| std::rc::Rc::new(midi.notes.values().map(|note| (note.start, note.length, note.pitch)).collect()));
+        let midi = (item.kind == midi_item::KIND)
+            .then(|| midi_item::MidiItem::from_data(&item.data))
+            .flatten()
+            .map(std::rc::Rc::new);
+        let notes = midi
+            .as_ref()
+            .map(|midi| std::rc::Rc::new(midi.notes.values().map(|note| (note.start, note.length, note.pitch)).collect()));
         Memo {
             data: item.data.clone(),
             kind: item.kind.as_str().into(),
-            name: patch.as_ref().map_or_else(|| item_name_in(item, show), |(name, _)| name.clone()).into(),
+            name: patch
+                .as_ref()
+                .map_or_else(|| item_name_in(item, show), |(name, _)| name.clone())
+                .into(),
             guid: item_guid(item.id).into(),
             colour: patch.and_then(|(_, colour)| colour),
             chart: midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart),
-            media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
+            media: audio_item::AudioItem::from_data(&item.data)
+                .filter(|_| item.kind == audio_item::KIND)
+                .map(|audio| audio.source),
             notes,
             midi,
             serial,
@@ -1057,7 +1165,10 @@ impl ItemsMemo {
             .iter()
             .map(|item| {
                 let memo = &kept[&item.id];
-                let track_guid = tracks.entry(item.track).or_insert_with(|| mixer_view_model::guid_of(item.track.into()).into()).clone();
+                let track_guid = tracks
+                    .entry(item.track)
+                    .or_insert_with(|| mixer_view_model::guid_of(item.track.into()).into())
+                    .clone();
                 ItemRow {
                     id: item.id,
                     guid: memo.guid.clone(),
@@ -1085,7 +1196,11 @@ impl ItemsMemo {
     /// only when its fields changed: call after [`ItemsMemo::items`]).
     #[must_use]
     pub fn chart_item<'a>(&self, project: &'a ProjectState) -> Option<&'a item::Item> {
-        project.items.all().iter().find(|item| self.kept.get(&item.id).is_some_and(|memo| memo.chart))
+        project
+            .items
+            .all()
+            .iter()
+            .find(|item| self.kept.get(&item.id).is_some_and(|memo| memo.chart))
     }
 
     /// A key of the project's fixtures, patch and show (what lighting items'
@@ -1104,7 +1219,12 @@ impl ItemsMemo {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         format!("{:?}{:?}{:?}", project.fixtures, project.patch, project.show).hash(&mut hasher);
         let key = hasher.finish();
-        let seen = ProjectState { fixtures: project.fixtures.clone(), patch: project.patch.clone(), show: project.show.clone(), ..ProjectState::default() };
+        let seen = ProjectState {
+            fixtures: project.fixtures.clone(),
+            patch: project.patch.clone(),
+            show: project.show.clone(),
+            ..ProjectState::default()
+        };
         self.lighting = Some((seen, key));
         key
     }
@@ -1126,10 +1246,15 @@ impl ItemsMemo {
             .filter_map(|item| {
                 let memo = self.kept.get(&item.id)?;
                 let notes = memo.notes.as_ref()?;
-                let seconds_a_tick = 60.0 / project.tempo.tempo_at(time::Seconds(item.position)).max(1.0) / midi_item::TICKS_PER_QUARTER as f64;
+                let seconds_a_tick =
+                    60.0 / project.tempo.tempo_at(time::Seconds(item.position)).max(1.0) / midi_item::TICKS_PER_QUARTER as f64;
                 let notes = notes
                     .iter()
-                    .map(|(start, length, pitch)| NotePreview { pitch: *pitch, start: (*start as f64 * seconds_a_tick) as f32, length: (*length as f64 * seconds_a_tick) as f32 })
+                    .map(|(start, length, pitch)| NotePreview {
+                        pitch: *pitch,
+                        start: (*start as f64 * seconds_a_tick) as f32,
+                        length: (*length as f64 * seconds_a_tick) as f32,
+                    })
                     .filter(|note| f64::from(note.start) < item.length)
                     .collect();
                 let midi = memo.midi.as_ref()?;
@@ -1147,7 +1272,9 @@ mod memo_tests {
         let mut content = midi_item::MidiItem::new();
         content.length = 3840;
         for (n, (start, pitch)) in notes.iter().enumerate() {
-            content.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(*start, 240, *pitch, 100));
+            content
+                .notes
+                .insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(*start, 240, *pitch, 100));
         }
         content.write_into(&item::KindData::new())
     }
@@ -1155,18 +1282,41 @@ mod memo_tests {
     #[test]
     fn the_memo_makes_what_a_fresh_read_makes_and_reads_only_the_items_that_changed() {
         let track = track::TrackId(1);
-        let piano = item::Item { data: midi(&[(0, 60), (480, 64)]), ..item::Item::new(ItemId(1), track, midi_item::KIND, 0.0, 4.0) };
-        let other = item::Item { data: midi(&[(0, 48)]), ..item::Item::new(ItemId(2), track, midi_item::KIND, 4.0, 4.0) };
+        let piano = item::Item {
+            data: midi(&[(0, 60), (480, 64)]),
+            ..item::Item::new(ItemId(1), track, midi_item::KIND, 0.0, 4.0)
+        };
+        let other = item::Item {
+            data: midi(&[(0, 48)]),
+            ..item::Item::new(ItemId(2), track, midi_item::KIND, 4.0, 4.0)
+        };
         let project = ProjectState::from_parts([track::Track::new(track, "Keys")], [piano, other]);
         let mut memo = ItemsMemo::default();
         assert_eq!(memo.items(&project, None), items(&project, None));
-        let keyed = |previews: HashMap<std::sync::Arc<str>, ItemPreview>| previews.into_iter().map(|(key, preview)| (key.to_string(), preview)).collect::<HashMap<_, _>>();
+        let keyed = |previews: HashMap<std::sync::Arc<str>, ItemPreview>| {
+            previews
+                .into_iter()
+                .map(|(key, preview)| (key.to_string(), preview))
+                .collect::<HashMap<_, _>>()
+        };
         assert_eq!(keyed(memo.note_previews(&project)), note_previews(&project));
         let untouched = memo.kept[&ItemId(2)].notes.clone().expect("notes");
         // One item's notes written: that one read again, the other kept.
-        let edited = project.apply(&project::ProjectAction::Item(item::ItemAction::SetItemData { id: ItemId(1), data: midi(&[(0, 72)]) })).expect("applies");
+        let edited = project
+            .apply(&project::ProjectAction::Item(item::ItemAction::SetItemData {
+                id: ItemId(1),
+                data: midi(&[(0, 72)]),
+            }))
+            .expect("applies");
         assert_eq!(memo.items(&edited, None), items(&edited, None));
-        assert_eq!(keyed(memo.note_previews(&edited)), note_previews(&edited), "the written notes, as a fresh read has them");
-        assert!(std::rc::Rc::ptr_eq(&untouched, memo.kept[&ItemId(2)].notes.as_ref().expect("notes")), "the item not written wasn't read again");
+        assert_eq!(
+            keyed(memo.note_previews(&edited)),
+            note_previews(&edited),
+            "the written notes, as a fresh read has them"
+        );
+        assert!(
+            std::rc::Rc::ptr_eq(&untouched, memo.kept[&ItemId(2)].notes.as_ref().expect("notes")),
+            "the item not written wasn't read again"
+        );
     }
 }

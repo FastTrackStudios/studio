@@ -153,17 +153,28 @@ fn a_macro_moves_its_blocks_and_starts_where_they_are() {
     profile.apply(PerformAction::PlayStack { stack: id("flame") }).unwrap();
     let chain = &profile.playing_patch().chain;
     let names: Vec<&str> = chain.macros.iter().map(|knob| knob.name.as_str()).collect();
-    assert_eq!(names, ["Gate", "Comp", "Pitch", "Drive", "Boost", "Output"], "FLAME has the synth and the Kilt");
+    assert_eq!(
+        names,
+        ["Gate", "Comp", "Pitch", "Drive", "Boost", "Output"],
+        "FLAME has the synth and the Kilt"
+    );
     // Where the gate is now: -60 dBFS, a quarter of -70..-30.
     let gate = chain.macros.iter().find(|knob| knob.name == "Gate").unwrap();
     assert!((gate.value.get() - 0.25).abs() < 1e-6, "{}", gate.value.get());
     let moved = profile.set_macro("Drive", 0.5).unwrap();
     assert_eq!(moved, vec![("kilt".to_owned(), "input_db".to_owned(), 6.0)]);
-    let kilt = profile.playing_patch().chain.lanes[0].blocks.iter().find(|b| b.id == "kilt").unwrap();
+    let kilt = profile.playing_patch().chain.lanes[0]
+        .blocks
+        .iter()
+        .find(|b| b.id == "kilt")
+        .unwrap();
     assert_eq!(kilt.params.get("input_db"), Some(&6.0), "kept in the profile");
     assert!(profile.set_macro("Nope", 0.5).is_err());
     let clean = &worship_bass(CAPTURES).stacks[0].patches[0].chain;
-    assert!(clean.macros.iter().all(|knob| knob.name != "Drive" && knob.name != "Pitch"), "Clean has no Kilt or synth");
+    assert!(
+        clean.macros.iter().all(|knob| knob.name != "Drive" && knob.name != "Pitch"),
+        "Clean has no Kilt or synth"
+    );
 }
 
 #[test]
@@ -183,8 +194,15 @@ fn an_old_profile_is_filled_in_and_nothing_it_has_changes() {
     assert!(old.fill_in());
     let flame = old.stacks.iter().find(|stack| stack.id.0 == "flame").unwrap();
     let blocks = &flame.patches[0].chain.lanes[0].blocks;
-    assert_eq!(blocks.iter().find(|b| b.id == "gate").unwrap().params.get("threshold"), Some(&-60.0));
-    assert_eq!(blocks.iter().find(|b| b.id == "comp").unwrap().params.get("threshold"), Some(&-25.0), "his edit kept");
+    assert_eq!(
+        blocks.iter().find(|b| b.id == "gate").unwrap().params.get("threshold"),
+        Some(&-60.0)
+    );
+    assert_eq!(
+        blocks.iter().find(|b| b.id == "comp").unwrap().params.get("threshold"),
+        Some(&-25.0),
+        "his edit kept"
+    );
     let comp = flame.patches[0].chain.macros.iter().find(|knob| knob.name == "Comp").unwrap();
     assert!((comp.value.get() - 25.0 / 36.0).abs() < 1e-6, "the knob starts at his value");
     assert!(!old.fill_in(), "nothing more to fill");

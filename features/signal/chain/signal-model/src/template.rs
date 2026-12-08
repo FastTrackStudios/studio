@@ -243,11 +243,7 @@ impl BlockTemplate {
     }
 
     /// Create a block template with a preset already assigned.
-    pub fn assigned(
-        name: impl Into<String>,
-        block_type: BlockType,
-        preset_id: impl Into<PresetId>,
-    ) -> Self {
+    pub fn assigned(name: impl Into<String>, block_type: BlockType, preset_id: impl Into<PresetId>) -> Self {
         Self {
             block_type,
             name: name.into(),
@@ -737,9 +733,7 @@ impl Templateable for crate::Module {
                             name: mb.label().to_string(),
                             preset_id: match mb.source() {
                                 crate::ModuleBlockSource::PresetDefault { preset_id, .. }
-                                | crate::ModuleBlockSource::PresetSnapshot { preset_id, .. } => {
-                                    Assignment::Assigned(preset_id.clone())
-                                }
+                                | crate::ModuleBlockSource::PresetSnapshot { preset_id, .. } => Assignment::Assigned(preset_id.clone()),
                                 crate::ModuleBlockSource::Inline { .. } => Assignment::Unassigned,
                             },
                             metadata: TemplateMetadata::new(),
@@ -766,10 +760,7 @@ impl Templateable for crate::Module {
             return Err(InstantiateError::new(missing));
         }
 
-        fn instantiate_chain(
-            chain: &SignalChainTemplate,
-            counter: &mut usize,
-        ) -> crate::SignalChain {
+        fn instantiate_chain(chain: &SignalChainTemplate, counter: &mut usize) -> crate::SignalChain {
             let nodes = chain
                 .nodes
                 .iter()
@@ -789,10 +780,7 @@ impl Templateable for crate::Module {
                         )))
                     }
                     SignalNodeTemplate::Split { lanes } => crate::SignalNode::Split {
-                        lanes: lanes
-                            .iter()
-                            .map(|lane| instantiate_chain(lane, counter))
-                            .collect(),
+                        lanes: lanes.iter().map(|lane| instantiate_chain(lane, counter)).collect(),
                     },
                 })
                 .collect();
@@ -852,10 +840,7 @@ mod tests {
             .with_tag("rock");
 
         assert_eq!(meta.description.as_deref(), Some("A guitar template"));
-        assert_eq!(
-            meta.notes.as_deref(),
-            Some("Start with this for rock tones")
-        );
+        assert_eq!(meta.notes.as_deref(), Some("Start with this for rock tones"));
         assert_eq!(meta.tags.len(), 2);
         assert!(meta.tags.contains("guitar"));
     }
@@ -890,8 +875,7 @@ mod tests {
 
     #[test]
     fn test_block_instantiate_succeeds_when_assigned() -> Result<()> {
-        let template = BlockTemplate::new("Drive", BlockType::Drive)
-            .with_preset(PresetId::from_uuid(seed_id("preset-od1")));
+        let template = BlockTemplate::new("Drive", BlockType::Drive).with_preset(PresetId::from_uuid(seed_id("preset-od1")));
         let block = crate::Block::instantiate(&template)?;
         assert!(block.first_value().is_some());
         Ok(())
@@ -917,8 +901,7 @@ mod tests {
 
     #[test]
     fn test_module_instantiate_fails_with_unassigned_blocks() {
-        let template = ModuleTemplate::new("Drive Section", ModuleType::Drive)
-            .with_block(BlockTemplate::new("OD", BlockType::Drive));
+        let template = ModuleTemplate::new("Drive Section", ModuleType::Drive).with_block(BlockTemplate::new("OD", BlockType::Drive));
 
         let result = crate::Module::instantiate(&template);
         assert!(result.is_err());
@@ -947,10 +930,8 @@ mod tests {
 
     #[test]
     fn test_layer_template_missing_assignments() {
-        let template = LayerTemplate::new("Main Layer").with_module(
-            ModuleTemplate::new("Drive", ModuleType::Drive)
-                .with_block(BlockTemplate::new("OD", BlockType::Drive)),
-        );
+        let template = LayerTemplate::new("Main Layer")
+            .with_module(ModuleTemplate::new("Drive", ModuleType::Drive).with_block(BlockTemplate::new("OD", BlockType::Drive)));
 
         let missing = template.missing_assignments();
         // layer_id unassigned + block unassigned
@@ -963,9 +944,11 @@ mod tests {
     fn test_layer_template_fully_assigned() {
         let template = LayerTemplate::new("Main Layer")
             .with_layer_id(LayerId::from_uuid(seed_id("layer-1")))
-            .with_module(ModuleTemplate::new("Drive", ModuleType::Drive).with_block(
-                BlockTemplate::assigned("OD", BlockType::Drive, PresetId::from_uuid(seed_id("p1"))),
-            ));
+            .with_module(ModuleTemplate::new("Drive", ModuleType::Drive).with_block(BlockTemplate::assigned(
+                "OD",
+                BlockType::Drive,
+                PresetId::from_uuid(seed_id("p1")),
+            )));
 
         assert!(template.missing_assignments().is_empty());
     }
@@ -975,10 +958,8 @@ mod tests {
     #[test]
     fn test_engine_template_cascading_missing() {
         let template = EngineTemplate::new("Guitar Engine").with_layer(
-            LayerTemplate::new("Layer 1").with_module(
-                ModuleTemplate::new("Drive", ModuleType::Drive)
-                    .with_block(BlockTemplate::new("OD", BlockType::Drive)),
-            ),
+            LayerTemplate::new("Layer 1")
+                .with_module(ModuleTemplate::new("Drive", ModuleType::Drive).with_block(BlockTemplate::new("OD", BlockType::Drive))),
         );
 
         let missing = template.missing_assignments();
@@ -1003,15 +984,11 @@ mod tests {
                     .with_layer(
                         LayerTemplate::new("Layer 1")
                             .with_layer_id(LayerId::from_uuid(seed_id("lay-1")))
-                            .with_module(
-                                ModuleTemplate::new("Drive", ModuleType::Drive).with_block(
-                                    BlockTemplate::assigned(
-                                        "OD",
-                                        BlockType::Drive,
-                                        PresetId::from_uuid(seed_id("p1")),
-                                    ),
-                                ),
-                            ),
+                            .with_module(ModuleTemplate::new("Drive", ModuleType::Drive).with_block(BlockTemplate::assigned(
+                                "OD",
+                                BlockType::Drive,
+                                PresetId::from_uuid(seed_id("p1")),
+                            ))),
                     ),
             );
 

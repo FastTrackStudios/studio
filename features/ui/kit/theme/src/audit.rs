@@ -67,21 +67,32 @@ pub fn audit(theme: &Theme) -> Vec<Finding> {
     let mut found: Vec<Finding> = spec::TOKENS
         .iter()
         .filter(|t| theme.token(t.name).is_none())
-        .map(|t| Finding { token: t.name.to_owned(), what: "not set".into() })
+        .map(|t| Finding {
+            token: t.name.to_owned(),
+            what: "not set".into(),
+        })
         .collect();
     let look = match Look::read(theme, None) {
         Ok(look) => look,
         Err(why) => {
-            found.push(Finding { token: why.tokens().first().map_or_else(String::new, |t| (*t).to_owned()), what: format!("doesn't read: {why}") });
+            found.push(Finding {
+                token: why.tokens().first().map_or_else(String::new, |t| (*t).to_owned()),
+                what: format!("doesn't read: {why}"),
+            });
             return found;
         }
     };
     let color = |token: &str| look.color(token);
     for (ink, ground, least) in INK {
-        let (Some(a), Some(b)) = (color(ink), color(ground)) else { continue };
+        let (Some(a), Some(b)) = (color(ink), color(ground)) else {
+            continue;
+        };
         let ratio = a.contrast(b);
         if ratio < *least {
-            found.push(Finding { token: (*ink).to_owned(), what: format!("contrast {ratio:.2} on `{ground}`, at least {least} wanted") });
+            found.push(Finding {
+                token: (*ink).to_owned(),
+                what: format!("contrast {ratio:.2} on `{ground}`, at least {least} wanted"),
+            });
         }
     }
     for (run, names) in RUNS {
@@ -90,7 +101,10 @@ pub fn audit(theme: &Theme) -> Vec<Finding> {
                 let (Some(ca), Some(cb)) = (color(a), color(b)) else { continue };
                 let apart = ca.distance(cb);
                 if apart < MIN_DISTANCE {
-                    found.push(Finding { token: (*a).to_owned(), what: format!("{apart:.3} from `{b}` in {run}, at least {MIN_DISTANCE} wanted") });
+                    found.push(Finding {
+                        token: (*a).to_owned(),
+                        what: format!("{apart:.3} from `{b}` in {run}, at least {MIN_DISTANCE} wanted"),
+                    });
                 }
             }
         }
@@ -131,13 +145,20 @@ mod tests {
     use super::*;
 
     fn fts() -> Theme {
-        crate::pack::from_sources(fts_theme::MANIFEST, fts_theme::FILES, None).expect("the built-in pack compiles").1.1
+        crate::pack::from_sources(fts_theme::MANIFEST, fts_theme::FILES, None)
+            .expect("the built-in pack compiles")
+            .1
+            .1
     }
 
     #[test]
     fn the_built_in_pack_passes_every_check() {
         let found = audit(&fts());
-        assert!(found.is_empty(), "{}", found.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
+        assert!(
+            found.is_empty(),
+            "{}",
+            found.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")
+        );
     }
 
     #[test]

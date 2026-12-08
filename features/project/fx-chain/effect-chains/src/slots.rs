@@ -30,7 +30,7 @@ use alloc::{
 };
 
 use crate::old::{ChainSlots, EffectId, FxAction, Slot};
-use crate::{BlockId, EffectChains, EffectsAction, EffectsMove, Owner, OwnedChain, ParamValue};
+use crate::{BlockId, EffectChains, EffectsAction, EffectsMove, OwnedChain, Owner, ParamValue};
 use plugin_host::PluginId;
 use signal::{Block, BlockKind, Chain, ChainAction, MAIN};
 
@@ -111,10 +111,14 @@ pub fn slot_of(block: &Block) -> Result<Slot, MappingError> {
     }
     let mut params = Vec::with_capacity(block.params.len());
     for (key, value) in &block.params {
-        let index = key.parse::<u32>().ok().filter(|n| n.to_string() == *key).ok_or_else(|| MappingError::NamedValue {
-            block: block.id.clone(),
-            key: key.clone(),
-        })?;
+        let index = key
+            .parse::<u32>()
+            .ok()
+            .filter(|n| n.to_string() == *key)
+            .ok_or_else(|| MappingError::NamedValue {
+                block: block.id.clone(),
+                key: key.clone(),
+            })?;
         params.push(ParamValue { index, value: *value });
     }
     params.sort_by_key(|p| p.index);
@@ -137,7 +141,9 @@ pub fn slot_of(block: &Block) -> Result<Slot, MappingError> {
 /// [`MappingError`]: more than one layer, or what a slot list can't hold.
 pub fn slots_of(chain: &Chain) -> Result<Vec<Slot>, MappingError> {
     let [layer] = chain.lanes.as_slice() else {
-        return Err(MappingError::NotFlat { what: "more or fewer than one layer" });
+        return Err(MappingError::NotFlat {
+            what: "more or fewer than one layer",
+        });
     };
     let more = [
         (!chain.macros.is_empty(), "macros"),
@@ -171,7 +177,10 @@ pub fn chain_action(action: &FxAction) -> Result<ChainAction, MappingError> {
             block: block_of(slot)?,
             at: *at,
         },
-        FxAction::RemoveEffect { id } => ChainAction::RemoveBlock { layer: layer(), block: block(id) },
+        FxAction::RemoveEffect { id } => ChainAction::RemoveBlock {
+            layer: layer(),
+            block: block(id),
+        },
         FxAction::MoveEffect { chain: Some(_), .. } => return Err(MappingError::AcrossChains),
         FxAction::MoveEffect { id, to, chain: None } => ChainAction::MoveBlock {
             layer: layer(),
@@ -236,7 +245,10 @@ pub fn chain_action(action: &FxAction) -> Result<ChainAction, MappingError> {
 pub fn chains_of(fx: &[ChainSlots], there: impl Fn(Owner) -> bool) -> EffectChains {
     let owned = fx.iter().map(|owned| OwnedChain {
         owner: owned.chain,
-        chain: Chain::serial(crate::owner_name(owned.chain), owned.slots.iter().filter_map(|slot| block_of(slot).ok()).collect()),
+        chain: Chain::serial(
+            crate::owner_name(owned.chain),
+            owned.slots.iter().filter_map(|slot| block_of(slot).ok()).collect(),
+        ),
     });
     EffectChains::from_parts(owned.collect::<Vec<_>>(), there)
 }
@@ -255,7 +267,10 @@ fn owner_of(chains: &EffectChains, action: &FxAction) -> Result<Owner, MappingEr
         | FxAction::SetEffectWet { id, .. }
         | FxAction::SetParameter { id, .. }
         | FxAction::RemoveParameter { id, .. }
-        | FxAction::SetEffectState { id, .. } => chains.block(id.0).map(|(owner, ..)| owner).ok_or(MappingError::NoSuchBlock { block: id.0.to_string() }),
+        | FxAction::SetEffectState { id, .. } => chains
+            .block(id.0)
+            .map(|(owner, ..)| owner)
+            .ok_or(MappingError::NoSuchBlock { block: id.0.to_string() }),
     }
 }
 
@@ -267,7 +282,10 @@ fn owner_of(chains: &EffectChains, action: &FxAction) -> Result<Owner, MappingEr
 /// As [`chain_action`]; and [`MappingError::NoSuchBlock`] for a block no
 /// chain holds.
 pub fn effects_action(chains: &EffectChains, action: &FxAction) -> Result<EffectsAction, MappingError> {
-    Ok(EffectsAction { owner: owner_of(chains, action)?, action: chain_action(action)? })
+    Ok(EffectsAction {
+        owner: owner_of(chains, action)?,
+        action: chain_action(action)?,
+    })
 }
 
 /// An owner's chain as slots when the slots hold all of it: reading them
@@ -298,13 +316,18 @@ impl FlatView {
     /// `owner`'s slots: none when its chain isn't flat or there's none.
     #[must_use]
     pub fn slots(&self, owner: Owner) -> &[Slot] {
-        self.chains.iter().find(|chains| chains.chain == owner).map_or(&[], |chains| &chains.slots)
+        self.chains
+            .iter()
+            .find(|chains| chains.chain == owner)
+            .map_or(&[], |chains| &chains.slots)
     }
 
     /// The slot numbered `id`, with its owner.
     #[must_use]
     pub fn slot(&self, id: BlockId) -> Option<(Owner, &Slot)> {
-        self.chains.iter().find_map(|chains| chains.slots.iter().find(|slot| slot.id == id).map(|slot| (chains.chain, slot)))
+        self.chains
+            .iter()
+            .find_map(|chains| chains.slots.iter().find(|slot| slot.id == id).map(|slot| (chains.chain, slot)))
     }
 }
 
@@ -316,7 +339,12 @@ pub fn flat_view(chains: &EffectChains) -> FlatView {
         chains: chains
             .chains()
             .iter()
-            .filter_map(|owned| Some(ChainSlots { chain: owned.owner, slots: slots_of(&owned.chain).ok()? }))
+            .filter_map(|owned| {
+                Some(ChainSlots {
+                    chain: owned.owner,
+                    slots: slots_of(&owned.chain).ok()?,
+                })
+            })
             .collect(),
     }
 }
@@ -324,7 +352,10 @@ pub fn flat_view(chains: &EffectChains) -> FlatView {
 /// What a slot action is on the chains: an edit of one owner's chain, or a
 /// move into another owner's.
 #[derive(Debug, Clone, PartialEq)]
-#[allow(clippy::large_enum_variant, reason = "made one at a time and taken apart at once; a box would only add an allocation")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "made one at a time and taken apart at once; a box would only add an allocation"
+)]
 pub enum Mapped {
     Edit(EffectsAction),
     Move(EffectsMove),
@@ -338,9 +369,18 @@ pub enum Mapped {
 /// As [`effects_action`].
 pub fn effects_change(chains: &EffectChains, action: &FxAction) -> Result<Mapped, MappingError> {
     match action {
-        FxAction::MoveEffect { id, to, chain: Some(owner) } => {
+        FxAction::MoveEffect {
+            id,
+            to,
+            chain: Some(owner),
+        } => {
             chains.block(id.0).ok_or(MappingError::NoSuchBlock { block: id.0.to_string() })?;
-            Ok(Mapped::Move(EffectsMove::MoveBlockToChain { block: id.0.to_string(), owner: *owner, layer: None, at: Some(*to) }))
+            Ok(Mapped::Move(EffectsMove::MoveBlockToChain {
+                block: id.0.to_string(),
+                owner: *owner,
+                layer: None,
+                at: Some(*to),
+            }))
         }
         _ => effects_action(chains, action).map(Mapped::Edit),
     }

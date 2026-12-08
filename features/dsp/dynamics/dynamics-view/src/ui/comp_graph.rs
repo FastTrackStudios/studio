@@ -32,8 +32,7 @@ use std::sync::atomic::Ordering;
 use plugin_core::prelude::*;
 
 use crate::ui::comp_graph_svg::{
-    RANGE_DB, db_to_y, scale_gr_wave, scale_input_wave, smooth_path, transfer_ball,
-    transfer_curve_path, y_to_db,
+    RANGE_DB, db_to_y, scale_gr_wave, scale_input_wave, smooth_path, transfer_ball, transfer_curve_path, y_to_db,
 };
 use crate::ui::params::CompUiState;
 
@@ -57,12 +56,7 @@ pub const GRAPH_H: f64 = 300.0;
 #[must_use]
 pub fn graph_size() -> (f64, f64) {
     match crate::ui::hardware::panel::window_logical_size() {
-        Some((win_w, win_h)) => (
-            (win_w - crate::ui::control_view::RAIL_W)
-                .round()
-                .max(1.0),
-            win_h.round().max(1.0),
-        ),
+        Some((win_w, win_h)) => ((win_w - crate::ui::control_view::RAIL_W).round().max(1.0), win_h.round().max(1.0)),
         None => (GRAPH_VB_W, GRAPH_H),
     }
 }
@@ -100,10 +94,7 @@ enum CompDrag {
 /// caller owns them (it sizes the container) and passes them in so the two
 /// cannot drift apart and break the 1:1 pointer mapping. See [`graph_size`].
 #[component]
-pub fn CompGraph(
-    #[props(default = GRAPH_VB_W)] width: f64,
-    #[props(default = GRAPH_H)] height: f64,
-) -> Element {
+pub fn CompGraph(#[props(default = GRAPH_VB_W)] width: f64, #[props(default = GRAPH_H)] height: f64) -> Element {
     let shared = use_context::<SharedState>();
     let ui = shared.get::<CompUiState>().expect("CompUiState missing");
     let ctx = use_param_context();

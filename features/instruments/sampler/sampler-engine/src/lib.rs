@@ -37,10 +37,10 @@ use midi::Midi;
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use sampler::{PARAMETER_COUNT, number};
-use sampler_bank::{Playback, SamplerBank};
-use sampler_dsp::engine::voice::Voice;
 #[cfg(doc)]
 use sampler_bank::SamplerRig;
+use sampler_bank::{Playback, SamplerBank};
+use sampler_dsp::engine::voice::Voice;
 use time::Block;
 
 /// MIDI channels a bank routes.
@@ -125,11 +125,15 @@ impl Loaded {
     /// Render frames `from..to` of the block into `out`, through `scratch`
     /// (interleaved stereo, as the bank renders).
     fn render(&mut self, scratch: &mut [f32], out: &mut AudioBuffer, from: usize, to: usize) {
-        let Some(scratch) = scratch.get_mut(..(to - from) * 2) else { return };
+        let Some(scratch) = scratch.get_mut(..(to - from) * 2) else {
+            return;
+        };
         scratch.fill(0.0);
         self.bank.render(scratch);
         for side in 0..out.channels().min(2) {
-            let Some(channel) = out.channel_mut(side).get_mut(from..to) else { continue };
+            let Some(channel) = out.channel_mut(side).get_mut(from..to) else {
+                continue;
+            };
             for (sample, frame) in channel.iter_mut().zip(scratch.chunks_exact(2)) {
                 *sample += frame[side];
             }
@@ -138,7 +142,9 @@ impl Loaded {
 
     /// One MIDI message, to the instrument its channel routes to.
     fn message(&mut self, [status, data1, data2]: [u8; 3]) {
-        let Some(id) = self.routes[usize::from(status & 0x0f)].as_deref() else { return };
+        let Some(id) = self.routes[usize::from(status & 0x0f)].as_deref() else {
+            return;
+        };
         self.bank.midi_message_for(id, status, data1, data2);
     }
 }
@@ -269,7 +275,12 @@ impl SamplerController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), SamplerError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(SamplerError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(SamplerError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at

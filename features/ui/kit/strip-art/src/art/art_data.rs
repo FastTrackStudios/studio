@@ -66,9 +66,7 @@ impl ArtData {
         let start = self.offset as usize;
         (0..self.count as usize)
             .filter_map(|i| {
-                let b = self
-                    .blob
-                    .get(start + i * PACKED_RECT..start + (i + 1) * PACKED_RECT)?;
+                let b = self.blob.get(start + i * PACKED_RECT..start + (i + 1) * PACKED_RECT)?;
                 let u16le = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
                 Some(Rect {
                     x: u16le(0),

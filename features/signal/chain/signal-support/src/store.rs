@@ -24,8 +24,7 @@ pub fn signal_config_dir() -> PathBuf {
 /// `<config>/signal/libraries` (on the iPad, in the Files app).
 #[must_use]
 pub fn libraries_dir() -> PathBuf {
-    std::env::var_os("SIGNAL_LIBRARIES_DIR")
-        .map_or_else(|| signal_config_dir().join("libraries"), PathBuf::from)
+    std::env::var_os("SIGNAL_LIBRARIES_DIR").map_or_else(|| signal_config_dir().join("libraries"), PathBuf::from)
 }
 
 /// Rig homes held in memory, by each file's path: where a page, which has
@@ -55,11 +54,7 @@ pub mod memory {
     /// The file at `path`, when one is held.
     #[must_use]
     pub fn read(path: &Path) -> Option<String> {
-        files()
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(path)
-            .cloned()
+        files().read().unwrap_or_else(std::sync::PoisonError::into_inner).get(path).cloned()
     }
 
     /// The names of the files held directly in `dir`.
@@ -77,10 +72,7 @@ pub mod memory {
     /// How many files are held.
     #[must_use]
     pub fn len() -> usize {
-        files()
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len()
+        files().read().unwrap_or_else(std::sync::PoisonError::into_inner).len()
     }
 }
 
@@ -164,16 +156,12 @@ impl StyxDir {
     /// dying mid-set over a hand-edit typo).
     pub fn read<T: for<'a> Facet<'a>>(&self, file: &str) -> Option<T> {
         #[cfg(all(feature = "book", not(target_arch = "wasm32")))]
-        if let Some(book) =
-            crate::book::for_dir(&self.dir).filter(|_| !crate::book::is_device_local(file))
-        {
+        if let Some(book) = crate::book::for_dir(&self.dir).filter(|_| !crate::book::is_device_local(file)) {
             return match book.read::<T>(file) {
                 crate::book::BookRead::Ok(v) => Some(v),
                 crate::book::BookRead::Missing => None,
                 crate::book::BookRead::Bad(e) => {
-                    tracing::warn!(
-                        "rig store: {file} in the book is not readable ({e}) — using defaults"
-                    );
+                    tracing::warn!("rig store: {file} in the book is not readable ({e}) — using defaults");
                     None
                 }
             };
@@ -196,9 +184,7 @@ impl StyxDir {
     /// are logged, never fatal (persistence must not take the rig down).
     pub fn write<T: for<'a> Facet<'a>>(&self, file: &str, value: &T) {
         #[cfg(all(feature = "book", not(target_arch = "wasm32")))]
-        if let Some(book) =
-            crate::book::for_dir(&self.dir).filter(|_| !crate::book::is_device_local(file))
-        {
+        if let Some(book) = crate::book::for_dir(&self.dir).filter(|_| !crate::book::is_device_local(file)) {
             if let Err(e) = book.write(file, value) {
                 tracing::warn!("rig store: {file} was not written to the book: {e}");
             }
@@ -224,24 +210,15 @@ impl StyxDir {
     /// default plays in memory until the file is fixed.
     /// Falls back to the code-built default if the embedded text fails to
     /// parse — and persists that fallback so the directory stays complete.
-    pub fn read_or_seed<T: for<'a> Facet<'a>>(
-        &self,
-        file: &str,
-        seed: &str,
-        fallback: impl FnOnce() -> T,
-    ) -> T {
+    pub fn read_or_seed<T: for<'a> Facet<'a>>(&self, file: &str, seed: &str, fallback: impl FnOnce() -> T) -> T {
         #[cfg(all(feature = "book", not(target_arch = "wasm32")))]
-        if let Some(book) =
-            crate::book::for_dir(&self.dir).filter(|_| !crate::book::is_device_local(file))
-        {
+        if let Some(book) = crate::book::for_dir(&self.dir).filter(|_| !crate::book::is_device_local(file)) {
             return match book.read::<T>(file) {
                 crate::book::BookRead::Ok(v) => v,
                 // Somebody's entry this build cannot read: the default
                 // plays, and the entry is left as it is.
                 crate::book::BookRead::Bad(e) => {
-                    tracing::error!(
-                        "rig store: {file} in the book does not parse ({e}) — playing the default"
-                    );
+                    tracing::error!("rig store: {file} in the book does not parse ({e}) — playing the default");
                     facet_styx::from_str::<T>(seed).unwrap_or_else(|_| fallback())
                 }
                 crate::book::BookRead::Missing => {
@@ -265,9 +242,7 @@ impl StyxDir {
         // seeding over it would throw the work away, and fixing the typo
         // should be all it takes to get it back.
         if self.dir.join(file).exists() {
-            tracing::error!(
-                "rig store: {file} does not parse — playing the default for now and leaving the file as it is"
-            );
+            tracing::error!("rig store: {file} does not parse — playing the default for now and leaving the file as it is");
             return facet_styx::from_str::<T>(seed).unwrap_or_else(|_| fallback());
         }
         if let Err(e) = std::fs::create_dir_all(&self.dir) {
@@ -303,9 +278,7 @@ mod tests {
     }
 
     fn tmp_store(tag: &str) -> StyxDir {
-        StyxDir::new(
-            std::env::temp_dir().join(format!("fts-rig-store-{tag}-{}", std::process::id())),
-        )
+        StyxDir::new(std::env::temp_dir().join(format!("fts-rig-store-{tag}-{}", std::process::id())))
     }
 
     #[test]

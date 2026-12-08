@@ -54,10 +54,7 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
         "#7b8187",
         4.0,
     );
-    b.add(
-        tank,
-        draw::with_effects(tube, vec![draw::drop_shadow("#00000099", 0.0, 2.0, 3.0)]),
-    );
+    b.add(tank, draw::with_effects(tube, vec![draw::drop_shadow("#00000099", 0.0, 2.0, 3.0)]));
     b.add(
         tank,
         draw::stroked(
@@ -114,10 +111,7 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
     kit::steel(b, sheet);
     let grain: Vec<Vec<(f64, f64)>> = (0..18)
         .map(|i| {
-            let y = py
-                + 3.0
-                + (ph - 6.0) * f64::from(i) / 17.0
-                + crate::reverb::jitter(f64::from(i)) * 1.6;
+            let y = py + 3.0 + (ph - 6.0) * f64::from(i) / 17.0 + crate::reverb::jitter(f64::from(i)) * 1.6;
             vec![(px + 2.0, y), (px + pw - 2.0, y)]
         })
         .collect();
@@ -131,24 +125,16 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
                 let u = f64::from(k) / 72.0;
                 (
                     px + 6.0 + (pw - 12.0) * u,
-                    y0 + (u * std::f64::consts::TAU * 3.0 + f64::from(i)).sin()
-                        * 2.6
-                        * (1.0 - 0.6 * u),
+                    y0 + (u * std::f64::consts::TAU * 3.0 + f64::from(i)).sin() * 2.6 * (1.0 - 0.6 * u),
                 )
             })
             .collect();
         // Each mode a line of light on the steel.
         let m = b.add(
             tank,
-            ui::glowing(
-                ui::line_node("mode", &pts, 1.1, "#8a63e0"),
-                kit::PURPLE_LAMP,
-                0.9,
-                kit::GLOW,
-            ),
+            ui::glowing(ui::line_node("mode", &pts, 1.1, "#8a63e0"), kit::PURPLE_LAMP, 0.9, kit::GLOW),
         );
-        let swing =
-            format!("0.5 + 0.5 * sin(time * (3 + 2 * norm({VERB}/tone)) + {i}) * param({VERB}/on)");
+        let swing = format!("0.5 + 0.5 * sin(time * (3 + 2 * norm({VERB}/tone)) + {i}) * param({VERB}/on)");
         motion::add(
             b,
             m,
@@ -159,10 +145,7 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
         );
     }
     // Pickups, fixed at the sheet's left.
-    for (x, y) in [
-        (px + pw * 0.08, py + ph * 0.26),
-        (px + pw * 0.12, py + ph * 0.78),
-    ] {
+    for (x, y) in [(px + pw * 0.08, py + ph * 0.26), (px + pw * 0.12, py + ph * 0.78)] {
         b.add(
             tank,
             draw::with_effects(
@@ -180,10 +163,7 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
                 vec![draw::drop_shadow("#00000080", 0.0, 1.5, 2.0)],
             ),
         );
-        b.add(
-            tank,
-            draw::circle("contact", x, y, 2.0, draw::solid("#c9a64c")),
-        );
+        b.add(tank, draw::circle("contact", x, y, 2.0, draw::solid("#c9a64c")));
         ui::line(b, tank, "lead", &[(x - 8.0, y), (12.0, y)], 1.0, "#141416");
     }
     ui::silk_left(
@@ -203,19 +183,10 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
     // the driver's edge stays clear of the damper's nearest reach.
     let area = b.add(
         tank,
-        draw::frame(
-            "driver area",
-            px + 26.0,
-            py + 14.0,
-            pw * 0.8 - 26.0 - 26.0,
-            ph - 28.0,
-        ),
+        draw::frame("driver area", px + 26.0, py + 14.0, pw * 0.8 - 26.0 - 26.0, ph - 28.0),
     );
     let r = 15.0;
-    let d = b.add(
-        area,
-        draw::frame("Driver", 0.0, 0.0, 2.0 * r + 8.0, 2.0 * r + 8.0),
-    );
+    let d = b.add(area, draw::frame("Driver", 0.0, 0.0, 2.0 * r + 8.0, 2.0 * r + 8.0));
     let c = r + 4.0;
     b.add(
         d,
@@ -249,21 +220,12 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
             ),
         ),
     );
-    b.add(
-        d,
-        draw::circle("pole", c, c, r * 0.24, draw::solid("#1b1b1d")),
-    );
+    b.add(d, draw::circle("pole", c, c, r * 0.24, draw::solid("#1b1b1d")));
     // Its lamp: lit while the plate is driven.
     let lit = b.add(
         d,
         draw::emissive(
-            draw::circle(
-                "drive lamp",
-                c + r * 0.72,
-                c - r * 0.72,
-                2.6,
-                draw::solid(kit::PURPLE_LAMP),
-            ),
+            draw::circle("drive lamp", c + r * 0.72, c - r * 0.72, 2.6, draw::solid(kit::PURPLE_LAMP)),
             draw::hex(kit::PURPLE_LAMP),
             1.2,
             kit::GLOW,
@@ -272,22 +234,16 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
     motion::add(
         b,
         lit,
-        Motion::new(Target::Opacity)
-            .input(format!("param({VERB}/on)"))
-            .range(0.0, 1.0),
+        Motion::new(Target::Opacity).input(format!("param({VERB}/on)")).range(0.0, 1.0),
     );
     let kind = ControlKind::Handle {
         x: Some(bind(&a("size"))),
         y: Some(bind(&a("tone"))),
         wheel: None,
         x_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
-        y_map: HandleAxis::new(Axis::Linear {
-            min: -1.0,
-            max: 1.0,
-        }),
+        y_map: HandleAxis::new(Axis::Linear { min: -1.0, max: 1.0 }),
     };
-    b.controls
-        .insert(d, Control::new(kind).bound(bind(&a("size"))));
+    b.controls.insert(d, Control::new(kind).bound(bind(&a("size"))));
 
     // ── The damper: slide it to the sheet (short) or away (long) ──────
     // At its closest it laps the sheet's end; drawn back, it clears it.
@@ -334,10 +290,7 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
         yy += 6.0;
         row += 1;
     }
-    b.add(
-        dm,
-        ui::area("felt pores", holes, mw, ph + 16.0, draw::solid("#8a7d6c66")),
-    );
+    b.add(dm, ui::area("felt pores", holes, mw, ph + 16.0, draw::solid("#8a7d6c66")));
     ui::silk(b, dm, "Damper", mw / 2.0, 11.0, 6.5, "#d8cbb8", 800.0);
     // The crank rod out to the motor, riding with it — as long as the
     // tank allows (a block's is narrow, and a control is not clipped).
@@ -357,8 +310,7 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
         x_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
         y_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
     };
-    b.controls
-        .insert(dm, Control::new(kind).bound(bind(&a("decay"))));
+    b.controls.insert(dm, Control::new(kind).bound(bind(&a("decay"))));
     // Responsive: the handles' ranges stretch with the window (the
     // controls in them keep their shape); the rest of the drawing scales.
     for id in [area, travel] {
@@ -377,10 +329,7 @@ fn plate(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
                     h / 2.0 - 11.0,
                     16.0,
                     22.0,
-                    draw::linear(
-                        90.0,
-                        &[(0.0, "#4a4d51"), (0.5, "#8e949a"), (1.0, "#3c3f43")],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#4a4d51"), (0.5, "#8e949a"), (1.0, "#3c3f43")]),
                 ),
                 3.0,
             ),
@@ -412,13 +361,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             ("#000000aa", "#ffffff1f"),
         )
     } else {
-        (
-            "api",
-            INK,
-            DIM,
-            [(0.0, "#6d7278"), (1.0, "#e2e5e8")],
-            ("#00000033", "#ffffff66"),
-        )
+        ("api", INK, DIM, [(0.0, "#6d7278"), (1.0, "#e2e5e8")], ("#00000033", "#ffffff66"))
     };
     let small_room = tier.small();
     let w = tier.lane_w();
@@ -430,27 +373,13 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
 
         // ── The plate, through its window ──────────────────────────────
         // On a phone the controls come first: the window shrinks for them.
-        let tw = if small_room {
-            kit::picture_r(tier) - 12.0
-        } else {
-            560.0
-        };
+        let tw = if small_room { kit::picture_r(tier) - 12.0 } else { 560.0 };
         let (tx, ty, th) = (12.0, 12.0, kit::H - 24.0);
         let wl = draw::rounded(
-            draw::rect(
-                "window",
-                tx - 4.0,
-                ty - 4.0,
-                tw + 8.0,
-                th + 8.0,
-                draw::linear(180.0, &well),
-            ),
+            draw::rect("window", tx - 4.0, ty - 4.0, tw + 8.0, th + 8.0, draw::linear(180.0, &well)),
             7.0,
         );
-        b.add(
-            panel,
-            draw::with_effects(wl, vec![draw::inner_shadow("#00000066", 0.0, 1.0, 1.0)]),
-        );
+        b.add(panel, draw::with_effects(wl, vec![draw::inner_shadow("#00000066", 0.0, 1.0, 1.0)]));
         let mut tank = draw::frame("Plate", tx, ty, tw, th);
         tank.fills = vec![draw::linear(180.0, &[(0.0, "#1b1d20"), (1.0, "#2b2e32")])];
         tank.clips_content = true;
@@ -461,12 +390,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
         kit::scale_children(b, tank);
         let sheen = draw::linear(
             160.0,
-            &[
-                (0.0, "#ffffff14"),
-                (0.3, "#ffffff06"),
-                (0.31, "#ffffff00"),
-                (1.0, "#ffffff00"),
-            ],
+            &[(0.0, "#ffffff14"), (0.3, "#ffffff06"), (0.31, "#ffffff00"), (1.0, "#ffffff00")],
         );
         b.add(tank, draw::rect("glass", 0.0, 0.0, tw, th, sheen));
 
@@ -482,11 +406,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 tier,
                 (8.0, 30.0),
                 84.0,
-                if tier == kit::Tier::Ipad {
-                    150.0
-                } else {
-                    220.0
-                },
+                if tier == kit::Tier::Ipad { 150.0 } else { 220.0 },
                 12.0,
                 (if dark { kit::PURPLE_LAMP } else { "#6a3fc4" }, dim),
                 |b, t| {
@@ -513,17 +433,10 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             );
             let (xs, ky, kd) = kit::knob_row(tier);
             let small = Dial::new("knob.collet", "black", kd, ink, dim).legend(11.0);
-            for (i, (id, legend)) in [("predelay", "Pre-Delay"), ("level", "Level")]
-                .iter()
-                .enumerate()
-            {
+            for (i, (id, legend)) in [("predelay", "Pre-Delay"), ("level", "Level")].iter().enumerate() {
                 // On a pane's narrower lane, the outer places: the legends
                 // clear of each other.
-                let x = if tier == kit::Tier::Ipad {
-                    xs[i * 2]
-                } else {
-                    xs[i]
-                };
+                let x = if tier == kit::Tier::Ipad { xs[i * 2] } else { xs[i] };
                 ui::dial(b, panel, &a(id), legend, x, ky, &small);
             }
         } else {
@@ -558,23 +471,11 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 },
             );
             let small = Dial::new("knob.collet", "black", 36.0, ink, dim).legend(7.5);
-            for (i, (id, legend)) in [
-                ("predelay", "Pre-Delay"),
-                ("damping", "HF Damp"),
-                ("level", "Level"),
-            ]
-            .iter()
-            .enumerate()
+            for (i, (id, legend)) in [("predelay", "Pre-Delay"), ("damping", "HF Damp"), ("level", "Level")]
+                .iter()
+                .enumerate()
             {
-                ui::dial(
-                    b,
-                    panel,
-                    &a(id),
-                    legend,
-                    x0 + 136.0 + 62.0 * i as f64,
-                    96.0,
-                    &small,
-                );
+                ui::dial(b, panel, &a(id), legend, x0 + 136.0 + 62.0 * i as f64, 96.0, &small);
             }
         }
         kit::face_bypass(b, panel, VERB, tier, "purple", "In");
@@ -616,32 +517,12 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
             ("duck_release", "Duck Rel"),
             ("pan_a", "Pan"),
         ];
-        kit::back_knobs(
-            b,
-            panel,
-            tier,
-            &knobs,
-            ink,
-            |b, p, id, legend, d, (cx, cy)| {
-                let k = Dial::new("knob.collet", "black", d, ink, dim).legend(if small_room {
-                    10.5
-                } else {
-                    7.5
-                });
-                ui::dial(b, p, &a(id), legend, cx, cy, &k);
-            },
-        );
+        kit::back_knobs(b, panel, tier, &knobs, ink, |b, p, id, legend, d, (cx, cy)| {
+            let k = Dial::new("knob.collet", "black", d, ink, dim).legend(if small_room { 10.5 } else { 7.5 });
+            ui::dial(b, p, &a(id), legend, cx, cy, &k);
+        });
         let (np_h, title_w, preset_w, size) = if small_room {
-            (
-                30.0,
-                84.0,
-                if tier == kit::Tier::Ipad {
-                    150.0
-                } else {
-                    220.0
-                },
-                12.0,
-            )
+            (30.0, 84.0, if tier == kit::Tier::Ipad { 150.0 } else { 220.0 }, 12.0)
         } else {
             (26.0, 76.0, 200.0, 10.0)
         };
@@ -657,16 +538,7 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
                 size,
                 (if dark { kit::PURPLE_LAMP } else { "#6a3fc4" }, dim),
                 |b, t| {
-                    ui::plain(
-                        b,
-                        t,
-                        "Plate",
-                        30.0,
-                        np_h / 2.0,
-                        if small_room { 20.0 } else { 18.0 },
-                        ink,
-                        800.0,
-                    );
+                    ui::plain(b, t, "Plate", 30.0, np_h / 2.0, if small_room { 20.0 } else { 18.0 }, ink, 800.0);
                 },
             );
             kit::face_bypass(b, head, VERB, tier, "purple", "In");
@@ -684,25 +556,12 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
 #[must_use]
 pub fn tall(dark: bool) -> Face {
     let (paint, ink, dim, well) = if dark {
-        (
-            "charcoal",
-            "#e6e8eb",
-            "#9aa0a7",
-            [(0.0, "#0c0d0f"), (1.0, "#3a3e44")],
-        )
+        ("charcoal", "#e6e8eb", "#9aa0a7", [(0.0, "#0c0d0f"), (1.0, "#3a3e44")])
     } else {
         ("api", INK, DIM, [(0.0, "#6d7278"), (1.0, "#e2e5e8")])
     };
     let scene = kit::tall_lane("Plate", |b, root| {
-        let panel = ui::panel(
-            b,
-            root,
-            "panel.painted",
-            paint,
-            kit::TALL_W,
-            kit::TALL_H,
-            "none",
-        );
+        let panel = ui::panel(b, root, "panel.painted", paint, kit::TALL_W, kit::TALL_H, "none");
         if let Some(n) = b.scene.node_mut(panel) {
             n.corner_radii = frame::document::proto::CornerRadii::uniform(6.0);
         }
@@ -711,14 +570,7 @@ pub fn tall(dark: bool) -> Face {
             panel,
             draw::with_effects(
                 draw::rounded(
-                    draw::rect(
-                        "window",
-                        tx - 4.0,
-                        ty - 4.0,
-                        tw + 8.0,
-                        th + 8.0,
-                        draw::linear(180.0, &well),
-                    ),
+                    draw::rect("window", tx - 4.0, ty - 4.0, tw + 8.0, th + 8.0, draw::linear(180.0, &well)),
                     7.0,
                 ),
                 vec![draw::inner_shadow("#00000066", 0.0, 1.0, 1.0)],
@@ -741,12 +593,7 @@ pub fn tall(dark: bool) -> Face {
                 th,
                 draw::linear(
                     160.0,
-                    &[
-                        (0.0, "#ffffff14"),
-                        (0.3, "#ffffff06"),
-                        (0.31, "#ffffff00"),
-                        (1.0, "#ffffff00"),
-                    ],
+                    &[(0.0, "#ffffff14"), (0.3, "#ffffff06"), (0.31, "#ffffff00"), (1.0, "#ffffff00")],
                 ),
             ),
         );
@@ -776,11 +623,7 @@ pub fn tall(dark: bool) -> Face {
                     legend,
                     cx,
                     cy,
-                    &Dial::new("knob.collet", "black", d, ink, dim).legend(if d > 34.0 {
-                        9.0
-                    } else {
-                        7.5
-                    }),
+                    &Dial::new("knob.collet", "black", d, ink, dim).legend(if d > 34.0 { 9.0 } else { 7.5 }),
                 );
             },
             |b, p, addr, (cx, cy, d)| {
@@ -813,28 +656,22 @@ pub fn tall(dark: bool) -> Face {
 #[must_use]
 pub fn block() -> Face {
     use crate::rig_cells::S;
-    let scene =
-        crate::rig_cells::block("Plate", &[(0.0, "#1b1d20"), (1.0, "#2b2e32")], |b, v, _| {
-            plate(b, v, S, S);
-            b.add(
-                v,
-                draw::rect(
-                    "glass",
-                    0.0,
-                    0.0,
-                    S,
-                    S,
-                    draw::linear(
-                        160.0,
-                        &[
-                            (0.0, "#ffffff14"),
-                            (0.3, "#ffffff06"),
-                            (0.31, "#ffffff00"),
-                            (1.0, "#ffffff00"),
-                        ],
-                    ),
+    let scene = crate::rig_cells::block("Plate", &[(0.0, "#1b1d20"), (1.0, "#2b2e32")], |b, v, _| {
+        plate(b, v, S, S);
+        b.add(
+            v,
+            draw::rect(
+                "glass",
+                0.0,
+                0.0,
+                S,
+                S,
+                draw::linear(
+                    160.0,
+                    &[(0.0, "#ffffff14"), (0.3, "#ffffff06"), (0.31, "#ffffff00"), (1.0, "#ffffff00")],
                 ),
-            );
-        });
+            ),
+        );
+    });
     kit::reverb_face("82-verb-plate-block", scene)
 }

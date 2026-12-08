@@ -27,18 +27,13 @@ pub struct ScenePolicy;
 pub struct FreePolicy;
 
 fn is_parameter_target(path: &NodePath) -> bool {
-    matches!(
-        path.segments().last(),
-        Some(NodePathSegment::Parameter { id: _ })
-    )
+    matches!(path.segments().last(), Some(NodePathSegment::Parameter { id: _ }))
 }
 
 const fn is_flow_mutation(op: &NodeOverrideOp) -> bool {
     matches!(
         op,
-        NodeOverrideOp::InsertBefore { id: _ }
-            | NodeOverrideOp::InsertAfter { id: _ }
-            | NodeOverrideOp::Remove
+        NodeOverrideOp::InsertBefore { id: _ } | NodeOverrideOp::InsertAfter { id: _ } | NodeOverrideOp::Remove
     )
 }
 
@@ -82,9 +77,7 @@ impl OverridePolicy for ScenePolicy {
                 }
             }
             NodeOverrideOp::Bypass { bypassed: _ } | NodeOverrideOp::Enable { enabled: _ } => {}
-            NodeOverrideOp::InsertBefore { id: _ }
-            | NodeOverrideOp::InsertAfter { id: _ }
-            | NodeOverrideOp::Remove => {
+            NodeOverrideOp::InsertBefore { id: _ } | NodeOverrideOp::InsertAfter { id: _ } | NodeOverrideOp::Remove => {
                 return Err(OverridePolicyError::OperationNotAllowed { index });
             }
         }
@@ -105,9 +98,7 @@ impl OverridePolicy for FreePolicy {
 /// # Errors
 ///
 /// Returns an error if any override fails validation under policy `P`.
-pub fn validate_overrides<P: OverridePolicy>(
-    overrides: &[Override],
-) -> Result<(), OverridePolicyError> {
+pub fn validate_overrides<P: OverridePolicy>(overrides: &[Override]) -> Result<(), OverridePolicyError> {
     for (index, ov) in overrides.iter().enumerate() {
         P::validate_override(index, ov)?;
     }
@@ -122,10 +113,7 @@ mod tests {
 
     #[test]
     fn snapshot_allows_only_parameter_set() {
-        let ok = Override::set(
-            NodePath::module("m").with_block("b").with_parameter("p"),
-            0.5,
-        );
+        let ok = Override::set(NodePath::module("m").with_block("b").with_parameter("p"), 0.5);
         assert!(validate_overrides::<SnapshotPolicy>(&[ok]).is_ok());
 
         let not_set = Override::bypass(NodePath::module("m").with_block("b"), true);
@@ -139,9 +127,7 @@ mod tests {
     fn scene_disallows_flow_mutation_but_allows_replace_ref() {
         let replace = Override {
             path: NodePath::engine("e").with_layer("l"),
-            op: NodeOverrideOp::ReplaceRef {
-                id: "alt-layer".into(),
-            },
+            op: NodeOverrideOp::ReplaceRef { id: "alt-layer".into() },
         };
         assert!(validate_overrides::<ScenePolicy>(&[replace]).is_ok());
 
@@ -159,9 +145,7 @@ mod tests {
     fn free_policy_allows_topology_ops() {
         let ov = Override {
             path: NodePath::engine("e").with_layer("l"),
-            op: NodeOverrideOp::InsertAfter {
-                id: "new-layer".into(),
-            },
+            op: NodeOverrideOp::InsertAfter { id: "new-layer".into() },
         };
         assert!(validate_overrides::<FreePolicy>(&[ov]).is_ok());
 

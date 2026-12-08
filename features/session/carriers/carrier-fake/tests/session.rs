@@ -56,7 +56,10 @@ fn ten_devices_converge_over_a_network_that_loses_a_fifth() {
     assert!(network.lost() > 300, "a fifth of ~1,800 messages: {}", network.lost());
     for round in 0.. {
         for device in &devices {
-            device.carrier.send(To::Everyone, frame(1, &device.document.version().0)).expect("to everyone");
+            device
+                .carrier
+                .send(To::Everyone, frame(1, &device.document.version().0))
+                .expect("to everyone");
         }
         devices.iter().for_each(Device::pump);
         devices.iter().for_each(Device::pump);

@@ -70,9 +70,7 @@ impl Tool {
             Tool::Select => &[],
             // The expression tools want the roll *and* notes: a freehand
             // stroke that stopped at the edge of a note would be useless.
-            Tool::Pen | Tool::Curve | Tool::Eraser => {
-                &[(C::PianoRoll, G::Drag), (C::Note, G::Drag)]
-            }
+            Tool::Pen | Tool::Curve | Tool::Eraser => &[(C::PianoRoll, G::Drag), (C::Note, G::Drag)],
             // Drawing owns empty roll; a drag that starts on a note still
             // moves it, which is what every DAW does with a pencil.
             Tool::NoteDraw => &[(C::PianoRoll, G::Drag)],
@@ -96,11 +94,7 @@ impl Tool {
             // its contents and resizing it still work while the tool is
             // armed — claiming those would leave the tool unable to use
             // its own output.
-            Tool::Razor => &[
-                (C::PianoRoll, G::Drag),
-                (C::Note, G::Drag),
-                (C::NoteEdge, G::Drag),
-            ],
+            Tool::Razor => &[(C::PianoRoll, G::Drag), (C::Note, G::Drag), (C::NoteEdge, G::Drag)],
             // Notes and their edges. Not the empty roll: a drag that
             // starts on nothing has no note to set the velocity of, and
             // stealing the marquee there would cost you the only way to
@@ -175,11 +169,7 @@ pub enum Hit {
     /// A Q-zone split handle in the bottom strip or note body.
     ZoneSplit { id: NoteId, index: usize, t: f64 },
     /// A point on the active dimension's curve.
-    CurvePoint {
-        id: NoteId,
-        dimension: Dimension,
-        t: f64,
-    },
+    CurvePoint { id: NoteId, dimension: Dimension, t: f64 },
     /// Empty canvas at this time and pitch.
     Empty { t: f64, pitch: f64 },
 }
@@ -207,15 +197,7 @@ impl Default for HitConfig {
 /// Order is deliberate: split handles beat note edges, which beat note
 /// bodies, which beat curve points. Handles are small and intentional;
 /// bodies are large and easy to hit by accident.
-pub fn hit_test(
-    doc: &ExpressionDoc,
-    camera: &Camera,
-    vp: Viewport,
-    dimension: Dimension,
-    x: f64,
-    y: f64,
-    cfg: HitConfig,
-) -> Hit {
+pub fn hit_test(doc: &ExpressionDoc, camera: &Camera, vp: Viewport, dimension: Dimension, x: f64, y: f64, cfg: HitConfig) -> Hit {
     let t = camera.t_at(x);
     let pitch = camera.pitch_at(y, vp);
     let row = pitch.round() as i32;
@@ -223,11 +205,7 @@ pub fn hit_test(
     for n in &doc.notes {
         for (i, &s) in n.splits.iter().enumerate() {
             if (camera.x(s) - x).abs() <= cfg.split_px && n.row == row {
-                return Hit::ZoneSplit {
-                    id: n.id,
-                    index: i,
-                    t: s,
-                };
+                return Hit::ZoneSplit { id: n.id, index: i, t: s };
             }
         }
     }
@@ -370,18 +348,12 @@ impl Selection {
         );
         let hits = doc.notes.iter().filter_map(|n| {
             let row = f64::from(n.row);
-            span.touches(n.start, n.end, row - 0.5, row + 0.5)
-                .then_some(n.id)
+            span.touches(n.start, n.end, row - 0.5, row + 0.5).then_some(n.id)
         });
         let base: std::collections::HashSet<NoteId> = base.iter().copied().collect();
         let chosen = marquee.select(&base, hits);
         // In the document's order, as a selection built note by note is.
-        self.notes = doc
-            .notes
-            .iter()
-            .map(|n| n.id)
-            .filter(|id| chosen.contains(id))
-            .collect();
+        self.notes = doc.notes.iter().map(|n| n.id).filter(|id| chosen.contains(id)).collect();
     }
 }
 

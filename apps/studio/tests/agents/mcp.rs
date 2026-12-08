@@ -26,7 +26,11 @@ use super::{ANSWER, Places, r1_session};
 /// The JSON a tool answered (its structured content), or what refused it.
 fn answer(result: &CallToolResult) -> Result<Value, Value> {
     let structured = result.structured_content.clone().unwrap_or(Value::Null);
-    if result.is_error == Some(true) { Err(structured) } else { Ok(structured) }
+    if result.is_error == Some(true) {
+        Err(structured)
+    } else {
+        Ok(structured)
+    }
 }
 
 #[test]
@@ -64,7 +68,10 @@ fn an_mcp_client_acts_on_a_running_studio_its_window_and_sees_it() {
         }
     }
 
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
     let outcome = runtime.block_on(async {
         let command = tokio::process::Command::new(env!("CARGO_BIN_EXE_studio")).configure(|command| {
             command

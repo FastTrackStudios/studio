@@ -159,7 +159,9 @@ fn change_into(change: &mut Change, src: &AudioBuffer, out: &mut AudioBuffer, ri
     let (was, held) = (change.was, change.held.min(change.was));
     for (channel, ring) in ring.iter_mut().enumerate().take(out.channels()) {
         let input = src.channel(channel.min(src.channels().saturating_sub(1)));
-        let (Some(line), Some(from)) = (change.line.get_mut(channel), change.from.get_mut(channel)) else { continue };
+        let (Some(line), Some(from)) = (change.line.get_mut(channel), change.from.get_mut(channel)) else {
+            continue;
+        };
         // A line that hadn't filled yet held silence before its sound.
         line.copy_within(0..held, was - held);
         line[..was - held].fill(0.0);

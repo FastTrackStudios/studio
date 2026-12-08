@@ -101,16 +101,24 @@ fn every_state_the_conformance_suite_reaches_is_kept_by_the_text() {
     assert!(states.len() > 30, "the suite ran through {} states", states.len());
     assert!(states.iter().any(|state| !state.compings.all().is_empty()), "comping is among them");
     assert!(
-        states.iter().any(|state| state.items.all().iter().any(|item| !item.takes.is_empty())),
+        states
+            .iter()
+            .any(|state| state.items.all().iter().any(|item| !item.takes.is_empty())),
         "takes are among them"
     );
     assert!(
-        states.iter().any(|state| state.mix_variants.all().any(|(_, group)| group.audition.is_some())),
+        states
+            .iter()
+            .any(|state| state.mix_variants.all().any(|(_, group)| group.audition.is_some())),
         "an audition is among them"
     );
     for (n, state) in states.iter().enumerate() {
         let text = to_text(state);
-        assert_eq!(from_text(&text).map(|read| no_audition(&read)), Ok(no_audition(state)), "state {n} isn't kept whole:\n{text}");
+        assert_eq!(
+            from_text(&text).map(|read| no_audition(&read)),
+            Ok(no_audition(state)),
+            "state {n} isn't kept whole:\n{text}"
+        );
     }
     for pair in states.windows(2) {
         let actions = import(&to_text(&pair[1]), &pair[0]).expect("the text reads");

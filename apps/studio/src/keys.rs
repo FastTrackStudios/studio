@@ -61,12 +61,18 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
     let held = |shift| Modifiers { ctrl, alt, shift, meta };
     // F1 to F12, as the profiles write them (`<C-F1>`).
     if key.len() > 1 && key.starts_with('F') && key[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) {
-        return Some(Chord { key: key.into(), modifiers: held(shift) });
+        return Some(Chord {
+            key: key.into(),
+            modifiers: held(shift),
+        });
     }
     if let Some(name) = named {
         // `+` and `-` are symbols the profiles name: their Shift is in them.
         let symbol = matches!(key, "+" | "-");
-        return Some(Chord { key: name.into(), modifiers: held(shift && !symbol) });
+        return Some(Chord {
+            key: name.into(),
+            modifiers: held(shift && !symbol),
+        });
     }
     let mut chars = key.chars();
     let (Some(one), None) = (chars.next(), chars.next()) else {
@@ -76,12 +82,21 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
     if one.is_alphabetic() {
         let plain = !(ctrl || alt || meta);
         return Some(if plain {
-            Chord { key: one.to_string(), modifiers: held(false) }
+            Chord {
+                key: one.to_string(),
+                modifiers: held(false),
+            }
         } else {
-            Chord { key: one.to_lowercase().to_string(), modifiers: held(shift) }
+            Chord {
+                key: one.to_lowercase().to_string(),
+                modifiers: held(shift),
+            }
         });
     }
-    Some(Chord { key: one.to_string(), modifiers: held(false) })
+    Some(Chord {
+        key: one.to_string(),
+        modifiers: held(false),
+    })
 }
 
 /// The key a key-up names, as [`chord`] names it when it goes down (a
@@ -112,7 +127,12 @@ pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
             Asked::Edit(Edit::Engine(_)) => {}
             Asked::History(action) => out.push(action.into()),
             Asked::Recorder(action) => out.push(action.into()),
-            Asked::Screenset(slot) => out.push(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into()),
+            Asked::Screenset(slot) => out.push(
+                workspace::WorkspaceAction::RecallScreenset {
+                    screenset: workspace::ScreensetRef::Slot(slot),
+                }
+                .into(),
+            ),
         }
     }
     out
@@ -156,15 +176,41 @@ mod tests {
     fn a_command_runs_as_the_actions_it_asks_for() {
         let project = project::ProjectState::default();
         let timeline = timeline::Timeline::default();
-        let now = Now { project: &project, timeline: &timeline, playing: true, looping: false, metronome: false, playhead: 0.0, loop_range: None };
-        assert_eq!(command_actions(&Command::PlayStop.call(), &now), Some(vec![transport::TransportAction::Stop.into()]));
-        assert_eq!(command_actions(&Command::Undo.call(), &now), Some(vec![project::HistoryAction::Undo.into()]));
-        assert_eq!(command_actions(&Command::ToggleRecording.call(), &now), Some(vec![recording::RecorderAction::ToggleRecording.into()]));
+        let now = Now {
+            project: &project,
+            timeline: &timeline,
+            playing: true,
+            looping: false,
+            metronome: false,
+            playhead: 0.0,
+            loop_range: None,
+        };
+        assert_eq!(
+            command_actions(&Command::PlayStop.call(), &now),
+            Some(vec![transport::TransportAction::Stop.into()])
+        );
+        assert_eq!(
+            command_actions(&Command::Undo.call(), &now),
+            Some(vec![project::HistoryAction::Undo.into()])
+        );
+        assert_eq!(
+            command_actions(&Command::ToggleRecording.call(), &now),
+            Some(vec![recording::RecorderAction::ToggleRecording.into()])
+        );
         assert_eq!(
             command_actions(&Command::RecallScreenset { slot: 2 }.call(), &now),
-            Some(vec![workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(2) }.into()])
+            Some(vec![
+                workspace::WorkspaceAction::RecallScreenset {
+                    screenset: workspace::ScreensetRef::Slot(2)
+                }
+                .into()
+            ])
         );
-        assert_eq!(command_actions(&action_call::Call::new("transport.play"), &now), None, "an action runs as named");
+        assert_eq!(
+            command_actions(&action_call::Call::new("transport.play"), &now),
+            None,
+            "an action runs as named"
+        );
     }
 
     #[test]
@@ -173,12 +219,23 @@ mod tests {
             item::ItemAction::RemoveItem { id: item::ItemId(1) }.into(),
             item::ItemAction::RemoveItem { id: item::ItemId(2) }.into(),
         ]))]);
-        assert_eq!(removed, [item::ItemAction::RemoveItem { id: item::ItemId(1) }.into(), item::ItemAction::RemoveItem { id: item::ItemId(2) }.into()]);
+        assert_eq!(
+            removed,
+            [
+                item::ItemAction::RemoveItem { id: item::ItemId(1) }.into(),
+                item::ItemAction::RemoveItem { id: item::ItemId(2) }.into()
+            ]
+        );
     }
 
     #[test]
     fn the_window_serves_commands_and_named_actions_and_not_unread_ids() {
-        let bind = |name: &str| Binding { keys: Keys::parse("x").expect("keys"), context: Context::Global, run: action_call::Call::new(name), description: None };
+        let bind = |name: &str| Binding {
+            keys: Keys::parse("x").expect("keys"),
+            context: Context::Global,
+            run: action_call::Call::new(name),
+            description: None,
+        };
         assert!(served(&bind("command.play_stop")));
         assert!(served(&bind("transport.play")));
         assert!(!served(&bind("40001")), "a REAPER id no command does yet");
@@ -188,8 +245,14 @@ mod tests {
     fn the_default_profiles_j_and_k_step_the_track_selection() {
         let keys = bindings();
         for (notation, by) in [("j", 1), ("k", -1)] {
-            let Lookup::Run(binding) = keys.lookup(&Context::Main, &Keys::parse(notation).expect("keys")) else { panic!("{notation} is bound") };
-            assert_eq!(Command::of_call(&binding.run), Some(Command::StepTrack { by, extend: false }), "{notation}");
+            let Lookup::Run(binding) = keys.lookup(&Context::Main, &Keys::parse(notation).expect("keys")) else {
+                panic!("{notation} is bound")
+            };
+            assert_eq!(
+                Command::of_call(&binding.run),
+                Some(Command::StepTrack { by, extend: false }),
+                "{notation}"
+            );
         }
     }
 }

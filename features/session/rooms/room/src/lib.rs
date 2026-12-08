@@ -52,7 +52,11 @@ impl RoomId {
     /// `id` as a room's id, when it is one.
     pub fn parse(id: &str) -> Result<RoomId, RoomError> {
         let ok = !id.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        if ok { Ok(RoomId(id.into())) } else { Err(RoomError::NotALink { link: id.into() }) }
+        if ok {
+            Ok(RoomId(id.into()))
+        } else {
+            Err(RoomError::NotALink { link: id.into() })
+        }
     }
 
     /// A new room's id from its name and something that makes it unique
@@ -97,7 +101,10 @@ pub fn link_of(id: &RoomId) -> String {
 /// link in the app's scheme, or the bare id.
 pub fn parse_link(link: &str) -> Result<RoomId, RoomError> {
     let link = link.trim();
-    let rest = link.strip_prefix("https://").or_else(|| link.strip_prefix("http://")).unwrap_or(link);
+    let rest = link
+        .strip_prefix("https://")
+        .or_else(|| link.strip_prefix("http://"))
+        .unwrap_or(link);
     let id = match rest
         .strip_prefix("fasttrackstudio.app/join/")
         .or_else(|| link.strip_prefix(APP_JOIN_BASE))
@@ -133,7 +140,11 @@ impl Loaded {
     /// `path` loaded: a `.setlist` is a setlist; anything else opens as a
     /// session (old `Loaded::of_path`).
     pub fn of_path(path: &str, title: &str) -> Loaded {
-        let kind = if path.to_ascii_lowercase().ends_with(".setlist") { LoadedKind::Setlist } else { LoadedKind::Session };
+        let kind = if path.to_ascii_lowercase().ends_with(".setlist") {
+            LoadedKind::Setlist
+        } else {
+            LoadedKind::Session
+        };
         Loaded {
             kind,
             path: path.into(),

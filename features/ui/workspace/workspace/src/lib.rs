@@ -299,7 +299,10 @@ impl Workspace {
             WorkspaceAction::SetPhase { mode, phase } => {
                 let mode = mode.unwrap_or(WindowMode::Edit);
                 let Some(known) = mode.phases().iter().find(|known| known.eq_ignore_ascii_case(phase.trim())) else {
-                    return Err(WorkspaceError::NoSuchPhase { mode, phase: phase.clone() });
+                    return Err(WorkspaceError::NoSuchPhase {
+                        mode,
+                        phase: phase.clone(),
+                    });
                 };
                 next.phases.retain(|(each, _)| *each != mode);
                 next.phases.push((mode, String::from(*known)));
@@ -357,7 +360,11 @@ impl Workspace {
             WorkspaceAction::SaveScreenset => {
                 let form = next.form;
                 let id = next.active.ok_or(WorkspaceError::NoScreensetShown)?;
-                let set = next.screensets.iter_mut().find(|set| set.id == id).ok_or(WorkspaceError::NoScreensetShown)?;
+                let set = next
+                    .screensets
+                    .iter_mut()
+                    .find(|set| set.id == id)
+                    .ok_or(WorkspaceError::NoScreensetShown)?;
                 if !set.saved.contains(&form) {
                     set.saved.push(form);
                 }

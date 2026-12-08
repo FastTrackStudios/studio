@@ -56,24 +56,12 @@ impl GestureState {
     }
 
     /// Update with mouse movement.
-    pub fn update_mouse(
-        &mut self,
-        y: f32,
-        sensitivity: DragSensitivity,
-        modifiers: ModifierKeys,
-    ) -> f32 {
+    pub fn update_mouse(&mut self, y: f32, sensitivity: DragSensitivity, modifiers: ModifierKeys) -> f32 {
         self.drag.update(y, sensitivity, modifiers)
     }
 
     /// Update with touch movement.
-    pub fn update_touch(
-        &mut self,
-        x: f32,
-        y: f32,
-        sensitivity: DragSensitivity,
-        modifiers: ModifierKeys,
-        timestamp: f64,
-    ) -> f32 {
+    pub fn update_touch(&mut self, x: f32, y: f32, sensitivity: DragSensitivity, modifiers: ModifierKeys, timestamp: f64) -> f32 {
         // Calculate velocity
         let dt = (timestamp - self.last_update_time).max(1.0);
         let dy = y - self.touch_y;
@@ -103,13 +91,7 @@ impl GestureState {
     /// Process scroll wheel input.
     ///
     /// Returns the new value after applying scroll delta.
-    pub fn process_scroll(
-        &mut self,
-        delta_y: f32,
-        current_value: f32,
-        sensitivity: &ScrollSensitivity,
-        modifiers: ModifierKeys,
-    ) -> f32 {
+    pub fn process_scroll(&mut self, delta_y: f32, current_value: f32, sensitivity: &ScrollSensitivity, modifiers: ModifierKeys) -> f32 {
         // Accumulate scroll for smooth scrolling support
         self.scroll_accumulator += delta_y * sensitivity.scale;
 
@@ -339,11 +321,7 @@ impl TouchRecognizer {
         let start_dist = distance(self.start_positions[0], self.start_positions[1]);
         let current_dist = distance(current_positions[0], current_positions[1]);
 
-        if start_dist > 0.0 {
-            current_dist / start_dist
-        } else {
-            1.0
-        }
+        if start_dist > 0.0 { current_dist / start_dist } else { 1.0 }
     }
 
     /// Reset the recognizer.

@@ -177,7 +177,12 @@ impl TransientController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), TransientError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(TransientError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(TransientError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -219,7 +224,9 @@ impl Processor for TransientProcessor {
             sync(&mut self.shaper, &values);
             self.output = values.output();
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(out.frames()).min(input.frames());
         let last = input.channels().saturating_sub(1);
         for k in 0..frames {

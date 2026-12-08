@@ -21,8 +21,8 @@ use std::path::Path;
 
 use facet::Facet;
 
-use sample_stream::SamplerError;
 use crate::engine_spec::FxChainSlot;
+use sample_stream::SamplerError;
 
 #[derive(Debug, Clone, Facet)]
 pub struct ModuleSpec {

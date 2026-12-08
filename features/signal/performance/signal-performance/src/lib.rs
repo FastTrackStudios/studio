@@ -201,14 +201,29 @@ impl Profile {
             .iter_mut()
             .find(|stack| stack.id == playing.stack)
             .and_then(|stack| stack.patches.iter_mut().find(|patch| patch.id == playing.patch))
-            .ok_or_else(|| PerformError::NoPatch { stack: playing.stack.clone(), patch: playing.patch.clone() })?;
+            .ok_or_else(|| PerformError::NoPatch {
+                stack: playing.stack.clone(),
+                patch: playing.patch.clone(),
+            })?;
         let chain = &mut patch.chain;
-        let knob = chain.macros.iter_mut().find(|knob| knob.name == name).ok_or_else(|| PerformError::NoMacro(name.to_owned()))?;
+        let knob = chain
+            .macros
+            .iter_mut()
+            .find(|knob| knob.name == name)
+            .ok_or_else(|| PerformError::NoMacro(name.to_owned()))?;
         knob.value = parameters::Normalized::new(value.clamp(0.0, 1.0));
-        let moved: Vec<(String, String, f64)> =
-            knob.targets.iter().map(|target| (target.block.clone(), target.param.clone(), f64::from(target.at(knob.value)))).collect();
+        let moved: Vec<(String, String, f64)> = knob
+            .targets
+            .iter()
+            .map(|target| (target.block.clone(), target.param.clone(), f64::from(target.at(knob.value))))
+            .collect();
         for (block, param, plain) in &moved {
-            if let Some(found) = chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()).find(|b| &b.id == block) {
+            if let Some(found) = chain
+                .lanes
+                .iter_mut()
+                .flat_map(|lane| lane.blocks.iter_mut())
+                .find(|b| &b.id == block)
+            {
                 found.params.insert(param.clone(), *plain);
             }
         }

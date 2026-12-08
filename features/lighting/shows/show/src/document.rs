@@ -85,7 +85,10 @@ pub enum Part {
 
 /// One cue: the old `Cue` (`light-show/src/cue.rs`) field for field, with
 /// an id, and its recipes as [`Part`]s. Its JSON names are the file's.
-#[expect(clippy::struct_excessive_bools, reason = "four independent authoring switches, as the file has them")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent authoring switches, as the file has them"
+)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Cue {
     pub id: CueId,

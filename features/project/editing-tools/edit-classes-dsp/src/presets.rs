@@ -84,11 +84,7 @@ pub fn drums() -> Preset {
             tom(3, 41),
             tom(4, 43),
             // A tom with no number: its lane's, by the word.
-            ClassSpec {
-                note: None,
-                ..tom(0, 0)
-            }
-            .with_label_and_words(TOMS, &[], &["tom"]),
+            ClassSpec { note: None, ..tom(0, 0) }.with_label_and_words(TOMS, &[], &["tom"]),
             not_detected("Hi-hat", &["h"], &["hh", "hat"]),
             not_detected("Ride", &["r"], &["ride"]),
             not_detected("Cymbals", &["c"], &["crash", "china", "splash"]),

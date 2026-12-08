@@ -92,7 +92,10 @@ struct Listener {
 /// Who sends the audio thread's messages when they're due.
 enum Sending {
     /// A thread of its own, looking every [`SENDER_REST`].
-    Thread { stop: Arc<AtomicBool>, thread: Option<JoinHandle<()>> },
+    Thread {
+        stop: Arc<AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    },
     /// Whoever calls [`MidiPorts::send_due`].
     Stepped(Mutex<Sender>),
 }
@@ -178,7 +181,10 @@ impl MidiPorts {
                 .name("midi out".into())
                 .spawn(move || send_when_due(sender, &looking, &clock))
                 .map_err(driver)?;
-            Sending::Thread { stop, thread: Some(thread) }
+            Sending::Thread {
+                stop,
+                thread: Some(thread),
+            }
         } else {
             Sending::Stepped(Mutex::new(sender))
         };
@@ -265,12 +271,17 @@ impl MidiPorts {
             count: self.listened.clone(),
         };
         let connection = input
-            .connect(found, "studio listens", |_, bytes, listener: &mut Listener| {
-                let at = listener.clock.now_us();
-                if listener.to.send((at, bytes.to_vec())).is_ok() {
-                    listener.count.fetch_add(1, Ordering::Release);
-                }
-            }, listener)
+            .connect(
+                found,
+                "studio listens",
+                |_, bytes, listener: &mut Listener| {
+                    let at = listener.clock.now_us();
+                    if listener.to.send((at, bytes.to_vec())).is_ok() {
+                        listener.count.fetch_add(1, Ordering::Release);
+                    }
+                },
+                listener,
+            )
             .map_err(driver)?;
         lock(&self.listening).insert(port.clone(), connection);
         Ok(())
@@ -310,7 +321,9 @@ impl MidiPorts {
         let output = MidiOutput::new(&self.client).map_err(driver)?;
         let names = naming::Names::open()?;
         let named = |handle: String, full: Result<String, midir::PortInfoError>| {
-            full.ok().and_then(|full| names.naming(&handle, &full, &self.client)).map(|naming| (handle, naming))
+            full.ok()
+                .and_then(|full| names.naming(&handle, &full, &self.client))
+                .map(|naming| (handle, naming))
         };
         let ins: Vec<_> = input
             .ports()
@@ -335,8 +348,19 @@ impl MidiPorts {
     pub fn rescan(&self) -> Result<(), MidiDeviceError> {
         let listed = self.list()?;
         let mut inner = lock(&self.inner);
-        let present: Vec<&PortId> = listed.inputs.iter().map(|(info, _)| &info.id).chain(listed.outputs.iter().map(|(info, _)| &info.id)).collect();
-        let gone: Vec<PortId> = inner.state.ports.iter().map(|port| port.id.clone()).filter(|id| !present.contains(&id)).collect();
+        let present: Vec<&PortId> = listed
+            .inputs
+            .iter()
+            .map(|(info, _)| &info.id)
+            .chain(listed.outputs.iter().map(|(info, _)| &info.id))
+            .collect();
+        let gone: Vec<PortId> = inner
+            .state
+            .ports
+            .iter()
+            .map(|port| port.id.clone())
+            .filter(|id| !present.contains(&id))
+            .collect();
         for id in gone {
             inner.state = inner.state.unplugged(&id)?;
             if let Some(slot) = inner.input_slots.get(&id).copied() {
@@ -411,7 +435,10 @@ impl MidiPorts {
             };
             let mut outputs = lock(&self.outputs);
             match (enabled, outputs[slot].is_some()) {
-                (true, false) => match MidiOutput::new(&self.client).map_err(driver).and_then(|out| out.connect(port, "studio out").map_err(driver)) {
+                (true, false) => match MidiOutput::new(&self.client)
+                    .map_err(driver)
+                    .and_then(|out| out.connect(port, "studio out").map_err(driver))
+                {
                     Ok(connection) => outputs[slot] = Some(connection),
                     Err(why) => problems.push(format!("{}: {why}", info.name)),
                 },
@@ -419,16 +446,30 @@ impl MidiPorts {
                 _ => {}
             }
         }
-        if problems.is_empty() { Ok(()) } else { Err(MidiDeviceError::Driver(problems.join("; "))) }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(MidiDeviceError::Driver(problems.join("; ")))
+        }
     }
 
     /// Open `port` into a new queue for `slot`, handed to the audio thread.
     fn open_input(&self, inner: &mut Inner, slot: usize, port: &MidiInputPort) -> Result<MidiInputConnection<Arrivals>, MidiDeviceError> {
         let mut input = MidiInput::new(&self.client).map_err(driver)?;
         input.ignore(Ignore::None);
-        let (arrivals, queue) = queues::input_queue(inner.settings[slot].clone(), self.clock.clone(), self.dropped_in.clone(), self.arrived.clone());
+        let (arrivals, queue) = queues::input_queue(
+            inner.settings[slot].clone(),
+            self.clock.clone(),
+            self.dropped_in.clone(),
+            self.arrived.clone(),
+        );
         let connection = input
-            .connect(port, "studio in", |_, bytes, arrivals: &mut Arrivals| arrivals.arrive(bytes), arrivals)
+            .connect(
+                port,
+                "studio in",
+                |_, bytes, arrivals: &mut Arrivals| arrivals.arrive(bytes),
+                arrivals,
+            )
             .map_err(driver)?;
         inner
             .handing
@@ -468,17 +509,30 @@ impl MidiDevice for MidiPorts {
             inner.output_slots.get(&port).copied()
         };
         let mut outputs = lock(&self.outputs);
-        let connection = slot.and_then(|slot| outputs[slot].as_mut()).ok_or_else(|| driver(format!("{} isn't open", port.0)))?;
+        let connection = slot
+            .and_then(|slot| outputs[slot].as_mut())
+            .ok_or_else(|| driver(format!("{} isn't open", port.0)))?;
         connection.send(&message).map_err(driver)
     }
 }
 
 /// Each listed port's [`PortInfo`] (its id by [`ids::assign`]) with
 /// midir's handle on it, and the ids by the backend's handle.
-fn identify<P>(direction: Direction, ports: Vec<((String, naming::Naming), P)>, before: &BTreeMap<String, PortId>) -> (Vec<(PortInfo, P)>, BTreeMap<String, PortId>) {
-    let keys: Vec<(&str, &str)> = ports.iter().map(|((handle, naming), _)| (handle.as_str(), naming.lasting.as_str())).collect();
+fn identify<P>(
+    direction: Direction,
+    ports: Vec<((String, naming::Naming), P)>,
+    before: &BTreeMap<String, PortId>,
+) -> (Vec<(PortInfo, P)>, BTreeMap<String, PortId>) {
+    let keys: Vec<(&str, &str)> = ports
+        .iter()
+        .map(|((handle, naming), _)| (handle.as_str(), naming.lasting.as_str()))
+        .collect();
     let assigned = ids::assign(direction, &keys, before);
-    let present = keys.iter().map(|(handle, _)| (*handle).to_string()).zip(assigned.iter().cloned()).collect();
+    let present = keys
+        .iter()
+        .map(|(handle, _)| (*handle).to_string())
+        .zip(assigned.iter().cloned())
+        .collect();
     let listed = assigned
         .into_iter()
         .zip(ports)
@@ -527,7 +581,10 @@ mod tests {
     #[test]
     fn the_callback_s_and_the_audio_thread_s_work_allocates_nothing() {
         let clock = Clock::manual(0);
-        let on = settings::pack(midi_device::InputSettings { enabled: true, ..Default::default() });
+        let on = settings::pack(midi_device::InputSettings {
+            enabled: true,
+            ..Default::default()
+        });
         let (mut arrivals, queue) = queues::input_queue(Arc::new(AtomicU64::new(on)), clock.clone(), Arc::default(), Arc::default());
         let (reader, mut handing) = queues::reader();
         assert!(handing.to_audio.push(queues::Handoff { slot: 0, queue }).is_ok());
@@ -536,7 +593,11 @@ mod tests {
         let (_, mut node, _) = control.tap(live::Route { slot: None, channel: None }, live::Heard::Always).unwrap();
         let (mut writer, _outgoing) = queues::writer(Arc::default());
         midi_in.block(480, 48_000);
-        let format = processor::Format { max_frames: 480, channels: 2, events: 64 };
+        let format = processor::Format {
+            max_frames: 480,
+            channels: 2,
+            events: 64,
+        };
         let mut rig = processor::Rig::new(&node, &format);
         let block = time::Block::new(0, 480, time::SampleRate::constant(48_000));
         architect::rt::assert_no_alloc(|| {

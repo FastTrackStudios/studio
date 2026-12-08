@@ -14,7 +14,10 @@ use crate::{Fixture, built};
 pub const TRACK: TrackId = TrackId(1);
 
 fn block(id: &str, processor: &str, name: &str) -> Block {
-    Block { name: name.into(), ..Block::new(id, BlockKind::Signal(processor.into())) }
+    Block {
+        name: name.into(),
+        ..Block::new(id, BlockKind::Signal(processor.into()))
+    }
 }
 
 fn layer(name: &str, form: Option<&str>, to: Option<&str>, blocks: Vec<Block>) -> Layer {
@@ -31,8 +34,14 @@ fn on_track(name: &'static str, track: &str, chain: Chain) -> Fixture {
     built(
         name,
         &[
-            TrackAction::AddTrack { track: Track::new(TRACK, track) }.into(),
-            ProjectAction::Effects(EffectsAction { owner: effect_chains::Owner::Track(TRACK), action: ChainAction::ReplaceChain { chain } }),
+            TrackAction::AddTrack {
+                track: Track::new(TRACK, track),
+            }
+            .into(),
+            ProjectAction::Effects(EffectsAction {
+                owner: effect_chains::Owner::Track(TRACK),
+                action: ChainAction::ReplaceChain { chain },
+            }),
         ],
         Timeline::default(),
     )
@@ -45,11 +54,25 @@ pub fn guitar() -> Fixture {
     let chain = Chain {
         name: "Guitar rig".into(),
         lanes: vec![
-            layer("Board", Some("pedal"), Some("Amp"), vec![block("1", "saturation", "Drive"), block("5", "delay", "Echo")]),
-            layer("Amp", Some("amp_head"), Some("Rack"), vec![block("2", "amp-sim", "Amp"), block("3", "cab", "Cab")]),
+            layer(
+                "Board",
+                Some("pedal"),
+                Some("Amp"),
+                vec![block("1", "saturation", "Drive"), block("5", "delay", "Echo")],
+            ),
+            layer(
+                "Amp",
+                Some("amp_head"),
+                Some("Rack"),
+                vec![block("2", "amp-sim", "Amp"), block("3", "cab", "Cab")],
+            ),
             layer("Rack", Some("rack_2u"), None, vec![block("4", "reverb", "Room")]),
         ],
-        macros: vec![Macro { name: "Push".into(), targets: Vec::new(), value: Default::default() }],
+        macros: vec![Macro {
+            name: "Push".into(),
+            targets: Vec::new(),
+            value: Default::default(),
+        }],
         ..Chain::serial("Guitar rig", Vec::new())
     };
     on_track("guitar", "Guitar", chain)
@@ -62,7 +85,12 @@ pub fn vocal() -> Fixture {
         "Vocal",
         None,
         None,
-        vec![block("5", "eq", "EQ"), block("6", "comp", "Comp"), block("7", "saturation", "Warmth"), block("8", "delay", "Slap")],
+        vec![
+            block("5", "eq", "EQ"),
+            block("6", "comp", "Comp"),
+            block("7", "saturation", "Warmth"),
+            block("8", "delay", "Slap"),
+        ],
     );
     vocal.sends = vec![LayerSend::to("Verb", -12.0)];
     let chain = Chain {
@@ -81,7 +109,12 @@ pub fn synth() -> Fixture {
             "Synth",
             None,
             None,
-            vec![block("10", "synth", "Synth"), block("11", "modulation", "Chorus"), block("12", "delay", "Echo"), block("13", "reverb", "Hall")],
+            vec![
+                block("10", "synth", "Synth"),
+                block("11", "modulation", "Chorus"),
+                block("12", "delay", "Echo"),
+                block("13", "reverb", "Hall"),
+            ],
         )],
         ..Chain::serial("Synth", Vec::new())
     };

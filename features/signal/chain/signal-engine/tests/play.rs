@@ -37,13 +37,23 @@ fn chain() -> Graph {
 
 fn input(frames: usize) -> (Vec<f32>, Vec<f32>) {
     let at = |i: usize, f: f32| 0.5 * (i as f32 * f * std::f32::consts::TAU / SR as f32).sin();
-    ((0..frames).map(|i| at(i, 440.0)).collect(), (0..frames).map(|i| at(i, 330.0)).collect())
+    (
+        (0..frames).map(|i| at(i, 440.0)).collect(),
+        (0..frames).map(|i| at(i, 330.0)).collect(),
+    )
 }
 
 /// Block `n`'s MIDI: a controller change inside some blocks (the chain cuts
 /// its block there).
 fn messages(n: usize) -> Vec<MidiEvent> {
-    if n % 5 == 2 { vec![MidiEvent { offset: 77, bytes: [0xB0, 1, 64] }] } else { Vec::new() }
+    if n % 5 == 2 {
+        vec![MidiEvent {
+            offset: 77,
+            bytes: [0xB0, 1, 64],
+        }]
+    } else {
+        Vec::new()
+    }
 }
 
 #[test]
@@ -76,8 +86,10 @@ fn it_plays_what_signal_dsp_plays_called_directly() {
     let (mut expected_left, mut expected_right) = (left.clone(), right.clone());
     for n in 0..BLOCKS {
         let range = n * FRAMES as usize..(n + 1) * FRAMES as usize;
-        let midi: Vec<signal_dsp::midi::MidiEvent> =
-            messages(n).iter().map(|e| signal_dsp::midi::MidiEvent::cc(e.offset, e.bytes[1], e.bytes[2])).collect();
+        let midi: Vec<signal_dsp::midi::MidiEvent> = messages(n)
+            .iter()
+            .map(|e| signal_dsp::midi::MidiEvent::cc(e.offset, e.bytes[1], e.bytes[2]))
+            .collect();
         let mut io: [&mut [f32]; 2] = [&mut expected_left[range.clone()], &mut expected_right[range]];
         direct.process(&mut io, 2, FRAMES as usize, &midi, &[]);
     }

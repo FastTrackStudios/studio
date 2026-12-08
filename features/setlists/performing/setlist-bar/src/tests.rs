@@ -2,17 +2,30 @@ use std::collections::BTreeMap;
 
 use marker::{MarkId, MarkerAction, Region};
 use project::{ProjectAction, ProjectState};
-use setlist::{Availability, Entry, EntryId, Hearing, NotHere, Performance, PerformAction, Piece, Resolved, Setlist, SetlistId, Transition};
+use setlist::{
+    Availability, Entry, EntryId, Hearing, NotHere, PerformAction, Performance, Piece, Resolved, Setlist, SetlistId, Transition,
+};
 use song::{Library, LibraryAction, Song, SongId};
 
 use crate::model::{self, Outline, Set, Span};
 
 fn entry(id: u64, piece: Piece) -> Entry {
-    Entry { id: EntryId(id), piece, notes: String::new(), colour: None, transition: Transition::Stop }
+    Entry {
+        id: EntryId(id),
+        piece,
+        notes: String::new(),
+        colour: None,
+        transition: Transition::Stop,
+    }
 }
 
 fn here() -> Availability {
-    Availability::Here { folder: "/songs/x".into(), chart: None, length: None, key: None }
+    Availability::Here {
+        folder: "/songs/x".into(),
+        chart: None,
+        length: None,
+        key: None,
+    }
 }
 
 /// A set of a section and four songs, the third not on this machine.
@@ -31,7 +44,13 @@ fn resolved() -> Resolved {
                 entry(5, song("four", "Four")),
             ],
         },
-        availability: vec![Availability::NotASong, here(), here(), Availability::NotHere(NotHere::NoSession), here()],
+        availability: vec![
+            Availability::NotASong,
+            here(),
+            here(),
+            Availability::NotHere(NotHere::NoSession),
+            here(),
+        ],
     }
 }
 
@@ -48,7 +67,9 @@ fn performance(current: u64) -> Performance {
 fn library() -> Library {
     let mut one = Song::titled("One");
     one.colour = Some(0x112233);
-    Library::default().apply(&LibraryAction::PutSong { song: one, folder: None }).unwrap()
+    Library::default()
+        .apply(&LibraryAction::PutSong { song: one, folder: None })
+        .unwrap()
 }
 
 fn set(current: u64) -> Set {
@@ -75,7 +96,10 @@ fn another_setlists_performance_marks_no_song() {
 
 #[test]
 fn a_press_on_a_tab_loads_that_song() {
-    assert_eq!(model::press(&set(2), EntryId(5)), Some(PerformAction::GoToSong { entry: EntryId(5) }));
+    assert_eq!(
+        model::press(&set(2), EntryId(5)),
+        Some(PerformAction::GoToSong { entry: EntryId(5) })
+    );
 }
 
 #[test]
@@ -104,7 +128,15 @@ fn outline(start: f64, end: f64, sections: &[(f64, f64)]) -> Outline {
     Outline {
         start,
         end,
-        sections: sections.iter().map(|&(s, e)| Span { name: "S".into(), start: s, end: e, colour: 0xff0000 }).collect(),
+        sections: sections
+            .iter()
+            .map(|&(s, e)| Span {
+                name: "S".into(),
+                start: s,
+                end: e,
+                colour: 0xff0000,
+            })
+            .collect(),
     }
 }
 
@@ -119,7 +151,10 @@ fn each_tab_shows_its_sections_and_how_far_the_set_has_got() {
     assert_eq!(tabs.len(), 4);
     assert_eq!(tabs[0].progress, 0.75, "where it was left");
     assert_eq!(tabs[0].sections, [(0.0, 0.5, 0xff0000), (0.5, 1.0, 0xff0000)]);
-    assert!(tabs[1].current && (tabs[1].progress - 0.25).abs() < 1e-12, "the playhead in the song loaded");
+    assert!(
+        tabs[1].current && (tabs[1].progress - 0.25).abs() < 1e-12,
+        "the playhead in the song loaded"
+    );
     assert_eq!(tabs[1].playing, Some(0));
     assert_eq!(tabs[3].progress, 0.0, "not played yet");
     assert!(tabs[2].sections.is_empty(), "a song not here has no outline");
@@ -152,27 +187,46 @@ fn a_long_set_shows_the_tabs_around_the_song_loaded() {
 }
 
 fn region(id: u64, start: f64, end: f64, name: &str, lane: Option<u32>) -> ProjectAction {
-    ProjectAction::Marker(MarkerAction::AddRegion { region: Region { lane, color: Some(0x00ff00), ..Region::new(MarkId(id), start, end, name) } })
+    ProjectAction::Marker(MarkerAction::AddRegion {
+        region: Region {
+            lane,
+            color: Some(0x00ff00),
+            ..Region::new(MarkId(id), start, end, name)
+        },
+    })
 }
 
 #[test]
 fn a_songs_outline_is_its_song_region_and_its_sections_lane() {
     let project = ProjectState::default()
-        .apply_all(&[region(1, 0.0, 200.0, "Song", Some(0)), region(2, 10.0, 50.0, "VS 1", Some(1)), region(3, 50.0, 90.0, "CH 1", Some(1)), region(4, 5.0, 9.0, "other", None)])
+        .apply_all(&[
+            region(1, 0.0, 200.0, "Song", Some(0)),
+            region(2, 10.0, 50.0, "VS 1", Some(1)),
+            region(3, 50.0, 90.0, "CH 1", Some(1)),
+            region(4, 5.0, 9.0, "other", None),
+        ])
         .unwrap();
     let outline = model::outline(&project).unwrap();
     assert_eq!((outline.start, outline.end), (0.0, 200.0));
-    assert_eq!(outline.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["VS 1", "CH 1"]);
+    assert_eq!(
+        outline.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["VS 1", "CH 1"]
+    );
     assert_eq!(outline.current(60.0), Some(1));
     assert_eq!(outline.current(5.0), None);
 }
 
 #[test]
 fn a_reaper_projects_regions_on_no_lane_are_its_sections() {
-    let project = ProjectState::default().apply_all(&[region(2, 30.0, 40.0, "Chorus", None), region(1, 10.0, 30.0, "Verse", None)]).unwrap();
+    let project = ProjectState::default()
+        .apply_all(&[region(2, 30.0, 40.0, "Chorus", None), region(1, 10.0, 30.0, "Verse", None)])
+        .unwrap();
     let outline = model::outline(&project).unwrap();
     assert_eq!((outline.start, outline.end), (10.0, 40.0));
-    assert_eq!(outline.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Verse", "Chorus"]);
+    assert_eq!(
+        outline.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["Verse", "Chorus"]
+    );
 }
 
 #[test]
@@ -186,29 +240,87 @@ fn a_session_with_no_regions_has_no_outline() {
 #[test]
 fn fts_draws_every_page_of_the_bar() {
     let pages = theme::pages::Pages::fts();
-    for page in [crate::BAR, crate::SONG, crate::STEP_PAGE, crate::SWITCHER, crate::MENU_ROW, crate::NAVIGATOR_SWITCH, crate::RULE, crate::NAV_BAR, crate::NAV_EDGE_PAGE] {
+    for page in [
+        crate::BAR,
+        crate::SONG,
+        crate::STEP_PAGE,
+        crate::SWITCHER,
+        crate::MENU_ROW,
+        crate::NAVIGATOR_SWITCH,
+        crate::RULE,
+        crate::NAV_BAR,
+        crate::NAV_EDGE_PAGE,
+    ] {
         assert!(pages.has(page), "{page}");
     }
     let white = theme::Color::rgb(255, 255, 255);
     let tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
-    let drawn = pages.draw(crate::SONG, (200.0, crate::HEIGHT), &crate::tab_values(&tab, false), "k", white, &mut |_, _| {}).expect("FTS draws a song's tab");
+    let drawn = pages
+        .draw(
+            crate::SONG,
+            (200.0, crate::HEIGHT),
+            &crate::tab_values(&tab, false),
+            "k",
+            white,
+            &mut |_, _| {},
+        )
+        .expect("FTS draws a song's tab");
     assert!(drawn.svg.contains("Two"), "{}", drawn.svg);
-    let arrow = pages.draw(crate::STEP_PAGE, (40.0, crate::HEIGHT), &crate::step_values(true, true), "k", white, &mut |_, _| {});
+    let arrow = pages.draw(
+        crate::STEP_PAGE,
+        (40.0, crate::HEIGHT),
+        &crate::step_values(true, true),
+        "k",
+        white,
+        &mut |_, _| {},
+    );
     assert!(arrow.expect("FTS draws an arrow").svg.contains("<path"), "a chevron");
-    let bar = pages.draw(crate::NAV_BAR, (300.0, 50.0), &crate::nav_values("Silent Night", 0x39d052, 0.4, true), "k", white, &mut |_, _| {});
+    let bar = pages.draw(
+        crate::NAV_BAR,
+        (300.0, 50.0),
+        &crate::nav_values("Silent Night", 0x39d052, 0.4, true),
+        "k",
+        white,
+        &mut |_, _| {},
+    );
     assert!(bar.expect("FTS draws a navigator bar").svg.contains("Silent Night"));
 }
 
 #[test]
 fn picking_a_setlist_in_the_switcher_shows_it_and_the_x_closes_the_one_shown() {
-    let listed = |shown: bool| model::Listed { id: SetlistId("recital".into()), name: "Recital".into(), open: true, shown };
-    assert_eq!(model::pick_setlist(&listed(false)), Some(PerformAction::OpenSetlist { setlist: SetlistId("recital".into()), from: None }));
+    let listed = |shown: bool| model::Listed {
+        id: SetlistId("recital".into()),
+        name: "Recital".into(),
+        open: true,
+        shown,
+    };
+    assert_eq!(
+        model::pick_setlist(&listed(false)),
+        Some(PerformAction::OpenSetlist {
+            setlist: SetlistId("recital".into()),
+            from: None
+        })
+    );
     assert_eq!(model::pick_setlist(&listed(true)), None, "the one shown already");
     assert_eq!(model::close_setlist(), PerformAction::CloseSetlist);
     let pages = theme::pages::Pages::fts();
-    let row = pages.draw(crate::MENU_ROW, (300.0, 30.0), &crate::row_values(&listed(true), false), "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {});
+    let row = pages.draw(
+        crate::MENU_ROW,
+        (300.0, 30.0),
+        &crate::row_values(&listed(true), false),
+        "k",
+        theme::Color::rgb(255, 255, 255),
+        &mut |_, _| {},
+    );
     assert!(row.expect("FTS draws a row").svg.contains("Recital"));
-    let switcher = pages.draw(crate::SWITCHER, (220.0, crate::HEIGHT), &crate::switcher_values("Merry", false, false), "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {});
+    let switcher = pages.draw(
+        crate::SWITCHER,
+        (220.0, crate::HEIGHT),
+        &crate::switcher_values("Merry", false, false),
+        "k",
+        theme::Color::rgb(255, 255, 255),
+        &mut |_, _| {},
+    );
     assert!(switcher.expect("FTS draws the switcher").svg.contains("Merry"));
 }
 
@@ -256,23 +368,55 @@ fn a_part_of_a_show_shows_its_part_of_the_show() {
         },
         availability: vec![here(), here()],
     };
-    let set = Set::of(&resolved, &Library::default(), Some(&Performance { current: EntryId(2), playable: vec![EntryId(1), EntryId(2)], ..performance(2) }));
+    let set = Set::of(
+        &resolved,
+        &Library::default(),
+        Some(&Performance {
+            current: EntryId(2),
+            playable: vec![EntryId(1), EntryId(2)],
+            ..performance(2)
+        }),
+    );
     assert_ne!(set.songs[0].colour, set.songs[1].colour, "each its own title's colour");
     let show = outline(0.0, 300.0, &[(0.0, 50.0), (50.0, 100.0), (100.0, 200.0), (200.0, 300.0)]);
     let tabs = model::tabs(&set, &BTreeMap::new(), Some(&show), 150.0, &BTreeMap::new(), 0);
-    assert_eq!(tabs[1].sections, [(0.0, 0.5, 0xff0000), (0.5, 1.0, 0xff0000)], "its two sections, across its own width");
+    assert_eq!(
+        tabs[1].sections,
+        [(0.0, 0.5, 0xff0000), (0.5, 1.0, 0xff0000)],
+        "its two sections, across its own width"
+    );
     assert_eq!(tabs[1].progress, 0.25, "50 s into its 200");
     assert_eq!(tabs[1].playing, Some(0));
 }
 
 #[test]
 fn a_part_of_a_session_with_no_regions_still_fills_as_it_plays() {
-    let piece = Piece::Song { song: SongId("show".into()), title: "Drive".into(), arrangement: None, key: None, tempo: None, part: Some(setlist::Part { start: 100.0, end: 300.0 }) };
+    let piece = Piece::Song {
+        song: SongId("show".into()),
+        title: "Drive".into(),
+        arrangement: None,
+        key: None,
+        tempo: None,
+        part: Some(setlist::Part { start: 100.0, end: 300.0 }),
+    };
     let resolved = Resolved {
-        setlist: Setlist { id: SetlistId("set".into()), name: "Show".into(), details: Default::default(), entries: vec![entry(1, piece)] },
+        setlist: Setlist {
+            id: SetlistId("set".into()),
+            name: "Show".into(),
+            details: Default::default(),
+            entries: vec![entry(1, piece)],
+        },
         availability: vec![here()],
     };
-    let set = Set::of(&resolved, &Library::default(), Some(&Performance { current: EntryId(1), playable: vec![EntryId(1)], ..performance(1) }));
+    let set = Set::of(
+        &resolved,
+        &Library::default(),
+        Some(&Performance {
+            current: EntryId(1),
+            playable: vec![EntryId(1)],
+            ..performance(1)
+        }),
+    );
     let tabs = model::tabs(&set, &BTreeMap::new(), None, 200.0, &BTreeMap::new(), 0);
     assert_eq!(tabs[0].progress, 0.5);
 }
@@ -284,7 +428,14 @@ fn a_tabs_dot_and_title_are_centred_together() {
     let pages = theme::pages::Pages::fts();
     let tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
     let svg = pages
-        .draw(crate::SONG, (400.0, crate::HEIGHT), &crate::tab_values(&tab, false), "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {})
+        .draw(
+            crate::SONG,
+            (400.0, crate::HEIGHT),
+            &crate::tab_values(&tab, false),
+            "k",
+            theme::Color::rgb(255, 255, 255),
+            &mut |_, _| {},
+        )
         .expect("FTS draws a tab")
         .svg;
     // The title drawn whole, and as wide as the page measured it: the dot's
@@ -294,18 +445,31 @@ fn a_tabs_dot_and_title_are_centred_together() {
         let at = svg.find(tag).unwrap_or_else(|| panic!("{tag} in {svg}"));
         let rest = &svg[at..];
         let from = rest.find(&format!("{attribute}=\"")).expect("the attribute") + attribute.len() + 2;
-        rest[from..rest[from..].find('"').expect("closed") + from].parse().expect("a number")
+        rest[from..rest[from..].find('"').expect("closed") + from]
+            .parse()
+            .expect("a number")
     };
     let dot = x_of("rx=\"4.5\"", "x");
-    let dot = svg[..svg.find("rx=\"4.5\"").expect("the dot")].rfind("<rect").map(|at| {
-        let rest = &svg[at..];
-        let from = rest.find("x=\"").expect("x") + 3;
-        rest[from..rest[from..].find('"').expect("closed") + from].parse::<f64>().expect("a number")
-    }).unwrap_or(dot);
+    let dot = svg[..svg.find("rx=\"4.5\"").expect("the dot")]
+        .rfind("<rect")
+        .map(|at| {
+            let rest = &svg[at..];
+            let from = rest.find("x=\"").expect("x") + 3;
+            rest[from..rest[from..].find('"').expect("closed") + from]
+                .parse::<f64>()
+                .expect("a number")
+        })
+        .unwrap_or(dot);
     let title = x_of("<text", "x");
-    assert!((title - dot - 16.0).abs() < 1.5, "the title 7 after the 9 px dot (a pixel of the text box's inset): dot {dot}, title {title}");
+    assert!(
+        (title - dot - 16.0).abs() < 1.5,
+        "the title 7 after the 9 px dot (a pixel of the text box's inset): dot {dot}, title {title}"
+    );
     let width = 400.0 - 2.0 * dot - 16.0;
-    assert!(width > 15.0 && width < 40.0, "the group centred: a title {width:.1} wide for \"Two\" (dot at {dot})");
+    assert!(
+        width > 15.0 && width < 40.0,
+        "the group centred: a title {width:.1} wide for \"Two\" (dot at {dot})"
+    );
 }
 
 /// The rects an svg draws in `fill`: (x, y, width, height).
@@ -316,7 +480,11 @@ fn rects_in(svg: &str, fill: &str) -> Vec<(f64, f64, f64, f64)> {
             rest[..rest.find('"').unwrap()].parse().unwrap()
         })
     };
-    svg.split("<rect").skip(1).filter(|rect| rect.contains(&format!("fill=\"{fill}\""))).map(|rect| (number(rect, "x"), number(rect, "y"), number(rect, "width"), number(rect, "height"))).collect()
+    svg.split("<rect")
+        .skip(1)
+        .filter(|rect| rect.contains(&format!("fill=\"{fill}\"")))
+        .map(|rect| (number(rect, "x"), number(rect, "y"), number(rect, "width"), number(rect, "height")))
+        .collect()
 }
 
 /// A song's progress shows as a line along its tab's foot, and as each
@@ -328,21 +496,49 @@ fn how_far_a_song_has_played_is_drawn() {
     let pages = theme::pages::Pages::fts();
     let mut tab = model::tabs(&set(3), &BTreeMap::new(), None, 0.0, &BTreeMap::new(), 0).remove(1);
     tab.progress = 0.5;
-    let draw = |role: &str, size: (f64, f64), values: &theme::pages::Values| pages.draw(role, size, values, "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {}).expect("FTS draws it").svg;
+    let draw = |role: &str, size: (f64, f64), values: &theme::pages::Values| {
+        pages
+            .draw(role, size, values, "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {})
+            .expect("FTS draws it")
+            .svg
+    };
     let colour = |rgb: u32| format!("rgb({},{},{})", rgb >> 16, (rgb >> 8) & 0xFF, rgb & 0xFF);
     let svg = draw(crate::SONG, (400.0, crate::HEIGHT), &crate::tab_values(&tab, false));
-    assert_eq!(rects_in(&svg, &colour(tab.colour)).last().copied(), Some((0.0, crate::HEIGHT - 2.0, 200.0, 2.0)), "half the tab's foot in its colour: {svg}");
+    assert_eq!(
+        rects_in(&svg, &colour(tab.colour)).last().copied(),
+        Some((0.0, crate::HEIGHT - 2.0, 200.0, 2.0)),
+        "half the tab's foot in its colour: {svg}"
+    );
     let svg = draw(crate::NAV_BAR, (300.0, 50.0), &crate::nav_values("Verse 1", 0x34D399, 0.25, false));
-    assert!(rects_in(&svg, "rgba(52,211,153,0.33)").iter().any(|r| (r.2 - 75.0).abs() < 1e-6), "a quarter of the bar filled: {svg}");
+    assert!(
+        rects_in(&svg, "rgba(52,211,153,0.33)").iter().any(|r| (r.2 - 75.0).abs() < 1e-6),
+        "a quarter of the bar filled: {svg}"
+    );
     let svg = draw(crate::NAV_EDGE_PAGE, (6.0, 200.0), &crate::nav_values("", 0x34D399, 0.5, false));
-    assert!(rects_in(&svg, "rgb(52,211,153)").iter().any(|r| (r.3 - 100.0).abs() < 1e-6), "half the edge filled: {svg}");
+    assert!(
+        rects_in(&svg, "rgb(52,211,153)").iter().any(|r| (r.3 - 100.0).abs() < 1e-6),
+        "half the edge filled: {svg}"
+    );
 }
 
 /// A show made up: sections of two songs, the second's from 100 s.
 fn a_show() -> project::ProjectState {
-    let regions = [(0.0, 40.0, "Verse"), (40.0, 90.0, "Chorus"), (100.0, 120.0, "Intro"), (120.0, 160.0, "Verse 1"), (160.0, 200.0, "Outro")];
+    let regions = [
+        (0.0, 40.0, "Verse"),
+        (40.0, 90.0, "Chorus"),
+        (100.0, 120.0, "Intro"),
+        (120.0, 160.0, "Verse 1"),
+        (160.0, 200.0, "Outro"),
+    ];
     project::ProjectState::from(project::Parts {
-        marks: marker::Marks::from_parts([], regions.iter().enumerate().map(|(n, (from, to, name))| marker::Region::new(marker::MarkId(n as u64 + 1), *from, *to, *name)), []),
+        marks: marker::Marks::from_parts(
+            [],
+            regions
+                .iter()
+                .enumerate()
+                .map(|(n, (from, to, name))| marker::Region::new(marker::MarkId(n as u64 + 1), *from, *to, *name)),
+            [],
+        ),
         ..project::Parts::default()
     })
 }
@@ -353,14 +549,23 @@ fn a_part_of_a_show_is_its_stretch_on_the_bar_with_only_its_sections() {
     let at = |name: &str| bar.marks.markers().iter().find(|m| m.name == name).map(|m| m.at);
     assert_eq!((at("=START"), at("=END")), (Some(100.0), Some(180.0)), "from its start to its end");
     let regions: Vec<(f64, f64, &str)> = bar.marks.regions().iter().map(|r| (r.start, r.end, r.name.as_str())).collect();
-    assert_eq!(regions, [(100.0, 120.0, "Intro"), (120.0, 160.0, "Verse 1"), (160.0, 180.0, "Outro")], "its own, the last cut at its end");
+    assert_eq!(
+        regions,
+        [(100.0, 120.0, "Intro"), (120.0, 160.0, "Verse 1"), (160.0, 180.0, "Outro")],
+        "its own, the last cut at its end"
+    );
     assert!(bar.items.all().is_empty(), "the bar reads no item");
 }
 
 #[test]
 fn a_part_with_no_sections_is_one_plain_section() {
     let bar = model::on_the_bar(&a_show(), Some(((300.0, 360.0), "Three")));
-    let regions: Vec<(f64, f64, &str, Option<u32>)> = bar.marks.regions().iter().map(|r| (r.start, r.end, r.name.as_str(), r.color)).collect();
+    let regions: Vec<(f64, f64, &str, Option<u32>)> = bar
+        .marks
+        .regions()
+        .iter()
+        .map(|r| (r.start, r.end, r.name.as_str(), r.color))
+        .collect();
     assert_eq!(regions, [(300.0, 360.0, "Three", None)]);
 }
 
@@ -369,5 +574,9 @@ fn a_song_of_its_own_is_its_whole_session_on_the_bar() {
     let show = a_show();
     let bar = model::on_the_bar(&show, None);
     assert_eq!(bar.marks.regions(), show.marks.regions());
-    assert_eq!(bar.marks.markers().iter().find(|m| m.name == "=END").map(|m| m.at), Some(200.0), "where the session ends");
+    assert_eq!(
+        bar.marks.markers().iter().find(|m| m.name == "=END").map(|m| m.at),
+        Some(200.0),
+        "where the session ends"
+    );
 }

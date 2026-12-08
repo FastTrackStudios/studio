@@ -44,24 +44,12 @@ pub struct DragState {
 }
 
 /// Begin a vertical drag (up = increase). Convenience for knobs.
-pub fn begin_drag(
-    drag: &mut Signal<DragState>,
-    handle: ParamHandle,
-    start_y: f64,
-    sensitivity: f64,
-) {
+pub fn begin_drag(drag: &mut Signal<DragState>, handle: ParamHandle, start_y: f64, sensitivity: f64) {
     begin_drag_axis(drag, handle, DragAxis::Vertical, 0.0, start_y, sensitivity);
 }
 
 /// Begin a drag along the given axis.
-pub fn begin_drag_axis(
-    drag: &mut Signal<DragState>,
-    handle: ParamHandle,
-    axis: DragAxis,
-    start_x: f64,
-    start_y: f64,
-    sensitivity: f64,
-) {
+pub fn begin_drag_axis(drag: &mut Signal<DragState>, handle: ParamHandle, axis: DragAxis, start_x: f64, start_y: f64, sensitivity: f64) {
     let start_value = handle.normalized();
     handle.begin_edit();
     drag.set(DragState {

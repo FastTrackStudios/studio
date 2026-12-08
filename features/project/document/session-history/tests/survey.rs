@@ -13,7 +13,11 @@ use session_history::SessionHistory;
 
 /// The song's last saved text, read as opening reads it.
 fn text_of(folder: &Path) -> Option<ProjectState> {
-    let file = fs::read_dir(folder).ok()?.filter_map(Result::ok).map(|entry| entry.path()).find(|path| path.extension().is_some_and(|e| e == "session"))?;
+    let file = fs::read_dir(folder)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|e| e == "session"))?;
     let text = fs::read_to_string(file).ok()?;
     let actions = session_text::import(&text, &ProjectState::default()).ok()?;
     ProjectState::default().apply_all(&actions).ok()
@@ -21,7 +25,12 @@ fn text_of(folder: &Path) -> Option<ProjectState> {
 
 fn names(project: &ProjectState) -> (BTreeSet<String>, BTreeSet<String>) {
     let regions = project.marks.regions().iter().map(|region| region.name.clone()).collect();
-    let markers = project.marks.markers().iter().map(|marker| format!("{}@{:.3}", marker.name, marker.at)).collect();
+    let markers = project
+        .marks
+        .markers()
+        .iter()
+        .map(|marker| format!("{}@{:.3}", marker.name, marker.at))
+        .collect();
     (regions, markers)
 }
 
@@ -29,10 +38,18 @@ fn names(project: &ProjectState) -> (BTreeSet<String>, BTreeSet<String>) {
 #[ignore = "needs a copy of a setlist's songs, named by SONGS_COPY"]
 fn every_songs_history_against_its_text() {
     let Ok(songs) = std::env::var("SONGS_COPY") else { return };
-    let mut folders: Vec<_> = fs::read_dir(&songs).expect("the songs").filter_map(Result::ok).map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+    let mut folders: Vec<_> = fs::read_dir(&songs)
+        .expect("the songs")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
     folders.sort();
     for folder in folders {
-        let name = folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = folder
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let Some(text) = text_of(&folder) else {
             println!("{name}: no text");
             continue;

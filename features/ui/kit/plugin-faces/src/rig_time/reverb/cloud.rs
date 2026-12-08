@@ -32,12 +32,7 @@ const LIGHT: Look = Look {
     ink: "#2e2a4a",
     dim: "#6d6790",
     panel: [(0.0, "#f4f0fb"), (0.6, "#e3dcf2"), (1.0, "#d2c8ea")],
-    sky: [
-        (0.0, "#1b1840"),
-        (0.45, "#4a3a78"),
-        (0.8, "#a8739a"),
-        (1.0, "#f0a88a"),
-    ],
+    sky: [(0.0, "#1b1840"), (0.45, "#4a3a78"), (0.8, "#a8739a"), (1.0, "#f0a88a")],
     star: "#fff6e8",
     clouds: [("#b9a8d8", 0.55), ("#e2d2f0", 0.75), ("#fff1f4", 0.9)],
     grain: ("#fffbe0", "#ffe9b0"),
@@ -55,12 +50,7 @@ const DARK: Look = Look {
     ink: "#ece6ff",
     dim: "#8f86b8",
     panel: [(0.0, "#1c1733"), (0.6, "#141027"), (1.0, "#0c0a19")],
-    sky: [
-        (0.0, "#07061a"),
-        (0.5, "#15113a"),
-        (0.85, "#2a1f5c"),
-        (1.0, "#3b2a72"),
-    ],
+    sky: [(0.0, "#07061a"), (0.5, "#15113a"), (0.85, "#2a1f5c"), (1.0, "#3b2a72")],
     star: "#f4f0ff",
     clouds: [("#5b4f8f", 0.6), ("#7d70b3", 0.7), ("#a99cd8", 0.75)],
     grain: ("#efe9ff", "#c4b5fd"),
@@ -80,14 +70,7 @@ fn a(id: &str) -> String {
 
 /// A cloud: a cluster of soft puffs, `w × h` (drawn at its full size),
 /// in `tint`.
-fn cloud(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    tint: &str,
-    seed: f64,
-) -> NodeId {
+fn cloud(b: &mut Builder<'_>, parent: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64), tint: &str, seed: f64) -> NodeId {
     let g = b.add(parent, draw::frame(name, x, y, w, h));
     let puffs = 7;
     for i in 0..puffs {
@@ -137,13 +120,7 @@ fn sky(b: &mut Builder<'_>, sky: NodeId, w: f64, h: f64, l: &Look, dark: bool) {
         let (x, y) = ((f * 83.0 + 17.0) % w, 6.0 + (f * 41.0) % (h * 0.55));
         let s = b.add(
             sky,
-            draw::circle(
-                "star",
-                x,
-                y,
-                0.8 + 0.5 * crate::reverb::jitter(f).abs(),
-                draw::solid(l.star),
-            ),
+            draw::circle("star", x, y, 0.8 + 0.5 * crate::reverb::jitter(f).abs(), draw::solid(l.star)),
         );
         motion::add(
             b,
@@ -217,8 +194,7 @@ fn sky(b: &mut Builder<'_>, sky: NodeId, w: f64, h: f64, l: &Look, dark: bool) {
                 f64::from(li as u32 * 7 + k),
             );
             let offset = f64::from(k) / 3.0 + 0.13 * li as f64;
-            let drift =
-                format!("fract(time * {speed} * (0.4 + 1.6 * norm({VERB}/modulation)) + {offset})");
+            let drift = format!("fract(time * {speed} * (0.4 + 1.6 * norm({VERB}/modulation)) + {offset})");
             motion::add(b, c, Motion::new(Target::X).input(drift).range(-cw, w));
             // Bigger with the size, thicker with the decay.
             motion::add(
@@ -233,9 +209,7 @@ fn sky(b: &mut Builder<'_>, sky: NodeId, w: f64, h: f64, l: &Look, dark: bool) {
                 b,
                 c,
                 Motion::new(Target::Opacity)
-                    .input(format!(
-                        "(0.35 + 0.65 * norm({VERB}/decay)) * (0.35 + 0.65 * param({VERB}/on))"
-                    ))
+                    .input(format!("(0.35 + 0.65 * norm({VERB}/decay)) * (0.35 + 0.65 * param({VERB}/on))"))
                     .range(0.0, *alpha),
             );
         }
@@ -243,10 +217,7 @@ fn sky(b: &mut Builder<'_>, sky: NodeId, w: f64, h: f64, l: &Look, dark: bool) {
     // Grains of light in the cloud: the reverb's grains, glinting.
     for i in 0..30 {
         let f = f64::from(i);
-        let (x, y) = (
-            (f * 131.0 + 40.0) % (w - 20.0) + 10.0,
-            30.0 + (f * 59.0) % (h - 50.0),
-        );
+        let (x, y) = ((f * 131.0 + 40.0) % (w - 20.0) + 10.0, 30.0 + (f * 59.0) % (h - 50.0));
         let g = b.add(
             sky,
             draw::emissive(
@@ -261,11 +232,7 @@ fn sky(b: &mut Builder<'_>, sky: NodeId, w: f64, h: f64, l: &Look, dark: bool) {
             1.1 + 0.9 * crate::reverb::jitter(f).abs(),
             f * 1.7
         );
-        motion::add(
-            b,
-            g,
-            Motion::new(Target::Opacity).input(glint).range(0.0, 1.0),
-        );
+        motion::add(b, g, Motion::new(Target::Opacity).input(glint).range(0.0, 1.0));
     }
     kit::glass(b, sky);
 }
@@ -298,11 +265,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
 
         // ── The sky ────────────────────────────────────────────────────
         // On a phone the controls come first: the sky shrinks for them.
-        let sw = if small_room {
-            kit::picture_r(tier) - 10.0
-        } else {
-            600.0
-        };
+        let sw = if small_room { kit::picture_r(tier) - 10.0 } else { 600.0 };
         let (sx, sy, sh) = (10.0, 10.0, kit::H - 20.0);
         let mut s = draw::frame("Sky", sx, sy, sw, sh);
         s.fills = vec![draw::linear(180.0, &l.sky)];
@@ -324,17 +287,11 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 tier,
                 (6.0, 30.0),
                 86.0,
-                if tier == kit::Tier::Ipad {
-                    150.0
-                } else {
-                    220.0
-                },
+                if tier == kit::Tier::Ipad { 150.0 } else { 220.0 },
                 12.0,
                 (if dark { kit::PURPLE_LAMP } else { "#6a3fc4" }, dim),
                 |b, t| {
-                    crate::suite_studio_blues::parts::set(
-                        b, t, "Cloud", 34.0, 15.0, 22.0, ink, &serif, 0.08,
-                    );
+                    crate::suite_studio_blues::parts::set(b, t, "Cloud", 34.0, 15.0, 22.0, ink, &serif, 0.08);
                 },
             );
             // Spread across the panel: Decay, Size, Level, On — each with
@@ -367,9 +324,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 10.0,
                 (if dark { kit::PURPLE_LAMP } else { "#6a3fc4" }, dim),
                 |b, t| {
-                    crate::suite_studio_blues::parts::set(
-                        b, t, "Cloud", 34.0, 14.0, 22.0, ink, &serif, 0.08,
-                    );
+                    crate::suite_studio_blues::parts::set(b, t, "Cloud", 34.0, 14.0, 22.0, ink, &serif, 0.08);
                 },
             );
             kit::time_knob(
@@ -449,16 +404,7 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
             kit::knob3d(b, p, &a(id), legend, d, at, &pearl, ink, dim);
         });
         let (np_h, title_w, preset_w, size) = if small_room {
-            (
-                30.0,
-                86.0,
-                if tier == kit::Tier::Ipad {
-                    150.0
-                } else {
-                    220.0
-                },
-                12.0,
-            )
+            (30.0, 86.0, if tier == kit::Tier::Ipad { 150.0 } else { 220.0 }, 12.0)
         } else {
             (28.0, 82.0, 200.0, 10.0)
         };
@@ -475,17 +421,7 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
                 size,
                 (if dark { kit::PURPLE_LAMP } else { "#6a3fc4" }, dim),
                 |b, t| {
-                    crate::suite_studio_blues::parts::set(
-                        b,
-                        t,
-                        "Cloud",
-                        34.0,
-                        np_h / 2.0,
-                        22.0,
-                        ink,
-                        &serif,
-                        0.08,
-                    );
+                    crate::suite_studio_blues::parts::set(b, t, "Cloud", 34.0, np_h / 2.0, 22.0, ink, &serif, 0.08);
                 },
             );
             kit::face_bypass(b, head, VERB, tier, "purple", "On");
@@ -551,9 +487,7 @@ pub fn tall(dark: bool) -> Face {
                 kit::knob3d_bare(b, p, addr, d, (cx, cy), &pearl);
             },
             |b, tn| {
-                crate::suite_studio_blues::parts::set(
-                    b, tn, "Cloud", 34.0, 15.0, 22.0, ink, &serif, 0.08,
-                );
+                crate::suite_studio_blues::parts::set(b, tn, "Cloud", 34.0, 15.0, 22.0, ink, &serif, 0.08);
             },
         );
     });
@@ -572,13 +506,7 @@ fn block_sky(b: &mut Builder<'_>, v: NodeId, s: f64, l: &Look) {
         let (x, y) = ((f * 67.0 + 11.0) % s, s * 0.22 + (f * 37.0) % (s * 0.56));
         let st = b.add(
             v,
-            draw::circle(
-                "star",
-                x,
-                y,
-                0.9 + 0.4 * crate::reverb::jitter(f).abs(),
-                draw::solid(l.star),
-            ),
+            draw::circle("star", x, y, 0.9 + 0.4 * crate::reverb::jitter(f).abs(), draw::solid(l.star)),
         );
         motion::add(
             b,
@@ -616,28 +544,15 @@ fn block_sky(b: &mut Builder<'_>, v: NodeId, s: f64, l: &Look) {
             10.0,
         ),
     );
-    let layers = [
-        ("far", 0.42, 0.012),
-        ("mid", 0.55, 0.02),
-        ("near", 0.68, 0.032),
-    ];
+    let layers = [("far", 0.42, 0.012), ("mid", 0.55, 0.02), ("near", 0.68, 0.032)];
     for (li, (name, cy, speed)) in layers.iter().enumerate() {
         let (tint, alpha) = l.clouds[li];
         for k in 0..2 {
             let cw = s * (0.5 + 0.12 * li as f64);
             let ch = cw * 0.34;
-            let c = cloud(
-                b,
-                v,
-                name,
-                (0.0, s * cy - ch / 2.0, cw, ch),
-                tint,
-                f64::from(li as u32 * 7 + k),
-            );
+            let c = cloud(b, v, name, (0.0, s * cy - ch / 2.0, cw, ch), tint, f64::from(li as u32 * 7 + k));
             let offset = f64::from(k) / 2.0 + 0.13 * li as f64;
-            let drift = format!(
-                "fract(time * {speed} * 2.4 * (0.4 + 1.6 * norm({VERB}/modulation)) + {offset})"
-            );
+            let drift = format!("fract(time * {speed} * 2.4 * (0.4 + 1.6 * norm({VERB}/modulation)) + {offset})");
             motion::add(b, c, Motion::new(Target::X).input(drift).range(-cw, s));
             motion::add(
                 b,
@@ -651,19 +566,14 @@ fn block_sky(b: &mut Builder<'_>, v: NodeId, s: f64, l: &Look) {
                 b,
                 c,
                 Motion::new(Target::Opacity)
-                    .input(format!(
-                        "(0.35 + 0.65 * norm({VERB}/decay)) * (0.35 + 0.65 * param({VERB}/on))"
-                    ))
+                    .input(format!("(0.35 + 0.65 * norm({VERB}/decay)) * (0.35 + 0.65 * param({VERB}/on))"))
                     .range(0.0, alpha),
             );
         }
     }
     for i in 0..16 {
         let f = f64::from(i);
-        let (x, y) = (
-            (f * 53.0 + 17.0) % (s - 20.0) + 10.0,
-            s * 0.3 + (f * 29.0) % (s * 0.45),
-        );
+        let (x, y) = ((f * 53.0 + 17.0) % (s - 20.0) + 10.0, s * 0.3 + (f * 29.0) % (s * 0.45));
         let g = b.add(
             v,
             draw::emissive(
@@ -678,11 +588,7 @@ fn block_sky(b: &mut Builder<'_>, v: NodeId, s: f64, l: &Look) {
             1.1 + 0.9 * crate::reverb::jitter(f).abs(),
             f * 1.7
         );
-        motion::add(
-            b,
-            g,
-            Motion::new(Target::Opacity).input(glint).range(0.0, 1.0),
-        );
+        motion::add(b, g, Motion::new(Target::Opacity).input(glint).range(0.0, 1.0));
     }
 }
 

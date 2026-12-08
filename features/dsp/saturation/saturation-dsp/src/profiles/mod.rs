@@ -10,8 +10,8 @@
 //! drawn on a panel is the transfer function the audio thread applies
 //! rather than a drawing of one.
 
-use saturation::profiles::{Character, Controls, Profile, Voicing};
 use saturation::SatFreq;
+use saturation::profiles::{Character, Controls, Profile, Voicing};
 
 /// A centred trim: 0.5 is `at_noon`, and the ends reach `lo` and `hi`.
 fn trim(knob: f32, at_noon: f32, lo: f32, hi: f32) -> f32 {
@@ -216,7 +216,6 @@ mod tests {
         }
     }
 
-
     // ── The mapping ──────────────────────────────────────────────────────
 
     use crate::digital::{BITS_OFF, DigitalStage};
@@ -408,5 +407,4 @@ mod tests {
             }
         }
     }
-
 }

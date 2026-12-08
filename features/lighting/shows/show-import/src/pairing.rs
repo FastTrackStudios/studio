@@ -88,11 +88,27 @@ pub fn venues() -> PathBuf {
 /// Neither has a venue (`fixtures.json`).
 pub fn find(venue: &str) -> Result<PathBuf, PairError> {
     let all = venues();
-    [PathBuf::from(venue), all.join(venue)].into_iter().find(|dir| !venue.is_empty() && dir.join("fixtures.json").is_file()).ok_or_else(|| {
-        let mut known: Vec<String> = std::fs::read_dir(&all).into_iter().flatten().flatten().filter(|e| e.path().join("fixtures.json").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        known.sort();
-        PairError::NoVenue { venue: venue.to_string(), known: if known.is_empty() { "none here by name".to_string() } else { known.join(", ") } }
-    })
+    [PathBuf::from(venue), all.join(venue)]
+        .into_iter()
+        .find(|dir| !venue.is_empty() && dir.join("fixtures.json").is_file())
+        .ok_or_else(|| {
+            let mut known: Vec<String> = std::fs::read_dir(&all)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.path().join("fixtures.json").is_file())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            known.sort();
+            PairError::NoVenue {
+                venue: venue.to_string(),
+                known: if known.is_empty() {
+                    "none here by name".to_string()
+                } else {
+                    known.join(", ")
+                },
+            }
+        })
 }
 
 /// When each file of `dir` was last written: a venue read again when it
@@ -104,7 +120,8 @@ fn stamp(dir: &Path) -> Vec<(String, Option<SystemTime>, u64)> {
         .flatten()
         .filter_map(|e| {
             let meta = e.metadata().ok()?;
-            meta.is_file().then(|| (e.file_name().to_string_lossy().into_owned(), meta.modified().ok(), meta.len()))
+            meta.is_file()
+                .then(|| (e.file_name().to_string_lossy().into_owned(), meta.modified().ok(), meta.len()))
         })
         .collect();
     files.sort();
@@ -132,7 +149,10 @@ pub fn read(venue: &str, profile: &str) -> Result<Arc<Venue>, PairError> {
         return Ok(read.clone());
     }
     let read = Arc::new(read_uncached(&dir, profile)?);
-    cache.lock().unwrap_or_else(PoisonError::into_inner).insert(key, (now, read.clone()));
+    cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key, (now, read.clone()));
     Ok(read)
 }
 
@@ -165,7 +185,18 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
         Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("safety.json: {why}")))?,
         Err(_) => VenueSafety::default(),
     };
-    Ok(Venue { dir: dir.to_path_buf(), name, fixtures, patch, palettes, colours, library, notes, unknown, safety })
+    Ok(Venue {
+        dir: dir.to_path_buf(),
+        name,
+        fixtures,
+        patch,
+        palettes,
+        colours,
+        library,
+        notes,
+        unknown,
+        safety,
+    })
 }
 
 /// Whether `palette` is in a venue's terms, never a session's: a focus
@@ -229,7 +260,15 @@ pub struct Unmapped {
 /// with the fallbacks for names it lacks; unpaired, the session's own.
 #[must_use]
 pub fn rig(project: &ProjectState) -> Rig<'_> {
-    let own = |error| Rig { patch: Cow::Borrowed(&project.patch), fixtures: Cow::Borrowed(&project.fixtures), show: Cow::Borrowed(&project.show), safety: Cow::Borrowed(&project.safety), venue: None, error, unmapped: Vec::new() };
+    let own = |error| Rig {
+        patch: Cow::Borrowed(&project.patch),
+        fixtures: Cow::Borrowed(&project.fixtures),
+        show: Cow::Borrowed(&project.show),
+        safety: Cow::Borrowed(&project.safety),
+        venue: None,
+        error,
+        unmapped: Vec::new(),
+    };
     let Some(link) = link(project) else { return own(None) };
     let venue = match read(link, &project.show.profile) {
         Ok(venue) => venue,
@@ -237,7 +276,11 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
     };
     let mut show = project.show.clone();
     for palette in &venue.palettes {
-        let at = show.palettes.palettes.iter().position(|p| p.kind() == palette.kind() && p.name == palette.name);
+        let at = show
+            .palettes
+            .palettes
+            .iter()
+            .position(|p| p.kind() == palette.kind() && p.name == palette.name);
         match at {
             Some(at) => show.palettes.palettes[at] = palette.clone(),
             None => show.palettes.palettes.push(palette.clone()),
@@ -253,7 +296,15 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
         venue_ceiling_hz: venue.safety.venue_ceiling_hz.unwrap_or(light_safety::DEFAULT_MAX_HZ),
         ..project.safety.clone()
     };
-    Rig { patch: Cow::Owned(patch), fixtures: Cow::Owned(venue.fixtures.clone()), show: Cow::Owned(show), safety: Cow::Owned(safety), venue: Some(venue), error: None, unmapped }
+    Rig {
+        patch: Cow::Owned(patch),
+        fixtures: Cow::Owned(venue.fixtures.clone()),
+        show: Cow::Owned(show),
+        safety: Cow::Owned(safety),
+        venue: Some(venue),
+        error: None,
+        unmapped,
+    }
 }
 
 /// `project` as its paired venue makes it: [`rig`]'s patch, fixture types
@@ -301,7 +352,11 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
         }
     }
     fn set(palettes: &lighting_item::Palettes, user: &str, out: &mut Vec<(&'static str, String, String)>) {
-        for (kind, name) in [(PaletteKind::Colour, &palettes.colour), (PaletteKind::Position, &palettes.position), (PaletteKind::Beam, &palettes.beam)] {
+        for (kind, name) in [
+            (PaletteKind::Colour, &palettes.colour),
+            (PaletteKind::Position, &palettes.position),
+            (PaletteKind::Beam, &palettes.beam),
+        ] {
             if let Some(name) = name {
                 out.push((kind_word(kind), name.clone(), user.to_string()));
             }
@@ -316,21 +371,31 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
         }
         for entry in &column.entries {
             match &entry.content {
-                playback::Content::Palette { palette } => out.push((kind_word(palette.kind), palette.name.clone(), format!("{user}, entry {}", entry.name))),
+                playback::Content::Palette { palette } => out.push((
+                    kind_word(palette.kind),
+                    palette.name.clone(),
+                    format!("{user}, entry {}", entry.name),
+                )),
                 playback::Content::Scene { scene } => scenes.push((scene.clone(), format!("{user}, entry {}", entry.name))),
                 _ => {}
             }
         }
     }
     for item in project.items.all().iter().filter(|item| item.kind == lighting_item::KIND) {
-        let Some(read) = lighting_item::LightingItem::from_data(&item.data) else { continue };
+        let Some(read) = lighting_item::LightingItem::from_data(&item.data) else {
+            continue;
+        };
         for lane in &read.lanes {
             if let Some(target) = &lane.target {
                 of(target, &format!("lane {}", lane.name), &mut out);
             }
         }
         for clip in read.clips.values() {
-            let user = format!("clip {} on lane {}", clip.id.0, read.lanes.iter().find(|l| l.id == clip.lane).map_or("?", |l| l.name.as_str()));
+            let user = format!(
+                "clip {} on lane {}",
+                clip.id.0,
+                read.lanes.iter().find(|l| l.id == clip.lane).map_or("?", |l| l.name.as_str())
+            );
             if let Some(target) = &clip.target {
                 of(target, &user, &mut out);
             }
@@ -341,7 +406,9 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
                     lighting_item::PresetKind::Beam => out.push(("beam", name.clone(), user.clone())),
                     // A set holding no palettes of its own is the library's
                     // scene of its name.
-                    lighting_item::PresetKind::Set if *palettes == lighting_item::Palettes::default() => scenes.push((name.clone(), user.clone())),
+                    lighting_item::PresetKind::Set if *palettes == lighting_item::Palettes::default() => {
+                        scenes.push((name.clone(), user.clone()))
+                    }
                     lighting_item::PresetKind::Set => {}
                 }
                 set(palettes, &user, &mut out);
@@ -352,7 +419,9 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
     let mut seen = BTreeSet::new();
     for (scene, user) in scenes {
         let Some(json) = show.library.scenes.get(&scene) else { continue };
-        let Ok(palettes) = serde_json::from_str::<lighting_item::Palettes>(&json.0) else { continue };
+        let Ok(palettes) = serde_json::from_str::<lighting_item::Palettes>(&json.0) else {
+            continue;
+        };
         if seen.insert((scene.clone(), user.clone())) {
             set(&palettes, &format!("scene {scene}, by {user}"), &mut out);
         }
@@ -364,7 +433,12 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
 /// it lacks but binds as a role (that role's fixtures), and a position
 /// palette for each position name it lacks that's one of its focus roles;
 /// what stays unmapped.
-fn fallbacks(patch: &Patch, show: &show::ShowDocument, project: &ProjectState, offered: &[Palette]) -> (Patch, Vec<Palette>, Vec<Unmapped>) {
+fn fallbacks(
+    patch: &Patch,
+    show: &show::ShowDocument,
+    project: &ProjectState,
+    offered: &[Palette],
+) -> (Patch, Vec<Palette>, Vec<Unmapped>) {
     let mut found: BTreeMap<(&'static str, String), (BTreeSet<String>, Option<String>)> = BTreeMap::new();
     let mut groups: Vec<Group> = patch.groups().to_vec();
     let mut palettes: Vec<Palette> = Vec::new();
@@ -410,9 +484,20 @@ fn fallbacks(patch: &Patch, show: &show::ShowDocument, project: &ProjectState, o
                     // lacks: it plays, and is said (the venue should hold it).
                     Some(_) => Some("the session's own copy: add it to the venue".to_string()),
                     None if slot => continue,
-                    None if kind == PaletteKind::Position => match bindings.focus.get(&name).and_then(|point| patch.focus_points().iter().find(|p| &p.name == point)) {
+                    None if kind == PaletteKind::Position => match bindings
+                        .focus
+                        .get(&name)
+                        .and_then(|point| patch.focus_points().iter().find(|p| &p.name == point))
+                    {
                         Some(point) => {
-                            palettes.push(Palette::new(name.clone(), Body::Position(Position::FocusPoint { x: point.at.x, y: point.at.y, z: point.at.z })));
+                            palettes.push(Palette::new(
+                                name.clone(),
+                                Body::Position(Position::FocusPoint {
+                                    x: point.at.x,
+                                    y: point.at.y,
+                                    z: point.at.z,
+                                }),
+                            ));
                             Some(format!("focus role {name}"))
                         }
                         None => None,
@@ -428,9 +513,22 @@ fn fallbacks(patch: &Patch, show: &show::ShowDocument, project: &ProjectState, o
             entry.1 = fallback;
         }
     }
-    let rebuilt = Patch::from_parts(patch.venue.clone(), patch.fixtures().cloned(), groups, patch.focus_points().iter().cloned());
+    let rebuilt = Patch::from_parts(
+        patch.venue.clone(),
+        patch.fixtures().cloned(),
+        groups,
+        patch.focus_points().iter().cloned(),
+    );
     let rebuilt = rebuilt.set_bindings(bindings).unwrap_or_else(|_| patch.clone());
-    let unmapped = found.into_iter().map(|((kind, name), (users, fallback))| Unmapped { kind, name, used_by: users.into_iter().collect(), fallback }).collect();
+    let unmapped = found
+        .into_iter()
+        .map(|((kind, name), (users, fallback))| Unmapped {
+            kind,
+            name,
+            used_by: users.into_iter().collect(),
+            fallback,
+        })
+        .collect();
     (rebuilt, palettes, unmapped)
 }
 
@@ -458,7 +556,9 @@ pub struct Migration {
 /// the copy's own venue name, where either is a venue.
 #[must_use]
 pub fn venue_of(project: &ProjectState) -> Option<String> {
-    link(project).map(str::to_string).or_else(|| Some(project.patch.venue.clone()).filter(|v| !v.is_empty() && find(v).is_ok()))
+    link(project)
+        .map(str::to_string)
+        .or_else(|| Some(project.patch.venue.clone()).filter(|v| !v.is_empty() && find(v).is_ok()))
 }
 
 /// Whether `project` holds anything of a venue's: a patch, fixture types or
@@ -484,7 +584,10 @@ pub fn holds_a_venue(project: &ProjectState) -> bool {
 /// The venue isn't there or doesn't read.
 pub fn migration(project: &ProjectState, venue: &str) -> Result<Migration, PairError> {
     let read = read(venue, &project.show.profile)?;
-    let mut out = Migration { venue: venue.to_string(), ..Migration::default() };
+    let mut out = Migration {
+        venue: venue.to_string(),
+        ..Migration::default()
+    };
     // The link last: on a paired session what puts a venue's part back is
     // refused, and the steps that drop the copy come first.
     let link = (project.show.venue != venue).then(|| show::ShowAction::SetShowVenue { venue: venue.to_string() }.into());
@@ -498,33 +601,59 @@ pub fn migration(project: &ProjectState, venue: &str) -> Result<Migration, PairE
     out.dropped.insert("fixture types", project.fixtures.types().count());
     out.dropped.insert("groups", copy.groups().len());
     out.dropped.insert("focus points", copy.focus_points().len());
-    if copy.fixtures().next().is_some() || project.fixtures.types().next().is_some() || !copy.groups().is_empty() || !copy.focus_points().is_empty() || !copy.bindings().is_empty() || !copy.venue.is_empty() {
-        out.actions.extend(project.rig_actions(&FixtureLibrary::default(), &Patch::default()));
+    if copy.fixtures().next().is_some()
+        || project.fixtures.types().next().is_some()
+        || !copy.groups().is_empty()
+        || !copy.focus_points().is_empty()
+        || !copy.bindings().is_empty()
+        || !copy.venue.is_empty()
+    {
+        out.actions
+            .extend(project.rig_actions(&FixtureLibrary::default(), &Patch::default()));
     }
     // A venue-owned palette the venue offers too is the copy: dropped. One
     // the venue lacks that the show uses is kept, so the show plays as it
     // did, and said (`kept`): the venue should hold it. One nothing uses
     // and the venue lacks is dropped, and said.
-    let used: BTreeSet<(String, String)> = names(project, &project.show).into_iter().map(|(kind, name, _)| (kind.to_string(), name)).collect();
+    let used: BTreeSet<(String, String)> = names(project, &project.show)
+        .into_iter()
+        .map(|(kind, name, _)| (kind.to_string(), name))
+        .collect();
     let owned: Vec<&Palette> = project.show.palettes.palettes.iter().filter(|p| venue_owned(p)).collect();
     let mut dropped = 0;
     for palette in owned {
         let offered = read.palettes.iter().any(|p| p.kind() == palette.kind() && p.name == palette.name);
         if !offered && used.contains(&(kind_word(palette.kind()).to_string(), palette.name.clone())) {
-            out.kept.push(format!("{} palette {}: the show uses it and the venue lacks it, kept in the session until the venue holds it", kind_word(palette.kind()), palette.name));
+            out.kept.push(format!(
+                "{} palette {}: the show uses it and the venue lacks it, kept in the session until the venue holds it",
+                kind_word(palette.kind()),
+                palette.name
+            ));
             continue;
         }
         dropped += 1;
-        out.actions.push(palette::PaletteAction::RemovePalette { kind: palette.kind(), name: palette.name.clone() }.into());
+        out.actions.push(
+            palette::PaletteAction::RemovePalette {
+                kind: palette.kind(),
+                name: palette.name.clone(),
+            }
+            .into(),
+        );
     }
     out.dropped.insert("palettes", dropped);
     // The safety rules' venue part: its protected fixtures and its ceiling.
     if !project.safety.protected.is_empty() {
         out.dropped.insert("protected fixtures", project.safety.protected.len());
-        out.actions.push(light_safety::SafetyAction::SetProtected { protected: Vec::new() }.into());
+        out.actions
+            .push(light_safety::SafetyAction::SetProtected { protected: Vec::new() }.into());
     }
     if (project.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() > f32::EPSILON {
-        out.actions.push(light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::DEFAULT_MAX_HZ }.into());
+        out.actions.push(
+            light_safety::SafetyAction::SetVenueCeiling {
+                hz: light_safety::DEFAULT_MAX_HZ,
+            }
+            .into(),
+        );
     }
     out.actions.extend(link);
     Ok(out)
@@ -537,20 +666,43 @@ fn differences(project: &ProjectState, venue: &Venue) -> Vec<String> {
     for patched in copy.fixtures() {
         let chan = patched.fixture.chan;
         match real.get(chan) {
-            None => out.push(format!("fixture {chan} ({}) is in the session's copy and not in the venue", patched.fixture.name)),
-            Some(there) if there.addresses != patched.addresses => out.push(format!("fixture {chan} ({}): the copy patched it at {:?}, the venue at {:?}", patched.fixture.name, patched.addresses, there.addresses)),
-            Some(there) if there.placement != patched.placement => out.push(format!("fixture {chan} ({}): the copy hung it elsewhere than the venue", patched.fixture.name)),
-            Some(there) if there.fixture != patched.fixture => out.push(format!("fixture {chan}: the copy's {} {}/{}, the venue's {} {}/{}", there.fixture.name, patched.fixture.fixture_type, patched.fixture.mode, there.fixture.name, there.fixture.fixture_type, there.fixture.mode)),
+            None => out.push(format!(
+                "fixture {chan} ({}) is in the session's copy and not in the venue",
+                patched.fixture.name
+            )),
+            Some(there) if there.addresses != patched.addresses => out.push(format!(
+                "fixture {chan} ({}): the copy patched it at {:?}, the venue at {:?}",
+                patched.fixture.name, patched.addresses, there.addresses
+            )),
+            Some(there) if there.placement != patched.placement => out.push(format!(
+                "fixture {chan} ({}): the copy hung it elsewhere than the venue",
+                patched.fixture.name
+            )),
+            Some(there) if there.fixture != patched.fixture => out.push(format!(
+                "fixture {chan}: the copy's {} {}/{}, the venue's {} {}/{}",
+                there.fixture.name,
+                patched.fixture.fixture_type,
+                patched.fixture.mode,
+                there.fixture.name,
+                there.fixture.fixture_type,
+                there.fixture.mode
+            )),
             Some(_) => {}
         }
     }
     for patched in real.fixtures().filter(|p| copy.get(p.fixture.chan).is_none()) {
-        out.push(format!("fixture {} ({}) is in the venue and wasn't in the session's copy", patched.fixture.chan, patched.fixture.name));
+        out.push(format!(
+            "fixture {} ({}) is in the venue and wasn't in the session's copy",
+            patched.fixture.chan, patched.fixture.name
+        ));
     }
     for group in copy.groups() {
         match real.groups().iter().find(|g| g.name == group.name) {
             None => out.push(format!("group {} is in the session's copy and not in the venue", group.name)),
-            Some(there) if there.chans != group.chans => out.push(format!("group {}: the copy holds {:?}, the venue {:?}", group.name, group.chans, there.chans)),
+            Some(there) if there.chans != group.chans => out.push(format!(
+                "group {}: the copy holds {:?}, the venue {:?}",
+                group.name, group.chans, there.chans
+            )),
             Some(_) => {}
         }
     }
@@ -560,7 +712,10 @@ fn differences(project: &ProjectState, venue: &Venue) -> Vec<String> {
     for point in copy.focus_points() {
         match real.focus_points().iter().find(|p| p.name == point.name) {
             None => out.push(format!("focus point {} is in the session's copy and not in the venue", point.name)),
-            Some(there) if there.at != point.at => out.push(format!("focus point {}: the copy's {:?}, the venue's {:?}", point.name, point.at, there.at)),
+            Some(there) if there.at != point.at => out.push(format!(
+                "focus point {}: the copy's {:?}, the venue's {:?}",
+                point.name, point.at, there.at
+            )),
             Some(_) => {}
         }
     }
@@ -570,13 +725,32 @@ fn differences(project: &ProjectState, venue: &Venue) -> Vec<String> {
     if project.safety.protected != venue.safety.protected && !project.safety.protected.is_empty() {
         out.push(format!("the session protected {} fixture selection(s), the venue's safety.json {}: the venue's kept (add them to its safety.json to keep them)", project.safety.protected.len(), venue.safety.protected.len()));
     }
-    if (project.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() > f32::EPSILON && venue.safety.venue_ceiling_hz != Some(project.safety.venue_ceiling_hz) {
-        out.push(format!("the session's strobe ceiling {} Hz, the venue's {}: the venue's kept", project.safety.venue_ceiling_hz, venue.safety.venue_ceiling_hz.map_or_else(|| "none".to_string(), |hz| format!("{hz} Hz"))));
+    if (project.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() > f32::EPSILON
+        && venue.safety.venue_ceiling_hz != Some(project.safety.venue_ceiling_hz)
+    {
+        out.push(format!(
+            "the session's strobe ceiling {} Hz, the venue's {}: the venue's kept",
+            project.safety.venue_ceiling_hz,
+            venue
+                .safety
+                .venue_ceiling_hz
+                .map_or_else(|| "none".to_string(), |hz| format!("{hz} Hz"))
+        ));
     }
     for palette in project.show.palettes.palettes.iter().filter(|p| venue_owned(p)) {
         match venue.palettes.iter().find(|p| p.kind() == palette.kind() && p.name == palette.name) {
-            None => out.push(format!("{} palette {} is the session's own and not the venue's", kind_word(palette.kind()), palette.name)),
-            Some(there) if there.body != palette.body => out.push(format!("{:?} palette {}: the copy's {:?}, the venue's {:?}", palette.kind(), palette.name, palette.body, there.body)),
+            None => out.push(format!(
+                "{} palette {} is the session's own and not the venue's",
+                kind_word(palette.kind()),
+                palette.name
+            )),
+            Some(there) if there.body != palette.body => out.push(format!(
+                "{:?} palette {}: the copy's {:?}, the venue's {:?}",
+                palette.kind(),
+                palette.name,
+                palette.body,
+                there.body
+            )),
             Some(_) => {}
         }
     }
@@ -621,14 +795,21 @@ pub fn remove_focus_point(venue: &str, name: &str) -> Result<bool, PairError> {
 fn edit_focus(venue: &str, edit: impl FnOnce(&mut Vec<serde_json::Value>) -> Result<(), PairError>) -> Result<(), PairError> {
     let dir = find(venue)?;
     let path = dir.join("palettes.json");
-    let fail = |why: String| PairError::Unreadable { venue: venue.to_string(), why };
+    let fail = |why: String| PairError::Unreadable {
+        venue: venue.to_string(),
+        why,
+    };
     let mut palettes: serde_json::Value = match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("palettes.json: {why}")))?,
         Err(_) => serde_json::json!({}),
     };
-    let object = palettes.as_object_mut().ok_or_else(|| fail("palettes.json isn't an object".into()))?;
+    let object = palettes
+        .as_object_mut()
+        .ok_or_else(|| fail("palettes.json isn't an object".into()))?;
     let focus = object.entry("focus").or_insert_with(|| serde_json::json!([]));
-    let list = focus.as_array_mut().ok_or_else(|| fail("palettes.json's focus isn't a list".into()))?;
+    let list = focus
+        .as_array_mut()
+        .ok_or_else(|| fail("palettes.json's focus isn't a list".into()))?;
     edit(list)?;
     let text = serde_json::to_string_pretty(&palettes).map_err(|why| fail(why.to_string()))?;
     std::fs::write(&path, format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
@@ -640,7 +821,10 @@ fn edit_focus(venue: &str, edit: impl FnOnce(&mut Vec<serde_json::Value>) -> Res
 /// # Errors
 /// The venue isn't there, or its beams don't read or write.
 pub fn set_beam(venue: &str, name: &str, values: &[(fixture::Attribute, f32)]) -> Result<(), PairError> {
-    let body = serde_json::to_value(palette::Beam { values: values.to_vec() }).map_err(|why| PairError::Unreadable { venue: venue.to_string(), why: why.to_string() })?;
+    let body = serde_json::to_value(palette::Beam { values: values.to_vec() }).map_err(|why| PairError::Unreadable {
+        venue: venue.to_string(),
+        why: why.to_string(),
+    })?;
     edit_beams(venue, |beams| {
         beams.insert(name.to_string(), body);
     })
@@ -660,7 +844,10 @@ pub fn remove_beam(venue: &str, name: &str) -> Result<bool, PairError> {
 fn edit_beams(venue: &str, edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>)) -> Result<(), PairError> {
     let dir = find(venue)?;
     let path = dir.join("beams.json");
-    let fail = |why: String| PairError::Unreadable { venue: venue.to_string(), why };
+    let fail = |why: String| PairError::Unreadable {
+        venue: venue.to_string(),
+        why,
+    };
     let mut beams: serde_json::Value = match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("beams.json: {why}")))?,
         Err(_) => serde_json::json!({}),
@@ -689,7 +876,10 @@ pub type RigFiles = Vec<(&'static str, Option<String>)>;
 /// The venue isn't there.
 pub fn snapshot(venue: &str) -> Result<(PathBuf, RigFiles), PairError> {
     let dir = find(venue)?;
-    let files = RIG_FILES.iter().map(|name| (*name, std::fs::read_to_string(dir.join(name)).ok())).collect();
+    let files = RIG_FILES
+        .iter()
+        .map(|name| (*name, std::fs::read_to_string(dir.join(name)).ok()))
+        .collect();
     Ok((dir, files))
 }
 
@@ -698,7 +888,10 @@ pub fn snapshot(venue: &str) -> Result<(PathBuf, RigFiles), PairError> {
 /// # Errors
 /// A file doesn't write.
 pub fn restore(dir: &Path, files: &[(&'static str, Option<String>)]) -> Result<(), PairError> {
-    let fail = |why: String| PairError::Unreadable { venue: dir.display().to_string(), why };
+    let fail = |why: String| PairError::Unreadable {
+        venue: dir.display().to_string(),
+        why,
+    };
     for (name, text) in files {
         let path = dir.join(name);
         match text {
@@ -722,7 +915,10 @@ pub fn restore(dir: &Path, files: &[(&'static str, Option<String>)]) -> Result<(
 /// The venue isn't there, or its files don't read or write.
 pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), PairError> {
     let dir = find(venue)?;
-    let fail = |why: String| PairError::Unreadable { venue: venue.to_string(), why };
+    let fail = |why: String| PairError::Unreadable {
+        venue: venue.to_string(),
+        why,
+    };
     let read = |name: &str| -> Result<serde_json::Value, PairError> {
         match std::fs::read_to_string(dir.join(name)) {
             Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("{name}: {why}"))),
@@ -734,19 +930,31 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
         std::fs::write(dir.join(name), format!("{text}\n")).map_err(|why| fail(format!("{name}: {why}")))
     };
     let changed: Vec<&patch::Patched> = after.fixtures().filter(|p| before.get(p.fixture.chan) != Some(*p)).collect();
-    let removed: Vec<ChanId> = before.fixtures().map(|p| p.fixture.chan).filter(|chan| after.get(*chan).is_none()).collect();
+    let removed: Vec<ChanId> = before
+        .fixtures()
+        .map(|p| p.fixture.chan)
+        .filter(|chan| after.get(*chan).is_none())
+        .collect();
     if !changed.is_empty() || !removed.is_empty() {
         let mut records = read("fixtures.json")?;
         let list = records.as_array_mut().ok_or_else(|| fail("fixtures.json isn't a list".into()))?;
         let at = |list: &[serde_json::Value], chan: ChanId| list.iter().position(|r| r["chan"].as_u64() == Some(u64::from(chan)));
         // A fixture renumbered: its one record moves to the new number.
-        let added: Vec<ChanId> = changed.iter().map(|p| p.fixture.chan).filter(|chan| before.get(*chan).is_none()).collect();
+        let added: Vec<ChanId> = changed
+            .iter()
+            .map(|p| p.fixture.chan)
+            .filter(|chan| before.get(*chan).is_none())
+            .collect();
         if let ([from], [to]) = (removed.as_slice(), added.as_slice())
             && let Some(i) = at(list, *from)
         {
             list[i]["chan"] = serde_json::json!(to);
         } else {
-            list.retain(|r| !r["chan"].as_u64().is_some_and(|chan| removed.iter().any(|gone| u64::from(*gone) == chan)));
+            list.retain(|r| {
+                !r["chan"]
+                    .as_u64()
+                    .is_some_and(|chan| removed.iter().any(|gone| u64::from(*gone) == chan))
+            });
         }
         for patched in changed {
             let i = match at(list, patched.fixture.chan) {
@@ -756,7 +964,9 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
                     list.len() - 1
                 }
             };
-            let record = list[i].as_object_mut().ok_or_else(|| fail("a fixtures.json record isn't an object".into()))?;
+            let record = list[i]
+                .as_object_mut()
+                .ok_or_else(|| fail("a fixtures.json record isn't an object".into()))?;
             fill_record(record, patched, before.get(patched.fixture.chan));
         }
         write("fixtures.json", &records)?;
@@ -767,7 +977,11 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
             .groups()
             .iter()
             .map(|group| {
-                let mut record = old.as_array().and_then(|list| list.iter().find(|r| r["label"] == group.name.as_str())).cloned().unwrap_or_else(|| serde_json::json!({}));
+                let mut record = old
+                    .as_array()
+                    .and_then(|list| list.iter().find(|r| r["label"] == group.name.as_str()))
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::json!({}));
                 record["label"] = serde_json::json!(group.name);
                 record["channels"] = serde_json::json!(group.chans.iter().map(ToString::to_string).collect::<Vec<_>>());
                 record
@@ -778,7 +992,11 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
     for point in after.focus_points().iter().filter(|p| !before.focus_points().contains(p)) {
         set_focus_point(venue, &point.name, point.at)?;
     }
-    for point in before.focus_points().iter().filter(|p| !after.focus_points().iter().any(|a| a.name == p.name)) {
+    for point in before
+        .focus_points()
+        .iter()
+        .filter(|p| !after.focus_points().iter().any(|a| a.name == p.name))
+    {
         remove_focus_point(venue, &point.name)?;
     }
     Ok(())
@@ -801,7 +1019,10 @@ fn fill_record(record: &mut serde_json::Map<String, serde_json::Value>, patched:
             Some((first, mirrors)) => {
                 record.insert("universe".into(), json!(first.universe));
                 record.insert("address".into(), json!(first.start_channel));
-                record.insert("global_address".into(), json!((u32::from(first.universe).saturating_sub(1)) * 512 + u32::from(first.start_channel)));
+                record.insert(
+                    "global_address".into(),
+                    json!((u32::from(first.universe).saturating_sub(1)) * 512 + u32::from(first.start_channel)),
+                );
                 record.insert("patched".into(), json!(true));
                 if mirrors.is_empty() {
                     record.remove("mirrors");
@@ -828,7 +1049,10 @@ fn fill_record(record: &mut serde_json::Map<String, serde_json::Value>, patched:
                 let x = (2.0 * (q.w * q.x + q.y * q.z)).atan2(1.0 - 2.0 * (q.x * q.x + q.y * q.y));
                 let y = (2.0 * (q.w * q.y - q.z * q.x)).clamp(-1.0, 1.0).asin();
                 let z = (2.0 * (q.w * q.z + q.x * q.y)).atan2(1.0 - 2.0 * (q.y * q.y + q.z * q.z));
-                record.insert("eulers".into(), json!({ "x": x.to_degrees(), "y": y.to_degrees(), "z": z.to_degrees() }));
+                record.insert(
+                    "eulers".into(),
+                    json!({ "x": x.to_degrees(), "y": y.to_degrees(), "z": z.to_degrees() }),
+                );
             }
             None => {
                 for key in ["position", "quat", "eulers"] {
@@ -867,14 +1091,28 @@ fn fill_record(record: &mut serde_json::Map<String, serde_json::Value>, patched:
 /// The venue's own types ([`TYPES`]) laid over `fixtures`, and each record
 /// left out for want of a type that one of them is now patched into
 /// `patch` (its address, place, names, tags, groups). Says what it did.
-fn local_types(dir: &Path, fixtures: &mut FixtureLibrary, patch: &mut Patch, unknown: &mut Vec<(ChanId, String, String)>) -> Result<Vec<String>, String> {
+fn local_types(
+    dir: &Path,
+    fixtures: &mut FixtureLibrary,
+    patch: &mut Patch,
+    unknown: &mut Vec<(ChanId, String, String)>,
+) -> Result<Vec<String>, String> {
     use fixture::FixtureAction;
-    let Ok(text) = std::fs::read_to_string(dir.join(TYPES)) else { return Ok(Vec::new()) };
+    let Ok(text) = std::fs::read_to_string(dir.join(TYPES)) else {
+        return Ok(Vec::new());
+    };
     let types: Vec<fixture::FixtureType> = serde_json::from_str(&text).map_err(|why| format!("{TYPES}: {why}"))?;
     let mut notes = Vec::new();
     for fixture_type in types {
         let name = fixture_type.name.clone();
-        let action = if fixtures.get(&name).is_some() { FixtureAction::ReplaceType { name: name.clone(), fixture_type } } else { FixtureAction::AddType { fixture_type } };
+        let action = if fixtures.get(&name).is_some() {
+            FixtureAction::ReplaceType {
+                name: name.clone(),
+                fixture_type,
+            }
+        } else {
+            FixtureAction::AddType { fixture_type }
+        };
         match fixtures.apply(&action) {
             Ok(next) => *fixtures = next,
             Err(why) => notes.push(format!("{TYPES}: {name} left out: {why}")),
@@ -883,37 +1121,84 @@ fn local_types(dir: &Path, fixtures: &mut FixtureLibrary, patch: &mut Patch, unk
     if unknown.iter().all(|(_, _, model)| fixtures.get(model).is_none()) {
         return Ok(notes);
     }
-    let records: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(dir.join("fixtures.json")).unwrap_or_default()).unwrap_or_default();
-    let groups: Vec<serde_json::Value> = std::fs::read_to_string(dir.join("groups.json")).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-    let typed: Vec<ChanId> = unknown.iter().filter(|(_, _, model)| fixtures.get(model).is_some()).map(|(chan, _, _)| *chan).collect();
+    let records: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("fixtures.json")).unwrap_or_default()).unwrap_or_default();
+    let groups: Vec<serde_json::Value> = std::fs::read_to_string(dir.join("groups.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let typed: Vec<ChanId> = unknown
+        .iter()
+        .filter(|(_, _, model)| fixtures.get(model).is_some())
+        .map(|(chan, _, _)| *chan)
+        .collect();
     for chan in typed {
-        let Some(record) = records.iter().find(|r| r["chan"].as_u64() == Some(u64::from(chan))) else { continue };
+        let Some(record) = records.iter().find(|r| r["chan"].as_u64() == Some(u64::from(chan))) else {
+            continue;
+        };
         let Some(made) = patched_of(record, fixtures) else { continue };
-        let mut next = patch.apply(fixtures, &patch::PatchAction::AddFixture { fixture: made.fixture.clone(), address: None, force: true });
+        let mut next = patch.apply(
+            fixtures,
+            &patch::PatchAction::AddFixture {
+                fixture: made.fixture.clone(),
+                address: None,
+                force: true,
+            },
+        );
         for edit in [
-            patch::PatchAction::SetAddresses { chan, addresses: made.addresses.clone(), force: true },
-            patch::PatchAction::SetPlacement { chan, placement: made.placement.clone() },
-            patch::PatchAction::SetLabel { chan, label: made.label.clone() },
-            patch::PatchAction::SetGel { chan, gel: made.gel.clone() },
-            patch::PatchAction::SetTags { chan, tags: made.tags.clone() },
+            patch::PatchAction::SetAddresses {
+                chan,
+                addresses: made.addresses.clone(),
+                force: true,
+            },
+            patch::PatchAction::SetPlacement {
+                chan,
+                placement: made.placement.clone(),
+            },
+            patch::PatchAction::SetLabel {
+                chan,
+                label: made.label.clone(),
+            },
+            patch::PatchAction::SetGel {
+                chan,
+                gel: made.gel.clone(),
+            },
+            patch::PatchAction::SetTags {
+                chan,
+                tags: made.tags.clone(),
+            },
             patch::PatchAction::SetCell { chan, cell: made.cell },
         ] {
             next = next.and_then(|p| p.apply(fixtures, &edit));
         }
         for group in &groups {
             let Some(name) = group["label"].as_str() else { continue };
-            let held = group["channels"].as_array().is_some_and(|list| list.iter().any(|c| c.as_u64().or_else(|| c.as_str().and_then(|t| t.trim().parse().ok())) == Some(u64::from(chan))));
+            let held = group["channels"].as_array().is_some_and(|list| {
+                list.iter()
+                    .any(|c| c.as_u64().or_else(|| c.as_str().and_then(|t| t.trim().parse().ok())) == Some(u64::from(chan)))
+            });
             if held && let Some(there) = next.as_ref().ok().and_then(|p| p.groups().iter().find(|g| g.name == name)) {
                 let mut chans = there.chans.clone();
                 chans.push(chan);
-                next = next.and_then(|p| p.apply(fixtures, &patch::PatchAction::SetFixtureGroup { name: name.to_string(), chans }));
+                next = next.and_then(|p| {
+                    p.apply(
+                        fixtures,
+                        &patch::PatchAction::SetFixtureGroup {
+                            name: name.to_string(),
+                            chans,
+                        },
+                    )
+                });
             }
         }
         match next {
             Ok(next) => {
                 *patch = next;
                 unknown.retain(|(c, _, _)| *c != chan);
-                notes.push(format!("fixture {chan} patched as the venue's own type {}", made.fixture.fixture_type));
+                notes.push(format!(
+                    "fixture {chan} patched as the venue's own type {}",
+                    made.fixture.fixture_type
+                ));
             }
             Err(why) => notes.push(format!("fixture {chan} as {}: {why}", made.fixture.fixture_type)),
         }
@@ -925,13 +1210,29 @@ fn local_types(dir: &Path, fixtures: &mut FixtureLibrary, patch: &mut Patch, unk
 /// (its `wired_as`, else its `model`; its `mode`, else the type's first).
 fn patched_of(record: &serde_json::Value, fixtures: &FixtureLibrary) -> Option<patch::Patched> {
     let text = |key: &str| record[key].as_str().unwrap_or_default().to_string();
-    let named = if text("wired_as").is_empty() { text("model") } else { text("wired_as") };
+    let named = if text("wired_as").is_empty() {
+        text("model")
+    } else {
+        text("wired_as")
+    };
     let kind = fixtures.get(&named)?;
-    let mode = if kind.modes.contains_key(&text("mode")) { text("mode") } else { kind.modes.keys().next()?.clone() };
+    let mode = if kind.modes.contains_key(&text("mode")) {
+        text("mode")
+    } else {
+        kind.modes.keys().next()?.clone()
+    };
     let chan = ChanId::try_from(record["chan"].as_u64()?).ok()?;
-    let first = record["universe"].as_u64().zip(record["address"].as_u64()).and_then(|(u, a)| Some(patch::DmxAddress { universe: u16::try_from(u).ok()?, start_channel: u16::try_from(a).ok()? }));
+    let first = record["universe"].as_u64().zip(record["address"].as_u64()).and_then(|(u, a)| {
+        Some(patch::DmxAddress {
+            universe: u16::try_from(u).ok()?,
+            start_channel: u16::try_from(a).ok()?,
+        })
+    });
     let mirrors: Vec<patch::DmxAddress> = serde_json::from_value(record["mirrors"].clone()).unwrap_or_default();
-    let placement = serde_json::from_value::<patch::Vec3>(record["position"].clone()).ok().zip(serde_json::from_value::<patch::Quat>(record["quat"].clone()).ok()).map(|(position, orientation)| patch::Placement { position, orientation });
+    let placement = serde_json::from_value::<patch::Vec3>(record["position"].clone())
+        .ok()
+        .zip(serde_json::from_value::<patch::Quat>(record["quat"].clone()).ok())
+        .map(|(position, orientation)| patch::Placement { position, orientation });
     Some(patch::Patched {
         addresses: first.into_iter().chain(mirrors).collect(),
         placement,
@@ -939,7 +1240,12 @@ fn patched_of(record: &serde_json::Value, fixtures: &FixtureLibrary) -> Option<p
         gel: text("gel"),
         tags: serde_json::from_value(record["tags"].clone()).unwrap_or_default(),
         cell: record["cell"].as_u64().and_then(|c| u8::try_from(c).ok()),
-        ..patch::Patched::new(fixture::Fixture { chan, fixture_type: kind.name.clone(), mode, name: text("name") })
+        ..patch::Patched::new(fixture::Fixture {
+            chan,
+            fixture_type: kind.name.clone(),
+            mode,
+            name: text("name"),
+        })
     })
 }
 
@@ -952,12 +1258,18 @@ fn patched_of(record: &serde_json::Value, fixtures: &FixtureLibrary) -> Option<p
 pub fn write_type(venue: &str, replacing: &str, fixture_type: &fixture::FixtureType) -> Result<(), PairError> {
     let dir = find(venue)?;
     let path = dir.join(TYPES);
-    let fail = |why: String| PairError::Unreadable { venue: venue.to_string(), why };
+    let fail = |why: String| PairError::Unreadable {
+        venue: venue.to_string(),
+        why,
+    };
     let mut types: Vec<fixture::FixtureType> = match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("{TYPES}: {why}")))?,
         Err(_) => Vec::new(),
     };
-    types.retain(|t| fixture::normalize(&t.name) != fixture::normalize(replacing) && fixture::normalize(&t.name) != fixture::normalize(&fixture_type.name));
+    types.retain(|t| {
+        fixture::normalize(&t.name) != fixture::normalize(replacing)
+            && fixture::normalize(&t.name) != fixture::normalize(&fixture_type.name)
+    });
     types.push(fixture_type.clone());
     let text = serde_json::to_string_pretty(&types).map_err(|why| fail(why.to_string()))?;
     std::fs::write(&path, format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))

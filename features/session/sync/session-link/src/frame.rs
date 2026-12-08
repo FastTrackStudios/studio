@@ -161,7 +161,9 @@ pub fn split(frame: Vec<u8>, max: usize, message: u64) -> Vec<Vec<u8>> {
     if frame.len() <= max {
         return vec![frame];
     }
-    let Some(room) = max.checked_sub(PART_HEADER).filter(|room| *room > 0) else { return Vec::new() };
+    let Some(room) = max.checked_sub(PART_HEADER).filter(|room| *room > 0) else {
+        return Vec::new();
+    };
     let count = frame.len().div_ceil(room);
     let Ok(count) = u32::try_from(count) else { return Vec::new() };
     if count > MOST_PARTS {
@@ -269,7 +271,10 @@ mod tests {
     }
 
     fn parts_of(frame: &[u8], max: usize, message: u64) -> Vec<Part> {
-        split(frame.to_vec(), max, message).iter().map(|bytes| Part::decode(bytes).expect("a part")).collect()
+        split(frame.to_vec(), max, message)
+            .iter()
+            .map(|bytes| Part::decode(bytes).expect("a part"))
+            .collect()
     }
 
     #[test]
@@ -278,7 +283,11 @@ mod tests {
         assert_eq!(split(frame.clone(), 2000, 1), vec![frame.clone()]);
         let messages = split(frame.clone(), PART_HEADER + 100, 7);
         assert_eq!(messages.len(), 11, "1001 bytes, 100 a part");
-        assert!(messages.iter().all(|message| message.len() <= PART_HEADER + 100 && is_part(message)));
+        assert!(
+            messages
+                .iter()
+                .all(|message| message.len() <= PART_HEADER + 100 && is_part(message))
+        );
         let mut parts = Parts::default();
         let mut whole = None;
         for message in messages.iter().rev() {
@@ -313,13 +322,33 @@ mod tests {
         assert_eq!(parts.take(pieces[0].clone()), None);
         assert_eq!(parts.take(pieces[1].clone()), None, "another length drops the message");
         assert_eq!(parts.waiting(), 0);
-        let bad = Part { message: 1, index: 3, count: 3, length: 9, bytes: vec![] }.encode();
+        let bad = Part {
+            message: 1,
+            index: 3,
+            count: 3,
+            length: 9,
+            bytes: vec![],
+        }
+        .encode();
         assert_eq!(Part::decode(&bad), None, "an index past the count");
-        let huge = Part { message: 1, index: 0, count: MOST_PARTS + 1, length: 9, bytes: vec![] }.encode();
+        let huge = Part {
+            message: 1,
+            index: 0,
+            count: MOST_PARTS + 1,
+            length: 9,
+            bytes: vec![],
+        }
+        .encode();
         assert_eq!(Part::decode(&huge), None, "more parts than any sender makes");
         assert_eq!(Part::decode(&[PART, 1, 2]), None);
         assert!(split(vec![0; 10_000], PART_HEADER, 1).is_empty(), "no room for a part's bytes");
-        let short = Part { message: 2, index: 0, count: 1, length: 5, bytes: vec![1, 2] };
+        let short = Part {
+            message: 2,
+            index: 0,
+            count: 1,
+            length: 5,
+            bytes: vec![1, 2],
+        };
         assert_eq!(Parts::default().take(short), None, "a whole that isn't its length");
     }
 }

@@ -47,7 +47,9 @@ fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
 fn click_track(engine: &Engine, track: u64, at: f64) {
     let mut content = MidiItem::new();
     for beat in 0..4 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(track), TrackId(track), at, 2.0);
     MidiRole::Click.write_into(&mut item.data);
@@ -87,22 +89,40 @@ fn with_values(mut block: Block, values: &[ParamValue]) -> Block {
 
 /// `block` added at the end of track `track`'s chain.
 fn add(engine: &Engine, track: u64, block: Block) {
-    let action = ChainAction::AddBlock { layer: MAIN.into(), block, at: None };
+    let action = ChainAction::AddBlock {
+        layer: MAIN.into(),
+        block,
+        at: None,
+    };
     run(engine, Owner::Track(TrackId(track)), action);
 }
 
 fn run(engine: &Engine, owner: Owner, action: ChainAction) {
-    engine.project.execute(ProjectAction::Effects(EffectsAction { owner, action })).unwrap();
+    engine
+        .project
+        .execute(ProjectAction::Effects(EffectsAction { owner, action }))
+        .unwrap();
 }
 
 /// A change to block `id`, on the chain that holds it: given its layer and id.
 fn change(engine: &Engine, id: u64, action: impl FnOnce(String, String) -> ChainAction) {
-    let (owner, layer, _) = engine.project.state().effects.block(id).map(|(owner, layer, block)| (owner, layer.to_string(), block.id.clone())).expect("the block");
+    let (owner, layer, _) = engine
+        .project
+        .state()
+        .effects
+        .block(id)
+        .map(|(owner, layer, block)| (owner, layer.to_string(), block.id.clone()))
+        .expect("the block");
     run(engine, owner, action(layer, id.to_string()));
 }
 
 fn set_value(engine: &Engine, id: u64, index: u32, value: f64) {
-    change(engine, id, |layer, block| ChainAction::SetBlockParameter { layer, block, parameter: index.to_string(), value });
+    change(engine, id, |layer, block| ChainAction::SetBlockParameter {
+        layer,
+        block,
+        parameter: index.to_string(),
+        value,
+    });
 }
 
 fn set_on(engine: &Engine, id: u64, on: bool) {
@@ -187,15 +207,39 @@ fn a_missing_plug_in_is_shown_unavailable_and_its_sound_passes_through_exactly()
             .collect()
     };
     let hosted_why = why(&hosted);
-    assert!(matches!(&hosted_why[0], Unmade::Host { error: PluginError::NoSuchPlugin { .. } }), "{hosted_why:?}");
-    assert!(matches!(&hosted_why[1], Unmade::Host { error: PluginError::NoSuchPlugin { .. } }), "the host has no such built-in either");
+    assert!(
+        matches!(
+            &hosted_why[0],
+            Unmade::Host {
+                error: PluginError::NoSuchPlugin { .. }
+            }
+        ),
+        "{hosted_why:?}"
+    );
+    assert!(
+        matches!(
+            &hosted_why[1],
+            Unmade::Host {
+                error: PluginError::NoSuchPlugin { .. }
+            }
+        ),
+        "the host has no such built-in either"
+    );
     assert_eq!(hosted_why.len(), 2);
     assert!(matches!(&why(&unhosted)[0], Unmade::NoHost { .. }));
     let names: Vec<&str> = hosted.meters().iter().map(|meter| meter.name).collect();
-    assert_eq!(names.iter().filter(|name| **name == "unavailable").count(), 2, "seen in the meters: {names:?}");
+    assert_eq!(
+        names.iter().filter(|name| **name == "unavailable").count(),
+        2,
+        "seen in the meters: {names:?}"
+    );
 
     let dry = dry(48_000);
-    assert_eq!(from_the_start(&hosted, 48_000), dry, "two unavailable effects: the dry sound, to the bit");
+    assert_eq!(
+        from_the_start(&hosted, 48_000),
+        dry,
+        "two unavailable effects: the dry sound, to the bit"
+    );
     assert_eq!(from_the_start(&unhosted, 48_000), dry);
 }
 
@@ -216,7 +260,12 @@ fn effects_run_in_chain_order_and_moving_one_moves_it() {
     };
     engine.render_wav(u64::from(BLOCK)).unwrap();
     assert_eq!(order(&engine), ["reverb", "gain"]);
-    change(&engine, 11, |layer, block| ChainAction::MoveBlock { layer, block, to: 0, to_layer: None });
+    change(&engine, 11, |layer, block| ChainAction::MoveBlock {
+        layer,
+        block,
+        to: 0,
+        to_layer: None,
+    });
     engine.render_wav(u64::from(BLOCK)).unwrap();
     assert_eq!(order(&engine), ["gain", "reverb"]);
 }
@@ -243,13 +292,26 @@ fn bypassing_fades_to_the_dry_sound_in_ten_milliseconds_and_never_clicks() {
     let from = 47 * 512;
     for k in 0..48_000 {
         // The effect's share on frame k: 1 before the bypass, then 1/480 less a frame.
-        let share = if k < from { 1.0 } else { (1.0 - (k - from + 1) as f32 / 480.0).max(0.0) };
-        let expected = if share == 1.0 { -dry[k] } else if share == 0.0 { dry[k] } else { -dry[k] * share + dry[k] * (1.0 - share) };
+        let share = if k < from {
+            1.0
+        } else {
+            (1.0 - (k - from + 1) as f32 / 480.0).max(0.0)
+        };
+        let expected = if share == 1.0 {
+            -dry[k]
+        } else if share == 0.0 {
+            dry[k]
+        } else {
+            -dry[k] * share + dry[k] * (1.0 - share)
+        };
         // Within f32 rounding: the slot mixes before the fader scales.
         assert!((heard[k] - expected).abs() < 1e-5, "frame {k}: {} against {expected}", heard[k]);
     }
     assert_eq!(heard[from + 480..], dry[from + 480..], "then the dry sound exactly");
-    assert!(heard[from..from + 480].iter().any(|sample| *sample != 0.0), "the click sounds through the fade");
+    assert!(
+        heard[from..from + 480].iter().any(|sample| *sample != 0.0),
+        "the click sounds through the fade"
+    );
 }
 
 #[test]
@@ -266,7 +328,10 @@ fn half_wet_mixes_the_effect_with_the_dry_sound_lined_up() {
         },
     );
     let heard = from_the_start(&engine, 48_000);
-    assert!(heard.iter().all(|sample| *sample == 0.0), "half of it upside down and half dry cancel");
+    assert!(
+        heard.iter().all(|sample| *sample == 0.0),
+        "half of it upside down and half dry cancel"
+    );
 }
 
 #[test]
@@ -292,7 +357,13 @@ fn the_graph_compensates_each_effects_declared_latency() {
         ])
         .unwrap();
     add(&engine, 2, slot(20, "fts:test-tone"));
-    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "test tone", latency: 64 }]);
+    assert_eq!(
+        statuses(&engine),
+        [EffectStatus::Ready {
+            name: "test tone",
+            latency: 64
+        }]
+    );
     let heard = from_the_start(&engine, 48_000);
     let dry = dry(48_000);
     // Everything is 64 frames late, together: the click as the dry click
@@ -309,7 +380,13 @@ fn the_reverb_is_built_in_and_rings_on_after_the_click() {
     let engine = engine(None);
     click_track(&engine, 1, 0.0);
     add(&engine, 1, slot(10, "fts:reverb"));
-    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "reverb", latency: 0 }]);
+    assert_eq!(
+        statuses(&engine),
+        [EffectStatus::Ready {
+            name: "reverb",
+            latency: 0
+        }]
+    );
     let heard = from_the_start(&engine, 24_000);
     let dry = dry(24_000);
     // The click lasts 20 ms (960 frames); the reverb rings past it.
@@ -320,7 +397,10 @@ fn the_reverb_is_built_in_and_rings_on_after_the_click() {
     let mix = reverb::position(reverb::id::MIX).expect("the reverb has a mix") as u32;
     set_value(&engine, 10, mix, 0.0);
     let later = from_the_start(&engine, 48_000);
-    assert!(later[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3), "dry once its mix is 0");
+    assert!(
+        later[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3),
+        "dry once its mix is 0"
+    );
 }
 
 #[test]
@@ -334,14 +414,20 @@ fn the_delay_is_built_in_and_repeats_the_click() {
     // The click lasts 20 ms (960 frames); its repeat comes 375 ms (18,000
     // frames) on, the contract's default time.
     assert!(dry[2_000..24_000].iter().all(|sample| *sample == 0.0));
-    assert!(heard[2_000..17_000].iter().all(|sample| sample.abs() < 1e-6), "nothing before the repeat");
+    assert!(
+        heard[2_000..17_000].iter().all(|sample| sample.abs() < 1e-6),
+        "nothing before the repeat"
+    );
     assert!(heard[17_000..20_000].iter().any(|sample| sample.abs() > 1e-3), "the repeat");
     // Its mix through the slot's parameters: the mix's number in the
     // `delay` contract's list, all dry.
     let mix = delay::position(delay::id::MIX).expect("the delay has a mix") as u32;
     set_value(&engine, 10, mix, 0.0);
     let later = from_the_start(&engine, 48_000);
-    assert!(later[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3), "dry once its mix is 0");
+    assert!(
+        later[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3),
+        "dry once its mix is 0"
+    );
 }
 
 #[test]
@@ -349,7 +435,13 @@ fn the_transient_designer_is_built_in_a_null_at_rest_and_shapes_the_click() {
     let engine = engine(None);
     click_track(&engine, 1, 0.0);
     add(&engine, 1, slot(10, "fts:transient"));
-    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "transient", latency: 0 }]);
+    assert_eq!(
+        statuses(&engine),
+        [EffectStatus::Ready {
+            name: "transient",
+            latency: 0
+        }]
+    );
     let dry = dry(24_000);
     assert_eq!(from_the_start(&engine, 24_000), dry, "at its defaults, a null");
     // The attack up, by its number in the `transient` contract's list.
@@ -357,7 +449,12 @@ fn the_transient_designer_is_built_in_a_null_at_rest_and_shapes_the_click() {
     set_value(&engine, 10, attack, 1.0);
     let shaped = from_the_start(&engine, 24_000);
     let peak = |sound: &[f32]| sound[..960].iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
-    assert!(peak(&shaped) > peak(&dry) * 1.5, "the click's front lifted: {} against {}", peak(&shaped), peak(&dry));
+    assert!(
+        peak(&shaped) > peak(&dry) * 1.5,
+        "the click's front lifted: {} against {}",
+        peak(&shaped),
+        peak(&dry)
+    );
 }
 
 #[test]
@@ -367,12 +464,17 @@ fn replacing_a_slots_effect_makes_the_new_one() {
     click_track(&engine, 1, 0.0);
     add(&engine, 1, slot(10, "fts:reverb"));
     let gain = slot(10, "clap:com.example.gain").kind;
-    change(&engine, 10, |layer, block| ChainAction::ReplaceBlock { layer, block, kind: gain, name: "Gain".into(), state: None });
+    change(&engine, 10, |layer, block| ChainAction::ReplaceBlock {
+        layer,
+        block,
+        kind: gain,
+        name: "Gain".into(),
+        state: None,
+    });
     assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "gain", latency: 0 }]);
     change(&engine, 10, |layer, block| ChainAction::RemoveBlock { layer, block });
     assert_eq!(statuses(&engine), []);
 }
-
 
 #[test]
 fn the_mic_modeller_is_built_in_or_says_its_models_are_missing() {
@@ -384,7 +486,11 @@ fn the_mic_modeller_is_built_in_or_says_its_models_are_missing() {
     // unavailable and says why, its sound passing through.
     match statuses(&engine).as_slice() {
         [EffectStatus::Ready { name, latency }] => assert_eq!((*name, *latency), ("mic-modeling", 24)),
-        [EffectStatus::Unavailable { why: Unmade::Failed { id, why } }] => {
+        [
+            EffectStatus::Unavailable {
+                why: Unmade::Failed { id, why },
+            },
+        ] => {
             assert_eq!(id, "fts:mic-modeling");
             assert!(why.contains("no model"), "{why}");
         }
@@ -398,7 +504,13 @@ fn the_drum_trigger_is_built_in_and_its_sound_passes_through_untouched_late_by_i
     click_track(&engine, 1, 0.0);
     add(&engine, 1, slot(10, "fts:drum-trigger"));
     // It finds a hit 1 ms (48 frames) after its onset (the default Sensitivity).
-    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "drum-trigger", latency: 48 }]);
+    assert_eq!(
+        statuses(&engine),
+        [EffectStatus::Ready {
+            name: "drum-trigger",
+            latency: 48
+        }]
+    );
     // It hears the clicks and makes notes of them (on its `midi` out); the
     // sound goes on as it came, that late.
     let heard = from_the_start(&engine, 48_000);
@@ -483,7 +595,10 @@ fn an_eq_parameter_has_one_number_on_its_slot_and_in_a_signal_chain() {
     };
     let in_the_chain = play(&down) / play(&chain);
     for ratio in [on_the_slot, in_the_chain] {
-        assert!((ratio - 10_f32.powf(-36.0 / 20.0)).abs() < 1e-4, "slot {on_the_slot}, chain {in_the_chain}");
+        assert!(
+            (ratio - 10_f32.powf(-36.0 / 20.0)).abs() < 1e-4,
+            "slot {on_the_slot}, chain {in_the_chain}"
+        );
     }
 }
 
@@ -501,7 +616,10 @@ fn the_compressor_gate_and_limiter_are_built_in_and_take_their_slots_values() {
         [
             EffectStatus::Ready { name: "comp", latency: 0 },
             EffectStatus::Ready { name: "gate", latency: 0 },
-            EffectStatus::Ready { name: "limiter", latency: 0 },
+            EffectStatus::Ready {
+                name: "limiter",
+                latency: 0
+            },
         ]
     );
     let peak = |heard: &[f32]| heard.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
@@ -529,7 +647,13 @@ fn the_saturator_is_built_in_late_by_its_declared_latency_and_dry_at_mix_0() {
     click_track(&engine, 1, 0.0);
     add(&engine, 1, slot(10, "fts:saturation"));
     // A triode plays at once (only a Bluebox's oversampling is late).
-    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "saturation", latency: 0 }]);
+    assert_eq!(
+        statuses(&engine),
+        [EffectStatus::Ready {
+            name: "saturation",
+            latency: 0
+        }]
+    );
     let dry = dry(24_000);
     let heard = from_the_start(&engine, 24_000);
     assert_ne!(heard[..24_000], dry[..24_000], "a triode bends the click");
@@ -540,7 +664,6 @@ fn the_saturator_is_built_in_late_by_its_declared_latency_and_dry_at_mix_0() {
     let later = from_the_start(&engine, 24_000);
     assert_eq!(later[..24_000], dry[..24_000]);
 }
-
 
 /// A capture written into `folder`: a one-cell LSTM `.nam` with fixed
 /// weights (nam-engine's test capture), so no model file is needed.
@@ -619,7 +742,11 @@ fn a_signal_blocks_slot_follows_its_values_numbered_as_the_signal_plugin() {
     let quiet = peak(&from_the_start(&engine, 4_800));
     assert!(quiet < loud * 0.01, "{quiet} after the output gain went to -60 dB, {loud} before");
     // Taken off the slot, it's back at 0 dB.
-    change(&engine, 10, |layer, block| ChainAction::ResetBlockParameter { layer, block, parameter: "1".into() });
+    change(&engine, 10, |layer, block| ChainAction::ResetBlockParameter {
+        layer,
+        block,
+        parameter: "1".into(),
+    });
     assert_eq!(peak(&from_the_start(&engine, 4_800)), loud);
 }
 
@@ -652,7 +779,11 @@ fn stays_aligned(effect: &str, before: &[ParamValue], after: &[ParamValue], late
     let aligned = |from: usize, to: usize, late: usize| {
         for k in from..to {
             let expected = alone[k] + dry.get(k.wrapping_sub(late)).copied().unwrap_or(0.0);
-            assert!((both[k] - expected).abs() < 1e-5, "{effect}: frame {k}: {} against {expected} ({late} late)", both[k]);
+            assert!(
+                (both[k] - expected).abs() < 1e-5,
+                "{effect}: frame {k}: {} against {expected} ({late} late)",
+                both[k]
+            );
         }
     };
     let (was, is) = latencies;
@@ -671,7 +802,12 @@ fn value_of(parameters: &[parameters::Parameter], at: usize, plain: f64) -> Para
 fn two_tracks_stay_aligned_when_a_compressors_lookahead_changes_while_playing() {
     let (at, parameters) = (comp::position(comp::id::LOOKAHEAD).unwrap(), comp::parameters());
     // 2 ms is 96 frames, 8 ms 384.
-    stays_aligned("fts:comp", &[value_of(&parameters, at, 2.0)], &[value_of(&parameters, at, 8.0)], (96, 384));
+    stays_aligned(
+        "fts:comp",
+        &[value_of(&parameters, at, 2.0)],
+        &[value_of(&parameters, at, 8.0)],
+        (96, 384),
+    );
 }
 
 #[test]
@@ -679,7 +815,12 @@ fn two_tracks_stay_aligned_when_a_gates_mode_changes_while_playing() {
     let (at, parameters) = (gate::position(gate::id::MODE).unwrap(), gate::parameters());
     let drum = value_of(&parameters, gate::position(gate::id::STYLE).unwrap(), 1.0);
     // The Drum style: a kick's 5 ms look-ahead (240 frames), a snare top's 1.5 ms (72).
-    stays_aligned("fts:gate", &[drum, value_of(&parameters, at, 0.0)], &[drum, value_of(&parameters, at, 1.0)], (240, 72));
+    stays_aligned(
+        "fts:gate",
+        &[drum, value_of(&parameters, at, 0.0)],
+        &[drum, value_of(&parameters, at, 1.0)],
+        (240, 72),
+    );
 }
 
 #[test]
@@ -687,7 +828,12 @@ fn two_tracks_stay_aligned_when_a_gate_moves_from_its_classic_style_to_drum_whil
     let parameters = gate::parameters();
     let style = gate::position(gate::id::STYLE).unwrap();
     // Classic plays at once; Drum on a kick 5 ms (240 frames) late.
-    stays_aligned("fts:gate", &[value_of(&parameters, style, 0.0)], &[value_of(&parameters, style, 1.0)], (0, 240));
+    stays_aligned(
+        "fts:gate",
+        &[value_of(&parameters, style, 0.0)],
+        &[value_of(&parameters, style, 1.0)],
+        (0, 240),
+    );
 }
 
 #[test]
@@ -700,7 +846,10 @@ fn a_gate_keyed_by_a_send_into_its_tracks_channels_3_and_4_opens_on_the_key() {
     let at = |id: &str| gate::position(id).unwrap();
     let gate = with_values(
         slot(20, "fts:gate"),
-        &[value_of(&parameters, at(gate::id::KEY), 1.0), value_of(&parameters, at(gate::id::THRESHOLD), -20.0)],
+        &[
+            value_of(&parameters, at(gate::id::KEY), 1.0),
+            value_of(&parameters, at(gate::id::THRESHOLD), -20.0),
+        ],
     );
     let render = |keyed: bool| {
         let engine = engine(None);
@@ -709,7 +858,10 @@ fn a_gate_keyed_by_a_send_into_its_tracks_channels_3_and_4_opens_on_the_key() {
         add(&engine, 2, gate.clone());
         engine
             .project
-            .execute(ProjectAction::Routing(routing::RoutingAction::SetParentSend { track: TrackId(1), on: false }))
+            .execute(ProjectAction::Routing(routing::RoutingAction::SetParentSend {
+                track: TrackId(1),
+                on: false,
+            }))
             .unwrap();
         if keyed {
             let send = routing::Send {
@@ -720,7 +872,10 @@ fn a_gate_keyed_by_a_send_into_its_tracks_channels_3_and_4_opens_on_the_key() {
                 },
                 ..routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(2))
             };
-            engine.project.execute(ProjectAction::Routing(routing::RoutingAction::AddSend { send })).unwrap();
+            engine
+                .project
+                .execute(ProjectAction::Routing(routing::RoutingAction::AddSend { send }))
+                .unwrap();
         }
         from_the_start(&engine, 24_000)
     };
@@ -740,7 +895,10 @@ fn soloing_a_gated_track_keeps_the_key_that_opens_it() {
     let at = |id: &str| gate::position(id).unwrap();
     let gate = with_values(
         slot(20, "fts:gate"),
-        &[value_of(&parameters, at(gate::id::KEY), 1.0), value_of(&parameters, at(gate::id::THRESHOLD), -20.0)],
+        &[
+            value_of(&parameters, at(gate::id::KEY), 1.0),
+            value_of(&parameters, at(gate::id::THRESHOLD), -20.0),
+        ],
     );
     let engine = engine(None);
     click_track(&engine, 1, 0.0);
@@ -754,7 +912,10 @@ fn soloing_a_gated_track_keeps_the_key_that_opens_it() {
         },
         ..routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(2))
     };
-    engine.project.execute(ProjectAction::Routing(routing::RoutingAction::AddSend { send })).unwrap();
+    engine
+        .project
+        .execute(ProjectAction::Routing(routing::RoutingAction::AddSend { send }))
+        .unwrap();
     engine
         .project
         .execute(ProjectAction::Mixer(mixer::MixerAction::SetSolo {
@@ -763,7 +924,11 @@ fn soloing_a_gated_track_keeps_the_key_that_opens_it() {
         }))
         .unwrap();
     let state = engine.project.state();
-    assert_eq!(state.mixer.pass(&state.tracks, &state.routing, TrackId(1)), mixer::Pass::Feed, "the key feeds, unheard");
+    assert_eq!(
+        state.mixer.pass(&state.tracks, &state.routing, TrackId(1)),
+        mixer::Pass::Feed,
+        "the key feeds, unheard"
+    );
     let heard = from_the_start(&engine, 24_000);
     let peak = heard.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
     assert!(peak > 0.1, "the soloed track's gate opens on its key ({peak})");
@@ -776,7 +941,12 @@ fn two_tracks_stay_aligned_when_a_saturator_moves_to_a_bluebox_while_playing() {
     let (at, parameters) = (saturation::position(saturation::id::PROFILE).unwrap(), saturation::parameters());
     let bluebox = saturation::profiles::profile_index("bluebox").unwrap() as f64;
     // A triode at once; a Bluebox's oversampling 37 frames late.
-    stays_aligned("fts:saturation", &[value_of(&parameters, at, 0.0)], &[value_of(&parameters, at, bluebox)], (0, 37));
+    stays_aligned(
+        "fts:saturation",
+        &[value_of(&parameters, at, 0.0)],
+        &[value_of(&parameters, at, bluebox)],
+        (0, 37),
+    );
 }
 
 #[test]
@@ -784,7 +954,12 @@ fn two_tracks_stay_aligned_when_a_pitch_shifters_engine_changes_while_playing() 
     let (at, parameters) = (pitch::position(pitch::id::ENGINE).unwrap(), pitch::parameters());
     let latencies = pitch_engine::latencies(time::SampleRate::constant(48_000));
     // PSOLA, then the phase vocoder.
-    stays_aligned("fts:pitch", &[value_of(&parameters, at, 0.0)], &[value_of(&parameters, at, 3.0)], (latencies[0] as usize, latencies[3] as usize));
+    stays_aligned(
+        "fts:pitch",
+        &[value_of(&parameters, at, 0.0)],
+        &[value_of(&parameters, at, 3.0)],
+        (latencies[0] as usize, latencies[3] as usize),
+    );
 }
 
 #[test]
@@ -852,7 +1027,10 @@ fn triggering(sent: bool) -> (Vec<f32>, Vec<EffectStatus>) {
             midi: Some(routing::MidiRoute::default()),
             ..routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(2))
         };
-        engine.project.execute(ProjectAction::Routing(routing::RoutingAction::AddSend { send })).unwrap();
+        engine
+            .project
+            .execute(ProjectAction::Routing(routing::RoutingAction::AddSend { send }))
+            .unwrap();
     }
     (from_the_start(&engine, 38_000), statuses(&engine))
 }
@@ -867,7 +1045,10 @@ fn a_drum_triggers_hits_play_an_instrument_on_another_track_in_time_with_the_dru
     assert_eq!(
         statuses,
         [
-            EffectStatus::Ready { name: "drum-trigger", latency: 48 },
+            EffectStatus::Ready {
+                name: "drum-trigger",
+                latency: 48
+            },
             EffectStatus::Ready { name: "synth", latency: 0 }
         ]
     );
@@ -882,9 +1063,17 @@ fn a_drum_triggers_hits_play_an_instrument_on_another_track_in_time_with_the_dru
 
 #[test]
 fn two_tracks_stay_aligned_when_a_drum_triggers_sensitivity_changes_while_playing() {
-    let (at, parameters) = (drum_trigger::position(drum_trigger::id::SENSITIVITY).unwrap(), drum_trigger::parameters());
+    let (at, parameters) = (
+        drum_trigger::position(drum_trigger::id::SENSITIVITY).unwrap(),
+        drum_trigger::parameters(),
+    );
     // 1 ms is 48 frames, 5 ms 240.
-    stays_aligned("fts:drum-trigger", &[value_of(&parameters, at, 1.0)], &[value_of(&parameters, at, 5.0)], (48, 240));
+    stays_aligned(
+        "fts:drum-trigger",
+        &[value_of(&parameters, at, 1.0)],
+        &[value_of(&parameters, at, 5.0)],
+        (48, 240),
+    );
 }
 
 #[test]
@@ -908,7 +1097,12 @@ fn bypassing_a_latent_effect_while_playing_takes_its_latency_off_the_graph() {
     // Bypassed: the third and fourth beats on their frames, both tracks
     // dry: the click twice over.
     for k in 47_000..96_000 {
-        assert!((heard[k] - 2.0 * dry[k]).abs() < 1e-6, "frame {k}: {} against {}", heard[k], 2.0 * dry[k]);
+        assert!(
+            (heard[k] - 2.0 * dry[k]).abs() < 1e-6,
+            "frame {k}: {} against {}",
+            heard[k],
+            2.0 * dry[k]
+        );
     }
     // And on again: its latency back, the beats late again.
     set_on(&engine, 10, true);
@@ -925,7 +1119,11 @@ fn a_description_with_slots_only_opens_and_plays_as_its_chains() {
     let engine = engine(Some(&host));
     click_track(&engine, 1, 0.0);
     add(&engine, 1, slot(10, "fts:reverb"));
-    add(&engine, 1, with_values(slot(11, "clap:com.example.gain"), &[ParamValue { index: 1, value: 1.0 }]));
+    add(
+        &engine,
+        1,
+        with_values(slot(11, "clap:com.example.gain"), &[ParamValue { index: 1, value: 1.0 }]),
+    );
     set_on(&engine, 10, false);
     set_on(&engine, 10, true);
     let heard = from_the_start(&engine, 48_000);
@@ -975,7 +1173,11 @@ fn through_at(effect: &str, block: u32) -> Vec<f32> {
 fn every_built_in_effect_sounds_the_same_at_the_devices_block_and_the_guards() {
     let needs_a_file = ["mic-modeling", "nam", "amp-sim"];
     let mut differ = Vec::new();
-    for name in studio_engine::registry::ENGINES.iter().chain(studio_engine::registry::BLOCKS).filter(|name| !needs_a_file.contains(name)) {
+    for name in studio_engine::registry::ENGINES
+        .iter()
+        .chain(studio_engine::registry::BLOCKS)
+        .filter(|name| !needs_a_file.contains(name))
+    {
         let effect = format!("fts:{name}");
         let (small, large) = (through_at(&effect, 128), through_at(&effect, 1_024));
         assert!(small.iter().any(|s| *s != 0.0), "{effect} is heard");

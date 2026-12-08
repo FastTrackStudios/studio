@@ -11,6 +11,5 @@
 /// `NotFound`, saying to pin it, for a file of the Signal home that Drive
 /// has not brought to this computer yet.
 pub fn on_disk(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
-    studio_utils::home::locate(&path.to_string_lossy())
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::NotFound, e.to_string()))
+    studio_utils::home::locate(&path.to_string_lossy()).map_err(|e| std::io::Error::new(std::io::ErrorKind::NotFound, e.to_string()))
 }

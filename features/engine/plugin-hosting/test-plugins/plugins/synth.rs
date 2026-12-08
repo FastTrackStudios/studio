@@ -18,7 +18,9 @@ use clack_extensions::{
     audio_ports::{AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts, PluginAudioPortsImpl},
     gui::{GuiConfiguration, GuiSize, PluginGui, PluginGuiImpl, Window},
     note_ports::{NoteDialect, NoteDialects, NotePortInfo, NotePortInfoWriter, PluginNotePorts, PluginNotePortsImpl},
-    params::{ParamDisplayWriter, ParamInfo, ParamInfoFlags, ParamInfoWriter, PluginAudioProcessorParams, PluginMainThreadParams, PluginParams},
+    params::{
+        ParamDisplayWriter, ParamInfo, ParamInfoFlags, ParamInfoWriter, PluginAudioProcessorParams, PluginMainThreadParams, PluginParams,
+    },
     state::{PluginState, PluginStateImpl},
 };
 use clack_plugin::{
@@ -247,7 +249,14 @@ impl PluginMainThreadParams for SynthMain<'_> {
     fn get_info(&mut self, index: u32, info: &mut ParamInfoWriter) {
         let (id, name, min, max, default, flags) = match index {
             0 => (LEVEL, &b"Level"[..], 0.0, 1.0, 0.5, ParamInfoFlags::IS_AUTOMATABLE),
-            1 => (OCTAVE, &b"Octave"[..], -2.0, 2.0, 0.0, ParamInfoFlags::IS_AUTOMATABLE | ParamInfoFlags::IS_STEPPED),
+            1 => (
+                OCTAVE,
+                &b"Octave"[..],
+                -2.0,
+                2.0,
+                0.0,
+                ParamInfoFlags::IS_AUTOMATABLE | ParamInfoFlags::IS_STEPPED,
+            ),
             _ => return,
         };
         info.set(&ParamInfo {

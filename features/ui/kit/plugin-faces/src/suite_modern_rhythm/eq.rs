@@ -13,9 +13,7 @@
 
 use frame::document::proto::{NodeId, TextAlign};
 use frame::surface::kit::{Place, draw};
-use frame::surface::proto::{
-    ButtonMode, Condition, Control, ControlKind, Orientation, SlotRole, ValueFormat,
-};
+use frame::surface::proto::{ButtonMode, Condition, Control, ControlKind, Orientation, SlotRole, ValueFormat};
 use frame::surface::widgets::Builder;
 
 use crate::delay::parts;
@@ -43,9 +41,7 @@ const FINISHES: [(&str, [&str; 3], f64, bool); 4] = [
 const BANDS_MOD: [&str; 9] = [
     "75 Hz", "150 Hz", "250 Hz", "400 Hz", "800 Hz", "1.5 kHz", "4.5 kHz", "8 kHz", "12 kHz",
 ];
-const BANDS_ORIG: [&str; 9] = [
-    "65 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz",
-];
+const BANDS_ORIG: [&str; 9] = ["65 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"];
 
 pub fn faces() -> Vec<Face> {
     vec![nine_band()]
@@ -57,25 +53,10 @@ fn finish_addr() -> String {
 
 /// A layer of `parent` (at `(x, y, w, h)`) drawn only while the finish is
 /// one of `which`: a readout of the finish param, shown by condition.
-fn layer(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    which: &[f64],
-) -> NodeId {
+fn layer(b: &mut Builder<'_>, parent: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64), which: &[f64]) -> NodeId {
     let id = b.add(parent, draw::frame(name, x, y, w, h));
     // Its value: the finish's name, carried but not printed.
-    let mut t = draw::text(
-        "value",
-        "",
-        0.0,
-        0.0,
-        w.min(40.0),
-        4.0,
-        "#00000000",
-        TextAlign::Left,
-    );
+    let mut t = draw::text("value", "", 0.0, 0.0, w.min(40.0), 4.0, "#00000000", TextAlign::Left);
     t.opacity = 0.0;
     let value = b.add(id, t);
     let c = Control::new(ControlKind::Readout)
@@ -88,40 +69,19 @@ fn layer(
 
 /// The finishes whose caps are violet, and whose are white.
 fn violet_finishes() -> Vec<f64> {
-    FINISHES
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| f.3)
-        .map(|(i, _)| i as f64)
-        .collect()
+    FINISHES.iter().enumerate().filter(|(_, f)| f.3).map(|(i, _)| i as f64).collect()
 }
 fn white_finishes() -> Vec<f64> {
-    FINISHES
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| !f.3)
-        .map(|(i, _)| i as f64)
-        .collect()
+    FINISHES.iter().enumerate().filter(|(_, f)| !f.3).map(|(i, _)| i as f64).collect()
 }
 
 /// A graphic-EQ fader: a black slot, a cap that rides it (`Thumb`) — lit
 /// violet or white by the finish — the band's gain printed live over it
 /// (`Value`), both band sets' frequencies under it.
 #[allow(clippy::too_many_arguments)]
-fn fader(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    i: usize,
-    addr: &str,
-    (cx, y0, len): (f64, f64, f64),
-    value_y: f64,
-    freq_y: f64,
-) -> NodeId {
+fn fader(b: &mut Builder<'_>, p: NodeId, i: usize, addr: &str, (cx, y0, len): (f64, f64, f64), value_y: f64, freq_y: f64) -> NodeId {
     let w = 44.0;
-    let root = b.add(
-        p,
-        draw::frame(&format!("Band {}", i + 1), cx - w / 2.0, y0, w, len),
-    );
+    let root = b.add(p, draw::frame(&format!("Band {}", i + 1), cx - w / 2.0, y0, w, len));
     let slot = draw::rounded(
         draw::rect(
             "slot",
@@ -129,10 +89,7 @@ fn fader(
             0.0,
             12.0,
             len,
-            draw::linear(
-                90.0,
-                &[(0.0, "#000000"), (0.5, "#151517"), (1.0, "#000000")],
-            ),
+            draw::linear(90.0, &[(0.0, "#000000"), (0.5, "#151517"), (1.0, "#000000")]),
         ),
         5.0,
     );
@@ -146,13 +103,7 @@ fn fader(
     let cap_h = 26.0;
     let lane = b.add(root, draw::frame("lane", 0.0, 0.0, w, len));
     let cap = b.add(lane, draw::frame("cap", w / 2.0 - 8.0, 0.0, 16.0, cap_h));
-    let violet = layer(
-        b,
-        cap,
-        "violet cap",
-        (0.0, 0.0, 16.0, cap_h),
-        &violet_finishes(),
-    );
+    let violet = layer(b, cap, "violet cap", (0.0, 0.0, 16.0, cap_h), &violet_finishes());
     let body = draw::rounded(
         draw::rect(
             "cap body",
@@ -176,13 +127,7 @@ fn fader(
         2.0,
     );
     b.add(violet, draw::emissive(body, draw::hex(VIOLET), 0.8, 18.0));
-    let white = layer(
-        b,
-        cap,
-        "white cap",
-        (0.0, 0.0, 16.0, cap_h),
-        &white_finishes(),
-    );
+    let white = layer(b, cap, "white cap", (0.0, 0.0, 16.0, cap_h), &white_finishes());
     let body = draw::rounded(
         draw::rect(
             "cap body",
@@ -205,10 +150,7 @@ fn fader(
         ),
         2.0,
     );
-    b.add(
-        white,
-        draw::with_effects(body, vec![draw::drop_shadow("#00000099", 0.0, 2.0, 3.0)]),
-    );
+    b.add(white, draw::with_effects(body, vec![draw::drop_shadow("#00000099", 0.0, 2.0, 3.0)]));
     // The live gain over the fader.
     let size = 9.5;
     let mut t = parts::text_node(
@@ -232,13 +174,7 @@ fn fader(
     // The frequencies: the player's set on the violet finishes, the
     // original's on the white (the one in the violet layer names the band).
     let l = Letter::new(9.0, 700.0, INK);
-    let mod_set = layer(
-        b,
-        root,
-        "player's band",
-        (0.0, 0.0, w, len),
-        &violet_finishes(),
-    );
+    let mod_set = layer(b, root, "player's band", (0.0, 0.0, w, len), &violet_finishes());
     let id = rk::letter(b, mod_set, BANDS_MOD[i], (w / 2.0, freq_y - y0), l);
     if let Some(c) = b.controls.get_mut(&root) {
         c.slots.push(frame::surface::proto::Slot {
@@ -246,13 +182,7 @@ fn fader(
             node: id.0,
         });
     }
-    let orig = layer(
-        b,
-        root,
-        "original band",
-        (0.0, 0.0, w, len),
-        &white_finishes(),
-    );
+    let orig = layer(b, root, "original band", (0.0, 0.0, w, len), &white_finishes());
     rk::letter(b, orig, BANDS_ORIG[i], (w / 2.0, freq_y - y0), l);
     root
 }
@@ -269,25 +199,13 @@ fn ladder(b: &mut Builder<'_>, p: NodeId, cx: f64, (y0, y1): (f64, f64)) {
         .collect();
     b.add(
         p,
-        draw::with_opacity(
-            parts::stroke_path("ladder", (0.0, 0.0, W, H), &lines, 1.0, INK, false),
-            0.45,
-        ),
+        draw::with_opacity(parts::stroke_path("ladder", (0.0, 0.0, W, H), &lines, 1.0, INK, false), 0.45),
     );
 }
 
 /// A spun filter knob with its readout over it ("HPF : 20 HZ").
 #[allow(clippy::too_many_arguments)]
-fn filter(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    name: &str,
-    addr: &str,
-    (cx, cy): (f64, f64),
-    label: &str,
-    glyph: bool,
-    stop: f64,
-) {
+fn filter(b: &mut Builder<'_>, p: NodeId, name: &str, addr: &str, (cx, cy): (f64, f64), label: &str, glyph: bool, stop: f64) {
     // A dark spun cap in a darker rim, a white line for the index.
     let look = [
         "ticks=none",
@@ -324,10 +242,7 @@ fn filter(
     );
     t.name = "value".into();
     let v = b.add(k, {
-        let (tx, ty) = b
-            .scene
-            .node(k)
-            .map_or((0.0, 0.0), |n| (n.transform.tx, n.transform.ty));
+        let (tx, ty) = b.scene.node(k).map_or((0.0, 0.0), |n| (n.transform.tx, n.transform.ty));
         let mut t = t;
         t.transform.tx -= tx;
         t.transform.ty -= ty;
@@ -354,13 +269,7 @@ fn filter(
 /// One finish's case: the plate in its paint, scratched and scuffed.
 fn plate(b: &mut Builder<'_>, p: NodeId, i: usize) {
     let (name, [top, body, bottom], scuff, _) = FINISHES[i];
-    let l = layer(
-        b,
-        p,
-        &format!("{name} case"),
-        (0.0, 0.0, W, H - 12.0),
-        &[i as f64],
-    );
+    let l = layer(b, p, &format!("{name} case"), (0.0, 0.0, W, H - 12.0), &[i as f64]);
     let plate = draw::rounded(
         draw::rect(
             "case",
@@ -370,12 +279,7 @@ fn plate(b: &mut Builder<'_>, p: NodeId, i: usize) {
             H - 12.0,
             draw::linear(
                 180.0,
-                &[
-                    (0.0, top),
-                    (0.1, body),
-                    (0.9, bottom),
-                    (1.0, &parts::mixed(bottom, "#000000", 0.4)),
-                ],
+                &[(0.0, top), (0.1, body), (0.9, bottom), (1.0, &parts::mixed(bottom, "#000000", 0.4))],
             ),
         ),
         8.0,
@@ -399,17 +303,11 @@ fn plate(b: &mut Builder<'_>, p: NodeId, i: usize) {
     for _ in 0..220 {
         let (px, py) = (8.0 + rnd() * (W - 16.0), 8.0 + rnd() * (H - 30.0));
         let (lx, ly) = (5.0 + rnd() * 34.0, (rnd() - 0.5) * 18.0);
-        d.push_str(&format!(
-            "M {px:.1} {py:.1} l {lx:.1} {ly:.1} l 0.4 0.5 l {:.1} {:.1} Z ",
-            -lx, -ly
-        ));
+        d.push_str(&format!("M {px:.1} {py:.1} l {lx:.1} {ly:.1} l 0.4 0.5 l {:.1} {:.1} Z ", -lx, -ly));
     }
     b.add(
         l,
-        draw::with_opacity(
-            draw::path("scratches", 0.0, 0.0, W, H, d, draw::solid("#ffffff")),
-            scuff,
-        ),
+        draw::with_opacity(draw::path("scratches", 0.0, 0.0, W, H, d, draw::solid("#ffffff")), scuff),
     );
     for (color, a) in [("#ffffff", scuff * 0.55), ("#000000", scuff * 0.8)] {
         let mut d = String::new();
@@ -430,10 +328,7 @@ fn plate(b: &mut Builder<'_>, p: NodeId, i: usize) {
         }
         b.add(
             l,
-            draw::with_opacity(
-                draw::path("scuffs", 0.0, 0.0, W, H, d, draw::solid(color)),
-                a,
-            ),
+            draw::with_opacity(draw::path("scuffs", 0.0, 0.0, W, H, d, draw::solid(color)), a),
         );
     }
 }
@@ -443,31 +338,18 @@ fn finish_keys(b: &mut Builder<'_>, p: NodeId) {
     let n = FINISHES.len();
     for (i, (name, [top, body, _], _, _)) in FINISHES.iter().enumerate() {
         let cx = W / 2.0 - 1.5 * 16.0 + 16.0 * i as f64;
-        let key = b.add(
-            p,
-            draw::frame(&format!("Finish {name}"), cx - 7.0, H - 13.0, 14.0, 12.0),
-        );
+        let key = b.add(p, draw::frame(&format!("Finish {name}"), cx - 7.0, H - 13.0, 14.0, 12.0));
         b.add(
             key,
             draw::stroked(
-                draw::circle(
-                    "swatch",
-                    7.0,
-                    6.0,
-                    4.0,
-                    draw::linear(180.0, &[(0.0, top), (1.0, body)]),
-                ),
+                draw::circle("swatch", 7.0, 6.0, 4.0, draw::linear(180.0, &[(0.0, top), (1.0, body)])),
                 "#00000099",
                 0.8,
             ),
         );
         let ring = b.add(
             key,
-            draw::stroked(
-                draw::circle("chosen", 7.0, 6.0, 5.6, draw::solid("#00000000")),
-                INK,
-                1.0,
-            ),
+            draw::stroked(draw::circle("chosen", 7.0, 6.0, 5.6, draw::solid("#00000000")), INK, 1.0),
         );
         let mut c = Control::new(ControlKind::Button {
             mode: ButtonMode::Select {
@@ -503,10 +385,7 @@ fn nine_band() -> Face {
                 ),
             );
         }
-        let shadow = draw::rounded(
-            draw::rect("case shadow", 0.0, 0.0, W, H - 12.0, draw::solid("#111214")),
-            8.0,
-        );
+        let shadow = draw::rounded(draw::rect("case shadow", 0.0, 0.0, W, H - 12.0, draw::solid("#111214")), 8.0);
         b.add(
             root,
             draw::with_effects(shadow, vec![draw::drop_shadow("#000000c0", 0.0, 6.0, 14.0)]),
@@ -519,69 +398,25 @@ fn nine_band() -> Face {
             ladder(b, root, (xs[i] + xs[i + 1]) / 2.0, (58.0, 200.0));
         }
         for (i, x) in xs.iter().enumerate() {
-            fader(
-                b,
-                root,
-                i,
-                &a(&format!("b{}", i + 1)),
-                (*x, 50.0, 158.0),
-                22.0,
-                222.0,
-            );
+            fader(b, root, i, &a(&format!("b{}", i + 1)), (*x, 50.0, 158.0), 22.0, 222.0);
         }
         filter(b, root, "HPF", &a("hpf"), (128.0, 108.0), "HPF", true, 20.0);
-        filter(
-            b,
-            root,
-            "LPF",
-            &a("lpf"),
-            (872.0, 108.0),
-            "LPF",
-            false,
-            20000.0,
-        );
-        let t = rk::mini_toggle(
-            b,
-            root,
-            "Power",
-            &a("power"),
-            (128.0, 182.0 - 6.0),
-            12.0,
-            "chrome",
-        );
-        legend(
-            b,
-            t,
-            "POWER",
-            (128.0, 216.0),
-            Letter::new(8.0, 760.0, INK).track(0.04),
-        );
+        filter(b, root, "LPF", &a("lpf"), (872.0, 108.0), "LPF", false, 20000.0);
+        let t = rk::mini_toggle(b, root, "Power", &a("power"), (128.0, 182.0 - 6.0), 12.0, "chrome");
+        legend(b, t, "POWER", (128.0, 216.0), Letter::new(8.0, 760.0, INK).track(0.04));
         rk::led(b, root, (872.0, 182.0), 9.0, VIOLET, true);
         finish_keys(b, root);
     });
     // The manual's demonstration setting: −12, 0, +12 across the bands.
     let demo = [-12.0, 0.0, 12.0];
     let mut params: Vec<frame::surface::proto::ParamInfo> = (1..=9)
-        .map(|i| {
-            rk::db(
-                &a(&format!("b{i}")),
-                &format!("Band {i} Gain"),
-                -12.0,
-                12.0,
-                demo[(i - 1) % 3],
-            )
-        })
+        .map(|i| rk::db(&a(&format!("b{i}")), &format!("Band {i} Gain"), -12.0, 12.0, demo[(i - 1) % 3]))
         .collect();
     params[0] = params[0].clone().featured();
     params.push(rk::hz(&a("hpf"), "High-Pass", 20.0, 1000.0, 20.0).featured());
     params.push(rk::hz(&a("lpf"), "Low-Pass", 2000.0, 20000.0, 20000.0).featured());
     params.push(rk::toggle(&a("power"), "Power", true).featured());
-    params.push(rk::choice(
-        &a("finish"),
-        "Finish",
-        &FINISHES.map(|f| f.0),
-        2,
-    ));
+    params.push(rk::choice(&a("finish"), "Finish", &FINISHES.map(|f| f.0), 2));
     Face {
         file: "10-eq-tabletop-nine-band",
         plugin: PLUGIN,

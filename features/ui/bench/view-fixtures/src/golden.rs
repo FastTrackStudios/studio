@@ -28,7 +28,14 @@ pub fn golden() -> Fixture {
         }
         // No item plays past its file's end (the click ran the whole song).
         if item.length > SECONDS {
-            actions.push(ItemAction::TrimItem { id: item.id, start: item.position, end: item.position + SECONDS }.into());
+            actions.push(
+                ItemAction::TrimItem {
+                    id: item.id,
+                    start: item.position,
+                    end: item.position + SECONDS,
+                }
+                .into(),
+            );
         }
         if item.offset != 0.0 {
             actions.push(ItemAction::SetItemOffset { id: item.id, offset: 0.0 }.into());
@@ -38,26 +45,54 @@ pub fn golden() -> Fixture {
     // the engine does when a track is named: `studio_engine::colours`).
     if let Ok(template) = golden_template::golden().template() {
         for track in project.tracks.all() {
-            let color = template.find(&track.name).and_then(|path| path.iter().rev().find_map(|key| template.tracks.get(key.0 as usize).and_then(|t| t.look.color)));
+            let color = template.find(&track.name).and_then(|path| {
+                path.iter()
+                    .rev()
+                    .find_map(|key| template.tracks.get(key.0 as usize).and_then(|t| t.look.color))
+            });
             if color.is_some() {
                 actions.push(mixer::MixerAction::SetColor { id: track.id, color }.into());
             }
         }
     }
-    let project = project.apply_all(&actions).expect("the golden fixture's items are plain values the project takes");
+    let project = project
+        .apply_all(&actions)
+        .expect("the golden fixture's items are plain values the project takes");
     // Its lights: a made-up rig and show, played by a "Lights" track.
-    let project = project.apply_all(&crate::lighting::lit(&project, SECONDS)).expect("the made-up rig and show are plain values the project takes");
-    Fixture { name: "golden", project, timeline, people: Vec::new() }
+    let project = project
+        .apply_all(&crate::lighting::lit(&project, SECONDS))
+        .expect("the made-up rig and show are plain values the project takes");
+    Fixture {
+        name: "golden",
+        project,
+        timeline,
+        people: Vec::new(),
+    }
 }
 
 /// The instruments, each one file's worth of audio.
-pub const INSTRUMENTS: [&str; 10] = ["Kick", "Snare", "Overheads", "Bass", "Guitar L", "Guitar R", "Keys", "Vocal", "Harmony", "Click"];
+pub const INSTRUMENTS: [&str; 10] = [
+    "Kick",
+    "Snare",
+    "Overheads",
+    "Bass",
+    "Guitar L",
+    "Guitar R",
+    "Keys",
+    "Vocal",
+    "Harmony",
+    "Click",
+];
 
 /// The instrument media file `id` plays: its name's first words
 /// ("media/Bass Intro.wav" is the bass; "media/Vocal Verse take 1.wav" the vocal).
 pub fn instrument_of(id: &str) -> Option<&'static str> {
     let stem = id.strip_prefix("media/")?.strip_suffix(".wav")?;
-    INSTRUMENTS.iter().copied().filter(|name| stem == *name || stem.starts_with(&format!("{name} "))).max_by_key(|name| name.len())
+    INSTRUMENTS
+        .iter()
+        .copied()
+        .filter(|name| stem == *name || stem.starts_with(&format!("{name} ")))
+        .max_by_key(|name| name.len())
 }
 
 /// Every media file `project` reads that the fixture makes.
@@ -94,7 +129,11 @@ pub fn audio(id: &str) -> Option<Vec<f32>> {
         _ => return None,
     };
     let mut noise = Noise(0x5EED ^ track.len() as u32);
-    Some((0..frames).map(|n| (voice(n as f64 / f64::from(RATE), &mut noise) * 0.8).clamp(-1.0, 1.0) as f32).collect())
+    Some(
+        (0..frames)
+            .map(|n| (voice(n as f64 / f64::from(RATE), &mut noise) * 0.8).clamp(-1.0, 1.0) as f32)
+            .collect(),
+    )
 }
 
 /// A repeatable noise: the same samples for the same seed.
@@ -211,16 +250,47 @@ pub fn tempo_changes() -> Fixture {
     let Fixture { project, timeline, .. } = golden();
     let meter = |numerator, denominator| Some(TimeSignature { numerator, denominator });
     let actions: Vec<ProjectAction> = vec![
-        TempoAction::AddTempoPoint { point: TempoPoint::new(4.0, 132.0) }.into(),
-        TempoAction::AddTempoPoint { point: TempoPoint::new(8.0, 140.0) }.into(),
-        TempoAction::AddTempoPoint { point: TempoPoint::new(12.0, 110.0) }.into(),
-        TempoAction::SetPointSignature { index: 1, signature: meter(7, 8) }.into(),
-        TempoAction::SetPointSignature { index: 2, signature: meter(4, 4) }.into(),
-        ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: KeyChange { at: 0.0, key: Key::major(3) } }),
-        ProjectAction::SongChart(SongChartAction::SetChart { text: "Song - Studio\n120bpm 4/4 #Eb\n\nVS 4\nEb | Cm | Ab | Bb\n".into() }),
+        TempoAction::AddTempoPoint {
+            point: TempoPoint::new(4.0, 132.0),
+        }
+        .into(),
+        TempoAction::AddTempoPoint {
+            point: TempoPoint::new(8.0, 140.0),
+        }
+        .into(),
+        TempoAction::AddTempoPoint {
+            point: TempoPoint::new(12.0, 110.0),
+        }
+        .into(),
+        TempoAction::SetPointSignature {
+            index: 1,
+            signature: meter(7, 8),
+        }
+        .into(),
+        TempoAction::SetPointSignature {
+            index: 2,
+            signature: meter(4, 4),
+        }
+        .into(),
+        ProjectAction::SongKey(SongKeyAction::SetKeyChange {
+            change: KeyChange {
+                at: 0.0,
+                key: Key::major(3),
+            },
+        }),
+        ProjectAction::SongChart(SongChartAction::SetChart {
+            text: "Song - Studio\n120bpm 4/4 #Eb\n\nVS 4\nEb | Cm | Ab | Bb\n".into(),
+        }),
     ];
-    let project = project.apply_all(&actions).expect("the tempo fixture's song is plain values the project takes");
-    Fixture { name: "tempo-changes", project, timeline, people: Vec::new() }
+    let project = project
+        .apply_all(&actions)
+        .expect("the tempo fixture's song is plain values the project takes");
+    Fixture {
+        name: "tempo-changes",
+        project,
+        timeline,
+        people: Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -275,22 +345,62 @@ pub fn people() -> Fixture {
         hue,
         ..Someone::default()
     };
-    let snare_intro = golden().project.items.all().iter().find(|item| item.track == SNARE).map(|item| item.id).expect("the snare's intro");
+    let snare_intro = golden()
+        .project
+        .items
+        .all()
+        .iter()
+        .find(|item| item.track == SNARE)
+        .map(|item| item.id)
+        .expect("the snare's intro");
     let mut sam = person("2-2", "Sam Lee", 222);
     sam.presence.edit_cursor = 6.5;
     sam.presence.time_selection = Some(Range { start: 1.0, end: 3.0 });
-    sam.presence.razor = vec![RazorArea { track: GUITAR_R, range: Range { start: 4.0, end: 6.0 } }];
+    sam.presence.razor = vec![RazorArea {
+        track: GUITAR_R,
+        range: Range { start: 4.0, end: 6.0 },
+    }];
     sam.presence.tracks = vec![KEYS];
-    sam.pointer = Some((Spot { seconds: 5.0, track: Some(GUITAR_L), down: 0.3 }, Tool::Razor));
+    sam.pointer = Some((
+        Spot {
+            seconds: 5.0,
+            track: Some(GUITAR_L),
+            down: 0.3,
+        },
+        Tool::Razor,
+    ));
     let mut ana = person("3-3", "Ana Ruiz", 84);
     ana.presence.edit_cursor = 8.6;
     ana.presence.items = vec![BASS_INTRO];
-    ana.pointer = Some((Spot { seconds: 2.5, track: Some(GUITAR_L), down: 0.6 }, Tool::Move));
-    ana.gesture = Some(Gesture::Item { item: BASS_INTRO, how: Reshape::Copy, track: GUITAR_L, start: 0.5, end: 8.5, fade_in: 0.0, fade_out: 0.0 });
+    ana.pointer = Some((
+        Spot {
+            seconds: 2.5,
+            track: Some(GUITAR_L),
+            down: 0.6,
+        },
+        Tool::Move,
+    ));
+    ana.gesture = Some(Gesture::Item {
+        item: BASS_INTRO,
+        how: Reshape::Copy,
+        track: GUITAR_L,
+        start: 0.5,
+        end: 8.5,
+        fade_in: 0.0,
+        fade_out: 0.0,
+    });
     let mut carter = person("4-4", "Carter", 307);
     carter.presence.edit_cursor = 7.5;
     carter.presence.items = vec![snare_intro];
-    carter.gesture = Some(Gesture::Tracks { tracks: vec![BASS], after: Some(KEYS), parent: None });
+    carter.gesture = Some(Gesture::Tracks {
+        tracks: vec![BASS],
+        after: Some(KEYS),
+        parent: None,
+    });
     carter.idle_seconds = 120.0;
-    Fixture { name: "people", people: vec![sam, ana, carter], ..golden() }
+    Fixture {
+        name: "people",
+        people: vec![sam, ana, carter],
+        ..golden()
+    }
 }

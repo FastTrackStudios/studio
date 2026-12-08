@@ -272,10 +272,7 @@ mod tests {
         head.report(1.0, 1.0, start);
 
         let far = head.at_time(start + Duration::from_secs(30));
-        assert!(
-            far <= 1.0 + MAX_EXTRAPOLATION.as_secs_f64() + 1e-9,
-            "ran away to {far}"
-        );
+        assert!(far <= 1.0 + MAX_EXTRAPOLATION.as_secs_f64() + 1e-9, "ran away to {far}");
     }
 
     /// A seek is told, not inferred.
@@ -372,9 +369,7 @@ impl StopMode {
     /// The behaviour a slug names.
     #[must_use]
     pub fn from_slug(slug: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|each| each.slug().eq_ignore_ascii_case(slug.trim()))
+        Self::ALL.into_iter().find(|each| each.slug().eq_ignore_ascii_case(slug.trim()))
     }
 }
 
@@ -451,15 +446,9 @@ mod stop_tests {
     #[test]
     fn play_remembers_where_it_started_and_stop_returns_there() {
         let mut locate = Locate::default();
-        assert_eq!(
-            locate.press(StopMode::Return, false, 8.0),
-            TransportStep::Play
-        );
+        assert_eq!(locate.press(StopMode::Return, false, 8.0), TransportStep::Play);
         assert_eq!(locate.start(), Some(8.0));
-        assert_eq!(
-            locate.press(StopMode::Return, true, 20.0),
-            TransportStep::StopAt(8.0)
-        );
+        assert_eq!(locate.press(StopMode::Return, true, 20.0), TransportStep::StopAt(8.0));
         assert_eq!(locate.start(), None, "a stop forgets the start");
     }
 
@@ -467,10 +456,7 @@ mod stop_tests {
     fn stay_stops_where_it_is() {
         let mut locate = Locate::default();
         locate.press(StopMode::Stay, false, 8.0);
-        assert_eq!(
-            locate.press(StopMode::Stay, true, 20.0),
-            TransportStep::Stop
-        );
+        assert_eq!(locate.press(StopMode::Stay, true, 20.0), TransportStep::Stop);
     }
 
     #[test]
@@ -478,10 +464,7 @@ mod stop_tests {
         let mut locate = Locate::default();
         locate.press(StopMode::Return, false, 8.0);
         locate.moved(true, 30.0);
-        assert_eq!(
-            locate.stop(StopMode::Return, true),
-            TransportStep::StopAt(30.0)
-        );
+        assert_eq!(locate.stop(StopMode::Return, true), TransportStep::StopAt(30.0));
     }
 
     #[test]
@@ -489,10 +472,7 @@ mod stop_tests {
         let mut locate = Locate::default();
         locate.moved(false, 30.0);
         assert_eq!(locate.start(), None);
-        assert_eq!(
-            locate.press(StopMode::Return, false, 30.0),
-            TransportStep::Play
-        );
+        assert_eq!(locate.press(StopMode::Return, false, 30.0), TransportStep::Play);
         assert_eq!(locate.start(), Some(30.0));
     }
 
@@ -500,10 +480,7 @@ mod stop_tests {
     fn play_from_is_a_start() {
         let mut locate = Locate::default();
         locate.started_from(12.0);
-        assert_eq!(
-            locate.stop(StopMode::Return, true),
-            TransportStep::StopAt(12.0)
-        );
+        assert_eq!(locate.stop(StopMode::Return, true), TransportStep::StopAt(12.0));
     }
 
     #[test]

@@ -42,7 +42,13 @@ pub enum Material {
 
 impl Material {
     /// Every one, in the order of the choice.
-    pub const ALL: [Material; 5] = [Material::SameSource, Material::DoubleTrack, Material::BackingVocal, Material::HarmonicInstrument, Material::Percussive];
+    pub const ALL: [Material; 5] = [
+        Material::SameSource,
+        Material::DoubleTrack,
+        Material::BackingVocal,
+        Material::HarmonicInstrument,
+        Material::Percussive,
+    ];
 
     /// The one at a choice's index (anything else is a double).
     #[must_use]

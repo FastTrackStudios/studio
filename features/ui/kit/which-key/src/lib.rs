@@ -48,7 +48,12 @@ impl WhichKey {
             .map(|next| {
                 let key = Keys(vec![next.chord]).to_string();
                 match next.next {
-                    Next::Group => Entry { key, label: next.label.unwrap_or_default().to_owned(), group: true, available: true },
+                    Next::Group => Entry {
+                        key,
+                        label: next.label.unwrap_or_default().to_owned(),
+                        group: true,
+                        available: true,
+                    },
                     Next::Binding(binding) => Entry {
                         key,
                         label: next.label.map_or_else(|| binding.run.name.clone(), str::to_owned),
@@ -58,13 +63,21 @@ impl WhichKey {
                 }
             })
             .collect();
-        (!entries.is_empty()).then(|| WhichKey { title: bindings.label(typed).unwrap_or_default().to_owned(), typed: typed.to_string(), entries })
+        (!entries.is_empty()).then(|| WhichKey {
+            title: bindings.label(typed).unwrap_or_default().to_owned(),
+            typed: typed.to_string(),
+            entries,
+        })
     }
 }
 
 /// The popup's heading: the keys typed, then the group's name.
 pub fn heading(which: &WhichKey) -> String {
-    if which.title.is_empty() { which.typed.clone() } else { format!("{}  {}", which.typed, which.title) }
+    if which.title.is_empty() {
+        which.typed.clone()
+    } else {
+        format!("{}  {}", which.typed, which.title)
+    }
 }
 
 /// Where the popup sits, px, from the bottom-right corner of the box it is
@@ -125,7 +138,19 @@ pub fn Panel(showing: Option<WhichKey>, look: Look) -> Element {
             (entry.key, label, ink)
         })
         .collect();
-    let Look { surface, border, text, accent, font, size, radius, unit, gap, pad, .. } = &look;
+    let Look {
+        surface,
+        border,
+        text,
+        accent,
+        font,
+        size,
+        radius,
+        unit,
+        gap,
+        pad,
+        ..
+    } = &look;
     // Old Studio's 12 px across and 6 px down, 2 px a row, 10 px from key to label.
     let across = pad + unit;
     let (row, apart) = (unit / 2.0, gap + unit);

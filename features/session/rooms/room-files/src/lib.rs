@@ -56,7 +56,9 @@ impl RoomFiles {
     fn read_all(&self) -> (Vec<Room>, Vec<String>) {
         let mut rooms = Vec::new();
         let mut problems = Vec::new();
-        let Ok(entries) = fs::read_dir(&self.folder) else { return (rooms, problems) };
+        let Ok(entries) = fs::read_dir(&self.folder) else {
+            return (rooms, problems);
+        };
         let mut paths: Vec<PathBuf> = entries
             .flatten()
             .map(|entry| entry.path())
@@ -64,7 +66,10 @@ impl RoomFiles {
             .collect();
         paths.sort();
         for path in paths {
-            match fs::read_to_string(&path).map_err(|why| why.to_string()).and_then(|text| room_of(&text)) {
+            match fs::read_to_string(&path)
+                .map_err(|why| why.to_string())
+                .and_then(|text| room_of(&text))
+            {
                 Ok(room) => rooms.push(room),
                 Err(why) => problems.push(format!("{}: {why}", path.display())),
             }
@@ -141,11 +146,15 @@ fn text_of(value: &styx_tree::Value) -> Result<String, String> {
 /// What doesn't read, and in which field.
 pub fn room_of(text: &str) -> Result<Room, String> {
     let root = styx_tree::parse(text).map_err(|why| format!("it isn't Styx: {why}"))?;
-    let Some(Payload::Object(object)) = &root.payload else { return Err("expected fields".into()) };
+    let Some(Payload::Object(object)) = &root.payload else {
+        return Err("expected fields".into());
+    };
     let (mut version, mut id, mut name, mut org) = (None, None, None, None);
     let (mut live, mut setlist, mut guests): (Option<Live>, Option<Loaded>, Vec<Guest>) = (None, None, Vec::new());
     for entry in &object.entries {
-        let Some(Payload::Scalar(key)) = &entry.key.payload else { return Err("a field without a name".into()) };
+        let Some(Payload::Scalar(key)) = &entry.key.payload else {
+            return Err("a field without a name".into());
+        };
         let value = &entry.value;
         let read = |what: &str, why: String| format!("`{what}`: {why}");
         match key.text.as_str() {

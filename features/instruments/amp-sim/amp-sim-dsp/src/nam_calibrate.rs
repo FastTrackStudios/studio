@@ -33,8 +33,8 @@ use facet::Facet;
 use sha2::{Digest, Sha256};
 
 use crate::loudness::{SILENCE_LUFS, integrated_lufs};
-use signal_support::store::signal_config_dir;
 use neural_amp_modeler::NamModel;
+use signal_support::store::signal_config_dir;
 
 /// Longest window (seconds) of a DI clip actually run through each model. Long
 /// enough for stable integrated LUFS, short enough that measuring a big library
@@ -80,9 +80,7 @@ pub fn di_reference_path() -> PathBuf {
 /// negotiated device rate, so it takes a handful of distinct values at most.
 fn di_memo() -> &'static std::sync::Mutex<std::collections::HashMap<u64, DiReference>> {
     // layout:allow(static) the DI reference measured once per rate and reused; ported as it was
-    static MEMO: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<u64, DiReference>>,
-    > = std::sync::OnceLock::new();
+    static MEMO: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, DiReference>>> = std::sync::OnceLock::new();
     MEMO.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -106,12 +104,8 @@ impl DiReference {
     pub fn load(path: &Path, target_sr: f64) -> Result<Self, String> {
         // The DI is measured offline and quality only has to preserve
         // loudness — linear (Low) is more than enough.
-        let (mono_f32, _) = sample_stream::load_mono_f32(
-            path,
-            Some(target_sr as u32),
-            sample_stream::ResampleQuality::Low,
-        )
-        .map_err(|e| format!("open DI {e}"))?;
+        let (mono_f32, _) = sample_stream::load_mono_f32(path, Some(target_sr as u32), sample_stream::ResampleQuality::Low)
+            .map_err(|e| format!("open DI {e}"))?;
         let resampled: Vec<f64> = mono_f32.iter().map(|&s| s as f64).collect();
         // Cap the measured window so a long "official" reamp file (NAM's
         // v3_0_0.wav is ~3 min) doesn't make per-model calibration glacial, and
@@ -230,9 +224,7 @@ pub fn hash_file(path: &Path) -> Result<String, String> {
     });
 
     if let Some(key) = &stamp {
-        let cache = SEEN
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cache = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(hit) = cache.as_ref().and_then(|c| c.get(key)) {
             return Ok(hit.clone());
         }
@@ -244,12 +236,8 @@ pub fn hash_file(path: &Path) -> Result<String, String> {
     let digest = hex(&h.finalize());
 
     if let Some(key) = stamp {
-        let mut cache = SEEN
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        cache
-            .get_or_insert_with(HashCache::default)
-            .insert(key, digest.clone());
+        let mut cache = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.get_or_insert_with(HashCache::default).insert(key, digest.clone());
     }
     Ok(digest)
 }
@@ -387,12 +375,7 @@ fn context() -> &'static Mutex<Option<Context>> {
 ///
 /// Panics if the shared NAM context slot is empty immediately after being
 /// initialised — an internal invariant of this function, not an input error.
-pub fn measured_loudness(
-    model: &mut NamModel,
-    model_path: &Path,
-    sample_rate: f64,
-    max_block: usize,
-) -> Option<f64> {
+pub fn measured_loudness(model: &mut NamModel, model_path: &Path, sample_rate: f64, max_block: usize) -> Option<f64> {
     let sr_key = sample_rate.round() as u32;
     let model_hash = match hash_file(model_path) {
         Ok(h) => h,
@@ -406,14 +389,9 @@ pub fn measured_loudness(
     // measurement is seconds of NAM, and holding the lock across it turned
     // every parallel levelling pass into one render at a time.
     let (di, di_id) = {
-        let mut slot = context()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut slot = context().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // (Re)initialise the context if absent or the DI sample rate changed.
-        if slot
-            .as_ref()
-            .map_or(true, |c| (c.di.sample_rate - sample_rate).abs() > 1.0)
-        {
+        if slot.as_ref().map_or(true, |c| (c.di.sample_rate - sample_rate).abs() > 1.0) {
             *slot = Some(Context {
                 di: DiReference::load_or_synthetic(sample_rate),
                 cache: LoudnessCache::load(),
@@ -437,9 +415,7 @@ pub fn measured_loudness(
         measured
     };
     {
-        let mut slot = context()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut slot = context().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // The DI may have been replaced while this rendered; a measurement
         // against the old one is keyed by the old id, so it is still true —
         // just not one the new DI will look up.
@@ -505,9 +481,7 @@ mod tests {
     }
 
     fn fixture(name: &str) -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/assets")
-            .join(name)
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/assets").join(name)
     }
 
     /// The guarantee, end-to-end: measuring two different models on the same DI
@@ -519,10 +493,7 @@ mod tests {
     fn measured_makeup_levels_models_to_a_common_target() {
         let sr = 48_000.0;
         let di = DiReference::synthetic(sr);
-        let (Ok(mut a), Ok(mut b)) = (
-            NamModel::load(fixture("amp_a.nam")),
-            NamModel::load(fixture("amp_b.nam")),
-        ) else {
+        let (Ok(mut a), Ok(mut b)) = (NamModel::load(fixture("amp_a.nam")), NamModel::load(fixture("amp_b.nam"))) else {
             eprintln!("skip: NAM fixtures did not load a runnable model");
             return;
         };
@@ -687,9 +658,7 @@ pub fn measure_thd(model: &mut NamModel, sample_rate: f64, input_gain_db: f64) -
     if fund <= 1e-12 {
         return 0.0;
     }
-    let harm: f64 = (2..=8)
-        .map(|k| goertzel(tail, sample_rate, F0 * k as f64))
-        .sum();
+    let harm: f64 = (2..=8).map(|k| goertzel(tail, sample_rate, F0 * k as f64)).sum();
     (harm / fund).sqrt().min(2.0)
 }
 
@@ -716,9 +685,7 @@ pub fn drive_curve(model_path: &Path, sample_rate: f64) -> Option<DriveCurveEntr
     let model_hash = hash_file(model_path).ok()?;
     let di = DiReference::load_or_synthetic(sample_rate);
     {
-        let cache = drive_cache()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cache = drive_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(e) = cache.lookup(&model_hash, &di.id, sr_key) {
             return Some(e.clone());
         }
@@ -726,10 +693,7 @@ pub fn drive_curve(model_path: &Path, sample_rate: f64) -> Option<DriveCurveEntr
     tracing::info!(model = %model_path.display(), "NAM drive calibration: measuring sweep");
     let mut model = NamModel::load(model_path).ok()?;
     let lufs = measure_drive_curve(&mut model, &di, 512);
-    let thd = DRIVE_SWEEP_DB
-        .iter()
-        .map(|g| measure_thd(&mut model, sample_rate, *g))
-        .collect();
+    let thd = DRIVE_SWEEP_DB.iter().map(|g| measure_thd(&mut model, sample_rate, *g)).collect();
     let di_lufs = integrated_lufs(&di.samples, di.sample_rate);
     let entry = DriveCurveEntry {
         model_hash,
@@ -739,15 +703,10 @@ pub fn drive_curve(model_path: &Path, sample_rate: f64) -> Option<DriveCurveEntr
         lufs,
         thd,
     };
-    let mut cache = drive_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cache = drive_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Re-check under the lock — a concurrent caller may have measured the
     // same model while we were (the lock is dropped during measurement).
-    if cache
-        .lookup(&entry.model_hash, &entry.di_id, entry.sample_rate)
-        .is_none()
-    {
+    if cache.lookup(&entry.model_hash, &entry.di_id, entry.sample_rate).is_none() {
         cache.entries.push(entry.clone());
         cache.save();
     }
@@ -767,11 +726,7 @@ pub fn drive_compensation(model_path: &Path, sample_rate: f64, drive: f32) -> Op
 /// [`drive_compensation`] from the cache alone — `None` when the model has
 /// not been measured yet (see [`drive_curve_cached`]).
 #[must_use]
-pub fn drive_compensation_cached(
-    model_path: &Path,
-    sample_rate: f64,
-    drive: f32,
-) -> Option<(f32, f32)> {
+pub fn drive_compensation_cached(model_path: &Path, sample_rate: f64, drive: f32) -> Option<(f32, f32)> {
     compensation_from(&drive_curve_cached(model_path, sample_rate)?, drive)
 }
 
@@ -815,10 +770,7 @@ pub fn drive_output_delta_cached(model_path: &Path, sample_rate: f64, drive: f32
     let Some(entry) = drive_curve_cached(model_path, sample_rate) else {
         return 0.0;
     };
-    match (
-        compensation_from(&entry, drive),
-        compensation_from(&entry, 0.5),
-    ) {
+    match (compensation_from(&entry, drive), compensation_from(&entry, 0.5)) {
         (Some((_, at)), Some((_, unity))) => at - unity,
         _ => 0.0,
     }
@@ -880,20 +832,11 @@ pub fn install_di_reference(samples: &[f32], sample_rate: u32) -> Result<(), Str
     writer.finalize().map_err(|e| e.to_string())?;
     // Invalidate everything measured against the old DI — including the memo
     // of the DI itself, which is now a different signal with a different id.
-    di_memo()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clear();
+    di_memo().lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     let _ = std::fs::remove_file(dir.join("loudness-cache.styx"));
     let _ = std::fs::remove_file(DriveCurveCache::path());
-    *drive_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = DriveCurveCache::default();
-    if let Some(ctx) = context()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_mut()
-    {
+    *drive_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner) = DriveCurveCache::default();
+    if let Some(ctx) = context().lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
         ctx.di = DiReference::load_or_synthetic(sample_rate as f64);
         ctx.cache = LoudnessCache::load();
     }

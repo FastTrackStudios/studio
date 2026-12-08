@@ -46,7 +46,15 @@ fn odd_time(beat: i32, num: i32, den: i32, full_count: bool) -> Option<i32> {
 ///   before last on 1 and 3, the last every beat;
 /// - over 16: no count in a one-measure count-in, else a number a measure,
 ///   counting down (with `offset_by_one`, ending on 1 a measure early).
-pub fn should_count(measure: i32, beat: i32, total: i32, num: i32, den: i32, offset_by_one: bool, full_count_odd_time: bool) -> Option<i32> {
+pub fn should_count(
+    measure: i32,
+    beat: i32,
+    total: i32,
+    num: i32,
+    den: i32,
+    offset_by_one: bool,
+    full_count_odd_time: bool,
+) -> Option<i32> {
     let full = |beat: i32| odd_time(beat, num, den, full_count_odd_time).or_else(|| (1..=num).contains(&beat).then_some(beat));
     if den == 16 {
         if total <= 1 || beat != 1 {
@@ -81,18 +89,27 @@ mod tests {
     use super::*;
 
     fn counted(total: i32, num: i32, den: i32) -> Vec<Vec<Option<i32>>> {
-        (0..total).map(|m| (1..=num).map(|b| should_count(m, b, total, num, den, true, true)).collect()).collect()
+        (0..total)
+            .map(|m| (1..=num).map(|b| should_count(m, b, total, num, den, true, true)).collect())
+            .collect()
     }
 
     #[test]
     fn one_measure_counts_every_beat() {
         assert_eq!(counted(1, 4, 4), [vec![Some(1), Some(2), Some(3), Some(4)]]);
-        assert_eq!(counted(1, 6, 8), [vec![Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)]], "6/8 isn't split");
+        assert_eq!(
+            counted(1, 6, 8),
+            [vec![Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)]],
+            "6/8 isn't split"
+        );
     }
 
     #[test]
     fn two_measures_are_half_then_full() {
-        assert_eq!(counted(2, 4, 4), [vec![Some(1), None, Some(2), None], vec![Some(1), Some(2), Some(3), Some(4)]]);
+        assert_eq!(
+            counted(2, 4, 4),
+            [vec![Some(1), None, Some(2), None], vec![Some(1), Some(2), Some(3), Some(4)]]
+        );
     }
 
     #[test]
@@ -106,7 +123,10 @@ mod tests {
 
     #[test]
     fn nine_eight_counts_in_a_group_of_five_then_four() {
-        assert_eq!(counted(1, 9, 8)[0], [Some(1), Some(2), Some(3), Some(4), Some(5), Some(1), Some(2), Some(3), Some(4)]);
+        assert_eq!(
+            counted(1, 9, 8)[0],
+            [Some(1), Some(2), Some(3), Some(4), Some(5), Some(1), Some(2), Some(3), Some(4)]
+        );
     }
 
     #[test]
@@ -117,6 +137,9 @@ mod tests {
 
     #[test]
     fn measures_round_and_clamp() {
-        assert_eq!((measures(0.0, 7.0, 4.0), measures(0.0, 1.0, 4.0), measures(0.0, 100.0, 4.0)), (2, 1, 8));
+        assert_eq!(
+            (measures(0.0, 7.0, 4.0), measures(0.0, 1.0, 4.0), measures(0.0, 100.0, 4.0)),
+            (2, 1, 8)
+        );
     }
 }

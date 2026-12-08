@@ -177,12 +177,16 @@ impl SynthProcessor {
             ..PluginEvents::EMPTY
         };
         let mut channels = out.channels_mut();
-        let (Some(left), right) = (channels.next(), channels.next()) else { return };
+        let (Some(left), right) = (channels.next(), channels.next()) else {
+            return;
+        };
         let right = match right {
             Some(right) => right,
             None => &mut self.spare[..],
         };
-        let (Some(left), Some(right)) = (left.get_mut(from..to), right.get_mut(from..to)) else { return };
+        let (Some(left), Some(right)) = (left.get_mut(from..to), right.get_mut(from..to)) else {
+            return;
+        };
         source.render(&[], &[], left, right, &events);
     }
 }
@@ -261,7 +265,12 @@ impl SynthController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), SynthError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(SynthError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(SynthError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at

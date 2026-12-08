@@ -89,17 +89,7 @@ impl Machine {
     fn set_title(&self, b: &mut Builder<'_>, t: NodeId, h: f64, ink: &str) {
         let (family, weight, size, track, _) = self.title;
         let l = draw::Lettering::family(family).weight(weight);
-        crate::suite_studio_blues::parts::set(
-            b,
-            t,
-            self.name,
-            self.title_w() / 2.0 - 8.0,
-            h / 2.0,
-            size,
-            ink,
-            &l,
-            track,
-        );
+        crate::suite_studio_blues::parts::set(b, t, self.name, self.title_w() / 2.0 - 8.0, h / 2.0, size, ink, &l, track);
     }
 
     /// The panel `w × h` in its finish, with its texture.
@@ -127,23 +117,12 @@ impl Machine {
             flecks.push(vec![(x, y), (x + len, y + 0.6)]);
             i += 1.0;
         }
-        b.add(
-            panel,
-            ui::strokes("texture", &flecks, 1.0, draw::solid(l.texture)),
-        );
+        b.add(panel, ui::strokes("texture", &flecks, 1.0, draw::solid(l.texture)));
         panel
     }
 
     /// The picture's well at (`x, y, w, h`), with the picture in it.
-    fn well(
-        &self,
-        b: &mut Builder<'_>,
-        panel: NodeId,
-        (x, y, w, h): (f64, f64, f64, f64),
-        l: &Look,
-        room: Room,
-        dark: bool,
-    ) -> NodeId {
+    fn well(&self, b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), l: &Look, room: Room, dark: bool) -> NodeId {
         let rim = draw::rounded(
             draw::rect(
                 "well rim",
@@ -180,11 +159,7 @@ impl Machine {
             let panel = self.ground(b, root, (w, kit::H), l);
             let (ink, dim) = (l.ink, l.dim);
             let lit = ui::alpha(kit::BLUE, 0.5);
-            let vw = if small_room {
-                kit::PHONE_PICTURE_R - 14.0
-            } else {
-                540.0
-            };
+            let vw = if small_room { kit::PHONE_PICTURE_R - 14.0 } else { 540.0 };
             let well = self.well(
                 b,
                 panel,
@@ -195,47 +170,22 @@ impl Machine {
             );
             if small_room {
                 let (tx, ty, td) = kit::PHONE_TIME;
-                kit::time_knob(
-                    b,
-                    panel,
-                    DLY,
-                    (tx, ty, td),
-                    11.0,
-                    (ink, dim, &lit),
-                    |b, p, addr| {
-                        kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                    },
-                );
+                kit::time_knob(b, panel, DLY, (tx, ty, td), 11.0, (ink, dim, &lit), |b, p, addr| {
+                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+                });
                 let (xs, ky, kd) = kit::PHONE_KNOBS;
                 for (i, (id, legend)) in self.phone.iter().enumerate() {
                     kit::knob3d(b, panel, &a(id), legend, kd, (xs[i], ky), &l.knob, ink, dim);
                 }
-                kit::nameplate_top_right(
-                    b,
-                    panel,
-                    DLY,
-                    tier,
-                    (6.0, 30.0),
-                    tw,
-                    200.0,
-                    12.0,
-                    (l.accent, dim),
-                    |b, t| self.set_title(b, t, 30.0, ink),
-                );
+                kit::nameplate_top_right(b, panel, DLY, tier, (6.0, 30.0), tw, 200.0, 12.0, (l.accent, dim), |b, t| {
+                    self.set_title(b, t, 30.0, ink)
+                });
             } else {
                 let x0 = 14.0 + vw + 24.0;
                 let (tx, ty, td) = (x0 + 30.0, 78.0, 46.0);
-                kit::time_knob(
-                    b,
-                    panel,
-                    DLY,
-                    (tx, ty, td),
-                    8.5,
-                    (ink, dim, &lit),
-                    |b, p, addr| {
-                        kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                    },
-                );
+                kit::time_knob(b, panel, DLY, (tx, ty, td), 8.5, (ink, dim, &lit), |b, p, addr| {
+                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+                });
                 for (i, (id, legend)) in self.front.iter().enumerate() {
                     kit::knob3d(
                         b,
@@ -249,18 +199,9 @@ impl Machine {
                         dim,
                     );
                 }
-                kit::nameplate_top_right(
-                    b,
-                    panel,
-                    DLY,
-                    tier,
-                    (8.0, 28.0),
-                    tw,
-                    186.0,
-                    10.0,
-                    (l.accent, dim),
-                    |b, t| self.set_title(b, t, 28.0, ink),
-                );
+                kit::nameplate_top_right(b, panel, DLY, tier, (8.0, 28.0), tw, 186.0, 10.0, (l.accent, dim), |b, t| {
+                    self.set_title(b, t, 28.0, ink)
+                });
             }
             kit::face_bypass(b, panel, DLY, tier, "blue", "On");
             kit::flip_arrow(b, panel, DLY, tier, false, (ink, &ui::alpha(dim, 0.3)));
@@ -285,44 +226,24 @@ impl Machine {
         let tw = self.title_w();
         let scene = kit::tier_lane(self.name, tier, |b, root| {
             let panel = self.ground(b, root, (w, kit::H), l);
-            kit::back_knobs(
-                b,
-                panel,
-                tier,
-                &kit::DLY_MORE,
-                l.ink,
-                |b, p, id, legend, d, at| {
-                    kit::knob3d(b, p, &a(id), legend, d, at, &l.knob, l.ink, l.dim);
-                },
-            );
+            kit::back_knobs(b, panel, tier, &kit::DLY_MORE, l.ink, |b, p, id, legend, d, at| {
+                kit::knob3d(b, p, &a(id), legend, d, at, &l.knob, l.ink, l.dim);
+            });
             let (np, preset_w, size) = if small_room {
                 ((6.0, 30.0), 200.0, 12.0)
             } else {
                 ((8.0, 28.0), 186.0, 10.0)
             };
             kit::head(b, panel, DLY, true, |b, head| {
-                kit::nameplate_top_right(
-                    b,
-                    head,
-                    DLY,
-                    tier,
-                    np,
-                    tw,
-                    preset_w,
-                    size,
-                    (l.accent, l.dim),
-                    |b, t| self.set_title(b, t, np.1, l.ink),
-                );
+                kit::nameplate_top_right(b, head, DLY, tier, np, tw, preset_w, size, (l.accent, l.dim), |b, t| {
+                    self.set_title(b, t, np.1, l.ink)
+                });
                 kit::face_bypass(b, head, DLY, tier, "blue", "On");
             });
             kit::flip_arrow(b, panel, DLY, tier, true, (l.ink, &ui::alpha(l.dim, 0.3)));
         });
         let mut f = kit::delay_face(
-            kit::tier_file(
-                Box::leak(format!("{}-back", self.file).into_boxed_str()),
-                tier,
-                dark,
-            ),
+            kit::tier_file(Box::leak(format!("{}-back", self.file).into_boxed_str()), tier, dark),
             scene,
         );
         f.params.extend(kit::nameplate_params(DLY));
@@ -338,14 +259,7 @@ impl Machine {
         let tw = self.title_w();
         let scene = kit::tall_lane(self.name, |b, root| {
             let panel = self.ground(b, root, (kit::TALL_W, kit::TALL_H), l);
-            self.well(
-                b,
-                panel,
-                (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0),
-                l,
-                Room::Tall,
-                dark,
-            );
+            self.well(b, panel, (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0), l, Room::Tall, dark);
             let t = kit::Tall {
                 ns: DLY,
                 main: &self.main,
@@ -399,11 +313,7 @@ pub fn spring() -> frame::document::proto::motion::Dynamics {
 
 /// An open stroke outline (no fill) of `n` in `color`, `weight` wide.
 #[must_use]
-pub fn outline(
-    mut n: frame::document::proto::Node,
-    color: &str,
-    weight: f64,
-) -> frame::document::proto::Node {
+pub fn outline(mut n: frame::document::proto::Node, color: &str, weight: f64) -> frame::document::proto::Node {
     n = draw::stroked(n, color, weight);
     n.fills.clear();
     n

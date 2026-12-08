@@ -15,7 +15,14 @@ fn arrival(path: &str, bytes: u64, arrived: u64) -> Arrival {
 
 fn songs() -> Vec<SongStream> {
     vec![
-        SongStream::new("Holy Forever", "Songs/Holy Forever", vec![arrival("Media/Proxies/Kick.ogg", 100, 100), arrival("Media/Proxies/Bass.ogg", 100, 20)]),
+        SongStream::new(
+            "Holy Forever",
+            "Songs/Holy Forever",
+            vec![
+                arrival("Media/Proxies/Kick.ogg", 100, 100),
+                arrival("Media/Proxies/Bass.ogg", 100, 20),
+            ],
+        ),
         SongStream::new("Same God", "Songs/Same God", vec![arrival("Media/Proxies/Keys.ogg", 50, 0)]),
     ]
 }
@@ -56,7 +63,9 @@ pub fn it_prepares_by_the_rule<S: Streaming>(new: impl Fn(Vec<SongStream>) -> S)
     assert_eq!(streaming.prepare(prepare("")), Err(StreamingError::NoPath));
     assert_eq!(
         streaming.prepare(prepare("Nowhere/At All")),
-        Err(StreamingError::NotASong { path: "Nowhere/At All".into() })
+        Err(StreamingError::NotASong {
+            path: "Nowhere/At All".into()
+        })
     );
     let prepared = streaming.prepare(prepare("Songs/Same God")).expect("a song's folder");
     assert_eq!(prepared.len(), 1);

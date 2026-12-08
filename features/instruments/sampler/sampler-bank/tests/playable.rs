@@ -51,48 +51,24 @@ fn header_parses_for_each_family() {
 
 #[test]
 fn keyscape_resolves_a_sample() {
-    let path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack",
-    );
+    let path = Path::new("/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack");
     if !path.exists() {
         eprintln!("skip (missing)");
         return;
     }
     let patch = PlayerPatch::from_pack(path).expect("load_pack header");
-    eprintln!(
-        "patch zoned={} convention map size={}",
-        patch.is_zoned(),
-        patch.map.total()
-    );
+    eprintln!("patch zoned={} convention map size={}", patch.is_zoned(), patch.map.total());
     eprintln!(
         "first articulation: {:?}",
         patch.spec.articulations.first().map(|a| (&a.id, &a.kind))
     );
-    eprintln!(
-        "first section: {:?}",
-        patch.spec.sections.first().map(|s| &s.id)
-    );
+    eprintln!("first section: {:?}", patch.spec.sections.first().map(|s| &s.id));
     eprintln!("first mic: {:?}", patch.spec.mics.first().map(|m| &m.id));
 
     // Try resolving C4 (60) at a few articulation/dynamic combos.
-    let section = patch
-        .spec
-        .sections
-        .first()
-        .map(|s| s.id.clone())
-        .unwrap_or_default();
-    let mic = patch
-        .spec
-        .mics
-        .first()
-        .map(|m| m.id.clone())
-        .unwrap_or_default();
-    let artic = patch
-        .spec
-        .articulations
-        .first()
-        .map(|a| a.id.clone())
-        .unwrap_or_default();
+    let section = patch.spec.sections.first().map(|s| s.id.clone()).unwrap_or_default();
+    let mic = patch.spec.mics.first().map(|m| m.id.clone()).unwrap_or_default();
+    let artic = patch.spec.articulations.first().map(|a| a.id.clone()).unwrap_or_default();
     // Mirror the engine's velocity → dynamic mapping.
     let artic_spec = patch.spec.articulation(&artic).unwrap();
     let dynamics = &artic_spec.dynamics;
@@ -125,26 +101,14 @@ fn keyscape_resolves_a_sample() {
 
 #[test]
 fn keyscape_engine_renders_audio() {
-    let path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack",
-    );
+    let path = Path::new("/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack");
     if !path.exists() {
         eprintln!("skip (missing)");
         return;
     }
     let patch = PlayerPatch::from_pack(path).expect("load_pack");
-    let section = patch
-        .spec
-        .sections
-        .first()
-        .map(|s| s.id.clone())
-        .unwrap_or_default();
-    let mic = patch
-        .spec
-        .mics
-        .first()
-        .map(|m| m.id.clone())
-        .unwrap_or_default();
+    let section = patch.spec.sections.first().map(|s| s.id.clone()).unwrap_or_default();
+    let mic = patch.spec.mics.first().map(|m| m.id.clone()).unwrap_or_default();
     let mut engine = SampleEngine::new(patch, 48_000, &section, &mic);
     // Audio thread uses get_loaded (lock-free try_read) and skips voices
     // whose samples aren't decoded yet. Preload synchronously here so the
@@ -196,10 +160,7 @@ fn many_libraries_render_audio() {
             }
             bank.note_off("tui", note);
         }
-        eprintln!(
-            "  {:55} max_rms={max_rms}",
-            p.file_stem().unwrap().to_string_lossy()
-        );
+        eprintln!("  {:55} max_rms={max_rms}", p.file_stem().unwrap().to_string_lossy());
         if max_rms < 1e-6 {
             silent.push(p.display().to_string());
         }
@@ -208,12 +169,7 @@ fn many_libraries_render_audio() {
     for s in &silent {
         eprintln!("  SILENT: {s}");
     }
-    assert!(
-        silent.is_empty(),
-        "{} of {} packs silent",
-        silent.len(),
-        tested
-    );
+    assert!(silent.is_empty(), "{} of {} packs silent", silent.len(), tested);
 }
 
 /// Sweep MIDI 36–96 at vel 30/64/100 and report which notes produce audio.
@@ -222,16 +178,11 @@ fn many_libraries_render_audio() {
 #[test]
 #[ignore = "diagnostic — slow"]
 fn rhodes_silence_sweep() {
-    let path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Rhodes - LA Custom.signalpack",
-    );
+    let path = Path::new("/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Rhodes - LA Custom.signalpack");
     if !path.exists() {
         return;
     }
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter("warn")
-        .with_test_writer()
-        .try_init();
+    let _ = tracing_subscriber::fmt().with_env_filter("warn").with_test_writer().try_init();
     let mut bank = SamplerBank::new(44100);
     bank.set_preload_profile(sampler_bank::PreloadProfile::Full);
     bank.load_pack("tui", path).expect("load_pack");
@@ -301,11 +252,7 @@ fn rhodes_silence_sweep() {
             }
         }
     }
-    eprintln!(
-        "silent notes (peak<0.001): {}/{}",
-        silent.len(),
-        (96 - 36 + 1) * 3
-    );
+    eprintln!("silent notes (peak<0.001): {}/{}", silent.len(), (96 - 36 + 1) * 3);
     // Print as a per-velocity bitmap so the pattern jumps out.
     for vel in [30u8, 64, 100] {
         let bitmap: String = (36u8..=96)
@@ -325,17 +272,14 @@ fn rhodes_silence_sweep() {
 /// cpal), loads Rhodes pack, fires note 60, renders, asserts non-zero peak.
 #[test]
 fn rhodes_tui_path_produces_audio() {
-    let path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Rhodes - LA Custom.signalpack",
-    );
+    let path = Path::new("/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Rhodes - LA Custom.signalpack");
     if !path.exists() {
         eprintln!("skip: pack not found");
         return;
     }
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .with_test_writer()
         .try_init();
@@ -376,10 +320,7 @@ fn rhodes_tui_path_produces_audio() {
     }
     eprintln!("hold_peak={hold_peak} release_peak={release_peak}");
     assert!(hold_peak > 0.001, "silence while held (peak={hold_peak})");
-    assert!(
-        release_peak > 0.001,
-        "silent during release fade (peak={release_peak})"
-    );
+    assert!(release_peak > 0.001, "silent during release fade (peak={release_peak})");
     // Guards the release_frames envelope bug (peak=11 regression). A clean
     // single-note release should stay well below clipping.
     assert!(
@@ -395,9 +336,7 @@ fn rhodes_tui_path_produces_audio() {
 #[test]
 #[ignore = "interactive — produces audio on the default sink for ~3 seconds"]
 fn rhodes_la_custom_audible() {
-    let path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Rhodes - LA Custom.signalpack",
-    );
+    let path = Path::new("/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Rhodes - LA Custom.signalpack");
     if !path.exists() {
         return;
     }
@@ -434,9 +373,7 @@ fn rhodes_la_custom_audible() {
 /// If voice activity is non-zero, the audio chain is end-to-end alive.
 #[test]
 fn keyscape_via_player_full_chain() {
-    let path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack",
-    );
+    let path = Path::new("/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack");
     if !path.exists() {
         eprintln!("skip (missing)");
         return;
@@ -462,11 +399,7 @@ fn keyscape_via_player_full_chain() {
     let stats = player.audio_stats();
     eprintln!(
         "post-preload stats: callbacks={} overruns={} stream_errors={} max_render_us={} lock_misses={}",
-        stats.callbacks,
-        stats.callback_overruns,
-        stats.stream_errors,
-        stats.max_render_us,
-        stats.lock_misses,
+        stats.callbacks, stats.callback_overruns, stats.stream_errors, stats.max_render_us, stats.lock_misses,
     );
     for note in [60u8, 64, 67, 72] {
         player.note_off("tui", note);
@@ -486,9 +419,7 @@ fn keyscape_via_player_full_chain() {
 /// shortly afterwards once enough samples are decoded.
 #[test]
 fn keyscape_background_preload_streams_in() {
-    let path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack",
-    );
+    let path = Path::new("/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack");
     if !path.exists() {
         eprintln!("skip (missing)");
         return;
@@ -505,9 +436,7 @@ fn keyscape_background_preload_streams_in() {
     let load_elapsed = load_start.elapsed();
     eprintln!("load_pack returned in {} ms", load_elapsed.as_millis());
     for ms in [100, 500, 1000, 2000, 3000] {
-        std::thread::sleep(std::time::Duration::from_millis(
-            ms - if ms == 100 { 0 } else { ms / 2 },
-        ));
+        std::thread::sleep(std::time::Duration::from_millis(ms - if ms == 100 { 0 } else { ms / 2 }));
         let (l, t) = player.preload_progress("tui");
         eprintln!("  +{ms} ms → {l}/{t}");
     }
@@ -535,11 +464,7 @@ fn keyscape_background_preload_streams_in() {
         stats.callbacks, stats.max_render_us, stats.stream_errors,
     );
     assert!(stats.callbacks > 50, "no audio callbacks fired");
-    assert!(
-        stats.max_render_us < 5_000,
-        "render time {}us exceeds budget",
-        stats.max_render_us,
-    );
+    assert!(stats.max_render_us < 5_000, "render time {}us exceeds budget", stats.max_render_us,);
     assert_eq!(stats.callback_overruns, 0);
 }
 
@@ -548,9 +473,7 @@ fn keyscape_background_preload_streams_in() {
 #[test]
 fn keyscape_middle_out_priority() {
     use sampler_dsp::PlayerPatch;
-    let path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack",
-    );
+    let path = Path::new("/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack");
     if !path.exists() {
         eprintln!("skip (missing)");
         return;
@@ -592,10 +515,7 @@ fn keyscape_middle_out_priority() {
         }
     }
     eprintln!("first quarter of priority list: {near} within ±24 of C4, {far} beyond",);
-    assert!(
-        near > far * 4,
-        "priority list isn't middle-out: near={near} far={far}",
-    );
+    assert!(near > far * 4, "priority list isn't middle-out: near={near} far={far}",);
 }
 
 /// Verify a `.signalblock` file parses, resolves its referenced
@@ -603,9 +523,7 @@ fn keyscape_middle_out_priority() {
 #[test]
 fn signalblock_loads_and_plays() {
     use sampler_bank::BlockSpec;
-    let path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Drum Kits/GGD Modern and Massive 2/Blocks/Tama Bubinga Kick.signalblock",
-    );
+    let path = Path::new("/run/media/AudioHaven/Signal/Libraries/Drum Kits/GGD Modern and Massive 2/Blocks/Tama Bubinga Kick.signalblock");
     if !path.exists() {
         eprintln!("skip (missing)");
         return;
@@ -633,9 +551,8 @@ fn signalblock_loads_and_plays() {
 #[test]
 fn mm2_kick_engine_loads_and_plays() {
     use sampler_bank::EngineSpec;
-    let engine_path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Drum Kits/GGD Modern and Massive 2/Engines/MM2 Tama Bubinga Kick.signalengine",
-    );
+    let engine_path =
+        Path::new("/run/media/AudioHaven/Signal/Libraries/Drum Kits/GGD Modern and Massive 2/Engines/MM2 Tama Bubinga Kick.signalengine");
     if !engine_path.exists() {
         eprintln!("skip (missing — author the file first)");
         return;
@@ -652,8 +569,7 @@ fn mm2_kick_engine_loads_and_plays() {
 
     let mut bank = SamplerBank::new(48_000);
     let dir = engine_path.parent().unwrap();
-    bank.load_engine_spec("kick", &spec, dir)
-        .expect("load_engine_spec");
+    bank.load_engine_spec("kick", &spec, dir).expect("load_engine_spec");
     bank.preload_instrument("kick").expect("preload");
     bank.note_on("kick", 36, 100);
     let mut buf = vec![0.0f32; 4096 * 2];
@@ -668,9 +584,7 @@ fn mm2_kick_engine_loads_and_plays() {
 #[test]
 fn mm2_preset_loads_with_priority() {
     use sampler_bank::PresetSpec;
-    let preset_path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Drum Kits/GGD Modern and Massive 2/Presets/Angr.signalpreset",
-    );
+    let preset_path = Path::new("/run/media/AudioHaven/Signal/Libraries/Drum Kits/GGD Modern and Massive 2/Presets/Angr.signalpreset");
     if !preset_path.exists() {
         eprintln!("skip (missing — author the file first)");
         return;
@@ -686,9 +600,7 @@ fn mm2_preset_loads_with_priority() {
 
     let mut bank = SamplerBank::new(48_000);
     let dir = preset_path.parent().unwrap();
-    let ids = bank
-        .load_preset_spec("mm2", &preset, dir)
-        .expect("load_preset_spec");
+    let ids = bank.load_preset_spec("mm2", &preset, dir).expect("load_preset_spec");
     eprintln!("registered {} engine ids", ids.len());
 
     std::thread::sleep(std::time::Duration::from_millis(800));
@@ -734,26 +646,18 @@ fn multi_mic_kick_renders_per_port() {
     let preset = PresetSpec::from_file(preset_path).expect("parse preset");
     let dir = preset_path.parent().unwrap();
     let mut bank = SamplerBank::new(48_000);
-    bank.load_preset_spec("demo", &preset, dir)
-        .expect("load preset");
+    bank.load_preset_spec("demo", &preset, dir).expect("load preset");
     bank.preload_instrument("demo:kick").expect("preload kick");
-    bank.preload_instrument("demo:snare")
-        .expect("preload snare");
+    bank.preload_instrument("demo:snare").expect("preload snare");
 
     bank.note_on("demo", 36, 100);
     let mut master = vec![0.0f32; 4096 * 2];
     bank.render(&mut master);
 
-    let main_port = bank
-        .preset_engine_port_buffer("demo", "kick", "main")
-        .expect("kick.main port");
-    let room_port = bank
-        .preset_engine_port_buffer("demo", "kick", "room")
-        .expect("kick.room port");
-    let main_rms: f32 =
-        (main_port.iter().map(|s| s * s).sum::<f32>() / main_port.len() as f32).sqrt();
-    let room_rms: f32 =
-        (room_port.iter().map(|s| s * s).sum::<f32>() / room_port.len() as f32).sqrt();
+    let main_port = bank.preset_engine_port_buffer("demo", "kick", "main").expect("kick.main port");
+    let room_port = bank.preset_engine_port_buffer("demo", "kick", "room").expect("kick.room port");
+    let main_rms: f32 = (main_port.iter().map(|s| s * s).sum::<f32>() / main_port.len() as f32).sqrt();
+    let room_rms: f32 = (room_port.iter().map(|s| s * s).sum::<f32>() / room_port.len() as f32).sqrt();
     eprintln!("multi_mic_kick: main={main_rms} room={room_rms}");
     assert!(main_rms > 1e-6, "kick.main port silent");
     assert!(room_rms > 1e-6, "kick.room port silent");
@@ -773,20 +677,15 @@ fn preset_routing_graph_separates_buses() {
     let preset = PresetSpec::from_file(preset_path).expect("parse preset");
     let dir = preset_path.parent().unwrap();
     let mut bank = SamplerBank::new(48_000);
-    bank.load_preset_spec("demo", &preset, dir)
-        .expect("load preset");
+    bank.load_preset_spec("demo", &preset, dir).expect("load preset");
     bank.preload_instrument("demo:kick").expect("preload kick");
 
     bank.note_on("demo", 36, 100);
     let mut master = vec![0.0f32; 4096 * 2];
     bank.render(&mut master);
 
-    let main_port = bank
-        .preset_engine_port_buffer("demo", "kick", "main")
-        .unwrap();
-    let room_port = bank
-        .preset_engine_port_buffer("demo", "kick", "room")
-        .unwrap();
+    let main_port = bank.preset_engine_port_buffer("demo", "kick", "main").unwrap();
+    let room_port = bank.preset_engine_port_buffer("demo", "kick", "room").unwrap();
     // Different mic captures of the same source — buffers must differ.
     let mut diff_count = 0usize;
     for (a, b) in main_port.iter().zip(room_port.iter()) {
@@ -816,8 +715,7 @@ fn module_input_mute_works() {
     let preset = PresetSpec::from_file(preset_path).expect("parse preset");
     let dir = preset_path.parent().unwrap();
     let mut bank = SamplerBank::new(48_000);
-    bank.load_preset_spec("demo", &preset, dir)
-        .expect("load preset");
+    bank.load_preset_spec("demo", &preset, dir).expect("load preset");
     bank.preload_instrument("demo:kick").expect("preload kick");
 
     // Pass 1: rooms ON.
@@ -837,23 +735,15 @@ fn module_input_mute_works() {
 
     eprintln!("master rms — rooms on: {rms_a}, rooms muted: {rms_b}");
     assert!(rms_a > 1e-6, "master silent with rooms on");
-    assert!(
-        rms_b > 1e-6,
-        "master silent with rooms muted (close mic should still play)"
-    );
-    assert!(
-        rms_b < rms_a,
-        "muting rooms didn't reduce master energy: a={rms_a} b={rms_b}"
-    );
+    assert!(rms_b > 1e-6, "master silent with rooms muted (close mic should still play)");
+    assert!(rms_b < rms_a, "muting rooms didn't reduce master energy: a={rms_a} b={rms_b}");
 }
 
 /// Reproduce what the TUI does: `load_pack` via `SamplerBank`, fire `note_on`, mix.
 /// Catches integration issues that don't show up loading via `PlayerPatch` alone.
 #[test]
 fn keyscape_via_bank_renders_audio() {
-    let path = Path::new(
-        "/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack",
-    );
+    let path = Path::new("/run/media/AudioHaven/Signal/Libraries/Keys/Keyscape/Packs/Wurlitzer 200A.signalpack");
     if !path.exists() {
         eprintln!("skip (missing)");
         return;

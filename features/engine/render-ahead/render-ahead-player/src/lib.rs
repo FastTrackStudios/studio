@@ -88,10 +88,19 @@ impl Course {
     pub fn next(self, want: usize, wrap: Option<Wrap>) -> (usize, Course) {
         let block = self.block.max(1);
         let want = want.max(1);
-        let to_end = wrap.filter(|w| w.end > w.start && self.at < w.end).map(|w| ((w.end - self.at).ceil() as usize).max(1));
+        let to_end = wrap
+            .filter(|w| w.end > w.start && self.at < w.end)
+            .map(|w| ((w.end - self.at).ceil() as usize).max(1));
         let frames = to_end.map_or(want, |to_end| want.min(to_end));
         let at = Wrap::advanced(wrap, self.at, frames as u64);
-        (frames, Course { at, block, into_block: (self.into_block + frames) % block })
+        (
+            frames,
+            Course {
+                at,
+                block,
+                into_block: (self.into_block + frames) % block,
+            },
+        )
     }
 
     /// The course `frames` on, wrapping where the transport would.
@@ -113,7 +122,11 @@ impl Course {
 #[must_use]
 pub fn chunk_size(ahead_by: usize, block: usize, chunk: usize, depth: usize) -> usize {
     let block = block.max(1);
-    let grown = if ahead_by < 2 * block { block } else { ahead_by.next_power_of_two().min(chunk) };
+    let grown = if ahead_by < 2 * block {
+        block
+    } else {
+        ahead_by.next_power_of_two().min(chunk)
+    };
     let frames = grown.min(depth.saturating_sub(ahead_by).max(block));
     (frames / block).max(1) * block
 }
@@ -249,7 +262,11 @@ impl Place {
         let block = self.course.block.max(1) as i64;
         let back = self.produced as i64 - frame as i64;
         let into_block = (self.course.into_block as i64 - back).rem_euclid(block) as usize;
-        self.course = Course { at, block: block as usize, into_block };
+        self.course = Course {
+            at,
+            block: block as usize,
+            into_block,
+        };
         self.produced = frame;
         while self.marks.back().is_some_and(|(f, _)| *f >= frame) {
             self.marks.pop_back();
@@ -479,7 +496,14 @@ impl Player {
     /// [`new`](Self::new), room made for `lanes` lanes and `tracks` tracks'
     /// meters in its window.
     #[must_use]
-    pub fn sized(control: Arc<Control>, counters: Arc<Counters>, frames: usize, lanes: usize, tracks: usize, fade_len: usize) -> (Player, Rings) {
+    pub fn sized(
+        control: Arc<Control>,
+        counters: Arc<Counters>,
+        frames: usize,
+        lanes: usize,
+        tracks: usize,
+        fade_len: usize,
+    ) -> (Player, Rings) {
         let (filled_in, filled) = rtrb::RingBuffer::new(POOL);
         let (spent, spent_out) = rtrb::RingBuffer::new(POOL);
         let mut window = Feed::default();
@@ -544,7 +568,10 @@ impl Player {
         self.fade = None;
         self.rising = 0;
         self.lenient = 0;
-        self.tail = Tail { master: [0.0; 2], lanes: std::mem::take(&mut self.tail.lanes) };
+        self.tail = Tail {
+            master: [0.0; 2],
+            lanes: std::mem::take(&mut self.tail.lanes),
+        };
         self.tail.lanes.clear();
         self.prime = Some(Prime {
             course: Course { at, block, into_block },
@@ -698,7 +725,11 @@ impl Player {
 
     /// Up to which frame of the run `edition` is fresh.
     fn fresh_until(&self, edition: u64) -> u64 {
-        if self.latest - edition.min(self.latest) >= CUTS as u64 { 0 } else { self.valid[edition as usize % CUTS] }
+        if self.latest - edition.min(self.latest) >= CUTS as u64 {
+            0
+        } else {
+            self.valid[edition as usize % CUTS]
+        }
     }
 
     /// Where frame `frame` of the run is played from: the freshest chunk
@@ -708,7 +739,10 @@ impl Player {
     fn pick(&self, frame: u64) -> Option<Pick> {
         // A jump not yet taken in: nothing from where it is heard on is
         // the new place yet (the old place there would be wrong).
-        if frame >= self.lenient && self.lenient > 0 && self.control.jumps_taken.load(Ordering::Acquire) != self.control.jumps.load(Ordering::Acquire) {
+        if frame >= self.lenient
+            && self.lenient > 0
+            && self.control.jumps_taken.load(Ordering::Acquire) != self.control.jumps.load(Ordering::Acquire)
+        {
             return None;
         }
         let mut fresh: Option<(u64, usize)> = None;
@@ -717,7 +751,11 @@ impl Player {
             if !c.covers(frame) {
                 continue;
             }
-            let best = if frame < self.fresh_until(c.edition) { &mut fresh } else { &mut stale };
+            let best = if frame < self.fresh_until(c.edition) {
+                &mut fresh
+            } else {
+                &mut stale
+            };
             if best.is_none_or(|(e, _)| c.edition > e) {
                 *best = Some((c.edition, slot));
             }
@@ -736,7 +774,11 @@ impl Player {
                 until = c.first;
             }
         }
-        Some(Pick { slot, until, stale: is_stale })
+        Some(Pick {
+            slot,
+            until,
+            stale: is_stale,
+        })
     }
 
     /// Whether every frame of the next block of `frames` has been handed
@@ -753,7 +795,9 @@ impl Player {
         let end = self.at + frames as u64;
         let mut frame = self.at;
         while frame < end {
-            let Some(pick) = self.pick(frame).filter(|pick| !pick.stale) else { return false };
+            let Some(pick) = self.pick(frame).filter(|pick| !pick.stale) else {
+                return false;
+            };
             frame = pick.until.min(end).max(frame + 1);
         }
         true
@@ -864,9 +908,10 @@ impl Player {
             };
             let n = (old.end().min(end) - k) as usize;
             let (len, began) = (self.fade_len as f32, fade.at);
-            self.window.fade_from(at + (k - frame) as usize, &old.feed, (k - old.first) as usize, n, |j| {
-                ((k + j as u64 - began + 1) as f32 / (len + 1.0)).min(1.0)
-            });
+            self.window
+                .fade_from(at + (k - frame) as usize, &old.feed, (k - old.first) as usize, n, |j| {
+                    ((k + j as u64 - began + 1) as f32 / (len + 1.0)).min(1.0)
+                });
             k += n as u64;
         }
         if frame + frames as u64 >= fade_end {
@@ -885,7 +930,10 @@ impl Player {
             let passed = c.end() <= self.at;
             let replaced = !held
                 && c.first >= self.fresh_until(c.edition)
-                && self.pending.iter().any(|o| o.edition > c.edition && o.covers(c.first) && c.first < self.fresh_until(o.edition));
+                && self
+                    .pending
+                    .iter()
+                    .any(|o| o.edition > c.edition && o.covers(c.first) && c.first < self.fresh_until(o.edition));
             if passed || replaced {
                 let chunk = self.pending.swap_remove(slot);
                 self.give_back(chunk);

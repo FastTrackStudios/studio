@@ -32,12 +32,20 @@ fn out_of_the_black_as_presses_of_a_desk_plays_as_it_does_today() {
     let imported = imported();
     let project = &imported.project;
     let lighting: Vec<&item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).collect();
-    let read: Vec<LightingItem> = lighting.iter().map(|item| LightingItem::from_data(&item.data).expect("a lighting item reads")).collect();
+    let read: Vec<LightingItem> = lighting
+        .iter()
+        .map(|item| LightingItem::from_data(&item.data).expect("a lighting item reads"))
+        .collect();
     let converted = desk_items::convert(&read, &project.show.palettes);
 
     // Nothing left that a press couldn't play.
     for (item, lit) in lighting.iter().zip(&converted.items) {
-        assert!(desk_items::unreachable(lit, &converted.desk).is_empty(), "item {}: {:?}", item.id.0, desk_items::unreachable(lit, &converted.desk));
+        assert!(
+            desk_items::unreachable(lit, &converted.desk).is_empty(),
+            "item {}: {:?}",
+            item.id.0,
+            desk_items::unreachable(lit, &converted.desk)
+        );
         assert!(desk_items::presses(lit) || lit.clips.is_empty());
     }
     let columns = converted.desk.columns.len();
@@ -53,21 +61,43 @@ fn out_of_the_black_as_presses_of_a_desk_plays_as_it_does_today() {
         .all()
         .iter()
         .map(|item| match lighting.iter().position(|l| l.id == item.id) {
-            Some(n) => item::Item { data: converted.items[n].to_data(), ..item.clone() },
+            Some(n) => item::Item {
+                data: converted.items[n].to_data(),
+                ..item.clone()
+            },
             None => item.clone(),
         })
         .collect();
-    let played = desk_items::played(&as_presses, &show.desk, &playback::Live::default(), &show.palettes, &imported.tempo, DESK);
+    let played = desk_items::played(
+        &as_presses,
+        &show.desk,
+        &playback::Live::default(),
+        &show.palettes,
+        &imported.tempo,
+        DESK,
+    );
 
     let today: Vec<item::Item> = project.items.all().to_vec();
-    let mut before = lights(Stage::from_project(&project.patch, &project.fixtures, &project.show), &today, &imported.tempo);
-    let mut after = lights(Stage::from_project(&project.patch, &project.fixtures, &show), &played, &imported.tempo);
+    let mut before = lights(
+        Stage::from_project(&project.patch, &project.fixtures, &project.show),
+        &today,
+        &imported.tempo,
+    );
+    let mut after = lights(
+        Stage::from_project(&project.patch, &project.fixtures, &show),
+        &played,
+        &imported.tempo,
+    );
     let mut differ = Vec::new();
     let mut lit = 0;
     for g in 0..12_960 {
         let t = at(imported.audio_start, g);
         let a = before.evaluate_at(g as u64, t, 0.0).universe(1).unwrap().to_vec();
-        let b = after.evaluate_at(g as u64, t, 0.0).universe(1).map(|u| u.to_vec()).unwrap_or_default();
+        let b = after
+            .evaluate_at(g as u64, t, 0.0)
+            .universe(1)
+            .map(|u| u.to_vec())
+            .unwrap_or_default();
         lit += usize::from(a.iter().any(|v| *v > 0));
         if a != b {
             let first = (0..512).find(|c| a.get(*c) != b.get(*c));
@@ -75,7 +105,12 @@ fn out_of_the_black_as_presses_of_a_desk_plays_as_it_does_today() {
         }
     }
     assert!(lit > 10_000, "the song lights the rig ({lit} frames)");
-    assert!(differ.is_empty(), "{} of 12,960 frames differ, the first: {:?}", differ.len(), &differ[..differ.len().min(8)]);
+    assert!(
+        differ.is_empty(),
+        "{} of 12,960 frames differ, the first: {:?}",
+        differ.len(),
+        &differ[..differ.len().min(8)]
+    );
 }
 
 /// A press's fade in fades when sought into, as the engine plays it (#1149;
@@ -91,13 +126,46 @@ fn a_press_fades_in_when_sought_into() {
     let project = &imported.project;
     let group = project.patch.groups().iter().find(|g| !g.chans.is_empty()).unwrap().name.clone();
     let mut show = project.show.clone();
-    show.palettes.palettes.push(palette::Palette::new("Half", palette::Body::Intensity(palette::Intensity { level: 0.5 })));
-    let half = playback::Entry { id: playback::EntryId(1), name: "Half".into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Intensity, name: "Half".into() } }, mode: playback::Mode::Latch, releases_all: false };
-    let column = playback::Column { entries: vec![half], ..playback::Column::new(playback::ColumnId(1), "level", Some(palette::Target::Group(group)), playback::Family::Intensity) };
-    show.desk = playback::Desk::default().apply(&playback::DeskAction::AddColumn { column, index: 0 }).unwrap();
-    let press = Clip { fade_in: 4.0, ..Clip::new(ClipId(1), LaneId(1), 8.0, 8.0, ClipContent::Press { entry: "Half".into() }) };
-    let item = LightingItem { lanes: vec![Lane { column: Some(playback::ColumnId(1)), ..Lane::new(LaneId(1), "level") }], clips: [(press.id, press)].into_iter().collect() }
-        .item(item::ItemId(1), track::TrackId(1), 0.0, 10.0);
+    show.palettes.palettes.push(palette::Palette::new(
+        "Half",
+        palette::Body::Intensity(palette::Intensity { level: 0.5 }),
+    ));
+    let half = playback::Entry {
+        id: playback::EntryId(1),
+        name: "Half".into(),
+        content: playback::Content::Palette {
+            palette: palette::PaletteRef {
+                kind: palette::PaletteKind::Intensity,
+                name: "Half".into(),
+            },
+        },
+        mode: playback::Mode::Latch,
+        releases_all: false,
+    };
+    let column = playback::Column {
+        entries: vec![half],
+        ..playback::Column::new(
+            playback::ColumnId(1),
+            "level",
+            Some(palette::Target::Group(group)),
+            playback::Family::Intensity,
+        )
+    };
+    show.desk = playback::Desk::default()
+        .apply(&playback::DeskAction::AddColumn { column, index: 0 })
+        .unwrap();
+    let press = Clip {
+        fade_in: 4.0,
+        ..Clip::new(ClipId(1), LaneId(1), 8.0, 8.0, ClipContent::Press { entry: "Half".into() })
+    };
+    let item = LightingItem {
+        lanes: vec![Lane {
+            column: Some(playback::ColumnId(1)),
+            ..Lane::new(LaneId(1), "level")
+        }],
+        clips: [(press.id, press)].into_iter().collect(),
+    }
+    .item(item::ItemId(1), track::TrackId(1), 0.0, 10.0);
     let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
     let played = desk_items::played(&[item], &show.desk, &playback::Live::default(), &show.palettes, &tempo, DESK);
     let stage = || Stage::from_project(&project.patch, &project.fixtures, &show);
@@ -120,10 +188,18 @@ fn a_press_fades_in_when_sought_into() {
     let mut sought = lights(stage(), &played, &tempo);
     let seek = frame(&mut sought, 0, 5.0);
     let lit = |frame: &[u8]| frame.iter().map(|b| u32::from(*b)).sum::<u32>();
-    assert!(lit(&dark) < lit(&mid) && lit(&mid) < lit(&end), "dark {} < mid-fade {} < at Half {}", lit(&dark), lit(&mid), lit(&end));
-    assert!(mid.iter().zip(&seek).all(|(a, b)| a.abs_diff(*b) <= 1), "sought to mid-fade lands where playing does");
+    assert!(
+        lit(&dark) < lit(&mid) && lit(&mid) < lit(&end),
+        "dark {} < mid-fade {} < at Half {}",
+        lit(&dark),
+        lit(&mid),
+        lit(&end)
+    );
+    assert!(
+        mid.iter().zip(&seek).all(|(a, b)| a.abs_diff(*b) <= 1),
+        "sought to mid-fade lands where playing does"
+    );
 }
-
 
 /// A level press replacing another on its column crossfades from it, as a
 /// desk does (Sleeptalker's Tag faded up from black: the rig at 1-2%), in
@@ -140,13 +216,31 @@ fn a_level_press_fades_from_the_level_before_it() {
     let entry = |id: u32, name: &str| playback::Entry {
         id: playback::EntryId(id),
         name: name.into(),
-        content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Intensity, name: name.into() } },
+        content: playback::Content::Palette {
+            palette: palette::PaletteRef {
+                kind: palette::PaletteKind::Intensity,
+                name: name.into(),
+            },
+        },
         mode: playback::Mode::Latch,
         releases_all: false,
     };
-    let column = playback::Column { entries: vec![entry(1, "Most"), entry(2, "Some")], ..playback::Column::new(playback::ColumnId(1), "level", Some(palette::Target::Group(group)), playback::Family::Intensity) };
-    show.desk = playback::Desk::default().apply(&playback::DeskAction::AddColumn { column, index: 0 }).unwrap();
-    let lane = || Lane { column: Some(playback::ColumnId(1)), ..Lane::new(LaneId(1), "level") };
+    let column = playback::Column {
+        entries: vec![entry(1, "Most"), entry(2, "Some")],
+        ..playback::Column::new(
+            playback::ColumnId(1),
+            "level",
+            Some(palette::Target::Group(group)),
+            playback::Family::Intensity,
+        )
+    };
+    show.desk = playback::Desk::default()
+        .apply(&playback::DeskAction::AddColumn { column, index: 0 })
+        .unwrap();
+    let lane = || Lane {
+        column: Some(playback::ColumnId(1)),
+        ..Lane::new(LaneId(1), "level")
+    };
     let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
     let stage = || Stage::from_project(&project.patch, &project.fixtures, &show);
     let lit = |frame: &[u8]| frame.iter().map(|b| u32::from(*b)).sum::<u32>();
@@ -156,15 +250,49 @@ fn a_level_press_fades_from_the_level_before_it() {
     // `intensity`: a level press's scale), which takes it out of the stack.
     // And placed from seconds (a section's time through the tempo map),
     // the first ending a hair before or after the second starts.
-    let cases = [(1.0, 1.0, 0.0), (0.9, 1.0, 0.0), (1.0, 0.9, 0.0), (0.9, 0.9, 0.0), (1.0, 1.0, -1e-6), (1.0, 1.0, 1e-6), (0.9, 0.9, -1e-6)].into_iter().flat_map(|(a, b, hair)| {
-        let most = Clip { intensity: a, ..Clip::new(ClipId(1), LaneId(1), 0.0, 8.0 + hair, ClipContent::Press { entry: "Most".into() }) };
-        let some = |id: u32, start: f64| Clip { fade_in: 2.0, intensity: b, ..Clip::new(ClipId(id), LaneId(1), start, 8.0, ClipContent::Press { entry: "Some".into() }) };
-        let one = vec![LightingItem { lanes: vec![lane()], clips: [(ClipId(1), most.clone()), (ClipId(2), some(2, 8.0))].into_iter().collect() }.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0)];
-        let two = vec![
-            LightingItem { lanes: vec![lane()], clips: [(ClipId(1), most)].into_iter().collect() }.item(item::ItemId(1), track::TrackId(1), 0.0, 4.0),
-            LightingItem { lanes: vec![lane()], clips: [(ClipId(1), some(1, 0.0))].into_iter().collect() }.item(item::ItemId(2), track::TrackId(1), 4.0, 4.0),
+    let cases = [
+        (1.0, 1.0, 0.0),
+        (0.9, 1.0, 0.0),
+        (1.0, 0.9, 0.0),
+        (0.9, 0.9, 0.0),
+        (1.0, 1.0, -1e-6),
+        (1.0, 1.0, 1e-6),
+        (0.9, 0.9, -1e-6),
+    ]
+    .into_iter()
+    .flat_map(|(a, b, hair)| {
+        let most = Clip {
+            intensity: a,
+            ..Clip::new(ClipId(1), LaneId(1), 0.0, 8.0 + hair, ClipContent::Press { entry: "Most".into() })
+        };
+        let some = |id: u32, start: f64| Clip {
+            fade_in: 2.0,
+            intensity: b,
+            ..Clip::new(ClipId(id), LaneId(1), start, 8.0, ClipContent::Press { entry: "Some".into() })
+        };
+        let one = vec![
+            LightingItem {
+                lanes: vec![lane()],
+                clips: [(ClipId(1), most.clone()), (ClipId(2), some(2, 8.0))].into_iter().collect(),
+            }
+            .item(item::ItemId(1), track::TrackId(1), 0.0, 8.0),
         ];
-        [(format!("in one item, at {a} then {b}, {hair} apart"), one), (format!("item to item, at {a} then {b}, {hair} apart"), two)]
+        let two = vec![
+            LightingItem {
+                lanes: vec![lane()],
+                clips: [(ClipId(1), most)].into_iter().collect(),
+            }
+            .item(item::ItemId(1), track::TrackId(1), 0.0, 4.0),
+            LightingItem {
+                lanes: vec![lane()],
+                clips: [(ClipId(1), some(1, 0.0))].into_iter().collect(),
+            }
+            .item(item::ItemId(2), track::TrackId(1), 4.0, 4.0),
+        ];
+        [
+            (format!("in one item, at {a} then {b}, {hair} apart"), one),
+            (format!("item to item, at {a} then {b}, {hair} apart"), two),
+        ]
     });
     let mut failed = Vec::new();
     for (how, items) in cases {
@@ -177,8 +305,17 @@ fn a_level_press_fades_from_the_level_before_it() {
         }
         let (before, after) = (levels[150], levels[230]);
         assert!(before > after && after > 0, "{how}: Most {before} over Some {after}");
-        if let Some((k, mid)) = levels.iter().enumerate().take(200).skip(160).find(|(_, mid)| **mid + 2 < after || **mid > before + 2) {
-            failed.push(format!("{how}: at {:.3} s the level {mid} left Most {before} .. Some {after}", k as f64 / 40.0));
+        if let Some((k, mid)) = levels
+            .iter()
+            .enumerate()
+            .take(200)
+            .skip(160)
+            .find(|(_, mid)| **mid + 2 < after || **mid > before + 2)
+        {
+            failed.push(format!(
+                "{how}: at {:.3} s the level {mid} left Most {before} .. Some {after}",
+                k as f64 / 40.0
+            ));
         }
         // Sought straight into the crossfade (a picture, the check): where
         // playing through lands.
@@ -195,11 +332,17 @@ fn a_level_press_fades_from_the_level_before_it() {
             }
             let read = lit(lens.evaluate_at(5, time::Seconds(at), 0.0).universe(1).unwrap());
             if read.abs_diff(levels[usize::try_from(k).unwrap()]) > 2 + levels[usize::try_from(k).unwrap()] / 50 {
-                failed.push(format!("{how}: read as the lens does at {at:.3} s the level {read}, played through {}", levels[usize::try_from(k).unwrap()]));
+                failed.push(format!(
+                    "{how}: read as the lens does at {at:.3} s the level {read}, played through {}",
+                    levels[usize::try_from(k).unwrap()]
+                ));
             }
             let played = levels[usize::try_from(k).unwrap()];
             if seek.abs_diff(played) > 2 + played / 50 {
-                failed.push(format!("{how}: sought to {:.3} s the level {seek}, played through {played}", k as f64 / 40.0));
+                failed.push(format!(
+                    "{how}: sought to {:.3} s the level {seek}, played through {played}",
+                    k as f64 / 40.0
+                ));
             }
         }
     }
@@ -219,20 +362,73 @@ fn a_level_press_above_the_looks_crossfades_from_them() {
     let mut show = project.show.clone();
     let level = |name: &str, level: f32| palette::Palette::new(name, palette::Body::Intensity(palette::Intensity { level }));
     show.palettes.palettes.extend([level("Most", 0.8), level("Some", 0.4)]);
-    let entry = |id: u32, name: &str| playback::Entry { id: playback::EntryId(id), name: name.into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Intensity, name: name.into() } }, mode: playback::Mode::Latch, releases_all: false };
+    let entry = |id: u32, name: &str| playback::Entry {
+        id: playback::EntryId(id),
+        name: name.into(),
+        content: playback::Content::Palette {
+            palette: palette::PaletteRef {
+                kind: palette::PaletteKind::Intensity,
+                name: name.into(),
+            },
+        },
+        mode: playback::Mode::Latch,
+        releases_all: false,
+    };
     for tier in [playback::Tier::Pin, playback::Tier::Hit] {
-        let a = playback::Column { entries: vec![entry(1, "Most")], ..playback::Column::new(playback::ColumnId(1), "a", Some(palette::Target::Group(group.clone())), playback::Family::Intensity) };
-        let b = playback::Column { tier, entries: vec![entry(1, "Some")], ..playback::Column::new(playback::ColumnId(2), "b", Some(palette::Target::Group(group.clone())), playback::Family::Intensity) };
+        let a = playback::Column {
+            entries: vec![entry(1, "Most")],
+            ..playback::Column::new(
+                playback::ColumnId(1),
+                "a",
+                Some(palette::Target::Group(group.clone())),
+                playback::Family::Intensity,
+            )
+        };
+        let b = playback::Column {
+            tier,
+            entries: vec![entry(1, "Some")],
+            ..playback::Column::new(
+                playback::ColumnId(2),
+                "b",
+                Some(palette::Target::Group(group.clone())),
+                playback::Family::Intensity,
+            )
+        };
         let mut show = show.clone();
-        show.desk = playback::Desk::default().apply(&playback::DeskAction::AddColumn { column: a, index: 0 }).unwrap().apply(&playback::DeskAction::AddColumn { column: b, index: 1 }).unwrap();
+        show.desk = playback::Desk::default()
+            .apply(&playback::DeskAction::AddColumn { column: a, index: 0 })
+            .unwrap()
+            .apply(&playback::DeskAction::AddColumn { column: b, index: 1 })
+            .unwrap();
         let most = Clip::new(ClipId(1), LaneId(1), 0.0, 16.0, ClipContent::Press { entry: "Most".into() });
-        let some = Clip { fade_in: 2.0, fade_out: 2.0, ..Clip::new(ClipId(2), LaneId(2), 8.0, 6.0, ClipContent::Press { entry: "Some".into() }) };
-        let items = vec![LightingItem { lanes: vec![Lane { column: Some(playback::ColumnId(1)), ..Lane::new(LaneId(1), "a") }, Lane { column: Some(playback::ColumnId(2)), ..Lane::new(LaneId(2), "b") }], clips: [(ClipId(1), most), (ClipId(2), some)].into_iter().collect() }.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0)];
+        let some = Clip {
+            fade_in: 2.0,
+            fade_out: 2.0,
+            ..Clip::new(ClipId(2), LaneId(2), 8.0, 6.0, ClipContent::Press { entry: "Some".into() })
+        };
+        let items = vec![
+            LightingItem {
+                lanes: vec![
+                    Lane {
+                        column: Some(playback::ColumnId(1)),
+                        ..Lane::new(LaneId(1), "a")
+                    },
+                    Lane {
+                        column: Some(playback::ColumnId(2)),
+                        ..Lane::new(LaneId(2), "b")
+                    },
+                ],
+                clips: [(ClipId(1), most), (ClipId(2), some)].into_iter().collect(),
+            }
+            .item(item::ItemId(1), track::TrackId(1), 0.0, 8.0),
+        ];
         let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
         let played = desk_items::played(&items, &show.desk, &playback::Live::default(), &show.palettes, &tempo, DESK);
         let mut l = lights(Stage::from_project(&project.patch, &project.fixtures, &show), &played, &tempo);
         let lit = |frame: &[u8]| frame.iter().map(|b| u32::from(*b)).sum::<u32>();
-        let v: Vec<u32> = (0..=320).map(|k| lit(l.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0).universe(1).unwrap())).collect();
+        let v: Vec<u32> = (0..=320)
+            .map(|k| lit(l.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0).universe(1).unwrap()))
+            .collect();
         // Most to 4 s; Some fading in to 5 s, held, fading out from 6 s to
         // 7 s; Most again after.
         let (most, some) = (v[150], v[205]);

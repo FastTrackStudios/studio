@@ -115,9 +115,7 @@ impl FormFactor {
         match self {
             Self::Fullscreen | Self::Widescreen => LevelOfDetail::Full,
             Self::Square | Self::Series500Double | Self::PedalDouble => LevelOfDetail::Standard,
-            Self::Series500 | Self::Rack1U | Self::Rack1UHalf | Self::Pedal => {
-                LevelOfDetail::Compact
-            }
+            Self::Series500 | Self::Rack1U | Self::Rack1UHalf | Self::Pedal => LevelOfDetail::Compact,
             Self::PedalMini | Self::Mini => LevelOfDetail::Mini,
         }
     }
@@ -131,10 +129,7 @@ impl FormFactor {
     /// Check if this is a rack-style form factor.
     #[must_use]
     pub const fn is_rack(&self) -> bool {
-        matches!(
-            self,
-            Self::Series500 | Self::Series500Double | Self::Rack1U | Self::Rack1UHalf
-        )
+        matches!(self, Self::Series500 | Self::Series500Double | Self::Rack1U | Self::Rack1UHalf)
     }
 
     /// Get the style category for theming purposes.
@@ -142,9 +137,7 @@ impl FormFactor {
     pub const fn style_category(&self) -> FormFactorCategory {
         match self {
             Self::Fullscreen | Self::Widescreen | Self::Square => FormFactorCategory::Plugin,
-            Self::Series500 | Self::Series500Double | Self::Rack1U | Self::Rack1UHalf => {
-                FormFactorCategory::Rack
-            }
+            Self::Series500 | Self::Series500Double | Self::Rack1U | Self::Rack1UHalf => FormFactorCategory::Rack,
             Self::Pedal | Self::PedalMini | Self::PedalDouble => FormFactorCategory::Pedal,
             Self::Mini => FormFactorCategory::Minimal,
         }

@@ -3,7 +3,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
-use dock::host::{Catalog, Dock, use_dock_provider};
+use dock::host::{use_dock_provider, Catalog, Dock};
 use dock_model::screenset::{FormClass, Screensets};
 
 /// The host's [`Dock`], once the window is built.

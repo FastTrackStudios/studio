@@ -72,9 +72,7 @@ pub fn App() -> Element {
 #[component]
 fn AppShell() -> Element {
     let shared = use_context::<SharedState>();
-    let ui = shared
-        .get::<LimiterUiState>()
-        .expect("LimiterUiState missing");
+    let ui = shared.get::<LimiterUiState>().expect("LimiterUiState missing");
     let ctx = use_param_context();
     let params = &ui.params;
     let skin = skin();

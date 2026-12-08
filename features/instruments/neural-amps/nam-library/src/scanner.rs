@@ -1,7 +1,5 @@
 use crate::ir::parse_wav_header;
-use crate::nam_file::{
-    NamFileEntry, NamFileKind, infer_tags_from_metadata, kind_from_path, parse_nam_metadata,
-};
+use crate::nam_file::{NamFileEntry, NamFileKind, infer_tags_from_metadata, kind_from_path, parse_nam_metadata};
 use crate::{NamCatalog, NamError};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -64,17 +62,9 @@ fn scan_file(path: &Path, nam_root: &Path, kind: NamFileKind) -> Result<NamFileE
 
     let hash = sha256_hex(&contents);
 
-    let relative_path = path
-        .strip_prefix(nam_root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .to_string();
+    let relative_path = path.strip_prefix(nam_root).unwrap_or(path).to_string_lossy().to_string();
 
-    let filename = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_string();
+    let filename = path.file_name().unwrap_or_default().to_string_lossy().to_string();
 
     let mut entry = NamFileEntry {
         hash,
@@ -169,13 +159,7 @@ pub fn collect_source_files(source_dir: &Path) -> Vec<PathBuf> {
         .follow_links(true)
         .into_iter()
         .filter_map(std::result::Result::ok)
-        .filter(|e| {
-            e.path().is_file()
-                && matches!(
-                    e.path().extension().and_then(|x| x.to_str()),
-                    Some("nam" | "wav")
-                )
-        })
+        .filter(|e| e.path().is_file() && matches!(e.path().extension().and_then(|x| x.to_str()), Some("nam" | "wav")))
         .map(walkdir::DirEntry::into_path)
         .collect()
 }

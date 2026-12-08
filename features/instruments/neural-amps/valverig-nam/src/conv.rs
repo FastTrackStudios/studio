@@ -47,8 +47,7 @@ use crate::buffer::Buf;
 use crate::error::{Error, Result};
 use crate::history::{Arena, History, Planes};
 use crate::kernels::{
-    FRAME_LANE_INPUTS, FRAME_LANE_OUTPUTS, FramesFn, MatMulFn, Planar, Product, depthwise_accum,
-    matmul_auto, select_frames, select_matmul,
+    FRAME_LANE_INPUTS, FRAME_LANE_OUTPUTS, FramesFn, MatMulFn, Planar, Product, depthwise_accum, matmul_auto, select_frames, select_matmul,
 };
 use crate::weights::WeightReader;
 
@@ -129,19 +128,11 @@ fn check_groups(in_ch: usize, out_ch: usize, groups: usize) -> Result<()> {
 
 /// Floats a convolution of this shape consumes from the weight array, or an
 /// error when the product does not fit in `usize`.
-fn weight_count(
-    in_ch: usize,
-    out_ch: usize,
-    groups: usize,
-    kernel_size: usize,
-    bias: bool,
-) -> Result<usize> {
+fn weight_count(in_ch: usize, out_ch: usize, groups: usize, kernel_size: usize, bias: bool) -> Result<usize> {
     let per_tap = if is_depthwise(in_ch, out_ch, groups) {
         Some(in_ch)
     } else {
-        (out_ch / groups)
-            .checked_mul(in_ch / groups)
-            .and_then(|n| n.checked_mul(groups))
+        (out_ch / groups).checked_mul(in_ch / groups).and_then(|n| n.checked_mul(groups))
     };
     per_tap
         .and_then(|n| n.checked_mul(kernel_size))
@@ -157,16 +148,10 @@ fn weight_count(
 /// reference fills them, *"Crazy ordering because that's how it gets
 /// flattened."* For each group, for each output channel in the group, for
 /// each input channel in the group.
-fn grouped_positions(
-    out_ch: usize,
-    in_ch: usize,
-    groups: usize,
-) -> impl Iterator<Item = (usize, usize)> {
+fn grouped_positions(out_ch: usize, in_ch: usize, groups: usize) -> impl Iterator<Item = (usize, usize)> {
     let opg = out_ch / groups;
     let ipg = in_ch / groups;
-    (0..groups).flat_map(move |g| {
-        (0..opg).flat_map(move |i| (0..ipg).map(move |j| (g * opg + i, g * ipg + j)))
-    })
+    (0..groups).flat_map(move |g| (0..opg).flat_map(move |i| (0..ipg).map(move |j| (g * opg + i, g * ipg + j))))
 }
 
 /// `out.leftCols(n).colwise() += bias`, on a tightly packed `(out_ch, n)`
@@ -189,10 +174,7 @@ fn add_bias(out: &mut [f32], bias: &[f32]) {
 enum Taps {
     /// One weight per channel per tap, `[tap][channel]`: the reference's
     /// storage for a convolution whose groups equal both channel counts.
-    Depthwise {
-        w: Vec<Vec<f32>>,
-        history: Option<History>,
-    },
+    Depthwise { w: Vec<Vec<f32>>, history: Option<History> },
     /// A matrix per tap, column-major `(out_ch, in_ch)`, with the lanes
     /// across the output channels.
     Channels {
@@ -344,28 +326,23 @@ impl Conv1D {
     /// How many frames of history this convolution reaches back:
     /// `(kernel_size - 1) * dilation`, or an error when that does not fit.
     pub(crate) fn receptive_field(&self) -> Result<usize> {
-        self.kernel_size
-            .saturating_sub(1)
-            .checked_mul(self.dilation)
-            .ok_or_else(|| {
-                Error::Config(format!(
-                    "a kernel of {} at dilation {} reaches further back than can be counted",
-                    self.kernel_size, self.dilation
-                ))
-            })
+        self.kernel_size.saturating_sub(1).checked_mul(self.dilation).ok_or_else(|| {
+            Error::Config(format!(
+                "a kernel of {} at dilation {} reaches further back than can be counted",
+                self.kernel_size, self.dilation
+            ))
+        })
     }
 
     /// Floats of input history this convolution keeps:
     /// `in_channels × receptive_field`, or an error when that does not fit.
     pub(crate) fn history_floats(&self) -> Result<usize> {
-        self.in_ch
-            .checked_mul(self.receptive_field()?)
-            .ok_or_else(|| {
-                Error::Config(format!(
-                    "{} channels of {}-frame history is more than can be counted",
-                    self.in_ch, self.kernel_size
-                ))
-            })
+        self.in_ch.checked_mul(self.receptive_field()?).ok_or_else(|| {
+            Error::Config(format!(
+                "{} channels of {}-frame history is more than can be counted",
+                self.in_ch, self.kernel_size
+            ))
+        })
     }
 
     /// Reserve history and output storage for blocks of up to `max_buffer`
@@ -401,15 +378,8 @@ impl Conv1D {
     pub(crate) fn cache_prewarm_state(&mut self, arena: &Arena) {
         let cached = &mut self.cached_prewarm_state;
         match &self.taps {
-            Taps::Depthwise {
-                history: Some(h), ..
-            }
-            | Taps::Channels {
-                history: Some(h), ..
-            } => h.cache_last_written(arena, cached),
-            Taps::Frames {
-                history: Some(h), ..
-            } => h.last_written(cached),
+            Taps::Depthwise { history: Some(h), .. } | Taps::Channels { history: Some(h), .. } => h.cache_last_written(arena, cached),
+            Taps::Frames { history: Some(h), .. } => h.last_written(cached),
             // Never sized, so there is nothing to snapshot.
             _ => return,
         }
@@ -421,15 +391,8 @@ impl Conv1D {
         debug_assert!(self.has_cached_prewarm_state);
         let cached = &self.cached_prewarm_state;
         match &mut self.taps {
-            Taps::Depthwise {
-                history: Some(h), ..
-            }
-            | Taps::Channels {
-                history: Some(h), ..
-            } => h.fill_with_sample(arena, cached),
-            Taps::Frames {
-                history: Some(h), ..
-            } => h.fill_with_sample(cached),
+            Taps::Depthwise { history: Some(h), .. } | Taps::Channels { history: Some(h), .. } => h.fill_with_sample(arena, cached),
+            Taps::Frames { history: Some(h), .. } => h.fill_with_sample(cached),
             _ => {}
         }
     }
@@ -470,12 +433,7 @@ impl Conv1D {
                     matmul_auto(*kernel, p, o);
                 });
             }
-            Taps::Frames {
-                w,
-                kernel,
-                history,
-                sums,
-            } => {
+            Taps::Frames { w, kernel, history, sums } => {
                 let hist = history.as_mut().expect(UNSIZED);
                 if n == 0 {
                     return;
@@ -495,8 +453,7 @@ impl Conv1D {
                 let padded = sums.len() / out_ch;
                 {
                     let mut rows = hist.data().chunks_exact(hist.stride());
-                    let rows: [&[f32]; FRAME_LANE_INPUTS] =
-                        std::array::from_fn(|_| rows.next().unwrap_or(&[]));
+                    let rows: [&[f32]; FRAME_LANE_INPUTS] = std::array::from_fn(|_| rows.next().unwrap_or(&[]));
                     let taps = Planar {
                         rows: &rows[..in_ch],
                         w,
@@ -505,10 +462,7 @@ impl Conv1D {
                     };
                     let mut rows = sums.chunks_exact_mut(padded);
                     let mut rows: [&mut [[f32; 4]]; FRAME_LANE_OUTPUTS] =
-                        std::array::from_fn(|_| {
-                            rows.next()
-                                .map_or(&mut [][..], |row| row.as_chunks_mut::<4>().0)
-                        });
+                        std::array::from_fn(|_| rows.next().map_or(&mut [][..], |row| row.as_chunks_mut::<4>().0));
                     kernel(&taps, &mut rows[..out_ch], groups);
                 }
                 // Back to frames. The sums started from zero, as the output
@@ -580,12 +534,7 @@ fn each_run(
                 continue;
             }
             let src = hist.run(arena, col, count);
-            tap(
-                k,
-                src,
-                &mut out[frame * out_ch..(frame + count) * out_ch],
-                count,
-            );
+            tap(k, src, &mut out[frame * out_ch..(frame + count) * out_ch], count);
             frame += count;
         }
     }
@@ -626,13 +575,7 @@ impl Conv1x1 {
     /// in the reference's grouped order, then the bias if `bias` is set.
     ///
     /// Fails as [`Conv1D::new`] does.
-    pub(crate) fn new(
-        in_ch: usize,
-        out_ch: usize,
-        bias: bool,
-        groups: usize,
-        r: &mut WeightReader<'_>,
-    ) -> Result<Self> {
+    pub(crate) fn new(in_ch: usize, out_ch: usize, bias: bool, groups: usize, r: &mut WeightReader<'_>) -> Result<Self> {
         check_groups(in_ch, out_ch, groups)?;
         r.check(weight_count(in_ch, out_ch, groups, 1, bias)?)?;
         let weights = if is_depthwise(in_ch, out_ch, groups) {
@@ -826,18 +769,10 @@ mod tests {
 
     /// One block of `signal` from frame `at` through both convolutions,
     /// each with its arena, and their outputs compared to the bit.
-    fn step(
-        frames: &mut (Conv1D, Arena),
-        channels: &mut (Conv1D, Arena),
-        signal: &[f32],
-        at: &mut usize,
-        n: usize,
-    ) {
+    fn step(frames: &mut (Conv1D, Arena), channels: &mut (Conv1D, Arena), signal: &[f32], at: &mut usize, n: usize) {
         let in_ch = frames.0.in_ch;
         let mut input = Buf::zeros(in_ch, n.max(1));
-        input
-            .left_mut(n)
-            .copy_from_slice(&signal[*at * in_ch..(*at + n) * in_ch]);
+        input.left_mut(n).copy_from_slice(&signal[*at * in_ch..(*at + n) * in_ch]);
         frames.0.process(&mut frames.1, &input, n);
         channels.0.process(&mut channels.1, &input, n);
         let (a, b) = (frames.0.output.left(n), channels.0.output.left(n));
@@ -870,10 +805,7 @@ mod tests {
             (16, 3, 5, 2),
         ] {
             let frames = conv(in_ch, out_ch, k, dil);
-            assert!(
-                matches!(frames.taps, Taps::Frames { .. }),
-                "{in_ch} to {out_ch}"
-            );
+            assert!(matches!(frames.taps, Taps::Frames { .. }), "{in_ch} to {out_ch}");
             let channels = channel_lanes(&frames);
             assert_eq!(frames.tap_matrices(), channels.tap_matrices());
             let (mut frames, mut channels) = ((frames, Arena::new()), (channels, Arena::new()));
@@ -896,10 +828,7 @@ mod tests {
             // histories and the cache refills them.
             frames.0.cache_prewarm_state(&frames.1);
             channels.0.cache_prewarm_state(&channels.1);
-            assert_eq!(
-                frames.0.cached_prewarm_state,
-                channels.0.cached_prewarm_state
-            );
+            assert_eq!(frames.0.cached_prewarm_state, channels.0.cached_prewarm_state);
             frames.1.clear();
             channels.1.clear();
             frames.0.set_max_buffer_size(&mut frames.1, 8);
@@ -961,10 +890,7 @@ mod tests {
             other => panic!("{other:?}"),
         }
         // A product that does not fit in usize is a config error, not a wrap.
-        assert!(matches!(
-            weight_count(usize::MAX / 2, 4, 1, 3, false),
-            Err(Error::Config(_))
-        ));
+        assert!(matches!(weight_count(usize::MAX / 2, 4, 1, 3, false), Err(Error::Config(_))));
     }
 
     #[test]

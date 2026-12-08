@@ -78,7 +78,8 @@ pub fn is_windows_own(entry: &Entry) -> bool {
 }
 
 /// Why a window's own action can't run here.
-pub const NO_WINDOW: &str = "a window's own: no window is attached. Run Studio with a window and connect to it (`studio mcp` attaches to the running Studio)";
+pub const NO_WINDOW: &str =
+    "a window's own: no window is attached. Run Studio with a window and connect to it (`studio mcp` attaches to the running Studio)";
 
 /// The subscription to the document's changes: each applied step.
 pub const CHANGES: &str = "watch.changes";
@@ -108,7 +109,6 @@ impl<R: Runner + 'static> ActionSurface<R> {
     pub fn runner(&self) -> &R {
         &self.runner
     }
-
 }
 
 /// Every op of the table, a window's own unavailable unless `window`.
@@ -132,7 +132,11 @@ pub fn ops(window: bool) -> Vec<Op> {
                 actions::Effect::Changes => Effect::Changes,
                 actions::Effect::Destroys => Effect::Destroys,
             };
-            let description = if description.is_empty() { entry.name.to_string() } else { description };
+            let description = if description.is_empty() {
+                entry.name.to_string()
+            } else {
+                description
+            };
             let mut op = Op::new(entry.name.to_string(), effect, description, input);
             if !window && is_windows_own(entry) {
                 op.unavailable = Some(NO_WINDOW.to_owned());
@@ -148,14 +152,20 @@ pub fn ops(window: bool) -> Vec<Op> {
 pub fn input_of(schema: &serde_json::Value, action: &str) -> (serde_json::Value, String) {
     let mut variants = Vec::new();
     collect_variants(schema, &mut variants);
-    let Some(mut input) = variants.into_iter().find(|variant| variant["properties"]["action"]["const"] == action) else {
+    let Some(mut input) = variants
+        .into_iter()
+        .find(|variant| variant["properties"]["action"]["const"] == action)
+    else {
         // A contract whose actions aren't tagged objects: take anything.
         return (json!({ "type": "object" }), String::new());
     };
     // Fields beside the choice (a contract whose actions are flattened into
     // a struct with fields of its own: comping's `owner`): the root's.
     if schema["properties"]["action"].is_null() {
-        if let (Some(root), Some(own)) = (schema.get("properties").and_then(serde_json::Value::as_object), input.get_mut("properties").and_then(serde_json::Value::as_object_mut)) {
+        if let (Some(root), Some(own)) = (
+            schema.get("properties").and_then(serde_json::Value::as_object),
+            input.get_mut("properties").and_then(serde_json::Value::as_object_mut),
+        ) {
             for (name, field) in root {
                 own.entry(name.clone()).or_insert_with(|| field.clone());
             }
@@ -207,7 +217,11 @@ fn references(schema: &serde_json::Value) -> Vec<String> {
     while let Some(value) = stack.pop() {
         match value {
             serde_json::Value::Object(fields) => {
-                if let Some(name) = fields.get("$ref").and_then(serde_json::Value::as_str).and_then(|r| r.strip_prefix("#/$defs/")) {
+                if let Some(name) = fields
+                    .get("$ref")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|r| r.strip_prefix("#/$defs/"))
+                {
                     found.push(name.to_owned());
                 }
                 stack.extend(fields.values());
@@ -222,7 +236,13 @@ fn references(schema: &serde_json::Value) -> Vec<String> {
 /// Every object in `schema` with a constant `action` property.
 fn collect_variants(schema: &serde_json::Value, into: &mut Vec<serde_json::Value>) {
     match schema {
-        serde_json::Value::Object(fields) if fields.get("properties").and_then(|p| p.get("action")).and_then(|a| a.get("const")).is_some() => {
+        serde_json::Value::Object(fields)
+            if fields
+                .get("properties")
+                .and_then(|p| p.get("action"))
+                .and_then(|a| a.get("const"))
+                .is_some() =>
+        {
             into.push(schema.clone());
         }
         serde_json::Value::Object(fields) => fields.values().for_each(|value| collect_variants(value, into)),
@@ -236,7 +256,9 @@ fn collect_variants(schema: &serde_json::Value, into: &mut Vec<serde_json::Value
 /// lets an unknown field through, so a mistyped name would be ignored.
 fn unknown_field(input: &serde_json::Value, args: &serde_json::Map<String, Value>) -> Option<String> {
     let known = input.get("properties")?.as_object()?;
-    if ["oneOf", "anyOf", "allOf", "$ref"].iter().any(|key| input.get(*key).is_some()) || input.get("additionalProperties").is_some_and(|more| more != &json!(false)) {
+    if ["oneOf", "anyOf", "allOf", "$ref"].iter().any(|key| input.get(*key).is_some())
+        || input.get("additionalProperties").is_some_and(|more| more != &json!(false))
+    {
         return None;
     }
     args.keys().find(|key| !known.contains_key(*key)).cloned()
@@ -249,7 +271,9 @@ pub fn fault_of(refusal: &Refusal) -> Fault {
     let message = refusal.to_string();
     let (class, see): (Class, &[&str]) = match refusal {
         Refusal::Action(ActionError::UnknownAction { .. }) => (Class::NotFound, &[]),
-        Refusal::Action(ActionError::Ambiguous { .. } | ActionError::BadArguments { .. } | ActionError::NotAnObject | ActionError::NoName) => (Class::BadCall, &[]),
+        Refusal::Action(
+            ActionError::Ambiguous { .. } | ActionError::BadArguments { .. } | ActionError::NotAnObject | ActionError::NoName,
+        ) => (Class::BadCall, &[]),
         Refusal::Action(ActionError::NotServed { .. }) => (Class::NotServed, &[]),
         Refusal::Action(ActionError::WindowsOwn { .. }) => (Class::Unavailable, &[]),
         Refusal::Session(_) => (Class::NotAllowed, &["read.get_session"]),
@@ -267,7 +291,11 @@ pub fn fault_of(refusal: &Refusal) -> Fault {
         _ => Retry::AfterReading,
     };
     let mut fault = Fault::new(class, message).with_detail(detail).with_retry(retry);
-    fault.see = see.iter().map(|name| (*name).to_owned()).filter(|name| actions::is_action(name)).collect();
+    fault.see = see
+        .iter()
+        .map(|name| (*name).to_owned())
+        .filter(|name| actions::is_action(name))
+        .collect();
     fault
 }
 
@@ -342,7 +370,10 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
                 by,
                 action: actions::Action::Watch(changes::WatchQuery::ChangesSince { since }),
             };
-            runner.run(request).map(|answer| answer.unwrap_or(Value::Null)).map_err(|refusal| fault_of(&refusal))
+            runner
+                .run(request)
+                .map(|answer| answer.unwrap_or(Value::Null))
+                .map_err(|refusal| fault_of(&refusal))
         };
         let mut next = since(None)?["next"].as_u64().unwrap_or(0);
         let mut waiting: std::collections::VecDeque<Value> = std::collections::VecDeque::new();

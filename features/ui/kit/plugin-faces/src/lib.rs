@@ -95,18 +95,12 @@ pub fn write_only(out: &std::path::Path, only: &[String]) -> usize {
     let chosen = |file: &str| only.is_empty() || only.iter().any(|o| file.starts_with(o.as_str()));
     for f in faces.iter().filter(|f| chosen(f.file)) {
         let path = out.join(f.plugin).join(format!("{}.frame", f.file));
-        frame::document::io::save_surface(&path, &f.scene)
-            .unwrap_or_else(|e| panic!("write face: {e}"));
+        frame::document::io::save_surface(&path, &f.scene).unwrap_or_else(|e| panic!("write face: {e}"));
     }
     for (plugin, catalog) in catalogs(&faces) {
         let path = out.join(plugin).join(format!("{plugin}.catalog.json"));
-        std::fs::write(&path, serde_json::to_string_pretty(&catalog).expect("json"))
-            .expect("write catalog");
+        std::fs::write(&path, serde_json::to_string_pretty(&catalog).expect("json")).expect("write catalog");
     }
-    std::fs::write(
-        out.join(rig_faces::PLUGIN).join("faces.json"),
-        rig_faces::manifest(),
-    )
-    .expect("write faces.json");
+    std::fs::write(out.join(rig_faces::PLUGIN).join("faces.json"), rig_faces::manifest()).expect("write faces.json");
     faces.iter().filter(|f| chosen(f.file)).count()
 }

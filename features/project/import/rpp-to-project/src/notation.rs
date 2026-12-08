@@ -88,7 +88,11 @@ fn unquoted(word: &str) -> String {
 /// A value as REAPER writes it: a text in quotes, a word with a space in
 /// quotes, anything else bare.
 fn quoted(value: &str, always: bool) -> String {
-    if always || value.contains(' ') || value.is_empty() { format!("\"{value}\"") } else { value.to_string() }
+    if always || value.contains(' ') || value.is_empty() {
+        format!("\"{value}\"")
+    } else {
+        value.to_string()
+    }
 }
 
 /// One `<what> <value>` pair as a notation event.
@@ -124,9 +128,13 @@ pub(crate) fn read(text: &str) -> Option<Read> {
     let whole = text.strip_prefix("NOTE ")?;
     let (channel, rest) = whole.split_once(' ')?;
     let (pitch, rest) = rest.split_once(' ').unwrap_or((rest, ""));
-    let (channel, pitch) = (channel.parse::<u8>().ok().filter(|c| *c < 16)?, pitch.parse::<u8>().ok().filter(|p| *p < 128)?);
+    let (channel, pitch) = (
+        channel.parse::<u8>().ok().filter(|c| *c < 16)?,
+        pitch.parse::<u8>().ok().filter(|p| *p < 128)?,
+    );
     let words = words(rest);
-    let mapped: Option<Vec<Notation>> = (words.len() % 2 == 0 && !words.is_empty()).then(|| words.chunks(2).map(|w| pair(w[0], w[1])).collect());
+    let mapped: Option<Vec<Notation>> =
+        (words.len() % 2 == 0 && !words.is_empty()).then(|| words.chunks(2).map(|w| pair(w[0], w[1])).collect());
     let notation = mapped
         .filter(|list| list.iter().all(Notation::is_valid) && note_text(channel, pitch, list) == text)
         .unwrap_or_else(|| vec![Notation::custom(RAW_NOTE, [whole.to_string()])]);
@@ -168,8 +176,14 @@ mod tests {
 
     #[test]
     fn reapers_own_place_events_map_onto_dynamics_and_text() {
-        assert_eq!(read("TRAC dynamic pp"), Some(Read::Place(Notation::new(NotationKind::Dynamic, "pp"))));
-        assert_eq!(read("TRAC text \"Something Here\""), Some(Read::Place(Notation::new(NotationKind::Text, "Something Here"))));
+        assert_eq!(
+            read("TRAC dynamic pp"),
+            Some(Read::Place(Notation::new(NotationKind::Dynamic, "pp")))
+        );
+        assert_eq!(
+            read("TRAC text \"Something Here\""),
+            Some(Read::Place(Notation::new(NotationKind::Text, "Something Here")))
+        );
         assert_eq!(read("TRAC clef bass"), Some(Read::Place(Notation::custom("reaper.clef", ["bass"]))));
         assert_eq!(read("Fine"), None, "not REAPER's notation: left as text");
     }
@@ -181,19 +195,34 @@ mod tests {
             Some(Read::Note {
                 channel: 0,
                 pitch: 60,
-                notation: vec![Notation::new(NotationKind::Articulation, "staccato"), Notation::new(NotationKind::Text, "let ring")],
+                notation: vec![
+                    Notation::new(NotationKind::Articulation, "staccato"),
+                    Notation::new(NotationKind::Text, "let ring")
+                ],
             })
         );
         assert_eq!(
             read("NOTE 1 61 voice 2"),
-            Some(Read::Note { channel: 1, pitch: 61, notation: vec![Notation::custom("reaper.voice", ["2"])] })
+            Some(Read::Note {
+                channel: 1,
+                pitch: 61,
+                notation: vec![Notation::custom("reaper.voice", ["2"])]
+            })
         );
         assert_eq!(read("NOTE 0 999 articulation staccato"), None, "no such pitch");
     }
 
     #[test]
     fn what_doesnt_write_back_exactly_is_kept_whole() {
-        for text in ["TRAC text \"\"", "NOTE 0 60 text unquoted", "NOTE 0 60  articulation  staccato", "NOTE 0 60 lonely", "TRAC dynamic", "TRAC text \"a\" extra", "NOTE 0 60"] {
+        for text in [
+            "TRAC text \"\"",
+            "NOTE 0 60 text unquoted",
+            "NOTE 0 60  articulation  staccato",
+            "NOTE 0 60 lonely",
+            "TRAC dynamic",
+            "TRAC text \"a\" extra",
+            "NOTE 0 60",
+        ] {
             let read = read(text).unwrap_or_else(|| panic!("{text}"));
             let back = match &read {
                 Read::Place(notation) => place_text(notation),

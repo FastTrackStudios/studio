@@ -23,7 +23,9 @@ const RATE: SampleRate = SampleRate::constant(48_000);
 fn midi_item(position: f64, length: f64, notes: &[(i64, u8, u8)], role: Option<MidiRole>) -> item::Item {
     let mut content = MidiItem::new();
     for (n, (start, pitch, velocity)) in notes.iter().enumerate() {
-        content.notes.insert(NoteId(n as u64), Note::new(*start, TRIGGER_LENGTH, *pitch, *velocity));
+        content
+            .notes
+            .insert(NoteId(n as u64), Note::new(*start, TRIGGER_LENGTH, *pitch, *velocity));
     }
     let mut item = content.item(ItemId(1), TrackId(1), position, length);
     if let Some(role) = role {
@@ -61,7 +63,13 @@ fn a_tracks_midi_reaches_its_midi_outlet_through_the_graph_on_its_frames() {
     let (processor, player) = part.player();
     let mut nodes = std::collections::BTreeMap::new();
     nodes.insert(Role::Transport, graph.add(transport_processor).unwrap());
-    nodes.insert(Role::Player { track: TrackId(1), kind: midi_item::KIND }, graph.add_boxed(processor).unwrap());
+    nodes.insert(
+        Role::Player {
+            track: TrackId(1),
+            kind: midi_item::KIND,
+        },
+        graph.add_boxed(processor).unwrap(),
+    );
     nodes.insert(outlet_role, graph.add_outlet::<Midi>().unwrap());
     for connection in described.connections() {
         if let (Some(from), Some(to)) = (nodes.get(&connection.from), nodes.get(&connection.to)) {
@@ -102,7 +110,9 @@ fn left(wav: Vec<u8>) -> Vec<f32> {
 
 /// The frames where a sound starts: not silent, after silence.
 fn onsets(left: &[f32]) -> Vec<usize> {
-    (0..left.len()).filter(|n| left[*n] != 0.0 && (*n == 0 || left[n - 1] == 0.0)).collect()
+    (0..left.len())
+        .filter(|n| left[*n] != 0.0 && (*n == 0 || left[n - 1] == 0.0))
+        .collect()
 }
 
 #[test]
@@ -140,7 +150,10 @@ fn the_click_as_midi_is_heard_on_the_frames_worked_out_by_hand() {
     assert_eq!(starts, [12_000, 36_000, 60_000, 84_000]);
     let accent = played[12_000] / played[36_000];
     let expected = f32::from(click::ACCENT_VELOCITY) / f32::from(click::VELOCITY);
-    assert!((accent - expected).abs() < 1e-5, "the accent is as much louder as its velocity: {accent}");
+    assert!(
+        (accent - expected).abs() < 1e-5,
+        "the accent is as much louder as its velocity: {accent}"
+    );
 }
 
 #[test]

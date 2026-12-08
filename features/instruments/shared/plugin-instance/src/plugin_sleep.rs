@@ -104,14 +104,7 @@ pub struct Heard {
 /// silence while quiet for `quiet` frames, falls asleep after this block.
 /// The rule of the module's docs.
 #[must_use]
-pub fn falls_asleep(
-    status: ProcessStatus,
-    heard: Heard,
-    silent_in: u64,
-    quiet: u64,
-    tail: impl FnOnce() -> Tail,
-    latency: u32,
-) -> bool {
+pub fn falls_asleep(status: ProcessStatus, heard: Heard, silent_in: u64, quiet: u64, tail: impl FnOnce() -> Tail, latency: u32) -> bool {
     if !heard.input_silent || heard.events || !heard.output_quiet {
         return false;
     }
@@ -209,15 +202,7 @@ impl SleepState {
     /// After a block it ran (`us` long): its counters moved, and asleep if
     /// [`falls_asleep`] says so, keyed by `key`. Whether it fell asleep.
     #[allow(clippy::too_many_arguments)]
-    pub fn ran(
-        &self,
-        status: ProcessStatus,
-        heard: Heard,
-        tail: impl FnOnce() -> Tail,
-        latency: u32,
-        key: u64,
-        us: u32,
-    ) -> bool {
+    pub fn ran(&self, status: ProcessStatus, heard: Heard, tail: impl FnOnce() -> Tail, latency: u32, key: u64, us: u32) -> bool {
         self.calls.fetch_add(1, Relaxed);
         self.call_us.fetch_add(u64::from(us), Relaxed);
         let frames = u64::from(heard.frames);
@@ -297,30 +282,9 @@ mod tests {
             fin,
             0
         ));
-        assert!(falls_asleep(
-            ProcessStatus::Sleep,
-            heard(true, true),
-            0,
-            0,
-            fin,
-            0
-        ));
-        assert!(!falls_asleep(
-            ProcessStatus::Sleep,
-            heard(false, true),
-            0,
-            0,
-            fin,
-            0
-        ));
-        assert!(!falls_asleep(
-            ProcessStatus::Sleep,
-            heard(true, false),
-            0,
-            0,
-            fin,
-            0
-        ));
+        assert!(falls_asleep(ProcessStatus::Sleep, heard(true, true), 0, 0, fin, 0));
+        assert!(!falls_asleep(ProcessStatus::Sleep, heard(false, true), 0, 0, fin, 0));
+        assert!(!falls_asleep(ProcessStatus::Sleep, heard(true, false), 0, 0, fin, 0));
         let note = Heard {
             events: true,
             ..heard(true, true)
@@ -332,60 +296,18 @@ mod tests {
     fn a_tail_runs_out_past_its_length_and_latency_and_an_infinite_one_never() {
         let tail = || Tail::Finite(48_000);
         let h = heard(true, true);
-        assert!(!falls_asleep(
-            ProcessStatus::Tail,
-            h,
-            48_000 + 63,
-            0,
-            tail,
-            64
-        ));
-        assert!(falls_asleep(
-            ProcessStatus::Tail,
-            h,
-            48_000 + 64,
-            0,
-            tail,
-            64
-        ));
-        assert!(!falls_asleep(
-            ProcessStatus::Tail,
-            h,
-            u64::MAX,
-            0,
-            || Tail::Infinite,
-            0
-        ));
+        assert!(!falls_asleep(ProcessStatus::Tail, h, 48_000 + 63, 0, tail, 64));
+        assert!(falls_asleep(ProcessStatus::Tail, h, 48_000 + 64, 0, tail, 64));
+        assert!(!falls_asleep(ProcessStatus::Tail, h, u64::MAX, 0, || Tail::Infinite, 0));
     }
 
     #[test]
     fn an_honest_quiet_sleeps_once_quiet_past_its_latency() {
         let fin = || Tail::Finite(0);
         let h = heard(true, true);
-        assert!(!falls_asleep(
-            ProcessStatus::ContinueIfNotQuiet,
-            h,
-            512,
-            511,
-            fin,
-            512
-        ));
-        assert!(falls_asleep(
-            ProcessStatus::ContinueIfNotQuiet,
-            h,
-            512,
-            512,
-            fin,
-            512
-        ));
-        assert!(!falls_asleep(
-            ProcessStatus::ContinueIfNotQuiet,
-            heard(true, false),
-            512,
-            0,
-            fin,
-            0
-        ));
+        assert!(!falls_asleep(ProcessStatus::ContinueIfNotQuiet, h, 512, 511, fin, 512));
+        assert!(falls_asleep(ProcessStatus::ContinueIfNotQuiet, h, 512, 512, fin, 512));
+        assert!(!falls_asleep(ProcessStatus::ContinueIfNotQuiet, heard(true, false), 512, 0, fin, 0));
     }
 
     #[test]
@@ -402,10 +324,7 @@ mod tests {
         let fin = || Tail::Finite(0);
         assert_eq!(s.skip(true, false, 7), Skip::Run);
         assert!(s.ran(ProcessStatus::Sleep, heard(true, true), fin, 0, 7, 100));
-        assert!(matches!(
-            s.skip(true, false, 7),
-            Skip::Asleep { saved_us: 100 }
-        ));
+        assert!(matches!(s.skip(true, false, 7), Skip::Asleep { saved_us: 100 }));
         assert!(matches!(s.skip(true, false, 7), Skip::Asleep { .. }));
         assert_eq!(s.skipped(), 2);
         // A parameter moved: woken.

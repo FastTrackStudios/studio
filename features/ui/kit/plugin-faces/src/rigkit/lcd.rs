@@ -16,25 +16,19 @@ use crate::delay::parts;
 /// A 14-segment display face.
 #[must_use]
 pub const fn seg14(size: f64, color: &str) -> Letter<'_> {
-    Letter::new(size, 400.0, color)
-        .family(family::DSEG14)
-        .track(0.08)
+    Letter::new(size, 400.0, color).family(family::DSEG14).track(0.08)
 }
 
 /// A 7-segment display face.
 #[must_use]
 pub const fn seg7(size: f64, color: &str) -> Letter<'_> {
-    Letter::new(size, 400.0, color)
-        .family(family::DSEG7)
-        .track(0.08)
+    Letter::new(size, 400.0, color).family(family::DSEG7).track(0.08)
 }
 
 /// A dot-matrix display face.
 #[must_use]
 pub const fn dots(size: f64, color: &str) -> Letter<'_> {
-    Letter::new(size, 600.0, color)
-        .family(family::DOTO)
-        .track(0.04)
+    Letter::new(size, 600.0, color).family(family::DOTO).track(0.04)
 }
 
 /// Every segment of a DSEG family, lit: the unlit ghost of one cell.

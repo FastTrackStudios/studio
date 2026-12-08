@@ -32,12 +32,22 @@ fn live_rig(dir: &std::path::Path) -> Engine {
     let (capture, cabinet) = (dir.join("clean.nam"), dir.join("2x12.wav"));
     std::fs::write(&capture, live::capture(RATE)).unwrap();
     std::fs::write(&cabinet, live::cabinet(RATE)).unwrap();
-    let mut blocks = vec![Block { name: "Drive".into(), ..Block::new("10", BlockKind::Signal("saturation".into())) }];
-    blocks.extend(live::amp_and_cab("11", "12", &capture.display().to_string(), &cabinet.display().to_string()));
+    let mut blocks = vec![Block {
+        name: "Drive".into(),
+        ..Block::new("10", BlockKind::Signal("saturation".into()))
+    }];
+    blocks.extend(live::amp_and_cab(
+        "11",
+        "12",
+        &capture.display().to_string(),
+        &cabinet.display().to_string(),
+    ));
     let mut actions = live::live().project.building_actions();
     actions.push(ProjectAction::Effects(EffectsAction {
         owner: Owner::Track(GUITAR),
-        action: ChainAction::ReplaceChain { chain: Chain::serial("Guitar", blocks) },
+        action: ChainAction::ReplaceChain {
+            chain: Chain::serial("Guitar", blocks),
+        },
     }));
     engine.project.execute_all(actions).unwrap();
     engine
@@ -46,8 +56,13 @@ fn live_rig(dir: &std::path::Path) -> Engine {
 /// What the tap at `at` measured over the last `seconds`, RMS dBFS.
 fn rms(engine: &Engine, at: Tap, seconds: f64) -> f64 {
     let point = Point { track: GUITAR, at };
-    let read = engine.listening.read_live_taps(ReadTaps { point: Some(point), seconds: Some(seconds) });
-    read.first().and_then(|reading| reading.figures.as_ref()).map_or(f64::NEG_INFINITY, |figures| figures.rms_dbfs)
+    let read = engine.listening.read_live_taps(ReadTaps {
+        point: Some(point),
+        seconds: Some(seconds),
+    });
+    read.first()
+        .and_then(|reading| reading.figures.as_ref())
+        .map_or(f64::NEG_INFINITY, |figures| figures.rms_dbfs)
 }
 
 fn render(engine: &Engine, seconds: f64) {
@@ -59,23 +74,43 @@ fn render(engine: &Engine, seconds: f64) {
 fn the_riff_plays_through_every_block_with_the_transport_stopped() {
     let dir = tempfile::tempdir().unwrap();
     let engine = live_rig(dir.path());
-    let taps = [Tap::FxIn { place: 1 }, Tap::FxOut { place: 1 }, Tap::FxOut { place: 2 }, Tap::FxOut { place: 3 }];
+    let taps = [
+        Tap::FxIn { place: 1 },
+        Tap::FxOut { place: 1 },
+        Tap::FxOut { place: 2 },
+        Tap::FxOut { place: 3 },
+    ];
     for at in &taps {
-        engine.listening.open_live_tap(Point { track: GUITAR, at: at.clone() }, Some(2.0)).expect("a plain chain is tapped between its blocks");
+        engine
+            .listening
+            .open_live_tap(
+                Point {
+                    track: GUITAR,
+                    at: at.clone(),
+                },
+                Some(2.0),
+            )
+            .expect("a plain chain is tapped between its blocks");
     }
     render(&engine, 1.0);
     assert!(!engine.transport.state().playing, "stopped: heard through monitoring alone");
     let levels: Vec<f64> = taps.iter().map(|at| rms(&engine, at.clone(), 0.5)).collect();
     assert!(levels.iter().all(|db| *db > -45.0), "every block hears the riff: {levels:?}");
     assert!((levels[0] - levels[1]).abs() > 0.1, "the drive changes it: {levels:?}");
-    assert!((levels[2] - levels[3]).abs() > 0.1, "the cabinet's impulse response is read and changes it: {levels:?}");
+    assert!(
+        (levels[2] - levels[3]).abs() > 0.1,
+        "the cabinet's impulse response is read and changes it: {levels:?}"
+    );
 }
 
 #[test]
 fn the_drives_knob_turned_up_is_heard_at_once_and_nothing_is_remade() {
     let dir = tempfile::tempdir().unwrap();
     let engine = live_rig(dir.path());
-    let after_drive = Point { track: GUITAR, at: Tap::FxOut { place: 1 } };
+    let after_drive = Point {
+        track: GUITAR,
+        at: Tap::FxOut { place: 1 },
+    };
     engine.listening.open_live_tap(after_drive.clone(), Some(2.0)).unwrap();
     render(&engine, 0.6);
     let before = rms(&engine, after_drive.at.clone(), 0.5);
@@ -84,7 +119,12 @@ fn the_drives_knob_turned_up_is_heard_at_once_and_nothing_is_remade() {
         .project
         .execute(ProjectAction::Effects(EffectsAction {
             owner: Owner::Track(GUITAR),
-            action: ChainAction::SetBlockParameter { layer: "Main".into(), block: "10".into(), parameter: saturation::id::OUTPUT.into(), value: 9.0 },
+            action: ChainAction::SetBlockParameter {
+                layer: "Main".into(),
+                block: "10".into(),
+                parameter: saturation::id::OUTPUT.into(),
+                value: 9.0,
+            },
         }))
         .unwrap();
     render(&engine, 0.6);
@@ -104,7 +144,10 @@ fn a_chain_saved_as_a_preset_is_in_the_engines_list_at_once() {
         owner: signal::Owner::Track(GUITAR.0),
     };
     engine
-        .run(actions::Request { by: session::Author::LOCAL, action: actions::Action::Presets(save) })
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::Presets(save),
+        })
         .expect("saved");
     let chains = engine.presets().chains;
     assert_eq!(chains.iter().map(|preset| preset.name.as_str()).collect::<Vec<_>>(), ["My tone"]);
@@ -120,29 +163,63 @@ fn a_preset_keeping_the_processors_loads_live_and_one_changing_a_processor_remak
     let dir = tempfile::tempdir().unwrap();
     let engine = live_rig(dir.path());
     let owner = signal::Owner::Track(GUITAR.0);
-    let run = |action: PresetAction| engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::Presets(action) }).expect("a preset action");
+    let run = |action: PresetAction| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::Presets(action),
+            })
+            .expect("a preset action")
+    };
     let set_output = |value: f64| {
         engine
             .project
             .execute(ProjectAction::Effects(EffectsAction {
                 owner: Owner::Track(GUITAR),
-                action: ChainAction::SetBlockParameter { layer: "Main".into(), block: "10".into(), parameter: saturation::id::OUTPUT.into(), value },
+                action: ChainAction::SetBlockParameter {
+                    layer: "Main".into(),
+                    block: "10".into(),
+                    parameter: saturation::id::OUTPUT.into(),
+                    value,
+                },
             }))
             .unwrap();
     };
     set_output(9.0);
-    run(PresetAction::SaveBlockPreset { id: signal::PresetId::new("loud"), name: "Loud".into(), owner, layer: "Main".into(), block: "10".into() });
+    run(PresetAction::SaveBlockPreset {
+        id: signal::PresetId::new("loud"),
+        name: "Loud".into(),
+        owner,
+        layer: "Main".into(),
+        block: "10".into(),
+    });
     set_output(0.0);
     render(&engine, 0.2);
     let made = engine.effects_made();
-    run(PresetAction::LoadBlockPreset { id: signal::PresetId::new("loud"), owner, layer: "Main".into(), block: "10".into() });
+    run(PresetAction::LoadBlockPreset {
+        id: signal::PresetId::new("loud"),
+        owner,
+        layer: "Main".into(),
+        block: "10".into(),
+    });
     render(&engine, 0.2);
     assert_eq!(engine.effects_made(), made, "the same processor: its values moved live");
     let drive = engine.project.state().effects.chain(Owner::Track(GUITAR)).unwrap().lanes[0].blocks[0].clone();
     assert_eq!(drive.params.get(saturation::id::OUTPUT).copied(), Some(9.0));
     // The amp's preset onto the drive: another processor there.
-    run(PresetAction::SaveBlockPreset { id: signal::PresetId::new("amp"), name: "Amp".into(), owner, layer: "Main".into(), block: "11".into() });
-    run(PresetAction::LoadBlockPreset { id: signal::PresetId::new("amp"), owner, layer: "Main".into(), block: "10".into() });
+    run(PresetAction::SaveBlockPreset {
+        id: signal::PresetId::new("amp"),
+        name: "Amp".into(),
+        owner,
+        layer: "Main".into(),
+        block: "11".into(),
+    });
+    run(PresetAction::LoadBlockPreset {
+        id: signal::PresetId::new("amp"),
+        owner,
+        layer: "Main".into(),
+        block: "10".into(),
+    });
     render(&engine, 0.2);
     assert_eq!(engine.effects_made(), made + 1, "another processor: that one effect made again");
 }
@@ -154,7 +231,10 @@ fn a_preset_keeping_the_processors_loads_live_and_one_changing_a_processor_remak
 fn many_graph_changes_between_blocks_dont_stop_the_offline_engine() {
     let dir = tempfile::tempdir().unwrap();
     let engine = live_rig(dir.path());
-    let point = Point { track: GUITAR, at: Tap::PreFx };
+    let point = Point {
+        track: GUITAR,
+        at: Tap::PreFx,
+    };
     for _ in 0..40 {
         engine.listening.open_live_tap(point.clone(), Some(1.0)).unwrap();
         engine.listening.close_live_tap(point.clone());
@@ -178,12 +258,18 @@ fn worship_patches() -> signal::Patches {
             // The owner's captures are on his laptop only: elsewhere, the
             // scenes without them.
             for layer in &mut chain.lanes {
-                layer.blocks.retain(|block| block.kind != signal::BlockKind::Signal("nam".into()) || block.state.as_deref().is_some_and(|path| std::path::Path::new(path).exists()));
+                layer.blocks.retain(|block| {
+                    block.kind != signal::BlockKind::Signal("nam".into())
+                        || block.state.as_deref().is_some_and(|path| std::path::Path::new(path).exists())
+                });
             }
             (id, chain)
         })
         .collect();
-    signal::Patches { patches, playing: rig.playing }
+    signal::Patches {
+        patches,
+        playing: rig.playing,
+    }
 }
 
 /// Tonight's rig: every patch of the worship bass profile built, the riff
@@ -215,7 +301,11 @@ fn the_rig_plays_every_patch_of_the_profile_live_and_switches_without_a_step() {
         engine.render_into(u64::from(RATE) / 2, &mut heard).unwrap();
         assert!(heard.iter().all(|s| s.is_finite()), "{id}: finite");
         assert!(loudest(&heard) > 0.01, "{id}: heard");
-        assert!(loudest(&heard) < 1.0, "{id}: no clipping at the starting values ({})", loudest(&heard));
+        assert!(
+            loudest(&heard) < 1.0,
+            "{id}: no clipping at the starting values ({})",
+            loudest(&heard)
+        );
         assert_eq!(control.playing(), id);
     }
 }
@@ -228,8 +318,12 @@ fn a_capture_swapped_into_the_playing_scene_is_heard_at_once() {
     let profile = studio_engine::rig::starter();
     let clean = profile.stacks.iter().find(|stack| stack.id.0 == "clean").expect("Clean");
     let mut chain = clean.patches[0].chain.clone();
-    let Some(hammer) = chain.lanes[0].blocks.iter_mut().find(|block| block.id == "hammer") else { return };
-    let Some(path) = hammer.state.clone().filter(|path| std::path::Path::new(path).exists()) else { return };
+    let Some(hammer) = chain.lanes[0].blocks.iter_mut().find(|block| block.id == "hammer") else {
+        return;
+    };
+    let Some(path) = hammer.state.clone().filter(|path| std::path::Path::new(path).exists()) else {
+        return;
+    };
     let other = std::path::Path::new(&path).with_file_name("AGS Med- AGS. Gain 5, Bass 5, Mid 5, Treble 5.nam");
     if !other.exists() {
         return;
@@ -277,7 +371,11 @@ fn the_rig_beside_a_session_plays_on_a_track_of_its_own_and_starts_again_there()
     assert_eq!(after.len(), before.len() + 1, "one track more");
     let rig_track = *after.iter().find(|id| !before.contains(id)).expect("the rig's track");
     assert!(before.iter().all(|id| id.0 < rig_track.0), "numbered after the session's");
-    assert_eq!(engine.project.state().tracks.get(GUITAR).map(|track| track.name.clone()).as_deref(), Some("Guitar"), "theirs untouched");
+    assert_eq!(
+        engine.project.state().tracks.get(GUITAR).map(|track| track.name.clone()).as_deref(),
+        Some("Guitar"),
+        "theirs untouched"
+    );
     let again = engine.start_rig("Bass", &rig, 0).expect("started again");
     assert_eq!(engine.project.state().tracks.all().len(), after.len(), "the same track");
     assert_eq!(again.patches(), ["a/1"]);
@@ -285,7 +383,14 @@ fn the_rig_beside_a_session_plays_on_a_track_of_its_own_and_starts_again_there()
 
 /// The rig started on an engine keeps the contract's promises.
 fn started(patches: &signal::Patches) -> std::sync::Arc<dyn signal_performance::LiveRig> {
-    let engine = std::sync::Arc::new(studio_engine::start(Config { output: Output::Offline, block_frames: 128, ..Config::default() }).expect("the offline output always opens"));
+    let engine = std::sync::Arc::new(
+        studio_engine::start(Config {
+            output: Output::Offline,
+            block_frames: 128,
+            ..Config::default()
+        })
+        .expect("the offline output always opens"),
+    );
     engine.start_rig("Bass", patches, 0).expect("the rig starts")
 }
 
@@ -302,7 +407,12 @@ fn two_patches() -> signal::Patches {
 }
 
 fn offline() -> std::sync::Arc<Engine> {
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 128, ..Config::default() }).expect("the offline output always opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 128,
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.play_at_inputs(live::guitar(RATE)).expect("offline: its inputs can be fed");
     std::sync::Arc::new(engine)
@@ -316,21 +426,38 @@ fn the_signal_fxs_patch_value_switches_live_and_nothing_is_remade() {
     use project::Project as _;
     let engine = offline();
     let rig = engine.start_rig("Bass", &two_patches(), 0).expect("the rig starts");
-    let track = engine.project.state().tracks.all().iter().find(|track| track.name == "Bass").map(|track| track.id).expect("a track named after the profile");
+    let track = engine
+        .project
+        .state()
+        .tracks
+        .all()
+        .iter()
+        .find(|track| track.name == "Bass")
+        .map(|track| track.id)
+        .expect("a track named after the profile");
     render(&engine, 0.2);
     let made = engine.effects_made();
     engine
         .project
         .execute(ProjectAction::Effects(EffectsAction {
             owner: Owner::Track(track),
-            action: ChainAction::SetBlockParameter { layer: "Main".into(), block: "1".into(), parameter: signal::PATCH.into(), value: 1.0 },
+            action: ChainAction::SetBlockParameter {
+                layer: "Main".into(),
+                block: "1".into(),
+                parameter: signal::PATCH.into(),
+                value: 1.0,
+            },
         }))
         .expect("a value of the block");
     render(&engine, 0.2);
     assert_eq!(rig.playing(), "drive/one");
     assert_eq!(engine.effects_made(), made, "a value moved live: nothing made again");
     let chain = engine.project.state().effects.chain(Owner::Track(track)).cloned().expect("its fx");
-    assert_eq!(chain.lanes[0].blocks[0].kind, BlockKind::Signal("signal".into()), "a Signal fx, nothing else");
+    assert_eq!(
+        chain.lanes[0].blocks[0].kind,
+        BlockKind::Signal("signal".into()),
+        "a Signal fx, nothing else"
+    );
 }
 
 /// A session `signal-live` saved: its rig block (`rig`, the same patches)
@@ -342,8 +469,16 @@ fn a_rig_block_signal_live_saved_still_plays() {
     let mut block = Block::signal("1", studio_engine::rig::NAME);
     block.state = Some(serde_json::to_string(&two_patches()).unwrap());
     let actions: Vec<ProjectAction> = vec![
-        track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Rig") }.into(),
-        ProjectAction::Effects(EffectsAction { owner: Owner::Track(track::TrackId(1)), action: ChainAction::ReplaceChain { chain: Chain::serial("Rig", vec![block]) } }),
+        track::TrackAction::AddTrack {
+            track: track::Track::new(track::TrackId(1), "Rig"),
+        }
+        .into(),
+        ProjectAction::Effects(EffectsAction {
+            owner: Owner::Track(track::TrackId(1)),
+            action: ChainAction::ReplaceChain {
+                chain: Chain::serial("Rig", vec![block]),
+            },
+        }),
     ];
     engine.project.execute_all(actions).unwrap();
     render(&engine, 0.1);
@@ -355,7 +490,12 @@ fn a_rig_block_signal_live_saved_still_plays() {
 fn made_up_profile(name: &str) -> signal_performance::Profile {
     let mut profile = signal_performance::worship_bass("/made/up/captures");
     profile.name = name.into();
-    for lane in profile.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()).flat_map(|patch| patch.chain.lanes.iter_mut()) {
+    for lane in profile
+        .stacks
+        .iter_mut()
+        .flat_map(|stack| stack.patches.iter_mut())
+        .flat_map(|patch| patch.chain.lanes.iter_mut())
+    {
         lane.blocks.retain(|block| block.kind != BlockKind::Signal("nam".into()));
     }
     profile
@@ -363,7 +503,15 @@ fn made_up_profile(name: &str) -> signal_performance::Profile {
 
 fn track_named(engine: &Engine, name: &str) -> track::TrackId {
     use project::Project as _;
-    engine.project.state().tracks.all().iter().find(|track| track.name == name).map(|track| track.id).expect("the track")
+    engine
+        .project
+        .state()
+        .tracks
+        .all()
+        .iter()
+        .find(|track| track.name == name)
+        .map(|track| track.id)
+        .expect("the track")
 }
 
 /// A profile loaded from the library is the session's: the track's Signal
@@ -374,8 +522,15 @@ fn a_loaded_profile_is_held_whole_by_the_session_and_plays() {
     let profile = made_up_profile("Made Up Bass");
     let (_, rig) = engine.load_profile(&profile, None, 0).expect("loaded");
     let track = track_named(&engine, "Made Up Bass");
-    assert_eq!(engine.profile_on(track), Some(profile.clone()), "the session holds the whole profile");
-    assert_eq!(rig.patches(), profile.rig_patches().patches.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>());
+    assert_eq!(
+        engine.profile_on(track),
+        Some(profile.clone()),
+        "the session holds the whole profile"
+    );
+    assert_eq!(
+        rig.patches(),
+        profile.rig_patches().patches.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>()
+    );
     let mut out = Vec::new();
     engine.render_into(u64::from(RATE) / 4, &mut out).unwrap();
     assert!(out.iter().any(|s| *s != 0.0), "it plays");
@@ -396,14 +551,28 @@ fn an_edited_profile_is_followed_live_and_nothing_is_remade() {
     let playing = profile.playing_id();
     let first = profile.blocks()[0].id.clone();
     profile.block_mut(&first).expect("a block").bypass = true;
-    engine.project.execute(ProjectAction::Effects(engine.profile_edit(track, &profile).expect("the track holds a rig"))).expect("edited");
+    engine
+        .project
+        .execute(ProjectAction::Effects(
+            engine.profile_edit(track, &profile).expect("the track holds a rig"),
+        ))
+        .expect("edited");
     render(&engine, 0.1);
     assert_eq!(rig.bypassed(&playing, &first), Some(true), "the bypass reached the running patch");
     let patch = profile.playing_patch_mut().expect("the playing patch");
     patch.chain.lanes[0].blocks.push(Block::signal("added", "eq"));
-    engine.project.execute(ProjectAction::Effects(engine.profile_edit(track, &profile).expect("the track holds a rig"))).expect("edited");
+    engine
+        .project
+        .execute(ProjectAction::Effects(
+            engine.profile_edit(track, &profile).expect("the track holds a rig"),
+        ))
+        .expect("edited");
     render(&engine, 0.1);
-    assert_eq!(rig.bypassed(&playing, "added"), Some(false), "the patch was built again with its new block");
+    assert_eq!(
+        rig.bypassed(&playing, "added"),
+        Some(false),
+        "the patch was built again with its new block"
+    );
     assert_eq!(engine.effects_made(), made, "nothing made again");
     assert_eq!(engine.profile_on(track), Some(profile));
 }
@@ -416,18 +585,36 @@ fn two_tracks_keep_their_own_rigs() {
     let guitar_track = track::TrackId(77);
     {
         use project::Project as _;
-        engine.project.execute(track::TrackAction::AddTrack { track: track::Track::new(guitar_track, "Guitar Rig") }.into()).unwrap();
+        engine
+            .project
+            .execute(
+                track::TrackAction::AddTrack {
+                    track: track::Track::new(guitar_track, "Guitar Rig"),
+                }
+                .into(),
+            )
+            .unwrap();
     }
     let mut guitar_profile = made_up_profile("Guitar Rig");
     guitar_profile.stacks.truncate(2);
-    guitar_profile.playing = signal_performance::Playing { stack: guitar_profile.stacks[0].id.clone(), patch: guitar_profile.stacks[0].patches[0].id.clone() };
+    guitar_profile.playing = signal_performance::Playing {
+        stack: guitar_profile.stacks[0].id.clone(),
+        patch: guitar_profile.stacks[0].patches[0].id.clone(),
+    };
     guitar_profile.switches = signal_performance::worship_bass("/x").switches;
-    for switch in guitar_profile.switches.main.iter_mut().chain(guitar_profile.switches.hold.iter_mut()) {
+    for switch in guitar_profile
+        .switches
+        .main
+        .iter_mut()
+        .chain(guitar_profile.switches.hold.iter_mut())
+    {
         if matches!(switch, signal_performance::Switch::Stack(id) if !guitar_profile.stacks.iter().any(|stack| &stack.id == id)) {
             *switch = signal_performance::Switch::Empty;
         }
     }
-    let (on, guitar) = engine.load_profile(&guitar_profile, Some(guitar_track), 0).expect("loaded on its track");
+    let (on, guitar) = engine
+        .load_profile(&guitar_profile, Some(guitar_track), 0)
+        .expect("loaded on its track");
     assert_eq!(on, guitar_track);
     assert_ne!(bass.patches(), guitar.patches(), "each its own");
     assert!(engine.rig_on(guitar_track).is_some() && engine.rig_on(track_named(&engine, "Bass Rig")).is_some());
@@ -448,8 +635,14 @@ fn a_patch_change_item_switches_the_tracks_rig_as_the_song_plays() {
     let first = rig.playing();
     let wanted = profile.rig_patches().patches[3].0.clone();
     let items: Vec<ProjectAction> = vec![
-        item::ItemAction::AddItem { item: patch_change::PatchChange::of(&wanted).item(item::ItemId(500), track, 0.5, 2.0) }.into(),
-        item::ItemAction::AddItem { item: patch_change::PatchChange::of("No Such Sound").item(item::ItemId(501), track, 1.0, 2.0) }.into(),
+        item::ItemAction::AddItem {
+            item: patch_change::PatchChange::of(&wanted).item(item::ItemId(500), track, 0.5, 2.0),
+        }
+        .into(),
+        item::ItemAction::AddItem {
+            item: patch_change::PatchChange::of("No Such Sound").item(item::ItemId(501), track, 1.0, 2.0),
+        }
+        .into(),
     ];
     engine.project.execute_all(items).expect("the items go on the track");
     render(&engine, 0.05);

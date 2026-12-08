@@ -39,8 +39,8 @@ use crate::module_type::ModuleType;
 use crate::profile::{Patch, PatchId, Profile, ProfileId};
 use crate::rig::{EngineSelection, Rig, RigId, RigScene, RigSceneId, RigType};
 use crate::{
-    Block, BlockParameter, EngineType, Module, ModuleBlock, ModuleBlockSource, ModulePreset,
-    ModulePresetId, ModuleSnapshot, ModuleSnapshotId, Preset, PresetId, Snapshot, SnapshotId,
+    Block, BlockParameter, EngineType, Module, ModuleBlock, ModuleBlockSource, ModulePreset, ModulePresetId, ModuleSnapshot,
+    ModuleSnapshotId, Preset, PresetId, Snapshot, SnapshotId,
 };
 
 // ─── Block preset builder ───────────────────────────────────────
@@ -73,11 +73,7 @@ impl BlockPresetBuilder {
     /// Add an additional snapshot (variant) with its own parameter values.
     /// The closure receives a fresh [`SnapshotParamBuilder`].
     #[must_use]
-    pub fn snapshot(
-        mut self,
-        name: &str,
-        f: impl FnOnce(SnapshotParamBuilder) -> SnapshotParamBuilder,
-    ) -> Self {
+    pub fn snapshot(mut self, name: &str, f: impl FnOnce(SnapshotParamBuilder) -> SnapshotParamBuilder) -> Self {
         let builder = f(SnapshotParamBuilder::new());
         self.snapshots.push((name.to_string(), builder.params));
         self
@@ -137,19 +133,13 @@ impl BuiltRig {
     /// Look up a scene ID by name.
     #[must_use]
     pub fn scene_id(&self, name: &str) -> Option<&RigSceneId> {
-        self.scene_ids
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, id)| id)
+        self.scene_ids.iter().find(|(n, _)| n == name).map(|(_, id)| id)
     }
 
     /// Look up a patch ID by name.
     #[must_use]
     pub fn patch_id(&self, name: &str) -> Option<&PatchId> {
-        self.patch_ids
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, id)| id)
+        self.patch_ids.iter().find(|(n, _)| n == name).map(|(_, id)| id)
     }
 
     /// Look up a block preset's snapshot ID by preset name and snapshot name.
@@ -158,12 +148,7 @@ impl BuiltRig {
         self.block_presets
             .iter()
             .find(|bp| bp.preset.name() == preset_name)
-            .and_then(|bp| {
-                bp.snapshot_ids
-                    .iter()
-                    .find(|(n, _)| n == snapshot_name)
-                    .map(|(_, id)| id)
-            })
+            .and_then(|bp| bp.snapshot_ids.iter().find(|(n, _)| n == snapshot_name).map(|(_, id)| id))
     }
 }
 
@@ -220,12 +205,7 @@ impl RigBuilder {
     /// Add a block preset (e.g., an amp, drive, EQ) to the module chain.
     /// The closure receives a [`BlockPresetBuilder`] for configuring parameters and snapshots.
     #[must_use]
-    pub fn block_preset(
-        mut self,
-        name: &str,
-        block_type: BlockType,
-        f: impl FnOnce(BlockPresetBuilder) -> BlockPresetBuilder,
-    ) -> Self {
+    pub fn block_preset(mut self, name: &str, block_type: BlockType, f: impl FnOnce(BlockPresetBuilder) -> BlockPresetBuilder) -> Self {
         let builder = f(BlockPresetBuilder::new(name, block_type));
         self.block_presets.push(builder);
         self
@@ -236,12 +216,7 @@ impl RigBuilder {
     /// The preset won't appear in `built.block_presets` (it's already persisted),
     /// but a `ModuleBlock` referencing it will be wired into the module chain.
     #[must_use]
-    pub fn existing_block_preset(
-        mut self,
-        preset_id: impl Into<PresetId>,
-        name: &str,
-        block_type: BlockType,
-    ) -> Self {
+    pub fn existing_block_preset(mut self, preset_id: impl Into<PresetId>, name: &str, block_type: BlockType) -> Self {
         self.existing_presets.push(ExistingPresetRef {
             preset_id: preset_id.into(),
             name: name.to_string(),
@@ -366,14 +341,8 @@ impl RigBuilder {
         // ── Step 3: Build layer ──
         let layer_id = LayerId::new();
         let layer_snap_id = LayerSnapshotId::new();
-        let layer_snap = LayerSnapshot::new(layer_snap_id.clone(), "Default")
-            .with_module(ModuleRef::new(module_preset_id.clone()));
-        let layer = Layer::new(
-            layer_id.clone(),
-            format!("{} Layer", self.name),
-            self.engine_type,
-            layer_snap,
-        );
+        let layer_snap = LayerSnapshot::new(layer_snap_id.clone(), "Default").with_module(ModuleRef::new(module_preset_id.clone()));
+        let layer = Layer::new(layer_id.clone(), format!("{} Layer", self.name), self.engine_type, layer_snap);
 
         // ── Step 4: Build engine with scenes ──
         let engine_id = EngineId::new();
@@ -383,9 +352,8 @@ impl RigBuilder {
         let first_engine_scene_id = EngineSceneId::new();
         engine_scene_ids.push((first_scene_name.clone(), first_engine_scene_id.clone()));
 
-        let default_engine_scene =
-            EngineScene::new(first_engine_scene_id, first_scene_name.as_str())
-                .with_layer(LayerSelection::new(layer_id.clone(), layer_snap_id.clone()));
+        let default_engine_scene = EngineScene::new(first_engine_scene_id, first_scene_name.as_str())
+            .with_layer(LayerSelection::new(layer_id.clone(), layer_snap_id.clone()));
 
         let mut engine = Engine::new(
             engine_id.clone(),
@@ -399,8 +367,7 @@ impl RigBuilder {
             let es_id = EngineSceneId::new();
             engine_scene_ids.push((scene_name.clone(), es_id.clone()));
             engine.add_variant(
-                EngineScene::new(es_id, scene_name.as_str())
-                    .with_layer(LayerSelection::new(layer_id.clone(), layer_snap_id.clone())),
+                EngineScene::new(es_id, scene_name.as_str()).with_layer(LayerSelection::new(layer_id.clone(), layer_snap_id.clone())),
             );
         }
 
@@ -411,24 +378,18 @@ impl RigBuilder {
         let first_rig_scene_id = RigSceneId::new();
         rig_scene_ids.push((scenes[0].clone(), first_rig_scene_id.clone()));
 
-        let default_rig_scene = RigScene::new(first_rig_scene_id, scenes[0].as_str()).with_engine(
-            EngineSelection::new(engine_id.clone(), engine_scene_ids[0].1.clone()),
-        );
+        let default_rig_scene = RigScene::new(first_rig_scene_id, scenes[0].as_str())
+            .with_engine(EngineSelection::new(engine_id.clone(), engine_scene_ids[0].1.clone()));
 
-        let mut rig = Rig::new(
-            rig_id.clone(),
-            &self.name,
-            vec![engine_id.clone()],
-            default_rig_scene,
-        )
-        .with_rig_type(self.rig_type);
+        let mut rig = Rig::new(rig_id.clone(), &self.name, vec![engine_id.clone()], default_rig_scene).with_rig_type(self.rig_type);
 
         for (i, scene_name) in scenes.iter().enumerate().skip(1) {
             let rs_id = RigSceneId::new();
             rig_scene_ids.push((scene_name.clone(), rs_id.clone()));
-            rig.add_variant(RigScene::new(rs_id, scene_name.as_str()).with_engine(
-                EngineSelection::new(engine_id.clone(), engine_scene_ids[i].1.clone()),
-            ));
+            rig.add_variant(
+                RigScene::new(rs_id, scene_name.as_str())
+                    .with_engine(EngineSelection::new(engine_id.clone(), engine_scene_ids[i].1.clone())),
+            );
         }
 
         // ── Step 6: Optionally build profile ──
@@ -438,19 +399,12 @@ impl RigBuilder {
 
         if self.with_profile {
             let pid = ProfileId::new();
-            let profile_name = self
-                .profile_name
-                .unwrap_or_else(|| format!("{} Profile", self.name));
+            let profile_name = self.profile_name.unwrap_or_else(|| format!("{} Profile", self.name));
 
             let first_patch_id = PatchId::new();
             patch_ids.push((scenes[0].clone(), first_patch_id.clone()));
 
-            let default_patch = Patch::from_rig_scene(
-                first_patch_id,
-                scenes[0].as_str(),
-                rig_id.clone(),
-                rig_scene_ids[0].1.clone(),
-            );
+            let default_patch = Patch::from_rig_scene(first_patch_id, scenes[0].as_str(), rig_id.clone(), rig_scene_ids[0].1.clone());
 
             let mut prof = Profile::new(pid.clone(), &profile_name, default_patch);
 
@@ -499,9 +453,7 @@ mod tests {
                     .param("bass", "Bass", 0.5)
                     .snapshot("Lead", |sp| sp.param("gain", "Gain", 0.8))
             })
-            .block_preset("Drive", BlockType::Drive, |bp| {
-                bp.param("level", "Level", 0.5)
-            })
+            .block_preset("Drive", BlockType::Drive, |bp| bp.param("level", "Level", 0.5))
             .scene("Clean")
             .scene("Lead")
             .scene("Crunch")
@@ -516,15 +468,7 @@ mod tests {
 
         // Module
         assert_eq!(built.module_preset.name(), "Test Rig Module");
-        assert_eq!(
-            built
-                .module_preset
-                .default_snapshot()
-                .module()
-                .blocks()
-                .len(),
-            2
-        );
+        assert_eq!(built.module_preset.default_snapshot().module().blocks().len(), 2);
 
         // Layer
         assert_eq!(built.layer.name, "Test Rig Layer");
@@ -571,9 +515,7 @@ mod tests {
     fn builder_existing_block_preset() {
         let existing_id = PresetId::new();
         let built = RigBuilder::new("Mixed Rig")
-            .block_preset("New Amp", BlockType::Amp, |bp| {
-                bp.param("gain", "Gain", 0.5)
-            })
+            .block_preset("New Amp", BlockType::Amp, |bp| bp.param("gain", "Gain", 0.5))
             .existing_block_preset(existing_id, "External Drive", BlockType::Drive)
             .scene("Clean")
             .build();

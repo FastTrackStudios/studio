@@ -14,14 +14,14 @@
 //! Ported from old Studio's `ignition-viz` (`src/app.rs`) as a viewer: what
 //! lights the rig is the DMX it is given ([`Input`]), never a show it plays.
 
+use crate::dmx;
 use crate::gdtf_geometry::GdtfLibrary;
 use crate::spawn::{
-    DmxRes, GdtfLibraryRes, LiveDmx, VenueRes, VizSettings, apply_ambient, resolve_live_dmx,
-    spawn_venue, update_beams, update_fixture_bodies, update_live_fixtures,
+    DmxRes, GdtfLibraryRes, LiveDmx, VenueRes, VizSettings, apply_ambient, resolve_live_dmx, spawn_venue, update_beams,
+    update_fixture_bodies, update_live_fixtures,
 };
 use crate::view::ViewPreset;
 use crate::{DmxUniverses, Venue};
-use crate::dmx;
 use bevy::app::SubApps;
 use bevy::asset::{AssetPlugin, RenderAssetUsages};
 use bevy::camera::{Hdr, RenderTarget};
@@ -31,9 +31,7 @@ use bevy::post_process::auto_exposure::{AutoExposure, AutoExposureCompensationCu
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
-use bevy::render::render_resource::{
-    Extent3d, PollType, TextureDimension, TextureFormat, TextureUsages,
-};
+use bevy::render::render_resource::{Extent3d, PollType, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::renderer::RenderDevice;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::ExitCondition;
@@ -231,10 +229,7 @@ impl Preset {
             return Self::default();
         };
         Self::parse(&name).unwrap_or_else(|| {
-            tracing::warn!(
-                name,
-                "viz: no such quality preset; using medium (potato, low, medium, high, ultra)"
-            );
+            tracing::warn!(name, "viz: no such quality preset; using medium (potato, low, medium, high, ultra)");
             Self::default()
         })
     }
@@ -592,11 +587,7 @@ impl RenderQuality {
         };
         // `IGNITION_TAA`, `IGNITION_SSR`, `IGNITION_SSAO` = 0 switch one
         // off, for measuring what each costs on a given GPU.
-        let switch = |name: &str, fallback: bool| {
-            std::env::var(name)
-                .ok()
-                .map_or(fallback, |v| v.trim() != "0")
-        };
+        let switch = |name: &str, fallback: bool| std::env::var(name).ok().map_or(fallback, |v| v.trim() != "0");
         // r[impl viz.post-processing] - the live picture keeps what fits the budget
         let live = Self {
             fog_steps: number("IGNITION_FOG_STEPS", quality.fog_steps),
@@ -648,15 +639,10 @@ impl RenderQuality {
         // Only a tier that can afford it — see `fine_for_narrow_shafts`.
         let steps = match (forced, self.fine_for_narrow_shafts) {
             (Some(forced), _) => forced,
-            (None, true) => {
-                fog_steps_for(self.fog_steps, narrowest_shaft_full_angle_deg(venue, gdtf))
-            }
+            (None, true) => fog_steps_for(self.fog_steps, narrowest_shaft_full_angle_deg(venue, gdtf)),
             (None, false) => self.fog_steps,
         };
-        Self {
-            fog_steps: steps,
-            ..self
-        }
+        Self { fog_steps: steps, ..self }
     }
 }
 
@@ -706,10 +692,7 @@ pub fn stage_exposure(ev_offset: f32) -> bevy::camera::Exposure {
 /// `instant` lands it on its level in one frame. The overlay is UI,
 /// drawn after tonemapping, and is never metered.
 // r[impl viz.post-processing] - the exposure adapts like an eye
-pub fn auto_exposure(
-    curves: &mut Assets<AutoExposureCompensationCurve>,
-    instant: bool,
-) -> AutoExposure {
+pub fn auto_exposure(curves: &mut Assets<AutoExposureCompensationCurve>, instant: bool) -> AutoExposure {
     let range = AUTO_EXPOSURE_RANGE_STOPS;
     // Bevy steps the exposure by `speed * dt * delta / transition`
     // toward the target (`auto_exposure_step`), so `speed * dt` has to
@@ -787,8 +770,7 @@ pub fn adaptation_curve() -> AutoExposureCompensationCurve {
 // r[impl viz.post-processing] - the adaptation, as a number
 #[must_use]
 pub fn adaptation_stops(log_luminance: f32) -> f32 {
-    (-AUTO_EXPOSURE_GAIN * (log_luminance - CHORUS_LOG_LUMINANCE))
-        .clamp(-AUTO_EXPOSURE_RANGE_STOPS, AUTO_EXPOSURE_RANGE_STOPS)
+    (-AUTO_EXPOSURE_GAIN * (log_luminance - CHORUS_LOG_LUMINANCE)).clamp(-AUTO_EXPOSURE_RANGE_STOPS, AUTO_EXPOSURE_RANGE_STOPS)
 }
 
 /// How far, in stops, the auto exposure may pull the picture from
@@ -825,14 +807,7 @@ pub const AUTO_EXPOSURE_PREROLL_SECS: f32 = 4.0;
 /// capped at `speed * dt` — the same arithmetic, so the speeds can be
 /// checked for ringing without a GPU.
 #[must_use]
-pub fn auto_exposure_step(
-    exposure: f32,
-    target: f32,
-    speed_brighten: f32,
-    speed_darken: f32,
-    transition: f32,
-    dt: f32,
-) -> f32 {
+pub fn auto_exposure_step(exposure: f32, target: f32, speed_brighten: f32, speed_darken: f32, transition: f32, dt: f32) -> f32 {
     let delta = target - exposure;
     if target > exposure {
         let speed = speed_darken * dt;
@@ -935,9 +910,7 @@ impl CameraSpec {
     /// operator's own target for a free camera. What depth of field
     /// focuses on.
     pub fn focus_distance(&self) -> f32 {
-        let (eye, target) = self
-            .free
-            .unwrap_or_else(|| self.view.eye_target(self.min, self.max));
+        let (eye, target) = self.free.unwrap_or_else(|| self.view.eye_target(self.min, self.max));
         eye.distance(target).max(0.5)
     }
 }
@@ -1016,16 +989,8 @@ impl Plugin for VizPlugin {
         // out of the same mutex, and a guard alive across the chain
         // deadlocks.
         let spec = {
-            let gdtf = self
-                .gdtf
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            CameraSpec::new(
-                &self.config,
-                self.config
-                    .quality
-                    .for_rig(&self.config.venue, gdtf.as_ref()),
-            )
+            let gdtf = self.gdtf.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            CameraSpec::new(&self.config, self.config.quality.for_rig(&self.config.venue, gdtf.as_ref()))
         };
         app.insert_resource(ClearColor(Color::BLACK))
             .insert_resource(VenueRes(self.config.venue.clone()))
@@ -1045,10 +1010,7 @@ impl Plugin for VizPlugin {
                 assets_dir: self.config.assets_dir.clone(),
             })
             .insert_resource(GdtfLibraryRes(
-                self.gdtf
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .take(),
+                self.gdtf.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take(),
             ))
             .add_plugins(crate::haze::HazePlugin)
             .add_plugins(AirBeamsIfChosen)
@@ -1095,32 +1057,19 @@ impl Plugin for VizPlugin {
             .add_systems(Startup, crate::environment::spawn_environment)
             .add_systems(
                 Update,
-                (
-                    crate::environment::apply_environment,
-                    crate::environment::see_through_drapes,
-                )
-                    .chain(),
+                (crate::environment::apply_environment, crate::environment::see_through_drapes).chain(),
             )
             // The frame in, then decoded, then drawn: a beam reflects this
             // frame's bytes, not last frame's.
             .add_systems(
                 Update,
-                (
-                    apply_ambient,
-                    resolve_live_dmx,
-                    update_live_fixtures,
-                    update_fixture_bodies,
-                )
-                    .chain(),
+                (apply_ambient, resolve_live_dmx, update_live_fixtures, update_fixture_bodies).chain(),
             )
             .add_systems(Update, crate::props::pose_new_characters)
             // After transform propagation, because a beam's world pose is
             // whatever the joints `update_live_fixtures` just moved ended
             // up producing — see `update_beams`.
-            .add_systems(
-                PostUpdate,
-                update_beams.after(bevy::transform::TransformSystems::Propagate),
-            );
+            .add_systems(PostUpdate, update_beams.after(bevy::transform::TransformSystems::Propagate));
     }
 }
 
@@ -1181,11 +1130,7 @@ fn window_mode() -> bevy::window::WindowMode {
     WindowMode::BorderlessFullscreen(monitor)
 }
 
-fn run_windowed(
-    config: VizConfig,
-    dmx: DmxUniverses,
-    gdtf: Option<GdtfLibrary>,
-) {
+fn run_windowed(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>) {
     let quality = config.quality.for_rig(&config.venue, gdtf.as_ref());
     let spec = CameraSpec::new(&config, quality);
     let (width, height) = (config.width, config.height);
@@ -1203,9 +1148,7 @@ fn run_windowed(
         // Before `DefaultPlugins`: an asset source must exist before the
         // asset server is built. See `gdtf_assets`.
         .add_plugins(crate::gdtf_assets::GdtfSourcePlugin)
-        .add_plugins(crate::environment::EnvironmentSourcePlugin::for_venue(
-            &config.venue,
-        ))
+        .add_plugins(crate::environment::EnvironmentSourcePlugin::for_venue(&config.venue))
         .add_plugins(
             DefaultPlugins
                 .set(AssetPlugin {
@@ -1237,8 +1180,7 @@ fn run_windowed(
         })
         .add_systems(
             Startup,
-            move |mut commands: Commands,
-                  mut curves: ResMut<Assets<AutoExposureCompensationCurve>>| {
+            move |mut commands: Commands, mut curves: ResMut<Assets<AutoExposureCompensationCurve>>| {
                 spawn_camera(&mut commands, &mut curves, spec);
             },
         );
@@ -1266,11 +1208,7 @@ impl Headless {
     /// The app, built and finished, with no window: what a still renders
     /// with, and what the tests start.
     #[must_use]
-    pub fn build(
-        config: VizConfig,
-        dmx: DmxUniverses,
-            gdtf: Option<GdtfLibrary>,
-    ) -> Self {
+    pub fn build(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>) -> Self {
         let quality = config.quality.for_rig(&config.venue, gdtf.as_ref());
         let spec = CameraSpec::new(&config, quality);
         let (width, height) = (config.width, config.height);
@@ -1278,9 +1216,7 @@ impl Headless {
         let assets_dir = config.assets_dir.clone();
         let mut app = App::new();
         app.add_plugins(crate::gdtf_assets::GdtfSourcePlugin);
-        app.add_plugins(crate::environment::EnvironmentSourcePlugin::for_venue(
-            &config.venue,
-        ));
+        app.add_plugins(crate::environment::EnvironmentSourcePlugin::for_venue(&config.venue));
         app.add_plugins(
             DefaultPlugins
                 .set(AssetPlugin {
@@ -1303,8 +1239,7 @@ impl Headless {
                     ..default()
                 })
                 .set(TaskPoolPlugin {
-                    task_pool_options: headless_threads()
-                        .map_or_else(TaskPoolOptions::default, TaskPoolOptions::with_num_threads),
+                    task_pool_options: headless_threads().map_or_else(TaskPoolOptions::default, TaskPoolOptions::with_num_threads),
                 })
                 // The telemetry subscriber is already installed (`main`).
                 .disable::<bevy::log::LogPlugin>()
@@ -1328,17 +1263,12 @@ impl Headless {
         );
         // COPY_SRC: Studio's pane reads every frame back (`process_view`).
         target.texture_descriptor.usage |= TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC;
-        let target: RenderTarget = app
-            .world_mut()
-            .resource_mut::<Assets<Image>>()
-            .add(target)
-            .into();
+        let target: RenderTarget = app.world_mut().resource_mut::<Assets<Image>>().add(target).into();
 
         let camera_target = target.clone();
         app.add_systems(
             Startup,
-            move |mut commands: Commands,
-                  mut curves: ResMut<Assets<AutoExposureCompensationCurve>>| {
+            move |mut commands: Commands, mut curves: ResMut<Assets<AutoExposureCompensationCurve>>| {
                 // `RenderTarget` is its own component — adding it to the
                 // camera is what points it at the offscreen image instead
                 // of a window.
@@ -1359,10 +1289,7 @@ impl Headless {
     /// frame is complete before the next one starts.
     // A `PollError` here means the GPU device itself is gone (lost or
     // timed out): every frame after this one would fail the same poll.
-    #[expect(
-        clippy::expect_used,
-        reason = "a lost GPU device has no fallback; see the comment above"
-    )]
+    #[expect(clippy::expect_used, reason = "a lost GPU device has no fallback; see the comment above")]
     pub fn step(&mut self) {
         self.subapps.update();
         self.subapps
@@ -1383,26 +1310,15 @@ impl Headless {
     }
 
     // `self.target` is always built in `build` as an `Image` handle.
-    #[expect(
-        clippy::expect_used,
-        reason = "self.target is always an Image handle; see the comment above"
-    )]
+    #[expect(clippy::expect_used, reason = "self.target is always an Image handle; see the comment above")]
     pub(crate) fn target_image(&self) -> Handle<Image> {
-        self.target
-            .as_image()
-            .expect("offscreen target is an image")
-            .clone()
+        self.target.as_image().expect("offscreen target is an image").clone()
     }
 }
 
 /// No window, no winit — an offscreen image target, the loop pumped by
 /// hand, and the GPU polled between frames.
-fn run_snapshot(
-    config: VizConfig,
-    dmx: DmxUniverses,
-    gdtf: Option<GdtfLibrary>,
-    path: &Path,
-) {
+fn run_snapshot(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, path: &Path) {
     let settle_frames = config.settle_frames.max(1);
     let mut headless = Headless::build(config, dmx, gdtf);
     for _ in 0..settle_frames {
@@ -1424,9 +1340,7 @@ fn run_snapshot(
         headless.step();
     }
     let now = std::time::Instant::now();
-    let deadline = now
-        .checked_add(std::time::Duration::from_secs(10))
-        .unwrap_or(now);
+    let deadline = now.checked_add(std::time::Duration::from_secs(10)).unwrap_or(now);
     while !path.exists() && std::time::Instant::now() < deadline {
         headless.step();
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -1441,10 +1355,7 @@ fn run_snapshot(
 /// own framing.
 /// The programme camera's texture, allocated before the venue spawns so
 /// a `camera:programme` canvas can bind it at spawn.
-fn allocate_programme_target(
-    mut images: ResMut<Assets<Image>>,
-    mut programme: ResMut<crate::camera::ProgrammeView>,
-) {
+fn allocate_programme_target(mut images: ResMut<Assets<Image>>, mut programme: ResMut<crate::camera::ProgrammeView>) {
     programme.target = images.add(crate::camera::camera_target(programme.size));
 }
 
@@ -1490,11 +1401,7 @@ pub fn froxels_wanted() -> bool {
     std::env::var("IGNITION_FROXEL").is_ok_and(|v| v.trim() == "1")
 }
 
-pub(crate) fn spawn_camera(
-    commands: &mut Commands,
-    curves: &mut Assets<AutoExposureCompensationCurve>,
-    spec: CameraSpec,
-) -> Entity {
+pub(crate) fn spawn_camera(commands: &mut Commands, curves: &mut Assets<AutoExposureCompensationCurve>, spec: CameraSpec) -> Entity {
     use bevy::anti_alias::taa::TemporalAntiAliasing;
     use bevy::core_pipeline::prepass::{DeferredPrepass, DepthPrepass, NormalPrepass};
     use bevy::pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceReflections};
@@ -1514,11 +1421,7 @@ pub(crate) fn spawn_camera(
     let mut camera = commands.spawn((
         Camera3d::default(),
         crate::camera::MainCamera,
-        if quality.msaa {
-            Msaa::default()
-        } else {
-            Msaa::Off
-        },
+        if quality.msaa { Msaa::default() } else { Msaa::Off },
         // Where shadow level-of-detail is measured from. Bevy warns when
         // point or spot lights exist and nothing declares one — which is
         // every frame here, since a lighting rig is nothing but point and
@@ -1628,5 +1531,3 @@ pub(crate) fn spawn_camera(
     }
     camera.id()
 }
-
-

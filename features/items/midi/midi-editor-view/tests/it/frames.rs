@@ -19,7 +19,10 @@ pub fn generated(n: u64) -> Vec<NewNote> {
             let start = (k / 8) as i64 * 240;
             let length = 240 * (1 + (k % 4) as i64);
             let pitch = 36 + ((k * 7) % 60) as u8;
-            NewNote { id: NoteId(10_000 + k), note: Note::new(start, length, pitch, 40 + (k % 80) as u8) }
+            NewNote {
+                id: NoteId(10_000 + k),
+                note: Note::new(start, length, pitch, 40 + (k % 80) as u8),
+            }
         })
         .collect()
 }
@@ -27,7 +30,13 @@ pub fn generated(n: u64) -> Vec<NewNote> {
 /// The editor open on the fixture's item with `n` more notes.
 pub fn opened_with(n: u64, size: (u32, u32)) -> Mounted {
     let mut view = Mounted::sized(View::MidiEditor, view_fixtures::midi::midi(), size);
-    view.with_bench(|bench| bench.run_midi(MidiItemAction::AddNotes { id: ids::ITEM, notes: generated(n) })).expect("the notes are added");
+    view.with_bench(|bench| {
+        bench.run_midi(MidiItemAction::AddNotes {
+            id: ids::ITEM,
+            notes: generated(n),
+        })
+    })
+    .expect("the notes are added");
     view.settle();
     view
 }
@@ -36,7 +45,13 @@ fn line(name: &str, mut times: Vec<Duration>) -> String {
     times.sort();
     let ms = |d: Duration| d.as_secs_f64() * 1_000.0;
     let at = |q: f64| ms(times[((times.len() - 1) as f64 * q).round() as usize]);
-    format!("{name:<11} median {:7.2} ms, p95 {:7.2} ms, max {:7.2} ms ({} frames)", at(0.5), at(0.95), at(1.0), times.len())
+    format!(
+        "{name:<11} median {:7.2} ms, p95 {:7.2} ms, max {:7.2} ms ({} frames)",
+        at(0.5),
+        at(0.95),
+        at(1.0),
+        times.len()
+    )
 }
 
 #[test]
@@ -121,12 +136,32 @@ fn bulk_times() {
     let mut content = MidiItem::new();
     let decode = time(&mut || content = MidiItem::of(&item).expect("MIDI"));
     let all: Vec<NoteId> = content.notes.keys().copied().collect();
-    let quantize = MidiItemAction::QuantizeTo { id: ids::ITEM, notes: all.clone().into(), grid: Grid { division: 240, offset: 0, swing: 0.5 }, strength: 1.0, what: Default::default(), within: 0, leave: 0 };
+    let quantize = MidiItemAction::QuantizeTo {
+        id: ids::ITEM,
+        notes: all.clone().into(),
+        grid: Grid {
+            division: 240,
+            offset: 0,
+            swing: 0.5,
+        },
+        strength: 1.0,
+        what: Default::default(),
+        within: 0,
+        leave: 0,
+    };
     let mut after = MidiItem::new();
     let rule = time(&mut || after = content.apply(&quantize).expect("quantised"));
     let mut written = item.data.clone();
     let write = time(&mut || written = after.write_into(&item.data));
-    let one = content.apply(&MidiItemAction::MoveNotes { id: ids::ITEM, notes: vec![NoteId(10_500)].into(), ticks: 10, semitones: 0 }).expect("moved").write_into(&item.data);
+    let one = content
+        .apply(&MidiItemAction::MoveNotes {
+            id: ids::ITEM,
+            notes: vec![NoteId(10_500)].into(),
+            ticks: 10,
+            semitones: 0,
+        })
+        .expect("moved")
+        .write_into(&item.data);
     let reread = time(&mut || {
         let _ = content.reread(&item.data, &one);
     });
@@ -141,7 +176,13 @@ fn bulk_times() {
         let _ = index.within((90_000 * 240, 90_000 * 240 + 4 * 3840), (0, 127));
     });
     let scan = time(&mut || {
-        let _ = after.notes.iter().filter(|(_, n)| n.end() >= 90_000 * 240 && n.start <= 90_000 * 240 + 4 * 3840).count();
+        let _ = after
+            .notes
+            .iter()
+            .filter(|(_, n)| n.end() >= 90_000 * 240 && n.start <= 90_000 * 240 + 4 * 3840)
+            .count();
     });
-    println!("100,030 notes: decode {decode:.1} ms, one-note reread {reread:.1} ms, quantize_to rule {rule:.1} ms + fields written {write:.1} ms, run through the editor and drawn {run:.1} ms, marquee by index {marquee:.3} ms (scan {scan:.2} ms)");
+    println!(
+        "100,030 notes: decode {decode:.1} ms, one-note reread {reread:.1} ms, quantize_to rule {rule:.1} ms + fields written {write:.1} ms, run through the editor and drawn {run:.1} ms, marquee by index {marquee:.3} ms (scan {scan:.2} ms)"
+    );
 }

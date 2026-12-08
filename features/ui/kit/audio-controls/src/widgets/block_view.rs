@@ -244,10 +244,7 @@ fn BlockCompactView(props: LodViewProps) -> Element {
         // Separate input/output params from main params
         let input_param = display_params.iter().find(|p| p.id == "input").cloned();
         let output_param = display_params.iter().find(|p| p.id == "output").cloned();
-        let main_params: Vec<_> = display_params
-            .into_iter()
-            .filter(|p| p.id != "input" && p.id != "output")
-            .collect();
+        let main_params: Vec<_> = display_params.into_iter().filter(|p| p.id != "input" && p.id != "output").collect();
 
         rsx! {
             div {

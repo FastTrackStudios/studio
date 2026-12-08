@@ -33,28 +33,17 @@ fn a(id: &str) -> String {
 /// How loud the repeats are now, 0…1: a kick on every repeat falling
 /// away, bigger with more feedback, still when it's off.
 fn repeats() -> String {
-    format!(
-        "pow(1 - fract(time * 1000 / max(param({DLY}/time), 20)), 3) * (0.35 + 0.65 * param({DLY}/feedback) / 0.95) * param({DLY}/on)"
-    )
+    format!("pow(1 - fract(time * 1000 / max(param({DLY}/time), 20)), 3) * (0.35 + 0.65 * param({DLY}/feedback) / 0.95) * param({DLY}/on)")
 }
 
-fn bay(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    fill: &[(f64, &str)],
-) -> NodeId {
+fn bay(b: &mut Builder<'_>, parent: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64), fill: &[(f64, &str)]) -> NodeId {
     let p = look::slab(
         name,
         (x, y, w, h),
         3.0,
         vec![
             draw::linear(180.0, fill),
-            draw::linear(
-                90.0,
-                &[(0.0, "#ffffff00"), (0.5, "#ffffff10"), (1.0, "#ffffff00")],
-            ),
+            draw::linear(90.0, &[(0.0, "#ffffff00"), (0.5, "#ffffff10"), (1.0, "#ffffff00")]),
         ],
     );
     b.add(
@@ -81,14 +70,8 @@ fn screws(b: &mut Builder<'_>, parent: NodeId, pts: &[(f64, f64)]) {
                 draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#f4f4f4"), (1.0, "#8a8b8d")]),
             ),
         );
-        b.add(
-            parent,
-            draw::rect("cross", x - 2.6, y - 0.5, 5.2, 1.0, draw::solid("#3a3a3c")),
-        );
-        b.add(
-            parent,
-            draw::rect("cross", x - 0.5, y - 2.6, 1.0, 5.2, draw::solid("#3a3a3c")),
-        );
+        b.add(parent, draw::rect("cross", x - 2.6, y - 0.5, 5.2, 1.0, draw::solid("#3a3a3c")));
+        b.add(parent, draw::rect("cross", x - 0.5, y - 2.6, 1.0, 5.2, draw::solid("#3a3a3c")));
     }
 }
 
@@ -133,39 +116,21 @@ fn vu(b: &mut Builder<'_>, parent: NodeId, (px, py): (f64, f64), r: f64, ink: &s
             ),
         );
         let (x, y) = draw::polar(c, c, r + 12.0, a);
-        parts::centred(
-            b,
-            root,
-            s,
-            (x, y),
-            Type {
-                color: col,
-                ..numeral
-            },
-        );
+        parts::centred(b, root, s, (x, y), Type { color: col, ..numeral });
     }
     parts::centred(
         b,
         root,
         "VU",
         (c, c - r * 0.48),
-        Type::new(14.0, ink, 400.0)
-            .family(draw::family::SAIRA)
-            .width(85.0),
+        Type::new(14.0, ink, 400.0).family(draw::family::SAIRA).width(85.0),
     );
     // The needle, drawn upright, turned by the repeats from the rest.
     let needle = b.add(root, draw::frame("needle", 0.0, 0.0, side, side));
     b.add(
         needle,
         draw::with_effects(
-            draw::rect(
-                "blade",
-                c - 0.8,
-                c - r - 2.0,
-                1.6,
-                r + 2.0,
-                draw::solid("#1a1a1c"),
-            ),
+            draw::rect("blade", c - 0.8, c - r - 2.0, 1.6, r + 2.0, draw::solid("#1a1a1c")),
             vec![draw::drop_shadow("#00000040", 1.5, 2.0, 1.5)],
         ),
     );
@@ -173,10 +138,7 @@ fn vu(b: &mut Builder<'_>, parent: NodeId, (px, py): (f64, f64), r: f64, ink: &s
     motion::add(
         b,
         needle,
-        Motion::new(Target::Rotate)
-            .input(repeats())
-            .range(rest, top)
-            .pivot(0.5, 0.5),
+        Motion::new(Target::Rotate).input(repeats()).range(rest, top).pivot(0.5, 0.5),
     );
     let base = draw::rounded(
         draw::rect(
@@ -185,34 +147,18 @@ fn vu(b: &mut Builder<'_>, parent: NodeId, (px, py): (f64, f64), r: f64, ink: &s
             c - 10.0,
             18.0,
             26.0,
-            draw::linear(
-                90.0,
-                &[(0.0, "#2a2a2c"), (0.5, "#3c3c40"), (1.0, "#141416")],
-            ),
+            draw::linear(90.0, &[(0.0, "#2a2a2c"), (0.5, "#3c3c40"), (1.0, "#141416")]),
         ),
         7.0,
     );
-    b.add(
-        root,
-        draw::with_effects(base, vec![draw::drop_shadow("#00000060", 0.0, 2.0, 3.0)]),
-    );
+    b.add(root, draw::with_effects(base, vec![draw::drop_shadow("#00000060", 0.0, 2.0, 3.0)]));
 }
 
-fn glow_key(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    d: f64,
-    at: (f64, f64),
-    color: &str,
-) -> NodeId {
+fn glow_key(b: &mut Builder<'_>, parent: NodeId, addr: &str, d: f64, at: (f64, f64), color: &str) -> NodeId {
     let opts = vec![format!("color={color}")];
     let p = Place {
         options: Some(opts),
-        ..Place::new(addr)
-            .size(d)
-            .bind(ui::bind(addr))
-            .touch(TOUCH_MIN)
+        ..Place::new(addr).size(d).bind(ui::bind(addr)).touch(TOUCH_MIN)
     };
     parts::part(b, parent, "button.glow_key", p, &["bezel"], at)
 }
@@ -240,11 +186,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             [(0.0, "#1f2023"), (1.0, "#17181a")],
         )
     } else {
-        (
-            INK,
-            [(0.0, "#e6e7e8"), (1.0, "#cfd0d2")],
-            [(0.0, "#bfc0c2"), (1.0, "#a9aaac")],
-        )
+        (INK, [(0.0, "#e6e7e8"), (1.0, "#cfd0d2")], [(0.0, "#bfc0c2"), (1.0, "#a9aaac")])
     };
     let small_room = tier.small();
     let w = tier.lane_w();
@@ -341,11 +283,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                     "pow(1 - fract(time * 1000 / ({n} * max(param({DLY}/time), 20))), 4) * pow(param({DLY}/feedback), {}) * param({DLY}/on)",
                     n - 1
                 );
-                motion::add(
-                    b,
-                    lamp,
-                    Motion::new(Target::Opacity).input(flash).range(0.05, 1.0),
-                );
+                motion::add(b, lamp, Motion::new(Target::Opacity).input(flash).range(0.05, 1.0));
             }
         };
         let picture;
@@ -374,9 +312,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                     bay1,
                     &ch.to_string(),
                     (lx, top + step * i as f64),
-                    Type::new(letter, ink, 300.0)
-                        .family(draw::family::SAIRA)
-                        .width(88.0),
+                    Type::new(letter, ink, 300.0).family(draw::family::SAIRA).width(88.0),
                 );
             }
             let vx = lx + (b1w - lx) / 2.0 + 4.0;
@@ -409,17 +345,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             .enumerate()
             {
                 let (x, cy) = (xs[i] - b3x, ky - y);
-                let k = look::knob(
-                    b,
-                    bay3,
-                    if warm { &orange } else { &black },
-                    &a(id),
-                    kd,
-                    (x, cy),
-                    11,
-                    ink,
-                    false,
-                );
+                let k = look::knob(b, bay3, if warm { &orange } else { &black }, &a(id), kd, (x, cy), 11, ink, false);
                 ui::add_value(b, k, ls - 0.5, "#6b6e74");
                 parts::centred(
                     b,
@@ -438,27 +364,12 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                     bay1,
                     &ch.to_string(),
                     (30.0, 24.0 + 33.0 * i as f64),
-                    Type::new(30.0, ink, 300.0)
-                        .family(draw::family::SAIRA)
-                        .width(88.0),
+                    Type::new(30.0, ink, 300.0).family(draw::family::SAIRA).width(88.0),
                 );
             }
             vu(b, bay1, (194.0, 84.0), 54.0, ink);
-            let disp = ui::display(
-                b, bay1, "Display", 76.0, 114.0, 236.0, 26.0, "#9aa0a8", "glass",
-            );
-            ui::lit_text(
-                b,
-                disp,
-                "TIME",
-                8.0,
-                13.0,
-                30.0,
-                7.5,
-                "#c9ccd2",
-                TextAlign::Left,
-                500.0,
-            );
+            let disp = ui::display(b, bay1, "Display", 76.0, 114.0, 236.0, 26.0, "#9aa0a8", "glass");
+            ui::lit_text(b, disp, "TIME", 8.0, 13.0, 30.0, 7.5, "#c9ccd2", TextAlign::Left, 500.0);
             ui::lit_readout(
                 b,
                 disp,
@@ -471,18 +382,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 "#e8eaee",
                 TextAlign::Left,
             );
-            ui::lit_text(
-                b,
-                disp,
-                "FEEDBACK",
-                140.0,
-                13.0,
-                50.0,
-                7.5,
-                "#c9ccd2",
-                TextAlign::Left,
-                500.0,
-            );
+            ui::lit_text(b, disp, "FEEDBACK", 140.0, 13.0, 50.0, 7.5, "#c9ccd2", TextAlign::Left, 500.0);
             ui::lit_readout(
                 b,
                 disp,
@@ -503,13 +403,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             let bw2 = 170.0;
             let bay2 = bay(b, unit, "Bay 2", (338.0, y, bw2, bh), &grey);
             let cx = bw2 / 2.0;
-            parts::centred(
-                b,
-                bay2,
-                "Active Heads",
-                (cx, 13.0),
-                Type::new(6.5, ink, 500.0).track(0.08).upper(),
-            );
+            parts::centred(b, bay2, "Active Heads", (cx, 13.0), Type::new(6.5, ink, 500.0).track(0.08).upper());
             parts::art(
                 b,
                 bay2,
@@ -530,26 +424,12 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 let (x, yy) = draw::polar(cx, dy, 47.0, -135.0 + 67.5 * f64::from(i));
                 b.add(bay2, draw::circle("detent", x, yy, 2.2, draw::solid(ink)));
             }
-            kit::time_knob(
-                b,
-                bay2,
-                DLY,
-                (cx, dy, 68.0),
-                8.5,
-                (ink, "#6b6e74", &lit),
-                |b, p, addr| {
-                    look::place_knob(b, p, &dial, addr, "", 68.0, (cx, dy), ink);
-                },
-            );
+            kit::time_knob(b, bay2, DLY, (cx, dy, 68.0), 8.5, (ink, "#6b6e74", &lit), |b, p, addr| {
+                look::place_knob(b, p, &dial, addr, "", 68.0, (cx, dy), ink);
+            });
             // Its pointer: an index at the rim, turning with the time.
-            let turn = b.add(
-                bay2,
-                draw::frame("time index", cx - 34.0, dy - 34.0, 68.0, 68.0),
-            );
-            b.add(
-                turn,
-                draw::circle("index", 34.0, 7.0, 3.0, draw::solid(ORANGE)),
-            );
+            let turn = b.add(bay2, draw::frame("time index", cx - 34.0, dy - 34.0, 68.0, 68.0));
+            b.add(turn, draw::circle("index", 34.0, 7.0, 3.0, draw::solid(ORANGE)));
             motion::add(
                 b,
                 turn,
@@ -572,24 +452,8 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             ];
             for (id, legend, warm, col, row) in knobs {
                 let (x, cy) = (58.0 + 101.0 * f64::from(col), 58.0 + 56.0 * f64::from(row));
-                look::knob(
-                    b,
-                    bay3,
-                    if warm { &orange } else { &black },
-                    &a(id),
-                    30.0,
-                    (x, cy),
-                    11,
-                    ink,
-                    false,
-                );
-                parts::centred(
-                    b,
-                    bay3,
-                    legend,
-                    (x, cy + 26.0),
-                    Type::new(7.0, ink, 500.0).track(0.08).upper(),
-                );
+                look::knob(b, bay3, if warm { &orange } else { &black }, &a(id), 30.0, (x, cy), 11, ink, false);
+                parts::centred(b, bay3, legend, (x, cy + 26.0), Type::new(7.0, ink, 500.0).track(0.08).upper());
             }
 
             // Bay 4: the mark and the emblem (the power key is at the
@@ -614,14 +478,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             title_w,
             preset_w,
             size,
-            (
-                if dark {
-                    kit::BLUE_LIGHT
-                } else {
-                    kit::BLUE_DEEP
-                },
-                "#6b6e74",
-            ),
+            (if dark { kit::BLUE_LIGHT } else { kit::BLUE_DEEP }, "#6b6e74"),
             |b, t| {
                 parts::centred(
                     b,
@@ -669,11 +526,7 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
             [(0.0, "#1f2023"), (1.0, "#17181a")],
         )
     } else {
-        (
-            INK,
-            [(0.0, "#e6e7e8"), (1.0, "#cfd0d2")],
-            [(0.0, "#bfc0c2"), (1.0, "#a9aaac")],
-        )
+        (INK, [(0.0, "#e6e7e8"), (1.0, "#cfd0d2")], [(0.0, "#bfc0c2"), (1.0, "#a9aaac")])
     };
     let small_room = tier.small();
     let w = tier.lane_w();
@@ -712,11 +565,7 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
             ("repeat_dyn", "Dynamics"),
             ("dry", "Dry"),
         ];
-        let legend = if small_room {
-            kit::legend_size(tier)
-        } else {
-            7.0
-        };
+        let legend = if small_room { kit::legend_size(tier) } else { 7.0 };
         kit::back_knobs(b, unit, tier, &knobs, ink, |b, p, id, name, d, (cx, cy)| {
             let k = look::knob(b, p, &black, &a(id), d, (cx, cy), 11, ink, false);
             ui::add_value(b, k, if small_room { legend - 0.5 } else { 7.5 }, "#6b6e74");
@@ -754,14 +603,7 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
                 title_w,
                 preset_w,
                 size,
-                (
-                    if dark {
-                        kit::BLUE_LIGHT
-                    } else {
-                        kit::BLUE_DEEP
-                    },
-                    "#6b6e74",
-                ),
+                (if dark { kit::BLUE_LIGHT } else { kit::BLUE_DEEP }, "#6b6e74"),
                 |b, t| {
                     parts::centred(
                         b,
@@ -806,56 +648,25 @@ pub fn tall(dark: bool) -> Face {
             [(0.0, "#1f2023"), (1.0, "#17181a")],
         )
     } else {
-        (
-            INK,
-            [(0.0, "#e6e7e8"), (1.0, "#cfd0d2")],
-            [(0.0, "#bfc0c2"), (1.0, "#a9aaac")],
-        )
+        (INK, [(0.0, "#e6e7e8"), (1.0, "#cfd0d2")], [(0.0, "#bfc0c2"), (1.0, "#a9aaac")])
     };
     let scene = kit::tall_lane("Tape", |b, root| {
         let (w, h) = (kit::TALL_W, kit::TALL_H);
         let unit = bay(b, root, "Unit", (0.0, 0.0, w, h), &unit_fill);
-        let top = bay(
-            b,
-            unit,
-            "Picture",
-            (6.0, 6.0, w - 12.0, kit::H - 8.0),
-            &grey,
-        );
-        bay(
-            b,
-            unit,
-            "Controls",
-            (6.0, kit::H + 4.0, w - 12.0, kit::H - 10.0),
-            &grey,
-        );
+        let top = bay(b, unit, "Picture", (6.0, 6.0, w - 12.0, kit::H - 8.0), &grey);
+        bay(b, unit, "Controls", (6.0, kit::H + 4.0, w - 12.0, kit::H - 10.0), &grey);
         for (i, ch) in "ECHO".chars().enumerate() {
             parts::centred(
                 b,
                 top,
                 &ch.to_string(),
                 (34.0, 26.0 + 34.0 * i as f64),
-                Type::new(30.0, ink, 300.0)
-                    .family(draw::family::SAIRA)
-                    .width(88.0),
+                Type::new(30.0, ink, 300.0).family(draw::family::SAIRA).width(88.0),
             );
         }
         vu(b, top, (176.0, 92.0), 58.0, ink);
-        let disp = ui::display(
-            b, top, "Display", 286.0, 56.0, 250.0, 30.0, "#9aa0a8", "glass",
-        );
-        ui::lit_text(
-            b,
-            disp,
-            "TIME",
-            8.0,
-            15.0,
-            30.0,
-            7.5,
-            "#c9ccd2",
-            TextAlign::Left,
-            500.0,
-        );
+        let disp = ui::display(b, top, "Display", 286.0, 56.0, 250.0, 30.0, "#9aa0a8", "glass");
+        ui::lit_text(b, disp, "TIME", 8.0, 15.0, 30.0, 7.5, "#c9ccd2", TextAlign::Left, 500.0);
         ui::lit_readout(
             b,
             disp,
@@ -868,18 +679,7 @@ pub fn tall(dark: bool) -> Face {
             "#e8eaee",
             TextAlign::Left,
         );
-        ui::lit_text(
-            b,
-            disp,
-            "FEEDBACK",
-            146.0,
-            15.0,
-            50.0,
-            7.5,
-            "#c9ccd2",
-            TextAlign::Left,
-            500.0,
-        );
+        ui::lit_text(b, disp, "FEEDBACK", 146.0, 15.0, 50.0, 7.5, "#c9ccd2", TextAlign::Left, 500.0);
         ui::lit_readout(
             b,
             disp,
@@ -928,11 +728,7 @@ pub fn tall(dark: bool) -> Face {
                 "pow(1 - fract(time * 1000 / ({n} * max(param({DLY}/time), 20))), 4) * pow(param({DLY}/feedback), {}) * param({DLY}/on)",
                 n - 1
             );
-            motion::add(
-                b,
-                lamp,
-                Motion::new(Target::Opacity).input(flash).range(0.05, 1.0),
-            );
+            motion::add(b, lamp, Motion::new(Target::Opacity).input(flash).range(0.05, 1.0));
         }
         look::brush_mark(b, top, (w - 110.0, 110.0), 14.0, "#8a8c90");
         look::emblem(b, top, (w - 60.0, 110.0), 11.0, ink);
@@ -987,11 +783,7 @@ pub fn tall(dark: bool) -> Face {
                 ink,
                 "#6b6e74",
                 &ui::alpha(ORANGE, 0.45),
-                if dark {
-                    kit::BLUE_LIGHT
-                } else {
-                    kit::BLUE_DEEP
-                },
+                if dark { kit::BLUE_LIGHT } else { kit::BLUE_DEEP },
             ),
             scrim: if dark { "#2b2d31e6" } else { "#dcdddee6" },
             bypass: ("blue", "On"),
@@ -1009,9 +801,7 @@ pub fn tall(dark: bool) -> Face {
                     p,
                     legend,
                     (cx, cy + d / 2.0 + 20.0),
-                    Type::new(if d > 34.0 { 8.0 } else { 7.0 }, ink, 600.0)
-                        .track(0.06)
-                        .upper(),
+                    Type::new(if d > 34.0 { 8.0 } else { 7.0 }, ink, 600.0).track(0.06).upper(),
                 );
             },
             |b, p, addr, (cx, cy, d)| {
@@ -1039,42 +829,34 @@ pub fn tall(dark: bool) -> Face {
 pub fn block() -> Face {
     use crate::rig_cells::S;
     let ink = "#e8e9eb";
-    let scene = crate::rig_cells::block(
-        "Tape",
-        &[(0.0, "#3a3c41"), (1.0, "#1f2023")],
-        |b, v, _| {
-            vu(b, v, (S / 2.0, S * 0.6), S * 0.29, ink);
-            for (n, x) in (1..=3).zip([S / 2.0 - 26.0, S / 2.0, S / 2.0 + 26.0]) {
-                b.add(
-                    v,
-                    draw::circle(
-                        "lamp socket",
-                        x,
-                        26.0,
-                        6.0,
-                        draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#d8d9db"), (1.0, "#8e9094")]),
-                    ),
-                );
-                let lamp = b.add(
-                    v,
-                    draw::emissive(
-                        draw::circle("head lamp", x, 26.0, 4.4, draw::solid(LAMP)),
-                        draw::hex(LAMP),
-                        1.0,
-                        9.0,
-                    ),
-                );
-                let flash = format!(
-                    "pow(1 - fract(time * 1000 / ({n} * max(param({DLY}/time), 20))), 4) * pow(param({DLY}/feedback), {}) * param({DLY}/on)",
-                    n - 1
-                );
-                motion::add(
-                    b,
-                    lamp,
-                    Motion::new(Target::Opacity).input(flash).range(0.05, 1.0),
-                );
-            }
-        },
-    );
+    let scene = crate::rig_cells::block("Tape", &[(0.0, "#3a3c41"), (1.0, "#1f2023")], |b, v, _| {
+        vu(b, v, (S / 2.0, S * 0.6), S * 0.29, ink);
+        for (n, x) in (1..=3).zip([S / 2.0 - 26.0, S / 2.0, S / 2.0 + 26.0]) {
+            b.add(
+                v,
+                draw::circle(
+                    "lamp socket",
+                    x,
+                    26.0,
+                    6.0,
+                    draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#d8d9db"), (1.0, "#8e9094")]),
+                ),
+            );
+            let lamp = b.add(
+                v,
+                draw::emissive(
+                    draw::circle("head lamp", x, 26.0, 4.4, draw::solid(LAMP)),
+                    draw::hex(LAMP),
+                    1.0,
+                    9.0,
+                ),
+            );
+            let flash = format!(
+                "pow(1 - fract(time * 1000 / ({n} * max(param({DLY}/time), 20))), 4) * pow(param({DLY}/feedback), {}) * param({DLY}/on)",
+                n - 1
+            );
+            motion::add(b, lamp, Motion::new(Target::Opacity).input(flash).range(0.05, 1.0));
+        }
+    });
     kit::delay_face("60-dly-tape-block", scene)
 }

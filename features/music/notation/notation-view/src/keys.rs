@@ -44,8 +44,12 @@ pub fn op_for(key: &str, held: Held, mode: Mode) -> Option<Op> {
         (_, false, false) if input && letter.is_some_and(|c| ('1'..='7').contains(&c)) => {
             Value::from_key(letter.and_then(|c| c.to_digit(10)).map_or(0, |d| d as u8)).map(Op::Duration)
         }
-        (_, true, true) if input && letter.is_some_and(|c| ('1'..='4').contains(&c)) => letter.and_then(|c| c.to_digit(10)).map(|d| Op::Voice(d as u8 - 1)),
-        (_, false, true) if input && letter.is_some_and(|c| ('1'..='9').contains(&c)) => letter.and_then(|c| c.to_digit(10)).map(|d| Op::Interval(d as i8)),
+        (_, true, true) if input && letter.is_some_and(|c| ('1'..='4').contains(&c)) => {
+            letter.and_then(|c| c.to_digit(10)).map(|d| Op::Voice(d as u8 - 1))
+        }
+        (_, false, true) if input && letter.is_some_and(|c| ('1'..='9').contains(&c)) => {
+            letter.and_then(|c| c.to_digit(10)).map(|d| Op::Interval(d as i8))
+        }
         ("3", true, false) if input => Some(Op::Triplet),
         (".", false, false) if input => Some(Op::Dot),
         ("w" | "W", false, false) if input => Some(if held.shift { Op::Longer } else { Op::Double }),
@@ -70,10 +74,26 @@ pub fn op_for(key: &str, held: Held, mode: Mode) -> Option<Op> {
 mod tests {
     use super::*;
 
-    const NONE: Held = Held { shift: false, ctrl: false, alt: false };
-    const SHIFT: Held = Held { shift: true, ctrl: false, alt: false };
-    const CTRL: Held = Held { shift: false, ctrl: true, alt: false };
-    const ALT: Held = Held { shift: false, ctrl: false, alt: true };
+    const NONE: Held = Held {
+        shift: false,
+        ctrl: false,
+        alt: false,
+    };
+    const SHIFT: Held = Held {
+        shift: true,
+        ctrl: false,
+        alt: false,
+    };
+    const CTRL: Held = Held {
+        shift: false,
+        ctrl: true,
+        alt: false,
+    };
+    const ALT: Held = Held {
+        shift: false,
+        ctrl: false,
+        alt: true,
+    };
 
     #[test]
     fn n_shift_n_and_ctrl_t_go_into_each_mode_and_out() {
@@ -96,7 +116,18 @@ mod tests {
         assert_eq!(op_for("t", NONE, Mode::NoteName), Some(Op::Tie));
         assert_eq!(op_for("-", NONE, Mode::NoteName), Some(Op::Accidental(-1)));
         assert_eq!(op_for("3", CTRL, Mode::NoteName), Some(Op::Triplet));
-        assert_eq!(op_for("2", Held { shift: false, ctrl: true, alt: true }, Mode::NoteName), Some(Op::Voice(1)));
+        assert_eq!(
+            op_for(
+                "2",
+                Held {
+                    shift: false,
+                    ctrl: true,
+                    alt: true
+                },
+                Mode::NoteName
+            ),
+            Some(Op::Voice(1))
+        );
         assert_eq!(op_for("3", ALT, Mode::NoteName), Some(Op::Interval(3)));
     }
 
@@ -106,7 +137,11 @@ mod tests {
         assert_eq!(op_for("ArrowLeft", CTRL, Mode::NoteName), Some(Op::PrevBar));
         assert_eq!(op_for("ArrowUp", NONE, Mode::NoteName), Some(Op::Semitone(true)));
         assert_eq!(op_for("ArrowDown", CTRL, Mode::NoteName), Some(Op::Octave(false)));
-        assert_eq!(op_for("ArrowUp", ALT, Mode::Normal), Some(Op::Quality(true)), "a chord's quality, in any mode");
+        assert_eq!(
+            op_for("ArrowUp", ALT, Mode::Normal),
+            Some(Op::Quality(true)),
+            "a chord's quality, in any mode"
+        );
     }
 
     #[test]

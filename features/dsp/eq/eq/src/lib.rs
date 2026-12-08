@@ -183,7 +183,11 @@ pub const BAND_IDS: [&str; BAND_PARAMETERS] = [
 /// bare, so an old session loads into it unchanged.
 #[must_use]
 pub fn stage_id(stage: usize, id: &str) -> String {
-    if stage == 0 { String::from(id) } else { format!("s{}_{id}", stage + 1) }
+    if stage == 0 {
+        String::from(id)
+    } else {
+        format!("s{}_{id}", stage + 1)
+    }
 }
 
 /// Band `band`'s (0 is the first) id for band parameter `id`: nice-plug
@@ -284,10 +288,20 @@ fn band(band: usize) -> [Parameter; BAND_PARAMETERS] {
         ),
         at(
             id::BAND_Q,
-            Parameter::new(id::BAND_Q, name("Q"), Unit::Number { decimals: 2 }, 0.025 * Q_SCALE, 40.0 * Q_SCALE, 1.0)
-                .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+            Parameter::new(
+                id::BAND_Q,
+                name("Q"),
+                Unit::Number { decimals: 2 },
+                0.025 * Q_SCALE,
+                40.0 * Q_SCALE,
+                1.0,
+            )
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         ),
-        at(id::BAND_SLOPE, Parameter::new(id::BAND_SLOPE, name("Slope"), Unit::Number { decimals: 2 }, 0.0, MAX_SLOPE, 2.0)),
+        at(
+            id::BAND_SLOPE,
+            Parameter::new(id::BAND_SLOPE, name("Slope"), Unit::Number { decimals: 2 }, 0.0, MAX_SLOPE, 2.0),
+        ),
         at(id::BAND_FOCUS, Parameter::toggle(id::BAND_FOCUS, name("Focus"), false)),
         at(id::BAND_DYN_RANGE, decibels(id::BAND_DYN_RANGE, &name("Dyn Range"), -30.0, 30.0)),
         at(
@@ -295,16 +309,37 @@ fn band(band: usize) -> [Parameter; BAND_PARAMETERS] {
             Parameter::new(id::BAND_DYN_THRESHOLD, name("Dyn Threshold"), Unit::Decibels, -90.0, 0.0, -18.0),
         ),
         at(id::BAND_DYN_ATTACK, percent_of_100(id::BAND_DYN_ATTACK, &name("Dyn Attack"), 50.0)),
-        at(id::BAND_DYN_RELEASE, percent_of_100(id::BAND_DYN_RELEASE, &name("Dyn Release"), 50.0)),
+        at(
+            id::BAND_DYN_RELEASE,
+            percent_of_100(id::BAND_DYN_RELEASE, &name("Dyn Release"), 50.0),
+        ),
         at(id::BAND_DYN_AUTO, Parameter::toggle(id::BAND_DYN_AUTO, name("Dyn Auto"), true)),
         at(id::BAND_SPECTRAL, Parameter::toggle(id::BAND_SPECTRAL, name("Spectral"), false)),
         at(id::BAND_PLACEMENT, choice(id::BAND_PLACEMENT, &name("Placement"), PLACEMENTS, 0)),
-        at(id::BAND_SPECTRAL_DENSITY, percent_of_100(id::BAND_SPECTRAL_DENSITY, &name("Spectral Density"), 50.0)),
-        at(id::BAND_SPECTRAL_TILT, Parameter::toggle(id::BAND_SPECTRAL_TILT, name("Spectral Tilt"), false)),
-        at(id::BAND_SIDE_FILTERED, Parameter::toggle(id::BAND_SIDE_FILTERED, name("SC Filter"), false)),
-        at(id::BAND_SIDE_LOW, skewed_hertz(id::BAND_SIDE_LOW, &name("SC Low"), 20.0, 20.0, 20_000.0)),
-        at(id::BAND_SIDE_HIGH, skewed_hertz(id::BAND_SIDE_HIGH, &name("SC High"), 20_000.0, 20.0, 20_000.0)),
-        at(id::BAND_DYN_RELATIVE, Parameter::toggle(id::BAND_DYN_RELATIVE, name("Dyn Relative"), false)),
+        at(
+            id::BAND_SPECTRAL_DENSITY,
+            percent_of_100(id::BAND_SPECTRAL_DENSITY, &name("Spectral Density"), 50.0),
+        ),
+        at(
+            id::BAND_SPECTRAL_TILT,
+            Parameter::toggle(id::BAND_SPECTRAL_TILT, name("Spectral Tilt"), false),
+        ),
+        at(
+            id::BAND_SIDE_FILTERED,
+            Parameter::toggle(id::BAND_SIDE_FILTERED, name("SC Filter"), false),
+        ),
+        at(
+            id::BAND_SIDE_LOW,
+            skewed_hertz(id::BAND_SIDE_LOW, &name("SC Low"), 20.0, 20.0, 20_000.0),
+        ),
+        at(
+            id::BAND_SIDE_HIGH,
+            skewed_hertz(id::BAND_SIDE_HIGH, &name("SC High"), 20_000.0, 20.0, 20_000.0),
+        ),
+        at(
+            id::BAND_DYN_RELATIVE,
+            Parameter::toggle(id::BAND_DYN_RELATIVE, name("Dyn Relative"), false),
+        ),
         at(id::BAND_DYN_KEY, Parameter::toggle(id::BAND_DYN_KEY, name("Dyn Ext SC"), false)),
     ]
 }
@@ -348,7 +383,14 @@ pub fn parameters() -> Vec<Parameter> {
         decibels(id::PULTEC_LOW_ATTEN, "Pultec Low Atten", 0.0, 13.0),
         stepped(id::PULTEC_HIGH_BOOST_FREQ, "Pultec High Boost Freq", PULTEC_HIGH_BOOST_LABELS, 3),
         decibels(id::PULTEC_HIGH_BOOST, "Pultec High Boost", 0.0, 16.0),
-        Parameter::new(id::PULTEC_BANDWIDTH, "Pultec Bandwidth", Unit::Number { decimals: 1 }, 0.0, 10.0, 5.0),
+        Parameter::new(
+            id::PULTEC_BANDWIDTH,
+            "Pultec Bandwidth",
+            Unit::Number { decimals: 1 },
+            0.0,
+            10.0,
+            5.0
+        ),
         stepped(id::PULTEC_HIGH_ATTEN_FREQ, "Pultec High Atten Freq", PULTEC_HIGH_ATTEN_LABELS, 1),
         decibels(id::PULTEC_HIGH_ATTEN, "Pultec High Atten", 0.0, 16.0),
         percent_of_100(id::PULTEC_DRIVE, "Pultec Drive", 0.0),

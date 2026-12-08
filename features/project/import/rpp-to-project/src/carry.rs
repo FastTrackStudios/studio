@@ -9,8 +9,8 @@ use automation::{Envelope, EnvelopeId, Mode, Target};
 use curve::{Point, Shape};
 use effect_chains::old::{EffectId, Slot};
 use effect_chains::{BlockId, Owner as Chain};
-use marker::{MarkId, Marker, Marks, Region};
 use group::Groups;
+use marker::{MarkId, Marker, Marks, Region};
 use mixer::{Input, Look, MasterOutput, MidiOutput, Monitoring, PanMode, Settings, Strip};
 use project::TrackEntry;
 use routing::{Channels, Destination, MidiRoute, Send, SendId, Tap};
@@ -42,7 +42,9 @@ pub(crate) fn tempo(file: &ReaperProject) -> TempoMap {
         ),
         (None, None) => (120.0, TimeSignature::COMMON),
     };
-    let points = envelope.map(|envelope| envelope.to_tempo_map().points().to_vec()).unwrap_or_default();
+    let points = envelope
+        .map(|envelope| envelope.to_tempo_map().points().to_vec())
+        .unwrap_or_default();
     TempoMap::from_points(bpm, signature, points)
 }
 
@@ -67,7 +69,11 @@ pub(crate) fn marks(file: &ReaperProject) -> Marks {
         list.sort_by(|a, b| {
             a.position
                 .total_cmp(&b.position)
-                .then(a.end_position.unwrap_or(a.position).total_cmp(&b.end_position.unwrap_or(b.position)))
+                .then(
+                    a.end_position
+                        .unwrap_or(a.position)
+                        .total_cmp(&b.end_position.unwrap_or(b.position)),
+                )
                 .then(a.id.cmp(&b.id))
                 .then(a.name.cmp(&b.name))
         });
@@ -167,7 +173,12 @@ pub(crate) fn groups(file: &ReaperProject, tracks: &[TrackEntry]) -> Groups {
         let mut flags: group::Flags = [0; group::FIELDS];
         for (field, mask) in flags.iter_mut().enumerate() {
             let low = from.group_flags.as_ref().and_then(|masks| masks.get(field)).copied().unwrap_or(0);
-            let high = from.group_flags_high.as_ref().and_then(|masks| masks.get(field)).copied().unwrap_or(0);
+            let high = from
+                .group_flags_high
+                .as_ref()
+                .and_then(|masks| masks.get(field))
+                .copied()
+                .unwrap_or(0);
             *mask = u128::from(low) | (u128::from(high) << 32);
         }
         Some((track_id(n), flags))
@@ -228,7 +239,9 @@ pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Stri
 /// `I_MIDIHWOUT`, as `rpp` splits it: a device below 0 is none (or one
 /// REAPER can't encode); channel 0 keeps each message's own.
 fn midi_output(device: i32, channel: i32) -> Option<MidiOutput> {
-    let device = u8::try_from(device).ok().filter(|device| *device <= mixer::MAX_MIDI_OUTPUT_DEVICE)?;
+    let device = u8::try_from(device)
+        .ok()
+        .filter(|device| *device <= mixer::MAX_MIDI_OUTPUT_DEVICE)?;
     let channel = u8::try_from(channel).ok().filter(|channel| (1..=16).contains(channel));
     Some(MidiOutput { device, channel })
 }
@@ -282,7 +295,9 @@ pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> (Vec<Send>, Vec<
         let mut unroutable = 0;
         let mut made = Vec::new();
         for receive in &track.receives {
-            let source = usize::try_from(receive.source_track_index).ok().filter(|source| *source < file.tracks.len());
+            let source = usize::try_from(receive.source_track_index)
+                .ok()
+                .filter(|source| *source < file.tracks.len());
             let Some(source) = source else {
                 unroutable += 1;
                 made.push(None);
@@ -419,7 +434,12 @@ pub(crate) fn chain(
         let plugin = match node {
             FxChainNode::Plugin(plugin) => plugin,
             FxChainNode::Container(container) => {
-                notes.add(place, What::FxContainer { name: container.name.clone() });
+                notes.add(
+                    place,
+                    What::FxContainer {
+                        name: container.name.clone(),
+                    },
+                );
                 continue;
             }
         };
@@ -428,11 +448,21 @@ pub(crate) fn chain(
         }
         let effect = effect_id(plugin);
         if plugin_host::PluginId::parse(&effect.0).is_err() {
-            notes.add(place, What::NoHostFormat { name: plugin.name.clone(), effect: effect.0 });
+            notes.add(
+                place,
+                What::NoHostFormat {
+                    name: plugin.name.clone(),
+                    effect: effect.0,
+                },
+            );
             continue;
         }
         let id = numbers.slot();
-        let state = if plugin.raw_block.is_empty() { plugin.state_data.join("\n") } else { plugin.raw_block.clone() };
+        let state = if plugin.raw_block.is_empty() {
+            plugin.state_data.join("\n")
+        } else {
+            plugin.raw_block.clone()
+        };
         slots.push(Slot {
             enabled: !plugin.bypassed,
             offline: plugin.offline,
@@ -441,12 +471,21 @@ pub(crate) fn chain(
         });
         for from in &plugin.param_envelopes {
             if !from.automation_items.is_empty() {
-                notes.add(place, What::AutomationItems { count: from.automation_items.len() });
+                notes.add(
+                    place,
+                    What::AutomationItems {
+                        count: from.automation_items.len(),
+                    },
+                );
             }
             // A parameter's envelope runs 0 to its range's top (`range_max`).
             let scale = if from.range_max > 0.0 { from.range_max } else { 1.0 };
             envelopes.push(Envelope {
-                points: from.points.iter().map(|point| Point::new(point.time, point.value / scale)).collect(),
+                points: from
+                    .points
+                    .iter()
+                    .map(|point| Point::new(point.time, point.value / scale))
+                    .collect(),
                 // REAPER's envelope mode is the track's in Studio: the
                 // most frequent of a track's becomes its mode.
                 saved_mode: Some(mode(from.mode)),
@@ -549,7 +588,11 @@ pub(crate) fn envelopes(
 /// is where its bottom sits, so ours is REAPER's less half the amplitude.
 /// (Read from REAPER's file format; not yet checked against a file REAPER
 /// itself saved with items levelled.)
-pub(crate) fn carry_items(from: &[rpp::types::envelope::AutomationItem], envelope: EnvelopeId, items: &mut Vec<automation::AutomationItem>) {
+pub(crate) fn carry_items(
+    from: &[rpp::types::envelope::AutomationItem],
+    envelope: EnvelopeId,
+    items: &mut Vec<automation::AutomationItem>,
+) {
     for item in from {
         let id = automation::AutomationItemId(items.len() as u64 + 1);
         let pool = automation::PoolId(u64::try_from(item.pool_index).unwrap_or(0));
@@ -572,15 +615,19 @@ pub(crate) fn pools(file: &ReaperProject) -> Vec<automation::Pool> {
         .map(|pool| automation::Pool {
             id: automation::PoolId(u64::try_from(pool.id).unwrap_or(0)),
             length: pool.source_length,
-            points: pool.points.iter().map(|point| Point {
-                at: point.position,
-                value: point.value,
-                shape: match point.shape {
-                    EnvelopePointShape::Default => Shape::Linear,
-                    shape => Shape::from_reaper(shape as i32),
-                },
-                tension: point.bezier_tension.unwrap_or(0.0),
-            }).collect(),
+            points: pool
+                .points
+                .iter()
+                .map(|point| Point {
+                    at: point.position,
+                    value: point.value,
+                    shape: match point.shape {
+                        EnvelopePointShape::Default => Shape::Linear,
+                        shape => Shape::from_reaper(shape as i32),
+                    },
+                    tension: point.bezier_tension.unwrap_or(0.0),
+                })
+                .collect(),
         })
         .collect()
 }
@@ -589,21 +636,21 @@ pub(crate) fn pools(file: &ReaperProject) -> Vec<automation::Pool> {
 /// the strip's own, or kept by name.
 fn legacy_target(owner: Option<TrackId>, name: &str) -> Option<Target> {
     Some(match (owner, name) {
-            (Some(track), "VOLENV2") => Target::Volume(track),
-            (Some(track), "VOLENV") => Target::VolumePreFx(track),
-            (Some(track), "PANENV2") => Target::Pan(track),
-            (Some(track), "PANENV") => Target::PanPreFx(track),
-            (Some(track), "WIDTHENV2") => Target::Width(track),
-            (Some(track), "WIDTHENV") => Target::WidthPreFx(track),
-            (Some(track), "MUTEENV" | "MUTEENV2") => Target::Mute(track),
-            (Some(track), _) => Target::Other {
-                track,
-                name: name.to_string(),
-            },
-            (None, "VOLENV2" | "VOLENV") => Target::MasterVolume,
-            (None, "PANENV2" | "PANENV") => Target::MasterPan,
-            (None, _) => return None,
-        })
+        (Some(track), "VOLENV2") => Target::Volume(track),
+        (Some(track), "VOLENV") => Target::VolumePreFx(track),
+        (Some(track), "PANENV2") => Target::Pan(track),
+        (Some(track), "PANENV") => Target::PanPreFx(track),
+        (Some(track), "WIDTHENV2") => Target::Width(track),
+        (Some(track), "WIDTHENV") => Target::WidthPreFx(track),
+        (Some(track), "MUTEENV" | "MUTEENV2") => Target::Mute(track),
+        (Some(track), _) => Target::Other {
+            track,
+            name: name.to_string(),
+        },
+        (None, "VOLENV2" | "VOLENV") => Target::MasterVolume,
+        (None, "PANENV2" | "PANENV") => Target::MasterPan,
+        (None, _) => return None,
+    })
 }
 
 /// A track's fixed lanes (REAPER 7): its lanes, each with an id of its
@@ -615,7 +662,12 @@ fn legacy_target(owner: Option<TrackId>, name: &str) -> Option<Target> {
 /// comp beside it stays editable. Several playing lanes can't be one
 /// choice: the first is chosen and the rest noted. Gives the comping and
 /// each lane index's id, for the items' `LANE`.
-pub(crate) fn lanes(from: &rpp::Track, numbers: &mut Numbers, place: &Place, notes: &mut Notes) -> (Option<comping::Comping>, Vec<comping::LaneId>) {
+pub(crate) fn lanes(
+    from: &rpp::Track,
+    numbers: &mut Numbers,
+    place: &Place,
+    notes: &mut Notes,
+) -> (Option<comping::Comping>, Vec<comping::LaneId>) {
     use comping::{Area, Choice, Comp, Comping, Lane};
     let state = from.fixed_lane_state();
     if state.lane_count == 0 {
@@ -646,7 +698,9 @@ pub(crate) fn lanes(from: &rpp::Track, numbers: &mut Numbers, place: &Place, not
             ..Comp::new(numbers.comp(), name(comp.lane as usize))
         })
         .collect();
-    let playing: Vec<usize> = (0..state.lane_count.min(64) as usize).filter(|n| state.lane_play_mask & (1 << n) != 0).collect();
+    let playing: Vec<usize> = (0..state.lane_count.min(64) as usize)
+        .filter(|n| state.lane_play_mask & (1 << n) != 0)
+        .collect();
     if playing.len() > 1 {
         notes.add(place, What::SeveralLanesPlay { count: playing.len() });
     }

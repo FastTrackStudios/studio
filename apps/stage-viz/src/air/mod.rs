@@ -195,14 +195,8 @@ impl Default for BeamCamera {
 pub struct BeamGovernor(pub Governor);
 
 /// Feeds each governor the last frame's real time and applies its answer.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Bevy hands a system its parameters by value"
-)]
-fn govern_beam_quality(
-    time: Res<Time<Real>>,
-    mut cameras: Query<(&mut BeamCamera, &mut BeamGovernor)>,
-) {
+#[expect(clippy::needless_pass_by_value, reason = "Bevy hands a system its parameters by value")]
+fn govern_beam_quality(time: Res<Time<Real>>, mut cameras: Query<(&mut BeamCamera, &mut BeamGovernor)>) {
     let frame_ms = time.delta_secs() * 1000.0;
     if frame_ms <= 0.0 {
         return;
@@ -256,11 +250,7 @@ impl Plugin for BeamsPlugin {
             air: assets.load("embedded://stage_viz/air/shaders/beams.wesl"),
             composite: assets.load("embedded://stage_viz/air/shaders/composite.wesl"),
         };
-        let even_haze = render::EvenHaze(Some(
-            app.world_mut()
-                .resource_mut::<Assets<Image>>()
-                .add(even_haze_image()),
-        ));
+        let even_haze = render::EvenHaze(Some(app.world_mut().resource_mut::<Assets<Image>>().add(even_haze_image())));
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
         };

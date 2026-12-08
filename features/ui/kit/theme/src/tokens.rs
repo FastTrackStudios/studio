@@ -78,28 +78,19 @@ impl<'a> Tokens<'a> {
     /// `name` as text (a font's family); `None` for the host's own.
     #[must_use]
     pub fn text(&self, name: &str) -> Option<String> {
-        self.resolve(name)
-            .value()
-            .and_then(Value::as_text)
-            .map(|t| t.to_string())
+        self.resolve(name).value().and_then(Value::as_text).map(|t| t.to_string())
     }
 }
 
 /// A literal in Frame's syntax: a colour, a number, a switch or text.
 fn parse(literal: &str) -> Value {
-    if let Some(c) = literal
-        .starts_with('#')
-        .then(|| Rgba::from_hex(literal))
-        .flatten()
-    {
+    if let Some(c) = literal.starts_with('#').then(|| Rgba::from_hex(literal)).flatten() {
         return Value::Color(c);
     }
     match literal {
         "true" => Value::Bool(true),
         "false" => Value::Bool(false),
-        _ => literal
-            .parse::<f64>()
-            .map_or_else(|_| Value::text(literal), Value::Num),
+        _ => literal.parse::<f64>().map_or_else(|_| Value::text(literal), Value::Num),
     }
 }
 

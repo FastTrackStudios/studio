@@ -79,8 +79,7 @@ impl PitchAnalysisDoc {
                 };
                 let orig_midi = hz_to_midi(f0);
                 let deviation = orig_midi - note.detected_midi;
-                let target_midi =
-                    note.target_midi() + deviation * note.pitch_modulation_scale.clamp(0.0, 2.0);
+                let target_midi = note.target_midi() + deviation * note.pitch_modulation_scale.clamp(0.0, 2.0);
                 let ratio = (midi_to_hz(target_midi) / f0).clamp(0.5, 2.0);
                 ratios[f] = ratio;
             }
@@ -96,25 +95,14 @@ pub trait PitchDetector: Send + Sync {
 
 pub trait NoteSegmenter: Send + Sync {
     fn info(&self) -> BackendInfo;
-    fn segment(
-        &self,
-        frames: &[PitchFrame],
-        hop_samples: usize,
-        sample_rate: f64,
-    ) -> Vec<EditableNote>;
+    fn segment(&self, frames: &[PitchFrame], hop_samples: usize, sample_rate: f64) -> Vec<EditableNote>;
 }
 
 pub trait PitchSynthesizer: Send + Sync {
     fn info(&self) -> BackendInfo;
     /// Resynthesize `span_samples` (`start_sample..end_sample`) from `source`
     /// according to `doc`'s note edits, leaving unvoiced/consonant spans intact.
-    fn render_span(
-        &self,
-        source: &[f32],
-        doc: &PitchAnalysisDoc,
-        start_sample: usize,
-        end_sample: usize,
-    ) -> Vec<f32>;
+    fn render_span(&self, source: &[f32], doc: &PitchAnalysisDoc, start_sample: usize, end_sample: usize) -> Vec<f32>;
 }
 
 /// Built-in classical YIN monophonic F0 detector (ported from `dsp::tune::detect`).
@@ -179,12 +167,7 @@ impl NoteSegmenter for ContourNoteSegmenter {
         }
     }
 
-    fn segment(
-        &self,
-        frames: &[PitchFrame],
-        hop_samples: usize,
-        sample_rate: f64,
-    ) -> Vec<EditableNote> {
+    fn segment(&self, frames: &[PitchFrame], hop_samples: usize, sample_rate: f64) -> Vec<EditableNote> {
         let raw = segment_notes(frames, NoteConfig::default());
         let hop_s = hop_samples as f64 / sample_rate.max(1.0);
         raw.into_iter()
@@ -222,13 +205,7 @@ impl PitchSynthesizer for TdOlaSynthesizer {
         }
     }
 
-    fn render_span(
-        &self,
-        source: &[f32],
-        doc: &PitchAnalysisDoc,
-        start_sample: usize,
-        end_sample: usize,
-    ) -> Vec<f32> {
+    fn render_span(&self, source: &[f32], doc: &PitchAnalysisDoc, start_sample: usize, end_sample: usize) -> Vec<f32> {
         let start = start_sample.min(source.len());
         let end = end_sample.min(source.len()).max(start);
         let len = end - start;
@@ -305,10 +282,7 @@ impl PitchSynthesizer for TdOlaSynthesizer {
 
             // Nearest analysis pitch mark to `cur`.
             let mark_idx = marks.partition_point(|&m| m < cur);
-            let an_center = match (
-                mark_idx.checked_sub(1).and_then(|i| marks.get(i)),
-                marks.get(mark_idx),
-            ) {
+            let an_center = match (mark_idx.checked_sub(1).and_then(|i| marks.get(i)), marks.get(mark_idx)) {
                 (Some(&a), Some(&b)) => {
                     if cur.abs_diff(a) <= cur.abs_diff(b) {
                         a
@@ -325,15 +299,10 @@ impl PitchSynthesizer for TdOlaSynthesizer {
                 let offset = g as isize - half as isize;
                 let s_idx = an_center as isize + offset;
                 let o_idx = (cur - start) as isize + offset;
-                if s_idx < 0
-                    || (s_idx as usize) >= source.len()
-                    || o_idx < 0
-                    || (o_idx as usize) >= len
-                {
+                if s_idx < 0 || (s_idx as usize) >= source.len() || o_idx < 0 || (o_idx as usize) >= len {
                     continue;
                 }
-                let w = 0.5
-                    * (1.0 - (core::f64::consts::TAU * (g as f64) / (grain as f64)).cos()) as f32;
+                let w = 0.5 * (1.0 - (core::f64::consts::TAU * (g as f64) / (grain as f64)).cos()) as f32;
                 out[o_idx as usize] += source[s_idx as usize] * w;
                 weight[o_idx as usize] += w;
             }
@@ -403,33 +372,18 @@ impl PitchRegistry {
     }
 
     pub fn detector(&self, id: &str) -> Option<&dyn PitchDetector> {
-        self.detectors
-            .iter()
-            .find(|d| d.info().id == id)
-            .map(|d| d.as_ref())
+        self.detectors.iter().find(|d| d.info().id == id).map(|d| d.as_ref())
     }
 
     pub fn segmenter(&self, id: &str) -> Option<&dyn NoteSegmenter> {
-        self.segmenters
-            .iter()
-            .find(|s| s.info().id == id)
-            .map(|s| s.as_ref())
+        self.segmenters.iter().find(|s| s.info().id == id).map(|s| s.as_ref())
     }
 
     pub fn synthesizer(&self, id: &str) -> Option<&dyn PitchSynthesizer> {
-        self.synthesizers
-            .iter()
-            .find(|s| s.info().id == id)
-            .map(|s| s.as_ref())
+        self.synthesizers.iter().find(|s| s.info().id == id).map(|s| s.as_ref())
     }
 
-    pub fn analyze(
-        &self,
-        samples: &[f32],
-        sample_rate: f64,
-        detector_id: &str,
-        segmenter_id: &str,
-    ) -> Result<PitchAnalysisDoc, String> {
+    pub fn analyze(&self, samples: &[f32], sample_rate: f64, detector_id: &str, segmenter_id: &str) -> Result<PitchAnalysisDoc, String> {
         let det = self
             .detector(detector_id)
             .ok_or_else(|| format!("unknown pitch detector: {detector_id}"))?;

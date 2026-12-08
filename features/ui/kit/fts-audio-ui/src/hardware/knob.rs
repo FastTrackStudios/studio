@@ -17,9 +17,7 @@ use crate::prelude::*;
 use dioxus::prelude::*;
 
 use crate::hardware::knob_kit::{Edge, Index, KnobSpec, Paint, Turns};
-use crate::hardware::knob_svg::{
-    knob_angle, pointer_polygon, ring_arc_path, ring_point, ScaleMark,
-};
+use crate::hardware::knob_svg::{knob_angle, pointer_polygon, ring_arc_path, ring_point, ScaleMark};
 
 /// Design-space radii inside the knob's own `-55 -55 110 110` viewBox.
 const BODY_R: f64 = 30.0;
@@ -256,15 +254,9 @@ fn scallop_clip(lobes: usize, depth: f64) -> String {
         let lobe_t = t.fract();
         // The control point rides outside the rim, as in `scallop_path`.
         let ctrl = 1.0 + depth * 0.55;
-        let r = (1.0 - lobe_t).powi(2) * inner
-            + 2.0 * (1.0 - lobe_t) * lobe_t * ctrl
-            + lobe_t.powi(2) * inner;
+        let r = (1.0 - lobe_t).powi(2) * inner + 2.0 * (1.0 - lobe_t) * lobe_t * ctrl + lobe_t.powi(2) * inner;
         let a = t / lobes as f64 * TAU;
-        pts.push(format!(
-            "{:.2}% {:.2}%",
-            50.0 + 50.0 * r * a.sin(),
-            50.0 - 50.0 * r * a.cos(),
-        ));
+        pts.push(format!("{:.2}% {:.2}%", 50.0 + 50.0 * r * a.sin(), 50.0 - 50.0 * r * a.cos(),));
     }
     format!("polygon({})", pts.join(", "))
 }
@@ -365,12 +357,7 @@ fn beak_path(_hub_r: f64) -> String {
 fn draw_index(index: Index, tint: Option<&str>) -> Element {
     match index {
         Index::None => rsx! {},
-        Index::Bar {
-            from,
-            to,
-            width,
-            color,
-        } => rsx! {
+        Index::Bar { from, to, width, color } => rsx! {
             // A hairline of the shadow the line is cut into. A white index on
             // a light cap — the 1073's, tinted grey by the panel — was white
             // on light grey and read as nothing; on a black knob this is
@@ -386,11 +373,7 @@ fn draw_index(index: Index, tint: Option<&str>) -> Element {
                 stroke_width: "0.55",
             }
         },
-        Index::Blade {
-            to,
-            half_width,
-            color,
-        } => rsx! {
+        Index::Blade { to, half_width, color } => rsx! {
             polygon {
                 points: "{pointer_polygon(BODY_R * to, BODY_R * half_width)}",
                 fill: "{color}",

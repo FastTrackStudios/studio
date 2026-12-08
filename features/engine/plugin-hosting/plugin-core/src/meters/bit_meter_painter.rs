@@ -61,14 +61,7 @@ impl BitMeterPainter {
 }
 
 impl SceneOverlay for BitMeterPainter {
-    fn paint(
-        &mut self,
-        scene: &mut Scene,
-        transform: Affine,
-        width: u32,
-        height: u32,
-        _scale: f64,
-    ) {
+    fn paint(&mut self, scene: &mut Scene, transform: Affine, width: u32, height: u32, _scale: f64) {
         let w = width as f64;
         let h = height as f64;
         if w < 2.0 || h < 2.0 {
@@ -79,13 +72,7 @@ impl SceneOverlay for BitMeterPainter {
         let num_bits = self.config.num_bits as u32;
 
         // Background
-        scene.fill(
-            Fill::NonZero,
-            transform,
-            COLOR_BG,
-            None,
-            &Rect::new(0.0, 0.0, w, h),
-        );
+        scene.fill(Fill::NonZero, transform, COLOR_BG, None, &Rect::new(0.0, 0.0, w, h));
 
         let gap = 1.5_f64;
         let total_gaps = gap * (num_bits as f64 + 1.0);

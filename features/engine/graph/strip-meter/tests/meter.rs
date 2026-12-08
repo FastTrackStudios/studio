@@ -120,7 +120,11 @@ fn integrated_reads_minus_23_for_the_reference_tone() {
     let amplitude = 10_f32.powf(-23.0 / 20.0);
     let last = *run_loud(TEN_SECONDS, |n, _| sine(n, amplitude)).last().expect("read");
     let loudness = last.loudness.expect("it measures loudness");
-    for (what, lufs) in [("momentary", loudness.momentary), ("short-term", loudness.short_term), ("integrated", loudness.integrated)] {
+    for (what, lufs) in [
+        ("momentary", loudness.momentary),
+        ("short-term", loudness.short_term),
+        ("integrated", loudness.integrated),
+    ] {
         assert!((lufs + 23.0).abs() < 0.1, "{what}: {lufs}");
     }
 }
@@ -148,9 +152,14 @@ fn the_gates_leave_out_silence_and_what_is_far_quieter() {
 fn true_peak_catches_an_intersample_over() {
     // A quarter-rate sine a quarter cycle off its crest: every sample at
     // ±1 (0 dBFS), the wave between them at √2 (+3 dBTP).
-    let wave = |n: usize, _| ((n as f64 * std::f64::consts::FRAC_PI_2 + std::f64::consts::FRAC_PI_4).sin() * std::f64::consts::SQRT_2) as f32;
+    let wave =
+        |n: usize, _| ((n as f64 * std::f64::consts::FRAC_PI_2 + std::f64::consts::FRAC_PI_4).sin() * std::f64::consts::SQRT_2) as f32;
     let last = *run_loud(100, wave).last().expect("read");
-    assert!((last.peak_left - 1.0).abs() < 1e-5, "the samples' peak is 0 dBFS: {}", last.peak_left);
+    assert!(
+        (last.peak_left - 1.0).abs() < 1e-5,
+        "the samples' peak is 0 dBFS: {}",
+        last.peak_left
+    );
     let true_peak = last.loudness.expect("measured").true_peak;
     assert!(true_peak > 2.5 && true_peak < 3.5, "the true peak is about +3 dBTP: {true_peak}");
 }

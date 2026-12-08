@@ -40,12 +40,10 @@ fn heat(b: &mut Builder<'_>, heater: NodeId) {
     motion::add(
         b,
         heater,
-        Motion::new(Target::Opacity)
-            .input(warm)
-            .dynamics(Dynamics::Ballistic {
-                attack: Num::Value(0.35),
-                release: Num::Value(0.9),
-            }),
+        Motion::new(Target::Opacity).input(warm).dynamics(Dynamics::Ballistic {
+            attack: Num::Value(0.35),
+            release: Num::Value(0.9),
+        }),
     );
     let waver = Motion::new(Target::Opacity).dynamics(Dynamics::Noise {
         rate: Num::Value(7.0),
@@ -84,15 +82,7 @@ fn window(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64)
             y - 7.0,
             w + 14.0,
             h + 14.0,
-            draw::linear(
-                160.0,
-                &[
-                    (0.0, "#e9d49a"),
-                    (0.35, "#a8894a"),
-                    (0.7, "#d8bf82"),
-                    (1.0, "#6f5a2c"),
-                ],
-            ),
+            draw::linear(160.0, &[(0.0, "#e9d49a"), (0.35, "#a8894a"), (0.7, "#d8bf82"), (1.0, "#6f5a2c")]),
         ),
         10.0,
     );
@@ -105,10 +95,7 @@ fn window(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64)
     win.clips_content = true;
     let win = b.add(
         panel,
-        draw::with_effects(
-            draw::rounded(win, 5.0),
-            vec![draw::inner_shadow("#000000", 0.0, 3.0, 8.0)],
-        ),
+        draw::with_effects(draw::rounded(win, 5.0), vec![draw::inner_shadow("#000000", 0.0, 3.0, 8.0)]),
     );
     // Warm light pooled behind the glass, and the chassis the valves stand on.
     b.add(
@@ -130,10 +117,7 @@ fn window(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64)
             h - 22.0,
             w,
             22.0,
-            draw::linear(
-                180.0,
-                &[(0.0, "#6d6a64"), (0.2, "#3b3934"), (1.0, "#1b1a18")],
-            ),
+            draw::linear(180.0, &[(0.0, "#6d6a64"), (0.2, "#3b3934"), (1.0, "#1b1a18")]),
         ),
     );
     // Each valve throws its light on the chassis at its foot.
@@ -162,22 +146,11 @@ fn window(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64)
             62.0,
             44.0,
             70.0,
-            draw::linear(
-                90.0,
-                &[
-                    (0.0, "#2a2b2d"),
-                    (0.4, "#6a6c70"),
-                    (0.6, "#4a4c50"),
-                    (1.0, "#1c1d1f"),
-                ],
-            ),
+            draw::linear(90.0, &[(0.0, "#2a2b2d"), (0.4, "#6a6c70"), (0.6, "#4a4c50"), (1.0, "#1c1d1f")]),
         ),
         4.0,
     );
-    b.add(
-        win,
-        draw::with_effects(can, vec![draw::drop_shadow("#000000", 0.0, 2.0, 4.0)]),
-    );
+    b.add(win, draw::with_effects(can, vec![draw::drop_shadow("#000000", 0.0, 2.0, 4.0)]));
     parts::silk(
         b,
         win,
@@ -195,27 +168,15 @@ fn window(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64)
         Ink::new(6.5, "#c9c2b2").weight(800.0).track(0.2),
     );
     // The glass over it all: a faint diagonal glint.
-    let glint = draw::polygon(&[
-        (w * 0.62, 0.0),
-        (w * 0.74, 0.0),
-        (w * 0.52, h),
-        (w * 0.4, h),
-    ]);
-    b.add(
-        win,
-        draw::path("glint", 0.0, 0.0, w, h, glint, draw::solid("#ffffff0c")),
-    );
+    let glint = draw::polygon(&[(w * 0.62, 0.0), (w * 0.74, 0.0), (w * 0.52, h), (w * 0.4, h)]);
+    b.add(win, draw::path("glint", 0.0, 0.0, w, h, glint, draw::solid("#ffffff0c")));
 }
 
 pub fn face() -> Face {
     let scene = canvas("Valve Preamp", |b, root| {
         parts::fit_root(b, root, W, H);
         let panel = parts::panel(b, root, "panel.painted", "black", W, H, "ears");
-        parts::repaint(
-            b,
-            panel,
-            &[(0.0, "#2b231e"), (0.5, "#1e1814"), (1.0, "#14100d")],
-        );
+        parts::repaint(b, panel, &[(0.0, "#2b231e"), (0.5, "#1e1814"), (1.0, "#14100d")]);
 
         // ── Nameplate and stage ───────────────────────────────────────
         parts::silk_left(
@@ -235,24 +196,8 @@ pub fn face() -> Face {
             62.0,
             Ink::new(6.8, DIM).weight(700.0).track(0.18),
         );
-        let stage = parts::selector(
-            b,
-            panel,
-            "Stage",
-            &a("stage"),
-            "cream",
-            (130.0, 134.0),
-            54.0,
-            STAGES,
-            INK,
-        );
-        parts::legend_at(
-            b,
-            stage,
-            "Stage",
-            168.0,
-            Ink::new(7.0, DIM).weight(800.0).track(0.22),
-        );
+        let stage = parts::selector(b, panel, "Stage", &a("stage"), "cream", (130.0, 134.0), 54.0, STAGES, INK);
+        parts::legend_at(b, stage, "Stage", 168.0, Ink::new(7.0, DIM).weight(800.0).track(0.22));
 
         // ── The valves and the output VU; or the emphasis EQ ───────────
         let pic = super::picture(b, panel, "tube", (W, H));
@@ -264,14 +209,7 @@ pub fn face() -> Face {
             .bind(parts::stream(&a("out")));
         let vu = parts::put(b, pic, "meter.vu_amber", &vu, 752.0, 92.0);
         parts::glass(b, vu);
-        parts::silk(
-            b,
-            pic,
-            "Output",
-            752.0,
-            160.0,
-            Ink::new(6.8, DIM).weight(800.0).track(0.22),
-        );
+        parts::silk(b, pic, "Output", 752.0, 160.0, Ink::new(6.8, DIM).weight(800.0).track(0.22));
         super::emphasis_eq(b, panel, "tube", (243.0, 15.0, 597.0, 157.0), GLOW);
 
         // ── Emphasis, power ────────────────────────────────────────────
@@ -288,20 +226,11 @@ pub fn face() -> Face {
             b,
             panel,
             "button.jewel",
-            &Place::new("Pilot")
-                .size(24.0)
-                .variant("amber")
-                .bind(bind(&a("power"))),
+            &Place::new("Pilot").size(24.0).variant("amber").bind(bind(&a("power"))),
             882.0,
             132.0,
         );
-        parts::legend_at(
-            b,
-            pilot,
-            "Pilot",
-            154.0,
-            Ink::new(6.5, DIM).weight(800.0).track(0.2),
-        );
+        parts::legend_at(b, pilot, "Pilot", 154.0, Ink::new(6.5, DIM).weight(800.0).track(0.2));
 
         // ── Knob row ───────────────────────────────────────────────────
         parts::rule(b, panel, 44.0, W - 44.0, 184.0, 1.0, "#eadcb826");
@@ -319,16 +248,7 @@ pub fn face() -> Face {
             ("output", "Output", 842.0, 56.0, super::OUT_MARKS),
         ];
         for (addr, name, x, d, marks) in knobs {
-            let k = parts::knob(
-                b,
-                panel,
-                "knob.bakelite",
-                "brown",
-                &a(addr),
-                name,
-                (x, row),
-                d,
-            );
+            let k = parts::knob(b, panel, "knob.bakelite", "brown", &a(addr), name, (x, row), d);
             let sweep = parts::sweep_of(b, k);
             parts::marks(b, panel, (x, row), d / 2.0 + 5.0, sweep, marks, 11, scale);
             parts::legend_at(b, k, name, 290.0, legend);
@@ -375,17 +295,8 @@ pub fn tall_face() -> Face {
     let scene = canvas("Valve Preamp (tall)", |b, root| {
         parts::fit_root(b, root, w, h);
         let panel = parts::panel(b, root, "panel.painted", "black", w, h, "none");
-        parts::repaint(
-            b,
-            panel,
-            &[(0.0, "#2b231e"), (0.5, "#1e1814"), (1.0, "#14100d")],
-        );
-        for (x, y) in [
-            (12.0, 12.0),
-            (12.0, h - 12.0),
-            (w - 12.0, 12.0),
-            (w - 12.0, h - 12.0),
-        ] {
+        parts::repaint(b, panel, &[(0.0, "#2b231e"), (0.5, "#1e1814"), (1.0, "#14100d")]);
+        for (x, y) in [(12.0, 12.0), (12.0, h - 12.0), (w - 12.0, 12.0), (w - 12.0, h - 12.0)] {
             art::screw(b, panel, (x, y), 4.0, 30.0);
         }
 
@@ -407,24 +318,8 @@ pub fn tall_face() -> Face {
             60.0,
             Ink::new(6.8, DIM).weight(700.0).track(0.18),
         );
-        let stage = parts::selector(
-            b,
-            panel,
-            "Stage",
-            &a("stage"),
-            "cream",
-            (106.0, 130.0),
-            54.0,
-            STAGES,
-            INK,
-        );
-        parts::legend_at(
-            b,
-            stage,
-            "Stage",
-            166.0,
-            Ink::new(7.0, DIM).weight(800.0).track(0.22),
-        );
+        let stage = parts::selector(b, panel, "Stage", &a("stage"), "cream", (106.0, 130.0), 54.0, STAGES, INK);
+        parts::legend_at(b, stage, "Stage", 166.0, Ink::new(7.0, DIM).weight(800.0).track(0.22));
 
         // ── The valves and the output VU; or the emphasis EQ ───────────
         let pic = super::picture(b, panel, "tube", (w, h));
@@ -436,14 +331,7 @@ pub fn tall_face() -> Face {
             .bind(parts::stream(&a("out")));
         let vu = parts::put(b, pic, "meter.vu_amber", &vu, 610.0, 88.0);
         parts::glass(b, vu);
-        parts::silk(
-            b,
-            pic,
-            "Output",
-            610.0,
-            150.0,
-            Ink::new(6.8, DIM).weight(800.0).track(0.22),
-        );
+        parts::silk(b, pic, "Output", 610.0, 150.0, Ink::new(6.8, DIM).weight(800.0).track(0.22));
         super::emphasis_eq(b, panel, "tube", (201.0, 15.0, 484.0, 157.0), GLOW);
 
         // ── Emphasis, power ────────────────────────────────────────────
@@ -460,20 +348,11 @@ pub fn tall_face() -> Face {
             b,
             panel,
             "button.jewel",
-            &Place::new("Pilot")
-                .size(24.0)
-                .variant("amber")
-                .bind(bind(&a("power"))),
+            &Place::new("Pilot").size(24.0).variant("amber").bind(bind(&a("power"))),
             718.0,
             138.0,
         );
-        parts::legend_at(
-            b,
-            pilot,
-            "Pilot",
-            160.0,
-            Ink::new(6.5, DIM).weight(800.0).track(0.2),
-        );
+        parts::legend_at(b, pilot, "Pilot", 160.0, Ink::new(6.5, DIM).weight(800.0).track(0.2));
 
         // ── Knob row ───────────────────────────────────────────────────
         parts::rule(b, panel, 24.0, w - 24.0, 186.0, 1.0, "#eadcb826");
@@ -491,16 +370,7 @@ pub fn tall_face() -> Face {
             ("output", "Output", 680.0, 58.0, super::OUT_MARKS),
         ];
         for (addr, name, x, d, marks) in knobs {
-            let k = parts::knob(
-                b,
-                panel,
-                "knob.bakelite",
-                "brown",
-                &a(addr),
-                name,
-                (x, row),
-                d,
-            );
+            let k = parts::knob(b, panel, "knob.bakelite", "brown", &a(addr), name, (x, row), d);
             let sweep = parts::sweep_of(b, k);
             parts::marks(b, panel, (x, row), d / 2.0 + 5.0, sweep, marks, 11, scale);
             parts::legend_at(b, k, name, 300.0, legend);

@@ -53,14 +53,7 @@ impl Shadow {
     }
 
     /// Queue a v-pot ring update if changed.
-    pub fn ring(
-        &mut self,
-        out: &mut Vec<Vec<u8>>,
-        strip: u8,
-        mode: RingMode,
-        value: u8,
-        center: bool,
-    ) {
+    pub fn ring(&mut self, out: &mut Vec<Vec<u8>>, strip: u8, mode: RingMode, value: u8, center: bool) {
         let msg = mcu::encode_vpot_ring(strip, mode, value, center);
         let cell = &mut self.rings[strip as usize];
         if *cell != Some(msg[2]) {

@@ -33,11 +33,7 @@ fn slice_at(doc: &mut ExpressionDoc, t: f64, row_lo: i32, row_hi: i32) -> Vec<No
         let before: Vec<NoteId> = doc.notes.iter().map(|n| n.id).collect();
         let split = crate::edit::Edit::SplitNote { note: id, t };
         if split.apply(doc)
-            && let Some(new_id) = doc
-                .notes
-                .iter()
-                .map(|n| n.id)
-                .find(|id| !before.contains(id))
+            && let Some(new_id) = doc.notes.iter().map(|n| n.id).find(|id| !before.contains(id))
         {
             created.push(new_id);
         }
@@ -72,9 +68,7 @@ pub fn carve(doc: &mut ExpressionDoc, area: RazorArea) -> Vec<NoteId> {
 pub fn peek(doc: &ExpressionDoc, area: RazorArea) -> Vec<NoteId> {
     doc.notes
         .iter()
-        .filter(|n| {
-            n.row >= area.row_lo && n.row <= area.row_hi && n.start < area.t1 && n.end > area.t0
-        })
+        .filter(|n| n.row >= area.row_lo && n.row <= area.row_hi && n.start < area.t1 && n.end > area.t0)
         .map(|n| n.id)
         .collect()
 }
@@ -96,14 +90,7 @@ pub fn delete_contents(doc: &mut ExpressionDoc, area: RazorArea) -> bool {
 ///
 /// `insert` turns that off: both survive, and the razor becomes a way of
 /// layering rather than of choosing. MRE's `I`.
-pub fn move_contents(
-    doc: &mut ExpressionDoc,
-    area: RazorArea,
-    dt: f64,
-    drows: i32,
-    copy: bool,
-    insert: bool,
-) -> bool {
+pub fn move_contents(doc: &mut ExpressionDoc, area: RazorArea, dt: f64, drows: i32, copy: bool, insert: bool) -> bool {
     let ids = carve(doc, area);
     if ids.is_empty() {
         return false;
@@ -124,12 +111,7 @@ pub fn move_contents(
     } else {
         // Non-overlapping destination: clear it, then move. Overlapping
         // (a nudge) must not clear the source out from under itself.
-        if !insert
-            && (dest.t0 >= area.t1
-                || dest.t1 <= area.t0
-                || dest.row_lo > area.row_hi
-                || dest.row_hi < area.row_lo)
-        {
+        if !insert && (dest.t0 >= area.t1 || dest.t1 <= area.t0 || dest.row_lo > area.row_hi || dest.row_hi < area.row_lo) {
             delete_contents(doc, dest);
         }
         let mut ok = crate::edit::Edit::MoveTime {
@@ -153,12 +135,7 @@ pub fn move_contents(
 /// Both note positions and lengths scale, so a bar of sixteenths
 /// razored and stretched becomes a bar of eighths — the rhythmic
 /// rearrangement gesture.
-pub fn stretch_contents(
-    doc: &mut ExpressionDoc,
-    area: RazorArea,
-    new_t0: f64,
-    new_t1: f64,
-) -> bool {
+pub fn stretch_contents(doc: &mut ExpressionDoc, area: RazorArea, new_t0: f64, new_t1: f64) -> bool {
     let ids = carve(doc, area);
     if ids.is_empty() || area.width() <= 0.0 || new_t1 - new_t0 <= 0.0 {
         return false;
@@ -176,12 +153,7 @@ pub fn stretch_contents(
             delta: start - n.start,
         }
         .apply(doc);
-        ok |= crate::edit::Edit::Resize {
-            note: id,
-            start,
-            end,
-        }
-        .apply(doc);
+        ok |= crate::edit::Edit::Resize { note: id, start, end }.apply(doc);
     }
     ok
 }
@@ -226,10 +198,7 @@ pub fn reverse_pitches(doc: &mut ExpressionDoc, area: RazorArea) -> bool {
         let (x, y) = (doc.note(*a).map(|n| n.start), doc.note(*b).map(|n| n.start));
         x.partial_cmp(&y).unwrap_or(core::cmp::Ordering::Equal)
     });
-    let rows: Vec<i32> = ids
-        .iter()
-        .filter_map(|id| doc.note(*id).map(|n| n.row))
-        .collect();
+    let rows: Vec<i32> = ids.iter().filter_map(|id| doc.note(*id).map(|n| n.row)).collect();
     if rows.len() != ids.len() {
         return false;
     }
@@ -259,10 +228,7 @@ pub fn invert_pitches(doc: &mut ExpressionDoc, area: RazorArea) -> bool {
     if ids.is_empty() {
         return false;
     }
-    let rows: Vec<i32> = ids
-        .iter()
-        .filter_map(|id| doc.note(*id).map(|n| n.row))
-        .collect();
+    let rows: Vec<i32> = ids.iter().filter_map(|id| doc.note(*id).map(|n| n.row)).collect();
     let (Some(&lo), Some(&hi)) = (rows.iter().min(), rows.iter().max()) else {
         return false;
     };
@@ -287,11 +253,7 @@ pub fn invert_pitches(doc: &mut ExpressionDoc, area: RazorArea) -> bool {
 /// Set every note in the area to one velocity.
 pub fn set_velocity(doc: &mut ExpressionDoc, area: RazorArea, velocity: f64) -> bool {
     let ids = carve(doc, area);
-    crate::edit::Edit::SetVelocity {
-        notes: ids,
-        velocity,
-    }
-    .apply(doc)
+    crate::edit::Edit::SetVelocity { notes: ids, velocity }.apply(doc)
 }
 
 /// Erase one expression dimension across the area, leaving the notes.

@@ -82,9 +82,14 @@ impl<'a> ListPlayer<'a> {
     /// Move on to DMX frame `k` (frames are played in order), and say what
     /// it puts on the wire if `encode_it`.
     pub fn frame(&mut self, k: u64, encode_it: bool) -> Option<Universes> {
-        let ListCook { stage, tempo, rate, hz, .. } = self.cook;
+        let ListCook {
+            stage, tempo, rate, hz, ..
+        } = self.cook;
         let at = rate.seconds(time::Samples(i64::try_from(shows(k, rate, hz)).unwrap_or(i64::MAX)));
-        #[expect(clippy::cast_possible_truncation, reason = "the show clock and tempo run in f32, as the old runtime's did")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the show clock and tempo run in f32, as the old runtime's did"
+        )]
         let (secs, bpm) = (at.0 as f32, tempo.tempo_at(at) as f32);
         self.speeds.insert("Song".to_string(), bpm);
         let show = Show {
@@ -119,7 +124,11 @@ impl<'a> ListPlayer<'a> {
             *values.entry(key).or_insert(0.0) += delta;
         }
         self.triggers.retire(&show, clock);
-        let mut intents = self.playbacks.of_class(Class::Song).map(|song| song.output_intents(&show)).unwrap_or_default();
+        let mut intents = self
+            .playbacks
+            .of_class(Class::Song)
+            .map(|song| song.output_intents(&show))
+            .unwrap_or_default();
         // A hit that sets a fixture's emitters directly is what that
         // fixture shows while it rings (old viz `playback.rs`, the recital
         // show, voyager f2941105).

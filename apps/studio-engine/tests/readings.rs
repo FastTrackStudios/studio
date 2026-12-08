@@ -50,7 +50,12 @@ fn song(dir: &std::path::Path) -> Engine {
             writer.write_sample(((std::f64::consts::TAU * hz * t).sin() * 0.3) as f32).unwrap();
         }
         writer.finalize().unwrap();
-        run(&engine, "track.add_track", json!({"track": Track::new(TrackId(id), format!("Tone {id}"))})).unwrap();
+        run(
+            &engine,
+            "track.add_track",
+            json!({"track": Track::new(TrackId(id), format!("Tone {id}"))}),
+        )
+        .unwrap();
         let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), 0.0, 1.0);
         run(&engine, "item.add_item", json!({"item": item})).unwrap();
     }
@@ -99,12 +104,23 @@ fn work_going_on_is_listed_and_a_cancel_reaches_it() {
     let render = engine.jobs.start("Rendering the mix".into(), 100, true);
     let open = engine.jobs.start("Opening the song".into(), 0, false);
     let listed = run(&engine, "jobs.list_jobs", json!({})).unwrap().unwrap();
-    let labels: Vec<&str> = listed["jobs"].as_array().unwrap().iter().map(|job| job["label"].as_str().unwrap()).collect();
+    let labels: Vec<&str> = listed["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|job| job["label"].as_str().unwrap())
+        .collect();
     assert_eq!(labels, ["Rendering the mix", "Opening the song"], "{listed}");
-    assert_eq!(run(&engine, "jobs.cancel_job", json!({"id": render.0})).unwrap().unwrap(), json!({"cancelled": {"id": render.0}}));
+    assert_eq!(
+        run(&engine, "jobs.cancel_job", json!({"id": render.0})).unwrap().unwrap(),
+        json!({"cancelled": {"id": render.0}})
+    );
     assert!(engine.jobs.is_cancelled(render), "the work sees it");
     let refused = run(&engine, "jobs.cancel_job", json!({"id": open.0}));
-    assert!(matches!(refused, Err(Refusal::Jobs(jobs::JobError::NotCancellable { .. }))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(Refusal::Jobs(jobs::JobError::NotCancellable { .. }))),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -122,13 +138,23 @@ fn the_meter_reads_the_graph_and_each_track_from_the_blocks_played() {
     let engine = song(dir.path());
     play_blocks(&engine, 50);
     let meter = run(&engine, "read.get_performance", json!({})).unwrap().unwrap();
-    let names: Vec<&str> = meter["tracks"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> = meter["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
     assert_eq!(names, ["Tone 1", "Tone 2"], "the song's order: {meter}");
     assert!(meter["rt_cpu_pct"].as_f64().unwrap() > 0.0, "the graph ran: {meter}");
-    assert!(meter["tracks"][0]["media_cpu_pct"].as_f64().unwrap() > 0.0, "its player and fader ran: {meter}");
+    assert!(
+        meter["tracks"][0]["media_cpu_pct"].as_f64().unwrap() > 0.0,
+        "its player and fader ran: {meter}"
+    );
     let block_ms = f64::from(BLOCK) / f64::from(RATE) * 1_000.0;
     assert!((meter["block_ms"].as_f64().unwrap() - block_ms).abs() < 1e-9);
-    let again = run(&engine, "read.get_performance", json!({"sort": "media", "limit": 1})).unwrap().unwrap();
+    let again = run(&engine, "read.get_performance", json!({"sort": "media", "limit": 1}))
+        .unwrap()
+        .unwrap();
     assert!(again["version"].as_u64() > meter["version"].as_u64(), "a new reading");
     assert_eq!(again["tracks"].as_array().unwrap().len(), 1, "the limit");
 }
@@ -136,12 +162,19 @@ fn the_meter_reads_the_graph_and_each_track_from_the_blocks_played() {
 #[test]
 fn the_audio_health_is_of_the_blocks_since_it_was_last_asked() {
     let engine = offline();
-    assert_eq!(run(&engine, "read.get_audio_health", json!({})).unwrap(), Some(Value::Null), "no block yet");
+    assert_eq!(
+        run(&engine, "read.get_audio_health", json!({})).unwrap(),
+        Some(Value::Null),
+        "no block yet"
+    );
     play_blocks(&engine, 100);
     let health = run(&engine, "read.get_audio_health", json!({})).unwrap().unwrap();
     assert_eq!(health["blocks"], json!(100), "{health}");
     assert_eq!(health["frames"], json!(BLOCK));
-    assert!(health["mean_ms"].as_f64().unwrap() > 0.0 && health["mean_ms"].as_f64() <= health["peak_ms"].as_f64(), "{health}");
+    assert!(
+        health["mean_ms"].as_f64().unwrap() > 0.0 && health["mean_ms"].as_f64() <= health["peak_ms"].as_f64(),
+        "{health}"
+    );
     let mut samples = Vec::new();
     engine.render_into(u64::from(10 * BLOCK), &mut samples).unwrap();
     let next = run(&engine, "read.get_audio_health", json!({})).unwrap().unwrap();
@@ -169,7 +202,10 @@ fn the_audio_health_says_what_priority_the_workers_run_at_and_what_they_cost() {
     #[cfg(target_os = "macos")]
     assert_eq!(priority, "time-constraint ×3");
     #[cfg(not(target_os = "macos"))]
-    assert!(priority.starts_with("SCHED_") || priority.starts_with("normal (") && !priority.contains("not asked"), "{priority}");
+    assert!(
+        priority.starts_with("SCHED_") || priority.starts_with("normal (") && !priority.contains("not asked"),
+        "{priority}"
+    );
     assert_eq!(health["audio_priority"], json!("offline (no real-time thread)"));
     assert!(health["worker_waits"].as_u64().unwrap() <= 50, "{health}");
     assert!(health["worker_wait_max_ms"].as_f64().unwrap() >= 0.0);

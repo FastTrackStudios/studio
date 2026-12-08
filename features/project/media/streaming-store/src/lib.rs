@@ -91,18 +91,35 @@ impl StreamingStore {
 
     fn path(&self, path: &str) -> PathBuf {
         let path = Path::new(path);
-        if path.is_absolute() { path.to_path_buf() } else { self.base.join(path) }
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.base.join(path)
+        }
     }
 
     /// The songs `prepare` names: a streamed song's folder; a song's file
     /// or folder (one holding a `.session` or `.RPP`); or a folder of them.
     fn songs_at(&self, asked: &str) -> Vec<(String, PathBuf)> {
-        let streamed = self.songs.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|song| song.folder == asked).map(|song| song.song.clone());
+        let streamed = self
+            .songs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|song| song.folder == asked)
+            .map(|song| song.song.clone());
         let path = self.path(asked);
         if let Some(title) = streamed {
             return vec![(title, path)];
         }
-        let titled = |folder: &Path| (folder.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()), folder.to_path_buf());
+        let titled = |folder: &Path| {
+            (
+                folder
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+                folder.to_path_buf(),
+            )
+        };
         if path.is_file() && is_song_file(&path) {
             return path.parent().map(|folder| vec![titled(folder)]).unwrap_or_default();
         }
@@ -150,7 +167,9 @@ impl StreamingStore {
             }
         }
         if reference {
-            prepared.failed.push("the reference mix: rendering it needs the engine (render the open song)".into());
+            prepared
+                .failed
+                .push("the reference mix: rendering it needs the engine (render the open song)".into());
         }
         prepared
     }
@@ -159,7 +178,10 @@ impl StreamingStore {
     /// channels: written aside, then renamed into place.
     fn write_proxy(&self, media: &Path, proxy: &Path) -> Result<(), String> {
         use vorbis_rs::{VorbisBitrateManagementStrategy, VorbisEncoderBuilder};
-        let mut frames = self.media.read(MediaId(media.display().to_string())).map_err(|why| why.to_string())?;
+        let mut frames = self
+            .media
+            .read(MediaId(media.display().to_string()))
+            .map_err(|why| why.to_string())?;
         let channels = frames.channels().max(1);
         let count = NonZeroU8::new(u8::try_from(channels).map_err(|_| format!("{channels} channels"))?).ok_or("no channels")?;
         let rate = NonZeroU32::new(frames.rate()).ok_or("no rate")?;
@@ -170,7 +192,9 @@ impl StreamingStore {
         let file = std::io::BufWriter::new(std::fs::File::create(&partial).map_err(|why| why.to_string())?);
         let mut encoder = VorbisEncoderBuilder::new(rate, count, file)
             .map_err(|why| why.to_string())?
-            .bitrate_management_strategy(VorbisBitrateManagementStrategy::QualityVbr { target_quality: PROXY_QUALITY })
+            .bitrate_management_strategy(VorbisBitrateManagementStrategy::QualityVbr {
+                target_quality: PROXY_QUALITY,
+            })
             .build()
             .map_err(|why| why.to_string())?;
         const PIECE: usize = 16_384;
@@ -219,7 +243,12 @@ impl media_streaming::Streaming for StreamingStore {
     }
 
     fn load_multitracks(&self) -> Hearing {
-        let referenced = self.songs.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|song| song.by_reference);
+        let referenced = self
+            .songs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|song| song.by_reference);
         let mut setting = self.setting.lock().unwrap_or_else(PoisonError::into_inner);
         setting.1 = Hearing { stems: true, referenced };
         setting.1
@@ -235,7 +264,11 @@ impl media_streaming::Streaming for StreamingStore {
         Ok(songs
             .into_iter()
             .map(|(title, folder)| {
-                let shown = if single && self.path(&prepare.path) == folder { prepare.path.clone() } else { folder.display().to_string() };
+                let shown = if single && self.path(&prepare.path) == folder {
+                    prepare.path.clone()
+                } else {
+                    folder.display().to_string()
+                };
                 self.prepare_song(title, &folder, shown, prepare.reference)
             })
             .collect())
@@ -243,11 +276,17 @@ impl media_streaming::Streaming for StreamingStore {
 }
 
 fn is_song_file(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("session") || extension.eq_ignore_ascii_case("rpp"))
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("session") || extension.eq_ignore_ascii_case("rpp"))
 }
 
 fn is_song_folder(path: &Path) -> bool {
-    path.is_dir() && std::fs::read_dir(path).into_iter().flatten().flatten().any(|entry| is_song_file(&entry.path()))
+    path.is_dir()
+        && std::fs::read_dir(path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| is_song_file(&entry.path()))
 }
 
 /// Every audio file under `folder`'s `Media/`, leaving out what's derived
@@ -261,7 +300,10 @@ fn media_files(folder: &Path) -> Vec<PathBuf> {
                 if !matches!(name.as_str(), "Proxies" | "Peaks" | "peaks") {
                     walk(&path, into);
                 }
-            } else if path.extension().is_some_and(|extension| AUDIO.iter().any(|audio| extension.eq_ignore_ascii_case(audio))) {
+            } else if path
+                .extension()
+                .is_some_and(|extension| AUDIO.iter().any(|audio| extension.eq_ignore_ascii_case(audio)))
+            {
                 into.push(path);
             }
         }

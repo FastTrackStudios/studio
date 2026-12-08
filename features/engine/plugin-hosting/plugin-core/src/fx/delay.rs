@@ -298,23 +298,15 @@ impl DelayStageParams {
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
                 .with_string_to_value(formatters::s2v_f32_percentage()),
 
-            character_a: FloatParam::new(
-                "Character A",
-                0.5,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            character_a: FloatParam::new("Character A", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
 
-            character_b: FloatParam::new(
-                "Character B",
-                0.5,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            character_b: FloatParam::new("Character B", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
 
             profile_id: parking_lot::RwLock::new(String::new()),
             place: crate::fx::stack_host::StagePlacement::new(first, MAX_STAGES),
@@ -335,10 +327,8 @@ pub const MAX_TIME_MS: f64 = 4000.0;
 /// A dotted eighth: the delay behind most of the guitar parts anyone has
 /// wanted to copy, and at 120 BPM it is 375 ms — the same as the free-running
 /// default, so the two modes agree out of the box.
-pub const DEFAULT_DIV: dsp_core::time::MusicalTime = dsp_core::time::MusicalTime::new(
-    dsp_core::time::NoteValue::Eighth,
-    dsp_core::time::Flavour::Dotted,
-);
+pub const DEFAULT_DIV: dsp_core::time::MusicalTime =
+    dsp_core::time::MusicalTime::new(dsp_core::time::NoteValue::Eighth, dsp_core::time::Flavour::Dotted);
 
 impl DelayStageParams {
     /// The left time as the audio thread should read it: milliseconds, with
@@ -383,9 +373,8 @@ impl DelayStageParams {
     /// index, which is what a pre-id session has.
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        delay::profiles::profile_index(&id).unwrap_or_else(|| {
-            (self.profile.value().max(0) as usize).min(delay::profiles::PROFILES.len() - 1)
-        })
+        delay::profiles::profile_index(&id)
+            .unwrap_or_else(|| (self.profile.value().max(0) as usize).min(delay::profiles::PROFILES.len() - 1))
     }
 
     /// The active profile.
@@ -395,9 +384,7 @@ impl DelayStageParams {
 
     /// Record the id for `index` — call wherever the profile changes.
     pub fn store_profile_id(&self, index: usize) {
-        let id = delay::profiles::PROFILES
-            .get(index)
-            .map_or("digital", |p| p.id);
+        let id = delay::profiles::PROFILES.get(index).map_or("digital", |p| p.id);
         *self.profile_id.write() = id.to_string();
     }
 }

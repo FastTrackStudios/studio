@@ -82,13 +82,25 @@ macro_rules! forms {
 }
 
 /// The amp simulator's faces.
-pub static AMP_SIM: ProcessorFaces = ProcessorFaces { processor: "fts:amp-sim", faces: forms!(amp), named: &[] };
+pub static AMP_SIM: ProcessorFaces = ProcessorFaces {
+    processor: "fts:amp-sim",
+    faces: forms!(amp),
+    named: &[],
+};
 
 /// The NAM player's: the same amp (its parameters are the same trims).
-pub static NAM: ProcessorFaces = ProcessorFaces { processor: "fts:nam", faces: forms!(amp), named: &[] };
+pub static NAM: ProcessorFaces = ProcessorFaces {
+    processor: "fts:nam",
+    faces: forms!(amp),
+    named: &[],
+};
 
 /// The cabinet's.
-pub static CABINET: ProcessorFaces = ProcessorFaces { processor: amp_sim::cab::PROCESSOR, faces: forms!(cab), named: &[] };
+pub static CABINET: ProcessorFaces = ProcessorFaces {
+    processor: amp_sim::cab::PROCESSOR,
+    faces: forms!(cab),
+    named: &[],
+};
 
 #[cfg(test)]
 mod tests {
@@ -106,7 +118,10 @@ mod tests {
         }
         #[allow(non_snake_case)]
         fn Root(case: Case) -> Element {
-            let set = [&AMP_SIM, &NAM, &CABINET].into_iter().find(|set| set.processor == case.faces).expect("one of ours");
+            let set = [&AMP_SIM, &NAM, &CABINET]
+                .into_iter()
+                .find(|set| set.processor == case.faces)
+                .expect("one of ours");
             let render = set.face(case.form).expect("a face in every form it declares");
             render(FaceProps {
                 parameters: case.parameters,
@@ -119,7 +134,14 @@ mod tests {
                 on_bypass: None,
             })
         }
-        let mut dom = VirtualDom::new_with_props(Root, Case { faces: faces.processor, parameters, form });
+        let mut dom = VirtualDom::new_with_props(
+            Root,
+            Case {
+                faces: faces.processor,
+                parameters,
+                form,
+            },
+        );
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom)
     }
@@ -127,7 +149,10 @@ mod tests {
     #[test]
     fn the_amp_has_its_two_trims_and_says_its_tone_is_the_captures() {
         let html = drawn(&AMP_SIM, amp_sim::parameters(), FormFactor::AmpHead);
-        assert!(html.contains(r#"data-knob="input_db""#) && html.contains(r#"data-knob="output_db""#), "{html}");
+        assert!(
+            html.contains(r#"data-knob="input_db""#) && html.contains(r#"data-knob="output_db""#),
+            "{html}"
+        );
         assert!(html.contains("the capture"), "it says where its gain and tone are");
         assert!(!html.contains("data-knob=\"gain\""), "no knob that would do nothing");
     }

@@ -10,8 +10,8 @@ use dmx_encode::{PatchTable, encode_values};
 use fixture::{Attribute, ChanId, ChannelMap, ColorChannel, Fixture, FixtureLibrary, FixtureType};
 use item::{ItemId, KindPlayer};
 use lighting_item::{Clip, ClipContent, ClipId, Contribution, Edit, Lane, LaneId, LightingItem};
-use palette::Target;
 use lighting_item_player::{LightingItems, LightingSource};
+use palette::Target;
 use patch::{DmxAddress, Group, Patched};
 use processor::Format;
 use project::{Parts, ProjectState};
@@ -33,7 +33,12 @@ fn par() -> FixtureType {
         "4ch",
         ChannelMap::new(
             4,
-            vec![(0, Attribute::Dimmer), colour(1, ColorChannel::Red), colour(2, ColorChannel::Green), colour(3, ColorChannel::Blue)],
+            vec![
+                (0, Attribute::Dimmer),
+                colour(1, ColorChannel::Red),
+                colour(2, ColorChannel::Green),
+                colour(3, ColorChannel::Blue),
+            ],
         ),
     )
 }
@@ -48,7 +53,11 @@ fn show() -> ShowDocument {
     let cue = |id: u64| light_show::Cue {
         name: format!("cue {id}"),
         values: (1..=4)
-            .flat_map(|chan| cue_values(CueId(id)).into_iter().map(move |(attr, value)| light_show::CueValue { chan, attr, value }))
+            .flat_map(|chan| {
+                cue_values(CueId(id))
+                    .into_iter()
+                    .map(move |(attr, value)| light_show::CueValue { chan, attr, value })
+            })
             .collect(),
         ..light_show::Cue::default()
     };
@@ -147,8 +156,12 @@ fn predicted(project: &ProjectState, k: u64) -> [u8; 512] {
     let table = PatchTable::from_patch(&project.patch, &project.fixtures);
     let mut values: HashMap<(ChanId, Attribute), f32> = table.defaults();
     for c in &contributions {
-        let ClipContent::Cue { cue, .. } = c.content else { panic!("cues only") };
-        let Some(Target::Group(name)) = &c.target else { panic!("every lane has a group") };
+        let ClipContent::Cue { cue, .. } = c.content else {
+            panic!("cues only")
+        };
+        let Some(Target::Group(name)) = &c.target else {
+            panic!("every lane has a group")
+        };
         let on = &project.patch.groups().iter().find(|g| &g.name == name).unwrap().chans;
         for chan in on {
             for (attr, value) in cue_values(cue) {
@@ -175,13 +188,20 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
     let project = project_of(&lights());
     // Evaluated inside the player's processor, as an offline render is.
     let source = LightingSource::offline();
-    let part = LightingItems { rate: RATE, hz: HZ, source: source.clone() };
+    let part = LightingItems {
+        rate: RATE,
+        hz: HZ,
+        source: source.clone(),
+    };
     let plays = [Plays {
         kind: part.kind(),
         outputs: part.outputs(),
     }];
     let described = project_graph::describe(&project, &Makes::players(&plays));
-    assert!(described.has_node(&Role::LightingOutlet), "a track holding lighting items has the lighting outlet");
+    assert!(
+        described.has_node(&Role::LightingOutlet),
+        "a track holding lighting items has the lighting outlet"
+    );
 
     // The transport, the player and the outlet, and what joins them.
     let format = Format {
@@ -194,7 +214,13 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
     let (processor, player) = part.player();
     let mut nodes = BTreeMap::new();
     nodes.insert(Role::Transport, graph.add(transport_processor).unwrap());
-    nodes.insert(Role::Player { track: TrackId(1), kind: lighting_item::KIND }, graph.add_boxed(processor).unwrap());
+    nodes.insert(
+        Role::Player {
+            track: TrackId(1),
+            kind: lighting_item::KIND,
+        },
+        graph.add_boxed(processor).unwrap(),
+    );
     nodes.insert(Role::LightingOutlet, graph.add_outlet::<Dmx>().unwrap());
     for connection in described.connections() {
         // The plain outlet here has no on-stop, so no timeline input.
@@ -208,12 +234,12 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
     graph.commit().unwrap();
     // As the engine does on every change: what items play against, then the items.
     let follow = |project: &ProjectState| {
-        source.set(Stage::from_project(&project.patch, &project.fixtures, &project.show), &project.show.lists);
-        let items: Vec<&item::Item> = project.items.on(TrackId(1)).collect();
-        player.follow(
-            &items,
-            &item::Song::new(&project.tempo, &project.timebases),
+        source.set(
+            Stage::from_project(&project.patch, &project.fixtures, &project.show),
+            &project.show.lists,
         );
+        let items: Vec<&item::Item> = project.items.on(TrackId(1)).collect();
+        player.follow(&items, &item::Song::new(&project.tempo, &project.timebases));
     };
     follow(&project);
     transport.execute(TransportAction::Play).unwrap();
@@ -245,7 +271,14 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
         block = block.next();
         // At 4.5 s, the blue at full instead of half: from the next frame.
         if edited.is_none() && block.start >= 216_000 {
-            let after = project_of(&lights().apply(&Edit::SetClipIntensity { clip: ClipId(2), intensity: 1.0 }).unwrap());
+            let after = project_of(
+                &lights()
+                    .apply(&Edit::SetClipIntensity {
+                        clip: ClipId(2),
+                        intensity: 1.0,
+                    })
+                    .unwrap(),
+            );
             follow(&after);
             // The next block sends the frame under the playhead at once; the
             // frame after it is the first wholly edited one.
@@ -285,7 +318,11 @@ fn the_lighting_reaches_the_dmx_output_a_universe_is_patched_to() {
     })
     .unwrap();
     engine.set_dmx_out(Some(out.clone()));
-    assert_eq!(engine.dmx_out().unwrap().outputs().all().map(|o| o.universe).collect::<Vec<_>>(), [1], "universe 1 goes out");
+    assert_eq!(
+        engine.dmx_out().unwrap().outputs().all().map(|o| o.universe).collect::<Vec<_>>(),
+        [1],
+        "universe 1 goes out"
+    );
 
     engine.transport.execute(TransportAction::Play).unwrap();
     // 5 s: the red on Left full, the blue on Right fading out.
@@ -306,7 +343,11 @@ fn the_lighting_reaches_the_dmx_output_a_universe_is_patched_to() {
     }
     assert_eq!(out.last_sent(1), Some(want), "the frame under the playhead, on the wire");
 
-    engine.dmx_out().unwrap().execute(OutputAction::RemoveOutput { universe: 1 }).unwrap();
+    engine
+        .dmx_out()
+        .unwrap()
+        .execute(OutputAction::RemoveOutput { universe: 1 })
+        .unwrap();
     assert_eq!(engine.dmx_out().unwrap().outputs().all().count(), 0);
 }
 
@@ -318,7 +359,12 @@ fn the_engine_reads_out_the_lights_it_sends() {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
 
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
     assert_eq!(engine.lights(), None, "no lighting yet");
     engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
@@ -340,20 +386,33 @@ fn the_engine_reads_out_the_lights_it_sends() {
 #[test]
 fn dmx_outputs_are_patched_and_listed_by_name() {
     use studio_engine::{Config, Output as Sound};
-    let engine = studio_engine::start(Config { output: Sound::Offline, ..Config::default() }).unwrap();
+    let engine = studio_engine::start(Config {
+        output: Sound::Offline,
+        ..Config::default()
+    })
+    .unwrap();
     let run = |name: &str, mut value: serde_json::Value| {
         value["action"] = serde_json::json!(name);
         let body: action_call::Value = serde_json::from_value(value).unwrap();
-        engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() })
+        engine.run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::from_value(body).unwrap(),
+        })
     };
     let refused = run("dmx_output_read.list_outputs", serde_json::json!({})).unwrap_err();
-    assert!(refused.to_string().contains("dmx_output_read.list_outputs"), "not served, by name: {refused}");
+    assert!(
+        refused.to_string().contains("dmx_output_read.list_outputs"),
+        "not served, by name: {refused}"
+    );
     engine.set_dmx_out(Some(std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new())));
     let output = dmx_out::Output::new(2, dmx_out::OutputKind::Sacn(dmx_out::Sacn::default()));
     run("dmx_output.add_output", serde_json::json!({ "output": output })).expect("universe 2 goes out");
     let listed = run("dmx_output_read.list_outputs", serde_json::json!({})).unwrap().unwrap();
     assert!(listed.to_string().contains("\"universe\":2"), "{listed}");
-    assert!(run("dmx_output.remove_output", serde_json::json!({"universe": 0})).is_err(), "no universe 0");
+    assert!(
+        run("dmx_output.remove_output", serde_json::json!({"universe": 0})).is_err(),
+        "no universe 0"
+    );
 }
 
 /// Flashes on par 1 over two seconds of an 8 Hz strobe on the Left pars
@@ -362,16 +421,38 @@ fn dmx_outputs_are_patched_and_listed_by_name() {
 fn flashes_under(ceiling: Option<f32>) -> usize {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
-    let mut item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
+    let mut item = LightingItem {
+        lanes: vec![Lane {
+            target: Some(Target::Group("Left".into())),
+            ..Lane::new(LaneId(1), "Left")
+        }],
+        clips: BTreeMap::new(),
+    };
     // Cue 1 (the pars at full) a sixteenth of a second every eighth: 8 Hz.
     for n in 0..24 {
-        let flash = Clip::new(ClipId(n + 1), LaneId(1), n as f64 * 0.125, 0.0625, ClipContent::Cue { list: CueListId(1), cue: CueId(1) });
+        let flash = Clip::new(
+            ClipId(n + 1),
+            LaneId(1),
+            n as f64 * 0.125,
+            0.0625,
+            ClipContent::Cue {
+                list: CueListId(1),
+                cue: CueId(1),
+            },
+        );
         item = item.apply(&Edit::AddClip { clip: flash }).unwrap();
     }
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
     engine.project.execute_all(project_of(&item).building_actions()).unwrap();
     if let Some(max_hz) = ceiling {
-        let ceiling: project::ProjectAction = serde_json::from_value(serde_json::json!({ "action": "set_strobe", "max_hz": max_hz, "enabled": true })).expect("light_safety.set_strobe");
+        let ceiling: project::ProjectAction =
+            serde_json::from_value(serde_json::json!({ "action": "set_strobe", "max_hz": max_hz, "enabled": true }))
+                .expect("light_safety.set_strobe");
         engine.project.execute(ceiling).unwrap();
     }
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
@@ -392,7 +473,10 @@ fn flashes_under(ceiling: Option<f32>) -> usize {
 #[test]
 fn a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes() {
     let free = flashes_under(None);
-    assert!(free >= 6, "the strobe flashes several times a second under the default ceiling: {free} in 2 s");
+    assert!(
+        free >= 6,
+        "the strobe flashes several times a second under the default ceiling: {free} in 2 s"
+    );
     let held = flashes_under(Some(1.0));
     assert!(held <= 3, "at most a flash a second (and one at the start): {held} in 2 s");
 }
@@ -414,10 +498,33 @@ fn par_one(engine: &studio_engine::Engine, seconds: f64) -> [u8; 4] {
 fn a_scheme_in_use_colours_what_names_its_slot() {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
-    let mut item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
-    let primary = ClipContent::Preset { kind: lighting_item::PresetKind::Set, name: "primary".into(), palettes: lighting_item::Palettes { colour: Some("Primary".into()), level: Some(1.0), ..lighting_item::Palettes::default() } };
-    item = item.apply(&Edit::AddClip { clip: Clip::new(ClipId(1), LaneId(1), 0.0, 8.0, primary) }).unwrap();
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let mut item = LightingItem {
+        lanes: vec![Lane {
+            target: Some(Target::Group("Left".into())),
+            ..Lane::new(LaneId(1), "Left")
+        }],
+        clips: BTreeMap::new(),
+    };
+    let primary = ClipContent::Preset {
+        kind: lighting_item::PresetKind::Set,
+        name: "primary".into(),
+        palettes: lighting_item::Palettes {
+            colour: Some("Primary".into()),
+            level: Some(1.0),
+            ..lighting_item::Palettes::default()
+        },
+    };
+    item = item
+        .apply(&Edit::AddClip {
+            clip: Clip::new(ClipId(1), LaneId(1), 0.0, 8.0, primary),
+        })
+        .unwrap();
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
     engine.project.execute_all(project_of(&item).building_actions()).unwrap();
     let action = |json: serde_json::Value| -> project::ProjectAction { serde_json::from_value(json).expect("a palette action") };
     for json in [
@@ -433,7 +540,10 @@ fn a_scheme_in_use_colours_what_names_its_slot() {
     // The item starts at 1 s; half a second into it.
     let fire = par_one(&engine, 1.5);
     assert!(fire[0] > 200 && fire[1] > 200 && fire[3] < 30, "Fire's Primary, red: {fire:?}");
-    engine.project.execute(action(serde_json::json!({ "action": "set_scheme", "scheme": "Ice" }))).unwrap();
+    engine
+        .project
+        .execute(action(serde_json::json!({ "action": "set_scheme", "scheme": "Ice" })))
+        .unwrap();
     let ice = par_one(&engine, 0.1);
     assert!(ice[3] > 200 && ice[1] < 30, "Ice's Primary, blue: {ice:?}");
 }
@@ -483,10 +593,17 @@ fn a_lighting_item_playing_reaches_a_usb_ports_bytes() {
     std::fs::write(&path, serde_json::to_string(&project_of(&lights())).unwrap()).unwrap();
     engine.open(&path).unwrap();
 
-    let output = dmx_out::Output::new(1, dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Path(port.clone()))));
-    let call: action_call::Value = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).unwrap();
+    let output = dmx_out::Output::new(
+        1,
+        dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Path(port.clone()))),
+    );
+    let call: action_call::Value =
+        serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).unwrap();
     engine
-        .run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(call).unwrap() })
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::from_value(call).unwrap(),
+        })
         .expect("universe 1 patched to the USB port");
 
     // Every 513 bytes the port carries, as they come.
@@ -542,7 +659,12 @@ fn render_for(engine: &studio_engine::Engine, seconds: f64) {
 fn playing_with(on_stop: serde_json::Value) -> (studio_engine::Engine, [u8; 512]) {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
     engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
     set_on_stop(&engine, on_stop);
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
@@ -561,7 +683,9 @@ fn stop_in_place(engine: &studio_engine::Engine) {
 
 /// Stop as Stop does in the app: back to where play started.
 fn stop(engine: &studio_engine::Engine) {
-    engine.execute(studio_engine::EngineAction::Transport(TransportAction::Stop)).unwrap();
+    engine
+        .execute(studio_engine::EngineAction::Transport(TransportAction::Stop))
+        .unwrap();
 }
 
 fn universe_one(engine: &studio_engine::Engine) -> [u8; 512] {
@@ -587,23 +711,37 @@ fn on_stop_hold_keeps_the_frame_through_the_return_to_where_play_started() {
     let (held, show) = playing_with(serde_json::json!("Hold"));
     stop(&held);
     render_for(&held, 1.0);
-    assert_eq!(universe_one(&held), show, "the lit frame, though the playhead went back to a dark start");
+    assert_eq!(
+        universe_one(&held),
+        show,
+        "the lit frame, though the playhead went back to a dark start"
+    );
     let (black, _) = playing_with(serde_json::json!("Black"));
     stop(&black);
     render_for(&black, 1.0);
     for engine in [&held, &black] {
-        engine.execute(studio_engine::EngineAction::Transport(TransportAction::Play)).unwrap();
+        engine
+            .execute(studio_engine::EngineAction::Transport(TransportAction::Play))
+            .unwrap();
         render_for(engine, 0.1);
     }
     assert_ne!(universe_one(&held), show, "playing again from the start");
-    assert_eq!(universe_one(&held), universe_one(&black), "the show's frame at the playhead, either rule");
+    assert_eq!(
+        universe_one(&held),
+        universe_one(&black),
+        "the show's frame at the playhead, either rule"
+    );
 }
 
 /// The project's on-stop, by its action (`light_safety.set_on_stop`).
 fn set_on_stop(engine: &studio_engine::Engine, on_stop: serde_json::Value) {
-    let call: action_call::Value = serde_json::from_value(serde_json::json!({"action": "light_safety.set_on_stop", "on_stop": on_stop})).unwrap();
+    let call: action_call::Value =
+        serde_json::from_value(serde_json::json!({"action": "light_safety.set_on_stop", "on_stop": on_stop})).unwrap();
     engine
-        .run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(call).unwrap() })
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::from_value(call).unwrap(),
+        })
         .expect("the rule is set");
 }
 
@@ -615,8 +753,10 @@ fn on_stop_black_is_zero_after_the_stop_and_play_brings_the_show_back() {
     use dmx_out::{DmxOut, DmxOutRef, Output, OutputAction, OutputKind, Usb, UsbDevice};
     let (engine, show) = playing_with(serde_json::json!("Black"));
     let out: DmxOutRef = std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new());
-    out.execute(OutputAction::AddOutput { output: Output::new(1, OutputKind::Usb(Usb::new(UsbDevice::Path("/dev/fake".into())))) })
-        .unwrap();
+    out.execute(OutputAction::AddOutput {
+        output: Output::new(1, OutputKind::Usb(Usb::new(UsbDevice::Path("/dev/fake".into())))),
+    })
+    .unwrap();
     engine.set_dmx_out(Some(out.clone()));
     engine.send_lights(10.0);
     assert_eq!(out.last_sent(1), Some(show), "the show on the output while it plays");
@@ -628,10 +768,15 @@ fn on_stop_black_is_zero_after_the_stop_and_play_brings_the_show_back() {
     assert_eq!(out.last_sent(1), Some([0; 512]), "and on the output");
 
     // Played again from where it stopped, the show's frame is back at once.
-    engine.execute(studio_engine::EngineAction::Transport(TransportAction::Play)).unwrap();
+    engine
+        .execute(studio_engine::EngineAction::Transport(TransportAction::Play))
+        .unwrap();
     render_for(&engine, 0.1);
     let back = universe_one(&engine);
-    assert!(back.iter().zip(&show).all(|(now, was)| now.abs_diff(*was) <= 8), "the show's frame back at once");
+    assert!(
+        back.iter().zip(&show).all(|(now, was)| now.abs_diff(*was) <= 8),
+        "the show's frame back at once"
+    );
     engine.send_lights(12.0);
     assert_eq!(out.last_sent(1), Some(back));
 }
@@ -662,19 +807,35 @@ fn desk_engine() -> studio_engine::Engine {
 fn desk_engine_of(item: &LightingItem) -> studio_engine::Engine {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
     engine.project.execute_all(project_of(item).building_actions()).unwrap();
     let action = |json: serde_json::Value| -> project::ProjectAction { serde_json::from_value(json).expect("a project action") };
-    let palette = |name: &str, body: serde_json::Value| serde_json::json!({ "action": "add_palette", "palette": { "name": name, "body": body } });
+    let palette =
+        |name: &str, body: serde_json::Value| serde_json::json!({ "action": "add_palette", "palette": { "name": name, "body": body } });
     let entry = |id: u32, name: &str, kind: &str, mode: &str| serde_json::json!({ "id": id, "name": name, "mode": mode, "content": { "content": "palette", "palette": { "kind": kind, "name": name } } });
-    let column = |id: u32, name: &str, family: &str, tier: &str, entries: Vec<serde_json::Value>| {
-        serde_json::json!({ "action": "add_column", "index": id, "column": { "id": id, "name": name, "target": { "group": "Left" }, "family": family, "tier": tier, "exclusive": "one", "entries": entries } })
-    };
+    let column = |id: u32, name: &str, family: &str, tier: &str, entries: Vec<serde_json::Value>| serde_json::json!({ "action": "add_column", "index": id, "column": { "id": id, "name": name, "target": { "group": "Left" }, "family": family, "tier": tier, "exclusive": "one", "entries": entries } });
     for json in [
-        palette("Blue", serde_json::json!({ "kind": "colour", "red": 0.0, "green": 0.0, "blue": 1.0 })),
-        palette("White", serde_json::json!({ "kind": "colour", "red": 1.0, "green": 1.0, "blue": 1.0 })),
+        palette(
+            "Blue",
+            serde_json::json!({ "kind": "colour", "red": 0.0, "green": 0.0, "blue": 1.0 }),
+        ),
+        palette(
+            "White",
+            serde_json::json!({ "kind": "colour", "red": 1.0, "green": 1.0, "blue": 1.0 }),
+        ),
         palette("Half", serde_json::json!({ "kind": "intensity", "level": 0.5 })),
-        column(1, "Left colour", "colour", "look", vec![entry(1, "Blue", "colour", "latch"), entry(2, "White", "colour", "latch")]),
+        column(
+            1,
+            "Left colour",
+            "colour",
+            "look",
+            vec![entry(1, "Blue", "colour", "latch"), entry(2, "White", "colour", "latch")],
+        ),
         column(2, "Left level", "intensity", "look", vec![entry(1, "Half", "intensity", "latch")]),
         column(3, "Hits", "hit", "hit", vec![entry(1, "White", "colour", "flash")]),
     ] {
@@ -687,7 +848,13 @@ fn desk_engine_of(item: &LightingItem) -> studio_engine::Engine {
 /// A press on `engine`'s desk, as an agent sends one (`playback.*`).
 fn press(engine: &studio_engine::Engine, json: serde_json::Value) -> serde_json::Value {
     let body: action_call::Value = serde_json::from_value(json).unwrap();
-    engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect("the press is taken").unwrap_or_default()
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::from_value(body).unwrap(),
+        })
+        .expect("the press is taken")
+        .unwrap_or_default()
 }
 
 /// A desk column takes its target from the next frame over the timeline,
@@ -697,7 +864,10 @@ fn a_desk_column_colours_its_target_from_the_next_frame_and_lets_go() {
     let engine = desk_engine();
     let red = par_one(&engine, 2.5);
     assert!(red[1] > 200 && red[3] < 30, "the timeline's red cue on Left: {red:?}");
-    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }),
+    );
     let blue = par_one(&engine, 0.05);
     assert!(blue[3] > 200 && blue[1] < 30, "the desk's Blue over it, the next frame: {blue:?}");
     let state = press(&engine, serde_json::json!({ "action": "playback_read.desk_state" }));
@@ -713,8 +883,14 @@ fn a_desk_column_colours_its_target_from_the_next_frame_and_lets_go() {
 fn two_desk_columns_on_one_group_compose() {
     let engine = desk_engine();
     par_one(&engine, 2.5);
-    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
-    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 2, "entry": 1 }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }),
+    );
+    press(
+        &engine,
+        serde_json::json!({ "action": "playback.select_entry", "column": 2, "entry": 1 }),
+    );
     let both = par_one(&engine, 0.05);
     assert!(both[3] > 200, "Blue: {both:?}");
     assert!((i32::from(both[0]) - 128).abs() <= 3, "at Half: {both:?}");
@@ -728,16 +904,34 @@ fn two_desk_columns_on_one_group_compose() {
 fn a_hit_is_over_the_look_and_lets_go_of_it() {
     let alone = desk_engine();
     par_one(&alone, 2.5);
-    press(&alone, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }));
+    press(
+        &alone,
+        serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }),
+    );
     let white = par_one(&alone, 0.05);
     let over = desk_engine();
     par_one(&over, 2.5);
-    press(&over, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
-    press(&over, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }));
+    press(
+        &over,
+        serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }),
+    );
+    press(
+        &over,
+        serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": true }),
+    );
     let held = par_one(&over, 0.05);
-    assert_eq!(held, white, "the hit replaces the Blue look whole: {held:?} against the hit alone {white:?}");
-    assert!(white[1] > 200 && white[2] > 200, "White, not the timeline's red or the desk's Blue: {white:?}");
-    press(&over, serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": false }));
+    assert_eq!(
+        held, white,
+        "the hit replaces the Blue look whole: {held:?} against the hit alone {white:?}"
+    );
+    assert!(
+        white[1] > 200 && white[2] > 200,
+        "White, not the timeline's red or the desk's Blue: {white:?}"
+    );
+    press(
+        &over,
+        serde_json::json!({ "action": "playback.flash_entry", "column": 3, "entry": 1, "down": false }),
+    );
     let look = par_one(&over, 0.05);
     assert!(look[3] > 200 && look[1] < 30, "let go: the desk's Blue look: {look:?}");
 }
@@ -747,9 +941,23 @@ fn a_hit_is_over_the_look_and_lets_go_of_it() {
 /// the timeline pressing the desk (#1149 step 4).
 fn pressing(column: u32, entry: &str, start: f64, length: f64, fade_in: f64) -> LightingItem {
     let lane = LaneId(3);
-    let item = lights().apply(&Edit::AddLane { lane, name: "Desk".into(), index: 9 }).unwrap();
-    let item = item.apply(&Edit::SetLaneColumn { lane, column: Some(playback::ColumnId(column)) }).unwrap();
-    let clip = Clip { fade_in, ..Clip::new(ClipId(3), lane, start, length, ClipContent::Press { entry: entry.into() }) };
+    let item = lights()
+        .apply(&Edit::AddLane {
+            lane,
+            name: "Desk".into(),
+            index: 9,
+        })
+        .unwrap();
+    let item = item
+        .apply(&Edit::SetLaneColumn {
+            lane,
+            column: Some(playback::ColumnId(column)),
+        })
+        .unwrap();
+    let clip = Clip {
+        fade_in,
+        ..Clip::new(ClipId(3), lane, start, length, ClipContent::Press { entry: entry.into() })
+    };
     item.apply(&Edit::AddClip { clip }).unwrap()
 }
 
@@ -763,10 +971,16 @@ fn a_press_clip_and_the_same_select_by_hand_give_identical_frames() {
     let timeline = par_one(&by_timeline, 0.05);
     let by_hand = desk_engine();
     par_one(&by_hand, 2.5);
-    press(&by_hand, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    press(
+        &by_hand,
+        serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }),
+    );
     let hand = par_one(&by_hand, 0.05);
     assert_eq!(timeline, hand, "the timeline's press {timeline:?} against the hand's {hand:?}");
-    assert!(timeline[3] > 200 && timeline[1] < 30, "Blue over the timeline's red cue: {timeline:?}");
+    assert!(
+        timeline[3] > 200 && timeline[1] < 30,
+        "Blue over the timeline's red cue: {timeline:?}"
+    );
 }
 
 /// A hand that selects on a column the timeline presses takes it; let go,
@@ -776,7 +990,10 @@ fn a_hand_on_a_pressed_column_takes_it_and_gives_it_back() {
     let engine = desk_engine_of(&pressing(1, "Blue", 0.0, 8.0, 0.0));
     let blue = par_one(&engine, 2.5);
     assert!(blue[3] > 200 && blue[1] < 30, "the timeline's Blue: {blue:?}");
-    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 2 }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 2 }),
+    );
     let white = par_one(&engine, 0.05);
     assert!(white[1] > 200 && white[2] > 200, "the hand's White: {white:?}");
     press(&engine, serde_json::json!({ "action": "playback.release_column", "column": 1 }));
@@ -799,13 +1016,21 @@ fn seeking_mid_press_lands_where_playing_to_it_does() {
     let played = desk_engine_of(&pressing(2, "Half", 8.0, 8.0, 4.0));
     let through = par_one(&played, 6.05);
     let sought = desk_engine_of(&pressing(2, "Half", 8.0, 8.0, 4.0));
-    sought.execute(EngineAction::Transport(TransportAction::Seek { seconds: 6.0 })).unwrap();
+    sought
+        .execute(EngineAction::Transport(TransportAction::Seek { seconds: 6.0 }))
+        .unwrap();
     let seek = par_one(&sought, 0.05);
-    assert!((i32::from(through[0]) - i32::from(seek[0])).abs() <= 1, "the level played through {through:?}, sought {seek:?}");
+    assert!(
+        (i32::from(through[0]) - i32::from(seek[0])).abs() <= 1,
+        "the level played through {through:?}, sought {seek:?}"
+    );
     assert_eq!(through[1..], seek[1..], "the colour alike");
     let faded = par_one(&played, 1.5);
     assert!((i32::from(faded[0]) - 128).abs() <= 2, "at Half once faded in: {faded:?}");
-    assert!(through[0] > 20 && through[0] < 110, "read mid-fade, between dark and Half: {through:?}");
+    assert!(
+        through[0] > 20 && through[0] < 110,
+        "read mid-fade, between dark and Half: {through:?}"
+    );
 }
 
 /// What an item plays that no press could, read back: the two cue clips,
@@ -813,7 +1038,10 @@ fn seeking_mid_press_lands_where_playing_to_it_does() {
 #[test]
 fn an_item_reads_back_what_no_press_could_play() {
     let engine = desk_engine_of(&pressing(1, "Blue", 0.0, 8.0, 0.0));
-    let unreachable = press(&engine, serde_json::json!({ "action": "lighting_item_read.unreachable", "item": 1 }));
+    let unreachable = press(
+        &engine,
+        serde_json::json!({ "action": "lighting_item_read.unreachable", "item": 1 }),
+    );
     assert_eq!(unreachable, serde_json::json!([1, 2]), "{unreachable}");
 }
 
@@ -833,7 +1061,10 @@ fn a_hands_select_holds_until_the_columns_next_clip() {
     let engine = desk_engine_of(&pressing_blue_twice());
     let blue = par_one(&engine, 2.0);
     assert!(blue[3] > 200 && blue[1] < 30, "the timeline's first Blue: {blue:?}");
-    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 2 }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 2 }),
+    );
     let white = par_one(&engine, 0.05);
     assert!(white[1] > 200 && white[2] > 200, "the hand's White: {white:?}");
     let gap = par_one(&engine, 1.45);
@@ -841,7 +1072,10 @@ fn a_hands_select_holds_until_the_columns_next_clip() {
     let next = par_one(&engine, 1.0);
     assert_eq!(next, blue, "4.5 s: the next clip took the column back");
     let state = press(&engine, serde_json::json!({ "action": "playback_read.desk_state" }));
-    assert!(state["columns"].get("1").is_none(), "the hold that ended is dropped from the desk: {state}");
+    assert!(
+        state["columns"].get("1").is_none(),
+        "the hold that ended is dropped from the desk: {state}"
+    );
 }
 
 /// Locked, a hand's select outlasts the next clip; released, the timeline's
@@ -850,10 +1084,19 @@ fn a_hands_select_holds_until_the_columns_next_clip() {
 fn a_locked_column_outlasts_the_next_clip_until_released() {
     let engine = desk_engine_of(&pressing_blue_twice());
     let blue = par_one(&engine, 2.0);
-    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 2 }));
-    press(&engine, serde_json::json!({ "action": "playback.lock_column", "column": 1, "on": true }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 2 }),
+    );
+    press(
+        &engine,
+        serde_json::json!({ "action": "playback.lock_column", "column": 1, "on": true }),
+    );
     let white = par_one(&engine, 2.5);
-    assert!(white[1] > 200 && white[2] > 200, "4.5 s, in the next clip: still the hand's White: {white:?}");
+    assert!(
+        white[1] > 200 && white[2] > 200,
+        "4.5 s, in the next clip: still the hand's White: {white:?}"
+    );
     press(&engine, serde_json::json!({ "action": "playback.release_column", "column": 1 }));
     let again = par_one(&engine, 0.05);
     assert_eq!(again, blue, "released: the timeline's Blue");
@@ -869,35 +1112,73 @@ fn a_locked_column_outlasts_the_next_clip_until_released() {
 fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
     use project::Project as _;
     use studio_engine::{Config, Output};
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
-    let answer = press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" }));
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
+    let answer = press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" }),
+    );
     let fixtures = answer["fixtures"].as_u64().expect("how many came in");
     assert!(fixtures > 10, "{answer}");
-    assert!(!answer["focus_points"].as_array().unwrap().is_empty() && !answer["groups"].as_array().unwrap().is_empty(), "{answer}");
-    assert!(!answer["palettes"].as_array().unwrap().is_empty(), "the venue's colours come too: {answer}");
+    assert!(
+        !answer["focus_points"].as_array().unwrap().is_empty() && !answer["groups"].as_array().unwrap().is_empty(),
+        "{answer}"
+    );
+    assert!(
+        !answer["palettes"].as_array().unwrap().is_empty(),
+        "the venue's colours come too: {answer}"
+    );
     let state = engine.project.state();
     assert_eq!(state.show.venue, "room138-cbu", "paired");
-    assert!(state.patch.fixtures().next().is_none() && state.fixtures.types().next().is_none(), "nothing of the rig in the session");
+    assert!(
+        state.patch.fixtures().next().is_none() && state.fixtures.types().next().is_none(),
+        "nothing of the rig in the session"
+    );
     let rig = show_import::pairing::rig(&state);
     assert_eq!(rig.patch.fixtures().count() as u64, fixtures);
     assert!(!rig.patch.focus_points().is_empty() && !rig.patch.bindings().is_empty());
     let pairing = press(&engine, serde_json::json!({ "action": "patch_import.pairing" }));
-    assert_eq!((pairing["venue"].clone(), pairing["reads"].clone()), (serde_json::json!("room138-cbu"), serde_json::json!(true)), "{pairing}");
+    assert_eq!(
+        (pairing["venue"].clone(), pairing["reads"].clone()),
+        (serde_json::json!("room138-cbu"), serde_json::json!(true)),
+        "{pairing}"
+    );
     // A starting desk from it, once.
     let desk = press(&engine, serde_json::json!({ "action": "desk_convert.desk_from_rig" }));
     assert!(desk["columns"].as_array().is_some_and(|c| c.len() > 10), "{desk}");
     assert!(!engine.project.state().show.desk.columns.is_empty());
     let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "desk_convert.desk_from_rig" })).unwrap();
-    assert!(engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).is_err(), "a desk is there");
+    assert!(
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::from_value(body).unwrap()
+            })
+            .is_err(),
+        "a desk is there"
+    );
     press(&engine, serde_json::json!({ "action": "history.undo" }));
     press(&engine, serde_json::json!({ "action": "history.undo" }));
     assert!(engine.project.state().show.venue.is_empty(), "one undo takes the pairing back");
-    let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "patch_import.import_venue", "venue": "nowhere" })).unwrap();
-    let refused = engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect_err("no such venue");
+    let body: action_call::Value =
+        serde_json::from_value(serde_json::json!({ "action": "patch_import.import_venue", "venue": "nowhere" })).unwrap();
+    let refused = engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::from_value(body).unwrap(),
+        })
+        .expect_err("no such venue");
     assert!(refused.to_string().contains("room138-cbu"), "{refused}");
     // By its folder's path: as an installed Studio names it.
     let folder = lighting_data::root().join("data/venues/room138-cbu");
-    let by_path = press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": folder }));
+    let by_path = press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.import_venue", "venue": folder }),
+    );
     assert_eq!(by_path["fixtures"], fixtures, "{by_path}");
 }
 
@@ -911,12 +1192,30 @@ fn a_show_is_converted_to_presses_only_once_and_says_what_it_left() {
     use studio_engine::{Config, Output};
     let with_desk = desk_engine();
     let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "desk_convert.convert_show" })).unwrap();
-    let refused = with_desk.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect_err("a desk is there");
+    let refused = with_desk
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::from_value(body).unwrap(),
+        })
+        .expect_err("a desk is there");
     assert!(refused.to_string().contains("desk already"), "{refused}");
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
     engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
     let answer = press(&engine, serde_json::json!({ "action": "desk_convert.convert_show" }));
-    assert_eq!((answer["presses"].clone(), answer["left_as_they_were"].clone(), answer["columns"].clone()), (serde_json::json!(0), serde_json::json!(2), serde_json::json!(0)), "{answer}");
+    assert_eq!(
+        (
+            answer["presses"].clone(),
+            answer["left_as_they_were"].clone(),
+            answer["columns"].clone()
+        ),
+        (serde_json::json!(0), serde_json::json!(2), serde_json::json!(0)),
+        "{answer}"
+    );
 }
 
 /// `lighting_item_read.drum_hits` (#1149): a session's drum markers, read
@@ -926,9 +1225,15 @@ fn the_drums_hits_are_read_from_the_sessions_markers() {
     use project::Project as _;
     let engine = desk_engine();
     let marks = [
-        project::ProjectAction::Marker(marker::MarkerAction::AddRegion { region: marker::Region::new(marker::MarkId(1), 0.0, 8.0, "Verse") }),
-        project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(2), 2.0, "kick") }),
-        project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(3), 3.0, "drums out") }),
+        project::ProjectAction::Marker(marker::MarkerAction::AddRegion {
+            region: marker::Region::new(marker::MarkId(1), 0.0, 8.0, "Verse"),
+        }),
+        project::ProjectAction::Marker(marker::MarkerAction::AddMarker {
+            marker: marker::Marker::new(marker::MarkId(2), 2.0, "kick"),
+        }),
+        project::ProjectAction::Marker(marker::MarkerAction::AddMarker {
+            marker: marker::Marker::new(marker::MarkId(3), 3.0, "drums out"),
+        }),
     ];
     engine.project.execute_all(marks.to_vec()).unwrap();
     let hits = press(&engine, serde_json::json!({ "action": "lighting_item_read.drum_hits" }));
@@ -943,15 +1248,38 @@ fn the_drums_hits_are_read_from_the_sessions_markers() {
 fn the_rig_the_desk_and_its_refresh_are_each_one_undo() {
     use project::Project as _;
     use studio_engine::{Config, Output};
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
-    press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" }));
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" }),
+    );
     press(&engine, serde_json::json!({ "action": "desk_convert.desk_from_rig" }));
     let made = engine.project.state().show.desk.clone();
     assert!(!made.columns.is_empty());
-    press(&engine, serde_json::json!({ "action": "palette.add_scheme", "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "palette.add_scheme", "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } }),
+    );
     press(&engine, serde_json::json!({ "action": "palette.set_scheme", "scheme": "Song" }));
     let refreshed = press(&engine, serde_json::json!({ "action": "desk_convert.refresh_desk" }));
-    let colour = engine.project.state().show.desk.columns.iter().find(|c| c.name == "Wall Bars colour").unwrap().entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    let colour = engine
+        .project
+        .state()
+        .show
+        .desk
+        .columns
+        .iter()
+        .find(|c| c.name == "Wall Bars colour")
+        .unwrap()
+        .entries
+        .iter()
+        .map(|e| e.name.clone())
+        .collect::<Vec<_>>();
     assert!(colour.contains(&"Primary".to_string()), "{refreshed}");
     let undo = || press(&engine, serde_json::json!({ "action": "history.undo" }));
     undo();
@@ -970,18 +1298,30 @@ fn the_rig_the_desk_and_its_refresh_are_each_one_undo() {
 fn an_edit_to_nothing_lit_builds_no_show() {
     use project::Project as _;
     use studio_engine::{Config, Output};
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
     engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
     let built = engine.lighting_builds();
     assert!(built >= 1, "built once to play");
     engine
         .project
-        .execute(project::ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(TrackId(1)), gain: 0.5 }))
+        .execute(project::ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+            id: mixer::StripId::Track(TrackId(1)),
+            gain: 0.5,
+        }))
         .unwrap();
     assert_eq!(engine.lighting_builds(), built, "a strip's volume: nothing lit changed");
     engine
         .project
-        .execute(project::ProjectAction::Item(item::ItemAction::MoveItem { id: ItemId(1), track: TrackId(1), position: 1.5 }))
+        .execute(project::ProjectAction::Item(item::ItemAction::MoveItem {
+            id: ItemId(1),
+            track: TrackId(1),
+            position: 1.5,
+        }))
         .unwrap();
     assert_eq!(engine.lighting_builds(), built + 1, "a lighting item moved: built again");
 }
@@ -997,30 +1337,50 @@ fn a_session_that_copied_a_venue_in_opens_paired_with_its_copy_dropped() {
     use studio_engine::{Config, Output};
     let here = tempfile::tempdir().unwrap();
     let folder = here.path().join("Song");
-    let older = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let older = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
     older.new_session(&folder).unwrap();
     let data = lighting_data::root().join("data");
     let mut docs = light_fixture::Library::load_dir(data.join("fixtures"));
     docs.load_aliases(data.join("gdtf/aliases.json"));
-    let venue = show_cook::stage::venue_project(&data.join("venues/room138-cbu"), &data.join("profiles/ignition.ig-profile"), &docs).unwrap();
+    let venue =
+        show_cook::stage::venue_project(&data.join("venues/room138-cbu"), &data.join("profiles/ignition.ig-profile"), &docs).unwrap();
     let copied = show_import::venue::venue_actions(&older.project.state(), &venue).unwrap().actions;
     older.project.execute_all(copied).unwrap();
-    assert!(older.project.state().patch.fixtures().count() > 10, "the copy, as an older import made it");
+    assert!(
+        older.project.state().patch.fixtures().count() > 10,
+        "the copy, as an older import made it"
+    );
     let saved = older.save().unwrap();
     assert!(std::fs::read_to_string(&saved).unwrap().contains("start_channel"));
     drop(older);
 
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
     engine.open(&folder).unwrap();
     let state = engine.project.state();
     assert_eq!(state.show.venue, "room138-cbu", "paired with the copy's own venue");
     assert!(!show_import::pairing::holds_a_venue(&state), "the copy dropped");
-    assert!(show_import::pairing::rig(&state).patch.fixtures().count() > 10, "the venue's rig played");
+    assert!(
+        show_import::pairing::rig(&state).patch.fixtures().count() > 10,
+        "the venue's rig played"
+    );
     let pairing = press(&engine, serde_json::json!({ "action": "patch_import.pairing" }));
     assert!(pairing["opened"]["dropped"]["fixtures"].as_u64().unwrap() > 10, "{pairing}");
     assert!(pairing["opened"]["differences"].is_array(), "{pairing}");
     let text = std::fs::read_to_string(engine.save().unwrap()).unwrap();
-    assert!(!text.contains("start_channel") && !text.contains("focus_point"), "no address, no focus point in the saved text");
+    assert!(
+        !text.contains("start_channel") && !text.contains("focus_point"),
+        "no address, no focus point in the saved text"
+    );
     // Opened again: paired already, nothing to drop.
     engine.open(&folder).unwrap();
     let again = press(&engine, serde_json::json!({ "action": "patch_import.pairing" }));
@@ -1039,76 +1399,194 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
     let here = tempfile::tempdir().unwrap();
     let dir = here.path().join("room138");
     std::fs::create_dir_all(&dir).unwrap();
-    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu")).unwrap().flatten().filter(|e| e.path().is_file()) {
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+    {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
     let call = |body: serde_json::Value| {
         let body: action_call::Value = serde_json::from_value(body).unwrap();
-        engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() })
+        engine.run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::from_value(body).unwrap(),
+        })
     };
-    let refused = call(serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 0.0, "y": -7.0, "z": 1.65 })).expect_err("not paired");
+    let refused =
+        call(serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 0.0, "y": -7.0, "z": 1.65 }))
+            .expect_err("not paired");
     assert!(refused.to_string().contains("isn't paired"), "{refused}");
     press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": dir }));
-    let set = press(&engine, serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 0.0, "y": -7.0, "z": 1.65 }));
+    let set = press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 0.0, "y": -7.0, "z": 1.65 }),
+    );
     assert_eq!(set["name"], "Back Row", "{set}");
     let written = std::fs::read_to_string(dir.join("palettes.json")).unwrap();
     assert!(written.contains("Back Row"), "in the venue's file");
     let state = engine.project.state();
     assert!(state.patch.focus_points().is_empty(), "not in the session");
-    assert!(show_import::pairing::rig(&state).patch.focus_points().iter().any(|p| p.name == "Back Row" && (p.at.y + 7.0).abs() < 1e-9), "played from the venue");
-    let moved = press(&engine, serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 1.0, "y": -7.5, "z": 1.65 }));
+    assert!(
+        show_import::pairing::rig(&state)
+            .patch
+            .focus_points()
+            .iter()
+            .any(|p| p.name == "Back Row" && (p.at.y + 7.0).abs() < 1e-9),
+        "played from the venue"
+    );
+    let moved = press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.set_venue_focus_point", "name": "Back Row", "x": 1.0, "y": -7.5, "z": 1.65 }),
+    );
     assert_eq!(moved["at"]["y"], -7.5);
-    assert!(show_import::pairing::rig(&engine.project.state()).patch.focus_points().iter().any(|p| p.name == "Back Row" && (p.at.y + 7.5).abs() < 1e-9));
+    assert!(
+        show_import::pairing::rig(&engine.project.state())
+            .patch
+            .focus_points()
+            .iter()
+            .any(|p| p.name == "Back Row" && (p.at.y + 7.5).abs() < 1e-9)
+    );
     let fixture = show_import::pairing::rig(&state).patch.fixtures().next().unwrap().fixture.clone();
     // The rig read compactly: the venue's, with each fixture's layout.
     let rig = press(&engine, serde_json::json!({ "action": "patch_import.rig" }));
     assert_eq!(rig["venue"], "room138", "{rig}");
-    let first = rig["fixtures"].as_array().unwrap().iter().find(|f| f["chan"] == fixture.chan).expect("the venue's fixture");
-    assert!(first["channels"].as_array().is_some_and(|c| !c.is_empty()) && !first["addresses"].as_array().unwrap().is_empty(), "{first}");
+    let first = rig["fixtures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["chan"] == fixture.chan)
+        .expect("the venue's fixture");
+    assert!(
+        first["channels"].as_array().is_some_and(|c| !c.is_empty()) && !first["addresses"].as_array().unwrap().is_empty(),
+        "{first}"
+    );
     assert!(!rig["groups"].as_array().unwrap().is_empty());
     // A patch edit on the paired session: the venue's, played at once, one
     // undo step.
     let fixtures = |engine: &studio_engine::Engine| show_import::pairing::rig(&engine.project.state()).patch.get(fixture.chan).cloned();
-    press(&engine, serde_json::json!({ "action": "patch.set_name", "chan": fixture.chan, "name": "Mine" }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch.set_name", "chan": fixture.chan, "name": "Mine" }),
+    );
     assert_eq!(fixtures(&engine).unwrap().fixture.name, "Mine", "played from the venue");
     assert!(engine.project.state().patch.get(fixture.chan).is_none(), "not in the session");
-    let place = serde_json::json!({ "position": { "x": 1.0, "y": 2.0, "z": 3.0 }, "orientation": { "w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0 } });
-    press(&engine, serde_json::json!({ "action": "patch.set_placement", "chan": fixture.chan, "placement": place }));
-    press(&engine, serde_json::json!({ "action": "patch.set_addresses", "chan": fixture.chan, "addresses": [{ "universe": 2, "start_channel": 101 }], "force": true }));
+    let place =
+        serde_json::json!({ "position": { "x": 1.0, "y": 2.0, "z": 3.0 }, "orientation": { "w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0 } });
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch.set_placement", "chan": fixture.chan, "placement": place }),
+    );
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch.set_addresses", "chan": fixture.chan, "addresses": [{ "universe": 2, "start_channel": 101 }], "force": true }),
+    );
     let moved = fixtures(&engine).unwrap();
-    assert_eq!((moved.placement.unwrap().position.z, moved.addresses.clone()), (3.0, vec![DmxAddress { universe: 2, start_channel: 101 }]));
-    press(&engine, serde_json::json!({ "action": "patch.add_fixture_group", "group": { "name": "Mine", "chans": [fixture.chan] } }));
-    assert!(show_import::pairing::rig(&engine.project.state()).patch.groups().iter().any(|g| g.name == "Mine"), "a group in the venue's groups.json");
+    assert_eq!(
+        (moved.placement.unwrap().position.z, moved.addresses.clone()),
+        (
+            3.0,
+            vec![DmxAddress {
+                universe: 2,
+                start_channel: 101
+            }]
+        )
+    );
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch.add_fixture_group", "group": { "name": "Mine", "chans": [fixture.chan] } }),
+    );
+    assert!(
+        show_import::pairing::rig(&engine.project.state())
+            .patch
+            .groups()
+            .iter()
+            .any(|g| g.name == "Mine"),
+        "a group in the venue's groups.json"
+    );
     for _ in 0..3 {
         press(&engine, serde_json::json!({ "action": "history.undo" }));
     }
     let back = fixtures(&engine).unwrap();
-    assert_eq!((back.fixture.name.as_str(), back.addresses.first().map(|a| a.universe)), ("Mine", Some(1)), "three steps back, one at a time");
+    assert_eq!(
+        (back.fixture.name.as_str(), back.addresses.first().map(|a| a.universe)),
+        ("Mine", Some(1)),
+        "three steps back, one at a time"
+    );
     press(&engine, serde_json::json!({ "action": "history.redo" }));
     assert_eq!(fixtures(&engine).unwrap().placement.unwrap().position.z, 3.0, "redone");
     // A type of the venue's own, and a fixture of it: into the venue's
     // fixture-types.json and fixtures.json, played at once.
     let mine = serde_json::json!({ "name": "Mine Par", "modes": { "2ch": { "channels": { "footprint": 2, "channels": [[0, "Dimmer"], [1, "Strobe"]] } } } });
     press(&engine, serde_json::json!({ "action": "fixture.add_type", "fixture_type": mine }));
-    press(&engine, serde_json::json!({ "action": "patch.add_fixture", "fixture": { "chan": 900, "fixture_type": "Mine Par", "mode": "2ch" }, "address": { "universe": 3, "start_channel": 1 } }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch.add_fixture", "fixture": { "chan": 900, "fixture_type": "Mine Par", "mode": "2ch" }, "address": { "universe": 3, "start_channel": 1 } }),
+    );
     let rig = press(&engine, serde_json::json!({ "action": "patch_import.rig" }));
-    let added = rig["fixtures"].as_array().unwrap().iter().find(|f| f["chan"] == 900).unwrap_or_else(|| panic!("the venue's new fixture: {rig}"));
-    assert_eq!((added["footprint"].clone(), added["addresses"][0]["universe"].clone()), (serde_json::json!(2), serde_json::json!(3)), "{added}");
+    let added = rig["fixtures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["chan"] == 900)
+        .unwrap_or_else(|| panic!("the venue's new fixture: {rig}"));
+    assert_eq!(
+        (added["footprint"].clone(), added["addresses"][0]["universe"].clone()),
+        (serde_json::json!(2), serde_json::json!(3)),
+        "{added}"
+    );
     assert!(engine.project.state().fixtures.get("Mine Par").is_none(), "not in the session");
     press(&engine, serde_json::json!({ "action": "history.undo" }));
-    assert!(fixtures(&engine).is_some() && show_import::pairing::rig(&engine.project.state()).patch.get(900).is_none(), "the fixture undone");
-    press(&engine, serde_json::json!({ "action": "patch_import.remove_venue_focus_point", "name": "Back Row" }));
+    assert!(
+        fixtures(&engine).is_some() && show_import::pairing::rig(&engine.project.state()).patch.get(900).is_none(),
+        "the fixture undone"
+    );
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.remove_venue_focus_point", "name": "Back Row" }),
+    );
     assert!(!std::fs::read_to_string(dir.join("palettes.json")).unwrap().contains("Back Row"));
     // A beam preset: into the venue's beams.json, played from the venue.
-    press(&engine, serde_json::json!({ "action": "patch_import.set_venue_beam", "name": "raw: GoboWheel 0 20%", "values": [[{ "GoboWheel": { "slot": 0 } }, 0.2]] }));
-    assert!(std::fs::read_to_string(dir.join("beams.json")).unwrap().contains("raw: GoboWheel 0 20%"));
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.set_venue_beam", "name": "raw: GoboWheel 0 20%", "values": [[{ "GoboWheel": { "slot": 0 } }, 0.2]] }),
+    );
+    assert!(
+        std::fs::read_to_string(dir.join("beams.json"))
+            .unwrap()
+            .contains("raw: GoboWheel 0 20%")
+    );
     let now = engine.project.state();
     let rig = show_import::pairing::rig(&now);
-    assert!(rig.show.palettes.get(palette::PaletteKind::Beam, "raw: GoboWheel 0 20%").is_some(), "played from the venue");
-    assert!(engine.project.state().show.palettes.get(palette::PaletteKind::Beam, "raw: GoboWheel 0 20%").is_none(), "not in the session");
-    press(&engine, serde_json::json!({ "action": "patch_import.remove_venue_beam", "name": "raw: GoboWheel 0 20%" }));
-    assert!(!std::fs::read_to_string(dir.join("beams.json")).unwrap().contains("raw: GoboWheel 0 20%"));
+    assert!(
+        rig.show.palettes.get(palette::PaletteKind::Beam, "raw: GoboWheel 0 20%").is_some(),
+        "played from the venue"
+    );
+    assert!(
+        engine
+            .project
+            .state()
+            .show
+            .palettes
+            .get(palette::PaletteKind::Beam, "raw: GoboWheel 0 20%")
+            .is_none(),
+        "not in the session"
+    );
+    press(
+        &engine,
+        serde_json::json!({ "action": "patch_import.remove_venue_beam", "name": "raw: GoboWheel 0 20%" }),
+    );
+    assert!(
+        !std::fs::read_to_string(dir.join("beams.json"))
+            .unwrap()
+            .contains("raw: GoboWheel 0 20%")
+    );
 }
 
 /// A session an older import left with its drums' onsets as markers opens
@@ -1123,14 +1601,27 @@ fn a_session_with_drum_markers_opens_with_them_as_hit_items() {
     use studio_engine::{Config, Output};
     let here = tempfile::tempdir().unwrap();
     let folder = here.path().join("Song");
-    let older = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let older = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
     older.new_session(&folder).unwrap();
-    let mark = |id: u64, at: f64, name: &str| project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(id), at, name) });
+    let mark = |id: u64, at: f64, name: &str| {
+        project::ProjectAction::Marker(marker::MarkerAction::AddMarker {
+            marker: marker::Marker::new(marker::MarkId(id), at, name),
+        })
+    };
     older
         .project
         .execute_all(vec![
-            project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Ignition") }),
-            project::ProjectAction::Marker(marker::MarkerAction::AddRegion { region: marker::Region::new(marker::MarkId(1), 0.0, 8.0, "Verse") }),
+            project::ProjectAction::Track(track::TrackAction::AddTrack {
+                track: track::Track::new(track::TrackId(1), "Ignition"),
+            }),
+            project::ProjectAction::Marker(marker::MarkerAction::AddRegion {
+                region: marker::Region::new(marker::MarkId(1), 0.0, 8.0, "Verse"),
+            }),
             mark(2, 0.0, "SONGSTART"),
             mark(3, 2.0, "kick"),
             mark(4, 2.5, "snare 53%"),
@@ -1143,7 +1634,12 @@ fn a_session_with_drum_markers_opens_with_them_as_hit_items() {
     older.save().unwrap();
     drop(older);
 
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output opens");
     engine.open(&folder).unwrap();
     let state = engine.project.state();
     let names: Vec<String> = state.marks.markers().iter().map(|m| m.name.clone()).collect();
@@ -1151,12 +1647,29 @@ fn a_session_with_drum_markers_opens_with_them_as_hit_items() {
     assert_eq!(state.marks.regions().len(), 1);
     let kick = state.tracks.all().iter().find(|t| t.name == "Kick").expect("a Kick hit track");
     let folder_track = state.tracks.get(kick.parent.unwrap()).unwrap();
-    assert_eq!((folder_track.name.as_str(), state.tracks.get(folder_track.parent.unwrap()).unwrap().name.as_str()), ("Drum hits", "Ignition"));
+    assert_eq!(
+        (
+            folder_track.name.as_str(),
+            state.tracks.get(folder_track.parent.unwrap()).unwrap().name.as_str()
+        ),
+        ("Drum hits", "Ignition")
+    );
     let after = press(&engine, serde_json::json!({ "action": "lighting_item_read.drum_hits" }));
     assert_eq!(after["counts"], before["counts"], "read as before: {after}");
     assert_eq!(after["sections"][0]["onsets"][1]["kind"], "snare");
-    assert!((after["sections"][0]["onsets"][1]["strength"].as_f64().unwrap() - 67.0 / 127.0).abs() < 1e-6, "53% is velocity 67: {after}");
-    assert_eq!((after["opened"]["moved"]["kick"].clone(), after["opened"]["moved"]["snare"].clone(), after["opened"]["kept"].clone()), (serde_json::json!(2), serde_json::json!(1), serde_json::json!(3)), "{after}");
+    assert!(
+        (after["sections"][0]["onsets"][1]["strength"].as_f64().unwrap() - 67.0 / 127.0).abs() < 1e-6,
+        "53% is velocity 67: {after}"
+    );
+    assert_eq!(
+        (
+            after["opened"]["moved"]["kick"].clone(),
+            after["opened"]["moved"]["snare"].clone(),
+            after["opened"]["kept"].clone()
+        ),
+        (serde_json::json!(2), serde_json::json!(1), serde_json::json!(3)),
+        "{after}"
+    );
     // One step: undone, the markers are back.
     press(&engine, serde_json::json!({ "action": "history.undo" }));
     assert_eq!(engine.project.state().marks.markers().len(), 6, "undone");
@@ -1185,7 +1698,12 @@ fn a_user_effect_made_through_the_action_plays_and_hot_reloads() {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
     let folder = tempfile::tempdir().unwrap();
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
     engine.open_effect_library(folder.path());
     let left = LaneId(1);
     let item = LightingItem {
@@ -1205,7 +1723,10 @@ fn a_user_effect_made_through_the_action_plays_and_hot_reloads() {
     let dark = engine.lights().and_then(|lights| lights.universe(1).map(|u| u[0])).unwrap_or(0);
     assert_eq!(dark, 0, "no such effect yet: dark");
 
-    let made = press(&engine, serde_json::json!({ "action": "effect_library.create_effect_file", "name": "test glow", "source": glow("0.4") }));
+    let made = press(
+        &engine,
+        serde_json::json!({ "action": "effect_library.create_effect_file", "name": "test glow", "source": glow("0.4") }),
+    );
     assert_eq!(made["origin"], "user", "{made}");
     assert!(folder.path().join("test-glow.luau").is_file(), "written to the user's folder");
     render_for(&engine, 0.5);
@@ -1233,7 +1754,12 @@ fn a_luau_phaser_file_plays_live_and_steps_over_beats() {
         "return {\n\tfamily = \"intensity\",\n\tabout = \"on two beats, off two\",\n\tphaser = { speed = { beats = 4 }, transition = 0, steps = { { Dimmer = 1 }, { Dimmer = 0 } } },\n}\n",
     )
     .unwrap();
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
     engine.open_effect_library(folder.path());
     let left = LaneId(1);
     let item = LightingItem {
@@ -1279,32 +1805,82 @@ fn a_user_library_effect_is_placed_through_the_lens_and_plays() {
         }
     }
     let folder = tempfile::tempdir().unwrap();
-    let engine = Arc::new(studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap());
+    let engine = Arc::new(
+        studio_engine::start(Config {
+            output: Output::Offline,
+            block_frames: 512,
+            ..Config::default()
+        })
+        .unwrap(),
+    );
     engine.open_effect_library(folder.path());
-    let item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
+    let item = LightingItem {
+        lanes: vec![Lane {
+            target: Some(Target::Group("Left".into())),
+            ..Lane::new(LaneId(1), "Left")
+        }],
+        clips: BTreeMap::new(),
+    };
     engine.project.execute_all(project_of(&item).building_actions()).unwrap();
-    let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Engined(engine.clone()), session::Author::LOCAL));
+    let actions: Arc<dyn architect_surface::Surface> =
+        Arc::new(action_surface::ActionSurface::new(Engined(engine.clone()), session::Author::LOCAL));
     let lens = lighting_lens::Lens::new(actions.clone());
 
     let flash = "return {\n\tfamily = \"intensity\",\n\tabout = \"on two beats, off two\",\n\tphaser = { speed = { beats = 4 }, transition = 0, steps = { { Dimmer = 1 }, { Dimmer = 0 } } },\n}\n";
     for (name, source) in [("agent glow", glow("0.4")), ("agent flash", flash.to_owned())] {
-        let made = actions.call("effect_library.create_effect_file", serde_json::json!({ "name": name, "source": source })).unwrap();
+        let made = actions
+            .call(
+                "effect_library.create_effect_file",
+                serde_json::json!({ "name": name, "source": source }),
+            )
+            .unwrap();
         assert_eq!(made["origin"], "user", "{made}");
     }
 
-    let lane = lens.call("lighting.add_lane", serde_json::json!({ "item": 1, "name": "Right", "target": { "group": "Right" } })).unwrap();
+    let lane = lens
+        .call(
+            "lighting.add_lane",
+            serde_json::json!({ "item": 1, "name": "Right", "target": { "group": "Right" } }),
+        )
+        .unwrap();
     let right = lane["lanes"][0]["lane"].as_u64().unwrap();
     let at = serde_json::json!({ "seconds": [1.0, 9.0] });
-    lens.call("lighting.place", serde_json::json!({ "item": 1, "lane": 1, "at": at, "effect": { "effect": "agent glow" } })).expect("a user recipe effect is placed");
-    lens.call("lighting.place", serde_json::json!({ "item": 1, "lane": right, "at": at, "effect": { "effect": "agent flash" } })).expect("a user phaser effect is placed");
+    lens.call(
+        "lighting.place",
+        serde_json::json!({ "item": 1, "lane": 1, "at": at, "effect": { "effect": "agent glow" } }),
+    )
+    .expect("a user recipe effect is placed");
+    lens.call(
+        "lighting.place",
+        serde_json::json!({ "item": 1, "lane": right, "at": at, "effect": { "effect": "agent flash" } }),
+    )
+    .expect("a user phaser effect is placed");
     let names = lens.call("lighting.palettes", serde_json::json!({})).unwrap();
     let effects = names["names"]["effects"].to_string();
-    assert!(effects.contains("agent glow") && effects.contains("agent flash"), "the names a look may use include the library's: {effects}");
+    assert!(
+        effects.contains("agent glow") && effects.contains("agent flash"),
+        "the names a look may use include the library's: {effects}"
+    );
 
-    let refused = lens.call("lighting.place", serde_json::json!({ "item": 1, "lane": 1, "at": at, "effect": { "effect": "agent glwo" } })).unwrap_err();
-    assert!(refused.message.contains("close: agent glow"), "an unknown name is refused with the close ones: {}", refused.message);
-    let refused = lens.call("lighting.change", serde_json::json!({ "add_effects": ["agent flsh"] })).unwrap_err();
-    assert!(refused.message.contains("agent flash"), "lighting.change checks its effects too: {}", refused.message);
+    let refused = lens
+        .call(
+            "lighting.place",
+            serde_json::json!({ "item": 1, "lane": 1, "at": at, "effect": { "effect": "agent glwo" } }),
+        )
+        .unwrap_err();
+    assert!(
+        refused.message.contains("close: agent glow"),
+        "an unknown name is refused with the close ones: {}",
+        refused.message
+    );
+    let refused = lens
+        .call("lighting.change", serde_json::json!({ "add_effects": ["agent flsh"] }))
+        .unwrap_err();
+    assert!(
+        refused.message.contains("agent flash"),
+        "lighting.change checks its effects too: {}",
+        refused.message
+    );
 
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
     render_for(&engine, 1.3);
@@ -1326,7 +1902,12 @@ fn a_hand_edit_to_an_effect_file_plays_within_a_tenth_of_a_second() {
     use studio_engine::{Config, EngineAction, Output};
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("test-glow.luau"), glow("0.4")).unwrap();
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
     engine.open_effect_library(folder.path());
     let left = LaneId(1);
     let item = LightingItem {
@@ -1371,8 +1952,16 @@ fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
     let library = root.path().join("effects");
     std::fs::create_dir_all(&library).unwrap();
     std::fs::write(library.join("test-glow.luau"), glow("0.4")).unwrap();
-    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let folders = setlist_files::Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
     engine.open_effect_library(&library);
     let left = LaneId(1);
     let item = LightingItem {
@@ -1398,9 +1987,21 @@ fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
     engine.open_setlists(folders);
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("show".into());
-    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Show".into(),
+            details: Details::default(),
+        })
+        .unwrap();
     for n in 1..=2 {
-        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None }).unwrap();
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(song::SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
     }
     let performer = engine.performer().unwrap();
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
@@ -1412,10 +2013,16 @@ fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
 
     // Updated through the action (it plays from the next frame), while
     // song 1 is open: song 2's lights, built ahead, are built again.
-    press(&engine, serde_json::json!({ "action": "effect_library.update_effect_file", "name": "test glow", "source": glow("0.85") }));
+    press(
+        &engine,
+        serde_json::json!({ "action": "effect_library.update_effect_file", "name": "test glow", "source": glow("0.85") }),
+    );
     performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
     render_for(&engine, 1.5);
     let level = universe_one(&engine)[0];
-    assert!((210..=225).contains(&level), "song 2's par 1 glows at 0.85, not the 0.4 it was built with ({level})");
+    assert!(
+        (210..=225).contains(&level),
+        "song 2's par 1 glows at 0.85, not the 0.4 it was built with ({level})"
+    );
 }

@@ -4,9 +4,9 @@
 //! after the click. With no timeline (run by hand) it plays its free time.
 
 use audio::Audio;
+use processor::{Format, Rig};
 use reverb::id;
 use reverb_engine::{Reverb, Values};
-use processor::{Format, Rig};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 

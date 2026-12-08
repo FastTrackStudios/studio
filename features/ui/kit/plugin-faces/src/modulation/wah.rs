@@ -31,10 +31,7 @@ const TRAVEL: f64 = 16.0;
 fn treadle(b: &mut Builder<'_>, parent: NodeId, ax: f64, ay: f64, len: f64, heel: f64) -> NodeId {
     let (x0, x1) = (ax - heel, ax - heel + len);
     let (top, bottom) = (ay - 60.0, ay - 20.0);
-    let root = b.add(
-        parent,
-        draw::frame("Treadle", x0 - 8.0, top - 16.0, len + 16.0, ay - top + 36.0),
-    );
+    let root = b.add(parent, draw::frame("Treadle", x0 - 8.0, top - 16.0, len + 16.0, ay - top + 36.0));
     let (ox, oy) = (x0 - 8.0, top - 16.0);
     // The pivot frame: square, centred on the axle (in root coordinates).
     let r = len.max(heel) + 10.0;
@@ -55,12 +52,7 @@ fn treadle(b: &mut Builder<'_>, parent: NodeId, ax: f64, ay: f64, len: f64, heel
         (r + 20.0, r + 14.0),
         (r - 20.0, r + 14.0),
     ]);
-    part(
-        b,
-        "ears",
-        ears,
-        draw::linear(180.0, &[(0.0, "#2c2d31"), (1.0, "#101012")]),
-    );
+    part(b, "ears", ears, draw::linear(180.0, &[(0.0, "#2c2d31"), (1.0, "#101012")]));
     // The casting: heel rounded, a nose at the toe.
     let cast = draw::polygon(&[
         (lx0 + 10.0, ly0),
@@ -77,15 +69,7 @@ fn treadle(b: &mut Builder<'_>, parent: NodeId, ax: f64, ay: f64, len: f64, heel
         b,
         "casting",
         cast,
-        draw::linear(
-            180.0,
-            &[
-                (0.0, "#55565c"),
-                (0.12, "#34353a"),
-                (0.6, "#222326"),
-                (1.0, "#0f0f11"),
-            ],
-        ),
+        draw::linear(180.0, &[(0.0, "#55565c"), (0.12, "#34353a"), (0.6, "#222326"), (1.0, "#0f0f11")]),
     );
     // Top-edge light and the web cast along the side.
     part(
@@ -164,16 +148,9 @@ fn treadle(b: &mut Builder<'_>, parent: NodeId, ax: f64, ay: f64, len: f64, heel
     frame::surface::kit::motion::add(
         b,
         body,
-        frame::surface::kit::motion::spring_lag(
-            "norm(wah/position)",
-            frame::surface::kit::motion::Target::Rotate,
-            TRAVEL,
-        ),
+        frame::surface::kit::motion::spring_lag("norm(wah/position)", frame::surface::kit::motion::Target::Rotate, TRAVEL),
     );
-    let mut c = Control::new(ControlKind::Knob {
-        sweep_degrees: TRAVEL,
-    })
-    .slot(SlotRole::Needle, body.0);
+    let mut c = Control::new(ControlKind::Knob { sweep_degrees: TRAVEL }).slot(SlotRole::Needle, body.0);
     c.binding = Some(Binding::param("wah/position"));
     b.controls.insert(root, c);
     root
@@ -204,15 +181,7 @@ fn housing(b: &mut Builder<'_>, board: NodeId, x: f64, y: f64, w: f64, h: f64) {
             y,
             w,
             h,
-            draw::linear(
-                180.0,
-                &[
-                    (0.0, "#3a3b40"),
-                    (0.08, "#2a2b2f"),
-                    (0.9, "#17181a"),
-                    (1.0, "#0c0c0d"),
-                ],
-            ),
+            draw::linear(180.0, &[(0.0, "#3a3b40"), (0.08, "#2a2b2f"), (0.9, "#17181a"), (1.0, "#0c0c0d")]),
         ),
         10.0,
     );
@@ -237,10 +206,7 @@ fn housing(b: &mut Builder<'_>, board: NodeId, x: f64, y: f64, w: f64, h: f64) {
         speck.push_str(&draw::regular(sx, sy, 0.9, 4, 0.0));
         speck.push(' ');
     }
-    b.add(
-        board,
-        ui::area("crinkle", speck, x + w, y + h, draw::solid("#ffffff10")),
-    );
+    b.add(board, ui::area("crinkle", speck, x + w, y + h, draw::solid("#ffffff10")));
     // The name plate on the side.
     let plate = draw::rounded(
         draw::rect(
@@ -249,10 +215,7 @@ fn housing(b: &mut Builder<'_>, board: NodeId, x: f64, y: f64, w: f64, h: f64) {
             y + h / 2.0 - 15.0,
             140.0,
             30.0,
-            draw::linear(
-                180.0,
-                &[(0.0, "#e6e7e9"), (0.5, "#9b9ea3"), (1.0, "#d5d7da")],
-            ),
+            draw::linear(180.0, &[(0.0, "#e6e7e9"), (0.5, "#9b9ea3"), (1.0, "#d5d7da")]),
         ),
         4.0,
     );
@@ -281,10 +244,7 @@ fn housing(b: &mut Builder<'_>, board: NodeId, x: f64, y: f64, w: f64, h: f64) {
 /// The side module: a small box in the pedal's crinkle.
 fn module(b: &mut Builder<'_>, board: NodeId, x: f64, y: f64, w: f64, h: f64) -> NodeId {
     let mut m = draw::frame("Module", x, y, w, h);
-    m.fills = vec![draw::linear(
-        175.0,
-        &[(0.0, "#2e2f34"), (0.5, "#232428"), (1.0, "#18191c")],
-    )];
+    m.fills = vec![draw::linear(175.0, &[(0.0, "#2e2f34"), (0.5, "#232428"), (1.0, "#18191c")])];
     m.corner_radii = frame::document::proto::CornerRadii::uniform(14.0);
     m.effects = vec![
         draw::drop_shadow("#000000c0", 0.0, 8.0, 16.0),
@@ -292,12 +252,7 @@ fn module(b: &mut Builder<'_>, board: NodeId, x: f64, y: f64, w: f64, h: f64) ->
         draw::inner_shadow("#00000080", 0.0, -3.0, 6.0),
     ];
     let m = b.add(board, m);
-    for (sx, sy) in [
-        (12.0, 12.0),
-        (w - 12.0, 12.0),
-        (12.0, h - 12.0),
-        (w - 12.0, h - 12.0),
-    ] {
+    for (sx, sy) in [(12.0, 12.0), (w - 12.0, 12.0), (12.0, h - 12.0), (w - 12.0, h - 12.0)] {
         b.add(
             m,
             draw::circle(
@@ -336,16 +291,7 @@ pub fn face() -> Face {
         let (ax, ay) = (hx + hw * 0.45, hy + 12.0);
         // Scale printed on the board behind the toe: heel (bass) … toe (treble).
         ui::plain(b, board, "Wah", 86.0, 44.0, 20.0, INK, 800.0);
-        ui::silk_left(
-            b,
-            board,
-            "Inductor wah · rocker pedal",
-            122.0,
-            40.0,
-            7.5,
-            INK,
-            800.0,
-        );
+        ui::silk_left(b, board, "Inductor wah · rocker pedal", 122.0, 40.0, 7.5, INK, 800.0);
         ui::silk_left(
             b,
             board,
@@ -357,16 +303,7 @@ pub fn face() -> Face {
             700.0,
         );
         ui::silk_left(b, board, "Heel · bass", hx - 4.0, 150.0, 7.5, DIM, 800.0);
-        ui::silk_right(
-            b,
-            board,
-            "Toe · treble",
-            hx + hw + 4.0,
-            150.0,
-            7.5,
-            DIM,
-            800.0,
-        );
+        ui::silk_right(b, board, "Toe · treble", hx + hw + 4.0, 150.0, 7.5, DIM, 800.0);
         let toe = hx + hw - 14.0;
         for i in 0..=8 {
             let a = -TRAVEL / 2.0 + TRAVEL * f64::from(i) / 8.0;
@@ -472,28 +409,8 @@ pub fn face() -> Face {
         for (addr, legend, cx, cy) in grid {
             ui::dial(b, m, addr, legend, *cx, *cy, &knob.legend_at(cy + 44.0));
         }
-        ui::stream_lamp(
-            b,
-            m,
-            "Sweep lamp",
-            "wah/lfo",
-            "Sweep",
-            mw / 2.0,
-            214.0,
-            26.0,
-            "#ffae2e",
-            INK,
-        );
-        ui::stomp(
-            b,
-            m,
-            "Engage",
-            "wah/on",
-            mw / 2.0,
-            mh - 36.0,
-            40.0,
-            "#ff3b2f",
-        );
+        ui::stream_lamp(b, m, "Sweep lamp", "wah/lfo", "Sweep", mw / 2.0, 214.0, 26.0, "#ffae2e", INK);
+        ui::stomp(b, m, "Engage", "wah/on", mw / 2.0, mh - 36.0, 40.0, "#ff3b2f");
     });
 
     let params = vec![

@@ -49,5 +49,9 @@ fn a_wheel_turned_up_scrolls_the_arrangement_up() {
     let down = view.timeline().view.top;
     assert!(down > 0.0, "down first: {down}");
     view.wheel(at, -1.0);
-    assert!(view.timeline().view.top < down, "then up: {} after {down}", view.timeline().view.top);
+    assert!(
+        view.timeline().view.top < down,
+        "then up: {} after {down}",
+        view.timeline().view.top
+    );
 }

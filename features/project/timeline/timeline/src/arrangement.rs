@@ -89,7 +89,9 @@ impl Arrangement {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ArrangementAction {
-    SetItemStyle { style: ItemStyle },
+    SetItemStyle {
+        style: ItemStyle,
+    },
     /// Frame a page, or stop paging.
     SetPage {
         #[serde(default)]
@@ -129,13 +131,21 @@ pub const fn add_bars(bar: i32, n: i32) -> i32 {
 /// bar 1; a count-in's pages run back from −1 (old `page.rs` `page_of`).
 pub const fn page_of(bar: i32, bars: i32) -> i32 {
     let bars = if bars < 1 { 1 } else { bars };
-    let into = if bar > 0 { bar.saturating_sub(1) } else { bar.saturating_neg().saturating_sub(1) };
+    let into = if bar > 0 {
+        bar.saturating_sub(1)
+    } else {
+        bar.saturating_neg().saturating_sub(1)
+    };
     let pages = match into.checked_div(bars) {
         Some(pages) => pages,
         None => 0,
     };
     let start = pages.saturating_mul(bars).saturating_add(1);
-    if bar > 0 { start } else { start.saturating_neg().saturating_sub(bars.saturating_sub(1)) }
+    if bar > 0 {
+        start
+    } else {
+        start.saturating_neg().saturating_sub(bars.saturating_sub(1))
+    }
 }
 
 /// Which page to frame.
@@ -232,7 +242,10 @@ pub fn resolve_span(ask: &SpanAsk, bar_start: impl Fn(i32) -> f64, sections: &[R
                 }
             }
             if to > from {
-                Ok(Range { start: from.max(0.0), end: *to })
+                Ok(Range {
+                    start: from.max(0.0),
+                    end: *to,
+                })
             } else {
                 Err(ArrangementError::EmptySpan { from: *from, to: *to })
             }
@@ -248,8 +261,14 @@ pub fn resolve_span(ask: &SpanAsk, bar_start: impl Fn(i32) -> f64, sections: &[R
             .iter()
             .filter(|region| region.name.trim().eq_ignore_ascii_case(name.trim()))
             .nth((*nth).max(1) as usize - 1)
-            .map(|region| Range { start: region.start, end: region.end })
-            .ok_or_else(|| ArrangementError::NoSuchSection { name: name.clone(), nth: (*nth).max(1) }),
+            .map(|region| Range {
+                start: region.start,
+                end: region.end,
+            })
+            .ok_or_else(|| ArrangementError::NoSuchSection {
+                name: name.clone(),
+                nth: (*nth).max(1),
+            }),
     }
 }
 

@@ -278,9 +278,7 @@ impl Bq {
     }
 
     fn tick(&mut self, x: f32) -> f32 {
-        let y = self.b[0] * x + self.b[1] * self.x[0] + self.b[2] * self.x[1]
-            - self.a[0] * self.y[0]
-            - self.a[1] * self.y[1];
+        let y = self.b[0] * x + self.b[1] * self.x[0] + self.b[2] * self.x[1] - self.a[0] * self.y[0] - self.a[1] * self.y[1];
         self.x = [x, self.x[0]];
         self.y = [y, self.y[0]];
         y
@@ -309,11 +307,7 @@ impl NoiseCfg {
             10_500.0 * (2_800.0f32 / 10_500.0).powf((s - 0.5) / 0.5)
         };
         // The level the plugin plays at beyond what the lowpass removes.
-        let extra_db = if s <= 0.5 {
-            -1.8 * s / 0.5
-        } else {
-            -1.8 - 3.0 * (s - 0.5) / 0.5
-        };
+        let extra_db = if s <= 0.5 { -1.8 * s / 0.5 } else { -1.8 - 3.0 * (s - 0.5) / 0.5 };
         let hp_mix = 1.0 - (2.0 * symmetry.clamp(0.0, 1.0) - 1.0).abs();
         Self {
             lp_hz,
@@ -337,10 +331,7 @@ impl NoiseVoice {
         let q = [0.541, 1.307]; // 4-pole Butterworth
         Self {
             rng: seed | 1,
-            lp: [
-                Bq::new(sr, cfg.lp_hz, q[0], false),
-                Bq::new(sr, cfg.lp_hz, q[1], false),
-            ],
+            lp: [Bq::new(sr, cfg.lp_hz, q[0], false), Bq::new(sr, cfg.lp_hz, q[1], false)],
             hp: Bq::new(sr, 15_000.0, 0.707, true),
         }
     }
@@ -467,9 +458,9 @@ impl NativeWavetable {
     #[must_use]
     pub fn with_amp_points(mut self, points: Vec<super::breakpoints::SegPoint>) -> Self {
         if points.len() >= 2 {
-            self.amp_points = Some(std::sync::Arc::new(
-                super::breakpoints::Breakpoints::with_penultimate_sustain(points),
-            ));
+            self.amp_points = Some(std::sync::Arc::new(super::breakpoints::Breakpoints::with_penultimate_sustain(
+                points,
+            )));
         }
         self
     }
@@ -573,11 +564,7 @@ impl NativeWavetable {
         let comp = 1.0 / (n as f32).sqrt();
         for i in 0..n {
             // Symmetric spread: offsets in −1..+1 across the voices.
-            let off = if n == 1 {
-                0.0
-            } else {
-                (i as f32 / (n - 1) as f32) * 2.0 - 1.0
-            };
+            let off = if n == 1 { 0.0 } else { (i as f32 / (n - 1) as f32) * 2.0 - 1.0 };
             let mut cents = off * self.cfg.unison_detune_cents * 0.5;
             // Octave mode: odd voices pull toward +1200 cents.
             if self.cfg.unison_octave > 0.0 && i % 2 == 1 {
@@ -664,8 +651,7 @@ impl NativeWavetable {
             if self.voices.len() >= self.max_notes {
                 let i = self.voices.iter().position(|v| v.released).unwrap_or(0);
                 self.voices.remove(i);
-                sampler_dsp::engine::voice::NOTE_STEALS
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                sampler_dsp::engine::voice::NOTE_STEALS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 sampler_dsp::lane_health::stolen();
             }
             let mut env = match &self.amp_points {
@@ -766,19 +752,11 @@ impl Soundsource for NativeWavetable {
         vec![
             mk(0, "shape", self.cfg.shape as f64),
             // Normalized 0..1 → 0..100 cents.
-            mk(
-                1,
-                "unison_detune",
-                (self.cfg.unison_detune_cents / 100.0) as f64,
-            ),
+            mk(1, "unison_detune", (self.cfg.unison_detune_cents / 100.0) as f64),
             mk(2, "fm_depth", self.cfg.fm_depth as f64),
             mk(3, "ring_mix", self.cfg.ring_mix as f64),
             // 0.5 center → ±24 semitones.
-            mk(
-                4,
-                "tune",
-                (self.pitch_mult.log2() * 12.0 / 48.0 + 0.5) as f64,
-            ),
+            mk(4, "tune", (self.pitch_mult.log2() * 12.0 / 48.0 + 0.5) as f64),
             // Square pulse width (0.5 symmetric).
             mk(5, "symmetry", self.duty as f64),
             // Harmonia level scale.
@@ -786,18 +764,10 @@ impl Soundsource for NativeWavetable {
             // The amp ADSR: times over an 8 s range (the native oscillator's
             // scale, so the rig's envelope controls drive both alike),
             // sustain 0..1. Held notes follow at once.
-            mk(
-                7,
-                "amp_attack",
-                (self.cfg.env.attack_s / ENV_RANGE_S) as f64,
-            ),
+            mk(7, "amp_attack", (self.cfg.env.attack_s / ENV_RANGE_S) as f64),
             mk(8, "amp_decay", (self.cfg.env.decay_s / ENV_RANGE_S) as f64),
             mk(9, "amp_sustain", self.cfg.env.sustain as f64),
-            mk(
-                10,
-                "amp_release",
-                (self.cfg.env.release_s / ENV_RANGE_S) as f64,
-            ),
+            mk(10, "amp_release", (self.cfg.env.release_s / ENV_RANGE_S) as f64),
             // Vibrato: rate over 0..12 Hz (the oscillator's scale), depth.
             mk(11, "vib_rate", (self.vib_rate / 12.0) as f64),
             mk(12, "vib_depth", self.vib_depth as f64),
@@ -850,14 +820,7 @@ impl Soundsource for NativeWavetable {
         Self::note_off(self, note);
     }
 
-    fn render(
-        &mut self,
-        _in_l: &[f32],
-        _in_r: &[f32],
-        out_l: &mut [f32],
-        out_r: &mut [f32],
-        events: &PluginEvents<'_>,
-    ) {
+    fn render(&mut self, _in_l: &[f32], _in_r: &[f32], out_l: &mut [f32], out_r: &mut [f32], events: &PluginEvents<'_>) {
         for &(id, value) in events.params {
             let v = (value as f32).clamp(0.0, 1.0);
             match id {
@@ -924,9 +887,7 @@ impl Soundsource for NativeWavetable {
                 self.vib_phase = (self.vib_phase + vib_inc).fract();
                 let x = self.vib_phase * 2.0 - 1.0;
                 let sine = 4.0 * x * (1.0 - x.abs());
-                self.pitch_mult
-                    * self.transpose_mult
-                    * (1.0 + sine * self.vib_depth * 50.0 * (std::f32::consts::LN_2 / 1200.0))
+                self.pitch_mult * self.transpose_mult * (1.0 + sine * self.vib_depth * 50.0 * (std::f32::consts::LN_2 / 1200.0))
             } else {
                 self.pitch_mult * self.transpose_mult
             };
@@ -977,11 +938,7 @@ impl Soundsource for NativeWavetable {
                         (master_inc, (s.phase + pm).rem_euclid(1.0))
                     };
                     // Harmonia subs (past the unison set) scale by harm_mix.
-                    let lvl = if si >= n_unison {
-                        s.level * self.harm_mix
-                    } else {
-                        s.level
-                    };
+                    let lvl = if si >= n_unison { s.level * self.harm_mix } else { s.level };
                     // Harmonia voices play their own waveform (`harm_shape`),
                     // never the layer's table.
                     let smp = match &self.waves {
@@ -1064,15 +1021,8 @@ mod tests {
                 let shape = si as f32 / 30.0;
                 for duty in [0.1f32, 0.5, 0.9] {
                     for dt in [0.001f32, 0.02] {
-                        let (a, b) = (
-                            morph(phase, dt, shape, duty),
-                            morph_all(phase, dt, shape, duty),
-                        );
-                        assert_eq!(
-                            a.to_bits(),
-                            b.to_bits(),
-                            "phase {phase} shape {shape} duty {duty} dt {dt}"
-                        );
+                        let (a, b) = (morph(phase, dt, shape, duty), morph_all(phase, dt, shape, duty));
+                        assert_eq!(a.to_bits(), b.to_bits(), "phase {phase} shape {shape} duty {duty} dt {dt}");
                     }
                 }
             }
@@ -1213,12 +1163,7 @@ mod tests {
         };
         let (p, _) = render_cfg(plain, 8_192);
         let (m, _) = render_cfg(fm, 8_192);
-        assert!(
-            hf(&m) > hf(&p) * 1.5,
-            "FM adds sidebands: plain hf={} fm hf={}",
-            hf(&p),
-            hf(&m)
-        );
+        assert!(hf(&m) > hf(&p) * 1.5, "FM adds sidebands: plain hf={} fm hf={}", hf(&p), hf(&m));
     }
 
     #[test]

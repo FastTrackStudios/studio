@@ -68,11 +68,7 @@ pub(super) fn knobs(b: &mut Builder<'_>, lid: &Lid, ks: &[K<'_>], d: f64) {
     for K(addr, legend, (fx, fy), above) in ks {
         let (x, y) = lid.at(*fx, *fy);
         parts::knob3d(b, lid.id, &KNOB, addr, legend, d, (x, y), WHITE);
-        let ly = if *above {
-            y - d * 0.5 - 12.5
-        } else {
-            y + d * 0.5 + 12.5
-        };
+        let ly = if *above { y - d * 0.5 - 12.5 } else { y + d * 0.5 + 12.5 };
         if !legend.is_empty() {
             parts::centred(b, lid.id, legend, (x, ly), t);
         }
@@ -130,41 +126,15 @@ pub(super) struct Pedal<'a> {
 
 pub(super) fn standard(p: &Pedal<'_>) -> frame::document::proto::Scene {
     canvas(p.title, |b, root| {
-        let lid = parts::stompbox_with(
-            b,
-            root,
-            (STANDARD_W, PEDAL_H),
-            p.color,
-            "powder",
-            BASE,
-            9.0,
-            LID,
-        );
+        let lid = parts::stompbox_with(b, root, (STANDARD_W, PEDAL_H), p.color, "powder", BASE, 9.0, LID);
         knobs(b, &lid, p.knobs, KNOB_D);
         if let Some(extra) = p.extra {
             extra(b, &lid);
         }
-        parts::status_led(
-            b,
-            lid.id,
-            &format!("{}/on", p.ns),
-            5.0,
-            lid.at(0.5, 0.46),
-            LED,
-            "light",
-            p.pulse,
-        );
+        parts::status_led(b, lid.id, &format!("{}/on", p.ns), 5.0, lid.at(0.5, 0.46), LED, "light", p.pulse);
         (p.icon)(b, &lid, lid.at(0.5, 0.615));
         arrows(b, &lid, lid.h * 0.72);
-        parts::footswitch(
-            b,
-            lid.id,
-            &format!("{}/on", p.ns),
-            "Bypass",
-            24.0,
-            lid.at(0.5, 0.8),
-            false,
-        );
+        parts::footswitch(b, lid.id, &format!("{}/on", p.ns), "Bypass", 24.0, lid.at(0.5, 0.8), false);
         dc(b, lid.id, lid.at(0.865, 0.862));
         let lines = p.name.len() as f64;
         let lead = 9.4;
@@ -181,8 +151,7 @@ pub(super) fn standard(p: &Pedal<'_>) -> frame::document::proto::Scene {
 
 fn four(ns: &'static str, names: [(&'static str, &'static str); 4]) -> Vec<K<'static>> {
     // Leaked once per face: the layout table lives as long as the face.
-    let a =
-        |i: usize| -> &'static str { Box::leak(format!("{ns}/{}", names[i].0).into_boxed_str()) };
+    let a = |i: usize| -> &'static str { Box::leak(format!("{ns}/{}", names[i].0).into_boxed_str()) };
     vec![
         K(a(0), names[0].1, (0.215, 0.16), true),
         K(a(1), names[1].1, (0.785, 0.16), true),
@@ -192,8 +161,7 @@ fn four(ns: &'static str, names: [(&'static str, &'static str); 4]) -> Vec<K<'st
 }
 
 fn three(ns: &'static str, names: [(&'static str, &'static str); 3]) -> Vec<K<'static>> {
-    let a =
-        |i: usize| -> &'static str { Box::leak(format!("{ns}/{}", names[i].0).into_boxed_str()) };
+    let a = |i: usize| -> &'static str { Box::leak(format!("{ns}/{}", names[i].0).into_boxed_str()) };
     vec![
         K(a(0), names[0].1, (0.5, 0.16), true),
         K(a(1), names[1].1, (0.215, 0.342), false),
@@ -217,11 +185,7 @@ fn envelope_icon(b: &mut Builder<'_>, lid: &Lid, (cx, cy): (f64, f64)) {
     let (w, h) = (30.0, 20.0);
     let (x, y) = (cx - w / 2.0, cy - h / 2.0);
     let body = parts::round_rect(x, y, w, h, 2.0);
-    let flap = vec![
-        (x + 1.0, y + 1.5),
-        (cx, y + h * 0.58),
-        (x + w - 1.0, y + 1.5),
-    ];
+    let flap = vec![(x + 1.0, y + 1.5), (cx, y + h * 0.58), (x + w - 1.0, y + 1.5)];
     let sweep: Vec<(f64, f64)> = (0..=24)
         .map(|i| {
             let u = f64::from(i) / 24.0;
@@ -347,10 +311,7 @@ fn wave_icon(b: &mut Builder<'_>, lid: &Lid, (cx, cy): (f64, f64)) {
                     let u = f64::from(i) / 40.0;
                     let x = cx - 16.0 + 32.0 * u;
                     let env = (u * std::f64::consts::PI).sin();
-                    (
-                        x,
-                        cy + off - 4.0 - 12.0 * env * (u * std::f64::consts::TAU * 1.5).cos(),
-                    )
+                    (x, cy + off - 4.0 - 12.0 * env * (u * std::f64::consts::TAU * 1.5).cos())
                 })
                 .collect(),
         );
@@ -384,20 +345,8 @@ pub(super) fn envelope() -> Face {
     let params = vec![
         parts::pct("envelope/range", "Range", 50.0),
         parts::pct("envelope/sens", "Sensitivity", 50.0),
-        parts::ms(
-            "envelope/attack",
-            "Attack",
-            1.0,
-            200.0,
-            parts::log_at(1.0, 200.0, 0.5),
-        ),
-        parts::ms(
-            "envelope/decay",
-            "Decay",
-            20.0,
-            2000.0,
-            parts::log_at(20.0, 2000.0, 0.5),
-        ),
+        parts::ms("envelope/attack", "Attack", 1.0, 200.0, parts::log_at(1.0, 200.0, 0.5)),
+        parts::ms("envelope/decay", "Decay", 20.0, 2000.0, parts::log_at(20.0, 2000.0, 0.5)),
         parts::switch("envelope/on", "Bypass", true),
     ];
     face("02-envelope-standard-156x286", scene, params)
@@ -406,12 +355,7 @@ pub(super) fn envelope() -> Face {
 pub(super) fn squeeze() -> Face {
     let ks = four(
         "squeeze",
-        [
-            ("blend", "Blend"),
-            ("tone", "Tone"),
-            ("comp", "Compression"),
-            ("volume", "Volume"),
-        ],
+        [("blend", "Blend"), ("tone", "Tone"), ("comp", "Compression"), ("volume", "Volume")],
     );
     let scene = standard(&Pedal {
         title: "Fourth Slot Compressor",
@@ -434,10 +378,7 @@ pub(super) fn squeeze() -> Face {
 }
 
 pub(super) fn glass() -> Face {
-    let ks = three(
-        "glass",
-        [("tone", "Tone"), ("drive", "Drive"), ("level", "Level")],
-    );
+    let ks = three("glass", [("tone", "Tone"), ("drive", "Drive"), ("level", "Level")]);
     let scene = standard(&Pedal {
         title: "Glass Bottle Drive",
         ns: "glass",
@@ -458,10 +399,7 @@ pub(super) fn glass() -> Face {
 }
 
 pub(super) fn haul() -> Face {
-    let ks = three(
-        "haul",
-        [("tone", "Tone"), ("drive", "Drive"), ("level", "Level")],
-    );
+    let ks = three("haul", [("tone", "Tone"), ("drive", "Drive"), ("level", "Level")]);
     let scene = standard(&Pedal {
         title: "Heavy Haul Overdrive",
         ns: "haul",
@@ -482,10 +420,7 @@ pub(super) fn haul() -> Face {
 }
 
 pub(super) fn neon() -> Face {
-    let ks = three(
-        "neon",
-        [("mix", "Mix"), ("rate", "Rate"), ("width", "Width")],
-    );
+    let ks = three("neon", [("mix", "Mix"), ("rate", "Rate"), ("width", "Width")]);
     let scene = standard(&Pedal {
         title: "The Neon Chorus",
         ns: "neon",
@@ -520,38 +455,19 @@ fn shimmer_button(b: &mut Builder<'_>, lid: &Lid) {
         .options(&["nolamp"])
         .legend("")
         .touch(TOUCH_MIN);
-    let k = frame::surface::kit::place(b, lid.id, "button.round_cap", &p)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let k = frame::surface::kit::place(b, lid.id, "button.round_cap", &p).unwrap_or_else(|e| panic!("{e}"));
     ui::strip_legend(b, k);
     parts::centre_on(b, k, (cx, cy));
-    parts::centred(
-        b,
-        lid.id,
-        "Shimmer",
-        (cx, lid.h * 0.078),
-        Type::new(7.2, WHITE, 800.0),
-    );
+    parts::centred(b, lid.id, "Shimmer", (cx, lid.h * 0.078), Type::new(7.2, WHITE, 800.0));
     for (dx, s) in [(-10.0, "Off"), (10.0, "On")] {
-        parts::centred(
-            b,
-            lid.id,
-            s,
-            (cx + dx, cy + 23.0),
-            Type::new(4.6, WHITE, 800.0),
-        );
+        parts::centred(b, lid.id, s, (cx + dx, cy + 23.0), Type::new(4.6, WHITE, 800.0));
     }
     let (y0, x0, x1) = (cy + 18.0, cx - 15.0, cx + 5.0);
     parts::art(
         b,
         lid.id,
         &[
-            vec![
-                (x0, y0),
-                (x0 + 1.0, y0 - 3.0),
-                (x0 + 9.0, y0 - 3.0),
-                (x0 + 10.0, y0),
-                (x0, y0),
-            ],
+            vec![(x0, y0), (x0 + 1.0, y0 - 3.0), (x0 + 9.0, y0 - 3.0), (x0 + 10.0, y0), (x0, y0)],
             vec![(x1, y0 - 2.0), (x1 + 10.0, y0 - 2.0)],
             vec![(x1, y0), (x1 + 10.0, y0)],
         ],
@@ -588,20 +504,8 @@ pub(super) fn rinse() -> Face {
             parts::log_at(0.3, 20.0, 0.5),
         )
         .featured(),
-        parts::hz(
-            "rinse/low",
-            "Low Cut",
-            20.0,
-            1000.0,
-            parts::log_at(20.0, 1000.0, 0.2),
-        ),
-        parts::hz(
-            "rinse/high",
-            "High Cut",
-            1000.0,
-            20000.0,
-            parts::log_at(1000.0, 20000.0, 0.8),
-        ),
+        parts::hz("rinse/low", "Low Cut", 20.0, 1000.0, parts::log_at(20.0, 1000.0, 0.2)),
+        parts::hz("rinse/high", "High Cut", 1000.0, 20000.0, parts::log_at(1000.0, 20000.0, 0.8)),
         parts::switch("rinse/shimmer", "Shimmer", false),
         parts::switch("rinse/on", "Bypass", true),
     ];
@@ -620,16 +524,8 @@ pub(super) fn filter_marks(b: &mut Builder<'_>, lid: NodeId, lo: (f64, f64), hi:
         b,
         lid,
         &[
-            vec![
-                (lo.0 - 8.0, lo.1 + 3.0),
-                (lo.0 - 4.0, lo.1 - 2.0),
-                (lo.0 + 8.0, lo.1 - 2.0),
-            ],
-            vec![
-                (hi.0 - 8.0, hi.1 - 2.0),
-                (hi.0 + 4.0, hi.1 - 2.0),
-                (hi.0 + 8.0, hi.1 + 3.0),
-            ],
+            vec![(lo.0 - 8.0, lo.1 + 3.0), (lo.0 - 4.0, lo.1 - 2.0), (lo.0 + 8.0, lo.1 - 2.0)],
+            vec![(hi.0 - 8.0, hi.1 - 2.0), (hi.0 + 4.0, hi.1 - 2.0), (hi.0 + 8.0, hi.1 + 3.0)],
         ],
         1.4,
         WHITE,

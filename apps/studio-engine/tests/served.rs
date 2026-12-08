@@ -46,22 +46,40 @@ fn offline() -> (Engine, tempfile::TempDir) {
 /// Contracts whose document actions an engine or player also acts on, with
 /// the test that proves it (in `apps/studio-engine/tests`).
 const HEARD: &[(&str, &str)] = &[
-    ("track", "project.rs: a_folder_s_fader_applies_to_what_is_inside_it_and_a_parent_send_off_is_silent"),
-    ("routing", "project.rs: a_folder_s_fader_applies_to_what_is_inside_it_and_a_parent_send_off_is_silent"),
+    (
+        "track",
+        "project.rs: a_folder_s_fader_applies_to_what_is_inside_it_and_a_parent_send_off_is_silent",
+    ),
+    (
+        "routing",
+        "project.rs: a_folder_s_fader_applies_to_what_is_inside_it_and_a_parent_send_off_is_silent",
+    ),
     ("mixer", "project.rs: undoing_each_action_restores_the_render_from_before_it"),
     ("history", "project.rs: undoing_each_action_restores_the_render_from_before_it"),
     ("item", "project.rs: a_project_renders_to_exactly_the_samples_worked_out_by_hand"),
-    ("audio_item", "project.rs: a_project_renders_to_exactly_the_samples_worked_out_by_hand"),
+    (
+        "audio_item",
+        "project.rs: a_project_renders_to_exactly_the_samples_worked_out_by_hand",
+    ),
     ("comping", "project.rs: a_two_lane_comp_renders_to_hand_worked_samples"),
     ("effects", "chains.rs: a_reverb_added_and_bypassed_as_a_chain_is_heard_and_then_not"),
     ("midi_item", "instruments.rs: an_edit_to_a_note_is_heard_from_the_next_block"),
     // Seen: what goes out to the lights (#1151).
-    ("lighting_item", "lighting.rs: a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict"),
-    ("show", "lighting.rs: a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict"),
+    (
+        "lighting_item",
+        "lighting.rs: a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict",
+    ),
+    (
+        "show",
+        "lighting.rs: a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict",
+    ),
     ("patch", "lighting.rs: the_lighting_reaches_the_dmx_output_a_universe_is_patched_to"),
     ("light_safety", "lighting.rs: a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes"),
     ("palette", "lighting.rs: a_scheme_in_use_colours_what_names_its_slot"),
-    ("desk", "lighting.rs: a_desk_column_colours_its_target_from_the_next_frame_and_lets_go"),
+    (
+        "desk",
+        "lighting.rs: a_desk_column_colours_its_target_from_the_next_frame_and_lets_go",
+    ),
 ];
 
 /// Whether the test a [`HEARD`] line names is there.
@@ -78,10 +96,16 @@ const WAITS_ON: &[(&str, &str)] = &[
     // A block's analysis reads the audio arriving at it, and nothing taps a
     // block inside Signal yet (mixdown.rs: "a block inside Signal isn't
     // tapped yet"); signal-dsp's level and align analyses are there.
-    ("analysis", "the audio arriving at a block inside Signal, rendered offline (a block tap), for a block's offline analysis"),
+    (
+        "analysis",
+        "the audio arriving at a block inside Signal, rendered offline (a block tap), for a block's offline analysis",
+    ),
     // The editing engine serves the rest of edit and edit_read; this waits
     // (editing_engine::WAITING says its reason).
-    ("edit.stretch", "a player of items at a rate other than 1 (the audio item player leaves them silent), for the editing engine's stretch"),
+    (
+        "edit.stretch",
+        "a player of items at a rate other than 1 (the audio item player leaves them silent), for the editing engine's stretch",
+    ),
     // Served once a DMX output is set (Config::dmx, or Engine::set_dmx_out);
     // the engine here has none (tests/lighting.rs serves them with one).
     ("dmx_output", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),
@@ -252,7 +276,9 @@ fn served(engine: &Engine, action: Action) -> Served {
 }
 
 fn reference(file: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../reference/6985ad98f").join(file)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../reference/6985ad98f")
+        .join(file)
 }
 
 #[test]
@@ -268,14 +294,21 @@ fn every_action_says_whether_the_engine_serves_it() {
             Err(why) => unmade.push(format!("{}: {why}", entry.name)),
         }
     }
-    assert!(unmade.is_empty(), "{} actions not made from their schema:\n{}", unmade.len(), unmade.join("\n"));
+    assert!(
+        unmade.is_empty(),
+        "{} actions not made from their schema:\n{}",
+        unmade.len(),
+        unmade.join("\n")
+    );
     let heard: BTreeMap<&str, &str> = HEARD.iter().copied().collect();
     let mut problems = Vec::new();
     for (entry, served) in &rows {
         let contract = entry.name.contract;
         let _ = contract;
         match served {
-            Served::NotServed if waits_on(&entry.name).is_none() => problems.push(format!("{}: not served, waits on no named engine", entry.name)),
+            Served::NotServed if waits_on(&entry.name).is_none() => {
+                problems.push(format!("{}: not served, waits on no named engine", entry.name))
+            }
             Served::Document | Served::Engine if waits_on(&entry.name).is_some() => {
                 problems.push(format!("{}: served, yet WAITS_ON names it", entry.name));
             }
@@ -288,7 +321,10 @@ fn every_action_says_whether_the_engine_serves_it() {
         }
     }
     for contract in heard.keys() {
-        if !rows.iter().any(|(entry, served)| entry.name.contract == *contract && *served == Served::Document) {
+        if !rows
+            .iter()
+            .any(|(entry, served)| entry.name.contract == *contract && *served == Served::Document)
+        {
             problems.push(format!("HEARD names {contract}, which has no document action served"));
         }
     }
@@ -310,14 +346,23 @@ fn every_action_says_whether_the_engine_serves_it() {
     let _ = writeln!(page, "| | actions |\n|---|---|");
     let _ = writeln!(page, "| applied to the document (stored, undone) | {document} |");
     let _ = writeln!(page, "| … of which an engine or player also acts on (heard or seen) | {heard_n} |");
-    let _ = writeln!(page, "| served by an engine part that isn't the document, or a read answered | {engine} |");
-    let _ = writeln!(page, "| a window's own: run in the window, never sent (its view, docks, screensets) | {own} |");
+    let _ = writeln!(
+        page,
+        "| served by an engine part that isn't the document, or a read answered | {engine} |"
+    );
+    let _ = writeln!(
+        page,
+        "| a window's own: run in the window, never sent (its view, docks, screensets) | {own} |"
+    );
     let _ = writeln!(page, "| not served: waits on an engine that doesn't exist | {not} |");
     let _ = writeln!(page, "| **all** | {} |\n", rows.len());
     let mut waiting: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (entry, served) in &rows {
         if *served == Served::NotServed {
-            waiting.entry(waits_on(&entry.name).expect("checked above")).or_default().push(entry.name.to_string());
+            waiting
+                .entry(waits_on(&entry.name).expect("checked above"))
+                .or_default()
+                .push(entry.name.to_string());
         }
     }
     let mut order: Vec<(&str, Vec<String>)> = waiting.into_iter().collect();
@@ -360,7 +405,10 @@ fn every_action_says_whether_the_engine_serves_it() {
         std::fs::write(&path, &page).expect("the page writes");
     }
     let written = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(written == page, "ACTION-SERVED.md is stale: run `UPDATE_COVERAGE=1 cargo test -p studio-engine --test served`");
+    assert!(
+        written == page,
+        "ACTION-SERVED.md is stale: run `UPDATE_COVERAGE=1 cargo test -p studio-engine --test served`"
+    );
 }
 
 /// The #1017 sweep: every action called as an MCP tool (`studio-mcp` over
@@ -384,11 +432,18 @@ fn every_action_answers_over_mcp_as_the_engine_serves_it() {
     let table = std::fs::read_to_string(reference("ACTION-SERVED.md")).expect("the served table");
     let says = |name: &str| -> Option<String> {
         let row = format!("| `{name}` |");
-        table.lines().find(|line| line.starts_with(&row)).and_then(|line| line.rsplit('|').nth(1)).map(|cell| cell.trim().to_owned())
+        table
+            .lines()
+            .find(|line| line.starts_with(&row))
+            .and_then(|line| line.rsplit('|').nth(1))
+            .map(|cell| cell.trim().to_owned())
     };
     let call = |server: &studio_mcp::Server, tool: &str, args: Value| -> Value {
         let mut session = studio_mcp::Session::with_sets(["all"]);
-        let mut replies = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }));
+        let mut replies = server.handle(
+            &mut session,
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }),
+        );
         replies.remove(0)
     };
     let (mut answered, mut refused, mut not_served, mut windows) = (0, BTreeMap::<String, usize>::new(), 0, 0);
@@ -433,7 +488,10 @@ fn every_action_answers_over_mcp_as_the_engine_serves_it() {
             }
         };
         if !fits {
-            problems.push(format!("{name}: the table says {expected:?}, MCP answered {}: {args}", result["content"][0]["text"]));
+            problems.push(format!(
+                "{name}: the table says {expected:?}, MCP answered {}: {args}",
+                result["content"][0]["text"]
+            ));
         }
         let own = action_surface::is_windows_own(entry);
         if own != expected.starts_with("a window's own") {
@@ -443,11 +501,23 @@ fn every_action_answers_over_mcp_as_the_engine_serves_it() {
 
     // Resources and prompts, on one engine.
     let (engine, _library) = offline();
-    let server = studio_mcp::server(Arc::new(action_surface::ActionSurface::new(Engined(engine), session::Author::LOCAL)), None);
+    let server = studio_mcp::server(
+        Arc::new(action_surface::ActionSurface::new(Engined(engine), session::Author::LOCAL)),
+        None,
+    );
     let mut session = studio_mcp::Session::default();
-    let ask = |session: &mut studio_mcp::Session, method: &str, params: Value| server.handle(session, json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })).remove(0);
+    let ask = |session: &mut studio_mcp::Session, method: &str, params: Value| {
+        server
+            .handle(session, json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+            .remove(0)
+    };
     let resources = ask(&mut session, "resources/list", json!({}));
-    let uris: Vec<String> = resources["result"]["resources"].as_array().expect("resources").iter().filter_map(|r| r["uri"].as_str().map(str::to_owned)).collect();
+    let uris: Vec<String> = resources["result"]["resources"]
+        .as_array()
+        .expect("resources")
+        .iter()
+        .filter_map(|r| r["uri"].as_str().map(str::to_owned))
+        .collect();
     let (mut read, mut refused_reads) = (0, 0);
     for uri in &uris {
         let got = ask(&mut session, "resources/read", json!({ "uri": uri }));
@@ -456,7 +526,11 @@ fn every_action_answers_over_mcp_as_the_engine_serves_it() {
             // Refused by the read's own rule in this engine's state (no one
             // signed in, no DMX output set): an answer, typed. Not a missing
             // argument (a read that takes any isn't a resource).
-            None if matches!(got["error"]["data"]["class"].as_str(), Some("not_served" | "refused" | "not_allowed" | "conflict")) => {
+            None if matches!(
+                got["error"]["data"]["class"].as_str(),
+                Some("not_served" | "refused" | "not_allowed" | "conflict")
+            ) =>
+            {
                 refused_reads += 1;
             }
             None => problems.push(format!("resource {uri}: {got}")),
@@ -465,7 +539,12 @@ fn every_action_answers_over_mcp_as_the_engine_serves_it() {
     let prompts = ask(&mut session, "prompts/list", json!({}));
     let mut rendered = 0;
     for prompt in prompts["result"]["prompts"].as_array().expect("prompts") {
-        let args: serde_json::Map<String, Value> = prompt["arguments"].as_array().into_iter().flatten().map(|a| (a["name"].as_str().unwrap_or_default().to_owned(), json!("x"))).collect();
+        let args: serde_json::Map<String, Value> = prompt["arguments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|a| (a["name"].as_str().unwrap_or_default().to_owned(), json!("x")))
+            .collect();
         let got = ask(&mut session, "prompts/get", json!({ "name": prompt["name"], "arguments": args }));
         if got["result"]["messages"][0]["content"]["text"].is_string() {
             rendered += 1;
@@ -499,13 +578,40 @@ fn made_up_venue(dir: &std::path::Path) {
             "tags": tags,
         })
     };
-    let mut fixtures: Vec<Value> = (0..4).map(|n| fixture(n + 1, 1 + 7 * n, "36 LED Par Can", &format!("Par {}", n + 1), f64::from(n) - 1.5, 2.5, &["Luminaire_LED_Wash", "Pars"])).collect();
-    fixtures.extend((0..2).map(|n| fixture(n + 5, 101 + 11 * n, "Mini Gobo Moving Head Light", &format!("Head {}", n + 1), f64::from(n) * 2.0 - 1.0, 3.0, &["Luminaire_Beam", "Heads"])));
+    let mut fixtures: Vec<Value> = (0..4)
+        .map(|n| {
+            fixture(
+                n + 1,
+                1 + 7 * n,
+                "36 LED Par Can",
+                &format!("Par {}", n + 1),
+                f64::from(n) - 1.5,
+                2.5,
+                &["Luminaire_LED_Wash", "Pars"],
+            )
+        })
+        .collect();
+    fixtures.extend((0..2).map(|n| {
+        fixture(
+            n + 5,
+            101 + 11 * n,
+            "Mini Gobo Moving Head Light",
+            &format!("Head {}", n + 1),
+            f64::from(n) * 2.0 - 1.0,
+            3.0,
+            &["Luminaire_Beam", "Heads"],
+        )
+    }));
     let groups = json!([{ "channels": ["1", "2", "3", "4"], "label": "Pars", "target": "1" }, { "channels": ["5", "6"], "label": "Heads", "target": "2" }]);
     let palettes = json!({ "colors": [], "focus": [{ "name": "Centre", "target": { "x": 0.0, "y": 0.6, "z": 1.5 } }] });
     let venue = json!({ "name": "Made-up Hall", "profile": "Ignition", "version": 1 });
     std::fs::create_dir_all(dir).expect("the venue's folder");
-    for (file, value) in [("fixtures.json", json!(fixtures)), ("groups.json", groups), ("palettes.json", palettes), ("venue.ig-venue", venue)] {
+    for (file, value) in [
+        ("fixtures.json", json!(fixtures)),
+        ("groups.json", groups),
+        ("palettes.json", palettes),
+        ("venue.ig-venue", venue),
+    ] {
         std::fs::write(dir.join(file), serde_json::to_string_pretty(&value).unwrap()).expect("a venue file");
     }
 }
@@ -528,22 +634,38 @@ fn a_fresh_song_is_lit_end_to_end_over_mcp() {
         }
     }
     let (engine, library) = offline();
-    let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Engined(engine), session::Author::LOCAL));
+    let actions: Arc<dyn architect_surface::Surface> =
+        Arc::new(action_surface::ActionSurface::new(Engined(engine), session::Author::LOCAL));
     let lens: Arc<dyn architect_surface::Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
     let server = studio_mcp::server(Arc::new(architect_surface::Joined::new(vec![actions, lens])), None);
     let session = std::sync::Mutex::new(studio_mcp::Session::with_sets(["core", "lighting"]));
     let call = |tool: &str, args: Value| -> Value {
-        let mut replies = server.handle(&mut session.lock().unwrap(), json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }));
+        let mut replies = server.handle(
+            &mut session.lock().unwrap(),
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }),
+        );
         let reply = replies.remove(0);
         assert_eq!(reply["result"]["isError"], false, "{tool} {args}: {reply:#}");
         reply["result"]["structuredContent"].clone()
     };
 
     // The song: its form, and its drums as a drum track's onsets come in.
-    let form = [("Intro", 4), ("Verse", 8), ("Chorus", 8), ("Verse", 8), ("Chorus", 8), ("Bridge", 4), ("Chorus", 8), ("Outro", 4)];
+    let form = [
+        ("Intro", 4),
+        ("Verse", 8),
+        ("Chorus", 8),
+        ("Verse", 8),
+        ("Chorus", 8),
+        ("Bridge", 4),
+        ("Chorus", 8),
+        ("Outro", 4),
+    ];
     let (mut bar, mut id) = (0, 1);
     for (name, bars) in form {
-        call("marker_add_region", json!({ "region": { "id": id, "start": f64::from(bar) * 2.0, "end": f64::from(bar + bars) * 2.0, "name": name } }));
+        call(
+            "marker_add_region",
+            json!({ "region": { "id": id, "start": f64::from(bar) * 2.0, "end": f64::from(bar + bars) * 2.0, "name": name } }),
+        );
         id += 1;
         for n in 0..bars {
             let at = |beat: u32| f64::from(bar + n) * 2.0 + f64::from(beat - 1) * 0.5;
@@ -559,7 +681,10 @@ fn a_fresh_song_is_lit_end_to_end_over_mcp() {
                 marks.push((at(1), "crash"));
             }
             for (at, name) in marks {
-                call("marker_add_marker", json!({ "marker": { "id": 1000 + id, "at": at, "name": name } }));
+                call(
+                    "marker_add_marker",
+                    json!({ "marker": { "id": 1000 + id, "at": at, "name": name } }),
+                );
                 id += 1;
             }
         }
@@ -570,31 +695,71 @@ fn a_fresh_song_is_lit_end_to_end_over_mcp() {
     let folder = library.path().join("Made-up Hall");
     made_up_venue(&folder);
     let venue = call("lighting_import_venue", json!({ "venue": folder }));
-    assert_eq!((venue["fixtures"].clone(), venue["left_out"].clone()), (json!(6), json!([])), "{venue:#}");
+    assert_eq!(
+        (venue["fixtures"].clone(), venue["left_out"].clone()),
+        (json!(6), json!([])),
+        "{venue:#}"
+    );
     // 2. The scheme, then the desk from that rig (refused with no scheme).
-    call("palette_add_scheme", json!({ "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } }));
+    call(
+        "palette_add_scheme",
+        json!({ "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } }),
+    );
     call("palette_set_scheme", json!({ "scheme": "Song" }));
     let made = call("lighting_desk_from_rig", json!({}));
-    assert!(made["groups"].as_array().is_some_and(|g| g.len() == 2), "a line per group: {made:#}");
-    let desk = call("lighting_palettes", json!({ "columns_only": true, "full": true }))["desk"].as_array().expect("the desk").clone();
+    assert!(
+        made["groups"].as_array().is_some_and(|g| g.len() == 2),
+        "a line per group: {made:#}"
+    );
+    let desk = call("lighting_palettes", json!({ "columns_only": true, "full": true }))["desk"]
+        .as_array()
+        .expect("the desk")
+        .clone();
     let column = |group: &str, family: &str| -> (u64, Vec<String>) {
-        let found = desk.iter().find(|c| c["target"]["group"] == group && c["family"] == family).unwrap_or_else(|| panic!("a {family} column on {group}: {desk:#?}"));
-        (found["column"].as_u64().unwrap(), found["entries"].as_array().unwrap().iter().filter_map(|e| e["name"].as_str().map(str::to_owned)).filter(|n| n != "OFF").collect())
+        let found = desk
+            .iter()
+            .find(|c| c["target"]["group"] == group && c["family"] == family)
+            .unwrap_or_else(|| panic!("a {family} column on {group}: {desk:#?}"));
+        (
+            found["column"].as_u64().unwrap(),
+            found["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|e| e["name"].as_str().map(str::to_owned))
+                .filter(|n| n != "OFF")
+                .collect(),
+        )
     };
     let (pars_level, levels) = column("Pars", "intensity");
     let (pars_colour, colours) = column("Pars", "colour");
     let (heads_level, _) = column("Heads", "intensity");
     let (heads_position, positions) = column("Heads", "position");
     let (pars_hits, hit_entries) = column("Pars", "hit");
-    assert!(levels.contains(&"Full".to_owned()) && levels.contains(&"Half".to_owned()) && colours.len() >= 3 && positions.contains(&"Centre".to_owned()), "{desk:#?}");
+    assert!(
+        levels.contains(&"Full".to_owned())
+            && levels.contains(&"Half".to_owned())
+            && colours.len() >= 3
+            && positions.contains(&"Centre".to_owned()),
+        "{desk:#?}"
+    );
     // 3. Read: the song and its hits.
     let song = call("lighting_song", json!({}));
     assert_eq!(song["sections"].as_array().map(Vec::len), Some(8));
     let hits = call("lighting_hits", json!({}));
     assert_eq!(hits["counts"]["crash"], 4, "{}", hits["counts"]);
     // 4. A show with a lane per column.
-    let lanes = [("Pars level", pars_level), ("Pars colour", pars_colour), ("Heads level", heads_level), ("Heads position", heads_position), ("Pars hits", pars_hits)];
-    let show = call("lighting_start_show", json!({ "lanes": lanes.iter().map(|(name, column)| json!({ "name": name, "column": column })).collect::<Vec<_>>() }));
+    let lanes = [
+        ("Pars level", pars_level),
+        ("Pars colour", pars_colour),
+        ("Heads level", heads_level),
+        ("Heads position", heads_position),
+        ("Pars hits", pars_hits),
+    ];
+    let show = call(
+        "lighting_start_show",
+        json!({ "lanes": lanes.iter().map(|(name, column)| json!({ "name": name, "column": column })).collect::<Vec<_>>() }),
+    );
     let item = show["item"].clone();
     // 5. Every section's presses, in one call: calm verses, full choruses
     // with the heads on Centre, each section its own colour from the one
@@ -602,7 +767,16 @@ fn a_fresh_song_is_lit_end_to_end_over_mcp() {
     let press = |lane: u32, section: &str, nth: u32, column: u64, entry: &str| json!({ "lane": lane, "at": { "section": section, "nth": nth }, "press": { "column": column, "entry": entry } });
     let (a, b, c) = (colours[0].as_str(), colours[1].as_str(), colours[2].as_str());
     let mut presses = Vec::new();
-    for (section, nth, level, colour, heads) in [("Intro", 1, "Half", c, true), ("Verse", 1, "Half", a, false), ("Chorus", 1, "Full", b, true), ("Verse", 2, "Half", a, false), ("Chorus", 2, "Full", b, true), ("Bridge", 1, "Full", c, true), ("Chorus", 3, "Full", b, true), ("Outro", 1, "Half", c, false)] {
+    for (section, nth, level, colour, heads) in [
+        ("Intro", 1, "Half", c, true),
+        ("Verse", 1, "Half", a, false),
+        ("Chorus", 1, "Full", b, true),
+        ("Verse", 2, "Half", a, false),
+        ("Chorus", 2, "Full", b, true),
+        ("Bridge", 1, "Full", c, true),
+        ("Chorus", 3, "Full", b, true),
+        ("Outro", 1, "Half", c, false),
+    ] {
         presses.push(press(1, section, nth, pars_level, level));
         presses.push(press(2, section, nth, pars_colour, colour));
         if heads {
@@ -623,16 +797,29 @@ fn a_fresh_song_is_lit_end_to_end_over_mcp() {
             json!({ "lane": 5, "at": { "seconds": [at, at + 0.25] }, "press": { "column": pars_hits, "entry": hit } })
         })
         .collect();
-    assert!(picks.len() > 20 && picks.len() < 60, "the big ones, not every kick: {}", picks.len());
+    assert!(
+        picks.len() > 20 && picks.len() < 60,
+        "the big ones, not every kick: {}",
+        picks.len()
+    );
     call("lighting_place", json!({ "item": item, "placements": picks }));
     // 7. Checked and reviewed.
     let check = call("lighting_check", json!({ "per_second": 4 }));
     assert_eq!(check["ok"], true, "{:#}", check["findings"]);
     let review = call("lighting_review", json!({}));
     assert_eq!(review["ok"], true, "{review:#}");
-    let drums = review["rules"].as_array().unwrap().iter().find(|r| r["rule"] == "hits_follow_the_drums").unwrap();
+    let drums = review["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["rule"] == "hits_follow_the_drums")
+        .unwrap();
     assert_eq!((drums["applies"].clone(), drums["passed"].clone()), (json!(true), json!(true)));
     let unreachable = call("lighting_item_read_unreachable", json!({ "item": item }));
-    let unreachable = if unreachable.is_array() { unreachable } else { unreachable["result"].clone() };
+    let unreachable = if unreachable.is_array() {
+        unreachable
+    } else {
+        unreachable["result"].clone()
+    };
     assert_eq!(unreachable, json!([]), "every clip a press");
 }

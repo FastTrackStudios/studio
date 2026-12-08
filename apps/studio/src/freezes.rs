@@ -50,7 +50,10 @@ impl Freezes {
     #[must_use]
     pub fn watching() -> Freezes {
         telemetry::hitch::watch_this_thread();
-        Freezes { last: None, refresh: f64::INFINITY }
+        Freezes {
+            last: None,
+            refresh: f64::INFINITY,
+        }
     }
 
     /// Freezes on this thread so far, and the longest, milliseconds.
@@ -136,7 +139,10 @@ mod tests {
         let named = || vec![("arrangement.render", Duration::from_millis(180))];
         let freeze = judge(200.0, 190.0, 4.17, named()).expect("200 ms late, busy: a freeze");
         assert_eq!(freeze.spans(), "arrangement.render 180.0 ms");
-        assert!(judge(200.0, 3.0, 4.17, named()).is_none(), "late, but waiting (nothing to draw): not one");
+        assert!(
+            judge(200.0, 3.0, 4.17, named()).is_none(),
+            "late, but waiting (nothing to draw): not one"
+        );
         assert!(judge(8.0, 8.0, 4.17, named()).is_none(), "two refreshes: not yet");
         assert!(judge(16.0, 16.0, 16.7, named()).is_none(), "a 60 Hz display's frame");
     }
@@ -147,7 +153,11 @@ mod tests {
     /// a second long. A thread that stops for 300 ms is one.
     #[test]
     fn a_hidden_window_presenting_seldom_beside_a_shown_one_is_no_freeze() {
-        let mut thread = Thread { last: None, count: 0, worst: 0.0 };
+        let mut thread = Thread {
+            last: None,
+            count: 0,
+            worst: 0.0,
+        };
         let (shown, hidden) = (16.7, 1_000.0);
         let (mut now, mut cpu) = (0.0, 0.0);
         for frame in 0..240 {
@@ -155,7 +165,10 @@ mod tests {
             cpu += 12.0;
             assert!(thread.presented(now, cpu, shown).is_none(), "the shown window's frame {frame}");
             if frame % 60 == 59 {
-                assert!(thread.presented(now + 0.5, cpu + 0.4, hidden).is_none(), "the hidden window's frame, a second after its last");
+                assert!(
+                    thread.presented(now + 0.5, cpu + 0.4, hidden).is_none(),
+                    "the hidden window's frame, a second after its last"
+                );
             }
         }
         now += 300.0;

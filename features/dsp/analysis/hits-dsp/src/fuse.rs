@@ -110,12 +110,10 @@ fn peak_around(samples: &[f32], rate: f64, at: usize, (from, to): (f64, f64)) ->
     } else {
         at.saturating_add(crate::samples(from, rate))
     };
-    let hi = at
-        .saturating_add(crate::samples(to, rate))
-        .min(samples.len());
-    samples.get(lo.min(hi)..hi).map_or(0.0, |s| {
-        f64::from(s.iter().fold(0.0_f32, |m, x| m.max(x.abs())))
-    })
+    let hi = at.saturating_add(crate::samples(to, rate)).min(samples.len());
+    samples
+        .get(lo.min(hi)..hi)
+        .map_or(0.0, |s| f64::from(s.iter().fold(0.0_f32, |m, x| m.max(x.abs()))))
 }
 
 /// A mic-only hit the trigger rose at too — under its spike threshold, a
@@ -213,10 +211,7 @@ mod tests {
         }
         let hits = fuse(&mic, rate, &[4_790, 14_390, 40_000], &[4_810, 24_010]);
         let kinds: Vec<(bool, bool)> = hits.iter().map(|h| (h.from_trigger, h.from_mic)).collect();
-        assert_eq!(
-            kinds,
-            vec![(true, true), (true, false), (false, true), (true, false)]
-        );
+        assert_eq!(kinds, vec![(true, true), (true, false), (false, true), (true, false)]);
         assert!(hits[0].at.abs_diff(4_800) < 30, "{:?}", hits[0]);
         assert!((hits[0].confidence - BOTH).abs() < 1e-9);
     }

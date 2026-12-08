@@ -135,7 +135,11 @@ impl Run {
     /// it), kept inside the run.
     pub fn frame_reaching(&self, sample: i64) -> u32 {
         let last = i64::from(self.frames.saturating_sub(1));
-        let k = if self.on_samples() { sample - self.position.0 } else { ceil((sample as f64 - self.exact(0)) / self.rate) };
+        let k = if self.on_samples() {
+            sample - self.position.0
+        } else {
+            ceil((sample as f64 - self.exact(0)) / self.rate)
+        };
         k.clamp(0, last) as u32
     }
 }
@@ -273,7 +277,11 @@ mod tests {
 
     #[test]
     fn at_a_varispeed_rate_blocks_meet_exactly_and_every_sample_is_reached_once() {
-        let fast = TimelineEvent { rate: 1.001, fraction: 0.25, ..at(0, 1_000, true) };
+        let fast = TimelineEvent {
+            rate: 1.001,
+            fraction: 0.25,
+            ..at(0, 1_000, true)
+        };
         let mut follow = Follow::default();
         let mut seen: Vec<Run> = vec![];
         follow.block(&events(&[fast]), 512, |run| seen.push(run));
@@ -282,7 +290,10 @@ mod tests {
             follow.block(&events(&[]), 512, |run| seen.push(run));
         }
         for pair in seen.windows(2) {
-            assert!((pair[0].exact(512) - pair[1].exact(0)).abs() < 1e-9, "the next block starts where this one ended");
+            assert!(
+                (pair[0].exact(512) - pair[1].exact(0)).abs() < 1e-9,
+                "the next block starts where this one ended"
+            );
             assert_eq!(pair[0].reach(512), pair[1].reach(0));
         }
         let mut reached: Vec<i64> = vec![];
@@ -293,7 +304,11 @@ mod tests {
         }
         let first = seen[0].reach(0);
         assert_eq!(first, 1_001, "1,000.25 reaches 1,001 first");
-        assert_eq!(reached, (first..first + reached.len() as i64).collect::<Vec<_>>(), "each sample once, none skipped");
+        assert_eq!(
+            reached,
+            (first..first + reached.len() as i64).collect::<Vec<_>>(),
+            "each sample once, none skipped"
+        );
         assert_eq!(reached.len() as i64, seen[4].reach(512) - first);
         // The frame that reaches a sample passes it.
         let run = seen[2];
@@ -304,11 +319,21 @@ mod tests {
 
     #[test]
     fn at_rate_one_reach_is_the_position_and_frame() {
-        let run = Run { frames: 64, ..Run::from(&at(0, 1_000, true)) };
+        let run = Run {
+            frames: 64,
+            ..Run::from(&at(0, 1_000, true))
+        };
         assert_eq!((run.reach(0), run.reach(10), run.frame_reaching(1_010)), (1_000, 1_010, 10));
         assert_eq!(run.frame_reaching(5_000), 63, "kept inside the run");
-        let stopped = Run { frames: 64, ..Run::from(&at(0, 1_000, false)) };
-        assert_eq!((stopped.reach(0), stopped.reach(64)), (1_000, 1_000), "a stopped run reaches nothing");
+        let stopped = Run {
+            frames: 64,
+            ..Run::from(&at(0, 1_000, false))
+        };
+        assert_eq!(
+            (stopped.reach(0), stopped.reach(64)),
+            (1_000, 1_000),
+            "a stopped run reaches nothing"
+        );
     }
 
     #[test]

@@ -25,7 +25,11 @@ pub fn it_hands_over_on_the_sample<S: SetPlayback>(new: impl Fn() -> S, run: imp
         }
         let playing = set.state().playing.expect("the next song plays");
         assert_eq!(playing.song, B);
-        assert_eq!(playing.since, start + u64::from(RATE), "stepped by {step}: on the frame A reached 1 s");
+        assert_eq!(
+            playing.since,
+            start + u64::from(RATE),
+            "stepped by {step}: on the frame A reached 1 s"
+        );
         assert_eq!(set.state().queued, None);
     }
 }
@@ -50,7 +54,10 @@ pub fn it_refuses_what_the_rule_refuses<S: SetPlayback>(new: impl Fn() -> S, run
     set.execute(SetAction::PlaySong { song: A, from: 0.0 }).unwrap();
     run(&set, u64::from(RATE) * 2);
     let before = set.state();
-    assert_eq!(set.execute(SetAction::PlaySong { song: B, from: 0.0 }), Err(SetError::AlreadyPlaying));
+    assert_eq!(
+        set.execute(SetAction::PlaySong { song: B, from: 0.0 }),
+        Err(SetError::AlreadyPlaying)
+    );
     assert!(matches!(
         set.execute(SetAction::QueueSong { song: B, at: 1.0 }),
         Err(SetError::PointPassed { .. })

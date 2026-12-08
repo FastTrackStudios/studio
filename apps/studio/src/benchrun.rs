@@ -26,22 +26,142 @@ fn middle(view: &timeline::View) -> f64 {
 
 fn phases() -> Vec<Phase> {
     vec![
-        Phase { name: "playing", frames: 240, step: |_, _| None },
-        Phase { name: "scroll down", frames: 120, step: |n, v| Some(TimelineAction::ScrollTracks { top: v.top + 40.0 * f64::from(n + 1) }) },
-        Phase { name: "scroll up", frames: 120, step: |n, v| Some(TimelineAction::ScrollTracks { top: (v.top - 40.0 * f64::from(n + 1)).max(0.0) }) },
-        Phase { name: "scroll across", frames: 120, step: |n, v| Some(TimelineAction::ScrollTo { at: v.scroll + 30.0 * f64::from(n + 1) / v.zoom.max(f64::EPSILON) }) },
-        Phase { name: "zoom in", frames: 60, step: |_, v| Some(TimelineAction::ZoomAround { factor: 1.06, at: middle(v) }) },
-        Phase { name: "zoom out", frames: 60, step: |_, v| Some(TimelineAction::ZoomAround { factor: 1.0 / 1.06, at: middle(v) }) },
-        Phase { name: "rows zoom", frames: 80, step: |n, v| Some(TimelineAction::SetRows { rows: (v.rows * if n < 40 { 1.02f64.powi(n as i32 + 1) } else { 1.02f64.powi(80 - n as i32 - 1) }).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS) }) },
-        Phase { name: "zoom out to the song", frames: 40, step: |_, v| Some(TimelineAction::ZoomAround { factor: 0.9, at: middle(v) }) },
-        Phase { name: "zoom in deep", frames: 90, step: |_, v| Some(TimelineAction::ZoomAround { factor: 1.1, at: middle(v) }) },
-        Phase { name: "scroll across deep", frames: 120, step: |n, v| Some(TimelineAction::ScrollTo { at: v.scroll + 30.0 * f64::from(n + 1) / v.zoom.max(f64::EPSILON) }) },
-        Phase { name: "zoom out from deep", frames: 70, step: |_, v| Some(TimelineAction::ZoomAround { factor: 1.0 / 1.1, at: middle(v) }) },
+        Phase {
+            name: "playing",
+            frames: 240,
+            step: |_, _| None,
+        },
+        Phase {
+            name: "scroll down",
+            frames: 120,
+            step: |n, v| {
+                Some(TimelineAction::ScrollTracks {
+                    top: v.top + 40.0 * f64::from(n + 1),
+                })
+            },
+        },
+        Phase {
+            name: "scroll up",
+            frames: 120,
+            step: |n, v| {
+                Some(TimelineAction::ScrollTracks {
+                    top: (v.top - 40.0 * f64::from(n + 1)).max(0.0),
+                })
+            },
+        },
+        Phase {
+            name: "scroll across",
+            frames: 120,
+            step: |n, v| {
+                Some(TimelineAction::ScrollTo {
+                    at: v.scroll + 30.0 * f64::from(n + 1) / v.zoom.max(f64::EPSILON),
+                })
+            },
+        },
+        Phase {
+            name: "zoom in",
+            frames: 60,
+            step: |_, v| {
+                Some(TimelineAction::ZoomAround {
+                    factor: 1.06,
+                    at: middle(v),
+                })
+            },
+        },
+        Phase {
+            name: "zoom out",
+            frames: 60,
+            step: |_, v| {
+                Some(TimelineAction::ZoomAround {
+                    factor: 1.0 / 1.06,
+                    at: middle(v),
+                })
+            },
+        },
+        Phase {
+            name: "rows zoom",
+            frames: 80,
+            step: |n, v| {
+                Some(TimelineAction::SetRows {
+                    rows: (v.rows
+                        * if n < 40 {
+                            1.02f64.powi(n as i32 + 1)
+                        } else {
+                            1.02f64.powi(80 - n as i32 - 1)
+                        })
+                    .clamp(timeline::MIN_ROWS, timeline::MAX_ROWS),
+                })
+            },
+        },
+        Phase {
+            name: "zoom out to the song",
+            frames: 40,
+            step: |_, v| {
+                Some(TimelineAction::ZoomAround {
+                    factor: 0.9,
+                    at: middle(v),
+                })
+            },
+        },
+        Phase {
+            name: "zoom in deep",
+            frames: 90,
+            step: |_, v| {
+                Some(TimelineAction::ZoomAround {
+                    factor: 1.1,
+                    at: middle(v),
+                })
+            },
+        },
+        Phase {
+            name: "scroll across deep",
+            frames: 120,
+            step: |n, v| {
+                Some(TimelineAction::ScrollTo {
+                    at: v.scroll + 30.0 * f64::from(n + 1) / v.zoom.max(f64::EPSILON),
+                })
+            },
+        },
+        Phase {
+            name: "zoom out from deep",
+            frames: 70,
+            step: |_, v| {
+                Some(TimelineAction::ZoomAround {
+                    factor: 1.0 / 1.1,
+                    at: middle(v),
+                })
+            },
+        },
         // Back and forth fast, as a middle-button drag: 300 px a frame,
         // turning every 8 frames.
-        Phase { name: "pan fast", frames: 240, step: |n, v| Some(TimelineAction::ScrollTo { at: (v.scroll + pan(n) / v.zoom.max(f64::EPSILON)).max(0.0) }) },
-        Phase { name: "zoom in further", frames: 20, step: |_, v| Some(TimelineAction::ZoomAround { factor: 1.15, at: middle(v) }) },
-        Phase { name: "pan fast deep", frames: 240, step: |n, v| Some(TimelineAction::ScrollTo { at: (v.scroll + pan(n) / v.zoom.max(f64::EPSILON)).max(0.0) }) },
+        Phase {
+            name: "pan fast",
+            frames: 240,
+            step: |n, v| {
+                Some(TimelineAction::ScrollTo {
+                    at: (v.scroll + pan(n) / v.zoom.max(f64::EPSILON)).max(0.0),
+                })
+            },
+        },
+        Phase {
+            name: "zoom in further",
+            frames: 20,
+            step: |_, v| {
+                Some(TimelineAction::ZoomAround {
+                    factor: 1.15,
+                    at: middle(v),
+                })
+            },
+        },
+        Phase {
+            name: "pan fast deep",
+            frames: 240,
+            step: |n, v| {
+                Some(TimelineAction::ScrollTo {
+                    at: (v.scroll + pan(n) / v.zoom.max(f64::EPSILON)).max(0.0),
+                })
+            },
+        },
     ]
 }
 
@@ -74,7 +194,17 @@ pub struct Run {
 impl Run {
     #[must_use]
     pub fn new() -> Run {
-        Run { phases: phases(), phase: 0, frame: 0, start: None, last: None, done: Vec::new(), wait: 300, finished: false, played: false }
+        Run {
+            phases: phases(),
+            phase: 0,
+            frame: 0,
+            start: None,
+            last: None,
+            done: Vec::new(),
+            wait: 300,
+            finished: false,
+            played: false,
+        }
     }
 
     /// True once, on the first frame: the song is started then, so it plays
@@ -124,20 +254,35 @@ impl Run {
         use std::fmt::Write as _;
         self.finished = true;
         let mut out = String::new();
-        let _ = writeln!(out, "studio --bench: the golden session on this screen, each phase's presented frames (240 fps: 4.17 ms)\n");
-        let _ = writeln!(out, "| phase | frames | fps | mean ms | p99 ms | worst ms | over 4.17 ms | encode mean ms | layers mean ms |");
+        let _ = writeln!(
+            out,
+            "studio --bench: the golden session on this screen, each phase's presented frames (240 fps: 4.17 ms)\n"
+        );
+        let _ = writeln!(
+            out,
+            "| phase | frames | fps | mean ms | p99 ms | worst ms | over 4.17 ms | encode mean ms | layers mean ms |"
+        );
         let _ = writeln!(out, "|---|---:|---:|---:|---:|---:|---:|---:|---:|");
         for (name, times, encodes, layers) in &self.done {
             let mut sorted = times.clone();
             sorted.sort_by(f64::total_cmp);
             let n = sorted.len().max(1) as f64;
             let total: f64 = sorted.iter().sum();
-            let p99 = sorted.get(((sorted.len() as f64 - 1.0) * 0.99).round() as usize).copied().unwrap_or(0.0);
+            let p99 = sorted
+                .get(((sorted.len() as f64 - 1.0) * 0.99).round() as usize)
+                .copied()
+                .unwrap_or(0.0);
             let worst = sorted.last().copied().unwrap_or(0.0);
             let over = sorted.iter().filter(|t| **t > 1000.0 / 240.0).count();
             let encode = encodes.iter().sum::<f64>() / n;
             let layers = layers.iter().sum::<f64>() / n;
-            let _ = writeln!(out, "| {name} | {} | {:.0} | {:.2} | {p99:.2} | {worst:.2} | {over} | {encode:.2} | {layers:.2} |", sorted.len(), 1000.0 * n / total.max(f64::EPSILON), total / n);
+            let _ = writeln!(
+                out,
+                "| {name} | {} | {:.0} | {:.2} | {p99:.2} | {worst:.2} | {over} | {encode:.2} | {layers:.2} |",
+                sorted.len(),
+                1000.0 * n / total.max(f64::EPSILON),
+                total / n
+            );
         }
         eprintln!("{out}");
         if let Some(folder) = folder {

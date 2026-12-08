@@ -24,8 +24,14 @@ fn main() {
         use tracing_subscriber::layer::SubscriberExt as _;
         use tracing_subscriber::util::SubscriberInitExt as _;
         let (layer, written) = value(&args, "--trace").map(|to| studio::trace::trace(PathBuf::from(to))).unzip();
-        let printed = tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_filter(tracing_subscriber::filter::LevelFilter::WARN);
-        tracing_subscriber::registry().with(studio::counts::Counting).with(layer).with(printed).init();
+        let printed = tracing_subscriber::fmt::layer()
+            .with_writer(std::io::stderr)
+            .with_filter(tracing_subscriber::filter::LevelFilter::WARN);
+        tracing_subscriber::registry()
+            .with(studio::counts::Counting)
+            .with(layer)
+            .with(printed)
+            .init();
         written
     };
     let outcome = run(&args);
@@ -37,11 +43,22 @@ fn main() {
 }
 
 fn value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
 }
 
 fn run(args: &[String]) -> Result<(), String> {
-    let script = args.iter().find(|arg| !arg.starts_with("--") && !args.iter().any(|flag| flag.starts_with("--") && value(args, flag) == Some(arg.as_str()))).ok_or("which script? studio-harness <script>")?;
+    let script = args
+        .iter()
+        .find(|arg| {
+            !arg.starts_with("--")
+                && !args
+                    .iter()
+                    .any(|flag| flag.starts_with("--") && value(args, flag) == Some(arg.as_str()))
+        })
+        .ok_or("which script? studio-harness <script>")?;
     let script = Path::new(script);
     let text = std::fs::read_to_string(script).map_err(|why| format!("{}: {why}", script.display()))?;
     let mut options = studio::harness::Options::default();
@@ -61,7 +78,11 @@ fn run(args: &[String]) -> Result<(), String> {
     {
         options.shell = args.iter().any(|arg| arg == "--shell");
     }
-    options.mode = if args.iter().any(|arg| arg == "--live") { studio::harness::Mode::Live } else { studio::harness::Mode::Exact };
+    options.mode = if args.iter().any(|arg| arg == "--live") {
+        studio::harness::Mode::Live
+    } else {
+        studio::harness::Mode::Exact
+    };
     let out = value(args, "--out").map_or_else(|| script.parent().unwrap_or(Path::new(".")).to_path_buf(), PathBuf::from);
     std::fs::create_dir_all(&out).map_err(|why| format!("{}: {why}", out.display()))?;
     // A fresh copy of the fixture each run: the run never writes the fixture.
@@ -80,7 +101,21 @@ fn run(args: &[String]) -> Result<(), String> {
     println!("{}", harness.table());
     println!("{}", harness.state());
     if let Some(path) = value(args, "--frames") {
-        let lines: Vec<String> = harness.frames.iter().map(|(n, who, f)| format!("{n}\t{who}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}", f.total(), f.tick, f.work, f.resolve, f.encode, f.gpu)).collect();
+        let lines: Vec<String> = harness
+            .frames
+            .iter()
+            .map(|(n, who, f)| {
+                format!(
+                    "{n}\t{who}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}",
+                    f.total(),
+                    f.tick,
+                    f.work,
+                    f.resolve,
+                    f.encode,
+                    f.gpu
+                )
+            })
+            .collect();
         std::fs::write(path, lines.join("\n")).map_err(|why| format!("{path}: {why}"))?;
     }
     ran

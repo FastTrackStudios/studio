@@ -61,7 +61,10 @@ impl Default for BufferGuard {
     /// REAPER's 200 ms window; blocks of 1,024 (Logic's and Studio One's
     /// process buffer).
     fn default() -> Self {
-        BufferGuard { block: 1_024, window_ms: 200 }
+        BufferGuard {
+            block: 1_024,
+            window_ms: 200,
+        }
     }
 }
 
@@ -92,7 +95,10 @@ pub(crate) struct Shared {
 
 impl Shared {
     fn wrap(&self) -> Option<Wrap> {
-        let (start, end) = (f64::from_bits(self.wrap_start.load(Ordering::Relaxed)), f64::from_bits(self.wrap_end.load(Ordering::Relaxed)));
+        let (start, end) = (
+            f64::from_bits(self.wrap_start.load(Ordering::Relaxed)),
+            f64::from_bits(self.wrap_end.load(Ordering::Relaxed)),
+        );
         (end > start).then_some(Wrap { start, end })
     }
 }
@@ -121,11 +127,19 @@ pub(crate) fn live_tracks(project: &ProjectState, tapped: &BTreeSet<TrackId>) ->
         .iter()
         .map(|track| {
             let strip = project.mixer.strip(track.id);
-            let kinds_live = project.items.on(track.id).any(|item| item.kind == lighting_item::KIND || item.kind == video_item::KIND);
+            let kinds_live = project
+                .items
+                .on(track.id)
+                .any(|item| item.kind == lighting_item::KIND || item.kind == video_item::KIND);
             render_ahead_player::Routed {
                 parent: track.parent.and_then(place),
                 parent_send: project.routing.parent_send(track.id),
-                sends: project.routing.sends_from(track.id).filter_map(|send| send.to_track_id()).filter_map(place).collect(),
+                sends: project
+                    .routing
+                    .sends_from(track.id)
+                    .filter_map(|send| send.to_track_id())
+                    .filter_map(place)
+                    .collect(),
                 // Armed with an input: its input can be heard (monitoring
                 // is an armed track's only), so it plays on the device's
                 // block. Monitoring set on a track not armed counts for
@@ -138,7 +152,12 @@ pub(crate) fn live_tracks(project: &ProjectState, tapped: &BTreeSet<TrackId>) ->
             }
         })
         .collect();
-    render_ahead_player::live_set(&routed).into_iter().zip(order).filter(|(live, _)| *live).map(|(_, id)| id).collect()
+    render_ahead_player::live_set(&routed)
+        .into_iter()
+        .zip(order)
+        .filter(|(live, _)| *live)
+        .map(|(_, id)| id)
+        .collect()
 }
 
 /// Whether the node playing `role` is asked to be rendered ahead, the
@@ -152,7 +171,12 @@ pub(crate) fn asked_ahead(role: &Role, project: &ProjectState, live: &BTreeSet<T
         Role::Player { track, .. } | Role::Fader(track) | Role::PreFx(track) | Role::Click(track) | Role::MidiOutlet(track) => {
             ahead(*track)
         }
-        Role::Send(send) => project.routing.sends().iter().find(|s| s.id == *send).is_some_and(|s| ahead(s.from)),
+        Role::Send(send) => project
+            .routing
+            .sends()
+            .iter()
+            .find(|s| s.id == *send)
+            .is_some_and(|s| ahead(s.from)),
         Role::Effect(effect) => effect_track(project, effect).is_some_and(ahead),
         _ => false,
     }
@@ -271,7 +295,10 @@ impl Ahead for EngineAhead {
         let wrap = state
             .loop_range
             .filter(|_| state.looping)
-            .map(|range| Wrap { start: range.start.0 as f64, end: range.end.0 as f64 })
+            .map(|range| Wrap {
+                start: range.start.0 as f64,
+                end: range.end.0 as f64,
+            })
             .filter(|wrap| wrap.end > wrap.start);
         let (start, end) = wrap.map_or((0.0, 0.0), |wrap| (wrap.start, wrap.end));
         self.shared.wrap_start.store(start.to_bits(), Ordering::Relaxed);
@@ -368,7 +395,9 @@ impl Guarded {
                     && graph.hand_over()
                 {
                     if self.shared.pending_set.swap(false, Ordering::AcqRel) {
-                        self.shared.print.store(self.shared.pending.load(Ordering::Acquire), Ordering::Release);
+                        self.shared
+                            .print
+                            .store(self.shared.pending.load(Ordering::Acquire), Ordering::Release);
                     }
                     self.player.restart(at, frames, 0);
                     self.mode = Mode::Ahead;
@@ -501,20 +530,24 @@ impl Guarded {
         // plus the graph's latency); else, or refused, the steps come back
         // and the block runs whole through it.
         self.locating = self.locating.saturating_sub(u64::from(block.frames));
-        let declick = graph.output::<Timeline>(self.transport, 1).and_then(|events| events.iter().next().copied());
+        let declick = graph
+            .output::<Timeline>(self.transport, 1)
+            .and_then(|events| events.iter().next().copied());
         if let Some(event) = declick {
             let declick = transport::DECLICK_FRAMES;
             let landing = block.start + declick;
             let to = event.position.0 as f64 + declick as f64;
             let played = self.player.played();
             let frame = (played + landing).checked_sub(block.end());
-            let foreseen = self.mode == Mode::Ahead
-                && frame.is_some_and(|frame| self.player.jump(frame, to, frame + u64::from(graph.latency())));
+            let foreseen =
+                self.mode == Mode::Ahead && frame.is_some_and(|frame| self.player.jump(frame, to, frame + u64::from(graph.latency())));
             if !foreseen {
                 self.locating = declick + u64::from(block.frames);
             }
         }
-        let Some(events) = graph.output::<Timeline>(self.transport, 0) else { return };
+        let Some(events) = graph.output::<Timeline>(self.transport, 0) else {
+            return;
+        };
         if let Some(last) = events.iter().filter(|event| event.offset < block.frames).last() {
             let moved = if last.playing { u64::from(block.frames - last.offset) } else { 0 };
             // A block ending on the loop's end: the next starts at its start.

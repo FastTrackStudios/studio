@@ -46,7 +46,10 @@ impl OfflineDevice {
     pub fn with_input(microphone: Microphone, latency: Latency) -> Self {
         OfflineDevice {
             microphone,
-            status: Status { latency, ..Status::default() },
+            status: Status {
+                latency,
+                ..Status::default()
+            },
             ..Self::default()
         }
     }

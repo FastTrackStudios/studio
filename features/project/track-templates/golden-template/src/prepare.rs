@@ -38,13 +38,13 @@
 //! a wrapper folder, and the chart.
 
 use audio_item::AudioItemAction;
-use effect_chains::{EffectsAction, Owner};
 use effect_chains::BlockId;
-use signal::{Chain, ChainAction, MAIN};
+use effect_chains::{EffectsAction, Owner};
 use item::{Item, ItemId};
 use mixer::{MixerAction, StripId};
 use project::{ProjectAction, ProjectError, ProjectState};
 use routing::{Channels, Destination, RoutingAction, Send, SendId, Tap};
+use signal::{Chain, ChainAction, MAIN};
 use track::{Track, TrackAction, TrackId};
 use track_template::{Change, Song, TemplateError};
 
@@ -70,7 +70,12 @@ impl ItemAudio {
     /// A whole source played from its start.
     pub fn whole(rate: u32, source: Vec<Vec<f32>>) -> ItemAudio {
         let length = source.iter().map(Vec::len).min().unwrap_or(0) as f64 / f64::from(rate.max(1));
-        ItemAudio { rate, source, offset: 0.0, length }
+        ItemAudio {
+            rate,
+            source,
+            offset: 0.0,
+            length,
+        }
     }
 
     /// What it plays, each channel.
@@ -89,7 +94,9 @@ impl ItemAudio {
         let played = self.played();
         let frames = played.iter().map(|c| c.len()).max().unwrap_or(0);
         let count = played.len().max(1) as f64;
-        (0..frames).map(|n| played.iter().map(|c| f64::from(c.get(n).copied().unwrap_or(0.0))).sum::<f64>() / count).collect()
+        (0..frames)
+            .map(|n| played.iter().map(|c| f64::from(c.get(n).copied().unwrap_or(0.0))).sum::<f64>() / count)
+            .collect()
     }
 
     /// Its take peaks, as old Studio read them.
@@ -137,7 +144,9 @@ fn project_action(change: Change) -> ProjectAction {
 
 /// `name`'s words, as old Studio split them (whitespace, `-`, `_`).
 fn words(name: &str) -> impl Iterator<Item = String> + '_ {
-    name.split(|c: char| c.is_whitespace() || c == '-' || c == '_').filter(|w| !w.is_empty()).map(str::to_lowercase)
+    name.split(|c: char| c.is_whitespace() || c == '-' || c == '_')
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
 }
 
 fn has_word(name: &str, list: &[String]) -> bool {
@@ -184,7 +193,13 @@ impl Work<'_> {
     }
 
     fn descendants(&self, id: TrackId) -> Vec<TrackId> {
-        self.state.tracks.all().iter().filter(|t| t.id != id && self.state.tracks.is_within(t.id, id)).map(|t| t.id).collect()
+        self.state
+            .tracks
+            .all()
+            .iter()
+            .filter(|t| t.id != id && self.state.tracks.is_within(t.id, id))
+            .map(|t| t.id)
+            .collect()
     }
 
     fn items(&self, id: TrackId) -> Vec<Item> {
@@ -207,11 +222,18 @@ impl Work<'_> {
     }
 
     pub(crate) fn top_named(&self, names: &[&str]) -> Option<TrackId> {
-        self.state.tracks.all().iter().find(|t| t.parent.is_none() && names.iter().any(|n| t.name.trim().eq_ignore_ascii_case(n))).map(|t| t.id)
+        self.state
+            .tracks
+            .all()
+            .iter()
+            .find(|t| t.parent.is_none() && names.iter().any(|n| t.name.trim().eq_ignore_ascii_case(n)))
+            .map(|t| t.id)
     }
 
     fn child_named(&self, parent: TrackId, name: &str) -> Option<TrackId> {
-        self.children(Some(parent)).into_iter().find(|id| self.track(*id).name.trim().eq_ignore_ascii_case(name))
+        self.children(Some(parent))
+            .into_iter()
+            .find(|id| self.track(*id).name.trim().eq_ignore_ascii_case(name))
     }
 
     fn muted(&self, id: TrackId) -> bool {
@@ -223,7 +245,10 @@ impl Work<'_> {
         let id = TrackId((self.fresh)());
         // Where it goes: after everything in `parent`, as the list is now.
         let all = self.state.tracks.all();
-        let last = all.iter().rposition(|t| t.id == parent || self.state.tracks.is_within(t.id, parent)).expect("the folder is there");
+        let last = all
+            .iter()
+            .rposition(|t| t.id == parent || self.state.tracks.is_within(t.id, parent))
+            .expect("the folder is there");
         self.run(ProjectAction::Track(TrackAction::AddTrack {
             track: Track {
                 parent: Some(parent),
@@ -243,10 +268,16 @@ impl Work<'_> {
     /// Move `id` (and what's in it) to the end of `parent`.
     fn move_into(&mut self, id: TrackId, parent: TrackId) -> Result<(), PrepareError> {
         let mut order: Vec<(TrackId, Option<TrackId>)> = self.state.tracks.all().iter().map(|t| (t.id, t.parent)).collect();
-        let moving: Vec<(TrackId, Option<TrackId>)> =
-            order.iter().filter(|(t, _)| *t == id || self.state.tracks.is_within(*t, id)).map(|(t, p)| (*t, if *t == id { Some(parent) } else { *p })).collect();
+        let moving: Vec<(TrackId, Option<TrackId>)> = order
+            .iter()
+            .filter(|(t, _)| *t == id || self.state.tracks.is_within(*t, id))
+            .map(|(t, p)| (*t, if *t == id { Some(parent) } else { *p }))
+            .collect();
         order.retain(|(t, _)| !moving.iter().any(|(m, _)| m == t));
-        let last = order.iter().rposition(|(t, _)| *t == parent || self.state.tracks.is_within(*t, parent)).expect("the folder is there");
+        let last = order
+            .iter()
+            .rposition(|(t, _)| *t == parent || self.state.tracks.is_within(*t, parent))
+            .expect("the folder is there");
         for (n, entry) in moving.into_iter().enumerate() {
             order.insert(last + 1 + n, entry);
         }
@@ -271,21 +302,30 @@ impl Work<'_> {
 
     pub(crate) fn set_muted(&mut self, id: TrackId, muted: bool) -> Result<(), PrepareError> {
         if self.muted(id) != muted {
-            self.run(ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(id), muted }))?;
+            self.run(ProjectAction::Mixer(MixerAction::SetMute {
+                id: StripId::Track(id),
+                muted,
+            }))?;
         }
         Ok(())
     }
 
     pub(crate) fn set_gain(&mut self, id: TrackId, gain: f64) -> Result<(), PrepareError> {
         if self.state.mixer.strip(id).gain != gain {
-            self.run(ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(id), gain }))?;
+            self.run(ProjectAction::Mixer(MixerAction::SetVolume {
+                id: StripId::Track(id),
+                gain,
+            }))?;
         }
         Ok(())
     }
 
     fn set_pan(&mut self, id: TrackId, pan: f64) -> Result<(), PrepareError> {
         if self.state.mixer.strip(id).pan != pan {
-            self.run(ProjectAction::Mixer(MixerAction::SetPan { id: StripId::Track(id), pan }))?;
+            self.run(ProjectAction::Mixer(MixerAction::SetPan {
+                id: StripId::Track(id),
+                pan,
+            }))?;
         }
         Ok(())
     }
@@ -299,7 +339,11 @@ impl Work<'_> {
 
     /// A send from `from` to `to`, unless there's one.
     fn send(&mut self, from: TrackId, to: TrackId, tap: Tap, channels: Channels) -> Result<(), PrepareError> {
-        let there = self.state.routing.sends_from(from).any(|s| matches!(s.to, Destination::Track { track, channels: c } if track == to && c == channels));
+        let there = self
+            .state
+            .routing
+            .sends_from(from)
+            .any(|s| matches!(s.to, Destination::Track { track, channels: c } if track == to && c == channels));
         if there {
             return Ok(());
         }
@@ -318,7 +362,10 @@ impl Work<'_> {
         match effects::map(fx, filled) {
             Ok(mapped) => {
                 for dropped in mapped.dropped {
-                    self.notes.push(format!("{at}: {} {}={} not carried: {}", dropped.effect, dropped.setting, dropped.value, dropped.why));
+                    self.notes.push(format!(
+                        "{at}: {} {}={} not carried: {}",
+                        dropped.effect, dropped.setting, dropped.value, dropped.why
+                    ));
                 }
                 let slot = effect_chains::old::Slot {
                     id: BlockId((self.fresh)()),
@@ -334,7 +381,11 @@ impl Work<'_> {
                         chain: Chain::serial(effect_chains::owner_name(owner), vec![block]),
                     },
                     Some(chain) => {
-                        let layer = if chain.layer(MAIN).is_some() { MAIN.to_string() } else { chain.lanes[0].name.clone() };
+                        let layer = if chain.layer(MAIN).is_some() {
+                            MAIN.to_string()
+                        } else {
+                            chain.lanes[0].name.clone()
+                        };
                         ChainAction::AddBlock { layer, block, at: None }
                     }
                 };
@@ -352,7 +403,10 @@ impl Work<'_> {
     }
 
     fn has_fx(&self, id: TrackId) -> bool {
-        self.state.effects.chain(Owner::Track(id)).is_some_and(|chain| chain.lanes.iter().any(|layer| !layer.blocks.is_empty()))
+        self.state
+            .effects
+            .chain(Owner::Track(id))
+            .is_some_and(|chain| chain.lanes.iter().any(|layer| !layer.blocks.is_empty()))
     }
 
     fn add_fxs(&mut self, id: TrackId, list: &[Fx]) -> Result<(), PrepareError> {
@@ -370,15 +424,28 @@ impl Work<'_> {
     /// Whether `id` already takes a key on its sidechain (a send into channels
     /// past its first pair), or `id` sends one.
     fn keys(&self, id: TrackId) -> bool {
-        self.state.routing.sends_from(id).any(|s| matches!(s.to, Destination::Track { channels, .. } if channels.start >= 2))
+        self.state
+            .routing
+            .sends_from(id)
+            .any(|s| matches!(s.to, Destination::Track { channels, .. } if channels.start >= 2))
     }
 
     fn keyed_by(&self, id: TrackId) -> Vec<TrackId> {
-        self.state.routing.receives(id).filter(|s| matches!(s.to, Destination::Track { channels, .. } if channels.start >= 2)).map(|s| s.from).collect()
+        self.state
+            .routing
+            .receives(id)
+            .filter(|s| matches!(s.to, Destination::Track { channels, .. } if channels.start >= 2))
+            .map(|s| s.from)
+            .collect()
     }
 
     fn fed_by(&self, id: TrackId) -> Vec<TrackId> {
-        self.state.routing.receives(id).filter(|s| matches!(s.to, Destination::Track { channels, .. } if channels.start < 2)).map(|s| s.from).collect()
+        self.state
+            .routing
+            .receives(id)
+            .filter(|s| matches!(s.to, Destination::Track { channels, .. } if channels.start < 2))
+            .map(|s| s.from)
+            .collect()
     }
 
     /// A track's items as played, mono, at `rate`, from the timeline's start,
@@ -410,7 +477,12 @@ pub fn mute_guide(state: &ProjectState, muted: bool) -> Vec<ProjectAction> {
     crate::guide::generated(state)
         .into_iter()
         .filter(|id| state.mixer.strip(*id).muted != muted)
-        .map(|id| ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(id), muted }))
+        .map(|id| {
+            ProjectAction::Mixer(MixerAction::SetMute {
+                id: StripId::Track(id),
+                muted,
+            })
+        })
         .collect()
 }
 
@@ -427,7 +499,13 @@ pub fn prepare(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fresh: 
 
 /// [`prepare`], its guide generated with `guide` (the reference comparison
 /// asks for old Studio's placement: `guide::Options::old_placement`).
-pub fn prepare_with(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fresh: &mut dyn FnMut() -> u64, guide: guide::Options) -> Result<Prepared, PrepareError> {
+pub fn prepare_with(
+    state: &ProjectState,
+    golden: &Golden,
+    heard: &dyn Heard,
+    fresh: &mut dyn FnMut() -> u64,
+    guide: guide::Options,
+) -> Result<Prepared, PrepareError> {
     let mut work = Work {
         state: state.clone(),
         actions: Vec::new(),
@@ -478,7 +556,10 @@ pub fn prepare_with(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fr
     }
     redo.reorder(&ordered)?;
     debug_assert!(redo.state == prepared_state, "the same project, its moves made again");
-    Ok(Prepared { actions: redo.actions, notes })
+    Ok(Prepared {
+        actions: redo.actions,
+        notes,
+    })
 }
 
 /// A mix with its stems and nothing tracked (`is_separated_record`,
@@ -489,7 +570,9 @@ fn is_separated_record(work: &Work) -> bool {
     let stem = |name: &str| {
         let lower = name.to_lowercase();
         let base = lower.rsplit_once('.').map_or(lower.as_str(), |(base, _)| base);
-        rule.stems.iter().any(|cat| base == cat || base.ends_with(&format!("_{cat}")) || base.ends_with(&format!("-{cat}")))
+        rule.stems
+            .iter()
+            .any(|cat| base == cat || base.ends_with(&format!("_{cat}")) || base.ends_with(&format!("-{cat}")))
     };
     let tracks = work.tracks();
     let leaves: Vec<&Track> = tracks.iter().filter(|t| !work.is_folder(t.id)).collect();
@@ -518,7 +601,11 @@ pub fn is_chart_folder(name: &str) -> bool {
 /// 1. Every top-level track filed into the golden template.
 pub(crate) fn file(work: &mut Work) -> Result<(), PrepareError> {
     let template = work.golden.template()?;
-    let incoming: Vec<TrackId> = work.children(None).into_iter().filter(|id| !is_chart_folder(&work.track(*id).name)).collect();
+    let incoming: Vec<TrackId> = work
+        .children(None)
+        .into_iter()
+        .filter(|id| !is_chart_folder(&work.track(*id).name))
+        .collect();
     let state = work.state.clone();
     let song = Song {
         tracks: &state.tracks,
@@ -527,7 +614,11 @@ pub(crate) fn file(work: &mut Work) -> Result<(), PrepareError> {
         effects: &state.effects,
     };
     let organized = track_template::organize(&template, song, &incoming, work.fresh)?;
-    let unsorted = organized.landings.iter().filter(|(_, l)| *l == track_template::Landing::Unsorted).count();
+    let unsorted = organized
+        .landings
+        .iter()
+        .filter(|(_, l)| *l == track_template::Landing::Unsorted)
+        .count();
     if unsorted > 0 {
         work.notes.push(format!("{unsorted} tracks matched nothing: in UNSORTED"));
     }
@@ -540,7 +631,12 @@ pub(crate) fn file(work: &mut Work) -> Result<(), PrepareError> {
 /// 2. The file's own click (and count, and guide), muted.
 fn mute_own_stems(work: &mut Work) -> Result<(), PrepareError> {
     for track in work.tracks() {
-        let own = work.golden.mix.muted_stems.iter().any(|name| track.name.trim().eq_ignore_ascii_case(name));
+        let own = work
+            .golden
+            .mix
+            .muted_stems
+            .iter()
+            .any(|name| track.name.trim().eq_ignore_ascii_case(name));
         // Its audio, not the generated track of the same name (`has_audio`).
         let audio = work.state.items.on(track.id).any(|item| item.kind == audio_item::KIND);
         if own && !work.is_folder(track.id) && audio {
@@ -558,7 +654,13 @@ fn mute_triggers(work: &mut Work) -> Result<(), PrepareError> {
             continue;
         }
         work.set_muted(track.id, true)?;
-        let sends: Vec<SendId> = work.state.routing.sends_from(track.id).filter(|s| s.tap == Tap::PostFader).map(|s| s.id).collect();
+        let sends: Vec<SendId> = work
+            .state
+            .routing
+            .sends_from(track.id)
+            .filter(|s| s.tap == Tap::PostFader)
+            .map(|s| s.id)
+            .collect();
         for id in sends {
             work.run(ProjectAction::Routing(RoutingAction::SetSendTap { id, tap: Tap::PreFx }))?;
         }
@@ -617,7 +719,9 @@ fn role(path: &[String], work: &Work) -> Option<&'static str> {
     if !under("drum") && !under("kit") {
         return None;
     }
-    let tom = w.iter().any(|x| x == "tom" || x == "toms" || x.strip_prefix('t').is_some_and(|n| n.parse::<u8>().is_ok()));
+    let tom = w
+        .iter()
+        .any(|x| x == "tom" || x == "toms" || x.strip_prefix('t').is_some_and(|n| n.parse::<u8>().is_ok()));
     Some(if under("kick") || has("kick") {
         if has("sub") {
             "kick-sub"
@@ -669,7 +773,8 @@ fn gain_stage(work: &mut Work) -> Result<(), PrepareError> {
         };
         let gain_db = (target - level).clamp(-staging.most_db, staging.most_db);
         let gain = db_to_gain(gain_db);
-        work.notes.push(format!("{}: {role} heard at {level:.2} dB, items {gain_db:+.2} dB", path.join("/")));
+        work.notes
+            .push(format!("{}: {role} heard at {level:.2} dB, items {gain_db:+.2} dB", path.join("/")));
         for item in work.state.items.on(track.id).cloned().collect::<Vec<_>>() {
             if (audio_gain(&item) - gain).abs() > 0.0 {
                 let action = AudioItemAction::SetItemGain { id: item.id, gain }.to_item_action(&work.state.items);
@@ -692,7 +797,11 @@ fn gain_stage(work: &mut Work) -> Result<(), PrepareError> {
     }
     let n = toms.len();
     for (i, id) in toms.into_iter().enumerate() {
-        let pan = if n == 1 { 0.0 } else { -staging.tom_spread + 2.0 * staging.tom_spread * i as f64 / (n - 1) as f64 };
+        let pan = if n == 1 {
+            0.0
+        } else {
+            -staging.tom_spread + 2.0 * staging.tom_spread * i as f64 / (n - 1) as f64
+        };
         work.set_pan(id, pan)?;
     }
     Ok(())
@@ -732,7 +841,10 @@ fn folder_render(work: &Work, folder: TrackId, rate: f64) -> (Vec<f32>, Vec<f32>
             right[n] += s * gain * r;
         }
     }
-    (left.into_iter().map(|s| s as f32).collect(), right.into_iter().map(|s| s as f32).collect())
+    (
+        left.into_iter().map(|s| s as f32).collect(),
+        right.into_iter().map(|s| s as f32).collect(),
+    )
 }
 
 /// 4c. The kit at its reference: the Drums folder's fader so its loudest
@@ -748,7 +860,8 @@ fn kit_level(work: &mut Work) -> Result<(), PrepareError> {
         return Ok(());
     };
     let fader = (loudness.lufs - loudest).clamp(-loudness.most_db, loudness.most_db);
-    work.notes.push(format!("Drums: loudest {loudest:.2} LUFS short-term, fader {fader:+.2} dB"));
+    work.notes
+        .push(format!("Drums: loudest {loudest:.2} LUFS short-term, fader {fader:+.2} dB"));
     work.set_gain(drums, db_to_gain(fader))?;
     work.set_muted(drums, false)
 }
@@ -756,10 +869,16 @@ fn kit_level(work: &mut Work) -> Result<(), PrepareError> {
 /// 4d. The golden kit: each piece's mics in a Sum with a Sample after the
 /// triggers, its one-note track and verb bank fed by the Sum.
 fn golden_kit(work: &mut Work) -> Result<(), PrepareError> {
-    let Some(drums) = work.top_named(&["drums", "drum kit"]).filter(|id| work.is_folder(*id)) else { return Ok(()) };
+    let Some(drums) = work.top_named(&["drums", "drum kit"]).filter(|id| work.is_folder(*id)) else {
+        return Ok(());
+    };
     let kit = work.golden.mix.kit.clone();
     for piece in &kit.pieces {
-        let Some(at) = work.descendants(drums).into_iter().find(|id| work.track(*id).name.trim().eq_ignore_ascii_case(&piece.name) && work.is_folder(*id)) else {
+        let Some(at) = work
+            .descendants(drums)
+            .into_iter()
+            .find(|id| work.track(*id).name.trim().eq_ignore_ascii_case(&piece.name) && work.is_folder(*id))
+        else {
             continue;
         };
         if work.child_named(at, &kit.sum).is_some() {
@@ -775,8 +894,16 @@ fn golden_kit(work: &mut Work) -> Result<(), PrepareError> {
             let sample = work.add(&kit.sample, sum)?;
             // After the last trigger.
             if let Some(last) = mics.iter().rposition(|m| work.is_trigger(&work.track(*m).name)) {
-                let mut order: Vec<(TrackId, Option<TrackId>)> = work.tracks().iter().map(|t| (t.id, t.parent)).filter(|(t, _)| *t != sample).collect();
-                let after = order.iter().rposition(|(t, _)| *t == mics[last] || work.state.tracks.is_within(*t, mics[last])).expect("there");
+                let mut order: Vec<(TrackId, Option<TrackId>)> = work
+                    .tracks()
+                    .iter()
+                    .map(|t| (t.id, t.parent))
+                    .filter(|(t, _)| *t != sample)
+                    .collect();
+                let after = order
+                    .iter()
+                    .rposition(|(t, _)| *t == mics[last] || work.state.tracks.is_within(*t, mics[last]))
+                    .expect("there");
                 order.insert(after + 1, (sample, Some(sum)));
                 work.reorder(&order)?;
             }
@@ -784,7 +911,12 @@ fn golden_kit(work: &mut Work) -> Result<(), PrepareError> {
         let sources: Vec<TrackId> = mics
             .iter()
             .copied()
-            .filter(|m| !work.is_folder(*m) && !work.is_trigger(&work.track(*m).name) && !is_sample(&work.track(*m).name) && !is_one_note(&work.track(*m).name))
+            .filter(|m| {
+                !work.is_folder(*m)
+                    && !work.is_trigger(&work.track(*m).name)
+                    && !is_sample(&work.track(*m).name)
+                    && !is_one_note(&work.track(*m).name)
+            })
             .collect();
         let note_parent = if piece.one_note.beside_sum { at } else { sum };
         let note = work.add(&piece.one_note.name, note_parent)?;
@@ -816,11 +948,17 @@ fn is_one_note(name: &str) -> bool {
 /// lead.
 fn vox_fx(work: &mut Work) -> Result<(), PrepareError> {
     let spec = work.golden.mix.vox_fx.clone();
-    let Some(vocals) = work.top_named(&["vocals"]).filter(|id| work.is_folder(*id)) else { return Ok(()) };
+    let Some(vocals) = work.top_named(&["vocals"]).filter(|id| work.is_folder(*id)) else {
+        return Ok(());
+    };
     if work.child_named(vocals, &spec.folder).is_some() {
         return Ok(());
     }
-    let leads: Vec<TrackId> = work.children(Some(vocals)).into_iter().filter(|id| !work.track(*id).name.to_uppercase().starts_with("VOX ")).collect();
+    let leads: Vec<TrackId> = work
+        .children(Some(vocals))
+        .into_iter()
+        .filter(|id| !work.track(*id).name.to_uppercase().starts_with("VOX "))
+        .collect();
     let folder = work.add(&spec.folder, vocals)?;
     for bank in &spec.banks {
         let parent = match &bank.folder {
@@ -832,7 +970,10 @@ fn vox_fx(work: &mut Work) -> Result<(), PrepareError> {
             for lead in &leads {
                 work.send(*lead, id, Tap::PostFader, Channels::STEREO)?;
             }
-            let start = spec.start.iter().find(|s| bank.folder.as_deref() == Some(s.folder.as_str()) && s.name == *name);
+            let start = spec
+                .start
+                .iter()
+                .find(|s| bank.folder.as_deref() == Some(s.folder.as_str()) && s.name == *name);
             match start {
                 Some(start) => work.set_gain(id, db_to_gain(start.level_db))?,
                 None => {
@@ -852,17 +993,30 @@ fn key_gates(work: &mut Work) -> Result<(), PrepareError> {
     let Some(drums) = drums(work) else { return Ok(()) };
     let gates = work.golden.mix.gates.clone();
     let sum = work.golden.mix.kit.sum.clone();
-    let key = Channels { start: gates.key_start, count: gates.key_count };
+    let key = Channels {
+        start: gates.key_start,
+        count: gates.key_count,
+    };
     let pieces: Vec<TrackId> = work
         .descendants(drums)
         .into_iter()
-        .filter(|id| work.is_folder(*id) && !work.is_trigger(&work.track(*id).name) && !work.track(*id).name.trim().eq_ignore_ascii_case(&sum))
+        .filter(|id| {
+            work.is_folder(*id) && !work.is_trigger(&work.track(*id).name) && !work.track(*id).name.trim().eq_ignore_ascii_case(&sum)
+        })
         .collect();
     for piece in pieces {
         let sum_of = work.child_named(piece, &sum);
-        let near: Vec<TrackId> = work.children(Some(piece)).into_iter().chain(sum_of.map(|s| work.children(Some(s))).unwrap_or_default()).collect();
+        let near: Vec<TrackId> = work
+            .children(Some(piece))
+            .into_iter()
+            .chain(sum_of.map(|s| work.children(Some(s))).unwrap_or_default())
+            .collect();
         let triggers: Vec<TrackId> = near.iter().copied().filter(|id| work.is_trigger(&work.track(*id).name)).collect();
-        let notes: Vec<TrackId> = near.iter().copied().filter(|id| !work.is_folder(*id) && is_one_note(&work.track(*id).name)).collect();
+        let notes: Vec<TrackId> = near
+            .iter()
+            .copied()
+            .filter(|id| !work.is_folder(*id) && is_one_note(&work.track(*id).name))
+            .collect();
         for trigger in triggers {
             if work.keys(trigger) {
                 continue;
@@ -883,7 +1037,13 @@ fn key_gates(work: &mut Work) -> Result<(), PrepareError> {
 /// The piece a track is under (the nearest folder not called Sum), lower case.
 fn piece_of(work: &Work, id: TrackId) -> String {
     let sum = work.golden.mix.kit.sum.to_lowercase();
-    work.path(id).iter().rev().skip(1).find(|p| p.trim().to_lowercase() != sum).map(|p| p.trim().to_lowercase()).unwrap_or_default()
+    work.path(id)
+        .iter()
+        .rev()
+        .skip(1)
+        .find(|p| p.trim().to_lowercase() != sum)
+        .map(|p| p.trim().to_lowercase())
+        .unwrap_or_default()
 }
 
 /// The gate threshold from `keys`' triggers (them, or what's in them).
@@ -891,7 +1051,11 @@ fn threshold(work: &Work, keys: &[TrackId]) -> Option<f64> {
     let gates = &work.golden.mix.gates;
     let staging = &work.golden.mix.gain_staging;
     let mut levels = Vec::new();
-    for track in work.tracks().iter().filter(|t| !work.is_folder(t.id) && (keys.contains(&t.id) || t.parent.is_some_and(|p| keys.contains(&p)))) {
+    for track in work
+        .tracks()
+        .iter()
+        .filter(|t| !work.is_folder(t.id) && (keys.contains(&t.id) || t.parent.is_some_and(|p| keys.contains(&p))))
+    {
         let mut points = Vec::new();
         let mut step = 0.0;
         for item in work.items(track.id) {
@@ -916,7 +1080,11 @@ fn fundamental_of(work: &Work, trigger: TrackId, feeds: &[TrackId], low: f64, hi
         .iter()
         .filter_map(|item| {
             let audio = work.heard.item(item.id)?;
-            Some((item.position, listen::resampled(&audio.mono(), f64::from(audio.rate), found.rate), audio_gain(item)))
+            Some((
+                item.position,
+                listen::resampled(&audio.mono(), f64::from(audio.rate), found.rate),
+                audio_gain(item),
+            ))
         })
         .collect();
     let hits = listen::hits(&items, found.rate, found);
@@ -925,7 +1093,12 @@ fn fundamental_of(work: &Work, trigger: TrackId, feeds: &[TrackId], low: f64, hi
         .filter_map(|id| {
             let strip = work.state.mixer.strip(*id);
             let sign = if strip.inverted { -1.0 } else { 1.0 };
-            Some(work.played(*id, found.rate, true)?.into_iter().map(|s| s * strip.gain * sign).collect())
+            Some(
+                work.played(*id, found.rate, true)?
+                    .into_iter()
+                    .map(|s| s * strip.gain * sign)
+                    .collect(),
+            )
         })
         .collect();
     listen::fundamental(&hits, &sources, low, high, found)
@@ -933,7 +1106,10 @@ fn fundamental_of(work: &Work, trigger: TrackId, feeds: &[TrackId], low: f64, hi
 
 fn is_bus_track(work: &Work, name: &str) -> bool {
     let lower = name.trim().to_lowercase();
-    work.golden.buses.iter().any(|b| b.name.eq_ignore_ascii_case(name.trim()) || b.aliases.iter().any(|a| a.eq_ignore_ascii_case(name.trim())))
+    work.golden
+        .buses
+        .iter()
+        .any(|b| b.name.eq_ignore_ascii_case(name.trim()) || b.aliases.iter().any(|a| a.eq_ignore_ascii_case(name.trim())))
         || lower.ends_with(" bus")
         || lower == "bus"
         || lower.contains("headphone")
@@ -952,7 +1128,10 @@ fn chains(work: &mut Work) -> Result<(), PrepareError> {
         if let [.., piece, verb, ret] = path.as_slice()
             && verb == "verb"
             && !path.contains(&process)
-            && let Some(each) = mix.drum_returns.iter().find(|r| r.piece.as_deref() == Some(piece.as_str()) && r.name == *ret)
+            && let Some(each) = mix
+                .drum_returns
+                .iter()
+                .find(|r| r.piece.as_deref() == Some(piece.as_str()) && r.name == *ret)
         {
             if !work.has_fx(id) {
                 work.add_fxs(id, &each.fx)?;
@@ -974,14 +1153,21 @@ fn chains(work: &mut Work) -> Result<(), PrepareError> {
             let gate = if name == "snare" { &mix.gates.snare } else { &mix.gates.other };
             let threshold = threshold(work, &keys);
             let mut fx = gate.clone();
-            fx.set.push(("Threshold".into(), format!("{:.1} dB", threshold.unwrap_or(mix.gates.default_threshold_db))));
+            fx.set.push((
+                "Threshold".into(),
+                format!("{:.1} dB", threshold.unwrap_or(mix.gates.default_threshold_db)),
+            ));
             work.add_fx(id, &fx, threshold.is_some(), &|text| text.to_string())?;
             work.add_fxs(id, &mix.chains.tone)?;
             continue;
         }
         if path.len() >= 2 && !path.contains(&process) {
             let parent = &path[path.len() - 2];
-            if let Some(each) = mix.returns.iter().find(|r| r.folder.as_deref() == Some(parent.as_str()) && r.name == name) {
+            if let Some(each) = mix
+                .returns
+                .iter()
+                .find(|r| r.folder.as_deref() == Some(parent.as_str()) && r.name == name)
+            {
                 work.add_fxs(id, &each.fx)?;
                 continue;
             }
@@ -997,7 +1183,10 @@ fn chains(work: &mut Work) -> Result<(), PrepareError> {
         }
         if !folder && !referenced && !work.is_trigger(&name) && work.has_items(id) {
             let stereo = path.iter().any(|p| p == "vocals")
-                && work.items(id).iter().all(|item| work.heard.item(item.id).is_some_and(|a| a.channels() == 2))
+                && work
+                    .items(id)
+                    .iter()
+                    .all(|item| work.heard.item(item.id).is_some_and(|a| a.channels() == 2))
                 && !work.items(id).is_empty();
             if stereo {
                 let mic = mix.chains.mic.clone();
@@ -1022,7 +1211,11 @@ fn one_note(work: &mut Work, id: TrackId, piece: &str) -> Result<(), PrepareErro
     } else {
         "tom"
     };
-    let range = spec.ranges.iter().find(|r| r.piece == kind).expect("the file has a range for each piece");
+    let range = spec
+        .ranges
+        .iter()
+        .find(|r| r.piece == kind)
+        .expect("the file has a range for each piece");
     let keys = work.keyed_by(id);
     let mut feeds = Vec::new();
     for feed in work.fed_by(id) {
@@ -1036,19 +1229,39 @@ fn one_note(work: &mut Work, id: TrackId, piece: &str) -> Result<(), PrepareErro
             feeds.push(feed);
         }
     }
-    let hz = keys.first().and_then(|trigger| fundamental_of(work, *trigger, &feeds, range.low, range.high));
+    let hz = keys
+        .first()
+        .and_then(|trigger| fundamental_of(work, *trigger, &feeds, range.low, range.high));
     let threshold = threshold(work, &keys);
     let (Some(hz), Some(threshold)) = (hz, threshold) else {
-        work.notes.push(format!("{}: no fundamental or threshold found, its chain bypassed", work.path(id).join("/")));
+        work.notes.push(format!(
+            "{}: no fundamental or threshold found, its chain bypassed",
+            work.path(id).join("/")
+        ));
         for fx in &spec.fx {
-            work.add_fx(id, &Fx { set: Vec::new(), rest_off: None, ..fx.clone() }, false, &|text| text.to_string())?;
+            work.add_fx(
+                id,
+                &Fx {
+                    set: Vec::new(),
+                    rest_off: None,
+                    ..fx.clone()
+                },
+                false,
+                &|text| text.to_string(),
+            )?;
         }
         return Ok(());
     };
-    work.notes.push(format!("{}: fundamental {hz:.1} Hz, gate {threshold:.1} dB", work.path(id).join("/")));
+    work.notes.push(format!(
+        "{}: fundamental {hz:.1} Hz, gate {threshold:.1} dB",
+        work.path(id).join("/")
+    ));
     let (q, release) = (range.q.clone(), range.release.clone());
     let filled = move |text: &str| {
-        text.replace("{hz}", &format!("{hz:.1}")).replace("{q}", &q).replace("{threshold}", &format!("{threshold:.1}")).replace("{release}", &release)
+        text.replace("{hz}", &format!("{hz:.1}"))
+            .replace("{q}", &q)
+            .replace("{threshold}", &format!("{threshold:.1}"))
+            .replace("{release}", &release)
     };
     for fx in &spec.fx {
         let on = fx.on && (fx.on_for.is_empty() || fx.on_for.iter().any(|p| p == kind));
@@ -1078,7 +1291,11 @@ fn order_top(work: &mut Work) -> Result<(), PrepareError> {
     let mut wanted: Vec<(TrackId, Option<TrackId>)> = Vec::new();
     for top in tops {
         wanted.push((top, None));
-        for inside in work.tracks().iter().filter(|t| t.id != top && work.state.tracks.is_within(t.id, top)) {
+        for inside in work
+            .tracks()
+            .iter()
+            .filter(|t| t.id != top && work.state.tracks.is_within(t.id, top))
+        {
             wanted.push((inside.id, inside.parent));
         }
     }

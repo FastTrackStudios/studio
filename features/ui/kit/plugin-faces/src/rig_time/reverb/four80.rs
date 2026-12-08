@@ -24,10 +24,7 @@
 
 use frame::document::proto::{CornerRadii, NodeId, NodeKind, TextAlign, TextCase};
 use frame::surface::kit::draw::{self, family};
-use frame::surface::proto::{
-    Binding, ButtonMode, Control, ControlKind, Orientation, ParamInfo, Range, SlotRole, Unit,
-    ValueFormat,
-};
+use frame::surface::proto::{Binding, ButtonMode, Control, ControlKind, Orientation, ParamInfo, Range, SlotRole, Unit, ValueFormat};
 use frame::surface::widgets::Builder;
 
 use crate::face::Face;
@@ -116,13 +113,7 @@ fn a(id: &str) -> String {
 /// The program's name, as the host names it (text).
 #[must_use]
 pub fn program_param() -> ParamInfo {
-    ui::param(
-        &a("program"),
-        "Program",
-        Range::linear(0.0, 1.0, Unit::None),
-        0.0,
-    )
-    .text()
+    ui::param(&a("program"), "Program", Range::linear(0.0, 1.0, Unit::None), 0.0).text()
 }
 
 /// The window's label for `id`: the main six's, else its legend.
@@ -135,11 +126,7 @@ fn label_of(id: &str, legend: &str) -> String {
 /// What the window reads for `id`: the time the host reads out for the
 /// Time knob, the param itself for the rest.
 fn shown(id: &str) -> String {
-    if id == "time_knob" {
-        a("time_text")
-    } else {
-        a(id)
-    }
+    if id == "time_knob" { a("time_text") } else { a(id) }
 }
 
 /// How the window prints `id`: the size in metres, the rest as numbers.
@@ -161,9 +148,7 @@ fn format_of(id: &str) -> ValueFormat {
 /// The program numbers: each algorithm's place as bank.program, eight to
 /// a bank.
 fn numbers() -> Vec<String> {
-    (0..VERB_ALGOS.len())
-        .map(|i| format!("{}.{}", i / 8 + 1, i % 8 + 1))
-        .collect()
+    (0..VERB_ALGOS.len()).map(|i| format!("{}.{}", i / 8 + 1, i % 8 + 1)).collect()
 }
 
 // ── The moulding ────────────────────────────────────────────────────────
@@ -176,14 +161,7 @@ fn body(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), l: &Look) -> Node
     panel.corner_radii = CornerRadii::uniform(7.0);
     let panel = b.add(root, panel);
     let lip = draw::rounded(
-        draw::rect(
-            "lip",
-            1.5,
-            h - 1.5 - LIP - 4.0,
-            w - 3.0,
-            LIP + 4.0,
-            draw::linear(180.0, &l.lip),
-        ),
+        draw::rect("lip", 1.5, h - 1.5 - LIP - 4.0, w - 3.0, LIP + 4.0, draw::linear(180.0, &l.lip)),
         5.5,
     );
     b.add(panel, lip);
@@ -197,46 +175,25 @@ fn body(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), l: &Look) -> Node
     let top = b.add(panel, top);
     // A moulding's faint texture: the tool's fine horizontal finish.
     let grain: Vec<Vec<(f64, f64)>> = (0..((h - LIP) / 2.5) as i32)
-        .map(|i| {
-            vec![
-                (0.0, 1.0 + f64::from(i) * 2.5),
-                (w - 3.0, 1.0 + f64::from(i) * 2.5),
-            ]
-        })
+        .map(|i| vec![(0.0, 1.0 + f64::from(i) * 2.5), (w - 3.0, 1.0 + f64::from(i) * 2.5)])
         .collect();
-    b.add(
-        top,
-        ui::strokes("finish", &grain, 0.5, draw::solid(&ui::alpha(l.ink, 0.025))),
-    );
-    let sheen = b
-        .scene
-        .add_asset("text/wgsl", include_bytes!("plastic.wgsl").to_vec());
-    kit::effect(
-        b,
-        top,
-        &format!("asset:{}", sheen.0),
-        &[("strength", l.sheen), ("amount", 0.5)],
-    );
+    b.add(top, ui::strokes("finish", &grain, 0.5, draw::solid(&ui::alpha(l.ink, 0.025))));
+    let sheen = b.scene.add_asset("text/wgsl", include_bytes!("plastic.wgsl").to_vec());
+    kit::effect(b, top, &format!("asset:{}", sheen.0), &[("strength", l.sheen), ("amount", 0.5)]);
     panel
 }
 
 /// The machine's lettering: "480" wide and heavy, its caps' middle at
 /// (`x`, `cy`) from the left. Returns its width.
 fn mark(b: &mut Builder<'_>, p: NodeId, (x, cy): (f64, f64), size: f64, ink: &str) -> f64 {
-    let l = Letter::new(size, 800.0, ink)
-        .family(family::SAIRA)
-        .stretch(1.25)
-        .track(0.02);
+    let l = Letter::new(size, 800.0, ink).family(family::SAIRA).stretch(1.25).track(0.02);
     lettering::letter_aligned(b, p, NAME, (x, cy), l, TextAlign::Left);
     set_width(NAME, &l)
 }
 
 /// The line under (or beside) the mark.
 fn system(b: &mut Builder<'_>, p: NodeId, (x, cy): (f64, f64), size: f64, ink: &str) {
-    let l = Letter::new(size, 600.0, ink)
-        .family(family::SAIRA)
-        .stretch(1.1)
-        .track(0.22);
+    let l = Letter::new(size, 600.0, ink).family(family::SAIRA).stretch(1.1).track(0.22);
     lettering::letter_aligned(b, p, "DIGITAL EFFECTS SYSTEM", (x, cy), l, TextAlign::Left);
 }
 
@@ -273,10 +230,7 @@ fn pitch(size: f64) -> f64 {
 /// The unlit dots of `cells` character cells (5 × 7 each), the first at
 /// `x`, their caps' middle on `cy`: where a lit glyph's dots fall.
 fn ghost(b: &mut Builder<'_>, win: NodeId, (x, cy): (f64, f64), cells: usize, size: f64) {
-    let (w, h) = b
-        .scene
-        .node(win)
-        .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+    let (w, h) = b.scene.node(win).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
     let r = 0.036 * size;
     let step = pitch(size);
     let mut d = String::new();
@@ -285,10 +239,7 @@ fn ghost(b: &mut Builder<'_>, win: NodeId, (x, cy): (f64, f64), cells: usize, si
         let x0 = x + 1.0 + step * i as f64;
         for col in 0..5 {
             for row in 0..7 {
-                let (dx, dy) = (
-                    x0 + size * (0.05 + 0.1 * f64::from(col)),
-                    cy + size * (0.3 - 0.1 * f64::from(row)),
-                );
+                let (dx, dy) = (x0 + size * (0.05 + 0.1 * f64::from(col)), cy + size * (0.3 - 0.1 * f64::from(row)));
                 d.push_str(&format!(
                     "M {:.2} {:.2} h {:.2} v {:.2} h {:.2} Z ",
                     dx - r,
@@ -300,21 +251,11 @@ fn ghost(b: &mut Builder<'_>, win: NodeId, (x, cy): (f64, f64), cells: usize, si
             }
         }
     }
-    b.add(
-        win,
-        ui::area("unlit dots", d, w, h, draw::solid(&ui::alpha(LED, 0.075))),
-    );
+    b.add(win, ui::area("unlit dots", d, w, h, draw::solid(&ui::alpha(LED, 0.075))));
 }
 
 /// A lit text node in the window's face, set from the left of its box.
-fn lit_node(
-    s: &str,
-    w: f64,
-    size: f64,
-    color: &str,
-    h: f64,
-    upper: bool,
-) -> frame::document::proto::Node {
+fn lit_node(s: &str, w: f64, size: f64, color: &str, h: f64, upper: bool) -> frame::document::proto::Node {
     let l = dots(size, color);
     let mut t = text_in(s, (0.0, h / 2.0 - cap_middle(&l), w), &l, TextAlign::Left);
     t.name = "value".into();
@@ -375,13 +316,7 @@ fn legend(b: &mut Builder<'_>, win: NodeId, s: &str, (x, cy): (f64, f64), size: 
 /// The program, from `x`: on the first line "PROG" and its number, on the
 /// second (`gap` under) its name in `name_size` over `cells` cells — the
 /// host's, or while it names none the algorithm running.
-fn program(
-    b: &mut Builder<'_>,
-    win: NodeId,
-    (x, cy): (f64, f64),
-    gap: f64,
-    (name_size, cells): (f64, usize),
-) {
+fn program(b: &mut Builder<'_>, win: NodeId, (x, cy): (f64, f64), gap: f64, (name_size, cells): (f64, usize)) {
     let small = (name_size * 0.62).max(7.0);
     legend(b, win, "PROG", (x, cy), small);
     let nums = numbers();
@@ -465,29 +400,14 @@ struct Slide {
 /// A slider on `id`, its cap numbered `num`, centred on `cx` from `top`:
 /// a dark slot cut through the moulding, its scale beside it, the cap
 /// riding in it; its legend printed under it.
-fn slider(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    (id, leg): (&str, &str),
-    num: usize,
-    (cx, top): (f64, f64),
-    s: Slide,
-    l: &Look,
-) -> NodeId {
+fn slider(b: &mut Builder<'_>, p: NodeId, (id, leg): (&str, &str), num: usize, (cx, top): (f64, f64), s: Slide, l: &Look) -> NodeId {
     let (cw, ch) = s.cap;
     // A finger's width at least, whatever the cap.
     let w = (cw + 18.0).max(44.0);
     let lane_h = s.travel + ch;
     let root = b.add(p, draw::frame(leg, cx - w / 2.0, top, w, lane_h));
     let slot = draw::rounded(
-        draw::rect(
-            "slot",
-            w / 2.0 - 2.5,
-            ch / 2.0 - 3.0,
-            5.0,
-            s.travel + 6.0,
-            draw::solid(l.slot),
-        ),
+        draw::rect("slot", w / 2.0 - 2.5, ch / 2.0 - 3.0, 5.0, s.travel + 6.0, draw::solid(l.slot)),
         2.5,
     );
     b.add(
@@ -507,19 +427,10 @@ fn slider(
             vec![(w / 2.0 - 6.0 - len, y), (w / 2.0 - 6.0, y)]
         })
         .collect();
-    b.add(
-        root,
-        ui::strokes("scale", &ticks, 0.8, draw::solid(&ui::alpha(l.ink, 0.5))),
-    );
-    let lane = b.add(
-        root,
-        draw::frame("lane", w / 2.0 - cw / 2.0, 0.0, cw, lane_h),
-    );
+    b.add(root, ui::strokes("scale", &ticks, 0.8, draw::solid(&ui::alpha(l.ink, 0.5))));
+    let lane = b.add(root, draw::frame("lane", w / 2.0 - cw / 2.0, 0.0, cw, lane_h));
     let cap = b.add(lane, draw::frame("cap", 0.0, 0.0, cw, ch));
-    let shell = draw::rounded(
-        draw::rect("shell", 0.0, 0.0, cw, ch, draw::linear(180.0, &l.cap)),
-        2.0,
-    );
+    let shell = draw::rounded(draw::rect("shell", 0.0, 0.0, cw, ch, draw::linear(180.0, &l.cap)), 2.0);
     b.add(
         cap,
         draw::with_effects(
@@ -532,10 +443,7 @@ fn slider(
     );
     // The index either side of the numeral.
     for x in [1.5, cw - 5.5] {
-        b.add(
-            cap,
-            draw::rect("index", x, ch / 2.0 - 0.6, 4.0, 1.2, draw::solid(l.cap_ink)),
-        );
+        b.add(cap, draw::rect("index", x, ch / 2.0 - 0.6, 4.0, 1.2, draw::solid(l.cap_ink)));
     }
     ui::silk(
         b,
@@ -561,33 +469,12 @@ fn slider(
 }
 
 /// A slider's value, printed small under its legend.
-fn printed_value(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    id: &str,
-    (cx, cy): (f64, f64),
-    size: f64,
-    ink: &str,
-) {
+fn printed_value(b: &mut Builder<'_>, p: NodeId, id: &str, (cx, cy): (f64, f64), size: f64, ink: &str) {
     let (w, h) = (64.0, (size * 1.4).ceil());
-    let root = b.add(
-        p,
-        draw::frame(&format!("{id} readout"), cx - w / 2.0, cy - h / 2.0, w, h),
-    );
+    let root = b.add(p, draw::frame(&format!("{id} readout"), cx - w / 2.0, cy - h / 2.0, w, h));
     let t = b.add(
         root,
-        ui::text(
-            "value",
-            "",
-            0.0,
-            h / 2.0,
-            w,
-            size,
-            ink,
-            TextAlign::Center,
-            650.0,
-            false,
-        ),
+        ui::text("value", "", 0.0, h / 2.0, w, size, ink, TextAlign::Center, 650.0, false),
     );
     let c = Control::new(ControlKind::Readout)
         .slot(SlotRole::Value, t.0)
@@ -598,15 +485,7 @@ fn printed_value(
 
 /// A row of sliders: `items` centred on `xs` from `top`, numbered from
 /// `first`.
-fn sliders(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    items: &[(&str, &str)],
-    (xs, top): (&[f64], f64),
-    first: usize,
-    s: Slide,
-    l: &Look,
-) {
+fn sliders(b: &mut Builder<'_>, p: NodeId, items: &[(&str, &str)], (xs, top): (&[f64], f64), first: usize, s: Slide, l: &Look) {
     for (i, (item, x)) in items.iter().zip(xs).enumerate() {
         slider(b, p, *item, first + i, (*x, top), s, l);
     }
@@ -614,40 +493,19 @@ fn sliders(
 
 /// A soft key `kw` × `kh` with its LED over it (the key's top at `y`): the
 /// control `c` with the LED as its lamp.
-fn key(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    leg: &str,
-    (x, y, kw, kh): (f64, f64, f64, f64),
-    size: f64,
-    l: &Look,
-    c: Control,
-) -> NodeId {
-    let root = b.add(
-        p,
-        draw::frame(&format!("key {leg}"), x, y - 9.0, kw, kh + 9.0),
-    );
+fn key(b: &mut Builder<'_>, p: NodeId, leg: &str, (x, y, kw, kh): (f64, f64, f64, f64), size: f64, l: &Look, c: Control) -> NodeId {
+    let root = b.add(p, draw::frame(&format!("key {leg}"), x, y - 9.0, kw, kh + 9.0));
     b.add(
         root,
         draw::rounded(
-            draw::rect(
-                "led window",
-                kw / 2.0 - 5.0,
-                0.0,
-                10.0,
-                5.0,
-                draw::solid("#1c0806"),
-            ),
+            draw::rect("led window", kw / 2.0 - 5.0, 0.0, 10.0, 5.0, draw::solid("#1c0806")),
             1.2,
         ),
     );
     let lamp = b.add(
         root,
         draw::emissive(
-            draw::rounded(
-                draw::rect("led", kw / 2.0 - 4.0, 0.8, 8.0, 3.4, draw::solid(LED)),
-                1.0,
-            ),
+            draw::rounded(draw::rect("led", kw / 2.0 - 4.0, 0.8, 8.0, 3.4, draw::solid(LED)), 1.0),
             draw::hex(LED),
             1.3,
             kit::GLOW,
@@ -655,22 +513,9 @@ fn key(
     );
     b.add(
         root,
-        draw::rounded(
-            draw::rect(
-                "key well",
-                -1.2,
-                7.8,
-                kw + 2.4,
-                kh + 2.4,
-                draw::solid("#00000038"),
-            ),
-            3.5,
-        ),
+        draw::rounded(draw::rect("key well", -1.2, 7.8, kw + 2.4, kh + 2.4, draw::solid("#00000038")), 3.5),
     );
-    let cap = draw::rounded(
-        draw::rect("key", 0.0, 9.0, kw, kh, draw::linear(180.0, &l.key)),
-        3.0,
-    );
+    let cap = draw::rounded(draw::rect("key", 0.0, 9.0, kw, kh, draw::linear(180.0, &l.key)), 3.0);
     b.add(
         root,
         draw::with_effects(
@@ -681,16 +526,7 @@ fn key(
             ],
         ),
     );
-    ui::silk(
-        b,
-        root,
-        leg,
-        kw / 2.0,
-        9.0 + kh / 2.0,
-        size,
-        l.key_ink,
-        800.0,
-    );
+    ui::silk(b, root, leg, kw / 2.0, 9.0 + kh / 2.0, size, l.key_ink, 800.0);
     b.controls.insert(root, c.slot(SlotRole::Led, lamp.0));
     root
 }
@@ -714,14 +550,7 @@ fn sync(i: u32) -> Control {
 /// The six soft keys in two rows of three from (`x`, `y`), `kw` × `kh`
 /// with `gap` between and `row` from row to row: the program's (bank,
 /// previous, next) over TIME, BEAT and the machine.
-fn soft_keys(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    (x, y): (f64, f64),
-    (kw, kh, gap, row): (f64, f64, f64, f64),
-    size: f64,
-    l: &Look,
-) {
+fn soft_keys(b: &mut Builder<'_>, p: NodeId, (x, y): (f64, f64), (kw, kh, gap, row): (f64, f64, f64, f64), size: f64, l: &Look) {
     let keys: [(&str, Control); 6] = [
         ("Bank", press("preset_browse")),
         ("Prev", press("preset_prev")),
@@ -732,34 +561,15 @@ fn soft_keys(
     ];
     for (i, (leg, c)) in keys.into_iter().enumerate() {
         let (cx, ry) = ((i % 3) as f64, (i / 3) as f64);
-        key(
-            b,
-            p,
-            leg,
-            (x + cx * (kw + gap), y + ry * row, kw, kh),
-            size,
-            l,
-            c,
-        );
+        key(b, p, leg, (x + cx * (kw + gap), y + ry * row, kw, kh), size, l, c);
     }
 }
 
 /// The bypass, as a soft key, where every Time face has its bypass: lit
 /// while the reverb plays.
 fn bypass(b: &mut Builder<'_>, p: NodeId, (cx, cy, d): (f64, f64, f64), size: f64, l: &Look) {
-    let c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .bound(ui::bind(&a("on")));
-    key(
-        b,
-        p,
-        "In",
-        (cx - d / 2.0, cy - d / 2.0 + 4.0, d, d - 4.0),
-        size,
-        l,
-        c,
-    );
+    let c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).bound(ui::bind(&a("on")));
+    key(b, p, "In", (cx - d / 2.0, cy - d / 2.0 + 4.0, d, d - 4.0), size, l, c);
 }
 
 /// `n` centres `step` apart from `x0`.
@@ -790,18 +600,9 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let p = body(b, root, (w, kit::H), l);
         if small_room {
-            kit::nameplate_top_right(
-                b,
-                p,
-                VERB,
-                tier,
-                (6.0, 30.0),
-                70.0,
-                220.0,
-                12.0,
-                (l.accent, l.dim),
-                |b, t| title(b, t, 30.0, 17.0, l.ink),
-            );
+            kit::nameplate_top_right(b, p, VERB, tier, (6.0, 30.0), 70.0, 220.0, 12.0, (l.accent, l.dim), |b, t| {
+                title(b, t, 30.0, 17.0, l.ink)
+            });
             let mw = mark(b, p, (214.0, 22.0), 22.0, l.ink);
             system(b, p, (222.0 + mw, 23.0), 6.0, l.dim);
             let (dx, dy, dw, dh) = (16.0, 12.0, 170.0, 80.0);
@@ -819,15 +620,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             );
             glaze(b, win);
             for (i, leg) in ["Time", "Beat"].iter().enumerate() {
-                key(
-                    b,
-                    p,
-                    leg,
-                    (dx + 90.0 * i as f64, 112.0, 80.0, 30.0),
-                    8.0,
-                    l,
-                    sync(i as u32),
-                );
+                key(b, p, leg, (dx + 90.0 * i as f64, 112.0, 80.0, 30.0), 8.0, l, sync(i as u32));
             }
             let s = Slide {
                 cap: (34.0, 20.0),
@@ -836,51 +629,22 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 value: None,
                 size: 7.0,
             };
-            sliders(
-                b,
-                p,
-                &main_items(),
-                (&spread(236.0, 72.0, 6), 44.0),
-                1,
-                s,
-                l,
-            );
+            sliders(b, p, &main_items(), (&spread(236.0, 72.0, 6), 44.0), 1, s, l);
         } else {
-            kit::nameplate_top_right(
-                b,
-                p,
-                VERB,
-                tier,
-                (12.0, 26.0),
-                64.0,
-                200.0,
-                10.0,
-                (l.accent, l.dim),
-                |b, t| title(b, t, 26.0, 14.0, l.ink),
-            );
+            kit::nameplate_top_right(b, p, VERB, tier, (12.0, 26.0), 64.0, 200.0, 10.0, (l.accent, l.dim), |b, t| {
+                title(b, t, 26.0, 14.0, l.ink)
+            });
             let (dx, dy, dw, dh) = (18.0, 13.0, 624.0, 48.0);
             let xs = spread(262.0, 68.0, 6);
             let win = window(b, p, (dx, dy, dw, dh));
             program(b, win, (8.0, 14.0), 19.0, (12.0, 16));
             ui::rule(b, win, 186.0, 6.0, 0.8, dh - 12.0, &ui::alpha(LED, 0.22));
-            let cols: Vec<(f64, &str, &str)> = MAIN
-                .iter()
-                .zip(&xs)
-                .map(|((id, leg, _), x)| (x - dx, *id, *leg))
-                .collect();
+            let cols: Vec<(f64, &str, &str)> = MAIN.iter().zip(&xs).map(|((id, leg, _), x)| (x - dx, *id, *leg)).collect();
             columns(b, win, &cols, 14.0, 19.0, (7.5, 9.0), (10, 10));
             glaze(b, win);
             let mw = mark(b, p, (22.0, 98.0), 40.0, l.ink);
             system(b, p, (24.0, 126.0), 6.0, l.dim);
-            ui::rule(
-                b,
-                p,
-                24.0,
-                136.0,
-                mw.max(150.0),
-                1.0,
-                &ui::alpha(l.ink, 0.35),
-            );
+            ui::rule(b, p, 24.0, 136.0, mw.max(150.0), 1.0, &ui::alpha(l.ink, 0.35));
             let s = Slide {
                 cap: (24.0, 14.0),
                 travel: 52.0,
@@ -930,11 +694,7 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
             let (dx, dy, dw, dh) = (12.0, 13.0, 650.0, 48.0);
             let xs = spread(52.0, 64.0, 10);
             let win = window(b, p, (dx, dy, dw, dh));
-            let cols: Vec<(f64, &str, &str)> = items
-                .iter()
-                .zip(&xs)
-                .map(|((id, leg), x)| (x - dx, *id, *leg))
-                .collect();
+            let cols: Vec<(f64, &str, &str)> = items.iter().zip(&xs).map(|((id, leg), x)| (x - dx, *id, *leg)).collect();
             columns(b, win, &cols, 14.0, 19.0, (7.5, 9.0), (10, 10));
             glaze(b, win);
             let s = Slide {
@@ -1006,11 +766,7 @@ pub fn tall(dark: bool) -> Face {
         let win = window(b, p, (dx, dy, dw, dh));
         program(b, win, (9.0, 16.0), 24.0, (14.0, 15));
         ui::rule(b, win, 196.0, 7.0, 0.8, dh - 14.0, &ui::alpha(LED, 0.22));
-        let cols: Vec<(f64, &str, &str)> = MAIN
-            .iter()
-            .zip(&xs)
-            .map(|((id, leg, _), x)| (x - dx, *id, *leg))
-            .collect();
+        let cols: Vec<(f64, &str, &str)> = MAIN.iter().zip(&xs).map(|((id, leg, _), x)| (x - dx, *id, *leg)).collect();
         columns(b, win, &cols, 16.0, 22.0, (8.0, 10.0), (10, 10));
         glaze(b, win);
         let s = Slide {
@@ -1032,35 +788,10 @@ pub fn tall(dark: bool) -> Face {
             value: Some(80.0),
             size: 6.5,
         };
-        sliders(
-            b,
-            p,
-            &more,
-            (&spread(270.0, 70.0, more.len()), 228.0),
-            7,
-            s2,
-            l,
-        );
-        ui::rule(
-            b,
-            p,
-            16.0,
-            220.0,
-            kit::TALL_W - 32.0,
-            1.0,
-            &ui::alpha(l.ink, 0.18),
-        );
+        sliders(b, p, &more, (&spread(270.0, 70.0, more.len()), 228.0), 7, s2, l);
+        ui::rule(b, p, 16.0, 220.0, kit::TALL_W - 32.0, 1.0, &ui::alpha(l.ink, 0.18));
         ui::silk_left(b, p, "Page 2", 20.0, 244.0, 8.0, l.ink, 800.0);
-        ui::silk_left(
-            b,
-            p,
-            "Filters · Ducking · Pan",
-            20.0,
-            258.0,
-            6.0,
-            l.dim,
-            700.0,
-        );
+        ui::silk_left(b, p, "Filters · Ducking · Pan", 20.0, 258.0, 6.0, l.dim, 700.0);
     });
     let mut f = kit::reverb_face(kit::tall_file("96-verb-480", dark), scene);
     f.params.extend(kit::tall_params(VERB));

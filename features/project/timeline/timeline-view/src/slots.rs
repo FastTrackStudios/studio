@@ -68,10 +68,17 @@ pub(crate) fn lights(canvas: &mut dyn Canvas, slot: &SlotAt<'_>, lights: &timeli
     let lane_h = at.height() / lights.lanes.len().max(1) as f64;
     let pps = f64::from(pixels_per_second);
     for clip in &lights.clips {
-        let colour = clip.colour.as_deref().and_then(::theme::look::Color::hex).map_or(slot.ink, ::theme::pages::paint_of);
+        let colour = clip
+            .colour
+            .as_deref()
+            .and_then(::theme::look::Color::hex)
+            .map_or(slot.ink, ::theme::pages::paint_of);
         let opacity = 0.35 + 0.55 * clip.intensity.clamp(0.0, 1.0);
         // A clip the item's start was trimmed into starts at the box's edge.
-        let (x, x_end) = (at.x0 + f64::from(clip.start) * pps, at.x0 + f64::from(clip.start + clip.length) * pps);
+        let (x, x_end) = (
+            at.x0 + f64::from(clip.start) * pps,
+            at.x0 + f64::from(clip.start + clip.length) * pps,
+        );
         let x = x.max(at.x0);
         let w = (x_end - x).max(2.0);
         let (y, h) = (at.y0 + lane_h * clip.lane as f64 + 1.0, (lane_h - 2.0).max(2.0));
@@ -125,5 +132,10 @@ pub(crate) fn curve(canvas: &mut dyn Canvas, slot: &SlotAt<'_>, points: &[(f32, 
     if points.is_empty() {
         return;
     }
-    canvas.stroke(slot.at, &Stroke::new(1.2), &Brush::Solid(slot.ink), &curve_path(points, slot.rect, pixels_per_second));
+    canvas.stroke(
+        slot.at,
+        &Stroke::new(1.2),
+        &Brush::Solid(slot.ink),
+        &curve_path(points, slot.rect, pixels_per_second),
+    );
 }

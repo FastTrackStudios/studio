@@ -53,15 +53,11 @@ pub fn pedal(b: &mut Builder<'_>, root: NodeId, w: f64, trim: Option<&str>) -> N
     let r = (w.min(PEDAL_H) * 0.07).clamp(6.0, 16.0);
     let lh = PEDAL_H - (PEDAL_H * 0.035).max(6.0);
     let mut lid = draw::frame("paint", 0.0, 0.0, w, lh);
-    lid.fills = vec![draw::linear(
-        172.0,
-        &[(0.0, "#2c2e42"), (0.5, "#252736"), (1.0, "#1d1e2a")],
-    )];
+    lid.fills = vec![draw::linear(172.0, &[(0.0, "#2c2e42"), (0.5, "#252736"), (1.0, "#1d1e2a")])];
     lid.corner_radii = frame::document::proto::CornerRadii::uniform(r);
     lid.clips_content = true;
     let lid = b.add(enc, lid);
-    let mut rng =
-        Rng(w.to_bits() ^ trim.map_or(7, |t| t.len() as u64 * 131 + u64::from(t.as_bytes()[1])));
+    let mut rng = Rng(w.to_bits() ^ trim.map_or(7, |t| t.len() as u64 * 131 + u64::from(t.as_bytes()[1])));
     // Broad strokes: the body of each brush pass, a shade lighter or darker.
     let mut bodies: [Vec<Vec<(f64, f64)>>; 2] = Default::default();
     // Ridges: the paint heaped at a bristle's edge, lit above, shadowed below.
@@ -92,31 +88,19 @@ pub fn pedal(b: &mut Builder<'_>, root: NodeId, w: f64, trim: Option<&str>) -> N
     }
     b.add(
         lid,
-        draw::with_opacity(
-            ui::strokes("brush dark", &bodies[0], 6.0, draw::solid("#15172a")),
-            0.5,
-        ),
+        draw::with_opacity(ui::strokes("brush dark", &bodies[0], 6.0, draw::solid("#15172a")), 0.5),
     );
     b.add(
         lid,
-        draw::with_opacity(
-            ui::strokes("brush light", &bodies[1], 5.0, draw::solid("#3a3d52")),
-            0.45,
-        ),
+        draw::with_opacity(ui::strokes("brush light", &bodies[1], 5.0, draw::solid("#3a3d52")), 0.45),
     );
     b.add(
         lid,
-        draw::with_opacity(
-            ui::strokes("ridge shadow", &shade, 2.0, draw::solid("#06070d")),
-            0.55,
-        ),
+        draw::with_opacity(ui::strokes("ridge shadow", &shade, 2.0, draw::solid("#06070d")), 0.55),
     );
     b.add(
         lid,
-        draw::with_opacity(
-            ui::strokes("ridge light", &lit, 1.1, draw::solid("#8d90a8")),
-            0.32,
-        ),
+        draw::with_opacity(ui::strokes("ridge light", &lit, 1.1, draw::solid("#8d90a8")), 0.32),
     );
     // The light across the lid, and its lit and shaded edges.
     b.add(
@@ -130,14 +114,7 @@ pub fn pedal(b: &mut Builder<'_>, root: NodeId, w: f64, trim: Option<&str>) -> N
             draw::radial_at(0.28, 0.18, 0.95, &[(0.0, "#ffffff16"), (1.0, "#ffffff00")]),
         ),
     );
-    for e in frame::surface::kit::materials::light::edge(
-        "lid edge",
-        (0.0, 0.0, w, lh),
-        r,
-        2.5,
-        1.0,
-        true,
-    ) {
+    for e in frame::surface::kit::materials::light::edge("lid edge", (0.0, 0.0, w, lh), r, 2.5, 1.0, true) {
         b.add(lid, e);
     }
     if let Some(t) = trim {
@@ -163,10 +140,7 @@ pub fn pedal(b: &mut Builder<'_>, root: NodeId, w: f64, trim: Option<&str>) -> N
             }
         }
         let wear = ui::strokes("wear", &chips, 1.8, draw::solid(t));
-        b.add(
-            lid,
-            draw::with_opacity(draw::emissive(wear, draw::hex(t), 0.25, 2.0), 0.85),
-        );
+        b.add(lid, draw::with_opacity(draw::emissive(wear, draw::hex(t), 0.25, 2.0), 0.85));
     }
     enc
 }
@@ -179,15 +153,7 @@ pub fn letter(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, si
 
 /// Marker lettering in any colour.
 #[allow(clippy::too_many_arguments)]
-pub fn marker(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-) -> NodeId {
+pub fn marker(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, size: f64, color: &str) -> NodeId {
     let fs = size * 1.55;
     let w = s.chars().count() as f64 * fs * 0.7 + fs * 2.0;
     let mut t = draw::styled_text(
@@ -406,11 +372,7 @@ impl Cap {
                     "shadow=1.3",
                 ],
             ),
-            Self::ChickenHead => (
-                "knob.3d",
-                "bakelite_chicken",
-                &["color=#1a1818", "pointer=#e8e2d6", "shadow=1.3"],
-            ),
+            Self::ChickenHead => ("knob.3d", "bakelite_chicken", &["color=#1a1818", "pointer=#e8e2d6", "shadow=1.3"]),
             Self::BlackSkirt => ("knob.numbered_skirt", "black", &[]),
             Self::DeskKnurl => (
                 "knob.3d",
@@ -477,12 +439,7 @@ pub fn knob_scaled(
             s if s.iter().all(|l| l.is_empty()) => "ticks=dots",
             _ => "ticks=lines",
         };
-        let opts: Vec<&str> = opts
-            .iter()
-            .copied()
-            .filter(|o| !o.starts_with("ticks="))
-            .chain([ticks])
-            .collect();
+        let opts: Vec<&str> = opts.iter().copied().filter(|o| !o.starts_with("ticks=")).chain([ticks]).collect();
         p = p.options(&opts);
     }
     let k = ui::put(b, parent, id, &p, cx, cy);
@@ -495,16 +452,7 @@ pub fn knob_scaled(
 
 /// A knob with no printed scale.
 #[allow(clippy::too_many_arguments)]
-pub fn knob(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    cap: Cap,
-    addr: &str,
-    name: &str,
-    d: f64,
-    cx: f64,
-    cy: f64,
-) -> NodeId {
+pub fn knob(b: &mut Builder<'_>, parent: NodeId, cap: Cap, addr: &str, name: &str, d: f64, cx: f64, cy: f64) -> NodeId {
     knob_scaled(b, parent, cap, addr, name, d, cx, cy, &[], CHALK)
 }
 
@@ -526,13 +474,10 @@ pub fn knob_pair(
     let a = knob(b, parent, caps[0], addr, name, d, cx, cy);
     let shaft = b.scene.node(a).and_then(|n| {
         n.children.iter().find_map(|c| {
-            b.scene.node(*c).filter(|c| c.name == "knob").map(|c| {
-                (
-                    c.id,
-                    c.transform.tx + c.size.width / 2.0,
-                    c.transform.ty + c.size.height / 2.0,
-                )
-            })
+            b.scene
+                .node(*c)
+                .filter(|c| c.name == "knob")
+                .map(|c| (c.id, c.transform.tx + c.size.width / 2.0, c.transform.ty + c.size.height / 2.0))
         })
     });
     let Some((art_a, sx, sy)) = shaft else {
@@ -545,11 +490,10 @@ pub fn knob_pair(
         .map(|c| c.slots_of(SlotRole::Needle).collect())
         .unwrap_or_default();
     if let Some(c) = b.controls.get_mut(&a) {
-        c.slots
-            .extend(needles.into_iter().map(|node| frame::surface::proto::Slot {
-                role: SlotRole::Needle,
-                node,
-            }));
+        c.slots.extend(needles.into_iter().map(|node| frame::surface::proto::Slot {
+            role: SlotRole::Needle,
+            node,
+        }));
     }
     (a, [art_a, other])
 }
@@ -574,12 +518,10 @@ fn grey_cap(b: &mut Builder<'_>, k: NodeId, d: f64) {
         .node(k)
         .and_then(|n| {
             n.children.iter().find_map(|c| {
-                b.scene.node(*c).filter(|c| c.name == "knob").map(|c| {
-                    (
-                        c.transform.tx + c.size.width / 2.0,
-                        c.transform.ty + c.size.height / 2.0,
-                    )
-                })
+                b.scene
+                    .node(*c)
+                    .filter(|c| c.name == "knob")
+                    .map(|c| (c.transform.tx + c.size.width / 2.0, c.transform.ty + c.size.height / 2.0))
             })
         })
         .unwrap_or((0.0, 0.0));
@@ -598,12 +540,7 @@ fn grey_cap(b: &mut Builder<'_>, k: NodeId, d: f64) {
             cx,
             cy,
             r,
-            draw::radial_at(
-                0.36,
-                0.3,
-                1.0,
-                &[(0.0, "#e2e1de"), (0.55, "#c4c3bf"), (1.0, "#8e8d8a")],
-            ),
+            draw::radial_at(0.36, 0.3, 1.0, &[(0.0, "#e2e1de"), (0.55, "#c4c3bf"), (1.0, "#8e8d8a")]),
         ),
     );
     b.add(
@@ -629,15 +566,7 @@ fn grey_cap(b: &mut Builder<'_>, k: NodeId, d: f64) {
 }
 
 /// A mini bat toggle through the lid on its nut, centred at (`cx`, `cy`).
-pub fn toggle(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    name: &str,
-    size: f64,
-    cx: f64,
-    cy: f64,
-) -> NodeId {
+pub fn toggle(b: &mut Builder<'_>, parent: NodeId, addr: &str, name: &str, size: f64, cx: f64, cy: f64) -> NodeId {
     let p = Place::new(name)
         .size(size)
         .variant("chrome")
@@ -651,30 +580,16 @@ pub fn toggle(
 
 /// The stomp with its LED beside it.
 #[allow(clippy::too_many_arguments)]
-pub fn stomp(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    name: &str,
-    d: f64,
-    cx: f64,
-    cy: f64,
-    led: &str,
-    led_left: bool,
-) -> NodeId {
+pub fn stomp(b: &mut Builder<'_>, parent: NodeId, addr: &str, name: &str, d: f64, cx: f64, cy: f64, led: &str, led_left: bool) -> NodeId {
     let side = if led_left { "side=left" } else { "side=right" };
     let p = Place::new(name)
         .size(d)
         .bind(Binding::param(addr))
         .legend("")
         .options(&[side, &format!("color={led}")]);
-    let root = frame::surface::kit::place(b, parent, "switch.stomp_side_led", &p)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let root = frame::surface::kit::place(b, parent, "switch.stomp_side_led", &p).unwrap_or_else(|e| panic!("{e}"));
     // Centre the actuator (not the pair) on (cx, cy).
-    let (w, h) = b
-        .scene
-        .node(root)
-        .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+    let (w, h) = b.scene.node(root).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
     let ax = if led_left { w - d * 0.85 } else { d * 0.85 };
     ui::move_to(b, root, cx - ax, cy - h / 2.0);
     root
@@ -683,28 +598,13 @@ pub fn stomp(
 /// A label-maker strip stuck on a hair crooked: coloured vinyl with a
 /// faint gloss and a lit top edge, `text` in plain sans filling it.
 #[allow(clippy::too_many_arguments)]
-pub fn tape(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    text: &str,
-    cx: f64,
-    cy: f64,
-    w: f64,
-    h: f64,
-    color: &str,
-    tilt: f64,
-) -> NodeId {
+pub fn tape(b: &mut Builder<'_>, parent: NodeId, text: &str, cx: f64, cy: f64, w: f64, h: f64, color: &str, tilt: f64) -> NodeId {
     let mut f = draw::frame("tape", cx - w / 2.0, cy - h / 2.0, w, h);
     f.fills = vec![
         draw::solid(color),
         draw::linear(
             180.0,
-            &[
-                (0.0, "#ffffff38"),
-                (0.18, "#ffffff14"),
-                (0.6, "#ffffff00"),
-                (1.0, "#0000001c"),
-            ],
+            &[(0.0, "#ffffff38"), (0.18, "#ffffff14"), (0.6, "#ffffff00"), (1.0, "#0000001c")],
         ),
     ];
     f.stroke = frame::document::proto::Stroke {
@@ -715,10 +615,7 @@ pub fn tape(
     f.corner_radii = frame::document::proto::CornerRadii::uniform(0.8);
     f.effects = vec![draw::drop_shadow("#00000080", 0.3, 1.2, 1.6)];
     let f = b.add(parent, draw::rotated(f, tilt));
-    b.add(
-        f,
-        draw::rect("lit edge", 0.5, 0.5, w - 1.0, 0.7, draw::solid("#ffffff50")),
-    );
+    b.add(f, draw::rect("lit edge", 0.5, 0.5, w - 1.0, 0.7, draw::solid("#ffffff50")));
     let size = h * 0.72;
     let mut t = draw::styled_text(
         "text",
@@ -742,49 +639,21 @@ pub fn tape(
 /// each lit when its option is chosen: (`x`, `y`) is the first lamp, `dy`
 /// the pitch.
 #[allow(clippy::too_many_arguments)]
-pub fn radio(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    n: usize,
-    x: f64,
-    y: f64,
-    dy: f64,
-    d: f64,
-    color: &str,
-) {
+pub fn radio(b: &mut Builder<'_>, parent: NodeId, addr: &str, n: usize, x: f64, y: f64, dy: f64, d: f64, color: &str) {
     for i in 0..n {
         let cell = b.add(
             parent,
-            draw::frame(
-                &format!("mode {i}"),
-                x - dy / 2.0,
-                y + dy * i as f64 - dy / 2.0,
-                dy,
-                dy,
-            ),
+            draw::frame(&format!("mode {i}"), x - dy / 2.0, y + dy * i as f64 - dy / 2.0, dy, dy),
         );
         b.add(
             cell,
             draw::stroked(
-                draw::circle(
-                    "ring",
-                    dy / 2.0,
-                    dy / 2.0,
-                    d / 2.0,
-                    draw::solid("#00000000"),
-                ),
+                draw::circle("ring", dy / 2.0, dy / 2.0, d / 2.0, draw::solid("#00000000")),
                 "#d8d8dc",
                 1.0,
             ),
         );
-        let lit = draw::circle(
-            "lamp",
-            dy / 2.0,
-            dy / 2.0,
-            d / 2.0 - 0.6,
-            draw::solid(color),
-        );
+        let lit = draw::circle("lamp", dy / 2.0, dy / 2.0, d / 2.0 - 0.6, draw::solid(color));
         let lit = b.add(cell, draw::emissive(lit, draw::hex(color), 0.6, d * 1.5));
         let mut c = Control::new(ControlKind::Button {
             mode: ButtonMode::Select {
@@ -828,37 +697,13 @@ pub fn segments(
     let win = b.add(parent, win);
     let fam = if seg14 { family::DSEG14 } else { family::DSEG7 };
     let l = Lettering::family(fam).italic();
-    let ghost = if seg14 {
-        "~".repeat(digits)
-    } else {
-        "8".repeat(digits)
-    };
+    let ghost = if seg14 { "~".repeat(digits) } else { "8".repeat(digits) };
     let pad = h * 0.14;
     let ty = h / 2.0 - size * 0.62;
-    let mut g = draw::styled_text(
-        "ghost",
-        &ghost,
-        pad,
-        ty,
-        w - 2.0 * pad,
-        size,
-        color,
-        TextAlign::Right,
-        &l,
-    );
+    let mut g = draw::styled_text("ghost", &ghost, pad, ty, w - 2.0 * pad, size, color, TextAlign::Right, &l);
     g.opacity = 0.09;
     b.add(win, g);
-    let v = draw::styled_text(
-        "value",
-        "",
-        pad,
-        ty,
-        w - 2.0 * pad,
-        size,
-        color,
-        TextAlign::Right,
-        &l,
-    );
+    let v = draw::styled_text("value", "", pad, ty, w - 2.0 * pad, size, color, TextAlign::Right, &l);
     let v = b.add(win, draw::emissive(v, draw::hex(color), 0.55, size * 0.35));
     // A glass sheen over the window.
     b.add(
@@ -883,29 +728,8 @@ pub fn segments(
 
 /// Set type centred on (`cx`, `cy`) in `l`, tracked `track` em.
 #[allow(clippy::too_many_arguments)]
-pub fn set(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    l: &Lettering,
-    track: f64,
-) -> NodeId {
-    set_aligned(
-        b,
-        parent,
-        s,
-        cx,
-        cy,
-        size,
-        color,
-        l,
-        track,
-        TextAlign::Center,
-    )
+pub fn set(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, size: f64, color: &str, l: &Lettering, track: f64) -> NodeId {
+    set_aligned(b, parent, s, cx, cy, size, color, l, track, TextAlign::Center)
 }
 
 /// Set type in `l` aligned `align` at `x` (its left, centre or right).
@@ -942,17 +766,7 @@ fn inter(weight: f64) -> Lettering {
 /// Set type (the units that are printed, not lettered): Inter at
 /// `weight`, tracked `track` em, centred on (`cx`, `cy`).
 #[allow(clippy::too_many_arguments)]
-pub fn print(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-    track: f64,
-) -> NodeId {
+pub fn print(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, size: f64, color: &str, weight: f64, track: f64) -> NodeId {
     set(b, parent, s, cx, cy, size, color, &inter(weight), track)
 }
 
@@ -969,18 +783,7 @@ pub fn print_left(
     weight: f64,
     track: f64,
 ) -> NodeId {
-    set_aligned(
-        b,
-        parent,
-        s,
-        x,
-        cy,
-        size,
-        color,
-        &inter(weight),
-        track,
-        TextAlign::Left,
-    )
+    set_aligned(b, parent, s, x, cy, size, color, &inter(weight), track, TextAlign::Left)
 }
 
 /// Set type aligned right to `x`.
@@ -996,16 +799,5 @@ pub fn print_right(
     weight: f64,
     track: f64,
 ) -> NodeId {
-    set_aligned(
-        b,
-        parent,
-        s,
-        x,
-        cy,
-        size,
-        color,
-        &inter(weight),
-        track,
-        TextAlign::Right,
-    )
+    set_aligned(b, parent, s, x, cy, size, color, &inter(weight), track, TextAlign::Right)
 }

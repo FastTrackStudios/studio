@@ -1,4 +1,3 @@
-
 //! The old `DRUMS_PLAN` tests (`engine-edit/src/drum_plan.rs:571` at
 //! `6985ad98f`), their expectations unchanged.
 
@@ -28,10 +27,7 @@ fn hit(id: &str, class: &str, time: f64) -> Detected {
 
 #[test]
 fn a_hit_carries_its_take_and_flags() {
-    let played = vec![
-        hit("e5.kick.0001@-1500~420134", "Kick", 2.0),
-        hit("x", "Kick", 9.0),
-    ];
+    let played = vec![hit("e5.kick.0001@-1500~420134", "Kick", 2.0), hit("x", "Kick", 9.0)];
     let hits = played_in(&played, (1.98, 5.0));
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].take, "420134");
@@ -51,10 +47,7 @@ fn a_span_is_its_sections_or_from_to() {
         span_of(&sections, &["ch 1".into(), "VS 1".into()], None, None).unwrap(),
         (13.5, 85.5)
     );
-    assert_eq!(
-        span_of(&sections, &[], Some(1.0), None).unwrap(),
-        (1.0, f64::INFINITY)
-    );
+    assert_eq!(span_of(&sections, &[], Some(1.0), None).unwrap(), (1.0, f64::INFINITY));
     assert!(span_of(&sections, &["Bridge".into()], None, None).is_err());
 }
 
@@ -89,11 +82,7 @@ fn the_map_is_one_pitch_per_piece() {
         hits.push(played(format!("s{i}"), "Snare", t + 0.385));
     }
     let mapped = mapped_notes(&notes, &hits, &HashMap::new(), (0.0, 100.0));
-    assert_eq!(
-        mapped.iter().filter(|m| m.class == "Kick").count(),
-        8,
-        "the cymbal is not a kick"
-    );
+    assert_eq!(mapped.iter().filter(|m| m.class == "Kick").count(), 8, "the cymbal is not a kick");
     assert_eq!(mapped.iter().filter(|m| m.class == "Snare").count(), 8);
     let given = HashMap::from([("Snare".to_owned(), 24_u8)]);
     let mapped = mapped_notes(&notes, &hits, &given, (0.0, 100.0));

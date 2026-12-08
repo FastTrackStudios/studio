@@ -41,7 +41,11 @@ fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option
     }
     piece.position = from;
     piece.length = to - from;
-    piece.fade_in = if start > item.position { Fade::linear(fade_in) } else { item.fade_in };
+    piece.fade_in = if start > item.position {
+        Fade::linear(fade_in)
+    } else {
+        item.fade_in
+    };
     piece.fade_out = if end < item.end() { Fade::linear(fade_out) } else { item.fade_out };
     // Both shortened alike when they don't fit what's left.
     let total = piece.fade_in.seconds + piece.fade_out.seconds;
@@ -225,7 +229,10 @@ mod tests {
 
     #[test]
     fn items_on_no_lane_or_on_a_track_without_lanes_always_sound() {
-        let loose = Item { lane: None, ..take(3, 1, "c") };
+        let loose = Item {
+            lane: None,
+            ..take(3, 1, "c")
+        };
         let comping = comp();
         assert_eq!(pieces([&loose], Some(&comping), none), [loose.clone()]);
         let laned = take(1, 1, "a");
@@ -249,7 +256,10 @@ mod tests {
         let played = take_pieces(&item, Some(&takes));
         assert_eq!(shape(&played), [(2.0, 12.0, 5.0, 0.0, 0.0, KindValue::Text("b".into()))]);
         let own = takes.apply(&comping::CompingAction::PlayLane { lane: l(7) }).unwrap();
-        assert_eq!(shape(&take_pieces(&item, Some(&own))), [(2.0, 12.0, 1.0, 0.0, 0.0, KindValue::Text("a".into()))]);
+        assert_eq!(
+            shape(&take_pieces(&item, Some(&own))),
+            [(2.0, 12.0, 1.0, 0.0, 0.0, KindValue::Text("a".into()))]
+        );
         // A comp inside the item: its own content to 4 s into the content
         // (3 s on the timeline), then take b.
         let comped = Comping::from_parts(
@@ -300,13 +310,23 @@ mod tests {
 
     #[test]
     fn flatten_makes_the_comp_ordinary_items_on_one_lane() {
-        let items = [take(1, 1, "a"), take(2, 2, "b"), Item { lane: None, ..take(3, 1, "c") }];
+        let items = [
+            take(1, 1, "a"),
+            take(2, 2, "b"),
+            Item {
+                lane: None,
+                ..take(3, 1, "c")
+            },
+        ];
         let mut next = 100;
         let flat = flatten(&items, &comp(), none, l(9), || {
             next += 1;
             ItemId(next)
         });
-        assert_eq!(flat.iter().map(|item| (item.id.0, item.lane)).collect::<Vec<_>>(), [(101, Some(l(9))), (102, Some(l(9)))]);
+        assert_eq!(
+            flat.iter().map(|item| (item.id.0, item.lane)).collect::<Vec<_>>(),
+            [(101, Some(l(9))), (102, Some(l(9)))]
+        );
         assert_eq!(flat[1].data["source"], KindValue::Text("b".into()));
         let comping = comp();
         let heard = pieces(&items[..2], Some(&comping), none);

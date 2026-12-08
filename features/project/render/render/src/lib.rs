@@ -250,7 +250,11 @@ pub const END_MARKER: &str = "=END";
 
 /// Where a whole song starts: an `=START` marker, else 0.
 pub fn song_start(marks: &Marks) -> f64 {
-    marks.markers().iter().find(|marker| marker.name == START_MARKER).map_or(0.0, |marker| marker.at)
+    marks
+        .markers()
+        .iter()
+        .find(|marker| marker.name == START_MARKER)
+        .map_or(0.0, |marker| marker.at)
 }
 
 /// Where a whole song ends, seconds: an `=END` marker; else the latest of
@@ -260,7 +264,11 @@ pub fn song_end(items_end: f64, marks: &Marks) -> f64 {
     if let Some(end) = marks.markers().iter().find(|marker| marker.name == END_MARKER) {
         return end.at;
     }
-    let markers = marks.markers().iter().filter(|marker| marker.name != START_MARKER).map(|marker| marker.at);
+    let markers = marks
+        .markers()
+        .iter()
+        .filter(|marker| marker.name != START_MARKER)
+        .map(|marker| marker.at);
     let regions = marks.regions().iter().map(|region| region.end);
     markers.chain(regions).fold(items_end.max(0.0), f64::max)
 }
@@ -271,9 +279,13 @@ pub fn song_end(items_end: f64, marks: &Marks) -> f64 {
 pub enum Hears {
     Master,
     /// The master with these soloed.
-    Solo { tracks: BTreeSet<TrackId> },
+    Solo {
+        tracks: BTreeSet<TrackId>,
+    },
     /// One point of the mix, alone (a listen's; never planned).
-    Point { point: Point },
+    Point {
+        point: Point,
+    },
 }
 
 /// One file a render makes.
@@ -302,7 +314,13 @@ pub fn safe_name(name: &str) -> String {
     let name: String = name
         .trim()
         .chars()
-        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '-' } else { c })
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
         .collect();
     if name.is_empty() { "Mix".to_string() } else { name }
 }
@@ -391,7 +409,13 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
                 .regions()
                 .iter()
                 .enumerate()
-                .map(|(n, region)| (region.start, region.end, Some((region.name.as_str(), region.number.unwrap_or(n as u32 + 1)))))
+                .map(|(n, region)| {
+                    (
+                        region.start,
+                        region.end,
+                        Some((region.name.as_str(), region.number.unwrap_or(n as u32 + 1))),
+                    )
+                })
                 .collect()
         }
     };
@@ -427,7 +451,13 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
     let mut out: Vec<PlannedFile> = Vec::new();
     let mut taken: BTreeSet<String> = BTreeSet::new();
     for (from, to, region) in &spans {
-        let marker = song.marks.markers().iter().filter(|marker| marker.at <= *from).last().map_or("", |marker| marker.name.as_str());
+        let marker = song
+            .marks
+            .markers()
+            .iter()
+            .filter(|marker| marker.at <= *from)
+            .last()
+            .map_or("", |marker| marker.name.as_str());
         for (hear, stem) in &hears {
             let track = stem.and_then(|id| Some((song.tracks.get(id)?.name.as_str(), song.tracks.index_of(id)?)));
             let words = Words {
@@ -441,7 +471,13 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
             let name = safe_name(&fill(&request.naming.pattern, &words));
             let extension = request.format.file_type.extension();
             let folder = request.naming.folder.trim_end_matches('/');
-            let place = |name: &str| if folder.is_empty() { format!("{name}.{extension}") } else { format!("{folder}/{name}.{extension}") };
+            let place = |name: &str| {
+                if folder.is_empty() {
+                    format!("{name}.{extension}")
+                } else {
+                    format!("{folder}/{name}.{extension}")
+                }
+            };
             let mut path = place(&name);
             let mut n = 2;
             while taken.contains(&path) {
@@ -480,8 +516,13 @@ pub fn check(request: &RenderRequest) -> Result<(), RenderError> {
     match request.normalize {
         Normalize::Off => {}
         Normalize::Peak { dbfs } if (-60.0..=0.0).contains(&dbfs) => {}
-        Normalize::Loudness { lufs, ceiling } if (-60.0..=0.0).contains(&lufs) && ceiling.is_none_or(|ceiling| (-20.0..=0.0).contains(&ceiling)) => {}
-        Normalize::Peak { .. } | Normalize::Loudness { .. } => return Err(RenderError::Target { normalize: request.normalize }),
+        Normalize::Loudness { lufs, ceiling }
+            if (-60.0..=0.0).contains(&lufs) && ceiling.is_none_or(|ceiling| (-20.0..=0.0).contains(&ceiling)) => {}
+        Normalize::Peak { .. } | Normalize::Loudness { .. } => {
+            return Err(RenderError::Target {
+                normalize: request.normalize,
+            });
+        }
     }
     if request.naming.pattern.trim().is_empty() {
         return Err(RenderError::EmptyName);
@@ -626,9 +667,10 @@ impl RenderState {
                 failure: failure.clone(),
                 done: done.clone(),
             }),
-            (RenderState::Idle | RenderState::Finished { .. } | RenderState::Stopped { .. }, RenderEvent::Progress { .. } | RenderEvent::FileDone { .. } | RenderEvent::Failed { .. }) => {
-                Err(RenderError::NotRendering)
-            }
+            (
+                RenderState::Idle | RenderState::Finished { .. } | RenderState::Stopped { .. },
+                RenderEvent::Progress { .. } | RenderEvent::FileDone { .. } | RenderEvent::Failed { .. },
+            ) => Err(RenderError::NotRendering),
         }
     }
 

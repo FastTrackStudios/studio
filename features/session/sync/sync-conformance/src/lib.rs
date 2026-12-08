@@ -46,7 +46,9 @@ pub fn copies_that_took_in_the_same_updates_agree<R: Rig>(mut rig: R) {
     // Together again: in either order, one of them twice, and the tablet
     // gets everything backwards, one update at a time.
     laptop.receive(vec![from_phone.clone()]).expect("an update");
-    phone.receive(vec![from_laptop.clone(), from_laptop.clone()]).expect("an update, twice");
+    phone
+        .receive(vec![from_laptop.clone(), from_laptop.clone()])
+        .expect("an update, twice");
     for update in [&from_phone, &from_laptop, &first] {
         tablet.receive(vec![update.clone()]).expect("an update");
     }
@@ -61,7 +63,10 @@ pub fn updates_since_sends_what_is_missing_then_nothing<R: Rig>(mut rig: R) {
     carter.receive(vec![rig.edit(&cody, 1)]).expect("an update");
     rig.edit(&cody, 2);
     rig.edit(&cody, 3);
-    let missing = cody.updates_since(carter.version()).expect("a version").expect("carter lacks two edits");
+    let missing = cody
+        .updates_since(carter.version())
+        .expect("a version")
+        .expect("carter lacks two edits");
     carter.receive(vec![missing]).expect("an update");
     assert_eq!(rig.state(&carter), rig.state(&cody));
     assert_eq!(cody.updates_since(carter.version()), Ok(None), "nothing more to send");
@@ -76,7 +81,10 @@ pub fn a_newcomer_gets_everything_from_nothing<R: Rig>(mut rig: R) {
         rig.edit(&cody, n);
     }
     let newcomer = rig.copy(2);
-    let everything = cody.updates_since(Version::NOTHING).expect("nothing is a version").expect("cody has edits");
+    let everything = cody
+        .updates_since(Version::NOTHING)
+        .expect("nothing is a version")
+        .expect("cody has edits");
     newcomer.receive(vec![everything]).expect("an update");
     assert_eq!(rig.state(&newcomer), rig.state(&cody));
     let empty = rig.copy(3);
@@ -89,7 +97,10 @@ pub fn bytes_that_are_not_updates_are_refused_and_change_nothing<R: Rig>(mut rig
     let (cody, carter) = (rig.copy(1), rig.copy(2));
     let good = rig.edit(&cody, 1);
     let before = rig.state(&carter);
-    assert_eq!(carter.receive(vec![Update(vec![0xff, 0xfe, 0xfd])]), Err(SyncError::NotAnUpdate { index: 0 }));
+    assert_eq!(
+        carter.receive(vec![Update(vec![0xff, 0xfe, 0xfd])]),
+        Err(SyncError::NotAnUpdate { index: 0 })
+    );
     assert_eq!(rig.state(&carter), before, "nothing changed");
     assert_eq!(
         carter.receive(vec![good, Update(vec![7; 3])]),

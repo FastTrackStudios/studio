@@ -40,11 +40,11 @@ use carrier::{Connection, Invite};
 use marker::{MarkId, Marker, MarkerAction};
 use project::{Project as _, ProjectAction, ProjectState};
 use session::{Author, DeviceId, DeviceKind, PersonId, Pointer, Presence, Role, SessionAction, SessionHost as _};
-use timeline::Tool;
 use session_link::link::Link;
 use studio_assembly::{ProjectCopy, Relay, Traffic};
 use studio_engine::{Me, SessionHost};
 use sync::{SharedDocument as _, Version};
+use timeline::Tool;
 use track::{Track, TrackAction, TrackId};
 
 const SONG: TrackId = TrackId(1);
@@ -447,7 +447,11 @@ fn here_and_a_roster_see_each_other() {
     // it was her id modulo 360, 1, which put person 361 in the same colour),
     // and the same on her own screen.
     assert_eq!(her.name, "Ann");
-    assert_eq!(session.hue_of(her.id), ann.host.session().hue_of(her.id), "her colour, the same on every screen");
+    assert_eq!(
+        session.hue_of(her.id),
+        ann.host.session().hue_of(her.id),
+        "her colour, the same on every screen"
+    );
     assert_ne!(session.hue_of(her.id), session.hue_of(bob.author.person), "not Bob's");
 
     assert_eq!(

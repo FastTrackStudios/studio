@@ -90,12 +90,7 @@ pub fn evaluate(map: &TempoMap, features: &Features, tracked: Option<Tracked<'_>
     if grid.is_empty() {
         return Evaluation::default();
     }
-    let hits: Vec<f64> = features
-        .kit_hits()
-        .into_iter()
-        .filter(|h| !h.loose)
-        .map(|h| h.time)
-        .collect();
+    let hits: Vec<f64> = features.kit_hits().into_iter().filter(|h| !h.loose).map(|h| h.time).collect();
     let times: Vec<f64> = grid.iter().map(|g| g.time).collect();
     // Each grid beat's distance to the nearest hit, within a third of a
     // beat.
@@ -103,9 +98,7 @@ pub fn evaluate(map: &TempoMap, features: &Features, tracked: Option<Tracked<'_>
         .iter()
         .enumerate()
         .map(|(i, g)| {
-            let gap = times
-                .get(i + 1)
-                .map_or_else(|| map.end - g.time, |next| next - g.time);
+            let gap = times.get(i + 1).map_or_else(|| map.end - g.time, |next| next - g.time);
             let reach = (gap * 0.33).min(0.12);
             let at = hits.partition_point(|h| *h < g.time);
             let near = [at.checked_sub(1), Some(at)]
@@ -120,9 +113,7 @@ pub fn evaluate(map: &TempoMap, features: &Features, tracked: Option<Tracked<'_>
 
     let stem = phase::backbeat_stem(features, &times);
     let peaks = stem.map(|s| phase::beat_peaks(s, &times));
-    let threshold = peaks
-        .as_ref()
-        .map_or(0.0, |p| 0.25 * crate::onset::percentile(p, 95.0) as f32);
+    let threshold = peaks.as_ref().map_or(0.0, |p| 0.25 * crate::onset::percentile(p, 95.0) as f32);
 
     // The tracked beats against the grid, bar by bar.
     let mut grid_by_bar: Vec<Vec<f64>> = vec![Vec::new(); map.bars.len()];
@@ -151,19 +142,10 @@ pub fn evaluate(map: &TempoMap, features: &Features, tracked: Option<Tracked<'_>
         let pulses = bar.meter.pulses().max(1);
         let own = &errors[first..(first + pulses).min(errors.len())];
         let found: Vec<f64> = own.iter().flatten().map(|e| e.abs()).collect();
-        let on_hits = own
-            .iter()
-            .flatten()
-            .filter(|e| e.abs() <= ON_HIT * 1000.0)
-            .count() as f64
-            / pulses as f64;
+        let on_hits = own.iter().flatten().filter(|e| e.abs() <= ON_HIT * 1000.0).count() as f64 / pulses as f64;
         let hit_ms = (!found.is_empty()).then(|| fit::median(&found));
         let phase = peaks.as_ref().map_or(Phase::Silent, |p| {
-            phase::bar_phase(
-                &p[first..(first + pulses).min(p.len())],
-                bar.meter,
-                threshold,
-            )
+            phase::bar_phase(&p[first..(first + pulses).min(p.len())], bar.meter, threshold)
         });
         let around: Vec<f64> = (b.saturating_sub(2)..(b + 3).min(bpms.len()))
             .filter(|k| *k != b)
@@ -184,10 +166,8 @@ pub fn evaluate(map: &TempoMap, features: &Features, tracked: Option<Tracked<'_>
             Phase::Unclear => 0.5,
             Phase::Turned(_) => 0.1,
         };
-        let confidence = 0.35 * on_hits
-            + 0.25 * hit_ms.map_or(0.0, |ms| (-ms / 20.0).exp())
-            + 0.25 * phase_part
-            + 0.15 * (-jump / 0.04).exp();
+        let confidence =
+            0.35 * on_hits + 0.25 * hit_ms.map_or(0.0, |ms| (-ms / 20.0).exp()) + 0.25 * phase_part + 0.15 * (-jump / 0.04).exp();
         let mut flags = Vec::new();
         if matches!(phase, Phase::Turned(_)) {
             flags.push("backbeat turned".to_owned());
@@ -220,11 +200,7 @@ pub fn evaluate(map: &TempoMap, features: &Features, tracked: Option<Tracked<'_>
     let all: Vec<f64> = errors.iter().flatten().copied().collect();
     let on = all.iter().filter(|e| e.abs() <= ON_HIT * 1000.0).count();
     let tracked_errors: Vec<f64> = grid_by_bar.iter().flatten().copied().collect();
-    let decided: Vec<char> = per_bar
-        .iter()
-        .map(|b| b.phase)
-        .filter(|c| matches!(c, '+' | 'X'))
-        .collect();
+    let decided: Vec<char> = per_bar.iter().map(|b| b.phase).filter(|c| matches!(c, '+' | 'X')).collect();
     Evaluation {
         bars: map.bars.len(),
         beats: grid.len(),
@@ -248,10 +224,7 @@ pub fn evaluate(map: &TempoMap, features: &Features, tracked: Option<Tracked<'_>
 /// The runs of bars that share a flag.
 fn flagged(map: &TempoMap, bars: &[BarReport]) -> Vec<Flagged> {
     let mut out: Vec<Flagged> = Vec::new();
-    let mut reasons: Vec<&str> = bars
-        .iter()
-        .flat_map(|b| b.flags.iter().map(String::as_str))
-        .collect();
+    let mut reasons: Vec<&str> = bars.iter().flat_map(|b| b.flags.iter().map(String::as_str)).collect();
     reasons.sort_unstable();
     reasons.dedup();
     for why in reasons {
@@ -348,16 +321,9 @@ pub fn compare(a: &TempoMap, b: &TempoMap, tolerance_ms: f64) -> Comparison {
         let (x, y) = (&a.bars[i], &b.bars[i]);
         let beat = a.bar_length(i) / x.meter.pulses().max(1) as f64;
         let diff = y.time - x.time;
-        let beats = if beat > 0.0 {
-            (diff / beat).round() as i32
-        } else {
-            0
-        };
+        let beats = if beat > 0.0 { (diff / beat).round() as i32 } else { 0 };
         if beats != offset {
-            slips.push(BeatSlip {
-                bar: x.number,
-                beats,
-            });
+            slips.push(BeatSlip { bar: x.number, beats });
             offset = beats;
         }
         if x.meter != y.meter {

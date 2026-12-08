@@ -254,7 +254,9 @@ impl Pool {
         // function returns, while `steps` lives.
         unsafe {
             let erased: *const (dyn Steps + '_) = steps;
-            *shared.job.get() = Some(core::mem::transmute::<*const (dyn Steps + '_), *const (dyn Steps + 'static)>(erased));
+            *shared.job.get() = Some(core::mem::transmute::<*const (dyn Steps + '_), *const (dyn Steps + 'static)>(
+                erased,
+            ));
         }
         shared.done.store(0, Ordering::Relaxed);
         shared.claim.store(claim_word(self.generation, count, 0), Ordering::Release);
@@ -306,7 +308,11 @@ fn claim_and_run(shared: &Shared, generation: u32) {
         if index >= count {
             return;
         }
-        if shared.claim.compare_exchange_weak(claim, claim + 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        if shared
+            .claim
+            .compare_exchange_weak(claim, claim + 1, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
             continue;
         }
         // SAFETY: a step of this generation is claimed, so `job` is this
@@ -365,7 +371,9 @@ fn work(shared: &Shared, n: usize) {
 /// cores (the real-time thread is one), at most seven.
 #[must_use]
 pub fn workers_for_this_machine() -> usize {
-    std::thread::available_parallelism().map_or(0, |cores| cores.get().saturating_sub(1)).min(7)
+    std::thread::available_parallelism()
+        .map_or(0, |cores| cores.get().saturating_sub(1))
+        .min(7)
 }
 
 #[cfg(test)]
@@ -418,7 +426,10 @@ mod tests {
                 let count = [1, 2, 5, 64, 3, 17][round % 6];
                 let counts = Counts((0..count).map(|_| AtomicU32::new(0)).collect());
                 pool.run(&counts, count);
-                assert!(counts.0.iter().all(|n| n.load(Ordering::Relaxed) == 1), "{workers} workers, {count} steps, round {round}");
+                assert!(
+                    counts.0.iter().all(|n| n.load(Ordering::Relaxed) == 1),
+                    "{workers} workers, {count} steps, round {round}"
+                );
             }
         }
     }

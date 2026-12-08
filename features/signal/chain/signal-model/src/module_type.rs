@@ -244,11 +244,7 @@ mod tests {
         for &mt in ALL_MODULE_TYPES {
             let name = mt.variant_name();
             let parsed = ModuleType::from_variant_name(name);
-            assert_eq!(
-                parsed,
-                Some(mt),
-                "variant_name round-trip failed for {name:?}"
-            );
+            assert_eq!(parsed, Some(mt), "variant_name round-trip failed for {name:?}");
         }
     }
 
@@ -256,11 +252,7 @@ mod tests {
     fn module_type_storage_keys_unique() {
         let mut seen = std::collections::HashSet::new();
         for &mt in ALL_MODULE_TYPES {
-            assert!(
-                seen.insert(mt.as_str()),
-                "duplicate storage key: {}",
-                mt.as_str()
-            );
+            assert!(seen.insert(mt.as_str()), "duplicate storage key: {}", mt.as_str());
         }
     }
 
@@ -278,12 +270,7 @@ mod tests {
             let c = mt.color();
             assert!(c.bg.starts_with('#'), "bad bg for {:?}: {}", mt, c.bg);
             assert!(c.fg.starts_with('#'), "bad fg for {:?}: {}", mt, c.fg);
-            assert!(
-                c.border.starts_with('#'),
-                "bad border for {:?}: {}",
-                mt,
-                c.border
-            );
+            assert!(c.border.starts_with('#'), "bad border for {:?}: {}", mt, c.border);
         }
     }
 
@@ -303,10 +290,7 @@ mod tests {
         assert_eq!(ModuleType::Eq.display_name(), "EQ");
         assert_eq!(ModuleType::PreFx.display_name(), "Pre-FX");
         assert_eq!(ModuleType::PostEq.display_name(), "Post-EQ");
-        assert_eq!(
-            ModuleType::VocalModulation.display_name(),
-            "Vocal Modulation"
-        );
+        assert_eq!(ModuleType::VocalModulation.display_name(), "Vocal Modulation");
         assert_eq!(ModuleType::Drive.display_name(), "Drive");
         assert_eq!(ModuleType::Master.display_name(), "Master");
     }
@@ -322,10 +306,7 @@ mod tests {
     fn module_type_categories() {
         assert_eq!(ModuleType::Rescue.category(), ModuleCategory::Vocal);
         assert_eq!(ModuleType::Correction.category(), ModuleCategory::Vocal);
-        assert_eq!(
-            ModuleType::VocalModulation.category(),
-            ModuleCategory::Vocal
-        );
+        assert_eq!(ModuleType::VocalModulation.category(), ModuleCategory::Vocal);
         assert_eq!(ModuleType::Drive.category(), ModuleCategory::Instrument);
         assert_eq!(ModuleType::Amp.category(), ModuleCategory::Instrument);
         assert_eq!(ModuleType::Time.category(), ModuleCategory::Instrument);

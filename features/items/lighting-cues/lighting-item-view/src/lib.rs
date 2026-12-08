@@ -28,8 +28,14 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a clip's fades", "fade in or out, longer or shorter"),
     ("a clip's speed", "slower or faster"),
     ("a cue placed at the playhead", "press a cue under Place"),
-    ("a chase's rate", "chase slower or faster, the clip whose cue chases picked (its effect's loop length)"),
-    ("a palette colour", "a swatch, a palette colour's clip picked: the entry itself, wherever it's used"),
+    (
+        "a chase's rate",
+        "chase slower or faster, the clip whose cue chases picked (its effect's loop length)",
+    ),
+    (
+        "a palette colour",
+        "a swatch, a palette colour's clip picked: the entry itself, wherever it's used",
+    ),
     (
         "the cue list by hand",
         "GO, Back, Release: a cue taken over the timeline (it takes over what it sets, a dimmer the higher of the two); played by the engine, so filmed in the ignition script, not here",
@@ -40,7 +46,10 @@ pub const GESTURES: &[(&str, &str)] = &[
 pub const POINTING: &[(&str, &str)] = &[
     ("the cue editor", "[data-cue-editor]"),
     ("the clip {name} in the cue editor", "[data-cue-editor] [data-clip-row={name}]"),
-    ("the {control} button of the cue editor", "[data-cue-editor] [data-cue-control={control}]"),
+    (
+        "the {control} button of the cue editor",
+        "[data-cue-editor] [data-cue-control={control}]",
+    ),
     ("the {name} swatch", "[data-cue-editor] [data-swatch={name}]"),
     ("the cue {name} to place", "[data-cue-editor] [data-cue-chip={name}]"),
 ];
@@ -57,7 +66,13 @@ pub struct EditorLook {
 
 impl Default for EditorLook {
     fn default() -> Self {
-        EditorLook { ground: "#16181c".into(), ink: "#e8e6e1".into(), faint: "#6b6f78".into(), rule: "#3a3e46".into(), accent: "#4aa3ff".into() }
+        EditorLook {
+            ground: "#16181c".into(),
+            ink: "#e8e6e1".into(),
+            faint: "#6b6f78".into(),
+            rule: "#3a3e46".into(),
+            accent: "#4aa3ff".into(),
+        }
     }
 }
 
@@ -87,7 +102,10 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
         .or_else(|| editor.clips.iter().find(|c| c.playing))
         .or_else(|| editor.clips.first())
         .cloned();
-    let button = format!("display:inline-block; padding:1px 6px; margin:0 3px 3px 0; border:1px solid {}; border-radius:3px; cursor:pointer; font-size:11px;", look.rule);
+    let button = format!(
+        "display:inline-block; padding:1px 6px; margin:0 3px 3px 0; border:1px solid {}; border-radius:3px; cursor:pointer; font-size:11px;",
+        look.rule
+    );
     let rows = editor.clips.iter().map(|row| {
         let id = row.id;
         let on = chosen.as_ref().is_some_and(|c| c.id == id);
@@ -184,9 +202,18 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
             }
         }
     });
-    let hand_name = editor.hand.and_then(|(list, cue)| editor.cues.iter().find(|c| c.list == list && c.cue == cue)).map(|c| c.name.clone()).unwrap_or_default();
-    let hand_label = if hand_name.is_empty() { "nothing taken: the timeline plays".to_owned() } else { format!("{hand_name} over the timeline") };
-    let refusal = refused().map(|why| rsx! { div { "data-cue-refusal": "", style: "color:#ff6b5e; font-size:12px; padding-top:4px;", "{why}" } });
+    let hand_name = editor
+        .hand
+        .and_then(|(list, cue)| editor.cues.iter().find(|c| c.list == list && c.cue == cue))
+        .map(|c| c.name.clone())
+        .unwrap_or_default();
+    let hand_label = if hand_name.is_empty() {
+        "nothing taken: the timeline plays".to_owned()
+    } else {
+        format!("{hand_name} over the timeline")
+    };
+    let refusal =
+        refused().map(|why| rsx! { div { "data-cue-refusal": "", style: "color:#ff6b5e; font-size:12px; padding-top:4px;", "{why}" } });
     rsx! {
         div {
             "data-cue-editor": "",

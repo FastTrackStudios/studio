@@ -41,8 +41,17 @@ fn a_copy_reading_apart_answers_at_once_and_catches_up_to_a_read_in_place() {
 
     // A change from elsewhere: the latest is the last read until the
     // reader has read it, then the change.
-    elsewhere.execute_all(&[MixerAction::SetVolume { id: VERB.into(), gain: 0.5 }.into()]).expect("a volume");
-    let update = elsewhere.updates_since(SharedDocument::version(&window)).expect("a version").expect("the volume");
+    elsewhere
+        .execute_all(&[MixerAction::SetVolume {
+            id: VERB.into(),
+            gain: 0.5,
+        }
+        .into()])
+        .expect("a volume");
+    let update = elsewhere
+        .updates_since(SharedDocument::version(&window))
+        .expect("a version")
+        .expect("the volume");
     window.receive(vec![update]).expect("taken in");
     let latest = caught_up(&window);
     assert!(latest.current);
@@ -51,13 +60,31 @@ fn a_copy_reading_apart_answers_at_once_and_catches_up_to_a_read_in_place() {
 
     // An edit of its own is read at once (what the rules made of it), and
     // the reader is sent it: the next change from elsewhere reads on it.
-    window.execute_all(&[MixerAction::SetVolume { id: VERB.into(), gain: 0.25 }.into()]).expect("a volume");
+    window
+        .execute_all(&[MixerAction::SetVolume {
+            id: VERB.into(),
+            gain: 0.25,
+        }
+        .into()])
+        .expect("a volume");
     assert_eq!(window.latest(), Latest::now(window.state()));
     assert_eq!(window.latest().project.mixer.strip(VERB).gain, 0.25);
-    let back = window.updates_since(SharedDocument::version(&elsewhere)).expect("a version").expect("ours");
+    let back = window
+        .updates_since(SharedDocument::version(&elsewhere))
+        .expect("a version")
+        .expect("ours");
     elsewhere.receive(vec![back]).expect("taken in");
-    elsewhere.execute_all(&[MixerAction::SetMute { id: VERB.into(), muted: true }.into()]).expect("a mute");
-    let update = elsewhere.updates_since(SharedDocument::version(&window)).expect("a version").expect("the mute");
+    elsewhere
+        .execute_all(&[MixerAction::SetMute {
+            id: VERB.into(),
+            muted: true,
+        }
+        .into()])
+        .expect("a mute");
+    let update = elsewhere
+        .updates_since(SharedDocument::version(&window))
+        .expect("a version")
+        .expect("the mute");
     window.receive(vec![update]).expect("taken in");
     let latest = caught_up(&window);
     assert!(latest.current);
@@ -73,7 +100,9 @@ fn a_large_first_arrival_is_taken_in_apart_with_what_comes_after() {
     let elsewhere = ProjectDocument::new(1);
     // Enough tracks, with long enough names, for a first arrival past what's taken in in place.
     let tracks: Vec<Track> = (1..=3_000).map(|n| Track::new(TrackId(n), &format!("{n:0>120}"))).collect();
-    elsewhere.execute_all(&ProjectState::from_parts(tracks, []).building_actions()).expect("written");
+    elsewhere
+        .execute_all(&ProjectState::from_parts(tracks, []).building_actions())
+        .expect("written");
     let everything = elsewhere.updates_since(Version::NOTHING).expect("a version").expect("something");
     assert!(everything.0.len() > 256 * 1024, "large: {} bytes", everything.0.len());
 
@@ -82,8 +111,17 @@ fn a_large_first_arrival_is_taken_in_apart_with_what_comes_after() {
     window.receive(vec![everything]).expect("taken in");
     // At once, whatever's done meanwhile: then a change made after it.
     let _ = window.latest();
-    elsewhere.execute_all(&[MixerAction::SetVolume { id: VERB.into(), gain: 0.5 }.into()]).expect("a volume");
-    let since = elsewhere.updates_since(Version(vec![])).expect("a version").expect("all of it again");
+    elsewhere
+        .execute_all(&[MixerAction::SetVolume {
+            id: VERB.into(),
+            gain: 0.5,
+        }
+        .into()])
+        .expect("a volume");
+    let since = elsewhere
+        .updates_since(Version(vec![]))
+        .expect("a version")
+        .expect("all of it again");
     window.receive(vec![since]).expect("taken in");
 
     let latest = caught_up_to(&window, |project| project.mixer.strip(VERB).gain == 0.5);
@@ -124,8 +162,17 @@ fn a_window_sent_a_shallow_song_catches_up_and_stays_current() {
     assert_eq!(latest.project, engine.state());
     assert!(window.latest().current, "and stays current, nothing changing");
 
-    engine.execute_all(&[MixerAction::SetVolume { id: VERB.into(), gain: 0.5 }.into()]).expect("a volume");
-    let update = engine.updates_since(SharedDocument::version(&window)).expect("a version").expect("the volume");
+    engine
+        .execute_all(&[MixerAction::SetVolume {
+            id: VERB.into(),
+            gain: 0.5,
+        }
+        .into()])
+        .expect("a volume");
+    let update = engine
+        .updates_since(SharedDocument::version(&window))
+        .expect("a version")
+        .expect("the volume");
     window.receive(vec![update]).expect("taken in");
     let latest = caught_up(&window);
     assert!(latest.current);

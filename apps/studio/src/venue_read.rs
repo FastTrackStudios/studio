@@ -21,7 +21,11 @@ pub struct VenueRead<T = show_import::pairing::Venue> {
 
 impl<T> Default for VenueRead<T> {
     fn default() -> Self {
-        VenueRead { read_for: None, at: f64::NEG_INFINITY, venue: None }
+        VenueRead {
+            read_for: None,
+            at: f64::NEG_INFINITY,
+            venue: None,
+        }
     }
 }
 
@@ -75,7 +79,11 @@ mod tests {
         assert_eq!(reads.get(), 2, "another venue");
         read(&mut kept, Some("Club"), 16.0 + VENUE_EVERY_MS, &reads);
         assert_eq!(reads.get(), 3, "a second on");
-        assert_eq!(kept.of(Some("Club"), "other.ig-profile", 1_100.0, || None), None, "another profile is read again");
+        assert_eq!(
+            kept.of(Some("Club"), "other.ig-profile", 1_100.0, || None),
+            None,
+            "another profile is read again"
+        );
         assert_eq!(read(&mut kept, None, 1_116.0, &reads), None);
         assert_eq!(reads.get(), 3, "unpaired reads nothing");
     }

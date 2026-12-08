@@ -33,8 +33,14 @@ impl Engine {
             .expect("the engine binary starts");
         let mut engine = Engine { child, url: String::new() };
         let stderr = engine.child.stderr.take().expect("stderr is piped");
-        let mut lines = BufReader::new(stderr).lines().map_while(Result::ok).map(|line| without_colour(&line));
-        let listening = lines.by_ref().find(|line| line.contains("engine listening")).expect("the engine says where it listens");
+        let mut lines = BufReader::new(stderr)
+            .lines()
+            .map_while(Result::ok)
+            .map(|line| without_colour(&line));
+        let listening = lines
+            .by_ref()
+            .find(|line| line.contains("engine listening"))
+            .expect("the engine says where it listens");
         let address = listening
             .split("address=")
             .nth(1)
@@ -46,7 +52,12 @@ impl Engine {
     }
 
     fn post(&self, path: &str, body: Value) -> Value {
-        let response = reqwest::blocking::Client::new().post(format!("{}{path}", self.url)).header("content-type", "application/json").body(body.to_string()).send().expect("the engine answers");
+        let response = reqwest::blocking::Client::new()
+            .post(format!("{}{path}", self.url))
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .expect("the engine answers");
         let status = response.status();
         let text = response.text().expect("a body");
         assert!(status.is_success(), "{path} {body}: {status} {text}");
@@ -60,9 +71,16 @@ impl Engine {
     /// Where the transport is once a few blocks are rendered (the offline
     /// output plays only as it's rendered).
     fn transport(&self) -> Value {
-        let rendered = reqwest::blocking::Client::new().post(format!("{}/render", self.url)).header("content-type", "application/json").body(json!({"seconds": 0.05}).to_string()).send().expect("renders");
+        let rendered = reqwest::blocking::Client::new()
+            .post(format!("{}/render", self.url))
+            .header("content-type", "application/json")
+            .body(json!({"seconds": 0.05}).to_string())
+            .send()
+            .expect("renders");
         assert!(rendered.status().is_success());
-        let text = reqwest::blocking::get(format!("{}/status", self.url)).and_then(|r| r.text()).expect("status");
+        let text = reqwest::blocking::get(format!("{}/status", self.url))
+            .and_then(|r| r.text())
+            .expect("status");
         serde_json::from_str::<Value>(&text).expect("JSON")["transport"].clone()
     }
 }
@@ -104,7 +122,10 @@ fn engine_serve_follows_a_midi_clock_start_and_stop() {
     engine.post("/action", json!({"action": "transport.set_metronome", "on": false}));
     // The port's id, from the engine's listing (`midi_device.*` answers
     // with the ports): the platform names it with its client.
-    let listed = engine.post("/action", json!({"action": "midi_device.enable_input", "port": "in:none", "enabled": false}));
+    let listed = engine.post(
+        "/action",
+        json!({"action": "midi_device.enable_input", "port": "in:none", "enabled": false}),
+    );
     let id = listed["ports"]
         .as_array()
         .expect("the ports")
@@ -112,8 +133,13 @@ fn engine_serve_follows_a_midi_clock_start_and_stop() {
         .find(|port| port["name"] == json!(name) && port["direction"] == json!("input"))
         .map(|port| port["id"].as_str().expect("an id").to_owned())
         .expect("the test's port is listed");
-    engine.post("/action", json!({"action": "transport_link.follow_clock", "source": {"kind": "midi_clock", "port": id}}));
-    until("following, nothing heard yet: seeking", || engine.following()["lock"] == json!("seeking"));
+    engine.post(
+        "/action",
+        json!({"action": "transport_link.follow_clock", "source": {"kind": "midi_clock", "port": id}}),
+    );
+    until("following, nothing heard yet: seeking", || {
+        engine.following()["lock"] == json!("seeking")
+    });
     // A start, then ticks at 120 bpm (20.8 ms) until stopped, as a player
     // sends them, on a thread of their own.
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

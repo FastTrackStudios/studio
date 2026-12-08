@@ -198,7 +198,17 @@ fn TabletRemote() -> Element {
 /// middle holds, the routing or the browser; and the dock's two toggles
 /// (the switches or the FX row, one at a time).
 #[component]
-fn TabletFoot(browser: bool, on_routing: EventHandler<()>, on_browser: EventHandler<()>, macros: bool, on_macros: EventHandler<()>, switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
+fn TabletFoot(
+    browser: bool,
+    on_routing: EventHandler<()>,
+    on_browser: EventHandler<()>,
+    macros: bool,
+    on_macros: EventHandler<()>,
+    switches: bool,
+    on_switches: EventHandler<()>,
+    fx: bool,
+    on_fx: EventHandler<()>,
+) -> Element {
     let perform = true;
     rsx! {
         FootBar {

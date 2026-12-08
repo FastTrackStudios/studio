@@ -13,8 +13,8 @@
 #[allow(unused_imports)]
 use crate::*;
 
-use automation_writing::{Effect, Transport as Moved, Writer as _, WritingAction};
 use automation_writer::{AutomationWriter, Written};
+use automation_writing::{Effect, Transport as Moved, Writer as _, WritingAction};
 use parameters::{Address, Holder, ParameterId, strip};
 use strip_fader::{Held, Hold};
 
@@ -30,7 +30,12 @@ pub(crate) struct Writing {
 impl Default for Writing {
     fn default() -> Writing {
         let settings = automation_writing::Writing::default();
-        Writing { writer: AutomationWriter::new(settings), holds: Mutex::default(), editors: Mutex::default(), settings }
+        Writing {
+            writer: AutomationWriter::new(settings),
+            holds: Mutex::default(),
+            editors: Mutex::default(),
+            settings,
+        }
     }
 }
 
@@ -98,7 +103,9 @@ fn fader_of(address: &Address) -> Option<(FaderOf, usize)> {
 impl Engine {
     /// [`run`](Self::run)'s automation-writing actions.
     pub(crate) fn run_writing(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        let actions::Action::AutomationWriting(action) = action else { unreachable!("routed here by `run`") };
+        let actions::Action::AutomationWriting(action) = action else {
+            unreachable!("routed here by `run`")
+        };
         let now = |at: Option<f64>| at.unwrap_or_else(|| self.playhead());
         let writer = &self.writing.writer;
         let answer = match action {
@@ -148,9 +155,12 @@ impl Engine {
             mix.effects
                 .iter()
                 .filter_map(|(effect, node)| match (effect, node.instance, hosting) {
-                    (project_graph::Effect::Block(block), Some(instance), Some(hosting)) => {
-                        hosting.host.changes(instance).ok().filter(|changes| !changes.is_empty()).map(|changes| (*block, changes))
-                    }
+                    (project_graph::Effect::Block(block), Some(instance), Some(hosting)) => hosting
+                        .host
+                        .changes(instance)
+                        .ok()
+                        .filter(|changes| !changes.is_empty())
+                        .map(|changes| (*block, changes)),
                     _ => None,
                 })
                 .collect()
@@ -184,8 +194,12 @@ impl Engine {
     /// before a pass) and each one's mode in force.
     fn follow_writer(&self) {
         let state = self.project.state();
-        let modes: Vec<(Address, automation::Mode)> =
-            state.automation.envelopes().iter().map(|envelope| (envelope.target.clone(), state.mode_for(&envelope.target))).collect();
+        let modes: Vec<(Address, automation::Mode)> = state
+            .automation
+            .envelopes()
+            .iter()
+            .map(|envelope| (envelope.target.clone(), state.mode_for(&envelope.target)))
+            .collect();
         self.writing.writer.follow(state.automation.clone(), modes);
     }
 
@@ -210,7 +224,11 @@ impl Engine {
                 FaderOf::Master => mixer::StripId::MASTER,
                 FaderOf::Send(_) => return Ok(()),
             };
-            let action = if which == 0 { mixer::MixerAction::SetVolume { id: strip, gain: value } } else { mixer::MixerAction::SetPan { id: strip, pan: value } };
+            let action = if which == 0 {
+                mixer::MixerAction::SetVolume { id: strip, gain: value }
+            } else {
+                mixer::MixerAction::SetPan { id: strip, pan: value }
+            };
             return Ok(self.project.execute(project::ProjectAction::Mixer(action))?);
         }
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
@@ -222,7 +240,13 @@ impl Engine {
             Effect::Hold(value) => Held::Value(value),
             Effect::Trim(by) => Held::Trim(by),
             Effect::Release => Held::Free,
-            Effect::SetControl(_) | Effect::StartPass | Effect::Record(_) | Effect::RecordHeld | Effect::RecordReturn | Effect::EndPass { .. } | Effect::Punch(_) => {
+            Effect::SetControl(_)
+            | Effect::StartPass
+            | Effect::Record(_)
+            | Effect::RecordHeld
+            | Effect::RecordReturn
+            | Effect::EndPass { .. }
+            | Effect::Punch(_) => {
                 return Ok(());
             }
         };
@@ -244,8 +268,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use automation::{Automation, AutomationAction, Envelope, EnvelopeId, Mode};
-    use automation_writing::{Transport, Writer as _, Writing};
     use automation_writer::{AutomationWriter, Written};
+    use automation_writing::{Transport, Writer as _, Writing};
     use parameters::{Address, Holder, Normalized, ParameterId};
     use plugin_host::ParameterChange;
 
@@ -257,20 +281,52 @@ mod tests {
     fn a_plug_ins_own_knob_writes_its_envelope() {
         let gain = Address::new(Holder::Slot(10), ParameterId::Number(0));
         let writer = AutomationWriter::new(Writing::default());
-        let envelope = Envelope { points: vec![curve::Point::new(0.0, 0.5)], armed: true, ..Envelope::new(EnvelopeId(1), gain.clone()) };
+        let envelope = Envelope {
+            points: vec![curve::Point::new(0.0, 0.5)],
+            armed: true,
+            ..Envelope::new(EnvelopeId(1), gain.clone())
+        };
         writer.follow(Automation::from_envelopes([envelope]), [(gain.clone(), Mode::Touch)]);
         writer.transport(Transport::Play, 0.0);
         let mut editing = BTreeMap::new();
-        let value = |v: f64| ParameterChange::Value { parameter: ParameterId::Number(0), value: Normalized::new(v) };
-        editor_changes(&writer, &mut editing, 10, vec![ParameterChange::Begin { parameter: ParameterId::Number(0) }, value(0.6)], 1.0);
+        let value = |v: f64| ParameterChange::Value {
+            parameter: ParameterId::Number(0),
+            value: Normalized::new(v),
+        };
+        editor_changes(
+            &writer,
+            &mut editing,
+            10,
+            vec![
+                ParameterChange::Begin {
+                    parameter: ParameterId::Number(0),
+                },
+                value(0.6),
+            ],
+            1.0,
+        );
         editor_changes(&writer, &mut editing, 10, vec![value(0.8)], 1.5);
         assert_eq!(writer.writing(), [gain.clone()], "held at its editor");
-        editor_changes(&writer, &mut editing, 10, vec![ParameterChange::End { parameter: ParameterId::Number(0) }], 2.0);
-        let actions: Vec<AutomationAction> = writer.take().into_iter().filter_map(|w| match w {
-            Written::Action(action) => Some(action),
-            Written::Engine { .. } => None,
-        }).collect();
-        let [AutomationAction::WritePoints { id, points }] = actions.as_slice() else { panic!("{actions:?}") };
+        editor_changes(
+            &writer,
+            &mut editing,
+            10,
+            vec![ParameterChange::End {
+                parameter: ParameterId::Number(0),
+            }],
+            2.0,
+        );
+        let actions: Vec<AutomationAction> = writer
+            .take()
+            .into_iter()
+            .filter_map(|w| match w {
+                Written::Action(action) => Some(action),
+                Written::Engine { .. } => None,
+            })
+            .collect();
+        let [AutomationAction::WritePoints { id, points }] = actions.as_slice() else {
+            panic!("{actions:?}")
+        };
         assert_eq!(*id, EnvelopeId(1));
         assert!(points.iter().any(|p| p.at == 1.5 && (p.value - 0.8).abs() < 1e-12), "{points:?}");
         assert!(editing.is_empty());
@@ -283,7 +339,16 @@ mod tests {
         let gain = Address::new(Holder::Slot(10), ParameterId::Number(0));
         let writer = AutomationWriter::new(Writing::default());
         let mut editing = BTreeMap::new();
-        editor_changes(&writer, &mut editing, 10, vec![ParameterChange::Value { parameter: ParameterId::Number(0), value: Normalized::new(0.3) }], 1.0);
+        editor_changes(
+            &writer,
+            &mut editing,
+            10,
+            vec![ParameterChange::Value {
+                parameter: ParameterId::Number(0),
+                value: Normalized::new(0.3),
+            }],
+            1.0,
+        );
         assert_eq!(writer.writing(), [gain]);
         writer.expire(1.6);
         assert!(writer.writing().is_empty());

@@ -3,11 +3,11 @@
 //! `delay` contract's parameters, with its repeats drawn from its time and
 //! feedback ([`repeats`]).
 
+use delay::id;
 use dioxus::prelude::*;
 use face::hardware::{self, Design};
 use face::{FaceProps, ProcessorFaces};
 use face_form::FormFactor;
-use delay::id;
 
 /// The delay's processor id.
 pub const PROCESSOR: &str = "fts:delay";

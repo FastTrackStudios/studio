@@ -127,7 +127,11 @@ fn starting_sounding_ending_swapping_banks_and_setting_parameters_allocate_nothi
     let changes = turner.join().expect("the turner finished");
     assert!(changes > 0, "parameters were set while it played");
     assert!(peak > 0.0, "it played");
-    assert!(controller.swaps() > 1, "banks were swapped in while it played: {}", controller.swaps());
+    assert!(
+        controller.swaps() > 1,
+        "banks were swapped in while it played: {}",
+        controller.swaps()
+    );
 }
 
 /// The whole run counted at once, sharp and with the sampler's attack set
@@ -135,7 +139,11 @@ fn starting_sounding_ending_swapping_banks_and_setting_parameters_allocate_nothi
 #[test]
 fn processing_allocates_nothing_from_the_first_note_to_the_last() {
     let (controller, mut processor, mut rig, done, swapper) = playing();
-    for (index, value) in [(sampler::number::TUNE, 0.6), (sampler::number::ENVELOPE, 1.0), (sampler::number::ATTACK, 0.05)] {
+    for (index, value) in [
+        (sampler::number::TUNE, 0.6),
+        (sampler::number::ENVELOPE, 1.0),
+        (sampler::number::ATTACK, 0.05),
+    ] {
         controller.set_index(index, Normalized::new(value)).expect("a sampler parameter");
     }
     let peak = architect::rt::assert_no_alloc(|| {

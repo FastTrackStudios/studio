@@ -162,12 +162,7 @@ impl Stretcher {
         // Periodic Hann: analysis × synthesis overlap-adds to a constant
         // at 75 %.
         let window = (0..n)
-            .map(|i| {
-                0.5f32.mul_add(
-                    -(core::f32::consts::TAU * count_to_f32(i) / count_to_f32(n)).cos(),
-                    0.5,
-                )
-            })
+            .map(|i| 0.5f32.mul_add(-(core::f32::consts::TAU * count_to_f32(i) / count_to_f32(n)).cos(), 0.5))
             .collect();
         let zeros = |len: usize| vec![0.0f32; len];
         let czeros = |len: usize| vec![Complex32::new(0.0, 0.0); len];
@@ -221,13 +216,9 @@ impl Stretcher {
         // The frames overlapping output [0, hop) are centred at output
         // times from n/2 back by whole hops; the ones before n/2 only fill
         // the accumulator, their finished hops lying before time 0.
-        let earlier = (self.n >> 1)
-            .checked_div(self.hop)
-            .unwrap_or(1)
-            .saturating_sub(1);
+        let earlier = (self.n >> 1).checked_div(self.hop).unwrap_or(1).saturating_sub(1);
         let hop = count_to_f64(self.hop);
-        let mut centre_out =
-            count_to_f64(self.n >> 1) - count_to_f64(earlier.saturating_add(1)) * hop;
+        let mut centre_out = count_to_f64(self.n >> 1) - count_to_f64(earlier.saturating_add(1)) * hop;
         for _ in 0..=earlier {
             self.centre = centre_out.mul_add(ratio, position);
             self.frame_out(source);
@@ -241,14 +232,7 @@ impl Stretcher {
     /// Render `left.len()` output frames at `ratio` input frames per output
     /// frame and `transpose` (1.0 = none; 2^(semitones/12)). Changes take
     /// effect from the next frame (a hop — ~20 ms — away).
-    pub fn render(
-        &mut self,
-        left: &mut [f32],
-        right: &mut [f32],
-        ratio: f64,
-        transpose: f32,
-        source: &mut impl Source,
-    ) {
+    pub fn render(&mut self, left: &mut [f32], right: &mut [f32], ratio: f64, transpose: f32, source: &mut impl Source) {
         // The next frame is centred half a frame past the output it yields
         // (`seek`), so it reads `n / 2 × ratio` input frames ahead of what
         // plays: a new ratio moves it by that lead's change, or the input
@@ -269,8 +253,7 @@ impl Stretcher {
                 self.ready_at = 0;
             }
             let [ready_l, ready_r] = &self.ready;
-            let (Some(rl), Some(rr)) = (ready_l.get(self.ready_at..), ready_r.get(self.ready_at..))
-            else {
+            let (Some(rl), Some(rr)) = (ready_l.get(self.ready_at..), ready_r.get(self.ready_at..)) else {
                 return;
             };
             let mut taken = 0usize;
@@ -330,12 +313,9 @@ impl Stretcher {
             source.read(start.saturating_sub(hop_i), l, r);
         }
         for ch in 0..2 {
-            let (Some(src), Some(src_before), Some(spec), Some(spec_before)) = (
-                read.get(ch),
-                read_before.get(ch),
-                now.get_mut(ch),
-                before.get_mut(ch),
-            ) else {
+            let (Some(src), Some(src_before), Some(spec), Some(spec_before)) =
+                (read.get(ch), read_before.get(ch), now.get_mut(ch), before.get_mut(ch))
+            else {
                 continue;
             };
             analyse(&**fft, fft_scratch, window, time, src, spec);
@@ -390,11 +370,7 @@ impl Stretcher {
             let (m, ml, mr) = match (lo, hi) {
                 (Some(lo), Some(hi)) if i < last_in => {
                     let lerp = |a: f32, b: f32| (b - a).mul_add(frac, a);
-                    (
-                        lerp(lo.mid_mag, hi.mid_mag),
-                        lerp(lo.mag[0], hi.mag[0]),
-                        lerp(lo.mag[1], hi.mag[1]),
-                    )
+                    (lerp(lo.mid_mag, hi.mid_mag), lerp(lo.mag[0], hi.mag[0]), lerp(lo.mag[1], hi.mag[1]))
                 }
                 _ => (0.0, 0.0, 0.0),
             };
@@ -466,12 +442,7 @@ impl Stretcher {
         // The mid's output phases: an onset or a fresh start takes the
         // input's; otherwise peaks turn by their (scaled) measured advance
         // and the bins they own keep their input offset from them.
-        let input = |i: u32| {
-            bins_in
-                .get(usize::try_from(i).unwrap_or(0))
-                .copied()
-                .unwrap_or_default()
-        };
+        let input = |i: u32| bins_in.get(usize::try_from(i).unwrap_or(0)).copied().unwrap_or_default();
         if !*continuing || onset {
             for out in bins_out.iter_mut() {
                 out.phase = input(out.from).phase;
@@ -527,12 +498,7 @@ impl Stretcher {
             ..
         } = self;
         let (n, hop) = (*n, *hop);
-        let input = |i: u32| {
-            bins_in
-                .get(usize::try_from(i).unwrap_or(0))
-                .copied()
-                .unwrap_or_default()
-        };
+        let input = |i: u32| bins_in.get(usize::try_from(i).unwrap_or(0)).copied().unwrap_or_default();
         // Each channel: its magnitude with the mid's phase plus its own
         // offset; back to time, windowed, overlap-added.
         let norm = 1.0 / (count_to_f32(n) * window_gain(n, hop));
@@ -549,10 +515,7 @@ impl Stretcher {
             if let Some(nyquist) = spectrum.last_mut() {
                 nyquist.im = 0.0;
             }
-            if ifft
-                .process_with_scratch(spectrum, time, ifft_scratch)
-                .is_err()
-            {
+            if ifft.process_with_scratch(spectrum, time, ifft_scratch).is_err() {
                 time.fill(0.0);
             }
             for (a, (&x, &w)) in acc.iter_mut().zip(time.iter().zip(window.iter())) {

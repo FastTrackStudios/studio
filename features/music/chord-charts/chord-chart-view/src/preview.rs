@@ -126,9 +126,7 @@ pub fn engrave(source: &str, shape: ChartShape) -> Result<Vec<Page>, String> {
     // blank page and the downloads are.
     let options = PresetOptions::for_screen(LAYOUT_WIDTH_PX / DPI_SCALE, 1.0).with_paper(Paper::A4);
     let (mode, config) = ChartPipeline::resolve_preset(preset, options);
-    let result = pipeline
-        .engine()
-        .layout_chart_with_config(&chart, &mode, &config);
+    let result = pipeline.engine().layout_chart_with_config(&chart, &mode, &config);
     if result.pages.is_empty() {
         return Err("No chart layout available to export".to_string());
     }
@@ -149,11 +147,7 @@ pub fn engrave(source: &str, shape: ChartShape) -> Result<Vec<Page>, String> {
                     svg: inline_ready(&svg),
                 })
                 .collect();
-            if pages.is_empty() {
-                vec![blank_page()]
-            } else {
-                pages
-            }
+            if pages.is_empty() { vec![blank_page()] } else { pages }
         }
     })
 }
@@ -209,9 +203,7 @@ pub fn first_fit(page_width_px: f64, column_width_px: f64, zoom: f64) -> Option<
 /// measured) resets to the default.
 #[must_use]
 pub fn reset_view(page_width_px: Option<f64>, column_width_px: Option<f64>) -> (f64, (f64, f64)) {
-    let fit = page_width_px
-        .zip(column_width_px)
-        .and_then(|(page, column)| fit_zoom(page, column));
+    let fit = page_width_px.zip(column_width_px).and_then(|(page, column)| fit_zoom(page, column));
     match fit {
         Some(f) if f < DEFAULT_ZOOM => (f, (FIT_MARGIN_PX, FIT_MARGIN_PX)),
         _ => (DEFAULT_ZOOM, DEFAULT_PAN),
@@ -237,13 +229,7 @@ pub fn wheel_zoom(zoom: f64, pan: (f64, f64), at: (f64, f64), delta_y: f64) -> (
     let factor = if delta_y < 0.0 { 1.05 } else { 0.95 };
     let new = (zoom * factor).clamp(ZOOM_MIN, ZOOM_MAX);
     let change = new / zoom;
-    (
-        new,
-        (
-            at.0 - (at.0 - pan.0) * change,
-            at.1 - (at.1 - pan.1) * change,
-        ),
-    )
+    (new, (at.0 - (at.0 - pan.0) * change, at.1 - (at.1 - pan.1) * change))
 }
 
 /// The CSS transform that places the pages under the camera
@@ -268,10 +254,7 @@ mod tests {
         let (w, h) = (pages[0].width_px, pages[0].height_px);
         assert!((w - 595.0 * DPI_SCALE).abs() < 1.0 && (h - 842.0 * DPI_SCALE).abs() < 1.0);
         assert!(pages[0].svg.starts_with("<svg"));
-        assert!(
-            !pages[0].svg.contains("@font-face"),
-            "on-screen pages link their fonts"
-        );
+        assert!(!pages[0].svg.contains("@font-face"), "on-screen pages link their fonts");
     }
 
     #[test]
@@ -295,10 +278,7 @@ mod tests {
 
     #[test]
     fn reset_is_the_default_unless_that_does_not_fit() {
-        assert_eq!(
-            reset_view(Some(793.0), Some(1600.0)),
-            (DEFAULT_ZOOM, DEFAULT_PAN)
-        );
+        assert_eq!(reset_view(Some(793.0), Some(1600.0)), (DEFAULT_ZOOM, DEFAULT_PAN));
         assert_eq!(reset_view(Some(793.0), None), (DEFAULT_ZOOM, DEFAULT_PAN));
         assert!(reset_view(Some(793.0), Some(390.0)).0 < DEFAULT_ZOOM);
     }

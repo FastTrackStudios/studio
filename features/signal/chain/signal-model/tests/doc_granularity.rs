@@ -31,15 +31,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+use macro_modulation::ParameterValue;
 use signal_model::default_profile::LibrarySettings;
 use signal_model::doc::library::{Layout, Library, PatchRef, build};
 use signal_model::doc::{DocEntity, SignalDoc, seed};
 use signal_model::overrides::NodeOverrideOp;
 use signal_model::profile::{Patch, PatchId, ProfileId};
 use signal_model::seed_id;
-use signal_model::song::SceneSource;
-use macro_modulation::ParameterValue;
 use signal_model::setlist::Setlist;
+use signal_model::song::SceneSource;
 
 const SUNDAY: &str = "sunday";
 const RELEASE: &str = "release";
@@ -76,11 +76,7 @@ impl Docs {
     fn fork(&self) -> Self {
         Self {
             layout: self.layout,
-            docs: self
-                .docs
-                .iter()
-                .map(|(n, d)| (n.clone(), d.fork()))
-                .collect(),
+            docs: self.docs.iter().map(|(n, d)| (n.clone(), d.fork())).collect(),
         }
     }
 
@@ -102,10 +98,7 @@ impl Docs {
     }
 
     fn snapshot_sizes(&self) -> Vec<usize> {
-        self.docs
-            .values()
-            .map(|d| d.snapshot().unwrap().len())
-            .collect()
+        self.docs.values().map(|d| d.snapshot().unwrap().len()).collect()
     }
 
     /// The docs a device needs to have `keys` — the docs holding them.
@@ -146,10 +139,7 @@ impl Docs {
 
     /// Every doc as JSON — two replicas have converged when these agree.
     fn dumps(&self) -> BTreeMap<String, serde_json::Value> {
-        self.docs
-            .iter()
-            .map(|(n, d)| (n.clone(), d.dump()))
-            .collect()
+        self.docs.iter().map(|(n, d)| (n.clone(), d.dump())).collect()
     }
 
     /// Each entity key with every copy of it across the docs, as JSON.
@@ -242,23 +232,15 @@ const EDITS: &[Edit] = &[
         patch = patch.duplicate(PatchId::from(seed_id("allround-shimmer")), "Shimmer");
         lib.patches.push(patch.with_slug("allround-shimmer"));
         let all_around = format!("profile:{}", seed::all_around_id());
-        lib.profile_mut(&all_around)
-            .unwrap()
-            .patches
-            .push(PatchRef {
-                id: "patch:allround-shimmer".to_owned(),
-            });
+        lib.profile_mut(&all_around).unwrap().patches.push(PatchRef {
+            id: "patch:allround-shimmer".to_owned(),
+        });
     }),
-    (
-        "Captain edits All-Around's default patch (inheriting songs follow)",
-        |lib| {
-            set_first_override(lib.patch_mut("patch:allround-clean").unwrap(), 0.3);
-        },
-    ),
+    ("Captain edits All-Around's default patch (inheriting songs follow)", |lib| {
+        set_first_override(lib.patch_mut("patch:allround-clean").unwrap(), 0.3);
+    }),
     ("switch the library's default profile to Worship", |lib| {
-        lib.settings = Some(LibrarySettings::with_default_profile(ProfileId::from(
-            seed_id("worship-profile"),
-        )));
+        lib.settings = Some(LibrarySettings::with_default_profile(ProfileId::from(seed_id("worship-profile"))));
     }),
 ];
 
@@ -271,30 +253,10 @@ fn measure_doc_granularity() {
         .rigs
         .iter()
         .map(|e| serde_json::to_vec(e).unwrap().len())
-        .chain(
-            library
-                .patches
-                .iter()
-                .map(|e| serde_json::to_vec(e).unwrap().len()),
-        )
-        .chain(
-            library
-                .songs
-                .iter()
-                .map(|e| serde_json::to_vec(e).unwrap().len()),
-        )
-        .chain(
-            library
-                .profiles
-                .iter()
-                .map(|e| serde_json::to_vec(e).unwrap().len()),
-        )
-        .chain(
-            library
-                .setlists
-                .iter()
-                .map(|e| serde_json::to_vec(e).unwrap().len()),
-        )
+        .chain(library.patches.iter().map(|e| serde_json::to_vec(e).unwrap().len()))
+        .chain(library.songs.iter().map(|e| serde_json::to_vec(e).unwrap().len()))
+        .chain(library.profiles.iter().map(|e| serde_json::to_vec(e).unwrap().len()))
+        .chain(library.setlists.iter().map(|e| serde_json::to_vec(e).unwrap().len()))
         .sum();
     let inheriting = library
         .songs
@@ -314,18 +276,12 @@ fn measure_doc_granularity() {
         kib(entity_json),
     );
     for setlist in &library.setlists {
-        println!(
-            "{} references {}\n",
-            setlist.name,
-            library.patch_refs(setlist).join(", ")
-        );
+        println!("{} references {}\n", setlist.name, library.patch_refs(setlist).join(", "));
     }
 
     // 1. size
     println!("## 1. Size\n");
-    println!(
-        "| layout | docs | entity copies (unique) | snapshot total | largest doc | median doc |"
-    );
+    println!("| layout | docs | entity copies (unique) | snapshot total | largest doc | median doc |");
     println!("|---|---:|---:|---:|---:|---:|");
     for layout in Layout::ALL {
         let docs = Docs::new(layout, &library);
@@ -348,10 +304,7 @@ fn measure_doc_granularity() {
     println!("\n## 2. Typical edits: update bytes (docs touched)\n");
     println!("| edit | per-entity | whole-library | per-setlist |");
     println!("|---|---:|---:|---:|");
-    let mut rows: Vec<(String, Vec<String>)> = EDITS
-        .iter()
-        .map(|(n, _)| ((*n).to_owned(), vec![]))
-        .collect();
+    let mut rows: Vec<(String, Vec<String>)> = EDITS.iter().map(|(n, _)| ((*n).to_owned(), vec![])).collect();
     for layout in Layout::ALL {
         let mut lib = library.clone();
         let mut docs = Docs::new(layout, &lib);
@@ -363,11 +316,7 @@ fn measure_doc_granularity() {
         // The docs still hold every entity of the edited library.
         let copies = docs.copies();
         for key in lib.keys() {
-            assert!(
-                copies.contains_key(&key),
-                "{}: {key} missing",
-                layout.as_str()
-            );
+            assert!(copies.contains_key(&key), "{}: {key} missing", layout.as_str());
         }
     }
     for (name, cells) in &rows {
@@ -384,11 +333,7 @@ fn measure_doc_granularity() {
     let gig_keys = library.closure(&sunday).keys();
     for layout in Layout::ALL {
         let docs = Docs::new(layout, &library);
-        let snapshots: BTreeMap<&str, Vec<u8>> = docs
-            .docs
-            .iter()
-            .map(|(n, d)| (n.as_str(), d.snapshot().unwrap()))
-            .collect();
+        let snapshots: BTreeMap<&str, Vec<u8>> = docs.docs.iter().map(|(n, d)| (n.as_str(), d.snapshot().unwrap())).collect();
         let join = |names: &[&str]| {
             let bytes: usize = names.iter().map(|n| snapshots[n].len()).sum();
             let t = time(15, || {
@@ -412,21 +357,13 @@ fn measure_doc_granularity() {
                     .collect::<Vec<_>>()
             })
             .collect();
-        assert!(
-            gig_keys.is_subset(&held),
-            "{}: gig docs miss entities",
-            layout.as_str()
-        );
+        assert!(gig_keys.is_subset(&held), "{}: gig docs miss entities", layout.as_str());
 
         // Merging one edit: the Captain's tweak, into a replica.
         let mut edited = library.clone();
         set_first_override(edited.patch_mut("patch:worship-lead").unwrap(), 0.78);
         let mut captain = docs.fork();
-        let before: BTreeMap<String, _> = captain
-            .docs
-            .iter()
-            .map(|(n, d)| (n.clone(), d.version()))
-            .collect();
+        let before: BTreeMap<String, _> = captain.docs.iter().map(|(n, d)| (n.clone(), d.version())).collect();
         captain.sync(&edited, "captain");
         let updates: Vec<(String, Vec<u8>)> = captain
             .docs
@@ -437,10 +374,8 @@ fn measure_doc_granularity() {
         let merge = median(
             (0..25)
                 .map(|_| {
-                    let replicas: Vec<(SignalDoc, &Vec<u8>)> = updates
-                        .iter()
-                        .map(|(name, bytes)| (docs.docs[name].fork(), bytes))
-                        .collect();
+                    let replicas: Vec<(SignalDoc, &Vec<u8>)> =
+                        updates.iter().map(|(name, bytes)| (docs.docs[name].fork(), bytes)).collect();
                     let start = Instant::now();
                     for (replica, bytes) in &replicas {
                         replica.import(bytes).unwrap();
@@ -468,9 +403,7 @@ fn measure_doc_granularity() {
          at the same time the Captain turns up `patch:worship-tremolo` (which Open Doors plays) \
          and renames `patch:worship-lead`. Then the two exchange updates.\n"
     );
-    println!(
-        "| layout | agent's edit lands | Captain's tweak lands | replicas converge | entities whose copies disagree |"
-    );
+    println!("| layout | agent's edit lands | Captain's tweak lands | replicas converge | entities whose copies disagree |");
     println!("|---|---|---|---|---|");
     for layout in Layout::ALL {
         let base = Docs::new(layout, &library);
@@ -498,9 +431,7 @@ fn measure_doc_granularity() {
 
         let converged = agent.dumps() == captain.dumps();
         let set: Setlist = agent.read(&setlist_key(RELEASE)).unwrap();
-        let agent_lands = set.entries.len() == 7
-            && set.entries[0].name == "Brighter Still"
-            && set.entries[6].name == "Open Doors";
+        let agent_lands = set.entries.len() == 7 && set.entries[0].name == "Brighter Still" && set.entries[6].name == "Open Doors";
         let tremolo_tweaked = |p: &Patch| {
             matches!(p.overrides.first().map(|o| &o.op),
                 Some(NodeOverrideOp::Set { value }) if (value.get() - 0.8).abs() < 1e-6)
@@ -510,8 +441,8 @@ fn measure_doc_granularity() {
             .iter()
             .map(|v| serde_json::from_value(v.clone()).unwrap())
             .collect();
-        let captain_lands = tremolo_copies.iter().all(tremolo_tweaked)
-            && agent.read::<Patch>("patch:worship-lead").unwrap().name == "Lead (big)";
+        let captain_lands =
+            tremolo_copies.iter().all(tremolo_tweaked) && agent.read::<Patch>("patch:worship-lead").unwrap().name == "Lead (big)";
         let disagree: Vec<&str> = copies
             .iter()
             .filter(|(_, c)| c.windows(2).any(|w| w[0] != w[1]))
@@ -526,10 +457,7 @@ fn measure_doc_granularity() {
             } else {
                 format!(
                     "**no** — {} of {} copies of worship-tremolo kept the old value",
-                    tremolo_copies
-                        .iter()
-                        .filter(|p| !tremolo_tweaked(p))
-                        .count(),
+                    tremolo_copies.iter().filter(|p| !tremolo_tweaked(p)).count(),
                     tremolo_copies.len()
                 )
             },
@@ -542,23 +470,11 @@ fn measure_doc_granularity() {
         );
 
         assert!(converged, "{}: replicas must converge", layout.as_str());
-        assert!(
-            agent_lands,
-            "{}: the agent's setlist edit must land",
-            layout.as_str()
-        );
+        assert!(agent_lands, "{}: the agent's setlist edit must land", layout.as_str());
         match layout {
             Layout::PerEntity | Layout::WholeLibrary => {
-                assert!(
-                    captain_lands,
-                    "{}: the Captain's tweak must land",
-                    layout.as_str()
-                );
-                assert!(
-                    disagree.is_empty(),
-                    "{}: one copy per entity",
-                    layout.as_str()
-                );
+                assert!(captain_lands, "{}: the Captain's tweak must land", layout.as_str());
+                assert!(disagree.is_empty(), "{}: one copy per entity", layout.as_str());
             }
             // The finding that rules per-setlist out: the agent's write
             // copied the patch into the release show's doc from its own,
@@ -595,10 +511,7 @@ fn measure_doc_granularity() {
         let merged: Patch = a.get(&patch.doc_key()).unwrap().unwrap();
         (merged, pa, pc)
     };
-    let (merged, pa, pc) = case(
-        |p| p.name = "Solo (agent)".to_owned(),
-        |p| set_first_override(p, 0.95),
-    );
+    let (merged, pa, pc) = case(|p| p.name = "Solo (agent)".to_owned(), |p| set_first_override(p, 0.95));
     let both = merged.name == pa.name && merged.overrides == pc.overrides;
     println!(
         "| renames it | turns the amp up | {} |",
@@ -625,9 +538,5 @@ fn measure_doc_granularity() {
 }
 
 fn yes(b: bool) -> String {
-    if b {
-        "yes".to_owned()
-    } else {
-        "**no**".to_owned()
-    }
+    if b { "yes".to_owned() } else { "**no**".to_owned() }
 }

@@ -31,12 +31,7 @@ impl MacroBinding {
     }
 
     /// Convenience: create from `block_id` + `param_id` strings (backward-compatible API).
-    pub fn from_ids(
-        target_block_id: impl Into<String>,
-        target_param_id: impl Into<String>,
-        min: f32,
-        max: f32,
-    ) -> Self {
+    pub fn from_ids(target_block_id: impl Into<String>, target_param_id: impl Into<String>, min: f32, max: f32) -> Self {
         Self::new(ParamTarget::new(target_block_id, target_param_id), min, max)
     }
 
@@ -84,25 +79,19 @@ mod tests {
 
     #[test]
     fn with_easing_curve() {
-        let binding =
-            MacroBinding::from_ids("amp", "gain", 0.0, 1.0).with_curve(EasingCurve::CubicInOut);
-        assert_eq!(
-            binding.curve,
-            ResponseCurve::Easing(EasingCurve::CubicInOut)
-        );
+        let binding = MacroBinding::from_ids("amp", "gain", 0.0, 1.0).with_curve(EasingCurve::CubicInOut);
+        assert_eq!(binding.curve, ResponseCurve::Easing(EasingCurve::CubicInOut));
     }
 
     #[test]
     fn with_power_curve() {
-        let binding = MacroBinding::from_ids("amp", "gain", 0.0, 1.0)
-            .with_curve(ResponseCurve::Power { exponent: 2.0 });
+        let binding = MacroBinding::from_ids("amp", "gain", 0.0, 1.0).with_curve(ResponseCurve::Power { exponent: 2.0 });
         assert_eq!(binding.curve, ResponseCurve::Power { exponent: 2.0 });
     }
 
     #[test]
     fn serde_round_trip() {
-        let binding =
-            MacroBinding::from_ids("amp", "gain", 0.0, 1.0).with_curve(EasingCurve::CubicInOut);
+        let binding = MacroBinding::from_ids("amp", "gain", 0.0, 1.0).with_curve(EasingCurve::CubicInOut);
         let json = serde_json::to_string(&binding).unwrap();
         let parsed: MacroBinding = serde_json::from_str(&json).unwrap();
         assert_eq!(binding, parsed);

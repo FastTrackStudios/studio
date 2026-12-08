@@ -73,7 +73,10 @@ pub fn song(line: &str) -> Line<'_> {
     }
     let (first, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     if is_uuid(first) {
-        return Line::Id { id: first, hint: rest.trim() };
+        return Line::Id {
+            id: first,
+            hint: rest.trim(),
+        };
     }
     Line::Path(line)
 }
@@ -145,7 +148,10 @@ pub fn parse(text: &str) -> OldFile {
             }),
             None => match out.acts.last_mut() {
                 Some(act) => act.songs.push(song),
-                None => out.acts.push(Act { name: None, songs: vec![song] }),
+                None => out.acts.push(Act {
+                    name: None,
+                    songs: vec![song],
+                }),
             },
         }
     }
@@ -179,7 +185,9 @@ pub fn title_of(folder: &str) -> String {
         .filter(|w| !w.is_empty())
         .map(|w| {
             let mut c = w.chars();
-            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -196,11 +204,7 @@ pub struct Found {
 /// the file, or absolute) or a `= Title` line names, when the library has
 /// it.
 pub fn to_setlist(old: &OldFile, name: &str, find: impl Fn(&Line<'_>) -> Option<Found>) -> Setlist {
-    let id = old
-        .id
-        .clone()
-        .or_else(|| slug(name))
-        .unwrap_or_else(|| "setlist".into());
+    let id = old.id.clone().or_else(|| slug(name)).unwrap_or_else(|| "setlist".into());
     let mut entries = Vec::new();
     let mut next = 1;
     let mut push = |piece: Piece| {
@@ -234,7 +238,8 @@ pub fn to_setlist(old: &OldFile, name: &str, find: impl Fn(&Line<'_>) -> Option<
                 title,
                 arrangement: arrangement.map(Into::into),
                 key: None,
-                tempo: None, part: None,
+                tempo: None,
+                part: None,
             });
         }
     }
@@ -360,7 +365,12 @@ sleeptalker
         assert_eq!(setlist.details.notes, "The recital.");
         assert_eq!(setlist.details.kind, Kind::Show);
         let pieces: Vec<&Piece> = setlist.entries.iter().map(|e| &e.piece).collect();
-        assert_eq!(pieces[0], &Piece::Section { name: "Act I: The Originals".into() });
+        assert_eq!(
+            pieces[0],
+            &Piece::Section {
+                name: "Act I: The Originals".into()
+            }
+        );
         assert_eq!(pieces[1], &Piece::song(SongId(DTLA.into()), "Drive To LA"));
         assert_eq!(
             pieces[2],
@@ -369,7 +379,8 @@ sleeptalker
                 title: "Know Me".into(),
                 arrangement: Some("Live".into()),
                 key: None,
-                tempo: None, part: None
+                tempo: None,
+                part: None
             }
         );
         assert_eq!(pieces[3], &Piece::song(SongId("amazing-grace".into()), "Amazing Grace"));

@@ -63,7 +63,9 @@ pub fn MixerPanel(
     use_strips(use_track_store(), strips.clone());
 
     // Shut folders: the timeline's when there is one, the panel's own when not.
-    let folded = timeline.as_ref().map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
+    let folded = timeline
+        .as_ref()
+        .map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
     let (track_list, depths) = mixer_view_model::visible(&strips, &folded);
     // Measured beats seeded: the strips draw at the row the dock actually
     // gave them, or the prop until the measurement lands.
@@ -75,11 +77,18 @@ pub fn MixerPanel(
     let store = use_track_store();
     let drafts = store.drafts();
     let feel = crate::core::sensitivity::DragSensitivity::DEFAULT;
-    let feel = mixer_view_model::gesture::Feel { normal_pixels: feel.normal_pixels, fine_multiplier: feel.fine_multiplier };
+    let feel = mixer_view_model::gesture::Feel {
+        normal_pixels: feel.normal_pixels,
+        fine_multiplier: feel.fine_multiplier,
+    };
     let follow = move |y: f32, fine: bool| {
         let mut drafts = drafts;
         if let Some((guid, drag, grab_y, grab)) = held.0.peek().clone() {
-            drafts.set(&guid, crate::controls::Held::of(drag), mixer_view_model::gesture::dragged(drag, grab, grab_y, y, fine, feel));
+            drafts.set(
+                &guid,
+                crate::controls::Held::of(drag),
+                mixer_view_model::gesture::dragged(drag, grab, grab_y, y, fine, feel),
+            );
         }
     };
     let release = move |y: f32, fine: bool| {
@@ -118,13 +127,29 @@ pub fn MixerPanel(
                 let values = super::strip::strip_values(&look, track, (strip_h - top).max(1.0), Levels::default(), None);
                 let step = stepped.then(|| {
                     let own = track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
-                    let values = ::theme::pages::Values::new().color("folder.tint", look.track(own)).num("folder.level", f64::from(depths[i].max(1)));
-                    mixer_canvas::Step { key: hash_of(&values.key()), values }
+                    let values = ::theme::pages::Values::new()
+                        .color("folder.tint", look.track(own))
+                        .num("folder.level", f64::from(depths[i].max(1)));
+                    mixer_canvas::Step {
+                        key: hash_of(&values.key()),
+                        values,
+                    }
                 });
-                mixer_canvas::Strip { guid: track.guid.clone(), key: hash_of(&values.static_key()), values, step }
+                mixer_canvas::Strip {
+                    guid: track.guid.clone(),
+                    key: hash_of(&values.static_key()),
+                    values,
+                    step,
+                }
             })
             .collect();
-        std::rc::Rc::new(mixer_canvas::Strips { pages: look.pages.clone(), ink: ::theme::pages::paint_of(look.chrome.text), strips, width: f64::from(width), step_h: f64::from(STEP_H) })
+        std::rc::Rc::new(mixer_canvas::Strips {
+            pages: look.pages.clone(),
+            ink: ::theme::pages::paint_of(look.chrome.text),
+            strips,
+            width: f64::from(width),
+            step_h: f64::from(STEP_H),
+        })
     };
     let strips_shown = use_hook(mixer_canvas::Shown::new);
     strips_shown.set(canvas_strips.clone());
@@ -139,13 +164,20 @@ pub fn MixerPanel(
     {
         let at = scroll.get().clamp(0.0, (length - view_w.get()).max(0.0));
         scroll.set(at);
-        aim.set(mixer_canvas::Camera { scroll: at, ..aim.get().unwrap_or_default() });
+        aim.set(mixer_canvas::Camera {
+            scroll: at,
+            ..aim.get().unwrap_or_default()
+        });
     }
     // The geometry: every strip, its folder step and its page's hit areas,
     // in the strips' own coordinates (`visible` the scroll), for tools,
     // tests and scripts to aim by.
     if let Some(on_geometry) = on_geometry {
-        on_geometry.call(std::sync::Arc::new(geometry(&canvas_strips, &shown, (scroll.get(), view_w.get(), f64::from(strip_h)))));
+        on_geometry.call(std::sync::Arc::new(geometry(
+            &canvas_strips,
+            &shown,
+            (scroll.get(), view_w.get(), f64::from(strip_h)),
+        )));
     }
 
     // Who's under a point (strips' coordinates): the strip, and its step or
@@ -165,7 +197,11 @@ pub fn MixerPanel(
             }
             let size = (canvas_strips.width, (f64::from(strip_h) - top).max(1.0));
             let point = kurbo::Point::new(x - index as f64 * canvas_strips.width, y - top);
-            Some((index, canvas_strips.pages.hit(mixer_canvas::STRIP, size, &strip.values, point), false))
+            Some((
+                index,
+                canvas_strips.pages.hit(mixer_canvas::STRIP, size, &strip.values, point),
+                false,
+            ))
         }
     };
 
@@ -335,24 +371,72 @@ fn geometry(strips: &mixer_canvas::Strips, shown: &[(Track, bool, bool)], (scrol
         let x = index as f64 * strips.width;
         let top = if strip.step.is_some() { strips.step_h } else { 0.0 };
         let id = format!("strip:{}", strip.guid);
-        let mut anchor = Anchor::new(id.clone(), "strip", Rect { x, y: top, w: strips.width, h: (height - top).max(1.0) }).with("name", Value::Text(track.name.as_str().into()));
+        let mut anchor = Anchor::new(
+            id.clone(),
+            "strip",
+            Rect {
+                x,
+                y: top,
+                w: strips.width,
+                h: (height - top).max(1.0),
+            },
+        )
+        .with("name", Value::Text(track.name.as_str().into()));
         if let StripId::Track(track) = track.id {
             anchor = anchor.with("track", Value::Num(track.0 as f64));
         }
         anchors.push(anchor);
         if strip.step.is_some() {
-            anchors.push(Anchor::new(format!("step:{}", strip.guid), "step", Rect { x, y: 0.0, w: strips.width, h: strips.step_h }).with("name", Value::Text(track.name.as_str().into())));
+            anchors.push(
+                Anchor::new(
+                    format!("step:{}", strip.guid),
+                    "step",
+                    Rect {
+                        x,
+                        y: 0.0,
+                        w: strips.width,
+                        h: strips.step_h,
+                    },
+                )
+                .with("name", Value::Text(track.name.as_str().into())),
+            );
         }
         // Hit areas near the view only: laying a page out for them costs.
         if x + strips.width < scroll - width || x > scroll + 2.0 * width {
             continue;
         }
-        let places = strips.pages.places(mixer_canvas::STRIP, (strips.width, (height - top).max(1.0)), &strip.values);
+        let places = strips
+            .pages
+            .places(mixer_canvas::STRIP, (strips.width, (height - top).max(1.0)), &strip.values);
         for (area, at) in places.targets {
-            anchors.push(Anchor::new(format!("{id}@{area}"), format!("strip@{area}"), Rect { x: x + at.x0, y: top + at.y0, w: at.width(), h: at.height() }).inside(id.clone()));
+            anchors.push(
+                Anchor::new(
+                    format!("{id}@{area}"),
+                    format!("strip@{area}"),
+                    Rect {
+                        x: x + at.x0,
+                        y: top + at.y0,
+                        w: at.width(),
+                        h: at.height(),
+                    },
+                )
+                .inside(id.clone()),
+            );
         }
     }
-    tool::Geometry { view: "mixer".into(), revision: 0, size: (strips.length(), height), visible: Rect { x: scroll, y: 0.0, w: width, h: height }, anchors, axes: Vec::new() }
+    tool::Geometry {
+        view: "mixer".into(),
+        revision: 0,
+        size: (strips.length(), height),
+        visible: Rect {
+            x: scroll,
+            y: 0.0,
+            w: width,
+            h: height,
+        },
+        anchors,
+        axes: Vec::new(),
+    }
 }
 
 /// Every strip's meter, copied to the canvas: a leaf of its own, so a meter
@@ -399,9 +483,18 @@ pub fn ChannelStripPreview(
     let width = super::strip::strip_width(&look);
     let own = track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
     let step = stepped.then(|| {
-        let values = ::theme::pages::Values::new().color("folder.tint", look.track(own)).num("folder.level", f64::from(depth.max(1)));
+        let values = ::theme::pages::Values::new()
+            .color("folder.tint", look.track(own))
+            .num("folder.level", f64::from(depth.max(1)));
         look.pages
-            .draw("mcp.step", (f64::from(width), f64::from(STEP_H)), &values, &format!("step{guid}"), look.chrome.text, &mut |_, _| {})
+            .draw(
+                "mcp.step",
+                (f64::from(width), f64::from(STEP_H)),
+                &values,
+                &format!("step{guid}"),
+                look.chrome.text,
+                &mut |_, _| {},
+            )
             .map(|drawn| drawn.svg)
             .unwrap_or_default()
     });

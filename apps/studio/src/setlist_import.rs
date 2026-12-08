@@ -100,7 +100,9 @@ impl Options {
 
 /// The vault a setlist note is in: the folder above its own (`<vault>/Setlists/<note>.md`).
 fn vault_of(note: &Path) -> PathBuf {
-    note.parent().and_then(Path::parent).map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+    note.parent()
+        .and_then(Path::parent)
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
 /// The song's REAPER project: `<title>.rpp` in its folder, any case, else the only `.rpp` there.
@@ -146,7 +148,10 @@ fn recording_in(folder: &Path) -> Option<PathBuf> {
         .ok()?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| ["ogg", "wav", "flac"].iter().any(|x| e.eq_ignore_ascii_case(x))))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|e| ["ogg", "wav", "flac"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+        })
         .collect();
     found.sort();
     found.into_iter().next()
@@ -154,7 +159,14 @@ fn recording_in(folder: &Path) -> Option<PathBuf> {
 
 /// A song's light show made its session (show-import), its recording on a
 /// Reference track where the show's clock has it. The report's lines too.
-fn lit_session(data: &Path, venue: &str, set: &str, text: &str, plan: &show_import::AudioPlan, recording: Option<&Path>) -> Result<(project::ProjectState, Vec<String>), String> {
+fn lit_session(
+    data: &Path,
+    venue: &str,
+    set: &str,
+    text: &str,
+    plan: &show_import::AudioPlan,
+    recording: Option<&Path>,
+) -> Result<(project::ProjectState, Vec<String>), String> {
     let library = std::fs::read_to_string(data.join("library").join(format!("{set}.json"))).ok();
     let mut fixtures = light_fixture::Library::load_dir(data.join("fixtures"));
     fixtures.load_aliases(data.join("gdtf/aliases.json"));
@@ -168,7 +180,13 @@ fn lit_session(data: &Path, venue: &str, set: &str, text: &str, plan: &show_impo
     })
     .map_err(|why| format!("the light show: {why}"))?;
     let mut lines = vec![format!("  lighting: {:?}", imported.translation.counts)];
-    lines.extend(imported.translation.not_carried.iter().map(|n| format!("  lighting not carried: {}: {}", n.what, n.why)));
+    lines.extend(
+        imported
+            .translation
+            .not_carried
+            .iter()
+            .map(|n| format!("  lighting not carried: {}: {}", n.what, n.why)),
+    );
     let mut project = imported.project;
     if let Some(recording) = recording {
         let track = track::TrackId(project.tracks.all().iter().map(|t| t.id.0).max().unwrap_or(0) + 1);
@@ -176,11 +194,18 @@ fn lit_session(data: &Path, venue: &str, set: &str, text: &str, plan: &show_impo
         let audio = audio_item::AudioItem::new(recording.to_string_lossy()).item(item, track, imported.audio_start, plan.seconds);
         project = project
             .apply_all(&[
-                project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Reference") }),
+                project::ProjectAction::Track(track::TrackAction::AddTrack {
+                    track: track::Track::new(track, "Reference"),
+                }),
                 project::ProjectAction::Item(item::ItemAction::AddItem { item: audio }),
             ])
             .map_err(|why| format!("the recording: {why}"))?;
-        lines.push(format!("  recording: {} from {:.3} s, {:.1} s long", recording.display(), imported.audio_start, plan.seconds));
+        lines.push(format!(
+            "  recording: {} from {:.3} s, {:.1} s long",
+            recording.display(),
+            imported.audio_start,
+            plan.seconds
+        ));
     } else {
         lines.push("  recording: none in the song's Media folder (the show plays to its clock alone)".into());
     }
@@ -209,7 +234,16 @@ pub fn organised(project: &project::ProjectState) -> Result<(project::ProjectSta
         }
     }
     let golden = golden_template::golden();
-    let mut next = project.tracks.all().iter().map(|t| t.id.0).chain(project.items.all().iter().map(|i| i.id.0)).chain(project.routing.sends().iter().map(|s| s.id.0)).max().unwrap_or(0) + 1_000_000;
+    let mut next = project
+        .tracks
+        .all()
+        .iter()
+        .map(|t| t.id.0)
+        .chain(project.items.all().iter().map(|i| i.id.0))
+        .chain(project.routing.sends().iter().map(|s| s.id.0))
+        .max()
+        .unwrap_or(0)
+        + 1_000_000;
     let mut fresh = move || {
         next += 1;
         next
@@ -224,7 +258,10 @@ pub fn organised(project: &project::ProjectState) -> Result<(project::ProjectSta
         .filter(|track| filed.mixer.look(track.id).color.is_none())
         .filter_map(|track| {
             let color = track_colours::colour_of(&template, &track.name)?;
-            Some(project::ProjectAction::Mixer(mixer::MixerAction::SetColor { id: track.id, color: Some(color) }))
+            Some(project::ProjectAction::Mixer(mixer::MixerAction::SetColor {
+                id: track.id,
+                color: Some(color),
+            }))
         })
         .collect();
     let coloured = filed.apply_all(&colours).map_err(|why| why.to_string())?;
@@ -241,7 +278,12 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
     let text = std::fs::read_to_string(&options.note).map_err(|why| format!("{}: {why}", options.note.display()))?;
     let note = vault::read(&text).map_err(|why| format!("{}: {why}", options.note.display()))?;
     let vault = vault_of(&options.note);
-    let id = SetlistId(options.id.clone().unwrap_or_else(|| song::SongId::from_title(&note.title).map_or_else(|| "setlist".into(), |id| id.0)));
+    let id = SetlistId(
+        options
+            .id
+            .clone()
+            .unwrap_or_else(|| song::SongId::from_title(&note.title).map_or_else(|| "setlist".into(), |id| id.0)),
+    );
     let songs_root = options.to.join("Songs");
     let setlists_root = options.to.join("Setlists");
     for folder in [&songs_root, &setlists_root] {
@@ -254,30 +296,70 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
     });
     let store = engine.setlist_store().ok_or("the setlist store didn't open")?;
     let mut report = String::new();
-    let _ = writeln!(report, "{} ({}): {} songs in {} sets, from {}", note.title, id.0, note.songs().count(), note.sets.len(), vault.display());
+    let _ = writeln!(
+        report,
+        "{} ({}): {} songs in {} sets, from {}",
+        note.title,
+        id.0,
+        note.songs().count(),
+        note.sets.len(),
+        vault.display()
+    );
     // The show, when the set is one project: imported once, written once.
     let mut show = match &options.show {
         None => None,
         Some(rpp) => {
             let text = std::fs::read_to_string(rpp).map_err(|why| format!("{}: {why}", rpp.display()))?;
             let folder = rpp.parent().unwrap_or(Path::new("."));
-            let imported = session::from_rpp_finding(&text, folder, &|path| path.exists()).map_err(|why| format!("{}: {why}", rpp.display()))?;
-            let title = rpp.file_stem().map_or_else(|| "Show".into(), |stem| stem.to_string_lossy().into_owned());
+            let imported =
+                session::from_rpp_finding(&text, folder, &|path| path.exists()).map_err(|why| format!("{}: {why}", rpp.display()))?;
+            let title = rpp
+                .file_stem()
+                .map_or_else(|| "Show".into(), |stem| stem.to_string_lossy().into_owned());
             let mut song = song::Song::titled(&title);
             song.colour = Some(song::title_colour(&title));
-            let planned = plan::Planned { song, folder: plan::folder_name(&title), has_session: true };
+            let planned = plan::Planned {
+                song,
+                folder: plan::folder_name(&title),
+                has_session: true,
+            };
             let (f, s) = (imported.file, imported.session);
-            let missing = imported.project.items.all().iter().filter(|item| format!("{:?}", item.data).contains("/Users/")).count();
+            let missing = imported
+                .project
+                .items
+                .all()
+                .iter()
+                .filter(|item| format!("{:?}", item.data).contains("/Users/"))
+                .count();
             let _ = writeln!(report, "\nthe show: {} (one session, a song a part of it)", rpp.display());
             let _ = writeln!(
                 report,
                 "  in the file / in the session: tracks {}/{}, items {}/{}, tempo points {}/{}, markers {}/{}, regions {}/{}, effects {}/{}",
-                f.tracks, s.tracks, f.items, s.items, f.tempo_points, s.tempo_points, f.markers, s.markers, f.regions, s.regions, f.effects, s.effects
+                f.tracks,
+                s.tracks,
+                f.items,
+                s.items,
+                f.tempo_points,
+                s.tempo_points,
+                f.markers,
+                s.markers,
+                f.regions,
+                s.regions,
+                f.effects,
+                s.effects
             );
             let _ = writeln!(report, "  media not found on this machine: {missing} items");
             let mut kinds: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
             for note in &imported.not_carried {
-                *kinds.entry(format!("{:?}", note.what).split([' ', '{', '(']).next().unwrap_or_default().to_owned()).or_default() += 1;
+                *kinds
+                    .entry(
+                        format!("{:?}", note.what)
+                            .split([' ', '{', '('])
+                            .next()
+                            .unwrap_or_default()
+                            .to_owned(),
+                    )
+                    .or_default() += 1;
             }
             for (kind, count) in kinds {
                 let _ = writeln!(report, "  not carried: {kind} x{count}");
@@ -291,9 +373,23 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
             // Organised as old Studio prepared a show on open: once, the whole show.
             let before = project.tracks.all().len();
             let (project, notes) = organised(&project)?;
-            let folders = project.tracks.all().iter().filter(|t| project.tracks.all().iter().any(|c| c.parent == Some(t.id))).count();
-            let coloured = project.tracks.all().iter().filter(|t| project.mixer.look(t.id).color.is_some()).count();
-            let _ = writeln!(report, "  organised (the golden template's prepare, nothing listened to): tracks {before} -> {}, {folders} folders, {coloured} coloured", project.tracks.all().len());
+            let folders = project
+                .tracks
+                .all()
+                .iter()
+                .filter(|t| project.tracks.all().iter().any(|c| c.parent == Some(t.id)))
+                .count();
+            let coloured = project
+                .tracks
+                .all()
+                .iter()
+                .filter(|t| project.mixer.look(t.id).color.is_some())
+                .count();
+            let _ = writeln!(
+                report,
+                "  organised (the golden template's prepare, nothing listened to): tracks {before} -> {}, {folders} folders, {coloured} coloured",
+                project.tracks.all().len()
+            );
             for note in notes {
                 let _ = writeln!(report, "    {note}");
             }
@@ -309,17 +405,36 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
         .songs()
         .map(|line| {
             let part = show.as_ref().and_then(|(_, project)| show::part_of(project, &line.title));
-            plan::Shape::of(part, lit(line).is_some() || rpp_in(&vault.join(&line.folder), &line.title).is_some())
+            plan::Shape::of(
+                part,
+                lit(line).is_some() || rpp_in(&vault.join(&line.folder), &line.title).is_some(),
+            )
         })
         .collect();
     // Each light show of a song of the show laid into it first, so every
     // song is cut from the same show.
     if let Some((_, show_project)) = show.as_mut() {
         for (line, shape) in note.songs().zip(&shapes) {
-            let (plan::Shape::PartOf(part), Some((text, audio_plan))) = (shape, lit(line)) else { continue };
+            let (plan::Shape::PartOf(part), Some((text, audio_plan))) = (shape, lit(line)) else {
+                continue;
+            };
             let from = vault.join(&line.folder);
-            let _ = writeln!(report, "\n{}: a light show besides ({}/{}): laid into the show at {:.3} s", line.title, lighting_set, song::SongId::from_title(&line.title).map(|s| s.0).unwrap_or_default(), part.start);
-            let (own, lines) = lit_session(options.lighting.as_deref().unwrap_or(Path::new(".")), options.venue.as_deref().unwrap_or_default(), &lighting_set, &text, &audio_plan, recording_in(&from).as_deref())?;
+            let _ = writeln!(
+                report,
+                "\n{}: a light show besides ({}/{}): laid into the show at {:.3} s",
+                line.title,
+                lighting_set,
+                song::SongId::from_title(&line.title).map(|s| s.0).unwrap_or_default(),
+                part.start
+            );
+            let (own, lines) = lit_session(
+                options.lighting.as_deref().unwrap_or(Path::new(".")),
+                options.venue.as_deref().unwrap_or_default(),
+                &lighting_set,
+                &text,
+                &audio_plan,
+                recording_in(&from).as_deref(),
+            )?;
             for line in lines {
                 let _ = writeln!(report, "{line}");
             }
@@ -333,7 +448,11 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
                 laid.regions,
                 laid.replaced,
                 laid.markers,
-                if laid.lighting { "fixtures, patch and show library" } else { "none" },
+                if laid.lighting {
+                    "fixtures, patch and show library"
+                } else {
+                    "none"
+                },
                 laid.tempo_apart
             );
             let _ = writeln!(report, "  left: {} (its audio is the show's own there)", laid.left.join(", "));
@@ -342,17 +461,39 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
     }
     // A session a song (old Studio's split), unless the show is kept whole.
     let split = show.is_some() && !options.one_session;
-    let shaped = |shape: plan::Shape| if split && matches!(shape, plan::Shape::PartOf(_)) { plan::Shape::Own } else { shape };
-    let (planned, library, setlist) = plan::plan_shaped(&note, &id, show.as_ref().filter(|_| !split).map(|(planned, _)| planned), &|line| {
-        note.songs().position(|other| std::ptr::eq(other, line)).map_or(plan::Shape::Nothing, |n| shaped(shapes[n]))
-    });
+    let shaped = |shape: plan::Shape| {
+        if split && matches!(shape, plan::Shape::PartOf(_)) {
+            plan::Shape::Own
+        } else {
+            shape
+        }
+    };
+    let (planned, library, setlist) =
+        plan::plan_shaped(&note, &id, show.as_ref().filter(|_| !split).map(|(planned, _)| planned), &|line| {
+            note.songs()
+                .position(|other| std::ptr::eq(other, line))
+                .map_or(plan::Shape::Nothing, |n| shaped(shapes[n]))
+        });
     for ((line, planned), shape) in note.songs().zip(&planned).zip(&shapes) {
         let from = vault.join(&line.folder);
         let folder = songs_root.join(&planned.folder);
         let mut project = match (*shape, lit(line)) {
             (plan::Shape::Own, Some((text, audio_plan))) => {
-                let _ = writeln!(report, "\n{} (a light show: {}/{})", line.title, lighting_set, song::SongId::from_title(&line.title).map(|s| s.0).unwrap_or_default());
-                let (project, lines) = lit_session(options.lighting.as_deref().unwrap_or(Path::new(".")), options.venue.as_deref().unwrap_or_default(), &lighting_set, &text, &audio_plan, recording_in(&from).as_deref())?;
+                let _ = writeln!(
+                    report,
+                    "\n{} (a light show: {}/{})",
+                    line.title,
+                    lighting_set,
+                    song::SongId::from_title(&line.title).map(|s| s.0).unwrap_or_default()
+                );
+                let (project, lines) = lit_session(
+                    options.lighting.as_deref().unwrap_or(Path::new(".")),
+                    options.venue.as_deref().unwrap_or_default(),
+                    &lighting_set,
+                    &text,
+                    &audio_plan,
+                    recording_in(&from).as_deref(),
+                )?;
                 for line in lines {
                     let _ = writeln!(report, "{line}");
                 }
@@ -367,7 +508,18 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
                 let _ = writeln!(
                     report,
                     "  in the file / in the session: tracks {}/{}, items {}/{}, tempo points {}/{}, markers {}/{}, regions {}/{}, effects {}/{}",
-                    f.tracks, s.tracks, f.items, s.items, f.tempo_points, s.tempo_points, f.markers, s.markers, f.regions, s.regions, f.effects, s.effects
+                    f.tracks,
+                    s.tracks,
+                    f.items,
+                    s.items,
+                    f.tempo_points,
+                    s.tempo_points,
+                    f.markers,
+                    s.markers,
+                    f.regions,
+                    s.regions,
+                    f.effects,
+                    s.effects
                 );
                 for note in &imported.not_carried {
                     let _ = writeln!(report, "  not carried: {note:?}");
@@ -376,14 +528,30 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
             }
             (plan::Shape::PartOf(part), _) => {
                 let Some((_, show_project)) = show.as_ref().filter(|_| split) else {
-                    let _ = writeln!(report, "\n{}: part of the show, {:.3} s to {:.3} s ({:.1} s)", line.title, part.start, part.end, part.end - part.start);
+                    let _ = writeln!(
+                        report,
+                        "\n{}: part of the show, {:.3} s to {:.3} s ({:.1} s)",
+                        line.title,
+                        part.start,
+                        part.end,
+                        part.end - part.start
+                    );
                     if options.charts {
-                        let _ = writeln!(report, "  chart: not laid (a show holds one chart: chart_apply keeps one chart a session)");
+                        let _ = writeln!(
+                            report,
+                            "  chart: not laid (a show holds one chart: chart_apply keeps one chart a session)"
+                        );
                     }
                     continue;
                 };
                 let cut = show::cut(show_project, part, &line.title);
-                let at = |name: &str| cut.marks.markers().iter().find(|m| m.name == name).map_or_else(|| "none".to_owned(), |m| format!("{:.3} s", m.at));
+                let at = |name: &str| {
+                    cut.marks
+                        .markers()
+                        .iter()
+                        .find(|m| m.name == name)
+                        .map_or_else(|| "none".to_owned(), |m| format!("{:.3} s", m.at))
+                };
                 let _ = writeln!(
                     report,
                     "\n{}: cut from the show, {:.3} s to {:.3} s ({:.3} s): items {}, sections {}, markers {} (COUNT-IN {}, SONGSTART {}), tempo points {}",
@@ -401,7 +569,12 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
                 cut
             }
             (plan::Shape::Nothing, _) => {
-                let _ = writeln!(report, "\n{}: no session (no light show, no part of the show, no .rpp in {}): in the setlist, shown as not here", line.title, from.display());
+                let _ = writeln!(
+                    report,
+                    "\n{}: no session (no light show, no part of the show, no .rpp in {}): in the setlist, shown as not here",
+                    line.title,
+                    from.display()
+                );
                 continue;
             }
         };
@@ -415,7 +588,12 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
                     let lrc = beside(&from, &line.title, "lrc").and_then(|lrc| std::fs::read_to_string(lrc).ok());
                     match chart::lay(&project, &kf_text, lrc.as_deref(), &line.title) {
                         Ok(charted) => {
-                            let _ = writeln!(report, "  chart: {} laid{}", kf.display(), if lrc.is_some() { ", with its lyrics" } else { "" });
+                            let _ = writeln!(
+                                report,
+                                "  chart: {} laid{}",
+                                kf.display(),
+                                if lrc.is_some() { ", with its lyrics" } else { "" }
+                            );
                             let _ = writeln!(
                                 report,
                                 "    bar 1 at {:.3} s (the session's SONGSTART: {}); tempo {} (the session's {})",
@@ -471,14 +649,20 @@ pub fn run(engine: &Engine, config: &studio_config::Config, options: &Options) -
     }
     // The setlist made again from the note: what was there before goes.
     if store.setlists().get(&id).is_some() {
-        store.execute(SetlistAction::DeleteSetlist { setlist: id.clone() }).map_err(|why| format!("the setlist: {why}"))?;
+        store
+            .execute(SetlistAction::DeleteSetlist { setlist: id.clone() })
+            .map_err(|why| format!("the setlist: {why}"))?;
     }
     for action in setlist {
         store.execute(action).map_err(|why| format!("the setlist: {why}"))?;
     }
     let _ = writeln!(report, "\nsetlist {} written in {}", id.0, setlists_root.display());
     for problem in store.problems() {
-        let _ = writeln!(report, "  problem: {}:{}:{}: {}", problem.path, problem.line, problem.column, problem.why);
+        let _ = writeln!(
+            report,
+            "  problem: {}:{}:{}: {}",
+            problem.path, problem.line, problem.column, problem.why
+        );
     }
     Ok(report)
 }
@@ -494,7 +678,16 @@ mod tests {
     #[test]
     fn the_command_takes_a_note_a_folder_an_id_and_charts() {
         let options = Options::parse(&args("vault/Setlists/set.md out --id set --charts")).unwrap();
-        assert_eq!(options, Options { note: "vault/Setlists/set.md".into(), to: "out".into(), id: Some("set".into()), charts: true, ..Options::default() });
+        assert_eq!(
+            options,
+            Options {
+                note: "vault/Setlists/set.md".into(),
+                to: "out".into(),
+                id: Some("set".into()),
+                charts: true,
+                ..Options::default()
+            }
+        );
         assert_eq!(vault_of(&options.note), PathBuf::from("vault"));
     }
 
@@ -502,10 +695,20 @@ mod tests {
     fn the_command_refuses_what_it_doesnt_know_and_a_missing_folder() {
         assert!(Options::parse(&args("set.md")).is_err());
         assert!(Options::parse(&args("set.md out --loud")).unwrap_err().starts_with("--loud?"));
-        assert!(Options::parse(&args("set.md out --lighting data")).is_err(), "a venue with the lighting");
+        assert!(
+            Options::parse(&args("set.md out --lighting data")).is_err(),
+            "a venue with the lighting"
+        );
         let lit = Options::parse(&args("set.md out --show show.rpp --lighting data --venue room --lighting-set jt")).unwrap();
-        assert_eq!((lit.show, lit.lighting, lit.venue.as_deref(), lit.lighting_set.as_deref()), (Some("show.rpp".into()), Some("data".into()), Some("room"), Some("jt")));
+        assert_eq!(
+            (lit.show, lit.lighting, lit.venue.as_deref(), lit.lighting_set.as_deref()),
+            (Some("show.rpp".into()), Some("data".into()), Some("room"), Some("jt"))
+        );
         assert!(!lit.one_session, "a show is split into a session a song unless asked");
-        assert!(Options::parse(&args("set.md out --show show.rpp --one-session")).unwrap().one_session);
+        assert!(
+            Options::parse(&args("set.md out --show show.rpp --one-session"))
+                .unwrap()
+                .one_session
+        );
     }
 }

@@ -70,25 +70,16 @@ pub enum PatchTarget {
     /// A Rig scene (full rig preset + scene variant).
     RigScene { rig_id: RigId, scene_id: RigSceneId },
     /// An Engine scene variant.
-    EngineScene {
-        engine_id: EngineId,
-        scene_id: EngineSceneId,
-    },
+    EngineScene { engine_id: EngineId, scene_id: EngineSceneId },
     /// A Layer snapshot variant.
-    LayerSnapshot {
-        layer_id: LayerId,
-        snapshot_id: LayerSnapshotId,
-    },
+    LayerSnapshot { layer_id: LayerId, snapshot_id: LayerSnapshotId },
     /// A Module snapshot variant.
     ModuleSnapshot {
         preset_id: ModulePresetId,
         snapshot_id: ModuleSnapshotId,
     },
     /// A Block snapshot variant.
-    BlockSnapshot {
-        preset_id: PresetId,
-        snapshot_id: SnapshotId,
-    },
+    BlockSnapshot { preset_id: PresetId, snapshot_id: SnapshotId },
     /// Cross-reference to another Patch.
     Patch { patch_id: PatchId },
 }
@@ -184,18 +175,8 @@ impl Patch {
     }
 
     /// Convenience: create a patch referencing another Patch.
-    pub fn from_patch_ref(
-        id: impl Into<PatchId>,
-        name: impl Into<String>,
-        patch_id: impl Into<PatchId>,
-    ) -> Self {
-        Self::new(
-            id,
-            name,
-            PatchTarget::Patch {
-                patch_id: patch_id.into(),
-            },
-        )
+    pub fn from_patch_ref(id: impl Into<PatchId>, name: impl Into<String>, patch_id: impl Into<PatchId>) -> Self {
+        Self::new(id, name, PatchTarget::Patch { patch_id: patch_id.into() })
     }
 
     #[must_use]
@@ -362,12 +343,7 @@ mod tests {
         let lead_id = PatchId::new();
         let patch = Patch::from_rig_scene(PatchId::new(), "Clean", rig_id.clone(), rv_clean);
         let mut profile = Profile::new(ProfileId::new(), "Worship", patch);
-        profile.add_patch(Patch::from_rig_scene(
-            lead_id.clone(),
-            "Lead",
-            rig_id,
-            rv_lead,
-        ));
+        profile.add_patch(Patch::from_rig_scene(lead_id.clone(), "Lead", rig_id, rv_lead));
 
         assert_eq!(profile.name, "Worship");
         assert_eq!(profile.patches.len(), 2);
@@ -379,8 +355,7 @@ mod tests {
     fn a_patch_keeps_its_slug_through_a_rename() {
         use crate::traits::Variant;
 
-        let mut patch =
-            Patch::from_rig_scene(PatchId::new(), "Lead", RigId::new(), RigSceneId::new());
+        let mut patch = Patch::from_rig_scene(PatchId::new(), "Lead", RigId::new(), RigSceneId::new());
         assert_eq!(patch.slug, "lead");
         assert_eq!(patch.doc_key(), "patch:lead");
 
@@ -403,16 +378,8 @@ mod tests {
 
     #[test]
     fn test_patch_target_variants() {
-        let block_patch = Patch::from_block_snapshot(
-            PatchId::new(),
-            "NDSP Clean",
-            PresetId::new(),
-            SnapshotId::new(),
-        );
-        assert!(matches!(
-            block_patch.target,
-            PatchTarget::BlockSnapshot { .. }
-        ));
+        let block_patch = Patch::from_block_snapshot(PatchId::new(), "NDSP Clean", PresetId::new(), SnapshotId::new());
+        assert!(matches!(block_patch.target, PatchTarget::BlockSnapshot { .. }));
 
         let ref_patch = Patch::from_patch_ref(PatchId::new(), "Copy of Clean", block_patch.id);
         assert!(matches!(ref_patch.target, PatchTarget::Patch { .. }));

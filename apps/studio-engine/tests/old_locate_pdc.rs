@@ -105,19 +105,28 @@ fn song(name: &str, tracks: &[(&str, Vec<f32>)], late: &[&str], latency: u32) ->
             "data": {"source": format!("Media/{track}.wav")}
         }));
     }
-    std::fs::write(folder.join("song.json"), serde_json::json!({"tracks": entries, "items": items}).to_string()).unwrap();
+    std::fs::write(
+        folder.join("song.json"),
+        serde_json::json!({"tracks": entries, "items": items}).to_string(),
+    )
+    .unwrap();
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: BLOCK as u32,
         rate: SampleRate::constant(SR),
         // Buffer Guard there to turn on (`play`): blocks of 512 ahead.
-        buffer_guard: Some(studio_engine::BufferGuard { block: 512, window_ms: 200 }),
+        buffer_guard: Some(studio_engine::BufferGuard {
+            block: 512,
+            window_ms: 200,
+        }),
         ..Config::default()
     })
     .unwrap();
     engine.host_plugins(vec![test_plugins::bundles().changing.clone()]);
     engine.open(&folder.join("song.json")).expect("the song opens");
-    engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).unwrap();
+    engine
+        .execute(EngineAction::Transport(TransportAction::SetMetronome { on: false }))
+        .unwrap();
     let mut on = Vec::new();
     for (n, (track, _)) in tracks.iter().enumerate() {
         if !late.contains(track) {
@@ -125,12 +134,22 @@ fn song(name: &str, tracks: &[(&str, Vec<f32>)], late: &[&str], latency: u32) ->
         }
         let id = n as u64 + 1;
         let processor = plugin_host::PluginId::parse(&format!("clap:{}", test_plugins::LATENCY)).unwrap();
-        let mut block = signal::Block::new((LATE_BLOCK + id).to_string(), signal::BlockKind::from_processor(&processor, String::new()));
+        let mut block = signal::Block::new(
+            (LATE_BLOCK + id).to_string(),
+            signal::BlockKind::from_processor(&processor, String::new()),
+        );
         block.params.insert("0".into(), f64::from(latency) / MOST);
-        let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+        let action = signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block,
+            at: None,
+        };
         engine
             .project
-            .execute(ProjectAction::Effects(EffectsAction { owner: Owner::Track(TrackId(id)), action }))
+            .execute(ProjectAction::Effects(EffectsAction {
+                owner: Owner::Track(TrackId(id)),
+                action,
+            }))
             .unwrap();
         on.push(id);
     }
@@ -141,7 +160,11 @@ fn song(name: &str, tracks: &[(&str, Vec<f32>)], late: &[&str], latency: u32) ->
     song.engine.report();
     song.engine.report();
     if !song.late.is_empty() {
-        assert_eq!(song.engine.latency().unwrap(), latency, "the song's latency, settled before it plays");
+        assert_eq!(
+            song.engine.latency().unwrap(),
+            latency,
+            "the song's latency, settled before it plays"
+        );
     }
     song
 }
@@ -158,7 +181,10 @@ impl Song {
             };
             self.engine
                 .project
-                .execute(ProjectAction::Effects(EffectsAction { owner: Owner::Track(TrackId(*id)), action }))
+                .execute(ProjectAction::Effects(EffectsAction {
+                    owner: Owner::Track(TrackId(*id)),
+                    action,
+                }))
                 .unwrap();
         }
     }
@@ -171,7 +197,9 @@ impl Song {
 /// `seconds` of a sine at `hz`, amplitude `amp`.
 fn sine(hz: f32, amp: f32, seconds: f32) -> Vec<f32> {
     let n = (seconds * SR as f32) as usize;
-    (0..n).map(|i| (i as f32 * hz * std::f32::consts::TAU / SR as f32).sin() * amp).collect()
+    (0..n)
+        .map(|i| (i as f32 * hz * std::f32::consts::TAU / SR as f32).sin() * amp)
+        .collect()
 }
 
 /// What a test does before a block: the song, the block's number.
@@ -180,7 +208,8 @@ type Edit<'a> = &'a mut dyn FnMut(&Song, usize);
 /// `blocks` blocks of `BLOCK` played from 0, the left channel. `ahead`:
 /// with Buffer Guard on.
 fn play(song: &Song, ahead: bool, blocks: usize, edit: Edit<'_>) -> Vec<f32> {
-    let body: action_call::Value = serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": ahead})).unwrap();
+    let body: action_call::Value =
+        serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": ahead})).unwrap();
     song.engine
         .run(actions::Request {
             by: session::Author::LOCAL,
@@ -229,7 +258,12 @@ const SMOOTH: f32 = 0.0145 + 0.5 * 2.0 / DECLICK_FRAMES as f32 + 0.002;
 /// latency late. (Old steps 300, 32, 0, 100 from 64; 300 is 200 here.)
 #[test]
 fn a_latency_that_changes_while_playing_moves_its_delays_without_a_click() {
-    let song = song("changes", &[("Kick", vec![0.0; 4]), ("Snare", sine(220.0, 0.5, 4.0))], &["Kick"], 64);
+    let song = song(
+        "changes",
+        &[("Kick", vec![0.0; 4]), ("Snare", sine(220.0, 0.5, 4.0))],
+        &["Kick"],
+        64,
+    );
     let steps: [(usize, u32); 4] = [(100, 200), (200, 32), (300, 0), (400, 100)];
     let mut edit = |s: &Song, b: usize| {
         if let Some((_, l)) = steps.iter().find(|(at, _)| *at == b) {
@@ -244,7 +278,12 @@ fn a_latency_that_changes_while_playing_moves_its_delays_without_a_click() {
     let heard = play(&song, false, 500, &mut edit);
     let snare = sine(220.0, 0.5, 4.0);
     let (at, step) = worst_step(&heard, 20 * BLOCK, heard.len());
-    assert!(step < SMOOTH, "a click of {step} at frame {at} (block {}), around {:?}", at / BLOCK, &heard[at.saturating_sub(3)..at + 3]);
+    assert!(
+        step < SMOOTH,
+        "a click of {step} at frame {at} (block {}), around {:?}",
+        at / BLOCK,
+        &heard[at.saturating_sub(3)..at + 3]
+    );
     let gap = longest_silence(&heard, 20 * BLOCK, heard.len());
     assert!(gap < 300, "a gap of {gap} frames");
     for (i, &(from, late)) in steps.iter().enumerate() {
@@ -252,7 +291,9 @@ fn a_latency_that_changes_while_playing_moves_its_delays_without_a_click() {
         let late = late as usize;
         // Followed after the report, then the old line, the fade in.
         let settled = from + 3 + (late + DECLICK_FRAMES).div_ceil(BLOCK);
-        let worst = (settled * BLOCK..to * BLOCK).map(|f| (heard[f] - snare[f - late]).abs()).fold(0.0_f32, f32::max);
+        let worst = (settled * BLOCK..to * BLOCK)
+            .map(|f| (heard[f] - snare[f - late]).abs())
+            .fold(0.0_f32, f32::max);
         assert!(worst < 1e-5, "{late} late from block {from}: off by {worst}");
     }
 }
@@ -274,13 +315,18 @@ fn a_locate_meets_from_its_first_frame(name: &str, latency: u32) {
     let song = song(name, &[("Kick", kick), ("Snare", snare)], &["Kick"], latency);
     let mut edit = |s: &Song, b: usize| {
         if b == AT {
-            s.transport(TransportAction::Seek { seconds: TARGET as f64 / f64::from(SR) });
+            s.transport(TransportAction::Seek {
+                seconds: TARGET as f64 / f64::from(SR),
+            });
         }
     };
     let heard = play(&song, false, 60, &mut edit);
     let jump = AT * BLOCK;
     let late = latency as usize;
-    let clicks: Vec<(usize, f32)> = (jump..heard.len()).filter(|&f| heard[f].abs() > 0.6).map(|f| (f, heard[f])).collect();
+    let clicks: Vec<(usize, f32)> = (jump..heard.len())
+        .filter(|&f| heard[f].abs() > 0.6)
+        .map(|f| (f, heard[f]))
+        .collect();
     assert_eq!(clicks, vec![(jump + late + 500, 1.0)], "one click, both tracks in it, {late} late");
     // The old place, faded out, then nothing until the click. The splice:
     // this engine plays the old place on DECLICK_FRAMES after a locate
@@ -320,14 +366,19 @@ fn play_after_stop_hears_nothing_stale() {
     let mut edit = |s: &Song, b: usize| match b {
         30 => s.transport(TransportAction::Stop),
         35 => {
-            s.transport(TransportAction::Seek { seconds: 60_000.0 / f64::from(SR) });
+            s.transport(TransportAction::Seek {
+                seconds: 60_000.0 / f64::from(SR),
+            });
             s.transport(TransportAction::Play);
         }
         _ => {}
     };
     let heard = play(&song, false, 50, &mut edit);
     let worst = heard[35 * BLOCK..].iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
-    assert!(worst < 1e-5, "{worst} heard after play, where the song is silent: what was playing at stop");
+    assert!(
+        worst < 1e-5,
+        "{worst} heard after play, where the song is silent: what was playing at stop"
+    );
 }
 
 /// Old question 3. A locate while playing into a sine of another phase, no
@@ -340,7 +391,9 @@ fn a_locate_while_playing_is_declicked(name: &str, ahead: bool) {
     let song = song(name, &[("Snare", tone.clone())], &[], 0);
     let mut edit = |s: &Song, b: usize| {
         if b == AT {
-            s.transport(TransportAction::Seek { seconds: TARGET as f64 / f64::from(SR) });
+            s.transport(TransportAction::Seek {
+                seconds: TARGET as f64 / f64::from(SR),
+            });
         }
     };
     let heard = play(&song, ahead, 160, &mut edit);
@@ -350,7 +403,9 @@ fn a_locate_while_playing_is_declicked(name: &str, ahead: bool) {
     let gap = longest_silence(&heard, jump - BLOCK, jump + 4 * BLOCK);
     assert!(gap <= 4, "a gap of {gap} frames");
     let from = jump + 2 * DECLICK_FRAMES;
-    let worst = (from..heard.len()).map(|f| (heard[f] - tone[TARGET + f - jump]).abs()).fold(0.0_f32, f32::max);
+    let worst = (from..heard.len())
+        .map(|f| (heard[f] - tone[TARGET + f - jump]).abs())
+        .fold(0.0_f32, f32::max);
     assert!(worst < 1e-5, "off the new place by {worst}");
     let loudest = heard.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
     assert!(loudest <= 0.5 + 1e-4, "{loudest}: two places at once");
@@ -376,23 +431,33 @@ fn a_locate_is_declicked_where_it_is_heard(name: &str, ahead: bool) {
     let tone = sine(220.0, 0.5, 2.0);
     let mut edit = |s: &Song, b: usize| {
         if b == AT {
-            s.transport(TransportAction::Seek { seconds: TARGET as f64 / f64::from(SR) });
+            s.transport(TransportAction::Seek {
+                seconds: TARGET as f64 / f64::from(SR),
+            });
         }
     };
     let song = song(name, &[("Snare", tone.clone()), ("Kick", vec![0.0; 4])], &["Kick"], LATE as u32);
     let heard = play(&song, ahead, 160, &mut edit);
     let jump = AT * BLOCK;
     let (at, step) = worst_step(&heard, 20 * BLOCK, heard.len());
-    assert!(step < SMOOTH, "a click of {step} at frame {at} (the locate at {jump}, heard at {})", jump + LATE);
+    assert!(
+        step < SMOOTH,
+        "a click of {step} at frame {at} (the locate at {jump}, heard at {})",
+        jump + LATE
+    );
     // (Old Studio: up to `jump + LATE - DECLICK_FRAMES`, where its fade
     // began; here the fade begins at `jump + LATE`.)
-    let worst = (jump..jump + LATE).map(|f| (heard[f] - tone[f - LATE]).abs()).fold(0.0_f32, f32::max);
+    let worst = (jump..jump + LATE)
+        .map(|f| (heard[f] - tone[f - LATE]).abs())
+        .fold(0.0_f32, f32::max);
     assert!(worst < 1e-5, "off the old place by {worst}");
     // Faded in after the splice (the jump plus the latency plus the fade;
     // old Studio's at the jump plus the latency, whole again from
     // `jump + LATE + DECLICK_FRAMES`), then the new place, frame for frame.
     let from = jump + LATE + 2 * DECLICK_FRAMES;
-    let worst = (from..heard.len()).map(|f| (heard[f] - tone[TARGET + f - jump - LATE]).abs()).fold(0.0_f32, f32::max);
+    let worst = (from..heard.len())
+        .map(|f| (heard[f] - tone[TARGET + f - jump - LATE]).abs())
+        .fold(0.0_f32, f32::max);
     assert!(worst < 1e-5, "off the new place by {worst}");
 }
 

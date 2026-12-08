@@ -29,9 +29,7 @@ fn fmt(tag: u16, channels: u16, bits: u16, extensible: bool) -> Vec<u8> {
         f.extend_from_slice(&bits.to_le_bytes());
         f.extend_from_slice(&0u32.to_le_bytes());
         f.extend_from_slice(&tag.to_le_bytes());
-        f.extend_from_slice(&[
-            0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
-        ]);
+        f.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71]);
     }
     f
 }
@@ -80,19 +78,13 @@ fn mapped_and_decoded(name: &str, bytes: &[u8]) -> (Vec<f32>, Vec<f32>) {
     let _ = std::fs::remove_file(&path);
     let loaded = crate::decode_bytes(bytes, Some("wav")).unwrap();
     let frames = loaded.num_frames();
-    let decoded = (0..frames)
-        .flat_map(|f| loaded.channels.iter().map(move |ch| ch[f]))
-        .collect();
+    let decoded = (0..frames).flat_map(|f| loaded.channels.iter().map(move |ch| ch[f])).collect();
     (mapped, decoded)
 }
 
 fn assert_same(mapped: &[f32], decoded: &[f32]) {
     assert_eq!(mapped.len(), decoded.len());
-    let worst = mapped
-        .iter()
-        .zip(decoded)
-        .map(|(a, b)| (a - b).abs())
-        .fold(0.0f32, f32::max);
+    let worst = mapped.iter().zip(decoded).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
     assert!(worst < 1e-6, "mapped and decoded differ by {worst}");
 }
 
@@ -112,10 +104,7 @@ fn a_broadcast_wav_with_chunks_before_its_data_maps_as_it_decodes() {
 
 #[test]
 fn an_extensible_24_bit_stereo_wav_maps_as_it_decodes() {
-    let bytes = wav(&[
-        chunk(b"fmt ", &fmt(1, 2, 24, true)),
-        chunk(b"data", &pcm24(2 * 3_000)),
-    ]);
+    let bytes = wav(&[chunk(b"fmt ", &fmt(1, 2, 24, true)), chunk(b"data", &pcm24(2 * 3_000))]);
     let (mapped, decoded) = mapped_and_decoded("ext24.wav", &bytes);
     assert_same(&mapped, &decoded);
 }
@@ -136,10 +125,7 @@ fn an_open_mapping_is_counted_until_it_drops() {
     let dir = std::env::temp_dir().join(format!("fts-sample-mapped-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("counted.wav");
-    let bytes = wav(&[
-        chunk(b"fmt ", &fmt(1, 1, 24, false)),
-        chunk(b"data", &pcm24(1_000)),
-    ]);
+    let bytes = wav(&[chunk(b"fmt ", &fmt(1, 1, 24, false)), chunk(b"data", &pcm24(1_000))]);
     std::fs::write(&path, &bytes).unwrap();
     let pcm = PcmFile::open(&path).unwrap();
     // Other tests map files concurrently: this one's mapping is at least

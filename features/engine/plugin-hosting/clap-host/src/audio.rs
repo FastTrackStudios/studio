@@ -108,7 +108,10 @@ struct Buffers {
 impl Buffers {
     fn new(ports: &[plugin_host::AudioPort], frames: usize) -> Buffers {
         Buffers {
-            ports: ports.iter().map(|port| vec![vec![0.0; frames]; usize::from(port.channels.max(1))]).collect(),
+            ports: ports
+                .iter()
+                .map(|port| vec![vec![0.0; frames]; usize::from(port.channels.max(1))])
+                .collect(),
             main: ports.iter().position(|port| port.main).or((!ports.is_empty()).then_some(0)),
         }
     }
@@ -307,8 +310,13 @@ impl HostedProcessor {
             match (value_at, note_at) {
                 (Some(at), _) if value_first => {
                     let value = self.waiting[taken];
-                    self.events_in
-                        .push(&ParamValueEvent::new(at, ClapId::new(value.id), Pckn::match_all(), value.value, Cookie::empty()));
+                    self.events_in.push(&ParamValueEvent::new(
+                        at,
+                        ClapId::new(value.id),
+                        Pckn::match_all(),
+                        value.value,
+                        Cookie::empty(),
+                    ));
                     taken += 1;
                 }
                 (_, Some(at)) => {
@@ -394,7 +402,8 @@ impl Processor for HostedProcessor {
         self.take_swaps();
         let frames = (block.frames as usize).min(self.max_frames);
         let Some(audio) = self.audio.as_mut() else { return };
-        let wanted = self.link.active.load(Ordering::Acquire) && self.link.run.load(Ordering::Acquire) && !self.link.failed.load(Ordering::Acquire);
+        let wanted =
+            self.link.active.load(Ordering::Acquire) && self.link.run.load(Ordering::Acquire) && !self.link.failed.load(Ordering::Acquire);
         if !wanted {
             if audio.is_started() {
                 audio.ensure_processing_stopped();

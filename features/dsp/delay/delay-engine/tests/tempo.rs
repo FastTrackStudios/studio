@@ -86,7 +86,10 @@ fn a_quarter_note_repeats_every_24000_frames_at_120_bpm() {
     let heard = play(80_000, &[1_000], Some(120.0), None);
     assert_eq!(loudest(&heard, 12_000..36_000), 25_000);
     assert_eq!(loudest(&heard, 36_000..60_000), 49_000);
-    assert!(heard[..24_000].iter().all(|s| s.abs() < 1e-6), "all wet: nothing before the first repeat");
+    assert!(
+        heard[..24_000].iter().all(|s| s.abs() < 1e-6),
+        "all wet: nothing before the first repeat"
+    );
 }
 
 #[test]

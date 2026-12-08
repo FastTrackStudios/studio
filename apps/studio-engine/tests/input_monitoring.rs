@@ -115,13 +115,22 @@ fn mic(armed: bool, guard: bool) -> Engine {
         output: Output::Offline,
         block_frames: BLOCK,
         loopback: Some(ROUND_TRIP),
-        buffer_guard: Some(studio_engine::BufferGuard { block: 1_024, window_ms: 200 }),
+        buffer_guard: Some(studio_engine::BufferGuard {
+            block: 1_024,
+            window_ms: 200,
+        }),
         ..Config::default()
     })
     .expect("the offline output always opens");
     if guard {
-        let body: action_call::Value = serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": true})).unwrap();
-        engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).unwrap();
+        let body: action_call::Value =
+            serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": true})).unwrap();
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::from_value(body).unwrap(),
+            })
+            .unwrap();
     }
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     // A synth holding one note the whole time: the input is never silent,
@@ -134,17 +143,36 @@ fn mic(armed: bool, guard: bool) -> Engine {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Synth") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Synth"),
+            }
+            .into(),
             ItemAction::AddItem { item }.into(),
             ProjectAction::Effects(effect_chains::EffectsAction {
                 owner: effect_chains::Owner::Track(TrackId(1)),
-                action: signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None },
+                action: signal::ChainAction::AddBlock {
+                    layer: signal::MAIN.into(),
+                    block,
+                    at: None,
+                },
             }),
-            TrackAction::AddTrack { track: Track::new(TrackId(2), "Mic") }.into(),
-            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(2), input: Some(Input::Audio { channel: 0 }) }),
-            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(2), monitoring: Monitoring::On }),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(2), "Mic"),
+            }
+            .into(),
+            ProjectAction::Mixer(MixerAction::SetInput {
+                id: TrackId(2),
+                input: Some(Input::Audio { channel: 0 }),
+            }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: TrackId(2),
+                monitoring: Monitoring::On,
+            }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed }),
-            ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(2)), gain: 0.5 }),
+            ProjectAction::Mixer(MixerAction::SetVolume {
+                id: StripId::Track(TrackId(2)),
+                gain: 0.5,
+            }),
         ])
         .unwrap();
     engine.transport.execute(TransportAction::Play).unwrap();
@@ -157,7 +185,10 @@ fn blocks(engine: &Engine, blocks: usize, arm: impl Fn(usize) -> Option<bool>) -
     let mut out = Vec::new();
     for b in 0..blocks {
         if let Some(armed) = arm(b) {
-            engine.project.execute(ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed })).unwrap();
+            engine
+                .project
+                .execute(ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed }))
+                .unwrap();
         }
         let wav = engine.render_wav(u64::from(BLOCK)).unwrap();
         let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
@@ -179,7 +210,13 @@ fn monitoring_on_unarmed_hears_nothing_and_is_not_live() {
         // frames later, would be in it if heard).
         let alone = {
             let engine = mic(false, false);
-            engine.project.execute(ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(2)), gain: 0.0 })).unwrap();
+            engine
+                .project
+                .execute(ProjectAction::Mixer(MixerAction::SetVolume {
+                    id: StripId::Track(TrackId(2)),
+                    gain: 0.0,
+                }))
+                .unwrap();
             blocks(&engine, 80, |_| None)
         };
         assert_eq!(dry, alone, "Buffer Guard off: the mic adds nothing");
@@ -209,19 +246,32 @@ fn arming_brings_the_input_in_and_makes_the_track_live() {
     const ARM: usize = 40;
     let alone = {
         let engine = mic(false, false);
-        engine.project.execute(ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(2)), gain: 0.0 })).unwrap();
+        engine
+            .project
+            .execute(ProjectAction::Mixer(MixerAction::SetVolume {
+                id: StripId::Track(TrackId(2)),
+                gain: 0.0,
+            }))
+            .unwrap();
         blocks(&engine, 120, |_| None)
     };
     let from = ARM * BLOCK as usize;
     let off = mic(false, false);
     let heard_off = blocks(&off, 120, |b| (b == ARM).then_some(true));
     assert!(off.live_tracks().contains(&TrackId(2)), "armed: live");
-    assert_eq!(input_from(&heard_off, &alone), Some(from), "Buffer Guard off: in from the block it was armed before");
+    assert_eq!(
+        input_from(&heard_off, &alone),
+        Some(from),
+        "Buffer Guard off: in from the block it was armed before"
+    );
     let on = mic(false, true);
     let heard_on = blocks(&on, 120, |b| (b == ARM).then_some(true));
     let came = input_from(&heard_on, &alone).expect("in, Buffer Guard on");
     let late_ms = came.saturating_sub(from) as f64 * 1_000.0 / 48_000.0;
-    assert!(came >= from && late_ms <= 200.0 + 1_000.0 * f64::from(BLOCK) / 48_000.0, "within the window: {late_ms:.1} ms");
+    assert!(
+        came >= from && late_ms <= 200.0 + 1_000.0 * f64::from(BLOCK) / 48_000.0,
+        "within the window: {late_ms:.1} ms"
+    );
     assert!(on.live_tracks().contains(&TrackId(2)));
 }
 
@@ -237,6 +287,11 @@ fn disarming_returns_the_track_ahead_without_a_click_of_its_own() {
     assert!(!on.live_tracks().contains(&TrackId(2)), "disarmed: not live");
     let worst = whole.iter().zip(&guarded).map(|(a, b)| (a - b).abs()).fold(0.0_f32, f32::max);
     let step = |out: &[f32]| out.windows(2).map(|w| (w[0] - w[1]).abs()).fold(0.0_f32, f32::max);
-    assert!(step(&guarded) <= step(&whole) + 1e-5, "no step beyond Buffer Guard off's: {} against {}", step(&guarded), step(&whole));
+    assert!(
+        step(&guarded) <= step(&whole) + 1e-5,
+        "no step beyond Buffer Guard off's: {} against {}",
+        step(&guarded),
+        step(&whole)
+    );
     assert!(worst < 1e-5, "Buffer Guard plays what off plays, through the disarm: {worst}");
 }

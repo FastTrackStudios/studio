@@ -16,7 +16,10 @@ use signal_performance::{LiveRig, PresetError, RigError, RigFiles, TUNER_WINDOW,
 fn patches() -> signal::Patches {
     signal::Patches {
         patches: vec![
-            ("clean/one".into(), Chain::serial("clean", vec![Block::signal("eq", "eq"), Block::signal("comp", "comp")])),
+            (
+                "clean/one".into(),
+                Chain::serial("clean", vec![Block::signal("eq", "eq"), Block::signal("comp", "comp")]),
+            ),
             ("drive/one".into(), Chain::serial("drive", vec![Block::signal("gain", "gain")])),
         ],
         playing: "clean/one".into(),
@@ -84,12 +87,17 @@ pub fn the_tuner_and_the_meter_read_within_bounds<R: LiveRig>(new: impl Fn(&sign
 /// A block it can make has its parameters; the rig's blocks are known.
 pub fn a_blocks_parameters_are_known<R: LiveRig>(new: impl Fn(&signal::Patches) -> R) {
     let rig = new(&patches());
-    let parameters = rig.parameters_of(&Block::signal("comp", "comp")).expect("a compressor's parameters");
+    let parameters = rig
+        .parameters_of(&Block::signal("comp", "comp"))
+        .expect("a compressor's parameters");
     assert!(!parameters.is_empty());
 }
 
 fn preset(gain: f64) -> BlockPreset {
-    BlockPreset { params: [("gain".to_owned(), gain)].into(), bypass: false }
+    BlockPreset {
+        params: [("gain".to_owned(), gain)].into(),
+        bypass: false,
+    }
 }
 
 /// A preset saved loads as it was saved; saved over, the new one.
@@ -118,9 +126,16 @@ pub fn a_taken_or_bad_name_is_refused<F: RigFiles>(new: impl Fn() -> F) {
     let files = new();
     files.save_preset("eq", "Warm", &preset(1.0)).expect("saved");
     files.save_preset("eq", "Cold", &preset(1.0)).expect("saved");
-    assert_eq!(files.rename_preset("eq", "Warm", "Cold"), Err(PresetError::Taken { name: "Cold".into() }));
+    assert_eq!(
+        files.rename_preset("eq", "Warm", "Cold"),
+        Err(PresetError::Taken { name: "Cold".into() })
+    );
     for bad in ["", "  ", "a/b", ".hidden"] {
-        assert_eq!(files.save_preset("eq", bad, &preset(1.0)), Err(PresetError::BadName { name: bad.into() }), "{bad:?}");
+        assert_eq!(
+            files.save_preset("eq", bad, &preset(1.0)),
+            Err(PresetError::BadName { name: bad.into() }),
+            "{bad:?}"
+        );
     }
     files.rename_preset("eq", "Warm", "Warmer").expect("renamed");
     assert_eq!(files.presets("eq"), ["Cold", "Warmer"]);
@@ -139,7 +154,12 @@ pub fn a_deleted_preset_is_gone_from_the_list<F: RigFiles>(new: impl Fn() -> F) 
 pub fn an_edited_profile_is_read_back<D: signal_performance::ProfileDocument>(new: impl Fn(signal_performance::Profile) -> D) {
     // The starter without its captures: blocks every implementation can make.
     let mut starting = signal_performance::worship_bass("/made/up/captures");
-    for lane in starting.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()).flat_map(|patch| patch.chain.lanes.iter_mut()) {
+    for lane in starting
+        .stacks
+        .iter_mut()
+        .flat_map(|stack| stack.patches.iter_mut())
+        .flat_map(|patch| patch.chain.lanes.iter_mut())
+    {
         lane.blocks.retain(|block| block.kind != signal::BlockKind::Signal("nam".into()));
     }
     let document = new(starting.clone());

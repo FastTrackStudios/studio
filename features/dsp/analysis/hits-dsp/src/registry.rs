@@ -114,7 +114,9 @@ impl HitDetector for KitFusionDetector {
         DetectorInfo {
             id: "fts.hits.kit-fusion".to_owned(),
             name: "FTS Kit Fusion".to_owned(),
-            description: "Multi-mic drum kit detector with trigger health checks, automatic close-mic calibration, and cross-mic bleed rejection.".to_owned(),
+            description:
+                "Multi-mic drum kit detector with trigger health checks, automatic close-mic calibration, and cross-mic bleed rejection."
+                    .to_owned(),
             supports_triggers: true,
             supports_multi_mic_bleed: true,
             supports_beats: false,
@@ -265,9 +267,7 @@ pub struct DetectorRegistry {
 
 impl Default for DetectorRegistry {
     fn default() -> Self {
-        let mut reg = Self {
-            detectors: Vec::new(),
-        };
+        let mut reg = Self { detectors: Vec::new() };
         reg.register(Box::new(KitFusionDetector));
         reg.register(Box::new(EnvelopeGateDetector));
         #[cfg(feature = "onnx")]
@@ -296,9 +296,6 @@ impl DetectorRegistry {
     }
 
     pub fn get(&self, id: &str) -> Option<&dyn HitDetector> {
-        self.detectors
-            .iter()
-            .find(|d| d.info().id == id)
-            .map(|d| d.as_ref())
+        self.detectors.iter().find(|d| d.info().id == id).map(|d| d.as_ref())
     }
 }

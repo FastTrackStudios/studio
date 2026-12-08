@@ -35,7 +35,12 @@ impl Rect {
     pub fn union(&self, other: &Rect) -> Rect {
         let (x0, y0) = (self.x.min(other.x), self.y.min(other.y));
         let (x1, y1) = ((self.x + self.w).max(other.x + other.w), (self.y + self.h).max(other.y + other.h));
-        Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+        Rect {
+            x: x0,
+            y: y0,
+            w: x1 - x0,
+            h: y1 - y0,
+        }
     }
 }
 
@@ -216,7 +221,13 @@ impl Anchor {
     /// An anchor with no parent and no fields.
     #[must_use]
     pub fn new(id: impl Into<Name>, kind: impl Into<Name>, rect: Rect) -> Anchor {
-        Anchor { id: id.into(), kind: kind.into(), rect, parent: None, fields: Vec::new() }
+        Anchor {
+            id: id.into(),
+            kind: kind.into(),
+            rect,
+            parent: None,
+            fields: Vec::new(),
+        }
     }
 
     #[must_use]
@@ -336,7 +347,11 @@ impl Geometry {
     /// The box round every anchor `keep` keeps: a selection's bounds.
     #[must_use]
     pub fn bounds(&self, keep: impl Fn(&Anchor) -> bool) -> Option<Rect> {
-        self.anchors.iter().filter(|anchor| keep(anchor)).map(|anchor| anchor.rect).reduce(|a, b| a.union(&b))
+        self.anchors
+            .iter()
+            .filter(|anchor| keep(anchor))
+            .map(|anchor| anchor.rect)
+            .reduce(|a, b| a.union(&b))
     }
 
     fn axis(&self, along: Along, unit: &str) -> Option<&Axis> {
@@ -374,11 +389,17 @@ mod tests {
             visible: rect(0.0, 0.0, 1000.0, 200.0),
             anchors: vec![
                 Anchor::new("lane:1", "lane", rect(0.0, 0.0, 1000.0, 70.0)),
-                Anchor::new("item:10", "item", rect(100.0, 1.0, 400.0, 67.0)).inside("lane:1").with("selected", Value::Flag(true)),
+                Anchor::new("item:10", "item", rect(100.0, 1.0, 400.0, 67.0))
+                    .inside("lane:1")
+                    .with("selected", Value::Flag(true)),
                 Anchor::new("item:10@trim-start", "item@trim-start", rect(100.0, 1.0, 6.0, 67.0)).inside("item:10"),
                 Anchor::new("item:11", "item", rect(600.0, 1.0, 100.0, 67.0)).inside("lane:1"),
             ],
-            axes: vec![Axis { along: Along::X, unit: "seconds".into(), points: vec![(0.0, 0.0), (100.0, 1.0)] }],
+            axes: vec![Axis {
+                along: Along::X,
+                unit: "seconds".into(),
+                points: vec![(0.0, 0.0), (100.0, 1.0)],
+            }],
         }
     }
 
@@ -410,7 +431,11 @@ mod tests {
         // A tempo change at 4 s (400 px): twice as many pixels a second after.
         geometry.axes[0].points = vec![(0.0, 0.0), (400.0, 4.0), (800.0, 6.0)];
         assert_eq!(geometry.to_unit(Along::X, "seconds", 600.0), Some(5.0));
-        assert_eq!(geometry.to_unit(Along::X, "seconds", 1000.0), Some(7.0), "past the end along the last stretch");
+        assert_eq!(
+            geometry.to_unit(Along::X, "seconds", 1000.0),
+            Some(7.0),
+            "past the end along the last stretch"
+        );
         assert_eq!(geometry.to_px(Along::X, "seconds", 5.0), Some(600.0));
     }
 }

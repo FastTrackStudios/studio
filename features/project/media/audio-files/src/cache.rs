@@ -127,8 +127,7 @@ impl PackBytes {
     /// [`External`](Self::External). THE read path for pack bytes — nothing
     /// may slice or deref an External pack any other way.
     pub fn read_range(&self, offset: u64, len: usize) -> Result<Cow<'_, [u8]>, SamplerError> {
-        let start = usize::try_from(offset)
-            .map_err(|_| invalid_data("pack read offset exceeds address space"))?;
+        let start = usize::try_from(offset).map_err(|_| invalid_data("pack read offset exceeds address space"))?;
         let end = start
             .checked_add(len)
             .filter(|&e| e <= self.len())
@@ -183,12 +182,7 @@ type PackedSampleRef = (PackBytes, PackEntry);
 
 /// Per-path preload plan: source path, optional prepared-cache entry, the
 /// prepared-cache directory (if any), and the packed-sample lookup (if any).
-type PreloadPlanEntry = (
-    PathBuf,
-    Option<PreparedEntry>,
-    Option<PathBuf>,
-    Option<PackedSampleRef>,
-);
+type PreloadPlanEntry = (PathBuf, Option<PreparedEntry>, Option<PathBuf>, Option<PackedSampleRef>);
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PreloadStats {
@@ -346,12 +340,7 @@ impl Pcm {
             Self::F32(v) => v.get(index).copied().unwrap_or(0.0),
             Self::I16(v) => v.get(index).map(|s| *s as f32 * I16_SCALE).unwrap_or(0.0),
             Self::Streamed(s) => s.sample(index),
-            Self::Mapped {
-                map,
-                offset,
-                samples,
-                fmt,
-            } => {
+            Self::Mapped { map, offset, samples, fmt } => {
                 // A Mapped window is never built over an External pack; if
                 // one ever were, silence beats trapping the audio thread.
                 if index >= *samples || map.is_external() {
@@ -481,8 +470,7 @@ impl SampleData {
     /// whether an artefact is the streamer's fault by removing the streamer —
     /// if the crackle survives this, it was never streaming.
     pub fn streamed(sample: Arc<super::stream::StreamedSample>) -> Self {
-        let (channels, sample_rate, num_frames) =
-            (sample.channels, sample.sample_rate, sample.num_frames);
+        let (channels, sample_rate, num_frames) = (sample.channels, sample.sample_rate, sample.num_frames);
         if no_stream() {
             let pcm = sample.decode_all();
             tracing::debug!(
@@ -553,13 +541,7 @@ impl SampleData {
     /// ahead in the background. The pages stay file-backed and evictable, so
     /// this costs the process nothing it can be blamed for.
     pub fn warm(&self, head_frames: usize) {
-        let Pcm::Mapped {
-            map,
-            offset,
-            samples,
-            fmt,
-        } = &self.pcm
-        else {
+        let Pcm::Mapped { map, offset, samples, fmt } = &self.pcm else {
             return;
         };
         // Belt-and-braces: `load_pack_sample` never builds a Mapped window
@@ -600,13 +582,7 @@ impl SampleData {
     /// guarded reads PER VOICE at note-on — measured at ~27% of the audio
     /// thread, and the reason a chord stalled the callback for hundreds of
     /// milliseconds.
-    pub fn read_frames(
-        &self,
-        start: usize,
-        out_l: &mut [f32],
-        out_r: &mut [f32],
-        cursor: &mut crate::stream::StreamCursor,
-    ) {
+    pub fn read_frames(&self, start: usize, out_l: &mut [f32], out_r: &mut [f32], cursor: &mut crate::stream::StreamCursor) {
         let n = out_l.len().min(out_r.len());
         let Pcm::Streamed(stream) = &self.pcm else {
             for i in 0..n {
@@ -624,18 +600,11 @@ impl SampleData {
             // leaves it, i.e. about once per 12,000 frames.
             let l = match cursor.get(base) {
                 Some(v) => Some(v),
-                None => cursor
-                    .seek(stream, base)
-                    .then(|| cursor.get(base))
-                    .flatten(),
+                None => cursor.seek(stream, base).then(|| cursor.get(base)).flatten(),
             };
             match l {
                 Some(l) => {
-                    let r = if mono {
-                        l
-                    } else {
-                        cursor.get(base + 1).unwrap_or(l)
-                    };
+                    let r = if mono { l } else { cursor.get(base + 1).unwrap_or(l) };
                     out_l[i] = l;
                     out_r[i] = r;
                 }
@@ -659,12 +628,7 @@ impl SampleData {
     /// indexes and no atomics at all. It re-seeks only when the playhead
     /// leaves the chunk, i.e. roughly once every 12,000 frames instead of
     /// four times per frame.
-    pub fn frame_pair_cursored(
-        &self,
-        frame_idx: usize,
-        last: usize,
-        cursor: &mut crate::stream::StreamCursor,
-    ) -> ((f32, f32), (f32, f32)) {
+    pub fn frame_pair_cursored(&self, frame_idx: usize, last: usize, cursor: &mut crate::stream::StreamCursor) -> ((f32, f32), (f32, f32)) {
         let Pcm::Streamed(stream) = &self.pcm else {
             return self.frame_pair(frame_idx, last);
         };
@@ -695,20 +659,14 @@ impl SampleData {
     /// frame then. A streamed reader calls `cursor.touch` with the furthest
     /// sample it read, so the read-ahead fires.
     #[inline]
-    pub fn span_cursored<'a>(
-        &'a self,
-        frame_idx: usize,
-        cursor: &'a mut crate::stream::StreamCursor,
-    ) -> Option<(Span<'a>, usize)> {
+    pub fn span_cursored<'a>(&'a self, frame_idx: usize, cursor: &'a mut crate::stream::StreamCursor) -> Option<(Span<'a>, usize)> {
         let ch = self.channels.max(1) as usize;
         match &self.pcm {
             Pcm::F32(v) => Some((Span::F32(v.as_slice()), 0)),
             Pcm::I16(v) => Some((Span::I16(v.as_slice()), 0)),
             Pcm::Streamed(stream) => {
                 let a = frame_idx * ch;
-                let covered = cursor
-                    .held()
-                    .is_some_and(|(d, lo)| a >= lo && a < lo + d.len());
+                let covered = cursor.held().is_some_and(|(d, lo)| a >= lo && a < lo + d.len());
                 if !covered && !cursor.seek(stream, a) {
                     return None;
                 }
@@ -805,11 +763,7 @@ struct CacheInner {
 
 impl Drop for CacheInner {
     fn drop(&mut self) {
-        let bytes: usize = self
-            .loaded
-            .read()
-            .map(|l| l.values().map(|d| d.decoded_bytes()).sum())
-            .unwrap_or(0);
+        let bytes: usize = self.loaded.read().map(|l| l.values().map(|d| d.decoded_bytes()).sum()).unwrap_or(0);
         if bytes > 0 {
             super::budget::release(bytes);
         }
@@ -969,9 +923,7 @@ impl PackFileHeader {
         }
         let version = read_u32(&raw, 8)?;
         if version != SIGNAL_PACK_VERSION {
-            return Err(invalid_data(format!(
-                "unsupported signal pack version {version}"
-            )));
+            return Err(invalid_data(format!("unsupported signal pack version {version}")));
         }
         let kind = read_u32(&raw, 12)?;
         let body_offset = read_u64(&raw, 16)?;
@@ -1018,15 +970,9 @@ impl PackFileHeader {
     pub fn require_known_kind(&self) -> Result<u32, SamplerError> {
         if !matches!(
             self.kind,
-            SIGNAL_PACK_KIND_FLAC_I24
-                | SIGNAL_PACK_KIND_OGG_VORBIS
-                | SIGNAL_PACK_KIND_PCM_I16
-                | SIGNAL_PACK_KIND_PCM_I24
+            SIGNAL_PACK_KIND_FLAC_I24 | SIGNAL_PACK_KIND_OGG_VORBIS | SIGNAL_PACK_KIND_PCM_I16 | SIGNAL_PACK_KIND_PCM_I24
         ) {
-            return Err(invalid_data(format!(
-                "signal pack kind {} is not a known pack format",
-                self.kind
-            )));
+            return Err(invalid_data(format!("signal pack kind {} is not a known pack format", self.kind)));
         }
         Ok(self.kind)
     }
@@ -1105,10 +1051,7 @@ impl PackCodec {
     pub fn from_name(name: &str) -> Option<Self> {
         let name = name.trim().to_ascii_lowercase();
         match name.split_once(':') {
-            Some(("ogg" | "vorbis", q)) => q
-                .parse()
-                .ok()
-                .map(|quality| PackCodec::OggVorbis { quality }),
+            Some(("ogg" | "vorbis", q)) => q.parse().ok().map(|quality| PackCodec::OggVorbis { quality }),
             _ => match name.as_str() {
                 "flac" | "flac-i24" => Some(PackCodec::FlacI24),
                 "ogg" | "vorbis" => Some(PackCodec::OGG_VORBIS_Q8),
@@ -1172,20 +1115,14 @@ impl SampleCache {
                         pcm_pack = Some(pack);
                     }
                     Err(err) => {
-                        tracing::warn!(
-                            "signal-sampler: failed to load signal PCM pack {}: {err}",
-                            pack_path.display()
-                        );
+                        tracing::warn!("signal-sampler: failed to load signal PCM pack {}: {err}", pack_path.display());
                     }
                 }
             }
 
             if pcm_pack.is_none() {
                 if let Err(err) = load_prepared_index(cache_dir, &mut prepared, &mut prepared_dir) {
-                    tracing::warn!(
-                        "signal-sampler: failed to load prepared cache {}: {err}",
-                        cache_dir.display()
-                    );
+                    tracing::warn!("signal-sampler: failed to load prepared cache {}: {err}", cache_dir.display());
                 }
             }
         }
@@ -1231,10 +1168,7 @@ impl SampleCache {
             // short one iterated first, its preload was then capped (to 64
             // samples by default) and the uncovered notes dropped — a
             // different set every run.
-            .map(|pack| {
-                pack.entries_iter()
-                    .any(|(_, e)| e.mapped_fmt().is_none() && should_stream(e))
-            })
+            .map(|pack| pack.entries_iter().any(|(_, e)| e.mapped_fmt().is_none() && should_stream(e)))
             .unwrap_or(false)
     }
 
@@ -1299,13 +1233,7 @@ impl SampleCache {
     /// shared map. Safe to call concurrently from any thread; the audio
     /// thread sees the new entry as soon as the write lock is released.
     pub fn preload_one(&self, path: &Path) -> Result<(), SamplerError> {
-        if self
-            .inner
-            .loaded
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains_key(path)
-        {
+        if self.inner.loaded.read().unwrap_or_else(|e| e.into_inner()).contains_key(path) {
             return Ok(());
         }
         let data = decode_path(&self.inner, path)?;
@@ -1317,13 +1245,7 @@ impl SampleCache {
     /// that genuinely need a synchronous load. **Never call this from the
     /// audio thread** — use [`get_loaded`](Self::get_loaded) there.
     pub fn get(&self, path: &Path) -> Result<Arc<SampleData>, SamplerError> {
-        if let Some(entry) = self
-            .inner
-            .loaded
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(path)
-        {
+        if let Some(entry) = self.inner.loaded.read().unwrap_or_else(|e| e.into_inner()).get(path) {
             return Ok(Arc::clone(entry));
         }
         // `Instant::now` panics on wasm32-unknown-unknown; the timing is a
@@ -1358,11 +1280,11 @@ impl SampleCache {
                 .map(|p| {
                     let prepared = self.inner.prepared.get(p).cloned();
                     let prepared_dir = self.inner.prepared_dir.clone();
-                    let packed = self.inner.pcm_pack.as_ref().and_then(|pack| {
-                        pack.entry_for_path(p)
-                            .cloned()
-                            .map(|entry| (pack.mmap.clone(), entry))
-                    });
+                    let packed = self
+                        .inner
+                        .pcm_pack
+                        .as_ref()
+                        .and_then(|pack| pack.entry_for_path(p).cloned().map(|entry| (pack.mmap.clone(), entry)));
                     (p.to_owned(), prepared, prepared_dir, packed)
                 })
                 .collect()
@@ -1396,9 +1318,7 @@ impl SampleCache {
             let result = match packed {
                 Some((pack_mmap, entry)) => load_pack_sample(pack_mmap, entry),
                 None => match prepared {
-                    Some(entry) => {
-                        load_prepared_sample(&Some(prepared_dir.clone().unwrap()), entry)
-                    }
+                    Some(entry) => load_prepared_sample(&Some(prepared_dir.clone().unwrap()), entry),
                     None => load_sample(path),
                 },
             };
@@ -1444,11 +1364,7 @@ impl SampleCache {
         }
     }
 
-    pub fn preload_cancelable<'a>(
-        &self,
-        paths: impl Iterator<Item = &'a Path>,
-        should_cancel: impl Fn() -> bool + Sync,
-    ) -> PreloadStats {
+    pub fn preload_cancelable<'a>(&self, paths: impl Iterator<Item = &'a Path>, should_cancel: impl Fn() -> bool + Sync) -> PreloadStats {
         // Decode in PARALLEL across the rayon pool (FLAC decode is CPU-bound;
         // a sequential per-engine thread left most cores idle and the largest
         // engine — e.g. hats, ~2.8k samples — dominated wall time). The bank's
@@ -1460,11 +1376,11 @@ impl SampleCache {
             paths
                 .filter(|p| !loaded.contains_key(*p))
                 .map(|p| {
-                    let packed = self.inner.pcm_pack.as_ref().and_then(|pack| {
-                        pack.entry_for_path(p)
-                            .cloned()
-                            .map(|entry| (pack.mmap.clone(), entry))
-                    });
+                    let packed = self
+                        .inner
+                        .pcm_pack
+                        .as_ref()
+                        .and_then(|pack| pack.entry_for_path(p).cloned().map(|entry| (pack.mmap.clone(), entry)));
                     (p.to_owned(), packed)
                 })
                 .collect()
@@ -1534,12 +1450,7 @@ impl SampleCache {
     }
 
     pub fn bytes(&self) -> usize {
-        self.inner
-            .loaded_snapshot
-            .load()
-            .values()
-            .map(|data| data.decoded_bytes())
-            .sum()
+        self.inner.loaded_snapshot.load().values().map(|data| data.decoded_bytes()).sum()
     }
 
     /// Evict decoded samples until this cache is at or below `budget_bytes`.
@@ -1551,10 +1462,7 @@ impl SampleCache {
     pub fn evict_until_under_budget(&self, budget_bytes: usize) -> EvictStats {
         let (stats, changed) = {
             let mut loaded = self.inner.loaded.write().unwrap_or_else(|e| e.into_inner());
-            let bytes_before = loaded
-                .values()
-                .map(|data| data.decoded_bytes())
-                .sum::<usize>();
+            let bytes_before = loaded.values().map(|data| data.decoded_bytes()).sum::<usize>();
             if bytes_before <= budget_bytes {
                 return EvictStats {
                     bytes_before,
@@ -1568,9 +1476,7 @@ impl SampleCache {
                 .map(|(path, data)| (path.clone(), data.decoded_bytes()))
                 .collect::<Vec<_>>();
             candidates.sort_by(|(left_path, left_bytes), (right_path, right_bytes)| {
-                right_bytes
-                    .cmp(left_bytes)
-                    .then_with(|| left_path.cmp(right_path))
+                right_bytes.cmp(left_bytes).then_with(|| left_path.cmp(right_path))
             });
 
             let mut bytes_after = bytes_before;
@@ -1674,11 +1580,7 @@ fn for_each_maybe_parallel<T>(items: &[T], f: impl Fn(&T)) {
 /// Packs and prepared caches declare their frame count, so the estimate is
 /// exact (f32 per sample). A bare file on disk has no index — 2 MiB is the
 /// house guess, which the real size replaces the moment it lands.
-fn estimated_decoded_bytes(
-    inner: &CacheInner,
-    path: &Path,
-    packed: Option<&PackedSampleRef>,
-) -> usize {
+fn estimated_decoded_bytes(inner: &CacheInner, path: &Path, packed: Option<&PackedSampleRef>) -> usize {
     const F32: usize = std::mem::size_of::<f32>();
     const UNKNOWN: usize = 2 * 1024 * 1024;
     // Raw-PCM entries are mapped, not decoded: they cost no anonymous memory,
@@ -1714,11 +1616,7 @@ fn estimated_decoded_bytes(
 /// without decoding anything. Needs the shape up front, which pack and
 /// prepared entries carry and a bare file on disk does not.
 #[cfg(feature = "engine-native")]
-fn mapped_from_stream_cache(
-    inner: &CacheInner,
-    path: &Path,
-    packed: Option<&PackedSampleRef>,
-) -> Option<SampleData> {
+fn mapped_from_stream_cache(inner: &CacheInner, path: &Path, packed: Option<&PackedSampleRef>) -> Option<SampleData> {
     super::stream_cache::dir()?;
     let (channels, sample_rate, num_frames) = if let Some((_, entry)) = packed {
         if entry.mapped_fmt().is_some() {
@@ -1769,11 +1667,7 @@ fn stream_cached(path: &Path, data: SampleData) -> SampleData {
 /// No on-disk stream cache without the native half: nothing to look up, and
 /// freshly decoded samples stay decoded.
 #[cfg(not(feature = "engine-native"))]
-fn mapped_from_stream_cache(
-    _inner: &CacheInner,
-    _path: &Path,
-    _packed: Option<&PackedSampleRef>,
-) -> Option<SampleData> {
+fn mapped_from_stream_cache(_inner: &CacheInner, _path: &Path, _packed: Option<&PackedSampleRef>) -> Option<SampleData> {
     None
 }
 
@@ -1800,9 +1694,7 @@ fn load_prepared_index(
         let source = fields
             .next()
             .ok_or_else(|| invalid_data("prepared cache index missing source path"))?;
-        let pcm_file = fields
-            .next()
-            .ok_or_else(|| invalid_data("prepared cache index missing pcm file"))?;
+        let pcm_file = fields.next().ok_or_else(|| invalid_data("prepared cache index missing pcm file"))?;
         let channels = parse_field(fields.next(), "channels")?;
         let sample_rate = parse_field(fields.next(), "sample_rate")?;
         let num_frames = parse_field(fields.next(), "num_frames")?;
@@ -1835,9 +1727,7 @@ fn load_prepared_index(
 pub fn load_sample(path: &Path) -> Result<SampleData, SamplerError> {
     match path.extension().and_then(|e| e.to_str()) {
         Some(ext) if ext.eq_ignore_ascii_case("flac") => load_flac(path),
-        Some(ext) if ext.eq_ignore_ascii_case("aif") || ext.eq_ignore_ascii_case("aiff") => {
-            load_aiff(path)
-        }
+        Some(ext) if ext.eq_ignore_ascii_case("aif") || ext.eq_ignore_ascii_case("aiff") => load_aiff(path),
         _ => load_wav(path),
     }
 }
@@ -1850,10 +1740,7 @@ pub fn load_sample(path: &Path) -> Result<SampleData, SamplerError> {
 fn load_aiff(path: &Path) -> Result<SampleData, SamplerError> {
     let bytes = std::fs::read(path)?;
     if bytes.len() < 12 || &bytes[0..4] != b"FORM" || &bytes[8..12] != b"AIFF" {
-        return Err(invalid_data(format!(
-            "{}: not a FORM/AIFF file",
-            path.display()
-        )));
+        return Err(invalid_data(format!("{}: not a FORM/AIFF file", path.display())));
     }
     let mut channels: u16 = 0;
     let mut bits: u16 = 0;
@@ -1864,12 +1751,7 @@ fn load_aiff(path: &Path) -> Result<SampleData, SamplerError> {
     let mut pos = 12usize;
     while pos + 8 <= bytes.len() {
         let id = &bytes[pos..pos + 4];
-        let size = u32::from_be_bytes([
-            bytes[pos + 4],
-            bytes[pos + 5],
-            bytes[pos + 6],
-            bytes[pos + 7],
-        ]) as usize;
+        let size = u32::from_be_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]]) as usize;
         let data = pos + 8;
         let end = data + size;
         if end > bytes.len() {
@@ -1878,22 +1760,12 @@ fn load_aiff(path: &Path) -> Result<SampleData, SamplerError> {
         match id {
             b"COMM" if size >= 18 => {
                 channels = u16::from_be_bytes([bytes[data], bytes[data + 1]]);
-                declared_frames = u32::from_be_bytes([
-                    bytes[data + 2],
-                    bytes[data + 3],
-                    bytes[data + 4],
-                    bytes[data + 5],
-                ]);
+                declared_frames = u32::from_be_bytes([bytes[data + 2], bytes[data + 3], bytes[data + 4], bytes[data + 5]]);
                 bits = u16::from_be_bytes([bytes[data + 6], bytes[data + 7]]);
                 sample_rate = parse_extended80(&bytes[data + 8..data + 18]) as u32;
             }
             b"SSND" if size >= 8 => {
-                let offset = u32::from_be_bytes([
-                    bytes[data],
-                    bytes[data + 1],
-                    bytes[data + 2],
-                    bytes[data + 3],
-                ]) as usize;
+                let offset = u32::from_be_bytes([bytes[data], bytes[data + 1], bytes[data + 2], bytes[data + 3]]) as usize;
                 let pcm_start = data + 8 + offset;
                 let pcm_end = end;
                 if pcm_end >= pcm_start {
@@ -1905,13 +1777,9 @@ fn load_aiff(path: &Path) -> Result<SampleData, SamplerError> {
         pos = end + (size & 1);
     }
 
-    let (pcm_start, pcm_end) =
-        ssnd.ok_or_else(|| invalid_data(format!("{}: AIFF missing SSND chunk", path.display())))?;
+    let (pcm_start, pcm_end) = ssnd.ok_or_else(|| invalid_data(format!("{}: AIFF missing SSND chunk", path.display())))?;
     if channels == 0 || sample_rate == 0 || bits == 0 {
-        return Err(invalid_data(format!(
-            "{}: AIFF missing or invalid COMM",
-            path.display()
-        )));
+        return Err(invalid_data(format!("{}: AIFF missing or invalid COMM", path.display())));
     }
     let pcm = &bytes[pcm_start..pcm_end];
     let frames: Vec<f32> = match bits {
@@ -1925,8 +1793,7 @@ fn load_aiff(path: &Path) -> Result<SampleData, SamplerError> {
             let scale = 1.0_f32 / 8_388_608.0;
             pcm.chunks_exact(3)
                 .map(|c| {
-                    let mut v =
-                        ((c[0] as i32) << 24) | ((c[1] as i32) << 16) | ((c[2] as i32) << 8);
+                    let mut v = ((c[0] as i32) << 24) | ((c[1] as i32) << 16) | ((c[2] as i32) << 8);
                     v >>= 8;
                     (v as f32) * scale
                 })
@@ -1951,12 +1818,7 @@ fn load_aiff(path: &Path) -> Result<SampleData, SamplerError> {
     } else {
         frames.len() / channels as usize
     };
-    Ok(SampleData::from_f32(
-        frames,
-        channels,
-        sample_rate,
-        num_frames,
-    ))
+    Ok(SampleData::from_f32(frames, channels, sample_rate, num_frames))
 }
 
 fn parse_extended80(b: &[u8]) -> f64 {
@@ -2091,20 +1953,14 @@ fn load_wav_bulk(path: &Path) -> Option<Result<SampleData, SamplerError>> {
         }
     };
     let num_frames = frames.len() / usize::from(l.channels);
-    Some(Ok(SampleData::from_f32(
-        frames,
-        l.channels,
-        l.sample_rate,
-        num_frames,
-    )))
+    Some(Ok(SampleData::from_f32(frames, l.channels, l.sample_rate, num_frames)))
 }
 
 fn load_wav(path: &Path) -> Result<SampleData, SamplerError> {
     if let Some(done) = load_wav_bulk(path) {
         return done;
     }
-    let mut reader = hound::WavReader::open(path)
-        .map_err(|e| SamplerError::Io(std::io::Error::other(e.to_string())))?;
+    let mut reader = hound::WavReader::open(path).map_err(|e| SamplerError::Io(std::io::Error::other(e.to_string())))?;
 
     let spec = reader.spec();
     let channels = spec.channels;
@@ -2128,18 +1984,10 @@ fn load_wav(path: &Path) -> Result<SampleData, SamplerError> {
     };
 
     let num_frames = frames.len() / channels as usize;
-    Ok(SampleData::from_f32(
-        frames,
-        channels,
-        sample_rate,
-        num_frames,
-    ))
+    Ok(SampleData::from_f32(frames, channels, sample_rate, num_frames))
 }
 
-fn load_prepared_sample(
-    cache_dir: &Option<PathBuf>,
-    entry: &PreparedEntry,
-) -> Result<SampleData, SamplerError> {
+fn load_prepared_sample(cache_dir: &Option<PathBuf>, entry: &PreparedEntry) -> Result<SampleData, SamplerError> {
     let cache_dir = cache_dir
         .as_ref()
         .ok_or_else(|| invalid_data("prepared cache entry without cache directory"))?;
@@ -2152,12 +2000,7 @@ fn load_prepared_sample(
         frames.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
     }
 
-    Ok(SampleData::from_f32(
-        frames,
-        entry.channels,
-        entry.sample_rate,
-        entry.num_frames,
-    ))
+    Ok(SampleData::from_f32(frames, entry.channels, entry.sample_rate, entry.num_frames))
 }
 
 impl SignalPcmPack {
@@ -2188,10 +2031,7 @@ impl SignalPcmPack {
     /// [`PackBytes::read_range`]; no audio is decoded, and audio entries
     /// materialize per entry at decode time.
     pub fn open_external(id: u32, len: u64) -> Result<Self, SamplerError> {
-        Self::from_pack_bytes(
-            PathBuf::from(format!("<external:{id}>")),
-            PackBytes::External { id, len },
-        )
+        Self::from_pack_bytes(PathBuf::from(format!("<external:{id}>")), PackBytes::External { id, len })
     }
 
     /// Parse header + index out of the pack bytes, however they arrived.
@@ -2209,8 +2049,7 @@ impl SignalPcmPack {
         let header = PackFileHeader::parse(header_raw)?;
         let kind = header.require_known_kind()?;
 
-        let index_len = usize::try_from(header.index_len())
-            .map_err(|_| invalid_data("signal pack index out of bounds"))?;
+        let index_len = usize::try_from(header.index_len()).map_err(|_| invalid_data("signal pack index out of bounds"))?;
         let index = data
             .read_range(header.index_offset(), index_len)
             .map_err(|_| invalid_data("signal pack index out of bounds"))?;
@@ -2242,9 +2081,7 @@ impl SignalPcmPack {
                 continue;
             }
             let mut fields = line.split('\t');
-            let source = fields
-                .next()
-                .ok_or_else(|| invalid_data("signal pack index missing source path"))?;
+            let source = fields.next().ok_or_else(|| invalid_data("signal pack index missing source path"))?;
             let offset = parse_field(fields.next(), "offset")?;
             let bytes = parse_field(fields.next(), "bytes")?;
             let channels = parse_field(fields.next(), "channels")?;
@@ -2266,11 +2103,7 @@ impl SignalPcmPack {
             );
         }
 
-        let embedded_spec = if spec_buf.is_empty() {
-            None
-        } else {
-            Some(spec_buf)
-        };
+        let embedded_spec = if spec_buf.is_empty() { None } else { Some(spec_buf) };
 
         Ok(Self {
             path,
@@ -2382,10 +2215,7 @@ fn path_suffixes(path: &Path) -> Vec<PathBuf> {
 /// The queue's two halves: work still to do, and the set of paths
 /// already queued so a held chord doesn't enqueue one sample twice.
 #[cfg(feature = "engine-native")]
-type WarmPending = (
-    Vec<(SampleCache, PathBuf)>,
-    std::collections::HashSet<PathBuf>,
-);
+type WarmPending = (Vec<(SampleCache, PathBuf)>, std::collections::HashSet<PathBuf>);
 
 /// Background loader for cache misses. One thread, deduplicated, so a held
 /// chord of unloaded notes queues each sample once.
@@ -2434,9 +2264,7 @@ fn warm_queue() -> &'static WarmQueue {
             queue: std::sync::Mutex::new((Vec::new(), std::collections::HashSet::new())),
             wake: std::sync::Condvar::new(),
         };
-        let _ = std::thread::Builder::new()
-            .name("signal-warm".into())
-            .spawn(|| warm_queue().run());
+        let _ = std::thread::Builder::new().name("signal-warm".into()).spawn(|| warm_queue().run());
         q
     })
 }
@@ -2482,8 +2310,7 @@ fn load_pack_sample(map: &PackBytes, entry: &PackEntry) -> Result<SampleData, Sa
                 .samples
                 .checked_mul(fmt.width())
                 .ok_or_else(|| invalid_data("signal pack PCM entry out of bounds"))?,
-            None => usize::try_from(entry.bytes)
-                .map_err(|_| invalid_data("signal pack entry out of bounds"))?,
+            None => usize::try_from(entry.bytes).map_err(|_| invalid_data("signal pack entry out of bounds"))?,
         };
         let owned = map.read_range(entry.offset, span)?.into_owned();
         let mut local = entry.clone();
@@ -2537,16 +2364,12 @@ fn load_pack_sample(map: &PackBytes, entry: &PackEntry) -> Result<SampleData, Sa
         // so decode may run LONG; that trims below. Decoding SHORT of the
         // index is real corruption.
         if data.num_frames < entry.num_frames || data.len() < entry.samples {
-            return Err(invalid_data(
-                "signal pack FLAC decoded short of index metadata",
-            ));
+            return Err(invalid_data("signal pack FLAC decoded short of index metadata"));
         }
         data
     };
     if data.channels != entry.channels || data.sample_rate != entry.sample_rate {
-        return Err(invalid_data(
-            "signal pack entry metadata does not match index",
-        ));
+        return Err(invalid_data("signal pack entry metadata does not match index"));
     }
     // The index carries the SOURCE PCM length. Lossy codecs may decode a few
     // frames long/short at the tail; coerce to the authoritative length so
@@ -2582,10 +2405,7 @@ pub fn default_signal_pack_path(cache_dir: &Path) -> PathBuf {
 }
 
 #[cfg(feature = "engine-native")]
-pub fn prepare_sample_cache<'a>(
-    cache_dir: &Path,
-    paths: impl Iterator<Item = &'a Path>,
-) -> Result<PrepareStats, SamplerError> {
+pub fn prepare_sample_cache<'a>(cache_dir: &Path, paths: impl Iterator<Item = &'a Path>) -> Result<PrepareStats, SamplerError> {
     let paths = paths.map(Path::to_owned).collect::<Vec<_>>();
     if cache_dir.exists() {
         std::fs::remove_dir_all(cache_dir)?;
@@ -2609,10 +2429,7 @@ pub fn prepare_sample_cache<'a>(
         .collect::<Vec<_>>();
 
     let mut index = BufWriter::new(File::create(cache_dir.join("index.tsv"))?);
-    writeln!(
-        index,
-        "# source\tpcm_file\tchannels\tsample_rate\tnum_frames\tsamples"
-    )?;
+    writeln!(index, "# source\tpcm_file\tchannels\tsample_rate\tnum_frames\tsamples")?;
 
     let mut stats = PrepareStats::default();
     for result in prepared {
@@ -2633,10 +2450,7 @@ pub fn prepare_sample_cache<'a>(
             }
             Err((path, err)) => {
                 stats.failed += 1;
-                tracing::warn!(
-                    "signal-sampler: failed to prepare {}: {err}",
-                    path.display()
-                );
+                tracing::warn!("signal-sampler: failed to prepare {}: {err}", path.display());
             }
         }
     }
@@ -2660,13 +2474,7 @@ pub fn create_signal_pack<'a>(
     samples_root: &Path,
     paths: impl Iterator<Item = &'a Path>,
 ) -> Result<PrepareStats, SamplerError> {
-    create_signal_pack_with(
-        pack_path,
-        PackSpecSource::Path(spec_path),
-        samples_root,
-        paths,
-        PackCodec::FlacI24,
-    )
+    create_signal_pack_with(pack_path, PackSpecSource::Path(spec_path), samples_root, paths, PackCodec::FlacI24)
 }
 
 #[cfg(feature = "engine-native")]
@@ -2700,26 +2508,12 @@ pub fn create_signal_pack_with<'a>(
     let (spec_text, spec_format, spec_origin) = match spec {
         PackSpecSource::Path(spec_path) => (
             std::fs::read_to_string(spec_path)?,
-            spec_path
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("styx")
-                .to_string(),
+            spec_path.extension().and_then(|e| e.to_str()).unwrap_or("styx").to_string(),
             spec_path.display().to_string(),
         ),
-        PackSpecSource::Text { text, format } => {
-            (text.to_string(), format.to_string(), "<inline>".to_string())
-        }
+        PackSpecSource::Text { text, format } => (text.to_string(), format.to_string(), "<inline>".to_string()),
     };
-    write_signal_pack_file(
-        pack_path,
-        &spec_text,
-        &spec_format,
-        &spec_origin,
-        codec,
-        packed,
-        Some(samples_root),
-    )
+    write_signal_pack_file(pack_path, &spec_text, &spec_format, &spec_origin, codec, packed, Some(samples_root))
 }
 
 /// Re-encode an existing pack's audio entries with a different codec, copying
@@ -2727,11 +2521,7 @@ pub fn create_signal_pack_with<'a>(
 /// loop points stay sample-exact) verbatim. No source samples needed: this is
 /// how a lossless Full pack becomes an Ogg Vorbis Proxy pack (or back).
 #[cfg(feature = "engine-native")]
-pub fn transcode_signal_pack(
-    in_path: &Path,
-    out_path: &Path,
-    codec: PackCodec,
-) -> Result<PrepareStats, SamplerError> {
+pub fn transcode_signal_pack(in_path: &Path, out_path: &Path, codec: PackCodec) -> Result<PrepareStats, SamplerError> {
     let pack = SignalPcmPack::open(in_path)?;
     let spec_text = pack
         .embedded_spec()
@@ -2740,11 +2530,7 @@ pub fn transcode_signal_pack(
     let spec_format = pack.embedded_spec_format().unwrap_or("styx").to_string();
 
     // Deterministic output ordering.
-    let mut entries: Vec<(PathBuf, PackEntry)> = pack
-        .entries
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    let mut entries: Vec<(PathBuf, PackEntry)> = pack.entries.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
 
     let total = entries.len();
@@ -2755,15 +2541,9 @@ pub fn transcode_signal_pack(
             let row = (|| {
                 let data = load_pack_sample(&pack.mmap, entry)?;
                 let payload = match codec {
-                    PackCodec::OggVorbis { quality } => {
-                        encode_ogg_vorbis(&data.to_f32(), data.channels, data.sample_rate, quality)?
-                    }
+                    PackCodec::OggVorbis { quality } => encode_ogg_vorbis(&data.to_f32(), data.channels, data.sample_rate, quality)?,
                     PackCodec::FlacI24 => {
-                        let samples = data
-                            .to_f32()
-                            .iter()
-                            .map(|s| f32_to_i24_i32(*s))
-                            .collect::<Vec<_>>();
+                        let samples = data.to_f32().iter().map(|s| f32_to_i24_i32(*s)).collect::<Vec<_>>();
                         encode_flac_i24(&samples, data.channels, data.sample_rate)?
                     }
                     PackCodec::PcmI16 => encode_pcm_i16(&data.to_f32()),
@@ -2856,10 +2636,7 @@ fn write_signal_pack_file(
         writeln!(index)?;
     }
     writeln!(index, "# spec_end")?;
-    writeln!(
-        index,
-        "# source\toffset\tbytes\tchannels\tsample_rate\tnum_frames\tsamples"
-    )?;
+    writeln!(index, "# source\toffset\tbytes\tchannels\tsample_rate\tnum_frames\tsamples")?;
     for row in &rows {
         writeln!(
             index,
@@ -2878,12 +2655,7 @@ fn write_signal_pack_file(
     drop(pack);
 
     let mut file = File::options().write(true).open(pack_path)?;
-    let header = PackFileHeader::new(
-        codec.header_kind(),
-        index_offset,
-        index.len() as u64,
-        stats.prepared as u64,
-    );
+    let header = PackFileHeader::new(codec.header_kind(), index_offset, index.len() as u64, stats.prepared as u64);
     file.seek(SeekFrom::Start(0))?;
     file.write_all(header.as_bytes())?;
 
@@ -2891,10 +2663,7 @@ fn write_signal_pack_file(
 }
 
 #[cfg(feature = "engine-native")]
-pub fn extract_signal_pack(
-    pack_path: &Path,
-    output_dir: &Path,
-) -> Result<PrepareStats, SamplerError> {
+pub fn extract_signal_pack(pack_path: &Path, output_dir: &Path) -> Result<PrepareStats, SamplerError> {
     let mut file = File::open(pack_path)?;
     let header = PackFileHeader::read(&mut file)?;
     header.require_known_kind()?;
@@ -2918,9 +2687,7 @@ pub fn extract_signal_pack(
             continue;
         }
         let mut fields = line.split('\t');
-        let source = fields
-            .next()
-            .ok_or_else(|| invalid_data("signal pack index missing source path"))?;
+        let source = fields.next().ok_or_else(|| invalid_data("signal pack index missing source path"))?;
         let offset = parse_field(fields.next(), "offset")?;
         let bytes: u64 = parse_field(fields.next(), "bytes")?;
         let _channels: u16 = parse_field(fields.next(), "channels")?;
@@ -2957,11 +2724,7 @@ pub fn extract_signal_pack(
         // silence using the index's authoritative sample count.
         let decoded = data.to_f32();
         let frames = decoded.as_ref();
-        let frames = if frames.len() > samples {
-            &frames[..samples]
-        } else {
-            frames
-        };
+        let frames = if frames.len() > samples { &frames[..samples] } else { frames };
         write_wav_f32(&out_path, data.channels, data.sample_rate, frames)?;
         stats.prepared += 1;
         stats.bytes += samples * 3;
@@ -3022,8 +2785,7 @@ fn pack_one_sample(path: &Path, codec: PackCodec) -> Result<PackIndexRow, (PathB
     let uncompressed_bytes = data.len() * 3;
     let payload = match codec {
         PackCodec::OggVorbis { quality } => {
-            encode_ogg_vorbis(&data.to_f32(), data.channels, data.sample_rate, quality)
-                .map_err(|err| (path.to_owned(), err))?
+            encode_ogg_vorbis(&data.to_f32(), data.channels, data.sample_rate, quality).map_err(|err| (path.to_owned(), err))?
         }
         PackCodec::FlacI24 => {
             if path
@@ -3033,13 +2795,8 @@ fn pack_one_sample(path: &Path, codec: PackCodec) -> Result<PackIndexRow, (PathB
             {
                 std::fs::read(path).map_err(|err| (path.to_owned(), SamplerError::Io(err)))?
             } else {
-                let samples = data
-                    .to_f32()
-                    .iter()
-                    .map(|sample| f32_to_i24_i32(*sample))
-                    .collect::<Vec<_>>();
-                encode_flac_i24(&samples, data.channels, data.sample_rate)
-                    .map_err(|err| (path.to_owned(), err))?
+                let samples = data.to_f32().iter().map(|sample| f32_to_i24_i32(*sample)).collect::<Vec<_>>();
+                encode_flac_i24(&samples, data.channels, data.sample_rate).map_err(|err| (path.to_owned(), err))?
             }
         }
         PackCodec::PcmI16 => encode_pcm_i16(&data.to_f32()),
@@ -3060,19 +2817,12 @@ fn pack_one_sample(path: &Path, codec: PackCodec) -> Result<PackIndexRow, (PathB
 }
 
 #[cfg(feature = "engine-native")]
-fn prepare_one_sample(
-    cache_dir: &Path,
-    i: usize,
-    path: &Path,
-) -> Result<PreparedIndexRow, (PathBuf, SamplerError)> {
+fn prepare_one_sample(cache_dir: &Path, i: usize, path: &Path) -> Result<PreparedIndexRow, (PathBuf, SamplerError)> {
     let data = load_sample(path).map_err(|err| (path.to_owned(), err))?;
     let pcm_file = PathBuf::from(format!("{i:08}.pcm"));
-    let mut pcm = BufWriter::new(
-        File::create(cache_dir.join(&pcm_file)).map_err(|err| (path.to_owned(), err.into()))?,
-    );
+    let mut pcm = BufWriter::new(File::create(cache_dir.join(&pcm_file)).map_err(|err| (path.to_owned(), err.into()))?);
     for sample in data.to_f32().iter() {
-        pcm.write_all(&sample.to_le_bytes())
-            .map_err(|err| (path.to_owned(), err.into()))?;
+        pcm.write_all(&sample.to_le_bytes()).map_err(|err| (path.to_owned(), err.into()))?;
     }
     pcm.flush().map_err(|err| (path.to_owned(), err.into()))?;
 
@@ -3094,20 +2844,14 @@ fn parse_field<T: std::str::FromStr>(field: Option<&str>, name: &str) -> Result<
 }
 
 #[cfg(feature = "engine-native")]
-fn write_wav_f32(
-    path: &Path,
-    channels: u16,
-    sample_rate: u32,
-    samples: &[f32],
-) -> Result<(), SamplerError> {
+fn write_wav_f32(path: &Path, channels: u16, sample_rate: u32, samples: &[f32]) -> Result<(), SamplerError> {
     let spec = hound::WavSpec {
         channels,
         sample_rate,
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
-    let mut writer = hound::WavWriter::create(path, spec)
-        .map_err(|e| SamplerError::Io(std::io::Error::other(e.to_string())))?;
+    let mut writer = hound::WavWriter::create(path, spec).map_err(|e| SamplerError::Io(std::io::Error::other(e.to_string())))?;
 
     for sample in samples {
         writer
@@ -3189,20 +2933,12 @@ fn encode_flac_via_cli(samples_i16: &[i16], channels: u16, sample_rate: u32) -> 
 // (a held looping voice over a streamed sample) can still encode a fixture.
 #[cfg(feature = "engine-native")]
 #[doc(hidden)]
-pub fn encode_flac_i24_for_test(
-    samples: &[i32],
-    channels: u16,
-    sample_rate: u32,
-) -> Result<Vec<u8>, SamplerError> {
+pub fn encode_flac_i24_for_test(samples: &[i32], channels: u16, sample_rate: u32) -> Result<Vec<u8>, SamplerError> {
     encode_flac_i24(samples, channels, sample_rate)
 }
 
 #[cfg(feature = "engine-native")]
-fn encode_flac_i24(
-    samples: &[i32],
-    channels: u16,
-    sample_rate: u32,
-) -> Result<Vec<u8>, SamplerError> {
+fn encode_flac_i24(samples: &[i32], channels: u16, sample_rate: u32) -> Result<Vec<u8>, SamplerError> {
     // flacenc 0.5.1 has pathological inflation on 24-bit input where the low
     // byte is always zero (i.e. 16-bit content padded to 24 bits) — easily
     // 100×–1000× larger than raw. Detect signals that fit in 16 bits and
@@ -3244,12 +2980,7 @@ fn encode_flac_i24(
         v.resize(target, 0);
         std::borrow::Cow::Owned(v)
     };
-    let source = flacenc::source::MemSource::from_samples(
-        padded.as_ref(),
-        channels as usize,
-        bits,
-        sample_rate as usize,
-    );
+    let source = flacenc::source::MemSource::from_samples(padded.as_ref(), channels as usize, bits, sample_rate as usize);
     let stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size)
         .map_err(|e| invalid_data(format!("FLAC encode failed: {e:?}")))?;
     let mut sink = flacenc::bitsink::ByteSink::new();
@@ -3275,8 +3006,7 @@ fn load_flac_bytes(bytes: &[u8]) -> Result<SampleData, SamplerError> {
 /// claxon FLAC decode (correctness fallback / loose-file path).
 fn decode_flac_claxon(bytes: &[u8]) -> Result<SampleData, SamplerError> {
     let cursor = std::io::Cursor::new(bytes);
-    let mut reader = claxon::FlacReader::new(cursor)
-        .map_err(|e| SamplerError::Io(std::io::Error::other(e.to_string())))?;
+    let mut reader = claxon::FlacReader::new(cursor).map_err(|e| SamplerError::Io(std::io::Error::other(e.to_string())))?;
     load_flac_reader(&mut reader)
 }
 
@@ -3314,12 +3044,9 @@ fn decode_flac_symphonia(bytes: &[u8]) -> Result<SampleData, SamplerError> {
 
     let mss = MediaSourceStream::new(Box::new(std::io::Cursor::new(owned)), Default::default());
     let mut format = FlacReader::try_new(mss, &FormatOptions::default()).map_err(sym_io)?;
-    let track = format
-        .default_track()
-        .ok_or_else(|| invalid_data("flac: no default track"))?;
+    let track = format.default_track().ok_or_else(|| invalid_data("flac: no default track"))?;
     let track_id = track.id;
-    let mut decoder =
-        FlacDecoder::try_new(&track.codec_params, &DecoderOptions::default()).map_err(sym_io)?;
+    let mut decoder = FlacDecoder::try_new(&track.codec_params, &DecoderOptions::default()).map_err(sym_io)?;
 
     let mut frames: Vec<f32> = Vec::new();
     let mut channels = 0u16;
@@ -3330,10 +3057,7 @@ fn decode_flac_symphonia(bytes: &[u8]) -> Result<SampleData, SamplerError> {
             Ok(p) => p,
             // symphonia signals normal end-of-stream as an IoError — either a
             // real UnexpectedEof or its own "end of stream" sentinel (Other).
-            Err(SymErr::IoError(e))
-                if e.kind() == std::io::ErrorKind::UnexpectedEof
-                    || e.to_string() == "end of stream" =>
-            {
+            Err(SymErr::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof || e.to_string() == "end of stream" => {
                 break;
             }
             Err(SymErr::ResetRequired) => break,
@@ -3365,12 +3089,7 @@ fn decode_flac_symphonia(bytes: &[u8]) -> Result<SampleData, SamplerError> {
     }
     let channels = channels.max(1);
     let num_frames = frames.len() / channels as usize;
-    Ok(SampleData::from_f32(
-        frames,
-        channels,
-        sample_rate,
-        num_frames,
-    ))
+    Ok(SampleData::from_f32(frames, channels, sample_rate, num_frames))
 }
 
 /// Decode an in-pack Ogg Vorbis sample (lossy proxy packs) to interleaved
@@ -3393,12 +3112,9 @@ fn load_ogg_vorbis_bytes(bytes: &[u8]) -> Result<SampleData, SamplerError> {
     let owned = bytes.to_vec();
     let mss = MediaSourceStream::new(Box::new(std::io::Cursor::new(owned)), Default::default());
     let mut format = OggReader::try_new(mss, &FormatOptions::default()).map_err(sym_io)?;
-    let track = format
-        .default_track()
-        .ok_or_else(|| invalid_data("ogg: no default track"))?;
+    let track = format.default_track().ok_or_else(|| invalid_data("ogg: no default track"))?;
     let track_id = track.id;
-    let mut decoder =
-        VorbisDecoder::try_new(&track.codec_params, &DecoderOptions::default()).map_err(sym_io)?;
+    let mut decoder = VorbisDecoder::try_new(&track.codec_params, &DecoderOptions::default()).map_err(sym_io)?;
 
     let mut frames: Vec<f32> = Vec::new();
     let mut channels = 0u16;
@@ -3407,10 +3123,7 @@ fn load_ogg_vorbis_bytes(bytes: &[u8]) -> Result<SampleData, SamplerError> {
     loop {
         let packet = match format.next_packet() {
             Ok(p) => p,
-            Err(SymErr::IoError(e))
-                if e.kind() == std::io::ErrorKind::UnexpectedEof
-                    || e.to_string() == "end of stream" =>
-            {
+            Err(SymErr::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof || e.to_string() == "end of stream" => {
                 break;
             }
             Err(SymErr::ResetRequired) => break,
@@ -3444,24 +3157,14 @@ fn load_ogg_vorbis_bytes(bytes: &[u8]) -> Result<SampleData, SamplerError> {
     }
     let channels = channels.max(1);
     let num_frames = frames.len() / channels as usize;
-    Ok(SampleData::from_f32(
-        frames,
-        channels,
-        sample_rate,
-        num_frames,
-    ))
+    Ok(SampleData::from_f32(frames, channels, sample_rate, num_frames))
 }
 
 /// Encode interleaved f32 PCM to an Ogg Vorbis stream (builder-side only —
 /// runtime never encodes). `quality` is the libvorbis base-quality scale
 /// (-0.2..=1.0, oggenc's `-q` divided by 10).
 #[cfg(feature = "engine-native")]
-pub fn encode_ogg_vorbis(
-    frames: &[f32],
-    channels: u16,
-    sample_rate: u32,
-    quality: f32,
-) -> Result<Vec<u8>, SamplerError> {
+pub fn encode_ogg_vorbis(frames: &[f32], channels: u16, sample_rate: u32, quality: f32) -> Result<Vec<u8>, SamplerError> {
     use std::num::{NonZeroU32, NonZeroU8};
     use vorbis_rs::{VorbisBitrateManagementStrategy, VorbisEncoderBuilder};
 
@@ -3473,8 +3176,7 @@ pub fn encode_ogg_vorbis(
             .map_err(|_| invalid_data(format!("vorbis: unsupported channel count {channels}")))?,
     )
     .ok_or_else(|| invalid_data("vorbis: zero channels"))?;
-    let rate_nz =
-        NonZeroU32::new(sample_rate).ok_or_else(|| invalid_data("vorbis: zero sample rate"))?;
+    let rate_nz = NonZeroU32::new(sample_rate).ok_or_else(|| invalid_data("vorbis: zero sample rate"))?;
 
     // De-interleave to planar, as libvorbis wants.
     let ch = channels as usize;
@@ -3489,9 +3191,7 @@ pub fn encode_ogg_vorbis(
     let mut out = Vec::new();
     let mut encoder = VorbisEncoderBuilder::new(rate_nz, channels_nz, &mut out)
         .map_err(vorb)?
-        .bitrate_management_strategy(VorbisBitrateManagementStrategy::QualityVbr {
-            target_quality: quality,
-        })
+        .bitrate_management_strategy(VorbisBitrateManagementStrategy::QualityVbr { target_quality: quality })
         .build()
         .map_err(vorb)?;
     encoder.encode_audio_block(&planar).map_err(vorb)?;
@@ -3512,11 +3212,7 @@ pub fn encode_ogg_vorbis(
 ///
 /// The WAV does not open or read, or the encoder refuses its format.
 #[cfg(feature = "engine-native")]
-pub fn write_ogg_proxy(
-    src: &std::path::Path,
-    dst: &std::path::Path,
-    quality: f32,
-) -> Result<u64, SamplerError> {
+pub fn write_ogg_proxy(src: &std::path::Path, dst: &std::path::Path, quality: f32) -> Result<u64, SamplerError> {
     use std::num::{NonZeroU32, NonZeroU8};
     use vorbis_rs::{VorbisBitrateManagementStrategy, VorbisEncoderBuilder};
 
@@ -3527,22 +3223,16 @@ pub fn write_ogg_proxy(
     let mut reader = hound::WavReader::open(src).map_err(wav)?;
     let spec = reader.spec();
     let channels = usize::from(spec.channels.max(1));
-    let channels_nz = NonZeroU8::new(u8::try_from(spec.channels).map_err(|_| {
-        invalid_data(format!(
-            "vorbis: unsupported channel count {}",
-            spec.channels
-        ))
-    })?)
+    let channels_nz = NonZeroU8::new(
+        u8::try_from(spec.channels).map_err(|_| invalid_data(format!("vorbis: unsupported channel count {}", spec.channels)))?,
+    )
     .ok_or_else(|| invalid_data("vorbis: zero channels"))?;
-    let rate_nz = NonZeroU32::new(spec.sample_rate)
-        .ok_or_else(|| invalid_data("vorbis: zero sample rate"))?;
+    let rate_nz = NonZeroU32::new(spec.sample_rate).ok_or_else(|| invalid_data("vorbis: zero sample rate"))?;
 
     let out = std::fs::File::create(dst)?;
     let mut encoder = VorbisEncoderBuilder::new(rate_nz, channels_nz, std::io::BufWriter::new(out))
         .map_err(vorb)?
-        .bitrate_management_strategy(VorbisBitrateManagementStrategy::QualityVbr {
-            target_quality: quality,
-        })
+        .bitrate_management_strategy(VorbisBitrateManagementStrategy::QualityVbr { target_quality: quality })
         .build()
         .map_err(vorb)?;
 
@@ -3552,9 +3242,7 @@ pub fn write_ogg_proxy(
     };
     let mut planar: Vec<Vec<f32>> = vec![Vec::with_capacity(BLOCK); channels];
     let mut frames = 0u64;
-    let flush = |planar: &mut Vec<Vec<f32>>,
-                 encoder: &mut vorbis_rs::VorbisEncoder<_>|
-     -> Result<(), SamplerError> {
+    let flush = |planar: &mut Vec<Vec<f32>>, encoder: &mut vorbis_rs::VorbisEncoder<_>| -> Result<(), SamplerError> {
         if !planar[0].is_empty() {
             encoder.encode_audio_block(&*planar).map_err(vorb)?;
             for channel in planar.iter_mut() {
@@ -3607,13 +3295,10 @@ pub fn write_ogg_proxy(
 /// The proxy cannot be read, is not an Ogg stream, or the index cannot be
 /// written.
 #[cfg(feature = "engine-native")]
-pub fn write_ogg_index(
-    ogg: &std::path::Path,
-    step: u64,
-) -> Result<std::path::PathBuf, SamplerError> {
+pub fn write_ogg_index(ogg: &std::path::Path, step: u64) -> Result<std::path::PathBuf, SamplerError> {
     let bytes = std::fs::read(ogg)?;
-    let index = crate::ogg_index::OggIndex::build(&bytes, step)
-        .ok_or_else(|| invalid_data(format!("{}: not an Ogg stream", ogg.display())))?;
+    let index =
+        crate::ogg_index::OggIndex::build(&bytes, step).ok_or_else(|| invalid_data(format!("{}: not an Ogg stream", ogg.display())))?;
     let path = crate::ogg_index::OggIndex::path_for(ogg);
     std::fs::write(&path, index.to_text())?;
     Ok(path)
@@ -3642,21 +3327,15 @@ fn write_u64(bytes: &mut [u8], offset: usize, value: u64) {
 }
 
 fn invalid_data(message: impl Into<String>) -> SamplerError {
-    SamplerError::Io(std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
-        message.into(),
-    ))
+    SamplerError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, message.into()))
 }
 
 fn load_flac(path: &Path) -> Result<SampleData, SamplerError> {
-    let mut reader = claxon::FlacReader::open(path)
-        .map_err(|e| SamplerError::Io(std::io::Error::other(e.to_string())))?;
+    let mut reader = claxon::FlacReader::open(path).map_err(|e| SamplerError::Io(std::io::Error::other(e.to_string())))?;
     load_flac_reader(&mut reader)
 }
 
-fn load_flac_reader<R: Read>(
-    reader: &mut claxon::FlacReader<R>,
-) -> Result<SampleData, SamplerError> {
+fn load_flac_reader<R: Read>(reader: &mut claxon::FlacReader<R>) -> Result<SampleData, SamplerError> {
     let info = reader.streaminfo();
     let channels = info.channels as u16;
     let sample_rate = info.sample_rate;
@@ -3671,12 +3350,7 @@ fn load_flac_reader<R: Read>(
         .collect::<Result<Vec<_>, _>>()?;
 
     let num_frames = frames.len() / channels as usize;
-    Ok(SampleData::from_f32(
-        frames,
-        channels,
-        sample_rate,
-        num_frames,
-    ))
+    Ok(SampleData::from_f32(frames, channels, sample_rate, num_frames))
 }
 
 #[cfg(test)]
@@ -3691,9 +3365,7 @@ mod wav_bulk_tests {
             hound::SampleFormat::Float => r.samples::<f32>().map(Result::unwrap).collect(),
             hound::SampleFormat::Int => {
                 let max = (1i64 << (spec.bits_per_sample - 1)) as f32;
-                r.samples::<i32>()
-                    .map(|s| s.unwrap() as f32 / max)
-                    .collect()
+                r.samples::<i32>().map(|s| s.unwrap() as f32 / max).collect()
             }
         }
     }
@@ -3748,11 +3420,7 @@ mod wav_bulk_tests {
             let got = bulk_values(&path);
             assert_eq!(got.len(), want.len(), "{bits}-bit float={float}");
             for (i, (a, b)) in got.iter().zip(&want).enumerate() {
-                assert_eq!(
-                    a.to_bits(),
-                    b.to_bits(),
-                    "{bits}-bit float={float} sample {i}"
-                );
+                assert_eq!(a.to_bits(), b.to_bits(), "{bits}-bit float={float} sample {i}");
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -3819,15 +3487,8 @@ mod tests {
             assert_eq!(entry.mapped_fmt(), Some(fmt));
 
             let data = load_pack_sample(&pack.mmap, &entry).expect("read");
-            assert!(
-                matches!(data.pcm, Pcm::Mapped { .. }),
-                "must be mapped, not decoded"
-            );
-            assert_eq!(
-                data.decoded_bytes(),
-                0,
-                "mapped PCM costs no anonymous memory"
-            );
+            assert!(matches!(data.pcm, Pcm::Mapped { .. }), "must be mapped, not decoded");
+            assert_eq!(data.decoded_bytes(), 0, "mapped PCM costs no anonymous memory");
             assert_eq!(data.channels, 2);
             assert_eq!(data.sample_rate, sr);
             assert_eq!(data.num_frames, n_frames);
@@ -3835,10 +3496,7 @@ mod tests {
             // Values survive the round trip within the format's quantisation.
             for (i, want) in src.iter().enumerate() {
                 let got = data.pcm.sample(i);
-                assert!(
-                    (got - want).abs() <= tol,
-                    "sample {i}: got {got}, want {want} ({fmt:?})"
-                );
+                assert!((got - want).abs() <= tol, "sample {i}: got {got}, want {want} ({fmt:?})");
             }
             // …and the stereo frame accessor still pairs them correctly.
             let (l, r) = data.frame(10);
@@ -3876,10 +3534,7 @@ mod tests {
             .zip(cla_pcm.iter())
             .map(|(a, b)| (a - b).abs())
             .fold(0.0f32, f32::max);
-        assert!(
-            max_diff < 1e-6,
-            "sample value mismatch: max_diff={max_diff}"
-        );
+        assert!(max_diff < 1e-6, "sample value mismatch: max_diff={max_diff}");
     }
 
     #[test]
@@ -3897,10 +3552,7 @@ mod tests {
 
         let ogg = encode_ogg_vorbis(&frames, channels, sample_rate, 0.8).expect("encode");
         assert!(ogg.starts_with(b"OggS"), "payload must be an Ogg stream");
-        assert!(
-            ogg.len() < frames.len() * 2,
-            "vorbis q8 should beat 16-bit PCM in size"
-        );
+        assert!(ogg.len() < frames.len() * 2, "vorbis q8 should beat 16-bit PCM in size");
 
         let decoded = load_ogg_vorbis_bytes(&ogg).expect("decode");
         assert_eq!(decoded.channels, channels);
@@ -3923,18 +3575,11 @@ mod tests {
 
         // Content sanity: same tone, so correlation with the source should be
         // high (lossy — not bit-exact).
-        let dot: f64 = coerced_pcm
-            .iter()
-            .zip(frames.iter())
-            .map(|(a, b)| (*a as f64) * (*b as f64))
-            .sum();
+        let dot: f64 = coerced_pcm.iter().zip(frames.iter()).map(|(a, b)| (*a as f64) * (*b as f64)).sum();
         let norm_a: f64 = coerced_pcm.iter().map(|a| (*a as f64).powi(2)).sum();
         let norm_b: f64 = frames.iter().map(|b| (*b as f64).powi(2)).sum();
         let corr = dot / (norm_a.sqrt() * norm_b.sqrt()).max(f64::EPSILON);
-        assert!(
-            corr > 0.98,
-            "decoded audio should correlate with source, got {corr}"
-        );
+        assert!(corr > 0.98, "decoded audio should correlate with source, got {corr}");
     }
 
     /// A 24-bit stem, proxied a block at a time, decodes back to the same
@@ -3965,10 +3610,7 @@ mod tests {
         assert_eq!(written, frames as u64);
 
         let ogg = std::fs::read(&dst).expect("read proxy");
-        assert!(
-            ogg.len() < frames * 2 * 3 / 4,
-            "a proxy is smaller than its stem"
-        );
+        assert!(ogg.len() < frames * 2 * 3 / 4, "a proxy is smaller than its stem");
         let decoded = load_ogg_vorbis_bytes(&ogg).expect("decode");
         let decoded = decoded.to_f32();
         assert!(
@@ -3977,11 +3619,7 @@ mod tests {
             decoded.len() / 2
         );
         let worst = (4096..frames - 4096)
-            .map(|i| {
-                (decoded[i * 2] - tone(i))
-                    .abs()
-                    .max((decoded[i * 2 + 1] + tone(i)).abs())
-            })
+            .map(|i| (decoded[i * 2] - tone(i)).abs().max((decoded[i * 2 + 1] + tone(i)).abs()))
             .fold(0.0f32, f32::max);
         assert!(worst < 0.05, "the tone survives, both channels: {worst}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -4158,11 +3796,7 @@ mod tests {
         // Register the bytes with the process-global reader (first install
         // wins — a prior install by another test would use the same map).
         const ID: u32 = 7001;
-        PACKS
-            .lock()
-            .unwrap()
-            .get_or_insert_with(HashMap::new)
-            .insert(ID, bytes.clone());
+        PACKS.lock().unwrap().get_or_insert_with(HashMap::new).insert(ID, bytes.clone());
         set_external_pack_reader(Box::new(|id, offset, dst| {
             let packs = PACKS.lock().unwrap();
             let Some(bytes) = packs.as_ref().and_then(|m| m.get(&id)) else {
@@ -4185,10 +3819,7 @@ mod tests {
         assert_eq!(external.embedded_spec(), owned.embedded_spec());
 
         let rel = Path::new("tone.wav");
-        let e_entry = external
-            .entry_for_path(rel)
-            .expect("external entry")
-            .clone();
+        let e_entry = external.entry_for_path(rel).expect("external entry").clone();
         let o_entry = owned.entry_for_path(rel).expect("owned entry");
         assert_eq!(e_entry.num_frames(), o_entry.num_frames());
 
@@ -4214,9 +3845,7 @@ mod tests {
     fn eviction_removes_largest_samples_until_under_budget() {
         // Charges + releases the process-wide budget counter — serialise
         // against the budget tests' delta assertions.
-        let _serial = crate::budget::TEST_COUNTER_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _serial = crate::budget::TEST_COUNTER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let cache = SampleCache::new();
         cache.insert_loaded(PathBuf::from("small.wav"), sample(4), false);
         cache.insert_loaded(PathBuf::from("large.wav"), sample(16), false);
@@ -4235,9 +3864,7 @@ mod tests {
 
     #[test]
     fn eviction_preserves_active_arc_handles() {
-        let _serial = crate::budget::TEST_COUNTER_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _serial = crate::budget::TEST_COUNTER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let cache = SampleCache::new();
         let held = sample(16);
         cache.insert_loaded(PathBuf::from("held.wav"), Arc::clone(&held), true);

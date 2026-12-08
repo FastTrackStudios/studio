@@ -30,7 +30,13 @@ pub fn toggle_solo(strip: &Strip) -> Option<Edit> {
 /// Keep it sounding through another's solo, or not. The master has none.
 pub fn toggle_solo_safe(strip: &Strip) -> Option<Edit> {
     let StripId::Track(id) = strip.id else { return None };
-    Some(MixerAction::SetSoloSafe { id, safe: !strip.solo_safe }.into())
+    Some(
+        MixerAction::SetSoloSafe {
+            id,
+            safe: !strip.solo_safe,
+        }
+        .into(),
+    )
 }
 
 /// Arm to record, or disarm. The master doesn't record.
@@ -73,7 +79,13 @@ pub fn step_monitoring(strip: &Strip) -> Option<Edit> {
 /// Turn the send to the folder (or the master) off, or on: the IO button.
 pub fn toggle_parent_send(strip: &Strip) -> Option<Edit> {
     let StripId::Track(track) = strip.id else { return None };
-    Some(RoutingAction::SetParentSend { track, on: !strip.parent_send }.into())
+    Some(
+        RoutingAction::SetParentSend {
+            track,
+            on: !strip.parent_send,
+        }
+        .into(),
+    )
 }
 
 /// Set the volume to `gain`, brought into the fader's range.
@@ -96,7 +108,11 @@ pub fn set_trim(strip: &Strip, db: f64) -> Option<Edit> {
 /// Set strip `id`'s trim to `db`; the master has none.
 pub fn trim_of(id: StripId, db: f64) -> Option<Edit> {
     let StripId::Track(id) = id else { return None };
-    let db = if db.is_nan() { 0.0 } else { db.clamp(mixer::MIN_TRIM, mixer::MAX_TRIM) };
+    let db = if db.is_nan() {
+        0.0
+    } else {
+        db.clamp(mixer::MIN_TRIM, mixer::MAX_TRIM)
+    };
     Some(MixerAction::SetTrim { id, db }.into())
 }
 
@@ -120,7 +136,12 @@ pub fn drag_width_value(grab_width: f64, grab_y: f32, y: f32, fine: bool, feel: 
 /// Place each side, in dual pan.
 pub fn set_dual_pan(id: StripId, left: f64, right: f64) -> Edit {
     let side = |pan: f64| if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) };
-    MixerAction::SetDualPan { id, left: side(left), right: side(right) }.into()
+    MixerAction::SetDualPan {
+        id,
+        left: side(left),
+        right: side(right),
+    }
+    .into()
 }
 
 /// The pan mode a press steps to: the project's, then balance, classic,
@@ -143,13 +164,25 @@ pub fn set_pan_mode(id: StripId, mode: Option<PanMode>) -> Edit {
 /// A track's colour (`0xRRGGBB`), or none. The master has none.
 pub fn set_color(strip: &Strip, color: Option<u32>) -> Option<Edit> {
     let StripId::Track(id) = strip.id else { return None };
-    Some(MixerAction::SetColor { id, color: color.map(|c| c & 0x00ff_ffff) }.into())
+    Some(
+        MixerAction::SetColor {
+            id,
+            color: color.map(|c| c & 0x00ff_ffff),
+        }
+        .into(),
+    )
 }
 
 /// A track's icon, or none. The master has none.
 pub fn set_icon(strip: &Strip, icon: Option<String>) -> Option<Edit> {
     let StripId::Track(id) = strip.id else { return None };
-    Some(MixerAction::SetIcon { id, icon: icon.filter(|icon| !icon.trim().is_empty()) }.into())
+    Some(
+        MixerAction::SetIcon {
+            id,
+            icon: icon.filter(|icon| !icon.trim().is_empty()),
+        }
+        .into(),
+    )
 }
 
 /// The value a held control has when it's grabbed on `strip`: its gain,
@@ -206,7 +239,11 @@ impl Feel {
 
     /// The pixels a whole travel takes.
     fn span(self, fine: bool) -> f32 {
-        if fine { self.normal_pixels / self.fine_multiplier } else { self.normal_pixels }
+        if fine {
+            self.normal_pixels / self.fine_multiplier
+        } else {
+            self.normal_pixels
+        }
     }
 }
 

@@ -53,7 +53,11 @@ pub struct Device {
 impl Device {
     /// A block's time, ms.
     pub fn block_ms(&self) -> f64 {
-        if self.rate_hz == 0 { 0.0 } else { f64::from(self.block_frames) / f64::from(self.rate_hz) * 1_000.0 }
+        if self.rate_hz == 0 {
+            0.0
+        } else {
+            f64::from(self.block_frames) / f64::from(self.rate_hz) * 1_000.0
+        }
     }
 }
 
@@ -163,7 +167,10 @@ impl Health {
             mean_ms: (now.total_micros - self.total_micros).max(0.0) / blocks as f64 / 1_000.0,
             peak_ms: graph.max_micros / 1_000.0,
             over_budget: now.over_budget.saturating_sub(self.over_budget),
-            xruns: now.xruns.saturating_sub(self.xruns).max(now.late_wakes.saturating_sub(self.late_wakes)),
+            xruns: now
+                .xruns
+                .saturating_sub(self.xruns)
+                .max(now.late_wakes.saturating_sub(self.late_wakes)),
             workers: workers.count,
             worker_priority: workers.priority.clone(),
             audio_priority: workers.audio_priority.clone(),
@@ -191,7 +198,11 @@ mod tests {
     }
 
     fn reading(part: Part, stats: BlockStats, latency_frames: u32) -> Reading {
-        Reading { part, stats, latency_frames }
+        Reading {
+            part,
+            stats,
+            latency_frames,
+        }
     }
 
     const DEVICE: Device = Device {
@@ -210,12 +221,30 @@ mod tests {
             reading(Part::Media { track: 2 }, stats(100, 7.0, 0.0, 0.0, 0), 0),
             reading(Part::Other, stats(100, 50.0, 0.0, 0.0, 0), 0),
         ];
-        let tracks = [Track { id: 1, name: "Kick".into() }, Track { id: 2, name: "Bass".into() }];
+        let tracks = [
+            Track {
+                id: 1,
+                name: "Kick".into(),
+            },
+            Track {
+                id: 2,
+                name: "Bass".into(),
+            },
+        ];
         let meter = meter(4, "Song", &tracks, &readings, DEVICE, 8);
-        assert_eq!((meter.rt_cpu_pct, meter.rt_longest_ms, meter.block_ms, meter.overruns), (30.0, 9.0, 10.0, 2));
+        assert_eq!(
+            (meter.rt_cpu_pct, meter.rt_longest_ms, meter.block_ms, meter.overruns),
+            (30.0, 9.0, 10.0, 2)
+        );
         let kick = &meter.tracks[0];
-        assert_eq!((kick.fx_cpu_pct, kick.media_cpu_pct, kick.fx_count, kick.pdc_samples), (15.0, 2.0, 2, 96));
-        assert_eq!((meter.tracks[1].index, meter.tracks[1].media_cpu_pct, meter.tracks[1].fx_count), (1, 7.0, 0));
+        assert_eq!(
+            (kick.fx_cpu_pct, kick.media_cpu_pct, kick.fx_count, kick.pdc_samples),
+            (15.0, 2.0, 2, 96)
+        );
+        assert_eq!(
+            (meter.tracks[1].index, meter.tracks[1].media_cpu_pct, meter.tracks[1].fx_count),
+            (1, 7.0, 0)
+        );
         assert_eq!(meter.tracks_by(performance_meter::TrackSort::Cpu, Some(1))[0].name, "Kick");
     }
 
@@ -233,7 +262,10 @@ mod tests {
         let (readings, device) = at(100, 2_000.0, 1, 0, 0);
         let (first, health) = Health::default().read(&readings, device);
         let first = first.expect("blocks ran");
-        assert_eq!((first.blocks, first.mean_ms, first.budget_ms, first.over_budget), (100, 2.0, 10.0, 1));
+        assert_eq!(
+            (first.blocks, first.mean_ms, first.budget_ms, first.over_budget),
+            (100, 2.0, 10.0, 1)
+        );
         // 100 more blocks averaging 4 ms: the mean of all 200 is 3 ms.
         let (readings, device) = at(200, 3_000.0, 4, 2, 1);
         let (second, health) = health.read(&readings, device);
@@ -258,7 +290,10 @@ mod tests {
         let (first, health) = Health::default().read_with(&readings(100), DEVICE, &workers(7, 250_000));
         let first = first.unwrap();
         assert_eq!((first.workers, first.worker_waits, first.worker_wait_max_ms), (3, 7, 0.25));
-        assert_eq!((first.worker_priority.as_str(), first.audio_priority.as_str()), ("time-constraint ×3", "the device's"));
+        assert_eq!(
+            (first.worker_priority.as_str(), first.audio_priority.as_str()),
+            ("time-constraint ×3", "the device's")
+        );
         let (second, _) = health.read_with(&readings(200), DEVICE, &workers(10, 40_000));
         let second = second.unwrap();
         assert_eq!((second.worker_waits, second.worker_wait_max_ms), (3, 0.04));

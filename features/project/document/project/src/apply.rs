@@ -37,7 +37,12 @@ impl ProjectState {
     /// it: its track marks, comp holds, render-live flag, leveler or
     /// leveled item, and the automation items on the envelope.
     pub(crate) fn let_go(&mut self) {
-        let gone: Vec<TrackId> = self.track_marks.tracks().map(|(track, _)| track).filter(|t| self.tracks.get(*t).is_none()).collect();
+        let gone: Vec<TrackId> = self
+            .track_marks
+            .tracks()
+            .map(|(track, _)| track)
+            .filter(|t| self.tracks.get(*t).is_none())
+            .collect();
         for track in gone {
             self.track_marks = self.track_marks.without_track(track);
         }
@@ -50,7 +55,10 @@ impl ProjectState {
                 unlevel.push(LevelerAction::RemoveLeveler { track });
                 continue;
             }
-            let items = leveler.items.keys().filter(|item| self.items.get(**item).is_none_or(|i| i.track != track));
+            let items = leveler
+                .items
+                .keys()
+                .filter(|item| self.items.get(**item).is_none_or(|i| i.track != track));
             unlevel.extend(items.map(|item| LevelerAction::RemoveLeveledItem { track, item: *item }));
         }
         for action in unlevel {
@@ -59,7 +67,9 @@ impl ProjectState {
             }
         }
         let automation = &self.automation;
-        self.automation_items = self.automation_items.retain_envelopes(|envelope| automation.get(envelope).is_some());
+        self.automation_items = self
+            .automation_items
+            .retain_envelopes(|envelope| automation.get(envelope).is_some());
     }
 
     /// The mix as it stands, for snapshots and variants.
@@ -94,7 +104,12 @@ impl ProjectState {
             })
             .collect();
         let pitched = song_key::plan(&tracks).pitched;
-        self.items.all().iter().filter(|item| pitched.contains(&item.track)).cloned().collect()
+        self.items
+            .all()
+            .iter()
+            .filter(|item| pitched.contains(&item.track))
+            .cloned()
+            .collect()
     }
 
     /// An item action, changing this project: what [`ProjectState::apply`]
@@ -188,7 +203,8 @@ impl ProjectState {
     pub fn apply_mut(&mut self, action: &ProjectAction) -> Result<(), ProjectError> {
         match action {
             ProjectAction::Item(item) => {
-                let saved: Vec<(item::ItemId, Option<Item>)> = item_ids(item).into_iter().map(|id| (id, self.items.get(id).cloned())).collect();
+                let saved: Vec<(item::ItemId, Option<Item>)> =
+                    item_ids(item).into_iter().map(|id| (id, self.items.get(id).cloned())).collect();
                 let refused = self.apply_item_mut(item);
                 if refused.is_err() {
                     for (id, was) in saved {
@@ -225,21 +241,39 @@ impl ProjectState {
             // The patch's name: no place, no address.
             ProjectAction::Patch(P::SetVenue { .. }) => return None,
             ProjectAction::Patch(P::SetBindings { bindings }) if bindings.is_empty() => return None,
-            ProjectAction::Patch(P::SetFocusPoint { .. }) => ("a focus point", "patch_import.set_venue_focus_point writes it into the venue"),
+            ProjectAction::Patch(P::SetFocusPoint { .. }) => {
+                ("a focus point", "patch_import.set_venue_focus_point writes it into the venue")
+            }
             ProjectAction::Patch(_) => ("the patch", edit_the_venue),
             ProjectAction::Palette(PaletteAction::AddPalette { palette } | PaletteAction::ReplacePalette { palette, .. })
                 if matches!(palette.body, Body::Position(Position::FocusPoint { .. })) =>
             {
-                ("a position palette that's a point in the room", "patch_import.set_venue_focus_point writes the point into the venue; the show presses it by name")
+                (
+                    "a position palette that's a point in the room",
+                    "patch_import.set_venue_focus_point writes the point into the venue; the show presses it by name",
+                )
             }
-            ProjectAction::Palette(PaletteAction::AddPalette { palette } | PaletteAction::ReplacePalette { palette, .. }) if matches!(palette.body, Body::Beam(_)) => {
-                ("a beam palette (raw fixture channels)", "patch_import.set_venue_beam writes it into the venue's beams.json; the show presses it by name")
+            ProjectAction::Palette(PaletteAction::AddPalette { palette } | PaletteAction::ReplacePalette { palette, .. })
+                if matches!(palette.body, Body::Beam(_)) =>
+            {
+                (
+                    "a beam palette (raw fixture channels)",
+                    "patch_import.set_venue_beam writes it into the venue's beams.json; the show presses it by name",
+                )
             }
-            ProjectAction::Safety(light_safety::SafetyAction::SetProtected { protected }) if !protected.is_empty() => ("the protected fixtures", "the venue's safety.json holds them"),
-            ProjectAction::Safety(light_safety::SafetyAction::SetVenueCeiling { .. }) => ("the strobe ceiling", "the venue's safety.json holds it"),
+            ProjectAction::Safety(light_safety::SafetyAction::SetProtected { protected }) if !protected.is_empty() => {
+                ("the protected fixtures", "the venue's safety.json holds them")
+            }
+            ProjectAction::Safety(light_safety::SafetyAction::SetVenueCeiling { .. }) => {
+                ("the strobe ceiling", "the venue's safety.json holds it")
+            }
             _ => return None,
         };
-        Some(ProjectRefusal::Paired { venue: self.show.venue.clone(), what: what.to_string(), how: how.to_string() })
+        Some(ProjectRefusal::Paired {
+            venue: self.show.venue.clone(),
+            what: what.to_string(),
+            how: how.to_string(),
+        })
     }
 
     /// The project after `action`, or why it's refused. Undo and redo
@@ -304,11 +338,15 @@ impl ProjectState {
                 next = next.settle(&self.tracks);
             }
             ProjectAction::Effects(action) => {
-                next.effects = self.effects.apply(action, |owner| owner_is_there(owner, &self.tracks, &self.items))?;
+                next.effects = self
+                    .effects
+                    .apply(action, |owner| owner_is_there(owner, &self.tracks, &self.items))?;
                 next = next.settle(&self.tracks);
             }
             ProjectAction::EffectsMove(action) => {
-                next.effects = self.effects.move_block(action, |owner| owner_is_there(owner, &self.tracks, &self.items))?;
+                next.effects = self
+                    .effects
+                    .move_block(action, |owner| owner_is_there(owner, &self.tracks, &self.items))?;
                 next = next.settle(&self.tracks);
             }
             ProjectAction::Automation(action) => {
@@ -322,7 +360,10 @@ impl ProjectState {
                 if let Some(target) = target.filter(|target| !self.has_target(target)) {
                     return Err(ProjectRefusal::NoSuchTarget { target: target.clone() }.into());
                 }
-                if let AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(track), .. } = action
+                if let AutomationAction::SetTrackMode {
+                    owner: automation::ModeOwner::Track(track),
+                    ..
+                } = action
                     && self.tracks.get(*track).is_none()
                 {
                     return Err(ProjectRefusal::NoTrackForMode { track: *track }.into());
@@ -456,7 +497,9 @@ impl ProjectState {
         // track's, a timebase's, a lane's or a take's edit every item. The
         // rest leave every item where it was.
         match action {
-            ProjectAction::Track(_) | ProjectAction::Timebase(_) | ProjectAction::Lanes(_) | ProjectAction::Takes(_) => next.pin_items(None, |_| true),
+            ProjectAction::Track(_) | ProjectAction::Timebase(_) | ProjectAction::Lanes(_) | ProjectAction::Takes(_) => {
+                next.pin_items(None, |_| true)
+            }
             ProjectAction::Item(_)
             | ProjectAction::Tempo(_)
             | ProjectAction::Marker(_)

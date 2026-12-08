@@ -253,7 +253,10 @@ mod tests {
         fake.on_list(|| std::vec![]);
         fake.on_cancel(|id| Err(JobError::NotRunning { id }));
         assert_eq!(run(&fake, &JobsAction::ListJobs), Ok(JobsAnswer::Jobs(std::vec![])));
-        assert_eq!(run(&fake, &JobsAction::CancelJob { id: JobId(4) }), Err(JobError::NotRunning { id: JobId(4) }));
+        assert_eq!(
+            run(&fake, &JobsAction::CancelJob { id: JobId(4) }),
+            Err(JobError::NotRunning { id: JobId(4) })
+        );
         let json = serde_json::to_string(&JobsAction::CancelJob { id: JobId(3) }).unwrap();
         assert_eq!(json, r#"{"action":"cancel_job","id":3}"#);
         assert!(action_schema().as_value().to_string().contains("list_jobs"));

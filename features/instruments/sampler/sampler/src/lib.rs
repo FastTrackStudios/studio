@@ -84,7 +84,8 @@ pub fn parameters() -> Vec<Parameter> {
         Parameter::new(id::FINE_TUNE, "Fine Tune", Unit::Semitones, -1.0, 1.0, 0.0),
         Parameter::choice(id::ENVELOPE, "Envelope", ENVELOPE_LABELS),
         Parameter::new(id::ATTACK, "Attack", Unit::Milliseconds, 0.0, MAX_ATTACK_MS, 20.0).with_taper(Taper::Skewed { factor: TIME_SKEW }),
-        Parameter::new(id::RELEASE, "Release", Unit::Milliseconds, 0.0, MAX_RELEASE_MS, 400.0).with_taper(Taper::Skewed { factor: TIME_SKEW }),
+        Parameter::new(id::RELEASE, "Release", Unit::Milliseconds, 0.0, MAX_RELEASE_MS, 400.0)
+            .with_taper(Taper::Skewed { factor: TIME_SKEW }),
     ]
 }
 
@@ -134,7 +135,11 @@ mod tests {
         let envelope = &all[number::ENVELOPE as usize];
         assert_eq!(envelope.text(envelope.default), "Library");
         for at in [number::GAIN, number::PAN, number::TUNE, number::FINE_TUNE] {
-            assert_eq!(all[at as usize].default, 0.0, "{:?} starts where nothing changes", all[at as usize].id);
+            assert_eq!(
+                all[at as usize].default, 0.0,
+                "{:?} starts where nothing changes",
+                all[at as usize].id
+            );
         }
     }
 

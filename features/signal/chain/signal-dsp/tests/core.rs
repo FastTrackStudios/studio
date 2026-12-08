@@ -1,25 +1,25 @@
 //! signal-core end to end: presets built and played, macros on both
 //! backends, blocks that can't run here, the null test, the hot swap.
 
-use signal_dsp::block::{Backend, BlockStatus, ParamChange, Unavailable};
+use signal::AssetRef;
+use signal::Block as BlockSpec;
 use signal::BlockKind;
+use signal::Chain as Preset;
+use signal::Layer as LaneSpec;
+use signal::LayerSend as SendSpec;
 use signal::PluginFormat;
 use signal::PluginRef;
+use signal::SignalState;
+use signal::StateError;
+use signal::Trigger as TriggerSpec;
+use signal::platform::Platform;
+use signal::platform::Platforms;
+use signal_dsp::StateBlob;
+use signal_dsp::block::{Backend, BlockStatus, ParamChange, Unavailable};
 use signal_dsp::engine::{Command, HostParam, HostParamEvent};
 use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::{MemoryHost, NoHost};
-use signal::AssetRef;
 use signal_dsp::null_test::{self, LoopbackClapFactory, NullCase};
-use signal::platform::Platform;
-use signal::platform::Platforms;
-use signal::Block as BlockSpec;
-use signal::Layer as LaneSpec;
-use signal::Chain as Preset;
-use signal::LayerSend as SendSpec;
-use signal::SignalState;
-use signal_dsp::StateBlob;
-use signal::StateError;
-use signal::Trigger as TriggerSpec;
 use signal_dsp::{BlockFactory, BuiltinFactory, Processor, processor_pair, rigs};
 
 const SR: f32 = 48_000.0;
@@ -461,8 +461,8 @@ fn a_routing_loop_is_refused_not_run() {
 /// it first in every cycle (the worst order).
 #[test]
 fn a_hit_on_one_track_plays_the_sample_on_another() {
-    use signal_dsp::session::{HitBus, Session};
     use signal::SessionId;
+    use signal_dsp::session::{HitBus, Session};
     let host = MemoryHost::default().with("kick.wav", wav16(&[0.5; 100]));
     let preset = Preset {
         bypass: false,
@@ -832,8 +832,8 @@ fn a_reset_clears_the_reverbs() {
 /// trigger and nothing detected.
 #[test]
 fn placed_hits_play_on_their_frames() {
-    use signal_dsp::session::{HitBus, Session};
     use signal::SessionId;
+    use signal_dsp::session::{HitBus, Session};
     let host = MemoryHost::default().with("kick.wav", wav16(&[0.5; 100]));
     let preset = Preset {
         bypass: false,

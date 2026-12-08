@@ -40,7 +40,9 @@ fn same_tone(name: &str, decoded: &media::Decoded, tolerance: f32) {
     assert_eq!(decoded.frames(), FRAMES, "{name}: its length");
     for channel in 0..2 {
         let samples = decoded.channel(channel);
-        let worst = (0..FRAMES).map(|k| (samples[k] - expected(channel, k, RATE)).abs()).fold(0.0, f32::max);
+        let worst = (0..FRAMES)
+            .map(|k| (samples[k] - expected(channel, k, RATE)).abs())
+            .fold(0.0, f32::max);
         assert!(worst <= tolerance, "{name}, channel {channel}: {worst} off");
     }
 }
@@ -56,7 +58,10 @@ fn like_the_tone(name: &str, decoded: &media::Decoded, slack: usize, level_off: 
         let middle = &decoded.channel(channel)[4_000..20_000];
         let rms = (middle.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / middle.len() as f64).sqrt();
         let wanted = level / 2f64.sqrt();
-        assert!((rms - wanted).abs() / wanted < level_off, "{name}, channel {channel}: level {rms}, not {wanted}");
+        assert!(
+            (rms - wanted).abs() / wanted < level_off,
+            "{name}, channel {channel}: level {rms}, not {wanted}"
+        );
         let crossings = middle.windows(2).filter(|pair| (pair[0] < 0.0) != (pair[1] < 0.0)).count();
         let heard = crossings as f64 / 2.0 / (middle.len() as f64 / f64::from(RATE));
         assert!((heard - hz).abs() / hz < 0.01, "{name}, channel {channel}: {heard} Hz, not {hz}");
@@ -81,7 +86,9 @@ fn a_flac_at_44_1_khz_is_resampled_to_the_engines_rate() {
     assert_eq!(decoded.frames(), FRAMES);
     for channel in 0..2 {
         let samples = decoded.channel(channel);
-        let worst = (2_000..FRAMES - 2_000).map(|k| (samples[k] - expected(channel, k, RATE)).abs()).fold(0.0, f32::max);
+        let worst = (2_000..FRAMES - 2_000)
+            .map(|k| (samples[k] - expected(channel, k, RATE)).abs())
+            .fold(0.0, f32::max);
         assert!(worst < 1e-3, "channel {channel}: {worst} off");
     }
 }
@@ -166,7 +173,10 @@ fn a_broadcast_wav_with_a_bext_chunk_reads_as_its_plain_twin() {
         for k in 0..FRAMES {
             let (b, f) = (bwf.channel(channel)[k], float.channel(channel)[k]);
             assert!((b - f).abs() <= 1.0 / 8_388_608.0, "channel {channel}, frame {k}: {b} against {f}");
-            assert!((flac.channel(channel)[k] - f).abs() <= 2.0 / 32_768.0, "the FLAC, channel {channel}, frame {k}");
+            assert!(
+                (flac.channel(channel)[k] - f).abs() <= 2.0 / 32_768.0,
+                "the FLAC, channel {channel}, frame {k}"
+            );
         }
     }
 }

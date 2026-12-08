@@ -132,7 +132,11 @@ pub fn detect(
         for (k, hit) in found.hits.iter().enumerate() {
             let at = at_of(hit.at);
             let mut event = Event::new(ids[k].clone(), (*class).clone(), at);
-            event.peak_db = if hit.peak > 0.0 { 20.0 * f64::from(hit.peak).log10() } else { -120.0 };
+            event.peak_db = if hit.peak > 0.0 {
+                20.0 * f64::from(hit.peak).log10()
+            } else {
+                -120.0
+            };
             event.confidence = hit.confidence.clamp(0.0, 1.0);
             event.heard = match (hit.from_trigger, hit.from_mic) {
                 (true, true) => HeardBy::Both,
@@ -202,7 +206,14 @@ pub fn recorded_at(song: &Song, group: &EditGroup, class: &ClassLabel, t: f64) -
 /// # Errors
 ///
 /// Media that can't be read.
-pub fn snapped(media: &MediaStoreRef, song: &Song, group: &EditGroup, class: &ClassLabel, at: f64, snap: bool) -> Result<f64, RequestError> {
+pub fn snapped(
+    media: &MediaStoreRef,
+    song: &Song,
+    group: &EditGroup,
+    class: &ClassLabel,
+    at: f64,
+    snap: bool,
+) -> Result<f64, RequestError> {
     let Some(track) = group.sources(class).find(|t| !t.key).or_else(|| group.sources(class).next()) else {
         return Ok(at);
     };
@@ -256,7 +267,13 @@ pub fn explain(
             })
         })
         .collect::<Result<_, RequestError>>()?;
-    Ok(Explained { event, at, from, to, tracks })
+    Ok(Explained {
+        event,
+        at,
+        from,
+        to,
+        tracks,
+    })
 }
 
 /// How long after an attack a fundamental is read, and for how long, s.

@@ -3,14 +3,9 @@
 
 extern crate std;
 
-use alloc::{
-    string::ToString,
-    vec,
-    vec::Vec,
-};
+use alloc::{string::ToString, vec, vec::Vec};
 
-
-use signal::{Block, Chain, LayerSend, Layer, Phase};
+use signal::{Block, Chain, Layer, LayerSend, Phase};
 use track::TrackId;
 
 use super::slots::*;
@@ -44,7 +39,10 @@ fn slots_become_a_chain_of_one_layer_and_come_back_the_same() {
     assert_eq!(blocks[0].kind, signal::BlockKind::Signal("eq".into()));
     assert_eq!(blocks[0].params["7"], 0.9);
     assert_eq!((blocks[1].bypass, blocks[1].state.as_deref()), (true, Some("AAEC")));
-    assert_eq!((blocks[2].wet, blocks[2].unloaded, blocks[2].kind.processor().to_string().as_str()), (0.5, true, "clap:com.valhalla.supermassive"));
+    assert_eq!(
+        (blocks[2].wet, blocks[2].unloaded, blocks[2].kind.processor().to_string().as_str()),
+        (0.5, true, "clap:com.valhalla.supermassive")
+    );
     assert_eq!(chain.check(), Ok(()));
     assert_eq!(slots_of(&chain).expect("flat"), vocal());
 }
@@ -68,24 +66,62 @@ fn what_a_slot_cant_hold_is_refused_by_name() {
         edit(&mut chain);
         slots_of(&chain).expect_err("refused")
     };
-    assert_eq!(with(&|c| c.lanes.push(Layer { name: "B".into(), ..Layer::default() })), MappingError::NotFlat { what: "more or fewer than one layer" });
-    assert_eq!(with(&|c| c.bypass = true), MappingError::NotFlat { what: "the whole chain bypassed" });
-    assert_eq!(with(&|c| c.lanes[0].sends.push(LayerSend::to("x", 0.0))), MappingError::NotFlat { what: "routing" });
-    assert_eq!(with(&|c| c.lanes[0].blocks[0].phase = Some(Phase::Tone)), MappingError::NotFlat { what: "a mix phase" });
-    assert!(matches!(with(&|c| c.lanes[0].blocks.push(Block::signal("tone.eq", "eq"))), MappingError::NotASlotId { .. }));
-    assert!(matches!(with(&|c| c.lanes[0].blocks.push(Block::signal("13", "eq").param("gain", 3.0))), MappingError::NamedValue { .. }));
-    assert!(matches!(with(&|c| c.lanes[0].blocks.push(Block::signal("013", "eq"))), MappingError::NotASlotId { .. }));
+    assert_eq!(
+        with(&|c| c.lanes.push(Layer {
+            name: "B".into(),
+            ..Layer::default()
+        })),
+        MappingError::NotFlat {
+            what: "more or fewer than one layer"
+        }
+    );
+    assert_eq!(
+        with(&|c| c.bypass = true),
+        MappingError::NotFlat {
+            what: "the whole chain bypassed"
+        }
+    );
+    assert_eq!(
+        with(&|c| c.lanes[0].sends.push(LayerSend::to("x", 0.0))),
+        MappingError::NotFlat { what: "routing" }
+    );
+    assert_eq!(
+        with(&|c| c.lanes[0].blocks[0].phase = Some(Phase::Tone)),
+        MappingError::NotFlat { what: "a mix phase" }
+    );
+    assert!(matches!(
+        with(&|c| c.lanes[0].blocks.push(Block::signal("tone.eq", "eq"))),
+        MappingError::NotASlotId { .. }
+    ));
+    assert!(matches!(
+        with(&|c| c.lanes[0].blocks.push(Block::signal("13", "eq").param("gain", 3.0))),
+        MappingError::NamedValue { .. }
+    ));
+    assert!(matches!(
+        with(&|c| c.lanes[0].blocks.push(Block::signal("013", "eq"))),
+        MappingError::NotASlotId { .. }
+    ));
 }
 
 #[test]
 fn a_move_into_another_chain_is_two_actions() {
-    let action = FxAction::MoveEffect { id: BlockId(10), to: 0, chain: Some(Owner::Master) };
+    let action = FxAction::MoveEffect {
+        id: BlockId(10),
+        to: 0,
+        chain: Some(Owner::Master),
+    };
     assert_eq!(chain_action(&action), Err(MappingError::AcrossChains));
 }
 
 /// The vocal's slots on track 1, as a project's chains.
 fn on_vocal() -> EffectChains {
-    chains_of(&[ChainSlots { chain: Owner::Track(TrackId(1)), slots: vocal() }], |_| true)
+    chains_of(
+        &[ChainSlots {
+            chain: Owner::Track(TrackId(1)),
+            slots: vocal(),
+        }],
+        |_| true,
+    )
 }
 
 #[test]
@@ -100,8 +136,15 @@ fn a_slot_list_in_its_stored_json_reads_as_the_projects_chains() {
     let chains = chains_of(&fx, |_| true);
     assert_eq!(chains, on_vocal(), "the master's slot isn't an effect id: left out, the rest kept");
     assert_eq!(chains.chain(Owner::Track(TrackId(1))).map(|c| c.name.as_str()), Some("track 1"));
-    assert_eq!(flat_view(&chains).slots(Owner::Track(TrackId(1))), vocal().as_slice(), "and seen as slots again");
-    assert_eq!(flat_view(&chains).slot(BlockId(11)).map(|(owner, slot)| (owner, slot.enabled)), Some((Owner::Track(TrackId(1)), false)));
+    assert_eq!(
+        flat_view(&chains).slots(Owner::Track(TrackId(1))),
+        vocal().as_slice(),
+        "and seen as slots again"
+    );
+    assert_eq!(
+        flat_view(&chains).slot(BlockId(11)).map(|(owner, slot)| (owner, slot.enabled)),
+        Some((Owner::Track(TrackId(1)), false))
+    );
 }
 
 /// `history`, a saved history's slot actions in their JSON, replayed on `chains`.
@@ -140,27 +183,58 @@ fn every_old_slot_action_in_a_saved_history_replays_as_its_chain_action() {
     assert_eq!((ids(&vocal), ids(&master)), (vec![12, 10], vec![11]));
     let (verb, eq) = (&vocal[0], &vocal[1]);
     assert_eq!((verb.offline, verb.wet), (false, 0.5));
-    assert_eq!((eq.name.as_str(), eq.wet, eq.params.clone()), ("Tone", 0.25, vec![ParamValue { index: 3, value: 0.5 }, ParamValue { index: 7, value: 0.9 }]));
-    assert_eq!((master[0].effect.0.as_str(), master[0].name.as_str(), master[0].state.as_deref()), ("vst3:FFFF", "New", None));
+    assert_eq!(
+        (eq.name.as_str(), eq.wet, eq.params.clone()),
+        (
+            "Tone",
+            0.25,
+            vec![ParamValue { index: 3, value: 0.5 }, ParamValue { index: 7, value: 0.9 }]
+        )
+    );
+    assert_eq!(
+        (master[0].effect.0.as_str(), master[0].name.as_str(), master[0].state.as_deref()),
+        ("vst3:FFFF", "New", None)
+    );
 }
 
 #[test]
 fn an_old_action_on_a_block_no_chain_holds_is_refused_by_name() {
     let action = FxAction::SetEffectWet { id: BlockId(99), wet: 0.5 };
-    assert_eq!(effects_change(&on_vocal(), &action), Err(MappingError::NoSuchBlock { block: "99".into() }));
+    assert_eq!(
+        effects_change(&on_vocal(), &action),
+        Err(MappingError::NoSuchBlock { block: "99".into() })
+    );
 }
 
 #[test]
 fn an_owner_is_written_as_fx_chains_chain_was() {
     use item::ItemId;
-    let written: Vec<std::string::String> = [Owner::Track(TrackId(1)), Owner::Input(TrackId(2)), Owner::Item(ItemId(10)), Owner::Master, Owner::Monitoring]
-        .iter()
-        .map(|owner| serde_json::to_string(owner).unwrap())
-        .collect();
-    assert_eq!(written, [r#"{"track":1}"#, r#"{"input":2}"#, r#"{"item":10}"#, r#""master""#, r#""monitoring""#]);
+    let written: Vec<std::string::String> = [
+        Owner::Track(TrackId(1)),
+        Owner::Input(TrackId(2)),
+        Owner::Item(ItemId(10)),
+        Owner::Master,
+        Owner::Monitoring,
+    ]
+    .iter()
+    .map(|owner| serde_json::to_string(owner).unwrap())
+    .collect();
+    assert_eq!(
+        written,
+        [
+            r#"{"track":1}"#,
+            r#"{"input":2}"#,
+            r#"{"item":10}"#,
+            r#""master""#,
+            r#""monitoring""#
+        ]
+    );
     for text in &written {
         let back: Owner = serde_json::from_str(text).unwrap();
         assert_eq!(&serde_json::to_string(&back).unwrap(), text);
     }
-    assert!(Owner::Track(TrackId(9)) < Owner::Input(TrackId(1)) && Owner::Master < Owner::Monitoring, "tracks, inputs, items, master, monitoring");
+    assert!(
+        Owner::Track(TrackId(9)) < Owner::Input(TrackId(1)) && Owner::Master < Owner::Monitoring,
+        "tracks, inputs, items, master, monitoring"
+    );
 }

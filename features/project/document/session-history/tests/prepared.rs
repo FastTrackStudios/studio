@@ -9,7 +9,13 @@ use session_history::{Opened, SessionHistory};
 use track::{Track, TrackAction, TrackId};
 
 fn add_track(session: &SessionHistory, id: u64, name: &str) {
-    Project::execute(session, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(id), name) })).unwrap();
+    Project::execute(
+        session,
+        ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(id), name),
+        }),
+    )
+    .unwrap();
 }
 
 fn names(session: &SessionHistory) -> Vec<String> {
@@ -35,7 +41,11 @@ fn a_prepared_song_is_swapped_in_and_the_one_it_replaces_kept_ready() {
     let session = SessionHistory::new(2);
     let told = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
     let keep = told.clone();
-    session.on_change(move |project| keep.lock().unwrap().push(project.tracks.all().iter().map(|t| t.name.clone()).collect()));
+    session.on_change(move |project| {
+        keep.lock()
+            .unwrap()
+            .push(project.tracks.all().iter().map(|t| t.name.clone()).collect())
+    });
     session.open(&a).unwrap();
     session.prepare(&b).unwrap();
     assert_eq!(session.prepared_folders().len(), 1);

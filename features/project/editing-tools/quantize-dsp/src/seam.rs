@@ -69,8 +69,7 @@ pub fn heard_at(sources: &[Source<'_>], rate: f64, at: f64) -> f64 {
         return f64::INFINITY;
     }
     // The kit is heard as a whole, and its worst mic gives a cut away.
-    let mean =
-        each.iter().sum::<f64>() / num_traits::ToPrimitive::to_f64(&each.len()).unwrap_or(1.0);
+    let mean = each.iter().sum::<f64>() / num_traits::ToPrimitive::to_f64(&each.len()).unwrap_or(1.0);
     let worst = each.iter().fold(0.0_f64, |w, h| w.max(*h));
     0.5f64.mul_add(worst, mean)
 }
@@ -79,12 +78,7 @@ pub fn heard_at(sources: &[Source<'_>], rate: f64, at: f64) -> f64 {
 /// least, nearer `wanted` between two alike; `reach` is how far from it a
 /// candidate may be. `None` with no candidate the window holds.
 #[must_use]
-pub fn best(
-    sources: &[Source<'_>],
-    rate: f64,
-    candidates: &[f64],
-    (wanted, reach): (f64, f64),
-) -> Option<Seam> {
+pub fn best(sources: &[Source<'_>], rate: f64, candidates: &[f64], (wanted, reach): (f64, f64)) -> Option<Seam> {
     candidates
         .iter()
         .filter(|c| (**c - wanted).abs() <= reach)
@@ -112,11 +106,7 @@ fn rms_of_difference(a: &[f32], b: &[f32]) -> f64 {
     if n == 0 {
         return 0.0;
     }
-    let sum: f64 = a
-        .iter()
-        .zip(b)
-        .map(|(x, y)| (f64::from(*x) - f64::from(*y)).powi(2))
-        .sum();
+    let sum: f64 = a.iter().zip(b).map(|(x, y)| (f64::from(*x) - f64::from(*y)).powi(2)).sum();
     (sum / num_traits::ToPrimitive::to_f64(&n).unwrap_or(1.0)).sqrt()
 }
 
@@ -134,8 +124,7 @@ mod tests {
         let mut out: Vec<f32> = (0..n)
             .map(|_| {
                 state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                let r =
-                    num_traits::ToPrimitive::to_f32(&(state >> 8)).unwrap_or(0.0) / 16_777_216.0;
+                let r = num_traits::ToPrimitive::to_f32(&(state >> 8)).unwrap_or(0.0) / 16_777_216.0;
                 (r - 0.5) * 2.0 * wash
             })
             .collect();
@@ -198,14 +187,7 @@ mod tests {
     #[test]
     fn the_same_take_is_not_heard() {
         let one = take(1.0, 0.05, 1, &[(0.5, 0.5)]);
-        let h = heard_at(
-            &[Source {
-                out: &one,
-                incoming: &one,
-            }],
-            RATE,
-            0.498,
-        );
+        let h = heard_at(&[Source { out: &one, incoming: &one }], RATE, 0.498);
         assert!(h < 1e-9, "{h}");
     }
 
@@ -214,10 +196,7 @@ mod tests {
     fn between_alike_the_nearer() {
         let hits = [(0.3, 0.5), (0.7, 0.5)];
         let one = take(1.0, 0.0, 1, &hits);
-        let sources = [Source {
-            out: &one,
-            incoming: &one,
-        }];
+        let sources = [Source { out: &one, incoming: &one }];
         let cut = best(&sources, RATE, &[0.298, 0.698], (0.65, 0.5)).expect("a cut");
         assert!((cut.at - 0.698).abs() < 1e-9, "{cut:?}");
     }

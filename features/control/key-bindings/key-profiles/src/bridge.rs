@@ -54,7 +54,9 @@ pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -
         labels: labels(trees),
     };
     let mut put = |binding: Binding| {
-        profile.bindings.retain(|held| !(held.keys == binding.keys && held.context == binding.context));
+        profile
+            .bindings
+            .retain(|held| !(held.keys == binding.keys && held.context == binding.context));
         profile.bindings.push(binding);
     };
     for def in bindings {
@@ -110,7 +112,10 @@ pub fn labels(trees: &[WhichKeyTreeDef]) -> Vec<Label> {
         for entry in entries {
             let Some(key) = Keys::parse(&entry.key) else { continue };
             let keys = Keys(at.0.iter().chain(&key.0).cloned().collect());
-            out.push(Label { keys: keys.clone(), label: entry.label.clone() });
+            out.push(Label {
+                keys: keys.clone(),
+                label: entry.label.clone(),
+            });
             if let Some(children) = &entry.children {
                 walk(&keys, children, out);
             }
@@ -119,7 +124,10 @@ pub fn labels(trees: &[WhichKeyTreeDef]) -> Vec<Label> {
     let mut out = Vec::new();
     for tree in trees {
         if let Some(prefix) = Keys::parse(&tree.prefix) {
-            out.push(Label { keys: prefix.clone(), label: tree.label.clone() });
+            out.push(Label {
+                keys: prefix.clone(),
+                label: tree.label.clone(),
+            });
             walk(&prefix, &tree.entries, &mut out);
         }
     }

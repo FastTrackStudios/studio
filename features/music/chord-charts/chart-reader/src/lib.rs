@@ -49,9 +49,9 @@ use std::fmt::Write as _;
 use chord_chart::chord::{DetectedChord, MidiNote};
 use song_key::Key;
 
+use chord_chart::Chart;
 use chord_chart::sections::SectionType;
 use keyflow_lang::text::bar_times::{BarClock, DEFAULT_BPM, bar_times};
-use chord_chart::Chart;
 use keyflow_lang::text::chart::parse_chart;
 use marker::{Marker, Region};
 use song_chart::{ChartBar, ChartPlace, ChartSection, ChartSource, ChartSummary, SongChart, place_at};
@@ -124,15 +124,33 @@ pub fn cue(name: &str) -> Option<String> {
         _ => name,
     };
     let lower = bare.to_ascii_lowercase();
-    const FOUND: [&str; 12] = ["kick", "snare", "crash", "tom", "hat", "hihat", "hi-hat", "ride", "clap", "cymbal", "perc", "rim"];
-    const BOOKMARKS: [&str; 8] = ["songstart", "songend", "count-in", "countin", "count in", "start", "end", "end of song"];
+    const FOUND: [&str; 12] = [
+        "kick", "snare", "crash", "tom", "hat", "hihat", "hi-hat", "ride", "clap", "cymbal", "perc", "rim",
+    ];
+    const BOOKMARKS: [&str; 8] = [
+        "songstart",
+        "songend",
+        "count-in",
+        "countin",
+        "count in",
+        "start",
+        "end",
+        "end of song",
+    ];
     if bare.is_empty() || bare.starts_with('=') || FOUND.contains(&lower.as_str()) || BOOKMARKS.contains(&lower.as_str()) {
         return None;
     }
-    let shown: String = if bare == ">" { "Hit".to_owned() } else { bare.chars().filter(|c| !matches!(c, '"' | ';' | '\\')).collect() };
+    let shown: String = if bare == ">" {
+        "Hit".to_owned()
+    } else {
+        bare.chars().filter(|c| !matches!(c, '"' | ';' | '\\')).collect()
+    };
     // Capitalised as a cue is (`stop` is "Stop").
     let mut letters = shown.chars();
-    let shown: String = letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default();
+    let shown: String = letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default();
     Some(shown).filter(|shown| !shown.trim().is_empty())
 }
 
@@ -154,7 +172,16 @@ fn cues_in(markers: &[Marker], tempo: &TempoMap, start: f64, end: f64) -> Option
             None => named.push((name, vec![beat])),
         }
     }
-    let said: Vec<String> = named.into_iter().map(|(name, beats)| if beats == ["1"] { name } else { format!("{name} {}", beats.join(", ")) }).collect();
+    let said: Vec<String> = named
+        .into_iter()
+        .map(|(name, beats)| {
+            if beats == ["1"] {
+                name
+            } else {
+                format!("{name} {}", beats.join(", "))
+            }
+        })
+        .collect();
     (!said.is_empty()).then(|| said.join(" · "))
 }
 
@@ -190,9 +217,17 @@ fn key_name(key: Key) -> String {
 /// The chords `song`'s notes sound, spelt in its key.
 fn chords(song: &Song<'_>) -> Vec<DetectedChord> {
     let ticks = |beats: f64| (beats * f64::from(PPQ)).round() as i64;
-    let notes: Vec<MidiNote> = song.notes.iter().map(|n| MidiNote::new(n.pitch, ticks(n.start), ticks(n.end), 0, n.velocity)).collect();
+    let notes: Vec<MidiNote> = song
+        .notes
+        .iter()
+        .map(|n| MidiNote::new(n.pitch, ticks(n.start), ticks(n.end), 0, n.velocity))
+        .collect();
     // A minor key is spelt as its relative major.
-    let spelling = song.key.map(|key| Key { root: if key.minor { (key.root + 3) % 12 } else { key.root }, minor: false, ..key });
+    let spelling = song.key.map(|key| Key {
+        root: if key.minor { (key.root + 3) % 12 } else { key.root },
+        minor: false,
+        ..key
+    });
     let mut found = keyflow_lang::midi::import::chords_of(&notes, PPQ, spelling.map(|key| key.root_name()));
     found.sort_by_key(|c| c.start_ppq);
     found
@@ -203,11 +238,21 @@ fn chords(song: &Song<'_>) -> Vec<DetectedChord> {
 fn bar_chords(chords: &[DetectedChord], start: f64, end: f64) -> Vec<String> {
     let tick = |beats: f64| (beats * f64::from(PPQ)).round() as i64;
     let (from, to) = (tick(start), tick(end));
-    let starting: Vec<String> = chords.iter().filter(|c| c.start_ppq >= from && c.start_ppq < to).map(|c| c.chord.normalized.clone()).collect();
+    let starting: Vec<String> = chords
+        .iter()
+        .filter(|c| c.start_ppq >= from && c.start_ppq < to)
+        .map(|c| c.chord.normalized.clone())
+        .collect();
     if !starting.is_empty() {
         return starting;
     }
-    chords.iter().rev().find(|c| c.start_ppq < from && c.end_ppq > from).map(|c| c.chord.normalized.clone()).into_iter().collect()
+    chords
+        .iter()
+        .rev()
+        .find(|c| c.start_ppq < from && c.end_ppq > from)
+        .map(|c| c.chord.normalized.clone())
+        .into_iter()
+        .collect()
 }
 
 /// A 0-based index as a 1-based number.
@@ -249,12 +294,21 @@ pub fn written(title: &str, text: &str) -> Result<Read, String> {
             bar: one_based(index),
             written: Some(one_based(bar.bar)),
             pass: Some(bar.pass),
-            section: chart.sections.get(bar.section).map(|s| s.section.display_name()).unwrap_or_default(),
+            section: chart
+                .sections
+                .get(bar.section)
+                .map(|s| s.section.display_name())
+                .unwrap_or_default(),
             start: bar.start,
             end: bar.end,
         })
         .collect();
-    let title = chart.metadata.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| title.to_string());
+    let title = chart
+        .metadata
+        .title
+        .clone()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| title.to_string());
     Ok(Read {
         summary: ChartSummary {
             source: ChartSource::Chart,
@@ -285,7 +339,10 @@ fn sections_lane(regions: &[Region]) -> Option<u32> {
     for region in regions.iter().filter(|r| !r.name.trim().is_empty()) {
         *counts.entry(region.lane).or_default() += 1;
     }
-    counts.iter().max_by_key(|(lane, n)| (**n, lane.is_none())).and_then(|(lane, _)| *lane)
+    counts
+        .iter()
+        .max_by_key(|(lane, n)| (**n, lane.is_none()))
+        .and_then(|(lane, _)| *lane)
 }
 
 /// The bar `at` seconds falls in, on the song's timeline (1 the first).
@@ -301,7 +358,13 @@ fn last_bar_of(tempo: &TempoMap, at: f64) -> i32 {
 }
 
 fn bar_start(tempo: &TempoMap, bar: i32) -> f64 {
-    tempo.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0
+    tempo
+        .seconds_at_bar(BarPosition {
+            bar,
+            beat: 1,
+            fraction: 0.0,
+        })
+        .0
 }
 
 /// A section's header in Keyflow's language: a section word by its
@@ -369,7 +432,13 @@ pub fn generated_marked(song: &Song<'_>, markers: &[Marker]) -> Read {
     let title_shown = if title.trim().is_empty() { "Chart" } else { title.trim() };
     let _ = writeln!(text, "\\title \"{}\"", title_shown.replace('"', "'").replace(';', ","));
     let key = song.key.map(|key| format!(" #{}", key_name(key))).unwrap_or_default();
-    let _ = writeln!(text, "{}bpm {}/{}{key}\n", tempo.tempo_at(Seconds(opening_at + NEAR)).round() as i64, meter.numerator, meter.denominator);
+    let _ = writeln!(
+        text,
+        "{}bpm {}/{}{key}\n",
+        tempo.tempo_at(Seconds(opening_at + NEAR)).round() as i64,
+        meter.numerator,
+        meter.denominator
+    );
     if count_in > 0 {
         let _ = writeln!(text, "Count {count_in}");
     }
@@ -460,19 +529,40 @@ pub fn written_chords(text: &str, tempo: Option<&TempoMap>) -> Result<Vec<TimedC
     let own = bar_times(&chart, BarClock::at(count_in_seconds(&chart, count_in)));
     // On the song's clock: every bar's start from its tempo map.
     let song_bar = |n: usize| {
-        let bar = i32::try_from(n).unwrap_or(i32::MAX).saturating_add(i32::try_from(count_in).unwrap_or(0)).saturating_add(1);
-        tempo.map_or(0.0, |tempo| tempo.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0)
+        let bar = i32::try_from(n)
+            .unwrap_or(i32::MAX)
+            .saturating_add(i32::try_from(count_in).unwrap_or(0))
+            .saturating_add(1);
+        tempo.map_or(0.0, |tempo| {
+            tempo
+                .seconds_at_bar(BarPosition {
+                    bar,
+                    beat: 1,
+                    fraction: 0.0,
+                })
+                .0
+        })
     };
     let starts: Vec<f64> = (0..=own.len()).map(song_bar).collect();
     let played = match tempo {
-        Some(_) => bar_times(&chart, BarClock { downbeat: starts[0], measured: Some(&starts) }),
+        Some(_) => bar_times(
+            &chart,
+            BarClock {
+                downbeat: starts[0],
+                measured: Some(&starts),
+            },
+        ),
         None => own,
     };
     // A place in a bar (ticks of a whole note in) as seconds.
     let at = |bar: &keyflow_lang::text::bar_times::BarTime, tick: u32, length: u32| match tempo {
         Some(tempo) => {
             let from = tempo.beats_at(Seconds(bar.start)).0;
-            tempo.seconds_at(time::Beats(from + f64::from(tick) * 4.0 / f64::from(keyflow_lang::edit::music::TICKS_PER_WHOLE))).0
+            tempo
+                .seconds_at(time::Beats(
+                    from + f64::from(tick) * 4.0 / f64::from(keyflow_lang::edit::music::TICKS_PER_WHOLE),
+                ))
+                .0
         }
         None => bar.start + (bar.end - bar.start) * f64::from(tick) / f64::from(length.max(1)),
     };
@@ -487,7 +577,11 @@ pub fn written_chords(text: &str, tempo: Option<&TempoMap>) -> Result<Vec<TimedC
             let each = (bar.end - bar.start) / measure.chords.len().max(1) as f64;
             for (n, chord) in measure.chords.iter().enumerate() {
                 let start = bar.start + each * n as f64;
-                out.push(TimedChord { name: chord.full_symbol.clone(), start, end: start + each });
+                out.push(TimedChord {
+                    name: chord.full_symbol.clone(),
+                    start,
+                    end: start + each,
+                });
             }
             sounding = !measure.chords.is_empty();
             continue;
@@ -500,7 +594,9 @@ pub fn written_chords(text: &str, tempo: Option<&TempoMap>) -> Result<Vec<TimedC
             let (start, end) = (at(bar, from, line.length), at(bar, to, line.length));
             match &event.slot {
                 Slot::Chord(token) => {
-                    let name = names.next().unwrap_or_else(|| token.trim_start_matches(['\'', '>', '.', '!', '^']).to_owned());
+                    let name = names
+                        .next()
+                        .unwrap_or_else(|| token.trim_start_matches(['\'', '>', '.', '!', '^']).to_owned());
                     // The same chord hit again where it already sounds is a
                     // new hit: a chord of its own.
                     out.push(TimedChord { name, start, end });
@@ -520,6 +616,9 @@ pub fn written_chords(text: &str, tempo: Option<&TempoMap>) -> Result<Vec<TimedC
 /// The chords the song's own chart plays: its written text's, else its
 /// chart item's (the chart as notated MIDI). None written: no chords.
 pub fn chords_written(chart: &SongChart, chart_item: Option<&midi_item::MidiItem>, tempo: Option<&TempoMap>) -> Vec<TimedChord> {
-    let text = chart.text.clone().or_else(|| chart_item.and_then(|item| chart_midi::read(item).ok()));
+    let text = chart
+        .text
+        .clone()
+        .or_else(|| chart_item.and_then(|item| chart_midi::read(item).ok()));
     text.and_then(|text| written_chords(&text, tempo).ok()).unwrap_or_default()
 }

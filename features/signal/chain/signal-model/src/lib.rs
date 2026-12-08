@@ -108,10 +108,7 @@ pub(crate) use macro_modulation::curation as param_curation;
 pub(crate) use macro_modulation::easing;
 pub(crate) use macro_modulation::macro_bank;
 pub(crate) use macro_modulation::runtime;
-pub(crate) use macro_modulation::{
-    BlockParameter, MacroBinding, ParamTarget, ParameterRange, ParameterValue, ResponseCurve,
-    Taper, Unit,
-};
+pub(crate) use macro_modulation::{BlockParameter, MacroBinding, ParamTarget, ParameterRange, ParameterValue, ResponseCurve, Taper, Unit};
 
 /// Backward-compatible `modulation` module path.
 pub mod modulation {
@@ -121,16 +118,13 @@ pub mod modulation {
 
 // ─── Re-exports from ids ────────────────────────────────────────
 
-pub use ids::{
-    IdFactory, ModulePresetId, ModuleSnapshotId, PresetId, RuntimeIdFactory, SEED_UUID_NS,
-    SnapshotId, seed_id,
-};
+pub use ids::{IdFactory, ModulePresetId, ModuleSnapshotId, PresetId, RuntimeIdFactory, SEED_UUID_NS, SnapshotId, seed_id};
 
 // ─── Re-exports from model ──────────────────────────────────────
 
 pub use model::{
-    Block, BlockParameterOverride, EngineType, Module, ModuleBlock, ModuleBlockSource,
-    ModulePreset, ModuleSnapshot, Preset, PresetLike, Snapshot, SnapshotLike,
+    Block, BlockParameterOverride, EngineType, Module, ModuleBlock, ModuleBlockSource, ModulePreset, ModuleSnapshot, Preset, PresetLike,
+    Snapshot, SnapshotLike,
 };
 
 // ─── Re-exports from domain modules ────────────────────────────

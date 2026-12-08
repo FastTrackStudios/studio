@@ -30,16 +30,8 @@ use plugin_instance::midi_event::MidiEvent;
 /// note/cc with no channel routing fall through to the bank's default id.
 fn apply_midi(bank: &mut SamplerBank, message: &MidiEvent) {
     match message {
-        MidiEvent::NoteOn {
-            channel,
-            key,
-            velocity,
-        } => bank.midi_message(channel.index(), 0x90, key.get(), velocity.get()),
-        MidiEvent::NoteOff {
-            channel,
-            key,
-            velocity,
-        } => bank.midi_message(channel.index(), 0x80, key.get(), velocity.get()),
+        MidiEvent::NoteOn { channel, key, velocity } => bank.midi_message(channel.index(), 0x90, key.get(), velocity.get()),
+        MidiEvent::NoteOff { channel, key, velocity } => bank.midi_message(channel.index(), 0x80, key.get(), velocity.get()),
         MidiEvent::ControlChange {
             channel,
             controller,
@@ -48,11 +40,7 @@ fn apply_midi(bank: &mut SamplerBank, message: &MidiEvent) {
         MidiEvent::ChannelPressure { channel, pressure } => {
             bank.midi_message(channel.index(), 0xD0, pressure.get(), 0);
         }
-        MidiEvent::PolyAftertouch {
-            channel,
-            key,
-            pressure,
-        } => bank.midi_message(channel.index(), 0xA0, key.get(), pressure.get()),
+        MidiEvent::PolyAftertouch { channel, key, pressure } => bank.midi_message(channel.index(), 0xA0, key.get(), pressure.get()),
         _ => {}
     }
 }
@@ -89,20 +77,13 @@ fn ev_cc(ch: u8, controller: u8, value: u8) -> MidiEvent {
 
 // ── Per-instrument-track routing tables (alternate per-track API) ────────────
 
-
-
 // ── SamplerRig ───────────────────────────────────────────────────────────────
 
-
 struct Inner {
-
     /// The signal-domain engine/preset/drum-mixer/preload/stats machinery,
     /// shared with the bank track's `BankInstrument` (live) or driven
     /// directly (offline). This is the bank-backed surface's home.
     bank: Arc<Mutex<SamplerBank>>,
-
-
-
 
     /// Stem routing: articulation class → output bus id for
     /// [`SamplerRig::render_offline_document_buses`]. Default: every class →
@@ -114,14 +95,10 @@ struct Inner {
 
 fn default_class_routing() -> std::collections::BTreeMap<sampler_dsp::engine::ArticClass, String> {
     use sampler_dsp::engine::ArticClass;
-    [
-        (ArticClass::Longs, "main".to_string()),
-        (ArticClass::Shorts, "main".to_string()),
-    ]
-    .into_iter()
-    .collect()
+    [(ArticClass::Longs, "main".to_string()), (ArticClass::Shorts, "main".to_string())]
+        .into_iter()
+        .collect()
 }
-
 
 /// A sample-instrument rig: a shared [`SamplerBank`] and everything done to it
 /// from the control side.
@@ -145,16 +122,10 @@ impl SamplerRig {
     }
 
     #[must_use]
-    pub fn new_offline_with_cache_budget(
-        sample_rate: u32,
-        cache_budget_bytes: Option<usize>,
-    ) -> Self {
+    pub fn new_offline_with_cache_budget(sample_rate: u32, cache_budget_bytes: Option<usize>) -> Self {
         Self {
             inner: Arc::new(Inner {
-                bank: Arc::new(Mutex::new(SamplerBank::with_cache_budget(
-                    sample_rate,
-                    cache_budget_bytes,
-                ))),
+                bank: Arc::new(Mutex::new(SamplerBank::with_cache_budget(sample_rate, cache_budget_bytes))),
                 class_routing: Mutex::new(default_class_routing()),
                 sample_rate,
             }),
@@ -292,11 +263,7 @@ impl SamplerRig {
     /// # Errors
     ///
     /// Returns an error if the preset cannot be loaded or if the bank is poisoned.
-    pub fn load_preset(
-        &self,
-        id_prefix: &str,
-        preset_path: &Path,
-    ) -> eyre::Result<Vec<InstrumentId>> {
+    pub fn load_preset(&self, id_prefix: &str, preset_path: &Path) -> eyre::Result<Vec<InstrumentId>> {
         let preset = crate::preset_spec::PresetSpec::from_file(preset_path)?;
         let dir = preset_path.parent().unwrap_or(std::path::Path::new(""));
         self.bank()
@@ -466,10 +433,7 @@ impl SamplerRig {
     /// Recorded legato transition firings for an instrument.
     #[must_use]
     pub fn legato_fire_log(&self, id: &str) -> Vec<sampler_dsp::engine::LegatoFireEvent> {
-        self.bank()
-            .lock()
-            .map(|b| b.legato_fire_log(id))
-            .unwrap_or_default()
+        self.bank().lock().map(|b| b.legato_fire_log(id)).unwrap_or_default()
     }
 
     /// Enable/disable an instrument's structured render trace — which files
@@ -589,10 +553,7 @@ impl SamplerRig {
     /// The structured render trace for an instrument (frames are engine-local).
     #[must_use]
     pub fn render_trace(&self, id: &str) -> sampler_dsp::engine::RenderTrace {
-        self.bank()
-            .lock()
-            .map(|b| b.render_trace(id))
-            .unwrap_or_default()
+        self.bank().lock().map(|b| b.render_trace(id)).unwrap_or_default()
     }
 
     /// Document-mode legato prefire, addressed by instrument id — see
@@ -605,13 +566,7 @@ impl SamplerRig {
 
     /// Line-addressed legato prefire — see
     /// [`SampleEngine::legato_prefire_line`](sampler_dsp::engine::SampleEngine::legato_prefire_line).
-    pub fn legato_prefire_line(
-        &self,
-        id: &str,
-        line: sampler_dsp::engine::LineId,
-        note: u8,
-        velocity: u8,
-    ) {
+    pub fn legato_prefire_line(&self, id: &str, line: sampler_dsp::engine::LineId, note: u8, velocity: u8) {
         if let Ok(mut bank) = self.bank().lock() {
             bank.legato_prefire_line(id, line, note, velocity);
         }
@@ -621,10 +576,7 @@ impl SamplerRig {
     /// log's `frame` field is measured on (tests / offline analysis).
     #[must_use]
     pub fn engine_frames_rendered(&self, id: &str) -> Option<u64> {
-        self.bank()
-            .lock()
-            .ok()
-            .and_then(|b| b.engine_frames_rendered(id))
+        self.bank().lock().ok().and_then(|b| b.engine_frames_rendered(id))
     }
 
     /// REACTIVE legato-path trigger count since an instrument's fire log was
@@ -632,10 +584,7 @@ impl SamplerRig {
     /// [`SampleEngine::reactive_legato_fires`](sampler_dsp::engine::SampleEngine::reactive_legato_fires).
     #[must_use]
     pub fn reactive_legato_fires(&self, id: &str) -> u64 {
-        self.bank()
-            .lock()
-            .map(|b| b.reactive_legato_fires(id))
-            .unwrap_or(0)
+        self.bank().lock().map(|b| b.reactive_legato_fires(id)).unwrap_or(0)
     }
 
     // ── Document mode (offline; see docs/plan/document-mode.md) ───────────────
@@ -658,22 +607,15 @@ impl SamplerRig {
         opts: &crate::document::DocumentRenderOptions,
     ) -> eyre::Result<crate::document::DocumentRenderResult> {
         if !self.is_offline() {
-            return Err(eyre::eyre!(
-                "render_offline_document is only available on SamplerRig::new_offline"
-            ));
+            return Err(eyre::eyre!("render_offline_document is only available on SamplerRig::new_offline"));
         }
-        let mut bank = self
-            .bank()
-            .lock()
-            .map_err(|_| eyre::eyre!("sampler bank lock poisoned"))?;
+        let mut bank = self.bank().lock().map_err(|_| eyre::eyre!("sampler bank lock poisoned"))?;
         let spec = bank
             .instrument_spec(id)
             .ok_or_else(|| eyre::eyre!("no instrument loaded under '{id}'"))?;
         let schedule = crate::document::annotate(doc, &spec, self.inner.sample_rate);
         warm_document(&mut bank, id, doc, &spec);
-        Ok(crate::document::render_schedule(
-            &mut bank, id, &schedule, opts,
-        ))
+        Ok(crate::document::render_schedule(&mut bank, id, &schedule, opts))
     }
 
     /// Route an articulation class (stem) to an output bus for
@@ -717,18 +659,13 @@ impl SamplerRig {
             ));
         }
         let routing = self.class_routing();
-        let mut bank = self
-            .bank()
-            .lock()
-            .map_err(|_| eyre::eyre!("sampler bank lock poisoned"))?;
+        let mut bank = self.bank().lock().map_err(|_| eyre::eyre!("sampler bank lock poisoned"))?;
         let spec = bank
             .instrument_spec(id)
             .ok_or_else(|| eyre::eyre!("no instrument loaded under '{id}'"))?;
         let schedule = crate::document::annotate(doc, &spec, self.inner.sample_rate);
         warm_document(&mut bank, id, doc, &spec);
-        Ok(crate::document::render_schedule_buses(
-            &mut bank, id, &schedule, opts, &routing,
-        ))
+        Ok(crate::document::render_schedule_buses(&mut bank, id, &schedule, opts, &routing))
     }
 
     /// Switch an instrument's active microphone position (e.g. `"Mix"`).
@@ -783,9 +720,7 @@ impl SamplerRig {
         match self.bank().lock() {
             Ok(mut bank) => bank.set_preload_profile(profile),
             Err(_) => {
-                tracing::warn!(
-                    "signal-sampler: sampler bank lock poisoned; preload profile skipped"
-                );
+                tracing::warn!("signal-sampler: sampler bank lock poisoned; preload profile skipped");
             }
         }
     }
@@ -887,12 +822,7 @@ impl SamplerRig {
         self.dispatch(msg);
     }
 
-
     // ── Hardware MIDI input (daw-owned primitive) ─────────────────────────────
-
-
-
-
 
     // ── Hosted FX plugins (CLAP / VST3) on a preset's master chain ───────────
 
@@ -907,9 +837,10 @@ impl SamplerRig {
         let Some(plugin) = plugin_instance::HostedPlugin::load(path)? else {
             return Ok(None);
         };
-        let mut bank = self.bank().lock().map_err(|_| {
-            plugin_instance::PluginError::LoadFailed("bank mutex poisoned".into())
-        })?;
+        let mut bank = self
+            .bank()
+            .lock()
+            .map_err(|_| plugin_instance::PluginError::LoadFailed("bank mutex poisoned".into()))?;
         let slot = bank.install_preset_master_plugin(id, plugin)?;
         Ok(Some(slot))
     }
@@ -923,16 +854,9 @@ impl SamplerRig {
     /// # Errors
     ///
     /// Returns an error if the NAM model cannot be loaded or if the bank is poisoned.
-    pub fn load_preset_master_nam(
-        &self,
-        id: &str,
-        path: impl AsRef<std::path::Path>,
-    ) -> Result<usize, String> {
+    pub fn load_preset_master_nam(&self, id: &str, path: impl AsRef<std::path::Path>) -> Result<usize, String> {
         let path = path.as_ref().to_path_buf();
-        let mut bank = self
-            .bank()
-            .lock()
-            .map_err(|_| String::from("bank mutex poisoned"))?;
+        let mut bank = self.bank().lock().map_err(|_| String::from("bank mutex poisoned"))?;
         bank.install_preset_master_nam(id, &path)
     }
 
@@ -941,26 +865,17 @@ impl SamplerRig {
     /// `(loaded, total)` background-preload progress for an instrument.
     #[must_use]
     pub fn preload_progress(&self, id: &str) -> (usize, usize) {
-        self.bank()
-            .try_lock()
-            .map(|bank| bank.preload_progress(id))
-            .unwrap_or((0, 0))
+        self.bank().try_lock().map(|bank| bank.preload_progress(id)).unwrap_or((0, 0))
     }
 
     #[must_use]
     pub fn active_voices(&self, id: &str) -> usize {
-        self.bank()
-            .try_lock()
-            .map(|bank| bank.active_voices(id))
-            .unwrap_or(0)
+        self.bank().try_lock().map(|bank| bank.active_voices(id)).unwrap_or(0)
     }
 
     #[must_use]
     pub fn stolen_voices(&self, id: &str) -> usize {
-        self.bank()
-            .try_lock()
-            .map(|bank| bank.stolen_voices(id))
-            .unwrap_or(0)
+        self.bank().try_lock().map(|bank| bank.stolen_voices(id)).unwrap_or(0)
     }
 
     #[must_use]
@@ -970,8 +885,6 @@ impl SamplerRig {
             .map(|bank| bank.evict_cache_over_budget())
             .unwrap_or_default()
     }
-
-
 
     // ── Offline rendering (bank-backed; SamplerPlayer-equivalent) ─────────────
 
@@ -983,14 +896,9 @@ impl SamplerRig {
     /// Returns an error if the rig is not offline or if the bank is poisoned.
     pub fn render_offline(&self, output: &mut [f32]) -> eyre::Result<()> {
         if !self.is_offline() {
-            return Err(eyre::eyre!(
-                "render_offline is only available on SamplerRig::new_offline"
-            ));
+            return Err(eyre::eyre!("render_offline is only available on SamplerRig::new_offline"));
         }
-        let mut bank = self
-            .bank()
-            .lock()
-            .map_err(|_| eyre::eyre!("sampler bank lock poisoned"))?;
+        let mut bank = self.bank().lock().map_err(|_| eyre::eyre!("sampler bank lock poisoned"))?;
         output.fill(0.0);
         bank.render(output);
         Ok(())
@@ -1002,50 +910,18 @@ impl SamplerRig {
     /// # Errors
     ///
     /// Returns an error if the rig is not offline, if the bank is poisoned, or if no preset is loaded.
-    pub fn render_offline_buses(
-        &self,
-        prefix: &str,
-        block_frames: usize,
-    ) -> eyre::Result<std::collections::BTreeMap<String, Vec<f32>>> {
+    pub fn render_offline_buses(&self, prefix: &str, block_frames: usize) -> eyre::Result<std::collections::BTreeMap<String, Vec<f32>>> {
         if !self.is_offline() {
-            return Err(eyre::eyre!(
-                "render_offline_buses is only available on SamplerRig::new_offline"
-            ));
+            return Err(eyre::eyre!("render_offline_buses is only available on SamplerRig::new_offline"));
         }
-        let mut bank = self
-            .bank()
-            .lock()
-            .map_err(|_| eyre::eyre!("sampler bank lock poisoned"))?;
+        let mut bank = self.bank().lock().map_err(|_| eyre::eyre!("sampler bank lock poisoned"))?;
         bank.render_preset_buses(prefix, block_frames)
             .ok_or_else(|| eyre::eyre!("no preset loaded under '{prefix}'"))
     }
 
     // ── Per-instrument-track API (alternate "one engine = one daw track") ─────
 
-
-
-
-
-
-
-
-
     // ── Per-track kit hosting (the fully daw-based drum mixer) ───────────────
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     // ── Introspection / metering ──────────────────────────────────────────────
 
@@ -1053,13 +929,6 @@ impl SamplerRig {
     pub fn sample_rate(&self) -> u32 {
         self.inner.sample_rate
     }
-
-
-
-
-
-
-
 }
 
 /// Warm every pitch a document plays under EVERY articulation state the

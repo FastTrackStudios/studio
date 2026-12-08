@@ -79,14 +79,7 @@ pub fn spring() -> Dynamics {
 /// along a window of `window_ms`, `span` px.
 pub fn slide(b: &mut Builder<'_>, node: NodeId, i: u32, window_ms: f64, span: f64) {
     let at = format!("clamp({i} * param({DLY}/time) / {window_ms}, 0, 1.2)");
-    motion::add(
-        b,
-        node,
-        Motion::new(Target::X)
-            .input(at)
-            .range(0.0, span)
-            .dynamics(spring()),
-    );
+    motion::add(b, node, Motion::new(Target::X).input(at).range(0.0, span).dynamics(spring()));
 }
 
 /// How loud the `i`-th repeat is drawn: the feedback `i - 1` times round,
@@ -135,30 +128,13 @@ pub fn fall(b: &mut Builder<'_>, node: NodeId, i: u32, pivot_y: f64) {
 /// Dim `node` by the feedback, `i` times round.
 pub fn fade(b: &mut Builder<'_>, node: NodeId, i: u32) {
     let f = loudness(i);
-    motion::add(
-        b,
-        node,
-        Motion::new(Target::Opacity)
-            .input(f)
-            .range(0.08, 1.0)
-            .dynamics(spring()),
-    );
+    motion::add(b, node, Motion::new(Target::Opacity).input(f).range(0.08, 1.0).dynamics(spring()));
 }
 
 /// A path node `w × h` at (`x`, `y`) stroked `weight` in `color`.
 #[must_use]
-pub fn trace(
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    d: String,
-    color: &str,
-    weight: f64,
-) -> frame::document::proto::Node {
-    draw::stroked(
-        draw::path(name, x, y, w, h, d, draw::solid("#00000000")),
-        color,
-        weight,
-    )
+pub fn trace(name: &str, (x, y, w, h): (f64, f64, f64, f64), d: String, color: &str, weight: f64) -> frame::document::proto::Node {
+    draw::stroked(draw::path(name, x, y, w, h, d, draw::solid("#00000000")), color, weight)
 }
 
 /// `pts` as path data.
@@ -166,10 +142,7 @@ pub fn trace(
 pub fn poly(pts: &[(f64, f64)]) -> String {
     let mut d = String::new();
     for (i, (x, y)) in pts.iter().enumerate() {
-        d.push_str(&format!(
-            "{} {x:.2} {y:.2} ",
-            if i == 0 { "M" } else { "L" }
-        ));
+        d.push_str(&format!("{} {x:.2} {y:.2} ", if i == 0 { "M" } else { "L" }));
     }
     d
 }
@@ -212,13 +185,7 @@ fn ground(b: &mut Builder<'_>, root: NodeId, d: &Device, (w, h): (f64, f64), l: 
 /// The picture's well at (`x`, `y`, `w`, `h`): sunk in the panel, the
 /// machine's picture in it, its caption and the delay time at its top
 /// left, glass over it.
-fn well(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    d: &Device,
-    (x, y, w, h): (f64, f64, f64, f64),
-    l: &Look,
-) -> NodeId {
+fn well(b: &mut Builder<'_>, panel: NodeId, d: &Device, (x, y, w, h): (f64, f64, f64, f64), l: &Look) -> NodeId {
     let mut v = draw::frame("Picture", x, y, w, h);
     v.fills = vec![draw::linear(180.0, &l.well)];
     v.clips_content = true;
@@ -227,16 +194,7 @@ fn well(
     let v = b.add(panel, v);
     (d.picture)(b, v, (w, h), l);
     let size = 6.0;
-    ui::silk_left(
-        b,
-        v,
-        d.caption,
-        10.0,
-        11.0,
-        size,
-        &ui::alpha(l.light, 0.75),
-        800.0,
-    );
+    ui::silk_left(b, v, d.caption, 10.0, 11.0, size, &ui::alpha(l.light, 0.75), 800.0);
     let cw = draw::text_width(d.caption, size) * 1.15 + 14.0;
     ui::lit_readout(
         b,
@@ -257,17 +215,7 @@ fn well(
 fn title(b: &mut Builder<'_>, t: NodeId, d: &Device, h: f64, scale: f64, ink: &str) {
     let (family, weight, size, track) = d.title;
     let l = draw::Lettering::family(family).weight(weight);
-    crate::suite_studio_blues::parts::set(
-        b,
-        t,
-        d.name,
-        d.title_w / 2.0 - 7.0,
-        h / 2.0,
-        size * scale,
-        ink,
-        &l,
-        track,
-    );
+    crate::suite_studio_blues::parts::set(b, t, d.name, d.title_w / 2.0 - 7.0, h / 2.0, size * scale, ink, &l, track);
 }
 
 /// The face at `tier`.
@@ -278,54 +226,24 @@ pub fn face_at(d: &Device, dark: bool, tier: kit::Tier) -> Face {
     let w = tier.lane_w();
     let scene = kit::tier_lane(d.name, tier, |b, root| {
         let panel = ground(b, root, d, (w, kit::H), &l);
-        let vw = if small_room {
-            kit::PHONE_PICTURE_R - 14.0
-        } else {
-            540.0
-        };
+        let vw = if small_room { kit::PHONE_PICTURE_R - 14.0 } else { 540.0 };
         let view = well(b, panel, d, (14.0, 14.0, vw, kit::H - 28.0), &l);
         let lit = ui::alpha(kit::BLUE, 0.5);
         if small_room {
             let (tx, ty, td) = kit::PHONE_TIME;
-            kit::time_knob(
-                b,
-                panel,
-                DLY,
-                (tx, ty, td),
-                11.0,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, panel, DLY, (tx, ty, td), 11.0, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             let (xs, ky, kd) = kit::PHONE_KNOBS;
             for (i, (id, legend)) in d.phone.iter().enumerate() {
-                kit::knob3d(
-                    b,
-                    panel,
-                    &a(id),
-                    legend,
-                    kd,
-                    (xs[i], ky),
-                    &l.knob,
-                    l.ink,
-                    l.dim,
-                );
+                kit::knob3d(b, panel, &a(id), legend, kd, (xs[i], ky), &l.knob, l.ink, l.dim);
             }
         } else {
             let x0 = 14.0 + vw + 24.0;
             let (tx, ty, td) = (x0 + 30.0, 76.0, 46.0);
-            kit::time_knob(
-                b,
-                panel,
-                DLY,
-                (tx, ty, td),
-                8.5,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, panel, DLY, (tx, ty, td), 8.5, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             for (i, (id, legend)) in d.front.iter().enumerate() {
                 kit::knob3d(
                     b,
@@ -418,13 +336,7 @@ pub fn tall(d: &Device, dark: bool) -> Face {
     let l = (d.look)(dark);
     let scene = kit::tall_lane(d.name, |b, root| {
         let panel = ground(b, root, d, (kit::TALL_W, kit::TALL_H), &l);
-        well(
-            b,
-            panel,
-            d,
-            (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0),
-            &l,
-        );
+        well(b, panel, d, (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0), &l);
         let t = kit::Tall {
             ns: DLY,
             main: &d.front,

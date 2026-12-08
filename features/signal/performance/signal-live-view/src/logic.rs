@@ -93,7 +93,10 @@ mod tests {
         // Tap Tempo with the tuner up: dismissed, no tap.
         assert_eq!(tuner_rule(true, &Outcome::Tap), (false, false));
         assert_eq!(tuner_rule(false, &Outcome::Tap), (false, true));
-        let play = Outcome::Play(Playing { stack: StackId("clean".into()), patch: PatchId("clean".into()) });
+        let play = Outcome::Play(Playing {
+            stack: StackId("clean".into()),
+            patch: PatchId("clean".into()),
+        });
         assert_eq!(tuner_rule(true, &play), (false, true));
         assert_eq!(tuner_rule(false, &play), (false, true));
         let boost = Outcome::Toggle { block: "boost".into() };

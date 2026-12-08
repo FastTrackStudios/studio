@@ -9,9 +9,9 @@
 //! widgets (knobs, toggle, segmented, drag provider) come from
 //! [`fts_audio_ui`]; theme + layout primitives from [`architect_ui`].
 
-use theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset};
 use fts_audio_ui::prelude::*;
 use plugin_core::prelude::*;
+use theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset};
 
 use crate::ui::param_adapter::param_handle;
 use crate::ui::params::TriggerUiState;
@@ -42,9 +42,7 @@ fn AppShell() -> Element {
     let _theme = use_init_theme();
 
     let shared = use_context::<SharedState>();
-    let ui = shared
-        .get::<TriggerUiState>()
-        .expect("TriggerUiState missing");
+    let ui = shared.get::<TriggerUiState>().expect("TriggerUiState missing");
     let ctx = use_param_context();
     let params = &ui.params;
 

@@ -211,8 +211,7 @@ impl Navigator {
     /// Drop drill-down state that no longer resolves (tracks removed
     /// or re-parented). Call after the track list changes.
     pub fn revalidate(&mut self, tracks: &[Track]) {
-        self.folder_stack
-            .retain(|g| tracks.iter().any(|t| &t.guid == g));
+        self.folder_stack.retain(|g| tracks.iter().any(|t| &t.guid == g));
         let len = self.candidates(tracks).len();
         self.bank_offset = self.bank_offset.min(len.saturating_sub(1));
         self.folder_offset = self.folder_offset.min(len.saturating_sub(1));
@@ -279,16 +278,10 @@ mod tests {
         let vis = nav.visible(&tracks, 4);
         assert_eq!(vis, vec![Some(0), Some(1), Some(2), Some(3)]);
         nav.bank(4, &tracks, 4);
-        assert_eq!(
-            nav.visible(&tracks, 4),
-            vec![Some(4), Some(5), Some(6), Some(7)]
-        );
+        assert_eq!(nav.visible(&tracks, 4), vec![Some(4), Some(5), Some(6), Some(7)]);
         // Clamped at the end — last page stays full.
         nav.bank(4, &tracks, 4);
-        assert_eq!(
-            nav.visible(&tracks, 4),
-            vec![Some(4), Some(5), Some(6), Some(7)]
-        );
+        assert_eq!(nav.visible(&tracks, 4), vec![Some(4), Some(5), Some(6), Some(7)]);
         nav.bank(-100, &tracks, 4);
         assert_eq!(nav.visible(&tracks, 4)[0], Some(0));
     }
@@ -311,26 +304,17 @@ mod tests {
 
         // Drill into DRUMS: spill = [drums, kick, snare, oh].
         assert!(nav.folder_select(&tracks[0]));
-        assert_eq!(
-            nav.visible(&tracks, 8)[..4],
-            [Some(0), Some(1), Some(2), Some(3)]
-        );
+        assert_eq!(nav.visible(&tracks, 8)[..4], [Some(0), Some(1), Some(2), Some(3)]);
 
         // Drill into OH: spill = [oh, ohl, ohr].
         assert!(nav.folder_select(&tracks[3]));
-        assert_eq!(
-            nav.visible(&tracks, 4),
-            vec![Some(3), Some(4), Some(5), None]
-        );
+        assert_eq!(nav.visible(&tracks, 4), vec![Some(3), Some(4), Some(5), None]);
         assert_eq!(nav.depth(), 2);
 
         // Selecting the spilled folder itself pops up one level.
         assert!(nav.folder_select(&tracks[3]));
         assert_eq!(nav.depth(), 1);
-        assert_eq!(
-            nav.visible(&tracks, 8)[..4],
-            [Some(0), Some(1), Some(2), Some(3)]
-        );
+        assert_eq!(nav.visible(&tracks, 8)[..4], [Some(0), Some(1), Some(2), Some(3)]);
 
         // Selecting a plain track does NOT navigate.
         assert!(!nav.folder_select(&tracks[1]));

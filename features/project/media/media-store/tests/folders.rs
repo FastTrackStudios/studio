@@ -39,7 +39,10 @@ fn the_same_name_in_two_folders_is_two_files_and_a_full_path_is_found_by_its_nam
     std::fs::remove_file(three.join("Media/a.ogg")).unwrap();
     store.set_folder(three.display().to_string());
     assert!(store.audio("Media/a.ogg".into()).is_some(), "held from when it was made ready");
-    assert!(store.load("Media/a.ogg".into()).is_ok(), "loading it again is free: the file isn't read");
+    assert!(
+        store.load("Media/a.ogg".into()).is_ok(),
+        "loading it again is free: the file isn't read"
+    );
 }
 
 /// Made ready as playing would: a file loaded whole is loaded (and held).

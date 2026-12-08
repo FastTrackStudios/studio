@@ -21,8 +21,11 @@ impl sync_conformance::Rig for Rig {
     fn edit(&mut self, copy: &SessionHistory, n: u64) -> Update {
         let marker = Marker::new(MarkId(n), n as f64, "edit");
         let before = sync::SharedDocument::version(copy);
-        copy.execute_all(&[MarkerAction::AddMarker { marker }.into()]).expect("a new marker");
-        sync::SharedDocument::updates_since(copy, before).expect("our own version").expect("the marker")
+        copy.execute_all(&[MarkerAction::AddMarker { marker }.into()])
+            .expect("a new marker");
+        sync::SharedDocument::updates_since(copy, before)
+            .expect("our own version")
+            .expect("the marker")
     }
 
     fn state(&self, copy: &SessionHistory) -> ProjectState {
@@ -42,7 +45,9 @@ fn what_arrives_is_kept_in_the_history() {
     session.create(folder.path()).expect("a new session");
     let elsewhere = SessionHistory::new(2);
     let marker = Marker::new(MarkId(7), 2.0, "from elsewhere");
-    elsewhere.execute_all(&[MarkerAction::AddMarker { marker: marker.clone() }.into()]).expect("a marker");
+    elsewhere
+        .execute_all(&[MarkerAction::AddMarker { marker: marker.clone() }.into()])
+        .expect("a marker");
     let update = elsewhere.updates_since(session.version()).expect("a version").expect("the marker");
     session.receive(vec![update]).expect("an update");
 

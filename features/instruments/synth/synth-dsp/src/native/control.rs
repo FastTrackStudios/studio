@@ -112,11 +112,7 @@ impl ControlLfo {
             LfoWave::SampleHold => self.held,
             LfoWave::SawDown => 1.0 - 2.0 * self.phase,
         };
-        let v = if self.unipolar {
-            (v + 1.0) * 0.5 * self.amp
-        } else {
-            v * self.amp
-        };
+        let v = if self.unipolar { (v + 1.0) * 0.5 * self.amp } else { v * self.amp };
         let hz = match self.sync_beats {
             Some(beats) => (tempo_bpm.max(1.0) / 60.0) / beats.max(1e-3),
             None => self.rate_hz,
@@ -200,8 +196,7 @@ impl ControlEnv {
             match &ev.message {
                 MidiEvent::NoteOn { velocity, .. } if velocity.get() > 0 => {
                     self.held += 1;
-                    self.vel_scale =
-                        1.0 - self.vel_sens + self.vel_sens * f32::from(velocity.get()) / 127.0;
+                    self.vel_scale = 1.0 - self.vel_sens + self.vel_sens * f32::from(velocity.get()) / 127.0;
                     self.hold_left = self.frames(self.hold_s);
                     self.delay_left = self.frames(self.delay_s);
                     if self.delay_left == 0 {
@@ -318,8 +313,7 @@ impl ControlSource for ControlMultiseg {
                 crate::midi::MidiEvent::NoteOn { velocity, .. } if velocity.get() > 0 => {
                     self.held += 1;
                     self.player.note_on();
-                    self.vel_scale =
-                        1.0 - self.vel_sens + self.vel_sens * f32::from(velocity.get()) / 127.0;
+                    self.vel_scale = 1.0 - self.vel_sens + self.vel_sens * f32::from(velocity.get()) / 127.0;
                 }
                 crate::midi::MidiEvent::NoteOn { .. } | crate::midi::MidiEvent::NoteOff { .. } => {
                     self.held = self.held.saturating_sub(1);
@@ -332,11 +326,7 @@ impl ControlSource for ControlMultiseg {
         }
         // Block rate: the value is the block start's.
         let secs = frames as f32 / self.sample_rate.max(1.0);
-        let dt = if self.synced {
-            secs * tempo_bpm.max(1.0) / 60.0
-        } else {
-            secs
-        };
+        let dt = if self.synced { secs * tempo_bpm.max(1.0) / 60.0 } else { secs };
         self.player.tick(&self.bp, dt) * self.vel_scale * self.amp
     }
 
@@ -516,20 +506,10 @@ impl ControlSource for MidiSource {
         let mut v = self.value;
         for ev in events.midi {
             match (m, &ev.message) {
-                (
-                    MidiMod::Wheel,
-                    MidiEvent::ControlChange {
-                        controller, value, ..
-                    },
-                ) if controller.get() == 1 => {
+                (MidiMod::Wheel, MidiEvent::ControlChange { controller, value, .. }) if controller.get() == 1 => {
                     v = value.get() as f32 / 127.0;
                 }
-                (
-                    MidiMod::Cc(n),
-                    MidiEvent::ControlChange {
-                        controller, value, ..
-                    },
-                ) if controller.get() == n => {
+                (MidiMod::Cc(n), MidiEvent::ControlChange { controller, value, .. }) if controller.get() == n => {
                     v = value.get() as f32 / 127.0;
                 }
                 (MidiMod::Aftertouch, MidiEvent::ChannelPressure { pressure, .. }) => {
@@ -542,17 +522,13 @@ impl ControlSource for MidiSource {
                 (MidiMod::Velocity, MidiEvent::NoteOn { velocity, .. }) if velocity.get() > 0 => {
                     v = velocity.get() as f32 / 127.0;
                 }
-                (MidiMod::VelocitySquared, MidiEvent::NoteOn { velocity, .. })
-                    if velocity.get() > 0 =>
-                {
+                (MidiMod::VelocitySquared, MidiEvent::NoteOn { velocity, .. }) if velocity.get() > 0 => {
                     v = (velocity.get() as f32 / 127.0).powi(2);
                 }
                 (MidiMod::Key, MidiEvent::NoteOn { key, velocity, .. }) if velocity.get() > 0 => {
                     v = key.get() as f32 / 127.0;
                 }
-                (MidiMod::KeyTrack, MidiEvent::NoteOn { key, velocity, .. })
-                    if velocity.get() > 0 =>
-                {
+                (MidiMod::KeyTrack, MidiEvent::NoteOn { key, velocity, .. }) if velocity.get() > 0 => {
                     v = ((key.get() as f32 - 60.0) / 48.0).clamp(-1.0, 1.0);
                 }
                 (MidiMod::Random, MidiEvent::NoteOn { velocity, .. }) if velocity.get() > 0 => {
@@ -688,12 +664,7 @@ mod multiseg_tests {
     use super::*;
 
     fn pt(time: f32, level: f32, curve: f32, step: bool) -> SegPoint {
-        SegPoint {
-            time,
-            level,
-            curve,
-            step,
-        }
+        SegPoint { time, level, curve, step }
     }
 
     #[test]
@@ -785,18 +756,12 @@ mod tests {
             sustain: 0.2,
             release_s: 0.1,
         };
-        let mut env = ModSource::env(
-            ControlEnv::new(48_000.0, params).with_delay_hold(0.1, 0.2),
-            48_000.0,
-        );
+        let mut env = ModSource::env(ControlEnv::new(48_000.0, params).with_delay_hold(0.1, 0.2), 48_000.0);
         assert!(env.tick(&ev_on, 2_400) < 1e-6, "silent through the delay");
         let _ = env.tick(&no_events(), 2_880); // past the delay + attack
         assert!(env.tick(&no_events(), 4_800) > 0.999, "held at the top");
         let _ = env.tick(&no_events(), 9_600); // hold over, decaying
-        assert!(
-            env.tick(&no_events(), 9_600) < 0.25,
-            "decays after the hold"
-        );
+        assert!(env.tick(&no_events(), 9_600) < 0.25, "decays after the hold");
 
         // An LFO with a 1 s fade starts near silent after a note.
         let mut lfo = ControlLfo::new(LfoWave::Square, 2.0);
@@ -810,10 +775,7 @@ mod tests {
 
     #[test]
     fn env_gates_on_notes() {
-        let mut src = ModSource::env(
-            ControlEnv::new(48_000.0, sampler_dsp::native::AdsrParams::default()),
-            48_000.0,
-        );
+        let mut src = ModSource::env(ControlEnv::new(48_000.0, sampler_dsp::native::AdsrParams::default()), 48_000.0);
         let on = [PluginMidiEvent {
             offset: 0,
             message: ev_note_on(60, 100),
@@ -848,10 +810,7 @@ mod tests {
     #[test]
     fn synced_lfo_follows_tempo() {
         // 1 cycle per beat at 120 BPM = 2 Hz. One second → 2 full cycles.
-        let mut src = ModSource::lfo(
-            ControlLfo::new(LfoWave::Saw, 0.0).with_sync_beats(1.0),
-            48_000.0,
-        );
+        let mut src = ModSource::lfo(ControlLfo::new(LfoWave::Saw, 0.0).with_sync_beats(1.0), 48_000.0);
         let mut wraps = 0;
         let mut last = -1.0f32;
         // 1.1 s of 10 ms blocks — catches both wraps of a 2 Hz saw.
@@ -881,10 +840,7 @@ mod tests {
 
     #[test]
     fn retriggered_lfo_resets_on_note_on() {
-        let mut src = ModSource::lfo(
-            ControlLfo::new(LfoWave::Saw, 1.0).with_retrigger(true),
-            48_000.0,
-        );
+        let mut src = ModSource::lfo(ControlLfo::new(LfoWave::Saw, 1.0).with_retrigger(true), 48_000.0);
         // Run a quarter cycle, then hit a note: phase resets to 0 → value −1.
         src.tick_at(&no_events(), 12_000, 120.0);
         let on = [PluginMidiEvent {

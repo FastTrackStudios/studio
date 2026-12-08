@@ -54,7 +54,14 @@ pub fn find_matching(tree: &Tree, selector: &str, size: Option<(u32, u32)>) -> O
         // panel is cut off (a click there lands on the edge, or on what
         // covers it), so it's scrolled to first.
         let enough = |seen: f32, whole: f32| seen >= (whole * 0.5).min(ENOUGH_SHOWN);
-        enough(w, e.rect.2) && enough(h, e.rect.3) && w > 0.0 && h > 0.0 && x < size.0 as f32 && y < size.1 as f32 && x + w > 0.0 && y + h > 0.0
+        enough(w, e.rect.2)
+            && enough(h, e.rect.3)
+            && w > 0.0
+            && h > 0.0
+            && x < size.0 as f32
+            && y < size.1 as f32
+            && x + w > 0.0
+            && y + h > 0.0
     };
     // Descend: each step's matches inside the previous step's.
     let mut scopes: Vec<(usize, usize)> = vec![(0, tree.elements.len())];
@@ -83,7 +90,10 @@ pub fn find_matching(tree: &Tree, selector: &str, size: Option<(u32, u32)>) -> O
 /// The index past the last element inside element `i`.
 fn end_of(tree: &Tree, i: usize) -> usize {
     let depth = tree.elements[i].depth;
-    tree.elements[i + 1..].iter().position(|e| e.depth <= depth).map_or(tree.elements.len(), |n| i + 1 + n)
+    tree.elements[i + 1..]
+        .iter()
+        .position(|e| e.depth <= depth)
+        .map_or(tree.elements.len(), |n| i + 1 + n)
 }
 
 /// `[data-a][data-b=c]` → [(data-a, None), (data-b, Some(c))]
@@ -113,8 +123,21 @@ impl Tree {
         for e in &self.elements {
             let data: Vec<String> = e.attrs.iter().map(|(n, v)| format!("{n}={v}")).collect();
             let (x, y, w, h) = e.rect;
-            let text = if e.text.is_empty() { String::new() } else { format!(" {:?}", e.text) };
-            out.push_str(&format!("{}{} [{}] @{:.0},{:.0} {:.0}x{:.0}{text}\n", "  ".repeat(e.depth.min(40)), e.tag, data.join(" "), x, y, w, h));
+            let text = if e.text.is_empty() {
+                String::new()
+            } else {
+                format!(" {:?}", e.text)
+            };
+            out.push_str(&format!(
+                "{}{} [{}] @{:.0},{:.0} {:.0}x{:.0}{text}\n",
+                "  ".repeat(e.depth.min(40)),
+                e.tag,
+                data.join(" "),
+                x,
+                y,
+                w,
+                h
+            ));
         }
         out
     }
@@ -134,7 +157,18 @@ impl Tree {
 pub fn with_anchors(tree: Tree, geometry: &tool::Geometry, size: (u32, u32)) -> Tree {
     // The box the geometry is laid out in: the element naming its view
     // (`data-geometry`), or the arrangement's lanes (`data-lanes=origin`).
-    let Some(at) = tree.elements.iter().position(|element| element.attr("data-geometry") == Some(geometry.view.as_str())).or_else(|| tree.elements.iter().position(|element| element.attr("data-lanes") == Some("origin"))) else { return tree };
+    let Some(at) = tree
+        .elements
+        .iter()
+        .position(|element| element.attr("data-geometry") == Some(geometry.view.as_str()))
+        .or_else(|| {
+            tree.elements
+                .iter()
+                .position(|element| element.attr("data-lanes") == Some("origin"))
+        })
+    else {
+        return tree;
+    };
     let origin = tree.elements[at].clone();
     let (left, top, width, height) = origin.rect;
     let visible = geometry.visible;
@@ -149,13 +183,24 @@ pub fn with_anchors(tree: Tree, geometry: &tool::Geometry, size: (u32, u32)) -> 
         // left, and is drawn only inside); wholly left of it (the track
         // panel) it doesn't and isn't. Likewise down, the ruler and bands
         // above.
-        let (x, clip_x) = if rect.x + rect.w > 0.0 { (left + (rect.x - visible.x) as f32, (left, left + width)) } else { (left + rect.x as f32, (f32::NEG_INFINITY, left)) };
-        let (y, clip_y) = if rect.y + rect.h > 0.0 { (top + (rect.y - visible.y) as f32, (top, top + height)) } else { (top + rect.y as f32, (f32::NEG_INFINITY, top)) };
+        let (x, clip_x) = if rect.x + rect.w > 0.0 {
+            (left + (rect.x - visible.x) as f32, (left, left + width))
+        } else {
+            (left + rect.x as f32, (f32::NEG_INFINITY, left))
+        };
+        let (y, clip_y) = if rect.y + rect.h > 0.0 {
+            (top + (rect.y - visible.y) as f32, (top, top + height))
+        } else {
+            (top + rect.y as f32, (f32::NEG_INFINITY, top))
+        };
         let (w, h) = (rect.w as f32, rect.h as f32);
         let (x0, x1) = within(within((x, x + w), clip_x), window_x);
         let (y0, y1) = within(within((y, y + h), clip_y), window_y);
         let placed = (x, y, w, h);
-        let mut attrs = vec![("data-anchor".to_owned(), anchor.kind.to_string()), ("data-anchor-id".to_owned(), anchor.id.to_string())];
+        let mut attrs = vec![
+            ("data-anchor".to_owned(), anchor.kind.to_string()),
+            ("data-anchor-id".to_owned(), anchor.id.to_string()),
+        ];
         // A page's hit area (`item@start`) and slot (`item%peaks`) by its
         // own name too: a selector's `@` is where it says where to point.
         if let Some((_, area)) = anchor.kind.split_once('@') {
@@ -173,7 +218,14 @@ pub fn with_anchors(tree: Tree, geometry: &tool::Geometry, size: (u32, u32)) -> 
             };
             (format!("data-{}", name.replace('_', "-")), value)
         }));
-        Element { tag: "anchor".into(), attrs, text: String::new(), depth, rect: placed, shown: (x0, y0, x1 - x0, y1 - y0) }
+        Element {
+            tag: "anchor".into(),
+            attrs,
+            text: String::new(),
+            depth,
+            rect: placed,
+            shown: (x0, y0, x1 - x0, y1 - y0),
+        }
     };
     // Each anchor after its parent, deeper by one; one whose parent isn't
     // published sits in the lanes' box.
@@ -190,9 +242,18 @@ pub fn with_anchors(tree: Tree, geometry: &tool::Geometry, size: (u32, u32)) -> 
     while let Some((anchor, depth)) = stack.pop() {
         placed.push(element(anchor, depth));
         // Reversed above: popped in the order they were published.
-        stack.extend(children.get(anchor.id.as_str()).into_iter().flatten().map(|child| (*child, depth + 1)));
+        stack.extend(
+            children
+                .get(anchor.id.as_str())
+                .into_iter()
+                .flatten()
+                .map(|child| (*child, depth + 1)),
+        );
     }
-    let end = tree.elements[at + 1..].iter().position(|element| element.depth <= origin.depth).map_or(tree.elements.len(), |n| at + 1 + n);
+    let end = tree.elements[at + 1..]
+        .iter()
+        .position(|element| element.depth <= origin.depth)
+        .map_or(tree.elements.len(), |n| at + 1 + n);
     let mut elements = tree.elements;
     elements.splice(end..end, placed);
     Tree { elements }

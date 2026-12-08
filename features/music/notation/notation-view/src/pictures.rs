@@ -75,10 +75,19 @@ pub fn painted() -> u64 {
 pub fn draw(asked: u64, ask: &Ask, room: Result<Room, String>) -> Drawn {
     let engraved = room.and_then(|room| engrave(&ask.text, ask.revision, room)).map(Arc::new);
     let pictures = match &engraved {
-        Ok(engraved) => engraved.pages.iter().map(|sheet| picture(&ask.look, sheet, engraved.painted.as_deref())).collect(),
+        Ok(engraved) => engraved
+            .pages
+            .iter()
+            .map(|sheet| picture(&ask.look, sheet, engraved.painted.as_deref()))
+            .collect(),
         Err(_) => Arc::from([]),
     };
-    Drawn { asked, song: ask.song.clone(), engraved, pictures }
+    Drawn {
+        asked,
+        song: ask.song.clone(),
+        engraved,
+        pictures,
+    }
 }
 
 /// The room `ask` is engraved for: a stand's page zoomed to fill its height
@@ -114,19 +123,33 @@ fn picture(look: &Look, sheet: &engraving::Page, painted: Option<&Scene>) -> Pic
     let music = painted.map(|scene| on(scene, area));
     let mut scene = Scene::new();
     let mut filled = false;
-    let drawn = look.pages.paint("notation.paper", (sheet.width, sheet.height), &Values::new(), &mut AnyRender(&mut scene), Affine::IDENTITY, paint_of(look.chrome.text), &mut |canvas, slot| {
-        if slot.name == "engraving"
-            && let Some(music) = &music
-        {
-            engraving_canvas::paint_in(music, area, canvas, slot.rect, slot.at);
-            filled = true;
-        }
-    });
+    let drawn = look.pages.paint(
+        "notation.paper",
+        (sheet.width, sheet.height),
+        &Values::new(),
+        &mut AnyRender(&mut scene),
+        Affine::IDENTITY,
+        paint_of(look.chrome.text),
+        &mut |canvas, slot| {
+            if slot.name == "engraving"
+                && let Some(music) = &music
+            {
+                engraving_canvas::paint_in(music, area, canvas, slot.rect, slot.at);
+                filled = true;
+            }
+        },
+    );
     if !(drawn && filled) {
         scene = Scene::new();
         let whole = Rect::new(0.0, 0.0, sheet.width, sheet.height);
         let mut canvas = AnyRender(&mut scene);
-        canvas.fill(Affine::IDENTITY, peniko::Fill::NonZero, &peniko::Brush::Solid(peniko::Color::WHITE), None, &whole.to_path(0.1));
+        canvas.fill(
+            Affine::IDENTITY,
+            peniko::Fill::NonZero,
+            &peniko::Brush::Solid(peniko::Color::WHITE),
+            None,
+            &whole.to_path(0.1),
+        );
         if let Some(music) = &music {
             engraving_canvas::paint_in(music, area, &mut canvas, whole, Affine::IDENTITY);
         }
@@ -152,7 +175,11 @@ fn on(scene: &Scene, area: Rect) -> Scene {
             RenderCommand::Fill(fill) => meets(fill.transform.transform_rect_bbox(fill.shape.bounding_box())),
             RenderCommand::Stroke(stroke) => {
                 let half = stroke.style.width / 2.0;
-                meets(stroke.transform.transform_rect_bbox(stroke.shape.bounding_box().inflate(half, half)))
+                meets(
+                    stroke
+                        .transform
+                        .transform_rect_bbox(stroke.shape.bounding_box().inflate(half, half)),
+                )
             }
             RenderCommand::GlyphRun(run) => {
                 let size = f64::from(run.font_size);
@@ -162,12 +189,20 @@ fn on(scene: &Scene, area: Rect) -> Scene {
                     low = (low.0.min(x), low.1.min(y));
                     high = (high.0.max(x), high.1.max(y));
                 }
-                run.glyphs.is_empty() || meets(run.transform.transform_rect_bbox(Rect::new(low.0 - size, low.1 - size, high.0 + size, high.1 + size)))
+                run.glyphs.is_empty()
+                    || meets(
+                        run.transform
+                            .transform_rect_bbox(Rect::new(low.0 - size, low.1 - size, high.0 + size, high.1 + size)),
+                    )
             }
             _ => true,
         })
         .collect();
-    Scene { tolerance: scene.tolerance, commands, ..Scene::default() }
+    Scene {
+        tolerance: scene.tolerance,
+        commands,
+        ..Scene::default()
+    }
 }
 
 /// The thread that draws the chart's pages, asked for the newest drawing
@@ -286,7 +321,18 @@ fn work(shared: &Shared) {
         };
         let room = room(&ask, &mut full);
         let drawn = match &last {
-            Some((text, revision, was, look, drawn)) if *revision == ask.revision && *was == room && *text == ask.text && (Arc::ptr_eq(look, &ask.look) || **look == *ask.look) => Drawn { asked, song: ask.song.clone(), ..drawn.clone() },
+            Some((text, revision, was, look, drawn))
+                if *revision == ask.revision
+                    && *was == room
+                    && *text == ask.text
+                    && (Arc::ptr_eq(look, &ask.look) || **look == *ask.look) =>
+            {
+                Drawn {
+                    asked,
+                    song: ask.song.clone(),
+                    ..drawn.clone()
+                }
+            }
             _ => draw(asked, &ask, room.clone()),
         };
         last = Some((ask.text, ask.revision, room, ask.look, drawn.clone()));

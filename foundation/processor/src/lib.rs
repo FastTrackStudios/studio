@@ -43,8 +43,8 @@
 extern crate alloc;
 
 mod events;
-pub mod sleep;
 mod rig;
+pub mod sleep;
 
 use alloc::boxed::Box;
 use core::{

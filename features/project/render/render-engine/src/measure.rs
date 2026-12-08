@@ -9,7 +9,11 @@ use render::{Bands, Figures, Loudness, SILENCE};
 
 /// Decibels of a power ratio, the floor for nothing.
 fn power_db(power: f64) -> f64 {
-    if power > 0.0 && power.is_finite() { (10.0 * power.log10()).max(SILENCE) } else { SILENCE }
+    if power > 0.0 && power.is_finite() {
+        (10.0 * power.log10()).max(SILENCE)
+    } else {
+        SILENCE
+    }
 }
 
 /// Decibels of an amplitude, the floor for nothing.
@@ -24,7 +28,10 @@ fn floored(lufs: f64) -> f64 {
 
 /// Left and right of interleaved stereo, as the meter reads them.
 fn planar(samples: &[f32]) -> (Vec<f64>, Vec<f64>) {
-    samples.chunks_exact(2).map(|frame| (f64::from(frame[0]), f64::from(frame[1]))).unzip()
+    samples
+        .chunks_exact(2)
+        .map(|frame| (f64::from(frame[0]), f64::from(frame[1])))
+        .unzip()
 }
 
 /// The loudness of interleaved stereo at `rate`, and its short-term
@@ -45,7 +52,11 @@ fn loudness_and_short_term(samples: &[f32], rate: u32) -> (Loudness, Vec<f64>) {
     let loudness = Loudness {
         integrated_lufs: floored(meter.integrated()),
         short_term_max_lufs: short_term.iter().copied().fold(SILENCE, f64::max),
-        range_lu: if meter.loudness_range().is_finite() { meter.loudness_range() } else { 0.0 },
+        range_lu: if meter.loudness_range().is_finite() {
+            meter.loudness_range()
+        } else {
+            0.0
+        },
         true_peak_dbtp: floored(meter.true_peak_dbtp()),
         peak_dbfs: amplitude_db(f64::from(peak)),
     };
@@ -108,7 +119,11 @@ pub fn figures(samples: &[f32], rate: u32, bands: Bands) -> Figures {
         loudness,
         short_term_lufs,
         rms_dbfs,
-        bands_db: bands.centres().into_iter().map(|centre| power_db(band_power(&mono, rate, centre, q))).collect(),
+        bands_db: bands
+            .centres()
+            .into_iter()
+            .map(|centre| power_db(band_power(&mono, rate, centre, q)))
+            .collect(),
         correlation: if ll > 0.0 && rr > 0.0 { lr / (ll * rr).sqrt() } else { 0.0 },
         width: if mid > 0.0 { (side / mid).sqrt() } else { 0.0 },
         balance_db: if ll > 0.0 && rr > 0.0 { 10.0 * (ll / rr).log10() } else { 0.0 },
@@ -139,9 +154,19 @@ mod tests {
         assert!((figures.loudness.integrated_lufs + 23.0).abs() <= 0.1, "{:?}", figures.loudness);
         assert!((figures.loudness.short_term_max_lufs + 23.0).abs() <= 0.1);
         assert!(figures.loudness.range_lu.abs() <= 0.1, "a steady tone has no range");
-        assert!((figures.rms_dbfs + 26.0103).abs() < 0.01, "RMS is the peak less 3 dB: {}", figures.rms_dbfs);
+        assert!(
+            (figures.rms_dbfs + 26.0103).abs() < 0.01,
+            "RMS is the peak less 3 dB: {}",
+            figures.rms_dbfs
+        );
         assert!((figures.correlation - 1.0).abs() < 1e-9 && figures.width < 1e-9 && figures.balance_db.abs() < 1e-9);
-        let loudest = figures.bands_db.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|(i, _)| i).unwrap();
+        let loudest = figures
+            .bands_db
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(i, _)| i)
+            .unwrap();
         assert_eq!(Bands::Octave.centres()[loudest], 1000.0, "the 1 kHz octave holds it");
     }
 

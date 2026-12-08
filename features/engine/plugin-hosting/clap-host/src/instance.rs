@@ -143,12 +143,16 @@ impl PluginInstance for ClapInstance {
 
     fn set_param_value(&mut self, id: u32, value: f64) -> bool {
         let Some(parameter) = self.parameter(id) else { return false };
-        self.host.set_value(self.instance, parameter.id.clone(), parameter.normalize(value)).is_ok()
+        self.host
+            .set_value(self.instance, parameter.id.clone(), parameter.normalize(value))
+            .is_ok()
     }
 
     fn value_to_text(&mut self, id: u32, value: f64) -> Option<String> {
         let parameter = self.parameter(id)?;
-        self.host.value_text(self.instance, parameter.id.clone(), parameter.normalize(value)).ok()
+        self.host
+            .value_text(self.instance, parameter.id.clone(), parameter.normalize(value))
+            .ok()
     }
 
     fn text_to_value(&mut self, id: u32, text: &str) -> Option<f64> {
@@ -170,11 +174,16 @@ impl PluginInstance for ClapInstance {
             rate,
             max_frames: block_size,
         };
-        self.host.execute(activate).map_err(|why| PluginError::ActivateFailed(why.to_string()))?;
+        self.host
+            .execute(activate)
+            .map_err(|why| PluginError::ActivateFailed(why.to_string()))?;
         self.host
             .execute(InstanceAction::StartProcessing { instance })
             .map_err(|why| PluginError::ActivateFailed(why.to_string()))?;
-        let sound = self.host.sound(instance).map_err(|why| PluginError::ActivateFailed(why.to_string()))?;
+        let sound = self
+            .host
+            .sound(instance)
+            .map_err(|why| PluginError::ActivateFailed(why.to_string()))?;
         let format = Format {
             max_frames: block_size,
             channels: 2,
@@ -199,12 +208,21 @@ impl PluginInstance for ClapInstance {
         self.running.as_ref().map(|running| f64::from(running.rate.hz()))
     }
 
-    fn process_block(&mut self, in_l: &[f32], in_r: &[f32], out_l: &mut [f32], out_r: &mut [f32], events: &PluginEvents<'_>) -> Result<(), PluginError> {
+    fn process_block(
+        &mut self,
+        in_l: &[f32],
+        in_r: &[f32],
+        out_l: &mut [f32],
+        out_r: &mut [f32],
+        events: &PluginEvents<'_>,
+    ) -> Result<(), PluginError> {
         let frames = in_l.len().min(in_r.len()).min(out_l.len()).min(out_r.len());
         let at = self.running.as_ref().ok_or(PluginError::NotActivated)?.at;
         for (id, value) in events.params {
             if let Some(parameter) = self.parameter(*id) {
-                let _ = self.host.set_value_at(self.instance, parameter.id.clone(), parameter.normalize(*value), at);
+                let _ = self
+                    .host
+                    .set_value_at(self.instance, parameter.id.clone(), parameter.normalize(*value), at);
             }
         }
         let running = self.running.as_mut().ok_or(PluginError::NotActivated)?;
@@ -244,7 +262,9 @@ impl PluginInstance for ClapInstance {
     }
 
     fn load_state(&mut self, state: &[u8]) -> Result<(), PluginError> {
-        self.host.load_state(self.instance, plugin_host::State(state.to_vec())).map_err(failed)
+        self.host
+            .load_state(self.instance, plugin_host::State(state.to_vec()))
+            .map_err(failed)
     }
 
     fn save_state(&mut self) -> Result<Vec<u8>, PluginError> {
@@ -266,6 +286,9 @@ impl PluginInstance for ClapInstance {
 
 impl std::fmt::Debug for ClapInstance {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ClapInstance").field("instance", &self.instance).field("plugin", &self.descriptor.id).finish()
+        f.debug_struct("ClapInstance")
+            .field("instance", &self.instance)
+            .field("plugin", &self.descriptor.id)
+            .finish()
     }
 }

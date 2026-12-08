@@ -37,13 +37,22 @@ fn the_sessions_stage_plays_the_frames_the_venues_does() {
     for g in (0..12_960).filter(|g| g % 400 < 40) {
         let t = at(imported.audio_start, g);
         let a = venue.evaluate_at(g as u64, t, 0.0).universe(1).unwrap().to_vec();
-        let b = session.evaluate_at(g as u64, t, 0.0).universe(1).map(|u| u.to_vec()).unwrap_or_default();
+        let b = session
+            .evaluate_at(g as u64, t, 0.0)
+            .universe(1)
+            .map(|u| u.to_vec())
+            .unwrap_or_default();
         if a != b {
             let first = (0..512).find(|c| a.get(*c) != b.get(*c));
             differ.push((g, first.map(|c| (c + 1, a[c], b.get(c).copied()))));
         }
     }
-    assert!(differ.is_empty(), "{} frames differ, the first: {:?}", differ.len(), &differ[..differ.len().min(8)]);
+    assert!(
+        differ.is_empty(),
+        "{} frames differ, the first: {:?}",
+        differ.len(),
+        &differ[..differ.len().min(8)]
+    );
 }
 
 /// With the safety stage at a 3 Hz venue ceiling (a school's), the translated show
@@ -53,13 +62,22 @@ fn the_sessions_stage_plays_the_frames_the_venues_does() {
 #[test]
 fn with_the_safety_stage_no_fixture_flashes_faster_than_three_hertz() {
     let imported = imported();
-    let mut safe = lights(imported.stage.clone(), &imported).with_safety(&light_safety::SafetyRules::default().apply(&light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::BROADCAST_MAX_HZ }).unwrap());
+    let mut safe = lights(imported.stage.clone(), &imported).with_safety(
+        &light_safety::SafetyRules::default()
+            .apply(&light_safety::SafetyAction::SetVenueCeiling {
+                hz: light_safety::BROADCAST_MAX_HZ,
+            })
+            .unwrap(),
+    );
     let mut raw = Vec::new();
     for g in 0..12_965 {
         raw.extend_from_slice(safe.evaluate_at(g as u64, at(imported.audio_start, g), 0.0).universe(1).unwrap());
     }
     let frames = light_frames::Golden::from_raw(&raw, 40, &[1]).unwrap();
     let kinds = light_frames::Kinds::of_patch(&imported.stage.table);
-    let over: Vec<_> = light_frames::flashing(&frames, &kinds, light_frames::STROBE_CEILING_HZ).into_iter().filter(|f| f.channel.is_some()).collect();
+    let over: Vec<_> = light_frames::flashing(&frames, &kinds, light_frames::STROBE_CEILING_HZ)
+        .into_iter()
+        .filter(|f| f.channel.is_some())
+        .collect();
     assert!(over.is_empty(), "{over:?}");
 }

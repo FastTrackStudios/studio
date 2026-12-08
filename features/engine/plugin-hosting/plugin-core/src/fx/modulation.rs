@@ -130,9 +130,7 @@ impl Default for ModParams {
             // profiles crate so the editor and the audio thread cannot
             // disagree about what 0.5 means.
             rate: FloatParam::new("Rate", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
-                .with_value_to_string(Arc::new(|v| {
-                    format!("{:.2} Hz", modulation_dsp::profiles::rate_hz_from(v))
-                }))
+                .with_value_to_string(Arc::new(|v| format!("{:.2} Hz", modulation_dsp::profiles::rate_hz_from(v))))
                 .with_string_to_value(Arc::new(|s| {
                     s.trim()
                         .trim_end_matches("Hz")
@@ -148,16 +146,9 @@ impl Default for ModParams {
             mix: FloatParam::new("Mix", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
                 .with_value_to_string(formatters::v2s_f32_percentage(0)),
 
-            output: FloatParam::new(
-                "Output",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 12.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            output: FloatParam::new("Output", 0.0, FloatRange::Linear { min: -24.0, max: 12.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
 
             knob_a: knob("Knob A"),
             knob_b: knob("Knob B"),
@@ -167,10 +158,7 @@ impl Default for ModParams {
             rate_sync: crate::time_params::sync_param("Rate Sync", false),
             rate_div: crate::time_params::division_param(
                 "Rate Div",
-                dsp_core::time::MusicalTime::new(
-                    dsp_core::time::NoteValue::Quarter,
-                    dsp_core::time::Flavour::Straight,
-                ),
+                dsp_core::time::MusicalTime::new(dsp_core::time::NoteValue::Quarter, dsp_core::time::Flavour::Straight),
             ),
 
             profile_id: parking_lot::RwLock::new(String::new()),
@@ -181,8 +169,7 @@ impl Default for ModParams {
 
 /// A circuit knob: centred, because noon is the voicing.
 fn knob(name: &str) -> FloatParam {
-    FloatParam::new(name, 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
-        .with_value_to_string(formatters::v2s_f32_percentage(0))
+    FloatParam::new(name, 0.5, FloatRange::Linear { min: 0.0, max: 1.0 }).with_value_to_string(formatters::v2s_f32_percentage(0))
 }
 
 impl ModParams {
@@ -192,10 +179,8 @@ impl ModParams {
     /// index, which is what a pre-id session has.
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        modulation::profiles::profile_index(&id).unwrap_or_else(|| {
-            (self.profile.value().max(0) as usize)
-                .min(modulation::profiles::PROFILES.len() - 1)
-        })
+        modulation::profiles::profile_index(&id)
+            .unwrap_or_else(|| (self.profile.value().max(0) as usize).min(modulation::profiles::PROFILES.len() - 1))
     }
 
     /// The active profile.
@@ -205,9 +190,7 @@ impl ModParams {
 
     /// Record the id for `index` — call wherever the profile changes.
     pub fn store_profile_id(&self, index: usize) {
-        let id = modulation::profiles::PROFILES
-            .get(index)
-            .map_or("juno", |p| p.id);
+        let id = modulation::profiles::PROFILES.get(index).map_or("juno", |p| p.id);
         *self.profile_id.write() = id.to_string();
     }
 
@@ -217,16 +200,9 @@ impl ModParams {
             rate: self.rate.value(),
             depth: self.depth.value(),
             mix: self.mix.value(),
-            knobs: [
-                self.knob_a.value(),
-                self.knob_b.value(),
-                self.knob_c.value(),
-                self.knob_d.value(),
-            ],
+            knobs: [self.knob_a.value(), self.knob_b.value(), self.knob_c.value(), self.knob_d.value()],
             clock: if self.rate_sync.value() {
-                modulation_dsp::profiles::Clock::Synced(dsp_core::time::MusicalTime::from_param(
-                    self.rate_div.value(),
-                ))
+                modulation_dsp::profiles::Clock::Synced(dsp_core::time::MusicalTime::from_param(self.rate_div.value()))
             } else {
                 modulation_dsp::profiles::Clock::Free
             },

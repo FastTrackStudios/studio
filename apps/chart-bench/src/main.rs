@@ -24,7 +24,10 @@ use desk::Desk;
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
 /// Where the fixture charts are (read at run time: editing one rebuilds nothing).
-const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../features/music/keyflow/keyflow-lang/fixtures/charts");
+const FIXTURES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../features/music/keyflow/keyflow-lang/fixtures/charts"
+);
 
 const USAGE: &str = "chart-bench [--fixture <name>] [--file <song.kf>] [--check] [--first-frame]";
 
@@ -90,7 +93,9 @@ fn text_of(chart: &Chart, read: &dyn Fn(&std::path::Path) -> std::io::Result<Str
         Chart::File(path) => path.clone(),
     };
     let text = read(&path).map_err(|why| format!("{}: {why}", path.display()))?;
-    let label = path.file_stem().map_or_else(|| path.display().to_string(), |stem| stem.to_string_lossy().into_owned());
+    let label = path
+        .file_stem()
+        .map_or_else(|| path.display().to_string(), |stem| stem.to_string_lossy().into_owned());
     Ok((label, text))
 }
 
@@ -127,16 +132,30 @@ mod tests {
 
     #[test]
     fn a_chart_by_fixture_or_file() {
-        assert_eq!(Options::parse(&args("--fixture paper-boats")).expect("parses").chart, Chart::Fixture("paper-boats".into()));
+        assert_eq!(
+            Options::parse(&args("--fixture paper-boats")).expect("parses").chart,
+            Chart::Fixture("paper-boats".into())
+        );
         assert_eq!(Options::parse(&[]).expect("parses").chart, Chart::Fixture("harbor-lights".into()));
-        assert_eq!(Options::parse(&args("--file a.kf --check")).expect("parses"), Options { chart: Chart::File("a.kf".into()), check: true, first_frame: false });
+        assert_eq!(
+            Options::parse(&args("--file a.kf --check")).expect("parses"),
+            Options {
+                chart: Chart::File("a.kf".into()),
+                check: true,
+                first_frame: false
+            }
+        );
         assert!(Options::parse(&args("all")).is_err());
         assert!(Options::parse(&args("--zoom")).is_err());
     }
 
     #[test]
     fn every_fixture_opens() {
-        let names: Vec<String> = std::fs::read_dir(FIXTURES).expect("the fixtures").flatten().filter_map(|f| f.path().file_stem().map(|s| s.to_string_lossy().into_owned())).collect();
+        let names: Vec<String> = std::fs::read_dir(FIXTURES)
+            .expect("the fixtures")
+            .flatten()
+            .filter_map(|f| f.path().file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .collect();
         assert!(names.len() >= 4);
         for name in names {
             let (_, text) = text_of(&Chart::Fixture(name.clone()), &|path| std::fs::read_to_string(path)).expect("reads");
@@ -149,7 +168,14 @@ mod tests {
     fn the_check_edits_in_each_mode() {
         let (_, text) = text_of(&Chart::Fixture("harbor-lights".into()), &|path| std::fs::read_to_string(path)).unwrap();
         let said = desk::check(Desk::open(&text).unwrap()).expect("the check runs");
-        for line in ["normal: ", "by note name: ", "by duration: ", "via syntax: ", ".kf out and in: the same chart: true", "back to the chart as opened: true"] {
+        for line in [
+            "normal: ",
+            "by note name: ",
+            "by duration: ",
+            "via syntax: ",
+            ".kf out and in: the same chart: true",
+            "back to the chart as opened: true",
+        ] {
             assert!(said.contains(line), "{line}\n{said}");
         }
     }

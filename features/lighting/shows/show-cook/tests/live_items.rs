@@ -13,7 +13,8 @@ use std::sync::Arc;
 
 use item::{Item, ItemId};
 use lighting_item::{
-    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Lane, LaneId, LightingItem, Palettes, PresetKind, TimingOverride, Trick,
+    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Lane, LaneId, LightingItem, Palettes, PresetKind,
+    TimingOverride, Trick,
 };
 use palette::Target;
 use show::CueListId;
@@ -55,7 +56,10 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
     let looks: Vec<&String> = stage.profile.looks.keys().collect();
     let colour = stage.palettes.colors.first().expect("a colour").name.clone();
     let focus = stage.palettes.focus.first().map(|f| f.name.clone());
-    let cue = |n: usize| ClipContent::Cue { list: list.id, cue: list.cues[n].id };
+    let cue = |n: usize| ClipContent::Cue {
+        list: list.id,
+        cue: list.cues[n].id,
+    };
     let lanes = vec![
         Lane {
             target: Some(Target::Role("Wash".into())),
@@ -79,35 +83,63 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
     let add = |item: &mut LightingItem, clip: Clip| {
         item.clips.insert(clip.id, clip);
     };
-    add(&mut a, Clip {
-        looped: true,
-        fade_in: 2.0,
-        ..clip(1, 1, 0.0, 32.0, effect(effects[0], Some(2.0)))
-    });
-    add(&mut a, Clip {
-        fade_out: 4.0,
-        priority: 3,
-        ..clip(2, 2, 4.0, 16.0, cue(3))
-    });
-    add(&mut a, Clip {
-        blend: Blend::Htp,
-        intensity: 0.7,
-        ..clip(3, 2, 20.0, 24.0, ClipContent::Look { look: looks[1].clone() })
-    });
-    add(&mut a, Clip {
-        blend: Blend::Add,
-        speed: 2.0,
-        phase: 0.25,
-        ..clip(4, 3, 8.0, 40.0, effect(effects[5], None))
-    });
-    add(&mut a, Clip {
-        priority: 1,
-        ..clip(5, 3, 0.0, 64.0, ClipContent::Preset { kind: PresetKind::Colour, name: colour, palettes: Default::default() })
-    });
-    add(&mut a, Clip {
-        looped: true,
-        ..clip(6, 1, 40.0, 30.0, ClipContent::Item { item: ItemId(2) })
-    });
+    add(
+        &mut a,
+        Clip {
+            looped: true,
+            fade_in: 2.0,
+            ..clip(1, 1, 0.0, 32.0, effect(effects[0], Some(2.0)))
+        },
+    );
+    add(
+        &mut a,
+        Clip {
+            fade_out: 4.0,
+            priority: 3,
+            ..clip(2, 2, 4.0, 16.0, cue(3))
+        },
+    );
+    add(
+        &mut a,
+        Clip {
+            blend: Blend::Htp,
+            intensity: 0.7,
+            ..clip(3, 2, 20.0, 24.0, ClipContent::Look { look: looks[1].clone() })
+        },
+    );
+    add(
+        &mut a,
+        Clip {
+            blend: Blend::Add,
+            speed: 2.0,
+            phase: 0.25,
+            ..clip(4, 3, 8.0, 40.0, effect(effects[5], None))
+        },
+    );
+    add(
+        &mut a,
+        Clip {
+            priority: 1,
+            ..clip(
+                5,
+                3,
+                0.0,
+                64.0,
+                ClipContent::Preset {
+                    kind: PresetKind::Colour,
+                    name: colour,
+                    palettes: Default::default(),
+                },
+            )
+        },
+    );
+    add(
+        &mut a,
+        Clip {
+            looped: true,
+            ..clip(6, 1, 40.0, 30.0, ClipContent::Item { item: ItemId(2) })
+        },
+    );
     add(&mut a, clip(7, 2, 50.0, 30.0, cue(10)));
     // The cue stack: a set on the wash, then one tracking it and fading
     // in over two beats, then a look that blocks.
@@ -117,21 +149,39 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
         palettes,
     };
     let riding = |n: usize| EffectRef::named(effects[n].clone());
-    add(&mut a, clip(8, 4, 0.0, 24.0, set(Palettes {
-        level: Some(0.8),
-        colour: stage.palettes.colors.last().map(|c| c.name.clone()),
-        effects: vec![riding(0)],
-        ..Palettes::default()
-    })));
-    add(&mut a, Clip {
-        tracks: true,
-        fade_in: 2.0,
-        ..clip(9, 4, 24.0, 10.0, set(Palettes {
-            level: Some(0.4),
-            effects: vec![riding(5)],
-            ..Palettes::default()
-        }))
-    });
+    add(
+        &mut a,
+        clip(
+            8,
+            4,
+            0.0,
+            24.0,
+            set(Palettes {
+                level: Some(0.8),
+                colour: stage.palettes.colors.last().map(|c| c.name.clone()),
+                effects: vec![riding(0)],
+                ..Palettes::default()
+            }),
+        ),
+    );
+    add(
+        &mut a,
+        Clip {
+            tracks: true,
+            fade_in: 2.0,
+            ..clip(
+                9,
+                4,
+                24.0,
+                10.0,
+                set(Palettes {
+                    level: Some(0.4),
+                    effects: vec![riding(5)],
+                    ..Palettes::default()
+                }),
+            )
+        },
+    );
     add(&mut a, clip(10, 5, 34.0, 10.0, ClipContent::Look { look: looks[0].clone() }));
     let mut nested = LightingItem {
         lanes: lanes.clone(),
@@ -139,16 +189,32 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
     };
     add(&mut nested, clip(1, 2, 0.0, 8.0, effect(effects[2], None)));
     if let Some(focus) = focus {
-        add(&mut nested, clip(2, 3, 2.0, 4.0, ClipContent::Preset { kind: PresetKind::Position, name: focus, palettes: Default::default() }));
+        add(
+            &mut nested,
+            clip(
+                2,
+                3,
+                2.0,
+                4.0,
+                ClipContent::Preset {
+                    kind: PresetKind::Position,
+                    name: focus,
+                    palettes: Default::default(),
+                },
+            ),
+        );
     }
     let mut c = LightingItem {
         lanes,
         clips: BTreeMap::new(),
     };
-    add(&mut c, Clip {
-        fade_in: 1.0,
-        ..clip(1, 2, 0.0, 40.0, effect(effects[3], Some(1.0)))
-    });
+    add(
+        &mut c,
+        Clip {
+            fade_in: 1.0,
+            ..clip(1, 2, 0.0, 40.0, effect(effects[3], Some(1.0)))
+        },
+    );
     // MAtricks: an effect with tricks of the clip's, a trick preset and
     // timing over its own, at a phase, fanning in centre-out over units of
     // its own; and a set whose riding effect has tricks and timing.
@@ -157,39 +223,57 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
         delay: FromTo { from: 4.0, to: 0.0 },
         tricks: vec![Trick::Wings(2)],
     };
-    add(&mut c, Clip {
-        phase: 0.5,
-        fan: Some(fan.clone()),
-        ..clip(2, 1, 2.0, 30.0, ClipContent::Effect {
-            effect: effects[0].clone(),
-            bars: Some(1.0),
-            params: BTreeMap::new(),
-            tricks: Some(vec![Trick::Shuffle(5), Trick::Block(2)]),
-            trick_preset: stage.trick_presets.keys().next().cloned(),
-            timing: TimingOverride {
-                phase_x: Some(FromTo { from: 0.0, to: 180.0 }),
-                speed: Some(FromTo { from: 100.0, to: 140.0 }),
-                direction: Some(Direction::Bounce),
-                ..TimingOverride::default()
-            },
-        })
-    });
-    add(&mut c, Clip {
-        phase: 0.25,
-        fan: Some(fan),
-        ..clip(3, 4, 0.0, 36.0, set(Palettes {
-            level: Some(0.6),
-            effects: vec![EffectRef {
-                tricks: Some(vec![Trick::Mirror]),
-                timing: TimingOverride {
-                    phase_x: Some(FromTo { from: 90.0, to: 450.0 }),
-                    ..TimingOverride::default()
+    add(
+        &mut c,
+        Clip {
+            phase: 0.5,
+            fan: Some(fan.clone()),
+            ..clip(
+                2,
+                1,
+                2.0,
+                30.0,
+                ClipContent::Effect {
+                    effect: effects[0].clone(),
+                    bars: Some(1.0),
+                    params: BTreeMap::new(),
+                    tricks: Some(vec![Trick::Shuffle(5), Trick::Block(2)]),
+                    trick_preset: stage.trick_presets.keys().next().cloned(),
+                    timing: TimingOverride {
+                        phase_x: Some(FromTo { from: 0.0, to: 180.0 }),
+                        speed: Some(FromTo { from: 100.0, to: 140.0 }),
+                        direction: Some(Direction::Bounce),
+                        ..TimingOverride::default()
+                    },
                 },
-                ..riding(5)
-            }],
-            ..Palettes::default()
-        }))
-    });
+            )
+        },
+    );
+    add(
+        &mut c,
+        Clip {
+            phase: 0.25,
+            fan: Some(fan),
+            ..clip(
+                3,
+                4,
+                0.0,
+                36.0,
+                set(Palettes {
+                    level: Some(0.6),
+                    effects: vec![EffectRef {
+                        tricks: Some(vec![Trick::Mirror]),
+                        timing: TimingOverride {
+                            phase_x: Some(FromTo { from: 90.0, to: 450.0 }),
+                            ..TimingOverride::default()
+                        },
+                        ..riding(5)
+                    }],
+                    ..Palettes::default()
+                }),
+            )
+        },
+    );
     let mut first = a.item(ItemId(1), TrackId(1), 2.0, 56.0);
     first.fade_in.seconds = 1.0;
     first.fade_out.seconds = 2.0;
@@ -209,7 +293,10 @@ fn every_frame_of_lighting_items_evaluated_live_is_the_cooks() {
     let items = items(&stage, &list);
     let tempo = TempoMap::constant(128.0, TimeSignature::COMMON);
     let numbers = stage.table.universes();
-    let read: Vec<(&Item, LightingItem)> = items.iter().map(|item| (item, LightingItem::from_data(&item.data).unwrap())).collect();
+    let read: Vec<(&Item, LightingItem)> = items
+        .iter()
+        .map(|item| (item, LightingItem::from_data(&item.data).unwrap()))
+        .collect();
     let cook = ItemsCook {
         stage: &stage,
         lists: &lists,
@@ -290,11 +377,14 @@ fn row_at(stage: &Stage, content: &ClipContent, fan: Option<&ClipFan>, phase: f6
         lanes: vec![lane],
         clips: BTreeMap::new(),
     };
-    lighting.clips.insert(ClipId(1), Clip {
-        phase,
-        fan: fan.cloned(),
-        ..clip(1, 1, 0.0, 16.0, content.clone())
-    });
+    lighting.clips.insert(
+        ClipId(1),
+        Clip {
+            phase,
+            fan: fan.cloned(),
+            ..clip(1, 1, 0.0, 16.0, content.clone())
+        },
+    );
     let item = lighting.item(ItemId(1), TrackId(1), 0.0, 8.0);
     let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
     let contributions = lighting.contributions(&item, time::Seconds(seconds), &tempo, &|_| None);
@@ -303,7 +393,9 @@ fn row_at(stage: &Stage, content: &ClipContent, fan: Option<&ClipFan>, phase: f6
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
     let clock = seconds as f32;
     let (values, _) = show_cook::items::values_of(&contributions, &BTreeMap::new(), &show, stage, 0.5, clock, &Default::default());
-    (1..=8).map(|chan| values.get(&(chan, fixture::Attribute::Dimmer)).copied().unwrap_or(0.0)).collect()
+    (1..=8)
+        .map(|chan| values.get(&(chan, fixture::Attribute::Dimmer)).copied().unwrap_or(0.0))
+        .collect()
 }
 
 fn chase(tricks: Option<Vec<Trick>>, trick_preset: Option<&str>, timing: TimingOverride) -> ClipContent {
@@ -369,7 +461,11 @@ fn an_effect_clips_matricks_change_what_plays() {
     let own = at(&chase(None, None, TimingOverride::default()), 0.0);
     let straight = at(&chase(Some(Vec::new()), None, TimingOverride::default()), 0.0);
     assert_ne!(own, straight, "the clip's empty chain replaced the shuffle");
-    assert_eq!(at(&chase(None, Some("Straight"), TimingOverride::default()), 0.0), straight, "as the preset's does");
+    assert_eq!(
+        at(&chase(None, Some("Straight"), TimingOverride::default()), 0.0),
+        straight,
+        "as the preset's does"
+    );
     let lockstep = TimingOverride {
         phase_x: Some(FromTo { from: 0.0, to: 0.0 }),
         ..TimingOverride::default()
@@ -380,7 +476,11 @@ fn an_effect_clips_matricks_change_what_plays() {
         phase_x: Some(FromTo { from, to: from + 360.0 }),
         ..TimingOverride::default()
     };
-    assert_eq!(at(&chase(None, None, TimingOverride::default()), 0.5), at(&chase(None, None, offset(180.0)), 0.0), "phase 0.5 is 180°");
+    assert_eq!(
+        at(&chase(None, None, TimingOverride::default()), 0.5),
+        at(&chase(None, None, offset(180.0)), 0.0),
+        "phase 0.5 is 180°"
+    );
     assert_ne!(at(&chase(None, None, TimingOverride::default()), 0.5), own);
     let slower = TimingOverride {
         speed: Some(FromTo { from: 30.0, to: 30.0 }),
@@ -404,8 +504,14 @@ fn a_clip_picks_one_block_of_its_effect() {
         row_at(&stage, &chase(Some(tricks), None, TimingOverride::default()), None, 0.0, 0.3)
     };
     let (first, second) = (section(0), section(1));
-    assert!(first[..4].iter().all(|v| *v > 0.0) && first[4..].iter().all(|v| *v == 0.0), "{first:?}");
-    assert!(second[..4].iter().all(|v| *v == 0.0) && second[4..].iter().all(|v| *v > 0.0), "{second:?}");
+    assert!(
+        first[..4].iter().all(|v| *v > 0.0) && first[4..].iter().all(|v| *v == 0.0),
+        "{first:?}"
+    );
+    assert!(
+        second[..4].iter().all(|v| *v == 0.0) && second[4..].iter().all(|v| *v > 0.0),
+        "{second:?}"
+    );
 }
 
 /// A recipe naming a whole trick preset of the stage's finds it through
@@ -446,15 +552,27 @@ fn sixty_sets(stage: &Stage, edited: u32) -> Vec<Item> {
         clips: BTreeMap::new(),
     };
     for n in 0..60_u32 {
-        let level = if n % 5 == 4 { 0.0 } else { f64::from(n % 5 + 1) / 5.0 * if n == edited { 0.5 } else { 1.0 } };
+        let level = if n % 5 == 4 {
+            0.0
+        } else {
+            f64::from(n % 5 + 1) / 5.0 * if n == edited { 0.5 } else { 1.0 }
+        };
         let colour = n as usize + usize::from(n == edited);
         let set = ClipContent::Preset {
             kind: PresetKind::Set,
             name: "set".into(),
             palettes: Palettes {
                 level: Some(level),
-                colour: stage.palettes.colors.get(colour % stage.palettes.colors.len()).map(|c| c.name.clone()),
-                effects: if n % 3 == 0 { vec![EffectRef::named(effects[n as usize % effects.len()].clone())] } else { Vec::new() },
+                colour: stage
+                    .palettes
+                    .colors
+                    .get(colour % stage.palettes.colors.len())
+                    .map(|c| c.name.clone()),
+                effects: if n % 3 == 0 {
+                    vec![EffectRef::named(effects[n as usize % effects.len()].clone())]
+                } else {
+                    Vec::new()
+                },
                 ..Palettes::default()
             },
         };
@@ -517,7 +635,13 @@ fn the_same_items_later_on_the_timeline_give_the_same_frames_from_their_start() 
     let tempo = TempoMap::constant(123.0, TimeSignature::COMMON);
     let numbers = stage.table.universes();
     let here = items(&stage, &list);
-    let there: Vec<Item> = here.iter().map(|item| Item { position: item.position + LATER, ..item.clone() }).collect();
+    let there: Vec<Item> = here
+        .iter()
+        .map(|item| Item {
+            position: item.position + LATER,
+            ..item.clone()
+        })
+        .collect();
     let build = |items: &[Item]| {
         ItemLights::build(&PlayingItems {
             stage: stage.clone(),
@@ -537,8 +661,19 @@ fn the_same_items_later_on_the_timeline_give_the_same_frames_from_their_start() 
     for j in 0..FRAMES {
         #[expect(clippy::cast_precision_loss, reason = "a frame number")]
         let since = j as f64 / f64::from(HZ);
-        let want: Vec<[u8; 512]> = numbers.iter().map(|n| *at_start.evaluate_at(j, time::Seconds(since), 0.0).universe(*n).unwrap()).collect();
-        let got: Vec<[u8; 512]> = numbers.iter().map(|n| *later.evaluate_at(first_later + j, time::Seconds(LATER + since), 0.0).universe(*n).unwrap()).collect();
+        let want: Vec<[u8; 512]> = numbers
+            .iter()
+            .map(|n| *at_start.evaluate_at(j, time::Seconds(since), 0.0).universe(*n).unwrap())
+            .collect();
+        let got: Vec<[u8; 512]> = numbers
+            .iter()
+            .map(|n| {
+                *later
+                    .evaluate_at(first_later + j, time::Seconds(LATER + since), 0.0)
+                    .universe(*n)
+                    .unwrap()
+            })
+            .collect();
         assert!(got == want, "{since:.3} s from the start");
         changing += usize::from(before.as_ref() != Some(&want));
         before = Some(want);

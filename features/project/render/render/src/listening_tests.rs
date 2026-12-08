@@ -31,10 +31,7 @@ fn fix(delay_samples: i32, invert: bool, score: f64) -> Fix {
         delay_samples,
         invert,
         allpass: Vec::new(),
-        gains: Gains {
-            score,
-            ..Gains::default()
-        },
+        gains: Gains { score, ..Gains::default() },
     }
 }
 
@@ -56,7 +53,14 @@ fn a_point_is_post_fader_unless_told_and_reads_as_words() {
     assert_eq!(point, Point::post_fader(kick()));
     let point: Point = serde_json::from_str(r#"{"track": 1, "at": {"fx_out": {"place": 2}}}"#).unwrap();
     assert_eq!(point.at, Tap::FxOut { place: 2 });
-    assert_eq!(serde_json::to_string(&Point { track: kick(), at: Tap::PreFx }).unwrap(), r#"{"track":1,"at":"pre_fx"}"#);
+    assert_eq!(
+        serde_json::to_string(&Point {
+            track: kick(),
+            at: Tap::PreFx
+        })
+        .unwrap(),
+        r#"{"track":1,"at":"pre_fx"}"#
+    );
 }
 
 #[test]
@@ -77,8 +81,14 @@ fn listen_is_checked_before_it_renders() {
     assert_eq!(ListenAction::Listen(listen(vec![])).check(), Err(ListenError::NoPoints));
     let mut backwards = listen(vec![Point::post_fader(kick())]);
     backwards.span = Span::new(5.0, 5.0);
-    assert_eq!(ListenAction::Listen(backwards).check(), Err(ListenError::EmptySpan { from: 5.0, to: 5.0 }));
-    let zero = Point { track: kick(), at: Tap::FxIn { place: 0 } };
+    assert_eq!(
+        ListenAction::Listen(backwards).check(),
+        Err(ListenError::EmptySpan { from: 5.0, to: 5.0 })
+    );
+    let zero = Point {
+        track: kick(),
+        at: Tap::FxIn { place: 0 },
+    };
     assert_eq!(ListenAction::Listen(listen(vec![zero])).check(), Err(ListenError::NoPlaceZero));
     let unnamed = Point {
         track: kick(),
@@ -98,7 +108,13 @@ fn a_difference_is_after_minus_before_band_by_band() {
     let difference = after.minus(&before);
     assert_eq!(difference.loudness.integrated_lufs, 1.5);
     assert_eq!((difference.bands_db[3], difference.bands_db[4]), (3.0, 0.0));
-    assert_eq!(Figures::silent(Bands::Third).minus(&Figures::silent(Bands::Third)).loudness.peak_dbfs, 0.0);
+    assert_eq!(
+        Figures::silent(Bands::Third)
+            .minus(&Figures::silent(Bands::Third))
+            .loudness
+            .peak_dbfs,
+        0.0
+    );
 }
 
 #[test]
@@ -254,13 +270,21 @@ fn live_taps_open_once_up_to_eight_and_never_on_a_block() {
     assert_eq!(long.taps()[0].keep_s, 120.0);
     let block = Point {
         track: kick(),
-        at: Tap::BlockPre { block: "tone.comp".to_string() },
+        at: Tap::BlockPre {
+            block: "tone.comp".to_string(),
+        },
     };
     assert_eq!(LiveTaps::default().open(block, None), Err(ListenError::NotLive));
-    let full = (0..8).fold(LiveTaps::default(), |taps, n| taps.open(Point::post_fader(TrackId(n)), None).unwrap());
+    let full = (0..8).fold(LiveTaps::default(), |taps, n| {
+        taps.open(Point::post_fader(TrackId(n)), None).unwrap()
+    });
     assert_eq!(full.open(Point::post_fader(TrackId(8)), None), Err(ListenError::TooManyTaps));
     assert_eq!(full.close(&Point::post_fader(TrackId(3))).taps().len(), 7);
-    assert_eq!(full.close(&Point::post_fader(TrackId(30))), full, "closing what isn't open changes nothing");
+    assert_eq!(
+        full.close(&Point::post_fader(TrackId(30))),
+        full,
+        "closing what isn't open changes nothing"
+    );
 }
 
 #[test]
@@ -269,11 +293,21 @@ fn a_read_measures_three_seconds_at_most_what_a_tap_keeps() {
         point: Point::post_fader(kick()),
         keep_s: 2.0,
     };
-    let read = ReadTaps { point: None, seconds: None };
+    let read = ReadTaps {
+        point: None,
+        seconds: None,
+    };
     assert_eq!(read.seconds_of(&tap), 2.0);
     let tap = LiveTap { keep_s: 10.0, ..tap };
     assert_eq!(read.seconds_of(&tap), LIVE_READ_S);
-    assert_eq!(ReadTaps { point: None, seconds: Some(7.0) }.seconds_of(&tap), 7.0);
+    assert_eq!(
+        ReadTaps {
+            point: None,
+            seconds: Some(7.0)
+        }
+        .seconds_of(&tap),
+        7.0
+    );
 }
 
 #[test]
@@ -302,7 +336,10 @@ fn peaks_are_400_unless_asked_and_4000_at_most() {
         points,
         db: false,
     };
-    assert_eq!((peaks(None).count(), peaks(Some(0)).count(), peaks(Some(9_000)).count()), (400, 400, 4_000));
+    assert_eq!(
+        (peaks(None).count(), peaks(Some(0)).count(), peaks(Some(9_000)).count()),
+        (400, 400, 4_000)
+    );
     assert_eq!(ListenAction::ReadTrackPeaks(peaks(None)).check(), Ok(()));
 }
 
@@ -320,8 +357,13 @@ fn requests_with_nothing_to_check_pass_and_errors_say_why() {
         ListenAction::ReadListenCache,
         ListenAction::ForgetListenCache,
         ListenAction::SetListenCacheLimit { limit_mb: Some(1) },
-        ListenAction::CloseLiveTap { point: Point::post_fader(kick()) },
-        ListenAction::ReadLiveTaps(ReadTaps { point: None, seconds: None }),
+        ListenAction::CloseLiveTap {
+            point: Point::post_fader(kick()),
+        },
+        ListenAction::ReadLiveTaps(ReadTaps {
+            point: None,
+            seconds: None,
+        }),
     ] {
         assert_eq!(action.check(), Ok(()));
     }
@@ -345,6 +387,13 @@ fn a_song_s_analysis_takes_a_track_by_name_or_by_id() {
     assert!(by_id.wants_track(TrackId(3), "Snare") && !by_id.wants_track(TrackId(4), "Kick"));
     let by_name: crate::AnalyzeSong = serde_json::from_value(serde_json::json!({"track": "kick", "per_beat": 2})).unwrap();
     assert!(by_name.wants_track(TrackId(4), "Kick In") && by_name.curves() && by_name.per_beat() == 2);
-    assert!(crate::AnalyzeSong { per_beat: Some(3), ..Default::default() }.check().is_err());
+    assert!(
+        crate::AnalyzeSong {
+            per_beat: Some(3),
+            ..Default::default()
+        }
+        .check()
+        .is_err()
+    );
     assert!(!crate::AnalyzeSong::default().curves(), "the whole song: summaries only");
 }

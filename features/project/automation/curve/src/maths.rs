@@ -72,7 +72,10 @@ mod tests {
                     continue;
                 }
                 let (got, want) = (powf(base, exponent), std::primitive::f64::powf(base, exponent));
-                assert!((got - want).abs() <= want.abs() * 1e-13 + 1e-300, "{base}^{exponent}: {got} vs {want}");
+                assert!(
+                    (got - want).abs() <= want.abs() * 1e-13 + 1e-300,
+                    "{base}^{exponent}: {got} vs {want}"
+                );
             }
         }
     }

@@ -61,9 +61,14 @@ fn bars_and_takes_narrow_the_list_and_pages_say_the_next() {
             hit(&format!("h{i}"), if i % 2 == 0 { "A" } else { "B" }, t, Some(t), i)
         })
         .collect();
-    let narrowed = all.iter().filter(|h| wanted(&arg(r#"{"bars": [3, 6], "take": "a"}"#), h)).map(|h| h.id.as_str()).collect::<Vec<_>>();
+    let narrowed = all
+        .iter()
+        .filter(|h| wanted(&arg(r#"{"bars": [3, 6], "take": "a"}"#), h))
+        .map(|h| h.id.as_str())
+        .collect::<Vec<_>>();
     assert_eq!(narrowed, ["h4", "h6"]);
-    let out: Value = serde_json::from_str(&list_page(&arg(r#"{"compact": true, "limit": 4}"#), all.clone()).expect("a page")).expect("json");
+    let out: Value =
+        serde_json::from_str(&list_page(&arg(r#"{"compact": true, "limit": 4}"#), all.clone()).expect("a page")).expect("json");
     assert_eq!(out["next"], 4);
     // Objects keep their old shape, the take added.
     let objects: Value = serde_json::from_str(&list_page(&arg(r#"{"limit": 1}"#), all).expect("a page")).expect("json");
@@ -73,7 +78,18 @@ fn bars_and_takes_narrow_the_list_and_pages_say_the_next() {
 
 #[test]
 fn a_time_is_in_the_bar_that_holds_it() {
-    let bars = [BarSpan { bar: 9, start: 10.0, end: 12.0 }, BarSpan { bar: 10, start: 12.0, end: 14.0 }];
+    let bars = [
+        BarSpan {
+            bar: 9,
+            start: 10.0,
+            end: 12.0,
+        },
+        BarSpan {
+            bar: 10,
+            start: 12.0,
+            end: 14.0,
+        },
+    ];
     assert_eq!(bar_of(&bars, 10.0), Some(0));
     assert_eq!(bar_of(&bars, 12.0), Some(1));
     assert_eq!(bar_of(&bars, 13.999), Some(1));
@@ -150,8 +166,17 @@ fn click_events_are_listed_and_narrowed_the_same_way() {
         flags: flags.iter().map(|f| (*f).to_owned()).collect(),
         ..hit(id, "pass-1", 1.0, Some(1.0), 1)
     };
-    let all = vec![click("l1", "Click Left", "both", &[]), click("r1", "Click Right", "mic", &["pair"]), click("r2", "Click Right", "signal", &["flam"])];
-    let pick = |json: &str| all.iter().filter(|h| wanted(&arg(json), h)).map(|h| h.id.as_str()).collect::<Vec<_>>();
+    let all = vec![
+        click("l1", "Click Left", "both", &[]),
+        click("r1", "Click Right", "mic", &["pair"]),
+        click("r2", "Click Right", "signal", &["flam"]),
+    ];
+    let pick = |json: &str| {
+        all.iter()
+            .filter(|h| wanted(&arg(json), h))
+            .map(|h| h.id.as_str())
+            .collect::<Vec<_>>()
+    };
     assert_eq!(pick(r#"{"classes": ["Click Right"]}"#), ["r1", "r2"]);
     assert_eq!(pick(r#"{"heard": "signal"}"#), ["r1", "r2"], "old `mic` is a signal track");
     assert_eq!(pick(r#"{"flag": "pair"}"#), ["r1", "r2"], "old `flam` is a pair");

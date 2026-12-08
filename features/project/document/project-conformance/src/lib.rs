@@ -8,14 +8,14 @@ use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
 use curve::Point;
 use effect_chains::old::{EffectId, FxAction, Slot};
 use effect_chains::{BlockId, EffectsAction, Owner as Chain, slots::block_of};
-use signal::{ChainAction, MAIN};
+use group::{GroupAction, GroupId, Role};
 use item::{Fade, Item, ItemAction, ItemError, ItemId};
 use marker::{MarkId, Marker, MarkerAction, Region};
-use group::{GroupAction, GroupId, Role};
 use mix_snapshot::{SnapshotAction, SnapshotId};
 use mixer::{MixerAction, PanMode, StripId};
 use project::{HistoryAction, Project, ProjectAction, ProjectError, ProjectRefusal, ProjectState};
 use routing::{RoutingAction, Send, SendId};
+use signal::{ChainAction, MAIN};
 use tempo_map::{TempoAction, TempoPoint, TimeSignature};
 use timebase::{Timebase, TimebaseAction};
 use track::{Track, TrackAction, TrackId};
@@ -69,11 +69,27 @@ fn actions() -> Vec<ProjectAction> {
         }
         .into(),
         RoutingAction::SetSendLevel { id: SendId(1), gain: 0.5 }.into(),
-        RoutingAction::SetParentSend { track: TrackId(1), on: false }.into(),
+        RoutingAction::SetParentSend {
+            track: TrackId(1),
+            on: false,
+        }
+        .into(),
         // A height saved with the song, and one set back to the look's.
-        TrackAction::SetHeight { id: TrackId(2), height: Some(24) }.into(),
-        TrackAction::SetHeight { id: TrackId(1), height: Some(120) }.into(),
-        TrackAction::SetHeight { id: TrackId(1), height: None }.into(),
+        TrackAction::SetHeight {
+            id: TrackId(2),
+            height: Some(24),
+        }
+        .into(),
+        TrackAction::SetHeight {
+            id: TrackId(1),
+            height: Some(120),
+        }
+        .into(),
+        TrackAction::SetHeight {
+            id: TrackId(1),
+            height: None,
+        }
+        .into(),
         MixerAction::SetVolume {
             id: TrackId(2).into(),
             gain: 0.25,
@@ -84,7 +100,11 @@ fn actions() -> Vec<ProjectAction> {
             pan: -0.5,
         }
         .into(),
-        MixerAction::SetSolo { id: TrackId(1), soloed: true }.into(),
+        MixerAction::SetSolo {
+            id: TrackId(1),
+            soloed: true,
+        }
+        .into(),
         MixerAction::SetMute {
             id: StripId::MASTER,
             muted: true,
@@ -124,7 +144,10 @@ fn actions() -> Vec<ProjectAction> {
         EffectsAction {
             owner: Chain::Master,
             action: ChainAction::AddLayer {
-                layer: signal::Layer { name: "Parallel".into(), ..signal::Layer::default() },
+                layer: signal::Layer {
+                    name: "Parallel".into(),
+                    ..signal::Layer::default()
+                },
                 at: None,
             },
         }
@@ -134,7 +157,13 @@ fn actions() -> Vec<ProjectAction> {
         }
         .into(),
         AutomationAction::AddEnvelope {
-            envelope: Envelope::new(EnvelopeId(2), Target::Parameter { slot: BlockId(1), index: 3 }),
+            envelope: Envelope::new(
+                EnvelopeId(2),
+                Target::Parameter {
+                    slot: BlockId(1),
+                    index: 3,
+                },
+            ),
         }
         .into(),
         AutomationAction::AddPoint {
@@ -172,22 +201,102 @@ fn lane_actions() -> Vec<ProjectAction> {
     let on = |owner, action| ProjectAction::Lanes(LaneAction { owner, action });
     let (track, kick) = (Owner::Track(TrackId(1)), Owner::Item(ItemId(10)));
     vec![
-        on(track, C::AddLane { lane: Lane::new(LaneId(1), "Take 1"), at: None }),
-        on(track, C::AddLane { lane: Lane::new(LaneId(2), "Take 2"), at: None }),
-        ItemAction::SetItemLane { id: ItemId(10), lane: Some(LaneId(1)) }.into(),
-        on(track, C::CreateComp { id: CompId(1), name: "C1".into() }),
-        on(track, C::AddCompArea { comp: CompId(1), area: Area::new(0.0, 2.0, LaneId(1)) }),
-        on(track, C::AddCompArea { comp: CompId(1), area: Area::new(2.0, 4.0, LaneId(2)) }),
-        on(track, C::SetCompAreaFades { comp: CompId(1), index: 0, fade_in: 0.0, fade_out: 0.1 }),
-        on(track, C::RenameLane { id: LaneId(2), name: "Best".into() }),
-        ItemAction::SetItemLane { id: ItemId(10), lane: None }.into(),
-        on(kick, C::AddLane { lane: Lane::new(LaneId(5), "own"), at: None }),
-        on(kick, C::AddLane { lane: Lane::new(LaneId(6), "second"), at: None }),
-        ItemAction::SetTake { id: ItemId(10), take: item::Take::new(LaneId(6), 0.5, Default::default()) }.into(),
-        ItemAction::RateTake { id: ItemId(10), lane: LaneId(6), rating: Some(item::Rating::Up(2)) }.into(),
+        on(
+            track,
+            C::AddLane {
+                lane: Lane::new(LaneId(1), "Take 1"),
+                at: None,
+            },
+        ),
+        on(
+            track,
+            C::AddLane {
+                lane: Lane::new(LaneId(2), "Take 2"),
+                at: None,
+            },
+        ),
+        ItemAction::SetItemLane {
+            id: ItemId(10),
+            lane: Some(LaneId(1)),
+        }
+        .into(),
+        on(
+            track,
+            C::CreateComp {
+                id: CompId(1),
+                name: "C1".into(),
+            },
+        ),
+        on(
+            track,
+            C::AddCompArea {
+                comp: CompId(1),
+                area: Area::new(0.0, 2.0, LaneId(1)),
+            },
+        ),
+        on(
+            track,
+            C::AddCompArea {
+                comp: CompId(1),
+                area: Area::new(2.0, 4.0, LaneId(2)),
+            },
+        ),
+        on(
+            track,
+            C::SetCompAreaFades {
+                comp: CompId(1),
+                index: 0,
+                fade_in: 0.0,
+                fade_out: 0.1,
+            },
+        ),
+        on(
+            track,
+            C::RenameLane {
+                id: LaneId(2),
+                name: "Best".into(),
+            },
+        ),
+        ItemAction::SetItemLane {
+            id: ItemId(10),
+            lane: None,
+        }
+        .into(),
+        on(
+            kick,
+            C::AddLane {
+                lane: Lane::new(LaneId(5), "own"),
+                at: None,
+            },
+        ),
+        on(
+            kick,
+            C::AddLane {
+                lane: Lane::new(LaneId(6), "second"),
+                at: None,
+            },
+        ),
+        ItemAction::SetTake {
+            id: ItemId(10),
+            take: item::Take::new(LaneId(6), 0.5, Default::default()),
+        }
+        .into(),
+        ItemAction::RateTake {
+            id: ItemId(10),
+            lane: LaneId(6),
+            rating: Some(item::Rating::Up(2)),
+        }
+        .into(),
         on(kick, C::PlayLane { lane: LaneId(6) }),
-        TakesAction::ExplodeTakes { item: ItemId(10), new_ids: vec![ItemId(20)] }.into(),
-        TakesAction::ImplodeTakes { items: vec![ItemId(10), ItemId(20)] }.into(),
+        TakesAction::ExplodeTakes {
+            item: ItemId(10),
+            new_ids: vec![ItemId(20)],
+        }
+        .into(),
+        TakesAction::ImplodeTakes {
+            items: vec![ItemId(10), ItemId(20)],
+        }
+        .into(),
     ]
 }
 
@@ -275,11 +384,18 @@ fn mixing_actions() -> Vec<ProjectAction> {
             gain: 2.0,
         }
         .into(),
-        SnapshotAction::RecallSnapshot { id: SnapshotId(1), only: None }.into(),
+        SnapshotAction::RecallSnapshot {
+            id: SnapshotId(1),
+            only: None,
+        }
+        .into(),
         GroupAction::SetGanging { on: false }.into(),
         MixerAction::SetMidiOutput {
             id: TrackId(2),
-            output: Some(mixer::MidiOutput { device: 3, channel: Some(10) }),
+            output: Some(mixer::MidiOutput {
+                device: 3,
+                channel: Some(10),
+            }),
         }
         .into(),
         MixerAction::SetNotes {
@@ -441,11 +557,19 @@ fn lighting_actions() -> Vec<ProjectAction> {
     let list = CueListId(1);
     let lit = LightingItem {
         lanes: vec![Lane::new(LaneId(1), "Wash")],
-        clips: [(ClipId(1), Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "warm".into() }))].into(),
+        clips: [(
+            ClipId(1),
+            Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "warm".into() }),
+        )]
+        .into(),
     };
     let lighting_item = lit.item(ItemId(30), TrackId(2), 0.0, 2.0);
     let mut items = item::Items::default();
-    items = items.apply(&ItemAction::AddItem { item: lighting_item.clone() }).expect("a lighting item adds");
+    items = items
+        .apply(&ItemAction::AddItem {
+            item: lighting_item.clone(),
+        })
+        .expect("a lighting item adds");
     let edit = LightingItemAction::EditLighting {
         id: ItemId(30),
         edit: Edit::SetLaneMuted {
@@ -460,7 +584,10 @@ fn lighting_actions() -> Vec<ProjectAction> {
         .into(),
         P::AddFixture {
             fixture: fixture(1),
-            address: Some(DmxAddress { universe: 1, start_channel: 1 }),
+            address: Some(DmxAddress {
+                universe: 1,
+                start_channel: 1,
+            }),
             force: false,
         }
         .into(),
@@ -472,16 +599,28 @@ fn lighting_actions() -> Vec<ProjectAction> {
         .into(),
         P::SetAddresses {
             chan: 2,
-            addresses: vec![DmxAddress { universe: 1, start_channel: 8 }],
+            addresses: vec![DmxAddress {
+                universe: 1,
+                start_channel: 8,
+            }],
             force: false,
         }
         .into(),
-        P::SetLabel { chan: 1, label: "SL".into() }.into(),
+        P::SetLabel {
+            chan: 1,
+            label: "SL".into(),
+        }
+        .into(),
         P::SetPlacement {
             chan: 1,
             placement: Some(Placement {
                 position: Vec3 { x: 1.0, y: 2.0, z: 3.0 },
-                orientation: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 },
+                orientation: Quat {
+                    w: 1.0,
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
             }),
         }
         .into(),
@@ -529,7 +668,12 @@ fn lighting_actions() -> Vec<ProjectAction> {
         P::SetBindings { bindings: bindings() }.into(),
         ItemAction::AddItem { item: lighting_item }.into(),
     ];
-    actions.extend(edit.to_item_actions(&items).expect("a lane mutes").into_iter().map(ProjectAction::from));
+    actions.extend(
+        edit.to_item_actions(&items)
+            .expect("a lane mutes")
+            .into_iter()
+            .map(ProjectAction::from),
+    );
     actions.extend(safety_actions());
     actions.extend(palette_actions());
     actions.extend(desk_actions());
@@ -541,19 +685,68 @@ fn lighting_actions() -> Vec<ProjectAction> {
 fn desk_actions() -> Vec<ProjectAction> {
     use palette::{PaletteKind, PaletteRef, Target};
     use playback::{Column, ColumnFields, ColumnId, Content, DeskAction as D, Entry, EntryId, Exclusive, Family, Mode, Tier};
-    let entry = |id: u32, name: &str, content: Content| Entry { id: EntryId(id), name: name.into(), content, mode: Mode::Latch, releases_all: false };
-    let colour = |name: &str| Content::Palette { palette: PaletteRef { kind: PaletteKind::Colour, name: name.into() } };
-    let wash = Column { entries: vec![entry(1, "Primary", colour("Primary")), entry(2, "OFF", Content::Off)], ..Column::new(ColumnId(1), "Wash colour", Some(Target::Role("Wash".into())), Family::Colour) };
-    let looks = Column { entries: vec![Entry { releases_all: true, ..entry(1, "Blackout", Content::Off) }], ..Column::new(ColumnId(2), "Looks", None, Family::Look) };
+    let entry = |id: u32, name: &str, content: Content| Entry {
+        id: EntryId(id),
+        name: name.into(),
+        content,
+        mode: Mode::Latch,
+        releases_all: false,
+    };
+    let colour = |name: &str| Content::Palette {
+        palette: PaletteRef {
+            kind: PaletteKind::Colour,
+            name: name.into(),
+        },
+    };
+    let wash = Column {
+        entries: vec![entry(1, "Primary", colour("Primary")), entry(2, "OFF", Content::Off)],
+        ..Column::new(ColumnId(1), "Wash colour", Some(Target::Role("Wash".into())), Family::Colour)
+    };
+    let looks = Column {
+        entries: vec![Entry {
+            releases_all: true,
+            ..entry(1, "Blackout", Content::Off)
+        }],
+        ..Column::new(ColumnId(2), "Looks", None, Family::Look)
+    };
     vec![
         D::AddColumn { column: wash, index: 0 }.into(),
         D::AddColumn { column: looks, index: 1 }.into(),
-        D::AddDeskEntry { column: ColumnId(1), entry: entry(3, "Accent", colour("Accent")), index: 1 }.into(),
-        D::SetDeskEntry { column: ColumnId(1), entry: entry(3, "Accent 2", colour("Crimson")) }.into(),
-        D::MoveDeskEntry { column: ColumnId(1), entry: EntryId(2), index: 0 }.into(),
-        D::SetColumn { id: ColumnId(1), fields: ColumnFields { name: "Front colour".into(), target: Some(Target::Group("Front".into())), family: Family::Colour, exclusive: Exclusive::One, tier: Tier::Look, protected: false } }.into(),
+        D::AddDeskEntry {
+            column: ColumnId(1),
+            entry: entry(3, "Accent", colour("Accent")),
+            index: 1,
+        }
+        .into(),
+        D::SetDeskEntry {
+            column: ColumnId(1),
+            entry: entry(3, "Accent 2", colour("Crimson")),
+        }
+        .into(),
+        D::MoveDeskEntry {
+            column: ColumnId(1),
+            entry: EntryId(2),
+            index: 0,
+        }
+        .into(),
+        D::SetColumn {
+            id: ColumnId(1),
+            fields: ColumnFields {
+                name: "Front colour".into(),
+                target: Some(Target::Group("Front".into())),
+                family: Family::Colour,
+                exclusive: Exclusive::One,
+                tier: Tier::Look,
+                protected: false,
+            },
+        }
+        .into(),
         D::MoveColumn { id: ColumnId(2), index: 0 }.into(),
-        D::AddColumn { column: Column::new(ColumnId(3), "Spare", None, Family::Special), index: 9 }.into(),
+        D::AddColumn {
+            column: Column::new(ColumnId(3), "Spare", None, Family::Special),
+            index: 9,
+        }
+        .into(),
         D::RemoveColumn { id: ColumnId(3) }.into(),
     ]
 }
@@ -564,22 +757,97 @@ fn desk_actions() -> Vec<ProjectAction> {
 /// cleared, a palette removed.
 fn palette_actions() -> Vec<ProjectAction> {
     use palette::{Beam, Body, Colour, Distribute, Fx, Intensity, Meta, Palette, PaletteAction as A, PaletteKind, Position, Scheme, Split};
-    let colour = |name: &str, red: f32, green: f32, blue: f32| A::AddPalette { palette: Palette::new(name, Body::Colour(Colour::rgb(red, green, blue))) };
+    let colour = |name: &str, red: f32, green: f32, blue: f32| A::AddPalette {
+        palette: Palette::new(name, Body::Colour(Colour::rgb(red, green, blue))),
+    };
     vec![
         colour("Red", 1.0, 0.0, 0.0).into(),
         colour("Amber", 1.0, 0.5, 0.0).into(),
-        A::AddPalette { palette: Palette::new("Embers", Body::Split(Split { colours: vec!["Red".into(), "Amber".into()], distribute: Distribute::Block })) }.into(),
-        A::AddPalette { palette: Palette::new("Singer", Body::Position(Position::FocusPoint { x: 0.0, y: 1.5, z: 1.7 })) }.into(),
-        A::AddPalette { palette: Palette::new("Tight", Body::Beam(Beam { values: vec![(fixture::Attribute::Zoom, 0.1)] })) }.into(),
-        A::AddPalette { palette: Palette::new("Half", Body::Intensity(Intensity { level: 0.5 })) }.into(),
-        A::AddPalette { palette: Palette::new("Chase", Body::Fx(Fx { effect: "chase".into(), bars: Some(2.0), ..Fx::default() })) }.into(),
-        A::AddScheme { scheme: Scheme { name: "Fire".into(), slots: [("Primary".to_owned(), "Red".to_owned()), ("Accent".to_owned(), "Amber".to_owned())].into(), meta: Meta::default() } }.into(),
-        A::AddScheme { scheme: Scheme { name: "Embers".into(), slots: [("Primary".to_owned(), "Embers".to_owned())].into(), meta: Meta::default() } }.into(),
-        A::SetScheme { scheme: Some("Fire".into()) }.into(),
-        A::RenamePalette { kind: PaletteKind::Colour, name: "Red".into(), to: "Crimson".into() }.into(),
-        A::SetPaletteMeta { kind: PaletteKind::Fx, name: "Chase".into(), meta: Meta { about: "the wash chasing".into(), tags: vec!["busy".into()], folder: "Chases".into() } }.into(),
-        A::SetSchemeSlot { scheme: "Fire".into(), slot: "Accent".into(), colour: None }.into(),
-        A::RemovePalette { kind: PaletteKind::Intensity, name: "Half".into() }.into(),
+        A::AddPalette {
+            palette: Palette::new(
+                "Embers",
+                Body::Split(Split {
+                    colours: vec!["Red".into(), "Amber".into()],
+                    distribute: Distribute::Block,
+                }),
+            ),
+        }
+        .into(),
+        A::AddPalette {
+            palette: Palette::new("Singer", Body::Position(Position::FocusPoint { x: 0.0, y: 1.5, z: 1.7 })),
+        }
+        .into(),
+        A::AddPalette {
+            palette: Palette::new(
+                "Tight",
+                Body::Beam(Beam {
+                    values: vec![(fixture::Attribute::Zoom, 0.1)],
+                }),
+            ),
+        }
+        .into(),
+        A::AddPalette {
+            palette: Palette::new("Half", Body::Intensity(Intensity { level: 0.5 })),
+        }
+        .into(),
+        A::AddPalette {
+            palette: Palette::new(
+                "Chase",
+                Body::Fx(Fx {
+                    effect: "chase".into(),
+                    bars: Some(2.0),
+                    ..Fx::default()
+                }),
+            ),
+        }
+        .into(),
+        A::AddScheme {
+            scheme: Scheme {
+                name: "Fire".into(),
+                slots: [("Primary".to_owned(), "Red".to_owned()), ("Accent".to_owned(), "Amber".to_owned())].into(),
+                meta: Meta::default(),
+            },
+        }
+        .into(),
+        A::AddScheme {
+            scheme: Scheme {
+                name: "Embers".into(),
+                slots: [("Primary".to_owned(), "Embers".to_owned())].into(),
+                meta: Meta::default(),
+            },
+        }
+        .into(),
+        A::SetScheme {
+            scheme: Some("Fire".into()),
+        }
+        .into(),
+        A::RenamePalette {
+            kind: PaletteKind::Colour,
+            name: "Red".into(),
+            to: "Crimson".into(),
+        }
+        .into(),
+        A::SetPaletteMeta {
+            kind: PaletteKind::Fx,
+            name: "Chase".into(),
+            meta: Meta {
+                about: "the wash chasing".into(),
+                tags: vec!["busy".into()],
+                folder: "Chases".into(),
+            },
+        }
+        .into(),
+        A::SetSchemeSlot {
+            scheme: "Fire".into(),
+            slot: "Accent".into(),
+            colour: None,
+        }
+        .into(),
+        A::RemovePalette {
+            kind: PaletteKind::Intensity,
+            name: "Half".into(),
+        }
+        .into(),
     ]
 }
 
@@ -590,7 +858,11 @@ fn safety_actions() -> Vec<ProjectAction> {
     use light_safety::{OnStop, Protected, SafetyAction as Z};
     vec![
         Z::SetVenueCeiling { hz: 5.0 }.into(),
-        Z::SetStrobe { max_hz: 4.0, enabled: false }.into(),
+        Z::SetStrobe {
+            max_hz: 4.0,
+            enabled: false,
+        }
+        .into(),
         Z::SetProtected {
             protected: vec![Protected {
                 target: patch::Selection::Group("House".into()),
@@ -600,7 +872,10 @@ fn safety_actions() -> Vec<ProjectAction> {
             }],
         }
         .into(),
-        Z::SetOnStop { on_stop: OnStop::FadeToBlack { seconds: 2.0 } }.into(),
+        Z::SetOnStop {
+            on_stop: OnStop::FadeToBlack { seconds: 2.0 },
+        }
+        .into(),
         Z::Panic.into(),
         Z::ClearPanic.into(),
         Z::Panic.into(),
@@ -638,17 +913,27 @@ pub fn the_shows_library_and_the_patchs_bindings_are_stored_and_undone<P: Projec
     let project = new();
     project.execute_all(song().building_actions()).expect("a valid project builds");
     let before = project.state();
-    project.execute(show::ShowAction::SetLibrary { library: library() }.into()).expect("a named library");
+    project
+        .execute(show::ShowAction::SetLibrary { library: library() }.into())
+        .expect("a named library");
     assert_eq!(project.state().show.library, library(), "the library as set");
-    project.execute(patch::PatchAction::SetBindings { bindings: bindings() }.into()).expect("named roles");
+    project
+        .execute(patch::PatchAction::SetBindings { bindings: bindings() }.into())
+        .expect("named roles");
     assert_eq!(project.state().patch.bindings(), &bindings(), "the bindings as set");
     let mut fewer = library();
     fewer.effects.clear();
-    project.execute(show::ShowAction::SetLibrary { library: fewer.clone() }.into()).expect("a smaller library");
+    project
+        .execute(show::ShowAction::SetLibrary { library: fewer.clone() }.into())
+        .expect("a smaller library");
     assert_eq!(project.state().show.library, fewer, "an entry taken out is gone");
     // Opened again from its building actions, and emptied by its clearing ones.
     let state = project.state();
-    assert_eq!(ProjectState::default().apply_all(&state.building_actions()), Ok(state.clone()), "built again whole");
+    assert_eq!(
+        ProjectState::default().apply_all(&state.building_actions()),
+        Ok(state.clone()),
+        "built again whole"
+    );
     let cleared = state.apply_all(&state.clearing_actions()).expect("it clears");
     assert!(cleared.show.library.is_empty() && cleared.patch.bindings().is_empty(), "cleared");
     let undo = || project.execute(ProjectAction::History(HistoryAction::Undo));
@@ -670,7 +955,7 @@ fn extra_actions() -> Vec<ProjectAction> {
     use render_ahead::LiveTrackAction;
     use song_chart::SongChartAction;
     use song_key::{Key, KeyChange, SongKeyAction as K};
-    use vocal_leveling::{LevelerAction as L, LeveledItem, Stage, Stages};
+    use vocal_leveling::{LeveledItem, LevelerAction as L, Stage, Stages};
     let variant = |id, name: &str| V::AddMixVariant {
         group: None,
         id: VariantId(id),
@@ -732,7 +1017,10 @@ fn extra_actions() -> Vec<ProjectAction> {
         .into(),
         K::ChangeSongKey { root: 2, sharps: false }.into(),
         SongChartAction::SetChart { text: "| C | G |".into() }.into(),
-        hold(CompHoldAction::SetMainTake { take: Some(Take("1".into())) }).into(),
+        hold(CompHoldAction::SetMainTake {
+            take: Some(Take("1".into())),
+        })
+        .into(),
         hold(CompHoldAction::KeepCompStretch {
             start: 1.0,
             end: 2.0,
@@ -781,7 +1069,11 @@ fn extra_actions() -> Vec<ProjectAction> {
             },
         }
         .into(),
-        LiveTrackAction::SetTrackRenderLive { track: TrackId(2), live: true }.into(),
+        LiveTrackAction::SetTrackRenderLive {
+            track: TrackId(2),
+            live: true,
+        }
+        .into(),
         V::CreateMixVariantGroup {
             id: VariantGroupId(1),
             name: "Chorus".into(),
@@ -806,7 +1098,11 @@ fn extra_actions() -> Vec<ProjectAction> {
             comment: None,
         }
         .into(),
-        V::KeepMixVariant { group: None, variant: None }.into(),
+        V::KeepMixVariant {
+            group: None,
+            variant: None,
+        }
+        .into(),
     ]
 }
 
@@ -855,7 +1151,11 @@ fn item_actions() -> Vec<ProjectAction> {
             curve: 0.5,
         }
         .into(),
-        ItemAction::SetItemOffset { id: ItemId(11), offset: 0.25 }.into(),
+        ItemAction::SetItemOffset {
+            id: ItemId(11),
+            offset: 0.25,
+        }
+        .into(),
         ItemAction::SetItemTimebase {
             id: ItemId(11),
             timebase: Some(Timebase::BeatsPosition),
@@ -866,13 +1166,21 @@ fn item_actions() -> Vec<ProjectAction> {
             marker: item::StretchMarker::new(0.1, 0.4),
         }
         .into(),
-        ItemAction::SetPitch { id: ItemId(11), semitones: 2.0 }.into(),
+        ItemAction::SetPitch {
+            id: ItemId(11),
+            semitones: 2.0,
+        }
+        .into(),
         ItemAction::SetItemColor {
             id: ItemId(11),
             color: Some(0x123456),
         }
         .into(),
-        ItemAction::SetItemLock { id: ItemId(11), locked: true }.into(),
+        ItemAction::SetItemLock {
+            id: ItemId(11),
+            locked: true,
+        }
+        .into(),
         ItemAction::RemoveItem { id: ItemId(10) }.into(),
     ]
 }
@@ -905,7 +1213,10 @@ pub fn a_refusal_changes_nothing<P: Project>(new: impl Fn() -> P) {
         refused,
         Err(ProjectError::Project(ProjectRefusal::NoTrackForItem { track: TrackId(9) }))
     );
-    let nowhere = Target::Parameter { slot: BlockId(9), index: 0 };
+    let nowhere = Target::Parameter {
+        slot: BlockId(9),
+        index: 0,
+    };
     assert_eq!(
         project.execute(
             AutomationAction::AddEnvelope {
@@ -933,8 +1244,17 @@ pub fn a_refusal_changes_nothing<P: Project>(new: impl Fn() -> P) {
         Err(ProjectError::Item(ItemError::FadesDontFit { id: ItemId(10) }))
     );
     assert_eq!(
-        project.execute(light_safety::SafetyAction::SetStrobe { max_hz: 30.0, enabled: true }.into()),
-        Err(ProjectError::Safety(light_safety::SafetyError::AboveVenueCeiling { max_hz: 30.0, ceiling: 22.0 }))
+        project.execute(
+            light_safety::SafetyAction::SetStrobe {
+                max_hz: 30.0,
+                enabled: true
+            }
+            .into()
+        ),
+        Err(ProjectError::Safety(light_safety::SafetyError::AboveVenueCeiling {
+            max_hz: 30.0,
+            ceiling: 22.0
+        }))
     );
     assert_eq!(project.state(), song(), "not even the mute before the refusal");
 }
@@ -1016,7 +1336,13 @@ pub fn a_grouped_gesture_and_a_recall_are_one_step<P: Project>(new: impl Fn() ->
         .expect("allowed");
     let changed = project.state();
     project
-        .execute(SnapshotAction::RecallSnapshot { id: SnapshotId(1), only: None }.into())
+        .execute(
+            SnapshotAction::RecallSnapshot {
+                id: SnapshotId(1),
+                only: None,
+            }
+            .into(),
+        )
         .expect("allowed");
     assert_eq!(project.state().mixer, grouped.mixer, "the mix as it was taken");
     project.execute(ProjectAction::History(HistoryAction::Undo)).expect("one step");
@@ -1035,7 +1361,15 @@ pub fn a_group_of_steps_is_one_undo<P: Project>(new: impl Fn() -> P) {
         if n == 2 {
             project.begin_group();
         }
-        project.execute(MixerAction::SetVolume { id: TrackId(1).into(), gain }.into()).expect("allowed");
+        project
+            .execute(
+                MixerAction::SetVolume {
+                    id: TrackId(1).into(),
+                    gain,
+                }
+                .into(),
+            )
+            .expect("allowed");
     }
     project.end_group();
     let grouped = project.state();
@@ -1044,7 +1378,15 @@ pub fn a_group_of_steps_is_one_undo<P: Project>(new: impl Fn() -> P) {
     assert_eq!(project.state(), built, "all four taken back in one undo");
     project.execute(ProjectAction::History(HistoryAction::Redo)).expect("brought back");
     assert_eq!(project.state(), grouped, "and all four brought back in one redo");
-    project.execute(MixerAction::SetPan { id: TrackId(2).into(), pan: 0.5 }.into()).expect("allowed");
+    project
+        .execute(
+            MixerAction::SetPan {
+                id: TrackId(2).into(),
+                pan: 0.5,
+            }
+            .into(),
+        )
+        .expect("allowed");
     project.execute(ProjectAction::History(HistoryAction::Undo)).expect("one step");
     assert_eq!(project.state(), grouped, "after the group, steps are their own again");
 }
@@ -1106,4 +1448,3 @@ fn block(id: &str, effect: &str, name: &str) -> signal::Block {
     let number = id.parse().expect("a block's number");
     block_of(&Slot::new(BlockId(number), EffectId::new(effect), name)).expect("an effect id")
 }
-

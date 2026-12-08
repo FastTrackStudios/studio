@@ -84,11 +84,18 @@ fn the_tight_loud_take_ranks_first_for_its_phrase() {
     let (song, media) = song();
     let engine = EditingEngine::new(media);
     let ranked = engine
-        .analyse_comps(&song, None, None, &CompAnalysisAction::RankTakes {
-            stretches: vec![Stretch { start: 0.0, end: 8.0 }, Stretch { start: 8.0, end: 16.0 }],
-        })
+        .analyse_comps(
+            &song,
+            None,
+            None,
+            &CompAnalysisAction::RankTakes {
+                stretches: vec![Stretch { start: 0.0, end: 8.0 }, Stretch { start: 8.0, end: 16.0 }],
+            },
+        )
         .unwrap();
-    let CompAnalysisAnswer::Ranking { stretches } = ranked.answer else { panic!("a ranking") };
+    let CompAnalysisAnswer::Ranking { stretches } = ranked.answer else {
+        panic!("a ranking")
+    };
     let firsts: Vec<&str> = stretches.iter().map(|s| s.takes[0].take.0.as_str()).collect();
     assert_eq!(firsts, ["2", "3"], "{stretches:#?}");
     assert!(stretches[0].takes.iter().any(|t| t.current && t.take.0 == "1"), "take 1 plays now");
@@ -99,12 +106,19 @@ fn the_proposal_picks_each_phrase_s_take_cuts_between_hits_and_flattens_to_it() 
     let (song, media) = song();
     let engine = EditingEngine::new(media.clone());
     let proposed = engine
-        .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
-            stretches: Vec::new(),
-            phrase_bars: 4.0,
-        })
+        .analyse_comps(
+            &song,
+            None,
+            None,
+            &CompAnalysisAction::ProposeBestComp {
+                stretches: Vec::new(),
+                phrase_bars: 4.0,
+            },
+        )
         .unwrap();
-    let CompAnalysisAnswer::Best { phrases, choices } = &proposed.answer else { panic!("a proposal") };
+    let CompAnalysisAnswer::Best { phrases, choices } = &proposed.answer else {
+        panic!("a proposal")
+    };
     assert_eq!(*phrases, 2);
     let picked: Vec<&str> = choices.iter().map(|c| c.take.0.as_str()).collect();
     assert_eq!(picked, ["2", "3"]);
@@ -120,7 +134,11 @@ fn the_proposal_picks_each_phrase_s_take_cuts_between_hits_and_flattens_to_it() 
     assert!(matches!(comping.active(), Some(Choice::Comp(_))));
     let sounding = audio_item::comp::pieces(song.items.all(), Some(&comping), |_| None);
     let flat = editing_engine::audio::hear(&media, &sounding, (0.0, 16.0)).unwrap().samples;
-    let own = |lane: u64| editing_engine::audio::hear(&media, &song.on_lane(TrackId(1), Some(LaneId(lane))), (0.0, 16.0)).unwrap().samples;
+    let own = |lane: u64| {
+        editing_engine::audio::hear(&media, &song.on_lane(TrackId(1), Some(LaneId(lane))), (0.0, 16.0))
+            .unwrap()
+            .samples
+    };
     let (two, three) = (own(2), own(3));
     let at = |s: f64| (s * f64::from(RATE)) as usize;
     assert_eq!(flat[at(0.1)..at(7.8)], two[at(0.1)..at(7.8)], "phrase A is take 2");
@@ -132,18 +150,27 @@ fn the_comp_s_seams_are_surveyed_where_its_takes_meet() {
     let (mut song, media) = song();
     let engine = EditingEngine::new(media);
     let proposed = engine
-        .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
-            stretches: Vec::new(),
-            phrase_bars: 4.0,
-        })
+        .analyse_comps(
+            &song,
+            None,
+            None,
+            &CompAnalysisAction::ProposeBestComp {
+                stretches: Vec::new(),
+                phrase_bars: 4.0,
+            },
+        )
         .unwrap();
     let mut comping = song.lanes[&TrackId(1)].clone();
     for (_, action) in &proposed.actions {
         comping = comping.apply(action).unwrap();
     }
     song.lanes.insert(TrackId(1), comping);
-    let surveyed = engine.analyse_comps(&song, None, None, &CompAnalysisAction::SurveySeams { start: None, end: None }).unwrap();
-    let CompAnalysisAnswer::Seams { seams } = surveyed.answer else { panic!("seams") };
+    let surveyed = engine
+        .analyse_comps(&song, None, None, &CompAnalysisAction::SurveySeams { start: None, end: None })
+        .unwrap();
+    let CompAnalysisAnswer::Seams { seams } = surveyed.answer else {
+        panic!("seams")
+    };
     assert_eq!(seams.len(), 1, "{seams:#?}");
     assert_eq!((seams[0].before.0.as_str(), seams[0].after.0.as_str()), ("2", "3"));
     assert!(seams[0].heard.is_finite() && seams[0].heard_best <= seams[0].heard);

@@ -55,7 +55,11 @@ pub fn readings(now: &Now<'_>) -> Readings {
     transport(&mut r, now);
     song(&mut r, now);
     lighting(&mut r, now);
-    let master = now.levels.iter().find(|(strip, _)| *strip == StripId::MASTER).map_or(0.0, |(_, l)| f64::from(l.peak_left.max(l.peak_right)));
+    let master = now
+        .levels
+        .iter()
+        .find(|(strip, _)| *strip == StripId::MASTER)
+        .map_or(0.0, |(_, l)| f64::from(l.peak_left.max(l.peak_right)));
     r.set("level.master", Reading::Number(master.clamp(0.0, 1.0)));
     r.set("clock.time", text(now.clock.clone()));
     r
@@ -75,13 +79,18 @@ fn transport(r: &mut Readings, now: &Now<'_>) {
     r.set("transport.beat", Reading::Number(f64::from(bar.beat)));
     r.set("transport.beat_fraction", Reading::Number(bar.fraction));
     r.set("transport.beats_in_bar", Reading::Number(f64::from(signature.numerator)));
-    r.set("transport.signature", text(format!("{}/{}", signature.numerator, signature.denominator)));
+    r.set(
+        "transport.signature",
+        text(format!("{}/{}", signature.numerator, signature.denominator)),
+    );
     r.set("transport.tempo", Reading::Number(tempo.tempo_at(at)));
 }
 
 fn song(r: &mut Readings, now: &Now<'_>) {
     let set = now.set;
-    let at = set.current.and_then(|current| set.songs.iter().position(|song| song.entry == current));
+    let at = set
+        .current
+        .and_then(|current| set.songs.iter().position(|song| song.entry == current));
     let current = at.map(|at| &set.songs[at]);
     // The song as the bar shows it: a part of a show its own stretch.
     let part = current.and_then(|song| song.part.map(|part| (part, song.title.as_str())));
@@ -89,10 +98,22 @@ fn song(r: &mut Readings, now: &Now<'_>) {
     let outline = setlist_bar::model::outline(&bar);
     // No set open: the session's own song region names it.
     let title = current.map(|song| song.title.clone()).unwrap_or_else(|| {
-        bar.marks.regions().iter().find(|r| r.lane == Some(setlist_bar::model::SONG_LANE) && !r.name.is_empty()).map(|r| r.name.clone()).unwrap_or_default()
+        bar.marks
+            .regions()
+            .iter()
+            .find(|r| r.lane == Some(setlist_bar::model::SONG_LANE) && !r.name.is_empty())
+            .map(|r| r.name.clone())
+            .unwrap_or_default()
     });
     r.set("song.title", text(title));
-    r.set("song.next_title", text(at.and_then(|at| set.songs.get(at + 1)).map(|song| song.title.clone()).unwrap_or_default()));
+    r.set(
+        "song.next_title",
+        text(
+            at.and_then(|at| set.songs.get(at + 1))
+                .map(|song| song.title.clone())
+                .unwrap_or_default(),
+        ),
+    );
     r.set("song.number", Reading::Number(at.map_or(0.0, |at| (at + 1) as f64)));
     r.set("setlist.count", Reading::Number(set.songs.len() as f64));
     let playhead = now.playhead;
@@ -102,19 +123,34 @@ fn song(r: &mut Readings, now: &Now<'_>) {
         left_in_song = (outline.end - playhead).clamp(0.0, length);
         r.set("song.start", Reading::Number(outline.start));
         r.set("song.length", Reading::Number(length));
-        r.set("song.progress", Reading::Number(((playhead - outline.start) / length).clamp(0.0, 1.0)));
+        r.set(
+            "song.progress",
+            Reading::Number(((playhead - outline.start) / length).clamp(0.0, 1.0)),
+        );
         r.set("song.remaining", Reading::Number(left_in_song));
         let here = outline.sections.iter().position(|s| playhead >= s.start && playhead < s.end);
         if let Some(section) = here.map(|here| &outline.sections[here]) {
             let length = (section.end - section.start).max(f64::EPSILON);
             r.set("section.name", text(section.name.clone()));
-            r.set("section.progress", Reading::Number(((playhead - section.start) / length).clamp(0.0, 1.0)));
+            r.set(
+                "section.progress",
+                Reading::Number(((playhead - section.start) / length).clamp(0.0, 1.0)),
+            );
             r.set("section.remaining", Reading::Number((section.end - playhead).max(0.0)));
         }
-        let next = here.map_or_else(|| outline.sections.iter().find(|s| s.start > playhead), |here| outline.sections.get(here + 1));
+        let next = here.map_or_else(
+            || outline.sections.iter().find(|s| s.start > playhead),
+            |here| outline.sections.get(here + 1),
+        );
         r.set("section.next_name", text(next.map(|s| s.name.clone()).unwrap_or_default()));
     }
-    let after: f64 = at.map_or(0.0, |at| set.songs[at + 1..].iter().filter_map(|song| now.outlines.get(&song.entry)).map(|o| o.end - o.start).sum());
+    let after: f64 = at.map_or(0.0, |at| {
+        set.songs[at + 1..]
+            .iter()
+            .filter_map(|song| now.outlines.get(&song.entry))
+            .map(|o| o.end - o.start)
+            .sum()
+    });
     r.set("setlist.remaining", Reading::Number(left_in_song + after));
     let songs = set
         .songs
@@ -190,8 +226,17 @@ pub fn desk_lists(desk: &playback::Desk, live: &Live) -> DeskLists {
             ]));
         }
     }
-    let by_hand = board.columns.iter().filter(|c| c.active && c.whose != "timeline").flat_map(|c| c.entries.iter().filter(|e| e.live || e.held).map(|e| e.name.clone())).collect();
-    DeskLists { columns: columns.into(), entries: entries.into(), by_hand }
+    let by_hand = board
+        .columns
+        .iter()
+        .filter(|c| c.active && c.whose != "timeline")
+        .flat_map(|c| c.entries.iter().filter(|e| e.live || e.held).map(|e| e.name.clone()))
+        .collect();
+    DeskLists {
+        columns: columns.into(),
+        entries: entries.into(),
+        by_hand,
+    }
 }
 
 /// The rig's groups as lit on `stage`.
@@ -201,7 +246,11 @@ pub fn group_list(groups: &[patch::Group], stage: Option<&StagePicture>) -> Shar
         .iter()
         .map(|group| {
             let (colour, level) = lit(fixtures.iter().filter(|fixture| group.chans.contains(&fixture.chan)));
-            Record::from([("name".to_owned(), text(group.name.clone())), ("colour".to_owned(), Reading::Colour(colour)), ("level".to_owned(), Reading::Number(level))])
+            Record::from([
+                ("name".to_owned(), text(group.name.clone())),
+                ("colour".to_owned(), Reading::Colour(colour)),
+                ("level".to_owned(), Reading::Number(level)),
+            ])
         })
         .collect::<Vec<_>>()
         .into()
@@ -214,8 +263,24 @@ fn lighting(r: &mut Readings, now: &Now<'_>) {
     r.set("lighting.level", Reading::Number(level));
     r.set("lighting.groups", Reading::List(now.groups.clone()));
     let desk = now.desk;
-    let hand_cue = now.hand.and_then(|(list, cue)| now.project.show.lists.iter().find(|l| l.id == list)?.cues.iter().find(|c| c.id == cue).map(|c| c.name.clone()));
-    let cue = hand_cue.clone().unwrap_or_else(|| if desk.by_hand.is_empty() { "Timeline".to_owned() } else { desk.by_hand.join(" + ") });
+    let hand_cue = now.hand.and_then(|(list, cue)| {
+        now.project
+            .show
+            .lists
+            .iter()
+            .find(|l| l.id == list)?
+            .cues
+            .iter()
+            .find(|c| c.id == cue)
+            .map(|c| c.name.clone())
+    });
+    let cue = hand_cue.clone().unwrap_or_else(|| {
+        if desk.by_hand.is_empty() {
+            "Timeline".to_owned()
+        } else {
+            desk.by_hand.join(" + ")
+        }
+    });
     r.set("lighting.cue", text(cue));
     r.set("lighting.hand", Reading::Bool(hand_cue.is_some() || !desk.by_hand.is_empty()));
     r.set("lighting.columns", Reading::List(desk.columns.clone()));
@@ -224,20 +289,43 @@ fn lighting(r: &mut Readings, now: &Now<'_>) {
 
 /// The time of day here, as `21:40`.
 fn clock() -> String {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
     let seconds = libc::time_t::try_from(since).unwrap_or_default();
-    let mut tm: libc::tm = libc::tm { tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0, tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: std::ptr::null() };
+    let mut tm: libc::tm = libc::tm {
+        tm_sec: 0,
+        tm_min: 0,
+        tm_hour: 0,
+        tm_mday: 0,
+        tm_mon: 0,
+        tm_year: 0,
+        tm_wday: 0,
+        tm_yday: 0,
+        tm_isdst: 0,
+        tm_gmtoff: 0,
+        tm_zone: std::ptr::null(),
+    };
     // SAFETY: localtime_r writes only into `tm`, which outlives the call.
     let local = unsafe { !libc::localtime_r(&raw const seconds, &raw mut tm).is_null() };
-    if local { format!("{:02}:{:02}", tm.tm_hour, tm.tm_min) } else { format!("{:02}:{:02}", since / 3600 % 24, since / 60 % 60) }
+    if local {
+        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    } else {
+        format!("{:02}:{:02}", since / 3600 % 24, since / 60 % 60)
+    }
 }
 
 /// The surface shown: `STUDIO_SURFACE`'s file when it reads, else the
 /// built-in Lighting surface.
 fn surface_shown() -> (Surface, Option<String>) {
     let lighting = || Surface::parse(builtin::LIGHTING).expect("the built-in lighting surface reads (screen-surface's tests)");
-    let Some(path) = std::env::var_os("STUDIO_SURFACE") else { return (lighting(), None) };
-    match std::fs::read_to_string(&path).map_err(|why| why.to_string()).and_then(|styx| Surface::parse(&styx).map_err(|why| why.to_string())) {
+    let Some(path) = std::env::var_os("STUDIO_SURFACE") else {
+        return (lighting(), None);
+    };
+    match std::fs::read_to_string(&path)
+        .map_err(|why| why.to_string())
+        .and_then(|styx| Surface::parse(&styx).map_err(|why| why.to_string()))
+    {
         Ok(surface) => (surface, None),
         Err(why) => (lighting(), Some(format!("{}: {why}", std::path::Path::new(&path).display()))),
     }
@@ -295,7 +383,12 @@ pub fn SurfacePanel() -> Element {
     };
     let readings = readings(&now);
     let look = ::theme::current::use_look();
-    let palette = screen_surface_view::Palette(look.colors().into_iter().map(|(token, colour)| (token.to_owned(), colour.css())).collect());
+    let palette = screen_surface_view::Palette(
+        look.colors()
+            .into_iter()
+            .map(|(token, colour)| (token.to_owned(), colour.css()))
+            .collect(),
+    );
     let running = screen.clone();
     let run = use_callback(move |call: action_call::Call| {
         let action = actions::Action::from_call(call).map_err(|why| why.to_string())?;
@@ -345,7 +438,19 @@ mod tests {
         let project = project::ProjectState::default();
         let (set, outlines) = (Set::default(), BTreeMap::new());
         let desk = desk_lists(&project.show.desk, &Live::default());
-        let now = Now { project: &project, set: &set, outlines: &outlines, transport: (true, false, false), playhead: 0.0, levels: &[], desk: &desk, stage: None, hand: None, groups: group_list(&[], None), clock: "21:40".into() };
+        let now = Now {
+            project: &project,
+            set: &set,
+            outlines: &outlines,
+            transport: (true, false, false),
+            playhead: 0.0,
+            levels: &[],
+            desk: &desk,
+            stage: None,
+            hand: None,
+            groups: group_list(&[], None),
+            clock: "21:40".into(),
+        };
         let r = readings(&now);
         let missing: Vec<&str> = screen_surface::readings::PATHS
             .iter()

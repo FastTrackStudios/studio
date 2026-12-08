@@ -29,7 +29,9 @@ impl Processor for Gain {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let gain = f32::from_bits(self.gain.load(Relaxed));
         let frames = block.frames as usize;
-        let (Some(input), Some(output)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(output)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         for n in 0..output.channels() {
             let from = input.channel(n.min(input.channels() - 1));
             for (to, from) in output.channel_mut(n)[..frames].iter_mut().zip(&from[..frames]) {

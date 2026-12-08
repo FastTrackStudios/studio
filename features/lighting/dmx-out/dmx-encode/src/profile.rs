@@ -285,7 +285,11 @@ impl FixtureProfile {
 // r[impl color.mix-or-wheel] - the default preference
 #[must_use]
 pub const fn preference_for(mixes: bool, has_wheel: bool) -> ColorPreference {
-    if !mixes && has_wheel { ColorPreference::Wheel } else { ColorPreference::Mix }
+    if !mixes && has_wheel {
+        ColorPreference::Wheel
+    } else {
+        ColorPreference::Mix
+    }
 }
 
 /// The rest value of every attribute a channel map carries.
@@ -333,7 +337,15 @@ mod tests {
     }
 
     fn mover() -> ChannelMap {
-        ChannelMap::new(4, vec![(0, Attribute::Pan), (1, Attribute::Tilt), (2, Attribute::ColorWheel { slot: 0 }), (3, Attribute::Dimmer)])
+        ChannelMap::new(
+            4,
+            vec![
+                (0, Attribute::Pan),
+                (1, Attribute::Tilt),
+                (2, Attribute::ColorWheel { slot: 0 }),
+                (3, Attribute::Dimmer),
+            ],
+        )
     }
 
     #[test]
@@ -343,7 +355,11 @@ mod tests {
         assert_eq!(e.channels.len(), 4);
         assert!(e.beyond_rgb());
         let mut par = rgbw();
-        par.channels.retain(|(_, a)| *a != Attribute::ColorAdd { channel: ColorChannel::White });
+        par.channels.retain(|(_, a)| {
+            *a != Attribute::ColorAdd {
+                channel: ColorChannel::White,
+            }
+        });
         let e = FixtureEmitters::from_channel_map(&par).unwrap();
         assert_eq!(e.channels.len(), 3);
         assert!(!e.beyond_rgb());

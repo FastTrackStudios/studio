@@ -44,20 +44,17 @@
 // r[impl viz.gobo-raster] - gobos and prism are clustered decals hung off the emitter
 
 use crate::fixture_profile::BeamThrow;
-use crate::num::{
-    byte_of_f32, byte_of_f64, f32_of_u32, f32_of_usize, f64_of_u64, u8_of_usize, usize_of_i32,
-    usize_of_u32,
-};
+use crate::num::{byte_of_f32, byte_of_f64, f32_of_u32, f32_of_usize, f64_of_u64, u8_of_usize, usize_of_i32, usize_of_u32};
 use crate::spawn::{BeamEmitter, EmitterState, GdtfLibraryRes, LiveDmx, VenueRes};
 use bevy::asset::RenderAssetUsages;
 use bevy::image::Image;
 use bevy::light::ClusteredDecal;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use fixture::Attribute;
 use gdtf::dmx_mode::LogicalChannel;
 use gdtf::fixture_type::FixtureType;
 use gdtf::{GdtfFile, ResourceMap};
-use fixture::Attribute;
 use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -124,10 +121,7 @@ impl GoboMask {
         for y in 0..size {
             for x in 0..size {
                 let p = rgba.get_pixel(x, y).0;
-                let lum = 0.0722f32.mul_add(
-                    f32::from(p[2]),
-                    0.2126f32.mul_add(f32::from(p[0]), 0.7152 * f32::from(p[1])),
-                ) / 255.0;
+                let lum = 0.0722f32.mul_add(f32::from(p[2]), 0.2126f32.mul_add(f32::from(p[0]), 0.7152 * f32::from(p[1]))) / 255.0;
                 let open = lum * (f32::from(p[3]) / 255.0);
                 out.extend_from_slice(&[0, 0, 0, blocked_byte(open)]);
             }
@@ -139,8 +133,7 @@ impl GoboMask {
     /// centred on the gate, `(-1, -1)` to `(1, 1)`; everything outside
     /// the unit disc — the gate itself — is blocked.
     pub fn procedural(size: u32, open_at: impl Fn(f32, f32) -> f32) -> Self {
-        let mut rgba =
-            Vec::with_capacity(usize_of_u32(size.saturating_mul(size).saturating_mul(4)));
+        let mut rgba = Vec::with_capacity(usize_of_u32(size.saturating_mul(size).saturating_mul(4)));
         let edge = 1.5 / f32_of_u32(size);
         for y in 0..size {
             for x in 0..size {
@@ -162,13 +155,7 @@ impl GoboMask {
         // Row-major, 4 bytes a pixel, alpha last. A byte the caller's
         // `x`/`y` puts outside the mask reads as fully blocked rather
         // than panicking or reading someone else's pixel.
-        let index = usize_of_u32(
-            self.size
-                .saturating_mul(y)
-                .saturating_add(x)
-                .saturating_mul(4)
-                .saturating_add(3),
-        );
+        let index = usize_of_u32(self.size.saturating_mul(y).saturating_add(x).saturating_mul(4).saturating_add(3));
         let alpha = self.rgba.get(index).copied().unwrap_or(255);
         1.0 - f32::from(alpha) / 255.0
     }
@@ -277,11 +264,7 @@ impl Builtin {
                 // `row` is already integer-valued; `rem_euclid` reads its
                 // parity the same way `row as i32 % 2` did, without a
                 // cast, and agrees with it on negative rows too.
-                let shift = if row.rem_euclid(2.0) < 0.5 {
-                    0.0
-                } else {
-                    pitch * 0.5
-                };
+                let shift = if row.rem_euclid(2.0) < 0.5 { 0.0 } else { pitch * 0.5 };
                 let cx = ((u - shift) / pitch).round().mul_add(pitch, shift);
                 let cy = row * pitch * 0.866;
                 let d = (u - cx).hypot(v - cy);
@@ -335,11 +318,7 @@ impl Builtin {
                 let row = vv.floor();
                 let fx = 0.5f32.mul_add(-row, uu).rem_euclid(1.0);
                 let fy = vv - row;
-                let inside = if fx + fy < 1.0 {
-                    1.0 - fx - fy
-                } else {
-                    fx + fy - 1.0
-                };
+                let inside = if fx + fy < 1.0 { 1.0 - fx - fy } else { fx + fy - 1.0 };
                 step((inside.min(fx).min(fy).min(1.0 - fx).min(1.0 - fy)) - 0.08)
             }),
         }
@@ -349,10 +328,7 @@ impl Builtin {
 /// Every built-in gobo, name and mask, at `GOBO_SIZE`.
 #[must_use]
 pub fn builtin_masks() -> Vec<(&'static str, GoboMask)> {
-    Builtin::ALL
-        .iter()
-        .map(|b| (b.name(), b.mask(GOBO_SIZE)))
-        .collect()
+    Builtin::ALL.iter().map(|b| (b.name(), b.mask(GOBO_SIZE))).collect()
 }
 
 // ── wheel ────────────────────────────────────────────────────────────────
@@ -434,10 +410,7 @@ impl WheelSpec {
         for (i, pattern) in Builtin::PATTERNS.iter().enumerate() {
             spec.slots.push(Some(pattern.mask(GOBO_SIZE)));
             let slot_index = i.saturating_add(1);
-            spec.select.push((
-                u8_of_usize(i).saturating_add(1).saturating_mul(8),
-                slot_index,
-            ));
+            spec.select.push((u8_of_usize(i).saturating_add(1).saturating_mul(8), slot_index));
         }
         spec
     }
@@ -453,10 +426,7 @@ impl WheelSpec {
             // underflows; `PATTERNS` is a fixed 7-element array so the
             // `checked_rem` never actually misses, and the `get` below
             // never falls back, since the modulo always lands inside it.
-            let offset = i
-                .saturating_sub(1)
-                .checked_rem(Builtin::PATTERNS.len())
-                .unwrap_or(0);
+            let offset = i.saturating_sub(1).checked_rem(Builtin::PATTERNS.len()).unwrap_or(0);
             let Some(pattern) = Builtin::PATTERNS.get(offset).copied() else {
                 continue;
             };
@@ -475,12 +445,8 @@ impl WheelSpec {
 /// that doesn't exist in it.
 pub fn wheel_from_gdtf(path: &Path, mode_name: Option<&str>) -> anyhow::Result<Option<WheelSpec>> {
     let file = std::fs::File::open(path)?;
-    let mut gdtf =
-        GdtfFile::new(file).map_err(|e| anyhow::anyhow!("parsing {}: {e}", path.display()))?;
-    let GdtfFile {
-        description,
-        resources,
-    } = &mut gdtf;
+    let mut gdtf = GdtfFile::new(file).map_err(|e| anyhow::anyhow!("parsing {}: {e}", path.display()))?;
+    let GdtfFile { description, resources } = &mut gdtf;
     let fixture_type = description
         .fixture_types
         .first()
@@ -488,13 +454,10 @@ pub fn wheel_from_gdtf(path: &Path, mode_name: Option<&str>) -> anyhow::Result<O
     let mode = mode_name.map_or_else(
         || fixture_type.dmx_modes.first(),
         |name| {
-            fixture_type.dmx_modes.iter().find(|m| {
-                m.name
-                    .as_deref()
-                    .map(std::string::ToString::to_string)
-                    .as_deref()
-                    == Some(name)
-            })
+            fixture_type
+                .dmx_modes
+                .iter()
+                .find(|m| m.name.as_deref().map(std::string::ToString::to_string).as_deref() == Some(name))
         },
     );
     let Some(mode) = mode else { return Ok(None) };
@@ -519,12 +482,7 @@ pub fn wheel_from_gdtf(path: &Path, mode_name: Option<&str>) -> anyhow::Result<O
     spec.select.dedup_by_key(|(from, _)| *from);
     // A wheel the select table reaches past what the slots say: pad with
     // open, so a byte never lands nowhere.
-    let highest = spec
-        .select
-        .iter()
-        .map(|(_, s)| s.saturating_add(1))
-        .max()
-        .unwrap_or(0);
+    let highest = spec.select.iter().map(|(_, s)| s.saturating_add(1)).max().unwrap_or(0);
     while spec.slots.len() < highest {
         spec.slots.push(None);
     }
@@ -536,9 +494,7 @@ pub fn wheel_from_gdtf(path: &Path, mode_name: Option<&str>) -> anyhow::Result<O
         // covers every byte.
         let divisor = spec.slots.len().max(1);
         let step = u8_of_usize(256usize.checked_div(divisor).unwrap_or(256));
-        spec.select = (0..spec.slots.len())
-            .map(|i| (u8_of_usize(i).saturating_mul(step), i))
-            .collect();
+        spec.select = (0..spec.slots.len()).map(|i| (u8_of_usize(i).saturating_mul(step), i)).collect();
     }
     spec.fill_with_builtins();
     Ok(Some(spec))
@@ -581,8 +537,7 @@ fn read_gobo_channel(
                 // The crate hands `WheelSlotIndex` back
                 // zero-based, `None` for a set with none.
                 if let Some(index) = set.wheel_slot_index.filter(|i| *i >= 0) {
-                    spec.select
-                        .push((dmx_byte(set.dmx_from), usize_of_i32(index)));
+                    spec.select.push((dmx_byte(set.dmx_from), usize_of_i32(index)));
                 }
             }
         }
@@ -660,10 +615,7 @@ impl LoadedWheel {
             .iter()
             .map(|slot| slot.as_ref().map(|mask| images.add(mask.to_image())))
             .collect();
-        Self {
-            spec,
-            images: handles,
-        }
+        Self { spec, images: handles }
     }
 }
 
@@ -731,10 +683,7 @@ pub fn gdtf_files() -> Vec<PathBuf> {
         let Ok(entries) = std::fs::read_dir(&sub) else {
             continue;
         };
-        let mut nested: Vec<_> = entries
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| is_gdtf(p))
-            .collect();
+        let mut nested: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| is_gdtf(p)).collect();
         nested.sort();
         files.extend(nested);
     }
@@ -751,10 +700,7 @@ fn fixture_type_name(path: &Path) -> Option<String> {
 }
 
 fn normalize(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
 fn load_gobo_library(mut library: ResMut<GoboLibrary>, mut images: ResMut<Assets<Image>>) {
@@ -764,18 +710,13 @@ fn load_gobo_library(mut library: ResMut<GoboLibrary>, mut images: ResMut<Assets
         };
         match wheel_from_gdtf(&path, None) {
             Ok(Some(spec)) => {
-                library
-                    .by_type
-                    .insert(normalize(&name), LoadedWheel::upload(spec, &mut images));
+                library.by_type.insert(normalize(&name), LoadedWheel::upload(spec, &mut images));
             }
             Ok(None) => {}
             Err(e) => tracing::warn!(path = %path.display(), error = %e, "stage-viz: gobo wheel unreadable"),
         }
     }
-    library.fallback = Some(LoadedWheel::upload(
-        WheelSpec::builtin_default(),
-        &mut images,
-    ));
+    library.fallback = Some(LoadedWheel::upload(WheelSpec::builtin_default(), &mut images));
 }
 
 // ── entities ─────────────────────────────────────────────────────────────
@@ -817,12 +758,11 @@ fn attach_gobo_projectors(
         let Some(record) = venue.0.fixtures.get(emitter.fixture) else {
             continue;
         };
-        let has_wheel = venue.0.patch().get(emitter.fixture).is_some_and(|p| {
-            p.map
-                .channels
-                .iter()
-                .any(|(_, a)| matches!(a, Attribute::GoboWheel { .. }))
-        });
+        let has_wheel = venue
+            .0
+            .patch()
+            .get(emitter.fixture)
+            .is_some_and(|p| p.map.channels.iter().any(|(_, a)| matches!(a, Attribute::GoboWheel { .. })));
         if !has_wheel {
             continue;
         }
@@ -877,23 +817,13 @@ pub fn pattern_width(reach: f32, field_half_angle_deg: f32) -> f32 {
     reason = "Vec3/Quat composition is float and cannot panic or overflow"
 )]
 #[must_use]
-pub fn facet_transform(
-    facet: usize,
-    reach: f32,
-    width: f32,
-    spin: f32,
-    prism_in: bool,
-    prism_angle: f32,
-) -> Transform {
+pub fn facet_transform(facet: usize, reach: f32, width: f32, spin: f32, prism_in: bool, prism_angle: f32) -> Transform {
     use core::f32::consts::TAU;
     let depth = reach * DECAL_DEPTH_FACTOR;
     let spin_rot = Quat::from_rotation_z(spin);
     let rotation = if prism_in {
         let phi = prism_angle + f32_of_usize(facet) * TAU / f32_of_usize(PRISM_FACETS);
-        Quat::from_rotation_z(phi)
-            * Quat::from_rotation_x(PRISM_SPREAD_DEG.to_radians())
-            * Quat::from_rotation_z(-phi)
-            * spin_rot
+        Quat::from_rotation_z(phi) * Quat::from_rotation_x(PRISM_SPREAD_DEG.to_radians()) * Quat::from_rotation_z(-phi) * spin_rot
     } else {
         spin_rot
     };
@@ -940,19 +870,8 @@ pub(crate) fn update_gobo_projectors(
     live: Res<LiveDmx>,
     library: Res<GoboLibrary>,
     mut forced: Local<Option<Option<(u8, Option<u8>)>>>,
-    mut projectors: Query<(
-        &BeamEmitter,
-        &EmitterState,
-        &GlobalTransform,
-        &Children,
-        &mut GoboProjector,
-    )>,
-    mut facets: Query<(
-        &GoboFacet,
-        &mut Transform,
-        &mut Visibility,
-        &mut ClusteredDecal,
-    )>,
+    mut projectors: Query<(&BeamEmitter, &EmitterState, &GlobalTransform, &Children, &mut GoboProjector)>,
+    mut facets: Query<(&GoboFacet, &mut Transform, &mut Visibility, &mut ClusteredDecal)>,
 ) {
     let forced = *forced.get_or_insert_with(forced_bytes);
     let throw = BeamThrow::for_venue(&venue.0);
@@ -1000,34 +919,21 @@ pub(crate) fn update_gobo_projectors(
         let width = pattern_width(reach, state.field_half_angle_deg);
 
         for child in children.iter() {
-            let Ok((facet, mut transform, mut visibility, mut decal)) = facets.get_mut(child)
-            else {
+            let Ok((facet, mut transform, mut visibility, mut decal)) = facets.get_mut(child) else {
                 continue;
             };
             let shown = lit && (facet.0 == 0 || prism_in);
-            let wanted = if shown {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            };
+            let wanted = if shown { Visibility::Visible } else { Visibility::Hidden };
             if *visibility != wanted {
                 *visibility = wanted;
             }
             if !shown {
                 continue;
             }
-            *transform = facet_transform(
-                facet.0,
-                reach,
-                width,
-                projector.spin,
-                prism_in,
-                projector.prism,
-            );
+            *transform = facet_transform(facet.0, reach, width, projector.spin, prism_in, projector.prism);
             if decal.base_color_texture != image {
                 decal.base_color_texture.clone_from(&image);
             }
         }
     }
 }
-

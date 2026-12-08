@@ -2,8 +2,8 @@
 //! it, with the same bars, symbols and annotations the paginated loop draws.
 
 use super::annotations::{BarNotations, volta_at};
-use super::bar_chords::BarChordFrame;
 use super::bar_body::{BarFrame, BarRun};
+use super::bar_chords::BarChordFrame;
 use super::section_plan::{MeterRun, SectionBreaking, system_prefix};
 use super::system_widths::SystemBars;
 use super::timeline::{BarOnTimeline, bar_beat_positions, chart_first_chord_is_pushed, count_in_measure_count};
@@ -133,8 +133,12 @@ impl ChartLayoutEngine {
                     content_width,
                 },
             );
-            let (melody_data_map, key_changes_in_section, section_folded, systems) =
-                (&plan.melody_data_map, &plan.key_changes_in_section, plan.section_folded, &plan.systems);
+            let (melody_data_map, key_changes_in_section, section_folded, systems) = (
+                &plan.melody_data_map,
+                &plan.key_changes_in_section,
+                plan.section_folded,
+                &plan.systems,
+            );
 
             for (sys_idx, measure_indices) in systems.iter().enumerate() {
                 // Reset chord tracking at line breaks (new systems)

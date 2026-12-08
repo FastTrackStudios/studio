@@ -131,11 +131,20 @@ mod tests {
     const TWO: Key = Some(setlist::EntryId(2));
 
     fn lanes() -> Lanes {
-        Lanes { width: 1000.0, height: 400.0, rows: Vec::new() }
+        Lanes {
+            width: 1000.0,
+            height: 400.0,
+            rows: Vec::new(),
+        }
     }
 
     fn view(zoom: f64, scroll: f64) -> Framed {
-        Framed { zoom, scroll, top: 0.0, rows: 1.0 }
+        Framed {
+            zoom,
+            scroll,
+            top: 0.0,
+            rows: 1.0,
+        }
     }
 
     /// A new copy's view: the timeline's default.
@@ -183,7 +192,10 @@ mod tests {
         // Zoomed and scrolled by hand, then the next song (its copy's view the default).
         let hand = view(240.0, 31.5);
         views.remember(hand);
-        assert!(views.follow(ONE, Some((0.0, 200.0)), hand, Some(&lanes())).is_none(), "the hand's view is left alone");
+        assert!(
+            views.follow(ONE, Some((0.0, 200.0)), hand, Some(&lanes())).is_none(),
+            "the hand's view is left alone"
+        );
         views.remember(hand);
         settle(&mut views, TWO, (0.0, 120.0), fresh());
         let back = settle(&mut views, ONE, (0.0, 200.0), fresh());
@@ -214,7 +226,11 @@ mod tests {
         let mut views = SongViews::default();
         let fitted = views.follow(ONE, Some((0.0, 200.0)), fresh(), Some(&lanes())).expect("fit");
         assert!(views.follow(ONE, Some((0.0, 200.0)), fitted, Some(&lanes())).is_none());
-        assert_eq!(views.follow(ONE, Some((0.0, 200.0)), fresh(), Some(&lanes())), Some(fitted), "moved: put again");
+        assert_eq!(
+            views.follow(ONE, Some((0.0, 200.0)), fresh(), Some(&lanes())),
+            Some(fitted),
+            "moved: put again"
+        );
     }
 }
 
@@ -223,7 +239,11 @@ mod widened {
     use super::*;
 
     fn lanes(width: f64) -> Lanes {
-        Lanes { width, height: 400.0, rows: Vec::new() }
+        Lanes {
+            width,
+            height: 400.0,
+            rows: Vec::new(),
+        }
     }
 
     /// Frames of the window doing as it's told, the lanes `width` wide: the view.
@@ -260,15 +280,29 @@ mod hand {
 
     #[test]
     fn a_hand_zooming_while_the_fit_is_held_keeps_its_zoom() {
-        let lanes = Lanes { width: 1000.0, height: 400.0, rows: Vec::new() };
+        let lanes = Lanes {
+            width: 1000.0,
+            height: 400.0,
+            rows: Vec::new(),
+        };
         let key = Some(setlist::EntryId(1));
         let mut views = SongViews::default();
         let fresh = Framed::of(&timeline::View::default());
         let fitted = views.follow(key, Some((0.0, 200.0)), fresh, Some(&lanes)).expect("fit");
-        assert!(views.follow(key, Some((0.0, 200.0)), fitted, Some(&lanes)).is_none(), "held a frame");
-        let hand = Framed { zoom: 240.0, scroll: 3.5, ..fitted };
+        assert!(
+            views.follow(key, Some((0.0, 200.0)), fitted, Some(&lanes)).is_none(),
+            "held a frame"
+        );
+        let hand = Framed {
+            zoom: 240.0,
+            scroll: 3.5,
+            ..fitted
+        };
         views.remember(hand);
-        assert!(views.follow(key, Some((0.0, 200.0)), hand, Some(&lanes)).is_none(), "the hand's, left alone");
+        assert!(
+            views.follow(key, Some((0.0, 200.0)), hand, Some(&lanes)).is_none(),
+            "the hand's, left alone"
+        );
         assert!(!views.settling());
         assert!(views.follow(key, Some((0.0, 200.0)), hand, Some(&lanes)).is_none());
     }

@@ -81,7 +81,10 @@ impl LevelPreset {
     /// percent, `range_db`).
     #[must_use]
     pub fn ride_for(&self, preset: &Preset, class: &ClassLabel, consistency: Option<f64>, range_db: Option<f64>) -> Ride {
-        let amount = preset.class(class).and_then(|c| c.consistency).map_or(self.fallback_amount, |p| p / 100.0);
+        let amount = preset
+            .class(class)
+            .and_then(|c| c.consistency)
+            .map_or(self.fallback_amount, |p| p / 100.0);
         let own = Ride {
             amount,
             max_gain_db: self.max_gain_db.get(class).copied().unwrap_or(self.base.max_gain_db),
@@ -130,14 +133,30 @@ pub struct ClassLevel {
 /// song's), `within` (when given) narrowing which are counted and ridden.
 /// `None` when it has no event that rides there.
 #[must_use]
-pub fn level_class(events: &[Event], class: &ClassLabel, ride_with: &Ride, around: usize, whole_song: bool, within: &[(f64, f64)]) -> Option<ClassLevel> {
+pub fn level_class(
+    events: &[Event],
+    class: &ClassLabel,
+    ride_with: &Ride,
+    around: usize,
+    whole_song: bool,
+    within: &[(f64, f64)],
+) -> Option<ClassLevel> {
     let all = leveled(events, class);
     let whole = target(&all)?;
-    let target_of = |t: f64| if whole_song { whole } else { target_at(&all, t, around).unwrap_or(whole) };
+    let target_of = |t: f64| {
+        if whole_song {
+            whole
+        } else {
+            target_at(&all, t, around).unwrap_or(whole)
+        }
+    };
     let counted: Vec<Leveled> = if within.is_empty() {
         all.clone()
     } else {
-        all.iter().filter(|e| within.iter().any(|(a, b)| e.t_s >= *a && e.t_s < *b)).copied().collect()
+        all.iter()
+            .filter(|e| within.iter().any(|(a, b)| e.t_s >= *a && e.t_s < *b))
+            .copied()
+            .collect()
     };
     if !counted.iter().any(|e| e.rides) {
         return None;
@@ -190,7 +209,10 @@ mod tests {
     fn the_drum_rides_are_the_old_ones() {
         let (p, l) = (drums(), LevelPreset::drums());
         let kick = l.ride_for(&p, &ClassLabel::new("Kick"), None, None);
-        assert_eq!((kick.amount, kick.max_gain_db, kick.max_cut_db, kick.lead_s), (0.75, 6.0, 6.0, 0.004));
+        assert_eq!(
+            (kick.amount, kick.max_gain_db, kick.max_cut_db, kick.lead_s),
+            (0.75, 6.0, 6.0, 0.004)
+        );
         assert!((l.ride_for(&p, &ClassLabel::new("Snare"), None, None).amount - 0.6).abs() < 1e-12);
         let tom = l.ride_for(&p, &ClassLabel::new("Tom 2"), None, None);
         assert_eq!((tom.amount, tom.max_gain_db), (0.5, 4.0));

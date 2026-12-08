@@ -49,7 +49,10 @@ fn sunday() -> Room {
 fn a_rooms_file_reads_back_as_the_room_it_was() {
     let room = sunday();
     let written = text(&room);
-    assert!(written.starts_with("version 1\nid sunday-band-x7k2\nname \"Sunday band\"\norg \"grace\"\nlive {"), "{written}");
+    assert!(
+        written.starts_with("version 1\nid sunday-band-x7k2\nname \"Sunday band\"\norg \"grace\"\nlive {"),
+        "{written}"
+    );
     assert!(!written.contains("guests"), "nothing to say, nothing written");
     assert_eq!(room_of(&written), Ok(room));
 }
@@ -58,7 +61,10 @@ fn a_rooms_file_reads_back_as_the_room_it_was() {
 fn a_room_written_by_hand_reads() {
     let by_hand = "version 1\nid practice\nname Practice\norg grace\nsetlist {kind \"session\", path \"Songs/Hymn\", title \"Hymn\"}\n";
     let room = room_of(by_hand).expect("reads");
-    assert_eq!((room.name.as_str(), room.setlist.map(|s| s.title)), ("Practice", Some("Hymn".into())));
+    assert_eq!(
+        (room.name.as_str(), room.setlist.map(|s| s.title)),
+        ("Practice", Some("Hymn".into()))
+    );
 }
 
 #[test]
@@ -78,5 +84,9 @@ fn a_file_that_doesnt_read_is_said_and_the_others_still_load() {
     let problems = store.problems();
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("bad.room") && problems[0].contains("nope"), "{problems:?}");
-    assert_eq!(std::fs::read_to_string(folder.path().join("bad.room")).expect("kept"), "version 1\nid bad\nnope 1\n", "left as it was");
+    assert_eq!(
+        std::fs::read_to_string(folder.path().join("bad.room")).expect("kept"),
+        "version 1\nid bad\nnope 1\n",
+        "left as it was"
+    );
 }

@@ -281,11 +281,17 @@ impl AutomationItems {
     }
 
     fn pool_mut(&mut self, id: PoolId) -> Result<&mut Pool, AutomationItemError> {
-        self.pools.iter_mut().find(|pool| pool.id == id).ok_or(AutomationItemError::NoSuchPool { id })
+        self.pools
+            .iter_mut()
+            .find(|pool| pool.id == id)
+            .ok_or(AutomationItemError::NoSuchPool { id })
     }
 
     fn item_mut(&mut self, id: AutomationItemId) -> Result<&mut AutomationItem, AutomationItemError> {
-        self.items.iter_mut().find(|item| item.id == id).ok_or(AutomationItemError::NoSuchItem { id })
+        self.items
+            .iter_mut()
+            .find(|item| item.id == id)
+            .ok_or(AutomationItemError::NoSuchItem { id })
     }
 
     /// The items after `action` on `automation`'s envelopes, or why it's
@@ -348,7 +354,11 @@ impl AutomationItems {
             }
             AutomationItemAction::GeneratePool { pool, generator, length } => {
                 let points = crate::generate::generate(generator, *length).map_err(AutomationItemError::Generator)?;
-                let made = Pool { id: *pool, length: *length, points };
+                let made = Pool {
+                    id: *pool,
+                    length: *length,
+                    points,
+                };
                 check_pool(&made)?;
                 match next.pool_mut(*pool) {
                     Ok(existing) => {
@@ -368,7 +378,10 @@ impl AutomationItems {
             }
             AutomationItemAction::SetAutomationItemLevel { id, baseline, amplitude } => {
                 if !(0.0..=1.0).contains(baseline) || !(-1.0..=1.0).contains(amplitude) {
-                    return Err(AutomationItemError::LevelOutOfRange { baseline: *baseline, amplitude: *amplitude });
+                    return Err(AutomationItemError::LevelOutOfRange {
+                        baseline: *baseline,
+                        amplitude: *amplitude,
+                    });
                 }
                 let item = next.item_mut(*id)?;
                 (item.baseline, item.amplitude) = (*baseline, *amplitude);
@@ -409,18 +422,29 @@ impl AutomationItems {
                             return Err(AutomationItemError::PoolExists { id: *copy });
                         }
                         let source = self.pool(item.pool).ok_or(AutomationItemError::NoSuchPool { id: item.pool })?;
-                        next.pools.push(Pool { id: *copy, ..source.clone() });
+                        next.pools.push(Pool {
+                            id: *copy,
+                            ..source.clone()
+                        });
                         *copy
                     }
                 };
-                next.items.push(AutomationItem { id: *new_id, at: *at, pool, ..item });
+                next.items.push(AutomationItem {
+                    id: *new_id,
+                    at: *at,
+                    pool,
+                    ..item
+                });
             }
             AutomationItemAction::Unpool { id, new_pool } => {
                 if self.pool(*new_pool).is_some() {
                     return Err(AutomationItemError::PoolExists { id: *new_pool });
                 }
                 let item = next.item_mut(*id)?;
-                let source = self.pool(item.pool).ok_or(AutomationItemError::NoSuchPool { id: item.pool })?.clone();
+                let source = self
+                    .pool(item.pool)
+                    .ok_or(AutomationItemError::NoSuchPool { id: item.pool })?
+                    .clone();
                 item.pool = *new_pool;
                 next.pools.push(Pool { id: *new_pool, ..source });
             }
@@ -514,10 +538,18 @@ fn replaced(out: &mut Vec<Point>, item: &AutomationItem, pool: &Pool, start: f64
     let Some(first) = value(start) else { return };
     let shape_at = |at: f64| {
         let into = item.into_pool(at, pool.length);
-        pool.points.iter().rev().find(|point| point.at <= into).map_or((curve::Shape::Linear, 0.0), |point| (point.shape, point.tension))
+        pool.points
+            .iter()
+            .rev()
+            .find(|point| point.at <= into)
+            .map_or((curve::Shape::Linear, 0.0), |point| (point.shape, point.tension))
     };
     let (shape, tension) = shape_at(start);
-    out.push(Point { shape, tension, ..Point::new(start, first) });
+    out.push(Point {
+        shape,
+        tension,
+        ..Point::new(start, first)
+    });
     if item.rate <= 0.0 || pool.length <= 0.0 {
         return;
     }
@@ -528,19 +560,29 @@ fn replaced(out: &mut Vec<Point>, item: &AutomationItem, pool: &Pool, start: f64
         for point in &pool.points {
             let at = base + point.at / item.rate;
             if at > start && at < end {
-                out.push(Point { at, value: item.levelled(point.value, range), ..*point });
+                out.push(Point {
+                    at,
+                    value: item.levelled(point.value, range),
+                    ..*point
+                });
             }
         }
         // The loop's wrap: the curve's end, then a jump back to its start.
         let wrap = base + loop_seconds;
-        if item.loops && wrap > start && wrap < end
+        if item.loops
+            && wrap > start
+            && wrap < end
             && let Some(again) = value(wrap)
         {
             if let Some(ending) = before(wrap) {
                 out.push(Point::new(wrap, ending));
             }
             let (shape, tension) = shape_at(wrap);
-            out.push(Point { shape, tension, ..Point::new(wrap, again) });
+            out.push(Point {
+                shape,
+                tension,
+                ..Point::new(wrap, again)
+            });
         }
         if !item.loops {
             break;
@@ -556,7 +598,12 @@ fn replaced(out: &mut Vec<Point>, item: &AutomationItem, pool: &Pool, start: f64
 /// An adding item's sum with the envelope from `start` to `end`: at every
 /// point of either curve and every [`ADDED_GRAIN`], linear between.
 fn sum(out: &mut Vec<Point>, envelope: &Envelope, item: &AutomationItem, pool: &Pool, start: f64, end: f64, range: (f64, f64)) {
-    let mut times: Vec<f64> = envelope.points.iter().map(|point| point.at).filter(|at| *at > start && *at < end).collect();
+    let mut times: Vec<f64> = envelope
+        .points
+        .iter()
+        .map(|point| point.at)
+        .filter(|at| *at > start && *at < end)
+        .collect();
     let mut at = start;
     while at < end && times.len() < MOST_POINTS {
         times.push(at);
@@ -566,7 +613,12 @@ fn sum(out: &mut Vec<Point>, envelope: &Envelope, item: &AutomationItem, pool: &
     if loop_seconds > 0.0 {
         let mut base = start - (item.into_pool(start, pool.length) / item.rate);
         while base < end && times.len() < MOST_POINTS {
-            times.extend(pool.points.iter().map(|point| base + point.at / item.rate).filter(|at| *at > start && *at < end));
+            times.extend(
+                pool.points
+                    .iter()
+                    .map(|point| base + point.at / item.rate)
+                    .filter(|at| *at > start && *at < end),
+            );
             if !item.loops {
                 break;
             }
@@ -605,7 +657,9 @@ fn check_pool(pool: &Pool) -> Result<(), AutomationItemError> {
 
 fn check_span(at: f64, length: f64, offset: f64) -> Result<(), AutomationItemError> {
     if !at.is_finite() || !offset.is_finite() || offset < 0.0 {
-        return Err(AutomationItemError::Point(AutomationError::NotATime { at: if at.is_finite() { offset } else { at } }));
+        return Err(AutomationItemError::Point(AutomationError::NotATime {
+            at: if at.is_finite() { offset } else { at },
+        }));
     }
     if !(length.is_finite() && length > 0.0) {
         return Err(AutomationItemError::NoLength { length });
@@ -614,7 +668,9 @@ fn check_span(at: f64, length: f64, offset: f64) -> Result<(), AutomationItemErr
 }
 
 fn check_fits(automation: &Automation, envelope: EnvelopeId, pool: &Pool) -> Result<(), AutomationItemError> {
-    let envelope = automation.get(envelope).ok_or(AutomationItemError::Point(AutomationError::NoSuchEnvelope { id: envelope }))?;
+    let envelope = automation
+        .get(envelope)
+        .ok_or(AutomationItemError::Point(AutomationError::NoSuchEnvelope { id: envelope }))?;
     for point in &pool.points {
         check_point(&envelope.target, point).map_err(AutomationItemError::Point)?;
     }
@@ -632,7 +688,10 @@ pub fn curve_between(envelope: &Envelope, from: f64, to: f64) -> Vec<Point> {
     };
     points.push(Point::new(0.0, start));
     for point in envelope.points.iter().filter(|point| point.at > from && point.at < to) {
-        points.push(Point { at: point.at - from, ..*point });
+        points.push(Point {
+            at: point.at - from,
+            ..*point
+        });
     }
     points.push(Point::new(to - from, end));
     points
@@ -659,7 +718,12 @@ pub enum AutomationItemAction {
     MoveAutomationItem { id: AutomationItemId, at: f64 },
     /// Where an item starts, how long it is and how far into its pool's
     /// curve it starts (old `item_bounds`).
-    SetAutomationItemBounds { id: AutomationItemId, at: f64, length: f64, offset: f64 },
+    SetAutomationItemBounds {
+        id: AutomationItemId,
+        at: f64,
+        length: f64,
+        offset: f64,
+    },
     /// Whether an item loops its curve.
     SetAutomationItemLoops { id: AutomationItemId, loops: bool },
     /// Remove an item; its pool stays (old `item_delete`,
@@ -667,18 +731,30 @@ pub enum AutomationItemAction {
     RemoveAutomationItem { id: AutomationItemId },
     /// A pool's curve made from a shape (an LFO, a ramp, random steps):
     /// the pool is made, or its curve replaced (every item of it follows).
-    GeneratePool { pool: PoolId, generator: crate::generate::Generator, length: f64 },
+    GeneratePool {
+        pool: PoolId,
+        generator: crate::generate::Generator,
+        length: f64,
+    },
     /// How fast an item plays its curve (a stretch).
     SetAutomationItemRate { id: AutomationItemId, rate: f64 },
     /// Where along the range an item's curve sits and how much it spans.
-    SetAutomationItemLevel { id: AutomationItemId, baseline: f64, amplitude: f64 },
+    SetAutomationItemLevel {
+        id: AutomationItemId,
+        baseline: f64,
+        amplitude: f64,
+    },
     /// Whether an item replaces its envelope or rides on it.
     SetAutomationItemCombine { id: AutomationItemId, combine: Combine },
     /// Mute an item (the envelope shows through), or unmute it.
     SetAutomationItemMuted { id: AutomationItemId, muted: bool },
     /// Cut an item in two at `at`: the second part, `new_id`, goes on
     /// where the first stops in the curve.
-    SplitAutomationItem { id: AutomationItemId, at: f64, new_id: AutomationItemId },
+    SplitAutomationItem {
+        id: AutomationItemId,
+        at: f64,
+        new_id: AutomationItemId,
+    },
     /// Another of an item at `at`: of the same pool (edited together), or,
     /// with `new_pool`, of its own copy of the curve.
     DuplicateAutomationItem {

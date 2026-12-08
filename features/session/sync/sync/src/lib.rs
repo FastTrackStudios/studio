@@ -238,6 +238,9 @@ mod tests {
         assert_eq!(serde_json::to_string(&Update(vec![1, 2])).unwrap(), "[1,2]");
         let action: SyncAction = serde_json::from_str(r#"{"action": "unlock"}"#).unwrap();
         assert_eq!(action, SyncAction::Unlock);
-        assert_eq!(serde_json::to_value(SyncError::NotAVersion).unwrap(), serde_json::json!({"error": "not_a_version"}));
+        assert_eq!(
+            serde_json::to_value(SyncError::NotAVersion).unwrap(),
+            serde_json::json!({"error": "not_a_version"})
+        );
     }
 }

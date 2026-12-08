@@ -124,38 +124,16 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     let window = shell::window(span);
     let nl = if w < 300.0 { 10.0 } else { 18.0 };
     // The octaves' lines, marked at the left.
-    let lines: Vec<Vec<(f64, f64)>> = (0..OCTAVES)
-        .map(|k| vec![(lead - 4.0, row(k)), (w, row(k))])
-        .collect();
-    b.add(
-        v,
-        ui::strokes(
-            "octaves",
-            &lines,
-            0.7,
-            draw::solid(&ui::alpha(l.faint, 0.16)),
-        ),
-    );
+    let lines: Vec<Vec<(f64, f64)>> = (0..OCTAVES).map(|k| vec![(lead - 4.0, row(k)), (w, row(k))]).collect();
+    b.add(v, ui::strokes("octaves", &lines, 0.7, draw::solid(&ui::alpha(l.faint, 0.16))));
     for (k, s) in ["0", "+12", "+24", "+36"].iter().enumerate() {
-        ui::silk_right(
-            b,
-            v,
-            s,
-            lead - 7.0,
-            row(k as u32),
-            5.0,
-            &ui::alpha(l.faint, 0.55),
-            700.0,
-        );
+        ui::silk_right(b, v, s, lead - 7.0, row(k as u32), 5.0, &ui::alpha(l.faint, 0.55), 700.0);
     }
     // The note, on the root.
     b.add(
         v,
         ui::glowing(
-            draw::rounded(
-                draw::rect("note", lead, row(0) - 1.6, nl, 3.2, draw::solid("#ffffff")),
-                1.6,
-            ),
+            draw::rounded(draw::rect("note", lead, row(0) - 1.6, nl, 3.2, draw::solid("#ffffff")), 1.6),
             STAR,
             1.4,
             kit::BLOOM,
@@ -176,22 +154,10 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
                 row(top_k),
                 nl,
                 row(0) - row(top_k),
-                draw::linear(
-                    180.0,
-                    &[
-                        (0.0, &ui::alpha(kit::BLUE, 0.4)),
-                        (1.0, &ui::alpha(kit::BLUE, 0.04)),
-                    ],
-                ),
+                draw::linear(180.0, &[(0.0, &ui::alpha(kit::BLUE, 0.4)), (1.0, &ui::alpha(kit::BLUE, 0.04))]),
             ),
         );
-        motion::add(
-            b,
-            wash,
-            Motion::new(Target::Opacity)
-                .input(tone(top_k))
-                .range(0.0, 1.0),
-        );
+        motion::add(b, wash, Motion::new(Target::Opacity).input(tone(top_k)).range(0.0, 1.0));
         for k in 0..=top_k {
             let newest = k == top_k;
             let col = if newest {
@@ -200,14 +166,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
                 ui::alpha(STAR, 0.55 - 0.08 * f64::from(top_k - k))
             };
             let bar = draw::rounded(
-                draw::rect(
-                    &format!("octave {k}"),
-                    0.0,
-                    row(k) - 1.4,
-                    nl,
-                    2.8,
-                    draw::solid(&col),
-                ),
+                draw::rect(&format!("octave {k}"), 0.0, row(k) - 1.4, nl, 2.8, draw::solid(&col)),
                 1.4,
             );
             let bar = b.add(
@@ -236,28 +195,14 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
         let curve: Vec<(f64, f64)> = (0..=16)
             .map(|s| {
                 let u = f64::from(s) / 16.0;
-                (
-                    span * (0.18 + 0.82 * u),
-                    y0 + (y1 - y0) * (u * u * (3.0 - 2.0 * u)),
-                )
+                (span * (0.18 + 0.82 * u), y0 + (y1 - y0) * (u * u * (3.0 - 2.0 * u)))
             })
             .collect();
         let gl = b.add(
             glide,
-            ui::strokes(
-                "glide",
-                &[curve],
-                1.0,
-                draw::solid(&ui::alpha(kit::BLUE_LIGHT, 0.45)),
-            ),
+            ui::strokes("glide", &[curve], 1.0, draw::solid(&ui::alpha(kit::BLUE_LIGHT, 0.45))),
         );
-        motion::add(
-            b,
-            gl,
-            Motion::new(Target::Opacity)
-                .input(tone(top_k))
-                .range(0.0, 1.0),
-        );
+        motion::add(b, gl, Motion::new(Target::Opacity).input(tone(top_k)).range(0.0, 1.0));
         motion::add(
             b,
             glide,
@@ -319,11 +264,7 @@ const DEVICE: Device = Device {
         ("mod_depth", "Sparkle"),
         ("level", "Level"),
     ],
-    phone: [
-        ("feedback", "Repeats"),
-        ("mod_depth", "Sparkle"),
-        ("level", "Level"),
-    ],
+    phone: [("feedback", "Repeats"), ("mod_depth", "Sparkle"), ("level", "Level")],
     look,
     dress,
     picture,

@@ -293,7 +293,10 @@ fn an_item_reads_as_json_with_its_kinds_fields() {
     // 9, comping's lane and take actions (7), the timebase and item gaps'
     // (16, its absolute slip named set_item_offset), video's slip_item (1).
     assert_eq!(schema["oneOf"].as_array().unwrap().len(), 33, "every action is listed");
-    assert!(item.preserve_pitch && !item.locked && item.timebase.is_none(), "the new fields have their defaults");
+    assert!(
+        item.preserve_pitch && !item.locked && item.timebase.is_none(),
+        "the new fields have their defaults"
+    );
 }
 
 /// A processor with one output, of media `M` (the test's own two below).
@@ -363,7 +366,9 @@ impl ItemPlayer for Kind {
 
 #[test]
 fn a_kind_missing_a_part_is_named() {
-    let whole = ItemKinds::default().with_document(Kind::whole("audio")).with_player(Kind::whole("audio"));
+    let whole = ItemKinds::default()
+        .with_document(Kind::whole("audio"))
+        .with_player(Kind::whole("audio"));
     assert!(whole.missing_parts().is_empty());
     let half = whole.with_document(Kind::whole("cue")).with_player(Kind::whole("video"));
     assert_eq!(
@@ -387,8 +392,14 @@ fn a_player_that_doesnt_make_the_outputs_it_declares_is_named() {
     let none = ItemKinds::default()
         .with_document(Kind::whole("cue"))
         .with_player(Kind("cue", &[], SOUND));
-    assert_eq!(none.missing_parts().len(), 1, "an output it makes and doesn't declare is never routed");
-    let light = ItemKinds::default().with_document(Kind::whole("cue")).with_player(Kind("cue", LIGHT, LIGHT));
+    assert_eq!(
+        none.missing_parts().len(),
+        1,
+        "an output it makes and doesn't declare is never routed"
+    );
+    let light = ItemKinds::default()
+        .with_document(Kind::whole("cue"))
+        .with_player(Kind("cue", LIGHT, LIGHT));
     assert!(light.missing_parts().is_empty(), "a kind may produce any media");
 }
 
@@ -447,9 +458,19 @@ fn content_time_counts_from_the_content_s_start() {
 
 #[test]
 fn set_item_lane_puts_an_item_on_a_lane_or_none() {
-    assert_eq!(after(SetItemLane { id: id(1), lane: Some(lane(3)) }).lane, Some(lane(3)));
+    assert_eq!(
+        after(SetItemLane {
+            id: id(1),
+            lane: Some(lane(3))
+        })
+        .lane,
+        Some(lane(3))
+    );
     assert_eq!(after(SetItemLane { id: id(1), lane: None }).lane, None);
-    assert_eq!(items().apply(&SetItemLane { id: id(9), lane: None }), Err(ItemError::NoSuchItem { id: id(9) }));
+    assert_eq!(
+        items().apply(&SetItemLane { id: id(9), lane: None }),
+        Err(ItemError::NoSuchItem { id: id(9) })
+    );
 }
 
 #[test]
@@ -505,7 +526,11 @@ fn rate_a_take_even_one_playing_the_item_s_content() {
         })
         .unwrap();
     let take = rated.get(id(1)).unwrap().take(lane(1)).unwrap().clone();
-    assert_eq!((take.rating, take.offset), (Some(Rating::Up(3)), 2.0), "made from the item's own content");
+    assert_eq!(
+        (take.rating, take.offset),
+        (Some(Rating::Up(3)), 2.0),
+        "made from the item's own content"
+    );
     assert_eq!(
         items().apply(&RateTake {
             id: id(1),
@@ -547,7 +572,15 @@ fn take_markers_are_added_moved_and_removed_in_content_order() {
         })
         .unwrap();
     let at = |items: &Items| -> std::vec::Vec<u64> {
-        items.get(id(1)).unwrap().take(lane(2)).unwrap().markers.iter().map(|mark| mark.id.0).collect()
+        items
+            .get(id(1))
+            .unwrap()
+            .take(lane(2))
+            .unwrap()
+            .markers
+            .iter()
+            .map(|mark| mark.id.0)
+            .collect()
     };
     assert_eq!(at(&marked), [2, 1]);
     let moved = marked
@@ -649,31 +682,94 @@ fn each_new_action_sets_its_field() {
         shape: FadeShape::SlowStartEnd,
         curve: -0.5,
     });
-    assert_eq!((shaped.fade_out.shape, shaped.fade_out.curve, shaped.fade_in.shape), (FadeShape::SlowStartEnd, -0.5, FadeShape::Linear));
+    assert_eq!(
+        (shaped.fade_out.shape, shaped.fade_out.curve, shaped.fade_in.shape),
+        (FadeShape::SlowStartEnd, -0.5, FadeShape::Linear)
+    );
     assert_eq!(after(SetItemOffset { id: id(1), offset: 3.0 }).offset, 3.0);
-    assert_eq!((after(SetItemOffset { id: id(1), offset: 3.0 }).position, after(SetItemOffset { id: id(1), offset: 3.0 }).length), (10.0, 4.0), "the item stays");
-    assert_eq!(after(SetItemTimebase { id: id(1), timebase: Some(Timebase::Beats) }).timebase, Some(Timebase::Beats));
-    let own = Ruler::Own { bpm: 90.0, signature: tempo_map::TimeSignature::COMMON };
+    assert_eq!(
+        (
+            after(SetItemOffset { id: id(1), offset: 3.0 }).position,
+            after(SetItemOffset { id: id(1), offset: 3.0 }).length
+        ),
+        (10.0, 4.0),
+        "the item stays"
+    );
+    assert_eq!(
+        after(SetItemTimebase {
+            id: id(1),
+            timebase: Some(Timebase::Beats)
+        })
+        .timebase,
+        Some(Timebase::Beats)
+    );
+    let own = Ruler::Own {
+        bpm: 90.0,
+        signature: tempo_map::TimeSignature::COMMON,
+    };
     assert_eq!(after(SetItemRuler { id: id(1), ruler: own }).ruler, own);
     assert_eq!(after(SetSnapOffset { id: id(1), seconds: 1.5 }).snap_offset, 1.5);
     assert!(after(SetItemLock { id: id(1), locked: true }).locked);
     assert_eq!(after(SetItemGroup { id: id(1), group: Some(4) }).group, Some(4));
     assert!(after(SetLoopSource { id: id(1), looped: true }).loop_source);
     assert!(after(SetReverse { id: id(1), reversed: true }).reversed);
-    assert_eq!(after(SetPitch { id: id(1), semitones: -12.5 }).pitch, -12.5);
-    assert!(!after(SetPreservePitch { id: id(1), preserve: false }).preserve_pitch);
-    assert_eq!(after(SetItemColor { id: id(1), color: Some(0x7c3aed) }).color, Some(0x7c3aed));
-    assert_eq!(after(SetItemNotes { id: id(1), notes: "take 3".to_string() }).notes, "take 3");
+    assert_eq!(
+        after(SetPitch {
+            id: id(1),
+            semitones: -12.5
+        })
+        .pitch,
+        -12.5
+    );
+    assert!(
+        !after(SetPreservePitch {
+            id: id(1),
+            preserve: false
+        })
+        .preserve_pitch
+    );
+    assert_eq!(
+        after(SetItemColor {
+            id: id(1),
+            color: Some(0x7c3aed)
+        })
+        .color,
+        Some(0x7c3aed)
+    );
+    assert_eq!(
+        after(SetItemNotes {
+            id: id(1),
+            notes: "take 3".to_string()
+        })
+        .notes,
+        "take 3"
+    );
 }
 
 #[test]
 fn a_new_fade_length_keeps_its_shape() {
     let items = items()
-        .apply(&SetFadeShape { id: id(1), end: FadeEnd::In, shape: FadeShape::FastStart, curve: 0.0 })
+        .apply(&SetFadeShape {
+            id: id(1),
+            end: FadeEnd::In,
+            shape: FadeShape::FastStart,
+            curve: 0.0,
+        })
         .unwrap()
-        .apply(&SetFades { id: id(1), fade_in: 1.0, fade_out: 0.0 })
+        .apply(&SetFades {
+            id: id(1),
+            fade_in: 1.0,
+            fade_out: 0.0,
+        })
         .unwrap();
-    assert_eq!(items.get(id(1)).unwrap().fade_in, Fade { seconds: 1.0, shape: FadeShape::FastStart, curve: 0.0 });
+    assert_eq!(
+        items.get(id(1)).unwrap().fade_in,
+        Fade {
+            seconds: 1.0,
+            shape: FadeShape::FastStart,
+            curve: 0.0
+        }
+    );
 }
 
 #[test]
@@ -689,37 +785,98 @@ fn reapers_fade_shape_numbers_read_and_write_back() {
 fn the_new_actions_refuse_what_they_cant_hold() {
     let refused = |action: ItemAction| items().apply(&action).unwrap_err();
     assert_eq!(
-        refused(SetFadeShape { id: id(1), end: FadeEnd::In, shape: FadeShape::Linear, curve: 2.0 }),
+        refused(SetFadeShape {
+            id: id(1),
+            end: FadeEnd::In,
+            shape: FadeShape::Linear,
+            curve: 2.0
+        }),
         ItemError::CurveOutOfRange { curve: 2.0 }
     );
-    assert_eq!(refused(SetItemOffset { id: id(1), offset: -1.0 }), ItemError::BeforeItsContent { id: id(1) });
     assert_eq!(
-        refused(SetItemRuler { id: id(1), ruler: Ruler::Own { bpm: 0.0, signature: tempo_map::TimeSignature::COMMON } }),
+        refused(SetItemOffset { id: id(1), offset: -1.0 }),
+        ItemError::BeforeItsContent { id: id(1) }
+    );
+    assert_eq!(
+        refused(SetItemRuler {
+            id: id(1),
+            ruler: Ruler::Own {
+                bpm: 0.0,
+                signature: tempo_map::TimeSignature::COMMON
+            }
+        }),
         ItemError::BadRuler
     );
-    assert_eq!(refused(SetSnapOffset { id: id(1), seconds: 5.0 }), ItemError::SnapOutside { id: id(1), seconds: 5.0 });
-    assert_eq!(refused(SetPitch { id: id(1), semitones: 49.0 }), ItemError::PitchOutOfRange { semitones: 49.0 });
-    assert_eq!(refused(SetItemColor { id: id(1), color: Some(0x100_0000) }), ItemError::NotAColor { color: 0x100_0000 });
-    assert_eq!(refused(RemoveStretchMarker { id: id(1), index: 0 }), ItemError::NoSuchStretchMarker { id: id(1), index: 0 });
     assert_eq!(
-        refused(SetStretchMarker { id: id(1), index: 0, marker: StretchMarker::new(0.0, 0.0) }),
+        refused(SetSnapOffset { id: id(1), seconds: 5.0 }),
+        ItemError::SnapOutside { id: id(1), seconds: 5.0 }
+    );
+    assert_eq!(
+        refused(SetPitch {
+            id: id(1),
+            semitones: 49.0
+        }),
+        ItemError::PitchOutOfRange { semitones: 49.0 }
+    );
+    assert_eq!(
+        refused(SetItemColor {
+            id: id(1),
+            color: Some(0x100_0000)
+        }),
+        ItemError::NotAColor { color: 0x100_0000 }
+    );
+    assert_eq!(
+        refused(RemoveStretchMarker { id: id(1), index: 0 }),
         ItemError::NoSuchStretchMarker { id: id(1), index: 0 }
     );
-    assert_eq!(refused(SetItemNotes { id: id(9), notes: String::new() }), ItemError::NoSuchItem { id: id(9) });
+    assert_eq!(
+        refused(SetStretchMarker {
+            id: id(1),
+            index: 0,
+            marker: StretchMarker::new(0.0, 0.0)
+        }),
+        ItemError::NoSuchStretchMarker { id: id(1), index: 0 }
+    );
+    assert_eq!(
+        refused(SetItemNotes {
+            id: id(9),
+            notes: String::new()
+        }),
+        ItemError::NoSuchItem { id: id(9) }
+    );
 }
 
 #[test]
 fn a_locked_item_cant_be_moved_reshaped_or_retimed_but_can_be_muted_coloured_and_removed() {
     let locked = items().apply(&SetItemLock { id: id(1), locked: true }).unwrap();
     for action in [
-        MoveItem { id: id(1), track: TrackId(1), position: 0.0 },
-        TrimItem { id: id(1), start: 11.0, end: 12.0 },
-        SplitItem { id: id(1), at: 12.0, new_id: id(2) },
+        MoveItem {
+            id: id(1),
+            track: TrackId(1),
+            position: 0.0,
+        },
+        TrimItem {
+            id: id(1),
+            start: 11.0,
+            end: 12.0,
+        },
+        SplitItem {
+            id: id(1),
+            at: 12.0,
+            new_id: id(2),
+        },
         SetRate { id: id(1), rate: 2.0 },
-        SetFades { id: id(1), fade_in: 0.0, fade_out: 0.0 },
+        SetFades {
+            id: id(1),
+            fade_in: 0.0,
+            fade_out: 0.0,
+        },
         SetItemOffset { id: id(1), offset: 0.0 },
         SetItemTimebase { id: id(1), timebase: None },
-        AddStretchMarker { id: id(1), marker: StretchMarker::new(1.0, 3.0) },
+        AddStretchMarker {
+            id: id(1),
+            marker: StretchMarker::new(1.0, 3.0),
+        },
     ] {
         assert_eq!(locked.apply(&action), Err(ItemError::Locked { id: id(1) }), "{action:?}");
     }
@@ -736,28 +893,69 @@ fn a_locked_item_cant_be_moved_reshaped_or_retimed_but_can_be_muted_coloured_and
 #[test]
 fn stretch_markers_stay_in_order_and_follow_trims_splits_and_slips() {
     let with = items()
-        .apply(&AddStretchMarker { id: id(1), marker: StretchMarker::new(3.0, 5.5) })
+        .apply(&AddStretchMarker {
+            id: id(1),
+            marker: StretchMarker::new(3.0, 5.5),
+        })
         .unwrap()
-        .apply(&AddStretchMarker { id: id(1), marker: StretchMarker::new(1.0, 3.0) })
+        .apply(&AddStretchMarker {
+            id: id(1),
+            marker: StretchMarker::new(1.0, 3.0),
+        })
         .unwrap();
     let markers = |items: &Items, n: u64| items.get(id(n)).unwrap().stretch_markers.clone();
-    assert_eq!(markers(&with, 1), [StretchMarker::new(1.0, 3.0), StretchMarker::new(3.0, 5.5)], "kept in order");
     assert_eq!(
-        with.apply(&AddStretchMarker { id: id(1), marker: StretchMarker::new(2.0, 6.0) }),
+        markers(&with, 1),
+        [StretchMarker::new(1.0, 3.0), StretchMarker::new(3.0, 5.5)],
+        "kept in order"
+    );
+    assert_eq!(
+        with.apply(&AddStretchMarker {
+            id: id(1),
+            marker: StretchMarker::new(2.0, 6.0)
+        }),
         Err(ItemError::StretchMarkersOutOfOrder { id: id(1) }),
         "a source behind a later marker's"
     );
     assert_eq!(
-        with.apply(&SetStretchMarker { id: id(1), index: 0, marker: StretchMarker { slope: 2.0, ..StretchMarker::new(1.0, 3.0) } }),
+        with.apply(&SetStretchMarker {
+            id: id(1),
+            index: 0,
+            marker: StretchMarker {
+                slope: 2.0,
+                ..StretchMarker::new(1.0, 3.0)
+            }
+        }),
         Err(ItemError::StretchMarkersOutOfOrder { id: id(1) })
     );
-    let moved = with.apply(&SetStretchMarker { id: id(1), index: 0, marker: StretchMarker::new(1.5, 3.0) }).unwrap();
+    let moved = with
+        .apply(&SetStretchMarker {
+            id: id(1),
+            index: 0,
+            marker: StretchMarker::new(1.5, 3.0),
+        })
+        .unwrap();
     assert_eq!(markers(&moved, 1)[0].position, 1.5);
-    assert_eq!(markers(&with.apply(&RemoveStretchMarker { id: id(1), index: 0 }).unwrap(), 1).len(), 1);
+    assert_eq!(
+        markers(&with.apply(&RemoveStretchMarker { id: id(1), index: 0 }).unwrap(), 1).len(),
+        1
+    );
     // Trimming the start 1 s later: each marker stays at its place in the song.
-    let trimmed = with.apply(&TrimItem { id: id(1), start: 11.0, end: 14.0 }).unwrap();
+    let trimmed = with
+        .apply(&TrimItem {
+            id: id(1),
+            start: 11.0,
+            end: 14.0,
+        })
+        .unwrap();
     assert_eq!(markers(&trimmed, 1)[1].position, 2.0);
-    let split = with.apply(&SplitItem { id: id(1), at: 12.0, new_id: id(2) }).unwrap();
+    let split = with
+        .apply(&SplitItem {
+            id: id(1),
+            at: 12.0,
+            new_id: id(2),
+        })
+        .unwrap();
     assert_eq!(markers(&split, 2)[1].position, 1.0);
     // Slipping moves the content under the item, markers with it.
     let slipped = with.apply(&SetItemOffset { id: id(1), offset: 2.5 }).unwrap();
@@ -767,20 +965,53 @@ fn stretch_markers_stay_in_order_and_follow_trims_splits_and_slips() {
 #[test]
 fn a_snap_offset_stays_inside_its_item_after_a_trim_or_a_split() {
     let snapped = items().apply(&SetSnapOffset { id: id(1), seconds: 3.0 }).unwrap();
-    let trimmed = snapped.apply(&TrimItem { id: id(1), start: 11.0, end: 12.0 }).unwrap();
+    let trimmed = snapped
+        .apply(&TrimItem {
+            id: id(1),
+            start: 11.0,
+            end: 12.0,
+        })
+        .unwrap();
     assert_eq!(trimmed.get(id(1)).unwrap().snap_offset, 1.0);
-    let split = snapped.apply(&SplitItem { id: id(1), at: 12.0, new_id: id(2) }).unwrap();
-    assert_eq!((split.get(id(1)).unwrap().snap_offset, split.get(id(2)).unwrap().snap_offset), (2.0, 0.0));
+    let split = snapped
+        .apply(&SplitItem {
+            id: id(1),
+            at: 12.0,
+            new_id: id(2),
+        })
+        .unwrap();
+    assert_eq!(
+        (split.get(id(1)).unwrap().snap_offset, split.get(id(2)).unwrap().snap_offset),
+        (2.0, 0.0)
+    );
 }
 
 #[test]
 fn a_merged_item_with_a_bad_new_field_is_left_out() {
     for bad in [
         Item { pitch: 100.0, ..faded() },
-        Item { snap_offset: -1.0, ..faded() },
-        Item { stretch_markers: vec![StretchMarker::new(2.0, 1.0), StretchMarker::new(1.0, 2.0)], ..faded() },
-        Item { ruler: Ruler::Own { bpm: 5000.0, signature: tempo_map::TimeSignature::COMMON }, ..faded() },
-        Item { fade_in: Fade { curve: 3.0, ..Fade::linear(0.5) }, ..faded() },
+        Item {
+            snap_offset: -1.0,
+            ..faded()
+        },
+        Item {
+            stretch_markers: vec![StretchMarker::new(2.0, 1.0), StretchMarker::new(1.0, 2.0)],
+            ..faded()
+        },
+        Item {
+            ruler: Ruler::Own {
+                bpm: 5000.0,
+                signature: tempo_map::TimeSignature::COMMON,
+            },
+            ..faded()
+        },
+        Item {
+            fade_in: Fade {
+                curve: 3.0,
+                ..Fade::linear(0.5)
+            },
+            ..faded()
+        },
     ] {
         assert!(Items::from_items([bad]).all().is_empty());
     }
@@ -792,10 +1023,23 @@ fn slip_moves_the_content_under_the_edges_or_is_refused_before_it() {
     assert_eq!((slipped.position, slipped.length, slipped.offset), (10.0, 4.0, 2.5));
     let faster = Items::from_items([Item { rate: 2.0, ..faded() }]);
     let slipped = faster.apply(&SlipItem { id: id(1), by: -1.0 }).unwrap();
-    assert_eq!(slipped.get(id(1)).unwrap().offset, 0.0, "a second of timeline is two of content at rate 2");
-    assert_eq!(items().apply(&SlipItem { id: id(1), by: -2.5 }), Err(ItemError::BeforeItsContent { id: id(1) }));
-    assert_eq!(items().apply(&SlipItem { id: id(1), by: f64::NAN }), Err(ItemError::BeforeItsContent { id: id(1) }));
-    assert_eq!(items().apply(&SlipItem { id: id(9), by: 0.0 }), Err(ItemError::NoSuchItem { id: id(9) }));
+    assert_eq!(
+        slipped.get(id(1)).unwrap().offset,
+        0.0,
+        "a second of timeline is two of content at rate 2"
+    );
+    assert_eq!(
+        items().apply(&SlipItem { id: id(1), by: -2.5 }),
+        Err(ItemError::BeforeItsContent { id: id(1) })
+    );
+    assert_eq!(
+        items().apply(&SlipItem { id: id(1), by: f64::NAN }),
+        Err(ItemError::BeforeItsContent { id: id(1) })
+    );
+    assert_eq!(
+        items().apply(&SlipItem { id: id(9), by: 0.0 }),
+        Err(ItemError::NoSuchItem { id: id(9) })
+    );
 }
 
 #[test]
@@ -803,20 +1047,40 @@ fn takes_are_kept_in_lane_order_however_they_are_made() {
     use comping::LaneId;
     let items = Items::from_items([faded()]);
     // Rated first on lane 7, then set on lane 3, then a marker on lane 5.
-    let items = items.apply(&RateTake { id: id(1), lane: LaneId(7), rating: Some(Rating::Up(2)) }).unwrap();
-    let items = items.apply(&SetTake { id: id(1), take: Take::new(LaneId(3), 0.0, KindData::new()) }).unwrap();
+    let items = items
+        .apply(&RateTake {
+            id: id(1),
+            lane: LaneId(7),
+            rating: Some(Rating::Up(2)),
+        })
+        .unwrap();
+    let items = items
+        .apply(&SetTake {
+            id: id(1),
+            take: Take::new(LaneId(3), 0.0, KindData::new()),
+        })
+        .unwrap();
     let items = items
         .apply(&AddTakeMarker {
             id: id(1),
             lane: LaneId(5),
-            marker: TakeMarker { id: TakeMarkerId(1), at: 0.5, name: "x".into(), color: None },
+            marker: TakeMarker {
+                id: TakeMarkerId(1),
+                at: 0.5,
+                name: "x".into(),
+                color: None,
+            },
         })
         .unwrap();
     let lanes: Vec<u64> = items.get(id(1)).unwrap().takes.iter().map(|take| take.lane.0).collect();
     assert_eq!(lanes, [3, 5, 7]);
     // And whatever a merge leaves, read back in that order, each lane once.
     let mut merged = faded();
-    merged.takes = vec![Take::new(LaneId(9), 0.0, KindData::new()), Take::new(LaneId(2), 0.0, KindData::new()), Take::new(LaneId(9), 1.0, KindData::new())];
+    merged.takes = vec![
+        Take::new(LaneId(9), 0.0, KindData::new()),
+        Take::new(LaneId(2), 0.0, KindData::new()),
+        Take::new(LaneId(9), 1.0, KindData::new()),
+    ];
     let lanes: Vec<u64> = Items::from_items([merged]).all()[0].takes.iter().map(|take| take.lane.0).collect();
     assert_eq!(lanes, [2, 9]);
 }
@@ -833,7 +1097,11 @@ fn a_rating_is_valid_from_one_to_five_stars_or_down() {
 fn items_stay_in_id_order_and_an_update_changes_only_what_it_returns() {
     let mut items = Items::default();
     for id in [30, 10, 20] {
-        items.apply_in_place(&ItemAction::AddItem { item: Item::new(ItemId(id), TrackId(1), "audio", 0.0, 1.0) }).unwrap();
+        items
+            .apply_in_place(&ItemAction::AddItem {
+                item: Item::new(ItemId(id), TrackId(1), "audio", 0.0, 1.0),
+            })
+            .unwrap();
     }
     assert_eq!(items.all().iter().map(|item| item.id.0).collect::<Vec<_>>(), [10, 20, 30]);
     assert_eq!(items.get(ItemId(20)).map(|item| item.id), Some(ItemId(20)));
@@ -841,11 +1109,22 @@ fn items_stay_in_id_order_and_an_update_changes_only_what_it_returns() {
     let before = items.clone();
     items.update(|_| None);
     assert_eq!(items, before);
-    items.update(|item| (item.id == ItemId(20)).then(|| Item { muted: true, ..item.clone() }));
+    items.update(|item| {
+        (item.id == ItemId(20)).then(|| Item {
+            muted: true,
+            ..item.clone()
+        })
+    });
     assert_eq!(items.all().iter().map(|item| item.muted).collect::<Vec<_>>(), [false, true, false]);
-    assert_eq!(before.all().iter().filter(|item| item.muted).count(), 0, "a copy taken before is its own");
     assert_eq!(
-        items.apply_in_place(&ItemAction::AddItem { item: Item::new(ItemId(10), TrackId(1), "audio", 0.0, 1.0) }),
+        before.all().iter().filter(|item| item.muted).count(),
+        0,
+        "a copy taken before is its own"
+    );
+    assert_eq!(
+        items.apply_in_place(&ItemAction::AddItem {
+            item: Item::new(ItemId(10), TrackId(1), "audio", 0.0, 1.0)
+        }),
         Err(ItemError::ItemExists { id: ItemId(10) })
     );
 }

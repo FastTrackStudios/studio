@@ -72,7 +72,8 @@ impl FakeNetwork {
         for inbox in net.inboxes.values_mut() {
             inbox.push(Event::Joined { peer });
         }
-        net.inboxes.insert(peer, there.into_iter().map(|peer| Event::Joined { peer }).collect());
+        net.inboxes
+            .insert(peer, there.into_iter().map(|peer| Event::Joined { peer }).collect());
         FakeCarrier {
             me: peer,
             network: self.clone(),

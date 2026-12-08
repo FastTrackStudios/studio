@@ -85,9 +85,17 @@ impl Kernel {
                 for (k, tap) in row.iter_mut().enumerate() {
                     // How far tap `k`'s sample is from the place read.
                     let t = k as f64 - (HALF as f64 - 1.0) - fraction;
-                    let sinc = if t == 0.0 { 1.0 } else { (std::f64::consts::PI * t).sin() / (std::f64::consts::PI * t) };
+                    let sinc = if t == 0.0 {
+                        1.0
+                    } else {
+                        (std::f64::consts::PI * t).sin() / (std::f64::consts::PI * t)
+                    };
                     let w = t / HALF as f64;
-                    *tap = if w.abs() < 1.0 { sinc * bessel_i0(BETA * (1.0 - w * w).sqrt()) / bessel_i0(BETA) } else { 0.0 };
+                    *tap = if w.abs() < 1.0 {
+                        sinc * bessel_i0(BETA * (1.0 - w * w).sqrt()) / bessel_i0(BETA)
+                    } else {
+                        0.0
+                    };
                 }
                 // On a sample, that sample (exactly); between, normalised
                 // so a constant stays itself.
@@ -261,7 +269,8 @@ impl History {
     /// carries on from them must be read through them, as what's been
     /// rendered ahead can't be rendered again.
     pub fn holds(&self, run: &Run) -> bool {
-        self.until.is_some_and(|until| run.position.0 < until && run.position.0 >= until - self.filled as i64)
+        self.until
+            .is_some_and(|until| run.position.0 < until && run.position.0 >= until - self.filled as i64)
     }
 
     /// Keep what a run played at rate 1 wrote into `out`, if it carries
@@ -391,9 +400,18 @@ mod tests {
     fn the_kernel_reads_between_samples_cleanly_across_the_band() {
         // Measured: -114 dB at 100 Hz, -92 to -95 dB to 16 kHz (the
         // window's ripple; more phases change nothing), -70 dB at 20 kHz.
-        for (hz, under) in [(100.0, -105.0), (1_000.0, -90.0), (8_000.0, -90.0), (16_000.0, -90.0), (20_000.0, -65.0)] {
+        for (hz, under) in [
+            (100.0, -105.0),
+            (1_000.0, -90.0),
+            (8_000.0, -90.0),
+            (16_000.0, -90.0),
+            (20_000.0, -65.0),
+        ] {
             let error = worst_error_db(hz);
-            assert!(error < under, "{hz} Hz read between samples is off by {error:.1} dB (wanted under {under})");
+            assert!(
+                error < under,
+                "{hz} Hz read between samples is off by {error:.1} dB (wanted under {under})"
+            );
         }
     }
 
@@ -421,11 +439,24 @@ mod tests {
         for _ in 0..20 {
             out.channels_mut().for_each(|channel| channel.fill(0.0));
             let whole = place as i64;
-            let run = Run { offset: 0, frames: 128, position: Samples(whole), playing: true, bpm: 120.0, metronome: false, rate: 1.003, fraction: place - whole as f64 };
+            let run = Run {
+                offset: 0,
+                frames: 128,
+                position: Samples(whole),
+                playing: true,
+                bpm: 120.0,
+                metronome: false,
+                rate: 1.003,
+                fraction: place - whole as f64,
+            };
             history.play(&run, &mut out, ramp);
             for n in 0..128 {
                 let wanted = run.exact(n) as f32 * 1e-4;
-                assert!((out.channel(0)[n as usize] - wanted).abs() < 2e-5, "frame {n}: {} not {wanted}", out.channel(0)[n as usize]);
+                assert!(
+                    (out.channel(0)[n as usize] - wanted).abs() < 2e-5,
+                    "frame {n}: {} not {wanted}",
+                    out.channel(0)[n as usize]
+                );
                 assert!((out.channel(1)[n as usize] + wanted).abs() < 2e-5);
             }
             place = run.exact(128);
@@ -438,17 +469,36 @@ mod tests {
         // the sample after the last played, never again from before it.
         let mut history = History::new();
         let mut out = AudioBuffer::new(2, 64);
-        let run = Run { offset: 0, frames: 64, position: Samples(1_000), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0 };
+        let run = Run {
+            offset: 0,
+            frames: 64,
+            position: Samples(1_000),
+            playing: true,
+            bpm: 120.0,
+            metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
+        };
         ramp(&run, &mut out);
         history.keep(&run, &out);
         let mut asked = vec![];
-        let varispeed = Run { position: Samples(1_064), rate: 0.999, ..run };
+        let varispeed = Run {
+            position: Samples(1_064),
+            rate: 0.999,
+            ..run
+        };
         history.play(&varispeed, &mut AudioBuffer::new(2, 64), |run, out| {
             asked.push(run.position.0);
             ramp(run, out);
         });
         assert_eq!(asked, [1_064], "one chunk, from the next sample");
-        assert!(history.holds(&Run { position: Samples(1_128), ..run }), "rate 1 again reads through what's rendered ahead");
+        assert!(
+            history.holds(&Run {
+                position: Samples(1_128),
+                ..run
+            }),
+            "rate 1 again reads through what's rendered ahead"
+        );
     }
 
     #[test]
@@ -463,7 +513,16 @@ mod tests {
             for _ in 0..2_000 {
                 out.channels_mut().for_each(|channel| channel.fill(0.0));
                 let whole = place as i64;
-                let run = Run { offset: 0, frames: 128, position: Samples(whole), playing: true, bpm: 120.0, metronome: false, rate, fraction: place - whole as f64 };
+                let run = Run {
+                    offset: 0,
+                    frames: 128,
+                    position: Samples(whole),
+                    playing: true,
+                    bpm: 120.0,
+                    metronome: false,
+                    rate,
+                    fraction: place - whole as f64,
+                };
                 history.play_kept(&run, &mut out, ramp);
                 for n in 0..128 {
                     let heard = f64::from(out.channel(0)[n as usize]) * 1e4;
@@ -472,7 +531,10 @@ mod tests {
                 }
                 place = run.exact(128);
             }
-            assert!(worst <= SPLICE_AFTER as f64 + 2.0, "at {rate}: heard {worst:.1} samples off the playhead");
+            assert!(
+                worst <= SPLICE_AFTER as f64 + 2.0,
+                "at {rate}: heard {worst:.1} samples off the playhead"
+            );
         }
     }
 
@@ -482,7 +544,16 @@ mod tests {
         let mut out = AudioBuffer::new(2, 64);
         for block in 0..10 {
             out.channels_mut().for_each(|channel| channel.fill(0.0));
-            let run = Run { offset: 0, frames: 64, position: Samples(1_000 + block * 64), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0 };
+            let run = Run {
+                offset: 0,
+                frames: 64,
+                position: Samples(1_000 + block * 64),
+                playing: true,
+                bpm: 120.0,
+                metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
+            };
             history.play_kept(&run, &mut out, ramp);
             for n in 0..64 {
                 assert_eq!(out.channel(0)[n as usize], (run.position.0 + i64::from(n)) as f32 * 1e-4);

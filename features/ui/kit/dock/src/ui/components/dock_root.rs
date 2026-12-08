@@ -22,12 +22,7 @@ pub fn DockRoot(window_id: Option<WindowId>) -> Element {
             .windows
             .get(&resolved_window)
             .map(|w| w.layout.clone())
-            .or_else(|| {
-                workspace
-                    .windows
-                    .get(&workspace.main_window)
-                    .map(|w| w.layout.clone())
-            })
+            .or_else(|| workspace.windows.get(&workspace.main_window).map(|w| w.layout.clone()))
             .unwrap_or_else(DockLayout::empty);
         (resolved_window, layout)
     };
@@ -52,11 +47,7 @@ pub fn DockRoot(window_id: Option<WindowId>) -> Element {
     });
 
     // Global classes during drag/resize operations
-    let drag_class = if is_dragging || is_resizing {
-        "select-none"
-    } else {
-        ""
-    };
+    let drag_class = if is_dragging || is_resizing { "select-none" } else { "" };
 
     // If a panel is maximized, render it full-screen
     if let Some(panel_id) = maximized {
@@ -200,12 +191,7 @@ fn DockNodeRenderer(node_id: NodeId, window_id: WindowId) -> Element {
             .windows
             .get(&window_id)
             .map(|w| w.layout.clone())
-            .or_else(|| {
-                workspace
-                    .windows
-                    .get(&workspace.main_window)
-                    .map(|w| w.layout.clone())
-            })
+            .or_else(|| workspace.windows.get(&workspace.main_window).map(|w| w.layout.clone()))
             .unwrap_or_else(DockLayout::empty)
     };
 

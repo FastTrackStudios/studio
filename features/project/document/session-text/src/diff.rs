@@ -12,34 +12,35 @@
 extern crate alloc;
 use std::collections as alloc_map;
 
-use automation::{AutomationAction, Envelope};
-use effect_chains::old::{FxAction, Slot};
-use comping::{Choice, Comp, Comping, CompingAction, Edge, LaneId};
-use item::{FadeEnd, Item, ItemAction, Take};
-use timebase::TimebaseAction;
-use marker::{Marker, MarkerAction, Region};
 use automation::AutomationItemAction;
+use automation::{AutomationAction, Envelope};
+use comping::{Choice, Comp, Comping, CompingAction, Edge, LaneId};
 use comping::{CompHoldAction, CompHolds};
+use effect_chains::old::{FxAction, Slot};
 use fixture::{FixtureAction, FixtureType};
+use group::{Group, GroupAction, GroupId};
+use item::{FadeEnd, Item, ItemAction, Take};
 use marker::{MarkId, PointOfInterestAction, TrackMarkAction};
+use marker::{Marker, MarkerAction, Region};
+use mix_snapshot::{Snapshot, SnapshotAction};
 use mix_variants::MixVariantAction;
+use mixer::{MixerAction, StripId};
+use patch::{PatchAction, Patched};
 use project::CompHoldsAction;
+use project::{
+    ProjectAction, ProjectState,
+    lanes::{LaneAction, Owner},
+    strip_actions,
+};
 use render_ahead::LiveTrackAction;
+use routing::{Destination, RoutingAction, Send};
+use show::{Cue, CueId, CueList, CueListId, Part, Position, ShowAction};
 use song_chart::SongChartAction;
 use song_key::SongKeyAction;
-use vocal_leveling::LevelerAction;
-use group::{Group, GroupAction, GroupId};
-use patch::{PatchAction, Patched};
-use show::{Cue, CueId, CueList, CueListId, Part, Position, ShowAction};
-use mix_snapshot::{Snapshot, SnapshotAction};
-use mixer::{MixerAction, StripId};
-use project::{
-    ProjectAction, ProjectState, strip_actions,
-    lanes::{LaneAction, Owner},
-};
-use routing::{Destination, RoutingAction, Send};
 use tempo_map::{TempoAction, TempoMap};
+use timebase::TimebaseAction;
 use track::{Track, TrackAction, TrackId};
+use vocal_leveling::LevelerAction;
 
 /// The actions taking `from` to `to`. Run in order, as one step, they
 /// leave exactly `to`.
@@ -84,7 +85,9 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     // text) is built whole, then paired, as building does; one paired
     // already that a text would give a copy is refused below.
     if plan.state.show.venue != to.show.venue {
-        plan.push(ShowAction::SetShowVenue { venue: to.show.venue.clone() });
+        plan.push(ShowAction::SetShowVenue {
+            venue: to.show.venue.clone(),
+        });
     }
     if plan.state == *to {
         plan.actions
@@ -98,7 +101,12 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     } else {
         // Every case above comes out exact; should one not, the whole
         // project replaced is still one step and still right.
-        debug_assert!(false, "an import's changes didn't reach the text's project:\n{}\n---\n{}", crate::to_text(&plan.state), crate::to_text(to));
+        debug_assert!(
+            false,
+            "an import's changes didn't reach the text's project:\n{}\n---\n{}",
+            crate::to_text(&plan.state),
+            crate::to_text(to)
+        );
         let mut actions = from.clearing_actions();
         actions.extend(to.building_actions());
         actions
@@ -110,7 +118,14 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
 /// paired session refuses them; `None` when there are none.
 fn venue_put_back(state: &ProjectState, to: &ProjectState) -> Option<Vec<ProjectAction>> {
     let mut wanted = state.rig_actions(&to.fixtures, &to.patch);
-    wanted.extend(state.show.palettes.actions_to(&to.show.palettes).into_iter().map(ProjectAction::Palette));
+    wanted.extend(
+        state
+            .show
+            .palettes
+            .actions_to(&to.show.palettes)
+            .into_iter()
+            .map(ProjectAction::Palette),
+    );
     wanted.extend(state.safety.actions_to(&to.safety).into_iter().map(ProjectAction::Safety));
     let refused: Vec<ProjectAction> = wanted.into_iter().filter(|action| state.paired_refusal(action).is_some()).collect();
     (!refused.is_empty()).then_some(refused)
@@ -278,7 +293,10 @@ impl Plan {
                 });
             }
             if self.state.tracks.get(track.id).is_some_and(|now| now.height != track.height) {
-                self.push(TrackAction::SetHeight { id: track.id, height: track.height });
+                self.push(TrackAction::SetHeight {
+                    id: track.id,
+                    height: track.height,
+                });
             }
         }
         if self.state.tracks == to.tracks {
@@ -288,7 +306,10 @@ impl Plan {
         // loop-free (with the sends) because one is.
         for track in to.tracks.all() {
             if self.state.tracks.get(track.id).is_some() && !to.routing.parent_send(track.id) && self.state.routing.parent_send(track.id) {
-                self.push(RoutingAction::SetParentSend { track: track.id, on: false });
+                self.push(RoutingAction::SetParentSend {
+                    track: track.id,
+                    on: false,
+                });
             }
         }
         // Out of every folder that changes first, so no move closes a loop.
@@ -339,8 +360,9 @@ impl Plan {
             self.push(MixerAction::SetExclusiveSolo { on: false });
         }
         let settings = self.state.mixer.settings_actions(&to.mixer.settings());
-        let (later, now): (Vec<MixerAction>, Vec<MixerAction>) =
-            settings.into_iter().partition(|action| matches!(action, MixerAction::SetExclusiveSolo { on: true }));
+        let (later, now): (Vec<MixerAction>, Vec<MixerAction>) = settings
+            .into_iter()
+            .partition(|action| matches!(action, MixerAction::SetExclusiveSolo { on: true }));
         for action in now {
             self.push(action);
         }
@@ -359,13 +381,22 @@ impl Plan {
         for track in to.tracks.all() {
             let (now, will) = (self.state.mixer.look(track.id), to.mixer.look(track.id));
             if now.color != will.color {
-                self.push(MixerAction::SetColor { id: track.id, color: will.color });
+                self.push(MixerAction::SetColor {
+                    id: track.id,
+                    color: will.color,
+                });
             }
             if now.icon != will.icon {
-                self.push(MixerAction::SetIcon { id: track.id, icon: will.icon.clone() });
+                self.push(MixerAction::SetIcon {
+                    id: track.id,
+                    icon: will.icon.clone(),
+                });
             }
             if now.notes != will.notes {
-                self.push(MixerAction::SetNotes { id: track.id, notes: will.notes.clone() });
+                self.push(MixerAction::SetNotes {
+                    id: track.id,
+                    notes: will.notes.clone(),
+                });
             }
         }
     }
@@ -374,7 +405,13 @@ impl Plan {
     /// one by its own actions (name, on, what it links, each member's
     /// role), put whole where those don't make it exactly; then ganging.
     fn groups(&mut self, to: &ProjectState) {
-        let gone: Vec<GroupId> = self.state.groups.all().map(|(id, _)| id).filter(|id| to.groups.get(*id).is_none()).collect();
+        let gone: Vec<GroupId> = self
+            .state
+            .groups
+            .all()
+            .map(|(id, _)| id)
+            .filter(|id| to.groups.get(*id).is_none())
+            .collect();
         for id in gone {
             self.push(GroupAction::DeleteGroup { id });
         }
@@ -411,7 +448,11 @@ impl Plan {
                 None => again.push(id),
                 Some(have) if have == snapshot && is_head(&now, id) == is_head(will, id) => {}
                 Some(have)
-                    if Snapshot { name: snapshot.name.clone(), ..have.clone() } == *snapshot && is_head(&now, id) == is_head(will, id) =>
+                    if Snapshot {
+                        name: snapshot.name.clone(),
+                        ..have.clone()
+                    } == *snapshot
+                        && is_head(&now, id) == is_head(will, id) =>
                 {
                     renames.push(id)
                 }
@@ -420,7 +461,10 @@ impl Plan {
         }
         // A rename onto a name another snapshot still has is made by keeping it again.
         let names_after_deletes = |kept: &[mix_snapshot::SnapshotId]| -> Vec<String> {
-            now.all().filter(|(id, _)| will.get(*id).is_some() && !kept.contains(id)).map(|(_, s)| s.name.clone()).collect()
+            now.all()
+                .filter(|(id, _)| will.get(*id).is_some() && !kept.contains(id))
+                .map(|(_, s)| s.name.clone())
+                .collect()
         };
         let mut deleted: Vec<mix_snapshot::SnapshotId> = now.all().map(|(id, _)| id).filter(|id| will.get(*id).is_none()).collect();
         deleted.extend(again.iter().filter(|id| now.get(**id).is_some()));
@@ -457,7 +501,11 @@ impl Plan {
                 let kept = self.state.snapshots.get(id).cloned().expect("the head is a snapshot");
                 let at = self.state.snapshots.all().position(|(other, _)| other == id).unwrap_or(0) as u32;
                 self.push(SnapshotAction::DeleteSnapshot { id });
-                self.push(SnapshotAction::KeepSnapshot { id, snapshot: kept, head: false });
+                self.push(SnapshotAction::KeepSnapshot {
+                    id,
+                    snapshot: kept,
+                    head: false,
+                });
                 self.push(SnapshotAction::MoveSnapshot { id, to: at });
             }
         }
@@ -479,13 +527,15 @@ impl Plan {
             let done = |state: &ProjectState| state.items.get(item.id).map(without_takes) == Some(without_takes(item));
             if !self.attempt(edits, done) {
                 self.attempt(
-                    vec![ItemAction::RemoveItem { id: item.id }.into(), ItemAction::AddItem { item: item.clone() }.into()],
+                    vec![
+                        ItemAction::RemoveItem { id: item.id }.into(),
+                        ItemAction::AddItem { item: item.clone() }.into(),
+                    ],
                     |_| true,
                 );
             }
         }
     }
-
 
     fn lanes(&mut self, owner: Owner, action: CompingAction) {
         self.push(LaneAction { owner, action });
@@ -523,11 +573,20 @@ impl Plan {
             }
             for lane in want.lanes() {
                 match now.lane(lane.id) {
-                    None => self.lanes(owner, CompingAction::AddLane { lane: lane.clone(), at: None }),
-                    Some(have) if have.name != lane.name => self.lanes(owner, CompingAction::RenameLane {
-                        id: lane.id,
-                        name: lane.name.clone(),
-                    }),
+                    None => self.lanes(
+                        owner,
+                        CompingAction::AddLane {
+                            lane: lane.clone(),
+                            at: None,
+                        },
+                    ),
+                    Some(have) if have.name != lane.name => self.lanes(
+                        owner,
+                        CompingAction::RenameLane {
+                            id: lane.id,
+                            name: lane.name.clone(),
+                        },
+                    ),
                     Some(_) => {}
                 }
             }
@@ -607,7 +666,9 @@ impl Plan {
     /// (only its rating changed: rated).
     fn takes(&mut self, to: &ProjectState) {
         for item in to.items.all() {
-            let Some(now) = self.state.items.get(item.id).cloned() else { continue };
+            let Some(now) = self.state.items.get(item.id).cloned() else {
+                continue;
+            };
             if now.takes == item.takes {
                 continue;
             }
@@ -619,19 +680,30 @@ impl Plan {
             for take in &item.takes {
                 match now.take(take.lane) {
                     Some(have) if have == take => {}
-                    Some(have) if Take { rating: take.rating, ..have.clone() } == *take => edits.push(
-                        ItemAction::RateTake {
-                            id,
-                            lane: take.lane,
+                    Some(have)
+                        if Take {
                             rating: take.rating,
-                        }
-                        .into(),
-                    ),
+                            ..have.clone()
+                        } == *take =>
+                    {
+                        edits.push(
+                            ItemAction::RateTake {
+                                id,
+                                lane: take.lane,
+                                rating: take.rating,
+                            }
+                            .into(),
+                        )
+                    }
                     Some(_) | None => edits.push(ItemAction::SetTake { id, take: take.clone() }.into()),
                 }
             }
             // A locked item's takes are its content too: unlocked for them.
-            if now.locked && edits.iter().any(|edit| matches!(edit, ProjectAction::Item(edit) if edit.moves_or_reshapes().is_some())) {
+            if now.locked
+                && edits
+                    .iter()
+                    .any(|edit| matches!(edit, ProjectAction::Item(edit) if edit.moves_or_reshapes().is_some()))
+            {
                 edits.insert(0, ItemAction::SetItemLock { id, locked: false }.into());
                 edits.push(ItemAction::SetItemLock { id, locked: true }.into());
             }
@@ -650,7 +722,10 @@ impl Plan {
         for track in to.tracks.all() {
             let will = to.timebases.track(track.id);
             if self.state.timebases.track(track.id) != will {
-                self.push(TimebaseAction::SetTrackTimebase { track: track.id, timebase: will });
+                self.push(TimebaseAction::SetTrackTimebase {
+                    track: track.id,
+                    timebase: will,
+                });
             }
         }
     }
@@ -924,19 +999,23 @@ impl Plan {
                     edits.push(TempoAction::SetPointTempo { index, bpm: b.bpm }.into());
                 }
                 if a.signature != b.signature {
-                    edits.push(TempoAction::SetPointSignature {
-                        index,
-                        signature: b.signature,
-                    }
-                    .into());
+                    edits.push(
+                        TempoAction::SetPointSignature {
+                            index,
+                            signature: b.signature,
+                        }
+                        .into(),
+                    );
                 }
                 if a.shape != b.shape || a.tension != b.tension {
-                    edits.push(TempoAction::SetPointShape {
-                        index,
-                        shape: b.shape,
-                        tension: b.tension,
-                    }
-                    .into());
+                    edits.push(
+                        TempoAction::SetPointShape {
+                            index,
+                            shape: b.shape,
+                            tension: b.tension,
+                        }
+                        .into(),
+                    );
                 }
             }
         }
@@ -1032,16 +1111,29 @@ impl Plan {
     /// elsewhere), set last.
     fn effects(&mut self, to: &ProjectState) {
         let whole = whole_chains(&self.state, to);
-        let replaced: Vec<_> = whole.iter().copied().filter(|owner| self.state.effects.chain(*owner) != to.effects.chain(*owner)).collect();
+        let replaced: Vec<_> = whole
+            .iter()
+            .copied()
+            .filter(|owner| self.state.effects.chain(*owner) != to.effects.chain(*owner))
+            .collect();
         // Emptied first when it goes, or holds a block the target has on
         // another owner.
         let elsewhere = |owner: effect_chains::Owner, chain: &signal::Chain| {
             chain.lanes.iter().flat_map(|layer| layer.blocks.iter()).any(|block| {
-                block.id.parse().ok().and_then(|id| to.effects.block(id)).is_some_and(|(other, ..)| other != owner)
+                block
+                    .id
+                    .parse()
+                    .ok()
+                    .and_then(|id| to.effects.block(id))
+                    .is_some_and(|(other, ..)| other != owner)
             })
         };
         for owner in &replaced {
-            let emptied = self.state.effects.chain(*owner).is_some_and(|chain| to.effects.chain(*owner).is_none() || elsewhere(*owner, chain));
+            let emptied = self
+                .state
+                .effects
+                .chain(*owner)
+                .is_some_and(|chain| to.effects.chain(*owner).is_none() || elsewhere(*owner, chain));
             if emptied {
                 self.push(effect_chains::EffectsAction {
                     owner: *owner,
@@ -1078,11 +1170,14 @@ impl Plan {
                 let done = |state: &ProjectState| flat(state).slot(slot.id) == Some((chains.chain, slot)) && place(state) == Some(at);
                 let edited = as_chain_changes(&self.state, edits).is_some_and(|edits| self.attempt(edits, done));
                 if !edited {
-                    let again = vec![FxAction::RemoveEffect { id: slot.id }, FxAction::AddEffect {
-                        chain: chains.chain,
-                        slot: slot.clone(),
-                        at: Some(at as u32),
-                    }];
+                    let again = vec![
+                        FxAction::RemoveEffect { id: slot.id },
+                        FxAction::AddEffect {
+                            chain: chains.chain,
+                            slot: slot.clone(),
+                            at: Some(at as u32),
+                        },
+                    ];
                     if let Some(again) = as_chain_changes(&self.state, again) {
                         self.attempt(again, |_| true);
                     }
@@ -1100,7 +1195,14 @@ impl Plan {
     }
 
     fn automation_modes(&mut self, to: &ProjectState) {
-        let owners: Vec<_> = self.state.automation.modes().iter().chain(to.automation.modes().iter()).map(|owned| owned.owner).collect();
+        let owners: Vec<_> = self
+            .state
+            .automation
+            .modes()
+            .iter()
+            .chain(to.automation.modes().iter())
+            .map(|owned| owned.owner)
+            .collect();
         for owner in owners {
             let mode = to.automation.mode_of(owner);
             if self.state.automation.mode_of(owner) != mode {
@@ -1115,7 +1217,11 @@ impl Plan {
             let mut moved = false;
             for envelope in to.automation.envelopes() {
                 let free = self.state.automation.on(&envelope.target).is_none();
-                let changes = self.state.automation.get(envelope.id).is_some_and(|now| now.target != envelope.target);
+                let changes = self
+                    .state
+                    .automation
+                    .get(envelope.id)
+                    .is_some_and(|now| now.target != envelope.target);
                 if changes && free {
                     let retarget = AutomationAction::RemapEnvelope {
                         id: envelope.id,
@@ -1134,7 +1240,12 @@ impl Plan {
             .automation
             .envelopes()
             .iter()
-            .filter(|envelope| self.state.automation.get(envelope.id).is_some_and(|now| now.target != envelope.target))
+            .filter(|envelope| {
+                self.state
+                    .automation
+                    .get(envelope.id)
+                    .is_some_and(|now| now.target != envelope.target)
+            })
             .map(|envelope| envelope.id)
             .collect();
         for id in cycling {
@@ -1179,7 +1290,10 @@ fn group_edits(id: GroupId, now: &Group, to: &Group) -> Vec<ProjectAction> {
         edits.push(GroupAction::SetGroupEnabled { id, enabled: to.enabled });
     }
     if now.linked != to.linked {
-        edits.push(GroupAction::SetLinked { id, linked: to.linked.clone() });
+        edits.push(GroupAction::SetLinked {
+            id,
+            linked: to.linked.clone(),
+        });
     }
     for track in now.members.keys().filter(|track| !to.members.contains_key(*track)) {
         edits.push(GroupAction::RemoveMember { id, track: *track });
@@ -1190,7 +1304,11 @@ fn group_edits(id: GroupId, now: &Group, to: &Group) -> Vec<ProjectAction> {
             continue;
         }
         match have {
-            None => edits.push(GroupAction::AddMember { id, track: *track, role: member.role }),
+            None => edits.push(GroupAction::AddMember {
+                id,
+                track: *track,
+                role: member.role,
+            }),
             Some(have) if have.role != member.role => edits.push(GroupAction::SetMemberRole {
                 id,
                 track: *track,
@@ -1226,7 +1344,10 @@ fn building(comp: &Comp) -> Vec<CompingAction> {
         id: comp.id,
         name: comp.name.clone(),
     }];
-    actions.extend(comp.areas.iter().map(|area| CompingAction::AddCompArea { comp: comp.id, area: *area }));
+    actions.extend(comp.areas.iter().map(|area| CompingAction::AddCompArea {
+        comp: comp.id,
+        area: *area,
+    }));
     actions
 }
 
@@ -1266,7 +1387,9 @@ fn comp_edits(comping: &Comping, now: &Comp, to: &Comp) -> Vec<CompingAction> {
     if now.areas.len() == to.areas.len() {
         for (n, want) in to.areas.iter().enumerate() {
             let index = n as u32;
-            let Some(have) = sim.comp(id).and_then(|comp| comp.areas.get(n)).copied() else { break };
+            let Some(have) = sim.comp(id).and_then(|comp| comp.areas.get(n)).copied() else {
+                break;
+            };
             let start = (have.start != want.start).then_some(CompingAction::MoveCompAreaEdge {
                 comp: id,
                 index,
@@ -1285,7 +1408,14 @@ fn comp_edits(comping: &Comping, now: &Comp, to: &Comp) -> Vec<CompingAction> {
                 step(action, &mut sim);
             }
             if have.lane != want.lane {
-                step(CompingAction::SetCompAreaLane { comp: id, index, lane: want.lane }, &mut sim);
+                step(
+                    CompingAction::SetCompAreaLane {
+                        comp: id,
+                        index,
+                        lane: want.lane,
+                    },
+                    &mut sim,
+                );
             }
             let have = sim.comp(id).and_then(|comp| comp.areas.get(n)).copied().unwrap_or(have);
             if have.fade_in != want.fade_in || have.fade_out != want.fade_out {
@@ -1308,7 +1438,6 @@ fn comp_edits(comping: &Comping, now: &Comp, to: &Comp) -> Vec<CompingAction> {
     }
     edits
 }
-
 
 /// An item's edits: its rate (which scales its length and fades), its
 /// content's start and its length (a trim), where it is, its fades, mute
@@ -1380,13 +1509,19 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
         edits.push(ItemAction::SetItemRuler { id, ruler: to.ruler });
     }
     if now.snap_offset != to.snap_offset {
-        edits.push(ItemAction::SetSnapOffset { id, seconds: to.snap_offset });
+        edits.push(ItemAction::SetSnapOffset {
+            id,
+            seconds: to.snap_offset,
+        });
     }
     if now.group != to.group {
         edits.push(ItemAction::SetItemGroup { id, group: to.group });
     }
     if now.loop_source != to.loop_source {
-        edits.push(ItemAction::SetLoopSource { id, looped: to.loop_source });
+        edits.push(ItemAction::SetLoopSource {
+            id,
+            looped: to.loop_source,
+        });
     }
     if now.reversed != to.reversed {
         edits.push(ItemAction::SetReverse { id, reversed: to.reversed });
@@ -1395,7 +1530,10 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
         edits.push(ItemAction::SetPitch { id, semitones: to.pitch });
     }
     if now.preserve_pitch != to.preserve_pitch {
-        edits.push(ItemAction::SetPreservePitch { id, preserve: to.preserve_pitch });
+        edits.push(ItemAction::SetPreservePitch {
+            id,
+            preserve: to.preserve_pitch,
+        });
     }
     if now.stretch_markers != to.stretch_markers {
         if now.stretch_markers.len() == to.stretch_markers.len() {
@@ -1409,15 +1547,26 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
                 }
             }
         } else {
-            edits.extend((0..now.stretch_markers.len()).rev().map(|index| ItemAction::RemoveStretchMarker { id, index: index as u32 }));
-            edits.extend(to.stretch_markers.iter().map(|marker| ItemAction::AddStretchMarker { id, marker: *marker }));
+            edits.extend(
+                (0..now.stretch_markers.len())
+                    .rev()
+                    .map(|index| ItemAction::RemoveStretchMarker { id, index: index as u32 }),
+            );
+            edits.extend(
+                to.stretch_markers
+                    .iter()
+                    .map(|marker| ItemAction::AddStretchMarker { id, marker: *marker }),
+            );
         }
     }
     if now.color != to.color {
         edits.push(ItemAction::SetItemColor { id, color: to.color });
     }
     if now.notes != to.notes {
-        edits.push(ItemAction::SetItemNotes { id, notes: to.notes.clone() });
+        edits.push(ItemAction::SetItemNotes {
+            id,
+            notes: to.notes.clone(),
+        });
     }
     if to.locked {
         edits.push(ItemAction::SetItemLock { id, locked: true });
@@ -1491,7 +1640,11 @@ fn send_edits(now: &Send, to: &Send) -> Vec<ProjectAction> {
     let id = to.id;
     let mut edits: Vec<RoutingAction> = Vec::new();
     if now.from != to.from || !same_place(&now.to, &to.to) {
-        edits.push(RoutingAction::SetSendRoute { id, from: to.from, to: to.to });
+        edits.push(RoutingAction::SetSendRoute {
+            id,
+            from: to.from,
+            to: to.to,
+        });
     }
     if now.gain != to.gain {
         edits.push(RoutingAction::SetSendLevel { id, gain: to.gain });
@@ -1540,7 +1693,10 @@ fn slot_edits(now: &Slot, to: &Slot) -> Vec<FxAction> {
         });
         params.clear();
     } else if now.state != to.state {
-        edits.push(FxAction::SetEffectState { id, state: to.state.clone() });
+        edits.push(FxAction::SetEffectState {
+            id,
+            state: to.state.clone(),
+        });
         params.clear();
     }
     if now.name != to.name && now.effect == to.effect {
@@ -1564,7 +1720,10 @@ fn slot_edits(now: &Slot, to: &Slot) -> Vec<FxAction> {
             });
         }
     }
-    for param in params.iter().filter(|param| !to.params.iter().any(|kept| kept.index == param.index)) {
+    for param in params
+        .iter()
+        .filter(|param| !to.params.iter().any(|kept| kept.index == param.index))
+    {
         edits.push(FxAction::RemoveParameter { id, index: param.index });
     }
     edits
@@ -1615,19 +1774,29 @@ fn envelope_edits(now: &Envelope, to: &Envelope, tempo: &tempo_map::TempoMap) ->
     }
     if now.time != to.time {
         // The points are written below as they are, in the new count.
-        edits.push(AutomationAction::SetEnvelopeTime { id, time: to.time, tempo: tempo.clone() });
+        edits.push(AutomationAction::SetEnvelopeTime {
+            id,
+            time: to.time,
+            tempo: tempo.clone(),
+        });
     }
     if now.bypassed != to.bypassed {
         edits.push(AutomationAction::SetEnvelopeBypassed { id, bypassed: to.bypassed });
     }
     if now.default_shape != to.default_shape {
-        edits.push(AutomationAction::SetDefaultShape { id, shape: to.default_shape });
+        edits.push(AutomationAction::SetDefaultShape {
+            id,
+            shape: to.default_shape,
+        });
     }
     if now.visible != to.visible {
         edits.push(AutomationAction::ShowEnvelope { id, visible: to.visible });
     }
     if now.placement != to.placement {
-        edits.push(AutomationAction::SetEnvelopePlacement { id, placement: to.placement });
+        edits.push(AutomationAction::SetEnvelopePlacement {
+            id,
+            placement: to.placement,
+        });
     }
     if now.armed != to.armed {
         edits.push(AutomationAction::SetEnvelopeArmed { id, armed: to.armed });
@@ -1651,7 +1820,11 @@ fn envelope_edits(now: &Envelope, to: &Envelope, tempo: &tempo_map::TempoMap) ->
             match now.index_of(point) {
                 Some(index) if now.points[index] != *value => edits.push(AutomationAction::MovePoint { id, point, to: *value }),
                 Some(_) => {}
-                None => edits.push(AutomationAction::PlacePoint { id, point_id: point, point: *value }),
+                None => edits.push(AutomationAction::PlacePoint {
+                    id,
+                    point_id: point,
+                    point: *value,
+                }),
             }
         }
     }
@@ -1691,7 +1864,9 @@ impl Plan {
         for will in to.fixtures.types() {
             let now = self.state.fixtures.types().find(|t| key(t) == key(will)).cloned();
             match now {
-                None => self.push(FixtureAction::AddType { fixture_type: will.clone() }),
+                None => self.push(FixtureAction::AddType {
+                    fixture_type: will.clone(),
+                }),
                 Some(now) if now != *will => self.push(FixtureAction::ReplaceType {
                     name: now.name,
                     fixture_type: will.clone(),
@@ -1748,7 +1923,9 @@ impl Plan {
         }
         // The role bindings, whole: a changed one is one action.
         if self.state.patch.bindings() != will.bindings() {
-            self.push(PatchAction::SetBindings { bindings: will.bindings().clone() });
+            self.push(PatchAction::SetBindings {
+                bindings: will.bindings().clone(),
+            });
         }
     }
 
@@ -1796,13 +1973,17 @@ impl Plan {
             self.push(ShowAction::RenameShow { name: will.name.clone() });
         }
         if now.profile != will.profile {
-            self.push(ShowAction::SetProfile { profile: will.profile.clone() });
+            self.push(ShowAction::SetProfile {
+                profile: will.profile.clone(),
+            });
         }
         // The venue a show is paired with: unpaired first and set last
         // ([`changes`]).
         // The library, whole: a changed one is one action.
         if now.library != will.library {
-            self.push(ShowAction::SetLibrary { library: will.library.clone() });
+            self.push(ShowAction::SetLibrary {
+                library: will.library.clone(),
+            });
         }
         for list in now.lists.iter().filter(|l| will.list(l.id).is_none()) {
             self.push(ShowAction::RemoveList { list: list.id });
@@ -1812,7 +1993,10 @@ impl Plan {
         for list in &now.lists {
             for cue in &list.cues {
                 if will.list(list.id).is_some_and(|l| l.cue(cue.id).is_none()) {
-                    self.push(ShowAction::DeleteCue { list: list.id, cue: cue.id });
+                    self.push(ShowAction::DeleteCue {
+                        list: list.id,
+                        cue: cue.id,
+                    });
                 }
             }
         }
@@ -1836,10 +2020,15 @@ impl Plan {
     /// One list's own fields and its cues, each edit the show's own; a list
     /// whose edits don't come out exactly gets its cues put in whole.
     fn cue_list(&mut self, will: &CueList) {
-        let Some(now) = self.state.show.list(will.id).cloned() else { return };
+        let Some(now) = self.state.show.list(will.id).cloned() else {
+            return;
+        };
         let id = will.id;
         if now.name != will.name {
-            self.push(ShowAction::RenameList { list: id, name: will.name.clone() });
+            self.push(ShowAction::RenameList {
+                list: id,
+                name: will.name.clone(),
+            });
         }
         if (now.wrap, now.restart) != (will.wrap, will.restart) {
             self.push(ShowAction::SetListPlayback {
@@ -1883,7 +2072,11 @@ impl Plan {
         }
         for (at, cue) in will.cues.iter().enumerate() {
             if self.state.show.list(id).and_then(|l| l.cue(cue.id)).map(|(i, _)| i) != Some(at) {
-                self.push(ShowAction::MoveCue { list: id, cue: cue.id, index: at });
+                self.push(ShowAction::MoveCue {
+                    list: id,
+                    cue: cue.id,
+                    index: at,
+                });
             }
         }
         if self.state.show.list(id).map(|l| &l.cues) != Some(&will.cues) {
@@ -1914,24 +2107,55 @@ fn fixture_edits(now: &Patched, will: &Patched) -> Vec<ProjectAction> {
         );
     }
     if now.fixture.name != will.fixture.name {
-        actions.push(PatchAction::SetName { chan, name: will.fixture.name.clone() }.into());
+        actions.push(
+            PatchAction::SetName {
+                chan,
+                name: will.fixture.name.clone(),
+            }
+            .into(),
+        );
     }
     if now.addresses != will.addresses {
         let addresses = will.addresses.clone();
-        actions.push(PatchAction::SetAddresses { chan, addresses, force: true }.into());
+        actions.push(
+            PatchAction::SetAddresses {
+                chan,
+                addresses,
+                force: true,
+            }
+            .into(),
+        );
     }
     if now.placement != will.placement {
         let placement = will.placement.clone();
         actions.push(PatchAction::SetPlacement { chan, placement }.into());
     }
     if now.label != will.label {
-        actions.push(PatchAction::SetLabel { chan, label: will.label.clone() }.into());
+        actions.push(
+            PatchAction::SetLabel {
+                chan,
+                label: will.label.clone(),
+            }
+            .into(),
+        );
     }
     if now.gel != will.gel {
-        actions.push(PatchAction::SetGel { chan, gel: will.gel.clone() }.into());
+        actions.push(
+            PatchAction::SetGel {
+                chan,
+                gel: will.gel.clone(),
+            }
+            .into(),
+        );
     }
     if now.tags != will.tags {
-        actions.push(PatchAction::SetTags { chan, tags: will.tags.clone() }.into());
+        actions.push(
+            PatchAction::SetTags {
+                chan,
+                tags: will.tags.clone(),
+            }
+            .into(),
+        );
     }
     if now.cell != will.cell {
         actions.push(PatchAction::SetCell { chan, cell: will.cell }.into());
@@ -1958,13 +2182,25 @@ fn cue_edits(list: CueListId, now: &Cue, will: &Cue) -> Option<Vec<ShowAction>> 
     }
     let mut edits = Vec::new();
     if now.name != will.name {
-        edits.push(ShowAction::SetCueName { list, cue, name: will.name.clone() });
+        edits.push(ShowAction::SetCueName {
+            list,
+            cue,
+            name: will.name.clone(),
+        });
     }
     if now.number != will.number {
-        edits.push(ShowAction::SetCueNumber { list, cue, number: will.number });
+        edits.push(ShowAction::SetCueNumber {
+            list,
+            cue,
+            number: will.number,
+        });
     }
     if now.note != will.note {
-        edits.push(ShowAction::SetCueNote { list, cue, note: will.note.clone() });
+        edits.push(ShowAction::SetCueNote {
+            list,
+            cue,
+            note: will.note.clone(),
+        });
     }
     if now.appearance != will.appearance {
         edits.push(ShowAction::SetCueAppearance {
@@ -1982,10 +2218,18 @@ fn cue_edits(list: CueListId, now: &Cue, will: &Cue) -> Option<Vec<ShowAction>> 
         });
     }
     if now.trig != will.trig {
-        edits.push(ShowAction::SetTrigger { list, cue, trig: will.trig.clone() });
+        edits.push(ShowAction::SetTrigger {
+            list,
+            cue,
+            trig: will.trig.clone(),
+        });
     }
     if now.at != will.at || now.resolved != will.resolved {
-        edits.push(ShowAction::SetPosition { list, cue, at: will.at.clone() });
+        edits.push(ShowAction::SetPosition {
+            list,
+            cue,
+            at: will.at.clone(),
+        });
     }
     if now.mib != will.mib {
         edits.push(ShowAction::SetMoveInBlack { list, cue, mib: will.mib });
@@ -2043,7 +2287,16 @@ fn part_edits(list: CueListId, cue: CueId, now: &[Part], will: &[Part]) -> Optio
         );
     }
     if will.len() > now.len() && will.starts_with(now) {
-        return Some(will[now.len()..].iter().map(|part| ShowAction::AddPart { list, cue, part: part.clone() }).collect());
+        return Some(
+            will[now.len()..]
+                .iter()
+                .map(|part| ShowAction::AddPart {
+                    list,
+                    cue,
+                    part: part.clone(),
+                })
+                .collect(),
+        );
     }
     let index = now.iter().zip(will).take_while(|(a, b)| a == b).count();
     let mut without = now.to_vec();
@@ -2098,7 +2351,11 @@ impl Plan {
     fn track_marks(&mut self, to: &ProjectState) {
         let empty = marker::OneTrack::default();
         let now = self.state.track_marks.clone();
-        let tracks: Vec<TrackId> = now.tracks().map(|(t, _)| t).chain(to.track_marks.tracks().map(|(t, _)| t)).collect();
+        let tracks: Vec<TrackId> = now
+            .tracks()
+            .map(|(t, _)| t)
+            .chain(to.track_marks.tracks().map(|(t, _)| t))
+            .collect();
         // Every mark gone or changed goes first, so an id can move between tracks.
         for (track, marks) in now.tracks() {
             let will = to.track_marks.of(track).unwrap_or(&empty);
@@ -2116,28 +2373,56 @@ impl Plan {
         for track in tracks {
             let will = to.track_marks.of(track).unwrap_or(&empty).clone();
             for region in &will.regions {
-                let had = self.state.track_marks.of(track).and_then(|m| m.regions.iter().find(|r| r.id == region.id)).cloned();
+                let had = self
+                    .state
+                    .track_marks
+                    .of(track)
+                    .and_then(|m| m.regions.iter().find(|r| r.id == region.id))
+                    .cloned();
                 let Some(had) = had else {
-                    self.push(TrackMarkAction::AddTrackRegion { track, region: region.clone() });
+                    self.push(TrackMarkAction::AddTrackRegion {
+                        track,
+                        region: region.clone(),
+                    });
                     continue;
                 };
                 let id = region.id;
                 if (had.start, had.end) != (region.start, region.end) {
-                    self.push(TrackMarkAction::SetTrackRegionBounds { track, id, start: region.start, end: region.end });
+                    self.push(TrackMarkAction::SetTrackRegionBounds {
+                        track,
+                        id,
+                        start: region.start,
+                        end: region.end,
+                    });
                 }
                 if had.kind != region.kind {
-                    self.push(TrackMarkAction::SetTrackRegionKind { track, id, kind: region.kind.clone() });
+                    self.push(TrackMarkAction::SetTrackRegionKind {
+                        track,
+                        id,
+                        kind: region.kind.clone(),
+                    });
                 }
                 if had.note != region.note {
-                    self.push(TrackMarkAction::SetTrackRegionNote { track, id, note: region.note.clone() });
+                    self.push(TrackMarkAction::SetTrackRegionNote {
+                        track,
+                        id,
+                        note: region.note.clone(),
+                    });
                 }
                 if had.origin != region.origin {
-                    self.push(TrackMarkAction::SetTrackRegionOrigin { track, id, origin: region.origin });
+                    self.push(TrackMarkAction::SetTrackRegionOrigin {
+                        track,
+                        id,
+                        origin: region.origin,
+                    });
                 }
             }
             for marker in &will.markers {
                 if !self.state.track_marks.of(track).is_some_and(|m| m.markers.contains(marker)) {
-                    self.push(TrackMarkAction::AddTrackMarker { track, marker: marker.clone() });
+                    self.push(TrackMarkAction::AddTrackMarker {
+                        track,
+                        marker: marker.clone(),
+                    });
                 }
             }
         }
@@ -2165,7 +2450,10 @@ impl Plan {
                 self.push(PointOfInterestAction::MovePointOfInterest { id, at: point.at });
             }
             if had.note != point.note {
-                self.push(PointOfInterestAction::SetPointOfInterestNote { id, note: point.note.clone() });
+                self.push(PointOfInterestAction::SetPointOfInterestNote {
+                    id,
+                    note: point.note.clone(),
+                });
             }
             if had.done != point.done {
                 self.push(PointOfInterestAction::SetPointOfInterestDone { id, done: point.done });
@@ -2181,10 +2469,15 @@ impl Plan {
             let will = to.comp_holds.get(&group).unwrap_or(&empty);
             let hold = |action| CompHoldsAction { group, action };
             for kept in now.kept().iter().filter(|k| !will.kept().contains(k)) {
-                self.push(hold(CompHoldAction::ReleaseCompStretch { start: kept.start, end: kept.end }));
+                self.push(hold(CompHoldAction::ReleaseCompStretch {
+                    start: kept.start,
+                    end: kept.end,
+                }));
             }
             if now.main() != will.main() {
-                self.push(hold(CompHoldAction::SetMainTake { take: will.main().cloned() }));
+                self.push(hold(CompHoldAction::SetMainTake {
+                    take: will.main().cloned(),
+                }));
             }
             for kept in will.kept().iter().filter(|k| !now.kept().contains(k)) {
                 let action = CompHoldAction::KeepCompStretch {
@@ -2220,7 +2513,13 @@ impl Plan {
     }
 
     fn levelers(&mut self, to: &ProjectState) {
-        let gone: Vec<TrackId> = self.state.levelers.tracks().map(|(t, _)| t).filter(|t| to.levelers.leveler(*t).is_none()).collect();
+        let gone: Vec<TrackId> = self
+            .state
+            .levelers
+            .tracks()
+            .map(|(t, _)| t)
+            .filter(|t| to.levelers.leveler(*t).is_none())
+            .collect();
         for track in gone {
             self.push(LevelerAction::RemoveLeveler { track });
         }
@@ -2230,7 +2529,10 @@ impl Plan {
                 continue;
             }
             for leveled in will.items.values().filter(|l| now.items.get(&l.item) != Some(*l)) {
-                self.push(LevelerAction::SetLeveledItem { track, leveled: leveled.clone() });
+                self.push(LevelerAction::SetLeveledItem {
+                    track,
+                    leveled: leveled.clone(),
+                });
             }
             for item in now.items.keys().filter(|item| !will.items.contains_key(item)) {
                 self.push(LevelerAction::RemoveLeveledItem { track, item: *item });
@@ -2239,11 +2541,19 @@ impl Plan {
                 let (had, dial) = (*now.dials.get(stage), *will.dials.get(stage));
                 if had != dial {
                     let (on, amount_percent) = (Some(dial.on), Some(dial.amount_percent));
-                    self.push(LevelerAction::SetLevelerStage { track, stage: Some(stage), on, amount_percent });
+                    self.push(LevelerAction::SetLevelerStage {
+                        track,
+                        stage: Some(stage),
+                        on,
+                        amount_percent,
+                    });
                 }
             }
             if now.expanded != will.expanded {
-                self.push(LevelerAction::SetLevelerExpanded { track, expanded: will.expanded });
+                self.push(LevelerAction::SetLevelerExpanded {
+                    track,
+                    expanded: will.expanded,
+                });
             }
         }
     }
@@ -2254,7 +2564,9 @@ impl Plan {
     fn automation_items(&mut self, to: &ProjectState) {
         let (now, will) = (self.state.automation_items.clone(), &to.automation_items);
         for item in now.items() {
-            let moved = will.item(item.id).is_some_and(|w| (w.envelope, w.pool) != (item.envelope, item.pool));
+            let moved = will
+                .item(item.id)
+                .is_some_and(|w| (w.envelope, w.pool) != (item.envelope, item.pool));
             if will.item(item.id).is_none() || moved {
                 self.push(AutomationItemAction::RemoveAutomationItem { id: item.id });
             }
@@ -2267,10 +2579,16 @@ impl Plan {
                 None => self.push(AutomationItemAction::AddPool { pool: pool.clone() }),
                 Some(had) => {
                     if had.points != pool.points {
-                        self.push(AutomationItemAction::SetPoolPoints { pool: pool.id, points: pool.points.clone() });
+                        self.push(AutomationItemAction::SetPoolPoints {
+                            pool: pool.id,
+                            points: pool.points.clone(),
+                        });
                     }
                     if had.length != pool.length {
-                        self.push(AutomationItemAction::SetPoolLength { pool: pool.id, length: pool.length });
+                        self.push(AutomationItemAction::SetPoolLength {
+                            pool: pool.id,
+                            length: pool.length,
+                        });
                     }
                 }
             }
@@ -2305,7 +2623,10 @@ impl Plan {
         let (now, will) = (self.state.mix_variants.clone(), &to.mix_variants);
         for (id, group) in now.all() {
             if will.get(id) != Some(group) {
-                self.push(MixVariantAction::EndMixVariants { group: Some(id), drop: true });
+                self.push(MixVariantAction::EndMixVariants {
+                    group: Some(id),
+                    drop: true,
+                });
             }
         }
         for (id, group) in will.all() {
@@ -2325,7 +2646,10 @@ impl Plan {
         let kept = order.iter().zip(&wanted).take_while(|(now, will)| now == will).count();
         if order != wanted {
             for id in order.iter().skip(kept) {
-                self.push(MixVariantAction::EndMixVariants { group: Some(*id), drop: true });
+                self.push(MixVariantAction::EndMixVariants {
+                    group: Some(*id),
+                    drop: true,
+                });
             }
             for (id, group) in will.all().skip(kept) {
                 self.push(MixVariantAction::RestoreMixVariantGroup {
@@ -2341,7 +2665,10 @@ impl Plan {
             // ended (dropped) clears it: it ends and comes back inactive.
             (Some(id), None) => {
                 if let Some(group) = will.get(id).cloned() {
-                    self.push(MixVariantAction::EndMixVariants { group: Some(id), drop: true });
+                    self.push(MixVariantAction::EndMixVariants {
+                        group: Some(id),
+                        drop: true,
+                    });
                     self.push(MixVariantAction::RestoreMixVariantGroup { id, group, active: false });
                 }
             }
@@ -2349,4 +2676,3 @@ impl Plan {
         }
     }
 }
-

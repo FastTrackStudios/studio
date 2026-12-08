@@ -5,9 +5,9 @@
 
 use std::time::Duration;
 
+use chord_chart_view::view::{KeyflowEditor, PANE_CSS, use_engraved_pages};
 use dioxus::dioxus_vdom::NoOpMutations;
 use dioxus::prelude::*;
-use chord_chart_view::view::{KeyflowEditor, PANE_CSS, use_engraved_pages};
 
 const CHART: &str = "VS: | 1 4 | 5 6- |\n";
 
@@ -43,10 +43,7 @@ fn the_pane_mounts_with_its_header_and_styles() {
     }
     // The pane carries its own sheets by default — a Blitz host loads no
     // <link>ed stylesheet — and they are Blitz-safe.
-    assert!(
-        html.contains(".kf-code-editor-pane"),
-        "the pane chrome is emitted"
-    );
+    assert!(html.contains(".kf-code-editor-pane"), "the pane chrome is emitted");
     assert!(!PANE_CSS.contains("position: fixed") && !PANE_CSS.contains("overflow: auto"));
 }
 
@@ -96,10 +93,7 @@ async fn the_preview_hook_engraves_after_its_debounce() {
             break;
         }
     }
-    assert!(
-        html.contains("data-drawn=\"1\""),
-        "the chart engraved: {html}"
-    );
+    assert!(html.contains("data-drawn=\"1\""), "the chart engraved: {html}");
 }
 
 #[test]
@@ -114,10 +108,6 @@ fn host_can_choose_the_syntax_theme() {
         }
     }
     let html = render(app);
-    let css =
-        chord_chart_view::lang::highlight_css(&chord_chart_view::lang::HighlightTheme::default_light());
-    assert!(
-        html.contains(&css),
-        "the selected syntax palette is emitted"
-    );
+    let css = chord_chart_view::lang::highlight_css(&chord_chart_view::lang::HighlightTheme::default_light());
+    assert!(html.contains(&css), "the selected syntax palette is emitted");
 }

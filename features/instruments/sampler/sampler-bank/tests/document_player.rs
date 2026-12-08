@@ -20,7 +20,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sampler_bank::document::{DocumentRenderOptions, render_schedule};
-use sampler_bank::{BlockTransport, DocCc, DocNote, DocumentPlayer, Input, LiveEvent, Played, SamplerBank, Schedule, SeekPolicy, TrackDocument, annotate};
+use sampler_bank::{
+    BlockTransport, DocCc, DocNote, DocumentPlayer, Input, LiveEvent, Played, SamplerBank, Schedule, SeekPolicy, TrackDocument, annotate,
+};
 
 const SR: u32 = 48_000;
 const ID: &str = "fixture";
@@ -46,30 +48,18 @@ fn write_sine_wav(path: &Path, frames: usize, freq: f64, amp: f32) {
 fn build_fixture(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(dir).expect("mkdir");
     write_sine_wav(&dir.join("sus.wav"), SR as usize, 220.0, 0.5);
-    let mut zones = String::from(
-        "    { file sus.wav, key_min 0, key_max 127, root_key 60, articulation Sus }\n",
-    );
+    let mut zones = String::from("    { file sus.wav, key_min 0, key_max 127, root_key 60, articulation Sus }\n");
     for rr in 0..4u32 {
         for dirn in ["up", "down"] {
             let f = format!("leg_{dirn}_{rr}.wav");
-            write_sine_wav(
-                &dir.join(&f),
-                SR as usize,
-                40.0f64.mul_add(f64::from(rr), 300.0),
-                0.4,
-            );
+            write_sine_wav(&dir.join(&f), SR as usize, 40.0f64.mul_add(f64::from(rr), 300.0), 0.4);
             let _ = writeln!(
                 zones,
                 "    {{ file {f}, key_min 0, key_max 127, root_key 64, articulation Leg, direction {dirn}, rr_index {rr} }}"
             );
         }
         let f = format!("stac_{rr}.wav");
-        write_sine_wav(
-            &dir.join(&f),
-            SR as usize / 4,
-            60.0f64.mul_add(f64::from(rr), 500.0),
-            0.4,
-        );
+        write_sine_wav(&dir.join(&f), SR as usize / 4, 60.0f64.mul_add(f64::from(rr), 500.0), 0.4);
         let _ = writeln!(
             zones,
             "    {{ file {f}, key_min 0, key_max 127, root_key 60, articulation Stac, rr_index {rr} }}"
@@ -118,10 +108,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "signal-document-player-{tag}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("signal-document-player-{tag}-{}", std::process::id()));
         let spec = build_fixture(&dir);
         Self { dir, spec }
     }
@@ -224,13 +211,7 @@ impl Host<'_> {
                 .filter(|(at, _)| *at >= self.pos && *at < self.pos + n as i64)
                 .map(|(at, e)| ((at - self.pos) as u32, *e))
                 .collect();
-            played.push(self.player.process(
-                self.sched.as_ref(),
-                &t,
-                self.input,
-                &events,
-                &mut buf[..n * 2],
-            ));
+            played.push(self.player.process(self.sched.as_ref(), &t, self.input, &events, &mut buf[..n * 2]));
             audio.extend_from_slice(&buf[..n * 2]);
             self.pos += n as i64;
             done += n;
@@ -266,10 +247,7 @@ fn starts() -> Vec<(i64, &'static str)> {
     let prefire2 = tick2 - SLOW_DELAY_FRAMES;
     vec![
         (20_000, "mid-sustain of the first note"),
-        (
-            prefire2 + SLOW_DELAY_FRAMES / 2,
-            "inside the 333 ms legato transition",
-        ),
+        (prefire2 + SLOW_DELAY_FRAMES / 2, "inside the 333 ms legato transition"),
         (prefire2, "exactly on the prefire"),
         (tick2, "exactly on the arrival"),
         (146_000, "in the release tail after the last note-off"),
@@ -326,10 +304,7 @@ fn a_seek_built_on_the_worker_is_silent_then_the_full_render() {
         for _ in 0..2_000 {
             let (block, played) = host.play(256, &[]);
             if played[0] == Played::Reconstructing {
-                assert!(
-                    block.iter().all(|s| *s == 0.0),
-                    "{what}: silent while it builds"
-                );
+                assert!(block.iter().all(|s| *s == 0.0), "{what}: silent while it builds");
                 std::thread::sleep(std::time::Duration::from_micros(200));
             } else if came_in.is_none() {
                 came_in = Some(host.pos - 256);
@@ -340,10 +315,7 @@ fn a_seek_built_on_the_worker_is_silent_then_the_full_render() {
             }
         }
         let came_in = came_in.unwrap_or_else(|| panic!("{what}: never came in"));
-        assert!(
-            came_in >= p + 4_800,
-            "{what}: not before where it was built"
-        );
+        assert!(came_in >= p + 4_800, "{what}: not before where it was built");
         // From the end of the fade-in on: the full render, bit for bit.
         let from = (came_in + 240) as usize;
         let ours = &out[(from - p as usize) * 2..];
@@ -358,21 +330,9 @@ fn live_input_beside_the_document_leaves_it_exact() {
     let sched = fx.schedule(&song());
     let full = fx.full(&sched);
     let live = [
-        (
-            10_000,
-            LiveEvent::NoteOn {
-                note: 72,
-                velocity: 100,
-            },
-        ),
+        (10_000, LiveEvent::NoteOn { note: 72, velocity: 100 }),
         (40_000, LiveEvent::NoteOff { note: 72 }),
-        (
-            50_000,
-            LiveEvent::NoteOn {
-                note: 74,
-                velocity: 60,
-            },
-        ),
+        (50_000, LiveEvent::NoteOn { note: 74, velocity: 60 }),
         (90_000, LiveEvent::NoteOff { note: 74 }),
     ];
     let frames = full.len() / 2;
@@ -398,11 +358,7 @@ fn live_input_beside_the_document_leaves_it_exact() {
     .play(frames, &live);
     assert!(live_only.iter().any(|s| *s != 0.0), "the live notes sound");
     let sum: Vec<f32> = full.iter().zip(&live_only).map(|(d, l)| d + l).collect();
-    assert_eq!(
-        bits(&both),
-        bits(&sum),
-        "document + live, the document's own part untouched"
-    );
+    assert_eq!(bits(&both), bits(&sum), "document + live, the document's own part untouched");
 
     // Without the host's claim, the same events are the track's own
     // notes: dropped, the document alone.
@@ -441,10 +397,7 @@ fn an_edit_swapped_in_mid_playback_plays_on_without_a_dropout() {
     let swap_at = host.pos as usize;
     let (rest, played) = host.play(48_000, &[]);
     assert!(played.iter().all(|p| *p == Played::Document));
-    assert!(
-        rest[..1024].iter().any(|s| *s != 0.0),
-        "the block after the edit sounds"
-    );
+    assert!(rest[..1024].iter().any(|s| *s != 0.0), "the block after the edit sounds");
     assert_eq!(
         bits(&rest),
         bits(&full_after[swap_at * 2..swap_at * 2 + rest.len()]),
@@ -495,12 +448,6 @@ fn an_edit_built_on_the_worker_takes_over_ahead_without_a_gap() {
     let boundary = (edit_at + 4_800..edit_at + out.len() / 2)
         .step_by(256)
         .map(|b| b - (b - edit_at) % 256)
-        .find(|b| {
-            out[at(*b)..] == full_after[*b * 2..*b * 2 + out.len() - at(*b)]
-                && out[..at(*b)] == full_before[edit_at * 2..*b * 2]
-        });
-    assert!(
-        boundary.is_some(),
-        "the old schedule, then the edited one from a frame ahead"
-    );
+        .find(|b| out[at(*b)..] == full_after[*b * 2..*b * 2 + out.len() - at(*b)] && out[..at(*b)] == full_before[edit_at * 2..*b * 2]);
+    assert!(boundary.is_some(), "the old schedule, then the edited one from a frame ahead");
 }

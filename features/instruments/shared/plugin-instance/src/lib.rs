@@ -621,10 +621,7 @@ pub fn load_plugin(name_or_path: &str) -> Result<Option<Box<dyn PluginInstance>>
 pub struct LoadOptions {}
 
 /// [`load_plugin`], offering the plugin what `options` holds.
-pub fn load_plugin_with(
-    name_or_path: &str,
-    options: &LoadOptions,
-) -> Result<Option<Box<dyn PluginInstance>>, PluginError> {
+pub fn load_plugin_with(name_or_path: &str, options: &LoadOptions) -> Result<Option<Box<dyn PluginInstance>>, PluginError> {
     // A plugin built in is made before any file is looked for: it wins over
     // an installed bundle of the same plugin, and over a path from another
     // machine that is not here.
@@ -637,10 +634,7 @@ pub fn load_plugin_with(
     }
 }
 
-fn load_clap(
-    _path: &str,
-    _options: &LoadOptions,
-) -> Result<Option<Box<dyn PluginInstance>>, PluginError> {
+fn load_clap(_path: &str, _options: &LoadOptions) -> Result<Option<Box<dyn PluginInstance>>, PluginError> {
     Err(PluginError::UnsupportedFormat(PluginFormat::Clap))
 }
 
@@ -777,18 +771,14 @@ impl PluginCell {
     /// The plugin back out of its cell.
     #[must_use]
     pub fn into_inner(self) -> Box<dyn PluginInstance> {
-        self.plugin
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.plugin.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The plugin, through a cell nobody else can reach (the map held for
     /// writing): no lock taken.
     pub fn get_mut(&mut self) -> &mut Box<dyn PluginInstance> {
         *self.touched.get_mut() += 1;
-        self.plugin
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.plugin.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The plugin, waiting for whoever has it, to change it (a parameter,
@@ -796,17 +786,14 @@ impl PluginCell {
     /// state is read again. Control threads only — a render never waits
     /// ([`PluginCell::try_lock_spinning`]).
     pub fn lock(&self) -> std::sync::MutexGuard<'_, Box<dyn PluginInstance>> {
-        self.touched
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        self.touched.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         self.lock_reading()
     }
 
     /// The plugin, waiting for whoever has it, only to read it (its state
     /// saved, its parameters' values and texts): no touch counted.
     pub fn lock_reading(&self) -> std::sync::MutexGuard<'_, Box<dyn PluginInstance>> {
-        self.plugin
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.plugin.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The plugin's own id, apart from every instance loaded before or
@@ -847,10 +834,8 @@ impl PluginCell {
 
     /// Its editor opened or closed.
     pub fn set_gui_open(&self, open: bool) {
-        self.gui_open
-            .store(open, std::sync::atomic::Ordering::Release);
-        self.touched
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        self.gui_open.store(open, std::sync::atomic::Ordering::Release);
+        self.touched.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }
 
     /// Whether its state may have changed since another key: see
@@ -868,10 +853,7 @@ impl PluginCell {
     /// The plugin, trying `spins` times (a control thread's hold is a
     /// parameter write, microseconds) — `None` while it is still held: the
     /// render bypasses it for the block rather than wait.
-    pub fn try_lock_spinning(
-        &self,
-        spins: usize,
-    ) -> Option<std::sync::MutexGuard<'_, Box<dyn PluginInstance>>> {
+    pub fn try_lock_spinning(&self, spins: usize) -> Option<std::sync::MutexGuard<'_, Box<dyn PluginInstance>>> {
         for _ in 0..spins.max(1) {
             match self.plugin.try_lock() {
                 Ok(guard) => return Some(guard),
@@ -899,15 +881,9 @@ pub struct PluginMap {
 
 impl PluginMap {
     /// Put `plugin` under `fx_guid`; the one it replaces, if any.
-    pub fn insert(
-        &mut self,
-        fx_guid: String,
-        plugin: Box<dyn PluginInstance>,
-    ) -> Option<Box<dyn PluginInstance>> {
+    pub fn insert(&mut self, fx_guid: String, plugin: Box<dyn PluginInstance>) -> Option<Box<dyn PluginInstance>> {
         self.generation = self.generation.wrapping_add(1);
-        self.plugins
-            .insert(fx_guid, PluginCell::new(plugin))
-            .map(PluginCell::into_inner)
+        self.plugins.insert(fx_guid, PluginCell::new(plugin)).map(PluginCell::into_inner)
     }
 
     pub fn remove(&mut self, fx_guid: &str) -> Option<Box<dyn PluginInstance>> {
@@ -969,17 +945,12 @@ const WRITER_REST: std::time::Duration = std::time::Duration::from_micros(50);
 impl Plugins {
     /// The map for reading, waiting while a writer has it. Control threads.
     pub fn read(&self) -> std::sync::RwLockReadGuard<'_, PluginMap> {
-        self.0
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The map for reading, trying `spins` times — a render's way in:
     /// `None` while a writer still has it.
-    pub fn try_read_spinning(
-        &self,
-        spins: usize,
-    ) -> Option<std::sync::RwLockReadGuard<'_, PluginMap>> {
+    pub fn try_read_spinning(&self, spins: usize) -> Option<std::sync::RwLockReadGuard<'_, PluginMap>> {
         for _ in 0..spins.max(1) {
             match self.0.try_read() {
                 Ok(guard) => return Some(guard),
@@ -1010,11 +981,7 @@ impl Plugins {
 
     /// Run `f` on the plugin under `fx_guid`, if there is one: its own lock
     /// taken, the map only read — a render of other tracks goes on.
-    pub fn with<R>(
-        &self,
-        fx_guid: &str,
-        f: impl FnOnce(&mut dyn PluginInstance) -> R,
-    ) -> Option<R> {
+    pub fn with<R>(&self, fx_guid: &str, f: impl FnOnce(&mut dyn PluginInstance) -> R) -> Option<R> {
         let map = self.read();
         let mut plugin = map.cell(fx_guid)?.lock();
         Some(f(plugin.as_mut()))
@@ -1022,11 +989,7 @@ impl Plugins {
 
     /// [`Plugins::with`], only to read the plugin (its state saved, a
     /// value or text asked): no touch counted ([`PluginCell::lock_reading`]).
-    pub fn with_reading<R>(
-        &self,
-        fx_guid: &str,
-        f: impl FnOnce(&mut dyn PluginInstance) -> R,
-    ) -> Option<R> {
+    pub fn with_reading<R>(&self, fx_guid: &str, f: impl FnOnce(&mut dyn PluginInstance) -> R) -> Option<R> {
         let map = self.read();
         let mut plugin = map.cell(fx_guid)?.lock_reading();
         Some(f(plugin.as_mut()))
@@ -1037,11 +1000,7 @@ impl Plugins {
     ///
     /// # Errors
     /// [`PluginBusy`] while the plugin is held.
-    pub fn try_with_reading<R>(
-        &self,
-        fx_guid: &str,
-        f: impl FnOnce(&mut dyn PluginInstance) -> R,
-    ) -> Result<Option<R>, PluginBusy> {
+    pub fn try_with_reading<R>(&self, fx_guid: &str, f: impl FnOnce(&mut dyn PluginInstance) -> R) -> Result<Option<R>, PluginBusy> {
         let map = self.read();
         let Some(cell) = map.cell(fx_guid) else {
             return Ok(None);
@@ -1093,14 +1052,7 @@ mod plugins_tests {
         fn is_prepared(&self) -> bool {
             true
         }
-        fn process_block(
-            &mut self,
-            _: &[f32],
-            _: &[f32],
-            _: &mut [f32],
-            _: &mut [f32],
-            _: &PluginEvents<'_>,
-        ) -> Result<(), PluginError> {
+        fn process_block(&mut self, _: &[f32], _: &[f32], _: &mut [f32], _: &mut [f32], _: &PluginEvents<'_>) -> Result<(), PluginError> {
             self.0 += 1;
             Ok(())
         }
@@ -1116,18 +1068,11 @@ mod plugins_tests {
         plugins.write().insert("a".into(), Box::new(Probe(0)));
         plugins.write().insert("b".into(), Box::new(Probe(0)));
         let first = plugins.try_read_spinning(1).expect("a reader");
-        let second = plugins
-            .try_read_spinning(1)
-            .expect("a second reader beside it");
+        let second = plugins.try_read_spinning(1).expect("a second reader beside it");
         let a = first.cell("a").and_then(|c| c.try_lock_spinning(1));
         let b = second.cell("b").and_then(|c| c.try_lock_spinning(1));
         assert!(a.is_some() && b.is_some());
-        assert!(
-            second
-                .cell("a")
-                .and_then(|c| c.try_lock_spinning(1))
-                .is_none()
-        );
+        assert!(second.cell("a").and_then(|c| c.try_lock_spinning(1)).is_none());
     }
 
     /// A plugin's state key moves when a control thread reaches it to
@@ -1208,9 +1153,7 @@ mod plugins_tests {
         }
         let notices = std::sync::Arc::<PluginNotices>::default();
         let plugins = Plugins::default();
-        plugins
-            .write()
-            .insert("t".into(), Box::new(Telling(notices.clone(), Probe(0))));
+        plugins.write().insert("t".into(), Box::new(Telling(notices.clone(), Probe(0))));
         let key = || plugins.read().cell("t").unwrap().state_key();
         let start = key();
         assert_eq!(start.reported, Some(0));
@@ -1218,9 +1161,7 @@ mod plugins_tests {
         assert!(!start.still(&key()), "marked dirty");
         // Another instance under the same guid is another key.
         let now = key();
-        plugins
-            .write()
-            .insert("t".into(), Box::new(Telling(notices.clone(), Probe(0))));
+        plugins.write().insert("t".into(), Box::new(Telling(notices.clone(), Probe(0))));
         assert_ne!(now.instance, key().instance);
     }
 

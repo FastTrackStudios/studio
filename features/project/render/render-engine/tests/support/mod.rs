@@ -36,7 +36,9 @@ impl Tones {
     /// Tracks of a second of silence each.
     pub fn silent(ids: &[TrackId]) -> Arc<Tones> {
         Tones::new(
-            ids.iter().map(|id| (Track::new(*id, format!("Track {}", id.0)), vec![0.0; 2 * RATE as usize])).collect(),
+            ids.iter()
+                .map(|id| (Track::new(*id, format!("Track {}", id.0)), vec![0.0; 2 * RATE as usize]))
+                .collect(),
             Marks::default(),
             ".",
         )
@@ -84,7 +86,11 @@ impl Mixdown for Tones {
     }
 
     fn song(&self) -> SongNow {
-        let items_end = self.tracks.iter().map(|(_, s)| s.len() as f64 / 2.0 / f64::from(RATE)).fold(0.0, f64::max);
+        let items_end = self
+            .tracks
+            .iter()
+            .map(|(_, s)| s.len() as f64 / 2.0 / f64::from(RATE))
+            .fold(0.0, f64::max);
         SongNow {
             title: "Song".into(),
             folder: self.folder.clone(),
@@ -98,7 +104,10 @@ impl Mixdown for Tones {
 
     fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String> {
         let at = 2 * (from * f64::from(RATE)).round().max(0.0) as usize;
-        Ok(Box::new(Playing { samples: self.mixed(hears), at }))
+        Ok(Box::new(Playing {
+            samples: self.mixed(hears),
+            at,
+        }))
     }
 }
 

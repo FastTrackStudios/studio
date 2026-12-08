@@ -39,7 +39,9 @@ fn write_wav(path: &Path, samples: &[f32]) {
 
 /// Two seconds of hits at `level`, a hit every quarter second.
 fn hits(level: f32) -> Vec<f32> {
-    (0..2 * RATE as usize).map(|n| level * (-((n % 12_000) as f32) / 1200.0).exp() * (n as f32 * 0.05).sin()).collect()
+    (0..2 * RATE as usize)
+        .map(|n| level * (-((n % 12_000) as f32) / 1200.0).exp() * (n as f32 * 0.05).sin())
+        .collect()
 }
 
 /// same-name's shape, and a click: Click, Bass DI, Bass Amp, as the file
@@ -93,24 +95,33 @@ fn preparing_is_one_step_and_one_undo_takes_it_back() {
     let report = engine.prepare().expect("prepared");
     assert!(report.actions > 10, "{report:?}");
     let after = engine.project.state();
-    assert_eq!(names(&after), [
-        "Guide",
-        "Click",
-        "Bass",
-        "Bass DI",
-        "Bass Amp",
-        "CLICK + GUIDE BUS",
-        "MIX BUS",
-        "INST BUS",
-        "BASS BUS"
-    ]);
+    assert_eq!(
+        names(&after),
+        [
+            "Guide",
+            "Click",
+            "Bass",
+            "Bass DI",
+            "Bass Amp",
+            "CLICK + GUIDE BUS",
+            "MIX BUS",
+            "INST BUS",
+            "BASS BUS"
+        ]
+    );
     let click = after.tracks.all().iter().find(|t| t.name == "Click").expect("the click").id;
     assert!(after.mixer.strip(click).muted, "the file's own click");
     let di = AudioItem::from_data(&after.items.get(ItemId(101)).expect("the DI's item").data).expect("audio");
     assert!(di.gain < 1.0, "a loud DI staged down to -10 dBFS: {}", di.gain);
-    assert!(report.notes.iter().any(|note| note.contains("bass-di heard at")), "{:?}", report.notes);
+    assert!(
+        report.notes.iter().any(|note| note.contains("bass-di heard at")),
+        "{:?}",
+        report.notes
+    );
     // One undo: the file as it opened.
-    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).expect("undone");
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .expect("undone");
     let undone = engine.project.state();
     assert_eq!(undone.tracks, before.tracks);
     assert_eq!(undone.mixer, before.mixer);

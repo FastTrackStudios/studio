@@ -72,7 +72,11 @@ pub fn migration(project: &ProjectState) -> Migration {
     let mut kept = 0;
     for marker in project.marks.markers() {
         match drum_hits::kit_hit(&marker.name) {
-            Some((drum, strength)) => by_drum.entry(drum).or_default().push(Hit { id: marker.id, at: marker.at, strength }),
+            Some((drum, strength)) => by_drum.entry(drum).or_default().push(Hit {
+                id: marker.id,
+                at: marker.at,
+                strength,
+            }),
             None => kept += 1,
         }
     }
@@ -85,11 +89,29 @@ pub fn migration(project: &ProjectState) -> Migration {
     let mut add_track = |name: &str, parent: Option<TrackId>, actions: &mut Vec<ProjectAction>| {
         let id = TrackId(next_track);
         next_track += 1;
-        actions.push(ProjectAction::Track(TrackAction::AddTrack { track: Track { parent, ..Track::new(id, name) } }));
+        actions.push(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track {
+                parent,
+                ..Track::new(id, name)
+            },
+        }));
         id
     };
-    let named = |name: &str, parent: Option<TrackId>| project.tracks.all().iter().find(|t| t.parent == parent && t.name.eq_ignore_ascii_case(name)).map(|t| t.id);
-    let ignition = project.tracks.all().iter().find(|t| t.name.eq_ignore_ascii_case(IGNITION)).map(|t| t.id).unwrap_or_else(|| add_track(IGNITION, None, &mut actions));
+    let named = |name: &str, parent: Option<TrackId>| {
+        project
+            .tracks
+            .all()
+            .iter()
+            .find(|t| t.parent == parent && t.name.eq_ignore_ascii_case(name))
+            .map(|t| t.id)
+    };
+    let ignition = project
+        .tracks
+        .all()
+        .iter()
+        .find(|t| t.name.eq_ignore_ascii_case(IGNITION))
+        .map(|t| t.id)
+        .unwrap_or_else(|| add_track(IGNITION, None, &mut actions));
     let folder = named(DRUM_HITS, Some(ignition)).unwrap_or_else(|| add_track(DRUM_HITS, Some(ignition), &mut actions));
     let tempo = &project.tempo;
     // Each drum's hits from the song's start to past its last hit: a note
@@ -109,7 +131,10 @@ pub fn migration(project: &ProjectState) -> Migration {
         let mut content = MidiItem::new();
         for (n, hit) in hits.iter().enumerate() {
             let length = midi_conventions::trigger_length(starts[n], starts.get(n + 1).copied().filter(|next| *next > starts[n]));
-            content.notes.insert(NoteId(n as u64 + 1), Note::new(starts[n], length, pitch, drum_hits::velocity_of(hit.strength)));
+            content.notes.insert(
+                NoteId(n as u64 + 1),
+                Note::new(starts[n], length, pitch, drum_hits::velocity_of(hit.strength)),
+            );
         }
         let last = hits.last().map_or(0.0, |h| h.at);
         let end = tempo.seconds_at(time::Beats(tempo.beats_at(Seconds(last)).0 + 1.0)).0;
@@ -123,11 +148,18 @@ pub fn migration(project: &ProjectState) -> Migration {
         moved.insert(drum, hits.len());
         tracks.push(format!("{IGNITION}/{DRUM_HITS}/{title}"));
     }
-    Migration { actions, moved, tracks, kept }
+    Migration {
+        actions,
+        moved,
+        tracks,
+        kept,
+    }
 }
 
 /// `kick` as a track names it: `Kick`.
 fn title(drum: &str) -> String {
     let mut chars = drum.chars();
-    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+    chars
+        .next()
+        .map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }

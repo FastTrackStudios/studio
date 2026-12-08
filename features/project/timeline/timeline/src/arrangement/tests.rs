@@ -17,7 +17,11 @@ fn bar_at(at: f64) -> i32 {
 }
 
 fn page(first_bar: i32, bars: u32) -> Page {
-    Page { first_bar, bars, tracks: Vec::new() }
+    Page {
+        first_bar,
+        bars,
+        tracks: Vec::new(),
+    }
 }
 
 #[test]
@@ -36,14 +40,23 @@ fn set_page_and_stop_paging() {
 
 #[test]
 fn set_page_is_refused_without_bars_or_at_bar_zero() {
-    assert_eq!(Arrangement::default().apply(&SetPage { page: Some(page(1, 0)) }), Err(ArrangementError::NoBars));
-    assert_eq!(Arrangement::default().apply(&SetPage { page: Some(page(0, 4)) }), Err(ArrangementError::NoBarZero));
+    assert_eq!(
+        Arrangement::default().apply(&SetPage { page: Some(page(1, 0)) }),
+        Err(ArrangementError::NoBars)
+    );
+    assert_eq!(
+        Arrangement::default().apply(&SetPage { page: Some(page(0, 4)) }),
+        Err(ArrangementError::NoBarZero)
+    );
 }
 
 #[test]
 fn bars_are_counted_with_no_bar_zero() {
     assert_eq!((add_bars(1, 4), add_bars(-1, 1), add_bars(2, -2), add_bars(-4, 4)), (5, 1, -1, 1));
-    assert_eq!((page_of(1, 4), page_of(4, 4), page_of(5, 4), page_of(-1, 4), page_of(-5, 4)), (1, 1, 5, -4, -8));
+    assert_eq!(
+        (page_of(1, 4), page_of(4, 4), page_of(5, 4), page_of(-1, 4), page_of(-5, 4)),
+        (1, 1, 5, -4, -8)
+    );
 }
 
 #[test]
@@ -52,19 +65,35 @@ fn a_page_holds_a_bar_a_moment_or_steps_on() {
     assert_eq!((by_bar.first_bar, by_bar.last_bar, by_bar.from, by_bar.to), (5, 8, 8.0, 16.0));
     assert_eq!((by_bar.shown_from, by_bar.shown_to), (7.5, 16.5), "a quarter of a bar either side");
     assert_eq!(frame_page(PageAt::Time(9.0), 4, None, bar_at, bar_start).unwrap().first_bar, 5);
-    assert_eq!(frame_page(PageAt::Step { from: 5, by: 2 }, 4, None, bar_at, bar_start).unwrap().first_bar, 13);
+    assert_eq!(
+        frame_page(PageAt::Step { from: 5, by: 2 }, 4, None, bar_at, bar_start)
+            .unwrap()
+            .first_bar,
+        13
+    );
 }
 
 #[test]
 fn a_page_is_kept_inside_the_song() {
-    assert_eq!(frame_page(PageAt::Step { from: 1, by: -3 }, 4, None, bar_at, bar_start).unwrap().first_bar, 1);
+    assert_eq!(
+        frame_page(PageAt::Step { from: 1, by: -3 }, 4, None, bar_at, bar_start)
+            .unwrap()
+            .first_bar,
+        1
+    );
     assert_eq!(frame_page(PageAt::Bar(99), 4, Some(30), bar_at, bar_start).unwrap().first_bar, 29);
 }
 
 #[test]
 fn frame_page_refusals() {
-    assert_eq!(frame_page(PageAt::Bar(1), 0, None, bar_at, bar_start), Err(ArrangementError::NoBars));
-    assert_eq!(frame_page(PageAt::Bar(0), 4, None, bar_at, bar_start), Err(ArrangementError::NoBarZero));
+    assert_eq!(
+        frame_page(PageAt::Bar(1), 0, None, bar_at, bar_start),
+        Err(ArrangementError::NoBars)
+    );
+    assert_eq!(
+        frame_page(PageAt::Bar(0), 4, None, bar_at, bar_start),
+        Err(ArrangementError::NoBarZero)
+    );
     assert!(matches!(
         frame_page(PageAt::Time(f64::NAN), 4, None, bar_at, bar_start),
         Err(ArrangementError::NotATime { .. })
@@ -95,7 +124,15 @@ fn a_span_from_seconds_bars_or_a_section() {
     )
     .unwrap();
     assert_eq!(second_chorus.start, 56.0);
-    let first = resolve_span(&SpanAsk::Section { name: "verse".to_string(), nth: 0 }, bar_start, &sections()).unwrap();
+    let first = resolve_span(
+        &SpanAsk::Section {
+            name: "verse".to_string(),
+            nth: 0,
+        },
+        bar_start,
+        &sections(),
+    )
+    .unwrap();
     assert_eq!(first.start, 8.0, "nth 0 is the first");
 }
 
@@ -105,10 +142,23 @@ fn resolve_span_refusals() {
         resolve_span(&SpanAsk::Seconds { from: 5.0, to: 5.0 }, bar_start, &[]),
         Err(ArrangementError::EmptySpan { from: 5.0, to: 5.0 })
     );
-    assert_eq!(resolve_span(&SpanAsk::Bars { first: 0, last: 2 }, bar_start, &[]), Err(ArrangementError::NoBarZero));
     assert_eq!(
-        resolve_span(&SpanAsk::Section { name: "Bridge".to_string(), nth: 1 }, bar_start, &sections()),
-        Err(ArrangementError::NoSuchSection { name: "Bridge".to_string(), nth: 1 })
+        resolve_span(&SpanAsk::Bars { first: 0, last: 2 }, bar_start, &[]),
+        Err(ArrangementError::NoBarZero)
+    );
+    assert_eq!(
+        resolve_span(
+            &SpanAsk::Section {
+                name: "Bridge".to_string(),
+                nth: 1
+            },
+            bar_start,
+            &sections()
+        ),
+        Err(ArrangementError::NoSuchSection {
+            name: "Bridge".to_string(),
+            nth: 1
+        })
     );
     let _ = action_schema();
 }

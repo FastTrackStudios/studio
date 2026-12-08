@@ -33,13 +33,19 @@ fn out_of_the_black_flashes_no_faster_than_three_hertz_after_the_clamp() {
         .enumerate()
         .flat_map(|(slot, universe)| {
             let kinds = &kinds;
-            (0..512u16).filter(move |c| kinds.get(*universe, *c) == Kind::Dimmer).map(move |c| slot * CHANNELS + usize::from(c))
+            (0..512u16)
+                .filter(move |c| kinds.get(*universe, *c) == Kind::Dimmer)
+                .map(move |c| slot * CHANNELS + usize::from(c))
         })
         .collect();
     assert!(!dimmers.is_empty());
     let single = |golden: &Golden| merged(&flashing(golden, &kinds, STROBE_CEILING_HZ));
     let before = single(&golden);
-    let rules = SafetyRules::default().apply(&light_safety::SafetyAction::SetVenueCeiling { hz: light_safety::BROADCAST_MAX_HZ }).unwrap();
+    let rules = SafetyRules::default()
+        .apply(&light_safety::SafetyAction::SetVenueCeiling {
+            hz: light_safety::BROADCAST_MAX_HZ,
+        })
+        .unwrap();
     let mut state = SafetyState::for_channels(dimmers.len());
     let (mut changed, mut limited) = (0usize, 0u64);
     for frame in &mut golden.frames {

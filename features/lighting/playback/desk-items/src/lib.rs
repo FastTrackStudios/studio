@@ -89,24 +89,50 @@ pub fn timeline_priority(tier: Tier) -> u8 {
 /// whose rest is the timeline's, a palette the show doesn't have).
 #[must_use]
 pub fn content(entry: &Entry, family: Family, palettes: &palette::Palettes) -> Option<ClipContent> {
-    let set = |palettes: Palettes| ClipContent::Preset { kind: PresetKind::Set, name: entry.name.clone(), palettes };
+    let set = |palettes: Palettes| ClipContent::Preset {
+        kind: PresetKind::Set,
+        name: entry.name.clone(),
+        palettes,
+    };
     match &entry.content {
         Content::Nothing => None,
         Content::Off => match family {
-            Family::Intensity | Family::Colour | Family::Hit | Family::Look | Family::Special => Some(set(Palettes { level: Some(0.0), ..Palettes::default() })),
+            Family::Intensity | Family::Colour | Family::Hit | Family::Look | Family::Special => Some(set(Palettes {
+                level: Some(0.0),
+                ..Palettes::default()
+            })),
             Family::Fx | Family::Position | Family::Beam | Family::Auto => None,
         },
-        Content::Scene { scene } => Some(ClipContent::Preset { kind: PresetKind::Set, name: scene.clone(), palettes: Palettes::default() }),
+        Content::Scene { scene } => Some(ClipContent::Preset {
+            kind: PresetKind::Set,
+            name: scene.clone(),
+            palettes: Palettes::default(),
+        }),
         Content::Palette { palette } => match palette.kind {
-            PaletteKind::Colour => Some(set(Palettes { colour: Some(palette.name.clone()), ..Palettes::default() })),
-            PaletteKind::Beam => Some(set(Palettes { beam: Some(palette.name.clone()), ..Palettes::default() })),
+            PaletteKind::Colour => Some(set(Palettes {
+                colour: Some(palette.name.clone()),
+                ..Palettes::default()
+            })),
+            PaletteKind::Beam => Some(set(Palettes {
+                beam: Some(palette.name.clone()),
+                ..Palettes::default()
+            })),
             PaletteKind::Position => match palettes.find(palette).map(|p| &p.body) {
-                Some(Body::Position(Position::Direction { x, y, z })) => Some(set(Palettes { direction: Some(patch::Vec3 { x: *x, y: *y, z: *z }), ..Palettes::default() })),
-                Some(Body::Position(Position::FocusPoint { .. } | Position::PanTilt { .. })) => Some(set(Palettes { position: Some(palette.name.clone()), ..Palettes::default() })),
+                Some(Body::Position(Position::Direction { x, y, z })) => Some(set(Palettes {
+                    direction: Some(patch::Vec3 { x: *x, y: *y, z: *z }),
+                    ..Palettes::default()
+                })),
+                Some(Body::Position(Position::FocusPoint { .. } | Position::PanTilt { .. })) => Some(set(Palettes {
+                    position: Some(palette.name.clone()),
+                    ..Palettes::default()
+                })),
                 _ => None,
             },
             PaletteKind::Intensity => match palettes.find(palette).map(|p| &p.body) {
-                Some(Body::Intensity(intensity)) => Some(set(Palettes { level: Some(f64::from(intensity.level)), ..Palettes::default() })),
+                Some(Body::Intensity(intensity)) => Some(set(Palettes {
+                    level: Some(f64::from(intensity.level)),
+                    ..Palettes::default()
+                })),
                 _ => None,
             },
             PaletteKind::Fx => match palettes.find(palette).map(|p| &p.body) {
@@ -158,7 +184,10 @@ struct Place {
 
 impl Place {
     fn of(item: &item::Item, tempo: &TempoMap) -> Place {
-        Place { origin: tempo.beats_at(Seconds(item.position - item.offset)).0, rate: item.rate }
+        Place {
+            origin: tempo.beats_at(Seconds(item.position - item.offset)).0,
+            rate: item.rate,
+        }
     }
 
     fn seconds(self, beat: f64, tempo: &TempoMap) -> f64 {
@@ -167,7 +196,11 @@ impl Place {
 
     /// Beat of the content at `seconds`; infinite stays infinite.
     fn beat(self, seconds: f64, tempo: &TempoMap) -> f64 {
-        if seconds.is_finite() { (tempo.beats_at(Seconds(seconds)).0 - self.origin) * self.rate } else { seconds }
+        if seconds.is_finite() {
+            (tempo.beats_at(Seconds(seconds)).0 - self.origin) * self.rate
+        } else {
+            seconds
+        }
     }
 }
 
@@ -179,12 +212,17 @@ impl Place {
 pub fn press_starts(items: &[item::Item], tempo: &TempoMap) -> BTreeMap<ColumnId, Vec<f64>> {
     let mut starts: BTreeMap<ColumnId, Vec<f64>> = BTreeMap::new();
     for item in items.iter().filter(|item| item.kind == lighting_item::KIND && !item.muted) {
-        let Some(lighting) = LightingItem::from_data(&item.data) else { continue };
+        let Some(lighting) = LightingItem::from_data(&item.data) else {
+            continue;
+        };
         let place = Place::of(item, tempo);
         for lane in lighting.lanes.iter().filter(|lane| !lane.muted) {
             let Some(column) = lane.column else { continue };
             let found = starts.entry(column).or_default();
-            for clip in lighting.clips_on(lane.id).filter(|clip| !clip.muted && matches!(clip.content, ClipContent::Press { .. })) {
+            for clip in lighting
+                .clips_on(lane.id)
+                .filter(|clip| !clip.muted && matches!(clip.content, ClipContent::Press { .. }))
+            {
                 let at = place.seconds(clip.start, tempo);
                 if at >= item.position && at < item.position + item.length {
                     found.push(at);
@@ -215,7 +253,12 @@ pub fn holds(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMa
                 None => f64::INFINITY,
                 Some(starts) => starts.iter().copied().find(|at| *at > since).unwrap_or_else(|| {
                     let bar = tempo.bar_at(Seconds(since));
-                    tempo.seconds_at_bar(tempo_map::BarPosition { bar: bar.bar + HOLD_BARS, ..bar }).0
+                    tempo
+                        .seconds_at_bar(tempo_map::BarPosition {
+                            bar: bar.bar + HOLD_BARS,
+                            ..bar
+                        })
+                        .0
                 }),
             };
             (*column, Hold { since, until })
@@ -230,7 +273,11 @@ pub fn holds(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMa
 /// ([`holds`]); a locked one, or one no lane plays, never ends by itself.
 #[must_use]
 pub fn expire(live: &Live, items: &[item::Item], tempo: &TempoMap, now: f64) -> Live {
-    let ended: Vec<ColumnId> = holds(live, &press_starts(items, tempo), tempo).into_iter().filter(|(_, hold)| hold.until <= now).map(|(column, _)| column).collect();
+    let ended: Vec<ColumnId> = holds(live, &press_starts(items, tempo), tempo)
+        .into_iter()
+        .filter(|(_, hold)| hold.until <= now)
+        .map(|(column, _)| column)
+        .collect();
     let mut next = live.clone();
     for column in ended {
         if let Some(state) = next.columns.get_mut(&column) {
@@ -255,7 +302,10 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
     let mut next = 1;
     let beat = |seconds: f64| tempo.beats_at(Seconds(seconds)).0;
     for column in &desk.columns {
-        lanes.push(Lane { target: column.target.clone(), ..Lane::new(LaneId(column.id.0), column.name.clone()) });
+        lanes.push(Lane {
+            target: column.target.clone(),
+            ..Lane::new(LaneId(column.id.0), column.name.clone())
+        });
         let Some(state) = live.columns.get(&column.id) else { continue };
         let held = match holds.get(&column.id) {
             Some(hold) if hold.until.is_finite() => (beat(hold.since), beat(hold.until) - beat(hold.since)),
@@ -266,7 +316,9 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
         let flashed = state.held.iter().map(|id| (id, (0.0, FOREVER_BEATS)));
         for (id, time) in selected.chain(flashed) {
             let Some(entry) = column.entry(*id) else { continue };
-            let Some(content) = content(entry, column.family, palettes) else { continue };
+            let Some(content) = content(entry, column.family, palettes) else {
+                continue;
+            };
             if time.1 <= 0.0 {
                 continue;
             }
@@ -282,7 +334,14 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
 /// from the timeline's start, as long as anything plays. None while
 /// nothing on the desk plays (no clip).
 #[must_use]
-pub fn item(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Holds, tempo: &TempoMap, (id, track): (item::ItemId, track::TrackId)) -> Option<item::Item> {
+pub fn item(
+    desk: &Desk,
+    live: &Live,
+    palettes: &palette::Palettes,
+    holds: &Holds,
+    tempo: &TempoMap,
+    (id, track): (item::ItemId, track::TrackId),
+) -> Option<item::Item> {
     let lights = lights(desk, live, palettes, holds, tempo);
     (!lights.clips.is_empty()).then(|| lights.item(id, track, 0.0, FOREVER_BEATS))
 }
@@ -302,7 +361,12 @@ fn cut(clip: &Clip, (from, to): (f64, f64), new_id: ClipId) -> Vec<Clip> {
     let mut pieces = Vec::new();
     if clip.start < from {
         let length = from - clip.start;
-        pieces.push(Clip { length, fade_in: clip.fade_in.min(length), fade_out: 0.0, ..clip.clone() });
+        pieces.push(Clip {
+            length,
+            fade_in: clip.fade_in.min(length),
+            fade_out: 0.0,
+            ..clip.clone()
+        });
     }
     if clip.end() > to {
         let length = clip.end() - to;
@@ -325,16 +389,31 @@ fn cut(clip: &Clip, (from, to): (f64, f64), new_id: ClipId) -> Vec<Clip> {
 /// of an entry its column doesn't have, on a lane that plays no column, or
 /// of an entry that plays nothing, gone. Its other clips as they are.
 #[must_use]
-pub fn resolve(lighting: &LightingItem, desk: &Desk, palettes: &palette::Palettes, held: &dyn Fn(ColumnId) -> Option<(f64, f64)>) -> LightingItem {
-    let mut resolved = LightingItem { lanes: lighting.lanes.clone(), clips: BTreeMap::new() };
+pub fn resolve(
+    lighting: &LightingItem,
+    desk: &Desk,
+    palettes: &palette::Palettes,
+    held: &dyn Fn(ColumnId) -> Option<(f64, f64)>,
+) -> LightingItem {
+    let mut resolved = LightingItem {
+        lanes: lighting.lanes.clone(),
+        clips: BTreeMap::new(),
+    };
     let mut spare = lighting.clips.keys().last().map_or(1, |id| id.0 + 1);
     for clip in lighting.clips.values() {
         let ClipContent::Press { entry } = &clip.content else {
             resolved.clips.insert(clip.id, clip.clone());
             continue;
         };
-        let Some(column) = column_of(lighting, clip.lane, desk) else { continue };
-        let Some(content) = column.entries.iter().find(|e| e.name == *entry).and_then(|e| content(e, column.family, palettes)) else {
+        let Some(column) = column_of(lighting, clip.lane, desk) else {
+            continue;
+        };
+        let Some(content) = column
+            .entries
+            .iter()
+            .find(|e| e.name == *entry)
+            .and_then(|e| content(e, column.family, palettes))
+        else {
             continue;
         };
         let pieces = match held(column.id) {
@@ -363,7 +442,11 @@ pub fn resolve(lighting: &LightingItem, desk: &Desk, palettes: &palette::Palette
 /// beam (a set of no level) has no level for it to scale, so it's dropped.
 /// An effect's or a scene's stays the clip's.
 fn fold_intensity(clip: &mut Clip) {
-    if let ClipContent::Preset { kind: PresetKind::Set, palettes, .. } = &mut clip.content
+    if let ClipContent::Preset {
+        kind: PresetKind::Set,
+        palettes,
+        ..
+    } = &mut clip.content
         && !palettes.is_empty()
         && palettes.effects.is_empty()
     {
@@ -377,18 +460,31 @@ fn fold_intensity(clip: &mut Clip) {
 /// Whether `lighting` presses anything.
 #[must_use]
 pub fn presses(lighting: &LightingItem) -> bool {
-    lighting.clips.values().any(|clip| matches!(clip.content, ClipContent::Press { .. }))
+    lighting
+        .clips
+        .values()
+        .any(|clip| matches!(clip.content, ClipContent::Press { .. }))
 }
 
 /// [`resolve`] for an item of the timeline's: a lighting item that presses
 /// anything with its presses resolved under `holds`, any other as it is.
 #[must_use]
 pub fn resolve_item(item: &item::Item, desk: &Desk, palettes: &palette::Palettes, holds: &Holds, tempo: &TempoMap) -> item::Item {
-    match (item.kind == lighting_item::KIND).then(|| LightingItem::from_data(&item.data)).flatten() {
+    match (item.kind == lighting_item::KIND)
+        .then(|| LightingItem::from_data(&item.data))
+        .flatten()
+    {
         Some(lighting) if presses(&lighting) => {
             let place = Place::of(item, tempo);
-            let held = |column: ColumnId| holds.get(&column).map(|hold| (place.beat(hold.since, tempo), place.beat(hold.until, tempo)));
-            item::Item { data: resolve(&lighting, desk, palettes, &held).to_data(), ..item.clone() }
+            let held = |column: ColumnId| {
+                holds
+                    .get(&column)
+                    .map(|hold| (place.beat(hold.since, tempo), place.beat(hold.until, tempo)))
+            };
+            item::Item {
+                data: resolve(&lighting, desk, palettes, &held).to_data(),
+                ..item.clone()
+            }
         }
         _ => item.clone(),
     }
@@ -398,7 +494,14 @@ pub fn resolve_item(item: &item::Item, desk: &Desk, palettes: &palette::Palettes
 /// with its presses resolved under the override rule, then the desk's own
 /// item (as [`item`], numbered `desk_item`) when anything on it plays.
 #[must_use]
-pub fn played(items: &[item::Item], desk: &Desk, live: &Live, palettes: &palette::Palettes, tempo: &TempoMap, desk_item: (item::ItemId, track::TrackId)) -> Vec<item::Item> {
+pub fn played(
+    items: &[item::Item],
+    desk: &Desk,
+    live: &Live,
+    palettes: &palette::Palettes,
+    tempo: &TempoMap,
+    desk_item: (item::ItemId, track::TrackId),
+) -> Vec<item::Item> {
     let holds = holds(live, &press_starts(items, tempo), tempo);
     let mut all: Vec<item::Item> = items.iter().map(|item| resolve_item(item, desk, palettes, &holds, tempo)).collect();
     all.extend(item(desk, live, palettes, &holds, tempo, desk_item));
@@ -415,7 +518,9 @@ pub fn unreachable(lighting: &LightingItem, desk: &Desk) -> Vec<ClipId> {
         .clips
         .values()
         .filter(|clip| match &clip.content {
-            ClipContent::Press { entry } => column_of(lighting, clip.lane, desk).is_none_or(|column| column.entries.iter().all(|e| e.name != *entry)),
+            ClipContent::Press { entry } => {
+                column_of(lighting, clip.lane, desk).is_none_or(|column| column.entries.iter().all(|e| e.name != *entry))
+            }
             _ => true,
         })
         .map(|clip| clip.id)

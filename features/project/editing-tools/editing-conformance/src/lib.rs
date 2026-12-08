@@ -13,8 +13,8 @@
 use std::collections::BTreeSet;
 
 use editing::{
-    ClassLabel, EditAnswer, EditGroup, EditGroupId, EditOutcome, EditQuery, EditRequest, Editing, EditingAction, EditingError, Editor, Event,
-    EventId, GroupTrack, Origin, Preset, RequestError, Scope, Shift, Song, Span, Where, Zone, ZoneId, ZoneKind, ZoneOrigin,
+    ClassLabel, EditAnswer, EditGroup, EditGroupId, EditOutcome, EditQuery, EditRequest, Editing, EditingAction, EditingError, Editor,
+    Event, EventId, GroupTrack, Origin, Preset, RequestError, Scope, Shift, Song, Span, Where, Zone, ZoneId, ZoneKind, ZoneOrigin,
     request::{BenchFrom, EventFilter},
 };
 use item::{Item, ItemId, Items, KindData, KindValue};
@@ -22,7 +22,6 @@ use track::{Track, TrackId, Tracks};
 
 /// The group every promise edits.
 pub const GROUP: EditGroupId = EditGroupId(1);
-
 
 /// What the promises are run on and checked with.
 mod support {
@@ -45,7 +44,12 @@ mod support {
             e.peak_db = -6.0;
             e
         };
-        group.events = vec![event("a1", &a, 0.5), event("b1", &b, 1.0), event("a2", &a, 1.5), event("b2", &b, 2.0)];
+        group.events = vec![
+            event("a1", &a, 0.5),
+            event("b1", &b, 1.0),
+            event("a2", &a, 1.5),
+            event("b2", &b, 2.0),
+        ];
         group.zones = vec![
             Zone {
                 id: ZoneId(1),
@@ -101,7 +105,12 @@ mod support {
     /// It doesn't.
     pub(crate) fn holds_to(song: &Song, outcome: &EditOutcome) {
         let _ = apply(&song.editing, outcome);
-        let tracks: BTreeSet<TrackId> = song.editing.groups().iter().flat_map(|g| g.tracks.iter().map(|t| t.track)).collect();
+        let tracks: BTreeSet<TrackId> = song
+            .editing
+            .groups()
+            .iter()
+            .flat_map(|g| g.tracks.iter().map(|t| t.track))
+            .collect();
         let mut items = song.items.clone();
         for action in &outcome.items {
             items = items.apply(action).unwrap_or_else(|why| panic!("{action:?} was refused: {why}"));
@@ -128,7 +137,10 @@ pub fn what_the_document_refuses_is_refused<E: Editor>(new: impl Fn() -> E) {
     let song = song();
     let refused = [
         EditRequest::RenewIds { group: EditGroupId(9) },
-        EditRequest::Delete { group: GROUP, ids: Vec::new() },
+        EditRequest::Delete {
+            group: GROUP,
+            ids: Vec::new(),
+        },
         EditRequest::Delete {
             group: GROUP,
             ids: ids(&["nowhere"]),
@@ -190,9 +202,17 @@ pub fn the_documents_values_are_read_back<E: Editor>(new: impl Fn() -> E) {
     let song = song();
     let group = song.editing.group(GROUP).expect("the song's group").clone();
     let read = |query: EditQuery| editor.read(song.clone(), query).expect("a read of the song's group");
-    assert_eq!(read(EditQuery::Settings { group: GROUP }), EditAnswer::Settings(group.settings.clone()));
-    assert_eq!(read(EditQuery::DetectSettings { group: GROUP }), EditAnswer::DetectSettings(group.detect));
-    let EditAnswer::Zones(zones) = read(EditQuery::Zones { group: GROUP }) else { panic!("zones") };
+    assert_eq!(
+        read(EditQuery::Settings { group: GROUP }),
+        EditAnswer::Settings(group.settings.clone())
+    );
+    assert_eq!(
+        read(EditQuery::DetectSettings { group: GROUP }),
+        EditAnswer::DetectSettings(group.detect)
+    );
+    let EditAnswer::Zones(zones) = read(EditQuery::Zones { group: GROUP }) else {
+        panic!("zones")
+    };
     assert_eq!(zones.iter().map(|z| z.id.0).collect::<Vec<_>>(), [2, 1], "protect zones first");
     let EditAnswer::Events(rows) = read(EditQuery::Events {
         group: GROUP,
@@ -204,8 +224,13 @@ pub fn the_documents_values_are_read_back<E: Editor>(new: impl Fn() -> E) {
         panic!("events")
     };
     assert_eq!(rows.iter().map(|r| r.event.id.0.as_str()).collect::<Vec<_>>(), ["a1", "a2"]);
-    assert!(rows.iter().all(|r| r.plays == Some(r.event.at)), "before any edit, each plays where it was recorded");
-    let EditAnswer::ChangeList(list) = read(EditQuery::ChangeList { group: GROUP }) else { panic!("change list") };
+    assert!(
+        rows.iter().all(|r| r.plays == Some(r.event.at)),
+        "before any edit, each plays where it was recorded"
+    );
+    let EditAnswer::ChangeList(list) = read(EditQuery::ChangeList { group: GROUP }) else {
+        panic!("change list")
+    };
     assert_eq!(list.events.len(), group.events.len());
     assert!(editing::request::LIST_FORMATS.contains(&list.format.as_str()));
     let EditAnswer::Bars(bars) = read(EditQuery::Bars {
@@ -222,7 +247,9 @@ pub fn the_documents_values_are_read_back<E: Editor>(new: impl Fn() -> E) {
         tracks: vec![TrackId(2)],
         spans: vec![Span { from: 0.0, to: 1.0 }],
     };
-    let EditAnswer::Scope(answer) = read(EditQuery::Scope { scope }) else { panic!("scope") };
+    let EditAnswer::Scope(answer) = read(EditQuery::Scope { scope }) else {
+        panic!("scope")
+    };
     assert_eq!((answer.group, answer.tracks), (GROUP, vec![TrackId(1), TrackId(2), TrackId(3)]));
 }
 
@@ -244,27 +271,40 @@ pub fn an_outcome_applies_to_its_document<E: Editor>(new: impl Fn() -> E) {
         EditRequest::MarkKinds { group: GROUP },
     ];
     for request in requests {
-        let outcome = editor.edit(song.clone(), request.clone()).expect("an edit the document alone decides");
+        let outcome = editor
+            .edit(song.clone(), request.clone())
+            .expect("an edit the document alone decides");
         holds_to(&song, &outcome);
         let again = editor.edit(song.clone(), request).expect("the same edit again");
-        assert_eq!(untimed(again), untimed(outcome), "the same song and request, the same outcome (its timings aside)");
+        assert_eq!(
+            untimed(again),
+            untimed(outcome),
+            "the same song and request, the same outcome (its timings aside)"
+        );
     }
     let added = editor
-        .edit(song.clone(), EditRequest::AddSnappedEvent {
-            group: GROUP,
-            class: ClassLabel::new("A"),
-            at: 2.5,
-            now: false,
-            snap: false,
-            note: String::new(),
-        })
+        .edit(
+            song.clone(),
+            EditRequest::AddSnappedEvent {
+                group: GROUP,
+                class: ClassLabel::new("A"),
+                at: 2.5,
+                now: false,
+                snap: false,
+                note: String::new(),
+            },
+        )
         .expect("placed by hand");
     let after = apply(&song.editing, &added);
-    let placed = after.group(GROUP).expect("group").events.iter().find(|e| (e.at - 2.5).abs() < 1e-9).expect("the new event");
+    let placed = after
+        .group(GROUP)
+        .expect("group")
+        .events
+        .iter()
+        .find(|e| (e.at - 2.5).abs() < 1e-9)
+        .expect("the new event");
     assert_eq!(placed.origin, Origin::Manual, "an event placed by hand is the hand's");
 }
-
-
 
 /// Each promise is a test in the crate that calls this.
 #[macro_export]

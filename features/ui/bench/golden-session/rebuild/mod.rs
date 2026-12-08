@@ -45,7 +45,9 @@ pub fn without_lyrics(text: &str) -> String {
         rest = if self_closing {
             &rest[tag_end + 1..]
         } else {
-            rest[at..].find("</lyric>").map_or("", |close| &rest[at + close + "</lyric>".len()..])
+            rest[at..]
+                .find("</lyric>")
+                .map_or("", |close| &rest[at + close + "</lyric>".len()..])
         };
     }
     out.push_str(rest);
@@ -53,7 +55,8 @@ pub fn without_lyrics(text: &str) -> String {
 }
 
 /// Where the owner's machines keep the source (read only, never written).
-pub const DEFAULT_SOURCE: &str = "/run/media/AudioHaven/Project/Crescendum-Rockstars-SESSIONS-2026-10-08/Crescendum/unbreakable/unbreakable.comped.session";
+pub const DEFAULT_SOURCE: &str =
+    "/run/media/AudioHaven/Project/Crescendum-Rockstars-SESSIONS-2026-10-08/Crescendum/unbreakable/unbreakable.comped.session";
 
 /// The source session: [`golden_session::SOURCE_ENV`], else [`DEFAULT_SOURCE`].
 pub fn source() -> PathBuf {
@@ -111,13 +114,16 @@ pub fn rebuild(source: &Path, scratch: &Path) -> Result<Built, String> {
     // the song's does: `Media/…`, and `../set in stone/Media/…` for the
     // drums, tracked in the sibling song's folder.
     let opened = old_session::open(&copy, &copy_folder).map_err(|why| format!("opening {}: {why}", copy.display()))?;
-    let band = ProjectState::default().apply_all(&opened.actions).map_err(|why| format!("building the project: {why}"))?;
+    let band = ProjectState::default()
+        .apply_all(&opened.actions)
+        .map_err(|why| format!("building the project: {why}"))?;
     // The harmony: from the bass's audio where it is, else as kept.
     let (chords, harmony_heard) = match harmony::read(&band, song) {
         Ok(chords) => (chords, true),
         Err(why) => {
             let kept = golden_session::fixture_folder().join(harmony::FILE);
-            let text = std::fs::read_to_string(&kept).map_err(|read| format!("the harmony: the audio didn't read ({why}) and {}: {read}", kept.display()))?;
+            let text = std::fs::read_to_string(&kept)
+                .map_err(|read| format!("the harmony: the audio didn't read ({why}) and {}: {read}", kept.display()))?;
             (harmony::from_text(&text)?, false)
         }
     };
@@ -125,7 +131,14 @@ pub fn rebuild(source: &Path, scratch: &Path) -> Result<Built, String> {
     let mut added = keys::actions(&band, &chords, &mut ids);
     // The song's key: D minor (his guitar plan's), from its start.
     added.push(ProjectAction::SongKey(song_key::SongKeyAction::SetKeyChange {
-        change: song_key::KeyChange { at: harmony::SONG.0, key: song_key::Key { root: 2, minor: true, sharps: false } },
+        change: song_key::KeyChange {
+            at: harmony::SONG.0,
+            key: song_key::Key {
+                root: 2,
+                minor: true,
+                sharps: false,
+            },
+        },
     }));
     let with_keys = band.apply_all(&added).map_err(|why| format!("adding the keys and synths: {why}"))?;
     // The orchestra: the public-domain passage, then his arrangement.
@@ -134,25 +147,51 @@ pub fn rebuild(source: &Path, scratch: &Path) -> Result<Built, String> {
     let ode = score::read(&fixture.join(ODE_TO_JOY))?;
     let going_home_text = match std::env::var_os("GOLDEN_GOING_HOME").map_or_else(|| PathBuf::from(DEFAULT_GOING_HOME), PathBuf::from) {
         path if path.is_file() => without_lyrics(&score::file_text(&path)?),
-        _ => std::fs::read_to_string(fixture.join(GOING_HOME)).map_err(|why| format!("Going Home: not at its source and {}: {why}", fixture.join(GOING_HOME).display()))?,
+        _ => std::fs::read_to_string(fixture.join(GOING_HOME))
+            .map_err(|why| format!("Going Home: not at its source and {}: {why}", fixture.join(GOING_HOME).display()))?,
     };
     let going_home = score::parse(&going_home_text)?;
     let (mut orchestral, tracks) = orchestra::tracks(&mut ids);
-    let mut marks = with_keys.marks.markers().iter().map(|m| m.id.0).chain(with_keys.marks.regions().iter().map(|r| r.id.0)).max().unwrap_or(0);
+    let mut marks = with_keys
+        .marks
+        .markers()
+        .iter()
+        .map(|m| m.id.0)
+        .chain(with_keys.marks.regions().iter().map(|r| r.id.0))
+        .max()
+        .unwrap_or(0);
     let mut left_out = Vec::new();
     let mut at = harmony::SONG.1 + 2.0 * harmony::BAR;
-    for (score, region, bars) in [(&fanfare, "Fanfare", 4), (&ode, "Ode to Joy (Beethoven, orchestrated here)", 8), (&going_home, "Going Home", 16)] {
-        let (actions, laid) = orchestra::lay(&orchestra::Placement { score, region, bars_per_item: bars, at }, &tracks, &mut ids, &mut marks);
+    for (score, region, bars) in [
+        (&fanfare, "Fanfare", 4),
+        (&ode, "Ode to Joy (Beethoven, orchestrated here)", 8),
+        (&going_home, "Going Home", 16),
+    ] {
+        let (actions, laid) = orchestra::lay(
+            &orchestra::Placement {
+                score,
+                region,
+                bars_per_item: bars,
+                at,
+            },
+            &tracks,
+            &mut ids,
+            &mut marks,
+        );
         orchestral.extend(actions);
         left_out.push((region.to_owned(), laid.left_out));
         at = laid.end + 2.0;
     }
-    let with_orchestra = with_keys.apply_all(&orchestral).map_err(|why| format!("adding the orchestra: {why}"))?;
+    let with_orchestra = with_keys
+        .apply_all(&orchestral)
+        .map_err(|why| format!("adding the orchestra: {why}"))?;
     // As the owner lays it out: one guide, keys and synths after the
     // guitars, the orchestra after them, references and buses last; the
     // added tracks in the golden template's colours.
     let tidied = tidy::actions(&with_orchestra, &golden_template::golden());
-    let project = with_orchestra.apply_all(&tidied).map_err(|why| format!("tidying the session: {why}"))?;
+    let project = with_orchestra
+        .apply_all(&tidied)
+        .map_err(|why| format!("tidying the session: {why}"))?;
     let mut not_carried = BTreeMap::new();
     for entry in &opened.not_carried {
         let what = serde_json_kind(&entry.what);
@@ -171,7 +210,11 @@ pub fn rebuild(source: &Path, scratch: &Path) -> Result<Built, String> {
         }
     }
     if !stale.is_empty() {
-        return Err(format!("{} played files have no current peaks (open the song in REAPER or old Studio once to build them):\n  {}", stale.len(), stale.join("\n  ")));
+        return Err(format!(
+            "{} played files have no current peaks (open the song in REAPER or old Studio once to build them):\n  {}",
+            stale.len(),
+            stale.join("\n  ")
+        ));
     }
     Ok(Built {
         text,
@@ -194,7 +237,12 @@ pub fn coarse(cache: &ReaPeaks) -> ReaPeaks {
     let fine = rpp::reapeaks::fine_spp(cache.samplerate) as u32;
     let ladder = [fine * 15, fine * 300];
     ReaPeaks {
-        levels: cache.levels.iter().filter(|level| ladder.contains(&level.samples_per_peak)).cloned().collect(),
+        levels: cache
+            .levels
+            .iter()
+            .filter(|level| ladder.contains(&level.samples_per_peak))
+            .cloned()
+            .collect(),
         ..cache.clone()
     }
 }
@@ -221,7 +269,13 @@ impl Ids {
                 .effects
                 .chains()
                 .iter()
-                .flat_map(|owned| owned.chain.lanes.iter().flat_map(|lane| lane.blocks.iter().filter_map(|block| block.id.parse::<u64>().ok())))
+                .flat_map(|owned| {
+                    owned
+                        .chain
+                        .lanes
+                        .iter()
+                        .flat_map(|lane| lane.blocks.iter().filter_map(|block| block.id.parse::<u64>().ok()))
+                })
                 .max()
                 .unwrap_or(0)
                 + 1,
@@ -302,11 +356,33 @@ impl Patch {
         use synth::id;
         match self {
             // A struck, decaying tone: fast attack, long decay, little sustain.
-            Patch::Piano => vec![(id::AMP_ATTACK, 0.002), (id::AMP_DECAY, 1.8), (id::AMP_SUSTAIN, 0.15), (id::AMP_RELEASE, 0.5), (id::CUTOFF, 4_000.0), (id::RESONANCE, 0.1)],
+            Patch::Piano => vec![
+                (id::AMP_ATTACK, 0.002),
+                (id::AMP_DECAY, 1.8),
+                (id::AMP_SUSTAIN, 0.15),
+                (id::AMP_RELEASE, 0.5),
+                (id::CUTOFF, 4_000.0),
+                (id::RESONANCE, 0.1),
+            ],
             // Slow in, slow out, dark.
-            Patch::Pad => vec![(id::AMP_ATTACK, 0.6), (id::AMP_DECAY, 1.0), (id::AMP_SUSTAIN, 0.85), (id::AMP_RELEASE, 1.5), (id::CUTOFF, 1_800.0), (id::RESONANCE, 0.2)],
+            Patch::Pad => vec![
+                (id::AMP_ATTACK, 0.6),
+                (id::AMP_DECAY, 1.0),
+                (id::AMP_SUSTAIN, 0.85),
+                (id::AMP_RELEASE, 1.5),
+                (id::CUTOFF, 1_800.0),
+                (id::RESONANCE, 0.2),
+            ],
             // Short and bright.
-            Patch::Arp => vec![(id::AMP_ATTACK, 0.001), (id::AMP_DECAY, 0.18), (id::AMP_SUSTAIN, 0.0), (id::AMP_RELEASE, 0.12), (id::CUTOFF, 2_500.0), (id::RESONANCE, 0.45), (id::ENVELOPE_AMOUNT, 0.6)],
+            Patch::Arp => vec![
+                (id::AMP_ATTACK, 0.001),
+                (id::AMP_DECAY, 0.18),
+                (id::AMP_SUSTAIN, 0.0),
+                (id::AMP_RELEASE, 0.12),
+                (id::CUTOFF, 2_500.0),
+                (id::RESONANCE, 0.45),
+                (id::ENVELOPE_AMOUNT, 0.6),
+            ],
             // Winds: breathed in, held, a soft top.
             Patch::Flute | Patch::Oboe | Patch::Clarinet | Patch::Bassoon => {
                 let cutoff = match self {
@@ -315,7 +391,15 @@ impl Patch {
                     Patch::Clarinet => 2_400.0,
                     _ => 1_200.0,
                 };
-                vec![(id::AMP_ATTACK, 0.04), (id::AMP_DECAY, 0.3), (id::AMP_SUSTAIN, 0.85), (id::AMP_RELEASE, 0.15), (id::CUTOFF, cutoff), (id::VIBRATO_RATE, 5.0), (id::VIBRATO_DEPTH, 0.1)]
+                vec![
+                    (id::AMP_ATTACK, 0.04),
+                    (id::AMP_DECAY, 0.3),
+                    (id::AMP_SUSTAIN, 0.85),
+                    (id::AMP_RELEASE, 0.15),
+                    (id::CUTOFF, cutoff),
+                    (id::VIBRATO_RATE, 5.0),
+                    (id::VIBRATO_DEPTH, 0.1),
+                ]
             }
             // Brass: the filter opening on each note.
             Patch::Horns | Patch::Trumpet | Patch::Trombone | Patch::BassTrombone | Patch::Tuba => {
@@ -325,7 +409,15 @@ impl Patch {
                     Patch::Trombone => 1_800.0,
                     _ => 900.0,
                 };
-                vec![(id::AMP_ATTACK, 0.03), (id::AMP_SUSTAIN, 0.9), (id::AMP_RELEASE, 0.2), (id::CUTOFF, cutoff), (id::FILTER_ATTACK, 0.08), (id::FILTER_SUSTAIN, 0.5), (id::ENVELOPE_AMOUNT, 0.5)]
+                vec![
+                    (id::AMP_ATTACK, 0.03),
+                    (id::AMP_SUSTAIN, 0.9),
+                    (id::AMP_RELEASE, 0.2),
+                    (id::CUTOFF, cutoff),
+                    (id::FILTER_ATTACK, 0.08),
+                    (id::FILTER_SUSTAIN, 0.5),
+                    (id::ENVELOPE_AMOUNT, 0.5),
+                ]
             }
             // Struck: no sustain.
             Patch::Timpani | Patch::Percussion | Patch::Harp => {
@@ -334,7 +426,13 @@ impl Patch {
                     Patch::Harp => 2.5,
                     _ => 0.4,
                 };
-                vec![(id::AMP_ATTACK, 0.001), (id::AMP_DECAY, decay), (id::AMP_SUSTAIN, 0.0), (id::AMP_RELEASE, decay / 2.0), (id::CUTOFF, 2_000.0)]
+                vec![
+                    (id::AMP_ATTACK, 0.001),
+                    (id::AMP_DECAY, decay),
+                    (id::AMP_SUSTAIN, 0.0),
+                    (id::AMP_RELEASE, decay / 2.0),
+                    (id::CUTOFF, 2_000.0),
+                ]
             }
             // Bowed: slow in, vibrato.
             Patch::Violin1 | Patch::Violin2 | Patch::Viola | Patch::Cello | Patch::Contrabass => {
@@ -344,7 +442,14 @@ impl Patch {
                     Patch::Cello => 2_000.0,
                     _ => 1_000.0,
                 };
-                vec![(id::AMP_ATTACK, 0.12), (id::AMP_SUSTAIN, 0.9), (id::AMP_RELEASE, 0.35), (id::CUTOFF, cutoff), (id::VIBRATO_RATE, 5.5), (id::VIBRATO_DEPTH, 0.15)]
+                vec![
+                    (id::AMP_ATTACK, 0.12),
+                    (id::AMP_SUSTAIN, 0.9),
+                    (id::AMP_RELEASE, 0.35),
+                    (id::CUTOFF, cutoff),
+                    (id::VIBRATO_RATE, 5.5),
+                    (id::VIBRATO_DEPTH, 0.15),
+                ]
             }
         }
     }

@@ -236,7 +236,12 @@ impl PluginMainThreadParams for GainMain<'_> {
     fn get_info(&mut self, index: u32, info: &mut ParamInfoWriter) {
         let (id, name, max, flags) = match index {
             0 => (GAIN, &b"Gain"[..], 12.0, ParamInfoFlags::IS_AUTOMATABLE),
-            1 => (INVERT, &b"Invert"[..], 1.0, ParamInfoFlags::IS_AUTOMATABLE | ParamInfoFlags::IS_STEPPED),
+            1 => (
+                INVERT,
+                &b"Invert"[..],
+                1.0,
+                ParamInfoFlags::IS_AUTOMATABLE | ParamInfoFlags::IS_STEPPED,
+            ),
             _ => return,
         };
         info.set(&ParamInfo {

@@ -144,7 +144,12 @@ pub fn from_contract(cue: &show::Cue) -> Result<Cue, FromContractError> {
         cue: cue.name.clone(),
         source,
     };
-    let carried: Option<CarriedFan> = cue.fan.as_ref().map(|fan| serde_json::from_str(&fan.0)).transpose().map_err(failed)?;
+    let carried: Option<CarriedFan> = cue
+        .fan
+        .as_ref()
+        .map(|fan| serde_json::from_str(&fan.0))
+        .transpose()
+        .map_err(failed)?;
     Ok(Cue {
         name: cue.name.clone(),
         number: cue.number,
@@ -178,7 +183,12 @@ pub fn list_to_contract(list: &CueList, id: CueListId, first_cue: u64) -> show::
     show::CueList {
         id,
         name: list.name.clone(),
-        cues: list.cues.iter().zip(first_cue..).map(|(cue, n)| to_contract(cue, CueId(n))).collect(),
+        cues: list
+            .cues
+            .iter()
+            .zip(first_cue..)
+            .map(|(cue, n)| to_contract(cue, CueId(n)))
+            .collect(),
         triggers: list.triggers.iter().map(json).collect(),
         wrap: list.wrap,
         restart: list.restart,
@@ -288,9 +298,14 @@ pub fn library_to_contract(profile: &crate::profile::Profile, palettes: Option<&
 /// An entry whose JSON doesn't read, named.
 pub fn library_from_contract(library: &show::Library) -> Result<(crate::profile::Profile, light_colour::Palettes), FromContractError> {
     fn read<T: serde::de::DeserializeOwned>(name: &str, json: &Json) -> Result<T, FromContractError> {
-        serde_json::from_str(&json.0).map_err(|source| FromContractError { cue: name.to_string(), source })
+        serde_json::from_str(&json.0).map_err(|source| FromContractError {
+            cue: name.to_string(),
+            source,
+        })
     }
-    fn each<T: serde::de::DeserializeOwned>(map: &std::collections::BTreeMap<String, Json>) -> Result<std::collections::BTreeMap<String, T>, FromContractError> {
+    fn each<T: serde::de::DeserializeOwned>(
+        map: &std::collections::BTreeMap<String, Json>,
+    ) -> Result<std::collections::BTreeMap<String, T>, FromContractError> {
         map.iter().map(|(name, json)| Ok((name.clone(), read(name, json)?))).collect()
     }
     let mut profile = crate::profile::Profile {
@@ -300,7 +315,10 @@ pub fn library_from_contract(library: &show::Library) -> Result<(crate::profile:
     profile.effects = each(&library.effects)?;
     profile.bundles = each(&library.bundles)?;
     profile.looks = each(&library.looks)?;
-    profile.tricks = trick_presets_from_contract(library)?.into_iter().map(|(name, preset)| (name, preset.tricks)).collect();
+    profile.tricks = trick_presets_from_contract(library)?
+        .into_iter()
+        .map(|(name, preset)| (name, preset.tricks))
+        .collect();
     profile.colors = library.colours.iter().map(|json| read("colour", json)).collect::<Result<_, _>>()?;
     let palettes = match &library.palettes {
         Some(json) => read("palettes", json)?,
@@ -329,7 +347,12 @@ pub fn library_from_contract(library: &show::Library) -> Result<(crate::profile:
 /// every beam parallel to it, pan and tilt as each fixture's. Intensities
 /// and FX are nothing the library names; the desk (#1149) plays them as a
 /// level and an effect.
-pub fn lay_palettes(typed: &palette::Palettes, profile: &mut crate::profile::Profile, venue: &mut light_colour::Palettes, beams: &mut std::collections::BTreeMap<String, crate::library::Beam>) {
+pub fn lay_palettes(
+    typed: &palette::Palettes,
+    profile: &mut crate::profile::Profile,
+    venue: &mut light_colour::Palettes,
+    beams: &mut std::collections::BTreeMap<String, crate::library::Beam>,
+) {
     use palette::{Body, Distribute as By, Position};
     fn put<T>(into: &mut Vec<T>, name: &str, of: impl Fn(&T) -> &str, entry: T) {
         match into.iter_mut().find(|e| of(e) == name) {
@@ -353,14 +376,30 @@ pub fn lay_palettes(typed: &palette::Palettes, profile: &mut crate::profile::Pro
             put(&mut venue.colors, name, |e| &e.name, colour(name, c));
         }
         Body::Split(s) => put(&mut venue.splits, name, |e| &e.name, split(name, s)),
-        Body::Position(Position::FocusPoint { x, y, z }) => put(&mut venue.focus, name, |e| &e.name, light_colour::FocusPointPreset { name: name.to_string(), target: patch::Vec3 { x: *x, y: *y, z: *z } }),
-        Body::Beam(b) => drop(beams.insert(name.to_string(), crate::library::Beam { values: b.values.clone(), meta: crate::library::Meta::default() })),
+        Body::Position(Position::FocusPoint { x, y, z }) => put(
+            &mut venue.focus,
+            name,
+            |e| &e.name,
+            light_colour::FocusPointPreset {
+                name: name.to_string(),
+                target: patch::Vec3 { x: *x, y: *y, z: *z },
+            },
+        ),
+        Body::Beam(b) => drop(beams.insert(
+            name.to_string(),
+            crate::library::Beam {
+                values: b.values.clone(),
+                meta: crate::library::Meta::default(),
+            },
+        )),
         Body::Position(_) | Body::Intensity(_) | Body::Fx(_) => {}
     };
     for entry in &typed.palettes {
         lay(&entry.name, &entry.body, profile, venue);
     }
-    let Some(scheme) = typed.scheme.as_deref().and_then(|name| typed.scheme_named(name)) else { return };
+    let Some(scheme) = typed.scheme.as_deref().and_then(|name| typed.scheme_named(name)) else {
+        return;
+    };
     for (slot, named) in &scheme.slots {
         if let Some(entry) = typed.get(palette::PaletteKind::Colour, named) {
             lay(slot, &entry.body, profile, venue);
@@ -419,7 +458,12 @@ pub fn split_library(library: &show::Library) -> Result<(show::Library, palette:
     let mut typed = palette::Palettes::default();
     let mut moved: Vec<String> = Vec::new();
     let pool = if pooled { &venue.colors } else { &profile.colors };
-    for preset in pool.iter().chain(profile.colors.iter().filter(|c| pooled && !venue.colors.iter().any(|v| v.name == c.name))) {
+    for preset in pool.iter().chain(
+        profile
+            .colors
+            .iter()
+            .filter(|c| pooled && !venue.colors.iter().any(|v| v.name == c.name)),
+    ) {
         if clashes(&preset.name) || moved.contains(&preset.name) {
             continue;
         }
@@ -430,7 +474,11 @@ pub fn split_library(library: &show::Library) -> Result<(show::Library, palette:
     }
     let mut kept_splits = Vec::new();
     for split in &venue.splits {
-        let names: Option<Vec<String>> = split.colors.iter().map(|c| if let Ref::Named(name) = c { Some(name.clone()) } else { None }).collect();
+        let names: Option<Vec<String>> = split
+            .colors
+            .iter()
+            .map(|c| if let Ref::Named(name) = c { Some(name.clone()) } else { None })
+            .collect();
         match names {
             Some(colours) if !colours.is_empty() && !moved.contains(&split.name) => {
                 let distribute = match split.distribute {
@@ -438,27 +486,52 @@ pub fn split_library(library: &show::Library) -> Result<(show::Library, palette:
                     light_colour::Distribute::Spread => Distribute::Spread,
                     light_colour::Distribute::Block => Distribute::Block,
                 };
-                typed.palettes.push(Palette::new(split.name.clone(), Body::Split(Split { colours, distribute })));
+                typed
+                    .palettes
+                    .push(Palette::new(split.name.clone(), Body::Split(Split { colours, distribute })));
             }
             _ => kept_splits.push(split.clone()),
         }
     }
     for point in &venue.focus {
-        typed.palettes.push(Palette::new(point.name.clone(), Body::Position(Position::FocusPoint { x: point.target.x, y: point.target.y, z: point.target.z })));
+        typed.palettes.push(Palette::new(
+            point.name.clone(),
+            Body::Position(Position::FocusPoint {
+                x: point.target.x,
+                y: point.target.y,
+                z: point.target.z,
+            }),
+        ));
     }
     for (name, beam) in &beams {
-        let meta = palette::Meta { about: beam.meta.about.clone(), tags: beam.meta.tags.clone(), folder: beam.meta.folder.clone() };
-        typed.palettes.push(Palette { name: name.clone(), body: Body::Beam(palette::Beam { values: beam.values.clone() }), meta });
+        let meta = palette::Meta {
+            about: beam.meta.about.clone(),
+            tags: beam.meta.tags.clone(),
+            folder: beam.meta.folder.clone(),
+        };
+        typed.palettes.push(Palette {
+            name: name.clone(),
+            body: Body::Beam(palette::Beam {
+                values: beam.values.clone(),
+            }),
+            meta,
+        });
     }
     let mut rest = library.clone();
     rest.beams.clear();
-    rest.colours = profile.colors.iter().filter(|c| !moved.contains(&c.name)).map(|c| Json(serde_json::to_string(c).expect("a colour serializes"))).collect();
+    rest.colours = profile
+        .colors
+        .iter()
+        .filter(|c| !moved.contains(&c.name))
+        .map(|c| Json(serde_json::to_string(c).expect("a colour serializes")))
+        .collect();
     let left = light_colour::Palettes {
         colors: venue.colors.iter().filter(|c| !moved.contains(&c.name)).cloned().collect(),
         splits: kept_splits,
         focus: Vec::new(),
     };
-    rest.palettes = (pooled && (!left.colors.is_empty() || !left.splits.is_empty())).then(|| Json(serde_json::to_string(&left).expect("a pool serializes")));
+    rest.palettes = (pooled && (!left.colors.is_empty() || !left.splits.is_empty()))
+        .then(|| Json(serde_json::to_string(&left).expect("a pool serializes")));
     Ok((rest, typed))
 }
 
@@ -469,7 +542,9 @@ pub fn split_library(library: &show::Library) -> Result<(show::Library, palette:
 ///
 /// # Errors
 /// One whose JSON doesn't read as either, named.
-pub fn trick_presets_from_contract(library: &show::Library) -> Result<std::collections::BTreeMap<String, crate::library::TrickPreset>, FromContractError> {
+pub fn trick_presets_from_contract(
+    library: &show::Library,
+) -> Result<std::collections::BTreeMap<String, crate::library::TrickPreset>, FromContractError> {
     #[derive(serde::Deserialize)]
     #[serde(untagged)]
     enum Entry {

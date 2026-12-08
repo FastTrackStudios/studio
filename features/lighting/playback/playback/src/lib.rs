@@ -189,7 +189,16 @@ impl Column {
     /// A column with no entries, exclusive, at the look tier.
     #[must_use]
     pub fn new(id: ColumnId, name: impl Into<String>, target: Option<Target>, family: Family) -> Column {
-        Column { id, name: name.into(), target, family, exclusive: Exclusive::One, tier: Tier::Look, protected: false, entries: Vec::new() }
+        Column {
+            id,
+            name: name.into(),
+            target,
+            family,
+            exclusive: Exclusive::One,
+            tier: Tier::Look,
+            protected: false,
+            entries: Vec::new(),
+        }
     }
 
     #[must_use]
@@ -225,20 +234,45 @@ pub struct ColumnFields {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum DeskAction {
     /// A column, at `index` among them (last when past the end).
-    AddColumn { column: Column, index: usize },
+    AddColumn {
+        column: Column,
+        index: usize,
+    },
     /// Its name, target, family, exclusivity, tier and protection.
-    SetColumn { id: ColumnId, fields: ColumnFields },
+    SetColumn {
+        id: ColumnId,
+        fields: ColumnFields,
+    },
     /// Gone, with its entries.
-    RemoveColumn { id: ColumnId },
+    RemoveColumn {
+        id: ColumnId,
+    },
     /// To `index` among the columns.
-    MoveColumn { id: ColumnId, index: usize },
+    MoveColumn {
+        id: ColumnId,
+        index: usize,
+    },
     /// An entry of `column`, at `index` among its entries.
-    AddDeskEntry { column: ColumnId, entry: Entry, index: usize },
+    AddDeskEntry {
+        column: ColumnId,
+        entry: Entry,
+        index: usize,
+    },
     /// Entry `entry.id` of `column` becomes `entry`.
-    SetDeskEntry { column: ColumnId, entry: Entry },
-    RemoveDeskEntry { column: ColumnId, entry: EntryId },
+    SetDeskEntry {
+        column: ColumnId,
+        entry: Entry,
+    },
+    RemoveDeskEntry {
+        column: ColumnId,
+        entry: EntryId,
+    },
     /// To `index` among its column's entries.
-    MoveDeskEntry { column: ColumnId, entry: EntryId, index: usize },
+    MoveDeskEntry {
+        column: ColumnId,
+        entry: EntryId,
+        index: usize,
+    },
 }
 
 /// Why a desk or playback action was refused.
@@ -280,12 +314,20 @@ impl Desk {
     }
 
     fn at(&self, id: ColumnId) -> Result<usize, PlaybackError> {
-        self.columns.iter().position(|c| c.id == id).ok_or(PlaybackError::UnknownColumn { column: id.0 })
+        self.columns
+            .iter()
+            .position(|c| c.id == id)
+            .ok_or(PlaybackError::UnknownColumn { column: id.0 })
     }
 
     /// Whether `content` may be an entry of a column of `family`.
     fn check_content(family: Family, content: &Content) -> Result<(), PlaybackError> {
-        let wrong = |what: &str| Err(PlaybackError::WrongContent { family, what: what.to_string() });
+        let wrong = |what: &str| {
+            Err(PlaybackError::WrongContent {
+                family,
+                what: what.to_string(),
+            })
+        };
         match content {
             Content::Palette { palette } if !family.takes(palette.kind) => wrong(&alloc::format!("a {:?} palette", palette.kind)),
             Content::Scene { .. } if !matches!(family, Family::Look | Family::Special | Family::Hit) => wrong("a scene"),
@@ -301,7 +343,10 @@ impl Desk {
         }
         Desk::check_content(column.family, &entry.content)?;
         if column.entries.iter().any(|e| Some(e.id) != replacing && e.name == entry.name) {
-            return Err(PlaybackError::DuplicateEntry { column: column.id.0, name: entry.name.clone() });
+            return Err(PlaybackError::DuplicateEntry {
+                column: column.id.0,
+                name: entry.name.clone(),
+            });
         }
         Ok(())
     }
@@ -325,10 +370,16 @@ impl Desk {
                     return Err(PlaybackError::DuplicateColumn { name: column.name.clone() });
                 }
                 let mut seen: Vec<EntryId> = Vec::new();
-                let mut checking = Column { entries: Vec::new(), ..column.clone() };
+                let mut checking = Column {
+                    entries: Vec::new(),
+                    ..column.clone()
+                };
                 for entry in &column.entries {
                     if seen.contains(&entry.id) {
-                        return Err(PlaybackError::EntryTaken { column: column.id.0, entry: entry.id.0 });
+                        return Err(PlaybackError::EntryTaken {
+                            column: column.id.0,
+                            entry: entry.id.0,
+                        });
                     }
                     Desk::check_entry(&checking, entry, None)?;
                     seen.push(entry.id);
@@ -369,7 +420,10 @@ impl Desk {
                 let at = self.at(*column)?;
                 let into = &self.columns[at];
                 if into.entry(entry.id).is_some() {
-                    return Err(PlaybackError::EntryTaken { column: column.0, entry: entry.id.0 });
+                    return Err(PlaybackError::EntryTaken {
+                        column: column.0,
+                        entry: entry.id.0,
+                    });
                 }
                 Desk::check_entry(into, entry, None)?;
                 let entries = &mut next.columns[at].entries;
@@ -378,18 +432,39 @@ impl Desk {
             DeskAction::SetDeskEntry { column, entry } => {
                 let at = self.at(*column)?;
                 let into = &self.columns[at];
-                let place = into.entries.iter().position(|e| e.id == entry.id).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.id.0 })?;
+                let place = into
+                    .entries
+                    .iter()
+                    .position(|e| e.id == entry.id)
+                    .ok_or(PlaybackError::UnknownEntry {
+                        column: column.0,
+                        entry: entry.id.0,
+                    })?;
                 Desk::check_entry(into, entry, Some(entry.id))?;
                 next.columns[at].entries[place] = entry.clone();
             }
             DeskAction::RemoveDeskEntry { column, entry } => {
                 let at = self.at(*column)?;
-                let place = self.columns[at].entries.iter().position(|e| e.id == *entry).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.0 })?;
+                let place = self.columns[at]
+                    .entries
+                    .iter()
+                    .position(|e| e.id == *entry)
+                    .ok_or(PlaybackError::UnknownEntry {
+                        column: column.0,
+                        entry: entry.0,
+                    })?;
                 next.columns[at].entries.remove(place);
             }
             DeskAction::MoveDeskEntry { column, entry, index } => {
                 let at = self.at(*column)?;
-                let place = self.columns[at].entries.iter().position(|e| e.id == *entry).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.0 })?;
+                let place = self.columns[at]
+                    .entries
+                    .iter()
+                    .position(|e| e.id == *entry)
+                    .ok_or(PlaybackError::UnknownEntry {
+                        column: column.0,
+                        entry: entry.0,
+                    })?;
                 let entries = &mut next.columns[at].entries;
                 let moved = entries.remove(place);
                 let index = (*index).min(entries.len());
@@ -412,7 +487,10 @@ impl Desk {
     pub fn actions_to(&self, to: &Desk) -> Vec<DeskAction> {
         let keep = self.columns.iter().zip(&to.columns).take_while(|(a, b)| a == b).count();
         let mut out: Vec<DeskAction> = self.columns[keep..].iter().map(|c| DeskAction::RemoveColumn { id: c.id }).collect();
-        out.extend(to.columns[keep..].iter().enumerate().map(|(n, column)| DeskAction::AddColumn { column: column.clone(), index: keep + n }));
+        out.extend(to.columns[keep..].iter().enumerate().map(|(n, column)| DeskAction::AddColumn {
+            column: column.clone(),
+            index: keep + n,
+        }));
         out
     }
 }
@@ -460,7 +538,13 @@ pub struct Params {
 
 impl Default for Params {
     fn default() -> Params {
-        Params { level: 1.0, rate: 1.0, size: 1.0, phase: 0.0, fade: 0.0 }
+        Params {
+            level: 1.0,
+            rate: 1.0,
+            size: 1.0,
+            phase: 0.0,
+            fade: 0.0,
+        }
     }
 }
 
@@ -584,7 +668,12 @@ impl Live {
     pub fn apply(&self, desk: &Desk, action: &PlaybackAction, by: &Owner, at: f64) -> Result<Live, PlaybackError> {
         let mut next = self.clone();
         let column = |id: ColumnId| desk.column(id).ok_or(PlaybackError::UnknownColumn { column: id.0 });
-        let entry = |column: &Column, id: EntryId| column.entry(id).cloned().ok_or(PlaybackError::UnknownEntry { column: column.id.0, entry: id.0 });
+        let entry = |column: &Column, id: EntryId| {
+            column.entry(id).cloned().ok_or(PlaybackError::UnknownEntry {
+                column: column.id.0,
+                entry: id.0,
+            })
+        };
         let pinned = |column: &Column| *by == Owner::Auto && column.tier == Tier::Pin;
         let since = (*by != Owner::Timeline).then_some(at);
         match action {
@@ -592,7 +681,10 @@ impl Live {
                 let column = column(*id)?;
                 let chosen = entry(column, *which)?;
                 if chosen.mode == Mode::Flash {
-                    return Err(PlaybackError::FlashSelected { column: id.0, entry: which.0 });
+                    return Err(PlaybackError::FlashSelected {
+                        column: id.0,
+                        entry: which.0,
+                    });
                 }
                 if pinned(column) {
                     return Err(PlaybackError::PinnedColumn { column: id.0 });
@@ -620,10 +712,17 @@ impl Live {
                 state.owner = by.clone();
                 state.since = since;
             }
-            PlaybackAction::FlashEntry { column: id, entry: which, down } => {
+            PlaybackAction::FlashEntry {
+                column: id,
+                entry: which,
+                down,
+            } => {
                 let column = column(*id)?;
                 if entry(column, *which)?.mode == Mode::Latch {
-                    return Err(PlaybackError::LatchFlashed { column: id.0, entry: which.0 });
+                    return Err(PlaybackError::LatchFlashed {
+                        column: id.0,
+                        entry: which.0,
+                    });
                 }
                 // A flash never changes who owns the column.
                 let state = next.columns.entry(*id).or_default();
@@ -635,7 +734,10 @@ impl Live {
             PlaybackAction::SetColumnParam { column: id, param, value } => {
                 let column = column(*id)?;
                 if !param.holds(*value) {
-                    return Err(PlaybackError::ParamOutOfRange { param: *param, value: *value });
+                    return Err(PlaybackError::ParamOutOfRange {
+                        param: *param,
+                        value: *value,
+                    });
                 }
                 if pinned(column) {
                     return Err(PlaybackError::PinnedColumn { column: id.0 });

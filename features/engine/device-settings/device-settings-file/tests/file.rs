@@ -20,7 +20,9 @@ mod in_memory {
 }
 
 fn stay() -> DeviceAction {
-    DeviceAction::Transport(TransportPreferenceAction::SetStopBehaviour { behaviour: StopBehaviour::Stay })
+    DeviceAction::Transport(TransportPreferenceAction::SetStopBehaviour {
+        behaviour: StopBehaviour::Stay,
+    })
 }
 
 #[test]
@@ -30,7 +32,11 @@ fn a_change_is_a_readable_file_that_reads_back_the_same() {
     let store = SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION);
     store.change(stay()).unwrap();
     store
-        .change(DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(400), block_frames: None }))
+        .change(DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead {
+            on: None,
+            depth_ms: Some(400),
+            block_frames: None,
+        }))
         .unwrap();
     let written = std::fs::read_to_string(&path).unwrap();
     assert_eq!(written, text(&store.settings()));
@@ -53,11 +59,17 @@ fn a_group_that_doesn_t_read_is_its_default_and_the_file_is_kept_aside() {
     let store = SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION);
     assert_eq!(store.settings(), good, "the other groups read");
     let trouble = store.trouble().expect("said");
-    assert!(trouble.contains("`transport`") && trouble.contains("device.styx.unread"), "{trouble}");
+    assert!(
+        trouble.contains("`transport`") && trouble.contains("device.styx.unread"),
+        "{trouble}"
+    );
     store.change(stay()).unwrap();
     assert_eq!(std::fs::read_to_string(aside(&path)).unwrap(), hand_edited, "the hand edit is kept");
     assert_eq!(store.trouble(), None);
-    assert_eq!(SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION).settings(), store.settings());
+    assert_eq!(
+        SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION).settings(),
+        store.settings()
+    );
 }
 
 #[test]

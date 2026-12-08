@@ -49,14 +49,22 @@ pub enum Command {
     ToggleRepeat,
     ToggleMetronome,
     /// The edit cursor `by` bars on (back when below zero; 40837, 40838).
-    MoveCursorBars { by: i32 },
+    MoveCursorBars {
+        by: i32,
+    },
     /// The edit cursor `by` beats on: the arrangement's grid step (40646, 40647).
-    MoveCursorBeats { by: i32 },
+    MoveCursorBeats {
+        by: i32,
+    },
     /// The edit cursor to the `by`th marker after it (before it below zero; 40173, 40172).
-    StepMarker { by: i32 },
+    StepMarker {
+        by: i32,
+    },
     /// The edit cursor to marker `number` (the number on it, else the
     /// `number`th from the start; 40161 to 40170).
-    GoToMarker { number: u32 },
+    GoToMarker {
+        number: u32,
+    },
     /// A marker at the edit cursor (40157).
     InsertMarker,
     Undo,
@@ -118,7 +126,9 @@ pub enum Command {
     /// Snapping on or off (1157).
     ToggleSnap,
     /// The workspace's screenset in slot `slot` (40454 to 40463).
-    RecallScreenset { slot: u8 },
+    RecallScreenset {
+        slot: u8,
+    },
     /// The mixer shown in the window it was pressed in, or hidden: the
     /// arrangement takes its room (40078).
     ToggleMixer,
@@ -180,7 +190,13 @@ impl Command {
     /// The call a binding holds for it.
     pub fn call(&self) -> Call {
         let call = Call::new(self.name());
-        let int = |n: i32| if n < 0 { Value::Int(i64::from(n)) } else { Value::Uint(n.unsigned_abs().into()) };
+        let int = |n: i32| {
+            if n < 0 {
+                Value::Int(i64::from(n))
+            } else {
+                Value::Uint(n.unsigned_abs().into())
+            }
+        };
         match *self {
             Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),

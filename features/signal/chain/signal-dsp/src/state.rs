@@ -11,8 +11,8 @@ use alloc::vec::Vec;
 use core::fmt;
 
 pub(crate) use signal::{
-    Block as BlockSpec, Chain as Preset, Layer as LaneSpec, LayerSend as SendSpec, Macro as MacroSpec, MacroMode,
-    MacroTarget, MidiHit as MidiHitSpec, Phase, PhaseTrim, SignalState, StateError, Trigger as TriggerSpec,
+    Block as BlockSpec, Chain as Preset, Layer as LaneSpec, LayerSend as SendSpec, Macro as MacroSpec, MacroMode, MacroTarget,
+    MidiHit as MidiHitSpec, Phase, PhaseTrim, SignalState, StateError, Trigger as TriggerSpec,
 };
 
 /// A state as a blob, and back.

@@ -16,15 +16,34 @@ fn names(applied: &[Applied]) -> Vec<(u64, &str)> {
 fn each_step_is_the_next_revision_and_a_follower_reads_what_came_after() {
     let log = ChangeLog::default();
     assert_eq!(log.revision(), 1);
-    let (log, first) = log.record(by(), ["track.add_track".to_string(), "mixer.set_volume".to_string()], Some("batch".into()));
-    assert_eq!(names(&first), [(1, "track.add_track"), (1, "mixer.set_volume")], "one step, one revision");
+    let (log, first) = log.record(
+        by(),
+        ["track.add_track".to_string(), "mixer.set_volume".to_string()],
+        Some("batch".into()),
+    );
+    assert_eq!(
+        names(&first),
+        [(1, "track.add_track"), (1, "mixer.set_volume")],
+        "one step, one revision"
+    );
     let (log, _) = log.record(by(), ["track.rename_track".to_string()], None);
     let (same, nothing) = log.record(by(), Vec::<alloc::string::String>::new(), None);
     assert!(nothing.is_empty() && same == log, "a step that ran nothing is no step");
     assert_eq!(log.revision(), 3);
     let after = log.since(Some(2));
-    assert_eq!((names(&after.actions), after.next, after.lost), (vec![(2, "track.rename_track")], 3, false));
-    assert_eq!(log.since(None), Happened { next: 3, actions: vec![], lost: false }, "starting now");
+    assert_eq!(
+        (names(&after.actions), after.next, after.lost),
+        (vec![(2, "track.rename_track")], 3, false)
+    );
+    assert_eq!(
+        log.since(None),
+        Happened {
+            next: 3,
+            actions: vec![],
+            lost: false
+        },
+        "starting now"
+    );
     assert_eq!(log.since(Some(1)).actions.len(), 3);
     assert_eq!(log.since(Some(1)).actions[0].label.as_deref(), Some("batch"));
 }

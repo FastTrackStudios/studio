@@ -75,7 +75,12 @@ pub fn its_never_ahead_holds_while_it_runs<P: Processor>(new: impl Fn() -> P) {
         rig.run(&mut processor, &block);
         block = block.next();
     }
-    assert_eq!(processor.never_ahead(), declared, "{}: whether it may be rendered ahead changed while it ran", processor.name());
+    assert_eq!(
+        processor.never_ahead(),
+        declared,
+        "{}: whether it may be rendered ahead changed while it ran",
+        processor.name()
+    );
 }
 
 /// Every promise above as a `#[test]` of its own, in a module called

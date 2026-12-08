@@ -36,7 +36,12 @@ pub fn build(ode: &Score) -> Result<ProjectState, String> {
     let mut ids = Ids::after(&empty);
     let (mut actions, tracks): (Vec<ProjectAction>, _) = orchestra::tracks(&mut ids);
     let mut marks = 0;
-    let place = orchestra::Placement { score: ode, region: "Ode to Joy (Beethoven, orchestrated here)", bars_per_item: 8, at: START };
+    let place = orchestra::Placement {
+        score: ode,
+        region: "Ode to Joy (Beethoven, orchestrated here)",
+        bars_per_item: 8,
+        at: START,
+    };
     let (laid_actions, _) = orchestra::lay(&place, &tracks, &mut ids, &mut marks);
     actions.extend(laid_actions);
     let laid = empty.apply_all(&actions).map_err(|why| format!("laying the orchestra: {why}"))?;
@@ -47,7 +52,13 @@ pub fn build(ode: &Score) -> Result<ProjectState, String> {
         .all()
         .iter()
         .filter(|track| coloured.tracks.all().iter().any(|other| other.parent == Some(track.id)))
-        .map(|folder| track::TrackAction::SetHeight { id: folder.id, height: Some(FOLDER_HEIGHT) }.into())
+        .map(|folder| {
+            track::TrackAction::SetHeight {
+                id: folder.id,
+                height: Some(FOLDER_HEIGHT),
+            }
+            .into()
+        })
         .collect();
     coloured.apply_all(&thin).map_err(|why| format!("thinning the folders: {why}"))
 }

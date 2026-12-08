@@ -121,11 +121,24 @@ impl Mounted {
         Mounted::hosted_by(view, fixture, size, |host| host.with_item_pictures(pictures))
     }
 
-    fn hosted(view: View, fixture: Fixture, size: (u32, u32), peaks: Option<media::PeakStoreRef>, media: Option<media::MediaStoreRef>) -> Mounted {
+    fn hosted(
+        view: View,
+        fixture: Fixture,
+        size: (u32, u32),
+        peaks: Option<media::PeakStoreRef>,
+        media: Option<media::MediaStoreRef>,
+    ) -> Mounted {
         Mounted::hosted_with(view, fixture, size, peaks, media, None)
     }
 
-    fn hosted_with(view: View, fixture: Fixture, size: (u32, u32), peaks: Option<media::PeakStoreRef>, media: Option<media::MediaStoreRef>, pictures: Option<view_shell::Pictures>) -> Mounted {
+    fn hosted_with(
+        view: View,
+        fixture: Fixture,
+        size: (u32, u32),
+        peaks: Option<media::PeakStoreRef>,
+        media: Option<media::MediaStoreRef>,
+        pictures: Option<view_shell::Pictures>,
+    ) -> Mounted {
         Mounted::hosted_by(view, fixture, size, |host| {
             let host = match peaks {
                 Some(peaks) => host.with_peaks(peaks),
@@ -273,7 +286,11 @@ impl Mounted {
 
     /// The edits the view sent since the last call that were applied.
     pub fn applied(&mut self) -> Vec<Edit> {
-        self.sent().into_iter().filter(|sent| sent.refused.is_none()).map(|sent| sent.edit).collect()
+        self.sent()
+            .into_iter()
+            .filter(|sent| sent.refused.is_none())
+            .map(|sent| sent.edit)
+            .collect()
     }
 
     pub fn project(&self) -> ProjectState {
@@ -318,13 +335,22 @@ impl Mounted {
     pub fn rendered(&mut self, f: impl FnOnce(&mut Mounted)) -> Vec<(&'static str, u32)> {
         let before = self.renders();
         f(self);
-        self.renders().iter().zip(&before).map(|((name, now), (_, then))| (*name, now - then)).filter(|(_, n)| *n > 0).collect()
+        self.renders()
+            .iter()
+            .zip(&before)
+            .map(|((name, now), (_, then))| (*name, now - then))
+            .filter(|(_, n)| *n > 0)
+            .collect()
     }
 
     /// The box of the first element whose attribute `name` is `value`:
     /// left, top, width and height in window pixels.
     pub fn find(&self, name: &str, value: &str) -> Option<(f32, f32, f32, f32)> {
-        self.shown().elements.iter().find(|element| element.attr(name) == Some(value)).map(|element| element.rect)
+        self.shown()
+            .elements
+            .iter()
+            .find(|element| element.attr(name) == Some(value))
+            .map(|element| element.rect)
     }
 
     /// The window's elements, and what the MIDI editor's canvas draws as
@@ -356,7 +382,11 @@ impl Mounted {
     }
 
     pub fn geometry(&self) -> Arc<tool::Geometry> {
-        self.bench.geometry.borrow().clone().expect("the arrangement has published its geometry")
+        self.bench
+            .geometry
+            .borrow()
+            .clone()
+            .expect("the arrangement has published its geometry")
     }
 
     /// Where a point in the lanes' coordinates is in the window: right of
@@ -411,7 +441,11 @@ impl Mounted {
     /// The same, at `fraction` of the lane's height from its top (a lane
     /// of a track whose lanes are shown).
     pub fn at_height(&self, seconds: f64, track: TrackId, fraction: f32) -> At {
-        let lane = self.geometry().get(&format!("lane:{}", track.0)).map(|anchor| anchor.rect).unwrap_or_else(|| panic!("track {} has a lane", track.0));
+        let lane = self
+            .geometry()
+            .get(&format!("lane:{}", track.0))
+            .map(|anchor| anchor.rect)
+            .unwrap_or_else(|| panic!("track {} has a lane", track.0));
         let zoom = self.timeline().view.zoom;
         self.placed((seconds * zoom, lane.y + lane.h * f64::from(fraction)))
     }

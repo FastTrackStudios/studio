@@ -110,22 +110,13 @@ fn with_trigger(piece: &Piece<'_>, rate: f64, settings: &Settings) -> RoundOne {
             hits: None,
         };
     };
-    let truth = spikes(
-        trigger,
-        rate,
-        settings.trigger_under_db,
-        settings.retrig_secs,
-    );
+    let truth = spikes(trigger, rate, settings.trigger_under_db, settings.retrig_secs);
     let calibration = settings.gate.map_or_else(
         || calibrate(&scan, &truth, settings.retrig_secs),
         |g| {
             Some(Calibration {
                 gate: g,
-                agreement: agree(
-                    &gate_on(&scan, piece.mic, &g),
-                    &truth,
-                    crate::samples(TOLERANCE, rate),
-                ),
+                agreement: agree(&gate_on(&scan, piece.mic, &g), &truth, crate::samples(TOLERANCE, rate)),
             })
         },
     );
@@ -136,8 +127,7 @@ fn with_trigger(piece: &Piece<'_>, rate: f64, settings: &Settings) -> RoundOne {
     };
     let hits = match verdict {
         Health::Working => {
-            let mic_hits =
-                calibration.map_or_else(Vec::new, |c| gate_on(&scan, piece.mic, &c.gate));
+            let mic_hits = calibration.map_or_else(Vec::new, |c| gate_on(&scan, piece.mic, &c.gate));
             let mut hits = fuse(piece.mic, rate, &truth, &mic_hits);
             corroborate(&mut hits, trigger, rate);
             Some(hits)
@@ -156,33 +146,16 @@ fn with_trigger(piece: &Piece<'_>, rate: f64, settings: &Settings) -> RoundOne {
 /// Every piece's hits. `extra` are close mics with no piece of their
 /// own (hi-hat, ride): bleed to refuse, nothing to detect.
 #[must_use]
-pub fn detect_kit(
-    pieces: &[Piece<'_>],
-    extra: &[&[f32]],
-    rate: f64,
-    settings: &Settings,
-) -> Vec<Found> {
-    let first: Vec<RoundOne> = pieces
-        .par_iter()
-        .map(|p| with_trigger(p, rate, settings))
-        .collect();
+pub fn detect_kit(pieces: &[Piece<'_>], extra: &[&[f32]], rate: f64, settings: &Settings) -> Vec<Found> {
+    let first: Vec<RoundOne> = pieces.par_iter().map(|p| with_trigger(p, rate, settings)).collect();
 
     // Round two: only when some piece needs its mic alone.
-    let alone: Vec<usize> = first
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| r.hits.is_none())
-        .map(|(i, _)| i)
-        .collect();
+    let alone: Vec<usize> = first.iter().enumerate().filter(|(_, r)| r.hits.is_none()).map(|(i, _)| i).collect();
     let found_alone: Vec<(usize, Vec<Hit>)> = if alone.is_empty() {
         Vec::new()
     } else {
         // Every mic's strokes: its fused hits, else its confident moments.
-        let mics: Vec<&[f32]> = pieces
-            .iter()
-            .map(|p| p.mic)
-            .chain(extra.iter().copied())
-            .collect();
+        let mics: Vec<&[f32]> = pieces.iter().map(|p| p.mic).chain(extra.iter().copied()).collect();
         let extra_scans: Vec<Scan> = extra.par_iter().map(|m| Scan::of(m, rate)).collect();
         let scans: Vec<&Scan> = first.iter().map(|r| &r.scan).chain(&extra_scans).collect();
         let strokes: Vec<Vec<usize>> = mics
@@ -208,10 +181,7 @@ pub fn detect_kit(
                     .filter(|(n, _)| *n != i)
                     .map(|(_, (samples, strokes))| Other { samples, strokes })
                     .collect();
-                Some((
-                    i,
-                    without_trigger(own.mic, scan, &others, settings.crest_db),
-                ))
+                Some((i, without_trigger(own.mic, scan, &others, settings.crest_db)))
             })
             .collect()
     };

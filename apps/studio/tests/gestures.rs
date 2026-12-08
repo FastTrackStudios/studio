@@ -5,8 +5,8 @@
 
 mod common;
 
-use dioxus::prelude::*;
 use common::{Room, Window, engine};
+use dioxus::prelude::*;
 use item::{Item, ItemId};
 use mixer::StripId;
 use mixer_view_model::gesture::{Feel, drag_gain, drag_volume, toggle_mute};
@@ -17,7 +17,10 @@ use transport::Transport;
 
 fn opened() -> (Room, Window) {
     let engine = engine();
-    let song = ProjectState::from_parts([Track::new(TrackId(1), "Drums")], [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0)]);
+    let song = ProjectState::from_parts(
+        [Track::new(TrackId(1), "Drums")],
+        [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0)],
+    );
     engine.project.execute_all(song.building_actions()).expect("the song builds");
     let mut room = Room::new(engine, 0);
     let cody = room.join(1, "Cody");
@@ -36,8 +39,16 @@ fn a_fader_drag_changes_the_document_and_what_the_engine_plays() {
     let wanted = drag_gain(1.0, 100.0, 70.0, false, Feel::DEFAULT);
     assert!(wanted > 1.0, "up raises it");
     let studio = window.screen.studio().clone();
-    assert_eq!(studio.borrow().project().mixer.strip(TrackId(1)).gain, wanted, "the document has the fader's gain");
-    assert_eq!(room.engine.project.state().mixer.strip(TrackId(1)).gain, wanted, "and the engine plays it");
+    assert_eq!(
+        studio.borrow().project().mixer.strip(TrackId(1)).gain,
+        wanted,
+        "the document has the fader's gain"
+    );
+    assert_eq!(
+        room.engine.project.state().mixer.strip(TrackId(1)).gain,
+        wanted,
+        "and the engine plays it"
+    );
 }
 
 #[test]
@@ -57,7 +68,10 @@ fn a_click_on_an_item_selects_it_in_this_persons_presence() {
     window.does(|screen| screen.run(select_item(Some(ItemId(10)), false)));
     let studio = window.screen.studio().clone();
     assert_eq!(studio.borrow().timeline().presence.items, [ItemId(10)]);
-    assert!(studio.borrow().presence().timeline.items.contains(&ItemId(10)), "and it's in what others are sent");
+    assert!(
+        studio.borrow().presence().timeline.items.contains(&ItemId(10)),
+        "and it's in what others are sent"
+    );
 }
 
 /// The click is the transport's seek, and the engine takes it.
@@ -65,9 +79,16 @@ fn a_click_on_an_item_selects_it_in_this_persons_presence() {
 fn a_click_on_the_ruler_is_a_seek_the_engine_accepts() {
     let (_room, mut window) = opened();
     // 80 pixels in at 40 pixels a second.
-    assert_eq!(seek(80.0, 40.0), timeline_view_model::Edit::Transport(transport::TransportAction::Seek { seconds: 2.0 }));
+    assert_eq!(
+        seek(80.0, 40.0),
+        timeline_view_model::Edit::Transport(transport::TransportAction::Seek { seconds: 2.0 })
+    );
     window.does(|screen| screen.run(seek(80.0, 40.0)));
-    assert_eq!(window.does(|screen| screen.refused.peek().clone()), None, "the engine accepted the seek");
+    assert_eq!(
+        window.does(|screen| screen.refused.peek().clone()),
+        None,
+        "the engine accepted the seek"
+    );
 }
 
 /// And the playhead goes there, on the next block.
@@ -91,7 +112,11 @@ fn zooming_is_this_windows_view_only() {
     window.does(|screen| screen.run(zoom_by(&view, 1.25)));
     let studio = window.screen.studio().clone();
     assert_eq!(studio.borrow().timeline().view.zoom, view.zoom * 1.25);
-    assert_eq!(studio.borrow().presence().timeline, studio.borrow().timeline().presence, "zoom isn't presence");
+    assert_eq!(
+        studio.borrow().presence().timeline,
+        studio.borrow().timeline().presence,
+        "zoom isn't presence"
+    );
 }
 
 /// An offline engine whose inputs hear its output 400 frames late (no
@@ -99,12 +124,18 @@ fn zooming_is_this_windows_view_only() {
 fn recording_engine(folder: &std::path::Path) -> std::sync::Arc<studio_engine::Engine> {
     let engine = studio_engine::start(studio_engine::Config {
         output: studio_engine::Output::Offline,
-        loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }),
+        loopback: Some(audio_device::Latency {
+            input_frames: 100,
+            output_frames: 300,
+        }),
         ..studio_engine::Config::default()
     })
     .expect("an offline engine");
     engine.new_session(folder).expect("a session");
-    engine.transport.execute(transport::TransportAction::SetMetronome { on: false }).unwrap();
+    engine
+        .transport
+        .execute(transport::TransportAction::SetMetronome { on: false })
+        .unwrap();
     std::sync::Arc::new(engine)
 }
 
@@ -124,7 +155,12 @@ fn the_record_button_records_the_armed_track_and_both_people_get_the_take() {
     // The Session screenset: the transport bar over the arrangement and mixer.
     let mut window = Window::open_on(cody.clone(), Some(room.hub.clone()), "Session");
     // The input, then the strip's arm button (the mixer's gesture).
-    window.does(|screen| screen.run_action(actions::Action::from(mixer::MixerAction::SetInput { id: TrackId(1), input: Some(mixer::Input::Audio { channel: 0 }) })));
+    window.does(|screen| {
+        screen.run_action(actions::Action::from(mixer::MixerAction::SetInput {
+            id: TrackId(1),
+            input: Some(mixer::Input::Audio { channel: 0 }),
+        }))
+    });
     let strip = mixer_view_model::strips(&cody.borrow().project(), None)
         .into_iter()
         .find(|strip| strip.id == StripId::Track(TrackId(1)))
@@ -138,7 +174,10 @@ fn the_record_button_records_the_armed_track_and_both_people_get_the_take() {
     // window's `transport`, checked here.)
 
     window.does(|screen| screen.toggle_recording());
-    assert!(window.does(|screen| screen.transport.peek().recording), "the bar shows it recording");
+    assert!(
+        window.does(|screen| screen.transport.peek().recording),
+        "the bar shows it recording"
+    );
     engine.render_wav(12_000).expect("a quarter second");
     window.does(|screen| screen.toggle_recording());
     assert_eq!(window.does(|screen| screen.refused.peek().clone()), None, "nothing refused");
@@ -161,7 +200,12 @@ fn the_record_button_records_the_armed_track_and_both_people_get_the_take() {
 #[test]
 fn the_bars_arm_button_arms_the_selected_tracks() {
     let (mut room, mut window) = opened();
-    window.does(|screen| screen.run_action(actions::Action::from(timeline::TimelineAction::SelectTracks { tracks: vec![TrackId(1)], how: timeline::Pick::Only })));
+    window.does(|screen| {
+        screen.run_action(actions::Action::from(timeline::TimelineAction::SelectTracks {
+            tracks: vec![TrackId(1)],
+            how: timeline::Pick::Only,
+        }))
+    });
     window.does(|screen| screen.toggle_arm_selected());
     room.pump();
     assert!(window.screen.studio().borrow().project().mixer.strip(TrackId(1)).armed);

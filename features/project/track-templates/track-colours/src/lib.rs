@@ -12,7 +12,9 @@ use track_template::TrackTemplate;
 /// The colour a track called `name` takes from `template`, if any.
 pub fn colour_of(template: &TrackTemplate, name: &str) -> Option<u32> {
     let path = template.find(name)?;
-    path.iter().rev().find_map(|key| template.tracks.get(key.0 as usize).and_then(|track| track.look.color))
+    path.iter()
+        .rev()
+        .find_map(|key| template.tracks.get(key.0 as usize).and_then(|track| track.look.color))
 }
 
 /// Every track's name, to compare with after a change.
@@ -33,7 +35,8 @@ pub fn recolour(before: &[(TrackId, String)], state: &ProjectState, template: &T
             let Some((_, old)) = before.iter().find(|(id, _)| *id == track.id) else {
                 // New since: coloured by its name, unless it came with a colour.
                 let color = colour_of(template, &track.name);
-                return (new_too && now.is_none() && color.is_some()).then(|| ProjectAction::Mixer(MixerAction::SetColor { id: track.id, color }));
+                return (new_too && now.is_none() && color.is_some())
+                    .then(|| ProjectAction::Mixer(MixerAction::SetColor { id: track.id, color }));
             };
             if *old == track.name {
                 return None;
@@ -64,9 +67,23 @@ mod tests {
         let drums = colour_of(&template, "Kick").expect("the template colours a kick");
         let state = ProjectState::from_parts([Track::new(TrackId(1), "Track 1")], []);
         let before = names(&state);
-        let renamed = state.apply(&ProjectAction::Track(TrackAction::RenameTrack { id: TrackId(1), name: "Kick".into() })).unwrap();
-        assert_eq!(recolour(&before, &renamed, &template, false), [ProjectAction::Mixer(MixerAction::SetColor { id: TrackId(1), color: Some(drums) })]);
-        assert!(recolour(&names(&renamed), &renamed, &template, false).is_empty(), "nothing renamed since: nothing to do");
+        let renamed = state
+            .apply(&ProjectAction::Track(TrackAction::RenameTrack {
+                id: TrackId(1),
+                name: "Kick".into(),
+            }))
+            .unwrap();
+        assert_eq!(
+            recolour(&before, &renamed, &template, false),
+            [ProjectAction::Mixer(MixerAction::SetColor {
+                id: TrackId(1),
+                color: Some(drums)
+            })]
+        );
+        assert!(
+            recolour(&names(&renamed), &renamed, &template, false).is_empty(),
+            "nothing renamed since: nothing to do"
+        );
     }
 
     #[test]
@@ -74,20 +91,36 @@ mod tests {
         let template = template();
         let state = ProjectState::from_parts([Track::new(TrackId(1), "Snare"), Track::new(TrackId(2), "Track 2")], []);
         let snare = colour_of(&template, "Snare");
-        assert_eq!(recolour(&[], &state, &template, true), [ProjectAction::Mixer(MixerAction::SetColor { id: TrackId(1), color: snare })]);
-        assert!(recolour(&[], &state, &template, false).is_empty(), "renames only: a session opened isn't recoloured");
+        assert_eq!(
+            recolour(&[], &state, &template, true),
+            [ProjectAction::Mixer(MixerAction::SetColor {
+                id: TrackId(1),
+                color: snare
+            })]
+        );
+        assert!(
+            recolour(&[], &state, &template, false).is_empty(),
+            "renames only: a session opened isn't recoloured"
+        );
     }
 
     #[test]
     fn a_colour_chosen_by_hand_is_kept() {
         let template = template();
         let state = ProjectState::from_parts([Track::new(TrackId(1), "Track 1")], [])
-            .apply(&ProjectAction::Mixer(MixerAction::SetColor { id: TrackId(1), color: Some(0x123456) }))
+            .apply(&ProjectAction::Mixer(MixerAction::SetColor {
+                id: TrackId(1),
+                color: Some(0x123456),
+            }))
             .unwrap();
         let before = names(&state);
-        let renamed = state.apply(&ProjectAction::Track(TrackAction::RenameTrack { id: TrackId(1), name: "Kick".into() })).unwrap();
+        let renamed = state
+            .apply(&ProjectAction::Track(TrackAction::RenameTrack {
+                id: TrackId(1),
+                name: "Kick".into(),
+            }))
+            .unwrap();
         assert!(recolour(&before, &renamed, &template, false).is_empty());
         let _ = renamed.building_actions();
     }
 }
-

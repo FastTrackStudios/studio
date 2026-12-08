@@ -11,8 +11,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use dmx_encode::{
-    ColorWheelSlot, FixtureProfile, OutputFrame, PatchTable, Patched, Universes, VenueFixture, encode, encode_attribute, encode_attribute_byte, encode_values,
-    solve_intent,
+    ColorWheelSlot, FixtureProfile, OutputFrame, PatchTable, Patched, Universes, VenueFixture, encode, encode_attribute,
+    encode_attribute_byte, encode_values, solve_intent,
 };
 use fixture::{Attribute, ChanId, ChannelMap, ColorChannel, Curve};
 use light_colour::color::{ColorPreference, ColorSpace, Intent, Rgb};
@@ -38,7 +38,10 @@ fn record(chan: ChanId, universe: u16, address: u16, manufacturer: &str, model: 
 
 fn venue_with_one(chan: ChanId, universe: u16, address: u16, manufacturer: &str, model: &str) -> PatchTable {
     let table = PatchTable::from_venue(&[record(chan, universe, address, manufacturer, model)], &library());
-    assert!(table.by_chan(chan).is_some(), "{manufacturer} {model} resolves to a fixture document");
+    assert!(
+        table.by_chan(chan).is_some(),
+        "{manufacturer} {model} resolves to a fixture document"
+    );
     table
 }
 
@@ -47,7 +50,10 @@ fn one_with_map(chan: ChanId, address: u16, map: ChannelMap) -> PatchTable {
     PatchTable::from_entries([(
         chan,
         Patched {
-            address: DmxAddress { universe: 1, start_channel: address },
+            address: DmxAddress {
+                universe: 1,
+                start_channel: address,
+            },
             mirrors: Vec::new(),
             map: map.clone(),
             profile: FixtureProfile::from_channel_map(map),
@@ -158,7 +164,11 @@ fn the_lamps_of_one_fixture_share_its_level_and_keep_their_own_white() {
     let (one, two) = (table.by_chan(1).unwrap(), table.by_chan(2).unwrap());
     assert_ne!(one.map.offset_of(&white), two.map.offset_of(&white), "each lamp has its own white");
     assert_eq!(one.map.offset_of(&Attribute::Dimmer), two.map.offset_of(&Attribute::Dimmer));
-    let values = HashMap::from([((1, Attribute::Dimmer), 0.2), ((2, Attribute::Dimmer), 0.8), ((2, white.clone()), 1.0)]);
+    let values = HashMap::from([
+        ((1, Attribute::Dimmer), 0.2),
+        ((2, Attribute::Dimmer), 0.8),
+        ((2, white.clone()), 1.0),
+    ]);
     let dmx = values_only(&table, &values);
     assert_eq!(at(&dmx, &table, 1, &Attribute::Dimmer), 204, "the higher level wins");
     assert_eq!(at(&dmx, &table, 2, &Attribute::Dimmer), 204);
@@ -180,7 +190,11 @@ fn a_towers_colour_and_a_lamps_white_keep_their_own_levels() {
     ]);
     let dmx = values_only(&table, &values);
     assert_eq!(at(&dmx, &table, 3, &Attribute::Dimmer), 255, "the lamp's full level");
-    assert_eq!(at(&dmx, &table, 41, &colour(ColorChannel::Red)), 128, "the tower's red, halved to match");
+    assert_eq!(
+        at(&dmx, &table, 41, &colour(ColorChannel::Red)),
+        128,
+        "the tower's red, halved to match"
+    );
 }
 
 /// A cue targeting a channel with no patch entry must not panic and
@@ -199,7 +213,10 @@ fn pan_and_tilt_round_trip_at_sixteen_bits_on_a_fine_channel_mover() {
     let table = venue_with_one(7, 1, 1, "Betopper", "150W LED Beam Moving Head Light");
     let map = &table.by_chan(7).unwrap().map;
     assert!(map.offset_of(&Attribute::PanFine).is_some() && map.offset_of(&Attribute::TiltFine).is_some());
-    for (attr, fine, range, deg) in [(Attribute::Pan, Attribute::PanFine, 540.0, 123.456_f32), (Attribute::Tilt, Attribute::TiltFine, 270.0, -71.25)] {
+    for (attr, fine, range, deg) in [
+        (Attribute::Pan, Attribute::PanFine, 540.0, 123.456_f32),
+        (Attribute::Tilt, Attribute::TiltFine, 270.0, -71.25),
+    ] {
         let bytes = encode_attribute(map, &attr, deg);
         assert_eq!(bytes.len(), 2, "two bytes for {attr:?}");
         let byte_at = |a: &Attribute| bytes.iter().find(|(o, _)| Some(*o) == map.offset_of(a)).unwrap().1;
@@ -295,10 +312,23 @@ fn a_colour_intent_on_a_wheel_mover_selects_the_nearest_slot() {
     let table = venue_with_one(80, 1, 1, "Riukoe", "Mini Gobo Moving Head Light 11ch");
     let profile = &table.by_chan(80).unwrap().profile;
     assert_eq!(profile.color_preference, ColorPreference::Wheel);
-    let slot_named = |name: &str| profile.wheel.iter().find(|s| s.name.eq_ignore_ascii_case(name)).map(|s| s.byte).unwrap();
+    let slot_named = |name: &str| {
+        profile
+            .wheel
+            .iter()
+            .find(|s| s.name.eq_ignore_ascii_case(name))
+            .map(|s| s.byte)
+            .unwrap()
+    };
     let wheel_byte = |dmx: &Universes| {
         let fixture = table.by_chan(80).unwrap();
-        let offset = fixture.map.channels.iter().find(|(_, a)| matches!(a, Attribute::ColorWheel { .. })).unwrap().0;
+        let offset = fixture
+            .map
+            .channels
+            .iter()
+            .find(|(_, a)| matches!(a, Attribute::ColorWheel { .. }))
+            .unwrap()
+            .0;
         dmx.byte(1, 1 + offset)
     };
     let values = HashMap::from([((80, Attribute::Dimmer), 1.0)]);
@@ -341,8 +371,10 @@ fn a_type_that_prefers_its_wheel_holds_the_mixing_white() {
             (4, Attribute::ColorWheel { slot: 0 }),
         ],
     );
-    let mut profile =
-        FixtureProfile::from_channel_map(map).with_wheel(vec![ColorWheelSlot::xy("Open", 0, 0.313, 0.329), ColorWheelSlot::xy("Red", 40, 0.68, 0.31)]);
+    let mut profile = FixtureProfile::from_channel_map(map).with_wheel(vec![
+        ColorWheelSlot::xy("Open", 0, 0.313, 0.329),
+        ColorWheelSlot::xy("Red", 40, 0.68, 0.31),
+    ]);
     assert_eq!(profile.color_preference, ColorPreference::Mix);
     let red = Intent::Rgb(Rgb::new(1.0, 0.0, 0.0));
     let mixed = solve_intent(&profile, &red).unwrap();
@@ -365,8 +397,19 @@ fn an_rgb_intent_is_read_in_the_fixtures_declared_space() {
     let srgb = solve_intent(&profile, &intent).unwrap();
     profile.color_space = dmx_encode::DeclaredColorSpace::Known(ColorSpace::Rec2020);
     let wide = solve_intent(&profile, &intent).unwrap();
-    let white = |c: &dmx_encode::encode::SolvedColor| c.emitters.as_ref().unwrap().iter().find(|(ch, _)| *ch == ColorChannel::White).map(|(_, v)| *v).unwrap();
-    assert!(white(&wide) < white(&srgb) || white(&srgb) < 0.02, "a Rec.2020 blue is more saturated: {wide:?} vs {srgb:?}");
+    let white = |c: &dmx_encode::encode::SolvedColor| {
+        c.emitters
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(ch, _)| *ch == ColorChannel::White)
+            .map(|(_, v)| *v)
+            .unwrap()
+    };
+    assert!(
+        white(&wide) < white(&srgb) || white(&srgb) < 0.02,
+        "a Rec.2020 blue is more saturated: {wide:?} vs {srgb:?}"
+    );
     assert_ne!(wide, srgb);
 }
 
@@ -374,7 +417,16 @@ fn an_rgb_intent_is_read_in_the_fixtures_declared_space() {
 #[test]
 fn a_multipatched_fixture_writes_every_address() {
     let mut record = record(5, 1, 10, "Uking", "Par");
-    record.mirrors = vec![DmxAddress { universe: 1, start_channel: 200 }, DmxAddress { universe: 3, start_channel: 1 }];
+    record.mirrors = vec![
+        DmxAddress {
+            universe: 1,
+            start_channel: 200,
+        },
+        DmxAddress {
+            universe: 3,
+            start_channel: 1,
+        },
+    ];
     let mut table = PatchTable::from_venue(&[record], &library());
     // The old test's map: the visualizer table's five-channel par.
     let entry = table.by_chan(5).unwrap().clone();
@@ -449,7 +501,9 @@ fn everything(chans: impl IntoIterator<Item = ChanId>) -> HashMap<(ChanId, Attri
 
 /// One fixture's whole footprint, as bytes.
 fn footprint(dmx: &Universes, fixture: &Patched) -> Vec<u8> {
-    (0..fixture.map.footprint).map(|offset| dmx.byte(fixture.address.universe, fixture.address.start_channel + offset)).collect()
+    (0..fixture.map.footprint)
+        .map(|offset| dmx.byte(fixture.address.universe, fixture.address.start_channel + offset))
+        .collect()
 }
 
 /// A handful of the shipped fixture documents, each alone at address 1
@@ -458,11 +512,21 @@ fn footprint(dmx: &Universes, fixture: &Patched) -> Vec<u8> {
 fn real_fixtures_encode_as_they_do_today() {
     let cases: &[(&str, &str, Option<u16>, &[u8])] = &[
         ("Uking", "Par", Some(8), &[255, 255, 128, 64, 0, 0, 0]),
-        ("Betopper", "150W LED Beam Moving Head Light", None, &[170, 170, 85, 85, 0, 255, 0, 0, 0, 0, 0, 0]),
+        (
+            "Betopper",
+            "150W LED Beam Moving Head Light",
+            None,
+            &[170, 170, 85, 85, 0, 255, 0, 0, 0, 0, 0, 0],
+        ),
         ("", "Solena Max Bar 28 RGB", Some(6), &[255, 128, 64, 0, 0, 0]),
         ("Rockville", "RockStrip 252", Some(7), &[255, 128, 64, 255, 0, 0, 0]),
         ("Chauvet", "SlimPAR Tri 7 IRC", Some(7), &[255, 128, 64, 0, 0, 0, 255]),
-        ("Riukoe", "Mini Gobo Moving Head Light 11ch", None, &[170, 170, 85, 85, 0, 0, 0, 255, 0, 0, 0]),
+        (
+            "Riukoe",
+            "Mini Gobo Moving Head Light 11ch",
+            None,
+            &[170, 170, 85, 85, 0, 0, 0, 255, 0, 0, 0],
+        ),
     ];
     let mut report = String::new();
     for (manufacturer, model, gap, want) in cases {
@@ -499,10 +563,22 @@ fn the_norco_venue_encodes_as_it_does_today() {
             sum = sum.wrapping_mul(0x0100_0000_01b3);
         }
     }
-    println!("norco: {} of {} fixtures patched, universes {:?}, checksum {sum:#018x}", table.len(), records.len(), table.universes());
-    assert_eq!(table.len(), records.iter().filter(|r| r.address().is_some()).count(), "every patched Norco fixture has a document");
+    println!(
+        "norco: {} of {} fixtures patched, universes {:?}, checksum {sum:#018x}",
+        table.len(),
+        records.len(),
+        table.universes()
+    );
+    assert_eq!(
+        table.len(),
+        records.iter().filter(|r| r.address().is_some()).count(),
+        "every patched Norco fixture has a document"
+    );
     assert_eq!((table.len(), table.universes()), (69, vec![1, 2]));
-    assert_eq!(sum, 0x7a91_9e65_9dfd_cb0a, "the bytes of every Norco universe, as today's encoder writes them");
+    assert_eq!(
+        sum, 0x7a91_9e65_9dfd_cb0a,
+        "the bytes of every Norco universe, as today's encoder writes them"
+    );
 }
 
 /// Lamp 1 of a 33ch ZQ01334, as Room 138 wires its towers: the bytes it
@@ -522,7 +598,12 @@ fn tower_33_lamp_bytes(values: &[(ColorChannel, f32)]) -> (u8, [u8; 4]) {
     let c = |channel| at(&dmx, &table, 1, &colour(channel));
     (
         at(&dmx, &table, 1, &Attribute::Dimmer),
-        [c(ColorChannel::Red), c(ColorChannel::Green), c(ColorChannel::Blue), c(ColorChannel::White)],
+        [
+            c(ColorChannel::Red),
+            c(ColorChannel::Green),
+            c(ColorChannel::Blue),
+            c(ColorChannel::White),
+        ],
     )
 }
 
@@ -566,11 +647,21 @@ fn a_hits_colour_deltas_past_the_range_still_solve_to_their_colour() {
 fn a_white_on_an_rgb_par_is_the_white_a_person_sees() {
     let table = venue_with_one(141, 1, 141, "", "36 LED Par Can");
     let profile = &table.by_chan(141).unwrap().profile;
-    assert!(profile.emitters.as_ref().is_some_and(|e| !e.beyond_rgb()), "red, green and blue alone");
+    assert!(
+        profile.emitters.as_ref().is_some_and(|e| !e.beyond_rgb()),
+        "red, green and blue alone"
+    );
     let values = HashMap::from([((141, Attribute::Dimmer), 1.0)]);
     let bytes = |kelvin: f32| {
         let intents = HashMap::from([(141, Intent::Cct { kelvin, tint: 0.0 })]);
-        let dmx = run(&table, &OutputFrame { values: &values, intents: &intents, parked_dmx: &BTreeMap::new() });
+        let dmx = run(
+            &table,
+            &OutputFrame {
+                values: &values,
+                intents: &intents,
+                parked_dmx: &BTreeMap::new(),
+            },
+        );
         let c = |channel| at(&dmx, &table, 141, &colour(channel));
         [c(ColorChannel::Red), c(ColorChannel::Green), c(ColorChannel::Blue)]
     };
@@ -580,8 +671,17 @@ fn a_white_on_an_rgb_par_is_the_white_a_person_sees() {
         let mut xyz = light_colour::color::Xyz::default();
         for (channel, byte) in [(ColorChannel::Red, r), (ColorChannel::Green, g), (ColorChannel::Blue, b)] {
             let e = dmx_encode::typical_emitter(channel);
-            let one = light_colour::color::Xyy { x: e.x, y: e.y, luminance: e.max_lumens * f32::from(byte) / 255.0 }.to_xyz();
-            xyz = light_colour::color::Xyz { x: xyz.x + one.x, y: xyz.y + one.y, z: xyz.z + one.z };
+            let one = light_colour::color::Xyy {
+                x: e.x,
+                y: e.y,
+                luminance: e.max_lumens * f32::from(byte) / 255.0,
+            }
+            .to_xyz();
+            xyz = light_colour::color::Xyz {
+                x: xyz.x + one.x,
+                y: xyz.y + one.y,
+                z: xyz.z + one.z,
+            };
         }
         let rgb = xyz.to_xyy().to_rgb();
         let max = rgb.red.max(rgb.green).max(rgb.blue);
@@ -589,7 +689,10 @@ fn a_white_on_an_rgb_par_is_the_white_a_person_sees() {
     };
     let warm = bytes(3200.0);
     let [r, g, b] = seen(warm);
-    assert!(r > 0.99 && (0.65..=0.85).contains(&g) && (0.35..=0.6).contains(&b), "a warm white, not amber: {warm:?} reads ({r:.2}, {g:.2}, {b:.2})");
+    assert!(
+        r > 0.99 && (0.65..=0.85).contains(&g) && (0.35..=0.6).contains(&b),
+        "a warm white, not amber: {warm:?} reads ({r:.2}, {g:.2}, {b:.2})"
+    );
     let open = bytes(6500.0);
     let [r, g, b] = seen(open);
     assert!(r.min(g).min(b) > 0.9, "open white: {open:?} reads ({r:.2}, {g:.2}, {b:.2})");

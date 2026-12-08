@@ -35,7 +35,11 @@ pub fn assert_snapshot(name: &str, actual: &str) {
             eprintln!("view-test: a new snapshot, {}", path.display());
             write(&path, actual.as_bytes());
         }
-        Some(expected) => panic!("snapshot {name} differs ({}); UPDATE_SNAPSHOTS=1 to take the new one\n{}", path.display(), diff(&expected, actual)),
+        Some(expected) => panic!(
+            "snapshot {name} differs ({}); UPDATE_SNAPSHOTS=1 to take the new one\n{}",
+            path.display(),
+            diff(&expected, actual)
+        ),
     }
 }
 
@@ -44,7 +48,12 @@ pub fn assert_snapshot(name: &str, actual: &str) {
 pub fn diff(expected: &str, actual: &str) -> String {
     let (old, new): (Vec<&str>, Vec<&str>) = (expected.lines().collect(), actual.lines().collect());
     let same_start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-    let same_end = old[same_start..].iter().rev().zip(new[same_start..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let same_end = old[same_start..]
+        .iter()
+        .rev()
+        .zip(new[same_start..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
     let mut out = format!("@@ line {} @@\n", same_start + 1);
     for line in &old[same_start..old.len() - same_end] {
         out.push_str(&format!("- {line}\n"));

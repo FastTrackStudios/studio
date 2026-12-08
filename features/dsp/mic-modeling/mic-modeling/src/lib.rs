@@ -68,7 +68,17 @@ pub const MICS: [&str; 40] = [
 ];
 
 /// The pattern steps, Omni (0) to Figure-8 (8).
-pub const PATTERNS: [&str; 9] = ["Omni", "Sub-Omni", "Wide-Card", "Sub-Card", "Cardioid", "Super-Card", "Hyper-Card", "Sub-8", "Figure-8"];
+pub const PATTERNS: [&str; 9] = [
+    "Omni",
+    "Sub-Omni",
+    "Wide-Card",
+    "Sub-Card",
+    "Cardioid",
+    "Super-Card",
+    "Hyper-Card",
+    "Sub-8",
+    "Figure-8",
+];
 
 /// The low-cut switch: off, then its three positions.
 pub const FILTERS: [&str; 4] = ["Off", "Low", "Med", "High"];

@@ -100,19 +100,28 @@ pub fn from_rack(rack: &Element, scene_name: &dyn Fn(&str) -> Option<String>) ->
 /// scene found by `scene_uid` (a scene's name to its `DASUID`). What the
 /// desk can't play is returned as lost.
 #[must_use]
-pub fn to_super_scene(item: &LightingItem, name: &str, color: &str, bpm: f64, scene_uid: &dyn Fn(&str) -> Option<String>) -> (SuperScene, Lost) {
+pub fn to_super_scene(
+    item: &LightingItem,
+    name: &str,
+    color: &str,
+    bpm: f64,
+    scene_uid: &dyn Fn(&str) -> Option<String>,
+) -> (SuperScene, Lost) {
     let millis = |beats: f64| crate::timeline::millis(beats * 60.0 / bpm);
     let mut lost = Lost::default();
     let mut tracks: BTreeMap<usize, Vec<Block>> = BTreeMap::new();
     for (index, lane) in item.lanes.iter().enumerate() {
         if lane.target.is_some() {
-            lost.reasons.push(format!("lane {}: its target (the desk's scenes name their fixtures)", lane.name));
+            lost.reasons
+                .push(format!("lane {}: its target (the desk's scenes name their fixtures)", lane.name));
         }
         let blocks = tracks.entry(index).or_default();
         for clip in item.clips_on(lane.id) {
             let label = format!("clip {}", clip.id.0);
             let ClipContent::Look { look } = &clip.content else {
-                lost.reasons.push(format!("{label}: plays a cue, effect, preset or item, not a scene (cook it into one first)"));
+                lost.reasons.push(format!(
+                    "{label}: plays a cue, effect, preset or item, not a scene (cook it into one first)"
+                ));
                 continue;
             };
             let Some(uid) = scene_uid(look) else {

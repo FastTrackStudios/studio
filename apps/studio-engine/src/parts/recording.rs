@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -33,7 +33,11 @@ impl Engine {
     /// as one step, moved earlier by the device's round trip and the
     /// project's own offset, on the lanes the take-lane policy gives. What
     /// it answers: the start (where playback went) or the takes.
-    pub fn run_recorder(&self, action: recording::RecorderAction, by: session::Author) -> Result<Option<serde_json::Value>, recording::RecordingError> {
+    pub fn run_recorder(
+        &self,
+        action: recording::RecorderAction,
+        by: session::Author,
+    ) -> Result<Option<serde_json::Value>, recording::RecordingError> {
         use recording::RecorderAction as A;
         let action = match (action, self.recorder.state().recording()) {
             (A::ToggleRecording, false) => A::StartRecording,
@@ -93,7 +97,13 @@ impl Engine {
                 Ok(json(serde_json::to_value(start.play_from)))
             }
             A::StopRecording => {
-                let latency = self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status().latency;
+                let latency = self
+                    .device
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_device()
+                    .status()
+                    .latency;
                 // What was heard while recording came out late by the
                 // device's output latency and by the graph's (the plug-in
                 // latency it compensates): the take moves earlier by both.
@@ -118,10 +128,17 @@ impl Engine {
                 let midi_slot = |device: u8| -> Option<u16> {
                     let ports = ports.as_ref()?;
                     let listed = ports.listed();
-                    let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Input).nth(usize::from(device))?.id.clone();
+                    let port = listed
+                        .ports
+                        .iter()
+                        .filter(|port| port.direction == midi_device::Direction::Input)
+                        .nth(usize::from(device))?
+                        .id
+                        .clone();
                     ports.input_slot(&port).and_then(|slot| u16::try_from(slot).ok())
                 };
-                let ticks = |seconds: f64| (state.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
+                let ticks =
+                    |seconds: f64| (state.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
                 let stopped = self.recorder.stop(recorder::StopContext {
                     compensation,
                     policy: state.recording.lanes,

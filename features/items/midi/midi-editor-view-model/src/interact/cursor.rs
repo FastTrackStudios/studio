@@ -128,9 +128,7 @@ impl CursorFor for Cursor {
             | Action::SelectNoteAndLater
             | Action::SelectNoteAndLaterSameRow
             | Action::SelectAllInMeasure => Cursor::MarqueeAdd,
-            Action::MarqueeToggle | Action::ToggleSelectTouched | Action::ToggleNoteSelection => {
-                Cursor::MarqueeToggle
-            }
+            Action::MarqueeToggle | Action::ToggleSelectTouched | Action::ToggleNoteSelection => Cursor::MarqueeToggle,
             Action::SelectNote | Action::DeselectAll => match context {
                 Context::PianoRoll => Cursor::Crosshair,
                 _ => Cursor::Arrow,
@@ -144,15 +142,10 @@ impl CursorFor for Cursor {
             | Action::InsertNoteDragToExtendNoSnap
             | Action::InsertNoteDragToMove
             | Action::InsertNoteDragToEditVelocity => Cursor::Pencil,
-            Action::PaintNotes | Action::PaintNotesNoSnap | Action::PaintRowOfNotes => {
-                Cursor::Brush
-            }
+            Action::PaintNotes | Action::PaintNotesNoSnap | Action::PaintRowOfNotes => Cursor::Brush,
 
             // ── note editing ─────────────────────────────────────────
-            Action::MoveNote
-            | Action::MoveNoteNoSnap
-            | Action::MoveNoteOneAxis
-            | Action::MoveNoteIgnoringSelection => Cursor::Move,
+            Action::MoveNote | Action::MoveNoteNoSnap | Action::MoveNoteOneAxis | Action::MoveNoteIgnoringSelection => Cursor::Move,
             Action::MoveNoteHorizontally => Cursor::MoveH,
             Action::MoveNoteVertically | Action::TransposeSnapped => Cursor::MoveV,
             Action::CopyNote | Action::CopyNoteNoSnap => Cursor::Copy,
@@ -202,23 +195,17 @@ impl CursorFor for Cursor {
 
             // ── razor ────────────────────────────────────────────────
             Action::RazorCreate | Action::RazorAddArea => Cursor::Razor,
-            Action::RazorMoveContents
-            | Action::RazorMoveContentsNoSnap
-            | Action::RazorMoveAreaOnly => Cursor::Move,
+            Action::RazorMoveContents | Action::RazorMoveContentsNoSnap | Action::RazorMoveAreaOnly => Cursor::Move,
             Action::RazorCopyContents => Cursor::Copy,
             Action::RazorMoveVertically => Cursor::MoveV,
             Action::RazorMoveHorizontally => Cursor::MoveH,
             Action::RazorStretchContents | Action::RazorResizeArea => Cursor::RazorEdge,
-            Action::RazorDeleteContents | Action::RazorRemoveArea | Action::RazorClearAll => {
-                Cursor::NoteEraser
-            }
+            Action::RazorDeleteContents | Action::RazorRemoveArea | Action::RazorClearAll => Cursor::NoteEraser,
 
             // ── navigation ───────────────────────────────────────────
             Action::Pan => Cursor::Hand,
             Action::ZoomAnchored => Cursor::Zoom,
-            Action::MovePlayhead | Action::MovePlayheadNoSnap | Action::TimeSelect => {
-                Cursor::Playhead
-            }
+            Action::MovePlayhead | Action::MovePlayheadNoSnap | Action::TimeSelect => Cursor::Playhead,
             Action::ContextMenu => Cursor::Arrow,
             Action::Audition => Cursor::Audition,
         }

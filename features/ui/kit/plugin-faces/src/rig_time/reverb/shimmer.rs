@@ -63,12 +63,7 @@ const LIGHT: Look = Look {
     ink: "#1e2433",
     dim: "#667086",
     panel: [(0.0, "#f2f4f8"), (0.55, "#e4e8ef"), (1.0, "#d3d9e3")],
-    edge: [
-        (0.0, "#f3c4e4"),
-        (0.35, "#c4d8f8"),
-        (0.7, "#cfc2ff"),
-        (1.0, "#bfeff0"),
-    ],
+    edge: [(0.0, "#f3c4e4"), (0.35, "#c4d8f8"), (0.7, "#cfc2ff"), (1.0, "#bfeff0")],
     well: [(0.0, "#121a33"), (1.0, "#090e1f")],
     knob: [
         "color=#f6f7fa",
@@ -94,12 +89,7 @@ const DARK: Look = Look {
     ink: "#e6e9f2",
     dim: "#8b92a6",
     panel: [(0.0, "#1a1f2e"), (0.55, "#131725"), (1.0, "#0c0f19")],
-    edge: [
-        (0.0, "#f3c4e455"),
-        (0.35, "#c4d8f855"),
-        (0.7, "#cfc2ff55"),
-        (1.0, "#bfeff055"),
-    ],
+    edge: [(0.0, "#f3c4e455"), (0.35, "#c4d8f855"), (0.7, "#cfc2ff55"), (1.0, "#bfeff055")],
     well: [(0.0, "#0b1022"), (1.0, "#05070f")],
     knob: [
         "color=#252c40",
@@ -157,19 +147,12 @@ impl Stairs {
 
     /// Pass `k`'s height now (an expression, picture coordinates).
     fn y(&self, k: f64) -> String {
-        format!(
-            "({:.2} + param({VERB}/shim_shift1) / 12 * {:.2})",
-            self.mid,
-            self.a - k * self.b
-        )
+        format!("({:.2} + param({VERB}/shim_shift1) / 12 * {:.2})", self.mid, self.a - k * self.b)
     }
 
     /// How far the passes spread with the decay (a factor on `s_min`).
     fn spread(&self) -> String {
-        format!(
-            "(1 + {:.3} * norm({VERB}/decay))",
-            self.s_max / self.s_min - 1.0
-        )
+        format!("(1 + {:.3} * norm({VERB}/decay))", self.s_max / self.s_min - 1.0)
     }
 }
 
@@ -183,10 +166,7 @@ fn step_path(dx: f64, y0: f64, dy: f64) -> String {
         let (cx, cy) = (dx * 0.15, y0 - dy);
         let x = (1.0 - t).powi(2) * 2.0 + 2.0 * (1.0 - t) * t * cx + t * t * dx;
         let y = (1.0 - t).powi(2) * y0 + 2.0 * (1.0 - t) * t * cy + t * t * (y0 - dy);
-        d.push_str(&format!(
-            "{} {x:.2} {y:.2} ",
-            if i == 0 { "M" } else { "L" }
-        ));
+        d.push_str(&format!("{} {x:.2} {y:.2} ", if i == 0 { "M" } else { "L" }));
     }
     let (ex, ey) = (dx, y0 - dy);
     d.push_str(&format!(
@@ -214,10 +194,7 @@ fn cascade(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64) {
         let x = s.x0 + k as f64 * s.s_max;
         grid.push(vec![(x, 8.0), (x, h - 8.0)]);
     }
-    b.add(
-        well,
-        ui::strokes("grid", &grid, 0.5, draw::solid("#c4d0ff12")),
-    );
+    b.add(well, ui::strokes("grid", &grid, 0.5, draw::solid("#c4d0ff12")));
     // The pitch axis.
     ui::line(
         b,
@@ -259,18 +236,12 @@ fn cascade(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64) {
         let f = k as f64;
         let t = f / (PASSES as f64 - 1.0);
         let color = ui::blend(LIGHT_0, ICE, t * 0.7);
-        let g = b.add(
-            well,
-            draw::frame(&format!("pass {k}"), s.x0 + f * s.s_min, 0.0, base_len, lh),
-        );
+        let g = b.add(well, draw::frame(&format!("pass {k}"), s.x0 + f * s.s_min, 0.0, base_len, lh));
         motion::add(
             b,
             g,
             Motion::new(Target::X)
-                .input(format!(
-                    "{:.2} * norm({VERB}/decay)",
-                    f * (s.s_max - s.s_min)
-                ))
+                .input(format!("{:.2} * norm({VERB}/decay)", f * (s.s_max - s.s_min)))
                 .range(0.0, 1.0)
                 .dynamics(Dynamics::spring(220.0, 26.0)),
         );
@@ -291,11 +262,7 @@ fn cascade(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64) {
                 0.92_f64.powi(k as i32)
             )
         };
-        motion::add(
-            b,
-            g,
-            Motion::new(Target::Opacity).input(fade).range(0.0, 1.0),
-        );
+        motion::add(b, g, Motion::new(Target::Opacity).input(fade).range(0.0, 1.0));
         // What stretches with the decay: the streak and the step to the
         // next pass.
         let st = b.add(g, draw::frame("stretch", 0.0, 0.0, base_len, lh));
@@ -332,29 +299,20 @@ fn cascade(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64) {
         // Its sparkle: points of light along it, twinkling.
         let mut dots = String::new();
         for j in 0..7 {
-            let u =
-                0.12 + 0.11 * f64::from(j) + 0.03 * crate::reverb::jitter(f * 7.0 + f64::from(j));
+            let u = 0.12 + 0.11 * f64::from(j) + 0.03 * crate::reverb::jitter(f * 7.0 + f64::from(j));
             let dy = 4.5 * crate::reverb::jitter(f * 3.1 + f64::from(j) * 1.7);
             dots.push_str(&draw::regular(base_len * u, lh / 2.0 + dy, 0.9, 6, 0.0));
             dots.push(' ');
         }
         let sparkle = b.add(
             st,
-            ui::glowing(
-                ui::area("sparkle", dots, base_len, lh, draw::solid(ICE)),
-                &color,
-                1.0,
-                kit::GLOW,
-            ),
+            ui::glowing(ui::area("sparkle", dots, base_len, lh, draw::solid(ICE)), &color, 1.0, kit::GLOW),
         );
         motion::add(
             b,
             sparkle,
             Motion::new(Target::Opacity)
-                .input(format!(
-                    "0.3 + 0.7 * pow(0.5 + 0.5 * sin(time * {:.1} + {f}), 3)",
-                    2.3 + 0.7 * f
-                ))
+                .input(format!("0.3 + 0.7 * pow(0.5 + 0.5 * sin(time * {:.1} + {f}), 3)", 2.3 + 0.7 * f))
                 .range(0.0, 1.0),
         );
         // Its partials, faint above it.
@@ -364,13 +322,7 @@ fn cascade(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64) {
             lh / 2.0 - 5.0,
             base_len * 0.7,
             1.0,
-            draw::linear(
-                90.0,
-                &[
-                    (0.0, &ui::alpha(&color, 0.6)),
-                    (1.0, &ui::alpha(&color, 0.0)),
-                ],
-            ),
+            draw::linear(90.0, &[(0.0, &ui::alpha(&color, 0.6)), (1.0, &ui::alpha(&color, 0.0))]),
         );
         b.add(st, ghost);
         if k + 1 < PASSES {
@@ -426,14 +378,8 @@ fn cascade(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64) {
         );
         motion::add(b, glint, Motion::new(Target::X).input(x).range(0.0, 1.0));
         motion::add(b, glint, Motion::new(Target::Y).input(y).range(0.0, 1.0));
-        let fade = format!(
-            "param({VERB}/on) * sin({c} * 3.1416) * (0.3 + 0.7 * norm({VERB}/shim_amount))"
-        );
-        motion::add(
-            b,
-            glint,
-            Motion::new(Target::Opacity).input(fade).range(0.0, 1.0),
-        );
+        let fade = format!("param({VERB}/on) * sin({c} * 3.1416) * (0.3 + 0.7 * norm({VERB}/shim_amount))");
+        motion::add(b, glint, Motion::new(Target::Opacity).input(fade).range(0.0, 1.0));
         motion::add(
             b,
             glint,
@@ -450,21 +396,9 @@ fn cascade(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64) {
     let (x0, x1) = (s.x0 + last * s.s_min, s.x0 + last * s.s_max);
     let (y0, y1) = (s.mid - s.a + last * s.b, s.mid + s.a - last * s.b);
     let (ya, yb) = (y0.min(y1), y0.max(y1));
-    let area = b.add(
-        well,
-        draw::frame("crystal travel", x0, ya, x1 - x0, yb - ya),
-    );
+    let area = b.add(well, draw::frame("crystal travel", x0, ya, x1 - x0, yb - ya));
     let hs = 22.0;
-    let g = b.add(
-        area,
-        draw::frame(
-            "Crystal",
-            0.4 * (x1 - x0) - hs / 2.0,
-            0.0 - hs / 2.0,
-            hs,
-            hs,
-        ),
-    );
+    let g = b.add(area, draw::frame("Crystal", 0.4 * (x1 - x0) - hs / 2.0, 0.0 - hs / 2.0, hs, hs));
     let c = hs / 2.0;
     let mut ring = draw::circle("ring", c, c, 8.5, draw::solid("#00000000"));
     ring.fills.clear();
@@ -479,37 +413,20 @@ fn cascade(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64) {
         draw::linear(160.0, &[(0.0, "#ffffff"), (0.5, "#d9ccff"), (1.0, LIGHT_0)]),
     );
     b.add(g, ui::glowing(gem, LIGHT_0, 1.2, kit::BLOOM));
-    ui::line(
-        b,
-        g,
-        "facet",
-        &[(c - 5.0, c - 1.0), (c + 5.0, c - 1.0)],
-        0.6,
-        "#ffffffaa",
-    );
+    ui::line(b, g, "facet", &[(c - 5.0, c - 1.0), (c + 5.0, c - 1.0)], 0.6, "#ffffffaa");
     let kind = ControlKind::Handle {
         x: Some(ui::bind(&a("decay"))),
         y: Some(ui::bind(&a("shim_shift1"))),
         wheel: None,
         x_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
-        y_map: HandleAxis::new(Axis::Linear {
-            min: -12.0,
-            max: 12.0,
-        }),
+        y_map: HandleAxis::new(Axis::Linear { min: -12.0, max: 12.0 }),
     };
-    b.controls
-        .insert(g, Control::new(kind).bound(ui::bind(&a("decay"))));
+    b.controls.insert(g, Control::new(kind).bound(ui::bind(&a("decay"))));
 }
 
 /// The picture in (`x`, `y`, `w`, `h`) on `panel`, the cascade from `top`
 /// down (below a nameplate over the picture). Returns its well.
-fn picture(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    top: f64,
-    l: &Look,
-) -> NodeId {
+fn picture(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), top: f64, l: &Look) -> NodeId {
     let mut well = draw::frame("Cascade", x, y, w, h);
     well.fills = vec![draw::linear(180.0, &l.well)];
     well.clips_content = true;
@@ -529,10 +446,7 @@ fn picture(
                 0.85,
                 0.15,
                 0.9,
-                &[
-                    (0.0, &ui::alpha(LIGHT_0, 0.12)),
-                    (1.0, &ui::alpha(LIGHT_0, 0.0)),
-                ],
+                &[(0.0, &ui::alpha(LIGHT_0, 0.12)), (1.0, &ui::alpha(LIGHT_0, 0.0))],
             ),
         ),
     );
@@ -559,28 +473,14 @@ fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), l: &Look) -> No
     b.add(
         panel,
         draw::rounded(
-            draw::rect(
-                "iridescence",
-                10.0,
-                2.0,
-                w - 20.0,
-                2.0,
-                draw::linear(90.0, &l.edge),
-            ),
+            draw::rect("iridescence", 10.0, 2.0, w - 20.0, 2.0, draw::linear(90.0, &l.edge)),
             1.0,
         ),
     );
     b.add(
         panel,
         draw::rounded(
-            draw::rect(
-                "iridescence",
-                10.0,
-                h - 4.0,
-                w - 20.0,
-                2.0,
-                draw::linear(90.0, &l.edge),
-            ),
+            draw::rect("iridescence", 10.0, h - 4.0, w - 20.0, 2.0, draw::linear(90.0, &l.edge)),
             1.0,
         ),
     );
@@ -610,11 +510,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let panel = ground(b, root, (w, kit::H), l);
-        let sw = if small_room {
-            kit::PHONE_PICTURE_R - 10.0
-        } else {
-            540.0
-        };
+        let sw = if small_room { kit::PHONE_PICTURE_R - 10.0 } else { 540.0 };
         let well = picture(b, panel, (10.0, 10.0, sw, kit::H - 20.0), 0.0, l);
         let lit = ui::alpha(kit::PURPLE_LAMP, 0.55);
         if small_room {
@@ -631,37 +527,15 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 |b, t| title(b, t, 30.0, 13.0, l.ink),
             );
             let (tx, ty, td) = kit::PHONE_TIME;
-            kit::time_knob(
-                b,
-                panel,
-                VERB,
-                (tx, ty, td),
-                11.0,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, panel, VERB, (tx, ty, td), 11.0, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             let (xs, ky, kd) = kit::PHONE_KNOBS;
-            for (i, (id, legend)) in [
-                ("shim_amount", "Shimmer"),
-                ("shim_shift1", "Shift"),
-                ("level", "Level"),
-            ]
-            .iter()
-            .enumerate()
+            for (i, (id, legend)) in [("shim_amount", "Shimmer"), ("shim_shift1", "Shift"), ("level", "Level")]
+                .iter()
+                .enumerate()
             {
-                kit::knob3d(
-                    b,
-                    panel,
-                    &a(id),
-                    legend,
-                    kd,
-                    (xs[i], ky),
-                    &l.knob,
-                    l.ink,
-                    l.dim,
-                );
+                kit::knob3d(b, panel, &a(id), legend, kd, (xs[i], ky), &l.knob, l.ink, l.dim);
             }
         } else {
             kit::nameplate_top_right(
@@ -678,17 +552,9 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             );
             let x0 = 10.0 + sw + 18.0;
             let (tx, ty, td) = (x0 + 38.0, 78.0, 52.0);
-            kit::time_knob(
-                b,
-                panel,
-                VERB,
-                (tx, ty, td),
-                8.5,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, panel, VERB, (tx, ty, td), 8.5, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             for (i, (id, legend)) in FRONT.iter().enumerate() {
                 kit::knob3d(
                     b,
@@ -724,34 +590,18 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let panel = ground(b, root, (w, kit::H), l);
-        kit::back_knobs(
-            b,
-            panel,
-            tier,
-            &kit::VERB_MORE,
-            l.ink,
-            |b, p, id, legend, d, at| {
-                kit::knob3d(b, p, &a(id), legend, d, at, &l.knob, l.ink, l.dim);
-            },
-        );
+        kit::back_knobs(b, panel, tier, &kit::VERB_MORE, l.ink, |b, p, id, legend, d, at| {
+            kit::knob3d(b, p, &a(id), legend, d, at, &l.knob, l.ink, l.dim);
+        });
         let (np, size, ts) = if small_room {
             ((6.0, 30.0), 12.0, 13.0)
         } else {
             ((10.0, 28.0), 10.0, 12.0)
         };
         kit::head(b, panel, VERB, true, |b, head| {
-            kit::nameplate_top_right(
-                b,
-                head,
-                VERB,
-                tier,
-                np,
-                TITLE_W,
-                200.0,
-                size,
-                (l.accent, l.dim),
-                |b, t| title(b, t, np.1, ts, l.ink),
-            );
+            kit::nameplate_top_right(b, head, VERB, tier, np, TITLE_W, 200.0, size, (l.accent, l.dim), |b, t| {
+                title(b, t, np.1, ts, l.ink)
+            });
             kit::face_bypass(b, head, VERB, tier, "purple", "On");
         });
         kit::flip_arrow(b, panel, VERB, tier, true, (l.ink, &ui::alpha(l.dim, 0.3)));
@@ -768,13 +618,7 @@ pub fn tall(dark: bool) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
     let scene = kit::tall_lane(NAME, |b, root| {
         let panel = ground(b, root, (kit::TALL_W, kit::TALL_H), l);
-        picture(
-            b,
-            panel,
-            (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0),
-            44.0,
-            l,
-        );
+        picture(b, panel, (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0), 44.0, l);
         let t = kit::Tall {
             ns: VERB,
             main: &[

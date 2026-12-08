@@ -99,13 +99,7 @@ impl Density {
     }
 
     /// Every named density, coarsest first — for a menu.
-    pub const NAMED: [Density; 5] = [
-        Density::Widest,
-        Density::Wide,
-        Density::Medium,
-        Density::Narrow,
-        Density::Narrowest,
-    ];
+    pub const NAMED: [Density; 5] = [Density::Widest, Density::Wide, Density::Medium, Density::Narrow, Density::Narrowest];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -213,11 +207,7 @@ impl Adaptive {
     /// never encoded the type in the number to begin with.
     pub fn fit(&self, finest: f64, whole_px: f64) -> Option<f64> {
         let spacing = self.density.spacing(self.min_px)?;
-        if !(whole_px.is_finite() && whole_px > 0.0)
-            || !(finest.is_finite() && finest > 0.0)
-            || !(spacing > 0.0)
-            || self.factor <= 1.0
-        {
+        if !(whole_px.is_finite() && whole_px > 0.0) || !(finest.is_finite() && finest > 0.0) || !(spacing > 0.0) || self.factor <= 1.0 {
             return None;
         }
 
@@ -268,10 +258,7 @@ mod tests {
         let wide = a.fit(1.0 / 16.0, 800.0).unwrap();
         // The same grid with the measure squeezed to 80px cannot.
         let tight = a.fit(1.0 / 16.0, 80.0).unwrap();
-        assert!(
-            tight > wide,
-            "zoomed out should be coarser: {tight} vs {wide}"
-        );
+        assert!(tight > wide, "zoomed out should be coarser: {tight} vs {wide}");
     }
 
     /// And no line is ever closer than the density asked for.
@@ -293,19 +280,9 @@ mod tests {
     #[test]
     fn density_orders_as_its_names_do() {
         let mut previous = 0.0;
-        for density in [
-            Density::Narrowest,
-            Density::Narrow,
-            Density::Medium,
-            Density::Wide,
-            Density::Widest,
-        ] {
+        for density in [Density::Narrowest, Density::Narrow, Density::Medium, Density::Wide, Density::Widest] {
             let d = adaptive(density).fit(1.0 / 16.0, 600.0).unwrap();
-            assert!(
-                d >= previous,
-                "{} should be no finer than the step below it",
-                density.label()
-            );
+            assert!(d >= previous, "{} should be no finer than the step below it", density.label());
             previous = d;
         }
     }

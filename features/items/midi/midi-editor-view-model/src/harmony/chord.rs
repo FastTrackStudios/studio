@@ -47,20 +47,14 @@ pub fn identify(pitches: &[i32]) -> Option<Chord> {
     // Cmaj7 it reports "C", "C", "Cmaj7" — so the final entry is the
     // one that has seen every note. Taking the first is how you end up
     // with a chord box that calls Cmaj7 "C" and C/E "Em".
-    detect_chords_from_midi_notes(&notes, 0)
-        .into_iter()
-        .next_back()
-        .map(|d| d.chord)
+    detect_chords_from_midi_notes(&notes, 0).into_iter().next_back().map(|d| d.chord)
 }
 
 /// Chord symbols across a whole document region, for a chord track.
 ///
 /// `min_duration` filters arpeggio fragments — a run of passing notes
 /// should not each become a chord.
-pub fn identify_region(
-    notes: &[(i32, f64, f64, f64)],
-    min_duration: f64,
-) -> Vec<(f64, f64, Chord)> {
+pub fn identify_region(notes: &[(i32, f64, f64, f64)], min_duration: f64) -> Vec<(f64, f64, Chord)> {
     let midi: Vec<MidiNote> = notes
         .iter()
         .filter(|(p, ..)| (0..=127).contains(p))

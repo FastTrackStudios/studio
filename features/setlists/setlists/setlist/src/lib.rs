@@ -277,10 +277,13 @@ impl Setlist {
     }
 
     fn place(&self, id: EntryId) -> Result<usize, SetlistError> {
-        self.entries.iter().position(|entry| entry.id == id).ok_or_else(|| SetlistError::NoSuchEntry {
-            setlist: self.id.clone(),
-            entry: id,
-        })
+        self.entries
+            .iter()
+            .position(|entry| entry.id == id)
+            .ok_or_else(|| SetlistError::NoSuchEntry {
+                setlist: self.id.clone(),
+                entry: id,
+            })
     }
 
     /// The id the next entry added gets: one past the highest.
@@ -338,7 +341,9 @@ fn check_details(details: &Details) -> Result<(), SetlistError> {
 fn check_entry(entry: &Entry) -> Result<(), SetlistError> {
     check_colour(entry.colour)?;
     match &entry.piece {
-        Piece::Song { key, tempo, arrangement, .. } => {
+        Piece::Song {
+            key, tempo, arrangement, ..
+        } => {
             if let Some(key) = key
                 && key.root > 11
             {
@@ -433,13 +438,25 @@ pub enum SetlistAction {
         #[serde(default)]
         details: Details,
     },
-    RenameSetlist { setlist: SetlistId, name: String },
+    RenameSetlist {
+        setlist: SetlistId,
+        name: String,
+    },
     /// Every one of its details (old `STUDIO_SET_UPDATE`).
-    SetDetails { setlist: SetlistId, details: Details },
+    SetDetails {
+        setlist: SetlistId,
+        details: Details,
+    },
     /// Old `STUDIO_SET_DELETE`: its file goes.
-    DeleteSetlist { setlist: SetlistId },
+    DeleteSetlist {
+        setlist: SetlistId,
+    },
     /// A copy, under a new id and name, started from it.
-    DuplicateSetlist { setlist: SetlistId, id: SetlistId, name: String },
+    DuplicateSetlist {
+        setlist: SetlistId,
+        id: SetlistId,
+        name: String,
+    },
     /// Add `piece` at `at` (from 0; the end when not given). A song must
     /// be in the library; its title is filled in from there when empty
     /// (old `STUDIO_SET_SONG_ADD`).
@@ -450,10 +467,17 @@ pub enum SetlistAction {
         at: Option<usize>,
     },
     /// Old `STUDIO_SET_SONG_REMOVE`.
-    RemoveEntry { setlist: SetlistId, entry: EntryId },
+    RemoveEntry {
+        setlist: SetlistId,
+        entry: EntryId,
+    },
     /// Move an entry to place `to` (from 0) (old `STUDIO_SET_SONG_MOVE`,
     /// `SESSION_SONG_SET`'s `to`).
-    MoveEntry { setlist: SetlistId, entry: EntryId, to: usize },
+    MoveEntry {
+        setlist: SetlistId,
+        entry: EntryId,
+        to: usize,
+    },
     /// Play a song entry in `key`; none goes back to the song's own (old
     /// `STUDIO_SET_SONG_KEY`).
     SetEntryKey {
@@ -469,7 +493,11 @@ pub enum SetlistAction {
         #[serde(default)]
         arrangement: Option<String>,
     },
-    SetEntryNotes { setlist: SetlistId, entry: EntryId, notes: String },
+    SetEntryNotes {
+        setlist: SetlistId,
+        entry: EntryId,
+        notes: String,
+    },
     /// Old `SESSION_SONG_SET`'s `color`.
     SetEntryColour {
         setlist: SetlistId,
@@ -477,11 +505,19 @@ pub enum SetlistAction {
         #[serde(default)]
         colour: Option<u32>,
     },
-    SetEntryTransition { setlist: SetlistId, entry: EntryId, transition: Transition },
+    SetEntryTransition {
+        setlist: SetlistId,
+        entry: EntryId,
+        transition: Transition,
+    },
     /// Make series `series.id`, or change every field of it (old
     /// `STUDIO_SERIES_PUT`).
-    PutSeries { series: Series },
-    RemoveSeries { series: SeriesId },
+    PutSeries {
+        series: Series,
+    },
+    RemoveSeries {
+        series: SeriesId,
+    },
 }
 
 /// A set lit as one (#1149): the open song's rig, palettes and desk kept
@@ -579,7 +615,9 @@ impl Setlists {
     }
 
     fn setlist(&self, id: &SetlistId) -> Result<&Setlist, SetlistError> {
-        self.setlists.get(id).ok_or_else(|| SetlistError::NoSuchSetlist { setlist: id.clone() })
+        self.setlists
+            .get(id)
+            .ok_or_else(|| SetlistError::NoSuchSetlist { setlist: id.clone() })
     }
 
     /// The setlists after `action`, or why it's refused. `library` is where
@@ -595,7 +633,10 @@ impl Setlists {
                     entries: Vec::new(),
                 };
                 if let Some(series) = &details.series {
-                    let series = self.series.get(series).ok_or_else(|| SetlistError::NoSuchSeries { series: series.clone() })?;
+                    let series = self
+                        .series
+                        .get(series)
+                        .ok_or_else(|| SetlistError::NoSuchSeries { series: series.clone() })?;
                     let date = details.date.ok_or(SetlistError::MeetingWithoutADate)?;
                     made = meeting(series, date, made);
                 }
@@ -676,7 +717,10 @@ impl Setlists {
                 let at = changed.place(*entry)?;
                 let last = changed.entries.len() - 1;
                 if *to > last {
-                    return Err(SetlistError::PastTheEnd { at: *to, len: changed.entries.len() });
+                    return Err(SetlistError::PastTheEnd {
+                        at: *to,
+                        len: changed.entries.len(),
+                    });
                 }
                 let moved = changed.entries.remove(at);
                 changed.entries.insert(*to, moved);
@@ -696,7 +740,10 @@ impl Setlists {
                 arrangement,
             } => {
                 next.put(self.with_song_entry(setlist, *entry, |piece| {
-                    if let Piece::Song { song, arrangement: was, .. } = piece {
+                    if let Piece::Song {
+                        song, arrangement: was, ..
+                    } = piece
+                    {
                         // A song no longer in the library keeps what it had.
                         if let Some(placed) = library.get(song) {
                             placed.song.session_of(arrangement.as_deref())?;
@@ -712,7 +759,11 @@ impl Setlists {
             SetlistAction::SetEntryColour { setlist, entry, colour } => {
                 next.put(self.with_entry(setlist, *entry, |changed| changed.colour = *colour)?)?;
             }
-            SetlistAction::SetEntryTransition { setlist, entry, transition } => {
+            SetlistAction::SetEntryTransition {
+                setlist,
+                entry,
+                transition,
+            } => {
                 next.put(self.with_entry(setlist, *entry, |changed| changed.transition = *transition)?)?;
             }
             SetlistAction::PutSeries { series } => {
@@ -762,7 +813,9 @@ impl Setlists {
 /// A series' meeting on `date`: its id, and what `made` doesn't say
 /// taken from the series (old `STUDIO_SET_CREATE` with `series`).
 fn meeting(series: &Series, date: Date, made: Setlist) -> Setlist {
-    let Setlist { name, details, entries, .. } = made;
+    let Setlist {
+        name, details, entries, ..
+    } = made;
     let or = |given: String, from: &str| if given.trim().is_empty() { String::from(from) } else { given };
     Setlist {
         id: series.meeting(date),
@@ -840,7 +893,11 @@ impl Resolved {
 
     /// Entry `id`, and where its song is.
     pub fn find(&self, id: EntryId) -> Option<(&Entry, &Availability)> {
-        self.setlist.entries.iter().zip(&self.availability).find(|(entry, _)| entry.id == id)
+        self.setlist
+            .entries
+            .iter()
+            .zip(&self.availability)
+            .find(|(entry, _)| entry.id == id)
     }
 }
 
@@ -983,7 +1040,9 @@ impl Stage {
                 let playable = resolved.playable();
                 let current = match from {
                     Some(entry) => playable_entry(resolved, *entry)?,
-                    None => *playable.first().ok_or_else(|| PerformError::NothingToPlay { setlist: setlist.clone() })?,
+                    None => *playable
+                        .first()
+                        .ok_or_else(|| PerformError::NothingToPlay { setlist: setlist.clone() })?,
                 };
                 let was = self.performance.as_ref();
                 Some(Performance {
@@ -1017,7 +1076,10 @@ impl Stage {
                 if !was.playable.contains(entry) {
                     return Err(match resolved.and_then(|resolved| resolved.find(*entry)) {
                         Some((_, Availability::NotASong)) => PerformError::NotASong { entry: *entry },
-                        Some((_, Availability::NotHere(why))) => PerformError::NotHere { entry: *entry, why: why.clone() },
+                        Some((_, Availability::NotHere(why))) => PerformError::NotHere {
+                            entry: *entry,
+                            why: why.clone(),
+                        },
                         Some((_, Availability::Here { .. })) | None => PerformError::NoSuchEntry { entry: *entry },
                     });
                 }

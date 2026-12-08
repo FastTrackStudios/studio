@@ -59,9 +59,7 @@ pub fn attack_start(samples: &[f32], rate: f64, at: usize) -> usize {
     let mut i = peak_at;
     while i > limit {
         let lo = i.saturating_sub(window);
-        let env = samples
-            .get(lo..i)
-            .map_or(0.0, |w| w.iter().fold(0.0_f32, |m, s| m.max(s.abs())));
+        let env = samples.get(lo..i).map_or(0.0, |w| w.iter().fold(0.0_f32, |m, s| m.max(s.abs())));
         if env < floor {
             return i.saturating_sub(window / 2);
         }
@@ -74,12 +72,7 @@ pub fn attack_start(samples: &[f32], rate: f64, at: usize) -> usize {
 /// linear.
 #[must_use]
 pub fn attack_peak(samples: &[f32], rate: f64, at: usize) -> f32 {
-    loudest(
-        samples,
-        at,
-        at.saturating_add(super::samples(MEASURE, rate)),
-    )
-    .map_or(0.0, |(_, s)| s)
+    loudest(samples, at, at.saturating_add(super::samples(MEASURE, rate))).map_or(0.0, |(_, s)| s)
 }
 
 #[cfg(test)]

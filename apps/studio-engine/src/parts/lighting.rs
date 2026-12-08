@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -35,7 +35,9 @@ impl Engine {
                 use effect_library::EffectLibrary as _;
                 let library = self.mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library.clone();
                 let Some(library) = library else {
-                    return Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() }));
+                    return Err(Refusal::Action(actions::ActionError::NotServed {
+                        name: action.name().to_string(),
+                    }));
                 };
                 let answered = library.execute(asked).map_err(Refusal::EffectLibrary)?;
                 if asked.writes() {
@@ -50,7 +52,9 @@ impl Engine {
                     use dmx_out::DmxOut as _;
                     out.execute(output.clone()).map(|()| None).map_err(Refusal::from)
                 }
-                None => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
+                None => Err(Refusal::Action(actions::ActionError::NotServed {
+                    name: action.name().to_string(),
+                })),
             },
             Action::DmxOutputRead(read) => match (self.dmx_out(), read) {
                 (Some(out), dmx_out::OutputRead::ListOutputs) => {
@@ -61,7 +65,9 @@ impl Engine {
                     use dmx_out::DmxOut as _;
                     Ok(answer(serde_json::to_value(out.status())))
                 }
-                (None, _) => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
+                (None, _) => Err(Refusal::Action(actions::ActionError::NotServed {
+                    name: action.name().to_string(),
+                })),
             },
             // The lights read back (#1151): from the bytes the outlet last
             // published and the patch, so what the rig got.
@@ -75,8 +81,13 @@ impl Engine {
             Action::Playback(press) => {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let desk = self.project.state().show.desk.clone();
-                let by = playback::Owner::Hand { by: format!("person {}", request.by.person.0) };
-                let next = self.live_now(&lighting).apply(&desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
+                let by = playback::Owner::Hand {
+                    by: format!("person {}", request.by.person.0),
+                };
+                let next = self
+                    .live_now(&lighting)
+                    .apply(&desk, press, &by, self.playhead())
+                    .map_err(Refusal::Playback)?;
                 lighting.set_live(next.clone());
                 Ok(answer(serde_json::to_value(next)))
             }
@@ -102,27 +113,38 @@ impl Engine {
             // The open song's show-import steps, run live: each one step.
             Action::ShowImport(show::ShowImportStep::PairVenue) => Ok(answer(Ok(self.pair_venue()))),
             Action::ShowImport(show::ShowImportStep::DrumHitsFromMarkers) => Ok(answer(Ok(self.drum_hits_from_markers()))),
-            Action::PatchImport(patch::PatchImport::SetVenueFocusPoint { name, x, y, z }) => {
-                Ok(answer(Ok(self.venue_focus(name, Some(patch::Vec3 { x: *x, y: *y, z: *z })).map_err(Refusal::PatchImport)?)))
+            Action::PatchImport(patch::PatchImport::SetVenueFocusPoint { name, x, y, z }) => Ok(answer(Ok(self
+                .venue_focus(name, Some(patch::Vec3 { x: *x, y: *y, z: *z }))
+                .map_err(Refusal::PatchImport)?))),
+            Action::PatchImport(patch::PatchImport::RemoveVenueFocusPoint { name }) => {
+                Ok(answer(Ok(self.venue_focus(name, None).map_err(Refusal::PatchImport)?)))
             }
-            Action::PatchImport(patch::PatchImport::RemoveVenueFocusPoint { name }) => Ok(answer(Ok(self.venue_focus(name, None).map_err(Refusal::PatchImport)?))),
-            Action::PatchImport(patch::PatchImport::SetVenueBeam { name, values }) => Ok(answer(Ok(self.venue_beam(name, Some(values)).map_err(Refusal::PatchImport)?))),
-            Action::PatchImport(patch::PatchImport::RemoveVenueBeam { name }) => Ok(answer(Ok(self.venue_beam(name, None).map_err(Refusal::PatchImport)?))),
-            Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => {
-                Ok(answer(Ok(self.import_venue(request.by, venue, profile.as_deref()).map_err(Refusal::PatchImport)?)))
+            Action::PatchImport(patch::PatchImport::SetVenueBeam { name, values }) => {
+                Ok(answer(Ok(self.venue_beam(name, Some(values)).map_err(Refusal::PatchImport)?)))
             }
+            Action::PatchImport(patch::PatchImport::RemoveVenueBeam { name }) => {
+                Ok(answer(Ok(self.venue_beam(name, None).map_err(Refusal::PatchImport)?)))
+            }
+            Action::PatchImport(patch::PatchImport::ImportVenue { venue, profile }) => Ok(answer(Ok(self
+                .import_venue(request.by, venue, profile.as_deref())
+                .map_err(Refusal::PatchImport)?))),
             // Where the drums hit: the session's hit items (and markers an
             // older import left), and what its open moved of them.
             Action::LightingItemRead(lighting_item::LightingItemRead::DrumHits) => {
                 let project = self.project.state();
-                let mut hits = serde_json::to_value(drum_hits::hits_with(&project.marks, project.items.all(), &project.tempo)).expect("our own values serialize");
-                hits["opened"] = serde_json::to_value(self.drums_moved.lock().unwrap_or_else(PoisonError::into_inner).clone()).expect("our own values serialize");
+                let mut hits = serde_json::to_value(drum_hits::hits_with(&project.marks, project.items.all(), &project.tempo))
+                    .expect("our own values serialize");
+                hits["opened"] = serde_json::to_value(self.drums_moved.lock().unwrap_or_else(PoisonError::into_inner).clone())
+                    .expect("our own values serialize");
                 Ok(Some(hits))
             }
             // What a lighting item plays that no press of the desk could.
             Action::LightingItemRead(lighting_item::LightingItemRead::Unreachable { item }) => {
                 let project = self.project.state();
-                let found = project.items.get(*item).ok_or(Refusal::LightingItem(lighting_item::LightingItemError::NoSuchItem { id: *item }))?;
+                let found = project
+                    .items
+                    .get(*item)
+                    .ok_or(Refusal::LightingItem(lighting_item::LightingItemError::NoSuchItem { id: *item }))?;
                 let lights = (found.kind == lighting_item::KIND)
                     .then(|| lighting_item::LightingItem::from_data(&found.data))
                     .flatten()
@@ -143,7 +165,9 @@ impl Engine {
         if !refresh && !project.show.desk.columns.is_empty() {
             return Err(actions::Refusal::Playback(playback::PlaybackError::HasADesk));
         }
-        let library = light_show::contract::library_from_contract(&project.show.library).map(|(profile, _)| profile.effects).unwrap_or_default();
+        let library = light_show::contract::library_from_contract(&project.show.library)
+            .map(|(profile, _)| profile.effects)
+            .unwrap_or_default();
         let effects: Vec<(String, bool)> = library.iter().map(|(name, recipe)| (name.clone(), recipe.timing.once)).collect();
         // Each group's FX column only what its fixtures can show.
         let needs = |name: &str| {
@@ -155,19 +179,34 @@ impl Engine {
         // show's own (a focus point stays the venue's, not made again).
         let rig = show_import::pairing::rig(&project);
         let made = desk_items::starting_desk_needing(&rig.patch, &rig.fixtures, &rig.show.palettes, &effects, &needs, &scenes);
-        let mut actions: Vec<ProjectAction> = made.palettes.iter().map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() })).collect();
+        let mut actions: Vec<ProjectAction> = made
+            .palettes
+            .iter()
+            .map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() }))
+            .collect();
         // Its hits' scenes (a colour at full) into the library, with it.
         if !made.scenes.is_empty() {
             let mut library = project.show.library.clone();
             for (name, palettes) in &made.scenes {
-                library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).expect("palettes serialize")));
+                library.scenes.insert(
+                    name.clone(),
+                    show::Json(serde_json::to_string(palettes).expect("palettes serialize")),
+                );
             }
             actions.push(ProjectAction::Show(show::ShowAction::SetLibrary { library }));
         }
-        let desk = if refresh { desk_items::refreshed(&project.show.desk, &made.desk) } else { made.desk.clone() };
+        let desk = if refresh {
+            desk_items::refreshed(&project.show.desk, &made.desk)
+        } else {
+            made.desk.clone()
+        };
         let before: std::collections::BTreeMap<u32, usize> = project.show.desk.columns.iter().map(|c| (c.id.0, c.entries.len())).collect();
         actions.extend(project.show.desk.actions_to(&desk).into_iter().map(ProjectAction::Desk));
-        let name = if refresh { "desk_convert.refresh_desk" } else { "desk_convert.desk_from_rig" };
+        let name = if refresh {
+            "desk_convert.refresh_desk"
+        } else {
+            "desk_convert.desk_from_rig"
+        };
         self.project.execute_all(actions).map_err(actions::Refusal::from)?;
         self.record(by, vec![name.to_string()], None);
         Ok(serde_json::json!({
@@ -187,19 +226,38 @@ impl Engine {
             return Err(actions::Refusal::Playback(playback::PlaybackError::HasADesk));
         }
         let lighting: Vec<&item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).collect();
-        let read: Vec<lighting_item::LightingItem> = lighting.iter().filter_map(|item| lighting_item::LightingItem::from_data(&item.data)).collect();
+        let read: Vec<lighting_item::LightingItem> = lighting
+            .iter()
+            .filter_map(|item| lighting_item::LightingItem::from_data(&item.data))
+            .collect();
         if read.len() != lighting.len() {
-            return Err(actions::Refusal::LightingItem(lighting_item::LightingItemError::NotLighting { id: lighting.iter().find(|i| lighting_item::LightingItem::from_data(&i.data).is_none()).map_or(item::ItemId(0), |i| i.id) }));
+            return Err(actions::Refusal::LightingItem(lighting_item::LightingItemError::NotLighting {
+                id: lighting
+                    .iter()
+                    .find(|i| lighting_item::LightingItem::from_data(&i.data).is_none())
+                    .map_or(item::ItemId(0), |i| i.id),
+            }));
         }
         let converted = desk_items::convert(&read, &project.show.palettes);
-        let mut actions: Vec<ProjectAction> = converted.palettes.iter().map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() })).collect();
+        let mut actions: Vec<ProjectAction> = converted
+            .palettes
+            .iter()
+            .map(|palette| ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette.clone() }))
+            .collect();
         actions.extend(project.show.desk.actions_to(&converted.desk).into_iter().map(ProjectAction::Desk));
         let mut presses = 0;
         let mut left = 0;
         for (item, lit) in lighting.iter().zip(&converted.items) {
-            presses += lit.clips.values().filter(|c| matches!(c.content, lighting_item::ClipContent::Press { .. })).count();
+            presses += lit
+                .clips
+                .values()
+                .filter(|c| matches!(c.content, lighting_item::ClipContent::Press { .. }))
+                .count();
             left += desk_items::unreachable(lit, &converted.desk).len();
-            actions.push(ProjectAction::Item(item::ItemAction::SetItemData { id: item.id, data: lit.to_data() }));
+            actions.push(ProjectAction::Item(item::ItemAction::SetItemData {
+                id: item.id,
+                data: lit.to_data(),
+            }));
         }
         self.project.execute_all(actions).map_err(actions::Refusal::from)?;
         self.record(by, vec!["desk_convert.convert_show".to_string()], None);
@@ -247,14 +305,23 @@ impl Engine {
         for colour in &read.colours {
             if state.show.palettes.get(colour.kind(), &colour.name).is_none() {
                 palettes.push(colour.name.clone());
-                actions.push(project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: colour.clone() }));
+                actions.push(project::ProjectAction::Palette(palette::PaletteAction::AddPalette {
+                    palette: colour.clone(),
+                }));
             }
         }
         let library = state.show.library.is_empty() && !read.library.is_empty();
         if library {
-            actions.push(show::ShowAction::SetLibrary { library: read.library.clone() }.into());
+            actions.push(
+                show::ShowAction::SetLibrary {
+                    library: read.library.clone(),
+                }
+                .into(),
+            );
         }
-        self.project.execute_all(actions).map_err(|why| E::Unreadable { why: why.to_string() })?;
+        self.project
+            .execute_all(actions)
+            .map_err(|why| E::Unreadable { why: why.to_string() })?;
         self.record(by, vec!["patch_import.import_venue".to_string()], None);
         let patch = &read.patch;
         Ok(serde_json::json!({
@@ -315,7 +382,9 @@ impl Engine {
     fn pair_venue(&self) -> serde_json::Value {
         self.pair_opened();
         match self.paired.lock().unwrap_or_else(PoisonError::into_inner).clone() {
-            Some(Ok(migration)) => serde_json::json!({ "venue": migration.venue, "dropped": migration.dropped, "differences": migration.differences, "kept": migration.kept }),
+            Some(Ok(migration)) => {
+                serde_json::json!({ "venue": migration.venue, "dropped": migration.dropped, "differences": migration.differences, "kept": migration.kept })
+            }
             Some(Err(why)) => serde_json::json!({ "error": why.to_string() }),
             None => serde_json::json!({ "venue": null, "says": "the session holds no copy of a venue: nothing to pair" }),
         }
@@ -354,11 +423,16 @@ impl Engine {
         let migrated = pairing::migration(&state, &venue);
         match &migrated {
             Ok(migration) if !migration.actions.is_empty() => {
-                span.record("lighting.pairing.steps", migration.actions.len()).record("lighting.pairing.differences", migration.differences.len());
+                span.record("lighting.pairing.steps", migration.actions.len())
+                    .record("lighting.pairing.differences", migration.differences.len());
                 if let Err(why) = self.project.execute_all(migration.actions.clone()) {
                     span.record("error.reason", why.to_string());
                 } else {
-                    self.record(session::Author::LOCAL, vec!["patch_import.import_venue".to_string()], Some(format!("Pair with {venue}")));
+                    self.record(
+                        session::Author::LOCAL,
+                        vec!["patch_import.import_venue".to_string()],
+                        Some(format!("Pair with {venue}")),
+                    );
                 }
             }
             Ok(_) => {}
@@ -375,7 +449,11 @@ impl Engine {
     /// kept for `lighting_item_read.drum_hits`'s `opened`. One with none,
     /// nothing.
     pub(crate) fn drums_opened(&self) {
-        let span = tracing::info_span!("engine.drums_opened", lighting.drum_hits.moved = tracing::field::Empty, error.reason = tracing::field::Empty);
+        let span = tracing::info_span!(
+            "engine.drums_opened",
+            lighting.drum_hits.moved = tracing::field::Empty,
+            error.reason = tracing::field::Empty
+        );
         let _entered = span.enter();
         let migration = show_import::drum_markers::migration(&self.project.state());
         if migration.actions.is_empty() {
@@ -385,7 +463,11 @@ impl Engine {
         span.record("lighting.drum_hits.moved", migration.total());
         match self.project.execute_all(migration.actions.clone()) {
             Ok(()) => {
-                self.record(session::Author::LOCAL, vec!["marker.remove_marker".to_string(), "item.add_item".to_string()], Some(format!("Drum hits off the markers ({})", migration.total())));
+                self.record(
+                    session::Author::LOCAL,
+                    vec!["marker.remove_marker".to_string(), "item.add_item".to_string()],
+                    Some(format!("Drum hits off the markers ({})", migration.total())),
+                );
                 *self.drums_moved.lock().unwrap_or_else(PoisonError::into_inner) = Some(migration);
             }
             Err(why) => {
@@ -414,7 +496,9 @@ impl Engine {
         }
         // The venue read again (its files' stamps changed): the stage too.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
-        Ok(serde_json::json!({ "venue": venue, "name": name, "at": at, "dir": pairing::find(&venue).ok().map(|d| d.display().to_string()) }))
+        Ok(
+            serde_json::json!({ "venue": venue, "name": name, "at": at, "dir": pairing::find(&venue).ok().map(|d| d.display().to_string()) }),
+        )
     }
 
     /// A beam preset of the paired venue set to `values` (or taken out,
@@ -465,7 +549,13 @@ impl Engine {
     /// what plays.
     fn live_now(&self, lighting: &lighting_item_player::LightingSource) -> playback::Live {
         let project = self.project.state();
-        let items: Vec<item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).cloned().collect();
+        let items: Vec<item::Item> = project
+            .items
+            .all()
+            .iter()
+            .filter(|item| item.kind == lighting_item::KIND)
+            .cloned()
+            .collect();
         let live = lighting.live();
         let now = desk_items::expire(&live, &items, &project.tempo, self.playhead());
         if now != live {
@@ -490,7 +580,11 @@ impl Engine {
                     .filter(|reading| universe.is_none_or(|u| reading.address.is_some_and(|(at, _)| at == u)))
                     .map(|reading| lights::FixtureLight {
                         chan: reading.fixture.chan,
-                        groups: groups.iter().filter(|group| group.chans.contains(&reading.fixture.chan)).map(|group| group.name.clone()).collect(),
+                        groups: groups
+                            .iter()
+                            .filter(|group| group.chans.contains(&reading.fixture.chan))
+                            .map(|group| group.name.clone())
+                            .collect(),
                         address: reading.address,
                         place: reading.placed.then_some((reading.fixture.x, reading.fixture.y)),
                         level: reading.fixture.intensity,
@@ -502,7 +596,15 @@ impl Engine {
                     })
                     .collect();
                 let universes = if bytes {
-                    sent.numbers.iter().zip(&sent.levels).filter(|(n, _)| **n != 0 && universe.is_none_or(|u| u == **n)).map(|(n, levels)| lights::UniverseBytes { universe: *n, bytes: levels.to_vec() }).collect()
+                    sent.numbers
+                        .iter()
+                        .zip(&sent.levels)
+                        .filter(|(n, _)| **n != 0 && universe.is_none_or(|u| u == **n))
+                        .map(|(n, levels)| lights::UniverseBytes {
+                            universe: *n,
+                            bytes: levels.to_vec(),
+                        })
+                        .collect()
                 } else {
                     Vec::new()
                 };
@@ -513,7 +615,11 @@ impl Engine {
                 let rig = show_import::pairing::rig(&project);
                 let picture = stage_picture::picture(&rig.patch, &rig.fixtures, |n| sent.universe(n));
                 let png = stage_picture::png(&picture, (width, height));
-                Some(answer(serde_json::to_value(lights::StagePng { width, height, png_base64: base64::engine::general_purpose::STANDARD.encode(png) })))
+                Some(answer(serde_json::to_value(lights::StagePng {
+                    width,
+                    height,
+                    png_base64: base64::engine::general_purpose::STANDARD.encode(png),
+                })))
             }
         }
     }
@@ -564,7 +670,10 @@ impl Engine {
 #[derive(Debug)]
 enum Step {
     Project,
-    Venue { dir: std::path::PathBuf, files: Vec<(&'static str, Option<String>)> },
+    Venue {
+        dir: std::path::PathBuf,
+        files: Vec<(&'static str, Option<String>)>,
+    },
 }
 
 /// The steps undo and redo take, in order: a venue's rig edit is undone
@@ -627,10 +736,19 @@ impl Engine {
         match action {
             Action::History(HistoryAction::Undo | HistoryAction::Redo) => {
                 let undo = matches!(action, Action::History(HistoryAction::Undo));
-                let (from, to) = if undo { (&mut steps.undo, &mut steps.redo) } else { (&mut steps.redo, &mut steps.undo) };
-                let Some(Step::Venue { dir, files }) = from.last() else { return None };
+                let (from, to) = if undo {
+                    (&mut steps.undo, &mut steps.redo)
+                } else {
+                    (&mut steps.redo, &mut steps.undo)
+                };
+                let Some(Step::Venue { dir, files }) = from.last() else {
+                    return None;
+                };
                 let back = (dir.clone(), files.clone());
-                let now = RIG_FILE_NAMES.iter().map(|name| (*name, std::fs::read_to_string(back.0.join(name)).ok())).collect();
+                let now = RIG_FILE_NAMES
+                    .iter()
+                    .map(|name| (*name, std::fs::read_to_string(back.0.join(name)).ok()))
+                    .collect();
                 if let Err(why) = pairing::restore(&back.0, &back.1) {
                     return Some(Err(unreadable(why)));
                 }
@@ -659,7 +777,9 @@ impl Engine {
                 }
                 Some(ran)
             }
-            Action::Fixture(edit @ (fixture::FixtureAction::AddType { fixture_type } | fixture::FixtureAction::ReplaceType { fixture_type, .. })) => {
+            Action::Fixture(
+                edit @ (fixture::FixtureAction::AddType { fixture_type } | fixture::FixtureAction::ReplaceType { fixture_type, .. }),
+            ) => {
                 let link = pairing::link(&state)?.to_string();
                 let replacing = match edit {
                     fixture::FixtureAction::ReplaceType { name, .. } => name.as_str(),
@@ -742,7 +862,11 @@ fn effect_library_changed(mix: &Mutex<Mix>, project: &ProjectRef) {
 /// Look at `library`'s folder every [`EFFECTS_LOOK_EVERY`] (it only stats
 /// it), making the stage again when a file changed, until the engine is
 /// gone or another library is opened.
-fn watch_effect_library(mix: &std::sync::Weak<Mutex<Mix>>, project: &ProjectRef, library: &Arc<Traced<effect_library_folder::FolderLibrary>>) {
+fn watch_effect_library(
+    mix: &std::sync::Weak<Mutex<Mix>>,
+    project: &ProjectRef,
+    library: &Arc<Traced<effect_library_folder::FolderLibrary>>,
+) {
     loop {
         std::thread::sleep(EFFECTS_LOOK_EVERY);
         let Some(mix) = mix.upgrade() else { return };

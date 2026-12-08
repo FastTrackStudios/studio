@@ -42,7 +42,11 @@ fn project() -> ProjectState {
             track: Track::new(BASS, "Bass"),
         }
         .into(),
-        MixerAction::SetVolume { id: KICK.into(), gain: 0.5 }.into(),
+        MixerAction::SetVolume {
+            id: KICK.into(),
+            gain: 0.5,
+        }
+        .into(),
         MixerAction::SetInput {
             id: BASS,
             input: Some(Input::Audio { channel: 2 }),
@@ -105,7 +109,10 @@ fn every_track_gets_a_strip_with_its_values() {
 fn a_folder_shut_in_the_timeline_hides_its_tracks() {
     fn app() -> Element {
         let timeline = Timeline::default()
-            .apply(&TimelineAction::FoldTrack { track: DRUMS, folded: true })
+            .apply(&TimelineAction::FoldTrack {
+                track: DRUMS,
+                folded: true,
+            })
             .expect("folds");
         rsx! { MixerPanel { project: project(), timeline, execute: execute(), on_geometry: publish } }
     }

@@ -7,9 +7,9 @@
 //! (1e-6 of peak), never bit-exact.
 
 use audio::Audio;
+use comp_engine::{Comp, Stage};
 use dsp_core::golden::{Golden, signal};
 use dynamics_dsp::comp::chain::CompChain;
-use comp_engine::{Comp, Stage};
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 
@@ -20,7 +20,11 @@ const LEN: usize = 8192;
 fn program(len: usize) -> Vec<f64> {
     let hits = signal::transients(len, 48_000.0);
     let bed = signal::sine(len, 110.0, 48_000.0);
-    signal::widen(&hits).into_iter().zip(signal::widen(&bed)).map(|(hit, tone)| hit.mul_add(0.9, tone * 0.15)).collect()
+    signal::widen(&hits)
+        .into_iter()
+        .zip(signal::widen(&bed))
+        .map(|(hit, tone)| hit.mul_add(0.9, tone * 0.15))
+        .collect()
 }
 
 #[test]

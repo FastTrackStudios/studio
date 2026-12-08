@@ -91,9 +91,7 @@ impl TempoMap {
             .iter()
             .map(|span| {
                 let i = span.start;
-                let number = u32::try_from(span.index)
-                    .unwrap_or(u32::MAX)
-                    .saturating_add(1);
+                let number = u32::try_from(span.index).unwrap_or(u32::MAX).saturating_add(1);
                 let time = if options.raw_from_bar.is_some_and(|raw| number >= raw) {
                     song[i]
                 } else {
@@ -126,21 +124,13 @@ impl TempoMap {
             });
         }
         let count_in = bars.first().and_then(|first| count_in(first, first.time));
-        Self {
-            bars,
-            end,
-            count_in,
-        }
+        Self { bars, end, count_in }
     }
 
     /// The downbeats of the song's bars, then where the last ends.
     #[must_use]
     pub fn downbeats(&self) -> Vec<f64> {
-        self.bars
-            .iter()
-            .map(|b| b.time)
-            .chain(std::iter::once(self.end))
-            .collect()
+        self.bars.iter().map(|b| b.time).chain(std::iter::once(self.end)).collect()
     }
 
     /// The bar starting at or before `time` (none before bar 1).
@@ -193,10 +183,7 @@ impl TempoMap {
             let into = (bars - back) * first.meter.pulses() as f64;
             return (1 - bars as i64, 1.0 + into);
         }
-        let i = self
-            .bars
-            .partition_point(|b| b.time <= time)
-            .saturating_sub(1);
+        let i = self.bars.partition_point(|b| b.time <= time).saturating_sub(1);
         let bar = &self.bars[i];
         let length = self.bar_length(i).max(1e-9);
         let into = (time - bar.time) / length * bar.meter.pulses() as f64;
@@ -237,11 +224,7 @@ impl TempoMap {
     pub fn points_at(&self, offset: f64) -> Vec<TempoPoint> {
         let mut points = Vec::with_capacity(self.bars.len() + 2);
         let mut meter = None;
-        if let Some(count) = self
-            .bars
-            .first()
-            .and_then(|first| count_in(first, first.time + offset))
-        {
+        if let Some(count) = self.bars.first().and_then(|first| count_in(first, first.time + offset)) {
             points.push(TempoPoint {
                 time: 0.0,
                 bpm: count.bpm,
@@ -313,11 +296,7 @@ impl TempoMap {
             if at + rest <= limit + 2e-3 {
                 // A bar that ends within 2 ms of a point ends on it: a
                 // project file rounds its tempos.
-                at = if (at + rest - limit).abs() < 2e-3 {
-                    limit
-                } else {
-                    at + rest
-                };
+                at = if (at + rest - limit).abs() < 2e-3 { limit } else { at + rest };
                 all.push(Bar {
                     number: 0,
                     time: start,
@@ -341,11 +320,7 @@ impl TempoMap {
         for (i, bar) in bars.iter_mut().enumerate() {
             bar.number = u32::try_from(i).unwrap_or(u32::MAX).saturating_add(1);
         }
-        Self {
-            bars,
-            end: at,
-            count_in,
-        }
+        Self { bars, end: at, count_in }
     }
 
     /// The map with every time moved by `seconds` (a reference kept in
@@ -452,11 +427,7 @@ mod tests {
         beats[8] += 0.05;
         let map = TempoMap::build(&beats, &hits(33), &MapOptions::default());
         // Nine points share the 50 ms: the bar line moves by a ninth.
-        assert!(
-            (map.bars[2].time - 4.0).abs() < 0.007,
-            "{}",
-            map.bars[2].time
-        );
+        assert!((map.bars[2].time - 4.0).abs() < 0.007, "{}", map.bars[2].time);
     }
 
     #[test]
@@ -505,11 +476,7 @@ mod tests {
         for (got, want) in times.iter().zip([0.0, 2.0, 4.0, 5.5, 7.0]) {
             assert!((got - want).abs() < 1e-9, "{got} for {want}");
         }
-        let with_meter: Vec<(f64, Meter)> = map
-            .points()
-            .iter()
-            .filter_map(|p| p.meter.map(|m| (p.time, m)))
-            .collect();
+        let with_meter: Vec<(f64, Meter)> = map.points().iter().filter_map(|p| p.meter.map(|m| (p.time, m))).collect();
         assert_eq!(with_meter.len(), 2);
         assert!((with_meter[1].0 - 4.0).abs() < 1e-9);
         assert_eq!(with_meter[1].1, Meter::new(3, 4));

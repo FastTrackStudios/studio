@@ -24,15 +24,20 @@ fn main() {
         input_from: input.saturating_sub(1),
         output_at: 0,
     }));
-    let engine = std::sync::Arc::new(studio_engine::start(Config {
-        output: Output::SoundCard,
-        block_frames: block,
-        inputs: 2,
-        sound_card: Some(choice),
-        ..Config::default()
-    })
-    .expect("the sound card opens"));
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).expect("the metronome off");
+    let engine = std::sync::Arc::new(
+        studio_engine::start(Config {
+            output: Output::SoundCard,
+            block_frames: block,
+            inputs: 2,
+            sound_card: Some(choice),
+            ..Config::default()
+        })
+        .expect("the sound card opens"),
+    );
+    engine
+        .transport
+        .execute(TransportAction::SetMetronome { on: false })
+        .expect("the metronome off");
     let folder = std::env::temp_dir().join(format!("rig-soak-{}", std::process::id()));
     engine.new_session(&folder).expect("a session");
     let patches = studio_engine::rig::starter().rig_patches();

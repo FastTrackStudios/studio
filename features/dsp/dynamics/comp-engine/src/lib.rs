@@ -167,7 +167,10 @@ pub struct Stage {
 /// The frames a lookahead of `ms` is at `rate`: what the chain rounds it to.
 #[must_use]
 pub fn lookahead_frames(ms: f64, rate: f64) -> u32 {
-    u32::try_from(dsp_core::num::f64_to_index((ms.min(comp::MAX_LOOKAHEAD_MS) / 1000.0 * rate).round())).unwrap_or(u32::MAX)
+    u32::try_from(dsp_core::num::f64_to_index(
+        (ms.min(comp::MAX_LOOKAHEAD_MS) / 1000.0 * rate).round(),
+    ))
+    .unwrap_or(u32::MAX)
 }
 
 impl Stage {
@@ -231,8 +234,16 @@ impl Stage {
         let c = &mut self.chain.comp;
         c.set_threshold(v[THRESHOLD]);
         c.set_ratio(v[RATIO]);
-        c.set_attack_ms(synced(v[ATTACK_SYNC], v[ATTACK], v[ATTACK_NOTE]).resolve_ms_clamped(None, comp::MIN_ATTACK_MS, comp::MAX_ATTACK_MS));
-        c.set_release_ms(synced(v[RELEASE_SYNC], v[RELEASE], v[RELEASE_NOTE]).resolve_ms_clamped(None, comp::MIN_RELEASE_MS, comp::MAX_RELEASE_MS));
+        c.set_attack_ms(synced(v[ATTACK_SYNC], v[ATTACK], v[ATTACK_NOTE]).resolve_ms_clamped(
+            None,
+            comp::MIN_ATTACK_MS,
+            comp::MAX_ATTACK_MS,
+        ));
+        c.set_release_ms(synced(v[RELEASE_SYNC], v[RELEASE], v[RELEASE_NOTE]).resolve_ms_clamped(
+            None,
+            comp::MIN_RELEASE_MS,
+            comp::MAX_RELEASE_MS,
+        ));
         c.set_knee(v[KNEE]);
         c.set_fold(v[MIX]);
         c.output_gain_db = v[MAKEUP];
@@ -361,7 +372,11 @@ impl CompController {
     /// [`CompError::NoSuchParameter`] for an id the contract doesn't have.
     pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), CompError> {
         let mut held = self.held.lock();
-        let at = held.1.iter().position(|p| p.id == *id).ok_or_else(|| CompError::NoSuchParameter { id: id.clone() })?;
+        let at = held
+            .1
+            .iter()
+            .position(|p| p.id == *id)
+            .ok_or_else(|| CompError::NoSuchParameter { id: id.clone() })?;
         let mut values = held.0;
         values.0[at] = held.1[at].plain(value);
         held.0 = values;
@@ -378,7 +393,12 @@ impl CompController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), CompError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(CompError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(CompError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -444,7 +464,9 @@ impl Processor for CompProcessor {
             let values = *self.values.read();
             self.stage.sync(&values);
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(out.frames()).min(input.frames());
         let last = input.channels().saturating_sub(1);
         let right_out = out.channels() > 1;

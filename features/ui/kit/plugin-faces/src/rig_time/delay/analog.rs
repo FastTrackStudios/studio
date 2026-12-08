@@ -22,15 +22,7 @@ fn a(id: &str) -> String {
 
 /// A soft swell — a bell `w` wide and `h` tall standing on its baseline
 /// at (`cx`, `base`) — filled with a glow and edged in `color`.
-fn swell(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (cx, base): (f64, f64),
-    w: f64,
-    h: f64,
-    color: &str,
-) -> NodeId {
+fn swell(b: &mut Builder<'_>, parent: NodeId, name: &str, (cx, base): (f64, f64), w: f64, h: f64, color: &str) -> NodeId {
     let g = b.add(parent, draw::frame(name, cx - w / 2.0, base - h, w, h));
     let pts: Vec<(f64, f64)> = (0..=40)
         .map(|k| {
@@ -55,13 +47,7 @@ fn swell(
                 w,
                 h,
                 d,
-                draw::linear(
-                    180.0,
-                    &[
-                        (0.0, &ui::alpha(color, 0.45)),
-                        (1.0, &ui::alpha(color, 0.0)),
-                    ],
-                ),
+                draw::linear(180.0, &[(0.0, &ui::alpha(color, 0.45)), (1.0, &ui::alpha(color, 0.0))]),
             ),
             color,
             0.6,
@@ -70,12 +56,7 @@ fn swell(
     );
     b.add(
         g,
-        ui::glowing(
-            ui::strokes("edge", &[pts], 1.6, draw::solid(color)),
-            color,
-            1.4,
-            kit::GLOW,
-        ),
+        ui::glowing(ui::strokes("edge", &[pts], 1.6, draw::solid(color)), color, 1.4, kit::GLOW),
     );
     g
 }
@@ -102,21 +83,9 @@ fn repeats(b: &mut Builder<'_>, view: NodeId, w: f64, h: f64, ink: &str, dim: &s
             vec![(x, base + 3.0), (x, base + 7.0)]
         })
         .collect();
-    b.add(
-        view,
-        ui::strokes("ticks", &ticks, 1.0, draw::solid(&ui::alpha(grid, 0.3))),
-    );
+    b.add(view, ui::strokes("ticks", &ticks, 1.0, draw::solid(&ui::alpha(grid, 0.3))));
     ui::silk_left(b, view, "0", lead - 2.0, base + 12.0, 5.5, dim, 700.0);
-    ui::silk(
-        b,
-        view,
-        "2.5 s",
-        lead + span - 6.0,
-        base + 12.0,
-        5.5,
-        dim,
-        700.0,
-    );
+    ui::silk(b, view, "2.5 s", lead + span - 6.0, base + 12.0, 5.5, dim, 700.0);
     // The note.
     let note = draw::rect("note", lead - 1.0, 10.0, 2.0, base - 10.0, draw::solid(ink));
     b.add(view, ui::glowing(note, kit::BLUE_LIGHT, 1.3, kit::GLOW));
@@ -126,15 +95,7 @@ fn repeats(b: &mut Builder<'_>, view: NodeId, w: f64, h: f64, ink: &str, dim: &s
     for i in 1..=8_u32 {
         let fi = f64::from(i);
         let wd = 16.0 + 7.0 * fi;
-        let s = swell(
-            b,
-            view,
-            &format!("repeat {i}"),
-            (lead, base),
-            wd,
-            base - 12.0,
-            kit::BLUE,
-        );
+        let s = swell(b, view, &format!("repeat {i}"), (lead, base), wd, base - 12.0, kit::BLUE);
         let at = format!("clamp({i} * param({DLY}/time) / {window}, 0, 1.2)");
         motion::add(
             b,
@@ -144,10 +105,7 @@ fn repeats(b: &mut Builder<'_>, view: NodeId, w: f64, h: f64, ink: &str, dim: &s
                 .range(lead - wd / 2.0, lead - wd / 2.0 + span)
                 .dynamics(spring.clone()),
         );
-        let fall = format!(
-            "pow(param({DLY}/feedback), {}) * (0.3 + 0.7 * param({DLY}/on))",
-            i - 1
-        );
+        let fall = format!("pow(param({DLY}/feedback), {}) * (0.3 + 0.7 * param({DLY}/on))", i - 1);
         motion::add(
             b,
             s,
@@ -158,8 +116,7 @@ fn repeats(b: &mut Builder<'_>, view: NodeId, w: f64, h: f64, ink: &str, dim: &s
                 .dynamics(spring.clone()),
         );
         // A slow wobble: the analog clock's modulation.
-        let wob =
-            format!("sin(time * 6.2832 * param({DLY}/mod_rate) + {fi}) * norm({DLY}/mod_depth)");
+        let wob = format!("sin(time * 6.2832 * param({DLY}/mod_rate) + {fi}) * norm({DLY}/mod_depth)");
         motion::add(
             b,
             s,
@@ -234,11 +191,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
 
         // ── The line ───────────────────────────────────────────────────
         // On a phone the controls come first: the line gives way.
-        let vw = if small_room {
-            kit::picture_r(tier) - 14.0
-        } else {
-            540.0
-        };
+        let vw = if small_room { kit::picture_r(tier) - 14.0 } else { 540.0 };
         let (vx, vy, vh) = (14.0, 14.0, kit::H - 28.0);
         let mut view = draw::frame("Repeats", vx, vy, vw, vh);
         view.fills = vec![draw::linear(180.0, &window)];
@@ -265,28 +218,16 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 },
             );
             let (xs, ky, kd) = kit::knob_row(tier);
-            for (i, (id, legend)) in [
-                ("feedback", "Repeats"),
-                ("high_cut", "Tone"),
-                ("level", "Level"),
-            ]
-            .iter()
-            .enumerate()
+            for (i, (id, legend)) in [("feedback", "Repeats"), ("high_cut", "Tone"), ("level", "Level")]
+                .iter()
+                .enumerate()
             {
                 kit::knob3d(b, panel, &a(id), legend, kd, (xs[i], ky), &knob, ink, dim);
             }
         } else {
-            kit::time_knob(
-                b,
-                panel,
-                DLY,
-                (x0 + 28.0, 78.0, 42.0),
-                8.5,
-                (ink, dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, 42.0, (x0 + 28.0, 78.0), &knob);
-                },
-            );
+            kit::time_knob(b, panel, DLY, (x0 + 28.0, 78.0, 42.0), 8.5, (ink, dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, 42.0, (x0 + 28.0, 78.0), &knob);
+            });
             for (i, (id, legend)) in [
                 ("feedback", "Repeats"),
                 ("high_cut", "Tone"),
@@ -296,17 +237,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             .iter()
             .enumerate()
             {
-                kit::knob3d(
-                    b,
-                    panel,
-                    &a(id),
-                    legend,
-                    34.0,
-                    (x0 + 96.0 + 58.0 * i as f64, 84.0),
-                    &knob,
-                    ink,
-                    dim,
-                );
+                kit::knob3d(b, panel, &a(id), legend, 34.0, (x0 + 96.0 + 58.0 * i as f64, 84.0), &knob, ink, dim);
             }
         }
         // The nameplate, top right: the preset, then the machine.
@@ -327,14 +258,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             title_w,
             preset_w,
             size,
-            (
-                if dark {
-                    kit::BLUE_LIGHT
-                } else {
-                    kit::BLUE_DEEP
-                },
-                dim,
-            ),
+            (if dark { kit::BLUE_LIGHT } else { kit::BLUE_DEEP }, dim),
             |b, t| {
                 crate::suite_studio_blues::parts::set(
                     b,
@@ -447,14 +371,7 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
                 title_w,
                 preset_w,
                 size,
-                (
-                    if dark {
-                        kit::BLUE_LIGHT
-                    } else {
-                        kit::BLUE_DEEP
-                    },
-                    dim,
-                ),
+                (if dark { kit::BLUE_LIGHT } else { kit::BLUE_DEEP }, dim),
                 |b, t| {
                     crate::suite_studio_blues::parts::set(
                         b,
@@ -556,11 +473,7 @@ pub fn tall(dark: bool) -> Face {
                 ink,
                 dim,
                 &ui::alpha(kit::BLUE, 0.5),
-                if dark {
-                    kit::BLUE_LIGHT
-                } else {
-                    kit::BLUE_DEEP
-                },
+                if dark { kit::BLUE_LIGHT } else { kit::BLUE_DEEP },
             ),
             scrim: if dark { "#16223de6" } else { "#f3f7fde6" },
             bypass: ("blue", "On"),
@@ -577,17 +490,7 @@ pub fn tall(dark: bool) -> Face {
                 kit::knob3d_bare(b, p, addr, d, (cx, cy), &knob);
             },
             |b, tn| {
-                crate::suite_studio_blues::parts::set(
-                    b,
-                    tn,
-                    "Analog",
-                    92.0 / 2.0 - 8.0,
-                    15.0,
-                    22.0,
-                    ink,
-                    &sans,
-                    0.02,
-                );
+                crate::suite_studio_blues::parts::set(b, tn, "Analog", 92.0 / 2.0 - 8.0, 15.0, 22.0, ink, &sans, 0.02);
             },
         );
     });
@@ -601,12 +504,8 @@ pub fn tall(dark: bool) -> Face {
 #[must_use]
 pub fn block() -> Face {
     use crate::rig_cells::S;
-    let scene = crate::rig_cells::block(
-        "Analog",
-        &[(0.0, "#0a1122"), (1.0, "#070c19")],
-        |b, v, _| {
-            repeats(b, v, S, S, INK, DIM, kit::BLUE_LIGHT);
-        },
-    );
+    let scene = crate::rig_cells::block("Analog", &[(0.0, "#0a1122"), (1.0, "#070c19")], |b, v, _| {
+        repeats(b, v, S, S, INK, DIM, kit::BLUE_LIGHT);
+    });
     kit::delay_face("62-dly-analog-block", scene)
 }

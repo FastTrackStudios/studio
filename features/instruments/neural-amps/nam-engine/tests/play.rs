@@ -25,7 +25,12 @@ const FORMAT: Format = Format {
 };
 
 /// Trim changes before their block, and the second capture swapped in on block 40.
-const CHANGES: &[(usize, &str, f64)] = &[(10, id::INPUT, 0.8), (20, id::OUTPUT, 0.3), (50, id::INPUT, 0.1), (60, id::OUTPUT, 0.9)];
+const CHANGES: &[(usize, &str, f64)] = &[
+    (10, id::INPUT, 0.8),
+    (20, id::OUTPUT, 0.3),
+    (50, id::INPUT, 0.1),
+    (60, id::OUTPUT, 0.9),
+];
 const SWAP: usize = 40;
 
 fn rate() -> SampleRate {
@@ -40,7 +45,9 @@ fn through_the_engine() -> [Vec<f32>; 2] {
     let mut block = Block::new(0, FRAMES, rate());
     for n in 0..BLOCKS {
         for (_, name, value) in CHANGES.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a NAM parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a NAM parameter");
         }
         if n == SWAP {
             controller.play(capture(1, FRAMES)).expect("room for a capture");
@@ -83,7 +90,9 @@ fn by_hand() -> [Vec<f32>; 2] {
         let left: Vec<f32> = range.clone().map(|k| input(k, 0)).collect();
         let right: Vec<f32> = range.map(|k| input(k, 1)).collect();
         let (mut out_left, mut out_right) = (vec![0.0; FRAMES as usize], vec![0.0; FRAMES as usize]);
-        capture_now.process_block(&left, &right, &mut out_left, &mut out_right, &PluginEvents::EMPTY).expect("it plays");
+        capture_now
+            .process_block(&left, &right, &mut out_left, &mut out_right, &PluginEvents::EMPTY)
+            .expect("it plays");
         out[0].extend(out_left);
         out[1].extend(out_right);
     }
@@ -96,15 +105,26 @@ fn it_plays_what_the_capture_plays_called_directly_through_trim_changes_and_a_ne
     let direct = by_hand();
     assert!(engine[0].iter().any(|s| s.abs() > 1e-3), "it played");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
     // And each change was heard.
     let quiet = through_the_engine_with_no_changes();
     for (block, ..) in CHANGES {
         let from = block * FRAMES as usize;
-        assert_ne!(engine[0][from..from + FRAMES as usize], quiet[0][from..from + FRAMES as usize], "block {block}");
+        assert_ne!(
+            engine[0][from..from + FRAMES as usize],
+            quiet[0][from..from + FRAMES as usize],
+            "block {block}"
+        );
     }
 }
 
@@ -146,7 +166,10 @@ fn before_it_has_a_capture_its_sound_passes_through() {
     rig.run(&mut nam, &Block::new(0, FRAMES, rate()));
     let out = rig.output::<Audio>(0).expect("a sound out");
     for channel in 0..2 {
-        assert!(out.channel(channel).iter().enumerate().all(|(k, s)| *s == input(k, channel)), "channel {channel}");
+        assert!(
+            out.channel(channel).iter().enumerate().all(|(k, s)| *s == input(k, channel)),
+            "channel {channel}"
+        );
     }
 }
 
@@ -187,9 +210,17 @@ fn its_declared_latency_is_what_an_impulse_measures() {
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = NeuralAmp::new(rate(), FRAMES);
-    assert!(matches!(controller.set(&ParameterId::name("gain"), Normalized::new(0.5)), Err(NamError::NoSuchParameter { .. })));
-    assert!(matches!(controller.set_index(nam::PARAMETER_COUNT as u32, Normalized::new(0.5)), Err(NamError::NoSuchParameter { .. })));
-    controller.set_index(nam::number::OUTPUT, Normalized::new(0.25)).expect("a NAM parameter");
+    assert!(matches!(
+        controller.set(&ParameterId::name("gain"), Normalized::new(0.5)),
+        Err(NamError::NoSuchParameter { .. })
+    ));
+    assert!(matches!(
+        controller.set_index(nam::PARAMETER_COUNT as u32, Normalized::new(0.5)),
+        Err(NamError::NoSuchParameter { .. })
+    ));
+    controller
+        .set_index(nam::number::OUTPUT, Normalized::new(0.25))
+        .expect("a NAM parameter");
     assert_eq!(controller.values().get(id::OUTPUT), -12.0);
 }
 
@@ -197,8 +228,15 @@ fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = NeuralAmp::new(rate(), FRAMES);
     let (input, output) = (nam::number::INPUT, nam::number::OUTPUT);
-    controller.set_all([(input, Normalized::new(1.0)), (output, Normalized::new(0.0)), (9_999, Normalized::new(0.1))]);
-    assert_eq!((controller.values().get(id::INPUT), controller.values().get(id::OUTPUT)), (24.0, -24.0));
+    controller.set_all([
+        (input, Normalized::new(1.0)),
+        (output, Normalized::new(0.0)),
+        (9_999, Normalized::new(0.1)),
+    ]);
+    assert_eq!(
+        (controller.values().get(id::INPUT), controller.values().get(id::OUTPUT)),
+        (24.0, -24.0)
+    );
     controller.set_all([(output, Normalized::new(0.0))]);
     assert_eq!(controller.values().get(id::INPUT), 0.0, "the contract's default input");
 }

@@ -63,13 +63,26 @@ struct Can {
 fn can(patch: &Patch, fixtures: &FixtureLibrary, chans: &[u32]) -> Can {
     let mut can = Can::default();
     for patched in patch.fixtures().filter(|p| chans.contains(&p.fixture.chan)) {
-        let Some(kind) = fixtures.get(&patched.fixture.fixture_type) else { continue };
+        let Some(kind) = fixtures.get(&patched.fixture.fixture_type) else {
+            continue;
+        };
         can.colour |= !kind.colour.emitters.is_empty() || !kind.colour.wheel.is_empty();
         can.moves |= kind.movement.is_some();
-        let attributes = kind.modes.get(&patched.fixture.mode).map(|mode| mode.channels.channels.iter().map(|(_, a)| a).collect::<Vec<_>>()).unwrap_or_default();
-        can.colour |= attributes.iter().any(|a| matches!(a, Attribute::ColorAdd { .. } | Attribute::ColorWheel { .. }));
+        let attributes = kind
+            .modes
+            .get(&patched.fixture.mode)
+            .map(|mode| mode.channels.channels.iter().map(|(_, a)| a).collect::<Vec<_>>())
+            .unwrap_or_default();
+        can.colour |= attributes
+            .iter()
+            .any(|a| matches!(a, Attribute::ColorAdd { .. } | Attribute::ColorWheel { .. }));
         can.moves |= attributes.iter().any(|a| matches!(a, Attribute::Pan | Attribute::Tilt));
-        can.beam |= attributes.iter().any(|a| matches!(a, Attribute::Zoom | Attribute::Iris | Attribute::Focus | Attribute::GoboWheel { .. }));
+        can.beam |= attributes.iter().any(|a| {
+            matches!(
+                a,
+                Attribute::Zoom | Attribute::Iris | Attribute::Focus | Attribute::GoboWheel { .. }
+            )
+        });
         can.strobe |= attributes.iter().any(|a| matches!(a, Attribute::Strobe));
     }
     can
@@ -87,16 +100,34 @@ impl Book<'_> {
         if self.show.get(kind, name).is_none() && !self.made.iter().any(|p| p.kind() == kind && p.name == name) {
             self.made.push(Palette::new(name.to_string(), body));
         }
-        PaletteRef { kind, name: name.to_string() }
+        PaletteRef {
+            kind,
+            name: name.to_string(),
+        }
     }
 
     fn all(&self, kind: PaletteKind) -> Vec<PaletteRef> {
-        self.show.palettes.iter().chain(&self.made).filter(|p| p.kind() == kind).map(|p| PaletteRef { kind, name: p.name.clone() }).collect()
+        self.show
+            .palettes
+            .iter()
+            .chain(&self.made)
+            .filter(|p| p.kind() == kind)
+            .map(|p| PaletteRef {
+                kind,
+                name: p.name.clone(),
+            })
+            .collect()
     }
 }
 
 fn entry(id: usize, name: &str, content: Content, mode: Mode) -> Entry {
-    Entry { id: EntryId(u32::try_from(id).unwrap_or(u32::MAX)), name: name.to_string(), content, mode, releases_all: false }
+    Entry {
+        id: EntryId(u32::try_from(id).unwrap_or(u32::MAX)),
+        name: name.to_string(),
+        content,
+        mode,
+        releases_all: false,
+    }
 }
 
 /// Entries for `palettes` (one of a name: the first), then an OFF when
@@ -105,7 +136,12 @@ fn entries(palettes: &[PaletteRef], off: bool, mode: Mode) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     for palette in palettes {
         if !out.iter().any(|e| e.name == palette.name) && !(off && palette.name == "OFF") {
-            out.push(entry(out.len() + 1, &palette.name, Content::Palette { palette: palette.clone() }, mode));
+            out.push(entry(
+                out.len() + 1,
+                &palette.name,
+                Content::Palette { palette: palette.clone() },
+                mode,
+            ));
         }
     }
     if off {
@@ -121,7 +157,13 @@ fn entries(palettes: &[PaletteRef], off: bool, mode: Mode) -> Vec<Entry> {
 /// # Panics
 /// Never: the columns and entries are named uniquely here.
 #[must_use]
-pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palettes, effects: &[(String, bool)], scenes: &[String]) -> Starting {
+pub fn starting_desk(
+    patch: &Patch,
+    fixtures: &FixtureLibrary,
+    palettes: &Palettes,
+    effects: &[(String, bool)],
+    scenes: &[String],
+) -> Starting {
     starting_desk_needing(patch, fixtures, palettes, effects, &|_| Needs::default(), scenes)
 }
 
@@ -132,21 +174,71 @@ pub fn starting_desk(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palett
 /// recital pilots: wall sweep on the wall bars did nothing, as nothing
 /// there moves; their 24-channel mode has no strobe).
 #[must_use]
-pub fn starting_desk_needing(patch: &Patch, fixtures: &FixtureLibrary, palettes: &Palettes, effects: &[(String, bool)], needs: &dyn Fn(&str) -> Needs, scenes: &[String]) -> Starting {
-    let mut book = Book { show: palettes, made: Vec::new() };
-    let named: Vec<PaletteRef> = [("Low", 0.3), ("Half", 0.5), ("Soft", 0.6), ("High", 0.8), ("Full", 1.0)].iter().map(|(name, level)| book.named(PaletteKind::Intensity, name, Body::Intensity(Intensity { level: *level }))).collect();
+pub fn starting_desk_needing(
+    patch: &Patch,
+    fixtures: &FixtureLibrary,
+    palettes: &Palettes,
+    effects: &[(String, bool)],
+    needs: &dyn Fn(&str) -> Needs,
+    scenes: &[String],
+) -> Starting {
+    let mut book = Book {
+        show: palettes,
+        made: Vec::new(),
+    };
+    let named: Vec<PaletteRef> = [("Low", 0.3), ("Half", 0.5), ("Soft", 0.6), ("High", 0.8), ("Full", 1.0)]
+        .iter()
+        .map(|(name, level)| book.named(PaletteKind::Intensity, name, Body::Intensity(Intensity { level: *level })))
+        .collect();
     let full = named.last().cloned().expect("Full is named");
     let fx_of = |book: &mut Book<'_>, name: &str| {
-        let found = book.show.palettes.iter().chain(&book.made).find(|p| matches!(&p.body, Body::Fx(fx) if fx.effect == name)).map(|p| PaletteRef { kind: PaletteKind::Fx, name: p.name.clone() });
-        found.unwrap_or_else(|| book.named(PaletteKind::Fx, name, Body::Fx(Fx { effect: name.to_string(), ..Fx::default() })))
+        let found = book
+            .show
+            .palettes
+            .iter()
+            .chain(&book.made)
+            .find(|p| matches!(&p.body, Body::Fx(fx) if fx.effect == name))
+            .map(|p| PaletteRef {
+                kind: PaletteKind::Fx,
+                name: p.name.clone(),
+            });
+        found.unwrap_or_else(|| {
+            book.named(
+                PaletteKind::Fx,
+                name,
+                Body::Fx(Fx {
+                    effect: name.to_string(),
+                    ..Fx::default()
+                }),
+            )
+        })
     };
-    let loops: Vec<PaletteRef> = effects.iter().filter(|(_, once)| !once).map(|(name, _)| fx_of(&mut book, name)).collect();
-    let once: Vec<PaletteRef> = effects.iter().filter(|(_, once)| *once).map(|(name, _)| fx_of(&mut book, name)).collect();
-    let levels: Vec<PaletteRef> = named.iter().cloned().chain(book.all(PaletteKind::Intensity).into_iter().filter(|p| !named.iter().any(|n| n.name == p.name))).collect();
+    let loops: Vec<PaletteRef> = effects
+        .iter()
+        .filter(|(_, once)| !once)
+        .map(|(name, _)| fx_of(&mut book, name))
+        .collect();
+    let once: Vec<PaletteRef> = effects
+        .iter()
+        .filter(|(_, once)| *once)
+        .map(|(name, _)| fx_of(&mut book, name))
+        .collect();
+    let levels: Vec<PaletteRef> = named
+        .iter()
+        .cloned()
+        .chain(
+            book.all(PaletteKind::Intensity)
+                .into_iter()
+                .filter(|p| !named.iter().any(|n| n.name == p.name)),
+        )
+        .collect();
     let mut slots: Vec<PaletteRef> = Vec::new();
     for slot in palettes.schemes.iter().flat_map(|scheme| scheme.slots.keys()) {
         if !slots.iter().any(|s| &s.name == slot) {
-            slots.push(PaletteRef { kind: PaletteKind::Colour, name: slot.clone() });
+            slots.push(PaletteRef {
+                kind: PaletteKind::Colour,
+                name: slot.clone(),
+            });
         }
     }
     let colours: Vec<PaletteRef> = slots.iter().cloned().chain(book.all(PaletteKind::Colour)).collect();
@@ -158,14 +250,26 @@ pub fn starting_desk_needing(patch: &Patch, fixtures: &FixtureLibrary, palettes:
         .map(|colour| {
             let name = format!("{} Full", colour.name);
             if !scenes.contains(&name) && !made_scenes.iter().any(|(n, _)| *n == name) {
-                made_scenes.push((name.clone(), lighting_item::Palettes { colour: Some(colour.name.clone()), level: Some(1.0), ..lighting_item::Palettes::default() }));
+                made_scenes.push((
+                    name.clone(),
+                    lighting_item::Palettes {
+                        colour: Some(colour.name.clone()),
+                        level: Some(1.0),
+                        ..lighting_item::Palettes::default()
+                    },
+                ));
             }
             entry(0, &name, Content::Scene { scene: name.clone() }, Mode::Flash)
         })
         .collect();
 
     let groups: Vec<(String, Option<Target>, Vec<u32>)> = if patch.groups().iter().any(|g| !g.chans.is_empty()) {
-        patch.groups().iter().filter(|g| !g.chans.is_empty()).map(|g| (g.name.clone(), Some(Target::Group(g.name.clone())), g.chans.clone())).collect()
+        patch
+            .groups()
+            .iter()
+            .filter(|g| !g.chans.is_empty())
+            .map(|g| (g.name.clone(), Some(Target::Group(g.name.clone())), g.chans.clone()))
+            .collect()
     } else {
         vec![("All".to_string(), None, patch.fixtures().map(|p| p.fixture.chan).collect())]
     };
@@ -176,7 +280,12 @@ pub fn starting_desk_needing(patch: &Patch, fixtures: &FixtureLibrary, palettes:
         }
         let id = ColumnId(u32::try_from(columns.len() + 1).unwrap_or(u32::MAX));
         let exclusive = if tier == Tier::Hit { Exclusive::Any } else { Exclusive::One };
-        columns.push(Column { exclusive, tier, entries, ..Column::new(id, name, target.clone(), family) });
+        columns.push(Column {
+            exclusive,
+            tier,
+            entries,
+            ..Column::new(id, name, target.clone(), family)
+        });
     };
     for (group, target, chans) in &groups {
         let can = can(patch, fixtures, chans);
@@ -195,25 +304,61 @@ pub fn starting_desk_needing(patch: &Patch, fixtures: &FixtureLibrary, palettes:
             Some(target) if !lamps.is_empty() => Some(Target::Union(vec![target.clone(), lamps_target])),
             other => other.clone(),
         };
-        add(format!("{group} level"), &level_target, Family::Intensity, Tier::Look, entries(&levels, true, Mode::Latch));
+        add(
+            format!("{group} level"),
+            &level_target,
+            Family::Intensity,
+            Tier::Look,
+            entries(&levels, true, Mode::Latch),
+        );
         if can.colour {
-            add(format!("{group} colour"), target, Family::Colour, Tier::Look, entries(&colours, true, Mode::Latch));
+            add(
+                format!("{group} colour"),
+                target,
+                Family::Colour,
+                Tier::Look,
+                entries(&colours, true, Mode::Latch),
+            );
         }
         if can.moves {
-            add(format!("{group} position"), target, Family::Position, Tier::Look, entries(&positions, true, Mode::Latch));
+            add(
+                format!("{group} position"),
+                target,
+                Family::Position,
+                Tier::Look,
+                entries(&positions, true, Mode::Latch),
+            );
         }
         if can.beam && !beams.is_empty() {
-            add(format!("{group} beam"), target, Family::Beam, Tier::Look, entries(&beams, false, Mode::Latch));
+            add(
+                format!("{group} beam"),
+                target,
+                Family::Beam,
+                Tier::Look,
+                entries(&beams, false, Mode::Latch),
+            );
         }
         let shows = |fx: &&PaletteRef| {
-            let needs = book.show.palettes.iter().chain(&book.made).find(|p| p.name == fx.name).and_then(|p| match &p.body {
-                Body::Fx(body) => Some(needs(&body.effect)),
-                _ => None,
-            });
+            let needs = book
+                .show
+                .palettes
+                .iter()
+                .chain(&book.made)
+                .find(|p| p.name == fx.name)
+                .and_then(|p| match &p.body {
+                    Body::Fx(body) => Some(needs(&body.effect)),
+                    _ => None,
+                });
             needs.is_none_or(|needs| (!needs.moves || can.moves) && (!needs.beam || can.beam) && (!needs.strobe || can.strobe))
         };
         let group_loops: Vec<PaletteRef> = loops.iter().filter(shows).cloned().collect();
-        add(format!("{group} FX"), target, Family::Fx, Tier::Look, entries(&group_loops, true, Mode::Latch));
+        add(
+            format!("{group} FX"),
+            target,
+            Family::Fx,
+            Tier::Look,
+            entries(&group_loops, true, Mode::Latch),
+        );
         let mut hits = entries(&[full.clone()], false, Mode::Flash);
         if can.colour {
             hits.extend(colour_hits.iter().cloned());
@@ -222,7 +367,10 @@ pub fn starting_desk_needing(patch: &Patch, fixtures: &FixtureLibrary, palettes:
         let mut unique: Vec<Entry> = Vec::new();
         for hit in hits {
             if !unique.iter().any(|e| e.name == hit.name) {
-                unique.push(Entry { id: EntryId(u32::try_from(unique.len() + 1).unwrap_or(u32::MAX)), ..hit });
+                unique.push(Entry {
+                    id: EntryId(u32::try_from(unique.len() + 1).unwrap_or(u32::MAX)),
+                    ..hit
+                });
             }
         }
         // On the lamps too, as the level is: a hit flashes the whole tower
@@ -231,9 +379,15 @@ pub fn starting_desk_needing(patch: &Patch, fixtures: &FixtureLibrary, palettes:
     }
     let mut desk = Desk::default();
     for (index, column) in columns.into_iter().enumerate() {
-        desk = desk.apply(&DeskAction::AddColumn { column, index }).expect("columns and entries named uniquely here");
+        desk = desk
+            .apply(&DeskAction::AddColumn { column, index })
+            .expect("columns and entries named uniquely here");
     }
-    Starting { desk, palettes: book.made, scenes: made_scenes }
+    Starting {
+        desk,
+        palettes: book.made,
+        scenes: made_scenes,
+    }
 }
 
 /// `desk` with what a starting desk made now (`fresh`, [`starting_desk`]
@@ -254,14 +408,28 @@ pub fn refreshed(desk: &Desk, fresh: &Desk) -> Desk {
                 let column = next.columns[at].clone();
                 for entry in made.entries.iter().filter(|e| !column.entries.iter().any(|own| own.name == e.name)) {
                     let id = next.columns[at].entries.iter().map(|e| e.id.0).max().unwrap_or(0) + 1;
-                    let entry = Entry { id: EntryId(id), ..entry.clone() };
-                    next = next.apply(&DeskAction::AddDeskEntry { column: column.id, entry, index: usize::MAX }).expect("a name its column hasn't");
+                    let entry = Entry {
+                        id: EntryId(id),
+                        ..entry.clone()
+                    };
+                    next = next
+                        .apply(&DeskAction::AddDeskEntry {
+                            column: column.id,
+                            entry,
+                            index: usize::MAX,
+                        })
+                        .expect("a name its column hasn't");
                 }
             }
             None => {
                 let id = ColumnId(next.columns.iter().map(|c| c.id.0).max().unwrap_or(0) + 1);
                 let index = next.columns.len();
-                next = next.apply(&DeskAction::AddColumn { column: Column { id, ..made.clone() }, index }).expect("a name the desk hasn't");
+                next = next
+                    .apply(&DeskAction::AddColumn {
+                        column: Column { id, ..made.clone() },
+                        index,
+                    })
+                    .expect("a name the desk hasn't");
             }
         }
     }

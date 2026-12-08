@@ -108,9 +108,7 @@ impl ContainerModel {
             });
         }
         if children.is_empty() {
-            return Err(Error::Config(
-                "ContainerModel: no submodels provided".into(),
-            ));
+            return Err(Error::Config("ContainerModel: no submodels provided".into()));
         }
         Ok(Self {
             // Default to full size, per the reference's constructor.
@@ -245,10 +243,7 @@ impl Engine for ContainerModel {
     /// Internal breakpoints in `(0.0, 1.0)` where the selected child changes.
     /// The last threshold is the implied upper bound 1.0 and is not listed.
     fn slimmable_size_breakpoints(&self) -> Vec<f64> {
-        self.children[..self.children.len() - 1]
-            .iter()
-            .map(|s| s.max_value)
-            .collect()
+        self.children[..self.children.len() - 1].iter().map(|s| s.max_value).collect()
     }
 }
 
@@ -291,15 +286,9 @@ impl SequentialModel {
     /// What is checked here needs the built children: adjacent ones must
     /// agree on channel counts.
     pub(crate) fn new(cfg: SequentialConfig) -> Result<Self> {
-        let models = cfg
-            .models
-            .into_iter()
-            .map(engine::build_file)
-            .collect::<Result<Vec<_>>>()?;
+        let models = cfg.models.into_iter().map(engine::build_file).collect::<Result<Vec<_>>>()?;
         if models.is_empty() {
-            return Err(Error::Config(
-                "Sequential: 'models' must be a non-empty array".into(),
-            ));
+            return Err(Error::Config("Sequential: 'models' must be a non-empty array".into()));
         }
         for i in 1..models.len() {
             let prev_out = models[i - 1].out_channels();
@@ -328,16 +317,9 @@ impl SequentialModel {
 
     /// Run every stage, leaving the result in the last stage buffer.
     fn run_chain(&mut self, n: usize) {
-        debug_assert!(
-            n <= self.max_buffer,
-            "block of {n} exceeds max buffer {}",
-            self.max_buffer
-        );
+        debug_assert!(n <= self.max_buffer, "block of {n} exceeds max buffer {}", self.max_buffer);
         let Self {
-            models,
-            stages,
-            input_buf,
-            ..
+            models, stages, input_buf, ..
         } = self;
         for i in 0..models.len() {
             if i == 0 {
@@ -369,9 +351,7 @@ impl Engine for SequentialModel {
     /// `SequentialModel::GetPrewarmSamples` saturates at `INT_MAX` rather
     /// than wrapping.
     fn prewarm_samples(&self) -> usize {
-        self.models
-            .iter()
-            .fold(0usize, |acc, m| acc.saturating_add(m.prewarm_samples()))
+        self.models.iter().fold(0usize, |acc, m| acc.saturating_add(m.prewarm_samples()))
     }
 
     fn max_buffer_size(&self) -> usize {
@@ -412,9 +392,7 @@ impl Engine for SequentialModel {
         debug_assert_eq!(output.rows(), self.out_channels);
         self.input_buf.left_mut(n).copy_from_slice(input.left(n));
         self.run_chain(n);
-        output
-            .left_mut(n)
-            .copy_from_slice(self.last_stage().left(n));
+        output.left_mut(n).copy_from_slice(self.last_stage().left(n));
     }
 
     /// Propagated to every child.
@@ -561,8 +539,7 @@ mod tests {
     /// two resets.
     #[test]
     fn selecting_a_child_settles_it_once_on_selection_and_once_on_reset() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/models/slimmable_container.nam");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/slimmable_container.nam");
         let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let input: Vec<f32> = (0..64).map(|i| (i as f32 * 0.21).sin() * 0.5).collect();
 
@@ -656,9 +633,7 @@ mod tests {
             "sample_rate": 48000.0,
         });
         let seq = sequential_json(vec![stereo_out, tiny_lstm(48000.0)]);
-        let ArchConfig::Sequential(c) = parse(&seq).config else {
-            panic!()
-        };
+        let ArchConfig::Sequential(c) = parse(&seq).config else { panic!() };
         let err = SequentialModel::new(c).unwrap_err().to_string();
         assert!(err.contains("channel mismatch"), "{err}");
     }

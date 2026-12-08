@@ -79,11 +79,6 @@ pub fn showing_at<'a>(items: impl IntoIterator<Item = &'a Item>, tracks: &[Track
         .filter(|item| item.kind == KIND && !item.muted && content_at(item, t).is_some())
         .filter_map(|item| Some((tracks.iter().position(|track| *track == item.track)?, item)))
         .collect();
-    showing.sort_by(|(a_track, a), (b_track, b)| {
-        a_track
-            .cmp(b_track)
-            .then(b.position.total_cmp(&a.position))
-            .then(b.id.cmp(&a.id))
-    });
+    showing.sort_by(|(a_track, a), (b_track, b)| a_track.cmp(b_track).then(b.position.total_cmp(&a.position)).then(b.id.cmp(&a.id)));
     showing.into_iter().map(|(_, item)| item).collect()
 }

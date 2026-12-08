@@ -36,17 +36,39 @@ impl action_surface::Runner for Document {
                 if !refresh && !project.show.desk.columns.is_empty() {
                     return Err(Refusal::Playback(playback::PlaybackError::HasADesk));
                 }
-                let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&project.show.library).map(|(profile, _)| profile.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect()).unwrap_or_default();
-                let made = desk_items::starting_desk(&project.patch, &project.fixtures, &project.show.palettes, &effects, &project.show.library.scenes.keys().cloned().collect::<Vec<_>>());
+                let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&project.show.library)
+                    .map(|(profile, _)| profile.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect())
+                    .unwrap_or_default();
+                let made = desk_items::starting_desk(
+                    &project.patch,
+                    &project.fixtures,
+                    &project.show.palettes,
+                    &effects,
+                    &project.show.library.scenes.keys().cloned().collect::<Vec<_>>(),
+                );
                 let mut next = project.clone();
-                next.show.palettes.palettes.extend(made.palettes.iter().filter(|p| project.show.palettes.get(p.kind(), &p.name).is_none()).cloned());
+                next.show.palettes.palettes.extend(
+                    made.palettes
+                        .iter()
+                        .filter(|p| project.show.palettes.get(p.kind(), &p.name).is_none())
+                        .cloned(),
+                );
                 for (name, palettes) in &made.scenes {
-                    next.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+                    next.show
+                        .library
+                        .scenes
+                        .insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
                 }
-                next.show.desk = if refresh { desk_items::refreshed(&project.show.desk, &made.desk) } else { made.desk };
+                next.show.desk = if refresh {
+                    desk_items::refreshed(&project.show.desk, &made.desk)
+                } else {
+                    made.desk
+                };
                 let before = std::mem::replace(&mut held.0, next);
                 held.1.push(before);
-                return Ok(Some(json!({ "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>() })));
+                return Ok(Some(
+                    json!({ "palettes_made": made.palettes.iter().map(|p| p.name.clone()).collect::<Vec<_>>() }),
+                ));
             }
             _ => {}
         }
@@ -54,10 +76,18 @@ impl action_surface::Runner for Document {
         // and the window turn it (its contract's rule).
         let next = match &request.action {
             actions::Action::LightingItem(edit) => {
-                let edits: Vec<project::ProjectAction> = edit.to_item_actions(&held.0.items)?.into_iter().map(project::ProjectAction::from).collect();
+                let edits: Vec<project::ProjectAction> = edit
+                    .to_item_actions(&held.0.items)?
+                    .into_iter()
+                    .map(project::ProjectAction::from)
+                    .collect();
                 held.0.apply_all(&edits)?
             }
-            action => held.0.apply(&action.project().ok_or_else(|| Refusal::Action(actions::ActionError::NotServed { name: name.clone() }))?)?,
+            action => held.0.apply(
+                &action
+                    .project()
+                    .ok_or_else(|| Refusal::Action(actions::ActionError::NotServed { name: name.clone() }))?,
+            )?,
         };
         let before = std::mem::replace(&mut held.0, next);
         held.1.push(before);
@@ -77,17 +107,32 @@ fn song() -> (Arc<dyn Surface>, Lens) {
         let mut held = document.0.lock().unwrap();
         held.0 = held.0.apply(action).expect("the rig applies");
     }
-    for (n, (name, start, end)) in [("Intro", 0.0, 8.0), ("Verse", 8.0, 24.0), ("Chorus", 24.0, 40.0)].into_iter().enumerate() {
-        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).expect("a region");
+    for (n, (name, start, end)) in [("Intro", 0.0, 8.0), ("Verse", 8.0, 24.0), ("Chorus", 24.0, 40.0)]
+        .into_iter()
+        .enumerate()
+    {
+        surface
+            .call(
+                "marker.add_region",
+                json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } }),
+            )
+            .expect("a region");
     }
-    surface.call("marker.add_marker", json!({ "marker": { "id": 10, "at": 24.0, "name": "Hit" } })).expect("a marker");
+    surface
+        .call("marker.add_marker", json!({ "marker": { "id": 10, "at": 24.0, "name": "Hit" } }))
+        .expect("a marker");
     for json in [
         json!({ "palette": { "name": "Red", "body": { "kind": "colour", "red": 1.0, "green": 0.0, "blue": 0.0 } } }),
         json!({ "palette": { "name": "Blue", "body": { "kind": "colour", "red": 0.0, "green": 0.0, "blue": 1.0 } } }),
     ] {
         surface.call("palette.add_palette", json).expect("a palette");
     }
-    surface.call("palette.add_scheme", json!({ "scheme": { "name": "Fire", "slots": { "Primary": "Red", "Accent": "Blue" } } })).expect("a scheme");
+    surface
+        .call(
+            "palette.add_scheme",
+            json!({ "scheme": { "name": "Fire", "slots": { "Primary": "Red", "Accent": "Blue" } } }),
+        )
+        .expect("a scheme");
     surface.call("palette.set_scheme", json!({ "scheme": "Fire" })).expect("in use");
     let lens = Lens::new(surface.clone());
     (surface, lens)
@@ -98,7 +143,15 @@ fn the_song_reads_as_sections_in_seconds_bars_and_beats() {
     let (_, lens) = song();
     let song = lens.call("lighting.song", json!({})).unwrap();
     let chorus = &song["sections"][2];
-    assert_eq!((chorus["name"].clone(), chorus["start"]["bar"].clone(), chorus["start"]["beats"].clone(), chorus["bars"].clone()), (json!("Chorus"), json!(13), json!(48.0), json!(8)));
+    assert_eq!(
+        (
+            chorus["name"].clone(),
+            chorus["start"]["bar"].clone(),
+            chorus["start"]["beats"].clone(),
+            chorus["bars"].clone()
+        ),
+        (json!("Chorus"), json!(13), json!(48.0), json!(8))
+    );
     assert_eq!(song["markers"][0]["at"]["bar"], 13);
     assert_eq!(song["length"]["seconds"], 40.0);
 }
@@ -108,7 +161,15 @@ fn the_rig_and_palettes_read_compactly() {
     let (_, lens) = song();
     let rig = lens.call("lighting.rig", json!({})).unwrap();
     assert_eq!(rig["fixtures"].as_array().unwrap().len(), 10);
-    assert!(rig["groups"].as_array().unwrap().iter().any(|group| group["name"] == "Pars" && group["count"] == 8), "{}", rig["groups"]);
+    assert!(
+        rig["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|group| group["name"] == "Pars" && group["count"] == 8),
+        "{}",
+        rig["groups"]
+    );
     assert!(rig["fixtures"].as_array().unwrap().iter().any(|f| f["mover"] == true));
     let palettes = lens.call("lighting.palettes", json!({})).unwrap();
     assert_eq!(palettes["palettes"]["colour"].as_array().unwrap().len(), 2);
@@ -118,62 +179,152 @@ fn the_rig_and_palettes_read_compactly() {
 #[test]
 fn a_show_is_started_placed_by_section_and_bars_and_read_back() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] }),
+        )
+        .unwrap();
     let item = show["item"].as_u64().unwrap();
     assert_eq!(show["length"], 40.0);
-    let placed = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } })).unwrap();
-    assert_eq!((placed["start_beat"].clone(), placed["end_beat"].clone()), (json!(48.0), json!(80.0)));
-    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "bars": [5, 12] }, "look": { "colour": "Blue", "level": 0.6 } })).unwrap();
+    let placed = lens
+        .call(
+            "lighting.place",
+            json!({ "item": item, "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } }),
+        )
+        .unwrap();
+    assert_eq!(
+        (placed["start_beat"].clone(), placed["end_beat"].clone()),
+        (json!(48.0), json!(80.0))
+    );
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 1, "at": { "bars": [5, 12] }, "look": { "colour": "Blue", "level": 0.6 } }),
+    )
+    .unwrap();
     let shows = lens.call("lighting.shows", json!({})).unwrap();
     let clips = shows["items"][0]["clips"].as_array().unwrap();
     assert_eq!(clips.len(), 2);
-    assert!(clips.iter().any(|clip| clip["section"] == "Verse" && clip["from"] == 8.0 && clip["to"] == 24.0), "{clips:?}");
+    assert!(
+        clips
+            .iter()
+            .any(|clip| clip["section"] == "Verse" && clip["from"] == 8.0 && clip["to"] == 24.0),
+        "{clips:?}"
+    );
 }
 
 #[test]
 fn a_wrong_section_or_lane_is_refused_with_what_there_is() {
     let (_, lens) = song();
     let show = lens.call("lighting.start_show", json!({})).unwrap();
-    let fault = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Bridge" }, "look": { "colour": "Red" } })).unwrap_err();
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": show["item"], "lane": 1, "at": { "section": "Bridge" }, "look": { "colour": "Red" } }),
+        )
+        .unwrap_err();
     assert_eq!(fault.class, Class::NotFound);
     assert!(fault.message.contains("Intro, Verse, Chorus"), "{}", fault.message);
-    let fault = lens.call("lighting.place", json!({ "item": show["item"], "lane": 7, "at": { "section": "Verse" }, "look": { "colour": "Red" } })).unwrap_err();
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": show["item"], "lane": 7, "at": { "section": "Verse" }, "look": { "colour": "Red" } }),
+        )
+        .unwrap_err();
     assert_eq!(fault.see, ["lighting.shows"]);
-    let fault = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Verse" } })).unwrap_err();
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": show["item"], "lane": 1, "at": { "section": "Verse" } }),
+        )
+        .unwrap_err();
     assert_eq!(fault.class, Class::BadCall);
 }
 
 #[test]
 fn the_check_sums_each_section_up_and_finds_what_is_missing() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     let item = show["item"].clone();
-    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Blue", "level": 1.0 } })).unwrap();
-    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } })).unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Blue", "level": 1.0 } }),
+    )
+    .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
-    let section = |name: &str| check["sections"].as_array().unwrap().iter().find(|s| s["section"] == name).unwrap().clone();
+    let section = |name: &str| {
+        check["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["section"] == name)
+            .unwrap()
+            .clone()
+    };
     let verse = section("Verse");
     assert!(verse["groups"]["Pars"]["level"].as_f64().unwrap() > 0.8, "{verse}");
-    assert!(verse["groups"]["Pars"]["colours"][0].as_str().unwrap().starts_with("blue"), "{verse}");
+    assert!(
+        verse["groups"]["Pars"]["colours"][0].as_str().unwrap().starts_with("blue"),
+        "{verse}"
+    );
     let chorus = section("Chorus");
-    assert!(chorus["groups"]["Pars"]["colours"][0].as_str().unwrap().starts_with("red"), "the scheme's Primary: {chorus}");
+    assert!(
+        chorus["groups"]["Pars"]["colours"][0].as_str().unwrap().starts_with("red"),
+        "the scheme's Primary: {chorus}"
+    );
     let findings = check["findings"].as_array().unwrap();
-    assert!(findings.iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "Intro"), "{findings:?}");
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["kind"] == "nothing_programmed" && f["section"] == "Intro"),
+        "{findings:?}"
+    );
     assert!(findings.iter().any(|f| f["kind"] == "dark" && f["from"] == 0.0), "{findings:?}");
-    assert!(findings.iter().any(|f| f["kind"] == "never_lit" && f["group"] == "Heads"), "{findings:?}");
+    assert!(
+        findings.iter().any(|f| f["kind"] == "never_lit" && f["group"] == "Heads"),
+        "{findings:?}"
+    );
     assert_eq!(check["ok"], false);
 }
 
 #[test]
 fn a_picture_of_the_stage_at_a_bar_shows_what_is_lit() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } }),
+    )
+    .unwrap();
     let picture = lens.call("lighting.picture", json!({ "bar": 15 })).unwrap();
     assert_eq!(picture["section"], "Chorus");
-    let lit_red = picture["fixtures"].as_array().unwrap().iter().filter(|f| f["colour"].as_str().unwrap_or_default().starts_with("red") && f["level"].as_f64().unwrap_or(0.0) > 0.8).count();
+    let lit_red = picture["fixtures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["colour"].as_str().unwrap_or_default().starts_with("red") && f["level"].as_f64().unwrap_or(0.0) > 0.8)
+        .count();
     assert_eq!(lit_red, 8, "{}", picture["fixtures"]);
-    let png = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, picture["_images"][0]["data"].as_str().unwrap()).unwrap();
+    let png = base64::Engine::decode(
+        &base64::engine::general_purpose::STANDARD,
+        picture["_images"][0]["data"].as_str().unwrap(),
+    )
+    .unwrap();
     assert_eq!(&png[..4], b"\x89PNG");
 }
 
@@ -181,10 +332,18 @@ fn a_picture_of_the_stage_at_a_bar_shows_what_is_lit() {
 fn a_placement_is_one_undo_step() {
     let (surface, lens) = song();
     let show = lens.call("lighting.start_show", json!({})).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Red" } })).unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Red" } }),
+    )
+    .unwrap();
     surface.call("history.undo", json!({})).unwrap();
     let shows = lens.call("lighting.shows", json!({})).unwrap();
-    assert_eq!(shows["items"][0]["clips"].as_array().unwrap().len(), 0, "the placement is taken back, the show stays");
+    assert_eq!(
+        shows["items"][0]["clips"].as_array().unwrap().len(),
+        0,
+        "the placement is taken back, the show stays"
+    );
 }
 
 /// The song the agent's proof lights (`WRITE_SONG=<file.json>`): made up
@@ -198,28 +357,69 @@ fn a_placement_is_one_undo_step() {
 fn paper_lanterns() -> (Arc<dyn Surface>, Lens) {
     let (surface, _) = song();
     for id in 1..=3 {
-        surface.call("marker.remove_region", json!({ "id": id })).expect("the small song's regions go");
+        surface
+            .call("marker.remove_region", json!({ "id": id }))
+            .expect("the small song's regions go");
     }
     surface.call("marker.remove_marker", json!({ "id": 10 })).expect("its marker goes");
-    let form = [("Intro", 4), ("Verse", 8), ("Chorus", 8), ("Verse", 8), ("Chorus", 8), ("Bridge", 4), ("Chorus", 8), ("Outro", 4)];
+    let form = [
+        ("Intro", 4),
+        ("Verse", 8),
+        ("Chorus", 8),
+        ("Verse", 8),
+        ("Chorus", 8),
+        ("Bridge", 4),
+        ("Chorus", 8),
+        ("Outro", 4),
+    ];
     let mut bar = 0.0;
     for (n, (name, bars)) in form.iter().enumerate() {
         let (start, end) = (bar * 2.0, (bar + f64::from(*bars)) * 2.0);
-        surface.call("marker.add_region", json!({ "region": { "id": 100 + n, "start": start, "end": end, "name": name } })).unwrap();
+        surface
+            .call(
+                "marker.add_region",
+                json!({ "region": { "id": 100 + n, "start": start, "end": end, "name": name } }),
+            )
+            .unwrap();
         if *name == "Chorus" {
-            surface.call("marker.add_marker", json!({ "marker": { "id": 200 + n, "at": start, "name": "Hit" } })).unwrap();
+            surface
+                .call(
+                    "marker.add_marker",
+                    json!({ "marker": { "id": 200 + n, "at": start, "name": "Hit" } }),
+                )
+                .unwrap();
         }
         if *name == "Bridge" {
-            surface.call("marker.add_marker", json!({ "marker": { "id": 300, "at": end - 2.0, "name": "Drop" } })).unwrap();
+            surface
+                .call(
+                    "marker.add_marker",
+                    json!({ "marker": { "id": 300, "at": end - 2.0, "name": "Drop" } }),
+                )
+                .unwrap();
         }
         bar += f64::from(*bars);
     }
     for (name, [red, green, blue]) in [("Amber", [1.0, 0.6, 0.0]), ("Teal", [0.0, 0.6, 0.6]), ("White", [1.0, 1.0, 1.0])] {
-        surface.call("palette.add_palette", json!({ "palette": { "name": name, "body": { "kind": "colour", "red": red, "green": green, "blue": blue } } })).unwrap();
+        surface
+            .call(
+                "palette.add_palette",
+                json!({ "palette": { "name": name, "body": { "kind": "colour", "red": red, "green": green, "blue": blue } } }),
+            )
+            .unwrap();
     }
-    surface.call("palette.add_scheme", json!({ "scheme": { "name": "Ice", "slots": { "Primary": "Blue", "Accent": "Teal" } } })).unwrap();
+    surface
+        .call(
+            "palette.add_scheme",
+            json!({ "scheme": { "name": "Ice", "slots": { "Primary": "Blue", "Accent": "Teal" } } }),
+        )
+        .unwrap();
     for (name, at) in [("Centre", [0.0, 2.0, 0.0]), ("Audience", [0.0, 8.0, 1.5])] {
-        surface.call("patch.set_focus_point", json!({ "point": { "name": name, "at": { "x": at[0], "y": at[1], "z": at[2] } } })).unwrap();
+        surface
+            .call(
+                "patch.set_focus_point",
+                json!({ "point": { "name": name, "at": { "x": at[0], "y": at[1], "z": at[2] } } }),
+            )
+            .unwrap();
     }
     let lens = Lens::new(surface.clone());
     (surface, lens)
@@ -241,7 +441,12 @@ fn with_desk() -> (Arc<dyn Surface>, Lens) {
     surface
         .call("desk.add_column", json!({ "index": 0, "column": { "id": 1, "name": "Pars colour", "target": { "group": "Pars" }, "family": "colour", "tier": "look", "exclusive": "one", "entries": [entry(1, "Red"), entry(2, "Blue")] } }))
         .expect("a column");
-    surface.call("palette.add_palette", json!({ "palette": { "name": "Full", "body": { "kind": "intensity", "level": 1.0 } } })).expect("a level");
+    surface
+        .call(
+            "palette.add_palette",
+            json!({ "palette": { "name": "Full", "body": { "kind": "intensity", "level": 1.0 } } }),
+        )
+        .expect("a level");
     let full = json!({ "id": 1, "name": "Full", "mode": "latch", "content": { "content": "palette", "palette": { "kind": "intensity", "name": "Full" } } });
     surface
         .call("desk.add_column", json!({ "index": 1, "column": { "id": 2, "name": "Pars level", "target": { "group": "Pars" }, "family": "intensity", "tier": "look", "exclusive": "one", "entries": [full] } }))
@@ -257,22 +462,72 @@ fn a_show_is_programmed_as_presses_of_the_desk() {
     let (_, lens) = with_desk();
     let read = lens.call("lighting.palettes", json!({})).unwrap();
     let column = &read["desk"][0];
-    assert_eq!((column["column"].clone(), column["entries"].clone(), column["family"].clone()), (json!(1), json!(["Red", "Blue"]), json!("colour")), "compact: {read}");
+    assert_eq!(
+        (column["column"].clone(), column["entries"].clone(), column["family"].clone()),
+        (json!(1), json!(["Red", "Blue"]), json!("colour")),
+        "compact: {read}"
+    );
     let read = lens.call("lighting.palettes", json!({ "full": true })).unwrap();
     let column = &read["desk"][0];
-    assert_eq!((column["entries"][1]["name"].clone(), column["entries"][1]["plays"].clone()), (json!("Blue"), json!("colour Blue")), "{read}");
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars colour", "column": 1 }, { "name": "Pars level", "column": 2 }] })).unwrap();
+    assert_eq!(
+        (column["entries"][1]["name"].clone(), column["entries"][1]["plays"].clone()),
+        (json!("Blue"), json!("colour Blue")),
+        "{read}"
+    );
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars colour", "column": 1 }, { "name": "Pars level", "column": 2 }] }),
+        )
+        .unwrap();
     assert_eq!(show["lanes"][0]["column"], 1);
     let item = show["item"].clone();
-    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "press": { "column": 1, "entry": "Blue" } })).unwrap();
-    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": "Chorus" }, "press": { "column": 1, "entry": "Red" } })).unwrap();
-    lens.call("lighting.place", json!({ "item": item, "lane": 2, "at": { "bars": [5, 20] }, "press": { "column": 2, "entry": "Full" } })).unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "press": { "column": 1, "entry": "Blue" } }),
+    )
+    .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 1, "at": { "section": "Chorus" }, "press": { "column": 1, "entry": "Red" } }),
+    )
+    .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 2, "at": { "bars": [5, 20] }, "press": { "column": 2, "entry": "Full" } }),
+    )
+    .unwrap();
     let shows = lens.call("lighting.shows", json!({})).unwrap();
-    assert_eq!(shows["items"][0]["clips"][0]["content"], json!({ "content": "press", "entry": "Blue" }));
+    assert_eq!(
+        shows["items"][0]["clips"][0]["content"],
+        json!({ "content": "press", "entry": "Blue" })
+    );
     let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
-    let section = |name: &str| check["sections"].as_array().unwrap().iter().find(|s| s["section"] == name).unwrap().clone();
-    assert!(section("Verse")["groups"]["Pars"]["colours"][0].as_str().unwrap().starts_with("blue"), "{}", section("Verse"));
-    assert!(section("Chorus")["groups"]["Pars"]["colours"][0].as_str().unwrap().starts_with("red"), "{}", section("Chorus"));
+    let section = |name: &str| {
+        check["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["section"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert!(
+        section("Verse")["groups"]["Pars"]["colours"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("blue"),
+        "{}",
+        section("Verse")
+    );
+    assert!(
+        section("Chorus")["groups"]["Pars"]["colours"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("red"),
+        "{}",
+        section("Chorus")
+    );
 }
 
 /// A press on a lane of no column makes the lane play its column; a lane
@@ -283,13 +538,32 @@ fn a_press_sets_its_lane_and_is_refused_what_the_desk_has_not() {
     let (_, lens) = with_desk();
     let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars" }] })).unwrap();
     let item = show["item"].clone();
-    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "bars": [1, 2] }, "press": { "column": 1, "entry": "Red" } })).unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 1, "at": { "bars": [1, 2] }, "press": { "column": 1, "entry": "Red" } }),
+    )
+    .unwrap();
     assert_eq!(lens.call("lighting.shows", json!({})).unwrap()["items"][0]["lanes"][0]["column"], 1);
-    let fault = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "bars": [3, 4] }, "press": { "column": 1, "entry": "Green" } })).unwrap_err();
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": item, "lane": 1, "at": { "bars": [3, 4] }, "press": { "column": 1, "entry": "Green" } }),
+        )
+        .unwrap_err();
     assert!(fault.message.contains("Red, Blue"), "{}", fault.message);
-    let fault = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "bars": [3, 4] }, "press": { "column": 9, "entry": "Red" } })).unwrap_err();
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": item, "lane": 1, "at": { "bars": [3, 4] }, "press": { "column": 9, "entry": "Red" } }),
+        )
+        .unwrap_err();
     assert!(fault.message.contains("1 Pars colour"), "{}", fault.message);
-    let fault = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "bars": [3, 4] }, "press": { "column": 1, "entry": "Red" }, "priority": 3 })).unwrap_err();
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": item, "lane": 1, "at": { "bars": [3, 4] }, "press": { "column": 1, "entry": "Red" }, "priority": 3 }),
+        )
+        .unwrap_err();
     assert_eq!(fault.class, Class::BadCall);
 }
 
@@ -298,14 +572,30 @@ fn a_press_sets_its_lane_and_is_refused_what_the_desk_has_not() {
 #[test]
 fn a_frame_of_the_show_is_its_bytes_for_the_stage() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } }),
+    )
+    .unwrap();
     let lit = lens.call("lighting.frame", json!({ "bar": 15 })).unwrap();
     let dark = lens.call("lighting.frame", json!({ "bar": 1 })).unwrap();
     assert_eq!(lit["section"], "Chorus");
     let universe = &lit["universes"][0];
     assert_eq!(universe["bytes"].as_array().unwrap().len(), 512, "{lit}");
-    let sum = |frame: &Value| frame["universes"][0]["bytes"].as_array().unwrap().iter().map(|b| b.as_u64().unwrap()).sum::<u64>();
+    let sum = |frame: &Value| {
+        frame["universes"][0]["bytes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b.as_u64().unwrap())
+            .sum::<u64>()
+    };
     assert!(sum(&lit) > sum(&dark), "the chorus sends more than the dark intro");
 }
 
@@ -314,52 +604,119 @@ fn a_frame_of_the_show_is_its_bytes_for_the_stage() {
 fn with_heads() -> (Arc<dyn Surface>, Lens, Value) {
     let (surface, lens) = song();
     for (name, at) in [("Centre", [0.0, 2.0, 0.0]), ("Audience", [0.0, 8.0, 1.5])] {
-        surface.call("patch.set_focus_point", json!({ "point": { "name": name, "at": { "x": at[0], "y": at[1], "z": at[2] } } })).unwrap();
+        surface
+            .call(
+                "patch.set_focus_point",
+                json!({ "point": { "name": name, "at": { "x": at[0], "y": at[1], "z": at[2] } } }),
+            )
+            .unwrap();
     }
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] }),
+        )
+        .unwrap();
     (surface, lens, show["item"].clone())
 }
 
 fn heads_aim(lens: &Lens, bar: u32) -> Vec<(f64, f64)> {
     let picture = lens.call("lighting.picture", json!({ "bar": bar })).unwrap();
-    picture["fixtures"].as_array().unwrap().iter().filter(|f| !f["pan"].is_null()).map(|f| (f["pan"].as_f64().unwrap(), f["tilt"].as_f64().unwrap())).collect()
+    picture["fixtures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| !f["pan"].is_null())
+        .map(|f| (f["pan"].as_f64().unwrap(), f["tilt"].as_f64().unwrap()))
+        .collect()
 }
 
 #[test]
 fn movers_aim_at_a_focus_point_by_name_and_the_check_finds_movers_never_aimed() {
     let (_, lens, item) = with_heads();
-    lens.call("lighting.place", json!({ "item": item, "lane": 2, "at": { "section": "Verse" }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 2, "at": { "section": "Verse" }, "look": { "colour": "Red", "level": 1.0 } }),
+    )
+    .unwrap();
     let rest = heads_aim(&lens, 7);
     let unaimed = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
-    let finding = unaimed["findings"].as_array().unwrap().iter().find(|f| f["kind"] == "never_aimed").cloned();
-    assert!(finding.is_some_and(|f| f["fixtures"].as_array().unwrap().len() == 2), "{}", unaimed["findings"]);
+    let finding = unaimed["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["kind"] == "never_aimed")
+        .cloned();
+    assert!(
+        finding.is_some_and(|f| f["fixtures"].as_array().unwrap().len() == 2),
+        "{}",
+        unaimed["findings"]
+    );
 
-    lens.call("lighting.place", json!({ "item": item, "lane": 2, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0, "position": "Centre" } })).unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 2, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0, "position": "Centre" } }),
+    )
+    .unwrap();
     let aimed = heads_aim(&lens, 15);
     assert_eq!(aimed.len(), 2);
     for (now, before) in aimed.iter().zip(&rest) {
-        assert!((now.0 - before.0).abs() > 1.0 || (now.1 - before.1).abs() > 1.0, "aimed at Centre: {aimed:?} from rest {rest:?}");
+        assert!(
+            (now.0 - before.0).abs() > 1.0 || (now.1 - before.1).abs() > 1.0,
+            "aimed at Centre: {aimed:?} from rest {rest:?}"
+        );
     }
     // The evaluator's own stage aims at the patch's focus points: nothing is
     // added to the palettes for it.
     let palettes = lens.call("lighting.palettes", json!({})).unwrap();
     assert!(palettes["palettes"]["position"].is_null(), "{}", palettes["palettes"]);
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
-    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "never_aimed"), "{}", check["findings"]);
+    assert!(
+        !check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "never_aimed"),
+        "{}",
+        check["findings"]
+    );
 }
 
 #[test]
 fn an_unknown_position_effect_or_riding_effect_is_refused_naming_what_there_is() {
     let (_, lens, item) = with_heads();
-    let fault = lens.call("lighting.place", json!({ "item": item, "lane": 2, "at": { "section": "Verse" }, "look": { "position": "Bogus" } })).unwrap_err();
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": item, "lane": 2, "at": { "section": "Verse" }, "look": { "position": "Bogus" } }),
+        )
+        .unwrap_err();
     assert_eq!(fault.class, Class::NotFound);
-    assert!(fault.message.contains("Bogus") && fault.message.contains("Centre"), "{}", fault.message);
-    let fault = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "effect": { "effect": "Nope" } })).unwrap_err();
-    assert!(fault.message.contains("there's no effect Nope; there are: chase"), "{}", fault.message);
+    assert!(
+        fault.message.contains("Bogus") && fault.message.contains("Centre"),
+        "{}",
+        fault.message
+    );
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "effect": { "effect": "Nope" } }),
+        )
+        .unwrap_err();
+    assert!(
+        fault.message.contains("there's no effect Nope; there are: chase"),
+        "{}",
+        fault.message
+    );
     let fault = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Red", "effects": [{ "effect": "Circle" }] } })).unwrap_err();
     assert!(fault.message.contains("no effect Circle"), "{}", fault.message);
-    let fault = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Mauve" } })).unwrap_err();
-    assert!(fault.message.contains("no colour Mauve") && fault.message.contains("Primary"), "{}", fault.message);
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Mauve" } }),
+        )
+        .unwrap_err();
+    assert!(
+        fault.message.contains("no colour Mauve") && fault.message.contains("Primary"),
+        "{}",
+        fault.message
+    );
     let shows = lens.call("lighting.shows", json!({})).unwrap();
     assert_eq!(shows["items"][0]["clips"].as_array().unwrap().len(), 0, "nothing refused was kept");
 }
@@ -373,11 +730,18 @@ fn many_placements_are_one_undo_step_and_one_refused_keeps_none() {
         { "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } },
         { "lane": 2, "at": { "section": "Chorus" }, "look": { "colour": "Red", "position": "Audience", "level": 1.0 } },
     ]);
-    let placed = lens.call("lighting.place", json!({ "item": item, "placements": placements })).unwrap();
+    let placed = lens
+        .call("lighting.place", json!({ "item": item, "placements": placements }))
+        .unwrap();
     assert_eq!(placed["placed"].as_array().unwrap().len(), 4);
     let refused = lens.call("lighting.place", json!({ "item": item, "placements": [{ "lane": 2, "at": { "section": "Verse" }, "look": { "colour": "Red" } }, { "lane": 9, "at": { "section": "Verse" }, "look": { "colour": "Red" } }] })).unwrap_err();
     assert!(refused.message.starts_with("placement 1:"), "{}", refused.message);
-    let clips = |lens: &Lens| lens.call("lighting.shows", json!({})).unwrap()["items"][0]["clips"].as_array().unwrap().len();
+    let clips = |lens: &Lens| {
+        lens.call("lighting.shows", json!({})).unwrap()["items"][0]["clips"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
     assert_eq!(clips(&lens), 4, "the refused batch kept nothing");
     surface.call("history.undo", json!({})).unwrap();
     assert_eq!(clips(&lens), 0, "one undo takes all four back");
@@ -427,16 +791,57 @@ fn a_session_with_no_regions_takes_its_sections_from_the_chart() {
     let song = lens.call("lighting.song", json!({})).unwrap();
     assert_eq!(song["sections_from"], "chart");
     let chorus = &song["sections"][1];
-    assert_eq!((chorus["name"].clone(), chorus["start"]["seconds"].clone(), chorus["end"]["seconds"].clone()), (json!("Chorus"), json!(18.0), json!(34.0)));
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
-    let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    assert_eq!(
+        (
+            chorus["name"].clone(),
+            chorus["start"]["seconds"].clone(),
+            chorus["end"]["seconds"].clone()
+        ),
+        (json!("Chorus"), json!(18.0), json!(34.0))
+    );
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
+    let placed = lens
+        .call(
+            "lighting.place",
+            json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } }),
+        )
+        .unwrap();
     assert_eq!((placed["from"].clone(), placed["to"].clone()), (json!(18.0), json!(34.0)));
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
-    let names: Vec<&str> = check["sections"].as_array().unwrap().iter().map(|s| s["section"].as_str().unwrap()).collect();
-    assert_eq!(names, ["(before the first section)", "Verse", "Chorus"], "the count-in a span of its own");
-    assert!(check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "Verse"));
-    assert!(check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "(before the first section)"));
-    assert!(document.0.lock().unwrap().0.marks.regions().is_empty(), "the chart's sections were never written as regions");
+    let names: Vec<&str> = check["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["section"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["(before the first section)", "Verse", "Chorus"],
+        "the count-in a span of its own"
+    );
+    assert!(
+        check["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["kind"] == "nothing_programmed" && f["section"] == "Verse")
+    );
+    assert!(
+        check["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["kind"] == "nothing_programmed" && f["section"] == "(before the first section)")
+    );
+    assert!(
+        document.0.lock().unwrap().0.marks.regions().is_empty(),
+        "the chart's sections were never written as regions"
+    );
 }
 
 /// The made-up song, its chorus at 90 bpm in 3/4 (from 24 s): bars, beats,
@@ -444,18 +849,56 @@ fn a_session_with_no_regions_takes_its_sections_from_the_chart() {
 #[test]
 fn a_tempo_and_meter_change_is_read_in_bars_and_beats_and_placed_across() {
     let (surface, lens) = song();
-    surface.call("tempo.add_tempo_point", json!({ "point": { "at": 24.0, "bpm": 90.0, "signature": { "numerator": 3, "denominator": 4 } } })).expect("the change");
+    surface
+        .call(
+            "tempo.add_tempo_point",
+            json!({ "point": { "at": 24.0, "bpm": 90.0, "signature": { "numerator": 3, "denominator": 4 } } }),
+        )
+        .expect("the change");
     let song = lens.call("lighting.song", json!({})).unwrap();
     assert_eq!(song["tempo"]["changes"][0]["bpm"], 90.0);
     let chorus = &song["sections"][2];
     // 24 s at 120 in 4/4 is 12 bars; 16 s at 90 in 3/4 is 24 beats, 8 bars.
-    assert_eq!((chorus["start"]["bar"].clone(), chorus["start"]["beats"].clone(), chorus["bars"].clone(), chorus["end"]["beats"].clone()), (json!(13), json!(48.0), json!(8), json!(72.0)), "{chorus}");
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    assert_eq!(
+        (
+            chorus["start"]["bar"].clone(),
+            chorus["start"]["beats"].clone(),
+            chorus["bars"].clone(),
+            chorus["end"]["beats"].clone()
+        ),
+        (json!(13), json!(48.0), json!(8), json!(72.0)),
+        "{chorus}"
+    );
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     // Bars 13 to 16 of 3/4 at 90: 12 beats, 8 s from 24 s.
-    let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "bars": [13, 16] }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
-    assert_eq!((placed["from"].clone(), placed["to"].clone(), placed["start_beat"].clone(), placed["end_beat"].clone()), (json!(24.0), json!(32.0), json!(48.0), json!(60.0)));
+    let placed = lens
+        .call(
+            "lighting.place",
+            json!({ "item": show["item"], "lane": 1, "at": { "bars": [13, 16] }, "look": { "colour": "Red", "level": 1.0 } }),
+        )
+        .unwrap();
+    assert_eq!(
+        (
+            placed["from"].clone(),
+            placed["to"].clone(),
+            placed["start_beat"].clone(),
+            placed["end_beat"].clone()
+        ),
+        (json!(24.0), json!(32.0), json!(48.0), json!(60.0))
+    );
     let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
-    let chorus = check["sections"].as_array().unwrap().iter().find(|s| s["section"] == "Chorus").unwrap().clone();
+    let chorus = check["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["section"] == "Chorus")
+        .unwrap()
+        .clone();
     let lit = chorus["groups"]["Pars"]["lit"].as_f64().unwrap();
     assert!((0.4..0.6).contains(&lit), "lit for 8 of the chorus's 16 s: {chorus}");
 }
@@ -472,8 +915,16 @@ fn a_song_already_lit_reads_back_and_checks() {
         let mut held = document.0.lock().unwrap();
         held.0 = held.0.apply(&action).expect("the lit fixture applies");
     }
-    for (n, (name, start, end)) in [("Intro", 0.0, 8.0), ("Verse", 8.0, 24.0), ("Chorus", 24.0, 40.0)].into_iter().enumerate() {
-        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).unwrap();
+    for (n, (name, start, end)) in [("Intro", 0.0, 8.0), ("Verse", 8.0, 24.0), ("Chorus", 24.0, 40.0)]
+        .into_iter()
+        .enumerate()
+    {
+        surface
+            .call(
+                "marker.add_region",
+                json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } }),
+            )
+            .unwrap();
     }
     let lens = Lens::new(surface);
     let shows = lens.call("lighting.shows", json!({})).unwrap();
@@ -481,38 +932,108 @@ fn a_song_already_lit_reads_back_and_checks() {
     assert_eq!(item["track_name"], "Lights");
     let clips = item["clips"].as_array().unwrap();
     assert_eq!(clips.len(), 7, "{clips:?}");
-    assert!(clips.iter().any(|c| c["content"]["content"] == "cue"), "cue clips read back: {clips:?}");
-    assert!(clips.iter().all(|c| c["section"] == "Intro" || c["section"] == "Verse"), "each with its section: {clips:?}");
+    assert!(
+        clips.iter().any(|c| c["content"]["content"] == "cue"),
+        "cue clips read back: {clips:?}"
+    );
+    assert!(
+        clips.iter().all(|c| c["section"] == "Intro" || c["section"] == "Verse"),
+        "each with its section: {clips:?}"
+    );
     let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
-    let section = |name: &str| check["sections"].as_array().unwrap().iter().find(|s| s["section"] == name).unwrap().clone();
-    assert!(section("Intro")["groups"]["Pars"]["level"].as_f64().unwrap() > 0.1, "{}", section("Intro"));
+    let section = |name: &str| {
+        check["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["section"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert!(
+        section("Intro")["groups"]["Pars"]["level"].as_f64().unwrap() > 0.1,
+        "{}",
+        section("Intro")
+    );
     let findings = check["findings"].as_array().unwrap();
-    assert!(findings.iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "Chorus"), "{findings:?}");
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["kind"] == "nothing_programmed" && f["section"] == "Chorus"),
+        "{findings:?}"
+    );
 }
 
 #[test]
 fn facts_and_the_brief_say_what_an_agent_starts_from() {
     let (surface, lens) = song();
     let facts = crate::facts(&serde_json::from_value(surface.call("read.get_project", json!({})).unwrap()).unwrap());
-    assert_eq!((facts["sections"].clone(), facts["sections_from"].clone(), facts["lit"]["items"].clone(), facts["length"].clone(), facts["fixtures"].clone()), (json!(3), json!("regions"), json!(0), json!(40.0), json!(10)));
+    assert_eq!(
+        (
+            facts["sections"].clone(),
+            facts["sections_from"].clone(),
+            facts["lit"]["items"].clone(),
+            facts["length"].clone(),
+            facts["fixtures"].clone()
+        ),
+        (json!(3), json!("regions"), json!(0), json!(40.0), json!(10))
+    );
     // A drum track from the verse on, a vocal only in the chorus.
     // A chord guide and a video over the whole song aren't the band.
     let brief = lens.call("lighting.brief", json!({})).unwrap();
-    assert!(brief["density"].as_str().unwrap().starts_with("tells nothing"), "{}", brief["density"]);
-    assert!(brief["sections"][0].get("density").is_none() && brief["sections"][0].get("playing").is_none(), "said once, not per section: {}", brief["sections"][0]);
+    assert!(
+        brief["density"].as_str().unwrap().starts_with("tells nothing"),
+        "{}",
+        brief["density"]
+    );
+    assert!(
+        brief["sections"][0].get("density").is_none() && brief["sections"][0].get("playing").is_none(),
+        "said once, not per section: {}",
+        brief["sections"][0]
+    );
     assert_eq!(brief["chart"]["says"], "the song has no chart of its own");
     for (id, name) in [(50, "Drums"), (51, "Vocal"), (52, "CHORDS"), (53, "Video")] {
-        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+        surface
+            .call("track.add_track", json!({ "track": { "id": id, "name": name } }))
+            .unwrap();
     }
-    for (id, track, kind, position, length) in [(60, 50, "audio", 8.0, 32.0), (61, 51, "audio", 24.0, 16.0), (62, 52, "midi", 0.0, 40.0), (63, 53, "video", 0.0, 40.0)] {
-        surface.call("item.add_item", json!({ "item": { "id": id, "track": track, "kind": kind, "position": position, "length": length, "data": {} } })).unwrap();
+    for (id, track, kind, position, length) in [
+        (60, 50, "audio", 8.0, 32.0),
+        (61, 51, "audio", 24.0, 16.0),
+        (62, 52, "midi", 0.0, 40.0),
+        (63, 53, "video", 0.0, 40.0),
+    ] {
+        surface
+            .call(
+                "item.add_item",
+                json!({ "item": { "id": id, "track": track, "kind": kind, "position": position, "length": length, "data": {} } }),
+            )
+            .unwrap();
     }
     let brief = lens.call("lighting.brief", json!({})).unwrap();
-    assert!(brief["density"].as_str().unwrap().starts_with("per section"), "{}", brief["density"]);
-    let section = |name: &str| brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone();
+    assert!(
+        brief["density"].as_str().unwrap().starts_with("per section"),
+        "{}",
+        brief["density"]
+    );
+    let section = |name: &str| {
+        brief["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == name)
+            .unwrap()
+            .clone()
+    };
     assert_eq!(section("Intro")["density"], 0);
-    assert_eq!((section("Verse")["playing"].clone(), section("Verse")["enter"].clone()), (json!(["Drums"]), json!(["Drums"])));
-    assert_eq!((section("Chorus")["density"].clone(), section("Chorus")["enter"].clone()), (json!(2), json!(["Vocal"])));
+    assert_eq!(
+        (section("Verse")["playing"].clone(), section("Verse")["enter"].clone()),
+        (json!(["Drums"]), json!(["Drums"]))
+    );
+    assert_eq!(
+        (section("Chorus")["density"].clone(), section("Chorus")["enter"].clone()),
+        (json!(2), json!(["Vocal"]))
+    );
     assert_eq!(brief["markers"][0]["section"], "Chorus");
     assert!(brief["loudness"].is_null() && brief["loudness_note"].as_str().unwrap().contains("not measured"));
 }
@@ -536,36 +1057,76 @@ fn a_show_by_the_recipe_passes_the_review() {
         }
         json!({ "lane": lane, "at": { "section": section, "nth": nth }, "look": look })
     };
-    let mut placements = vec![look(1, "Intro", 1, "Accent", 0.3, None), look(1, "Verse", 1, "Accent", 0.6, None), look(1, "Verse", 2, "Accent", 0.6, None), look(1, "Bridge", 1, "Accent", 0.8, None), look(2, "Bridge", 1, "Accent", 0.8, Some("Centre")), look(1, "Outro", 1, "Primary", 0.3, None)];
+    let mut placements = vec![
+        look(1, "Intro", 1, "Accent", 0.3, None),
+        look(1, "Verse", 1, "Accent", 0.6, None),
+        look(1, "Verse", 2, "Accent", 0.6, None),
+        look(1, "Bridge", 1, "Accent", 0.8, None),
+        look(2, "Bridge", 1, "Accent", 0.8, Some("Centre")),
+        look(1, "Outro", 1, "Primary", 0.3, None),
+    ];
     for nth in 1..=3 {
         placements.push(look(1, "Chorus", nth, "Primary", 1.0, None));
         placements.push(look(2, "Chorus", nth, "Primary", 1.0, Some("Audience")));
     }
     for at in [24.0, 56.0, 78.0, 80.0] {
-        placements.push(json!({ "lane": 3, "at": { "seconds": [at, at + 1.0] }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 }));
+        placements
+            .push(json!({ "lane": 3, "at": { "seconds": [at, at + 1.0] }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 }));
     }
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements }))
+        .unwrap();
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(review["ok"], true, "{review:#}");
-    assert_eq!(review["score"], "8/8", "the drums rule applies to its hits now: none busier than two a bar");
+    assert_eq!(
+        review["score"], "8/8",
+        "the drums rule applies to its hits now: none busier than two a bar"
+    );
 }
 
 /// One look for the whole song fails, with the findings that say what to do.
 #[test]
 fn a_flat_show_fails_the_review_with_the_right_findings() {
     let (_, lens) = paper_lanterns();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "seconds": [0.0, 104.0] }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "lane": 1, "at": { "seconds": [0.0, 104.0] }, "look": { "colour": "Red", "level": 1.0 } }),
+    )
+    .unwrap();
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(review["ok"], false);
     assert_eq!(rule(&review, "every_section_lit")["passed"], true, "{review:#}");
-    for failing in ["verses_calmer_than_choruses", "hits_on_hit_markers", "movers_used_and_aimed", "colours_through_the_scheme", "each_section_its_own_look"] {
+    for failing in [
+        "verses_calmer_than_choruses",
+        "hits_on_hit_markers",
+        "movers_used_and_aimed",
+        "colours_through_the_scheme",
+        "each_section_its_own_look",
+    ] {
         assert_eq!(rule(&review, failing)["passed"], false, "{failing}: {review:#}");
     }
-    assert_eq!(rule(&review, "hits_on_hit_markers")["findings"].as_array().unwrap().len(), 4, "three Hits and the Drop");
+    assert_eq!(
+        rule(&review, "hits_on_hit_markers")["findings"].as_array().unwrap().len(),
+        4,
+        "three Hits and the Drop"
+    );
     let scheme = &rule(&review, "colours_through_the_scheme")["findings"][0]["says"];
-    assert!(scheme.as_str().unwrap().contains("name Red directly") && scheme.as_str().unwrap().contains("Primary"), "{scheme}");
-    assert!(rule(&review, "movers_used_and_aimed")["findings"].as_array().unwrap().iter().any(|f| f["group"] == "Heads"));
+    assert!(
+        scheme.as_str().unwrap().contains("name Red directly") && scheme.as_str().unwrap().contains("Primary"),
+        "{scheme}"
+    );
+    assert!(
+        rule(&review, "movers_used_and_aimed")["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["group"] == "Heads")
+    );
     assert_eq!(review["score"], "2/7", "colours_as_pressed passes: Red renders red");
 }
 
@@ -573,14 +1134,25 @@ fn a_flat_show_fails_the_review_with_the_right_findings() {
 #[test]
 fn declared_dark_and_same_sections_pass() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     for section in ["Verse", "Chorus"] {
-        lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": section }, "look": { "colour": "Primary", "level": 1.0 } })).unwrap();
+        lens.call(
+            "lighting.place",
+            json!({ "item": show["item"], "lane": 1, "at": { "section": section }, "look": { "colour": "Primary", "level": 1.0 } }),
+        )
+        .unwrap();
     }
     let undeclared = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(rule(&undeclared, "every_section_lit")["passed"], false);
     assert_eq!(rule(&undeclared, "each_section_its_own_look")["passed"], false);
-    let declared = lens.call("lighting.review", json!({ "declared": { "dark": ["Intro"], "same": ["Chorus"] } })).unwrap();
+    let declared = lens
+        .call("lighting.review", json!({ "declared": { "dark": ["Intro"], "same": ["Chorus"] } }))
+        .unwrap();
     assert_eq!(rule(&declared, "every_section_lit")["passed"], true, "{declared:#}");
     assert_eq!(rule(&declared, "each_section_its_own_look")["passed"], true, "{declared:#}");
 }
@@ -593,13 +1165,23 @@ fn declared_dark_and_same_sections_pass() {
 #[test]
 fn spans_touching_end_to_end_in_seconds_or_bars_are_all_placed() {
     let (surface, lens) = song();
-    surface.call("tempo.add_tempo_point", json!({ "point": { "at": 13.7, "bpm": 97.3 } })).unwrap();
+    surface
+        .call("tempo.add_tempo_point", json!({ "point": { "at": 13.7, "bpm": 97.3 } }))
+        .unwrap();
     let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "A", "target": { "group": "Pars" } }, { "name": "B", "target": { "group": "Pars" } }, { "name": "C", "target": { "group": "Pars" } }] })).unwrap();
     let content = json!({ "content": "preset", "kind": "set", "name": "Scene" });
-    let seconds = |lane: u32, step: f64| -> Vec<Value> { (0..20).map(|n| json!({ "lane": lane, "at": { "seconds": [f64::from(n) * step, f64::from(n) * step + step] }, "content": content })).collect() };
-    let bars: Vec<Value> = (0..16).map(|n| json!({ "lane": 3, "at": { "bars": [n + 1, n + 1] }, "content": content })).collect();
+    let seconds = |lane: u32, step: f64| -> Vec<Value> {
+        (0..20)
+            .map(|n| json!({ "lane": lane, "at": { "seconds": [f64::from(n) * step, f64::from(n) * step + step] }, "content": content }))
+            .collect()
+    };
+    let bars: Vec<Value> = (0..16)
+        .map(|n| json!({ "lane": 3, "at": { "bars": [n + 1, n + 1] }, "content": content }))
+        .collect();
     for (lane, placements) in [(1, seconds(1, 0.04)), (2, seconds(2, 0.1)), (3, bars)] {
-        let placed = lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap_or_else(|fault| panic!("lane {lane}: {fault}"));
+        let placed = lens
+            .call("lighting.place", json!({ "item": show["item"], "placements": placements }))
+            .unwrap_or_else(|fault| panic!("lane {lane}: {fault}"));
         let placed = placed["placed"].as_array().unwrap();
         assert_eq!(placed.len(), if lane == 3 { 16 } else { 20 });
         for pair in placed.windows(2) {
@@ -607,7 +1189,12 @@ fn spans_touching_end_to_end_in_seconds_or_bars_are_all_placed() {
         }
     }
     // One at a time, as an agent places them, too.
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "D", "target": { "group": "Pars" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "D", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     for placement in seconds(1, 0.07) {
         let mut one = placement.clone();
         one["item"] = show["item"].clone();
@@ -622,10 +1209,21 @@ fn spans_touching_end_to_end_in_seconds_or_bars_are_all_placed() {
 /// crash, then kicks on 1 and 3.
 fn paper_lanterns_drums() -> (Arc<dyn Surface>, Lens) {
     let (surface, lens) = paper_lanterns();
-    let form = [("Intro", 4), ("Verse", 8), ("Chorus", 8), ("Verse", 8), ("Chorus", 8), ("Bridge", 4), ("Chorus", 8), ("Outro", 4)];
+    let form = [
+        ("Intro", 4),
+        ("Verse", 8),
+        ("Chorus", 8),
+        ("Verse", 8),
+        ("Chorus", 8),
+        ("Bridge", 4),
+        ("Chorus", 8),
+        ("Outro", 4),
+    ];
     let mut id = 1000;
     let mut mark = |at: f64, name: &str| {
-        surface.call("marker.add_marker", json!({ "marker": { "id": id, "at": at, "name": name } })).unwrap();
+        surface
+            .call("marker.add_marker", json!({ "marker": { "id": id, "at": at, "name": name } }))
+            .unwrap();
         id += 1;
     };
     let mut bar = 0;
@@ -671,16 +1269,34 @@ fn the_drums_read_per_section_and_the_picks_are_the_big_ones() {
     let hits = lens.call("lighting.hits", json!({})).unwrap();
     assert_eq!(hits["counts"]["crash"], 4, "{}", hits["counts"]);
     assert_eq!(hits["counts"]["kick"], 4 + 2 * 8 * 2 + 4 * 8 * 3 + 2 * 4 + 2 * 4);
-    assert_eq!(hits["notes"].as_array().unwrap().iter().map(|n| n["name"].clone()).collect::<Vec<_>>(), vec![json!("Drop")], "a note of the band's, apart");
+    assert_eq!(
+        hits["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["name"].clone())
+            .collect::<Vec<_>>(),
+        vec![json!("Drop")],
+        "a note of the band's, apart"
+    );
     let chorus = &hits["sections"][2];
-    assert_eq!((chorus["name"].clone(), chorus["counts"]["snare"].clone()), (json!("Chorus"), json!(16)));
+    assert_eq!(
+        (chorus["name"].clone(), chorus["counts"]["snare"].clone()),
+        (json!("Chorus"), json!(16))
+    );
     let first = &chorus["onsets"][0];
-    assert_eq!((first["bar"].clone(), first["beat"].clone(), first["seconds"].clone()), (json!(13), json!(1.0), json!(24.0)));
+    assert_eq!(
+        (first["bar"].clone(), first["beat"].clone(), first["seconds"].clone()),
+        (json!(13), json!(1.0), json!(24.0))
+    );
     let picks = |n: usize| hits["picks"][n]["onsets"].as_array().unwrap().clone();
     assert!(picks(1).is_empty(), "a verse's soft snares are no hits: {:?}", picks(1));
     let chorus = picks(2);
     assert!(chorus.iter().all(|o| o["kind"] != "kick"), "{chorus:?}");
-    assert!(chorus[0]["seconds"] == 24.0 && ["crash", "hit"].contains(&chorus[0]["kind"].as_str().unwrap()), "one of the crash and the Hit marker on its beat: {chorus:?}");
+    assert!(
+        chorus[0]["seconds"] == 24.0 && ["crash", "hit"].contains(&chorus[0]["kind"].as_str().unwrap()),
+        "one of the crash and the Hit marker on its beat: {chorus:?}"
+    );
     assert_eq!(chorus.len(), 2 * 8, "two a bar");
     assert_eq!(picks(5).len(), 1, "the bridge's crash");
 }
@@ -695,15 +1311,24 @@ fn drums_review(lens: &Lens, hits: &[f64]) -> Value {
         }
         json!({ "lane": lane, "at": { "section": section, "nth": nth }, "look": look })
     };
-    let mut placements = vec![look(1, "Intro", 1, "Accent", 0.3, None), look(1, "Verse", 1, "Accent", 0.6, None), look(1, "Verse", 2, "Accent", 0.6, None), look(1, "Bridge", 1, "Accent", 0.8, None), look(2, "Bridge", 1, "Accent", 0.8, Some("Centre")), look(1, "Outro", 1, "Primary", 0.3, None)];
+    let mut placements = vec![
+        look(1, "Intro", 1, "Accent", 0.3, None),
+        look(1, "Verse", 1, "Accent", 0.6, None),
+        look(1, "Verse", 2, "Accent", 0.6, None),
+        look(1, "Bridge", 1, "Accent", 0.8, None),
+        look(2, "Bridge", 1, "Accent", 0.8, Some("Centre")),
+        look(1, "Outro", 1, "Primary", 0.3, None),
+    ];
     for nth in 1..=3 {
         placements.push(look(1, "Chorus", nth, "Primary", 1.0, None));
         placements.push(look(2, "Chorus", nth, "Primary", 1.0, Some("Audience")));
     }
     for at in hits {
-        placements.push(json!({ "lane": 3, "at": { "seconds": [at, at + 0.25] }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 }));
+        placements
+            .push(json!({ "lane": 3, "at": { "seconds": [at, at + 0.25] }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 }));
     }
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements }))
+        .unwrap();
     lens.call("lighting.review", json!({})).unwrap()
 }
 
@@ -713,7 +1338,12 @@ fn drums_review(lens: &Lens, hits: &[f64]) -> Value {
 fn hits_on_the_picks_pass_the_review() {
     let (_, lens) = paper_lanterns_drums();
     let hits = lens.call("lighting.hits", json!({})).unwrap();
-    let mut at: Vec<f64> = hits["picks"].as_array().unwrap().iter().flat_map(|s| s["onsets"].as_array().unwrap().iter().map(|o| o["seconds"].as_f64().unwrap())).collect();
+    let mut at: Vec<f64> = hits["picks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["onsets"].as_array().unwrap().iter().map(|o| o["seconds"].as_f64().unwrap()))
+        .collect();
     at.push(78.0);
     let review = drums_review(&lens, &at);
     assert_eq!(review["ok"], true, "{review:#}");
@@ -725,17 +1355,48 @@ fn hits_on_the_picks_pass_the_review() {
 fn a_hit_per_kick_is_too_dense_and_none_is_said() {
     let (_, lens) = paper_lanterns_drums();
     let review = drums_review(&lens, &[]);
-    let says = rule(&review, "hits_follow_the_drums")["findings"][0]["says"].as_str().unwrap().to_owned();
+    let says = rule(&review, "hits_follow_the_drums")["findings"][0]["says"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert!(says.contains("no hit is placed"), "{says}");
     let (_, lens) = paper_lanterns_drums();
     let hits = lens.call("lighting.hits", json!({})).unwrap();
-    let kicks: Vec<f64> = hits["sections"].as_array().unwrap().iter().flat_map(|s| s["onsets"].as_array().unwrap().iter().filter(|o| o["kind"] == "kick").map(|o| o["seconds"].as_f64().unwrap())).collect();
+    let kicks: Vec<f64> = hits["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| {
+            s["onsets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|o| o["kind"] == "kick")
+                .map(|o| o["seconds"].as_f64().unwrap())
+        })
+        .collect();
     let review = drums_review(&lens, &kicks);
     let drums = rule(&review, "hits_follow_the_drums");
     assert_eq!(drums["passed"], false);
-    let dense: Vec<&Value> = drums["findings"].as_array().unwrap().iter().filter(|f| f["says"].as_str().unwrap().contains("flicker") && f["bar"].is_null()).collect();
-    assert!(drums["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 13 && f["hits"] == 4), "and bar by bar: {drums:#}");
-    assert_eq!(dense.iter().map(|f| f["section"].clone()).collect::<Vec<_>>(), vec![json!("Chorus"), json!("Chorus"), json!("Chorus")], "{drums:#}");
+    let dense: Vec<&Value> = drums["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["says"].as_str().unwrap().contains("flicker") && f["bar"].is_null())
+        .collect();
+    assert!(
+        drums["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["bar"] == 13 && f["hits"] == 4),
+        "and bar by bar: {drums:#}"
+    );
+    assert_eq!(
+        dense.iter().map(|f| f["section"].clone()).collect::<Vec<_>>(),
+        vec![json!("Chorus"), json!("Chorus"), json!("Chorus")],
+        "{drums:#}"
+    );
 }
 
 /// What renders isn't what was pressed: the pars' Blue in the verse is
@@ -745,25 +1406,56 @@ fn a_hit_per_kick_is_too_dense_and_none_is_said() {
 #[test]
 fn a_colour_that_does_not_render_as_pressed_is_found() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Over", "target": { "group": "Pars" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Over", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     let item = show["item"].clone();
-    lens.call("lighting.place", json!({ "item": item, "placements": [
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "placements": [
         { "lane": 1, "at": { "section": "Intro" }, "look": { "colour": "Blue", "level": 0.5 } },
         { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Blue", "level": 0.6 } },
         { "lane": 2, "at": { "section": "Verse" }, "look": { "colour": "Red", "level": 1.0 }, "priority": 3 },
         { "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } },
-    ] })).unwrap();
+    ] }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
-    let wrong: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "not_as_pressed").collect();
+    let wrong: Vec<&Value> = check["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"] == "not_as_pressed")
+        .collect();
     assert_eq!(wrong.len(), 1, "{:#}", check["findings"]);
     let says = wrong[0]["says"].as_str().unwrap();
-    assert!(says.starts_with("Pars in Verse: pressed Blue (blue #0000ff), renders red"), "{says}");
+    assert!(
+        says.starts_with("Pars in Verse: pressed Blue (blue #0000ff), renders red"),
+        "{says}"
+    );
     let colours = check["colours"].as_array().unwrap();
-    assert!(colours.iter().any(|c| c["section"] == "Verse" && c["pressed"] == "Red" && c["as_pressed"] == 1.0), "{colours:#?}");
-    assert!(colours.iter().any(|c| c["section"] == "Chorus" && c["pressed"] == "Primary" && c["expected"].as_str().unwrap().starts_with("red")), "a scheme slot, as its palette: {colours:#?}");
+    assert!(
+        colours
+            .iter()
+            .any(|c| c["section"] == "Verse" && c["pressed"] == "Red" && c["as_pressed"] == 1.0),
+        "{colours:#?}"
+    );
+    assert!(
+        colours
+            .iter()
+            .any(|c| c["section"] == "Chorus" && c["pressed"] == "Primary" && c["expected"].as_str().unwrap().starts_with("red")),
+        "a scheme slot, as its palette: {colours:#?}"
+    );
     let review = lens.call("lighting.review", json!({})).unwrap();
     let found = rule(&review, "colours_as_pressed");
-    assert_eq!((found["applies"].clone(), found["passed"].clone()), (json!(true), json!(false)), "{found:#}");
+    assert_eq!(
+        (found["applies"].clone(), found["passed"].clone()),
+        (json!(true), json!(false)),
+        "{found:#}"
+    );
     assert_eq!(found["findings"][0]["group"], "Pars");
 }
 
@@ -773,13 +1465,48 @@ fn a_colour_that_does_not_render_as_pressed_is_found() {
 #[test]
 fn time_after_the_last_section_is_a_span_of_its_own() {
     let (surface, lens) = song();
-    surface.call("marker.add_marker", json!({ "marker": { "id": 11, "at": 46.0, "name": "SONGEND" } })).unwrap();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    surface
+        .call(
+            "marker.add_marker",
+            json!({ "marker": { "id": 11, "at": 46.0, "name": "SONGEND" } }),
+        )
+        .unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Red", "level": 1.0 } }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
     let last = check["sections"].as_array().unwrap().last().unwrap().clone();
-    assert_eq!((last["section"].clone(), last["name"].clone(), last["from"].clone(), last["to"].clone()), (json!("(after the last section)"), json!("(after the last section)"), json!(40.0), json!(46.0)));
-    assert!(check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "nothing_programmed" && f["section"] == "(after the last section)"), "{:#}", check["findings"]);
+    assert_eq!(
+        (
+            last["section"].clone(),
+            last["name"].clone(),
+            last["from"].clone(),
+            last["to"].clone()
+        ),
+        (
+            json!("(after the last section)"),
+            json!("(after the last section)"),
+            json!(40.0),
+            json!(46.0)
+        )
+    );
+    assert!(
+        check["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["kind"] == "nothing_programmed" && f["section"] == "(after the last section)"),
+        "{:#}",
+        check["findings"]
+    );
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(rule(&review, "every_section_lit")["passed"], false);
     let review = lens.call("lighting.review", json!({ "declared": { "dark": ["after"] } })).unwrap();
@@ -793,23 +1520,56 @@ fn time_after_the_last_section_is_a_span_of_its_own() {
 fn verses_calmer_than_choruses_says_what_it_compared() {
     let (surface, lens) = song();
     surface.call("marker.remove_region", json!({ "id": 3 })).unwrap();
-    surface.call("marker.add_region", json!({ "region": { "id": 3, "start": 24.0, "end": 40.0, "name": "Pre-Chorus" } })).unwrap();
+    surface
+        .call(
+            "marker.add_region",
+            json!({ "region": { "id": 3, "start": 24.0, "end": 40.0, "name": "Pre-Chorus" } }),
+        )
+        .unwrap();
     let review = lens.call("lighting.review", json!({})).unwrap();
     let found = rule(&review, "verses_calmer_than_choruses");
     assert_eq!(found["applies"], false);
-    assert!(found["says"].as_str().unwrap().starts_with("nothing to compare: no chorus (calm: Verse)"), "{found}");
+    assert!(
+        found["says"]
+            .as_str()
+            .unwrap()
+            .starts_with("nothing to compare: no chorus (calm: Verse)"),
+        "{found}"
+    );
     let (_, lens) = song();
     let review = lens.call("lighting.review", json!({})).unwrap();
-    assert!(rule(&review, "verses_calmer_than_choruses")["says"].as_str().unwrap().starts_with("compared calm Verse with big Chorus (big: a chorus"), "{review:#}");
+    assert!(
+        rule(&review, "verses_calmer_than_choruses")["says"]
+            .as_str()
+            .unwrap()
+            .starts_with("compared calm Verse with big Chorus (big: a chorus"),
+        "{review:#}"
+    );
     // A down chorus and a breakdown are pulled back, not big.
     let (surface, lens) = song();
     surface.call("marker.remove_region", json!({ "id": 3 })).unwrap();
-    surface.call("marker.add_region", json!({ "region": { "id": 3, "start": 24.0, "end": 32.0, "name": "DownChorus" } })).unwrap();
-    surface.call("marker.add_region", json!({ "region": { "id": 4, "start": 32.0, "end": 40.0, "name": "Breakdown" } })).unwrap();
+    surface
+        .call(
+            "marker.add_region",
+            json!({ "region": { "id": 3, "start": 24.0, "end": 32.0, "name": "DownChorus" } }),
+        )
+        .unwrap();
+    surface
+        .call(
+            "marker.add_region",
+            json!({ "region": { "id": 4, "start": 32.0, "end": 40.0, "name": "Breakdown" } }),
+        )
+        .unwrap();
     let review = lens.call("lighting.review", json!({})).unwrap();
     let found = rule(&review, "verses_calmer_than_choruses");
     assert_eq!(found["applies"], false, "{found}");
-    assert!(found["says"].as_str().unwrap().contains("not a pre-chorus (a build), a down chorus or a breakdown"), "{found}");
+    assert!(
+        found["says"]
+            .as_str()
+            .unwrap()
+            .contains("not a pre-chorus (a build), a down chorus or a breakdown"),
+        "{found}"
+    );
 }
 
 /// A real desk is a hundred columns: the read is compact by default (each
@@ -821,8 +1581,18 @@ fn the_palettes_read_is_compact_and_narrows() {
     let all = lens.call("lighting.palettes", json!({})).unwrap();
     assert_eq!(all["palettes"]["colour"], json!(["Red", "Blue"]), "names, not bodies");
     assert_eq!(all["columns"], 2);
-    let level = lens.call("lighting.palettes", json!({ "group": "Pars", "family": "intensity" })).unwrap();
-    assert_eq!(level["desk"].as_array().unwrap().iter().map(|c| c["name"].clone()).collect::<Vec<_>>(), vec![json!("Pars level")]);
+    let level = lens
+        .call("lighting.palettes", json!({ "group": "Pars", "family": "intensity" }))
+        .unwrap();
+    assert_eq!(
+        level["desk"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].clone())
+            .collect::<Vec<_>>(),
+        vec![json!("Pars level")]
+    );
     let none = lens.call("lighting.palettes", json!({ "group": "Heads" })).unwrap();
     assert_eq!(none["desk"], json!([]));
     let desk = lens.call("lighting.palettes", json!({ "columns_only": true })).unwrap();
@@ -844,28 +1614,80 @@ fn the_brief_carries_what_the_chart_says() {
     let lens = Lens::new(surface);
     let brief = lens.call("lighting.brief", json!({})).unwrap();
     let dynamics: Vec<Value> = brief["sections"].as_array().unwrap().iter().map(|s| s["dynamic"].clone()).collect();
-    assert_eq!(dynamics, vec![Value::Null, json!("mf"), json!("f")], "each section's dynamic, the chart's at its start: {:#}", brief["sections"]);
+    assert_eq!(
+        dynamics,
+        vec![Value::Null, json!("mf"), json!("f")],
+        "each section's dynamic, the chart's at its start: {:#}",
+        brief["sections"]
+    );
     let chart = brief["chart"].clone();
     assert_eq!(chart["initial_key"], "B");
     let sections = chart["sections"].as_array().unwrap();
-    assert_eq!(sections.iter().map(|s| s["name"].clone()).collect::<Vec<_>>(), vec![json!("Intro"), json!("Verse 1"), json!("Tag")], "{chart:#}");
-    assert_eq!((sections[0]["accents"].clone(), sections[0]["cues"].clone()), (json!(3), json!(["Drums in"])), "lyrics aren't cues: {chart:#}");
-    assert_eq!((sections[1]["dynamics"].clone(), sections[1]["stops"].clone(), sections[1]["accents"].clone()), (json!(["mf"]), json!(1), json!(1)));
+    assert_eq!(
+        sections.iter().map(|s| s["name"].clone()).collect::<Vec<_>>(),
+        vec![json!("Intro"), json!("Verse 1"), json!("Tag")],
+        "{chart:#}"
+    );
+    assert_eq!(
+        (sections[0]["accents"].clone(), sections[0]["cues"].clone()),
+        (json!(3), json!(["Drums in"])),
+        "lyrics aren't cues: {chart:#}"
+    );
+    assert_eq!(
+        (
+            sections[1]["dynamics"].clone(),
+            sections[1]["stops"].clone(),
+            sections[1]["accents"].clone()
+        ),
+        (json!(["mf"]), json!(1), json!(1))
+    );
     let tag = &sections[2];
-    assert_eq!((tag["key_change"].clone(), tag["dynamics"].clone(), tag["tempo_change"].clone(), tag["fermatas"].clone(), tag["cues"].clone()), (json!("C"), json!(["f", "crescendo"]), json!(84.0), json!(1), json!(["Let ring"])), "{tag:#}");
+    assert_eq!(
+        (
+            tag["key_change"].clone(),
+            tag["dynamics"].clone(),
+            tag["tempo_change"].clone(),
+            tag["fermatas"].clone(),
+            tag["cues"].clone()
+        ),
+        (json!("C"), json!(["f", "crescendo"]), json!(84.0), json!(1), json!(["Let ring"])),
+        "{tag:#}"
+    );
     // One bar numbering, the project's (at.bars takes it); the chart's own
     // beside it. Two bars of count-in, 2 s a bar: chart bar 5 is bar 7, 12 s.
-    assert_eq!((sections[1]["bar"].clone(), sections[1]["chart_bar"].clone(), sections[1]["seconds"].clone()), (json!(7), json!(5), json!(12.0)), "{chart:#}");
+    assert_eq!(
+        (
+            sections[1]["bar"].clone(),
+            sections[1]["chart_bar"].clone(),
+            sections[1]["seconds"].clone()
+        ),
+        (json!(7), json!(5), json!(12.0)),
+        "{chart:#}"
+    );
     // Every accent, stop, cue, dynamic and key change, when.
     let events = chart["events"].as_array().unwrap();
-    let event = |kind: &str, n: usize| events.iter().filter(|e| e["kind"] == kind).nth(n).unwrap_or_else(|| panic!("no {kind} {n}: {events:#?}"))["at"].clone();
+    let event = |kind: &str, n: usize| {
+        events
+            .iter()
+            .filter(|e| e["kind"] == kind)
+            .nth(n)
+            .unwrap_or_else(|| panic!("no {kind} {n}: {events:#?}"))["at"]
+            .clone()
+    };
     assert_eq!(event("accent", 0), json!({ "seconds": 6.0, "bar": 4, "beat": 1.0, "chart_bar": 2 }));
     assert_eq!(event("accent", 1)["beat"], 1.75, "the accent on the 'and' after a dotted eighth");
-    assert_eq!((event("stop", 0)["bar"].clone(), event("stop", 0)["seconds"].clone()), (json!(11), json!(20.0)));
+    assert_eq!(
+        (event("stop", 0)["bar"].clone(), event("stop", 0)["seconds"].clone()),
+        (json!(11), json!(20.0))
+    );
     assert_eq!(event("cue", 0)["bar"], 3, "Drums in, the intro's first bar");
     assert_eq!(event("dynamic", 0)["bar"], 7, "mf at the verse");
     assert_eq!(event("key", 0)["bar"], 15, "C at the tag");
-    assert_eq!(events.iter().filter(|e| e["kind"] == "accent").count(), 4, "three in the intro, one in the verse");
+    assert_eq!(
+        events.iter().filter(|e| e["kind"] == "accent").count(),
+        4,
+        "three in the intro, one in the verse"
+    );
 }
 
 /// A span given in seconds read back to three places (a section's end at
@@ -875,14 +1697,38 @@ fn the_brief_carries_what_the_chart_says() {
 #[test]
 fn a_span_read_to_three_places_snaps_to_its_neighbour_and_lists_in_its_section() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     let item = show["item"].clone();
-    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "seconds": [0.0, 10.0002] }, "look": { "colour": "Red" } })).unwrap();
-    let placed = lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "seconds": [10.0, 12.0] }, "look": { "colour": "Blue" } })).expect("snapped to the clip before, not refused as overlapping");
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 1, "at": { "seconds": [0.0, 10.0002] }, "look": { "colour": "Red" } }),
+    )
+    .unwrap();
+    let placed = lens
+        .call(
+            "lighting.place",
+            json!({ "item": item, "lane": 1, "at": { "seconds": [10.0, 12.0] }, "look": { "colour": "Blue" } }),
+        )
+        .expect("snapped to the clip before, not refused as overlapping");
     assert_eq!(placed["clip"], 2, "{placed}");
-    lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "seconds": [23.9999995, 26.0] }, "look": { "colour": "Red" } })).unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 1, "at": { "seconds": [23.9999995, 26.0] }, "look": { "colour": "Red" } }),
+    )
+    .unwrap();
     let shows = lens.call("lighting.shows", json!({})).unwrap();
-    let last = shows["items"][0]["clips"].as_array().unwrap().iter().find(|c| c["start_beat"].as_f64().unwrap() > 47.0).unwrap().clone();
+    let last = shows["items"][0]["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["start_beat"].as_f64().unwrap() > 47.0)
+        .unwrap()
+        .clone();
     assert_eq!(last["section"], "Chorus", "{last}");
 }
 
@@ -891,9 +1737,22 @@ fn a_span_read_to_three_places_snaps_to_its_neighbour_and_lists_in_its_section()
 #[test]
 fn the_rig_says_how_its_groups_stand() {
     let (surface, lens) = song();
-    surface.call("patch.add_fixture_group", json!({ "group": { "name": "Front pars", "chans": [1, 2] } })).expect("a group");
+    surface
+        .call(
+            "patch.add_fixture_group",
+            json!({ "group": { "name": "Front pars", "chans": [1, 2] } }),
+        )
+        .expect("a group");
     let rig = lens.call("lighting.rig", json!({})).unwrap();
-    let group = |name: &str| rig["groups"].as_array().unwrap().iter().find(|g| g["name"] == name).unwrap().clone();
+    let group = |name: &str| {
+        rig["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["name"] == name)
+            .unwrap()
+            .clone()
+    };
     assert_eq!(group("Front pars")["within"], json!(["Pars"]), "{rig:#}");
     assert_eq!(group("Pars")["covers"], json!(["Front pars"]));
     assert!(group("Heads").get("overlaps").is_none() && group("Heads").get("covers").is_none());
@@ -919,13 +1778,30 @@ fn venue_with(folder: &std::path::Path, with_desk: bool) -> (Arc<dyn Surface>, L
     docs.load_aliases(data.join("gdtf/aliases.json"));
     let venue = show_cook::stage::venue_project(folder, &data.join("profiles/ignition.ig-profile"), &docs).unwrap();
     let fresh = ProjectState::default();
-    let mut lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &venue).unwrap().actions).unwrap();
-    let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
-    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects, &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>());
+    let mut lit = fresh
+        .apply_all(&show_import::venue::venue_actions(&fresh, &venue).unwrap().actions)
+        .unwrap();
+    let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library)
+        .unwrap()
+        .0
+        .effects
+        .iter()
+        .map(|(n, r)| (n.clone(), r.timing.once))
+        .collect();
+    let made = desk_items::starting_desk(
+        &lit.patch,
+        &lit.fixtures,
+        &lit.show.palettes,
+        &effects,
+        &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>(),
+    );
     if with_desk {
         lit.show.palettes.palettes.extend(made.palettes);
         for (name, palettes) in &made.scenes {
-            lit.show.library.scenes.insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
+            lit.show
+                .library
+                .scenes
+                .insert(name.clone(), show::Json(serde_json::to_string(palettes).unwrap()));
         }
         lit.show.desk = made.desk;
     }
@@ -933,7 +1809,12 @@ fn venue_with(folder: &std::path::Path, with_desk: bool) -> (Arc<dyn Surface>, L
     document.0.lock().unwrap().0 = lit;
     let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(document, session::Author::LOCAL));
     for (n, (name, start, end)) in [("Verse", 0.0, 8.0), ("Chorus", 8.0, 16.0)].into_iter().enumerate() {
-        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).unwrap();
+        surface
+            .call(
+                "marker.add_region",
+                json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } }),
+            )
+            .unwrap();
     }
     let lens = Lens::new(surface.clone());
     (surface, lens)
@@ -948,8 +1829,19 @@ fn venue_with(folder: &std::path::Path, with_desk: bool) -> (Arc<dyn Surface>, L
 #[test]
 fn on_room_138_colours_render_as_pressed_and_a_covering_group_is_found() {
     let (surface, lens) = room138();
-    let desk = lens.call("lighting.palettes", json!({ "columns_only": true, "full": true })).unwrap()["desk"].clone();
-    let column = |name: &str| desk.as_array().unwrap().iter().find(|c| c["name"] == name).unwrap_or_else(|| panic!("no column {name}"))["column"].as_u64().unwrap();
+    let desk = lens
+        .call("lighting.palettes", json!({ "columns_only": true, "full": true }))
+        .unwrap()["desk"]
+        .clone();
+    let column = |name: &str| {
+        desk.as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap_or_else(|| panic!("no column {name}"))["column"]
+            .as_u64()
+            .unwrap()
+    };
     let groups = ["Wall Bars", "Tower Lamps", "Movers", "RockStrips"];
     let mut lanes = Vec::new();
     for group in groups {
@@ -966,28 +1858,60 @@ fn on_room_138_colours_render_as_pressed_and_a_covering_group_is_found() {
             presses.push(json!({ "lane": lane(1), "at": { "section": section }, "press": { "column": column(&format!("{group} level")), "entry": "Full" } }));
         }
     }
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": presses })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": presses }))
+        .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
     let colours = check["colours"].as_array().unwrap();
     for group in groups {
         for section in ["Verse", "Chorus"] {
-            let seen = colours.iter().find(|c| c["group"] == group && c["section"] == section).unwrap_or_else(|| panic!("{group} in {section} compared: {colours:#?}"));
+            let seen = colours
+                .iter()
+                .find(|c| c["group"] == group && c["section"] == section)
+                .unwrap_or_else(|| panic!("{group} in {section} compared: {colours:#?}"));
             assert_eq!(seen["as_pressed"], 1.0, "{seen}");
         }
     }
-    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
+    assert!(
+        !check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"),
+        "{:#}",
+        check["findings"]
+    );
 
     // Bars (which covers Wall Bars) pressed Green on a later lane.
     let item = show["item"].as_u64().unwrap();
-    surface.call("lighting_item.edit_lighting", json!({ "id": item, "edit": { "edit": "add_lane", "lane": 20, "name": "Bars colour", "index": 20 } })).unwrap();
-    surface.call("lighting_item.edit_lighting", json!({ "id": item, "edit": { "edit": "add_lane", "lane": 21, "name": "Bars level", "index": 21 } })).unwrap();
-    lens.call("lighting.place", json!({ "item": item, "placements": [
+    surface
+        .call(
+            "lighting_item.edit_lighting",
+            json!({ "id": item, "edit": { "edit": "add_lane", "lane": 20, "name": "Bars colour", "index": 20 } }),
+        )
+        .unwrap();
+    surface
+        .call(
+            "lighting_item.edit_lighting",
+            json!({ "id": item, "edit": { "edit": "add_lane", "lane": 21, "name": "Bars level", "index": 21 } }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "placements": [
         { "lane": 20, "at": { "section": "Verse" }, "press": { "column": column("Bars colour"), "entry": "Green" } },
         { "lane": 21, "at": { "section": "Verse" }, "press": { "column": column("Bars level"), "entry": "Full" } },
-    ] })).unwrap();
+    ] }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
-    let says: Vec<&str> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "not_as_pressed").filter_map(|f| f["says"].as_str()).collect();
-    assert!(says.iter().any(|s| s.starts_with("Wall Bars in Verse: pressed Blue") && s.contains("renders green")), "{says:#?}");
+    let says: Vec<&str> = check["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"] == "not_as_pressed")
+        .filter_map(|f| f["says"].as_str())
+        .collect();
+    assert!(
+        says.iter()
+            .any(|s| s.starts_with("Wall Bars in Verse: pressed Blue") && s.contains("renders green")),
+        "{says:#?}"
+    );
 }
 
 /// A press's intensity scales a level and nothing else: given on a colour
@@ -995,10 +1919,19 @@ fn on_room_138_colours_render_as_pressed_and_a_covering_group_is_found() {
 #[test]
 fn intensity_on_a_colour_press_is_refused_naming_the_levels() {
     let (_, lens) = with_desk();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars colour", "column": 1 }, { "name": "Pars level", "column": 2 }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars colour", "column": 1 }, { "name": "Pars level", "column": 2 }] }),
+        )
+        .unwrap();
     let fault = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Verse" }, "press": { "column": 1, "entry": "Blue" }, "intensity": 0.5 })).unwrap_err();
     assert_eq!(fault.class, Class::BadCall);
-    assert!(fault.message.contains("does nothing on a colour press") && fault.message.contains("Full"), "{}", fault.message);
+    assert!(
+        fault.message.contains("does nothing on a colour press") && fault.message.contains("Full"),
+        "{}",
+        fault.message
+    );
     lens.call("lighting.place", json!({ "item": show["item"], "lane": 2, "at": { "section": "Verse" }, "press": { "column": 2, "entry": "Full" }, "intensity": 0.5 })).expect("on a level press it scales the level");
 }
 
@@ -1014,13 +1947,40 @@ fn made_up_venue(dir: &std::path::Path) {
             "tags": tags,
         })
     };
-    let mut fixtures: Vec<Value> = (0..4).map(|n| fixture(n + 1, 1 + 7 * n, "36 LED Par Can", &format!("Par {}", n + 1), f64::from(n) - 1.5, 2.5, &["Luminaire_LED_Wash", "Pars"])).collect();
-    fixtures.extend((0..2).map(|n| fixture(n + 5, 101 + 11 * n, "Mini Gobo Moving Head Light", &format!("Head {}", n + 1), f64::from(n) * 2.0 - 1.0, 3.0, &["Luminaire_Beam", "Heads"])));
+    let mut fixtures: Vec<Value> = (0..4)
+        .map(|n| {
+            fixture(
+                n + 1,
+                1 + 7 * n,
+                "36 LED Par Can",
+                &format!("Par {}", n + 1),
+                f64::from(n) - 1.5,
+                2.5,
+                &["Luminaire_LED_Wash", "Pars"],
+            )
+        })
+        .collect();
+    fixtures.extend((0..2).map(|n| {
+        fixture(
+            n + 5,
+            101 + 11 * n,
+            "Mini Gobo Moving Head Light",
+            &format!("Head {}", n + 1),
+            f64::from(n) * 2.0 - 1.0,
+            3.0,
+            &["Luminaire_Beam", "Heads"],
+        )
+    }));
     let groups = json!([{ "channels": ["1", "2", "3", "4"], "label": "Pars", "target": "1" }, { "channels": ["5", "6"], "label": "Heads", "target": "2" }]);
     let palettes = json!({ "colors": [], "focus": [{ "name": "Centre", "target": { "x": 0.0, "y": 0.6, "z": 1.5 } }] });
     let venue = json!({ "name": "Made-up Hall", "profile": "Ignition", "version": 1 });
     std::fs::create_dir_all(dir).unwrap();
-    for (file, value) in [("fixtures.json", json!(fixtures)), ("groups.json", groups), ("palettes.json", palettes), ("venue.ig-venue", venue)] {
+    for (file, value) in [
+        ("fixtures.json", json!(fixtures)),
+        ("groups.json", groups),
+        ("palettes.json", palettes),
+        ("venue.ig-venue", venue),
+    ] {
         std::fs::write(dir.join(file), serde_json::to_string_pretty(&value).unwrap()).unwrap();
     }
 }
@@ -1034,8 +1994,21 @@ fn on_the_made_up_venue_every_par_colour_renders_as_pressed() {
     let (_, lens) = venue(&folder);
     let _ = std::fs::remove_dir_all(&folder);
     let desk = lens.call("lighting.palettes", json!({ "columns_only": true })).unwrap()["desk"].clone();
-    let column = |name: &str| desk.as_array().unwrap().iter().find(|c| c["name"] == name).unwrap_or_else(|| panic!("no column {name}: {desk:#}")).clone();
-    let colours: Vec<String> = column("Pars colour")["entries"].as_array().unwrap().iter().filter_map(|e| e.as_str().map(str::to_owned)).filter(|e| e != "OFF").collect();
+    let column = |name: &str| {
+        desk.as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap_or_else(|| panic!("no column {name}: {desk:#}"))
+            .clone()
+    };
+    let colours: Vec<String> = column("Pars colour")["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e.as_str().map(str::to_owned))
+        .filter(|e| e != "OFF")
+        .collect();
     let id = |name: &str| column(name)["column"].clone();
     let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "c", "column": id("Pars colour") }, { "name": "l", "column": id("Pars level") }, { "name": "hc", "column": id("Heads colour") }, { "name": "hl", "column": id("Heads level") }] })).unwrap();
     let mut presses = Vec::new();
@@ -1046,17 +2019,36 @@ fn on_the_made_up_venue_every_par_colour_renders_as_pressed() {
         presses.push(json!({ "lane": 1, "at": at, "press": { "column": id("Pars colour"), "entry": colour } }));
         presses.push(json!({ "lane": 2, "at": at, "press": { "column": id("Pars level"), "entry": "Full" } }));
     }
-    for (lane, section, entry) in [(3, "Verse", "Red"), (3, "Chorus", "Green"), (4, "Verse", "Full"), (4, "Chorus", "Full")] {
+    for (lane, section, entry) in [
+        (3, "Verse", "Red"),
+        (3, "Chorus", "Green"),
+        (4, "Verse", "Full"),
+        (4, "Chorus", "Full"),
+    ] {
         let column = if lane == 3 { id("Heads colour") } else { id("Heads level") };
         presses.push(json!({ "lane": lane, "at": { "section": section }, "press": { "column": column, "entry": entry } }));
     }
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": presses })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": presses }))
+        .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 20 })).unwrap();
     let compared = check["colours"].as_array().unwrap().len();
-    assert!(compared >= 25, "the colours (not the splits) compared: {compared} of {}", colours.len());
-    let wrong: Vec<&Value> = check["colours"].as_array().unwrap().iter().filter(|c| c["as_pressed"].as_f64().unwrap() < 1.0).collect();
+    assert!(
+        compared >= 25,
+        "the colours (not the splits) compared: {compared} of {}",
+        colours.len()
+    );
+    let wrong: Vec<&Value> = check["colours"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["as_pressed"].as_f64().unwrap() < 1.0)
+        .collect();
     assert!(wrong.is_empty(), "{} colours, these not as pressed: {wrong:#?}", colours.len());
-    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
+    assert!(
+        !check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"),
+        "{:#}",
+        check["findings"]
+    );
 }
 
 /// The desk is made once, from the scheme in use: with none it's refused,
@@ -1067,18 +2059,53 @@ fn on_the_made_up_venue_every_par_colour_renders_as_pressed() {
 fn the_desk_waits_for_a_scheme_and_answers_a_line_per_group() {
     let (surface, lens) = venue_with(&lighting_data::root().join("data/venues/room138-cbu"), false);
     let fault = lens.call("lighting.desk_from_rig", json!({})).unwrap_err();
-    assert!(fault.message.contains("no colour scheme") && fault.message.contains("palette_add_scheme"), "{}", fault.message);
-    surface.call("palette.add_scheme", json!({ "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } })).unwrap();
+    assert!(
+        fault.message.contains("no colour scheme") && fault.message.contains("palette_add_scheme"),
+        "{}",
+        fault.message
+    );
+    surface
+        .call(
+            "palette.add_scheme",
+            json!({ "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } }),
+        )
+        .unwrap();
     surface.call("palette.set_scheme", json!({ "scheme": "Song" })).unwrap();
     let made = lens.call("lighting.desk_from_rig", json!({})).unwrap();
     assert!(made["columns"].as_u64().unwrap() > 100, "{made}");
-    assert!(made.to_string().len() < 12_000, "a line per group: {} characters", made.to_string().len());
-    let wall = made["groups"].as_array().unwrap().iter().find(|g| g["group"] == "Wall Bars").unwrap().clone();
-    assert!(wall["columns"]["colour"].is_u64() && wall["columns"]["intensity"].is_u64() && wall["columns"]["hit"].is_u64(), "{wall}");
+    assert!(
+        made.to_string().len() < 12_000,
+        "a line per group: {} characters",
+        made.to_string().len()
+    );
+    let wall = made["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["group"] == "Wall Bars")
+        .unwrap()
+        .clone();
+    assert!(
+        wall["columns"]["colour"].is_u64() && wall["columns"]["intensity"].is_u64() && wall["columns"]["hit"].is_u64(),
+        "{wall}"
+    );
     let read = lens.call("lighting.palettes", json!({ "columns_only": true })).unwrap();
-    assert!(read.to_string().len() < 12_000 && read["desk"]["groups"].is_array(), "a summary until narrowed: {} characters", read.to_string().len());
-    let colour = lens.call("lighting.palettes", json!({ "group": "Wall Bars", "family": "colour", "columns_only": true })).unwrap();
-    assert_eq!(colour["desk"][0]["entries"].as_array().unwrap()[..2], [json!("Accent"), json!("Primary")], "the slots first: {colour}");
+    assert!(
+        read.to_string().len() < 12_000 && read["desk"]["groups"].is_array(),
+        "a summary until narrowed: {} characters",
+        read.to_string().len()
+    );
+    let colour = lens
+        .call(
+            "lighting.palettes",
+            json!({ "group": "Wall Bars", "family": "colour", "columns_only": true }),
+        )
+        .unwrap();
+    assert_eq!(
+        colour["desk"][0]["entries"].as_array().unwrap()[..2],
+        [json!("Accent"), json!("Primary")],
+        "the slots first: {colour}"
+    );
     assert!(lens.call("lighting.desk_from_rig", json!({})).is_err(), "made once");
 }
 
@@ -1089,16 +2116,37 @@ fn the_desk_waits_for_a_scheme_and_answers_a_line_per_group() {
 #[test]
 fn heads_pointing_away_from_their_pressed_position_are_found() {
     let (_, lens, item) = with_heads();
-    lens.call("lighting.place", json!({ "item": item, "placements": [
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "placements": [
         { "lane": 1, "at": { "section": "Intro" }, "look": { "colour": "Red", "level": 0.4 } },
         { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Blue", "level": 0.6 } },
         { "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } },
         { "lane": 2, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0, "position": "Centre" } },
-    ] })).unwrap();
+    ] }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
     let aims = check["aims"].as_array().unwrap();
-    assert_eq!((aims.len(), aims[0]["pressed"].clone(), aims[0]["off"].clone(), aims[0]["all_alike"].clone()), (1, json!("Centre"), json!(0), json!(false)), "two heads converge on a point: {aims:#?}");
-    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "{:#}", check["findings"]);
+    assert_eq!(
+        (
+            aims.len(),
+            aims[0]["pressed"].clone(),
+            aims[0]["off"].clone(),
+            aims[0]["all_alike"].clone()
+        ),
+        (1, json!("Centre"), json!(0), json!(false)),
+        "two heads converge on a point: {aims:#?}"
+    );
+    assert!(
+        !check["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["kind"] == "not_aimed_as_pressed"),
+        "{:#}",
+        check["findings"]
+    );
 
     let shows = lens.call("lighting.shows", json!({})).unwrap();
     assert_eq!(shows["items"][0]["lanes"].as_array().unwrap().len(), 2);
@@ -1106,14 +2154,25 @@ fn heads_pointing_away_from_their_pressed_position_are_found() {
         lens.call("lighting.place", json!({ "item": over["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "level": 1.0, "position": "Audience" }, "priority": 3 })).unwrap();
     }).unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
-    let found: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "not_aimed_as_pressed").collect();
+    let found: Vec<&Value> = check["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"] == "not_aimed_as_pressed")
+        .collect();
     assert_eq!(found.len(), 1, "{:#}", check["findings"]);
-    assert!(found[0]["says"].as_str().unwrap().starts_with("Heads in Chorus: pressed Centre, but 2 of 2 heads point elsewhere"), "{}", found[0]["says"]);
+    assert!(
+        found[0]["says"]
+            .as_str()
+            .unwrap()
+            .starts_with("Heads in Chorus: pressed Centre, but 2 of 2 heads point elsewhere"),
+        "{}",
+        found[0]["says"]
+    );
     let review = lens.call("lighting.review", json!({})).unwrap();
     let movers = rule(&review, "movers_used_and_aimed");
     assert_eq!(movers["passed"], false, "{movers:#}");
 }
-
 
 /// A session's Hits track: each MIDI note of its items, and an item where
 /// it isn't MIDI, is a hit in lighting.hits' `track_hits` and its section's
@@ -1122,22 +2181,48 @@ fn heads_pointing_away_from_their_pressed_position_are_found() {
 fn a_hits_track_is_read_as_picks() {
     let (surface, lens) = song();
     for (id, name) in [(70, "Hits"), (71, "Band hits")] {
-        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+        surface
+            .call("track.add_track", json!({ "track": { "id": id, "name": name } }))
+            .unwrap();
     }
     let mut midi = midi_item::MidiItem::new();
     for (n, start) in [0i64, 4 * 960].into_iter().enumerate() {
-        midi.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, 36, 100));
+        midi.notes
+            .insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, 36, 100));
     }
     let item = midi.item(item::ItemId(80), track::TrackId(70), 24.0, 8.0);
     surface.call("item.add_item", json!({ "item": item })).unwrap();
-    surface.call("item.add_item", json!({ "item": { "id": 81, "track": 71, "kind": "audio", "position": 30.0, "length": 1.0, "data": {} } })).unwrap();
+    surface
+        .call(
+            "item.add_item",
+            json!({ "item": { "id": 81, "track": 71, "kind": "audio", "position": 30.0, "length": 1.0, "data": {} } }),
+        )
+        .unwrap();
     let hits = lens.call("lighting.hits", json!({})).unwrap();
     let tracked = hits["track_hits"].as_array().unwrap();
-    assert_eq!(tracked.iter().map(|h| (h["seconds"].clone(), h["bar"].clone(), h["track"].clone())).collect::<Vec<_>>(), vec![(json!(24.0), json!(13), json!("Hits")), (json!(26.0), json!(14), json!("Hits")), (json!(30.0), json!(16), json!("Band hits"))]);
+    assert_eq!(
+        tracked
+            .iter()
+            .map(|h| (h["seconds"].clone(), h["bar"].clone(), h["track"].clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (json!(24.0), json!(13), json!("Hits")),
+            (json!(26.0), json!(14), json!("Hits")),
+            (json!(30.0), json!(16), json!("Band hits"))
+        ]
+    );
     assert_eq!(tracked[0]["strength"], 0.787);
-    assert_eq!(tracked.iter().map(|h| h["section"].clone()).collect::<Vec<_>>(), vec![json!("Chorus"); 3], "each with the section it falls in");
+    assert_eq!(
+        tracked.iter().map(|h| h["section"].clone()).collect::<Vec<_>>(),
+        vec![json!("Chorus"); 3],
+        "each with the section it falls in"
+    );
     let chorus = hits["picks"].as_array().unwrap().iter().find(|p| p["section"] == "Chorus").unwrap();
-    assert_eq!(chorus["onsets"].as_array().unwrap().iter().filter(|o| o["kind"] == "track").count(), 3, "{chorus}");
+    assert_eq!(
+        chorus["onsets"].as_array().unwrap().iter().filter(|o| o["kind"] == "track").count(),
+        3,
+        "{chorus}"
+    );
 }
 
 /// lighting.clear removes clips in one call: those on a lane starting in a
@@ -1145,7 +2230,12 @@ fn a_hits_track_is_read_as_picks() {
 #[test]
 fn clear_removes_clips_by_lane_and_section_in_one_step() {
     let (surface, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] }),
+        )
+        .unwrap();
     let item = show["item"].clone();
     let mut placements = Vec::new();
     for lane in [1, 2] {
@@ -1153,14 +2243,21 @@ fn clear_removes_clips_by_lane_and_section_in_one_step() {
             placements.push(json!({ "lane": lane, "at": { "section": section }, "look": { "colour": "Red", "level": 0.5 } }));
         }
     }
-    lens.call("lighting.place", json!({ "item": item, "placements": placements })).unwrap();
-    let cleared = lens.call("lighting.clear", json!({ "item": item, "lane": 1, "section": "Verse" })).unwrap();
+    lens.call("lighting.place", json!({ "item": item, "placements": placements }))
+        .unwrap();
+    let cleared = lens
+        .call("lighting.clear", json!({ "item": item, "lane": 1, "section": "Verse" }))
+        .unwrap();
     assert_eq!((cleared["removed"].clone(), cleared["left"].clone()), (json!(1), json!(5)));
     let all = lens.call("lighting.clear", json!({ "item": item })).unwrap();
     assert_eq!((all["removed"].clone(), all["left"].clone()), (json!(5), json!(0)));
     surface.call("history.undo", json!({})).unwrap();
     let shows = lens.call("lighting.shows", json!({})).unwrap();
-    assert_eq!(shows["items"][0]["clips"].as_array().unwrap().len(), 5, "one undo brings the clear back");
+    assert_eq!(
+        shows["items"][0]["clips"].as_array().unwrap().len(),
+        5,
+        "one undo brings the clear back"
+    );
 }
 
 /// Movers make colour with a wheel: pressed a colour it has none of (a
@@ -1169,18 +2266,49 @@ fn clear_removes_clips_by_lane_and_section_in_one_step() {
 #[test]
 fn a_wheel_fixture_not_as_pressed_lists_its_wheel() {
     let (_, lens) = room138();
-    let desk = lens.call("lighting.palettes", json!({ "group": "Movers", "columns_only": true })).unwrap()["desk"].clone();
+    let desk = lens
+        .call("lighting.palettes", json!({ "group": "Movers", "columns_only": true }))
+        .unwrap()["desk"]
+        .clone();
     let column = |family: &str| desk.as_array().unwrap().iter().find(|c| c["family"] == family).unwrap()["column"].clone();
-    let entries = lens.call("lighting.palettes", json!({ "group": "Movers", "family": "colour", "columns_only": true })).unwrap()["desk"][0]["entries"].clone();
-    let lacking = ["Cyan", "Teal", "Purple", "Lavender", "Magenta"].into_iter().find(|c| entries.as_array().unwrap().contains(&json!(c))).unwrap_or_else(|| panic!("a colour the wheel lacks among {entries}"));
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "c", "column": column("colour") }, { "name": "l", "column": column("intensity") }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+    let entries = lens
+        .call(
+            "lighting.palettes",
+            json!({ "group": "Movers", "family": "colour", "columns_only": true }),
+        )
+        .unwrap()["desk"][0]["entries"]
+        .clone();
+    let lacking = ["Cyan", "Teal", "Purple", "Lavender", "Magenta"]
+        .into_iter()
+        .find(|c| entries.as_array().unwrap().contains(&json!(c)))
+        .unwrap_or_else(|| panic!("a colour the wheel lacks among {entries}"));
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "c", "column": column("colour") }, { "name": "l", "column": column("intensity") }] }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "placements": [
         { "lane": 1, "at": { "section": "Verse" }, "press": { "column": column("colour"), "entry": lacking } },
         { "lane": 2, "at": { "section": "Verse" }, "press": { "column": column("intensity"), "entry": "Full" } },
-    ] })).unwrap();
+    ] }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
-    let found = check["findings"].as_array().unwrap().iter().find(|f| f["kind"] == "not_as_pressed").cloned().unwrap_or_else(|| panic!("{:#}", check["findings"]));
-    assert!(found["wheel"].as_array().unwrap().iter().any(|c| c == "blue") && found["says"].as_str().unwrap().contains("with a wheel, which has: white, red"), "{found:#}");
+    let found = check["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["kind"] == "not_as_pressed")
+        .cloned()
+        .unwrap_or_else(|| panic!("{:#}", check["findings"]));
+    assert!(
+        found["wheel"].as_array().unwrap().iter().any(|c| c == "blue")
+            && found["says"].as_str().unwrap().contains("with a wheel, which has: white, red"),
+        "{found:#}"
+    );
 }
 
 /// A crossfade between two colours isn't read as either being wrong: each
@@ -1189,14 +2317,27 @@ fn a_wheel_fixture_not_as_pressed_lists_its_wheel() {
 #[test]
 fn colours_are_read_away_from_their_fades() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "placements": [
         { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Red", "level": 1.0 }, "fade_out": 4 },
         { "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Blue", "level": 1.0 }, "fade_in": 4 },
-    ] })).unwrap();
+    ] }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 10 })).unwrap();
     let colours = check["colours"].as_array().unwrap();
-    assert_eq!(colours.iter().map(|c| c["as_pressed"].clone()).collect::<Vec<_>>(), vec![json!(1.0), json!(1.0)], "{colours:#?}");
+    assert_eq!(
+        colours.iter().map(|c| c["as_pressed"].clone()).collect::<Vec<_>>(),
+        vec![json!(1.0), json!(1.0)],
+        "{colours:#?}"
+    );
 }
 
 /// A desk made before the scheme gains its slots when refreshed, keeping
@@ -1205,15 +2346,33 @@ fn colours_are_read_away_from_their_fades() {
 fn a_desk_refreshed_after_the_scheme_gains_its_slots() {
     let (surface, lens) = venue_with(&lighting_data::root().join("data/venues/room138-cbu"), false);
     lens.call("lighting.desk_from_rig", json!({ "without_scheme": true })).unwrap();
-    let colours = || lens.call("lighting.palettes", json!({ "group": "Wall Bars", "family": "colour", "columns_only": true })).unwrap()["desk"][0]["entries"].clone();
+    let colours = || {
+        lens.call(
+            "lighting.palettes",
+            json!({ "group": "Wall Bars", "family": "colour", "columns_only": true }),
+        )
+        .unwrap()["desk"][0]["entries"]
+            .clone()
+    };
     let before = colours();
     assert!(!before.as_array().unwrap().contains(&json!("Primary")), "{before}");
-    surface.call("palette.add_scheme", json!({ "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } })).unwrap();
+    surface
+        .call(
+            "palette.add_scheme",
+            json!({ "scheme": { "name": "Song", "slots": { "Primary": "Blue", "Accent": "Red" } } }),
+        )
+        .unwrap();
     surface.call("palette.set_scheme", json!({ "scheme": "Song" })).unwrap();
     let refreshed = lens.call("lighting.desk_refresh", json!({})).unwrap();
-    assert!(refreshed["added"].as_u64().unwrap() > 0 && refreshed["new_columns"] == 0, "{refreshed}");
+    assert!(
+        refreshed["added"].as_u64().unwrap() > 0 && refreshed["new_columns"] == 0,
+        "{refreshed}"
+    );
     let after = colours();
-    assert!(after.as_array().unwrap().contains(&json!("Primary")) && after.as_array().unwrap().contains(&json!("Accent")), "{after}");
+    assert!(
+        after.as_array().unwrap().contains(&json!("Primary")) && after.as_array().unwrap().contains(&json!("Accent")),
+        "{after}"
+    );
     for entry in before.as_array().unwrap() {
         assert!(after.as_array().unwrap().contains(entry), "{entry} kept");
     }
@@ -1229,21 +2388,54 @@ fn a_desk_refreshed_after_the_scheme_gains_its_slots() {
 #[test]
 fn a_circle_around_the_pressed_position_passes_the_aim_rule() {
     let (_, lens) = room138();
-    let desk = lens.call("lighting.palettes", json!({ "group": "Movers", "columns_only": true })).unwrap()["desk"].clone();
-    let id = |family: &str| desk.as_array().unwrap().iter().find(|c| c["family"] == family).unwrap()["column"].as_u64().unwrap();
+    let desk = lens
+        .call("lighting.palettes", json!({ "group": "Movers", "columns_only": true }))
+        .unwrap()["desk"]
+        .clone();
+    let id = |family: &str| {
+        desk.as_array().unwrap().iter().find(|c| c["family"] == family).unwrap()["column"]
+            .as_u64()
+            .unwrap()
+    };
     let (level, position, fx) = (id("intensity"), id("position"), id("fx"));
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "l", "column": level }, { "name": "p", "column": position }, { "name": "fx", "column": fx }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "l", "column": level }, { "name": "p", "column": position }, { "name": "fx", "column": fx }] }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "placements": [
         { "lane": 1, "at": { "seconds": [0.0, 16.0] }, "press": { "column": level, "entry": "Full" } },
         { "lane": 2, "at": { "seconds": [0.0, 16.0] }, "press": { "column": position, "entry": "Drums" } },
         { "lane": 3, "at": { "section": "Chorus" }, "press": { "column": fx, "entry": "circle" } },
-    ] })).unwrap();
+    ] }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 10 })).unwrap();
     let aims = check["aims"].as_array().unwrap();
-    let chorus = aims.iter().find(|a| a["section"] == "Chorus").unwrap_or_else(|| panic!("{aims:#?}"));
+    let chorus = aims
+        .iter()
+        .find(|a| a["section"] == "Chorus")
+        .unwrap_or_else(|| panic!("{aims:#?}"));
     assert_eq!(chorus["off"], 0, "{aims:#?} {:#}", check["findings"]);
-    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "{:#}", check["findings"]);
-    let moving = check["sections"].as_array().unwrap().iter().find(|s| s["section"] == "Chorus").unwrap()["groups"]["Movers"]["moves"].clone();
+    assert!(
+        !check["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["kind"] == "not_aimed_as_pressed"),
+        "{:#}",
+        check["findings"]
+    );
+    let moving = check["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["section"] == "Chorus")
+        .unwrap()["groups"]["Movers"]["moves"]
+        .clone();
     assert_eq!(moving, true, "the circle moves them");
 }
 
@@ -1254,13 +2446,40 @@ fn a_circle_around_the_pressed_position_passes_the_aim_rule() {
 #[test]
 fn a_slot_and_a_palette_of_one_name_are_judged_as_the_slot() {
     let (surface, lens) = song();
-    surface.call("palette.add_palette", json!({ "palette": { "name": "Primary", "body": { "kind": "colour", "red": 0.0, "green": 1.0, "blue": 0.0 } } })).unwrap();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } })).unwrap();
+    surface
+        .call(
+            "palette.add_palette",
+            json!({ "palette": { "name": "Primary", "body": { "kind": "colour", "red": 0.0, "green": 1.0, "blue": 0.0 } } }),
+        )
+        .unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Primary", "level": 1.0 } }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
-    let chorus = check["colours"].as_array().unwrap().iter().find(|c| c["section"] == "Chorus").unwrap().clone();
-    assert!(chorus["expected"].as_str().unwrap().starts_with("red") && chorus["as_pressed"] == 1.0, "the scheme Fire's Primary (Red), not the green palette named Primary: {chorus}");
-    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"), "{:#}", check["findings"]);
+    let chorus = check["colours"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["section"] == "Chorus")
+        .unwrap()
+        .clone();
+    assert!(
+        chorus["expected"].as_str().unwrap().starts_with("red") && chorus["as_pressed"] == 1.0,
+        "the scheme Fire's Primary (Red), not the green palette named Primary: {chorus}"
+    );
+    assert!(
+        !check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_as_pressed"),
+        "{:#}",
+        check["findings"]
+    );
 }
 
 /// Two hits in one call, the first running into the second: refused,
@@ -1269,19 +2488,48 @@ fn a_slot_and_a_palette_of_one_name_are_judged_as_the_slot() {
 #[test]
 fn colliding_hits_are_named_or_trimmed_and_the_picture_takes_a_beat() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     let hits = json!([
         { "lane": 1, "at": { "seconds": [10.0, 10.5] }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 },
         { "lane": 1, "at": { "seconds": [11.75, 12.125] }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 },
         { "lane": 1, "at": { "seconds": [12.0, 12.25] }, "look": { "colour": "Blue", "level": 1.0 }, "priority": 4 },
     ]);
-    let fault = lens.call("lighting.place", json!({ "item": show["item"], "placements": hits })).unwrap_err();
-    assert!(fault.message.starts_with("placement 2 (12.000-12.250 s) overlaps placement 1 (11.75-12.125 s) on lane 1") && fault.message.contains("trim"), "{}", fault.message);
-    let placed = lens.call("lighting.place", json!({ "item": show["item"], "placements": [hits[0], hits[2], hits[1]], "trim": true })).unwrap();
+    let fault = lens
+        .call("lighting.place", json!({ "item": show["item"], "placements": hits }))
+        .unwrap_err();
+    assert!(
+        fault
+            .message
+            .starts_with("placement 2 (12.000-12.250 s) overlaps placement 1 (11.75-12.125 s) on lane 1")
+            && fault.message.contains("trim"),
+        "{}",
+        fault.message
+    );
+    let placed = lens
+        .call(
+            "lighting.place",
+            json!({ "item": show["item"], "placements": [hits[0], hits[2], hits[1]], "trim": true }),
+        )
+        .unwrap();
     let trimmed = &placed["placed"][2];
-    assert_eq!((trimmed["to"].clone(), trimmed["trimmed_beats"].clone()), (json!(12.0), json!(0.25)), "{placed}");
-    let picture = lens.call("lighting.picture", json!({ "bar": 7, "beat": 1.5, "width": 64, "height": 64 })).unwrap();
-    assert_eq!(picture["at"]["seconds"], 12.25, "bar 7 beat 1.5 is 12.25 s at 120: {}", picture["at"]);
+    assert_eq!(
+        (trimmed["to"].clone(), trimmed["trimmed_beats"].clone()),
+        (json!(12.0), json!(0.25)),
+        "{placed}"
+    );
+    let picture = lens
+        .call("lighting.picture", json!({ "bar": 7, "beat": 1.5, "width": 64, "height": 64 }))
+        .unwrap();
+    assert_eq!(
+        picture["at"]["seconds"], 12.25,
+        "bar 7 beat 1.5 is 12.25 s at 120: {}",
+        picture["at"]
+    );
 }
 
 /// A dip to black inside a lit section (a level fading up from zero at
@@ -1291,18 +2539,32 @@ fn colliding_hits_are_named_or_trimmed_and_the_picture_takes_a_beat() {
 #[test]
 fn a_dip_to_black_inside_a_lit_section_is_found() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] }),
+        )
+        .unwrap();
     let mut placements = Vec::new();
     for lane in [1, 2] {
         placements.push(json!({ "lane": lane, "at": { "seconds": [0.0, 24.0] }, "look": { "colour": "Blue", "level": 0.6 } }));
         placements.push(json!({ "lane": lane, "at": { "seconds": [25.2, 40.0] }, "look": { "colour": "Red", "level": 1.0 } }));
     }
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements }))
+        .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 10 })).unwrap();
-    let dips: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "dips_dark").collect();
+    let dips: Vec<&Value> = check["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"] == "dips_dark")
+        .collect();
     assert_eq!(dips.len(), 1, "{:#}", check["findings"]);
     assert_eq!(dips[0]["section"], "Chorus");
-    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "dark"), "too short for dark");
+    assert!(
+        !check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "dark"),
+        "too short for dark"
+    );
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(rule(&review, "every_section_lit")["passed"], false);
 }
@@ -1312,9 +2574,20 @@ fn a_dip_to_black_inside_a_lit_section_is_found() {
 fn a_rule_that_does_not_apply_says_why() {
     let (_, lens) = song();
     let review = lens.call("lighting.review", json!({})).unwrap();
-    let silent: Vec<&Value> = review["rules"].as_array().unwrap().iter().filter(|r| r["applies"] == false && !r["says"].is_string()).collect();
+    let silent: Vec<&Value> = review["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["applies"] == false && !r["says"].is_string())
+        .collect();
     assert!(silent.is_empty(), "{silent:#?}");
-    assert!(rule(&review, "hits_follow_the_drums")["says"].as_str().unwrap().starts_with("doesn't apply: no drum onsets"), "{review:#}");
+    assert!(
+        rule(&review, "hits_follow_the_drums")["says"]
+            .as_str()
+            .unwrap()
+            .starts_with("doesn't apply: no drum onsets"),
+        "{review:#}"
+    );
 }
 
 /// A hit at a bar and beat for half a beat: `{"bar": 7, "beat": 2.5,
@@ -1322,9 +2595,23 @@ fn a_rule_that_does_not_apply_says_why() {
 #[test]
 fn a_hit_is_placed_at_a_bar_and_beat_for_part_of_a_beat() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "bar": 7, "beat": 2.5, "beats": 0.5 }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 })).unwrap();
-    assert_eq!((placed["from"].clone(), placed["to"].clone(), placed["start_beat"].clone(), placed["end_beat"].clone()), (json!(12.75), json!(13.0), json!(25.5), json!(26.0)), "{placed}");
+    assert_eq!(
+        (
+            placed["from"].clone(),
+            placed["to"].clone(),
+            placed["start_beat"].clone(),
+            placed["end_beat"].clone()
+        ),
+        (json!(12.75), json!(13.0), json!(25.5), json!(26.0)),
+        "{placed}"
+    );
 }
 
 /// A session's Hits track is judged as the drums are: with its notes and
@@ -1333,22 +2620,49 @@ fn a_hit_is_placed_at_a_bar_and_beat_for_part_of_a_beat() {
 #[test]
 fn the_hits_track_is_judged_as_the_drums_are() {
     let (surface, lens) = song();
-    surface.call("track.add_track", json!({ "track": { "id": 70, "name": "Hits" } })).unwrap();
+    surface
+        .call("track.add_track", json!({ "track": { "id": 70, "name": "Hits" } }))
+        .unwrap();
     let mut midi = midi_item::MidiItem::new();
     for (n, start) in [0i64, 4 * 960, 8 * 960].into_iter().enumerate() {
-        midi.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, 36, 110));
+        midi.notes
+            .insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, 36, 110));
     }
-    surface.call("item.add_item", json!({ "item": midi.item(item::ItemId(80), track::TrackId(70), 24.0, 8.0) })).unwrap();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Primary", "level": 0.6 } })).unwrap();
+    surface
+        .call(
+            "item.add_item",
+            json!({ "item": midi.item(item::ItemId(80), track::TrackId(70), 24.0, 8.0) }),
+        )
+        .unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Hits", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Primary", "level": 0.6 } }),
+    )
+    .unwrap();
     let review = lens.call("lighting.review", json!({})).unwrap();
     let drums = rule(&review, "hits_follow_the_drums");
-    assert_eq!((drums["applies"].clone(), drums["passed"].clone()), (json!(true), json!(false)), "{drums:#}");
-    let picks: Vec<Value> = lens.call("lighting.hits", json!({})).unwrap()["track_hits"].as_array().unwrap().iter().map(|h| {
-        let at = h["seconds"].as_f64().unwrap();
-        json!({ "lane": 2, "at": { "seconds": [at, at + 0.25] }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 })
-    }).collect();
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": picks })).unwrap();
+    assert_eq!(
+        (drums["applies"].clone(), drums["passed"].clone()),
+        (json!(true), json!(false)),
+        "{drums:#}"
+    );
+    let picks: Vec<Value> = lens.call("lighting.hits", json!({})).unwrap()["track_hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| {
+            let at = h["seconds"].as_f64().unwrap();
+            json!({ "lane": 2, "at": { "seconds": [at, at + 0.25] }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 })
+        })
+        .collect();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": picks }))
+        .unwrap();
     let review = lens.call("lighting.review", json!({})).unwrap();
     assert_eq!(rule(&review, "hits_follow_the_drums")["passed"], true, "{review:#}");
 }
@@ -1362,16 +2676,29 @@ fn the_hits_track_is_judged_as_the_drums_are() {
 fn chart_events_follow_where_the_chart_is_placed_not_its_count_in() {
     let document = Arc::new(Document::default());
     let surface: Arc<dyn Surface> = Arc::new(action_surface::ActionSurface::new(document.clone(), session::Author::LOCAL));
-    for (n, (name, start, end)) in [("Intro", 0.0, 8.0), ("Verse", 8.0, 24.0), ("Chorus", 24.0, 40.0)].into_iter().enumerate() {
-        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).unwrap();
+    for (n, (name, start, end)) in [("Intro", 0.0, 8.0), ("Verse", 8.0, 24.0), ("Chorus", 24.0, 40.0)]
+        .into_iter()
+        .enumerate()
+    {
+        surface
+            .call(
+                "marker.add_region",
+                json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } }),
+            )
+            .unwrap();
     }
-    let text = "Made Up Drive - Nobody\n#D 120bpm 4/4\n\nCount 2\n\nVS 8\ndyn mp\nD % G %\nD % G %\n\nCH 8\ndyn f\n>Dm_4 r2. G\nD % G %\nD G\n";
+    let text =
+        "Made Up Drive - Nobody\n#D 120bpm 4/4\n\nCount 2\n\nVS 8\ndyn mp\nD % G %\nD % G %\n\nCH 8\ndyn f\n>Dm_4 r2. G\nD % G %\nD G\n";
     *document.1.lock().unwrap() = json!({ "source": "chart", "title": "Made Up Drive", "count_in": 2, "text": text, "sections": [{ "name": "Verse", "first_bar": 1, "bars": 8 }, { "name": "Chorus", "first_bar": 9, "bars": 8 }] });
     let lens = Lens::new(surface);
     let chart = lens.call("lighting.brief", json!({})).unwrap()["chart"].clone();
     assert_eq!(chart["bar_one"], 5, "{chart:#}");
     let accent = chart["events"].as_array().unwrap().iter().find(|e| e["kind"] == "accent").unwrap()["at"].clone();
-    assert_eq!((accent["bar"].clone(), accent["chart_bar"].clone(), accent["seconds"].clone()), (json!(13), json!(9), json!(24.0)), "{chart:#}");
+    assert_eq!(
+        (accent["bar"].clone(), accent["chart_bar"].clone(), accent["seconds"].clone()),
+        (json!(13), json!(9), json!(24.0)),
+        "{chart:#}"
+    );
     assert_eq!(chart["sections"][1]["bar"], 13);
 }
 
@@ -1381,14 +2708,31 @@ fn chart_events_follow_where_the_chart_is_placed_not_its_count_in() {
 #[test]
 fn a_dark_head_is_not_judged_for_its_aim() {
     let (_, lens, item) = with_heads();
-    lens.call("lighting.place", json!({ "item": item, "placements": [
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "placements": [
         { "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Red", "level": 0.6 } },
         { "lane": 2, "at": { "section": "Verse" }, "look": { "level": 0.0, "position": "Centre" } },
-    ] })).unwrap();
-    let over = lens.call("lighting.start_show", json!({ "name": "Over", "lanes": [{ "name": "Heads over", "target": { "group": "Heads" } }] })).unwrap();
+    ] }),
+    )
+    .unwrap();
+    let over = lens
+        .call(
+            "lighting.start_show",
+            json!({ "name": "Over", "lanes": [{ "name": "Heads over", "target": { "group": "Heads" } }] }),
+        )
+        .unwrap();
     lens.call("lighting.place", json!({ "item": over["item"], "lane": 1, "at": { "section": "Verse" }, "look": { "level": 0.0, "position": "Audience" }, "priority": 3 })).unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
-    assert!(!check["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "not_aimed_as_pressed"), "dark heads: {:#}", check["findings"]);
+    assert!(
+        !check["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["kind"] == "not_aimed_as_pressed"),
+        "dark heads: {:#}",
+        check["findings"]
+    );
 }
 
 /// lighting.add_lane answers the new lanes' ids, in a batch as alone; a
@@ -1396,11 +2740,26 @@ fn a_dark_head_is_not_judged_for_its_aim() {
 #[test]
 fn add_lane_answers_the_new_lanes_ids() {
     let (_, lens) = with_desk();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars colour", "column": 1 }] })).unwrap();
-    let one = lens.call("lighting.add_lane", json!({ "item": show["item"], "name": "Hits", "target": { "group": "Pars" } })).unwrap();
+    let show = lens
+        .call("lighting.start_show", json!({ "lanes": [{ "name": "Pars colour", "column": 1 }] }))
+        .unwrap();
+    let one = lens
+        .call(
+            "lighting.add_lane",
+            json!({ "item": show["item"], "name": "Hits", "target": { "group": "Pars" } }),
+        )
+        .unwrap();
     assert_eq!(one["lanes"], json!([{ "lane": 2, "name": "Hits", "column": null }]));
     let many = lens.call("lighting.add_lane", json!({ "item": show["item"], "lanes": [{ "name": "Pars level", "column": 2 }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
-    assert_eq!(many["lanes"].as_array().unwrap().iter().map(|l| (l["lane"].clone(), l["column"].clone())).collect::<Vec<_>>(), vec![(json!(3), json!(2)), (json!(4), Value::Null)]);
+    assert_eq!(
+        many["lanes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| (l["lane"].clone(), l["column"].clone()))
+            .collect::<Vec<_>>(),
+        vec![(json!(3), json!(2)), (json!(4), Value::Null)]
+    );
     let shows = lens.call("lighting.shows", json!({})).unwrap();
     assert_eq!(shows["items"][0]["lanes"].as_array().unwrap().len(), 4);
 }
@@ -1411,16 +2770,29 @@ fn add_lane_answers_the_new_lanes_ids() {
 fn the_check_takes_what_is_declared_dark() {
     let (surface, lens) = song();
     surface.call("marker.remove_region", json!({ "id": 1 })).unwrap();
-    surface.call("patch.set_focus_point", json!({ "point": { "name": "Centre", "at": { "x": 0.0, "y": 2.0, "z": 0.0 } } })).unwrap();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
+    surface
+        .call(
+            "patch.set_focus_point",
+            json!({ "point": { "name": "Centre", "at": { "x": 0.0, "y": 2.0, "z": 0.0 } } }),
+        )
+        .unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] }),
+        )
+        .unwrap();
     let placements = vec![
         json!({ "lane": 1, "at": { "seconds": [8.0, 40.0] }, "look": { "colour": "Red", "level": 0.8 } }),
         json!({ "lane": 2, "at": { "seconds": [8.0, 40.0] }, "look": { "colour": "Red", "level": 0.8, "position": "Centre" } }),
     ];
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements }))
+        .unwrap();
     let plain = lens.call("lighting.check", json!({ "per_second": 2 })).unwrap();
     assert_eq!(plain["ok"], false, "the count-in before the verse is dark: {:#}", plain["findings"]);
-    let declared = lens.call("lighting.check", json!({ "per_second": 2, "declared": { "dark": ["before"] } })).unwrap();
+    let declared = lens
+        .call("lighting.check", json!({ "per_second": 2, "declared": { "dark": ["before"] } }))
+        .unwrap();
     assert_eq!(declared["ok"], true, "{:#}", declared["findings"]);
     assert!(!declared["declared"].as_array().unwrap().is_empty());
 }
@@ -1430,9 +2802,19 @@ fn the_check_takes_what_is_declared_dark() {
 #[test]
 fn the_picture_reports_a_fractional_beat_and_takes_seconds() {
     let (_, lens) = song();
-    let at = lens.call("lighting.picture", json!({ "bar": 7, "beat": 2.5, "width": 64, "height": 64 })).unwrap()["at"].clone();
-    assert_eq!((at["bar"].clone(), at["beat"].clone(), at["seconds"].clone()), (json!(7), json!(2.5), json!(12.75)), "{at}");
-    let by_seconds = lens.call("lighting.picture", json!({ "seconds": 12.75, "width": 64, "height": 64 })).unwrap()["at"].clone();
+    let at = lens
+        .call("lighting.picture", json!({ "bar": 7, "beat": 2.5, "width": 64, "height": 64 }))
+        .unwrap()["at"]
+        .clone();
+    assert_eq!(
+        (at["bar"].clone(), at["beat"].clone(), at["seconds"].clone()),
+        (json!(7), json!(2.5), json!(12.75)),
+        "{at}"
+    );
+    let by_seconds = lens
+        .call("lighting.picture", json!({ "seconds": 12.75, "width": 64, "height": 64 }))
+        .unwrap()["at"]
+        .clone();
     assert_eq!(by_seconds, at);
 }
 
@@ -1445,8 +2827,16 @@ fn a_sections_bars_allow_for_rounding_at_its_edges() {
     for id in 1..=3 {
         surface.call("marker.remove_region", json!({ "id": id })).unwrap();
     }
-    for (n, (name, start, end)) in [("Intro", 0.0, 4.0004), ("Verse", 4.0004, 19.9996), ("Build", 19.9996, 30.0)].into_iter().enumerate() {
-        surface.call("marker.add_region", json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } })).unwrap();
+    for (n, (name, start, end)) in [("Intro", 0.0, 4.0004), ("Verse", 4.0004, 19.9996), ("Build", 19.9996, 30.0)]
+        .into_iter()
+        .enumerate()
+    {
+        surface
+            .call(
+                "marker.add_region",
+                json!({ "region": { "id": n + 1, "start": start, "end": end, "name": name } }),
+            )
+            .unwrap();
     }
     let song = lens.call("lighting.song", json!({})).unwrap();
     let bars: Vec<Value> = song["sections"].as_array().unwrap().iter().map(|s| s["bars"].clone()).collect();
@@ -1458,18 +2848,38 @@ fn a_sections_bars_allow_for_rounding_at_its_edges() {
 #[test]
 fn a_bar_with_five_hits_is_caught_unless_declared() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Hits", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     let mut placements = vec![json!({ "lane": 1, "at": { "seconds": [0.0, 40.0] }, "look": { "colour": "Primary", "level": 0.6 } })];
     for beat in [1.0, 1.5, 2.0, 3.0, 4.5] {
         placements.push(json!({ "lane": 2, "at": { "bar": 9, "beat": beat, "beats": 0.25 }, "look": { "colour": "Accent", "level": 1.0 }, "priority": 4 }));
     }
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements })).unwrap();
+    lens.call("lighting.place", json!({ "item": show["item"], "placements": placements }))
+        .unwrap();
     let review = lens.call("lighting.review", json!({})).unwrap();
     let drums = rule(&review, "hits_follow_the_drums");
     assert_eq!(drums["applies"], true, "hits with no drums: how many a bar is judged");
-    assert!(drums["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 9 && f["hits"] == 5), "{drums:#}");
+    assert!(
+        drums["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["bar"] == 9 && f["hits"] == 5),
+        "{drums:#}"
+    );
     let declared = lens.call("lighting.review", json!({ "declared": { "busy_bars": [9] } })).unwrap();
-    assert!(!rule(&declared, "hits_follow_the_drums")["findings"].as_array().unwrap().iter().any(|f| f["bar"] == 9), "{declared:#}");
+    assert!(
+        !rule(&declared, "hits_follow_the_drums")["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["bar"] == 9),
+        "{declared:#}"
+    );
 }
 
 /// On a tempo map with a point every bar (alternating 120 and 131, each
@@ -1485,23 +2895,46 @@ fn a_bar_and_beat_read_is_where_one_written_lands_on_a_changing_tempo_map() {
     for bar in 0..60 {
         let bpm = if bar % 2 == 0 { 120.0 } else { 131.0 };
         let point: TempoPoint = serde_json::from_value(json!({ "at": at, "bpm": bpm, "signature": TimeSignature::COMMON })).unwrap();
-        surface.call("tempo.add_tempo_point", json!({ "point": point })).expect("a tempo point");
+        surface
+            .call("tempo.add_tempo_point", json!({ "point": point }))
+            .expect("a tempo point");
         at += 4.0 * 60.0 / bpm + 1e-7;
     }
-    surface.call("marker.add_region", json!({ "region": { "id": 50, "start": 61.3, "end": 70.0, "name": "Mid" } })).unwrap();
+    surface
+        .call(
+            "marker.add_region",
+            json!({ "region": { "id": 50, "start": 61.3, "end": 70.0, "name": "Mid" } }),
+        )
+        .unwrap();
     let song = lens.call("lighting.song", json!({})).unwrap();
     let mid = song["sections"].as_array().unwrap().iter().find(|s| s["name"] == "Mid").unwrap()["start"].clone();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] })).unwrap();
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Hits", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     let placed = lens.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "bar": mid["bar"], "beat": mid["beat"], "beats": 0.25 }, "look": { "colour": "Red", "level": 1.0 }, "priority": 4 })).unwrap();
-    assert!((placed["from"].as_f64().unwrap() - 61.3).abs() < 0.002, "read at bar {} beat {}, written there: {placed}", mid["bar"], mid["beat"]);
+    assert!(
+        (placed["from"].as_f64().unwrap() - 61.3).abs() < 0.002,
+        "read at bar {} beat {}, written there: {placed}",
+        mid["bar"],
+        mid["beat"]
+    );
     // Each point a hair late starts a bar, leaving a sliver bar after each
     // whole one: the whole ones are the odd bars.
     for (bar, beat) in [(11, 2.0), (13, 3.0), (21, 4.5), (33, 1.0)] {
-        let picture = lens.call("lighting.picture", json!({ "bar": bar, "beat": beat, "width": 64, "height": 64 })).unwrap();
-        assert_eq!((picture["at"]["bar"].clone(), picture["at"]["beat"].clone()), (json!(bar), json!(beat)), "bar {bar} beat {beat} written reads back: {}", picture["at"]);
+        let picture = lens
+            .call("lighting.picture", json!({ "bar": bar, "beat": beat, "width": 64, "height": 64 }))
+            .unwrap();
+        assert_eq!(
+            (picture["at"]["bar"].clone(), picture["at"]["beat"].clone()),
+            (json!(bar), json!(beat)),
+            "bar {bar} beat {beat} written reads back: {}",
+            picture["at"]
+        );
     }
 }
-
 
 /// Density counts the band, not the Guide family: tracks in a Guide folder
 /// and tracks named MEASURES, SECTIONS +CC, SONG NAME, TEMPO or UAD Tuning
@@ -1509,18 +2942,53 @@ fn a_bar_and_beat_read_is_where_one_written_lands_on_a_changing_tempo_map() {
 #[test]
 fn density_leaves_out_the_guide_family() {
     let (surface, lens) = song();
-    surface.call("track.add_track", json!({ "track": { "id": 60, "name": "Guide" } })).unwrap();
-    surface.call("track.add_track", json!({ "track": { "id": 61, "name": "Count", "parent": 60 } })).unwrap();
-    surface.call("track.add_track", json!({ "track": { "id": 62, "name": "Talkback", "parent": 60 } })).unwrap();
-    for (id, name) in [(63, "MEASURES"), (64, "SECTIONS +CC"), (65, "SONG NAME"), (66, "TEMPO"), (67, "UAD Tuning"), (68, "Drums"), (69, "Bass")] {
-        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+    surface
+        .call("track.add_track", json!({ "track": { "id": 60, "name": "Guide" } }))
+        .unwrap();
+    surface
+        .call("track.add_track", json!({ "track": { "id": 61, "name": "Count", "parent": 60 } }))
+        .unwrap();
+    surface
+        .call(
+            "track.add_track",
+            json!({ "track": { "id": 62, "name": "Talkback", "parent": 60 } }),
+        )
+        .unwrap();
+    for (id, name) in [
+        (63, "MEASURES"),
+        (64, "SECTIONS +CC"),
+        (65, "SONG NAME"),
+        (66, "TEMPO"),
+        (67, "UAD Tuning"),
+        (68, "Drums"),
+        (69, "Bass"),
+    ] {
+        surface
+            .call("track.add_track", json!({ "track": { "id": id, "name": name } }))
+            .unwrap();
     }
     for (n, track) in [62, 63, 64, 65, 66, 67, 68].into_iter().enumerate() {
-        surface.call("item.add_item", json!({ "item": { "id": 100 + n, "track": track, "kind": "midi", "position": 0.0, "length": 40.0, "data": {} } })).unwrap();
+        surface
+            .call(
+                "item.add_item",
+                json!({ "item": { "id": 100 + n, "track": track, "kind": "midi", "position": 0.0, "length": 40.0, "data": {} } }),
+            )
+            .unwrap();
     }
-    surface.call("item.add_item", json!({ "item": { "id": 120, "track": 69, "kind": "audio", "position": 24.0, "length": 16.0, "data": {} } })).unwrap();
+    surface
+        .call(
+            "item.add_item",
+            json!({ "item": { "id": 120, "track": 69, "kind": "audio", "position": 24.0, "length": 16.0, "data": {} } }),
+        )
+        .unwrap();
     let brief = lens.call("lighting.brief", json!({})).unwrap();
-    let chorus = brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == "Chorus").unwrap().clone();
+    let chorus = brief["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "Chorus")
+        .unwrap()
+        .clone();
     assert_eq!(chorus["playing"], json!(["Bass", "Drums"]), "{chorus}");
 }
 
@@ -1530,14 +2998,33 @@ fn density_leaves_out_the_guide_family() {
 #[test]
 fn a_scheme_is_made_or_redefined_by_name() {
     let (_, lens) = song();
-    let made = lens.call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Blue", "Accent": "Red" } })).unwrap();
+    let made = lens
+        .call(
+            "lighting.set_scheme",
+            json!({ "name": "Night", "slots": { "Primary": "Blue", "Accent": "Red" } }),
+        )
+        .unwrap();
     assert_eq!((made["made"].clone(), made["in_use"].clone()), (json!(true), json!(true)), "{made}");
-    let again = lens.call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Red" } })).unwrap();
+    let again = lens
+        .call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Red" } }))
+        .unwrap();
     assert_eq!(again["replaced"], true, "{again}");
     let palettes = lens.call("lighting.palettes", json!({})).unwrap();
-    let night = palettes["schemes"].as_array().unwrap().iter().find(|s| s["name"] == "Night").unwrap().clone();
-    assert_eq!((night["slots"].clone(), palettes["scheme"].clone()), (json!({ "Primary": "Red" }), json!("Night")), "{palettes:#}");
-    let fault = lens.call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Nope" } })).unwrap_err();
+    let night = palettes["schemes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "Night")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (night["slots"].clone(), palettes["scheme"].clone()),
+        (json!({ "Primary": "Red" }), json!("Night")),
+        "{palettes:#}"
+    );
+    let fault = lens
+        .call("lighting.set_scheme", json!({ "name": "Night", "slots": { "Primary": "Nope" } }))
+        .unwrap_err();
     assert!(fault.message.contains("no colour palette Nope"), "{}", fault.message);
 }
 
@@ -1548,18 +3035,52 @@ fn a_scheme_is_made_or_redefined_by_name() {
 #[test]
 fn the_band_playing_on_past_a_region_does_not_leave() {
     let (surface, lens) = song();
-    surface.call("marker.add_region", json!({ "region": { "id": 9, "start": 22.5, "end": 23.5, "name": "Drums out", "lane": 1 } })).unwrap();
+    surface
+        .call(
+            "marker.add_region",
+            json!({ "region": { "id": 9, "start": 22.5, "end": 23.5, "name": "Drums out", "lane": 1 } }),
+        )
+        .unwrap();
     for (id, name) in [(70, "Bass"), (71, "Drums")] {
-        surface.call("track.add_track", json!({ "track": { "id": id, "name": name } })).unwrap();
+        surface
+            .call("track.add_track", json!({ "track": { "id": id, "name": name } }))
+            .unwrap();
     }
-    surface.call("item.add_item", json!({ "item": { "id": 80, "track": 70, "kind": "audio", "position": 0.0, "length": 40.0, "data": {} } })).unwrap();
-    surface.call("item.add_item", json!({ "item": { "id": 81, "track": 71, "kind": "audio", "position": 0.0, "length": 22.5, "data": {} } })).unwrap();
-    surface.call("item.add_item", json!({ "item": { "id": 82, "track": 71, "kind": "audio", "position": 23.5, "length": 16.5, "data": {} } })).unwrap();
+    surface
+        .call(
+            "item.add_item",
+            json!({ "item": { "id": 80, "track": 70, "kind": "audio", "position": 0.0, "length": 40.0, "data": {} } }),
+        )
+        .unwrap();
+    surface
+        .call(
+            "item.add_item",
+            json!({ "item": { "id": 81, "track": 71, "kind": "audio", "position": 0.0, "length": 22.5, "data": {} } }),
+        )
+        .unwrap();
+    surface
+        .call(
+            "item.add_item",
+            json!({ "item": { "id": 82, "track": 71, "kind": "audio", "position": 23.5, "length": 16.5, "data": {} } }),
+        )
+        .unwrap();
     let brief = lens.call("lighting.brief", json!({})).unwrap();
-    let section = |name: &str| brief["sections"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone();
+    let section = |name: &str| {
+        brief["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == name)
+            .unwrap()
+            .clone()
+    };
     let chorus = section("Chorus");
     assert!(chorus["playing"].as_array().unwrap().contains(&json!("Bass")), "{chorus}");
-    assert_eq!((chorus["enter"].clone(), chorus["leave"].clone()), (json!([]), json!([])), "against the Verse on its own lane, not the note: {chorus}");
+    assert_eq!(
+        (chorus["enter"].clone(), chorus["leave"].clone()),
+        (json!([]), json!([])),
+        "against the Verse on its own lane, not the note: {chorus}"
+    );
 }
 
 /// Clips placed at a section's start as the reads give it (three places:
@@ -1568,24 +3089,61 @@ fn the_band_playing_on_past_a_region_does_not_leave() {
 #[test]
 fn a_picture_on_a_boundary_shows_the_section_starting_there() {
     let (_, lens) = song();
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }] }),
+        )
+        .unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "placements": [
         { "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Blue", "level": 0.6 } },
         { "lane": 1, "at": { "seconds": [24.0005, 40.0] }, "look": { "colour": "Red", "level": 1.0 } },
         { "lane": 2, "at": { "seconds": [24.0004, 24.25] }, "look": { "colour": "Red", "level": 1.0 } },
-    ] })).unwrap();
+    ] }),
+    )
+    .unwrap();
     let shows = lens.call("lighting.shows", json!({})).unwrap();
-    let starts: Vec<f64> = shows["items"][0]["clips"].as_array().unwrap().iter().map(|c| c["start_beat"].as_f64().unwrap()).collect();
-    assert!(starts.iter().filter(|b| **b > 40.0).all(|b| *b == 48.0), "a start read to three places is the section's: {starts:?}");
-    let picture = lens.call("lighting.picture", json!({ "bar": 13, "width": 64, "height": 64 })).unwrap();
+    let starts: Vec<f64> = shows["items"][0]["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["start_beat"].as_f64().unwrap())
+        .collect();
+    assert!(
+        starts.iter().filter(|b| **b > 40.0).all(|b| *b == 48.0),
+        "a start read to three places is the section's: {starts:?}"
+    );
+    let picture = lens
+        .call("lighting.picture", json!({ "bar": 13, "width": 64, "height": 64 }))
+        .unwrap();
     assert_eq!(picture["section"], "Chorus");
     let rig = lens.call("lighting.rig", json!({})).unwrap();
-    let in_group = |group: &str| rig["fixtures"].as_array().unwrap().iter().filter(|f| f["groups"].as_array().unwrap().contains(&json!(group))).map(|f| f["chan"].clone()).collect::<Vec<_>>();
+    let in_group = |group: &str| {
+        rig["fixtures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["groups"].as_array().unwrap().contains(&json!(group)))
+            .map(|f| f["chan"].clone())
+            .collect::<Vec<_>>()
+    };
     let lit = |group: &str| {
         let chans = in_group(group);
-        picture["fixtures"].as_array().unwrap().iter().filter(|f| chans.contains(&f["chan"]) && f["level"].as_f64().unwrap_or(0.0) > 0.05).map(|f| f["colour"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+        picture["fixtures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| chans.contains(&f["chan"]) && f["level"].as_f64().unwrap_or(0.0) > 0.05)
+            .map(|f| f["colour"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
     };
-    assert!(!lit("Pars").is_empty() && lit("Pars").iter().all(|c| c.starts_with("red")), "the chorus's red: {:?}", lit("Pars"));
+    assert!(
+        !lit("Pars").is_empty() && lit("Pars").iter().all(|c| c.starts_with("red")),
+        "the chorus's red: {:?}",
+        lit("Pars")
+    );
     assert!(!lit("Heads").is_empty(), "the hit starting there: {:#}", picture["fixtures"]);
 }
 
@@ -1597,14 +3155,32 @@ fn a_picture_on_a_boundary_shows_the_section_starting_there() {
 fn a_declared_finding_is_kept_with_the_show_until_its_span_changes() {
     let (surface, lens) = song();
     surface.call("marker.remove_region", json!({ "id": 1 })).unwrap();
-    surface.call("patch.set_focus_point", json!({ "point": { "name": "Centre", "at": { "x": 0.0, "y": 2.0, "z": 0.0 } } })).unwrap();
+    surface
+        .call(
+            "patch.set_focus_point",
+            json!({ "point": { "name": "Centre", "at": { "x": 0.0, "y": 2.0, "z": 0.0 } } }),
+        )
+        .unwrap();
     let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "Heads", "target": { "group": "Heads" } }, { "name": "Spare", "target": { "group": "Pars" } }] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "placements": [
         { "lane": 1, "at": { "seconds": [8.0, 40.0] }, "look": { "colour": "Red", "level": 0.8 } },
         { "lane": 2, "at": { "seconds": [8.0, 40.0] }, "look": { "colour": "Red", "level": 0.8, "position": "Centre" } },
-    ] })).unwrap();
-    assert_eq!(lens.call("lighting.check", json!({ "per_second": 4 })).unwrap()["ok"], false, "the count-in is dark");
-    let made = lens.call("lighting.declare", json!({ "section": "(before the first section)", "reason": "count-in, dark on purpose" })).unwrap();
+    ] }),
+    )
+    .unwrap();
+    assert_eq!(
+        lens.call("lighting.check", json!({ "per_second": 4 })).unwrap()["ok"],
+        false,
+        "the count-in is dark"
+    );
+    let made = lens
+        .call(
+            "lighting.declare",
+            json!({ "section": "(before the first section)", "reason": "count-in, dark on purpose" }),
+        )
+        .unwrap();
     assert!(!made["declared"].as_array().unwrap().is_empty(), "{made}");
 
     // Saved as text, reopened from it: a fresh session, the same show.
@@ -1616,33 +3192,72 @@ fn a_declared_finding_is_kept_with_the_show_until_its_span_changes() {
     let lens = Lens::new(surface.clone());
     let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
     assert_eq!(check["ok"], true, "{:#}", check["findings"]);
-    assert!(check["declared"].as_array().unwrap().iter().any(|f| f["declared"]["reason"] == "count-in, dark on purpose"), "{:#}", check["declared"]);
+    assert!(
+        check["declared"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["declared"]["reason"] == "count-in, dark on purpose"),
+        "{:#}",
+        check["declared"]
+    );
     let listed = lens.call("lighting.declarations", json!({})).unwrap();
     assert_eq!(listed["declared"][0]["state"], "holds", "{listed}");
 
     // Something programmed over the span (dark still): stale, reported.
-    lens.call("lighting.place", json!({ "item": show["item"], "lane": 3, "at": { "seconds": [2.0, 6.0] }, "look": { "colour": "Blue", "level": 0.0 } })).unwrap();
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "lane": 3, "at": { "seconds": [2.0, 6.0] }, "look": { "colour": "Blue", "level": 0.0 } }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
     assert_eq!(check["ok"], false);
-    let stale = check["findings"].as_array().unwrap().iter().find(|f| f["stale_declaration"].is_u64()).unwrap_or_else(|| panic!("{:#}", check["findings"]));
-    assert!(stale["says"].as_str().unwrap().contains("programmed over it has changed"), "{stale}");
-    assert_eq!(lens.call("lighting.declarations", json!({})).unwrap()["declared"][0]["state"], "stale");
+    let stale = check["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["stale_declaration"].is_u64())
+        .unwrap_or_else(|| panic!("{:#}", check["findings"]));
+    assert!(
+        stale["says"].as_str().unwrap().contains("programmed over it has changed"),
+        "{stale}"
+    );
+    assert_eq!(
+        lens.call("lighting.declarations", json!({})).unwrap()["declared"][0]["state"],
+        "stale"
+    );
 
     // Let go of, and declared again over what's there now: it holds.
     lens.call("lighting.undeclare", json!({ "all": true })).unwrap();
-    lens.call("lighting.declare", json!({ "section": "(before the first section)", "reason": "count-in" })).unwrap();
+    lens.call(
+        "lighting.declare",
+        json!({ "section": "(before the first section)", "reason": "count-in" }),
+    )
+    .unwrap();
     assert_eq!(lens.call("lighting.check", json!({ "per_second": 4 })).unwrap()["ok"], true);
 
     // The dark grows past the span: the verse's start taken away.
     lens.call("lighting.clear", json!({ "item": show["item"] })).unwrap();
-    lens.call("lighting.place", json!({ "item": show["item"], "placements": [
+    lens.call(
+        "lighting.place",
+        json!({ "item": show["item"], "placements": [
         { "lane": 1, "at": { "seconds": [12.0, 40.0] }, "look": { "colour": "Red", "level": 0.8 } },
         { "lane": 2, "at": { "seconds": [12.0, 40.0] }, "look": { "colour": "Red", "level": 0.8, "position": "Centre" } },
         { "lane": 3, "at": { "seconds": [2.0, 6.0] }, "look": { "colour": "Blue", "level": 0.0 } },
-    ] })).unwrap();
+    ] }),
+    )
+    .unwrap();
     let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
     assert_eq!(check["ok"], false, "{:#}", check["findings"]);
-    assert!(check["findings"].as_array().unwrap().iter().any(|f| f["stale_declaration"].is_u64() && f["says"].as_str().unwrap().contains("it covered 0.00-8.00 s")), "the span grew: {:#}", check["findings"]);
+    assert!(
+        check["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["stale_declaration"].is_u64() && f["says"].as_str().unwrap().contains("it covered 0.00-8.00 s")),
+        "the span grew: {:#}",
+        check["findings"]
+    );
 }
 
 /// A session paired with another venue (features/lighting/WIRING.md):
@@ -1655,12 +3270,29 @@ fn a_show_paired_with_another_venue_is_checked_for_what_doesnt_map() {
     let (surface, lens) = venue(&lighting_data::root().join("data/venues/room138-cbu"));
     surface.call("show.set_show_venue", json!({ "venue": "riverside" })).unwrap();
     let rig = lens.call("lighting.rig", json!({})).unwrap();
-    assert!(rig.to_string().contains("Back Wall Pars"), "Riverside's rig is read: {}", &rig.to_string()[..rig.to_string().len().min(400)]);
+    assert!(
+        rig.to_string().contains("Back Wall Pars"),
+        "Riverside's rig is read: {}",
+        &rig.to_string()[..rig.to_string().len().min(400)]
+    );
     let check = lens.call("lighting.check", json!({ "per_second": 4 })).unwrap();
-    let unmapped: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "unmapped").collect();
+    let unmapped: Vec<&Value> = check["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"] == "unmapped")
+        .collect();
     let named = |name: &str| unmapped.iter().find(|f| f["name"] == name).copied();
     let wall = named("Wall Bars").unwrap_or_else(|| panic!("Wall Bars unmapped: {unmapped:#?}"));
-    assert!(wall["fallback"].is_null() && wall["used_by"].as_array().unwrap().iter().any(|u| u.as_str().unwrap().contains("desk column Wall Bars")), "{wall}");
+    assert!(
+        wall["fallback"].is_null()
+            && wall["used_by"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|u| u.as_str().unwrap().contains("desk column Wall Bars")),
+        "{wall}"
+    );
     assert!(named("Movers").is_none(), "Riverside has movers");
     let bars = named("Bars").expect("Room 138's Bars, Riverside's role");
     assert_eq!(bars["fallback"], "role Bars", "{bars}");
@@ -1673,15 +3305,32 @@ fn a_show_paired_with_another_venue_is_checked_for_what_doesnt_map() {
 fn lit_with_scenes() -> (Arc<dyn Surface>, Lens, u64) {
     let (surface, lens) = song();
     let scenes = json!({ "Verse look": "{\"colour\":\"Blue\",\"level\":1.0}", "Chorus look": "{\"colour\":\"Blue\",\"level\":1.0}" });
-    surface.call("show.set_library", json!({ "library": { "name": "Test", "scenes": scenes } })).expect("the library");
-    let show = lens.call("lighting.start_show", json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "FX", "target": { "group": "Pars" } }] })).unwrap();
+    surface
+        .call("show.set_library", json!({ "library": { "name": "Test", "scenes": scenes } }))
+        .expect("the library");
+    let show = lens
+        .call(
+            "lighting.start_show",
+            json!({ "lanes": [{ "name": "Pars", "target": { "group": "Pars" } }, { "name": "FX", "target": { "group": "Pars" } }] }),
+        )
+        .unwrap();
     let item = show["item"].as_u64().unwrap();
     for (section, scene) in [("Verse", "Verse look"), ("Chorus", "Chorus look")] {
         lens.call("lighting.place", json!({ "item": item, "lane": 1, "at": { "section": section }, "content": { "content": "preset", "kind": "set", "name": scene } })).unwrap();
     }
     // A strobe the library doesn't name (as an imported show's can be): added as the contract takes it.
-    let strobe = lighting_item::Clip::new(lighting_item::ClipId(99), lighting_item::LaneId(2), 48.0, 32.0, lighting_item::ClipContent::effect("Strobe", None));
-    let mut edit = serde_json::to_value(lighting_item::LightingItemAction::EditLighting { id: item::ItemId(item), edit: lighting_item::Edit::AddClip { clip: strobe } }).unwrap();
+    let strobe = lighting_item::Clip::new(
+        lighting_item::ClipId(99),
+        lighting_item::LaneId(2),
+        48.0,
+        32.0,
+        lighting_item::ClipContent::effect("Strobe", None),
+    );
+    let mut edit = serde_json::to_value(lighting_item::LightingItemAction::EditLighting {
+        id: item::ItemId(item),
+        edit: lighting_item::Edit::AddClip { clip: strobe },
+    })
+    .unwrap();
     edit.as_object_mut().unwrap().remove("action");
     surface.call("lighting_item.edit_lighting", edit).expect("the strobe");
     (surface, lens, item)
@@ -1689,17 +3338,36 @@ fn lit_with_scenes() -> (Arc<dyn Surface>, Lens, u64) {
 
 fn red_pars(lens: &Lens, bar: u32) -> usize {
     let picture = lens.call("lighting.picture", json!({ "bar": bar })).unwrap();
-    picture["fixtures"].as_array().unwrap().iter().filter(|f| f["colour"].as_str().unwrap_or_default().starts_with("red")).count()
+    picture["fixtures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["colour"].as_str().unwrap_or_default().starts_with("red"))
+        .count()
 }
 
 #[test]
 fn the_show_of_a_song_reads_per_section_with_scenes_resolved() {
     let (_, lens, item) = lit_with_scenes();
     let show = lens.call("lighting.show_of_song", json!({})).unwrap();
-    let chorus = show["sections"].as_array().unwrap().iter().find(|s| s["section"] == "Chorus").unwrap();
+    let chorus = show["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["section"] == "Chorus")
+        .unwrap();
     assert_eq!(chorus["at"]["bars"], json!([13, 20]));
     let pars = chorus["plays"].as_array().unwrap().iter().find(|row| row["lane"] == 1).unwrap();
-    assert_eq!((pars["item"].as_u64(), pars["plays"]["kind"].clone(), pars["plays"]["colour"].clone(), pars["target"].clone()), (Some(item), json!("scene"), json!("Blue"), json!("group:Pars")), "{pars}");
+    assert_eq!(
+        (
+            pars["item"].as_u64(),
+            pars["plays"]["kind"].clone(),
+            pars["plays"]["colour"].clone(),
+            pars["target"].clone()
+        ),
+        (Some(item), json!("scene"), json!("Blue"), json!("group:Pars")),
+        "{pars}"
+    );
     let narrowed = lens.call("lighting.show_of_song", json!({ "section": "Verse" })).unwrap();
     assert_eq!(narrowed["sections"].as_array().unwrap().len(), 1);
 }
@@ -1708,7 +3376,9 @@ fn the_show_of_a_song_reads_per_section_with_scenes_resolved() {
 fn the_chorus_made_red_is_red_there_only_and_one_undo_takes_it_back() {
     let (surface, lens, _) = lit_with_scenes();
     assert_eq!(red_pars(&lens, 15), 0);
-    let changed = lens.call("lighting.change", json!({ "section": "Chorus", "track": "Pars", "colour": "Red" })).unwrap();
+    let changed = lens
+        .call("lighting.change", json!({ "section": "Chorus", "track": "Pars", "colour": "Red" }))
+        .unwrap();
     assert_eq!(changed["changed"], 1, "{changed}");
     assert_eq!(red_pars(&lens, 15), 8, "the Chorus is red");
     assert_eq!(red_pars(&lens, 7), 0, "the Verse isn't");
@@ -1721,9 +3391,13 @@ fn the_chorus_made_red_is_red_there_only_and_one_undo_takes_it_back() {
 #[test]
 fn a_strobe_is_killed_by_name_and_a_lane_muted() {
     let (_, lens, item) = lit_with_scenes();
-    let killed = lens.call("lighting.change", json!({ "section": "Chorus", "remove_effects": "strobe" })).unwrap();
+    let killed = lens
+        .call("lighting.change", json!({ "section": "Chorus", "remove_effects": "strobe" }))
+        .unwrap();
     assert_eq!(killed["clips"][0]["changed"], json!(["muted (its effect removed)"]), "{killed}");
-    let muted = lens.call("lighting.change", json!({ "item": item, "lane": 1, "lane_muted": true })).unwrap();
+    let muted = lens
+        .call("lighting.change", json!({ "item": item, "lane": 1, "lane_muted": true }))
+        .unwrap();
     assert!(muted["changed"].as_u64().unwrap() >= 1);
     let shows = lens.call("lighting.shows", json!({})).unwrap();
     assert_eq!(shows["items"][0]["lanes"][0]["muted"], true);
@@ -1732,7 +3406,9 @@ fn a_strobe_is_killed_by_name_and_a_lane_muted() {
 #[test]
 fn a_change_nothing_takes_is_refused_pointing_at_the_read() {
     let (_, lens, _) = lit_with_scenes();
-    let fault = lens.call("lighting.change", json!({ "section": "Intro", "colour": "Red" })).unwrap_err();
+    let fault = lens
+        .call("lighting.change", json!({ "section": "Intro", "colour": "Red" }))
+        .unwrap_err();
     assert_eq!(fault.class, Class::NotFound);
     assert_eq!(fault.see, ["lighting.show_of_song"]);
 }

@@ -23,14 +23,7 @@ use crate::suite_funk_rhythm::parts::{self, CAB, Type};
 
 const INK: &str = "#262a3a";
 const DIM: &str = "#5a6078";
-const MICS: &[&str] = &[
-    "Dynamic 1",
-    "Dynamic 2",
-    "Ribbon 1",
-    "Ribbon 2",
-    "Condenser 1",
-    "Condenser 2",
-];
+const MICS: &[&str] = &["Dynamic 1", "Dynamic 2", "Ribbon 1", "Ribbon 2", "Condenser 1", "Condenser 2"];
 const CABS: [&str; 3] = ["Cream 4x12", "Brown 4x12", "Blush 2x10"];
 /// The top row of speakers, the same in every cab: centres and radius.
 const TOP_ROW: [(f64, f64); 2] = [(355.0, 211.0), (545.0, 211.0)];
@@ -38,10 +31,7 @@ const SPEAKER_R: f64 = 76.0;
 
 /// One speaker: basket, brass ring and screws, cone, dust cap.
 fn speaker(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, r: f64) {
-    b.add(
-        parent,
-        draw::circle("well", cx, cy + 3.0, r * 1.06, draw::solid("#00000030")),
-    );
+    b.add(parent, draw::circle("well", cx, cy + 3.0, r * 1.06, draw::solid("#00000030")));
     let ring = draw::circle(
         "ring",
         cx,
@@ -64,15 +54,9 @@ fn speaker(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, r: f64) {
     );
     for i in 0..8 {
         let (x, y) = draw::polar(cx, cy, r * 0.98, 22.5 + 45.0 * f64::from(i));
-        b.add(
-            parent,
-            draw::circle("screw", x, y, r * 0.025, draw::solid("#5e421a")),
-        );
+        b.add(parent, draw::circle("screw", x, y, r * 0.025, draw::solid("#5e421a")));
     }
-    b.add(
-        parent,
-        draw::circle("gasket", cx, cy, r * 0.92, draw::solid("#e9e2d4")),
-    );
+    b.add(parent, draw::circle("gasket", cx, cy, r * 0.92, draw::solid("#e9e2d4")));
     b.add(
         parent,
         draw::circle(
@@ -90,12 +74,7 @@ fn speaker(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, r: f64) {
             cx,
             cy,
             r * 0.7,
-            draw::radial_at(
-                0.45,
-                0.4,
-                0.75,
-                &[(0.0, "#f4eee2"), (0.7, "#d8cfbe"), (1.0, "#b3a893")],
-            ),
+            draw::radial_at(0.45, 0.4, 0.75, &[(0.0, "#f4eee2"), (0.7, "#d8cfbe"), (1.0, "#b3a893")]),
         ),
     );
     b.add(
@@ -114,20 +93,12 @@ fn speaker(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, r: f64) {
 }
 
 /// A covered shell `(x, y, w, h)` in `m`: returns it.
-fn shell(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    r: f64,
-    m: &Material,
-) -> NodeId {
+fn shell(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), r: f64, m: &Material) -> NodeId {
     let mut n = draw::rounded(draw::frame("Cabinet", x, y, w, h), r);
     n.effects = vec![draw::drop_shadow("#0000004d", 0.0, 12.0, 24.0)];
     let n = b.add(parent, n);
     fill(b, n, (0.0, 0.0, w, h), r, m);
-    for e in
-        frame::surface::kit::materials::light::edge("edge", (0.0, 0.0, w, h), r, 8.0, 1.0, true)
-    {
+    for e in frame::surface::kit::materials::light::edge("edge", (0.0, 0.0, w, h), r, 8.0, 1.0, true) {
         b.add(n, e);
     }
     n
@@ -173,12 +144,7 @@ fn cream(b: &mut Builder<'_>, layer: NodeId) {
         "Baffle",
         (bx, by, bw, bh),
         8.0,
-        vec![draw::radial_at(
-            0.5,
-            0.45,
-            0.8,
-            &[(0.0, "#f4efe6"), (1.0, "#e0d8c8")],
-        )],
+        vec![draw::radial_at(0.5, 0.45, 0.8, &[(0.0, "#f4efe6"), (1.0, "#e0d8c8")])],
     );
     b.add(
         s,
@@ -202,17 +168,11 @@ fn cream(b: &mut Builder<'_>, layer: NodeId) {
             h - 38.0,
             w - 60.0,
             9.0,
-            draw::linear(
-                180.0,
-                &[(0.0, "#fff1c4"), (0.5, "#c9a45c"), (1.0, "#8a6630")],
-            ),
+            draw::linear(180.0, &[(0.0, "#fff1c4"), (0.5, "#c9a45c"), (1.0, "#8a6630")]),
         ),
         4.0,
     );
-    b.add(
-        s,
-        draw::with_effects(strip, vec![draw::drop_shadow("#00000066", 0.0, 1.5, 2.0)]),
-    );
+    b.add(s, draw::with_effects(strip, vec![draw::drop_shadow("#00000066", 0.0, 1.5, 2.0)]));
     for i in 0..9 {
         b.add(
             s,
@@ -225,12 +185,7 @@ fn cream(b: &mut Builder<'_>, layer: NodeId) {
             ),
         );
     }
-    for (cx, cy) in [
-        (0.0, 0.0),
-        (w - 22.0, 0.0),
-        (0.0, h - 22.0),
-        (w - 22.0, h - 22.0),
-    ] {
+    for (cx, cy) in [(0.0, 0.0), (w - 22.0, 0.0), (0.0, h - 22.0), (w - 22.0, h - 22.0)] {
         b.add(
             s,
             draw::rounded(
@@ -240,10 +195,7 @@ fn cream(b: &mut Builder<'_>, layer: NodeId) {
                     cy,
                     22.0,
                     22.0,
-                    draw::linear(
-                        150.0,
-                        &[(0.0, "#fff1c4"), (0.5, "#c9a45c"), (1.0, "#7a5a26")],
-                    ),
+                    draw::linear(150.0, &[(0.0, "#fff1c4"), (0.5, "#c9a45c"), (1.0, "#7a5a26")]),
                 ),
                 5.0,
             ),
@@ -256,22 +208,9 @@ fn cream(b: &mut Builder<'_>, layer: NodeId) {
 fn brown(b: &mut Builder<'_>, layer: NodeId) {
     let (x, y, w, h) = (240.0, 100.0, 420.0, 470.0);
     feet(b, layer, &[x + 70.0, x + w - 70.0], y + h);
-    let s = shell(
-        b,
-        layer,
-        (x, y, w, h),
-        12.0,
-        &Material::Leather {
-            color: "#8e4524".into(),
-        },
-    );
+    let s = shell(b, layer, (x, y, w, h), 12.0, &Material::Leather { color: "#8e4524".into() });
     let (bx, by, bw, bh) = (22.0, 22.0, w - 44.0, h - 44.0);
-    let mut grille = look::slab(
-        "Lattice",
-        (bx, by, bw, bh),
-        6.0,
-        vec![draw::solid("#0d0b09")],
-    );
+    let mut grille = look::slab("Lattice", (bx, by, bw, bh), 6.0, vec![draw::solid("#0d0b09")]);
     grille.clips_content = true;
     grille.stroke = frame::document::proto::Stroke {
         paints: vec![draw::solid("#e6dccb")],
@@ -283,17 +222,10 @@ fn brown(b: &mut Builder<'_>, layer: NodeId) {
     let mut circles = Vec::new();
     for row in 0..((bh / pitch) as i32 + 2) {
         for col in 0..((bw / pitch) as i32 + 2) {
-            circles.push(parts::ring(
-                f64::from(col) * pitch,
-                f64::from(row) * pitch,
-                pitch * 0.5,
-            ));
+            circles.push(parts::ring(f64::from(col) * pitch, f64::from(row) * pitch, pitch * 0.5));
         }
     }
-    b.add(
-        g,
-        ui::strokes("lattice", &circles, 2.4, draw::solid("#bf954c")),
-    );
+    b.add(g, ui::strokes("lattice", &circles, 2.4, draw::solid("#bf954c")));
     for (cx, cy) in [
         TOP_ROW[0],
         TOP_ROW[1],
@@ -327,16 +259,8 @@ fn blush(b: &mut Builder<'_>, layer: NodeId) {
             coarse: false,
         },
     );
-    let face = look::slab(
-        "Front",
-        (16.0, 16.0, w - 32.0, h - 32.0),
-        30.0,
-        vec![draw::solid("#f3e0e1")],
-    );
-    b.add(
-        s,
-        draw::with_effects(face, vec![draw::inner_shadow("#a0606a40", 0.0, 3.0, 6.0)]),
-    );
+    let face = look::slab("Front", (16.0, 16.0, w - 32.0, h - 32.0), 30.0, vec![draw::solid("#f3e0e1")]);
+    b.add(s, draw::with_effects(face, vec![draw::inner_shadow("#a0606a40", 0.0, 3.0, 6.0)]));
     for (cx, cy) in TOP_ROW {
         speaker(b, s, cx - x, cy - y, SPEAKER_R * 0.86);
     }
@@ -402,12 +326,7 @@ fn flat(b: &mut Builder<'_>, parent: NodeId, addr: &str, legend: &str, at: (f64,
 /// One mic's panel, its column centred on `cx`.
 fn mic_panel(b: &mut Builder<'_>, root: NodeId, id: &str, title: &str, cx: f64) {
     let ns = |p: &str| format!("cab/{id}_{p}");
-    let panel = look::slab(
-        "Mic panel",
-        (cx - 105.0, 60.0, 210.0, 470.0),
-        16.0,
-        vec![draw::solid("#dfe5fa")],
-    );
+    let panel = look::slab("Mic panel", (cx - 105.0, 60.0, 210.0, 470.0), 16.0, vec![draw::solid("#dfe5fa")]);
     let panel = b.add(
         root,
         draw::with_effects(panel, vec![draw::drop_shadow("#3a44701f", 0.0, 4.0, 12.0)]),
@@ -456,13 +375,7 @@ fn mic_panel(b: &mut Builder<'_>, root: NodeId, id: &str, title: &str, cx: f64) 
         .options(&["nolamp"])
         .touch(TOUCH_MIN);
     parts::part(b, panel, "button.round_cap", p, &["cap"], (155.0, 370.0));
-    parts::centred(
-        b,
-        panel,
-        "Phase Ø",
-        (155.0, 428.0),
-        Type::new(9.5, DIM, 700.0).track(0.08).upper(),
-    );
+    parts::centred(b, panel, "Phase Ø", (155.0, 428.0), Type::new(9.5, DIM, 700.0).track(0.08).upper());
 }
 
 pub(super) fn face() -> Face {
@@ -476,10 +389,7 @@ pub(super) fn face() -> Face {
                 0.0,
                 CAB,
                 CAB,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#cdd6f5"), (0.7, "#c2ccef"), (1.0, "#aab4dc")],
-                ),
+                draw::linear(180.0, &[(0.0, "#cdd6f5"), (0.7, "#c2ccef"), (1.0, "#aab4dc")]),
             ),
         );
         b.add(
@@ -490,16 +400,10 @@ pub(super) fn face() -> Face {
                 600.0,
                 CAB,
                 300.0,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#b8b0a6"), (0.05, "#d8cfc2"), (1.0, "#a89c8c")],
-                ),
+                draw::linear(180.0, &[(0.0, "#b8b0a6"), (0.05, "#d8cfc2"), (1.0, "#a89c8c")]),
             ),
         );
-        for (i, paint) in [cream as fn(&mut Builder<'_>, NodeId), brown, blush]
-            .iter()
-            .enumerate()
-        {
+        for (i, paint) in [cream as fn(&mut Builder<'_>, NodeId), brown, blush].iter().enumerate() {
             let layer = parts::variant_layer(b, root, "cab/model", i, (0.0, 0.0, CAB, 620.0));
             paint(b, layer);
         }
@@ -523,21 +427,12 @@ pub(super) fn face() -> Face {
             .bind(ui::bind("cab/model"))
             .options(&["Cream 4×12", "Brown 4×12", "Blush 2×10"])
             .keep_case();
-        let s = frame::surface::kit::place(b, root, "button.square_bank", &sel)
-            .unwrap_or_else(|e| panic!("{e}"));
+        let s = frame::surface::kit::place(b, root, "button.square_bank", &sel).unwrap_or_else(|e| panic!("{e}"));
         ui::strip_legend(b, s);
         parts::centre_on(b, s, (CAB / 2.0, 670.0));
         // The room send.
-        let room = look::slab(
-            "Room",
-            (300.0, 720.0, 300.0, 150.0),
-            16.0,
-            vec![draw::solid("#dfe5fa")],
-        );
-        let room = b.add(
-            root,
-            draw::with_effects(room, vec![draw::drop_shadow("#3a44701f", 0.0, 4.0, 12.0)]),
-        );
+        let room = look::slab("Room", (300.0, 720.0, 300.0, 150.0), 16.0, vec![draw::solid("#dfe5fa")]);
+        let room = b.add(root, draw::with_effects(room, vec![draw::drop_shadow("#3a44701f", 0.0, 4.0, 12.0)]));
         parts::words(
             b,
             room,
@@ -563,35 +458,13 @@ pub(super) fn face() -> Face {
         let a = |p: &str| format!("cab/{id}_{p}");
         params.extend([
             parts::switch(&a("on"), &format!("{name} On"), id == "a"),
-            parts::pick(
-                &a("mic"),
-                &format!("{name} Mic"),
-                MICS,
-                if id == "a" { 0 } else { 2 },
-            ),
-            ui::param(
-                &a("pos"),
-                &format!("{name} Position"),
-                Range::linear(0.0, 1.0, Unit::None),
-                pos,
-            )
-            .featured(),
-            ui::param(
-                &a("dist"),
-                &format!("{name} Distance"),
-                Range::linear(0.0, 1.0, Unit::None),
-                0.1,
-            )
-            .featured(),
+            parts::pick(&a("mic"), &format!("{name} Mic"), MICS, if id == "a" { 0 } else { 2 }),
+            ui::param(&a("pos"), &format!("{name} Position"), Range::linear(0.0, 1.0, Unit::None), pos).featured(),
+            ui::param(&a("dist"), &format!("{name} Distance"), Range::linear(0.0, 1.0, Unit::None), 0.1).featured(),
             parts::db(&a("level"), &format!("{name} Level"), -24.0, 6.0, 0.0),
-            ui::param(
-                &a("pan"),
-                &format!("{name} Pan"),
-                Range::linear(-100.0, 100.0, Unit::Percent),
-                0.0,
-            )
-            .featured()
-            .bipolar(),
+            ui::param(&a("pan"), &format!("{name} Pan"), Range::linear(-100.0, 100.0, Unit::Percent), 0.0)
+                .featured()
+                .bipolar(),
             parts::switch(&a("phase"), &format!("{name} Phase"), false),
         ]);
     }

@@ -57,7 +57,9 @@ fn processing_allocates_nothing_while_generators_are_swapped_in() {
             let mut n = 0_u32;
             while !done.load(Ordering::Relaxed) {
                 let value = Normalized::new(f64::from(n % 100) / 100.0);
-                controller.set_index(n % synth::PARAMETER_COUNT as u32, value).expect("a synth parameter");
+                controller
+                    .set_index(n % synth::PARAMETER_COUNT as u32, value)
+                    .expect("a synth parameter");
                 n += 1;
                 thread::yield_now();
             }
@@ -76,8 +78,14 @@ fn processing_allocates_nothing_while_generators_are_swapped_in() {
                         input.push(MidiEvent::note_on(17, 0, note, 100));
                     }
                     3 => {
-                        input.push(MidiEvent { offset: 90, bytes: [0xB0, 1, (n % 128) as u8] });
-                        input.push(MidiEvent { offset: 91, bytes: [0xE0, 0, (n % 128) as u8] });
+                        input.push(MidiEvent {
+                            offset: 90,
+                            bytes: [0xB0, 1, (n % 128) as u8],
+                        });
+                        input.push(MidiEvent {
+                            offset: 91,
+                            bytes: [0xE0, 0, (n % 128) as u8],
+                        });
                     }
                     5 => {
                         input.push(MidiEvent::note_off(200, 0, note));
@@ -98,7 +106,11 @@ fn processing_allocates_nothing_while_generators_are_swapped_in() {
     let changes = turner.join().expect("the turner finished");
     assert!(changes > 0, "parameters were set while it played");
     assert!(peak > 0.0, "it played");
-    assert!(controller.swaps() > 1, "generators were swapped in while it played: {}", controller.swaps());
+    assert!(
+        controller.swaps() > 1,
+        "generators were swapped in while it played: {}",
+        controller.swaps()
+    );
 }
 
 /// Every parameter, set to three values with notes held: the audio thread

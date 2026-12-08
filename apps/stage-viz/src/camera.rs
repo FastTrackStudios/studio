@@ -167,8 +167,7 @@ impl Cameras {
         let path = Self::path(dir);
         match std::fs::read_to_string(&path) {
             Ok(raw) => {
-                let cameras: Self = serde_json::from_str(&raw)
-                    .map_err(|e| anyhow::anyhow!("parsing {}: {e}", path.display()))?;
+                let cameras: Self = serde_json::from_str(&raw).map_err(|e| anyhow::anyhow!("parsing {}: {e}", path.display()))?;
                 Ok(Some(cameras))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -195,8 +194,7 @@ impl Cameras {
     pub fn save(&self, dir: &Path) -> anyhow::Result<()> {
         let path = Self::path(dir);
         let json = serde_json::to_string_pretty(self)?;
-        std::fs::write(&path, json + "\n")
-            .map_err(|e| anyhow::anyhow!("writing {}: {e}", path.display()))
+        std::fs::write(&path, json + "\n").map_err(|e| anyhow::anyhow!("writing {}: {e}", path.display()))
     }
 
     /// House, Stage and Top from the venue's bounds — what a venue with
@@ -222,16 +220,12 @@ impl Cameras {
     #[must_use]
     pub fn preset(&self, name: &str) -> Option<&CameraPreset> {
         let name = name.trim();
-        self.presets
-            .iter()
-            .find(|p| p.name.eq_ignore_ascii_case(name))
+        self.presets.iter().find(|p| p.name.eq_ignore_ascii_case(name))
     }
 
     #[must_use]
     pub fn setup(&self, name: &str) -> Option<&CameraSetup> {
-        self.setups
-            .iter()
-            .find(|s| s.name.eq_ignore_ascii_case(name))
+        self.setups.iter().find(|s| s.name.eq_ignore_ascii_case(name))
     }
 
     /// The preset on key `slot` (`1`..`9`, `0` is the tenth) — from the
@@ -244,20 +238,13 @@ impl Cameras {
     // r[impl viz.camera-favourites] - ten slots, 1..9 then 0
     pub fn slot(&self, slot: u8, setup: Option<&str>) -> Option<&str> {
         let index = slot_index(slot)?;
-        let list = setup
-            .and_then(|s| self.setup(s))
-            .map_or(&self.favourites, |setup| &setup.slots);
-        list.get(index)
-            .map(String::as_str)
-            .filter(|name| !name.is_empty())
+        let list = setup.and_then(|s| self.setup(s)).map_or(&self.favourites, |setup| &setup.slots);
+        list.get(index).map(String::as_str).filter(|name| !name.is_empty())
     }
 
     /// Which key a preset is on, if any: `1`..`9`, `0` for the tenth.
     pub fn slot_of(&self, name: &str) -> Option<u8> {
-        self.favourites
-            .iter()
-            .position(|n| n.eq_ignore_ascii_case(name))
-            .and_then(slot_key)
+        self.favourites.iter().position(|n| n.eq_ignore_ascii_case(name)).and_then(slot_key)
     }
 
     /// Put `name` on key `slot`, growing the list as needed.
@@ -288,11 +275,7 @@ impl Cameras {
 
     /// Add or replace a preset by name.
     pub fn store(&mut self, preset: CameraPreset) {
-        match self
-            .presets
-            .iter_mut()
-            .find(|p| p.name.eq_ignore_ascii_case(&preset.name))
-        {
+        match self.presets.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&preset.name)) {
             Some(existing) => *existing = preset,
             None => self.presets.push(preset),
         }
@@ -432,11 +415,7 @@ impl CameraCommand {
         let words: Vec<&str> = rest.split_whitespace().collect();
         // The target runs up to the first keyword that is followed by a
         // number, so a preset called "Side stage" survives.
-        let is_kw = |i: usize| {
-            words
-                .get(i)
-                .is_some_and(|w| matches!(*w, "in" | "after" | "for"))
-        };
+        let is_kw = |i: usize| words.get(i).is_some_and(|w| matches!(*w, "in" | "after" | "for"));
         let end = (0..words.len()).find(|&i| is_kw(i)).unwrap_or(words.len());
         let target = CameraTarget::parse(&words.get(..end).unwrap_or(&[]).join(" "))?;
         let mut out = Self {
@@ -541,11 +520,7 @@ impl CameraState {
     )]
     pub fn transform(&self) -> Transform {
         let dir = (self.look - self.eye).normalize_or_zero();
-        let up = if dir.z.abs() > 0.995 {
-            Vec3::Y
-        } else {
-            Vec3::Z
-        };
+        let up = if dir.z.abs() > 0.995 { Vec3::Y } else { Vec3::Z };
         Transform::from_translation(self.eye).looking_at(self.look, up)
     }
 
@@ -579,9 +554,7 @@ impl CameraState {
     /// Where depth of field focuses.
     #[must_use]
     pub fn focus_distance(&self) -> f32 {
-        self.focus
-            .unwrap_or_else(|| self.eye.distance(self.look))
-            .max(0.5)
+        self.focus.unwrap_or_else(|| self.eye.distance(self.look)).max(0.5)
     }
 }
 
@@ -733,7 +706,9 @@ impl ActiveCamera {
     /// Esc: back, exactly, to the preset the camera was on before the hand
     /// took it (else the wide preset).
     pub fn back_to_preset(&mut self, now: f32, separate: bool) -> bool {
-        let Some(name) = self.before_hold.clone().or_else(|| self.wide_name()) else { return false };
+        let Some(name) = self.before_hold.clone().or_else(|| self.wide_name()) else {
+            return false;
+        };
         self.held = false;
         self.before_hold = None;
         if separate {
@@ -769,11 +744,8 @@ impl ActiveCamera {
     /// Where the main view is: put by hand, else on its wide preset.
     #[must_use]
     pub fn wide_state(&self) -> Option<CameraState> {
-        self.wide_free.or_else(|| {
-            self.wide_name()
-                .and_then(|n| self.cameras.preset(&n))
-                .map(CameraPreset::state)
-        })
+        self.wide_free
+            .or_else(|| self.wide_name().and_then(|n| self.cameras.preset(&n)).map(CameraPreset::state))
     }
 
     /// The wide preset's name: what was chosen, else the first favourite,
@@ -782,13 +754,7 @@ impl ActiveCamera {
     pub fn wide_name(&self) -> Option<String> {
         self.wide
             .clone()
-            .or_else(|| {
-                self.cameras
-                    .favourites
-                    .iter()
-                    .find(|n| !n.is_empty())
-                    .cloned()
-            })
+            .or_else(|| self.cameras.favourites.iter().find(|n| !n.is_empty()).cloned())
             .or_else(|| self.cameras.presets.first().map(|p| p.name.clone()))
     }
 
@@ -825,11 +791,7 @@ impl ActiveCamera {
         self.to = state;
         self.preset = Some(name);
         self.start = now;
-        self.duration = if beats > 0.0 {
-            beats * 60.0 / bpm.max(1.0)
-        } else {
-            0.0
-        };
+        self.duration = if beats > 0.0 { beats * 60.0 / bpm.max(1.0) } else { 0.0 };
         self.dirty = true;
         true
     }
@@ -950,12 +912,7 @@ pub(crate) fn active_from_config(config: &crate::app::VizConfig) -> ActiveCamera
             ..CameraState::new(eye, look, config.view.fov_y_deg())
         }
     };
-    let mut active = ActiveCamera::new(
-        config.cameras.clone(),
-        config.camera_preset.as_deref(),
-        fallback,
-        far,
-    );
+    let mut active = ActiveCamera::new(config.cameras.clone(), config.camera_preset.as_deref(), fallback, far);
     // Nothing named and nothing free: the camera is not on a preset,
     // and the spawn already put it where the view says. Only a preset
     // start needs the first frame to move it.
@@ -1000,16 +957,19 @@ pub const DIGIT_SLOTS: [(KeyCode, u8); 10] = [
     reason = "Res<T>/Option<Res<T>> are Bevy SystemParams and must be taken by value \
               for this to run as a system; the fn only borrows what they wrap"
 )]
-pub fn camera_keys(
-    keys: Res<ButtonInput<KeyCode>>,
-    time: Res<Time>,
-    mut active: ResMut<ActiveCamera>,
-) {
+pub fn camera_keys(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, mut active: ResMut<ActiveCamera>) {
     if !active.keys {
         return;
     }
     // With Alt, Ctrl or Cmd a number saves the view there (`controls`).
-    if keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight, KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight]) {
+    if keys.any_pressed([
+        KeyCode::AltLeft,
+        KeyCode::AltRight,
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]) {
         return;
     }
     let Some((_, slot)) = DIGIT_SLOTS.iter().find(|(k, _)| keys.just_pressed(*k)) else {
@@ -1038,11 +998,7 @@ pub fn apply_command_line(active: &mut ActiveCamera, line: &str, now: f32, bpm: 
 }
 
 /// What a camera is written from: its pose, projection and focus.
-type CameraParts = (
-    &'static mut Transform,
-    &'static mut Projection,
-    Option<&'static mut DepthOfField>,
-);
+type CameraParts = (&'static mut Transform, &'static mut Projection, Option<&'static mut DepthOfField>);
 /// Room entities: neither the main nor the programme camera.
 type NotACamera = (Without<MainCamera>, Without<ProgrammeCamera>);
 
@@ -1085,23 +1041,24 @@ pub fn drive_camera(
     // The viewer has no programme pane of its own: with nothing showing
     // the programme, the main view is the programme, so the number keys
     // move what is on screen.
-    let wide = if programme_is_separate(programme.as_deref()) { active.wide_state() } else { None };
-    let write = |state: &CameraState,
-                 transform: &mut Transform,
-                 projection: &mut Projection,
-                 dof: Option<Mut<DepthOfField>>,
-                 snap: bool| {
-        *transform = state.transform();
-        let is_ortho = matches!(*projection, Projection::Orthographic(_));
-        if is_ortho != state.ortho || snap {
-            *projection = state.projection(far);
-        } else if let Projection::Perspective(p) = &mut *projection {
-            p.fov = state.fov_deg.clamp(1.0, 170.0).to_radians();
-        }
-        if let Some(mut dof) = dof {
-            dof.focal_distance = state.focus_distance();
-        }
+    let wide = if programme_is_separate(programme.as_deref()) {
+        active.wide_state()
+    } else {
+        None
     };
+    let write =
+        |state: &CameraState, transform: &mut Transform, projection: &mut Projection, dof: Option<Mut<DepthOfField>>, snap: bool| {
+            *transform = state.transform();
+            let is_ortho = matches!(*projection, Projection::Orthographic(_));
+            if is_ortho != state.ortho || snap {
+                *projection = state.projection(far);
+            } else if let Projection::Perspective(p) = &mut *projection {
+                p.fov = state.fov_deg.clamp(1.0, 170.0).to_radians();
+            }
+            if let Some(mut dof) = dof {
+                dof.focal_distance = state.focus_distance();
+            }
+        };
     let snap = !moving || active.dirty;
     for (mut transform, mut projection, dof) in &mut programmes {
         write(&state, &mut transform, &mut projection, dof, snap);
@@ -1119,18 +1076,13 @@ pub fn drive_camera(
     if state.ortho != active.ceiling_hidden {
         for (name, mut visibility) in &mut room {
             if name.as_str().contains("Ceiling") {
-                *visibility = if state.ortho {
-                    Visibility::Hidden
-                } else {
-                    Visibility::Inherited
-                };
+                *visibility = if state.ortho { Visibility::Hidden } else { Visibility::Inherited };
             }
         }
         active.ceiling_hidden = state.ortho;
     }
     active.dirty = moving;
 }
-
 
 // ── The programme view, and cameras as canvas sources ─────────────────
 //
@@ -1229,12 +1181,7 @@ pub struct CameraSources {
 impl CameraSources {
     /// The texture for `source`, allocating one the first time. The
     /// programme's comes from `ProgrammeView`.
-    pub fn target_for(
-        &mut self,
-        source: &CameraSource,
-        programme: &mut ProgrammeView,
-        images: &mut Assets<Image>,
-    ) -> Handle<Image> {
+    pub fn target_for(&mut self, source: &CameraSource, programme: &mut ProgrammeView, images: &mut Assets<Image>) -> Handle<Image> {
         match source {
             CameraSource::Programme => {
                 programme.canvas_wants = true;
@@ -1343,10 +1290,7 @@ pub fn manage_camera_views(
                 RenderTarget::Image(programme.target.clone().into()),
                 // Before the main camera, so a canvas sampling the
                 // programme shows this frame's cut, not last frame's.
-                Camera {
-                    order: -2,
-                    ..default()
-                },
+                Camera { order: -2, ..default() },
             ));
             programme.camera = Some(camera);
             active.dirty = true;
@@ -1384,10 +1328,7 @@ pub fn manage_camera_views(
             SourceCamera(name.clone()),
             Name::new(format!("Camera: {name}")),
             RenderTarget::Image(target.into()),
-            Camera {
-                order: -3,
-                ..default()
-            },
+            Camera { order: -3, ..default() },
             state.transform(),
             state.projection(active.far),
         ));
@@ -1428,10 +1369,7 @@ pub fn apply_canvas_switches(
                 commands.entity(entity).despawn();
             }
         }
-        let matching = panels
-            .iter_mut()
-            .filter(|(_, p, _)| p.canvas == canvas)
-            .collect::<Vec<_>>();
+        let matching = panels.iter_mut().filter(|(_, p, _)| p.canvas == canvas).collect::<Vec<_>>();
         if matching.is_empty() {
             tracing::warn!(canvas, "viz: no such canvas to switch");
             continue;
@@ -1441,17 +1379,8 @@ pub fn apply_canvas_switches(
                 Some(source) => {
                     let target = sources.target_for(source, &mut programme, &mut images);
                     let aspect = num::f32_of_u32(SOURCE_SIZE.0) / num::f32_of_u32(SOURCE_SIZE.1);
-                    let slice = panel
-                        .slice
-                        .cover(panel.size.x / panel.size.y.max(0.01), aspect);
-                    let quad = camera_quad(
-                        &mut commands,
-                        &mut materials,
-                        &mut meshes,
-                        panel,
-                        slice,
-                        target,
-                    );
+                    let slice = panel.slice.cover(panel.size.x / panel.size.y.max(0.01), aspect);
+                    let quad = camera_quad(&mut commands, &mut materials, &mut meshes, panel, slice, target);
                     commands.entity(quad).insert(CameraQuad {
                         canvas: canvas.clone(),
                         source: source.clone(),
@@ -1463,12 +1392,7 @@ pub fn apply_canvas_switches(
                 }
             }
         }
-        if source.is_none()
-            && !switches
-                .current
-                .values()
-                .any(|s| matches!(s, Some(CameraSource::Programme)))
-        {
+        if source.is_none() && !switches.current.values().any(|s| matches!(s, Some(CameraSource::Programme))) {
             programme.canvas_wants = false;
         }
     }
@@ -1502,4 +1426,3 @@ fn camera_quad(
         ))
         .id()
 }
-

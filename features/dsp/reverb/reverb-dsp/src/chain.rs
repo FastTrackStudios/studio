@@ -8,13 +8,13 @@ use dsp_core::audio::biquad::{Biquad, FilterType};
 use dsp_core::audio::delay_line::DelayLine;
 use dsp_core::audio::{AudioConfig, Processor};
 
+use crate::algorithm::EngineTraits;
 use crate::algorithm::{
     AlgorithmParams, AlgorithmType, BloomParams, ChamberParams, ChoraleParams, CloudParams, ConvolutionModParams, HallParams,
     ImpulseParams, IrSlot, MagnetoParams, NonLinearParams, ReverbAlgorithm, ReverbVoice, ShimmerParams, SpringParams, SwellType,
 };
 use crate::algorithms;
 use crate::ir::engine::{ProcessedIr, ReshapeJob};
-use crate::algorithm::EngineTraits;
 use crate::ir::prepared::PreparedIrPair;
 use dsp_core::audio::envelope::EnvelopeFollower;
 use dsp_core::audio::smoothing::ParamSmoother;

@@ -18,10 +18,10 @@ use item::{ItemAction, ItemId};
 use mixer::MixerAction;
 use project::{HistoryAction, Project, ProjectAction};
 use studio_engine::{Config, Engine, EngineAction, EngineError, Output};
-use video_item::{VideoItemAction, VideoItemError};
 use time::SampleRate;
 use track::{TrackAction, TrackId};
 use transport::TransportAction;
+use video_item::{VideoItemAction, VideoItemError};
 
 architect::rt::count_allocations!();
 
@@ -490,7 +490,10 @@ fn every_kind_of_item_has_all_its_parts() {
     let kinds = studio_engine::kinds(&engine.media, engine.config.rate, &engine.video);
     assert_eq!(kinds.missing_parts(), Vec::<String>::new());
     for kind in [audio_item::KIND, midi_item::KIND, lighting_item::KIND, video_item::KIND] {
-        assert!(kinds.document(kind).is_some() && kinds.players().any(|player| player.kind() == kind), "{kind}");
+        assert!(
+            kinds.document(kind).is_some() && kinds.players().any(|player| player.kind() == kind),
+            "{kind}"
+        );
     }
     for player in kinds.players() {
         for port in player.outputs() {
@@ -519,10 +522,22 @@ fn a_picture_and_its_sound_move_together_and_undo_as_one() {
         ..video_item::VideoItem::new("Media/take.mov")
     };
     let actions = vec![
-        TrackAction::AddTrack { track: track::Track::new(TrackId(1), "Picture") }.into(),
-        TrackAction::AddTrack { track: track::Track::new(TrackId(2), "Sound") }.into(),
-        ItemAction::AddItem { item: picture.item(ItemId(1), TrackId(1), 1.0, 2.0) }.into(),
-        ItemAction::AddItem { item: audio_item::AudioItem::new("Media/take.wav").item(ItemId(2), TrackId(2), 1.0, 2.0) }.into(),
+        TrackAction::AddTrack {
+            track: track::Track::new(TrackId(1), "Picture"),
+        }
+        .into(),
+        TrackAction::AddTrack {
+            track: track::Track::new(TrackId(2), "Sound"),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: picture.item(ItemId(1), TrackId(1), 1.0, 2.0),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: audio_item::AudioItem::new("Media/take.wav").item(ItemId(2), TrackId(2), 1.0, 2.0),
+        }
+        .into(),
     ];
     engine.project.execute_all(actions).unwrap();
     let at = || {
@@ -543,10 +558,18 @@ fn a_picture_and_its_sound_move_together_and_undo_as_one() {
     };
     engine.execute(EngineAction::Project(move_sound.into())).unwrap();
     assert_eq!(at(), (5.0, 5.0), "moving the sound moves the picture");
-    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).unwrap();
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .unwrap();
     assert_eq!(at(), (3.0, 3.0), "one undo takes both back");
-    let refused = engine.execute(EngineAction::VideoItem(VideoItemAction::SetOpacity { id: ItemId(1), opacity: 2.0 }));
-    assert_eq!(refused, Err(EngineError::VideoItem(VideoItemError::OpacityOutOfRange { opacity: 2.0 })));
+    let refused = engine.execute(EngineAction::VideoItem(VideoItemAction::SetOpacity {
+        id: ItemId(1),
+        opacity: 2.0,
+    }));
+    assert_eq!(
+        refused,
+        Err(EngineError::VideoItem(VideoItemError::OpacityOutOfRange { opacity: 2.0 }))
+    );
 }
 
 #[test]
@@ -640,12 +663,20 @@ fn a_folder_s_fader_applies_to_what_is_inside_it_and_a_parent_send_off_is_silent
             muted: false,
         }
         .into(),
-        routing::RoutingAction::SetParentSend { track: TrackId(2), on: false }.into(),
+        routing::RoutingAction::SetParentSend {
+            track: TrackId(2),
+            on: false,
+        }
+        .into(),
     ]);
     assert!(off.iter().all(|sample| *sample == 0.0));
     // The master's fader applies to everything.
     let master = run(vec![
-        routing::RoutingAction::SetParentSend { track: TrackId(2), on: true }.into(),
+        routing::RoutingAction::SetParentSend {
+            track: TrackId(2),
+            on: true,
+        }
+        .into(),
         MixerAction::SetVolume {
             id: mixer::StripId::MASTER,
             gain: 0.5,
@@ -665,10 +696,12 @@ fn a_two_lane_comp_renders_to_hand_worked_samples() {
     use project::lanes::{LaneAction, Owner};
     let fixture = Fixture::new("comp");
     let engine = playing(&fixture);
-    let on = |action| ProjectAction::Lanes(LaneAction {
-        owner: Owner::Track(TrackId(1)),
-        action,
-    });
+    let on = |action| {
+        ProjectAction::Lanes(LaneAction {
+            owner: Owner::Track(TrackId(1)),
+            action,
+        })
+    };
     let item = |id: u64, lane: u64, source: &str| -> ProjectAction {
         let mut item = item::Item::new(ItemId(id), TrackId(1), "audio", 0.1, 0.4);
         item.lane = Some(LaneId(lane));

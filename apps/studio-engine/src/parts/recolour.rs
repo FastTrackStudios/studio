@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -30,7 +30,12 @@ impl Engine {
     }
 
     pub(crate) fn recolour(&self, before: &[(track::TrackId, String)], new_too: bool) -> Result<usize, project::ProjectError> {
-        let span = tracing::info_span!("engine.recolour", recolour.renamed = before.len(), recolour.new_too = new_too, recolour.tracks = tracing::field::Empty);
+        let span = tracing::info_span!(
+            "engine.recolour",
+            recolour.renamed = before.len(),
+            recolour.new_too = new_too,
+            recolour.tracks = tracing::field::Empty
+        );
         let _entered = span.enter();
         let Ok(template) = self.golden.template() else { return Ok(0) };
         let actions = colours::recolour(before, &self.project.state(), &template, new_too);

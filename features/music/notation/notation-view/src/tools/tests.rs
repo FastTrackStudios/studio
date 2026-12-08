@@ -4,11 +4,23 @@ use tool::{Anchor, Point};
 use super::*;
 
 fn bar(number: u32, slots: Vec<Slot>) -> PageBar {
-    PageBar { number, meter: (4, 4), slots, ..PageBar::default() }
+    PageBar {
+        number,
+        meter: (4, 4),
+        slots,
+        ..PageBar::default()
+    }
 }
 
 fn slot(at: u32, symbol: &str) -> Slot {
-    Slot { at, length: 96, kind: SlotKind::Chord { symbol: symbol.into(), pushed: false } }
+    Slot {
+        at,
+        length: 96,
+        kind: SlotKind::Chord {
+            symbol: symbol.into(),
+            pushed: false,
+        },
+    }
 }
 
 /// Two sections: a verse of bars 1 and 2, a chorus of bar 3.
@@ -17,8 +29,14 @@ fn page() -> ChartPage {
         title: "Song".into(),
         meter: (4, 4),
         sections: vec![
-            PageSection { name: "Verse".into(), bars: vec![bar(1, vec![slot(0, "G")]), bar(2, vec![slot(0, "C"), slot(192, "D")])] },
-            PageSection { name: "Chorus".into(), bars: vec![bar(3, vec![slot(0, "Em")])] },
+            PageSection {
+                name: "Verse".into(),
+                bars: vec![bar(1, vec![slot(0, "G")]), bar(2, vec![slot(0, "C"), slot(192, "D")])],
+            },
+            PageSection {
+                name: "Chorus".into(),
+                bars: vec![bar(3, vec![slot(0, "Em")])],
+            },
         ],
         ..ChartPage::default()
     }
@@ -35,10 +53,21 @@ fn geometry() -> Geometry {
         view: "keyflow".into(),
         anchors: vec![
             Anchor::new("bar:2", "bar", r(100.0, 0.0, 100.0, 40.0)).with("number", Value::Num(2.0)),
-            Anchor::new("beat:2.0", "beat", r(100.0, 0.0, 50.0, 40.0)).inside("bar:2").with("bar", Value::Num(2.0)).with("tick", Value::Num(0.0)).with("beat", Value::Num(1.0)),
-            Anchor::new("beat:2.960", "beat", r(150.0, 0.0, 50.0, 40.0)).inside("bar:2").with("bar", Value::Num(2.0)).with("tick", Value::Num(960.0)).with("beat", Value::Num(3.0)),
+            Anchor::new("beat:2.0", "beat", r(100.0, 0.0, 50.0, 40.0))
+                .inside("bar:2")
+                .with("bar", Value::Num(2.0))
+                .with("tick", Value::Num(0.0))
+                .with("beat", Value::Num(1.0)),
+            Anchor::new("beat:2.960", "beat", r(150.0, 0.0, 50.0, 40.0))
+                .inside("bar:2")
+                .with("bar", Value::Num(2.0))
+                .with("tick", Value::Num(960.0))
+                .with("beat", Value::Num(3.0)),
             Anchor::new("bar:3", "bar", r(200.0, 0.0, 100.0, 40.0)).with("number", Value::Num(3.0)),
-            Anchor::new("chord:2.960", "chord", r(150.0, -20.0, 20.0, 15.0)).inside("bar:2").with("bar", Value::Num(2.0)).with("beat", Value::Num(3.0)),
+            Anchor::new("chord:2.960", "chord", r(150.0, -20.0, 20.0, 15.0))
+                .inside("bar:2")
+                .with("bar", Value::Num(2.0))
+                .with("beat", Value::Num(3.0)),
             Anchor::new("section:1", "section", r(0.0, 0.0, 40.0, 20.0)).with("section", Value::Num(1.0)),
             Anchor::new("section:2", "section", r(0.0, 60.0, 40.0, 20.0)).with("section", Value::Num(2.0)),
         ],
@@ -47,15 +76,28 @@ fn geometry() -> Geometry {
 }
 
 fn shared() -> Shared {
-    Rc::new(RefCell::new(Context { page: page(), ..Context::default() }))
+    Rc::new(RefCell::new(Context {
+        page: page(),
+        ..Context::default()
+    }))
 }
 
 fn press(at: Point, geometry: &Geometry) -> Input {
-    Input::Press { at, mark: None, anchors: geometry.at(at).into_iter().map(|a| a.id.to_string()).collect(), held: tool::Held::default(), button: tool::Button::Left, clicks: 1 }
+    Input::Press {
+        at,
+        mark: None,
+        anchors: geometry.at(at).into_iter().map(|a| a.id.to_string()).collect(),
+        held: tool::Held::default(),
+        button: tool::Button::Left,
+        clicks: 1,
+    }
 }
 
 fn key(name: &str) -> Input {
-    Input::Key { name: name.into(), held: tool::Held::default() }
+    Input::Key {
+        name: name.into(),
+        held: tool::Held::default(),
+    }
 }
 
 /// The interface's rig: a press on the chord on beat 3 of bar 2, then `'`
@@ -85,7 +127,9 @@ impl tool_conformance::Rig for Rig {
 }
 
 fn rig() -> Rig {
-    Rig { tool: ChartTool::new(shared()) }
+    Rig {
+        tool: ChartTool::new(shared()),
+    }
 }
 
 tool_conformance::suite!(rig);
@@ -98,7 +142,12 @@ fn a_press_selects_and_the_tool_keeps_the_input() {
     assert_eq!(out, Out::Nothing, "a selection writes nothing");
     assert_eq!(context.borrow().editing.selected, Selected::Beat { bar: 2, beat: 3 });
     let marks = tool.marks(&geometry());
-    assert!(marks.iter().any(|m| m.page == "notation.selection" && m.rect == r(100.0, 0.0, 100.0, 40.0)), "the bar selected: {marks:?}");
+    assert!(
+        marks
+            .iter()
+            .any(|m| m.page == "notation.selection" && m.rect == r(100.0, 0.0, 100.0, 40.0)),
+        "the bar selected: {marks:?}"
+    );
     assert!(marks.iter().any(|m| m.page == "notation.caret"), "a caret at the beat");
 }
 
@@ -110,21 +159,55 @@ fn a_chord_typed_after_a_press_is_committed_and_the_next_keys_still_arrive() {
     for k in ["A", "m"] {
         assert_eq!(tool.input(&geometry(), &key(k)), Out::Nothing, "typing writes nothing yet");
     }
-    assert!(tool.marks(&geometry()).iter().any(|m| m.page == "notation.typing" && m.fields.contains(&("typed".into(), Value::Text("Am".into())))));
-    assert_eq!(tool.input(&geometry(), &key("Enter")), Out::Commit(vec![ChartAction::SetChord { bar: 2, beat: 3, chord: "Am".into() }]));
+    assert!(
+        tool.marks(&geometry())
+            .iter()
+            .any(|m| m.page == "notation.typing" && m.fields.contains(&("typed".into(), Value::Text("Am".into()))))
+    );
+    assert_eq!(
+        tool.input(&geometry(), &key("Enter")),
+        Out::Commit(vec![ChartAction::SetChord {
+            bar: 2,
+            beat: 3,
+            chord: "Am".into()
+        }])
+    );
     // Armed, the tool has the next key after a commit too.
-    assert_eq!(tool.input(&geometry(), &key("'")), Out::Commit(vec![ChartAction::SetPush { bar: 2, beat: 3, pushed: true }]));
+    assert_eq!(
+        tool.input(&geometry(), &key("'")),
+        Out::Commit(vec![ChartAction::SetPush {
+            bar: 2,
+            beat: 3,
+            pushed: true
+        }])
+    );
 }
 
 #[test]
 fn a_section_label_dropped_on_another_s_commits_the_move() {
     let mut tool = ChartTool::new(shared());
     tool.input(&geometry(), &press(Point { x: 10.0, y: 70.0 }, &geometry()));
-    let out = tool.input(&geometry(), &Input::Release { at: Point { x: 10.0, y: 10.0 }, held: tool::Held::default() });
+    let out = tool.input(
+        &geometry(),
+        &Input::Release {
+            at: Point { x: 10.0, y: 10.0 },
+            held: tool::Held::default(),
+        },
+    );
     assert_eq!(out, Out::Commit(vec![ChartAction::MoveSection { section: 2, to: 1 }]));
     let mut tool = ChartTool::new(shared());
     tool.input(&geometry(), &press(Point { x: 10.0, y: 70.0 }, &geometry()));
-    assert_eq!(tool.input(&geometry(), &Input::Release { at: Point { x: 10.0, y: 70.0 }, held: tool::Held::default() }), Out::Nothing, "let go on itself: still selected, nothing written");
+    assert_eq!(
+        tool.input(
+            &geometry(),
+            &Input::Release {
+                at: Point { x: 10.0, y: 70.0 },
+                held: tool::Held::default()
+            }
+        ),
+        Out::Nothing,
+        "let go on itself: still selected, nothing written"
+    );
 }
 
 #[test]
@@ -141,9 +224,23 @@ fn cancel_clears_the_selection_and_says_so() {
 fn hovering_something_pressable_shows_a_pointer() {
     let mut tool = ChartTool::new(shared());
     let at = Point { x: 155.0, y: -15.0 };
-    let hover = Input::Hover { at, mark: None, anchors: geometry().at(at).into_iter().map(|a| a.id.to_string()).collect() };
+    let hover = Input::Hover {
+        at,
+        mark: None,
+        anchors: geometry().at(at).into_iter().map(|a| a.id.to_string()).collect(),
+    };
     assert_eq!(tool.input(&geometry(), &hover), Out::Cursor("pointer".into()));
-    assert_eq!(tool.input(&geometry(), &Input::Hover { at: Point { x: 900.0, y: 900.0 }, mark: None, anchors: Vec::new() }), Out::Nothing);
+    assert_eq!(
+        tool.input(
+            &geometry(),
+            &Input::Hover {
+                at: Point { x: 900.0, y: 900.0 },
+                mark: None,
+                anchors: Vec::new()
+            }
+        ),
+        Out::Nothing
+    );
 }
 
 #[test]
@@ -162,17 +259,64 @@ fn armed_in_a_host_the_tool_has_every_key_across_its_commits() {
     let mut host = Host::new(vec![Box::new(ChartTool::new(context.clone()))], crate::profile());
     assert!(host.arm(ID));
     let geometry = geometry();
-    let down = host.input(&geometry, &Raw::Down { at: Point { x: 155.0, y: -15.0 }, held: tool::Held::default(), button: tool::Button::Left, clicks: 1 });
+    let down = host.input(
+        &geometry,
+        &Raw::Down {
+            at: Point { x: 155.0, y: -15.0 },
+            held: tool::Held::default(),
+            button: tool::Button::Left,
+            clicks: 1,
+        },
+    );
     assert!(down.commit.is_empty());
-    host.input(&geometry, &Raw::Up { at: Point { x: 155.0, y: -15.0 }, held: tool::Held::default() });
+    host.input(
+        &geometry,
+        &Raw::Up {
+            at: Point { x: 155.0, y: -15.0 },
+            held: tool::Held::default(),
+        },
+    );
     let mut written = Vec::new();
     for k in ["A", "m", " ", "D", "Enter"] {
-        written.extend(host.input(&geometry, &Raw::Key { name: k.into(), held: tool::Held::default() }).commit);
+        written.extend(
+            host.input(
+                &geometry,
+                &Raw::Key {
+                    name: k.into(),
+                    held: tool::Held::default(),
+                },
+            )
+            .commit,
+        );
     }
-    assert_eq!(written, vec![ChartAction::SetChord { bar: 2, beat: 3, chord: "Am".into() }, ChartAction::SetChord { bar: 2, beat: 4, chord: "D".into() }]);
+    assert_eq!(
+        written,
+        vec![
+            ChartAction::SetChord {
+                bar: 2,
+                beat: 3,
+                chord: "Am".into()
+            },
+            ChartAction::SetChord {
+                bar: 2,
+                beat: 4,
+                chord: "D".into()
+            }
+        ]
+    );
     assert_eq!(host.armed(), Some(ID), "still armed after its commits");
-    host.input(&geometry, &Raw::Key { name: "Escape".into(), held: tool::Held::default() });
-    assert_eq!(context.borrow().editing.selected, Selected::Nothing, "Escape is the tool's: nothing selected");
+    host.input(
+        &geometry,
+        &Raw::Key {
+            name: "Escape".into(),
+            held: tool::Held::default(),
+        },
+    );
+    assert_eq!(
+        context.borrow().editing.selected,
+        Selected::Nothing,
+        "Escape is the tool's: nothing selected"
+    );
     assert_eq!(host.armed(), Some(ID), "and the chart keeps its keys");
 }
 
@@ -182,9 +326,30 @@ fn a_double_click_on_a_chord_types_it_again() {
     let mut tool = ChartTool::new(context.clone());
     let at = Point { x: 155.0, y: -15.0 };
     let anchors = geometry().at(at).into_iter().map(|a| a.id.to_string()).collect();
-    tool.input(&geometry(), &Input::Press { at, mark: None, anchors, held: tool::Held::default(), button: tool::Button::Left, clicks: 2 });
+    tool.input(
+        &geometry(),
+        &Input::Press {
+            at,
+            mark: None,
+            anchors,
+            held: tool::Held::default(),
+            button: tool::Button::Left,
+            clicks: 2,
+        },
+    );
     let typing = context.borrow().editing.typing.clone().expect("typing");
-    assert_eq!((typing.entry, typing.text.as_str()), (gesture::Entry::Chord, "D"), "the chord on beat 3 of bar 2");
+    assert_eq!(
+        (typing.entry, typing.text.as_str()),
+        (gesture::Entry::Chord, "D"),
+        "the chord on beat 3 of bar 2"
+    );
     tool.input(&geometry(), &key("7"));
-    assert_eq!(tool.input(&geometry(), &key("Enter")), Out::Commit(vec![ChartAction::SetChord { bar: 2, beat: 3, chord: "D7".into() }]));
+    assert_eq!(
+        tool.input(&geometry(), &key("Enter")),
+        Out::Commit(vec![ChartAction::SetChord {
+            bar: 2,
+            beat: 3,
+            chord: "D7".into()
+        }])
+    );
 }

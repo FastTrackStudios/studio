@@ -34,12 +34,7 @@ pub struct Candidate {
 fn on_beat(stem: Option<&Stem>, beats: &[f64]) -> Vec<f64> {
     stem.filter(|s| s.audible()).map_or_else(
         || vec![0.0; beats.len()],
-        |s| {
-            phase::beat_peaks(s, beats)
-                .into_iter()
-                .map(f64::from)
-                .collect()
-        },
+        |s| phase::beat_peaks(s, beats).into_iter().map(f64::from).collect(),
     )
 }
 
@@ -124,22 +119,19 @@ pub fn candidates(features: &Features, beats: &[f64], meter: Meter) -> Vec<Candi
         .map(|s| phase::beat_peaks(s, beats))
         .unwrap_or_default();
     let kick = standard(&on_beat(features.stem("Kick"), beats));
-    let bass: Vec<f64> = features
-        .stem("Bass")
-        .filter(|s| s.envelope.is_some())
-        .map_or_else(
-            || vec![0.0; beats.len()],
-            |s| {
-                beats
-                    .iter()
-                    .enumerate()
-                    .map(|(i, t)| {
-                        let next = beats.get(i + 1).copied().unwrap_or(t + 0.5);
-                        f64::from(s.onset_between(t - 0.04, t + 0.3 * (next - t)))
-                    })
-                    .collect()
-            },
-        );
+    let bass: Vec<f64> = features.stem("Bass").filter(|s| s.envelope.is_some()).map_or_else(
+        || vec![0.0; beats.len()],
+        |s| {
+            beats
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    let next = beats.get(i + 1).copied().unwrap_or(t + 0.5);
+                    f64::from(s.onset_between(t - 0.04, t + 0.3 * (next - t)))
+                })
+                .collect()
+        },
+    );
     let bass = standard(&bass);
     let crash = standard(&on_beat(features.stem("Cymbals"), beats));
     let (by_stem, total) = levels(features, beats);
@@ -168,25 +160,16 @@ pub fn candidates(features: &Features, beats: &[f64], meter: Meter) -> Vec<Candi
         if !back.is_empty() {
             let read = phase::phases(&back, &layout, offset);
             let on = read.iter().filter(|(_, p)| *p == Phase::On).count();
-            let said = read
-                .iter()
-                .filter(|(_, p)| matches!(p, Phase::On | Phase::Turned(_)))
-                .count();
-            backbeat[offset] = if said == 0 {
-                0.5
-            } else {
-                on as f64 / said as f64
-            };
+            let said = read.iter().filter(|(_, p)| matches!(p, Phase::On | Phase::Turned(_))).count();
+            backbeat[offset] = if said == 0 { 0.5 } else { on as f64 / said as f64 };
         } else {
             backbeat[offset] = 0.5;
         }
         let own: Vec<usize> = (offset..beats.len()).step_by(pulses).collect();
-        let mean =
-            |values: &[f64]| own.iter().map(|i| values[*i]).sum::<f64>() / own.len().max(1) as f64;
+        let mean = |values: &[f64]| own.iter().map(|i| values[*i]).sum::<f64>() / own.len().max(1) as f64;
         low[offset] = mean(&kick) + mean(&bass);
         crashes[offset] = mean(&crash);
-        turns[offset] =
-            top.iter().filter(|i| *i % pulses == offset).count() as f64 / top.len().max(1) as f64;
+        turns[offset] = top.iter().filter(|i| *i % pulses == offset).count() as f64 / top.len().max(1) as f64;
     }
     let (low, crashes, turns) = (spread(&low), spread(&crashes), spread(&turns));
 
@@ -220,15 +203,8 @@ pub fn candidates(features: &Features, beats: &[f64], meter: Meter) -> Vec<Candi
                 0 => 0.35,
                 _ => 0.3,
             };
-            let score = 0.35 * backbeat[offset]
-                + 0.15 * low[offset]
-                + 0.2 * turns[offset]
-                + 0.05 * crashes[offset]
-                + 0.25 * placed;
-            let end = beats
-                .get(beat + pulses)
-                .copied()
-                .unwrap_or(beats[beat] + 2.0);
+            let score = 0.35 * backbeat[offset] + 0.15 * low[offset] + 0.2 * turns[offset] + 0.05 * crashes[offset] + 0.25 * placed;
+            let end = beats.get(beat + pulses).copied().unwrap_or(beats[beat] + 2.0);
             let heard: Vec<String> = features
                 .stems
                 .values()
@@ -316,14 +292,10 @@ mod tests {
 
     #[test]
     fn accents_in_threes_repeat_in_threes() {
-        let waltz: Vec<f64> = (0..90)
-            .map(|i| if i % 3 == 0 { 1.0 } else { 0.1 })
-            .collect();
+        let waltz: Vec<f64> = (0..90).map(|i| if i % 3 == 0 { 1.0 } else { 0.1 }).collect();
         assert!(repeats(&waltz, 3) > 0.9);
         assert!(repeats(&waltz, 4) < 0.0);
-        let four: Vec<f64> = (0..96)
-            .map(|i| if i % 4 == 0 { 1.0 } else { 0.1 })
-            .collect();
+        let four: Vec<f64> = (0..96).map(|i| if i % 4 == 0 { 1.0 } else { 0.1 }).collect();
         assert!(repeats(&four, 4) > 0.9);
         assert!(repeats(&four, 3) < 0.0);
     }

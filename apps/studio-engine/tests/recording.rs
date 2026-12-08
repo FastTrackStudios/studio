@@ -66,7 +66,9 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
 fn click_and_mic(engine: &Engine) {
     let mut content = MidiItem::new();
     for beat in 0..4 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 2.0);
     MidiRole::Click.write_into(&mut item.data);
@@ -86,7 +88,10 @@ fn click_and_mic(engine: &Engine) {
                 id: TrackId(2),
                 input: Some(Input::Audio { channel: 0 }),
             }),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed: true }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(2),
+                armed: true,
+            }),
         ])
         .unwrap();
 }
@@ -97,7 +102,11 @@ fn left(wav: Vec<u8>) -> Vec<f32> {
 }
 
 fn read(path: &Path) -> Vec<f32> {
-    hound::WavReader::open(path).expect("the take's file").samples::<f32>().map(Result::unwrap).collect()
+    hound::WavReader::open(path)
+        .expect("the take's file")
+        .samples::<f32>()
+        .map(Result::unwrap)
+        .collect()
 }
 
 fn frames(seconds: f64) -> i64 {
@@ -130,7 +139,10 @@ fn a_recorded_click_lines_up_with_the_click_that_was_played_to_the_sample() {
     let state = engine.project.state();
     let take: Vec<&item::Item> = state.items.on(TrackId(2)).collect();
     let [take] = take[..] else { panic!("{take:?}") };
-    assert_eq!((frames(take.position), frames(take.offset), frames(take.length)), (0, DELAY as i64, 48_000));
+    assert_eq!(
+        (frames(take.position), frames(take.offset), frames(take.length)),
+        (0, DELAY as i64, 48_000)
+    );
     let lanes = state.compings.get(Owner::Track(TrackId(2))).expect("the take made a lane");
     assert_eq!(take.lane, Some(lanes.lanes()[0].id));
     assert_eq!(lanes.active(), Some(comping::Choice::Lane(lanes.lanes()[0].id)));
@@ -145,7 +157,10 @@ fn a_recorded_click_lines_up_with_the_click_that_was_played_to_the_sample() {
                 id: StripId::Track(TrackId(1)),
                 muted: true,
             }),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed: false }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(2),
+                armed: false,
+            }),
         ])
         .unwrap();
     // Stopping the recording stopped the transport.
@@ -157,7 +172,12 @@ fn a_recorded_click_lines_up_with_the_click_that_was_played_to_the_sample() {
     let peak = (0..24_000).max_by(|a, b| played[*a].abs().total_cmp(&played[*b].abs())).unwrap();
     let gain = again[peak] / played[peak];
     for k in 0..24_000 - DELAY {
-        assert!((again[k] - played[k] * gain).abs() < 1e-5, "frame {k}: {} against {}", again[k], played[k] * gain);
+        assert!(
+            (again[k] - played[k] * gain).abs() < 1e-5,
+            "frame {k}: {} against {}",
+            again[k],
+            played[k] * gain
+        );
     }
 }
 
@@ -166,7 +186,12 @@ fn loop_recording_through_the_engine_goes_round_and_leaves_a_take_a_pass() {
     let folder = tempfile::tempdir().unwrap();
     let engine = engine(folder.path());
     click_and_mic(&engine);
-    run(&engine, "recording.set_record_mode", json!({"mode": {"mode": "loop", "start": 0.5, "end": 1.0}})).unwrap();
+    run(
+        &engine,
+        "recording.set_record_mode",
+        json!({"mode": {"mode": "loop", "start": 0.5, "end": 1.0}}),
+    )
+    .unwrap();
     let play_from = run(&engine, "recorder.start_recording", json!({})).unwrap().unwrap();
     assert_eq!(play_from, json!(0.5));
     // Three passes and half a fourth.
@@ -175,12 +200,27 @@ fn loop_recording_through_the_engine_goes_round_and_leaves_a_take_a_pass() {
     let state = engine.project.state();
     let mut takes: Vec<&item::Item> = state.items.on(TrackId(2)).collect();
     takes.sort_by_key(|item| item.id);
-    let spans: Vec<(i64, i64, i64)> = takes.iter().map(|take| (frames(take.position), frames(take.length), frames(take.offset))).collect();
+    let spans: Vec<(i64, i64, i64)> = takes
+        .iter()
+        .map(|take| (frames(take.position), frames(take.length), frames(take.offset)))
+        .collect();
     let d = DELAY as i64;
-    assert_eq!(spans, [(24_000, 24_000, d), (24_000, 24_000, 24_000 + d), (24_000, 24_000, 48_000 + d), (24_000, 12_000, 72_000 + d)]);
+    assert_eq!(
+        spans,
+        [
+            (24_000, 24_000, d),
+            (24_000, 24_000, 24_000 + d),
+            (24_000, 24_000, 48_000 + d),
+            (24_000, 12_000, 72_000 + d)
+        ]
+    );
     let lanes = state.compings.get(Owner::Track(TrackId(2))).unwrap();
     assert_eq!(lanes.lanes().len(), 4, "a lane a pass: they overlap");
-    assert_eq!(lanes.active(), Some(comping::Choice::Lane(takes[3].lane.unwrap())), "the last pass plays");
+    assert_eq!(
+        lanes.active(),
+        Some(comping::Choice::Lane(takes[3].lane.unwrap())),
+        "the last pass plays"
+    );
     // One step: undone, every take and lane goes.
     run(&engine, "history.undo", json!({})).unwrap();
     assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 0);
@@ -191,9 +231,15 @@ fn the_recorders_refusals_come_back_by_name() {
     let folder = tempfile::tempdir().unwrap();
     let engine = engine(folder.path());
     let nothing = run(&engine, "recorder.start_recording", json!({}));
-    assert!(matches!(nothing, Err(Refusal::Recording(recording::RecordingError::NothingArmed))), "{nothing:?}");
+    assert!(
+        matches!(nothing, Err(Refusal::Recording(recording::RecordingError::NothingArmed))),
+        "{nothing:?}"
+    );
     let idle = run(&engine, "recorder.stop_recording", json!({}));
-    assert!(matches!(idle, Err(Refusal::Recording(recording::RecordingError::NotRecording))), "{idle:?}");
+    assert!(
+        matches!(idle, Err(Refusal::Recording(recording::RecordingError::NotRecording))),
+        "{idle:?}"
+    );
     click_and_mic(&engine);
     run(&engine, "recorder.toggle_recording", json!({})).unwrap();
     assert!(engine.recorder_state().recording());
@@ -256,8 +302,14 @@ fn an_armed_track_with_no_input_records_the_first_input() {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(5), "Vox") }.into(),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(5), armed: true }),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(5), "Vox"),
+            }
+            .into(),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(5),
+                armed: true,
+            }),
         ])
         .unwrap();
     run(&engine, "recorder.start_recording", json!({})).expect("it records");
@@ -265,7 +317,10 @@ fn an_armed_track_with_no_input_records_the_first_input() {
     engine.render_wav(u64::from(BLOCK) * 8).unwrap();
     run(&engine, "recorder.stop_recording", json!({})).unwrap();
     use project::Project as _;
-    assert!(engine.project.state().items.all().iter().any(|item| item.track == TrackId(5)), "and a take is on the track");
+    assert!(
+        engine.project.state().items.all().iter().any(|item| item.track == TrackId(5)),
+        "and a take is on the track"
+    );
 }
 
 /// Armed to play through only (monitor-only, REAPER's "record: disable"):
@@ -279,11 +334,26 @@ fn an_armed_track_monitor_only_is_heard_and_records_nothing() {
     engine
         .project
         .execute_all(vec![
-            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(2), monitoring: mixer::Monitoring::On }),
-            ProjectAction::Mixer(MixerAction::SetRecord { id: TrackId(2), record: mixer::Record::MonitorOnly }),
-            TrackAction::AddTrack { track: Track::new(TrackId(3), "Vox") }.into(),
-            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(3), input: Some(Input::Audio { channel: 0 }) }),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(3), armed: true }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: TrackId(2),
+                monitoring: mixer::Monitoring::On,
+            }),
+            ProjectAction::Mixer(MixerAction::SetRecord {
+                id: TrackId(2),
+                record: mixer::Record::MonitorOnly,
+            }),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(3), "Vox"),
+            }
+            .into(),
+            ProjectAction::Mixer(MixerAction::SetInput {
+                id: TrackId(3),
+                input: Some(Input::Audio { channel: 0 }),
+            }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(3),
+                armed: true,
+            }),
         ])
         .unwrap();
     run(&engine, "recorder.start_recording", json!({})).expect("it records (Vox)");
@@ -293,7 +363,11 @@ fn an_armed_track_monitor_only_is_heard_and_records_nothing() {
     let state = engine.project.state();
     assert_eq!(state.items.on(TrackId(2)).count(), 0, "monitor-only: no take");
     assert_eq!(state.items.on(TrackId(3)).count(), 1, "Vox, recording its input: a take");
-    let files: Vec<String> = walk(folder.path()).into_iter().filter(|path| path.extension().is_some_and(|e| e == "wav")).map(|path| path.display().to_string()).collect();
+    let files: Vec<String> = walk(folder.path())
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|e| e == "wav"))
+        .map(|path| path.display().to_string())
+        .collect();
     assert_eq!(files.len(), 1, "one file, Vox's: {files:?}");
     assert!(!files[0].contains("Mic"), "none for the monitor-only track: {files:?}");
     // Heard: the click comes back through the mic, 600 frames late, at
@@ -307,7 +381,11 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
-        if path.is_dir() { found.extend(walk(&path)) } else { found.push(path) }
+        if path.is_dir() {
+            found.extend(walk(&path))
+        } else {
+            found.push(path)
+        }
     }
     found
 }

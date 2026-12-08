@@ -104,11 +104,7 @@ impl MidiReference {
     pub fn at(&self, t: f64, pitch: f64) -> Option<RefNote> {
         self.notes()
             .filter(|n| t >= n.start && t <= n.end)
-            .min_by(|a, b| {
-                (a.row as f64 - pitch)
-                    .abs()
-                    .total_cmp(&(b.row as f64 - pitch).abs())
-            })
+            .min_by(|a, b| (a.row as f64 - pitch).abs().total_cmp(&(b.row as f64 - pitch).abs()))
     }
 }
 
@@ -162,11 +158,7 @@ pub struct Correction {
 /// Partial correction is the default a vocal wants — pinning every note
 /// to the grid is what makes a tuned take sound like a machine, and the
 /// manual's own Amount control exists for the same reason.
-pub fn plan_corrections(
-    source: SnapSource<'_>,
-    notes: impl Iterator<Item = (NoteId, f64, f64)>,
-    amount: f64,
-) -> Vec<Correction> {
+pub fn plan_corrections(source: SnapSource<'_>, notes: impl Iterator<Item = (NoteId, f64, f64)>, amount: f64) -> Vec<Correction> {
     let amount = amount.clamp(0.0, 1.0);
     notes
         .filter_map(|(id, t, pitch)| {

@@ -30,7 +30,12 @@ pub const CHANNELS: usize = 512;
 /// The one place a float becomes a DMX byte, clamped so the cast is
 /// total: NaN and anything at or below 0 land on 0, anything at or above
 /// 255 lands on 255 (old `num::byte_of_f32`).
-#[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped first")]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped first"
+)]
 fn byte_of_f32(value: f32) -> u8 {
     if value.is_nan() {
         return 0;
@@ -39,7 +44,12 @@ fn byte_of_f32(value: f32) -> u8 {
 }
 
 /// A float clamped into `u16`'s range and truncated (old `num::u16_of_f32`).
-#[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped first")]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped first"
+)]
 fn u16_of_f32(value: f32) -> u16 {
     if value.is_nan() || value <= 0.0 {
         return 0;
@@ -166,7 +176,9 @@ pub fn encode_values(patch: &PatchTable, values: &HashMap<(ChanId, Attribute), f
 pub fn encode(patch: &PatchTable, frame: &OutputFrame<'_>) -> Vec<(u16, u16, u8)> {
     let values = Alloc::Global.collect_map(frame.values.iter().map(|(k, v)| (k.clone(), *v)));
     let intents = Alloc::Global.collect_map(frame.intents.iter().map(|(k, v)| (*k, v.clone())));
-    encode_in(patch, &values, &intents, frame.parked_dmx, Alloc::Global).into_iter().collect()
+    encode_in(patch, &values, &intents, frame.parked_dmx, Alloc::Global)
+        .into_iter()
+        .collect()
 }
 
 /// [`encode`], in a frame's working memory (`light-arena`): what the
@@ -179,7 +191,11 @@ pub fn encode_in<'a>(
     parked_dmx: &BTreeMap<(u16, u16), u8>,
     alloc: Alloc<'a>,
 ) -> List<'a, (u16, u16, u8)> {
-    let frame = Frame { values, intents, parked_dmx };
+    let frame = Frame {
+        values,
+        intents,
+        parked_dmx,
+    };
     let mut bytes = alloc.list_with_capacity(frame.values.len() * 2);
     let solved = solve_colors(patch, frame.values, frame.intents, alloc);
     let mut push = |fixture: &Patched, offset: u16, byte: u8| {
@@ -209,7 +225,9 @@ pub fn encode_in<'a>(
             && let Some(fixture) = patch.by_chan(*chan)
             && fixture.cell.is_some()
         {
-            let master = masters.entry((fixture.address.universe, fixture.address.start_channel)).or_insert(0.0);
+            let master = masters
+                .entry((fixture.address.universe, fixture.address.start_channel))
+                .or_insert(0.0);
             *master = master.max(own(*chan));
         }
     }
@@ -221,7 +239,9 @@ pub fn encode_in<'a>(
             && let Some(fixture) = patch.by_chan(*chan)
             && fixture.cell.is_some()
         {
-            let strobe = strobes.entry((fixture.address.universe, fixture.address.start_channel)).or_insert(0.0);
+            let strobe = strobes
+                .entry((fixture.address.universe, fixture.address.start_channel))
+                .or_insert(0.0);
             *strobe = strobe.max(value.clamp(0.0, 1.0));
         }
     }
@@ -255,7 +275,12 @@ pub fn encode_in<'a>(
             return Some(master);
         }
         if *attr == Attribute::Strobe && fixture.map.offset_of(&Attribute::Strobe).is_some() {
-            return Some(strobes.get(&(fixture.address.universe, fixture.address.start_channel)).copied().unwrap_or(0.0));
+            return Some(
+                strobes
+                    .get(&(fixture.address.universe, fixture.address.start_channel))
+                    .copied()
+                    .unwrap_or(0.0),
+            );
         }
         let writes = if *cell == 0 { !mine.contains(attr) } else { mine.contains(attr) };
         if !writes {
@@ -334,7 +359,10 @@ struct Frame<'f, 'm> {
 /// The offset of a map's colour wheel channel, whatever slot index the
 /// map spelled it with.
 fn wheel_offset(map: &ChannelMap) -> Option<u16> {
-    map.channels.iter().find(|(_, a)| matches!(a, Attribute::ColorWheel { .. })).map(|(o, _)| *o)
+    map.channels
+        .iter()
+        .find(|(_, a)| matches!(a, Attribute::ColorWheel { .. }))
+        .map(|(o, _)| *o)
 }
 
 /// What one fixture's colour resolved to: emitter levels to write over
@@ -459,7 +487,12 @@ pub fn solve_intent_in<'a>(profile: &FixtureProfile, intent: &Intent, alloc: All
 
 /// [`solve_intent_in`] mixing with `mix` (a lamp-narrowed record's own
 /// emitters) in place of the type's.
-fn solve_intent_with<'a>(profile: &FixtureProfile, mix: Option<&crate::profile::FixtureEmitters>, intent: &Intent, alloc: Alloc<'a>) -> Option<SolvedColor<'a>> {
+fn solve_intent_with<'a>(
+    profile: &FixtureProfile,
+    mix: Option<&crate::profile::FixtureEmitters>,
+    intent: &Intent,
+    alloc: Alloc<'a>,
+) -> Option<SolvedColor<'a>> {
     let intent = profile.color_space.interpret(intent);
     let wheel = !profile.wheel.is_empty();
     match (profile.color_preference, mix, wheel) {
@@ -496,7 +529,12 @@ impl Universes {
     /// the same channel wins. A channel past the universe is dropped.
     pub fn set_channels(&mut self, bytes: impl IntoIterator<Item = (u16, u16, u8)>) {
         for (universe, channel, byte) in bytes {
-            if let Some(slot) = self.universes.entry(universe).or_insert([0; CHANNELS]).get_mut(usize::from(channel)) {
+            if let Some(slot) = self
+                .universes
+                .entry(universe)
+                .or_insert([0; CHANNELS])
+                .get_mut(usize::from(channel))
+            {
                 *slot = byte;
             }
         }

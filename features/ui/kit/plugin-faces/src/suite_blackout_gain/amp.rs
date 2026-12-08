@@ -40,14 +40,7 @@ pub fn face() -> Face {
         handle(b, root);
         // The box: tolex, the welt, the seam.
         let shadow = draw::rounded(
-            draw::rect(
-                "box shadow",
-                4.0,
-                TOP + 8.0,
-                W - 8.0,
-                H - TOP - 8.0,
-                draw::solid("#000000"),
-            ),
+            draw::rect("box shadow", 4.0, TOP + 8.0, W - 8.0, H - TOP - 8.0, draw::solid("#000000")),
             24.0,
         );
         b.add(
@@ -85,10 +78,7 @@ pub fn face() -> Face {
             ),
             30.0,
         );
-        b.add(
-            head,
-            draw::with_effects(recess, vec![draw::drop_shadow("#000000", 0.0, 0.0, 18.0)]),
-        );
+        b.add(head, draw::with_effects(recess, vec![draw::drop_shadow("#000000", 0.0, 0.0, 18.0)]));
         let panel = control_panel(b, root);
         let _ = panel;
     });
@@ -139,12 +129,7 @@ fn handle(b: &mut Builder<'_>, root: NodeId) {
         root,
         "strap",
         (W, H),
-        &[
-            (x0 + 80.0, 34.0),
-            (W / 2.0 - 150.0, 8.0),
-            (W / 2.0 + 150.0, 8.0),
-            (x1 - 80.0, 34.0),
-        ],
+        &[(x0 + 80.0, 34.0), (W / 2.0 - 150.0, 8.0), (W / 2.0 + 150.0, 8.0), (x1 - 80.0, 34.0)],
         9.0,
         "#0c0c0c",
     );
@@ -153,29 +138,14 @@ fn handle(b: &mut Builder<'_>, root: NodeId) {
         root,
         "strap light",
         (W, H),
-        &[
-            (x0 + 80.0, 31.0),
-            (W / 2.0 - 150.0, 5.5),
-            (W / 2.0 + 150.0, 5.5),
-            (x1 - 80.0, 31.0),
-        ],
+        &[(x0 + 80.0, 31.0), (W / 2.0 - 150.0, 5.5), (W / 2.0 + 150.0, 5.5), (x1 - 80.0, 31.0)],
         1.5,
         "#4a4a4a",
     );
     for x in [x0 + 80.0, x1 - 80.0] {
         b.add(
             root,
-            draw::rounded(
-                draw::rect(
-                    "strap loop",
-                    x - 7.0,
-                    28.0,
-                    14.0,
-                    12.0,
-                    draw::solid("#262626"),
-                ),
-                3.0,
-            ),
+            draw::rounded(draw::rect("strap loop", x - 7.0, 28.0, 14.0, 12.0, draw::solid("#262626")), 3.0),
         );
     }
 }
@@ -205,9 +175,7 @@ fn maker_plate(b: &mut Builder<'_>, head: NodeId) {
             ],
         ),
     );
-    let l = Letter::new(26.0, 640.0, "#cfcfcf")
-        .stretch(1.32)
-        .track(0.08);
+    let l = Letter::new(26.0, 640.0, "#cfcfcf").stretch(1.32).track(0.08);
     let (_, size) = rk::letter_fit(b, head, "VANTOM", (x + w / 2.0, y + h / 2.0), w - 22.0, l);
     let _ = size;
 }
@@ -217,10 +185,7 @@ fn maker_plate(b: &mut Builder<'_>, head: NodeId) {
 fn control_panel(b: &mut Builder<'_>, root: NodeId) -> NodeId {
     let (px, py, pw, ph) = (171.0, 332.0, 856.0, 106.0);
     let mut plate = draw::frame("Control panel", px, py, pw, ph);
-    plate.fills = vec![draw::linear(
-        180.0,
-        &[(0.0, "#262626"), (0.5, PANEL), (1.0, "#161616")],
-    )];
+    plate.fills = vec![draw::linear(180.0, &[(0.0, "#262626"), (0.5, PANEL), (1.0, "#161616")])];
     let plate = draw::with_effects(
         draw::stroked(draw::rounded(plate, 8.0), "#000000", 1.0),
         vec![
@@ -241,12 +206,7 @@ fn control_panel(b: &mut Builder<'_>, root: NodeId) -> NodeId {
         .bind(rk::bind(&a("power")))
         .touch(TOUCH_MIN);
     let jewel = parts::put(b, root, "button.jewel", &jewel, 212.0, KNOB_Y);
-    if let Some(lamp) = b
-        .controls
-        .get(&jewel)
-        .and_then(|c| c.slots_of(SlotRole::Led).next())
-        .map(NodeId)
-    {
+    if let Some(lamp) = b.controls.get(&jewel).and_then(|c| c.slots_of(SlotRole::Led).next()).map(NodeId) {
         motion::add(b, lamp, motion::flicker(0.04));
     }
     for (addr, name, x) in [("power", "Off", 264.0), ("standby", "Standby", 315.0)] {
@@ -265,14 +225,7 @@ fn control_panel(b: &mut Builder<'_>, root: NodeId) -> NodeId {
         ("gain2", "", 759.0),
         ("gain1", "", 836.0),
     ];
-    let marks: &[(f64, &str)] = &[
-        (0.0, "0"),
-        (0.2, "2"),
-        (0.4, "4"),
-        (0.6, "6"),
-        (0.8, "8"),
-        (1.0, "10"),
-    ];
+    let marks: &[(f64, &str)] = &[(0.0, "0"), (0.2, "2"), (0.4, "4"), (0.6, "6"), (0.8, "8"), (1.0, "10")];
     for (addr, name, x) in knobs {
         let mut p = Place::new(if name.is_empty() { addr } else { name })
             .size(40.0)
@@ -301,33 +254,14 @@ fn control_panel(b: &mut Builder<'_>, root: NodeId) -> NodeId {
 /// it lights while the pot is pulled.
 fn pull_gain(b: &mut Builder<'_>, root: NodeId, legend: Ink<'_>) {
     let (cx, cy) = (374.5, UNDER_Y);
-    let f = b.add(
-        root,
-        draw::frame("Pull Gain", cx - 32.0, 404.0, 64.0, TOUCH_MIN),
-    );
-    let dim = parts::text_node(
-        "Pull Gain",
-        0.0,
-        cy - 404.0,
-        64.0,
-        &legend.color("#6a6a68"),
-        TextAlign::Center,
-    );
+    let f = b.add(root, draw::frame("Pull Gain", cx - 32.0, 404.0, 64.0, TOUCH_MIN));
+    let dim = parts::text_node("Pull Gain", 0.0, cy - 404.0, 64.0, &legend.color("#6a6a68"), TextAlign::Center);
     b.add(f, dim);
-    let lit = parts::text_node(
-        "Pull Gain",
-        0.0,
-        cy - 404.0,
-        64.0,
-        &legend,
-        TextAlign::Center,
-    );
+    let lit = parts::text_node("Pull Gain", 0.0, cy - 404.0, 64.0, &legend, TextAlign::Center);
     let lit = b.add(f, parts::emit(lit, "#ffffff", 0.3, 4.0));
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, lit.0)
-    .slot(SlotRole::Label, lit.0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
+        .slot(SlotRole::Led, lit.0)
+        .slot(SlotRole::Label, lit.0);
     c.binding = Some(rk::bind(&a("pull_gain")));
     b.controls.insert(f, c);
 }
@@ -335,17 +269,9 @@ fn pull_gain(b: &mut Builder<'_>, root: NodeId, legend: Ink<'_>) {
 /// The four input jacks: a Select bank over the input param, the plug in
 /// the chosen jack.
 fn inputs(b: &mut Builder<'_>, root: NodeId, legend: Ink<'_>) {
-    let jacks = [
-        (914.0, 355.0),
-        (991.0, 355.0),
-        (914.0, 408.0),
-        (991.0, 408.0),
-    ];
+    let jacks = [(914.0, 355.0), (991.0, 355.0), (914.0, 408.0), (991.0, 408.0)];
     for (i, (cx, cy)) in jacks.iter().enumerate() {
-        let f = b.add(
-            root,
-            draw::frame(INPUTS[i], cx - 22.0, cy - 22.0, 44.0, 44.0),
-        );
+        let f = b.add(root, draw::frame(INPUTS[i], cx - 22.0, cy - 22.0, 44.0, 44.0));
         let (c0, c1) = (22.0, 22.0);
         let nut = draw::path(
             "jack nut",
@@ -354,26 +280,14 @@ fn inputs(b: &mut Builder<'_>, root: NodeId, legend: Ink<'_>) {
             44.0,
             44.0,
             draw::regular(c0, c1, 12.5, 6, 0.0),
-            draw::linear(
-                160.0,
-                &[(0.0, "#f2f2f0"), (0.5, "#7d7e7c"), (1.0, "#c9cac7")],
-            ),
+            draw::linear(160.0, &[(0.0, "#f2f2f0"), (0.5, "#7d7e7c"), (1.0, "#c9cac7")]),
         );
         b.add(f, draw::stroked(nut, "#202020", 0.8));
         b.add(
             f,
-            draw::circle(
-                "jack ring",
-                c0,
-                c1,
-                8.5,
-                draw::radial(&[(0.0, "#6a6a6a"), (1.0, "#d8d8d6")]),
-            ),
+            draw::circle("jack ring", c0, c1, 8.5, draw::radial(&[(0.0, "#6a6a6a"), (1.0, "#d8d8d6")])),
         );
-        b.add(
-            f,
-            draw::circle("jack hole", c0, c1, 5.0, draw::solid("#050505")),
-        );
+        b.add(f, draw::circle("jack hole", c0, c1, 5.0, draw::solid("#050505")));
         // The plug: a black barrel with a chrome ferrule, its cable
         // dropping away below the panel.
         let plug = b.add(f, draw::frame("plug", 0.0, 0.0, 44.0, 44.0));
@@ -382,12 +296,7 @@ fn inputs(b: &mut Builder<'_>, root: NodeId, legend: Ink<'_>) {
             plug,
             "cable",
             (44.0, 44.0),
-            &[
-                (c0, c1),
-                (c0 + 4.0, c1 + 20.0),
-                (c0 + 30.0, c1 + 60.0),
-                (c0 + 80.0, c1 + 110.0),
-            ],
+            &[(c0, c1), (c0 + 4.0, c1 + 20.0), (c0 + 30.0, c1 + 60.0), (c0 + 80.0, c1 + 110.0)],
             5.0,
             "#0a0a0a",
         );
@@ -412,10 +321,7 @@ fn inputs(b: &mut Builder<'_>, root: NodeId, legend: Ink<'_>) {
             ),
         );
         let mut c = Control::new(ControlKind::Button {
-            mode: ButtonMode::Select {
-                index: i as u32,
-                count: 4,
-            },
+            mode: ButtonMode::Select { index: i as u32, count: 4 },
         })
         .slot(SlotRole::Led, plug.0);
         c.binding = Some(rk::bind(&a("input")));
@@ -425,14 +331,7 @@ fn inputs(b: &mut Builder<'_>, root: NodeId, legend: Ink<'_>) {
     for (y, word) in [(355.0, "HIGH"), (408.0, "LOW")] {
         rk::letter(b, root, "I", (894.0, y), serif);
         rk::letter(b, root, "II", (1016.0, y), serif);
-        rk::silk(
-            b,
-            root,
-            word,
-            953.0,
-            y,
-            Ink::new(10.0, PRINT).weight(500.0).track(0.02),
-        );
+        rk::silk(b, root, word, 953.0, y, Ink::new(10.0, PRINT).weight(500.0).track(0.02));
     }
     let _ = legend;
 }

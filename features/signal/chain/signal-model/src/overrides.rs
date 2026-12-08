@@ -129,11 +129,7 @@ impl NodePath {
 
     /// Legacy dot-path rendering for logs/tests/UI.
     pub fn as_str(&self) -> String {
-        self.0
-            .iter()
-            .map(NodePathSegment::to_legacy_piece)
-            .collect::<Vec<_>>()
-            .join(".")
+        self.0.iter().map(NodePathSegment::to_legacy_piece).collect::<Vec<_>>().join(".")
     }
 
     /// Best-effort parser for legacy dot-paths.
@@ -167,9 +163,7 @@ impl NodePath {
                     i += 2;
                 }
                 _ => {
-                    out.push(NodePathSegment::Raw {
-                        text: tok.to_string(),
-                    });
+                    out.push(NodePathSegment::Raw { text: tok.to_string() });
                     i += 1;
                 }
             }
@@ -192,39 +186,19 @@ impl NodePath {
             let id = tokens.get(i + 1).copied();
             match kind {
                 "engine" => out.push(NodePathSegment::Engine {
-                    id: id
-                        .ok_or(NodePathError::MissingSegmentId {
-                            kind: kind.to_string(),
-                        })?
-                        .to_string(),
+                    id: id.ok_or(NodePathError::MissingSegmentId { kind: kind.to_string() })?.to_string(),
                 }),
                 "layer" => out.push(NodePathSegment::Layer {
-                    id: id
-                        .ok_or(NodePathError::MissingSegmentId {
-                            kind: kind.to_string(),
-                        })?
-                        .to_string(),
+                    id: id.ok_or(NodePathError::MissingSegmentId { kind: kind.to_string() })?.to_string(),
                 }),
                 "module" => out.push(NodePathSegment::Module {
-                    id: id
-                        .ok_or(NodePathError::MissingSegmentId {
-                            kind: kind.to_string(),
-                        })?
-                        .to_string(),
+                    id: id.ok_or(NodePathError::MissingSegmentId { kind: kind.to_string() })?.to_string(),
                 }),
                 "block" => out.push(NodePathSegment::Block {
-                    id: id
-                        .ok_or(NodePathError::MissingSegmentId {
-                            kind: kind.to_string(),
-                        })?
-                        .to_string(),
+                    id: id.ok_or(NodePathError::MissingSegmentId { kind: kind.to_string() })?.to_string(),
                 }),
                 "param" | "parameter" => out.push(NodePathSegment::Parameter {
-                    id: id
-                        .ok_or(NodePathError::MissingSegmentId {
-                            kind: kind.to_string(),
-                        })?
-                        .to_string(),
+                    id: id.ok_or(NodePathError::MissingSegmentId { kind: kind.to_string() })?.to_string(),
                 }),
                 other => return Err(NodePathError::UnknownKind(other.to_string())),
             }
@@ -351,9 +325,7 @@ mod tests {
 
     #[test]
     fn test_builder_path() {
-        let path = NodePath::module("drive-duo")
-            .with_block("drive-1")
-            .with_parameter("gain");
+        let path = NodePath::module("drive-duo").with_block("drive-1").with_parameter("gain");
         assert_eq!(path.as_str(), "module.drive-duo.block.drive-1.param.gain");
         assert!(path.validate().is_ok());
     }

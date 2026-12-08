@@ -202,11 +202,7 @@ impl LayerSnapshot {
 
     /// Clone this snapshot with a new ID and name.
     #[must_use]
-    pub fn duplicate(
-        &self,
-        new_id: impl Into<LayerSnapshotId>,
-        new_name: impl Into<String>,
-    ) -> Self {
+    pub fn duplicate(&self, new_id: impl Into<LayerSnapshotId>, new_name: impl Into<String>) -> Self {
         let mut dup = self.clone();
         dup.id = new_id.into();
         dup.name = new_name.into();
@@ -237,12 +233,7 @@ pub struct Layer {
 }
 
 impl Layer {
-    pub fn new(
-        id: impl Into<LayerId>,
-        name: impl Into<String>,
-        engine_type: EngineType,
-        default_variant: LayerSnapshot,
-    ) -> Self {
+    pub fn new(id: impl Into<LayerId>, name: impl Into<String>, engine_type: EngineType, default_variant: LayerSnapshot) -> Self {
         let default_variant_id = default_variant.id.clone();
         Self {
             id: id.into(),
@@ -272,9 +263,7 @@ impl Layer {
 
     #[must_use]
     pub fn default_variant(&self) -> Option<&LayerSnapshot> {
-        self.variants
-            .iter()
-            .find(|v| v.id == self.default_variant_id)
+        self.variants.iter().find(|v| v.id == self.default_variant_id)
     }
 
     #[must_use]
@@ -365,8 +354,7 @@ mod tests {
 
     #[test]
     fn test_layer_creation() {
-        let variant = LayerSnapshot::new(LayerSnapshotId::new(), "Default")
-            .with_module(ModuleRef::new(ModulePresetId::new()));
+        let variant = LayerSnapshot::new(LayerSnapshotId::new(), "Default").with_module(ModuleRef::new(ModulePresetId::new()));
 
         let layer = Layer::new(LayerId::new(), "Main Layer", EngineType::Guitar, variant);
         assert_eq!(layer.name, "Main Layer");

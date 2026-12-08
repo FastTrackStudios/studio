@@ -45,7 +45,9 @@ impl Builder {
             if item.kind != audio_item::KIND {
                 continue;
             }
-            let Some(audio) = audio_item::AudioItem::from_data(&item.data) else { continue };
+            let Some(audio) = audio_item::AudioItem::from_data(&item.data) else {
+                continue;
+            };
             if asked.insert(audio.source.clone()) {
                 let _ = self.asking.send(audio.source);
             }

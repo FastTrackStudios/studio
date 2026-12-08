@@ -5,9 +5,7 @@
 //! two sections). Defaults are transparent-ish (LP just under Nyquist) so a
 //! placeholder-parameterized preset keeps passing audio.
 
-use plugin_instance::{
-    PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo,
-};
+use plugin_instance::{PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterMode {
@@ -445,24 +443,20 @@ impl NativeFilter {
     }
 
     fn is_ladder(&self) -> bool {
-        self.character == FilterCharacter::Ladder
-            && matches!(self.mode, FilterMode::Lowpass | FilterMode::Highpass)
+        self.character == FilterCharacter::Ladder && matches!(self.mode, FilterMode::Lowpass | FilterMode::Highpass)
     }
 
     /// The first SVF section's Q.
     fn svf_q(&self) -> f32 {
         let r = self.resonance;
-        self.res_map.map_or_else(
-            || Self::q_from_norm(r),
-            |m| m.lo * (m.hi / m.lo.max(1e-3)).powf(r.powf(m.curve)),
-        )
+        self.res_map
+            .map_or_else(|| Self::q_from_norm(r), |m| m.lo * (m.hi / m.lo.max(1e-3)).powf(r.powf(m.curve)))
     }
 
     /// The ladder's loop feedback.
     fn ladder_k(&self) -> f32 {
         let r = self.resonance;
-        self.res_map
-            .map_or(r * 3.8, |m| m.lo + (m.hi - m.lo) * r.powf(m.curve))
+        self.res_map.map_or(r * 3.8, |m| m.lo + (m.hi - m.lo) * r.powf(m.curve))
     }
 
     fn update_coeffs(&mut self) {
@@ -480,27 +474,16 @@ impl NativeFilter {
     /// the envelope has moved it).
     fn set_corner(&mut self, hz: f32) {
         let q = self.svf_q();
-        let fc = hz.clamp(20.0, self.sample_rate * 0.45)
-            * self
-                .res_shift
-                .powf(self.resonance.powf(self.res_shift_curve));
+        let fc = hz.clamp(20.0, self.sample_rate * 0.45) * self.res_shift.powf(self.resonance.powf(self.res_shift_curve));
         for i in 0..(self.poles / 2) as usize {
             // Resonance on the first section only; the cascade stays flat.
-            let q = if i == 0 {
-                q
-            } else {
-                core::f32::consts::FRAC_1_SQRT_2
-            };
+            let q = if i == 0 { q } else { core::f32::consts::FRAC_1_SQRT_2 };
             self.left[i].set(fc, q, self.sample_rate);
             self.right[i].set(fc, q, self.sample_rate);
         }
         self.odd_l.set(fc, self.sample_rate);
         self.odd_r.set(fc, self.sample_rate);
-        let (k, hp, stages) = (
-            self.ladder_k(),
-            self.mode == FilterMode::Highpass,
-            self.poles as usize,
-        );
+        let (k, hp, stages) = (self.ladder_k(), self.mode == FilterMode::Highpass, self.poles as usize);
         for ladder in [&mut self.ladder_l, &mut self.ladder_r] {
             let comp = ladder.comp;
             ladder.configure(stages, hp, comp);
@@ -510,13 +493,7 @@ impl NativeFilter {
 
     /// Run one sample through the cascade of one channel.
     #[inline]
-    fn tick_chain(
-        chain: &mut [Svf],
-        odd: &mut OnePole,
-        poles: u32,
-        mode: FilterMode,
-        x: f32,
-    ) -> f32 {
+    fn tick_chain(chain: &mut [Svf], odd: &mut OnePole, poles: u32, mode: FilterMode, x: f32) -> f32 {
         let mut y = x;
         for svf in chain.iter_mut().take((poles / 2) as usize) {
             let (lp, bp, hp) = svf.tick(y);
@@ -829,11 +806,7 @@ impl NativeFilter {
             let end = (f + Self::ENV_STRIDE).min(frames);
             for i in f..end {
                 let level = in_l[i].abs().max(in_r[i].abs()) * sens;
-                let c = if level > self.env {
-                    self.env_up
-                } else {
-                    self.env_down
-                };
+                let c = if level > self.env { self.env_up } else { self.env_down };
                 self.env = level + (self.env - level) * c;
             }
             let hz = self.cutoff_hz * 2f32.powf(self.env_octaves * self.env.min(1.0));
@@ -866,18 +839,14 @@ mod tests {
     /// Render a sine at `freq` through the filter, return output RMS.
     fn sine_response(filter: &mut NativeFilter, freq: f32, sr: f32) -> f32 {
         let n = 4_096;
-        let input: Vec<f32> = (0..n)
-            .map(|i| (core::f32::consts::TAU * freq * i as f32 / sr).sin())
-            .collect();
+        let input: Vec<f32> = (0..n).map(|i| (core::f32::consts::TAU * freq * i as f32 / sr).sin()).collect();
         let (mut out_l, mut out_r) = (vec![0.0; n], vec![0.0; n]);
         let ev = PluginEvents {
             params: &[],
             midi: &[],
             note_expressions: &[],
         };
-        filter
-            .process_block(&input, &input, &mut out_l, &mut out_r, &ev)
-            .unwrap();
+        filter.process_block(&input, &input, &mut out_l, &mut out_r, &ev).unwrap();
         // Skip the transient at the head.
         rms(&out_l[n / 2..])
     }
@@ -891,10 +860,7 @@ mod tests {
         f.prepare(48_000.0, 4_096).unwrap(); // reset state
         let high = sine_response(&mut f, 10_000.0, sr);
         assert!(low > 0.6, "passband ~unity, rms={low}");
-        assert!(
-            high < 0.1,
-            "10 kHz through a 1 kHz LP is >20 dB down, rms={high}"
-        );
+        assert!(high < 0.1, "10 kHz through a 1 kHz LP is >20 dB down, rms={high}");
     }
 
     /// An envelope filter opens with the playing: a loud note through a
@@ -904,9 +870,7 @@ mod tests {
     fn the_envelope_opens_the_filter_with_the_playing() {
         let sr = 48_000.0;
         let tone = |amp: f32| {
-            let mut f = NativeFilter::new(48_000)
-                .with_mode(FilterMode::Bandpass)
-                .with_cutoff(300.0);
+            let mut f = NativeFilter::new(48_000).with_mode(FilterMode::Bandpass).with_cutoff(300.0);
             f.prepare(48_000.0, 4_096).unwrap();
             let ev = PluginEvents {
                 params: &[(5, 3.0), (6, 0.6)],
@@ -924,8 +888,7 @@ mod tests {
                 midi: &[],
                 note_expressions: &[],
             };
-            f.process_block(&input, &input, &mut l, &mut r, &none)
-                .unwrap();
+            f.process_block(&input, &input, &mut l, &mut r, &none).unwrap();
             rms(&l[n / 2..]) / amp
         };
         let (quiet, loud) = (tone(0.01), tone(0.5));
@@ -938,9 +901,7 @@ mod tests {
     #[test]
     fn highpass_mirrors() {
         let sr = 48_000.0;
-        let mut f = NativeFilter::new(48_000)
-            .with_mode(FilterMode::Highpass)
-            .with_cutoff(1_000.0);
+        let mut f = NativeFilter::new(48_000).with_mode(FilterMode::Highpass).with_cutoff(1_000.0);
         f.prepare(48_000.0, 4_096).unwrap();
         let low = sine_response(&mut f, 100.0, sr);
         f.prepare(48_000.0, 4_096).unwrap();
@@ -1014,10 +975,7 @@ mod tests {
             "resonant peak at cutoff: peak={at_cutoff} passband={below}"
         );
         // Saturation keeps it bounded even when resonating.
-        assert!(
-            at_cutoff < 3.0,
-            "tanh bounds the resonance, rms={at_cutoff}"
-        );
+        assert!(at_cutoff < 3.0, "tanh bounds the resonance, rms={at_cutoff}");
     }
 
     #[test]
@@ -1026,9 +984,7 @@ mod tests {
         // bilinear warp near Nyquist): n poles ≈ 6n dB/oct.
         let sr = 48_000.0;
         for poles in [1u32, 3] {
-            let mut f = NativeFilter::new(48_000)
-                .with_cutoff(250.0)
-                .with_poles(poles);
+            let mut f = NativeFilter::new(48_000).with_cutoff(250.0).with_poles(poles);
             f.prepare(48_000.0, 4_096).unwrap();
             let a = sine_response(&mut f, 2_000.0, sr);
             f.prepare(48_000.0, 4_096).unwrap();

@@ -36,11 +36,7 @@ pub struct SetlistEntry {
 }
 
 impl SetlistEntry {
-    pub fn new(
-        id: impl Into<SetlistEntryId>,
-        name: impl Into<String>,
-        song_id: impl Into<SongId>,
-    ) -> Self {
+    pub fn new(id: impl Into<SetlistEntryId>, name: impl Into<String>, song_id: impl Into<SongId>) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
@@ -51,11 +47,7 @@ impl SetlistEntry {
 
     /// Clone this entry with a new ID and name.
     #[must_use]
-    pub fn duplicate(
-        &self,
-        new_id: impl Into<SetlistEntryId>,
-        new_name: impl Into<String>,
-    ) -> Self {
+    pub fn duplicate(&self, new_id: impl Into<SetlistEntryId>, new_name: impl Into<String>) -> Self {
         let mut dup = self.clone();
         dup.id = new_id.into();
         dup.name = new_name.into();
@@ -80,11 +72,7 @@ pub struct Setlist {
 }
 
 impl Setlist {
-    pub fn new(
-        id: impl Into<SetlistId>,
-        name: impl Into<String>,
-        default_entry: SetlistEntry,
-    ) -> Self {
+    pub fn new(id: impl Into<SetlistId>, name: impl Into<String>, default_entry: SetlistEntry) -> Self {
         let default_entry_id = default_entry.id.clone();
         Self {
             id: id.into(),

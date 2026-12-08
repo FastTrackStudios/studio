@@ -142,7 +142,9 @@ impl Relay {
         thread::Builder::new().name("loopback relay".into()).spawn(move || {
             for stream in listener.incoming().flatten() {
                 let (table, traffic) = (table.clone(), traffic.clone());
-                let _ = thread::Builder::new().name("loopback peer".into()).spawn(move || serve(stream, &table, &traffic));
+                let _ = thread::Builder::new()
+                    .name("loopback peer".into())
+                    .spawn(move || serve(stream, &table, &traffic));
             }
         })?;
         Ok(Relay { addr })
@@ -157,7 +159,9 @@ impl Relay {
 /// One peer's connection, for as long as it lasts.
 fn serve(stream: TcpStream, table: &Table, traffic: &Traffic) {
     let _ = stream.set_nodelay(true);
-    let Ok(mut reader) = stream.try_clone().map(BufReader::new) else { return };
+    let Ok(mut reader) = stream.try_clone().map(BufReader::new) else {
+        return;
+    };
     let Ok(hello) = read_frame(&mut reader) else { return };
     if hello.kind != HELLO {
         return;
@@ -326,7 +330,10 @@ impl LoopbackNetwork {
 
     /// The same, counting what's in flight in `traffic` (a test waits on it).
     pub fn counted(traffic: Traffic, wrap: impl Fn(LoopbackCarrier) -> carrier::CarrierRef + Send + Sync + 'static) -> LoopbackNetwork {
-        LoopbackNetwork { traffic, wrap: Arc::new(wrap) }
+        LoopbackNetwork {
+            traffic,
+            wrap: Arc::new(wrap),
+        }
     }
 }
 
@@ -348,6 +355,8 @@ impl carrier::Network for LoopbackNetwork {
     fn connect(&self, invite: &carrier::Invite, me: PeerId) -> Result<carrier::CarrierRef, carrier::CarrierError> {
         let port = invite.loopback_port()?;
         let addr = SocketAddr::from(([127, 0, 0, 1], port));
-        join_counted(addr, me, self.traffic.clone()).map(|carrier| (self.wrap)(carrier)).map_err(|why| unreachable(&why))
+        join_counted(addr, me, self.traffic.clone())
+            .map(|carrier| (self.wrap)(carrier))
+            .map_err(|why| unreachable(&why))
     }
 }

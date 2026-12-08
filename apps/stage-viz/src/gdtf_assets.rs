@@ -63,14 +63,8 @@ pub fn gltf_to_gdtf() -> Quat {
 #[must_use]
 pub fn model_scene_path(gdtf_file: &Path, file: &str) -> AssetPath<'static> {
     let abs = std::fs::canonicalize(gdtf_file).unwrap_or_else(|_| gdtf_file.to_path_buf());
-    let rootless: PathBuf = abs
-        .components()
-        .filter(|c| !matches!(c, std::path::Component::RootDir))
-        .collect();
-    GltfAssetLabel::Scene(0).from_asset(format!(
-        "{SOURCE}://{}/models/gltf/{file}.glb",
-        rootless.to_string_lossy()
-    ))
+    let rootless: PathBuf = abs.components().filter(|c| !matches!(c, std::path::Component::RootDir)).collect();
+    GltfAssetLabel::Scene(0).from_asset(format!("{SOURCE}://{}/models/gltf/{file}.glb", rootless.to_string_lossy()))
 }
 
 /// Serves zip entries: the path's `<something>.gdtf` prefix is the
@@ -109,8 +103,7 @@ impl GdtfZipReader {
         };
         let io = |e: std::io::Error| AssetReaderError::Io(std::sync::Arc::new(e));
         let file = std::fs::File::open(&archive).map_err(io)?;
-        let mut zip = zip::ZipArchive::new(file)
-            .map_err(|e| io(std::io::Error::other(format!("{}: {e}", archive.display()))))?;
+        let mut zip = zip::ZipArchive::new(file).map_err(|e| io(std::io::Error::other(format!("{}: {e}", archive.display()))))?;
         let mut item = match zip.by_name(&entry) {
             Ok(item) => item,
             Err(zip::result::ZipError::FileNotFound) => {
@@ -130,25 +123,16 @@ impl GdtfZipReader {
 }
 
 impl AssetReader for GdtfZipReader {
-    async fn read<'a>(
-        &'a self,
-        path: CowArc<'a, Path>,
-    ) -> Result<impl Reader + 'a, AssetReaderError> {
+    async fn read<'a>(&'a self, path: CowArc<'a, Path>) -> Result<impl Reader + 'a, AssetReaderError> {
         Self::read_entry(&path).map(VecReader::new)
     }
 
     /// A zip carries no `.meta` sidecars; the loader's defaults apply.
-    async fn read_meta<'a>(
-        &'a self,
-        path: CowArc<'a, Path>,
-    ) -> Result<impl Reader + 'a, AssetReaderError> {
+    async fn read_meta<'a>(&'a self, path: CowArc<'a, Path>) -> Result<impl Reader + 'a, AssetReaderError> {
         Err::<VecReader, _>(AssetReaderError::NotFound(path.to_path_buf()))
     }
 
-    async fn read_directory<'a>(
-        &'a self,
-        path: &'a Path,
-    ) -> Result<Box<PathStream>, AssetReaderError> {
+    async fn read_directory<'a>(&'a self, path: &'a Path) -> Result<Box<PathStream>, AssetReaderError> {
         Err(AssetReaderError::NotFound(path.to_path_buf()))
     }
 
@@ -181,10 +165,7 @@ pub struct GltfBody {
 /// fails leaves the box where the part is — a fixture with a wrong-sized
 /// box in it is a better fault report than a gap.
 // r[impl viz.gdtf-meshes] - the placeholder gives way to the loaded scene
-pub fn swap_in_loaded_models(
-    mut commands: Commands,
-    bodies: Query<(Entity, &GltfBody), Added<WorldInstance>>,
-) {
+pub fn swap_in_loaded_models(mut commands: Commands, bodies: Query<(Entity, &GltfBody), Added<WorldInstance>>) {
     for (scene, body) in &bodies {
         if let Ok(mut placeholder) = commands.get_entity(body.placeholder) {
             placeholder.despawn();
@@ -346,5 +327,3 @@ pub fn spawn_model(
         ChildOf(parent),
     ));
 }
-
-

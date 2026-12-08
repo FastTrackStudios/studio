@@ -23,11 +23,11 @@
 //! theme + layout primitives from [`architect_ui`]; the section wrappers from
 //! [`crate::ui::sections`].
 
-use theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset};
 use fts_audio_ui::prelude::*;
 use nice_plug::editor::ResizeHint;
 use nice_plug::editor::dpi::LogicalSize;
 use plugin_core::prelude::*;
+use theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset};
 
 use crate::ui::faces::{Face, profile_id_for_index};
 use crate::ui::param_adapter::param_handle;
@@ -101,10 +101,7 @@ pub fn max_editor_size() -> (f32, f32) {
 pub fn resize_hint() -> ResizeHint {
     let (min_w, min_h) = min_editor_size();
     let (max_w, max_h) = max_editor_size();
-    ResizeHint::RESIZABLE.with_min_max_logical_size(
-        Some(LogicalSize::new(min_w, min_h)),
-        Some(LogicalSize::new(max_w, max_h)),
-    )
+    ResizeHint::RESIZABLE.with_min_max_logical_size(Some(LogicalSize::new(min_w, min_h)), Some(LogicalSize::new(max_w, max_h)))
 }
 
 /// Root editor component.
@@ -170,11 +167,7 @@ fn AppShell() -> Element {
 
     // Which stack stage the editor is on (`fx.stack.focus`) — provided to
     // every component below (faces, graph, strip), restored from the session.
-    let focus = use_context_provider(|| {
-        Signal::new(crate::ui::focus::FocusedStage(
-            ui.params.resolved_focused_stage(),
-        ))
-    });
+    let focus = use_context_provider(|| Signal::new(crate::ui::focus::FocusedStage(ui.params.resolved_focused_stage())));
 
     // Which stages have their sidechain-EQ sidecar open (a bit per stage) —
     // UI state, shared so row headers and the rail toggle agree.
@@ -182,8 +175,7 @@ fn AppShell() -> Element {
     let sidecar_mask = *sidecars.read();
     let focused_stage = focus.read().0;
     // The audio thread meters the focused stage.
-    ui.focused_stage
-        .store(focused_stage, std::sync::atomic::Ordering::Relaxed);
+    ui.focused_stage.store(focused_stage, std::sync::atomic::Ordering::Relaxed);
 
     // The editor's form factor: Responsive, a rack size, a 500-series module.
     // Persisted by id like the profile, and the reason the size reconciliation
@@ -196,9 +188,8 @@ fn AppShell() -> Element {
     // a plugin param, not a signal: this shell re-renders on the redraw tick
     // anyway, so comparing here also catches the host automating the param.
     #[expect(clippy::type_complexity)]
-    let last_profile: std::rc::Rc<
-        std::cell::Cell<Option<(usize, fts_audio_ui::EditorForm, usize, u64)>>,
-    > = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
+    let last_profile: std::rc::Rc<std::cell::Cell<Option<(usize, fts_audio_ui::EditorForm, usize, u64)>>> =
+        use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
 
     // The rail edits the FOCUSED stage's *resolved* profile: the persisted id
     // when the session has one, the index otherwise. See
@@ -246,21 +237,15 @@ fn AppShell() -> Element {
         if stage.profile.value().max(0) as usize != profile_idx {
             let ptr = stage.profile.as_ptr();
             let count = PROFILE_LABELS.len();
-            let normalized = if count > 1 {
-                profile_idx as f32 / (count - 1) as f32
-            } else {
-                0.0
-            };
+            let normalized = if count > 1 { profile_idx as f32 / (count - 1) as f32 } else { 0.0 };
             ctx.begin_set_raw(ptr);
             ctx.set_normalized_raw(ptr, normalized);
             ctx.end_set_raw(ptr);
         }
         // Absent when the editor is embedded without a nice-plug window
         // (headless tests): nothing to resize, so nothing to do.
-        if let Some(state) = try_consume_context::<std::sync::Arc<nice_plug_dioxus::DioxusState>>()
-        {
-            let (w, h) =
-                crate::ui::faces::stack_editor_size_rows(params, &rows, form, sidecar_mask);
+        if let Some(state) = try_consume_context::<std::sync::Arc<nice_plug_dioxus::DioxusState>>() {
+            let (w, h) = crate::ui::faces::stack_editor_size_rows(params, &rows, form, sidecar_mask);
             if state.size() != (w, h) {
                 state.request_resize(w, h);
             }
@@ -272,15 +257,13 @@ fn AppShell() -> Element {
     // set scaled together when the window cannot grow to the sum. The face
     // scales itself to the box through the `PanelBox` it is given.
     let (win_w, win_h) = fts_audio_ui::hardware::panel::window_logical_size().unwrap_or({
-        let (w, h) =
-            crate::ui::faces::stack_editor_size_rows(params, &rows, form, sidecar_mask);
+        let (w, h) = crate::ui::faces::stack_editor_size_rows(params, &rows, form, sidecar_mask);
         (f64::from(w), f64::from(h))
     });
     // The preset strip takes a fixed band off the top; the rows get what is
     // left, so nothing is hidden behind it.
     let rows_h = (win_h - PRESET_BAR_H).max(1.0);
-    let (mut row_heights, preferred_total) =
-        crate::ui::faces::stack_row_heights(params, &rows, win_w, sidecar_mask);
+    let (mut row_heights, preferred_total) = crate::ui::faces::stack_row_heights(params, &rows, win_w, sidecar_mask);
     // The window may be a different height than preferred (host clamp, user
     // resize): scale the rows to what is actually there.
     if preferred_total > 1.0 && (rows_h - preferred_total).abs() > 1.0 {
@@ -544,11 +527,7 @@ fn StageRow(
     let mut sidecars: Signal<u64> = use_context();
     let sidecar_open = *sidecars.read() & (1 << stage.min(63)) != 0;
 
-    let header_h = if show_header {
-        crate::ui::faces::ROW_HEADER_H
-    } else {
-        0.0
-    };
+    let header_h = if show_header { crate::ui::faces::ROW_HEADER_H } else { 0.0 };
     // The sidecar opens to the RIGHT of the face; the face keeps the width
     // the column leaves it.
     let sidecar_w = if sidecar_open {
@@ -559,12 +538,7 @@ fn StageRow(
     // Shadow the focus for everything inside the row, and hand the face the
     // row's content box (what is left beside the sidecar).
     use_context_provider(|| Signal::new(crate::ui::focus::FocusedStage(stage)));
-    use_context_provider(|| {
-        fts_audio_ui::hardware::panel::PanelBox(
-            (row_w - sidecar_w).max(120.0),
-            (row_h - header_h).max(60.0),
-        )
-    });
+    use_context_provider(|| fts_audio_ui::hardware::panel::PanelBox((row_w - sidecar_w).max(120.0), (row_h - header_h).max(60.0)));
 
     let sp = params.stage(stage);
     let profile_idx = sp.resolved_profile_index();

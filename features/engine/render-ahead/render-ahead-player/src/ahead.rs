@@ -109,7 +109,10 @@ impl AheadThread {
                 worker.run();
             })
             .expect("the render ahead's thread starts");
-        AheadThread { control, thread: Some(thread) }
+        AheadThread {
+            control,
+            thread: Some(thread),
+        }
     }
 }
 
@@ -145,7 +148,11 @@ impl Worker {
         let mut spare: Vec<Box<Chunk>> = Vec::new();
         let mut made = 0usize;
         let mut generation = u64::MAX;
-        let mut place = Place::new(Course { at: 0.0, block: 1, into_block: 0 });
+        let mut place = Place::new(Course {
+            at: 0.0,
+            block: 1,
+            into_block: 0,
+        });
         let mut edition = self.control.edition.load(Ordering::Relaxed);
         let mut print: Option<u64> = None;
         let mut edited: Option<Instant> = None;
@@ -239,12 +246,20 @@ impl Worker {
                 let frames = self.counters.frames.load(Ordering::Relaxed);
                 let ns = self.counters.render_ns.load(Ordering::Relaxed);
                 let audio_ns = (frames - window_frames.min(frames)) as f64 * 1e9 / f64::from(self.rate.max(1));
-                let load = if audio_ns > 0.0 { (ns - window_ns.min(ns)) as f64 / audio_ns } else { 0.0 };
+                let load = if audio_ns > 0.0 {
+                    (ns - window_ns.min(ns)) as f64 / audio_ns
+                } else {
+                    0.0
+                };
                 aim.settle(load);
                 (window, window_frames, window_ns) = (Instant::now(), frames, ns);
             }
             let editing = edited.is_some_and(|at| at.elapsed() < self.prefs.quiet);
-            let depth = if editing { self.prefs.edit_depth.min(aim.target) } else { aim.target };
+            let depth = if editing {
+                self.prefs.edit_depth.min(aim.target)
+            } else {
+                aim.target
+            };
             self.counters.depth_frames.store(depth as u64, Ordering::Relaxed);
             let ahead_by = place.produced.saturating_sub(played) as usize;
             filled |= ahead_by >= depth / 2;
@@ -278,7 +293,9 @@ impl Worker {
             let (frames, next) = place.course.next(want, wrap);
             let started = Instant::now();
             self.ahead.render(place.course.at, frames, &mut chunk.feed);
-            self.counters.render_ns.fetch_add(u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
+            self.counters
+                .render_ns
+                .fetch_add(u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
             self.counters.frames.fetch_add(frames as u64, Ordering::Relaxed);
             if self.control.generation.load(Ordering::Acquire) != generation {
                 spare.push(chunk);

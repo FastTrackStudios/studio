@@ -52,20 +52,14 @@ fn screw(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64) {
 fn bracket_up(b: &mut Builder<'_>, parent: NodeId, x0: f64, x1: f64, y: f64, ticks: &[f64]) {
     let mut lines = vec![vec![(x0, y), (x1, y)]];
     lines.extend(ticks.iter().map(|x| vec![(*x, y), (*x, y - 9.0)]));
-    b.add(
-        parent,
-        ui::strokes("bracket", &lines, 1.6, draw::solid(DIM)),
-    );
+    b.add(parent, ui::strokes("bracket", &lines, 1.6, draw::solid(DIM)));
 }
 
 /// A bracket under a section name: a rule with ticks down at `ticks`.
 fn bracket(b: &mut Builder<'_>, parent: NodeId, x0: f64, x1: f64, y: f64, ticks: &[f64]) {
     let mut lines = vec![vec![(x0, y), (x1, y)]];
     lines.extend(ticks.iter().map(|x| vec![(*x, y), (*x, y + 9.0)]));
-    b.add(
-        parent,
-        ui::strokes("bracket", &lines, 1.6, draw::solid(DIM)),
-    );
+    b.add(parent, ui::strokes("bracket", &lines, 1.6, draw::solid(DIM)));
 }
 
 pub fn spring_tank() -> Face {
@@ -116,223 +110,144 @@ impl Tank {
 /// The tank drawn with `t`'s bindings.
 #[must_use]
 pub fn spring_tank_as(t: &Tank) -> Face {
-    let scene = canvas(
-        if t.rig { "Gravity Tank" } else { "Spring Tank" },
-        |b, root| {
-            ui::fit_root(b, root, W, H);
-            // Copper feet under the case.
-            for x in [92.0, 1016.0] {
-                let foot = draw::rect(
-                    "foot",
-                    x,
-                    BODY_H - 20.0,
-                    92.0,
-                    H - BODY_H + 20.0,
-                    draw::linear(
-                        90.0,
-                        &[
-                            (0.0, "#8a5234"),
-                            (0.3, "#e8a57a"),
-                            (0.55, "#f6c9a4"),
-                            (1.0, "#7a4228"),
-                        ],
-                    ),
-                );
-                b.add(root, draw::rounded(foot, 6.0));
-            }
-            let mut case = draw::frame("Case", 0.0, 0.0, W, BODY_H);
-            case.corner_radii = CornerRadii::uniform(32.0);
-            case.stroke = frame::document::proto::Stroke {
-                paints: vec![draw::linear(
-                    90.0,
-                    &[(0.0, "#a8664a"), (0.5, "#5a3a34"), (1.0, "#a8664a")],
-                )],
-                weight: 3.0,
-                ..frame::document::proto::Stroke::default()
-            };
-            case.effects = vec![draw::drop_shadow("#000000c0", 0.0, 8.0, 20.0)];
-            let case = b.add(root, case);
-            // Navy powder-coat, its rolled edge lit from the upper left (edges,
-            // not inner shadows: a big effect layer can blank the page).
-            paint::fill(
-                b,
-                case,
-                (0.0, 0.0, W, BODY_H),
-                32.0,
-                &paint::Material::Powder {
-                    color: "#30334a".into(),
-                    coarse: false,
-                },
+    let scene = canvas(if t.rig { "Gravity Tank" } else { "Spring Tank" }, |b, root| {
+        ui::fit_root(b, root, W, H);
+        // Copper feet under the case.
+        for x in [92.0, 1016.0] {
+            let foot = draw::rect(
+                "foot",
+                x,
+                BODY_H - 20.0,
+                92.0,
+                H - BODY_H + 20.0,
+                draw::linear(90.0, &[(0.0, "#8a5234"), (0.3, "#e8a57a"), (0.55, "#f6c9a4"), (1.0, "#7a4228")]),
             );
-            for e in light::edge("case edge", (0.0, 0.0, W, BODY_H), 32.0, 6.0, 1.1, true) {
-                b.add(case, e);
-            }
-            for (x, y) in [
-                (28.0, 31.0),
-                (W - 28.0, 31.0),
-                (28.0, BODY_H - 31.0),
-                (W - 28.0, BODY_H - 31.0),
-            ] {
-                screw(b, case, x, y);
-            }
-            // The mesh window in its copper surround.
-            let (mx, my, mw, mh) = (51.0, 50.0, W - 102.0, 110.0);
-            b.add(
-                case,
-                draw::with_effects(
-                    draw::rounded(
-                        draw::rect(
-                            "surround",
-                            mx - 5.0,
-                            my - 5.0,
-                            mw + 10.0,
-                            mh + 10.0,
-                            draw::linear(
-                                180.0,
-                                &[(0.0, "#f2c7a6"), (0.5, "#c98a66"), (1.0, "#f0c09c")],
-                            ),
-                        ),
-                        24.0,
+            b.add(root, draw::rounded(foot, 6.0));
+        }
+        let mut case = draw::frame("Case", 0.0, 0.0, W, BODY_H);
+        case.corner_radii = CornerRadii::uniform(32.0);
+        case.stroke = frame::document::proto::Stroke {
+            paints: vec![draw::linear(90.0, &[(0.0, "#a8664a"), (0.5, "#5a3a34"), (1.0, "#a8664a")])],
+            weight: 3.0,
+            ..frame::document::proto::Stroke::default()
+        };
+        case.effects = vec![draw::drop_shadow("#000000c0", 0.0, 8.0, 20.0)];
+        let case = b.add(root, case);
+        // Navy powder-coat, its rolled edge lit from the upper left (edges,
+        // not inner shadows: a big effect layer can blank the page).
+        paint::fill(
+            b,
+            case,
+            (0.0, 0.0, W, BODY_H),
+            32.0,
+            &paint::Material::Powder {
+                color: "#30334a".into(),
+                coarse: false,
+            },
+        );
+        for e in light::edge("case edge", (0.0, 0.0, W, BODY_H), 32.0, 6.0, 1.1, true) {
+            b.add(case, e);
+        }
+        for (x, y) in [(28.0, 31.0), (W - 28.0, 31.0), (28.0, BODY_H - 31.0), (W - 28.0, BODY_H - 31.0)] {
+            screw(b, case, x, y);
+        }
+        // The mesh window in its copper surround.
+        let (mx, my, mw, mh) = (51.0, 50.0, W - 102.0, 110.0);
+        b.add(
+            case,
+            draw::with_effects(
+                draw::rounded(
+                    draw::rect(
+                        "surround",
+                        mx - 5.0,
+                        my - 5.0,
+                        mw + 10.0,
+                        mh + 10.0,
+                        draw::linear(180.0, &[(0.0, "#f2c7a6"), (0.5, "#c98a66"), (1.0, "#f0c09c")]),
                     ),
-                    vec![draw::drop_shadow("#00000080", 0.0, 2.0, 4.0)],
+                    24.0,
                 ),
-            );
-            let mesh = Place {
-                options: Some(vec![format!("w={mw}"), format!("h={mh}"), "r=20".into()]),
-                ..Place::new("Mesh").variant("mesh")
-            };
-            let m = ui::put_at(b, case, "panel.amp_grille", &mesh, mx, my);
-            if let Some(n) = b.scene.node_mut(m) {
-                n.effects.clear();
-            }
-            for e in light::edge("mesh recess", (mx, my, mw, mh), 20.0, 6.0, 1.2, false) {
-                b.add(case, e);
-            }
+                vec![draw::drop_shadow("#00000080", 0.0, 2.0, 4.0)],
+            ),
+        );
+        let mesh = Place {
+            options: Some(vec![format!("w={mw}"), format!("h={mh}"), "r=20".into()]),
+            ..Place::new("Mesh").variant("mesh")
+        };
+        let m = ui::put_at(b, case, "panel.amp_grille", &mesh, mx, my);
+        if let Some(n) = b.scene.node_mut(m) {
+            n.effects.clear();
+        }
+        for e in light::edge("mesh recess", (mx, my, mw, mh), 20.0, 6.0, 1.2, false) {
+            b.add(case, e);
+        }
 
-            // The name and the two sections.
-            print_left(b, case, t.title, 40.0, 212.0, 40.0, INK, 600.0, 0.08);
-            print_left(
-                b,
-                case,
-                "Harmonic Tremolo",
-                44.0,
-                262.0,
-                16.0,
-                INK,
-                500.0,
-                0.03,
-            );
-            print_right(
-                b,
-                case,
-                "Spring Reverb",
-                1160.0,
-                262.0,
-                16.0,
-                INK,
-                500.0,
-                0.03,
-            );
-            bracket(b, case, 45.0, 576.0, 290.0, &[45.0, 266.0, 381.0, 576.0]);
-            bracket(
-                b,
-                case,
-                715.0,
-                1160.0,
-                290.0,
-                &[715.0, 830.0, 942.0, 1160.0],
-            );
+        // The name and the two sections.
+        print_left(b, case, t.title, 40.0, 212.0, 40.0, INK, 600.0, 0.08);
+        print_left(b, case, "Harmonic Tremolo", 44.0, 262.0, 16.0, INK, 500.0, 0.03);
+        print_right(b, case, "Spring Reverb", 1160.0, 262.0, 16.0, INK, 500.0, 0.03);
+        bracket(b, case, 45.0, 576.0, 290.0, &[45.0, 266.0, 381.0, 576.0]);
+        bracket(b, case, 715.0, 1160.0, 290.0, &[715.0, 830.0, 942.0, 1160.0]);
 
-            let row = 356.0;
-            let label_y = 420.0;
-            // Tremolo.
-            print(b, case, "ON", 102.0, 322.0, 12.0, INK, 500.0, 0.08);
-            toggle(b, case, t.trem_on, "Tremolo", 24.0, 102.0, row);
-            print(b, case, "OFF", 102.0, 394.0, 12.0, INK, 500.0, 0.08);
-            let lamp = ui::stream_lamp(
+        let row = 356.0;
+        let label_y = 420.0;
+        // Tremolo.
+        print(b, case, "ON", 102.0, 322.0, 12.0, INK, 500.0, 0.08);
+        toggle(b, case, t.trem_on, "Tremolo", 24.0, 102.0, row);
+        print(b, case, "OFF", 102.0, 394.0, 12.0, INK, 500.0, 0.08);
+        let lamp = ui::stream_lamp(b, case, "Tremolo lamp", t.lfo, "", 171.0, row, 30.0, "#3cf0a0", INK);
+        let glow = b.controls.get(&lamp).and_then(|c| c.slots_of(SlotRole::Glow).next()).map(NodeId);
+        if let Some(glow) = glow {
+            motion::add(b, glow, idle_lfo(t));
+            motion::add(
                 b,
-                case,
-                "Tremolo lamp",
-                t.lfo,
-                "",
-                171.0,
-                row,
-                30.0,
-                "#3cf0a0",
-                INK,
+                glow,
+                Motion::new(Target::Opacity)
+                    .input(format!("or(scalar({}), motion(lfo))", t.lfo))
+                    .dynamics(Dynamics::spring(900.0, 50.0)),
             );
-            let glow = b
-                .controls
-                .get(&lamp)
-                .and_then(|c| c.slots_of(SlotRole::Glow).next())
-                .map(NodeId);
-            if let Some(glow) = glow {
-                motion::add(b, glow, idle_lfo(t));
-                motion::add(
-                    b,
-                    glow,
-                    Motion::new(Target::Opacity)
-                        .input(format!("or(scalar({}), motion(lfo))", t.lfo))
-                        .dynamics(Dynamics::spring(900.0, 50.0)),
-                );
-            }
-            for (addr, name, cx) in [(t.intensity, "INTENSITY", 266.0), (t.speed, "SPEED", 381.0)] {
-                knob(b, case, Cap::Cream, addr, name, 84.0, cx, row);
-                print(b, case, name, cx, label_y, 12.0, INK, 500.0, 0.12);
-            }
-            parts::segments(
-                b,
-                case,
-                t.division,
-                (455.0, row - 19.0, 76.0, 38.0),
-                5,
-                15.0,
-                "#c4d2ff",
-                ValueFormat::default(),
-                true,
-            );
-            b.add(
-                case,
-                draw::rect("dash", 535.0, row - 0.8, 14.0, 1.6, draw::solid(DIM)),
-            );
-            print(b, case, "SYNC", 577.0, 318.0, 12.0, INK, 500.0, 0.12);
-            toggle(b, case, t.sync, "Sync", 24.0, 577.0, row);
-            print(b, case, "FREE", 577.0, 394.0, 12.0, INK, 500.0, 0.12);
-            // Reverb.
-            for (addr, name, cx) in [
-                (t.mix, "MIX", 714.0),
-                (t.tone, "TONE", 830.0),
-                (t.decay, "DECAY", 942.0),
-            ] {
-                knob(b, case, Cap::Cream, addr, name, 84.0, cx, row);
-                print(b, case, name, cx, label_y, 12.0, INK, 500.0, 0.12);
-            }
-            let jewel = Place::new("Reverb lamp")
-                .size(30.0)
-                .variant("green")
-                .bind(ui::bind(t.verb_on))
-                .legend("")
-                .touch(frame::surface::kit::TOUCH_MIN);
-            let j = ui::put(b, case, "button.jewel", &jewel, 1033.0, row);
-            ui::strip_legend(b, j);
-            print(b, case, "ON", 1101.0, 322.0, 12.0, INK, 500.0, 0.08);
-            toggle(b, case, t.verb_on, "Reverb", 24.0, 1101.0, row);
-            print(b, case, "OFF", 1101.0, 394.0, 12.0, INK, 500.0, 0.08);
-        },
-    );
-    let divisions = [
-        "1/1", "1/2", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T",
-    ];
+        }
+        for (addr, name, cx) in [(t.intensity, "INTENSITY", 266.0), (t.speed, "SPEED", 381.0)] {
+            knob(b, case, Cap::Cream, addr, name, 84.0, cx, row);
+            print(b, case, name, cx, label_y, 12.0, INK, 500.0, 0.12);
+        }
+        parts::segments(
+            b,
+            case,
+            t.division,
+            (455.0, row - 19.0, 76.0, 38.0),
+            5,
+            15.0,
+            "#c4d2ff",
+            ValueFormat::default(),
+            true,
+        );
+        b.add(case, draw::rect("dash", 535.0, row - 0.8, 14.0, 1.6, draw::solid(DIM)));
+        print(b, case, "SYNC", 577.0, 318.0, 12.0, INK, 500.0, 0.12);
+        toggle(b, case, t.sync, "Sync", 24.0, 577.0, row);
+        print(b, case, "FREE", 577.0, 394.0, 12.0, INK, 500.0, 0.12);
+        // Reverb.
+        for (addr, name, cx) in [(t.mix, "MIX", 714.0), (t.tone, "TONE", 830.0), (t.decay, "DECAY", 942.0)] {
+            knob(b, case, Cap::Cream, addr, name, 84.0, cx, row);
+            print(b, case, name, cx, label_y, 12.0, INK, 500.0, 0.12);
+        }
+        let jewel = Place::new("Reverb lamp")
+            .size(30.0)
+            .variant("green")
+            .bind(ui::bind(t.verb_on))
+            .legend("")
+            .touch(frame::surface::kit::TOUCH_MIN);
+        let j = ui::put(b, case, "button.jewel", &jewel, 1033.0, row);
+        ui::strip_legend(b, j);
+        print(b, case, "ON", 1101.0, 322.0, 12.0, INK, 500.0, 0.08);
+        toggle(b, case, t.verb_on, "Reverb", 24.0, 1101.0, row);
+        print(b, case, "OFF", 1101.0, 394.0, 12.0, INK, 500.0, 0.08);
+    });
+    let divisions = ["1/1", "1/2", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T"];
     let params = if t.rig {
         vec![
             ui::toggle(t.trem_on, "Tremolo", false).featured(),
-            ui::param(
-                t.intensity,
-                "Intensity",
-                Range::linear(0.0, 1.0, Unit::None),
-                0.4,
-            )
-            .featured(),
+            ui::param(t.intensity, "Intensity", Range::linear(0.0, 1.0, Unit::None), 0.4).featured(),
             ui::param(t.speed, "Speed", Range::log(0.05, 12.0, Unit::Hz), 5.0).featured(),
             ui::choice(t.division, "Division", &divisions, 6),
             ui::choice(t.sync, "Sync", &["Free", "Sync"], 0),
@@ -373,10 +288,7 @@ pub fn spring_tank_compact(t: &Tank, file: &'static str, w: f64, h: f64) -> Face
         let mut case = draw::frame("Case", 0.0, 0.0, w, h);
         case.corner_radii = CornerRadii::uniform(18.0);
         case.stroke = frame::document::proto::Stroke {
-            paints: vec![draw::linear(
-                90.0,
-                &[(0.0, "#a8664a"), (0.5, "#5a3a34"), (1.0, "#a8664a")],
-            )],
+            paints: vec![draw::linear(90.0, &[(0.0, "#a8664a"), (0.5, "#5a3a34"), (1.0, "#a8664a")])],
             weight: 3.0,
             ..frame::document::proto::Stroke::default()
         };
@@ -407,10 +319,7 @@ pub fn spring_tank_compact(t: &Tank, file: &'static str, w: f64, h: f64) -> Face
                         my - 4.0,
                         mw + 8.0,
                         mh + 8.0,
-                        draw::linear(
-                            180.0,
-                            &[(0.0, "#f2c7a6"), (0.5, "#c98a66"), (1.0, "#f0c09c")],
-                        ),
+                        draw::linear(180.0, &[(0.0, "#f2c7a6"), (0.5, "#c98a66"), (1.0, "#f0c09c")]),
                     ),
                     14.0,
                 ),
@@ -442,23 +351,8 @@ pub fn spring_tank_compact(t: &Tank, file: &'static str, w: f64, h: f64) -> Face
         // The tremolo's lamp: it pulses at the speed, swinging as deep as
         // the intensity (steady at none), dark while the tremolo is off —
         // the rate and depth at a glance.
-        let lamp = ui::stream_lamp(
-            b,
-            case,
-            "Tremolo lamp",
-            t.lfo,
-            "",
-            w * 0.105,
-            row,
-            22.0,
-            "#3cf0a0",
-            INK,
-        );
-        let glow = b
-            .controls
-            .get(&lamp)
-            .and_then(|c| c.slots_of(SlotRole::Glow).next())
-            .map(NodeId);
+        let lamp = ui::stream_lamp(b, case, "Tremolo lamp", t.lfo, "", w * 0.105, row, 22.0, "#3cf0a0", INK);
+        let glow = b.controls.get(&lamp).and_then(|c| c.slots_of(SlotRole::Glow).next()).map(NodeId);
         if let Some(glow) = glow {
             motion::add(b, glow, idle_lfo(t));
             let pulse = format!(
@@ -470,9 +364,7 @@ pub fn spring_tank_compact(t: &Tank, file: &'static str, w: f64, h: f64) -> Face
             motion::add(
                 b,
                 glow,
-                Motion::new(Target::Opacity)
-                    .input(pulse)
-                    .dynamics(Dynamics::spring(900.0, 50.0)),
+                Motion::new(Target::Opacity).input(pulse).dynamics(Dynamics::spring(900.0, 50.0)),
             );
         }
         for (addr, name, fx) in [(t.intensity, "INTENSITY", 0.2), (t.speed, "SPEED", 0.345)] {
@@ -480,11 +372,7 @@ pub fn spring_tank_compact(t: &Tank, file: &'static str, w: f64, h: f64) -> Face
             print(b, case, name, w * fx, label_y, 11.0, INK, 500.0, 0.12);
         }
         // Reverb: mix, tone, decay, on.
-        for (addr, name, fx) in [
-            (t.mix, "MIX", 0.52),
-            (t.tone, "TONE", 0.67),
-            (t.decay, "DECAY", 0.82),
-        ] {
+        for (addr, name, fx) in [(t.mix, "MIX", 0.52), (t.tone, "TONE", 0.67), (t.decay, "DECAY", 0.82)] {
             knob(b, case, Cap::Cream, addr, name, d, w * fx, row);
             print(b, case, name, w * fx, label_y, 11.0, INK, 500.0, 0.12);
         }
@@ -493,36 +381,9 @@ pub fn spring_tank_compact(t: &Tank, file: &'static str, w: f64, h: f64) -> Face
         print(b, case, "OFF", w * 0.95, row + 30.0, 11.0, INK, 500.0, 0.08);
         // The sections named along the bottom, bracketed as on the unit.
         bracket_up(b, case, w * 0.03, w * 0.4, bracket_y, &[w * 0.03, w * 0.4]);
-        bracket_up(
-            b,
-            case,
-            w * 0.46,
-            w * 0.97,
-            bracket_y,
-            &[w * 0.46, w * 0.97],
-        );
-        print(
-            b,
-            case,
-            "Harmonic Tremolo",
-            w * 0.215,
-            section_y,
-            13.0,
-            INK,
-            500.0,
-            0.03,
-        );
-        print(
-            b,
-            case,
-            "Spring Reverb",
-            w * 0.715,
-            section_y,
-            13.0,
-            INK,
-            500.0,
-            0.03,
-        );
+        bracket_up(b, case, w * 0.46, w * 0.97, bracket_y, &[w * 0.46, w * 0.97]);
+        print(b, case, "Harmonic Tremolo", w * 0.215, section_y, 13.0, INK, 500.0, 0.03);
+        print(b, case, "Spring Reverb", w * 0.715, section_y, 13.0, INK, 500.0, 0.03);
     });
     let full = spring_tank_as(t);
     Face {
@@ -560,10 +421,7 @@ pub fn tank_unit(t: &Tank, half: TankHalf, file: &'static str, w: f64, h: f64) -
             let mut case = draw::frame("Case", 0.0, 0.0, w, h);
             case.corner_radii = CornerRadii::uniform(18.0);
             case.stroke = frame::document::proto::Stroke {
-                paints: vec![draw::linear(
-                    90.0,
-                    &[(0.0, "#a8664a"), (0.5, "#5a3a34"), (1.0, "#a8664a")],
-                )],
+                paints: vec![draw::linear(90.0, &[(0.0, "#a8664a"), (0.5, "#5a3a34"), (1.0, "#a8664a")])],
                 weight: 3.0,
                 ..frame::document::proto::Stroke::default()
             };
@@ -592,10 +450,7 @@ pub fn tank_unit(t: &Tank, half: TankHalf, file: &'static str, w: f64, h: f64) -
                             my - 4.0,
                             mw + 8.0,
                             mh + 8.0,
-                            draw::linear(
-                                180.0,
-                                &[(0.0, "#f2c7a6"), (0.5, "#c98a66"), (1.0, "#f0c09c")],
-                            ),
+                            draw::linear(180.0, &[(0.0, "#f2c7a6"), (0.5, "#c98a66"), (1.0, "#f0c09c")]),
                         ),
                         14.0,
                     ),
@@ -628,23 +483,8 @@ pub fn tank_unit(t: &Tank, half: TankHalf, file: &'static str, w: f64, h: f64) -
                     switch(b, t.trem_on, "Tremolo", w * 0.08);
                     // The lamp pulses at the speed, as deep as the intensity,
                     // dark while the tremolo is off.
-                    let lamp = ui::stream_lamp(
-                        b,
-                        case,
-                        "Tremolo lamp",
-                        t.lfo,
-                        "",
-                        w * 0.2,
-                        row,
-                        22.0,
-                        "#3cf0a0",
-                        INK,
-                    );
-                    let glow = b
-                        .controls
-                        .get(&lamp)
-                        .and_then(|c| c.slots_of(SlotRole::Glow).next())
-                        .map(NodeId);
+                    let lamp = ui::stream_lamp(b, case, "Tremolo lamp", t.lfo, "", w * 0.2, row, 22.0, "#3cf0a0", INK);
+                    let glow = b.controls.get(&lamp).and_then(|c| c.slots_of(SlotRole::Glow).next()).map(NodeId);
                     if let Some(glow) = glow {
                         motion::add(b, glow, idle_lfo(t));
                         let pulse = format!(
@@ -656,38 +496,23 @@ pub fn tank_unit(t: &Tank, half: TankHalf, file: &'static str, w: f64, h: f64) -
                         motion::add(
                             b,
                             glow,
-                            Motion::new(Target::Opacity)
-                                .input(pulse)
-                                .dynamics(Dynamics::spring(900.0, 50.0)),
+                            Motion::new(Target::Opacity).input(pulse).dynamics(Dynamics::spring(900.0, 50.0)),
                         );
                     }
-                    for (addr, name, fx) in
-                        [(t.intensity, "INTENSITY", 0.47), (t.speed, "SPEED", 0.77)]
-                    {
+                    for (addr, name, fx) in [(t.intensity, "INTENSITY", 0.47), (t.speed, "SPEED", 0.77)] {
                         knob(b, case, Cap::Cream, addr, name, d, w * fx, row);
                         print(b, case, name, w * fx, label_y, 11.0, INK, 500.0, 0.12);
                     }
                 }
                 TankHalf::Spring => {
-                    for (addr, name, fx) in [
-                        (t.mix, "MIX", 0.17),
-                        (t.tone, "TONE", 0.43),
-                        (t.decay, "DECAY", 0.69),
-                    ] {
+                    for (addr, name, fx) in [(t.mix, "MIX", 0.17), (t.tone, "TONE", 0.43), (t.decay, "DECAY", 0.69)] {
                         knob(b, case, Cap::Cream, addr, name, d, w * fx, row);
                         print(b, case, name, w * fx, label_y, 11.0, INK, 500.0, 0.12);
                     }
                     switch(b, t.verb_on, "Reverb", w * 0.9);
                 }
             }
-            bracket_up(
-                b,
-                case,
-                w * 0.05,
-                w * 0.95,
-                bracket_y,
-                &[w * 0.05, w * 0.95],
-            );
+            bracket_up(b, case, w * 0.05, w * 0.95, bracket_y, &[w * 0.05, w * 0.95]);
             let name = if half == TankHalf::Tremolo {
                 "Harmonic Tremolo"
             } else {
@@ -701,16 +526,8 @@ pub fn tank_unit(t: &Tank, half: TankHalf, file: &'static str, w: f64, h: f64) -
         TankHalf::Tremolo => [t.trem_on, t.intensity, t.speed, t.division, t.sync].contains(&a),
         TankHalf::Spring => [t.mix, t.tone, t.decay, t.verb_on].contains(&a),
     };
-    let params = full
-        .params
-        .into_iter()
-        .filter(|p| mine(&p.addr.to_string()))
-        .collect();
-    let streams = if half == TankHalf::Tremolo {
-        full.streams
-    } else {
-        Vec::new()
-    };
+    let params = full.params.into_iter().filter(|p| mine(&p.addr.to_string())).collect();
+    let streams = if half == TankHalf::Tremolo { full.streams } else { Vec::new() };
     Face {
         file,
         plugin: t.plugin,

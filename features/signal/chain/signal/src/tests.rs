@@ -95,11 +95,24 @@ fn add_block_puts_it_at_its_place_or_the_end() {
 
 #[test]
 fn add_block_is_refused_for_a_taken_id_a_bad_place_a_bad_name_or_a_missing_layer_or_module() {
-    let add = |layer: &str, block: Block, at| ChainAction::AddBlock { layer: s(layer), block, at };
+    let add = |layer: &str, block: Block, at| ChainAction::AddBlock {
+        layer: s(layer),
+        block,
+        at,
+    };
     assert!(matches!(refused(add("Main", gate(), None)), SignalError::BlockExists { .. }));
-    assert!(matches!(refused(add("Main", Block::signal("x", "gain"), Some(9))), SignalError::OutOfRange { to: 9, count: 3 }));
-    assert!(matches!(refused(add("Main", Block::signal("a|b", "gain"), None)), SignalError::BadName { .. }));
-    assert!(matches!(refused(add("Nope", Block::signal("x", "gain"), None)), SignalError::NoSuchLayer { .. }));
+    assert!(matches!(
+        refused(add("Main", Block::signal("x", "gain"), Some(9))),
+        SignalError::OutOfRange { to: 9, count: 3 }
+    ));
+    assert!(matches!(
+        refused(add("Main", Block::signal("a|b", "gain"), None)),
+        SignalError::BadName { .. }
+    ));
+    assert!(matches!(
+        refused(add("Nope", Block::signal("x", "gain"), None)),
+        SignalError::NoSuchLayer { .. }
+    ));
     let mut in_module = Block::signal("x", "gain");
     in_module.module = Some(s("amp"));
     assert!(matches!(refused(add("Main", in_module, None)), SignalError::NoSuchModule { .. }));
@@ -121,7 +134,10 @@ fn remove_block_takes_it_and_its_macro_targets_out() {
     assert_eq!(ids(&removed, "Main"), ["tone.eq", "tone.comp"]);
     assert!(removed.macros[0].targets.is_empty());
     assert!(matches!(
-        refused(ChainAction::RemoveBlock { layer: s("Main"), block: s("nope") }),
+        refused(ChainAction::RemoveBlock {
+            layer: s("Main"),
+            block: s("nope")
+        }),
         SignalError::NoSuchBlock { .. }
     ));
 }
@@ -178,7 +194,10 @@ fn replace_block_keeps_its_place_and_drops_its_settings_and_targets() {
     let gate = block(&replaced, "Main", "rescue.gate");
     assert_eq!((&gate.kind, gate.name.as_str()), (&kind, "X Gate"));
     assert!(gate.params.is_empty());
-    assert_eq!((gate.phase, gate.wet, gate.state.as_deref()), (Some(Phase::Rescue), 0.5, Some("AAEC")));
+    assert_eq!(
+        (gate.phase, gate.wet, gate.state.as_deref()),
+        (Some(Phase::Rescue), 0.5, Some("AAEC"))
+    );
     assert!(replaced.macros[0].targets.is_empty());
 }
 
@@ -187,28 +206,98 @@ fn the_small_block_settings_each_land() {
     let on = |action| run(action);
     let g = |c: &Chain| block(c, "Main", "rescue.gate").clone();
     let (l, b) = (s("Main"), s("rescue.gate"));
-    assert_eq!(g(&on(ChainAction::RenameBlock { layer: l.clone(), block: b.clone(), name: s("Gate") })).shown_name(), "Gate");
-    assert!(g(&on(ChainAction::BypassBlock { layer: l.clone(), block: b.clone(), bypass: true })).bypass);
-    assert!(g(&on(ChainAction::SetBlockUnloaded { layer: l.clone(), block: b.clone(), unloaded: true })).is_off());
-    assert_eq!(g(&on(ChainAction::SetBlockWet { layer: l.clone(), block: b.clone(), wet: 0.25 })).wet, 0.25);
     assert_eq!(
-        g(&on(ChainAction::SetBlockAlgorithm { layer: l.clone(), block: b.clone(), algorithm: Some(s("ssl")) })).algorithm.as_deref(),
+        g(&on(ChainAction::RenameBlock {
+            layer: l.clone(),
+            block: b.clone(),
+            name: s("Gate")
+        }))
+        .shown_name(),
+        "Gate"
+    );
+    assert!(
+        g(&on(ChainAction::BypassBlock {
+            layer: l.clone(),
+            block: b.clone(),
+            bypass: true
+        }))
+        .bypass
+    );
+    assert!(
+        g(&on(ChainAction::SetBlockUnloaded {
+            layer: l.clone(),
+            block: b.clone(),
+            unloaded: true
+        }))
+        .is_off()
+    );
+    assert_eq!(
+        g(&on(ChainAction::SetBlockWet {
+            layer: l.clone(),
+            block: b.clone(),
+            wet: 0.25
+        }))
+        .wet,
+        0.25
+    );
+    assert_eq!(
+        g(&on(ChainAction::SetBlockAlgorithm {
+            layer: l.clone(),
+            block: b.clone(),
+            algorithm: Some(s("ssl"))
+        }))
+        .algorithm
+        .as_deref(),
         Some("ssl")
     );
-    assert_eq!(g(&on(ChainAction::SetBlockKey { layer: l.clone(), block: b.clone(), key: Some(s("Trig")) })).key.as_deref(), Some("Trig"));
     assert_eq!(
-        g(&on(ChainAction::SetBlockAsset { layer: l.clone(), block: b.clone(), asset: Some(AssetRef::path("ir.wav")) })).asset,
+        g(&on(ChainAction::SetBlockKey {
+            layer: l.clone(),
+            block: b.clone(),
+            key: Some(s("Trig"))
+        }))
+        .key
+        .as_deref(),
+        Some("Trig")
+    );
+    assert_eq!(
+        g(&on(ChainAction::SetBlockAsset {
+            layer: l.clone(),
+            block: b.clone(),
+            asset: Some(AssetRef::path("ir.wav"))
+        }))
+        .asset,
         Some(AssetRef::path("ir.wav"))
     );
-    assert_eq!(g(&on(ChainAction::SetBlockPhase { layer: l.clone(), block: b.clone(), phase: None })).phase, None);
-    let state = g(&on(ChainAction::SetBlockState { layer: l.clone(), block: b.clone(), state: Some(s("AA")) }));
+    assert_eq!(
+        g(&on(ChainAction::SetBlockPhase {
+            layer: l.clone(),
+            block: b.clone(),
+            phase: None
+        }))
+        .phase,
+        None
+    );
+    let state = g(&on(ChainAction::SetBlockState {
+        layer: l.clone(),
+        block: b.clone(),
+        state: Some(s("AA")),
+    }));
     assert_eq!((state.state.as_deref(), state.params.len()), (Some("AA"), 0));
     assert!(matches!(
-        refused(ChainAction::SetBlockWet { layer: l.clone(), block: b.clone(), wet: -0.1 }),
+        refused(ChainAction::SetBlockWet {
+            layer: l.clone(),
+            block: b.clone(),
+            wet: -0.1
+        }),
         SignalError::WetOutOfRange { .. }
     ));
     assert!(matches!(
-        refused(ChainAction::BypassBlock { layer: l, block: s("nope"), bypass: true }),
+        refused(ChainAction::BypassBlock {
+            layer: l,
+            block: s("nope"),
+            bypass: true
+        }),
         SignalError::NoSuchBlock { .. }
     ));
 }
@@ -229,11 +318,20 @@ fn set_and_reset_a_parameter() {
     });
     assert!(block(&reset, "Main", "tone.comp").params.is_empty());
     assert!(matches!(
-        refused(ChainAction::ResetBlockParameter { layer: s("Main"), block: s("tone.eq"), parameter: s("gain") }),
+        refused(ChainAction::ResetBlockParameter {
+            layer: s("Main"),
+            block: s("tone.eq"),
+            parameter: s("gain")
+        }),
         SignalError::NoSuchParameter { .. }
     ));
     assert!(matches!(
-        refused(ChainAction::SetBlockParameter { layer: s("Main"), block: s("tone.eq"), parameter: s("gain"), value: f64::INFINITY }),
+        refused(ChainAction::SetBlockParameter {
+            layer: s("Main"),
+            block: s("tone.eq"),
+            parameter: s("gain"),
+            value: f64::INFINITY
+        }),
         SignalError::NotFinite { .. }
     ));
 }
@@ -258,9 +356,16 @@ fn an_analysis_lands_and_goes_stale_where_the_audio_changed() {
         })
         .expect("allowed");
     let marked = block(&stale, "Main", "tone.eq").analysis.as_ref().expect("kept");
-    assert_eq!((marked.state, marked.stale.as_slice()), (State::Stale, [Range::new(10.0, 20.0)].as_slice()));
+    assert_eq!(
+        (marked.state, marked.stale.as_slice()),
+        (State::Stale, [Range::new(10.0, 20.0)].as_slice())
+    );
     assert!(matches!(
-        refused(ChainAction::MarkAnalysisStale { layer: s("Main"), block: Some(s("nope")), range: Range::new(0.0, 1.0) }),
+        refused(ChainAction::MarkAnalysisStale {
+            layer: s("Main"),
+            block: Some(s("nope")),
+            range: Range::new(0.0, 1.0)
+        }),
         SignalError::NoSuchBlock { .. }
     ));
 }
@@ -293,7 +398,10 @@ fn create_module_is_refused_for_a_taken_id_or_a_missing_block() {
         name: s("M"),
         blocks,
     };
-    assert!(matches!(with_module().apply(&create("tone", vec![])), Err(SignalError::ModuleExists { .. })));
+    assert!(matches!(
+        with_module().apply(&create("tone", vec![])),
+        Err(SignalError::ModuleExists { .. })
+    ));
     assert!(matches!(refused(create("m", vec![s("nope")])), SignalError::NoSuchBlock { .. }));
     assert!(matches!(refused(create("", vec![])), SignalError::BadName { .. }));
 }
@@ -316,34 +424,79 @@ fn a_bypassed_module_switches_its_blocks_off() {
 fn set_block_module_ungroup_rename_and_remove_a_module() {
     let m = with_module();
     let out = m
-        .apply(&ChainAction::SetBlockModule { layer: s("Main"), block: s("tone.eq"), module: None })
+        .apply(&ChainAction::SetBlockModule {
+            layer: s("Main"),
+            block: s("tone.eq"),
+            module: None,
+        })
         .expect("allowed");
     assert_eq!(out.layer("Main").expect("layer").module_blocks("tone").count(), 1);
     assert!(matches!(
-        m.apply(&ChainAction::SetBlockModule { layer: s("Main"), block: s("tone.eq"), module: Some(s("nope")) }),
+        m.apply(&ChainAction::SetBlockModule {
+            layer: s("Main"),
+            block: s("tone.eq"),
+            module: Some(s("nope"))
+        }),
         Err(SignalError::NoSuchModule { .. })
     ));
     let renamed = m
-        .apply(&ChainAction::RenameModule { layer: s("Main"), module: s("tone"), name: s("Colour") })
+        .apply(&ChainAction::RenameModule {
+            layer: s("Main"),
+            module: s("tone"),
+            name: s("Colour"),
+        })
         .expect("allowed");
-    assert_eq!(renamed.layer("Main").and_then(|l| l.module("tone")).map(|m| m.name.as_str()), Some("Colour"));
-    let ungrouped = m.apply(&ChainAction::UngroupModule { layer: s("Main"), module: s("tone") }).expect("allowed");
+    assert_eq!(
+        renamed.layer("Main").and_then(|l| l.module("tone")).map(|m| m.name.as_str()),
+        Some("Colour")
+    );
+    let ungrouped = m
+        .apply(&ChainAction::UngroupModule {
+            layer: s("Main"),
+            module: s("tone"),
+        })
+        .expect("allowed");
     assert_eq!(ids(&ungrouped, "Main").len(), 3);
     assert!(ungrouped.layer("Main").expect("layer").modules.is_empty());
-    let removed = m.apply(&ChainAction::RemoveModule { layer: s("Main"), module: s("tone") }).expect("allowed");
+    let removed = m
+        .apply(&ChainAction::RemoveModule {
+            layer: s("Main"),
+            module: s("tone"),
+        })
+        .expect("allowed");
     assert_eq!(ids(&removed, "Main"), ["rescue.gate"]);
-    assert!(matches!(refused(ChainAction::UngroupModule { layer: s("Main"), module: s("x") }), SignalError::NoSuchModule { .. }));
-    assert!(matches!(refused(ChainAction::RemoveModule { layer: s("Main"), module: s("x") }), SignalError::NoSuchModule { .. }));
+    assert!(matches!(
+        refused(ChainAction::UngroupModule {
+            layer: s("Main"),
+            module: s("x")
+        }),
+        SignalError::NoSuchModule { .. }
+    ));
+    assert!(matches!(
+        refused(ChainAction::RemoveModule {
+            layer: s("Main"),
+            module: s("x")
+        }),
+        SignalError::NoSuchModule { .. }
+    ));
 }
 
 #[test]
 fn move_module_carries_its_blocks_together() {
     let moved = with_module()
-        .apply(&ChainAction::MoveModule { layer: s("Main"), module: s("tone"), to: 0 })
+        .apply(&ChainAction::MoveModule {
+            layer: s("Main"),
+            module: s("tone"),
+            to: 0,
+        })
         .expect("allowed");
     assert_eq!(ids(&moved, "Main"), ["tone.eq", "tone.comp", "rescue.gate"]);
     assert!(matches!(
-        with_module().apply(&ChainAction::MoveModule { layer: s("Main"), module: s("tone"), to: 2 }),
+        with_module().apply(&ChainAction::MoveModule {
+            layer: s("Main"),
+            module: s("tone"),
+            to: 2
+        }),
         Err(SignalError::OutOfRange { to: 2, count: 1 })
     ));
 }
@@ -357,23 +510,41 @@ fn add_layer_and_its_refusals() {
         to: Some(s("Bus")),
         ..Layer::default()
     };
-    let added = run(ChainAction::AddLayer { layer: room.clone(), at: Some(1) });
+    let added = run(ChainAction::AddLayer {
+        layer: room.clone(),
+        at: Some(1),
+    });
     assert_eq!(added.lanes[1].name, "Room");
     assert!(matches!(
-        refused(ChainAction::AddLayer { layer: Layer { name: s("Main"), ..Layer::default() }, at: None }),
+        refused(ChainAction::AddLayer {
+            layer: Layer {
+                name: s("Main"),
+                ..Layer::default()
+            },
+            at: None
+        }),
         SignalError::LayerExists { .. }
     ));
     let lost = Layer {
         to: Some(s("Nowhere")),
         ..room.clone()
     };
-    assert!(matches!(refused(ChainAction::AddLayer { layer: lost, at: None }), SignalError::NoSuchLayer { .. }));
-    assert!(matches!(refused(ChainAction::AddLayer { layer: room, at: Some(5) }), SignalError::OutOfRange { .. }));
+    assert!(matches!(
+        refused(ChainAction::AddLayer { layer: lost, at: None }),
+        SignalError::NoSuchLayer { .. }
+    ));
+    assert!(matches!(
+        refused(ChainAction::AddLayer { layer: room, at: Some(5) }),
+        SignalError::OutOfRange { .. }
+    ));
 }
 
 #[test]
 fn remove_layer_is_refused_while_fed() {
-    assert!(matches!(refused(ChainAction::RemoveLayer { layer: s("Bus") }), SignalError::LayerInUse { .. }));
+    assert!(matches!(
+        refused(ChainAction::RemoveLayer { layer: s("Bus") }),
+        SignalError::LayerInUse { .. }
+    ));
     let gone = run(ChainAction::RemoveLayer { layer: s("Main") });
     assert_eq!(gone.lanes.len(), 1);
     assert!(gone.macros[0].targets.is_empty());
@@ -381,74 +552,178 @@ fn remove_layer_is_refused_while_fed() {
 
 #[test]
 fn rename_layer_renames_every_reference() {
-    let renamed = run(ChainAction::RenameLayer { layer: s("Bus"), name: s("Kick Bus") });
+    let renamed = run(ChainAction::RenameLayer {
+        layer: s("Bus"),
+        name: s("Kick Bus"),
+    });
     assert_eq!(renamed.lanes[0].to.as_deref(), Some("Kick Bus"));
-    let renamed = run(ChainAction::RenameLayer { layer: s("Main"), name: s("In") });
+    let renamed = run(ChainAction::RenameLayer {
+        layer: s("Main"),
+        name: s("In"),
+    });
     assert_eq!(renamed.macros[0].targets[0].lane, "In");
     assert_eq!(renamed.check(), Ok(()));
-    assert!(matches!(refused(ChainAction::RenameLayer { layer: s("Main"), name: s("Bus") }), SignalError::LayerExists { .. }));
-    assert!(matches!(refused(ChainAction::RenameLayer { layer: s("Main"), name: s("a|b") }), SignalError::BadName { .. }));
+    assert!(matches!(
+        refused(ChainAction::RenameLayer {
+            layer: s("Main"),
+            name: s("Bus")
+        }),
+        SignalError::LayerExists { .. }
+    ));
+    assert!(matches!(
+        refused(ChainAction::RenameLayer {
+            layer: s("Main"),
+            name: s("a|b")
+        }),
+        SignalError::BadName { .. }
+    ));
 }
 
 #[test]
 fn layer_settings_and_routing() {
     assert_eq!(run(ChainAction::MoveLayer { layer: s("Bus"), to: 0 }).lanes[0].name, "Bus");
-    assert_eq!(run(ChainAction::SetLayerGain { layer: s("Bus"), gain_db: -3.0 }).lanes[1].gain_db, -3.0);
-    assert!(run(ChainAction::MuteLayer { layer: s("Bus"), mute: true }).lanes[1].mute);
-    let shown = run(ChainAction::SetLayerForm { layer: s("Bus"), form: Some(s("pedal")) });
+    assert_eq!(
+        run(ChainAction::SetLayerGain {
+            layer: s("Bus"),
+            gain_db: -3.0
+        })
+        .lanes[1]
+            .gain_db,
+        -3.0
+    );
+    assert!(
+        run(ChainAction::MuteLayer {
+            layer: s("Bus"),
+            mute: true
+        })
+        .lanes[1]
+            .mute
+    );
+    let shown = run(ChainAction::SetLayerForm {
+        layer: s("Bus"),
+        form: Some(s("pedal")),
+    });
     assert_eq!(shown.lanes[1].form.as_deref(), Some("pedal"), "how a view shows it");
-    assert!(matches!(refused(ChainAction::SetLayerForm { layer: s("Nope"), form: None }), SignalError::NoSuchLayer { .. }));
-    let out = run(ChainAction::SetLayerOutput { layer: s("Main"), to: None, output: 2 });
+    assert!(matches!(
+        refused(ChainAction::SetLayerForm {
+            layer: s("Nope"),
+            form: None
+        }),
+        SignalError::NoSuchLayer { .. }
+    ));
+    let out = run(ChainAction::SetLayerOutput {
+        layer: s("Main"),
+        to: None,
+        output: 2,
+    });
     assert_eq!((out.lanes[0].to.as_ref(), out.lanes[0].output), (None, 2));
     assert!(matches!(
-        refused(ChainAction::SetLayerOutput { layer: s("Bus"), to: Some(s("Main")), output: 0 }),
+        refused(ChainAction::SetLayerOutput {
+            layer: s("Bus"),
+            to: Some(s("Main")),
+            output: 0
+        }),
         SignalError::FeedsItself { .. }
     ));
     assert!(matches!(
-        refused(ChainAction::SetLayerOutput { layer: s("Bus"), to: Some(s("Bus")), output: 0 }),
+        refused(ChainAction::SetLayerOutput {
+            layer: s("Bus"),
+            to: Some(s("Bus")),
+            output: 0
+        }),
         SignalError::FeedsItself { .. }
     ));
     let trig = run(ChainAction::SetLayerTrigger {
         layer: s("Main"),
-        trigger: Some(Trigger { threshold_db: -24.0, note: None }),
+        trigger: Some(Trigger {
+            threshold_db: -24.0,
+            note: None,
+        }),
     });
     assert!(trig.lanes[0].trigger.is_some());
 }
 
 #[test]
 fn sends_add_and_remove_with_their_refusals() {
-    let sent = run(ChainAction::AddLayerSend { layer: s("Bus"), send: LayerSend::to("Main", -6.0) });
+    let sent = run(ChainAction::AddLayerSend {
+        layer: s("Bus"),
+        send: LayerSend::to("Main", -6.0),
+    });
     assert_eq!(sent.lanes[1].sends.len(), 1);
     assert!(matches!(
-        sent.apply(&ChainAction::AddLayerSend { layer: s("Bus"), send: LayerSend::to("Main", 0.0) }),
+        sent.apply(&ChainAction::AddLayerSend {
+            layer: s("Bus"),
+            send: LayerSend::to("Main", 0.0)
+        }),
         Err(SignalError::SendExists { .. })
     ));
     assert!(matches!(
-        refused(ChainAction::AddLayerSend { layer: s("Bus"), send: LayerSend::to("Bus", 0.0) }),
+        refused(ChainAction::AddLayerSend {
+            layer: s("Bus"),
+            send: LayerSend::to("Bus", 0.0)
+        }),
         SignalError::FeedsItself { .. }
     ));
     assert!(matches!(
-        refused(ChainAction::AddLayerSend { layer: s("Main"), send: LayerSend::to("Bus", 0.0).port("nope", "room") }),
+        refused(ChainAction::AddLayerSend {
+            layer: s("Main"),
+            send: LayerSend::to("Bus", 0.0).port("nope", "room")
+        }),
         SignalError::NoSuchBlock { .. }
     ));
-    let stopped = sent.apply(&ChainAction::RemoveLayerSend { layer: s("Bus"), to: s("Main") }).expect("allowed");
+    let stopped = sent
+        .apply(&ChainAction::RemoveLayerSend {
+            layer: s("Bus"),
+            to: s("Main"),
+        })
+        .expect("allowed");
     assert!(stopped.lanes[1].sends.is_empty());
-    assert!(matches!(refused(ChainAction::RemoveLayerSend { layer: s("Bus"), to: s("Main") }), SignalError::NoSuchSend { .. }));
+    assert!(matches!(
+        refused(ChainAction::RemoveLayerSend {
+            layer: s("Bus"),
+            to: s("Main")
+        }),
+        SignalError::NoSuchSend { .. }
+    ));
 }
 
 // ── Phases and the chain ──
 
 #[test]
 fn phases_bypass_and_take_a_makeup() {
-    let off = run(ChainAction::BypassPhase { layer: s("Main"), phase: Phase::Tone, bypass: true });
+    let off = run(ChainAction::BypassPhase {
+        layer: s("Main"),
+        phase: Phase::Tone,
+        bypass: true,
+    });
     assert_eq!(off.lanes[0].bypass_phases, [Phase::Tone]);
     assert!(off.is_block_off(&off.lanes[0], block(&off, "Main", "tone.eq")));
-    let on = off.apply(&ChainAction::BypassPhase { layer: s("Main"), phase: Phase::Tone, bypass: false }).expect("allowed");
+    let on = off
+        .apply(&ChainAction::BypassPhase {
+            layer: s("Main"),
+            phase: Phase::Tone,
+            bypass: false,
+        })
+        .expect("allowed");
     assert!(on.lanes[0].bypass_phases.is_empty());
-    let trimmed = run(ChainAction::SetPhaseMakeup { layer: s("Main"), phase: Phase::Rescue, gain_db: 1.7 });
-    assert_eq!(trimmed.lanes[0].trims, [PhaseTrim { phase: Phase::Rescue, gain_db: 1.7 }]);
+    let trimmed = run(ChainAction::SetPhaseMakeup {
+        layer: s("Main"),
+        phase: Phase::Rescue,
+        gain_db: 1.7,
+    });
+    assert_eq!(
+        trimmed.lanes[0].trims,
+        [PhaseTrim {
+            phase: Phase::Rescue,
+            gain_db: 1.7
+        }]
+    );
     assert!(matches!(
-        refused(ChainAction::SetPhaseMakeup { layer: s("Main"), phase: Phase::Rescue, gain_db: f32::NAN }),
+        refused(ChainAction::SetPhaseMakeup {
+            layer: s("Main"),
+            phase: Phase::Rescue,
+            gain_db: f32::NAN
+        }),
         SignalError::NotFinite { .. }
     ));
 }
@@ -462,7 +737,10 @@ fn the_whole_chain_bypasses_renames_and_is_replaced() {
     assert_eq!(run(ChainAction::ReplaceChain { chain: other.clone() }), other);
     let mut broken = other;
     broken.lanes[0].to = Some(s("Nowhere"));
-    assert!(matches!(refused(ChainAction::ReplaceChain { chain: broken }), SignalError::NoSuchLayer { .. }));
+    assert!(matches!(
+        refused(ChainAction::ReplaceChain { chain: broken }),
+        SignalError::NoSuchLayer { .. }
+    ));
 }
 
 // ── Macros ──
@@ -471,20 +749,38 @@ fn the_whole_chain_bypasses_renames_and_is_replaced() {
 fn macros_add_rename_assign_set_unassign_and_remove() {
     let added = run(ChainAction::AddMacro { name: s("Air") });
     assert_eq!(added.macros.len(), 2);
-    assert!(matches!(refused(ChainAction::AddMacro { name: s("Punch") }), SignalError::MacroExists { .. }));
-    let renamed = run(ChainAction::RenameMacro { name: s("Punch"), to: s("Snap") });
+    assert!(matches!(
+        refused(ChainAction::AddMacro { name: s("Punch") }),
+        SignalError::MacroExists { .. }
+    ));
+    let renamed = run(ChainAction::RenameMacro {
+        name: s("Punch"),
+        to: s("Snap"),
+    });
     assert_eq!(renamed.macros[0].name, "Snap");
-    let assigned = run(ChainAction::AssignMacro { name: s("Punch"), target: target("Main", "tone.comp", "ratio") });
+    let assigned = run(ChainAction::AssignMacro {
+        name: s("Punch"),
+        target: target("Main", "tone.comp", "ratio"),
+    });
     assert_eq!(assigned.macros[0].targets.len(), 2);
     assert!(matches!(
-        refused(ChainAction::AssignMacro { name: s("Punch"), target: target("Main", "rescue.gate", "threshold") }),
+        refused(ChainAction::AssignMacro {
+            name: s("Punch"),
+            target: target("Main", "rescue.gate", "threshold")
+        }),
         SignalError::TargetExists { .. }
     ));
     assert!(matches!(
-        refused(ChainAction::AssignMacro { name: s("Punch"), target: target("Main", "nope", "x") }),
+        refused(ChainAction::AssignMacro {
+            name: s("Punch"),
+            target: target("Main", "nope", "x")
+        }),
         SignalError::NoSuchBlock { .. }
     ));
-    let turned = run(ChainAction::SetMacro { name: s("Punch"), value: Normalized::new(0.5) });
+    let turned = run(ChainAction::SetMacro {
+        name: s("Punch"),
+        value: Normalized::new(0.5),
+    });
     assert_eq!(block(&turned, "Main", "rescue.gate").params["threshold"], -25.0);
     assert_eq!(turned.macros[0].value, Normalized::new(0.5));
     let unassigned = run(ChainAction::UnassignMacro {
@@ -495,18 +791,31 @@ fn macros_add_rename_assign_set_unassign_and_remove() {
     });
     assert!(unassigned.macros[0].targets.is_empty());
     assert!(matches!(
-        refused(ChainAction::UnassignMacro { name: s("Punch"), lane: s("Main"), block: s("tone.eq"), param: s("x") }),
+        refused(ChainAction::UnassignMacro {
+            name: s("Punch"),
+            lane: s("Main"),
+            block: s("tone.eq"),
+            param: s("x")
+        }),
         SignalError::NoSuchTarget { .. }
     ));
     assert!(run(ChainAction::RemoveMacro { name: s("Punch") }).macros.is_empty());
-    assert!(matches!(refused(ChainAction::RemoveMacro { name: s("Nope") }), SignalError::NoSuchMacro { .. }));
+    assert!(matches!(
+        refused(ChainAction::RemoveMacro { name: s("Nope") }),
+        SignalError::NoSuchMacro { .. }
+    ));
 }
 
 #[test]
 fn a_modulating_target_is_left_alone_by_set_macro() {
     let mut chain = chain();
     chain.macros[0].targets[0].mode = MacroMode::Modulate;
-    let turned = chain.apply(&ChainAction::SetMacro { name: s("Punch"), value: Normalized::MAX }).expect("allowed");
+    let turned = chain
+        .apply(&ChainAction::SetMacro {
+            name: s("Punch"),
+            value: Normalized::MAX,
+        })
+        .expect("allowed");
     assert_eq!(block(&turned, "Main", "rescue.gate").params["threshold"], -32.0);
 }
 
@@ -516,14 +825,50 @@ fn saved() -> (Presets, Chain) {
     let library = Presets::default();
     let chain = with_module();
     let (library, chain) = library
-        .apply(&chain, &PresetAction::SaveBlockPreset { id: "b".into(), owner: crate::Owner::Master, name: s("Tight gate"), layer: s("Main"), block: s("rescue.gate") })
+        .apply(
+            &chain,
+            &PresetAction::SaveBlockPreset {
+                id: "b".into(),
+                owner: crate::Owner::Master,
+                name: s("Tight gate"),
+                layer: s("Main"),
+                block: s("rescue.gate"),
+            },
+        )
         .expect("saved");
     let (library, chain) = library
-        .apply(&chain, &PresetAction::SaveModulePreset { id: "m".into(), owner: crate::Owner::Master, name: s("Tone"), layer: s("Main"), module: s("tone") })
+        .apply(
+            &chain,
+            &PresetAction::SaveModulePreset {
+                id: "m".into(),
+                owner: crate::Owner::Master,
+                name: s("Tone"),
+                layer: s("Main"),
+                module: s("tone"),
+            },
+        )
         .expect("saved");
-    let (library, chain) =
-        library.apply(&chain, &PresetAction::SaveLayerPreset { id: "l".into(), owner: crate::Owner::Master, name: s("Kick in"), layer: s("Main") }).expect("saved");
-    library.apply(&chain, &PresetAction::SaveChainPreset { id: "c".into(), owner: crate::Owner::Master, name: s("Kick") }).expect("saved")
+    let (library, chain) = library
+        .apply(
+            &chain,
+            &PresetAction::SaveLayerPreset {
+                id: "l".into(),
+                owner: crate::Owner::Master,
+                name: s("Kick in"),
+                layer: s("Main"),
+            },
+        )
+        .expect("saved");
+    library
+        .apply(
+            &chain,
+            &PresetAction::SaveChainPreset {
+                id: "c".into(),
+                owner: crate::Owner::Master,
+                name: s("Kick"),
+            },
+        )
+        .expect("saved")
 }
 
 #[test]
@@ -547,15 +892,41 @@ fn saving_is_refused_for_a_taken_id_a_bad_name_or_nothing_to_save() {
         layer: s(layer),
         block: s(block),
     };
-    assert!(matches!(library.apply(&chain, &save("c", "x", "Main", "tone.eq")), Err(SignalError::PresetExists { .. })));
-    assert!(matches!(library.apply(&chain, &save("n", " ", "Main", "tone.eq")), Err(SignalError::BadName { .. })));
-    assert!(matches!(library.apply(&chain, &save("n", "x", "Main", "nope")), Err(SignalError::NoSuchBlock { .. })));
     assert!(matches!(
-        library.apply(&chain, &PresetAction::SaveModulePreset { id: "n".into(), owner: crate::Owner::Master, name: s("x"), layer: s("Main"), module: s("nope") }),
+        library.apply(&chain, &save("c", "x", "Main", "tone.eq")),
+        Err(SignalError::PresetExists { .. })
+    ));
+    assert!(matches!(
+        library.apply(&chain, &save("n", " ", "Main", "tone.eq")),
+        Err(SignalError::BadName { .. })
+    ));
+    assert!(matches!(
+        library.apply(&chain, &save("n", "x", "Main", "nope")),
+        Err(SignalError::NoSuchBlock { .. })
+    ));
+    assert!(matches!(
+        library.apply(
+            &chain,
+            &PresetAction::SaveModulePreset {
+                id: "n".into(),
+                owner: crate::Owner::Master,
+                name: s("x"),
+                layer: s("Main"),
+                module: s("nope")
+            }
+        ),
         Err(SignalError::NoSuchModule { .. })
     ));
     assert!(matches!(
-        library.apply(&chain, &PresetAction::SaveLayerPreset { id: "n".into(), owner: crate::Owner::Master, name: s("x"), layer: s("Nope") }),
+        library.apply(
+            &chain,
+            &PresetAction::SaveLayerPreset {
+                id: "n".into(),
+                owner: crate::Owner::Master,
+                name: s("x"),
+                layer: s("Nope")
+            }
+        ),
         Err(SignalError::NoSuchLayer { .. })
     ));
 }
@@ -564,10 +935,21 @@ fn saving_is_refused_for_a_taken_id_a_bad_name_or_nothing_to_save() {
 fn a_block_preset_loads_into_a_block_keeping_its_place() {
     let (library, chain) = saved();
     let (_, loaded) = library
-        .apply(&chain, &PresetAction::LoadBlockPreset { id: "b".into(), owner: crate::Owner::Master, layer: s("Main"), block: s("tone.eq") })
+        .apply(
+            &chain,
+            &PresetAction::LoadBlockPreset {
+                id: "b".into(),
+                owner: crate::Owner::Master,
+                layer: s("Main"),
+                block: s("tone.eq"),
+            },
+        )
         .expect("loaded");
     let eq = block(&loaded, "Main", "tone.eq");
-    assert_eq!((eq.kind.clone(), eq.phase, eq.module.as_deref()), (BlockKind::Signal(s("gate")), Some(Phase::Tone), Some("tone")));
+    assert_eq!(
+        (eq.kind.clone(), eq.phase, eq.module.as_deref()),
+        (BlockKind::Signal(s("gate")), Some(Phase::Tone), Some("tone"))
+    );
     assert_eq!(eq.params["threshold"], -32.0);
 }
 
@@ -575,12 +957,30 @@ fn a_block_preset_loads_into_a_block_keeping_its_place() {
 fn a_module_preset_loads_as_a_new_module_with_its_own_ids() {
     let (library, chain) = saved();
     let (_, loaded) = library
-        .apply(&chain, &PresetAction::LoadModulePreset { id: "m".into(), owner: crate::Owner::Master, layer: s("Bus"), module: s("again"), at: Some(0) })
+        .apply(
+            &chain,
+            &PresetAction::LoadModulePreset {
+                id: "m".into(),
+                owner: crate::Owner::Master,
+                layer: s("Bus"),
+                module: s("again"),
+                at: Some(0),
+            },
+        )
         .expect("loaded");
     assert_eq!(ids(&loaded, "Bus"), ["again.tone.eq", "again.tone.comp", "glue"]);
     assert_eq!(loaded.check(), Ok(()));
     assert!(matches!(
-        library.apply(&chain, &PresetAction::LoadModulePreset { id: "m".into(), owner: crate::Owner::Master, layer: s("Main"), module: s("tone"), at: None }),
+        library.apply(
+            &chain,
+            &PresetAction::LoadModulePreset {
+                id: "m".into(),
+                owner: crate::Owner::Master,
+                layer: s("Main"),
+                module: s("tone"),
+                at: None
+            }
+        ),
         Err(SignalError::ModuleExists { .. })
     ));
 }
@@ -588,8 +988,16 @@ fn a_module_preset_loads_as_a_new_module_with_its_own_ids() {
 #[test]
 fn a_layer_preset_loads_its_processing_keeping_the_routing() {
     let (library, chain) = saved();
-    let (_, loaded) =
-        library.apply(&chain, &PresetAction::LoadLayerPreset { id: "l".into(), owner: crate::Owner::Master, layer: s("Bus") }).expect("loaded");
+    let (_, loaded) = library
+        .apply(
+            &chain,
+            &PresetAction::LoadLayerPreset {
+                id: "l".into(),
+                owner: crate::Owner::Master,
+                layer: s("Bus"),
+            },
+        )
+        .expect("loaded");
     assert_eq!(ids(&loaded, "Bus"), ids(&chain, "Main"));
     assert_eq!(loaded.lanes[1].name, "Bus");
     assert_eq!(loaded.check(), Ok(()));
@@ -598,9 +1006,25 @@ fn a_layer_preset_loads_its_processing_keeping_the_routing() {
 #[test]
 fn a_chain_preset_replaces_the_chain() {
     let (library, chain) = saved();
-    let (library, changed) = library.apply(&chain, &PresetAction::LoadChainPreset { id: "c".into(), owner: crate::Owner::Master }).expect("loaded");
+    let (library, changed) = library
+        .apply(
+            &chain,
+            &PresetAction::LoadChainPreset {
+                id: "c".into(),
+                owner: crate::Owner::Master,
+            },
+        )
+        .expect("loaded");
     assert_eq!(changed, chain);
-    let (_, back) = library.apply(&Chain::passthrough(), &PresetAction::LoadChainPreset { id: "c".into(), owner: crate::Owner::Master }).expect("loaded");
+    let (_, back) = library
+        .apply(
+            &Chain::passthrough(),
+            &PresetAction::LoadChainPreset {
+                id: "c".into(),
+                owner: crate::Owner::Master,
+            },
+        )
+        .expect("loaded");
     assert_eq!(back, chain);
 }
 
@@ -608,11 +1032,28 @@ fn a_chain_preset_replaces_the_chain() {
 fn loading_is_refused_for_a_missing_preset_or_one_of_another_level() {
     let (library, chain) = saved();
     assert!(matches!(
-        library.apply(&chain, &PresetAction::LoadChainPreset { id: "b".into(), owner: crate::Owner::Master }),
-        Err(SignalError::WrongLevel { holds: Level::Block, wanted: Level::Chain, .. })
+        library.apply(
+            &chain,
+            &PresetAction::LoadChainPreset {
+                id: "b".into(),
+                owner: crate::Owner::Master
+            }
+        ),
+        Err(SignalError::WrongLevel {
+            holds: Level::Block,
+            wanted: Level::Chain,
+            ..
+        })
     ));
     assert!(matches!(
-        library.apply(&chain, &PresetAction::LoadLayerPreset { id: "nope".into(), owner: crate::Owner::Master, layer: s("Main") }),
+        library.apply(
+            &chain,
+            &PresetAction::LoadLayerPreset {
+                id: "nope".into(),
+                owner: crate::Owner::Master,
+                layer: s("Main")
+            }
+        ),
         Err(SignalError::NoSuchPreset { .. })
     ));
 }
@@ -620,13 +1061,32 @@ fn loading_is_refused_for_a_missing_preset_or_one_of_another_level() {
 #[test]
 fn presets_rename_and_delete() {
     let (library, chain) = saved();
-    let (renamed, _) = library.apply(&chain, &PresetAction::RenamePreset { id: "l".into(), name: s("Kick, close") }).expect("renamed");
+    let (renamed, _) = library
+        .apply(
+            &chain,
+            &PresetAction::RenamePreset {
+                id: "l".into(),
+                name: s("Kick, close"),
+            },
+        )
+        .expect("renamed");
     assert_eq!(renamed.layers[0].name, "Kick, close");
-    let (deleted, _) = library.apply(&chain, &PresetAction::DeletePreset { id: "m".into() }).expect("deleted");
+    let (deleted, _) = library
+        .apply(&chain, &PresetAction::DeletePreset { id: "m".into() })
+        .expect("deleted");
     assert!(deleted.modules.is_empty());
-    assert!(matches!(library.apply(&chain, &PresetAction::DeletePreset { id: "x".into() }), Err(SignalError::NoSuchPreset { .. })));
     assert!(matches!(
-        library.apply(&chain, &PresetAction::RenamePreset { id: "x".into(), name: s("y") }),
+        library.apply(&chain, &PresetAction::DeletePreset { id: "x".into() }),
+        Err(SignalError::NoSuchPreset { .. })
+    ));
+    assert!(matches!(
+        library.apply(
+            &chain,
+            &PresetAction::RenamePreset {
+                id: "x".into(),
+                name: s("y")
+            }
+        ),
         Err(SignalError::NoSuchPreset { .. })
     ));
 }
@@ -636,7 +1096,15 @@ fn presets_rename_and_delete() {
 #[test]
 fn a_block_names_its_processor_as_plugin_host_and_fx_chain_do() {
     assert_eq!(BlockKind::Signal(s("eq")).processor().to_string(), "fts:eq");
-    for text in ["clap:com.valhalla.supermassive", "vst3:ABCD", "vst:ReaEQ", "au:aufx", "lv2:urn:x", "js:utility/volume", "fts:reverb"] {
+    for text in [
+        "clap:com.valhalla.supermassive",
+        "vst3:ABCD",
+        "vst:ReaEQ",
+        "au:aufx",
+        "lv2:urn:x",
+        "js:utility/volume",
+        "fts:reverb",
+    ] {
         let id = PluginId::parse(text).expect("an id");
         assert_eq!(BlockKind::from_processor(&id, "Name").processor(), id, "{text}");
     }
@@ -675,7 +1143,12 @@ fn platforms_round_trip_through_json() {
     use crate::platform::{Platform, Platforms};
     assert!(Platforms::DESKTOP.contains(Platform::Linux));
     assert!(!Platforms::DESKTOP.contains(Platform::Ios));
-    for set in [Platforms::ALL, Platforms::DESKTOP, Platforms::only(Platform::Ios).with(Platform::Web), Platforms::NONE] {
+    for set in [
+        Platforms::ALL,
+        Platforms::DESKTOP,
+        Platforms::only(Platform::Ios).with(Platform::Web),
+        Platforms::NONE,
+    ] {
         let json = serde_json::to_string(&set).expect("writes");
         assert_eq!(serde_json::from_str::<Platforms>(&json).expect("reads"), set, "{json}");
     }
@@ -699,7 +1172,6 @@ fn staleness_merges_ranges_and_waits_for_a_first_analysis() {
     assert_eq!(a.stale, [Range::new(10.0, 15.0), Range::new(50.0, 51.0)]);
 }
 
-
 mod properties {
     use proptest::prelude::*;
 
@@ -715,14 +1187,28 @@ mod properties {
                 at: Some(at)
             }),
             (layer.clone(), id.clone()).prop_map(|(layer, block)| ChainAction::RemoveBlock { layer, block }),
-            (layer.clone(), id.clone(), 0u32..5, prop::option::of(layer.clone()))
-                .prop_map(|(layer, block, to, to_layer)| ChainAction::MoveBlock { layer, block, to, to_layer }),
+            (layer.clone(), id.clone(), 0u32..5, prop::option::of(layer.clone())).prop_map(|(layer, block, to, to_layer)| {
+                ChainAction::MoveBlock {
+                    layer,
+                    block,
+                    to,
+                    to_layer,
+                }
+            }),
             (layer.clone(), prop::option::of(layer.clone())).prop_map(|(layer, to)| ChainAction::SetLayerOutput { layer, to, output: 0 }),
-            (layer.clone(), layer.clone()).prop_map(|(layer, to)| ChainAction::AddLayerSend { layer, send: LayerSend::to(to, 0.0) }),
+            (layer.clone(), layer.clone()).prop_map(|(layer, to)| ChainAction::AddLayerSend {
+                layer,
+                send: LayerSend::to(to, 0.0)
+            }),
             layer.clone().prop_map(|layer| ChainAction::RemoveLayer { layer }),
             (layer.clone(), prop::sample::select(vec!["In", "Bus", "Main"]))
                 .prop_map(|(layer, name)| ChainAction::RenameLayer { layer, name: s(name) }),
-            (layer, id).prop_map(|(layer, id)| ChainAction::CreateModule { layer, module: s("m"), name: s("M"), blocks: vec![id] }),
+            (layer, id).prop_map(|(layer, id)| ChainAction::CreateModule {
+                layer,
+                module: s("m"),
+                name: s("M"),
+                blocks: vec![id]
+            }),
         ]
     }
 
@@ -744,7 +1230,13 @@ mod properties {
 
 #[test]
 fn a_preset_owner_reads_as_the_project_s_owner_does() {
-    let owners = [crate::Owner::Track(3), crate::Owner::Input(3), crate::Owner::Item(9), crate::Owner::Master, crate::Owner::Monitoring];
+    let owners = [
+        crate::Owner::Track(3),
+        crate::Owner::Input(3),
+        crate::Owner::Item(9),
+        crate::Owner::Master,
+        crate::Owner::Monitoring,
+    ];
     let json = serde_json::to_string(&owners).unwrap();
     assert_eq!(json, r#"[{"track":3},{"input":3},{"item":9},"master","monitoring"]"#);
 }
@@ -756,7 +1248,10 @@ mod patches {
 
     fn three() -> Patches {
         let patch = |id: &str| (String::from(id), Chain::serial(id, vec![Block::signal("g", "gain")]));
-        Patches { patches: vec![patch("a"), patch("b"), patch("c")], playing: "b".into() }
+        Patches {
+            patches: vec![patch("a"), patch("b"), patch("c")],
+            playing: "b".into(),
+        }
     }
 
     #[test]

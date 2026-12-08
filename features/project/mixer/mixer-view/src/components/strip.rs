@@ -36,13 +36,27 @@ const STRIP: &str = "mcp.strip";
 /// groups and VCAs #906, who holds a control #930).
 #[cfg(test)]
 pub(crate) const ABSENT: &[&str] = &[
-    "track.automation", "track.group", "track.vca",
-    "track.held_by", "track.held_color", "meter.lufs_m", "meter.lufs_s", "meter.lufs_i", "meter.true_peak", "meter.correlation", "meter.gr",
+    "track.automation",
+    "track.group",
+    "track.vca",
+    "track.held_by",
+    "track.held_color",
+    "meter.lufs_m",
+    "meter.lufs_s",
+    "meter.lufs_i",
+    "meter.true_peak",
+    "meter.correlation",
+    "meter.gr",
 ];
 
 /// `track` as its held controls show it: each draft over its value.
 pub(crate) fn held_drafts(track: &mut Track, drafts: mixer_store::Drafts) {
-    for (held, value) in [(Held::Volume, &mut track.volume), (Held::Pan, &mut track.pan), (Held::Width, &mut track.width), (Held::Trim, &mut track.trim)] {
+    for (held, value) in [
+        (Held::Volume, &mut track.volume),
+        (Held::Pan, &mut track.pan),
+        (Held::Width, &mut track.width),
+        (Held::Trim, &mut track.trim),
+    ] {
         if let Some(draft) = drafts.get(&track.guid, held) {
             *value = draft;
         }
@@ -62,7 +76,10 @@ fn output_label(track: &Track) -> &'static str {
 /// A strip's width: the pack's `mcp.strip` as it drew it.
 #[must_use]
 pub fn strip_width(look: &Look) -> f32 {
-    look.pages.theme_of(STRIP).and_then(|t| t.authored_size(STRIP)).map_or(86.0, |(w, _)| w as f32)
+    look.pages
+        .theme_of(STRIP)
+        .and_then(|t| t.authored_size(STRIP))
+        .map_or(86.0, |(w, _)| w as f32)
 }
 
 /// A meter reading (amplitude) as a meter's travel, 0 to 1: the meters'
@@ -77,7 +94,11 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
     let own = track.color.map(|c| Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
     let colour = look.track(own);
     let tint = own.map_or(look.mixer.strip, |_| colour.mix(Color::rgb(0, 0, 0), 0.3));
-    let db = if track.volume > 0.0 { 20.0 * track.volume.log10() } else { f64::NEG_INFINITY };
+    let db = if track.volume > 0.0 {
+        20.0 * track.volume.log10()
+    } else {
+        f64::NEG_INFINITY
+    };
     let label = if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() };
     let peak = levels.hold_left.max(levels.hold_right);
     let values = Values::new()
@@ -184,7 +205,10 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     let places = look.pages.places(STRIP, size, &values);
     let ink = ::theme::pages::paint_of(look.chrome.text);
     let feel = DragSensitivity::DEFAULT;
-    let feel = Feel { normal_pixels: feel.normal_pixels, fine_multiplier: feel.fine_multiplier };
+    let feel = Feel {
+        normal_pixels: feel.normal_pixels,
+        fine_multiplier: feel.fine_multiplier,
+    };
     let panel = try_use_context::<FaderHeld>().map(|_| ());
     let release = move || {
         if let Some((guid, drag, ..)) = held.take() {
@@ -264,15 +288,25 @@ mod tests {
     fn every_control_and_field_is_one_the_spec_lists_for_the_strip() {
         let part = ::theme::spec::part(STRIP).expect("the spec's strip");
         for control in Control::ALL {
-            assert!(part.targets.contains(&control.name()), "@{} is not in the spec's mcp.strip", control.name());
+            assert!(
+                part.targets.contains(&control.name()),
+                "@{} is not in the spec's mcp.strip",
+                control.name()
+            );
         }
         for target in part.targets {
-            assert!(Control::named(target).is_some(), "the spec's @{target} is no control of the mixer's");
+            assert!(
+                Control::named(target).is_some(),
+                "the spec's @{target} is no control of the mixer's"
+            );
         }
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
         for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
-            assert!(part.fields.contains(&name), "the strip hands {name}, which the spec doesn't list for mcp.strip");
+            assert!(
+                part.fields.contains(&name),
+                "the strip hands {name}, which the spec doesn't list for mcp.strip"
+            );
         }
     }
 
@@ -282,11 +316,18 @@ mod tests {
     fn every_strip_field_is_bound() {
         let part = ::theme::spec::part(STRIP).expect("the spec's strip");
         let look = ::theme::Look::fts();
-        let track = Track { icon: Some("kick".into()), notes: Some("47".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
+        let track = Track {
+            icon: Some("kick".into()),
+            notes: Some("47".into()),
+            ..Track::new(track::TrackId(1), 0, "Kick")
+        };
         let values = strip_values(&look, &track, 371.0, Levels::default(), None);
         let bound = values.named();
         for field in part.fields {
-            assert!(bound.contains(field) != ABSENT.contains(field), "{field}: bound and absent both, or neither");
+            assert!(
+                bound.contains(field) != ABSENT.contains(field),
+                "{field}: bound and absent both, or neither"
+            );
         }
     }
 
@@ -294,9 +335,16 @@ mod tests {
     fn uses_check_passes_and_names_every_field_the_strip_hands() {
         assert_eq!(crate::USES.check(), Vec::new(), "the mixer draws with names the spec has");
         let look = ::theme::Look::fts();
-        let track = Track { icon: Some("kick".into()), notes: Some("47".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
+        let track = Track {
+            icon: Some("kick".into()),
+            notes: Some("47".into()),
+            ..Track::new(track::TrackId(1), 0, "Kick")
+        };
         for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
-            assert!(crate::USES.fields.contains(&name), "the strip hands {name}, which USES doesn't declare");
+            assert!(
+                crate::USES.fields.contains(&name),
+                "the strip hands {name}, which USES doesn't declare"
+            );
         }
     }
 
@@ -309,10 +357,18 @@ mod tests {
         let look = ::theme::Look::fts();
         let values = strip_values(&look, &Track::new(track::TrackId(1), 0, "Kick"), 300.0, Levels::default(), None);
         let places = pages.places(STRIP, (60.0, 300.0), &values);
-        let placed: Vec<&str> = Control::ALL.iter().map(|c| c.name()).filter(|name| places.target(name).is_some()).collect();
+        let placed: Vec<&str> = Control::ALL
+            .iter()
+            .map(|c| c.name())
+            .filter(|name| places.target(name).is_some())
+            .collect();
         assert_eq!(placed, ["fader", "mute"], "only what the page places");
         let fader = places.target("fader").expect("its fader");
-        assert_eq!((fader.y0, fader.height()), (20.0, 200.0), "straight under the mute: no room kept for the pan or the sends");
+        assert_eq!(
+            (fader.y0, fader.height()),
+            (20.0, 200.0),
+            "straight under the mute: no room kept for the pan or the sends"
+        );
     }
 
     /// FTS's tall strip opens its channel section: every control the
@@ -320,12 +376,19 @@ mod tests {
     #[test]
     fn a_tall_fts_strip_places_every_control() {
         let look = ::theme::Look::fts();
-        let mut track = Track { is_folder: true, ..Track::new(track::TrackId(1), 0, "Kick") };
+        let mut track = Track {
+            is_folder: true,
+            ..Track::new(track::TrackId(1), 0, "Kick")
+        };
         track.armed = true;
         track.record_input = Some(mixer::Input::Audio { channel: 0 });
         let values = strip_values(&look, &track, 900.0, Levels::default(), None);
         let places = look.pages.places(STRIP, (86.0, 900.0), &values);
-        let missing: Vec<&str> = Control::ALL.iter().map(|c| c.name()).filter(|name| places.target(name).is_none()).collect();
+        let missing: Vec<&str> = Control::ALL
+            .iter()
+            .map(|c| c.name())
+            .filter(|name| places.target(name).is_none())
+            .collect();
         assert_eq!(missing, Vec::<&str>::new());
     }
 
@@ -348,7 +411,10 @@ mod tests {
         track.record_input = Some(mixer::Input::Audio { channel: 2 });
         let drawn = |height: f64| {
             let values = strip_values(&look, &track, height as f32, Levels::default(), None);
-            look.pages.draw(STRIP, (86.0, height), &values, "k", look.chrome.text, &mut |_, _| {}).expect("drawn").svg
+            look.pages
+                .draw(STRIP, (86.0, height), &values, "k", look.chrome.text, &mut |_, _| {})
+                .expect("drawn")
+                .svg
         };
         assert!(drawn(800.0).contains("Input 3"), "tall: its input named");
         assert!(!drawn(300.0).contains("Input 3"), "short: no room for the input field");
@@ -359,7 +425,10 @@ mod tests {
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
         let values = strip_values(&look, &track, 371.0, Levels::default(), None);
-        let drawn = look.pages.draw(STRIP, (86.0, 371.0), &values, "k", look.chrome.text, &mut |_, _| {}).expect("FTS draws the strip");
+        let drawn = look
+            .pages
+            .draw(STRIP, (86.0, 371.0), &values, "k", look.chrome.text, &mut |_, _| {})
+            .expect("FTS draws the strip");
         for name in ["fader", "mute", "solo"] {
             assert!(drawn.target(name).is_some(), "FTS's strip places @{name}");
         }

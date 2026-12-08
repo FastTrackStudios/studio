@@ -26,7 +26,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use history::{By, History, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Mark, NewStep, RestoreTo, Revision, Step};
+use history::{
+    By, History, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Mark, NewStep, RestoreTo, Revision, Step,
+};
 use item::{ItemAction, KindValue};
 use project::{ProjectAction, ProjectState};
 use project_file::{
@@ -103,12 +105,13 @@ impl Kept {
         });
         let text = folder.text_file().display().to_string();
         let mut song = SongFile::at(folder.name.clone(), text.clone(), When(now()));
-        song.versions.extend(folder.store.checkpoints()?.into_iter().map(|checkpoint| Version {
-            path: format!("{text}/{}", checkpoint.name),
-            name: checkpoint.name,
-            when: When(checkpoint.when),
-            parent: checkpoint.parent,
-        }));
+        song.versions
+            .extend(folder.store.checkpoints()?.into_iter().map(|checkpoint| Version {
+                path: format!("{text}/{}", checkpoint.name),
+                name: checkpoint.name,
+                when: When(checkpoint.when),
+                parent: checkpoint.parent,
+            }));
         Ok(Kept {
             history: History::from_parts(steps, marks, None, Revision(0)),
             versions,
@@ -120,7 +123,9 @@ impl Kept {
 impl Inner {
     /// Write step `revision` to the history file, when there is one.
     fn keep_step(&self, revision: Revision) {
-        let (Some(folder), Some(step), Some(version)) = (&self.folder, self.kept.history.step(revision), self.kept.versions.get(&revision.0)) else {
+        let (Some(folder), Some(step), Some(version)) =
+            (&self.folder, self.kept.history.step(revision), self.kept.versions.get(&revision.0))
+        else {
             return;
         };
         let json = serde_json::to_string(step).expect("a step serializes");
@@ -233,7 +238,12 @@ fn stamp(seconds: i64) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02} {:02}{:02}{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}{:02}{:02}",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
 }
 
 /// Every file under `from` copied to `to`, but what `skip` says.
@@ -256,7 +266,12 @@ fn copy_tree(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> std::io::R
 
 fn size_of(path: &Path) -> u64 {
     match fs::metadata(path) {
-        Ok(meta) if meta.is_dir() => fs::read_dir(path).into_iter().flatten().flatten().map(|entry| size_of(&entry.path())).sum(),
+        Ok(meta) if meta.is_dir() => fs::read_dir(path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| size_of(&entry.path()))
+            .sum(),
         Ok(meta) => meta.len(),
         Err(_) => 0,
     }
@@ -290,13 +305,19 @@ impl SessionHistory {
         }
         let skip = |path: &Path| {
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            name.starts_with(crate::HISTORY) || name.starts_with('.') || *path == text_file || path.starts_with(&target) || name == "Backups"
+            name.starts_with(crate::HISTORY)
+                || name.starts_with('.')
+                || *path == text_file
+                || path.starts_with(&target)
+                || name == "Backups"
         };
         copy_tree(&folder, &target, &skip).map_err(disk(&target))?;
         // Media from outside the folder, copied in and pointed at.
         let mut repoint = Vec::new();
         for item in state.items.all() {
-            let Some(KindValue::Text(source)) = item.data.get("source") else { continue };
+            let Some(KindValue::Text(source)) = item.data.get("source") else {
+                continue;
+            };
             let source_path = Path::new(source);
             if !source_path.is_absolute() || !source_path.is_file() || source_path.starts_with(&folder) {
                 continue;
@@ -349,7 +370,10 @@ impl SessionHistory {
             Some(folder) => {
                 let history = folder.path.join(crate::HISTORY);
                 let upto = folder.store.last_update().map_err(kept_error(&history))?;
-                folder.store.compact(upto, &inner.doc.shallow_snapshot()).map_err(kept_error(&history))?
+                folder
+                    .store
+                    .compact(upto, &inner.doc.shallow_snapshot())
+                    .map_err(kept_error(&history))?
             }
             None => 0,
         };
@@ -455,7 +479,11 @@ impl SessionHistory {
     /// `.session` or its folder.
     fn saved_text(path: &str) -> Result<String, ProjectFileError> {
         let path = Path::new(path);
-        let file = if path.is_dir() { path.join(format!("{}.{EXTENSION}", name_of(path))) } else { path.to_path_buf() };
+        let file = if path.is_dir() {
+            path.join(format!("{}.{EXTENSION}", name_of(path)))
+        } else {
+            path.to_path_buf()
+        };
         fs::read_to_string(&file).map_err(disk(&file))
     }
 }
@@ -474,9 +502,16 @@ impl ProjectFiles for SessionHistory {
                 inner.kept.files = inner.kept.files.opened(song, now);
                 return Ok(FileDone::Done);
             }
-            ProjectFileAction::OpenSession { name: None, path: Some(path) } => {
+            ProjectFileAction::OpenSession {
+                name: None,
+                path: Some(path),
+            } => {
                 let folder = PathBuf::from(path);
-                let folder = if path.ends_with(FILE_EXTENSION) { folder.parent().map(Path::to_path_buf).unwrap_or_default() } else { folder };
+                let folder = if path.ends_with(FILE_EXTENSION) {
+                    folder.parent().map(Path::to_path_buf).unwrap_or_default()
+                } else {
+                    folder
+                };
                 self.open(&folder).map_err(disk_error)?;
                 return Ok(FileDone::Done);
             }
@@ -494,7 +529,10 @@ impl ProjectFiles for SessionHistory {
                             .text
                     };
                     let target = rebuilt(&text).map_err(|why| ProjectFileError::Disk { path: name.clone(), why })?;
-                    let changed = self.inner().bring_to(&target).map_err(|why| ProjectFileError::Disk { path: name.clone(), why })?;
+                    let changed = self
+                        .inner()
+                        .bring_to(&target)
+                        .map_err(|why| ProjectFileError::Disk { path: name.clone(), why })?;
                     if changed {
                         self.changed();
                     }
@@ -513,13 +551,26 @@ impl ProjectFiles for SessionHistory {
                 if self.folder().is_none() {
                     let saved = self.save_as(Path::new(without_extension(to)))?;
                     let mut inner = self.inner();
-                    let song = SongFile::at(inner.kept.files.song.as_ref().map_or_else(|| "Untitled".into(), |s| s.title.clone()), saved.display().to_string(), now);
+                    let song = SongFile::at(
+                        inner
+                            .kept
+                            .files
+                            .song
+                            .as_ref()
+                            .map_or_else(|| "Untitled".into(), |s| s.title.clone()),
+                        saved.display().to_string(),
+                        now,
+                    );
                     inner.kept.files = inner.kept.files.opened(song, now);
                     return Ok(FileDone::Saved {
                         path: saved.display().to_string(),
                     });
                 }
-                let file = if to.ends_with(FILE_EXTENSION) { to.clone() } else { format!("{to}{FILE_EXTENSION}") };
+                let file = if to.ends_with(FILE_EXTENSION) {
+                    to.clone()
+                } else {
+                    format!("{to}{FILE_EXTENSION}")
+                };
                 let text = session_text::to_text(&self.state());
                 fs::write(&file, text).map_err(disk(Path::new(&file)))?;
                 FileDone::Saved { path: file }
@@ -542,7 +593,11 @@ impl ProjectFiles for SessionHistory {
                 FileDone::Done
             }
             ProjectFileAction::BackupSession { to } => FileDone::Backup(self.backup(to.as_deref(), now)?),
-            ProjectFileAction::PruneCheckpoints { keep, older_than_days, dry_run } => {
+            ProjectFileAction::PruneCheckpoints {
+                keep,
+                older_than_days,
+                dry_run,
+            } => {
                 let song = self.inner().kept.files.song.clone().ok_or(ProjectFileError::NoSong)?;
                 let mut pruned = prune_plan(&song, *keep, *older_than_days, now);
                 if !dry_run {
@@ -568,7 +623,12 @@ impl ProjectFiles for SessionHistory {
                 FileDone::Checked(SavedCheck {
                     differences: actions
                         .iter()
-                        .map(|action| serde_json::to_value(action).ok().and_then(|v| v.get("action")?.as_str().map(String::from)).unwrap_or_else(|| "a change".into()))
+                        .map(|action| {
+                            serde_json::to_value(action)
+                                .ok()
+                                .and_then(|v| v.get("action")?.as_str().map(String::from))
+                                .unwrap_or_else(|| "a change".into())
+                        })
                         .collect(),
                 })
             }

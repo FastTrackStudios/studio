@@ -25,12 +25,23 @@ const RATE: u32 = 48_000;
 fn live_room(dir: &std::path::Path) -> (Room, Rc<RefCell<Studio>>, Rc<RefCell<Studio>>, Chain) {
     let engine = engine();
     engine.play_at_inputs(live::guitar(RATE)).expect("offline: its inputs can be fed");
-    engine.project.execute_all(live::live().project.building_actions()).expect("the live fixture");
+    engine
+        .project
+        .execute_all(live::live().project.building_actions())
+        .expect("the live fixture");
     let (capture, cabinet) = (dir.join("clean.nam"), dir.join("2x12.wav"));
     std::fs::write(&capture, live::capture(RATE)).unwrap();
     std::fs::write(&cabinet, live::cabinet(RATE)).unwrap();
-    let mut blocks = vec![Block { name: "Drive".into(), ..Block::new("10", BlockKind::Signal("saturation".into())) }];
-    blocks.extend(live::amp_and_cab("11", "12", &capture.display().to_string(), &cabinet.display().to_string()));
+    let mut blocks = vec![Block {
+        name: "Drive".into(),
+        ..Block::new("10", BlockKind::Signal("saturation".into()))
+    }];
+    blocks.extend(live::amp_and_cab(
+        "11",
+        "12",
+        &capture.display().to_string(),
+        &cabinet.display().to_string(),
+    ));
     let mut room = Room::new(engine, 0);
     let cody = room.join(1, "Cody");
     let ana = room.join(2, "Ana");
@@ -69,25 +80,43 @@ fn the_chain_plays_live_and_its_meters_show_what_the_taps_hear() {
     let dir = tempfile::tempdir().unwrap();
     let (mut room, cody, _ana, chain) = live_room(dir.path());
     let mut window = Window::open_on(cody.clone(), Some(room.hub.clone()), "Signal");
-    run(&cody, Action::Effects(EffectsAction { owner: Owner::Track(GUITAR), action: ChainAction::ReplaceChain { chain } })).expect("the chain");
+    run(
+        &cody,
+        Action::Effects(EffectsAction {
+            owner: Owner::Track(GUITAR),
+            action: ChainAction::ReplaceChain { chain },
+        }),
+    )
+    .expect("the chain");
     play(&mut room, &mut window, 24);
     let html = window.html();
     assert!(html.contains("Guitar: input 1"), "what's coming in and how late");
     let levels: Vec<Option<f32>> = (0..=3).map(|place| meter(&window, place)).collect();
-    assert!(levels.iter().all(|db| db.is_some_and(|db| db > -50.0)), "the riff, into and out of every block: {levels:?}");
+    assert!(
+        levels.iter().all(|db| db.is_some_and(|db| db > -50.0)),
+        "the riff, into and out of every block: {levels:?}"
+    );
     assert!(html.contains("data-spectrum"), "the output's spectrum");
     let before = meter(&window, 1).unwrap();
     run(
         &cody,
         Action::Effects(EffectsAction {
             owner: Owner::Track(GUITAR),
-            action: ChainAction::SetBlockParameter { layer: "Main".into(), block: "10".into(), parameter: "output".into(), value: 9.0 },
+            action: ChainAction::SetBlockParameter {
+                layer: "Main".into(),
+                block: "10".into(),
+                parameter: "output".into(),
+                value: 9.0,
+            },
         }),
     )
     .unwrap();
     play(&mut room, &mut window, 24);
     let after = meter(&window, 1).unwrap();
-    assert!(after > before + 6.0, "the meter after the drive shows its output up: {before} → {after}");
+    assert!(
+        after > before + 6.0,
+        "the meter after the drive shows its output up: {before} → {after}"
+    );
 }
 
 #[test]
@@ -96,12 +125,26 @@ fn a_chain_saved_in_one_window_is_listed_in_anothers() {
     let (mut room, cody, ana, chain) = live_room(dir.path());
     let mut cody_window = Window::open_on(cody.clone(), Some(room.hub.clone()), "Signal");
     let mut ana_window = Window::open_on(ana, Some(room.hub.clone()), "Signal");
-    run(&cody, Action::Effects(EffectsAction { owner: Owner::Track(GUITAR), action: ChainAction::ReplaceChain { chain } })).unwrap();
-    let save = PresetAction::SaveChainPreset { id: signal::PresetId::new("my-tone"), name: "My tone".into(), owner: signal::Owner::Track(GUITAR.0) };
+    run(
+        &cody,
+        Action::Effects(EffectsAction {
+            owner: Owner::Track(GUITAR),
+            action: ChainAction::ReplaceChain { chain },
+        }),
+    )
+    .unwrap();
+    let save = PresetAction::SaveChainPreset {
+        id: signal::PresetId::new("my-tone"),
+        name: "My tone".into(),
+        owner: signal::Owner::Track(GUITAR.0),
+    };
     run(&cody, Action::Presets(save)).expect("the engine keeps it");
     play(&mut room, &mut cody_window, 2);
     play(&mut room, &mut ana_window, 40);
-    assert!(ana_window.html().contains(r#"data-preset-named="My tone""#), "listed in Ana's window");
+    assert!(
+        ana_window.html().contains(r#"data-preset-named="My tone""#),
+        "listed in Ana's window"
+    );
 }
 
 /// Two windows on the same chain as it's built block by block (each
@@ -124,11 +167,25 @@ fn two_windows_on_one_chain_keep_their_meters_as_it_grows() {
     };
     for (n, processor) in ["saturation", "delay", "reverb"].into_iter().enumerate() {
         let block = Block::new((n + 1).to_string(), BlockKind::Signal(processor.into()));
-        run(&cody, Action::Effects(EffectsAction { owner: Owner::Track(GUITAR), action: ChainAction::AddBlock { layer: "Main".into(), block, at: None } })).expect("added");
+        run(
+            &cody,
+            Action::Effects(EffectsAction {
+                owner: Owner::Track(GUITAR),
+                action: ChainAction::AddBlock {
+                    layer: "Main".into(),
+                    block,
+                    at: None,
+                },
+            }),
+        )
+        .expect("added");
         frames(&mut room, &mut window, &mut other, 8);
         for shown in [&window, &other] {
             let levels: Vec<Option<f32>> = (0..=n as u32 + 1).map(|place| meter(shown, place)).collect();
-            assert!(levels.iter().all(|db| db.is_some_and(|db| db > -50.0)), "{processor} in: every meter reads the riff in both windows: {levels:?}");
+            assert!(
+                levels.iter().all(|db| db.is_some_and(|db| db > -50.0)),
+                "{processor} in: every meter reads the riff in both windows: {levels:?}"
+            );
         }
     }
 }

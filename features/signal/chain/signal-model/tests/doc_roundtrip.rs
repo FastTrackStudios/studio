@@ -8,6 +8,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
+use macro_modulation::ParameterValue;
 use proptest::prelude::*;
 use serde_json::{Map, Number, Value};
 use signal_model::default_profile::LibrarySettings;
@@ -15,14 +16,13 @@ use signal_model::doc::library::{PatchRef, ProfileEntry};
 use signal_model::doc::{DocEntity, SignalDoc, codec};
 use signal_model::engine::EngineSceneId;
 use signal_model::metadata::Metadata;
-use sound_tags::Tags;
 use signal_model::overrides::{NodeOverrideOp, NodePath, NodePathSegment, Override};
 use signal_model::profile::{Patch, PatchTarget, Profile, ProfileId};
 use signal_model::rig::{EngineSelection, Rig, RigScene, RigType};
 use signal_model::setlist::{Setlist, SetlistEntry};
 use signal_model::song::{Scene, SceneSource, Song};
-use macro_modulation::ParameterValue;
 use signal_model::{PresetId, SnapshotId};
+use sound_tags::Tags;
 use uuid::Uuid;
 
 // ── strategies ──────────────────────────────────────────────────────────
@@ -240,23 +240,15 @@ fn json() -> impl Strategy<Value = Value> {
         Just(Value::Null),
         any::<bool>().prop_map(Value::Bool),
         any::<i64>().prop_map(|i| Value::Number(i.into())),
-        any::<f64>()
-            .prop_filter_map("finite", Number::from_f64)
-            .prop_map(Value::Number),
+        any::<f64>().prop_filter_map("finite", Number::from_f64).prop_map(Value::Number),
         text().prop_map(Value::String),
     ];
     leaf.prop_recursive(4, 48, 6, |inner| {
         prop_oneof![
             prop::collection::vec(inner.clone(), 0..6).prop_map(Value::Array),
-            prop::collection::btree_map("[a-z_]{1,6}", inner.clone(), 0..6)
-                .prop_map(|m| Value::Object(m.into_iter().collect())),
+            prop::collection::btree_map("[a-z_]{1,6}", inner.clone(), 0..6).prop_map(|m| Value::Object(m.into_iter().collect())),
             // A keyed list: objects with unique string ids.
-            prop::collection::btree_map(
-                word(),
-                prop::collection::btree_map("[a-z_]{1,6}", inner, 0..4),
-                1..6
-            )
-            .prop_map(|items| {
+            prop::collection::btree_map(word(), prop::collection::btree_map("[a-z_]{1,6}", inner, 0..4), 1..6).prop_map(|items| {
                 Value::Array(
                     items
                         .into_iter()
@@ -281,18 +273,10 @@ fn round_trips<E: DocEntity + PartialEq + std::fmt::Debug>(before: &E, entity: &
     doc.put(entity).unwrap();
     doc.commit("test");
     let key = entity.doc_key();
-    assert_eq!(
-        doc.get::<E>(&key).unwrap().as_ref(),
-        Some(entity),
-        "fresh doc"
-    );
+    assert_eq!(doc.get::<E>(&key).unwrap().as_ref(), Some(entity), "fresh doc");
 
     let restored = SignalDoc::from_bytes(&doc.snapshot().unwrap()).unwrap();
-    assert_eq!(
-        restored.get::<E>(&key).unwrap().as_ref(),
-        Some(entity),
-        "snapshot"
-    );
+    assert_eq!(restored.get::<E>(&key).unwrap().as_ref(), Some(entity), "snapshot");
 
     // Over an earlier version: write `before` under the entity's key, then
     // reconcile to `entity`.
@@ -302,21 +286,13 @@ fn round_trips<E: DocEntity + PartialEq + std::fmt::Debug>(before: &E, entity: &
     reused.commit("test");
     reused.put(entity).unwrap();
     reused.commit("test");
-    assert_eq!(
-        reused.get::<E>(&key).unwrap().as_ref(),
-        Some(entity),
-        "over an earlier version"
-    );
+    assert_eq!(reused.get::<E>(&key).unwrap().as_ref(), Some(entity), "over an earlier version");
 
     // Writing it again records nothing.
     let version = reused.version();
     reused.put(entity).unwrap();
     reused.commit("test");
-    assert_eq!(
-        reused.version(),
-        version,
-        "a second write of the same thing is a no-op"
-    );
+    assert_eq!(reused.version(), version, "a second write of the same thing is a no-op");
 }
 
 proptest! {
@@ -454,16 +430,8 @@ fn concurrent_edits_to_one_setlist_all_land() {
         "Sunday",
         SetlistEntry::new(Uuid::from_u128(10), "One", Uuid::from_u128(100)),
     );
-    set.add_entry(SetlistEntry::new(
-        Uuid::from_u128(11),
-        "Two",
-        Uuid::from_u128(101),
-    ));
-    set.add_entry(SetlistEntry::new(
-        Uuid::from_u128(12),
-        "Three",
-        Uuid::from_u128(102),
-    ));
+    set.add_entry(SetlistEntry::new(Uuid::from_u128(11), "Two", Uuid::from_u128(101)));
+    set.add_entry(SetlistEntry::new(Uuid::from_u128(12), "Three", Uuid::from_u128(102)));
 
     let agent = SignalDoc::new();
     agent.put(&set).unwrap();
@@ -479,11 +447,7 @@ fn concurrent_edits_to_one_setlist_all_land() {
 
     let mut by_captain = set.clone();
     by_captain.name = "Sunday AM".to_owned();
-    by_captain.add_entry(SetlistEntry::new(
-        Uuid::from_u128(13),
-        "Four",
-        Uuid::from_u128(103),
-    ));
+    by_captain.add_entry(SetlistEntry::new(Uuid::from_u128(13), "Four", Uuid::from_u128(103)));
     captain.put(&by_captain).unwrap();
     captain.commit("captain");
 
@@ -492,10 +456,7 @@ fn concurrent_edits_to_one_setlist_all_land() {
     captain.import(&agent.updates_since(&cv).unwrap()).unwrap();
 
     let merged: Setlist = agent.get(&set.doc_key()).unwrap().unwrap();
-    assert_eq!(
-        merged,
-        captain.get::<Setlist>(&set.doc_key()).unwrap().unwrap()
-    );
+    assert_eq!(merged, captain.get::<Setlist>(&set.doc_key()).unwrap().unwrap());
     assert_eq!(merged.name, "Sunday AM");
     let names: Vec<&str> = merged.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["Three", "One (acoustic)", "Two", "Four"]);
@@ -505,20 +466,12 @@ fn concurrent_edits_to_one_setlist_all_land() {
 /// and reads it back unchanged.
 #[test]
 fn a_patch_without_a_slug_is_keyed_by_id() {
-    let mut patch = Patch::from_rig_scene(
-        Uuid::from_u128(5),
-        "Clean",
-        Uuid::from_u128(6),
-        Uuid::from_u128(7),
-    );
+    let mut patch = Patch::from_rig_scene(Uuid::from_u128(5), "Clean", Uuid::from_u128(6), Uuid::from_u128(7));
     patch.slug.clear();
     let doc = SignalDoc::new();
     doc.put(&patch).unwrap();
     doc.commit("test");
     let key = format!("patch:{}", patch.id);
-    assert_eq!(
-        doc.keys(signal_model::doc::EntityKind::Patch),
-        [key.clone()]
-    );
+    assert_eq!(doc.keys(signal_model::doc::EntityKind::Patch), [key.clone()]);
     assert_eq!(doc.get::<Patch>(&key).unwrap(), Some(patch));
 }

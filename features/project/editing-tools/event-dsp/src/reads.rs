@@ -113,9 +113,11 @@ pub fn wanted(f: &EventFilter, h: &EventRow) -> bool {
         && (!f.playing || h.now.is_some())
         && bars.is_none_or(|(first, last)| h.bar >= first && h.bar <= last)
         && f.take.as_ref().is_none_or(|t| h.take.eq_ignore_ascii_case(t.trim()))
-        && f.flag.is_none_or(|flag| h.flags.iter().any(|x| flag_words(flag).iter().any(|w| x.eq_ignore_ascii_case(w))))
+        && f.flag
+            .is_none_or(|flag| h.flags.iter().any(|x| flag_words(flag).iter().any(|w| x.eq_ignore_ascii_case(w))))
         && f.origin.is_none_or(|o| h.origin.eq_ignore_ascii_case(origin_word(o)))
-        && f.heard.is_none_or(|w| heard_words(w).iter().any(|word| h.heard.eq_ignore_ascii_case(word)))
+        && f.heard
+            .is_none_or(|w| heard_words(w).iter().any(|word| h.heard.eq_ignore_ascii_case(word)))
 }
 
 /// One event as a compact row, in [`EVENT_COLS`]' order.
@@ -321,19 +323,34 @@ impl Held {
 /// `held` (`(event, why)`), at `place(t) -> (bar, beat)`, with `strength`;
 /// the zones holding a zone-held event named from `zones`.
 #[must_use]
-pub fn detail((moves, held): (&[(f64, f64)], &[(f64, Held)]), strength: f64, zones: &[Zone], place: impl Fn(f64) -> (i32, f64)) -> SpanDetail {
+pub fn detail(
+    (moves, held): (&[(f64, f64)], &[(f64, Held)]),
+    strength: f64,
+    zones: &[Zone],
+    place: impl Fn(f64) -> (i32, f64),
+) -> SpanDetail {
     let rows = moves
         .iter()
         .map(|&(h, t)| {
             let (bar, beat) = place(h);
-            vec![round(h, 4), f64::from(bar), round(beat, 3), round(t, 4), round((t - h) * 1e3, 1), round((t - h) * strength * 1e3, 1)]
+            vec![
+                round(h, 4),
+                f64::from(bar),
+                round(beat, 3),
+                round(t, 4),
+                round((t - h) * 1e3, 1),
+                round((t - h) * strength * 1e3, 1),
+            ]
         })
         .collect();
     let mut groups: std::collections::BTreeMap<Held, Vec<Vec<f64>>> = std::collections::BTreeMap::new();
     let mut by_zone: std::collections::BTreeMap<ZoneId, u32> = std::collections::BTreeMap::new();
     for &(h, why) in held {
         let (bar, beat) = place(h);
-        groups.entry(why).or_default().push(vec![round(h, 4), f64::from(bar), round(beat, 3)]);
+        groups
+            .entry(why)
+            .or_default()
+            .push(vec![round(h, 4), f64::from(bar), round(beat, 3)]);
         if why.by_zone() {
             let wanted = match why {
                 Held::Protect => ZoneKind::Protect,
@@ -409,7 +426,9 @@ pub struct ZonesOut {
 /// `zones` split into the protect zones that hold and the rest.
 #[must_use]
 pub fn zones_out(zones: Vec<Zone>) -> ZonesOut {
-    let (exceptions, zones) = zones.into_iter().partition(|z| z.kind == ZoneKind::Protect && z.origin != ZoneOrigin::Rejected);
+    let (exceptions, zones) = zones
+        .into_iter()
+        .partition(|z| z.kind == ZoneKind::Protect && z.origin != ZoneOrigin::Rejected);
     ZonesOut { exceptions, zones }
 }
 

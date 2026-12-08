@@ -54,21 +54,35 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--join" => at = Some(args.next().and_then(|at| at.parse().ok()).ok_or("--join takes the address studio printed, 127.0.0.1:<port>")?),
+            "--join" => {
+                at = Some(
+                    args.next()
+                        .and_then(|at| at.parse().ok())
+                        .ok_or("--join takes the address studio printed, 127.0.0.1:<port>")?,
+                )
+            }
             "--name" => name = args.next().cloned().ok_or("--name takes a name")?,
             flag if flag.starts_with("--") => return Err(format!("{flag}? {USAGE}")),
             other => view = Some(View::parse(other).ok_or(format!("no view called {other}: {USAGE}"))?),
         }
     }
-    Ok(Options { view: view.ok_or(USAGE)?, at: at.ok_or(USAGE)?, name })
+    Ok(Options {
+        view: view.ok_or(USAGE)?,
+        at: at.ok_or(USAGE)?,
+        name,
+    })
 }
 
 fn run(args: &[String]) -> Result<(), String> {
     let options = parse(args)?;
     let seed = seed();
-    let author = Author { person: PersonId(seed), device: DeviceId(seed.wrapping_add(1)) };
+    let author = Author {
+        person: PersonId(seed),
+        device: DeviceId(seed.wrapping_add(1)),
+    };
     let copy = studio_assembly::copy(author.peer());
-    let carrier = studio_assembly::join(options.at, author.peer()).map_err(|why| format!("joining the session at {}: {why}", options.at))?;
+    let carrier =
+        studio_assembly::join(options.at, author.peer()).map_err(|why| format!("joining the session at {}: {why}", options.at))?;
     let joined = joined::Joined::new(author, options.name.clone(), copy.project, copy.shared, carrier, now_ms());
     let title = format!("{} · joined {}", options.view.name(), options.at);
     let host = Host::new(Rc::new(RefCell::new(joined)), options.view, now_ms, view_shell::never);

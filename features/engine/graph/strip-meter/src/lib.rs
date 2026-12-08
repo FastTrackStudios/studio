@@ -102,7 +102,12 @@ impl StripMeterController {
             correlation: self.correlation().0,
             loudness: (self.metered() == 1).then(|| {
                 let (loud, gated) = (self.loud(), self.gated());
-                Loudness { momentary: loud.0, short_term: loud.1, integrated: gated.0, true_peak: gated.1 }
+                Loudness {
+                    momentary: loud.0,
+                    short_term: loud.1,
+                    integrated: gated.0,
+                    true_peak: gated.1,
+                }
             }),
         }
     }
@@ -165,7 +170,8 @@ impl Processor for StripMeterProcessor {
         let input = inputs.get::<Audio>(0);
         let frames = block.frames as usize;
         let (peak, rms) = input.map_or((Pair::default(), Pair::default()), |input| measure(input, frames));
-        self.correlation.set(Pair(input.map_or(0.0, |input| correlation(input, frames)), 0.0));
+        self.correlation
+            .set(Pair(input.map_or(0.0, |input| correlation(input, frames)), 0.0));
         if let (Some(meter), Some(input)) = (self.loudness.as_mut(), input)
             && input.channels() > 0
         {

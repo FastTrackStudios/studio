@@ -26,7 +26,9 @@ fn a_setlist_and_its_role_shells_are_made_from_an_rpl() {
 #[test]
 #[ignore = "needs RPP_REAL_RPL: a real REAPER project list (the fixture's run above always runs)"]
 fn a_setlist_is_made_from_a_real_rpl() {
-    let rpl = std::env::var_os("RPP_REAL_RPL").map(PathBuf::from).expect("RPP_REAL_RPL names no file: set it to a real .RPL to run this test");
+    let rpl = std::env::var_os("RPP_REAL_RPL")
+        .map(PathBuf::from)
+        .expect("RPP_REAL_RPL names no file: set it to a real .RPL to run this test");
     assert!(rpl.exists(), "RPP_REAL_RPL names {}, which isn't there", rpl.display());
     let output = tempfile::tempdir().unwrap();
     make_setlist(&rpl, output.path());
@@ -36,7 +38,7 @@ fn a_setlist_is_made_from_a_real_rpl() {
 fn make_setlist(rpl: &Path, output_dir: &Path) {
     // ── 1. Parse RPL and read all projects ───────────────────────────
     let rpp_paths = setlist_rpp::parse_rpl(rpl).unwrap();
-    
+
     println!("RPL: {} ({} songs)", rpl.display(), rpp_paths.len());
 
     let mut projects = Vec::new();
@@ -146,5 +148,4 @@ fn make_setlist(rpl: &Path, output_dir: &Path) {
     let master_path = output_dir.join(&master_filename);
     assert!(master_path.exists(), "Missing master: {}", master_filename);
     println!("  Tracks (master) ✓");
-
 }

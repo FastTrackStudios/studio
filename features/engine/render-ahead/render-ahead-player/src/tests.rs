@@ -28,7 +28,10 @@ fn without_a_loop_the_course_runs_straight() {
 /// on from its start, 1000 frames on in the device's blocks.
 #[test]
 fn a_loop_wraps_at_the_end_of_the_block_that_reaches_it() {
-    let wrap = Some(Wrap { start: 1000.0, end: 2000.0 });
+    let wrap = Some(Wrap {
+        start: 1000.0,
+        end: 2000.0,
+    });
     let (frames, next) = course(1000.0, 128).next(4096, wrap);
     assert_eq!(frames, 1000);
     assert_eq!(next.at, 1000.0, "on the loop's end exactly, back to its start");
@@ -293,7 +296,11 @@ fn a_block_with_lanes_allocates_nothing() {
             p.window((b * 128) as f64, 128, None);
         }
     });
-    assert_eq!(p.heard().lane(2, false).map(<[f32]>::len), Some(256), "the bus lane, the block long");
+    assert_eq!(
+        p.heard().lane(2, false).map(<[f32]>::len),
+        Some(256),
+        "the bus lane, the block long"
+    );
 }
 
 /// The tracks ahead, made up: every sample its timeline position plus an
@@ -320,7 +327,10 @@ impl Ahead for Ramp {
 fn wait_until(mut ready: impl FnMut() -> bool) {
     let began = std::time::Instant::now();
     while !ready() {
-        assert!(began.elapsed() < std::time::Duration::from_secs(10), "the render ahead never caught up");
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(10),
+            "the render ahead never caught up"
+        );
         std::thread::yield_now();
     }
 }
@@ -329,7 +339,15 @@ fn wait_until(mut ready: impl FnMut() -> bool) {
 fn played_ahead(offset: &Arc<AtomicU64>) -> (Player, AheadThread, Arc<Counters>) {
     let (control, counters) = (Arc::new(Control::default()), Arc::new(Counters::default()));
     let (mut p, rings) = Player::new(control.clone(), counters.clone(), 128, 16);
-    let thread = AheadThread::start(Box::new(Ramp(offset.clone())), rings, control, counters.clone(), Prefs::at(48_000), 48_000, Box::new(|| {}));
+    let thread = AheadThread::start(
+        Box::new(Ramp(offset.clone())),
+        rings,
+        control,
+        counters.clone(),
+        Prefs::at(48_000),
+        48_000,
+        Box::new(|| {}),
+    );
     assert_eq!(p.window(0.0, 128, None), Heard::Took(None), "a run's first block: nothing yet");
     (p, thread, counters)
 }
@@ -344,7 +362,11 @@ fn the_thread_renders_ahead_and_every_block_hears_its_own_frames() {
         wait_until(|| p.ready(128));
         assert_eq!(p.window((b * 128) as f64, 128, None), Heard::Took(Some(1)));
         let left: Vec<f32> = p.heard().master.iter().step_by(2).copied().collect();
-        assert!(left.iter().enumerate().all(|(k, s)| *s == (b * 128 + k) as f32), "block {b}: {:?}", &left[..4]);
+        assert!(
+            left.iter().enumerate().all(|(k, s)| *s == (b * 128 + k) as f32),
+            "block {b}: {:?}",
+            &left[..4]
+        );
     }
     assert_eq!((count(&counters.underruns), count(&counters.restarts)), (0, 1));
     assert!(count(&counters.frames) >= 200 * 128 - 128, "rendered ahead");
@@ -369,18 +391,36 @@ fn an_edit_ahead_is_heard_from_its_cut_without_a_gap() {
         }
         wait_until(|| p.ready(128));
         p.window((b * 128) as f64, 128, None);
-        heard.extend(p.heard().master.iter().step_by(2).enumerate().map(|(k, s)| s - (b * 128 + k) as f32));
+        heard.extend(
+            p.heard()
+                .master
+                .iter()
+                .step_by(2)
+                .enumerate()
+                .map(|(k, s)| s - (b * 128 + k) as f32),
+        );
     }
-    assert!(heard.iter().all(|d| (0.0..=1_000.0).contains(d)), "only the song, old or new: no gap");
+    assert!(
+        heard.iter().all(|d| (0.0..=1_000.0).contains(d)),
+        "only the song, old or new: no gap"
+    );
     let first_new = heard.iter().position(|d| *d == 1_000.0).expect("the edit is heard");
     assert!(heard[first_new..].iter().all(|d| *d == 1_000.0), "and from then on");
     // The edit at heard frame 99 × 128: the new edition from a block and
     // the guard past it (3 ms), faded in over 16 frames.
     let edit = 99 * 128;
     let (guard, fade) = (Prefs::at(48_000).guard, 16);
-    assert!(first_new > edit && first_new <= edit + 128 + guard + fade + 1, "heard a guard past the edit ({} frames)", first_new - edit);
+    assert!(
+        first_new > edit && first_new <= edit + 128 + guard + fade + 1,
+        "heard a guard past the edit ({} frames)",
+        first_new - edit
+    );
     assert_eq!(count(&counters.rewinds), 1);
-    assert_eq!((count(&counters.underruns), count(&counters.stale_frames)), (0, 0), "waited for, never stale");
+    assert_eq!(
+        (count(&counters.underruns), count(&counters.stale_frames)),
+        (0, 0),
+        "waited for, never stale"
+    );
 }
 
 /// The transport wraps a loop on its end exactly, mid-block: a block that
@@ -403,7 +443,11 @@ fn a_block_across_the_loops_end_plays_on_round_it() {
     let left: Vec<f32> = p.heard().master.iter().step_by(2).copied().collect();
     assert!(left[..40].iter().all(|s| *s == 1.0) && left[40..].iter().all(|s| *s == 2.0));
     assert_eq!(count(&counters.restarts), 1, "the restart that began it, no other");
-    assert_eq!(p.window(Wrap::advanced(wrap, 160.0, 128), 128, wrap), Heard::Took(Some(5)), "and on from round the loop");
+    assert_eq!(
+        p.window(Wrap::advanced(wrap, 160.0, 128), 128, wrap),
+        Heard::Took(Some(5)),
+        "and on from round the loop"
+    );
 }
 
 /// An underrun mid-run: the block plays what it has, then fades each
@@ -432,7 +476,11 @@ fn an_underrun_fades_out_and_back_in_and_is_counted() {
     assert!(left[..192].iter().all(|s| *s == 0.5));
     let step = left.windows(2).map(|w| (w[0] - w[1]).abs()).fold(0.0_f32, f32::max);
     assert!(step < 0.5 / 32.0, "a step of {step}: faded, not cut");
-    assert_eq!(left[192 + UNDERRUN_FADE..], vec![0.0; 256 - 192 - UNDERRUN_FADE][..], "then silence");
+    assert_eq!(
+        left[192 + UNDERRUN_FADE..],
+        vec![0.0; 256 - 192 - UNDERRUN_FADE][..],
+        "then silence"
+    );
     // Back: faded in from silence.
     let _ = rings.filled.push(chunk(g, 0, STARTUP + 256, 512, 0.5));
     p.window(at + 256.0, 128, None);
@@ -444,7 +492,11 @@ fn an_underrun_fades_out_and_back_in_and_is_counted() {
 /// marks there are gone (the playhead went past them): no mark needed.
 #[test]
 fn a_place_jumps_to_a_frame_whatever_its_marks() {
-    let mut place = Place::new(Course { at: 1_000.0, block: 128, into_block: 0 });
+    let mut place = Place::new(Course {
+        at: 1_000.0,
+        block: 128,
+        into_block: 0,
+    });
     for _ in 0..10 {
         let (frames, next) = place.course.next(512, None);
         place.advance(frames, next);

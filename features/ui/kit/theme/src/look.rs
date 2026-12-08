@@ -82,15 +82,25 @@ impl Color {
     /// The same colour at `alpha` (0 to 1) opacity.
     #[must_use]
     pub fn alpha(self, alpha: f32) -> Color {
-        Color { a: unit_byte(alpha), ..self }
+        Color {
+            a: unit_byte(alpha),
+            ..self
+        }
     }
 
     /// Lighter toward white (`amount` > 0) or darker toward black (< 0),
     /// `amount` from -1 to 1.
     #[must_use]
     pub fn shade(self, amount: f32) -> Color {
-        let toward = if amount >= 0.0 { Color::rgb(255, 255, 255) } else { Color::rgb(0, 0, 0) };
-        Color { a: self.a, ..self.mix(toward, amount.abs()) }
+        let toward = if amount >= 0.0 {
+            Color::rgb(255, 255, 255)
+        } else {
+            Color::rgb(0, 0, 0)
+        };
+        Color {
+            a: self.a,
+            ..self.mix(toward, amount.abs())
+        }
     }
 
     /// `t` of the way from this colour to `other` (0 to 1), alpha too.
@@ -98,13 +108,21 @@ impl Color {
     pub fn mix(self, other: Color, t: f32) -> Color {
         let t = t.clamp(0.0, 1.0);
         let lerp = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
-        Color::rgba(lerp(self.r, other.r), lerp(self.g, other.g), lerp(self.b, other.b), lerp(self.a, other.a))
+        Color::rgba(
+            lerp(self.r, other.r),
+            lerp(self.g, other.g),
+            lerp(self.b, other.b),
+            lerp(self.a, other.a),
+        )
     }
 
     /// This colour laid over `ground` (its alpha against an opaque ground).
     #[must_use]
     pub fn over(self, ground: Color) -> Color {
-        Color { a: 255, ..ground.mix(Color { a: 255, ..self }, f32::from(self.a) / 255.0) }
+        Color {
+            a: 255,
+            ..ground.mix(Color { a: 255, ..self }, f32::from(self.a) / 255.0)
+        }
     }
 
     /// WCAG relative luminance, 0 (black) to 1 (white); alpha ignored.
@@ -112,7 +130,11 @@ impl Color {
     pub fn luminance(self) -> f32 {
         let linear = |c: u8| {
             let c = f32::from(c) / 255.0;
-            if c <= 0.039_28 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            if c <= 0.039_28 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
         };
         0.2126 * linear(self.r) + 0.7152 * linear(self.g) + 0.0722 * linear(self.b)
     }
@@ -137,7 +159,11 @@ impl Color {
     fn oklab(self) -> (f32, f32, f32) {
         let linear = |c: u8| {
             let c = f32::from(c) / 255.0;
-            if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            if c <= 0.040_45 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
         };
         let (r, g, b) = (linear(self.r), linear(self.g), linear(self.b));
         let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
@@ -173,7 +199,12 @@ pub enum TokenError {
     WrongKind { token: &'static str, wants: Kind, found: String },
     /// A number outside what it may be.
     #[error("`{token}` is {value}, outside {min} to {max}")]
-    OutOfRange { token: &'static str, value: f64, min: f64, max: f64 },
+    OutOfRange {
+        token: &'static str,
+        value: f64,
+        min: f64,
+        max: f64,
+    },
 }
 
 /// Why a look could not be read.
@@ -226,7 +257,11 @@ impl Reader<'_> {
             Some(value) => match value.color() {
                 Some(c) => Color::rgba(unit_byte(c.r), unit_byte(c.g), unit_byte(c.b), unit_byte(c.a)),
                 None => {
-                    self.errors.push(TokenError::WrongKind { token, wants: Kind::Color, found: describe(&value) });
+                    self.errors.push(TokenError::WrongKind {
+                        token,
+                        wants: Kind::Color,
+                        found: describe(&value),
+                    });
                     base.unwrap_or(Color::TRANSPARENT)
                 }
             },
@@ -246,7 +281,11 @@ impl Reader<'_> {
                     base.unwrap_or(min as f32)
                 }
                 None => {
-                    self.errors.push(TokenError::WrongKind { token, wants: Kind::Number, found: describe(&value) });
+                    self.errors.push(TokenError::WrongKind {
+                        token,
+                        wants: Kind::Number,
+                        found: describe(&value),
+                    });
                     base.unwrap_or(min as f32)
                 }
             },
@@ -260,7 +299,11 @@ impl Reader<'_> {
     fn flag(&mut self, token: &'static str, base: Option<bool>) -> bool {
         match self.value(token) {
             Some(value) => value.truthy().unwrap_or_else(|| {
-                self.errors.push(TokenError::WrongKind { token, wants: Kind::Flag, found: describe(&value) });
+                self.errors.push(TokenError::WrongKind {
+                    token,
+                    wants: Kind::Flag,
+                    found: describe(&value),
+                });
                 base.unwrap_or(false)
             }),
             None => base.unwrap_or_else(|| {
@@ -275,7 +318,11 @@ impl Reader<'_> {
             Some(value) => match value.as_text() {
                 Some(text) if !text.trim().is_empty() => text.to_string(),
                 _ => {
-                    self.errors.push(TokenError::WrongKind { token, wants: Kind::Font, found: describe(&value) });
+                    self.errors.push(TokenError::WrongKind {
+                        token,
+                        wants: Kind::Font,
+                        found: describe(&value),
+                    });
                     base.unwrap_or_default().to_owned()
                 }
             },
@@ -744,7 +791,10 @@ impl Look {
     /// # Errors
     /// Every token that is missing, of the wrong kind or out of range.
     pub fn read(theme: &Theme, base: Option<&Look>) -> Result<Look, LookError> {
-        let mut r = Reader { tokens: Tokens::new(Some(theme)), errors: Vec::new() };
+        let mut r = Reader {
+            tokens: Tokens::new(Some(theme)),
+            errors: Vec::new(),
+        };
         let chrome = Chrome::read(&mut r, base.map(|b| &b.chrome));
         let states = States::read(&mut r, base.map(|b| &b.states));
         let type_ = Type {
@@ -813,7 +863,11 @@ impl Look {
         if !r.errors.is_empty() {
             return Err(LookError::Tokens(r.errors));
         }
-        look.brightness = if look.chrome.surface.luminance() > 0.18 { Brightness::Light } else { Brightness::Dark };
+        look.brightness = if look.chrome.surface.luminance() > 0.18 {
+            Brightness::Light
+        } else {
+            Brightness::Dark
+        };
         look.by_token = look.colors().into_iter().collect();
         Ok(look)
     }
@@ -855,7 +909,8 @@ impl Look {
         let mut look = Look::read(&def.1, base)?;
         // FTS's own pages are the base every look already has.
         if manifest != fts_theme::MANIFEST {
-            look.pages = Pages::compile(&pack::chosen(&def.0, files), def.0.mode.as_deref()).map_err(|why| LookError::Pack(pack::Error::Compile(why)))?;
+            look.pages = Pages::compile(&pack::chosen(&def.0, files), def.0.mode.as_deref())
+                .map_err(|why| LookError::Pack(pack::Error::Compile(why)))?;
         }
         look.name = def.0.name;
         look.title = def.0.title;
@@ -933,11 +988,19 @@ impl Look {
             };
         }
         let Some(themes) = themes else {
-            return Err(LookError::NoPack { pack: pack.to_owned(), looked: "no themes folder is configured".into() });
+            return Err(LookError::NoPack {
+                pack: pack.to_owned(),
+                looked: "no themes folder is configured".into(),
+            });
         };
-        let folder = [themes.join(pack), themes.join(format!("studio-{pack}-theme"))].into_iter().find(|folder| folder.is_dir());
+        let folder = [themes.join(pack), themes.join(format!("studio-{pack}-theme"))]
+            .into_iter()
+            .find(|folder| folder.is_dir());
         let Some(folder) = folder else {
-            return Err(LookError::NoPack { pack: pack.to_owned(), looked: format!("not in {}", themes.display()) });
+            return Err(LookError::NoPack {
+                pack: pack.to_owned(),
+                looked: format!("not in {}", themes.display()),
+            });
         };
         Look::open(&folder, theme, Some(&fts)).map(Arc::new)
     }

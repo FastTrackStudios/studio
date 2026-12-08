@@ -51,9 +51,15 @@ fn the_translated_items_play_the_old_shows_frames() {
     println!("before the first tempo change: {report}");
     let fades = fade_frames(&crate::out_of_the_black::imported());
     let in_fade = |g: usize| fades.iter().any(|r| r.contains(&g));
-    let outside = compare(&golden, (0..steady).filter(|g| !in_fade(*g)), &kinds, &Tolerance::exact(), |g, out| {
-        out.copy_from_slice(lights.evaluate_at(g as u64, at(start, g), 0.0).universe(1).unwrap());
-    });
+    let outside = compare(
+        &golden,
+        (0..steady).filter(|g| !in_fade(*g)),
+        &kinds,
+        &Tolerance::exact(),
+        |g, out| {
+            out.copy_from_slice(lights.evaluate_at(g as u64, at(start, g), 0.0).universe(1).unwrap());
+        },
+    );
     println!("before it, outside the {} carried fades: {outside}", fades.len());
     let after = compare(&golden, steady..golden.frames.len(), &kinds, &Tolerance::exact(), |g, out| {
         out.copy_from_slice(lights.evaluate_at(g as u64, at(start, g), 0.0).universe(1).unwrap());
@@ -64,8 +70,10 @@ fn the_translated_items_play_the_old_shows_frames() {
 /// Golden frames before the song's first tempo change (audio 265.42 s): up
 /// to there old Studio's clock and the project's agree.
 pub fn steady_frames() -> usize {
-    let plan: show_import::AudioPlan =
-        serde_json::from_str(&std::fs::read_to_string(lighting_data::root().join("data/songs/jt-recital/out-of-the-black.audio.json")).unwrap()).unwrap();
+    let plan: show_import::AudioPlan = serde_json::from_str(
+        &std::fs::read_to_string(lighting_data::root().join("data/songs/jt-recital/out-of-the-black.audio.json")).unwrap(),
+    )
+    .unwrap();
     let change = plan.segments().get(1).map_or(plan.seconds, |(s, _)| *s);
     (change * f64::from(HZ)).floor() as usize + 1
 }
@@ -89,4 +97,3 @@ pub fn fade_frames(imported: &show_import::Imported) -> Vec<std::ops::Range<usiz
         })
         .collect()
 }
-

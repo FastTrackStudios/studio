@@ -27,7 +27,11 @@ fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
 fn fixtures() -> BTreeMap<String, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let mut files = Vec::new();
-    for dir in ["features/project/import/rpp/resources", "features/project/import/rpp/tests/fixtures", "reference/6985ad98f/sessions"] {
+    for dir in [
+        "features/project/import/rpp/resources",
+        "features/project/import/rpp/tests/fixtures",
+        "reference/6985ad98f/sessions",
+    ] {
         walk(&root.join(dir), &mut files);
     }
     files.sort();
@@ -53,7 +57,10 @@ fn table() -> String {
     for (name, text) in &fixtures {
         let file = rpp::parse_project_text(text).unwrap_or_else(|why| panic!("{name}: {why}"));
         for note in rpp_to_project::open(&file).not_carried {
-            let kind = serde_json::to_value(&note.what).expect("JSON")["what"].as_str().expect("a kind").to_owned();
+            let kind = serde_json::to_value(&note.what).expect("JSON")["what"]
+                .as_str()
+                .expect("a kind")
+                .to_owned();
             let entry = kinds.entry(kind).or_insert_with(|| (BTreeSet::new(), note.what.to_string()));
             entry.0.insert(name.clone());
         }
@@ -87,5 +94,8 @@ fn the_not_carried_table_is_up_to_date() {
         std::fs::write(&readme, text.replacen(kept, &made, 1)).expect("writing the README");
         return;
     }
-    assert!(kept == made, "the README's not-carried table is stale: run `UPDATE_COVERAGE=1 cargo test -p rpp-to-project --test not_carried`\n{made}");
+    assert!(
+        kept == made,
+        "the README's not-carried table is stale: run `UPDATE_COVERAGE=1 cargo test -p rpp-to-project --test not_carried`\n{made}"
+    );
 }

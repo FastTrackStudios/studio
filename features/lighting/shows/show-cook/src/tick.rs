@@ -368,7 +368,10 @@ impl<E: Evaluate> Tick<E> {
         let lead = u64::from(at.frames).max(spf) + spf;
         let first = frame_at(at.position, self.rate, self.hz);
         if at.playing {
-            let horizon = at.position.saturating_add(i64::from(at.frames)).saturating_add(i64::try_from(lead).unwrap_or(i64::MAX));
+            let horizon = at
+                .position
+                .saturating_add(i64::from(at.frames))
+                .saturating_add(i64::try_from(lead).unwrap_or(i64::MAX));
             let mut k = self.next.unwrap_or(first).max(first);
             loop {
                 let start = i64::try_from(show_player::frame_start(k, self.rate, self.hz)).unwrap_or(i64::MAX);
@@ -397,7 +400,8 @@ impl<E: Evaluate> Tick<E> {
             // fades run on them, from the first not evaluated yet that
             // starts at or after the run (the past is past).
             let end = at.clock + u64::from(at.frames) + lead;
-            let after = |sample: u64| u64::try_from((u128::from(sample) * u128::from(self.hz)).div_ceil(u128::from(self.rate))).unwrap_or(u64::MAX);
+            let after =
+                |sample: u64| u64::try_from((u128::from(sample) * u128::from(self.hz)).div_ceil(u128::from(self.rate))).unwrap_or(u64::MAX);
             let mut j = after(at.clock).max(self.last_due.map_or(0, |last| after(last + 1)));
             loop {
                 let due = show_player::frame_start(j, self.rate, self.hz);
@@ -454,7 +458,9 @@ impl<E: Evaluate> Tick<E> {
             self.last_shows = None;
         }
         #[expect(clippy::cast_precision_loss, reason = "sample counts between frames are far below 2^24")]
-        let wall_dt = self.last_shows.map_or(0.0, |last| shows.saturating_sub(last) as f32 / self.rate as f32);
+        let wall_dt = self
+            .last_shows
+            .map_or(0.0, |last| shows.saturating_sub(last) as f32 / self.rate as f32);
         let frame = lights.evaluate(k, wall_dt);
         out.frame.numbers = frame.numbers;
         *out.frame.levels = *frame.levels;
@@ -569,7 +575,11 @@ impl Stamp {
                     continue;
                 }
                 last = Some(offset);
-                let position = if run.playing { run.position.0 + i64::from(offset - run.offset) } else { run.position.0 };
+                let position = if run.playing {
+                    run.position.0 + i64::from(offset - run.offset)
+                } else {
+                    run.position.0
+                };
                 let k = frame_at(position, self.rate, self.hz);
                 self.show(k, block.start + u64::from(offset), offset, out);
             }
@@ -698,7 +708,9 @@ impl Stamp {
             let slot = match self.numbers.iter().position(|n| *n == number) {
                 Some(slot) => slot,
                 None => {
-                    let Some(free) = self.numbers.iter().position(|n| *n == 0) else { continue };
+                    let Some(free) = self.numbers.iter().position(|n| *n == 0) else {
+                        continue;
+                    };
                     self.numbers[free] = number;
                     self.sent[free] = [0; CHANNELS];
                     free
@@ -772,7 +784,8 @@ mod tests {
             }));
             let mut out = Events::with_capacity(1_024);
             self.stamp.block(&self.block, &timeline, &mut out, None);
-            self.sent.extend(out.iter().map(|event| (self.block.start + u64::from(event.offset), *event)));
+            self.sent
+                .extend(out.iter().map(|event| (self.block.start + u64::from(event.offset), *event)));
             self.block = self.block.next();
         }
     }
@@ -832,10 +845,18 @@ mod tests {
         }
         control.collect();
         let desk = desk.lock().unwrap();
-        let levels: Vec<u8> = desk.sent.iter().filter(|(_, e)| e.universe == 1 && e.channel == 0).map(|(_, e)| e.level).collect();
+        let levels: Vec<u8> = desk
+            .sent
+            .iter()
+            .filter(|(_, e)| e.universe == 1 && e.channel == 0)
+            .map(|(_, e)| e.level)
+            .collect();
         assert!(levels.len() > 80, "frames keep reaching the wire: {} changes in 4 s", levels.len());
         let shown = control.shown();
-        assert!(shown >= 4 * u64::from(HZ) - 8, "the frame shown follows the playhead to the end: {shown}");
+        assert!(
+            shown >= 4 * u64::from(HZ) - 8,
+            "the frame shown follows the playhead to the end: {shown}"
+        );
         // The last sent is the frame shown.
         assert_eq!(levels.last().copied(), Some(u8::try_from(shown % 250 + 1).unwrap()));
     }

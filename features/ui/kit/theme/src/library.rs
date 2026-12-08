@@ -56,8 +56,7 @@ impl Library {
     /// It exists and cannot be read or parsed.
     pub fn load(file: &Path) -> Result<Self, Error> {
         match std::fs::read(file) {
-            Ok(bytes) => facet_json::from_slice(&bytes)
-                .map_err(|e| Error::Parse(file.to_owned(), e.to_string())),
+            Ok(bytes) => facet_json::from_slice(&bytes).map_err(|e| Error::Parse(file.to_owned(), e.to_string())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(Error::Io(file.to_owned(), e)),
         }
@@ -71,8 +70,7 @@ impl Library {
         if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::Io(dir.to_owned(), e))?;
         }
-        let json = facet_json::to_string(self)
-            .map_err(|e| Error::Parse(file.to_owned(), e.to_string()))?;
+        let json = facet_json::to_string(self).map_err(|e| Error::Parse(file.to_owned(), e.to_string()))?;
         std::fs::write(file, json).map_err(|e| Error::Io(file.to_owned(), e))
     }
 
@@ -131,9 +129,6 @@ mod tests {
         assert_eq!(back, lib);
         assert_eq!(back.packs.len(), 1);
         assert_eq!(back.pack("flat").map(|p| p.themes.len()), Some(1));
-        assert_eq!(
-            Library::load(&s.0.join("none.json")).expect("empty"),
-            Library::default()
-        );
+        assert_eq!(Library::load(&s.0.join("none.json")).expect("empty"), Library::default());
     }
 }

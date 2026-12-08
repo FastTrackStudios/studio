@@ -18,7 +18,6 @@ use crate::recipe::Show;
 use fixture::{Attribute, ChanId};
 use std::collections::{HashMap, HashSet};
 
-
 /// One cue player and where it sits.
 #[derive(Debug, Clone)]
 pub struct Playback {
@@ -210,7 +209,10 @@ impl Playbacks {
         &self,
         show: &Show<'a>,
         defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
-    ) -> (light_arena::Map<'a, (ChanId, Attribute), f32>, light_arena::Map<'a, ChanId, light_colour::color::Intent>) {
+    ) -> (
+        light_arena::Map<'a, (ChanId, Attribute), f32>,
+        light_arena::Map<'a, ChanId, light_colour::color::Intent>,
+    ) {
         let a = show.alloc;
         let mut order = a.collect(self.entries.iter().filter(|p| p.enabled));
         // Stable, so two entries of one class keep their declaration

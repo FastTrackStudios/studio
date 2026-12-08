@@ -8,7 +8,11 @@ fn signed_out() -> ScriptedAccounts {
 }
 
 fn signing_in() -> ScriptedAccounts {
-    let org = |id: &str| Organisation { id: OrgId(id.into()), name: id.into(), role: OrgRole::Member };
+    let org = |id: &str| Organisation {
+        id: OrgId(id.into()),
+        name: id.into(),
+        role: OrgRole::Member,
+    };
     signed_out().signs_in_as(Me::account("u-1", "Cody Wright", None), vec![org("band"), org("church")])
 }
 

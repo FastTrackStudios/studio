@@ -21,27 +21,19 @@ use tempo_detect::bench::{self, Row};
 
 fn songs() -> Option<PathBuf> {
     let path = std::env::var_os("TEMPO_MAP_SONGS").map_or_else(
-        || {
-            PathBuf::from(
-                "/run/media/Development/vaults/tombrooksmusic/Projects/Merry and Bright 2026/songs",
-            )
-        },
+        || PathBuf::from("/run/media/Development/vaults/tombrooksmusic/Projects/Merry and Bright 2026/songs"),
         PathBuf::from,
     );
     path.is_dir().then_some(path)
 }
 
 fn alt() -> Option<PathBuf> {
-    let path = std::env::var_os("TEMPO_MAP_ALT").map_or_else(
-        || PathBuf::from("/run/media/Development/tools/stem-sep/out2"),
-        PathBuf::from,
-    );
+    let path = std::env::var_os("TEMPO_MAP_ALT").map_or_else(|| PathBuf::from("/run/media/Development/tools/stem-sep/out2"), PathBuf::from);
     path.is_dir().then_some(path)
 }
 
 fn row<'a>(rows: &'a [Row], song: &str, stems: &str, method: &str) -> Option<&'a Row> {
-    rows.iter()
-        .find(|r| r.song == song && r.stems == stems && r.method == method)
+    rows.iter().find(|r| r.song == song && r.stems == stems && r.method == method)
 }
 
 /// Last Christmas: the scripts' beats were accepted as they came, so the
@@ -53,11 +45,7 @@ fn last_christmas_is_the_accepted_map() {
         return;
     };
     let one = tempfile::tempdir().unwrap();
-    std::os::unix::fs::symlink(
-        songs.join("last-christmas"),
-        one.path().join("last-christmas"),
-    )
-    .unwrap();
+    std::os::unix::fs::symlink(songs.join("last-christmas"), one.path().join("last-christmas")).unwrap();
     let report = bench::run(one.path(), alt().as_deref(), None, |_| {});
     for method in ["port", "studio"] {
         let own = row(&report.rows, "last-christmas", "set", method).unwrap();
@@ -117,10 +105,7 @@ fn this_christmas_s_bar_lines_follow_its_meter_changes() {
     use tempo_detect::meter::{Meter, MeterChange};
     use tempo_detect::track::TrackParams;
 
-    let Some(stems) = alt()
-        .map(|a| a.join("this-christmas"))
-        .filter(|p| p.is_dir())
-    else {
+    let Some(stems) = alt().map(|a| a.join("this-christmas")).filter(|p| p.is_dir()) else {
         eprintln!("skipped: no stems of This Christmas on this machine");
         return;
     };
@@ -162,11 +147,7 @@ fn this_christmas_s_bar_lines_follow_its_meter_changes() {
     };
     // The bars of the chart (90) whose downbeat has a kick within 45 ms.
     let on_the_kick = |found: &analysis::Analysis| {
-        let kicks: Vec<f64> = found.hits["Kick"]
-            .iter()
-            .filter(|h| h.strength > 0.5)
-            .map(|h| h.time)
-            .collect();
+        let kicks: Vec<f64> = found.hits["Kick"].iter().filter(|h| h.strength > 0.5).map(|h| h.time).collect();
         found
             .map()
             .bars
@@ -186,14 +167,7 @@ fn this_christmas_s_bar_lines_follow_its_meter_changes() {
     assert_eq!(map.bars[2].meter, Meter::COMMON);
     // Sixteen meter changes are sixteen points that set a meter, with the
     // count-in's.
-    assert_eq!(
-        map.points().iter().filter(|p| p.meter.is_some()).count(),
-        17
-    );
+    assert_eq!(map.points().iter().filter(|p| p.meter.is_some()).count(), 17);
     // No beat added or dropped by the tracker along the way.
-    assert!(
-        charted.repair.fixed.is_empty(),
-        "{:?}",
-        charted.repair.fixed
-    );
+    assert!(charted.repair.fixed.is_empty(), "{:?}", charted.repair.fixed);
 }

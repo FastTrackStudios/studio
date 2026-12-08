@@ -53,7 +53,10 @@ pub fn columns(peaks: &MediaPeaks, (offset, rate): (f64, f64), from: f64, step: 
         let (start, until) = (first + column as f64 * per_column, first + (column + 1) as f64 * per_column);
         let a = ((start / window).floor().max(0.0) as usize).min(count);
         let b = ((until / window).ceil().max(0.0) as usize).clamp(a, count).max((a + 1).min(count));
-        *out = (a..b).flat_map(|peak| (0..channels).map(move |channel| level.pair(channel, peak))).fold(0.0_f32, |loudest, (max, min)| loudest.max(max.abs()).max(min.abs())).min(1.0);
+        *out = (a..b)
+            .flat_map(|peak| (0..channels).map(move |channel| level.pair(channel, peak)))
+            .fold(0.0_f32, |loudest, (max, min)| loudest.max(max.abs()).max(min.abs()))
+            .min(1.0);
     }
 }
 
@@ -77,7 +80,17 @@ mod tests {
 
     #[test]
     fn the_zoom_bucket_is_the_width_on_a_ladder_of_powers_of_two() {
-        assert_eq!([points_for(0.0), points_for(17.0), points_for(300.0), points_for(512.0), points_for(513.0), points_for(9_000.0)], [16, 32, 512, 512, 1_024, 1_024]);
+        assert_eq!(
+            [
+                points_for(0.0),
+                points_for(17.0),
+                points_for(300.0),
+                points_for(512.0),
+                points_for(513.0),
+                points_for(9_000.0)
+            ],
+            [16, 32, 512, 512, 1_024, 1_024]
+        );
         assert_eq!(points_for(f32::NAN), 16);
     }
 
@@ -109,7 +122,12 @@ mod tests {
         let peaks = growing();
         // From 5 s, 2 s of it: loudness 0.5 to 0.7.
         let wave = waveform(&peaks, 5.0, 2.0, 1.0, 64);
-        assert!((wave[0] - 0.5).abs() < 0.02 && (wave[63] - 0.7).abs() < 0.02, "{} .. {}", wave[0], wave[63]);
+        assert!(
+            (wave[0] - 0.5).abs() < 0.02 && (wave[63] - 0.7).abs() < 0.02,
+            "{} .. {}",
+            wave[0],
+            wave[63]
+        );
         // At twice the rate, those 2 s play 4 s of media: 0.5 to 0.9.
         let fast = waveform(&peaks, 5.0, 2.0, 2.0, 64);
         assert!((fast[63] - 0.9).abs() < 0.02, "{}", fast[63]);

@@ -70,11 +70,7 @@ impl NoteBlob {
             return None;
         }
         let i = frame - self.start_frame;
-        Some(
-            self.center_midi
-                + self.drift[i] * self.drift_amount
-                + self.modulation[i] * self.modulation_amount,
-        )
+        Some(self.center_midi + self.drift[i] * self.drift_amount + self.modulation[i] * self.modulation_amount)
     }
 
     /// Transpose the blob by `semitones` (drag).
@@ -168,10 +164,7 @@ impl PitchDoc {
     /// Build from tracked notes.
     pub fn from_notes(notes: &[TrackedNote], hop: usize, sample_rate: f64) -> Self {
         Self {
-            blobs: notes
-                .iter()
-                .map(|n| decompose(n, hop, sample_rate))
-                .collect(),
+            blobs: notes.iter().map(|n| decompose(n, hop, sample_rate)).collect(),
             markers: Vec::new(),
             hop,
             sample_rate,
@@ -203,12 +196,7 @@ impl PitchDoc {
         let mut out = vec![None; n_frames];
         for blob in &self.blobs {
             let end = blob.end_frame.min(n_frames.saturating_sub(1));
-            for (frame, slot) in out
-                .iter_mut()
-                .enumerate()
-                .take(end + 1)
-                .skip(blob.start_frame)
-            {
+            for (frame, slot) in out.iter_mut().enumerate().take(end + 1).skip(blob.start_frame) {
                 let sample = frame as f64 * self.hop as f64;
                 *slot = blob.target_midi(frame).map(|m| m + self.bend_at(sample));
             }
@@ -278,20 +266,14 @@ mod tests {
         let note = synth_note(60.0, 200, FRAME_RATE);
         let blob = decompose(&note, 512, 48_000.0);
         // Drift is slow: it should capture the slide, not the vibrato.
-        let drift_range = blob.drift.iter().cloned().fold(f64::MIN, f64::max)
-            - blob.drift.iter().cloned().fold(f64::MAX, f64::min);
+        let drift_range = blob.drift.iter().cloned().fold(f64::MIN, f64::max) - blob.drift.iter().cloned().fold(f64::MAX, f64::min);
         assert!(
             drift_range > 0.25 && drift_range < 0.6,
             "drift captures the ~0.4 st slide: {drift_range:.3}"
         );
         // Vibrato RMS ≈ 0.3/√2 ≈ 0.21 semitones.
-        let vib_rms = (blob.modulation.iter().map(|m| m * m).sum::<f64>()
-            / blob.modulation.len() as f64)
-            .sqrt();
-        assert!(
-            (0.12..=0.30).contains(&vib_rms),
-            "modulation carries the vibrato: rms={vib_rms:.3}"
-        );
+        let vib_rms = (blob.modulation.iter().map(|m| m * m).sum::<f64>() / blob.modulation.len() as f64).sqrt();
+        assert!((0.12..=0.30).contains(&vib_rms), "modulation carries the vibrato: rms={vib_rms:.3}");
         // Reconstruction: center + drift + modulation = analyzed contour.
         for (i, &hz) in note.f0.iter().enumerate() {
             let rebuilt = blob.center_midi + blob.drift[i] + blob.modulation[i];
@@ -317,17 +299,12 @@ mod tests {
         );
         // Vibrato survives: contour still oscillates.
         let n = blob.len();
-        let vals: Vec<f64> = (0..n)
-            .map(|i| blob.target_midi(blob.start_frame + i).unwrap())
-            .collect();
+        let vals: Vec<f64> = (0..n).map(|i| blob.target_midi(blob.start_frame + i).unwrap()).collect();
         let vib_rms = {
             let mean = vals.iter().sum::<f64>() / n as f64;
             (vals.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n as f64).sqrt()
         };
-        assert!(
-            vib_rms > 0.1,
-            "vibrato survives drift flattening: {vib_rms:.3}"
-        );
+        assert!(vib_rms > 0.1, "vibrato survives drift flattening: {vib_rms:.3}");
     }
 
     #[test]
@@ -373,31 +350,16 @@ mod tests {
         };
         // Bend halfway through ≈ 0.5 st.
         let mid_bend = doc.bend_at(50.0 * 512.0);
-        assert!(
-            (mid_bend - 0.5).abs() < 0.02,
-            "linear bend interp: {mid_bend:.3}"
-        );
+        assert!((mid_bend - 0.5).abs() < 0.02, "linear bend interp: {mid_bend:.3}");
 
         // Shift ratios: at a frame where analysis == target(+bend), the
         // ratio reflects only the bend.
         let analyzed: Vec<Option<f64>> = (0..120)
-            .map(|i| {
-                if (10..110).contains(&i) {
-                    Some(note.f0[i - 10])
-                } else {
-                    None
-                }
-            })
+            .map(|i| if (10..110).contains(&i) { Some(note.f0[i - 10]) } else { None })
             .collect();
         let ratios = doc.shift_ratios(&analyzed);
-        assert!(
-            (ratios[0] - 1.0).abs() < 1.0e-12,
-            "unvoiced frames stay 1.0"
-        );
+        assert!((ratios[0] - 1.0).abs() < 1.0e-12, "unvoiced frames stay 1.0");
         let r = ratios[60];
-        assert!(
-            r > 1.0 && r < 1.2,
-            "mid-clip ratio carries the upward bend: {r:.4}"
-        );
+        assert!(r > 1.0 && r < 1.2, "mid-clip ratio carries the upward bend: {r:.4}");
     }
 }

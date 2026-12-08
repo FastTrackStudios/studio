@@ -166,10 +166,7 @@ pub fn glb_paths() -> impl Iterator<Item = &'static str> {
 }
 
 pub fn glb_prop_for(name: &str) -> Option<&'static GlbProp> {
-    GLB_PROPS
-        .iter()
-        .find(|(prefix, _)| name.starts_with(prefix))
-        .map(|(_, prop)| prop)
+    GLB_PROPS.iter().find(|(prefix, _)| name.starts_with(prefix)).map(|(_, prop)| prop)
 }
 
 /// Spawns one downloaded prop, scaled and seated on its venue record.
@@ -451,13 +448,7 @@ impl Pose {
     clippy::arithmetic_side_effects,
     reason = "Vec3/Quat arithmetic is float, component-wise, and cannot panic or overflow"
 )]
-pub fn spawn_person(
-    commands: &mut Commands,
-    asset_server: &AssetServer,
-    record: &GeometryRecord,
-    index: usize,
-    pose: Pose,
-) {
+pub fn spawn_person(commands: &mut Commands, asset_server: &AssetServer, record: &GeometryRecord, index: usize, pose: Pose) {
     let height = record.size.z;
     // `MEN` is a fixed, non-empty array, so the modulo can never divide
     // by zero — `checked_rem` and `.get()` still spell that out instead
@@ -545,13 +536,7 @@ pub fn pose_new_characters(
     clippy::arithmetic_side_effects,
     reason = "Quat multiplication is float and component-wise; see the comment above"
 )]
-fn aim_bone(
-    bone: Entity,
-    root: Entity,
-    target: Vec3,
-    parents: &Query<&ChildOf>,
-    transforms: &mut Query<&mut Transform>,
-) -> bool {
+fn aim_bone(bone: Entity, root: Entity, target: Vec3, parents: &Query<&ChildOf>, transforms: &mut Query<&mut Transform>) -> bool {
     let Some(parent) = parents.get(bone).ok().map(bevy::prelude::ChildOf::parent) else {
         return false;
     };
@@ -576,12 +561,7 @@ fn aim_bone(
     clippy::arithmetic_side_effects,
     reason = "Quat multiplication is float and component-wise; see the comment above"
 )]
-fn world_rotation(
-    entity: Entity,
-    root: Entity,
-    parents: &Query<&ChildOf>,
-    transforms: &Query<&mut Transform>,
-) -> Option<Quat> {
+fn world_rotation(entity: Entity, root: Entity, parents: &Query<&ChildOf>, transforms: &Query<&mut Transform>) -> Option<Quat> {
     let mut chain = vec![entity];
     while *chain.last()? != root {
         chain.push(parents.get(*chain.last()?).ok()?.parent());
@@ -619,11 +599,7 @@ const KIT_MODEL_CENTRE: Vec3 = Vec3::new(0.766, 0.0, 0.147);
     clippy::arithmetic_side_effects,
     reason = "Vec3/Quat arithmetic is float and component-wise, and KIT_MODEL_HEIGHT is a fixed positive constant; see the comment above"
 )]
-pub fn spawn_drum_kit(
-    commands: &mut Commands,
-    asset_server: &AssetServer,
-    record: &GeometryRecord,
-) {
+pub fn spawn_drum_kit(commands: &mut Commands, asset_server: &AssetServer, record: &GeometryRecord) {
     let scale = record.size.z / KIT_MODEL_HEIGHT;
     let rotation = record.orientation() * Quat::from_rotation_z(PI) * gltf_to_world();
     commands.spawn((
@@ -752,4 +728,3 @@ pub fn spawn_mic_stand(
         ChildOf(root),
     ));
 }
-

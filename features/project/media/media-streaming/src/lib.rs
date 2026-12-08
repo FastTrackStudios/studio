@@ -259,7 +259,11 @@ pub enum StreamingError {
 
 /// Prepare refuses an empty path before touching anything.
 pub fn check_prepare(prepare: &Prepare) -> Result<(), StreamingError> {
-    if prepare.path.trim().is_empty() { Err(StreamingError::NoPath) } else { Ok(()) }
+    if prepare.path.trim().is_empty() {
+        Err(StreamingError::NoPath)
+    } else {
+        Ok(())
+    }
 }
 
 /// Streaming, on this device.
@@ -322,10 +326,19 @@ mod tests {
         let song = SongStream::new(
             "Song",
             "Songs/Song",
-            vec![arrival("big", 1_000, 900), arrival("kick", 10, 1), arrival("snare", 100, 10), arrival("done", 5, 5)],
+            vec![
+                arrival("big", 1_000, 900),
+                arrival("kick", 10, 1),
+                arrival("snare", 100, 10),
+                arrival("done", 5, 5),
+            ],
         );
         let order: Vec<&str> = song.recordings.iter().map(|recording| recording.path.as_str()).collect();
-        assert_eq!(order, ["kick", "snare", "big", "done"], "a tenth, a tenth (by path), nine tenths, all");
+        assert_eq!(
+            order,
+            ["kick", "snare", "big", "done"],
+            "a tenth, a tenth (by path), nine tenths, all"
+        );
         assert_eq!((song.files(), song.complete(), song.bytes(), song.arrived()), (4, 1, 1_115, 916));
         assert_eq!(song.state, StreamState::Arriving);
         assert_eq!(song.clone().top(Some(2)).recordings.len(), 2);
@@ -353,7 +366,12 @@ mod tests {
     #[test]
     fn actions_read_as_json() {
         let action: StreamingAction = serde_json::from_str(r#"{"action": "set_stream_quality", "quality": "full"}"#).unwrap();
-        assert_eq!(action, StreamingAction::SetStreamQuality { quality: StreamQuality::Full });
+        assert_eq!(
+            action,
+            StreamingAction::SetStreamQuality {
+                quality: StreamQuality::Full
+            }
+        );
         let action: StreamingAction = serde_json::from_str(r#"{"action": "prepare_for_sharing", "path": "x"}"#).unwrap();
         assert_eq!(
             action,

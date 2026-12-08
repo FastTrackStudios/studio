@@ -108,7 +108,11 @@ impl SafetyState {
     /// Memory for the rig's `chans`, its protected fixtures resolved by
     /// `resolve` (`light_patch::selection::resolve` against the venue).
     #[must_use]
-    pub fn for_rules(rules: &SafetyRules, chans: impl IntoIterator<Item = ChanId>, mut resolve: impl FnMut(&Selection) -> Vec<ChanId>) -> SafetyState {
+    pub fn for_rules(
+        rules: &SafetyRules,
+        chans: impl IntoIterator<Item = ChanId>,
+        mut resolve: impl FnMut(&Selection) -> Vec<ChanId>,
+    ) -> SafetyState {
         let guards: Vec<(ChanId, Guard)> = rules
             .protected
             .iter()
@@ -170,7 +174,11 @@ impl Frame {
         // a flash exactly a second ago is out (half a frame of slack for
         // the clock's rounding).
         let window = step.mul_add(-0.5, 1.0);
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a ceiling of 0 to 22 flashes, floored")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a ceiling of 0 to 22 flashes, floored"
+        )]
         let allowed = (rules.strobe.max_hz.max(0.0).floor() as usize).min(FLASH_MEMORY);
         Frame {
             now: state.now,
@@ -224,7 +232,12 @@ fn intensity(memory: &mut Memory, level: f32, frame: Frame) -> (f32, Outcome) {
 
 /// Clamp one frame's values (by fixture and attribute, 0 to 1) to `rules`,
 /// `frame_seconds` after the last frame. Allocates nothing.
-pub fn clamp(values: &mut Map<'_, (ChanId, Attribute), f32>, rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> SafetyReading {
+pub fn clamp(
+    values: &mut Map<'_, (ChanId, Attribute), f32>,
+    rules: &SafetyRules,
+    state: &mut SafetyState,
+    frame_seconds: f32,
+) -> SafetyReading {
     let frame = Frame::advance(rules, state, frame_seconds);
     let mut reading = SafetyReading {
         panic: rules.panic,
@@ -257,7 +270,13 @@ pub fn clamp(values: &mut Map<'_, (ChanId, Attribute), f32>, rules: &SafetyRules
 /// The strobe ceiling and panic over encoded bytes: `dimmers` are the
 /// offsets of dimmer channels in `levels`, and memory `i` of `state`
 /// ([`SafetyState::for_channels`]) is `dimmers[i]`'s. Allocates nothing.
-pub fn clamp_dimmer_bytes(levels: &mut [u8], dimmers: &[usize], rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> SafetyReading {
+pub fn clamp_dimmer_bytes(
+    levels: &mut [u8],
+    dimmers: &[usize],
+    rules: &SafetyRules,
+    state: &mut SafetyState,
+    frame_seconds: f32,
+) -> SafetyReading {
     let frame = Frame::advance(rules, state, frame_seconds);
     let mut reading = SafetyReading {
         panic: rules.panic,
@@ -275,4 +294,3 @@ pub fn clamp_dimmer_bytes(levels: &mut [u8], dimmers: &[usize], rules: &SafetyRu
     }
     reading
 }
-

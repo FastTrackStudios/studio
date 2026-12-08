@@ -28,16 +28,28 @@ fn the_show_is_an_ignition_folder_of_tracks_with_its_scenes_as_items() {
     let imported = imported();
     let project = &imported.project;
     let tracks = project.tracks.all();
-    assert_eq!((tracks[0].id, tracks[0].name.as_str(), tracks[0].parent), (show_import::project::IGNITION, "Ignition", None));
+    assert_eq!(
+        (tracks[0].id, tracks[0].name.as_str(), tracks[0].parent),
+        (show_import::project::IGNITION, "Ignition", None)
+    );
     // The lighting layers, then the drums' hit tracks in their folder.
-    let drums = tracks.iter().find(|t| t.name == show_import::drum_markers::DRUM_HITS).expect("the Drum hits folder");
+    let drums = tracks
+        .iter()
+        .find(|t| t.name == show_import::drum_markers::DRUM_HITS)
+        .expect("the Drum hits folder");
     assert_eq!(drums.parent, Some(show_import::project::IGNITION));
-    let layers: Vec<&track::Track> = tracks[1..].iter().filter(|t| t.id != drums.id && t.parent != Some(drums.id)).collect();
+    let layers: Vec<&track::Track> = tracks[1..]
+        .iter()
+        .filter(|t| t.id != drums.id && t.parent != Some(drums.id))
+        .collect();
     assert!(layers.iter().all(|t| t.parent == Some(show_import::project::IGNITION)));
     let names: Vec<&str> = layers.iter().map(|t| t.name.as_str()).collect();
     // A track per target the show aims at: a role, roles together (the
     // trees as one colour layer), or a part of one (a mover by where it is).
-    assert_eq!(&names[..8], ["Looks", "Movers", "Key + Fill", "Wash", "Back", "Floor", "Bars", "Audience"]);
+    assert_eq!(
+        &names[..8],
+        ["Looks", "Movers", "Key + Fill", "Wash", "Back", "Floor", "Bars", "Audience"]
+    );
     assert!(names.contains(&"Movers (x < -2.8)"), "{names:?}");
     // The hits' tracks last.
     let first_hits = names.iter().position(|n| n.starts_with("Hits ")).expect("hits tracks");
@@ -52,7 +64,11 @@ fn the_show_is_an_ignition_folder_of_tracks_with_its_scenes_as_items() {
         let mut on: Vec<&item::Item> = project.items.all().iter().filter(|i| i.track == track.id).collect();
         assert!(!on.is_empty(), "{} holds no scene", track.name);
         on.sort_by(|a, b| a.position.total_cmp(&b.position));
-        assert!(on.windows(2).all(|w| w[0].end() <= w[1].position + 1e-9), "scenes overlap on {}", track.name);
+        assert!(
+            on.windows(2).all(|w| w[0].end() <= w[1].position + 1e-9),
+            "scenes overlap on {}",
+            track.name
+        );
     }
 }
 
@@ -67,7 +83,12 @@ fn every_set_names_a_library_scene_and_a_repeated_one_is_shared() {
     for item in imported.project.items.all().iter().filter(|i| i.kind == lighting_item::KIND) {
         let read = LightingItem::from_data(&item.data).unwrap();
         for clip in read.clips.values() {
-            if let ClipContent::Preset { kind: PresetKind::Set, name, palettes } = &clip.content {
+            if let ClipContent::Preset {
+                kind: PresetKind::Set,
+                name,
+                palettes,
+            } = &clip.content
+            {
                 sets += 1;
                 assert!(palettes.is_empty(), "{name} carries its own palettes");
                 assert!(library.contains_key(name), "{name} isn't in the library");
@@ -85,7 +106,12 @@ fn every_set_names_a_library_scene_and_a_repeated_one_is_shared() {
 #[test]
 fn the_folder_plays_exactly_as_the_one_item_it_was_cut_from() {
     let imported = imported();
-    let whole = imported.translation.item.item(item::ItemId(1), track::TrackId(1), 0.0, imported.tempo.seconds_at(time::Beats(imported.translation.end_beat)).0);
+    let whole = imported.translation.item.item(
+        item::ItemId(1),
+        track::TrackId(1),
+        0.0,
+        imported.tempo.seconds_at(time::Beats(imported.translation.end_beat)).0,
+    );
     let mut one = lights(&imported, &[whole]);
     let mut folder = lights(&imported, imported.project.items.all());
     let mut differ = Vec::new();
@@ -97,5 +123,10 @@ fn the_folder_plays_exactly_as_the_one_item_it_was_cut_from() {
             differ.push((g, (0..512).find(|c| a[*c] != b[*c]).map(|c| (c + 1, a[c], b[c]))));
         }
     }
-    assert!(differ.is_empty(), "{} frames differ, the first: {:?}", differ.len(), &differ[..differ.len().min(8)]);
+    assert!(
+        differ.is_empty(),
+        "{} frames differ, the first: {:?}",
+        differ.len(),
+        &differ[..differ.len().min(8)]
+    );
 }

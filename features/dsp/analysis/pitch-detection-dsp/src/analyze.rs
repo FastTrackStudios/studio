@@ -50,11 +50,7 @@ pub fn analyze(samples: &[f64], sample_rate: f64, cfg: AnalyzeConfig) -> TuneAna
 
     // ── Robustness pass ──────────────────────────────────────────────
     // 1. Confidence gate: high-aperiodicity frames become unvoiced.
-    let max_aper = if cfg.max_aperiodicity > 0.0 {
-        cfg.max_aperiodicity
-    } else {
-        0.35
-    };
+    let max_aper = if cfg.max_aperiodicity > 0.0 { cfg.max_aperiodicity } else { 0.35 };
     for f in &mut frames {
         if f.f0_hz.is_some() && f.aperiodicity > max_aper {
             f.f0_hz = None;
@@ -64,10 +60,7 @@ pub fn analyze(samples: &[f64], sample_rate: f64, cfg: AnalyzeConfig) -> TuneAna
     //    from the median of its voiced 5-neighborhood is an octave
     //    error — snap it to the neighborhood median. Genuine vibrato
     //    and note transitions are far smaller frame-to-frame.
-    let midi: Vec<Option<f64>> = frames
-        .iter()
-        .map(|f| f.f0_hz.map(detect::hz_to_midi))
-        .collect();
+    let midi: Vec<Option<f64>> = frames.iter().map(|f| f.f0_hz.map(detect::hz_to_midi)).collect();
     for i in 0..frames.len() {
         let Some(m) = midi[i] else { continue };
         let mut hood: Vec<f64> = (i.saturating_sub(2)..(i + 3).min(midi.len()))

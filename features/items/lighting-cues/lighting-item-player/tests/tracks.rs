@@ -2,7 +2,6 @@
 //! rule (by priority, then the later track on top, a dimmer the higher
 //! within one priority), not "whichever track the outlet merges last".
 
-
 use dmx::{Dmx, Universe};
 use dmx_encode::{PatchTable, VenueFixture};
 use fixture::{Attribute, ColorChannel};
@@ -58,7 +57,11 @@ fn show() -> Vec<show::CueList> {
         ..light_show::Cue::default()
     };
     let list = light_show::CueList {
-        cues: vec![cue("red", 1.0, Some(ColorChannel::Red)), cue("blue", 0.5, Some(ColorChannel::Blue)), cue("dark", 0.0, None)],
+        cues: vec![
+            cue("red", 1.0, Some(ColorChannel::Red)),
+            cue("blue", 0.5, Some(ColorChannel::Blue)),
+            cue("dark", 0.0, None),
+        ],
         ..light_show::CueList::default()
     };
     vec![light_show::contract::list_to_contract(&list, CueListId(1), 1)]
@@ -74,7 +77,16 @@ fn item(id: u64, track: u64, cue: u64, priority: u8) -> Item {
     .apply(&Edit::AddClip {
         clip: Clip {
             priority,
-            ..Clip::new(ClipId(1), lane, 0.0, 8.0, ClipContent::Cue { list: CueListId(1), cue: CueId(cue) })
+            ..Clip::new(
+                ClipId(1),
+                lane,
+                0.0,
+                8.0,
+                ClipContent::Cue {
+                    list: CueListId(1),
+                    cue: CueId(cue),
+                },
+            )
         },
     })
     .unwrap();
@@ -138,8 +150,12 @@ fn play(one: &mut Track, two: &mut Track, universe: &mut Universe) -> ((u8, u8, 
     (
         (
             at(Attribute::Dimmer),
-            at(Attribute::ColorAdd { channel: ColorChannel::Red }),
-            at(Attribute::ColorAdd { channel: ColorChannel::Blue }),
+            at(Attribute::ColorAdd {
+                channel: ColorChannel::Red,
+            }),
+            at(Attribute::ColorAdd {
+                channel: ColorChannel::Blue,
+            }),
         ),
         from_two,
     )

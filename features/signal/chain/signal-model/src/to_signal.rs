@@ -72,7 +72,11 @@ pub fn block(old: &Block, block_type: BlockType, id: &str, name: &str) -> Result
                 "vst" | "vst2" => PluginFormat::Vst,
                 "lv2" => PluginFormat::Lv2,
                 "au" | "auv3" => PluginFormat::Auv3,
-                _ => return Err(Unconvertible::UnknownFormat { format: plugin.format.clone() }),
+                _ => {
+                    return Err(Unconvertible::UnknownFormat {
+                        format: plugin.format.clone(),
+                    });
+                }
             };
             let reference = PluginRef {
                 format,
@@ -167,13 +171,18 @@ fn module_block_of(module_block: &ModuleBlock, library: &[Preset]) -> Result<sig
     let found: Block = match module_block.source() {
         ModuleBlockSource::Inline { block } => block.clone(),
         ModuleBlockSource::PresetDefault { preset_id, .. } => find(preset_id)?.default_snapshot().block(),
-        ModuleBlockSource::PresetSnapshot { preset_id, snapshot_id, .. } => snapshot_of(find(preset_id)?, snapshot_id)
-            .ok_or_else(|| missing(preset_id))?,
+        ModuleBlockSource::PresetSnapshot {
+            preset_id, snapshot_id, ..
+        } => snapshot_of(find(preset_id)?, snapshot_id).ok_or_else(|| missing(preset_id))?,
     };
     let mut converted = block(&found, module_block.block_type(), module_block.id(), module_block.label())?;
     converted.name = module_block.label().into();
     for over in module_block.overrides() {
-        let range = found.parameters().iter().find(|p| p.id() == over.parameter_id()).map(|p| *p.range());
+        let range = found
+            .parameters()
+            .iter()
+            .find(|p| p.id() == over.parameter_id())
+            .map(|p| *p.range());
         let plain = range.map_or(over.value().get(), |range| range.denormalize(over.value().get()));
         converted.params.insert(over.parameter_id().into(), f64::from(plain));
     }

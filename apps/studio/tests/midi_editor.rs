@@ -23,7 +23,14 @@ fn room() -> Room {
 }
 
 fn select_the_item(studio: &std::rc::Rc<std::cell::RefCell<studio::studio::Studio>>) {
-    run(studio, TimelineAction::SelectItems { items: vec![item::ItemId(10)], how: Pick::Only }).expect("a selection");
+    run(
+        studio,
+        TimelineAction::SelectItems {
+            items: vec![item::ItemId(10)],
+            how: Pick::Only,
+        },
+    )
+    .expect("a selection");
 }
 
 #[test]
@@ -32,7 +39,10 @@ fn the_midi_screenset_opens_the_editor_on_the_selected_midi_item() {
     let cody = room.join(1, "Cody");
     room.pump();
     let mut window = Window::open_on(cody.clone(), None, "MIDI");
-    assert!(window.html().contains(r#"data-midi-editor="none""#), "nothing selected: it says to select one");
+    assert!(
+        window.html().contains(r#"data-midi-editor="none""#),
+        "nothing selected: it says to select one"
+    );
     select_the_item(&cody);
     window.does(studio::screen::Screen::redraw);
     window.settle();
@@ -54,7 +64,13 @@ fn a_note_one_person_adds_arrives_in_the_others_editor() {
 
     // What Ana's editor sends when she draws a note: an id from her span.
     let id = NoteId(2 * midi_editor_view::model::gesture::ID_SPAN + 1);
-    let added = MidiItemAction::AddNotes { id: item::ItemId(10), notes: vec![NewNote { id, note: Note::new(960, 960, 64, 90) }] };
+    let added = MidiItemAction::AddNotes {
+        id: item::ItemId(10),
+        notes: vec![NewNote {
+            id,
+            note: Note::new(960, 960, 64, 90),
+        }],
+    };
     anas.does(|screen| screen.run_midi(added)).expect("taken");
     room.pump();
     codys.tick();
@@ -63,7 +79,12 @@ fn a_note_one_person_adds_arrives_in_the_others_editor() {
     assert_eq!(room.engine.project.state(), cody.borrow().project(), "and in what the engine plays");
 
     // Cody moves it; Ana sees it move.
-    let moved = MidiItemAction::MoveNotes { id: item::ItemId(10), notes: vec![id].into(), ticks: 960, semitones: 0 };
+    let moved = MidiItemAction::MoveNotes {
+        id: item::ItemId(10),
+        notes: vec![id].into(),
+        ticks: 960,
+        semitones: 0,
+    };
     codys.does(|screen| screen.run_midi(moved)).expect("taken");
     room.pump();
     anas.tick();
@@ -79,10 +100,17 @@ fn a_refused_midi_edit_is_said_and_changes_nothing() {
     select_the_item(&cody);
     let mut window = Window::open_on(cody.clone(), None, "MIDI");
     let before = cody.borrow().project();
-    let up = MidiItemAction::TransposeNotes { id: item::ItemId(10), notes: vec![NoteId(1)].into(), semitones: 100 };
+    let up = MidiItemAction::TransposeNotes {
+        id: item::ItemId(10),
+        notes: vec![NoteId(1)].into(),
+        semitones: 100,
+    };
     assert!(window.does(|screen| screen.run_midi(up)).is_err());
     assert_eq!(cody.borrow().project(), before);
-    assert!(window.does(|screen| screen.refused.peek().clone()).is_some(), "on the window's line");
+    assert!(
+        window.does(|screen| screen.refused.peek().clone()).is_some(),
+        "on the window's line"
+    );
 }
 
 #[test]
@@ -97,7 +125,15 @@ fn another_persons_pointer_over_the_item_is_drawn_in_the_editor() {
 
     // What Ana's editor reports as her pointer crosses beat 2 of the item.
     let item = ana.borrow().project().items.get(item::ItemId(10)).cloned().expect("the item");
-    anas.does(|screen| screen.midi_pointer(&item, Some(midi_editor_view::Pointing { ticks: 960.0, pitch: Some(64) })));
+    anas.does(|screen| {
+        screen.midi_pointer(
+            &item,
+            Some(midi_editor_view::Pointing {
+                ticks: 960.0,
+                pitch: Some(64),
+            }),
+        )
+    });
     ana.borrow_mut().send_presence(room.now_ms);
     room.pump();
     codys.tick();
@@ -106,5 +142,8 @@ fn another_persons_pointer_over_the_item_is_drawn_in_the_editor() {
     let pointer = cody.borrow().others()[0].presence.pointer.expect("Ana's pointer");
     assert_eq!(pointer.track, Some(KEYS));
     assert!((pointer.seconds - 0.5).abs() < 1e-9, "beat 2 at 120 bpm: {}", pointer.seconds);
-    assert!(codys.midi_shows("pointer", "pointer", "Ana"), "drawn in Cody's editor with her name");
+    assert!(
+        codys.midi_shows("pointer", "pointer", "Ana"),
+        "drawn in Cody's editor with her name"
+    );
 }

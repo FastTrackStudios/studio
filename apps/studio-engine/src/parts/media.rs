@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -28,7 +28,10 @@ impl Engine {
                     Asked::ReadStreamQuality => Ok(answer(serde_json::to_value(streaming.quality()))),
                     Asked::SetStreamQuality { quality } => Ok(answer(serde_json::to_value(streaming.set_quality(*quality)))),
                     Asked::LoadMultitracks => Ok(answer(serde_json::to_value(streaming.load_multitracks()))),
-                    Asked::PrepareForSharing(prepare) => streaming.prepare(prepare.clone()).map(|prepared| answer(serde_json::to_value(prepared))).map_err(Refusal::Streaming),
+                    Asked::PrepareForSharing(prepare) => streaming
+                        .prepare(prepare.clone())
+                        .map(|prepared| answer(serde_json::to_value(prepared)))
+                        .map_err(Refusal::Streaming),
                 }
             }
             _ => unreachable!("routed here by `run`"),
@@ -85,7 +88,13 @@ pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSo
 
 /// [`kinds_with`], the audio players keeping pitch at a play rate other
 /// than 1 while `keep_pitch` is on (the engine's: on while following).
-pub(crate) fn kinds_keeping(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: &VideoItems, keep_pitch: &audio_item_player::KeepPitch) -> ItemKinds {
+pub(crate) fn kinds_keeping(
+    media: &MediaStoreRef,
+    rate: SampleRate,
+    lighting: &LightingSource,
+    video: &VideoItems,
+    keep_pitch: &audio_item_player::KeepPitch,
+) -> ItemKinds {
     ItemKinds::default()
         .with_document(AudioItemDocument)
         .with_player(AudioItems {

@@ -3,10 +3,7 @@
 
 use super::*;
 
-const CUT: Cut = Cut {
-    lead: 0.005,
-    guard: 0.015,
-};
+const CUT: Cut = Cut { lead: 0.005, guard: 0.015 };
 
 fn hit(at: f64, shift: f64) -> Hit {
     Hit { at, shift }
@@ -36,20 +33,14 @@ fn sound(out: &Placed, hits: &[Hit], fill: Fill) {
             .find(|p| (p.shift - h.shift).abs() < 1e-9 && p.start <= t + 1e-9 && t < p.end - 1e-9);
         let p = by.unwrap_or_else(|| panic!("hit {h:?} plays in no piece: {:?}", out.pieces));
         if let Some(from) = p.drawn_from {
-            assert!(
-                from > t + 1e-6,
-                "the transient of {h:?} is stretched: {p:?}"
-            );
+            assert!(from > t + 1e-6, "the transient of {h:?} is stretched: {p:?}");
         }
     }
     for p in &out.pieces {
         assert!(p.end > p.start, "{p:?}");
         let (lo, hi) = (p.start - p.shift, p.end - p.shift);
         for h in hits.iter().filter(|h| (h.shift - p.shift).abs() > 1e-9) {
-            assert!(
-                !(lo + 1e-9 < h.at && h.at < hi - 1e-9),
-                "{p:?} sounds the attack of {h:?} again"
-            );
+            assert!(!(lo + 1e-9 < h.at && h.at < hi - 1e-9), "{p:?} sounds the attack of {h:?} again");
         }
         assert!(p.drawn_to.is_none() || p.drawn_from.is_some(), "{p:?}");
     }
@@ -65,11 +56,7 @@ fn sound(out: &Placed, hits: &[Hit], fill: Fill) {
         assert!(f.left.abs() < 1e-12, "silence left: {f:?}");
         if let Some(s) = f.stretched {
             assert!(s.rate > 0.0, "{f:?}");
-            assert_eq!(
-                f.forced_rate,
-                s.rate < fill.least_rate_leftover - 1e-9,
-                "{f:?}"
-            );
+            assert_eq!(f.forced_rate, s.rate < fill.least_rate_leftover - 1e-9, "{f:?}");
         }
     }
 }
@@ -103,9 +90,7 @@ fn the_piece_after_reaches_back_and_they_crossfade_where_they_overlap() {
     assert!(kick.drawn_to.is_none());
     assert!(near(snare.start, 1.185));
     assert_eq!(snare.crossfade, Some(0.010));
-    let [fill] = out.fills.as_slice() else {
-        panic!("{:?}", out.fills)
-    };
+    let [fill] = out.fills.as_slice() else { panic!("{:?}", out.fills) };
     assert!(near(fill.gap, 0.03));
     assert!(near(fill.reached_back, 1.225 - 1.185));
     assert!(near(fill.crossfade, 0.010));
@@ -165,17 +150,11 @@ fn the_replay_goes_nearer_the_attack_before_a_stretch_is_forced() {
     // kick, then the stretch runs from the least keep.
     let near_one = placed(&[hit(1.0, 0.0), hit(1.1, 0.09)], (0.995, 2.5), &[]);
     let f = &near_one.fills[0];
-    assert!(
-        f.stretched.is_some_and(|s| s.rate >= 0.5) && !f.forced_rate,
-        "{f:?}"
-    );
+    assert!(f.stretched.is_some_and(|s| s.rate >= 0.5) && !f.forced_rate, "{f:?}");
     assert_eq!(f.replay_from_attack, None, "{f:?}");
     let far = placed(&[hit(1.0, 0.0), hit(1.1, 0.24)], (0.995, 2.5), &[]);
     let f = &far.fills[0];
-    assert!(
-        near(f.replay_from_attack.expect("replayed"), 0.010),
-        "{f:?}"
-    );
+    assert!(near(f.replay_from_attack.expect("replayed"), 0.010), "{f:?}");
     assert!(near(far.pieces[0].drawn_from.expect("drawn"), 1.01));
     assert!(f.forced_rate, "{f:?}");
 }
@@ -187,40 +166,18 @@ fn strokes_a_few_ms_apart_and_take_edges_leave_no_silence() {
     // later: what little audio there is is stretched over it.
     for apart in [0.006, 0.008, 0.010, 0.012, 0.015] {
         for by in [0.010, 0.030, 0.080] {
-            let hits = [
-                hit(0.6, 0.0),
-                hit(1.0, 0.0),
-                hit(1.0 + apart, by),
-                hit(1.4, by),
-            ];
+            let hits = [hit(0.6, 0.0), hit(1.0, 0.0), hit(1.0 + apart, by), hit(1.4, by)];
             let out = placed(&hits, (0.595, 1.6), &[]);
-            assert!(
-                out.fills.iter().all(|f| f.left == 0.0),
-                "{apart} {by}: {:?}",
-                out.fills
-            );
+            assert!(out.fills.iter().all(|f| f.left == 0.0), "{apart} {by}: {:?}", out.fills);
         }
     }
     // At take edges: the kick's take ends just past its attack, the
     // snare's starts just before its own; neither side has decay to give.
-    let takes = [
-        Take {
-            from: 0.0,
-            to: 1.012,
-        },
-        Take {
-            from: 1.095,
-            to: 3.0,
-        },
-    ];
+    let takes = [Take { from: 0.0, to: 1.012 }, Take { from: 1.095, to: 3.0 }];
     for by in [0.010, 0.050, 0.200] {
         let hits = [hit(0.6, 0.0), hit(1.0, 0.0), hit(1.1, by), hit(1.5, by)];
         let out = placed(&hits, (0.595, 2.0), &takes);
-        assert!(
-            out.fills.iter().all(|f| f.left == 0.0),
-            "{by}: {:?}",
-            out.fills
-        );
+        assert!(out.fills.iter().all(|f| f.left == 0.0), "{by}: {:?}", out.fills);
     }
 }
 
@@ -237,15 +194,9 @@ fn a_stretch_past_the_least_rate_is_only_as_slow_as_it_must_be() {
     assert!(s.rate < 0.8 && s.rate > 0.5, "{s:?}");
     let kick = &out.pieces[0];
     // The whole decay past the kick's keep, never its attack.
-    assert!(near(
-        kick.drawn_from.expect("drawn"),
-        1.0 + Fill::default().keep
-    ));
+    assert!(near(kick.drawn_from.expect("drawn"), 1.0 + Fill::default().keep));
     assert!(near(fill.left, 0.0), "{fill:?}");
-    assert!(near(
-        kick.reach(),
-        out.pieces[1].start + Fill::default().crossfade
-    ));
+    assert!(near(kick.reach(), out.pieces[1].start + Fill::default().crossfade));
 }
 
 #[test]
@@ -254,10 +205,7 @@ fn the_piece_after_replays_the_previous_strokes_decay_before_a_stretch() {
     // after 60 ms reaches back past the guard, into the kick's decay, no
     // nearer than 30 ms past the kick's attack, and crossfades with the
     // kick's slice: no stretch, the kick's attack played once.
-    let cut = Cut {
-        lead: 0.005,
-        guard: 0.040,
-    };
+    let cut = Cut { lead: 0.005, guard: 0.040 };
     let hits = [hit(1.0, 0.0), hit(1.06, 0.02)];
     let fill = Fill::default();
     let out = place_filled(&hits, (0.995, 2.0), cut, (None, None), (&[], fill));
@@ -269,10 +217,7 @@ fn the_piece_after_replays_the_previous_strokes_decay_before_a_stretch() {
     // replays from 1.051 (crossfading the kick's last 4 ms).
     assert!(near(out.pieces[1].start, 1.051), "{:?}", out.pieces);
     assert!(near(f.replayed_decay, 0.009), "{f:?}");
-    assert!(
-        near(f.replay_from_attack.expect("replayed"), 0.031),
-        "{f:?}"
-    );
+    assert!(near(f.replay_from_attack.expect("replayed"), 0.031), "{f:?}");
     assert!(near(f.crossfade, 0.004), "{f:?}");
     assert!(out.pieces[1].start - out.pieces[1].shift >= 1.0 + fill.keep - 1e-9);
 }
@@ -282,13 +227,7 @@ fn a_fill_stops_at_a_take_switch_when_the_other_side_covers() {
     // The kick's take ends at 1.28, the snare's began at 1.1: the kick
     // stops at its take's end, the snare's own take reaches back to meet
     // it. The kick's take's audio past 1.28 is not played.
-    let takes = [
-        Take {
-            from: 0.0,
-            to: 1.28,
-        },
-        Take { from: 1.1, to: 3.0 },
-    ];
+    let takes = [Take { from: 0.0, to: 1.28 }, Take { from: 1.1, to: 3.0 }];
     let hits = [hit(1.0, 0.0), hit(1.3, 0.01)];
     let out = placed(&hits, (0.995, 2.5), &takes);
     assert!(near(out.pieces[0].end, 1.28));
@@ -338,13 +277,7 @@ fn the_span_end_is_met_the_same_way() {
     // The last piece stops before the next attack outside the span and is
     // drawn, at no less than 0.8, only over its last span.
     let hits = [hit(1.0, 0.0), hit(1.2, 0.0)];
-    let out = place_filled(
-        &hits,
-        (0.995, 1.49),
-        CUT,
-        (None, Some(1.45)),
-        (&[], Fill::default()),
-    );
+    let out = place_filled(&hits, (0.995, 1.49), CUT, (None, Some(1.45)), (&[], Fill::default()));
     let last = out.pieces.last().expect("a piece");
     assert!(near(last.end, 1.445));
     let from = last.drawn_from.expect("drawn");
@@ -404,17 +337,10 @@ fn unbreakables_slow_slices_play_no_slower_than_the_floor_and_no_hit_moves() {
         // room before it, and the gap is filled with no stretch at all.
         let far = a + 5.0;
         let moved = b + by - far;
-        let hits = [
-            hit(a - 0.4, 0.0),
-            hit(a, 0.0),
-            hit(far, moved),
-            hit(far + 0.4, moved),
-        ];
+        let hits = [hit(a - 0.4, 0.0), hit(a, 0.0), hit(far, moved), hit(far + 0.4, moved)];
         let out = placed(&hits, (a - 0.4 - CUT.lead, far + 0.6 + moved), &[]);
         assert!(
-            out.fills
-                .iter()
-                .all(|f| f.stretched.is_none() && f.left == 0.0),
+            out.fills.iter().all(|f| f.stretched.is_none() && f.left == 0.0),
             "{start}: {:?}",
             out.fills
         );
@@ -721,10 +647,7 @@ const UNBREAKABLE_GAPS: [Case; 20] = [
 
 /// The cut and fill the engine sends: 5 ms lead, a 5 ms crossfade, the
 /// guard 15 ms and the crossfade.
-const ENGINE_CUT: Cut = Cut {
-    lead: 0.005,
-    guard: 0.020,
-};
+const ENGINE_CUT: Cut = Cut { lead: 0.005, guard: 0.020 };
 
 fn engine_fill() -> Fill {
     Fill {
@@ -735,17 +658,10 @@ fn engine_fill() -> Fill {
 
 /// A case placed as the engine places it, and its fill.
 fn unbreakable_gap(case: &Case) -> (Placed, Filled) {
-    let hits: Vec<Hit> = case
-        .hits
-        .iter()
-        .map(|&(at, shift)| hit(at, shift))
-        .collect();
+    let hits: Vec<Hit> = case.hits.iter().map(|&(at, shift)| hit(at, shift)).collect();
     let first = hits[0];
     let last = hits[hits.len() - 1];
-    let span = (
-        first.at + first.shift - ENGINE_CUT.lead,
-        last.at + last.shift + 0.05,
-    );
+    let span = (first.at + first.shift - ENGINE_CUT.lead, last.at + last.shift + 0.05);
     let out = place_filled(&hits, span, ENGINE_CUT, (None, None), (&[], engine_fill()));
     sound(&out, &hits, engine_fill());
     let fill = out
@@ -791,12 +707,7 @@ fn unbreakables_gaps_leave_no_silence() {
         let starts = out
             .pieces
             .iter()
-            .position(|p| {
-                near(
-                    p.start - p.shift,
-                    case.recorded - fill.reached_back - ENGINE_CUT.lead,
-                )
-            })
+            .position(|p| near(p.start - p.shift, case.recorded - fill.reached_back - ENGINE_CUT.lead))
             .unwrap_or_else(|| panic!("{}: {:?}", case.at, out.pieces));
         let (before, after) = (&out.pieces[starts - 1], &out.pieces[starts]);
         assert!(after.start <= before.reach() + 1e-9, "{}", case.at);

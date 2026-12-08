@@ -31,7 +31,10 @@ const START: TransportState = TransportState::new(RATE, 120.0);
 /// (offset, position, playing) of each event the block wrote.
 fn timeline(rig: &Rig) -> Vec<(u32, i64, bool)> {
     let events = rig.output::<Timeline>(0).expect("the transport declares a timeline output");
-    events.iter().map(|event: &TimelineEvent| (event.offset, event.position.0, event.playing)).collect()
+    events
+        .iter()
+        .map(|event: &TimelineEvent| (event.offset, event.position.0, event.playing))
+        .collect()
 }
 
 // ── engine.rs ───────────────────────────────────────────────────────────
@@ -85,7 +88,10 @@ fn varispeed_doubles_advance() {
 /// speed a beat at 120 bpm passes in 12,000 frames of the clock.
 #[test]
 fn static_map_varispeed() {
-    let state = START.apply(SetPlayRate { rate: 2.0 }, 0).and_then(|state| state.apply(Play, 0)).unwrap();
+    let state = START
+        .apply(SetPlayRate { rate: 2.0 }, 0)
+        .and_then(|state| state.apply(Play, 0))
+        .unwrap();
     assert!((state.beats(state.position_at(12_000)).0 - 1.0).abs() < 1e-9);
 }
 
@@ -96,7 +102,14 @@ fn static_map_varispeed() {
 fn loop_wraps_at_end() {
     let (controller, mut processor) = transport(START);
     let mut rig = Rig::new(&processor, &FORMAT);
-    for action in [SetLoopRange { start: 0.0, end: 1_000.0 / 48_000.0 }, SetLooping { on: true }, Play] {
+    for action in [
+        SetLoopRange {
+            start: 0.0,
+            end: 1_000.0 / 48_000.0,
+        },
+        SetLooping { on: true },
+        Play,
+    ] {
         controller.execute(action).unwrap();
     }
     let mut block = Block::new(0, 400, RATE);
@@ -160,11 +173,19 @@ fn armed_locate_is_seen_until_consumed() {
     let (controller, mut processor) = transport(TransportState { playing: true, ..START });
     let mut rig = Rig::new(&processor, &Format { max_frames: 512, ..FORMAT });
     controller.execute(Seek { seconds: 1.0 }).unwrap();
-    assert_eq!(controller.sent().locating.map(|locate| locate.to), Some(Samples(48_000 + fade)), "seen as sent");
+    assert_eq!(
+        controller.sent().locating.map(|locate| locate.to),
+        Some(Samples(48_000 + fade)),
+        "seen as sent"
+    );
     assert_eq!(controller.state().locating, None, "not yet applied");
     let block = Block::new(0, 512, RATE);
     rig.run(&mut processor, &block);
-    assert_eq!(timeline(&rig), [(0, 0, true), (fade as u32, 48_000 + fade, true)], "the old place, then the jump");
+    assert_eq!(
+        timeline(&rig),
+        [(0, 0, true), (fade as u32, 48_000 + fade, true)],
+        "the old place, then the jump"
+    );
     rig.run(&mut processor, &block.next());
     assert_eq!(timeline(&rig), [(0, 48_512, true)], "and consumed: not applied again");
 }

@@ -195,26 +195,12 @@ pub struct TriggerParams {
 impl Default for TriggerParams {
     fn default() -> Self {
         Self {
-            threshold_db: FloatParam::new(
-                "Threshold",
-                -30.0,
-                FloatRange::Linear {
-                    min: -60.0,
-                    max: 0.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
-            sensitivity_ms: FloatParam::new(
-                "Sensitivity",
-                1.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 10.0,
-                },
-            )
-            .with_unit(" ms")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            threshold_db: FloatParam::new("Threshold", -30.0, FloatRange::Linear { min: -60.0, max: 0.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            sensitivity_ms: FloatParam::new("Sensitivity", 1.0, FloatRange::Linear { min: 0.0, max: 10.0 })
+                .with_unit(" ms")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             retrigger_ms: FloatParam::new(
                 "Retrigger",
                 40.0,
@@ -233,49 +219,33 @@ impl Default for TriggerParams {
             vel_max: FloatParam::new("Vel Max", 1.0, FloatRange::Linear { min: 0.0, max: 1.0 })
                 .with_value_to_string(formatters::v2s_f32_rounded(2)),
             listen: BoolParam::new("Listen", false),
-            sc_hpf_hz: FloatParam::new(
-                "SC HPF",
-                0.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 1_000.0,
-                },
-            )
-            .with_unit(" Hz")
-            .with_value_to_string(formatters::v2s_f32_rounded(0)),
-            sc_lpf_hz: FloatParam::new(
-                "SC LPF",
-                0.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 20_000.0,
-                },
-            )
-            .with_unit(" Hz")
-            .with_value_to_string(formatters::v2s_f32_rounded(0)),
-            algorithm: IntParam::new("Algorithm", 0, IntRange::Linear { min: 0, max: 6 })
-                .with_value_to_string(Arc::new(|v| {
-                    match v {
-                        1 => "Spectral Flux",
-                        2 => "SuperFlux",
-                        3 => "HFC",
-                        4 => "Complex",
-                        5 => "Rect Complex",
-                        6 => "Mod KL",
-                        _ => "Peak Env",
-                    }
-                    .to_string()
-                })),
-            vel_curve: IntParam::new("Curve", 0, IntRange::Linear { min: 0, max: 3 })
-                .with_value_to_string(Arc::new(|v| {
-                    match v {
-                        1 => "Log",
-                        2 => "Exp",
-                        3 => "Fixed",
-                        _ => "Linear",
-                    }
-                    .to_string()
-                })),
+            sc_hpf_hz: FloatParam::new("SC HPF", 0.0, FloatRange::Linear { min: 0.0, max: 1_000.0 })
+                .with_unit(" Hz")
+                .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            sc_lpf_hz: FloatParam::new("SC LPF", 0.0, FloatRange::Linear { min: 0.0, max: 20_000.0 })
+                .with_unit(" Hz")
+                .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            algorithm: IntParam::new("Algorithm", 0, IntRange::Linear { min: 0, max: 6 }).with_value_to_string(Arc::new(|v| {
+                match v {
+                    1 => "Spectral Flux",
+                    2 => "SuperFlux",
+                    3 => "HFC",
+                    4 => "Complex",
+                    5 => "Rect Complex",
+                    6 => "Mod KL",
+                    _ => "Peak Env",
+                }
+                .to_string()
+            })),
+            vel_curve: IntParam::new("Curve", 0, IntRange::Linear { min: 0, max: 3 }).with_value_to_string(Arc::new(|v| {
+                match v {
+                    1 => "Log",
+                    2 => "Exp",
+                    3 => "Fixed",
+                    _ => "Linear",
+                }
+                .to_string()
+            })),
             dynamics: FloatParam::new("Dynamics", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
                 .with_value_to_string(formatters::v2s_f32_rounded(2)),
         }

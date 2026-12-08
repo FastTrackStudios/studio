@@ -64,28 +64,49 @@ fn stepped(envelope: &Envelope, height: f64, steps: Option<u32>) -> f64 {
 /// default shape).
 #[must_use]
 pub fn add(envelope: &Envelope, view: &View, at: f64, height: f64, steps: Option<u32>, fine: bool) -> AutomationAction {
-    let point = Point { shape: envelope.default_shape, ..Point::new(snapped(at, view, fine), stepped(envelope, height, steps)) };
+    let point = Point {
+        shape: envelope.default_shape,
+        ..Point::new(snapped(at, view, fine), stepped(envelope, height, steps))
+    };
     AutomationAction::AddPoint { id: envelope.id, point }
 }
 
 /// A point dragged to `at` and `height`: moved by its id, its shape and
 /// tension kept; `None` when it didn't move.
 #[must_use]
-pub fn drag(envelope: &Envelope, view: &View, point: PointId, at: f64, height: f64, steps: Option<u32>, fine: bool) -> Option<AutomationAction> {
+pub fn drag(
+    envelope: &Envelope,
+    view: &View,
+    point: PointId,
+    at: f64,
+    height: f64,
+    steps: Option<u32>,
+    fine: bool,
+) -> Option<AutomationAction> {
     let index = envelope.index_of(point)?;
     let old = envelope.points[index];
     // Back at its own height, the value is its own (not a round trip's
     // last bit through the lane's scale).
     let same = (Scale::of(&envelope.target).height(old.value) - height).abs() < 1e-9;
     let value = if same { old.value } else { stepped(envelope, height, steps) };
-    let to = Point { at: snapped(at, view, fine), value, ..old };
-    (to != old).then_some(AutomationAction::MovePoint { id: envelope.id, point, to })
+    let to = Point {
+        at: snapped(at, view, fine),
+        value,
+        ..old
+    };
+    (to != old).then_some(AutomationAction::MovePoint {
+        id: envelope.id,
+        point,
+        to,
+    })
 }
 
 /// An alt-click on a point: it's deleted.
 #[must_use]
 pub fn delete(envelope: &Envelope, point: PointId) -> Option<AutomationAction> {
-    envelope.index_of(point).map(|_| AutomationAction::DeletePoint { id: envelope.id, point })
+    envelope
+        .index_of(point)
+        .map(|_| AutomationAction::DeletePoint { id: envelope.id, point })
 }
 
 /// A marquee from `(at, height)` to `(to, to_height)`: the points inside.
@@ -111,8 +132,15 @@ pub fn drag_selection(envelope: &Envelope, selected: &[PointId], seconds: f64, h
     let from = envelope.points[first].value;
     let to = scale.value(scale.height(from) + heights);
     let by_value = automation::edits::to_space(&envelope.target, to) - automation::edits::to_space(&envelope.target, from);
-    let set = PointSet { envelope: envelope.id, ids: selected.to_vec() };
-    Some(AutomationAction::MovePoints { set, by_time: seconds, by_value })
+    let set = PointSet {
+        envelope: envelope.id,
+        ids: selected.to_vec(),
+    };
+    Some(AutomationAction::MovePoints {
+        set,
+        by_time: seconds,
+        by_value,
+    })
 }
 
 /// The pencil: the path drawn (`(seconds, height)`, in the order drawn),
@@ -121,13 +149,27 @@ pub fn drag_selection(envelope: &Envelope, selected: &[PointId], seconds: f64, h
 #[must_use]
 pub fn pencil(envelope: &Envelope, path: &[(f64, f64)], tolerance: f64) -> Option<AutomationAction> {
     let scale = Scale::of(&envelope.target);
-    let mut points: Vec<Point> = path.iter().map(|&(at, height)| Point::new(at.max(0.0), scale.value(height))).collect();
+    let mut points: Vec<Point> = path
+        .iter()
+        .map(|&(at, height)| Point::new(at.max(0.0), scale.value(height)))
+        .collect();
     points.sort_by(|a, b| a.at.total_cmp(&b.at));
     if points.is_empty() {
         return None;
     }
-    let in_space: Vec<Point> = points.iter().map(|p| Point { value: automation::edits::to_space(&envelope.target, p.value), ..*p }).collect();
+    let in_space: Vec<Point> = points
+        .iter()
+        .map(|p| Point {
+            value: automation::edits::to_space(&envelope.target, p.value),
+            ..*p
+        })
+        .collect();
     let keep = curve::thin(&in_space, tolerance);
-    let points = points.into_iter().zip(keep).filter(|(_, kept)| *kept).map(|(point, _)| point).collect();
+    let points = points
+        .into_iter()
+        .zip(keep)
+        .filter(|(_, kept)| *kept)
+        .map(|(point, _)| point)
+        .collect();
     Some(AutomationAction::WritePoints { id: envelope.id, points })
 }

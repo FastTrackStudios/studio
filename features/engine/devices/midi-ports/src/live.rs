@@ -342,7 +342,11 @@ pub struct LiveInput {
 
 impl LiveInput {
     fn new(from: Consumer<MidiEvent>, hearing: Arc<AtomicU8>) -> LiveInput {
-        LiveInput { from, hearing, sounding: [0; 16] }
+        LiveInput {
+            from,
+            hearing,
+            sounding: [0; 16],
+        }
     }
 
     fn note(&mut self, event: &MidiEvent) {
@@ -369,7 +373,10 @@ impl Processor for LiveInput {
 
     /// One block. Real-time safe.
     fn process(&mut self, _: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let playing = inputs.get::<Timeline>(0).and_then(|timeline| timeline.iter().next()).is_some_and(|event| event.playing);
+        let playing = inputs
+            .get::<Timeline>(0)
+            .and_then(|timeline| timeline.iter().next())
+            .is_some_and(|event| event.playing);
         let heard = Heard::of(self.hearing.load(Ordering::Acquire)).now(playing);
         let Some(out) = outputs.get_mut::<Midi>(0) else {
             while self.from.pop().is_ok() {}
@@ -403,16 +410,47 @@ mod tests {
     fn a_route_takes_its_slot_and_channel_and_never_system_messages() {
         let on_2 = MidiEvent::note_on(0, 1, 60, 100);
         assert!(Route { slot: None, channel: None }.takes(3, &on_2));
-        assert!(Route { slot: Some(3), channel: Some(2) }.takes(3, &on_2));
-        assert!(!Route { slot: Some(4), channel: None }.takes(3, &on_2), "another input");
-        assert!(!Route { slot: None, channel: Some(1) }.takes(3, &on_2), "another channel");
-        let clock = MidiEvent { offset: 0, bytes: [0xf8, 0, 0] };
+        assert!(
+            Route {
+                slot: Some(3),
+                channel: Some(2)
+            }
+            .takes(3, &on_2)
+        );
+        assert!(
+            !Route {
+                slot: Some(4),
+                channel: None
+            }
+            .takes(3, &on_2),
+            "another input"
+        );
+        assert!(
+            !Route {
+                slot: None,
+                channel: Some(1)
+            }
+            .takes(3, &on_2),
+            "another channel"
+        );
+        let clock = MidiEvent {
+            offset: 0,
+            bytes: [0xf8, 0, 0],
+        };
         assert!(!Route { slot: None, channel: None }.takes(3, &clock), "the transport link's");
     }
 
     #[test]
     fn heard_follows_monitoring() {
-        assert_eq!([Heard::Always.now(true), Heard::Never.now(false), Heard::WhileStopped.now(false), Heard::WhileStopped.now(true)], [true, false, true, false]);
+        assert_eq!(
+            [
+                Heard::Always.now(true),
+                Heard::Never.now(false),
+                Heard::WhileStopped.now(false),
+                Heard::WhileStopped.now(true)
+            ],
+            [true, false, true, false]
+        );
     }
 
     #[test]

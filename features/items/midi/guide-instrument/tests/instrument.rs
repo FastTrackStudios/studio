@@ -20,7 +20,11 @@ processor_conformance::suite!(|| GuideInstrument::new(Kit::synthesized(RATE)));
 /// velocity) on their frames; its left channel and its right.
 fn play(kit: Kit, notes: &[(u64, u8, u8)], blocks: u32) -> (Vec<f32>, Vec<f32>) {
     let mut instrument = GuideInstrument::new(kit);
-    let format = Format { max_frames: BLOCK, channels: 2, events: 64 };
+    let format = Format {
+        max_frames: BLOCK,
+        channels: 2,
+        events: 64,
+    };
     let mut rig = Rig::new(&instrument, &format);
     let mut block = Block::new(0, BLOCK, SampleRate::constant(RATE));
     let (mut left, mut right) = (Vec::new(), Vec::new());
@@ -29,7 +33,10 @@ fn play(kit: Kit, notes: &[(u64, u8, u8)], blocks: u32) -> (Vec<f32>, Vec<f32>) 
         let midi = rig.input::<Midi>(0).unwrap();
         for (frame, note, velocity) in notes {
             if let Some(offset) = block.offset_of(*frame) {
-                assert!(midi.push(MidiEvent { offset, bytes: [0x90, *note, *velocity] }));
+                assert!(midi.push(MidiEvent {
+                    offset,
+                    bytes: [0x90, *note, *velocity]
+                }));
             }
         }
         rig.run(&mut instrument, &block);
@@ -59,7 +66,11 @@ fn a_note_sounds_from_its_frame_on_both_channels() {
     let (left, right) = play(Kit::synthesized(RATE), &[(700, click::ACCENT, 112)], 6);
     assert!(left[..700].iter().all(|s| *s == 0.0), "silent before");
     let accent = Kit::synthesized(RATE).click[4].clone().unwrap();
-    assert_eq!(&left[700..700 + accent.len()], &accent[..], "the accent, sample for sample, at unity");
+    assert_eq!(
+        &left[700..700 + accent.len()],
+        &accent[..],
+        "the accent, sample for sample, at unity"
+    );
     assert!(left[700 + accent.len()..].iter().all(|s| *s == 0.0), "and done");
     assert_eq!(left, right);
 }
@@ -77,7 +88,11 @@ fn the_count_is_8_db_under_and_gives_way_to_a_cue() {
     let one = Kit::synthesized(RATE).counts[0].clone().unwrap();
     let (left, _) = play(Kit::synthesized(RATE), &[(0, count::note(1).unwrap(), 96)], 6);
     assert_eq!(left[10], one[10] * VOICE_GAIN);
-    let (under, _) = play(Kit::synthesized(RATE), &[(0, count::note(1).unwrap(), count::UNDER_CUE_VELOCITY)], 6);
+    let (under, _) = play(
+        Kit::synthesized(RATE),
+        &[(0, count::note(1).unwrap(), count::UNDER_CUE_VELOCITY)],
+        6,
+    );
     assert!(under.iter().all(|s| *s == 0.0), "the cue on its moment says the word");
 }
 
@@ -95,7 +110,12 @@ fn a_cue_cuts_the_cue_before_and_unknown_notes_are_silent() {
 
 fn write(path: &std::path::Path, samples: &[f32], rate: u32) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut writer = hound::WavWriter::create(path, spec).unwrap();
     for s in samples {
         writer.write_sample(*s).unwrap();
@@ -119,7 +139,9 @@ fn a_kit_in_the_fts_guide_layout_reads_and_what_it_lacks_is_synthesized() {
     assert_eq!(kit.click[2], Kit::synthesized(RATE).click[2], "no sixteenth: synthesized");
     assert_eq!(kit.counts[2].as_deref(), Some(&low[..]));
     assert_eq!(kit.counts[0], Kit::synthesized(RATE).counts[0]);
-    let pre = kit.cues[usize::from(Cue::PreChorus.note() - 84)].as_ref().expect("Pre Chorus, as the library spells it");
+    let pre = kit.cues[usize::from(Cue::PreChorus.note() - 84)]
+        .as_ref()
+        .expect("Pre Chorus, as the library spells it");
     assert_eq!(pre.len(), 400, "24 kHz taken to 48");
     assert!(kit.cues[0].is_none(), "no verse recording: silent, as old Studio was");
 }
@@ -128,14 +150,25 @@ fn a_kit_in_the_fts_guide_layout_reads_and_what_it_lacks_is_synthesized() {
 fn a_note_on_the_early_channel_sounds_as_if_begun_a_frame_before() {
     let beat = Kit::synthesized(RATE).click[0].clone().unwrap();
     let mut instrument = GuideInstrument::new(Kit::synthesized(RATE));
-    let format = Format { max_frames: BLOCK, channels: 2, events: 64 };
+    let format = Format {
+        max_frames: BLOCK,
+        channels: 2,
+        events: 64,
+    };
     let mut rig = Rig::new(&instrument, &format);
     rig.clear_inputs(BLOCK);
     let early = 0x90 | midi_conventions::EARLY_CHANNEL;
-    assert!(rig.input::<Midi>(0).unwrap().push(MidiEvent { offset: 100, bytes: [early, click::BEAT, 96] }));
+    assert!(rig.input::<Midi>(0).unwrap().push(MidiEvent {
+        offset: 100,
+        bytes: [early, click::BEAT, 96]
+    }));
     rig.run(&mut instrument, &Block::new(0, BLOCK, SampleRate::constant(RATE)));
     let left = rig.output::<Audio>(0).unwrap().channel(0).to_vec();
     assert_eq!(beat[0], 0.0);
     assert!(left[..100].iter().all(|s| *s == 0.0));
-    assert_eq!(&left[100..BLOCK as usize], &beat[1..BLOCK as usize - 99], "from its second sample on frame 100: begun on 99");
+    assert_eq!(
+        &left[100..BLOCK as usize],
+        &beat[1..BLOCK as usize - 99],
+        "from its second sample on frame 100: begun on 99"
+    );
 }

@@ -3,11 +3,11 @@
 //! the `comp` contract's parameters, with the curve its threshold, ratio
 //! and knee set ([`curve`]) as its picture.
 
+use comp::id;
 use dioxus::prelude::*;
 use face::hardware::{self, Design};
 use face::{FaceProps, ProcessorFaces};
 use face_form::FormFactor;
-use comp::id;
 
 /// The compressor's processor id.
 pub const PROCESSOR: &str = "fts:comp";

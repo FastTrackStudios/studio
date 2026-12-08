@@ -23,7 +23,12 @@ pub struct TempoMark {
 /// The tempo lane's marks: the song's start, then each point.
 pub fn tempo_marks(project: &ProjectState) -> Vec<TempoMark> {
     let map = &project.tempo;
-    let start = TempoMark { at: 0.0, bpm: map.bpm, signature: map.signature_at(Seconds(0.0)), index: None };
+    let start = TempoMark {
+        at: 0.0,
+        bpm: map.bpm,
+        signature: map.signature_at(Seconds(0.0)),
+        index: None,
+    };
     std::iter::once(start)
         .chain(map.points().iter().enumerate().map(|(index, point)| TempoMark {
             at: point.at,
@@ -43,7 +48,15 @@ pub struct KeyMark {
 
 /// The key lane's marks, in time order.
 pub fn key_marks(project: &ProjectState) -> Vec<KeyMark> {
-    project.key.changes().iter().map(|change| KeyMark { at: change.at, name: key_name(change.key) }).collect()
+    project
+        .key
+        .changes()
+        .iter()
+        .map(|change| KeyMark {
+            at: change.at,
+            name: key_name(change.key),
+        })
+        .collect()
 }
 
 /// A key's name: its root, and "m" when minor.
@@ -73,7 +86,9 @@ pub fn parse_signature(text: &str) -> Option<TimeSignature> {
 /// at the tempo already playing there (the change is then dragged or typed).
 pub fn add_tempo_point(project: &ProjectState, at: f64) -> Edit {
     let bpm = project.tempo.tempo_at(Seconds(at.max(0.0)));
-    Edit::Project(ProjectAction::Tempo(TempoAction::AddTempoPoint { point: TempoPoint::new(at.max(0.0), bpm) }))
+    Edit::Project(ProjectAction::Tempo(TempoAction::AddTempoPoint {
+        point: TempoPoint::new(at.max(0.0), bpm),
+    }))
 }
 
 /// `at` seconds moved to the nearest bar start, bars `bar_seconds` long
@@ -123,7 +138,11 @@ pub struct SongHead {
 impl SongHead {
     pub fn of(project: &ProjectState) -> SongHead {
         let meter = project.tempo.signature_at(Seconds(0.0));
-        SongHead { bpm: project.tempo.bpm, meter: (meter.numerator, meter.denominator), key: project.key.changes().first().map(|change| key_name(change.key)) }
+        SongHead {
+            bpm: project.tempo.bpm,
+            meter: (meter.numerator, meter.denominator),
+            key: project.key.changes().first().map(|change| key_name(change.key)),
+        }
     }
 }
 
@@ -135,14 +154,26 @@ pub fn chart_text(song: &SongHead, typed: &str) -> Option<String> {
         return None;
     }
     let key = song.key.as_deref().map(|key| format!(" #{key}")).unwrap_or_default();
-    Some(format!("Song - Studio\n{:.0}bpm {}/{}{key}\n\nVS {}\n{}\n", song.bpm, song.meter.0, song.meter.1, chords.len(), chords.join(" | ")))
+    Some(format!(
+        "Song - Studio\n{:.0}bpm {}/{}{key}\n\nVS {}\n{}\n",
+        song.bpm,
+        song.meter.0,
+        song.meter.1,
+        chords.len(),
+        chords.join(" | ")
+    ))
 }
 
 /// Past every id the project has (a track, an item, a marker or region).
 fn fresh_after(project: &ProjectState) -> u64 {
     let tracks = project.tracks.all().iter().map(|track| track.id.0);
     let items = project.items.all().iter().map(|item| item.id.0);
-    let marks = project.marks.markers().iter().map(|mark| mark.id.0).chain(project.marks.regions().iter().map(|region| region.id.0));
+    let marks = project
+        .marks
+        .markers()
+        .iter()
+        .map(|mark| mark.id.0)
+        .chain(project.marks.regions().iter().map(|region| region.id.0));
     tracks.chain(items).chain(marks).max().unwrap_or(0)
 }
 
@@ -171,7 +202,13 @@ pub fn chord_marks(project: &ProjectState) -> Vec<ChordMark> {
             for slot in &bar.slots {
                 if let chart::SlotKind::Chord { symbol, .. } = &slot.kind {
                     let beat = slot.at / bar.beat_ticks().max(1) + 1;
-                    marks.push(ChordMark { name: symbol.clone(), start: at(slot.at), end: at(slot.at + slot.length), bar: bar.number, beat });
+                    marks.push(ChordMark {
+                        name: symbol.clone(),
+                        start: at(slot.at),
+                        end: at(slot.at + slot.length),
+                        bar: bar.number,
+                        beat,
+                    });
                 }
             }
         }
@@ -196,7 +233,11 @@ pub fn chart_place(project: &ProjectState, at: f64) -> Option<(u32, u32)> {
 pub fn retype_chords_at(project: &ProjectState, at: f64) -> Retype {
     match chart_place(project, at) {
         Some((bar, beat)) => {
-            let drawn = chord_marks(project).into_iter().rev().find(|mark| mark.bar == bar && mark.beat <= beat).map_or(at, |mark| mark.start);
+            let drawn = chord_marks(project)
+                .into_iter()
+                .rev()
+                .find(|mark| mark.bar == bar && mark.beat <= beat)
+                .map_or(at, |mark| mark.start);
             Retype::Chord { bar, beat, at: drawn }
         }
         None => Retype::Chords,
@@ -204,7 +245,10 @@ pub fn retype_chords_at(project: &ProjectState, at: f64) -> Retype {
 }
 
 /// What a key does to a meter or key being typed.
-#[allow(clippy::large_enum_variant, reason = "one a gesture, handed on at once: a project action is large (704 bytes since rewrite 2b1f4a8ce), boxing it would only move the copy")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one a gesture, handed on at once: a project action is large (704 bytes since rewrite 2b1f4a8ce), boxing it would only move the copy"
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Retyped {
     Still(Retyping),
@@ -217,15 +261,28 @@ pub fn retype_key(retyping: &Retyping, key: &str, project: &ProjectState) -> Ret
     let mut next = retyping.clone();
     match key {
         "Enter" => Retyped::Done(match &retyping.what {
-            Retype::Tempo { index } => retyping.typed.trim().parse::<f64>().ok().filter(|bpm| *bpm > 0.0).map(|bpm| match index {
-                Some(index) => Edit::Project(ProjectAction::Tempo(TempoAction::SetPointTempo { index: *index as u32, bpm })),
-                None => Edit::Project(ProjectAction::Tempo(TempoAction::SetSongTempo { bpm })),
-            }),
+            Retype::Tempo { index } => retyping
+                .typed
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|bpm| *bpm > 0.0)
+                .map(|bpm| match index {
+                    Some(index) => Edit::Project(ProjectAction::Tempo(TempoAction::SetPointTempo { index: *index as u32, bpm })),
+                    None => Edit::Project(ProjectAction::Tempo(TempoAction::SetSongTempo { bpm })),
+                }),
             Retype::Signature { index } => parse_signature(&retyping.typed).map(|signature| match index {
-                Some(index) => Edit::Project(ProjectAction::Tempo(TempoAction::SetPointSignature { index: *index as u32, signature: Some(signature) })),
+                Some(index) => Edit::Project(ProjectAction::Tempo(TempoAction::SetPointSignature {
+                    index: *index as u32,
+                    signature: Some(signature),
+                })),
                 None => Edit::Project(ProjectAction::Tempo(TempoAction::SetSongSignature { signature })),
             }),
-            Retype::Key { at } => parse_key(&retyping.typed).map(|key| Edit::Project(ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: KeyChange { at: *at, key } }))),
+            Retype::Key { at } => parse_key(&retyping.typed).map(|key| {
+                Edit::Project(ProjectAction::SongKey(SongKeyAction::SetKeyChange {
+                    change: KeyChange { at: *at, key },
+                }))
+            }),
             // A first chart is its chart item; a chord typed on a chart is
             // the chart's edit (`chart_editing`), as the chart view's is.
             Retype::Chords => chart_text(&retyping.song, &retyping.typed).and_then(|text| {
@@ -240,7 +297,18 @@ pub fn retype_key(retyping: &Retyping, key: &str, project: &ProjectState) -> Ret
             Retype::Chord { bar, beat, .. } => {
                 let chord = retyping.typed.trim().to_owned();
                 (!chord.is_empty())
-                    .then(|| chart_editing::edit_song(project, &chart::ChartAction::SetChord { bar: *bar, beat: *beat, chord }).ok().map(Edit::Together))
+                    .then(|| {
+                        chart_editing::edit_song(
+                            project,
+                            &chart::ChartAction::SetChord {
+                                bar: *bar,
+                                beat: *beat,
+                                chord,
+                            },
+                        )
+                        .ok()
+                        .map(Edit::Together)
+                    })
                     .flatten()
             }
         }),
@@ -263,8 +331,24 @@ mod tests {
     use tempo_map::TempoMap;
 
     fn song() -> ProjectState {
-        let tempo = TempoMap::from_points(120.0, TimeSignature { numerator: 4, denominator: 4 }, [TempoPoint::new(8.0, 140.0)]);
-        ProjectState::default().apply(&ProjectAction::Tempo(TempoAction::ReplaceTempoMap { bpm: tempo.bpm, signature: TimeSignature { numerator: 4, denominator: 4 }, points: tempo.points().to_vec() })).unwrap()
+        let tempo = TempoMap::from_points(
+            120.0,
+            TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+            [TempoPoint::new(8.0, 140.0)],
+        );
+        ProjectState::default()
+            .apply(&ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
+                bpm: tempo.bpm,
+                signature: TimeSignature {
+                    numerator: 4,
+                    denominator: 4,
+                },
+                points: tempo.points().to_vec(),
+            }))
+            .unwrap()
     }
 
     #[test]
@@ -284,31 +368,64 @@ mod tests {
 
     #[test]
     fn a_double_click_adds_a_point_at_the_tempo_playing_there() {
-        assert_eq!(add_tempo_point(&song(), 10.0), Edit::Project(ProjectAction::Tempo(TempoAction::AddTempoPoint { point: TempoPoint::new(10.0, 140.0) })));
+        assert_eq!(
+            add_tempo_point(&song(), 10.0),
+            Edit::Project(ProjectAction::Tempo(TempoAction::AddTempoPoint {
+                point: TempoPoint::new(10.0, 140.0)
+            }))
+        );
     }
 
     #[test]
     fn a_meter_and_a_key_typed_and_entered() {
         let typed = |what: Retype, text: &str| {
-            let mut retyping = Retyping { what, typed: String::new(), song: SongHead::of(&song()) };
+            let mut retyping = Retyping {
+                what,
+                typed: String::new(),
+                song: SongHead::of(&song()),
+            };
             for c in text.chars() {
-                let Retyped::Still(next) = retype_key(&retyping, &c.to_string(), &song()) else { panic!("still typing") };
+                let Retyped::Still(next) = retype_key(&retyping, &c.to_string(), &song()) else {
+                    panic!("still typing")
+                };
                 retyping = next;
             }
             retype_key(&retyping, "Enter", &song())
         };
         assert_eq!(
             typed(Retype::Signature { index: Some(0) }, "7/8"),
-            Retyped::Done(Some(Edit::Project(ProjectAction::Tempo(TempoAction::SetPointSignature { index: 0, signature: Some(TimeSignature { numerator: 7, denominator: 8 }) }))))
+            Retyped::Done(Some(Edit::Project(ProjectAction::Tempo(TempoAction::SetPointSignature {
+                index: 0,
+                signature: Some(TimeSignature {
+                    numerator: 7,
+                    denominator: 8
+                })
+            }))))
         );
-        assert_eq!(typed(Retype::Signature { index: Some(0) }, "7/9"), Retyped::Done(None), "not a meter");
-        assert_eq!(typed(Retype::Tempo { index: Some(0) }, "132"), Retyped::Done(Some(Edit::Project(ProjectAction::Tempo(TempoAction::SetPointTempo { index: 0, bpm: 132.0 })))));
-        let Retyped::Done(Some(Edit::Project(ProjectAction::SongKey(SongKeyAction::SetKeyChange { change })))) = typed(Retype::Key { at: 0.0 }, "F#m") else { panic!("a key") };
+        assert_eq!(
+            typed(Retype::Signature { index: Some(0) }, "7/9"),
+            Retyped::Done(None),
+            "not a meter"
+        );
+        assert_eq!(
+            typed(Retype::Tempo { index: Some(0) }, "132"),
+            Retyped::Done(Some(Edit::Project(ProjectAction::Tempo(TempoAction::SetPointTempo {
+                index: 0,
+                bpm: 132.0
+            }))))
+        );
+        let Retyped::Done(Some(Edit::Project(ProjectAction::SongKey(SongKeyAction::SetKeyChange { change })))) =
+            typed(Retype::Key { at: 0.0 }, "F#m")
+        else {
+            panic!("a key")
+        };
         assert_eq!(key_name(change.key), "F#m");
         assert_eq!(parse_key("Bb").map(key_name), Some("Bb".into()));
         assert_eq!(parse_key("H"), None);
         // A first chart: its chart item, the chords a bar each.
-        let Retyped::Done(Some(Edit::Together(actions))) = typed(Retype::Chords, "Eb Cm Ab Bb") else { panic!("a chart") };
+        let Retyped::Done(Some(Edit::Together(actions))) = typed(Retype::Chords, "Eb Cm Ab Bb") else {
+            panic!("a chart")
+        };
         let charted = song().apply_all(&actions).expect("the project takes it");
         let marks = chord_marks(&charted);
         assert_eq!(marks.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["Eb", "Cm", "Ab", "Bb"]);
@@ -316,14 +433,41 @@ mod tests {
         // A chord typed on it is the chart's own edit.
         let at = marks[1].start + 0.01;
         let what = retype_chords_at(&charted, at);
-        assert_eq!(what, Retype::Chord { bar: 2, beat: 1, at: marks[1].start });
-        let mut retyping = Retyping { what, typed: String::new(), song: SongHead::of(&charted) };
+        assert_eq!(
+            what,
+            Retype::Chord {
+                bar: 2,
+                beat: 1,
+                at: marks[1].start
+            }
+        );
+        let mut retyping = Retyping {
+            what,
+            typed: String::new(),
+            song: SongHead::of(&charted),
+        };
         for c in "Cm7".chars() {
-            let Retyped::Still(next) = retype_key(&retyping, &c.to_string(), &charted) else { panic!("still typing") };
+            let Retyped::Still(next) = retype_key(&retyping, &c.to_string(), &charted) else {
+                panic!("still typing")
+            };
             retyping = next;
         }
-        let Retyped::Done(Some(Edit::Together(edit))) = retype_key(&retyping, "Enter", &charted) else { panic!("an edit") };
-        assert_eq!(edit, chart_editing::edit_song(&charted, &chart::ChartAction::SetChord { bar: 2, beat: 1, chord: "Cm7".into() }).unwrap(), "the same edit as the chart view's");
+        let Retyped::Done(Some(Edit::Together(edit))) = retype_key(&retyping, "Enter", &charted) else {
+            panic!("an edit")
+        };
+        assert_eq!(
+            edit,
+            chart_editing::edit_song(
+                &charted,
+                &chart::ChartAction::SetChord {
+                    bar: 2,
+                    beat: 1,
+                    chord: "Cm7".into()
+                }
+            )
+            .unwrap(),
+            "the same edit as the chart view's"
+        );
         assert_eq!(chord_marks(&charted.apply_all(&edit).unwrap())[1].name, "Cm7");
         assert_eq!(retype_chords_at(&song(), 1.0), Retype::Chords, "no chart: a first one");
     }

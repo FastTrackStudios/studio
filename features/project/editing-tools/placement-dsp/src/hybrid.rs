@@ -162,12 +162,7 @@ pub struct HybridPlan {
 /// Moving a hit and moving it back to `hit.at` yields the exact same uncut
 /// single `Slip` segment as never having edited it.
 #[must_use]
-pub fn plan_hybrid(
-    hits: &[RecordedHit],
-    moves: &[HitMove],
-    span: (f64, f64),
-    policy: HybridPolicy,
-) -> HybridPlan {
+pub fn plan_hybrid(hits: &[RecordedHit], moves: &[HitMove], span: (f64, f64), policy: HybridPolicy) -> HybridPlan {
     let mut sorted_hits: Vec<&RecordedHit> = hits.iter().collect();
     sorted_hits.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.cmp(&b.id)));
 
@@ -180,9 +175,7 @@ pub fn plan_hybrid(
     let placement_hits: Vec<Hit> = sorted_hits
         .iter()
         .map(|h| {
-            let shift = move_map
-                .get(h.id.as_str())
-                .map_or(0.0, |m| m.target_time - h.at);
+            let shift = move_map.get(h.id.as_str()).map_or(0.0, |m| m.target_time - h.at);
             Hit { at: h.at, shift }
         })
         .collect();
@@ -212,11 +205,7 @@ pub fn plan_hybrid(
 
         let contains_mode = |mode| {
             sorted_hits.iter().any(|hit| {
-                hit.at >= src_start - 1e-6
-                    && hit.at <= src_end + 1e-6
-                    && move_map
-                        .get(hit.id.as_str())
-                        .is_some_and(|m| m.mode == mode)
+                hit.at >= src_start - 1e-6 && hit.at <= src_end + 1e-6 && move_map.get(hit.id.as_str()).is_some_and(|m| m.mode == mode)
             })
         };
         let piece_forced_stretch = contains_mode(HitEditMode::Stretch);
@@ -226,9 +215,7 @@ pub fn plan_hybrid(
             policy.strategy
         };
 
-        let gap_end = p
-            .drawn_to
-            .filter(|&to| to > p.end + policy.max_natural_gap_s);
+        let gap_end = p.drawn_to.filter(|&to| to > p.end + policy.max_natural_gap_s);
 
         match (gap_end, piece_strategy) {
             (Some(target_end), EditStrategy::Hybrid) => {
@@ -249,10 +236,7 @@ pub fn plan_hybrid(
                 let natural_tail = (p.end - protect_until).max(0.0);
                 let needed_tail = (target_end - protect_until).max(0.0);
 
-                if natural_tail > 0.008
-                    && !piece_forced_stretch
-                    && (needed_tail / natural_tail) <= policy.max_tail_stretch_ratio
-                {
+                if natural_tail > 0.008 && !piece_forced_stretch && (needed_tail / natural_tail) <= policy.max_tail_stretch_ratio {
                     let ratio = needed_tail / natural_tail;
                     max_stretch_ratio = max_stretch_ratio.max(ratio);
 
@@ -276,9 +260,7 @@ pub fn plan_hybrid(
                         source_end: src_end,
                         fade_in_s: policy.crossfade_s * 0.5,
                         fade_out_s: if has_next { policy.crossfade_s } else { 0.0 },
-                        kind: SegmentKind::TailStretch {
-                            stretch_ratio: ratio,
-                        },
+                        kind: SegmentKind::TailStretch { stretch_ratio: ratio },
                     });
                 } else if natural_tail > 0.004 && !piece_forced_stretch {
                     // Still protect the transient even when the gap is large —
@@ -304,9 +286,7 @@ pub fn plan_hybrid(
                         source_end: src_end,
                         fade_in_s: policy.crossfade_s * 0.5,
                         fade_out_s: if has_next { policy.crossfade_s } else { 0.0 },
-                        kind: SegmentKind::TailStretch {
-                            stretch_ratio: ratio,
-                        },
+                        kind: SegmentKind::TailStretch { stretch_ratio: ratio },
                     });
                 } else {
                     // Explicit Stretch mode or zero natural tail: warp the whole piece.
@@ -321,9 +301,7 @@ pub fn plan_hybrid(
                         source_end: src_end,
                         fade_in_s: if has_prev { policy.crossfade_s } else { 0.0 },
                         fade_out_s: if has_next { policy.crossfade_s } else { 0.0 },
-                        kind: SegmentKind::Warp {
-                            stretch_ratio: ratio,
-                        },
+                        kind: SegmentKind::Warp { stretch_ratio: ratio },
                     });
                 }
             }
@@ -375,11 +353,7 @@ pub fn plan_hybrid(
     }
 }
 
-fn plan_stretch_only(
-    sorted_hits: &[&RecordedHit],
-    move_map: &HashMap<&str, &HitMove>,
-    (start, end): (f64, f64),
-) -> HybridPlan {
+fn plan_stretch_only(sorted_hits: &[&RecordedHit], move_map: &HashMap<&str, &HitMove>, (start, end): (f64, f64)) -> HybridPlan {
     // Anchors: (source_time, timeline_time)
     let mut anchors: Vec<(f64, f64)> = Vec::with_capacity(sorted_hits.len() + 2);
     anchors.push((start, start));
@@ -408,9 +382,7 @@ fn plan_stretch_only(
         let kind = if (ratio - 1.0).abs() < 1e-5 {
             SegmentKind::Slip
         } else {
-            SegmentKind::Warp {
-                stretch_ratio: ratio,
-            }
+            SegmentKind::Warp { stretch_ratio: ratio }
         };
         segments.push(AudioSegment {
             timeline_start: t0,
@@ -431,23 +403,13 @@ fn plan_stretch_only(
     }
 }
 
-fn build_audit(
-    segments: &[AudioSegment],
-    unclosed_gaps: usize,
-    max_stretch_ratio: f64,
-) -> PlanAudit {
-    let slip_segments = segments
-        .iter()
-        .filter(|s| matches!(s.kind, SegmentKind::Slip))
-        .count();
+fn build_audit(segments: &[AudioSegment], unclosed_gaps: usize, max_stretch_ratio: f64) -> PlanAudit {
+    let slip_segments = segments.iter().filter(|s| matches!(s.kind, SegmentKind::Slip)).count();
     let tail_stretch_segments = segments
         .iter()
         .filter(|s| matches!(s.kind, SegmentKind::TailStretch { .. }))
         .count();
-    let warp_segments = segments
-        .iter()
-        .filter(|s| matches!(s.kind, SegmentKind::Warp { .. }))
-        .count();
+    let warp_segments = segments.iter().filter(|s| matches!(s.kind, SegmentKind::Warp { .. })).count();
     PlanAudit {
         total_segments: segments.len(),
         slip_segments,
@@ -626,11 +588,7 @@ pub struct QuantizeGrid {
 
 /// Move nearby attacks by a shared offset so quantizing two drums played
 /// together preserves their recorded timing difference.
-pub fn quantize_grouped(
-    hits: &[RecordedHit],
-    grid: QuantizeGrid,
-    pins: &[HitMove],
-) -> Vec<HitMove> {
+pub fn quantize_grouped(hits: &[RecordedHit], grid: QuantizeGrid, pins: &[HitMove]) -> Vec<HitMove> {
     let mut hits: Vec<_> = hits.iter().collect();
     hits.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.cmp(&b.id)));
     let pins: HashMap<_, _> = pins.iter().map(|pin| (pin.id.as_str(), pin)).collect();
@@ -644,10 +602,7 @@ pub fn quantize_grouped(
         let delta = (relative / step).round() * step - relative;
         let shift = group
             .iter()
-            .find_map(|hit| {
-                pins.get(hit.id.as_str())
-                    .map(|pin| pin.target_time - hit.at)
-            })
+            .find_map(|hit| pins.get(hit.id.as_str()).map(|pin| pin.target_time - hit.at))
             .unwrap_or_else(|| {
                 if delta.abs() <= grid.tolerance_s {
                     0.0

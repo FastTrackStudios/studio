@@ -63,20 +63,12 @@ impl LayoutDiff {
         let mut inv = Vec::with_capacity(self.ops.len());
         for op in self.ops.iter().rev() {
             inv.push(match op {
-                LayoutOp::AddPanel {
-                    panel,
-                    target_panel,
-                    zone,
-                } => LayoutOp::RemovePanel {
+                LayoutOp::AddPanel { panel, target_panel, zone } => LayoutOp::RemovePanel {
                     panel: *panel,
                     target_panel: *target_panel,
                     zone: *zone,
                 },
-                LayoutOp::RemovePanel {
-                    panel,
-                    target_panel,
-                    zone,
-                } => LayoutOp::AddPanel {
+                LayoutOp::RemovePanel { panel, target_panel, zone } => LayoutOp::AddPanel {
                     panel: *panel,
                     target_panel: *target_panel,
                     zone: *zone,
@@ -99,17 +91,11 @@ impl LayoutDiff {
                     from: *to,
                     to: *from,
                 },
-                LayoutOp::AddTab {
-                    panel,
-                    target_panel,
-                } => LayoutOp::RemoveTab {
+                LayoutOp::AddTab { panel, target_panel } => LayoutOp::RemoveTab {
                     panel: *panel,
                     target_panel: *target_panel,
                 },
-                LayoutOp::RemoveTab {
-                    panel,
-                    target_panel,
-                } => LayoutOp::AddTab {
+                LayoutOp::RemoveTab { panel, target_panel } => LayoutOp::AddTab {
                     panel: *panel,
                     target_panel: *target_panel,
                 },
@@ -136,8 +122,7 @@ impl DockLayout {
         let mut ops = Vec::new();
 
         for panel in from_panels.difference(&to_panels) {
-            let (target_panel, zone) =
-                insertion_hint(from, *panel).unwrap_or((None, DropZone::Center));
+            let (target_panel, zone) = insertion_hint(from, *panel).unwrap_or((None, DropZone::Center));
             ops.push(LayoutOp::RemovePanel {
                 panel: *panel,
                 target_panel,
@@ -146,8 +131,7 @@ impl DockLayout {
         }
 
         for panel in to_panels.difference(&from_panels) {
-            let (target_panel, zone) =
-                insertion_hint(to, *panel).unwrap_or((None, DropZone::Center));
+            let (target_panel, zone) = insertion_hint(to, *panel).unwrap_or((None, DropZone::Center));
             ops.push(LayoutOp::AddPanel {
                 panel: *panel,
                 target_panel,
@@ -159,10 +143,8 @@ impl DockLayout {
             let from_peers = peers(from, *panel);
             let to_peers = peers(to, *panel);
             if from_peers != to_peers {
-                let (source_target, source_zone) =
-                    insertion_hint(from, *panel).unwrap_or((None, DropZone::Center));
-                let (target_target, target_zone) =
-                    insertion_hint(to, *panel).unwrap_or((None, DropZone::Center));
+                let (source_target, source_zone) = insertion_hint(from, *panel).unwrap_or((None, DropZone::Center));
+                let (target_target, target_zone) = insertion_hint(to, *panel).unwrap_or((None, DropZone::Center));
                 ops.push(LayoutOp::MovePanel {
                     panel: *panel,
                     source_target,
@@ -220,11 +202,7 @@ impl DockLayout {
 
     fn apply_op(&mut self, op: &LayoutOp) {
         match op {
-            LayoutOp::AddPanel {
-                panel,
-                target_panel,
-                zone,
-            } => {
+            LayoutOp::AddPanel { panel, target_panel, zone } => {
                 add_panel_with_hint(self, *panel, *target_panel, *zone);
             }
             LayoutOp::RemovePanel { panel, .. } => {
@@ -242,10 +220,7 @@ impl DockLayout {
             LayoutOp::SetRatio { node_id, to, .. } => {
                 self.update_split_ratio(*node_id, *to);
             }
-            LayoutOp::AddTab {
-                panel,
-                target_panel,
-            } => {
+            LayoutOp::AddTab { panel, target_panel } => {
                 if let Some(node) = self.find_node_for_panel(*target_panel) {
                     if let Some(FlatNode::Tile { tabs, .. }) = self.get_node_mut(node) {
                         if !tabs.panels.contains(panel) {
@@ -258,9 +233,7 @@ impl DockLayout {
                 self.remove_panel(*panel);
             }
             LayoutOp::SwitchActiveTab {
-                target_panel,
-                to_active,
-                ..
+                target_panel, to_active, ..
             } => {
                 self.set_active_panel(*target_panel, *to_active);
             }
@@ -268,12 +241,7 @@ impl DockLayout {
     }
 }
 
-fn add_panel_with_hint(
-    layout: &mut DockLayout,
-    panel: PanelId,
-    target_panel: Option<PanelId>,
-    zone: DropZone,
-) {
+fn add_panel_with_hint(layout: &mut DockLayout, panel: PanelId, target_panel: Option<PanelId>, zone: DropZone) {
     if layout.contains_panel(panel) {
         return;
     }
@@ -298,13 +266,7 @@ fn peers(layout: &DockLayout, panel: PanelId) -> Vec<PanelId> {
         .into_iter()
         .find_map(|(_, tabs)| {
             if tabs.panels.contains(&panel) {
-                Some(
-                    tabs.panels
-                        .iter()
-                        .copied()
-                        .filter(|p| *p != panel)
-                        .collect::<Vec<_>>(),
-                )
+                Some(tabs.panels.iter().copied().filter(|p| *p != panel).collect::<Vec<_>>())
             } else {
                 None
             }
@@ -339,10 +301,7 @@ fn insertion_hint_node(node: &DockNode, panel: PanelId) -> Option<(PanelId, Drop
             Some((target, DropZone::Center))
         }
         DockNode::Split {
-            direction,
-            first,
-            second,
-            ..
+            direction, first, second, ..
         } => {
             let in_first = node_contains_panel(first, panel);
             let in_second = node_contains_panel(second, panel);
@@ -373,18 +332,14 @@ fn insertion_hint_node(node: &DockNode, panel: PanelId) -> Option<(PanelId, Drop
 fn node_contains_panel(node: &DockNode, panel: PanelId) -> bool {
     match node {
         DockNode::Tile { tabs, .. } => tabs.panels.contains(&panel),
-        DockNode::Split { first, second, .. } => {
-            node_contains_panel(first, panel) || node_contains_panel(second, panel)
-        }
+        DockNode::Split { first, second, .. } => node_contains_panel(first, panel) || node_contains_panel(second, panel),
     }
 }
 
 fn node_first_panel(node: &DockNode) -> Option<PanelId> {
     match node {
         DockNode::Tile { tabs, .. } => tabs.panels.first().copied(),
-        DockNode::Split { first, second, .. } => {
-            node_first_panel(first).or_else(|| node_first_panel(second))
-        }
+        DockNode::Split { first, second, .. } => node_first_panel(first).or_else(|| node_first_panel(second)),
     }
 }
 

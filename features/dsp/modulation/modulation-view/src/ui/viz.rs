@@ -153,13 +153,7 @@ impl ModWidget {
     }
 
     /// Record a frame — the host-agnostic half of `Widget::paint`.
-    pub fn paint_frame(
-        &mut self,
-        _render_ctx: &mut dyn RenderContext,
-        width: u32,
-        height: u32,
-        _scale: f64,
-    ) -> Scene {
+    pub fn paint_frame(&mut self, _render_ctx: &mut dyn RenderContext, width: u32, height: u32, _scale: f64) -> Scene {
         let mut scene = Scene::new();
         let (w, h) = (f64::from(width), f64::from(height));
         if w < 2.0 || h < 2.0 {
@@ -176,18 +170,8 @@ impl ModWidget {
             let [r, g, b] = view.color;
             let uniforms = Uniforms {
                 frame: [w as f32, h as f32, view.time, engine_index(view.engine)],
-                params: [
-                    view.rate,
-                    view.depth,
-                    view.mix,
-                    if view.on { 1.0 } else { 0.0 },
-                ],
-                color: [
-                    f32::from(r) / 255.0,
-                    f32::from(g) / 255.0,
-                    f32::from(b) / 255.0,
-                    1.0,
-                ],
+                params: [view.rate, view.depth, view.mix, if view.on { 1.0 } else { 0.0 }],
+                color: [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0],
             };
             if gpu.draw(_render_ctx, &mut scene, width, height, uniforms) {
                 return scene;
@@ -206,14 +190,7 @@ impl Widget for ModWidget {
         self.create_surfaces(render_ctx);
     }
 
-    fn paint(
-        &mut self,
-        render_ctx: &mut dyn RenderContext,
-        _styles: &ComputedStyles,
-        width: u32,
-        height: u32,
-        scale: f64,
-    ) -> Scene {
+    fn paint(&mut self, render_ctx: &mut dyn RenderContext, _styles: &ComputedStyles, width: u32, height: u32, scale: f64) -> Scene {
         self.paint_frame(render_ctx, width, height, scale)
     }
 }
@@ -250,10 +227,7 @@ fn colors(view: &ModView) -> (Color, Color) {
     }
     let [r, g, b] = view.color;
     let lift = |c: u8| f32::from(c).mul_add(0.42, 255.0 * 0.58) as u8;
-    (
-        Color::from_rgba8(r, g, b, 255),
-        Color::from_rgba8(lift(r), lift(g), lift(b), 255),
-    )
+    (Color::from_rgba8(r, g, b, 255), Color::from_rgba8(lift(r), lift(g), lift(b), 255))
 }
 
 fn fade(c: Color, a: f64) -> Color {
@@ -274,10 +248,8 @@ pub fn paint_mod(scene: &mut Scene, view: &ModView, w: f64, h: f64) {
     scene.fill(
         Fill::NonZero,
         Affine::IDENTITY,
-        &Gradient::new_linear(Point::new(0.0, 0.0), Point::new(0.0, h)).with_stops([
-            ColorStop::from((0.0, fade(base, 0.10))),
-            ColorStop::from((1.0, fade(base, 0.01))),
-        ]),
+        &Gradient::new_linear(Point::new(0.0, 0.0), Point::new(0.0, h))
+            .with_stops([ColorStop::from((0.0, fade(base, 0.10))), ColorStop::from((1.0, fade(base, 0.01)))]),
         None,
         &Rect::new(0.0, 0.0, w, h),
     );
@@ -338,8 +310,7 @@ fn flanger(scene: &mut Scene, base: Color, bright: Color, w: f64, h: f64, phase:
         let x = (f64::from(i) + 0.5) / f64::from(teeth) * w;
         let f = f64::from(i) / f64::from(teeth);
         // Comb response: notch spacing set by the swept delay.
-        let comb = ((f * (4.0 + 12.0 * sweep) * std::f64::consts::TAU).cos() * 0.5 + 0.5)
-            .powf(1.0 + 2.0 * depth);
+        let comb = ((f * (4.0 + 12.0 * sweep) * std::f64::consts::TAU).cos() * 0.5 + 0.5).powf(1.0 + 2.0 * depth);
         let height = comb * h * 0.82;
         let lit = comb > 0.82;
         scene.fill(
@@ -347,12 +318,7 @@ fn flanger(scene: &mut Scene, base: Color, bright: Color, w: f64, h: f64, phase:
             Affine::IDENTITY,
             fade(if lit { bright } else { base }, 0.22 + 0.62 * comb),
             None,
-            &Rect::new(
-                x - w / f64::from(teeth) * 0.35,
-                h - height,
-                x + w / f64::from(teeth) * 0.35,
-                h,
-            ),
+            &Rect::new(x - w / f64::from(teeth) * 0.35, h - height, x + w / f64::from(teeth) * 0.35, h),
         );
     }
 }
@@ -381,13 +347,7 @@ fn phaser(scene: &mut Scene, base: Color, bright: Color, w: f64, h: f64, phase: 
             path.line_to(p);
         }
     }
-    scene.stroke(
-        &Stroke::new(1.8),
-        Affine::IDENTITY,
-        fade(bright, 0.9),
-        None,
-        &path,
-    );
+    scene.stroke(&Stroke::new(1.8), Affine::IDENTITY, fade(bright, 0.9), None, &path);
     // The notch positions, marked — so the travel is countable.
     for s in 0..stages {
         let centre = (0.12 + 0.20 * f64::from(s) + sweep * 0.30).fract();
@@ -412,8 +372,7 @@ fn tremolo(scene: &mut Scene, base: Color, bright: Color, w: f64, h: f64, phase:
     for px in 0..=160 {
         let x = f64::from(px) / 160.0;
         // The LFO, scrolling right to left so the panel reads as time passing.
-        let lfo =
-            (((x - phase) * std::f64::consts::TAU).sin() * 0.5 + 0.5).mul_add(depth, 1.0 - depth);
+        let lfo = (((x - phase) * std::f64::consts::TAU).sin() * 0.5 + 0.5).mul_add(depth, 1.0 - depth);
         let carrier = ((x * 34.0) * std::f64::consts::TAU).sin();
         let amp = lfo * carrier * h * 0.40;
         let p_top = (x * w, mid - amp.abs());
@@ -427,37 +386,23 @@ fn tremolo(scene: &mut Scene, base: Color, bright: Color, w: f64, h: f64, phase:
         }
     }
     for path in [&top, &bottom] {
-        scene.stroke(
-            &Stroke::new(1.4),
-            Affine::IDENTITY,
-            fade(bright, 0.85),
-            None,
-            path,
-        );
+        scene.stroke(&Stroke::new(1.4), Affine::IDENTITY, fade(bright, 0.85), None, path);
     }
     // The envelope itself, behind — the thing actually being modulated.
     let mut env = BezPath::new();
     env.move_to((0.0, mid));
     for px in 0..=160 {
         let x = f64::from(px) / 160.0;
-        let lfo =
-            (((x - phase) * std::f64::consts::TAU).sin() * 0.5 + 0.5).mul_add(depth, 1.0 - depth);
+        let lfo = (((x - phase) * std::f64::consts::TAU).sin() * 0.5 + 0.5).mul_add(depth, 1.0 - depth);
         env.line_to((x * w, mid - lfo * h * 0.40));
     }
     for px in (0..=160).rev() {
         let x = f64::from(px) / 160.0;
-        let lfo =
-            (((x - phase) * std::f64::consts::TAU).sin() * 0.5 + 0.5).mul_add(depth, 1.0 - depth);
+        let lfo = (((x - phase) * std::f64::consts::TAU).sin() * 0.5 + 0.5).mul_add(depth, 1.0 - depth);
         env.line_to((x * w, mid + lfo * h * 0.40));
     }
     env.close_path();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        fade(base, 0.16),
-        None,
-        &env,
-    );
+    scene.fill(Fill::NonZero, Affine::IDENTITY, fade(base, 0.16), None, &env);
 }
 
 /// A waveform stretching and compressing.
@@ -479,13 +424,7 @@ fn vibrato(scene: &mut Scene, base: Color, bright: Color, w: f64, h: f64, phase:
             path.line_to(p);
         }
     }
-    scene.stroke(
-        &Stroke::new(1.6),
-        Affine::IDENTITY,
-        fade(bright, 0.9),
-        None,
-        &path,
-    );
+    scene.stroke(&Stroke::new(1.6), Affine::IDENTITY, fade(bright, 0.9), None, &path);
 
     // Gridlines that bend with it, so the stretch is visible against something
     // straight-ish rather than having to be inferred from the wave alone.
@@ -522,13 +461,7 @@ fn rotary(scene: &mut Scene, base: Color, bright: Color, w: f64, h: f64, phase: 
             ring.line_to(p);
         }
     }
-    scene.stroke(
-        &Stroke::new(1.0),
-        Affine::IDENTITY,
-        fade(base, 0.35),
-        None,
-        &ring,
-    );
+    scene.stroke(&Stroke::new(1.0), Affine::IDENTITY, fade(base, 0.35), None, &ring);
 
     // The trail: the last half turn, fading.
     let head = phase * std::f64::consts::TAU;
@@ -581,14 +514,7 @@ pub fn use_repaint_clock(_active: bool) {}
 
 /// One modulation panel, painted.
 #[component]
-pub fn ModViz(
-    engine: Engine,
-    rate: f32,
-    depth: f32,
-    mix: f32,
-    on: bool,
-    color: [u8; 3],
-) -> Element {
+pub fn ModViz(engine: Engine, rate: f32, depth: f32, mix: f32, on: bool, color: [u8; 3]) -> Element {
     use_repaint_clock(on);
     let view: Shared<ModView> = use_hook(|| Rc::new(RefCell::new(ModView::default())));
     // Marked each render: the view below is new, and only the widget
@@ -597,9 +523,10 @@ pub fn ModViz(
     let fresh = use_hook(fts_audio_ui::widget::Fresh::default);
     #[cfg(not(target_arch = "wasm32"))]
     let attr = use_hook(|| {
-        dioxus_native_dom::CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(
-            fts_audio_ui::widget::Freshened::new(ModWidget::new(Rc::clone(&view)), fresh.clone()),
-        ))
+        dioxus_native_dom::CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(fts_audio_ui::widget::Freshened::new(
+            ModWidget::new(Rc::clone(&view)),
+            fresh.clone(),
+        )))
     });
 
     *view.borrow_mut() = ModView {
@@ -631,8 +558,7 @@ pub fn ModViz(
         // The same widget, on a canvas: vello on WebGPU gives it a real
         // device, so it builds its shader surface and paints the lit
         // picture — not the vector fallback.
-        let panel =
-            use_hook(|| fts_audio_ui::scene_canvas::Panel::new(ModWidget::new(Rc::clone(&view))));
+        let panel = use_hook(|| fts_audio_ui::scene_canvas::Panel::new(ModWidget::new(Rc::clone(&view))));
         rsx! {
             fts_audio_ui::scene_canvas::SceneCanvas {
                 panel,

@@ -156,20 +156,14 @@ pub fn track_notes(frames: &[Vec<f64>], cfg: TrackConfig) -> Vec<TrackedNote> {
     }
     closed.extend(open);
 
-    let mut notes: Vec<TrackedNote> = closed
-        .into_iter()
-        .filter_map(|tr| finish(tr, cfg))
-        .collect();
+    let mut notes: Vec<TrackedNote> = closed.into_iter().filter_map(|tr| finish(tr, cfg)).collect();
     notes.sort_by_key(|n| n.start_frame);
     notes
 }
 
 /// Convenience: track then convert straight to spans.
 pub fn spans_from_frames(frames: &[Vec<f64>], cfg: TrackConfig) -> Vec<NoteSpan> {
-    track_notes(frames, cfg)
-        .iter()
-        .map(|n| n.to_span())
-        .collect()
+    track_notes(frames, cfg).iter().map(|n| n.to_span()).collect()
 }
 
 /// Expand a track's sparse observations into a contiguous contour, filter by

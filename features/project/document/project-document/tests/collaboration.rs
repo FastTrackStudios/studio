@@ -5,8 +5,8 @@ use item::{Item, ItemAction, ItemId, KindValue};
 use marker::{MarkId, Marker, MarkerAction};
 use mixer::MixerAction;
 use project::{HistoryAction, ProjectAction, ProjectState};
-use routing::{RoutingAction, Send, SendId};
 use project_document::ProjectDocument;
+use routing::{RoutingAction, Send, SendId};
 use track::{Track, TrackAction, TrackId};
 
 fn song() -> ProjectState {
@@ -235,8 +235,11 @@ fn edits_to_different_fields_of_one_send_both_survive() {
     .into()])
         .unwrap();
     sync(&cody, &carter);
-    cody.execute_all(&[RoutingAction::SetSendLevel { id: SendId(1), gain: 0.5 }.into()]).unwrap();
-    carter.execute_all(&[RoutingAction::SetSendPan { id: SendId(1), pan: -1.0 }.into()]).unwrap();
+    cody.execute_all(&[RoutingAction::SetSendLevel { id: SendId(1), gain: 0.5 }.into()])
+        .unwrap();
+    carter
+        .execute_all(&[RoutingAction::SetSendPan { id: SendId(1), pan: -1.0 }.into()])
+        .unwrap();
     sync(&cody, &carter);
     assert_eq!(cody.state(), carter.state());
     let send = cody.state().routing.send(SendId(1)).unwrap().clone();
@@ -262,10 +265,12 @@ fn a_document_from_step_two_reads_its_tracks_levels_into_the_mixer() {
 fn a_lane_renamed_by_one_and_a_comp_swiped_by_another_both_survive() {
     use comping::{Area, CompId, CompingAction as C, Lane, LaneId};
     use project::lanes::{LaneAction, Owner};
-    let on = |action| ProjectAction::Lanes(LaneAction {
-        owner: Owner::Track(TrackId(1)),
-        action,
-    });
+    let on = |action| {
+        ProjectAction::Lanes(LaneAction {
+            owner: Owner::Track(TrackId(1)),
+            action,
+        })
+    };
     let (cody, carter) = two_copies();
     cody.execute_all(&[
         on(C::AddLane {
@@ -330,16 +335,37 @@ fn every_item_field_is_stored_and_read_back() {
     copy.execute_all(&song().building_actions()).unwrap();
     let id = ItemId(10);
     copy.execute_all(&[
-        ItemAction::SetFadeShape { id, end: item::FadeEnd::In, shape: item::FadeShape::FastEndSteep, curve: 0.25 }.into(),
-        ItemAction::SetItemTimebase { id, timebase: Some(timebase::Timebase::BeatsStretch) }.into(),
-        ItemAction::SetItemRuler { id, ruler: timebase::Ruler::from_igntempo(true, 90.0, 6, 8) }.into(),
+        ItemAction::SetFadeShape {
+            id,
+            end: item::FadeEnd::In,
+            shape: item::FadeShape::FastEndSteep,
+            curve: 0.25,
+        }
+        .into(),
+        ItemAction::SetItemTimebase {
+            id,
+            timebase: Some(timebase::Timebase::BeatsStretch),
+        }
+        .into(),
+        ItemAction::SetItemRuler {
+            id,
+            ruler: timebase::Ruler::from_igntempo(true, 90.0, 6, 8),
+        }
+        .into(),
         ItemAction::SetSnapOffset { id, seconds: 0.5 }.into(),
         ItemAction::SetItemGroup { id, group: Some(3) }.into(),
         ItemAction::SetLoopSource { id, looped: true }.into(),
         ItemAction::SetReverse { id, reversed: true }.into(),
         ItemAction::SetPitch { id, semitones: -3.0 }.into(),
         ItemAction::SetPreservePitch { id, preserve: false }.into(),
-        ItemAction::AddStretchMarker { id, marker: item::StretchMarker { slope: 0.5, ..item::StretchMarker::new(0.5, 0.75) } }.into(),
+        ItemAction::AddStretchMarker {
+            id,
+            marker: item::StretchMarker {
+                slope: 0.5,
+                ..item::StretchMarker::new(0.5, 0.75)
+            },
+        }
+        .into(),
         ItemAction::SetItemColor { id, color: Some(0x22c55e) }.into(),
         ItemAction::SetItemNotes { id, notes: "keep".into() }.into(),
         ItemAction::SetItemLock { id, locked: true }.into(),
@@ -351,8 +377,14 @@ fn every_item_field_is_stored_and_read_back() {
     assert_eq!(other.state(), expected);
     let kick = expected.items.get(id).unwrap();
     assert!(kick.locked && kick.reversed && kick.loop_source && !kick.preserve_pitch && kick.beats.is_some());
-    assert_eq!((kick.fade_in.shape, kick.stretch_markers.len(), kick.color, kick.group), (item::FadeShape::FastEndSteep, 1, Some(0x22c55e), Some(3)));
-    let tracks = ProjectAction::from(timebase::TimebaseAction::SetTrackTimebase { track: TrackId(2), timebase: Some(timebase::Timebase::Time) });
+    assert_eq!(
+        (kick.fade_in.shape, kick.stretch_markers.len(), kick.color, kick.group),
+        (item::FadeShape::FastEndSteep, 1, Some(0x22c55e), Some(3))
+    );
+    let tracks = ProjectAction::from(timebase::TimebaseAction::SetTrackTimebase {
+        track: TrackId(2),
+        timebase: Some(timebase::Timebase::Time),
+    });
     copy.execute_all(&[tracks]).unwrap();
     other.import_all(&[copy.missing_from(&other.version())]);
     assert_eq!(other.state().timebases.track(TrackId(2)), Some(timebase::Timebase::Time));
@@ -438,7 +470,11 @@ fn two_people_editing_two_cues_and_two_fixtures_both_keep_their_change() {
             name: "Open".into(),
         }
         .into(),
-        P::SetLabel { chan: 1, label: "SL".into() }.into(),
+        P::SetLabel {
+            chan: 1,
+            label: "SL".into(),
+        }
+        .into(),
     ])
     .unwrap();
     other
@@ -450,7 +486,11 @@ fn two_people_editing_two_cues_and_two_fixtures_both_keep_their_change() {
                 timing: CueTiming::default(),
             }
             .into(),
-            P::SetGel { chan: 2, gel: "R02".into() }.into(),
+            P::SetGel {
+                chan: 2,
+                gel: "R02".into(),
+            }
+            .into(),
         ])
         .unwrap();
     sync(&one, &other);
@@ -458,5 +498,8 @@ fn two_people_editing_two_cues_and_two_fixtures_both_keep_their_change() {
     let both = one.state();
     let cues = &both.show.list(list).unwrap().cues;
     assert_eq!((cues[0].name.as_str(), cues[1].fade_secs), ("Open", 3.0), "both cue edits kept");
-    assert_eq!((both.patch.get(1).unwrap().label.as_str(), both.patch.get(2).unwrap().gel.as_str()), ("SL", "R02"));
+    assert_eq!(
+        (both.patch.get(1).unwrap().label.as_str(), both.patch.get(2).unwrap().gel.as_str()),
+        ("SL", "R02")
+    );
 }

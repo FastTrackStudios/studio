@@ -18,18 +18,27 @@ fn content(view: &Mounted) -> MidiItem {
 }
 
 fn note(view: &Mounted, id: u64) -> At {
-    view.middle("data-note", &id.to_string()).unwrap_or_else(|| panic!("note {id} is drawn"))
+    view.middle("data-note", &id.to_string())
+        .unwrap_or_else(|| panic!("note {id} is drawn"))
 }
 
 /// The left edge of beat `beat` ("2.1": bar 2's first) on `pitch`'s row.
 fn place(view: &Mounted, beat: &str, pitch: u8) -> At {
-    let (x, _, _, _) = view.find("data-roll-beat", beat).unwrap_or_else(|| panic!("beat {beat} on the ruler"));
-    let (_, y) = view.middle("data-roll-row", &pitch.to_string()).unwrap_or_else(|| panic!("row {pitch} on screen"));
+    let (x, _, _, _) = view
+        .find("data-roll-beat", beat)
+        .unwrap_or_else(|| panic!("beat {beat} on the ruler"));
+    let (_, y) = view
+        .middle("data-roll-row", &pitch.to_string())
+        .unwrap_or_else(|| panic!("row {pitch} on screen"));
     (x + 1.0, y)
 }
 
 fn selected(view: &Mounted) -> Vec<String> {
-    view.tree().lines().filter(|line| line.contains("data-note=") && line.contains("data-selected=true")).map(|line| line.to_owned()).collect()
+    view.tree()
+        .lines()
+        .filter(|line| line.contains("data-note=") && line.contains("data-selected=true"))
+        .map(|line| line.to_owned())
+        .collect()
 }
 
 #[test]
@@ -61,7 +70,11 @@ fn alt_drag_on_empty_roll_draws_a_note() {
     let mut view = opened();
     let (from, to) = (place(&view, "1.3", 67), place(&view, "2.1", 67));
     view.hold(Modifiers::ALT).drag((from.0 + 2.0, from.1), to);
-    let added: Vec<_> = content(&view).notes.into_iter().filter(|(_, n)| n.pitch == 67 && n.start == 1920).collect();
+    let added: Vec<_> = content(&view)
+        .notes
+        .into_iter()
+        .filter(|(_, n)| n.pitch == 67 && n.start == 1920)
+        .collect();
     assert_eq!(added.len(), 1, "one G4 from beat 3");
     assert_eq!(added[0].1.length, 1920, "as long as the drag, on the grid");
 }
@@ -106,7 +119,10 @@ fn a_marquee_selects_the_notes_inside_it() {
 #[test]
 fn a_dragged_note_moves_by_beats_and_semitones() {
     let mut view = opened();
-    let (from, beat) = (note(&view, 101), view.find("data-roll-beat", "1.2").expect("beat 2").0 - view.find("data-roll-beat", "1.1").expect("beat 1").0);
+    let (from, beat) = (
+        note(&view, 101),
+        view.find("data-roll-beat", "1.2").expect("beat 2").0 - view.find("data-roll-beat", "1.1").expect("beat 1").0,
+    );
     let row = view.find("data-roll-row", "79").expect("G5's row").3;
     view.drag(from, (from.0 + beat, from.1 - 2.0 * row));
     let moved = content(&view).notes[&ids::FIRST_MELODY];
@@ -160,10 +176,16 @@ fn b_writes_the_c_sharp_as_d_flat_and_n_lets_the_rule_decide() {
     let mut view = opened();
     let at = note(&view, 112);
     view.click(at).key("b");
-    assert_eq!(content(&view).notes[&ids::C_SHARP].spelling.map(|s| s.to_string()), Some("Db".into()));
+    assert_eq!(
+        content(&view).notes[&ids::C_SHARP].spelling.map(|s| s.to_string()),
+        Some("Db".into())
+    );
     assert!(view.tree().contains("data-note-name=Db5"));
     view.key("#");
-    assert_eq!(content(&view).notes[&ids::C_SHARP].spelling.map(|s| s.to_string()), Some("C#".into()));
+    assert_eq!(
+        content(&view).notes[&ids::C_SHARP].spelling.map(|s| s.to_string()),
+        Some("C#".into())
+    );
     view.key("n");
     assert_eq!(content(&view).notes[&ids::C_SHARP].spelling, None);
     assert!(view.tree().contains("data-note-name=Db5"), "the key's rule writes it D♭");
@@ -178,7 +200,11 @@ fn a_stem_dragged_up_makes_its_note_louder() {
     let (x, y, w, _) = view.find("data-stem", "101").expect("G5's stem");
     let (_, lane_top, _, _) = view.find("data-velocity-lane", "true").expect("the lane");
     view.drag((x + w / 2.0, y + 1.0), (x + w / 2.0, lane_top + 1.0));
-    assert!(content(&view).notes[&ids::FIRST_MELODY].velocity >= 120, "dragged to the top: {}", content(&view).notes[&ids::FIRST_MELODY].velocity);
+    assert!(
+        content(&view).notes[&ids::FIRST_MELODY].velocity >= 120,
+        "dragged to the top: {}",
+        content(&view).notes[&ids::FIRST_MELODY].velocity
+    );
 }
 
 #[test]
@@ -187,12 +213,21 @@ fn a_click_on_the_controller_lane_adds_a_point_and_a_point_drags() {
     let (lane_x, lane_y, _, lane_h) = view.find("data-cc-lane", "CC 1").expect("the lane");
     let beat = view.find("data-roll-beat", "1.3").expect("beat 3").0;
     view.click((beat, lane_y + lane_h / 2.0));
-    let points = |view: &Mounted| content(view).events.values().filter(|e| matches!(e.body, midi_item::Body::Channel { .. })).count();
+    let points = |view: &Mounted| {
+        content(view)
+            .events
+            .values()
+            .filter(|e| matches!(e.body, midi_item::Body::Channel { .. }))
+            .count()
+    };
     assert_eq!(points(&view), 5, "a fifth point");
     let first = view.middle("data-point-index", "1").expect("the first point");
     view.drag(first, (first.0, lane_y + 1.0));
     let held = content(&view).events[&midi_item::EventId(10)].clone();
-    assert!(matches!(held.body, midi_item::Body::Channel { message: midi_item::Message::Controller { value, .. }, .. } if value >= 120), "dragged to the top: {held:?}");
+    assert!(
+        matches!(held.body, midi_item::Body::Channel { message: midi_item::Message::Controller { value, .. }, .. } if value >= 120),
+        "dragged to the top: {held:?}"
+    );
     let _ = lane_x;
 }
 
@@ -213,7 +248,10 @@ fn undo_after_a_move_puts_the_note_back() {
     let from = note(&view, 101);
     let beat = view.find("data-roll-beat", "1.2").expect("beat 2").0 - view.find("data-roll-beat", "1.1").expect("beat 1").0;
     view.drag(from, (from.0 + beat, from.1));
-    view.run(timeline_view_model::Edit::Project(project::ProjectAction::History(project::HistoryAction::Undo))).expect("a step to undo");
+    view.run(timeline_view_model::Edit::Project(project::ProjectAction::History(
+        project::HistoryAction::Undo,
+    )))
+    .expect("a step to undo");
     assert_eq!(content(&view).notes[&ids::FIRST_MELODY].start, 0);
 }
 
@@ -229,13 +267,22 @@ fn a_refused_edit_is_said_and_changes_nothing() {
     // 51 up six octaves is 123; the seventh is refused by the contract's rule.
     assert_eq!(content(&view).notes[&ids::EB_ROOT].pitch, 123);
     assert_eq!(view.applied().len(), 6, "six taken");
-    assert!(view.tree().contains("data-refused=true"), "and the editor says why the seventh wasn't");
+    assert!(
+        view.tree().contains("data-refused=true"),
+        "and the editor says why the seventh wasn't"
+    );
 }
 
 #[test]
 fn someone_elses_note_arriving_is_drawn() {
     let mut view = opened();
-    let action = MidiItemAction::AddNotes { id: ids::ITEM, notes: vec![midi_item::NewNote { id: NoteId(900), note: midi_item::Note::new(0, 960, 96, 100) }] };
+    let action = MidiItemAction::AddNotes {
+        id: ids::ITEM,
+        notes: vec![midi_item::NewNote {
+            id: NoteId(900),
+            note: midi_item::Note::new(0, 960, 96, 100),
+        }],
+    };
     let edits = action.to_item_actions(&view.project().items, &view.project().tempo).expect("taken");
     for edit in edits {
         view.run(timeline_view_model::Edit::Project(edit.into())).expect("taken");
@@ -255,9 +302,12 @@ fn a_drag_re_renders_the_panel_once() {
     let rendered = view.rendered(|view| {
         view.drag(from, (from.0 + 40.0, from.1));
     });
-    assert_eq!(rendered, [("view", 1)], "one edit, one draw of the panel; the drag's preview is the editor's own");
+    assert_eq!(
+        rendered,
+        [("view", 1)],
+        "one edit, one draw of the panel; the drag's preview is the editor's own"
+    );
 }
-
 
 /// Nothing about other people is drawn outside a page (#1137): no source
 /// file of this crate paints a person's colour itself (`hsl(` from a hue);
@@ -274,7 +324,10 @@ fn no_presence_is_drawn_in_code() {
                 stack.push(path);
             } else if path.extension().is_some_and(|ext| ext == "rs") {
                 let text = std::fs::read_to_string(&path).expect("a source");
-                if text.lines().any(|line| line.contains("hsl(") && !line.trim_start().starts_with("//")) {
+                if text
+                    .lines()
+                    .any(|line| line.contains("hsl(") && !line.trim_start().starts_with("//"))
+                {
                     drawn_here.push(path.display().to_string());
                 }
             }

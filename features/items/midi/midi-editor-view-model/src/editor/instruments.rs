@@ -193,20 +193,10 @@ impl Editor {
         // different split, so a split is instead penned between its
         // neighbours: crossing one has no meaning, since the bands *are*
         // the ascending boundaries.
-        let lower = if index == 0 {
-            f64::NEG_INFINITY
-        } else {
-            bands.splits[index - 1]
-        };
-        let upper = bands
-            .splits
-            .get(index + 1)
-            .copied()
-            .unwrap_or(f64::INFINITY);
+        let lower = if index == 0 { f64::NEG_INFINITY } else { bands.splits[index - 1] };
+        let upper = bands.splits.get(index + 1).copied().unwrap_or(f64::INFINITY);
         bands.splits[index] = hz.clamp(lower, upper);
-        let ok = self.apply(&Edit::SetBands {
-            bands: bands.clone(),
-        });
+        let ok = self.apply(&Edit::SetBands { bands: bands.clone() });
         if ok {
             self.row_space = RowSpace::Bands(bands);
         }
@@ -262,19 +252,12 @@ impl Editor {
         if pitches.is_empty() {
             return false;
         }
-        let start = self
-            .playhead
-            .unwrap_or_else(|| self.camera.t_at(0.0))
-            .max(self.doc.start);
+        let start = self.playhead.unwrap_or_else(|| self.camera.t_at(0.0)).max(self.doc.start);
         let start = self.snap_time(start);
         let len = self.grid.step(self.units_per_beat());
         // A free grid has no step to take a length from; a beat is the
         // honest default rather than a zero-length note.
-        let len = if len > 0.0 {
-            len
-        } else {
-            self.units_per_beat()
-        };
+        let len = if len > 0.0 { len } else { self.units_per_beat() };
 
         self.begin_gesture();
         let mut ids = Vec::with_capacity(pitches.len());

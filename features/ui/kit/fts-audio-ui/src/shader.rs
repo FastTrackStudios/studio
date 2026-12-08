@@ -127,11 +127,7 @@ impl ShaderSurface {
     /// that needed that every frame would be rebuilding its GPU state instead
     /// of drawing.
     #[must_use]
-    pub fn with_uniform_size(
-        ctx: Box<dyn std::any::Any>,
-        source: &str,
-        uniform_size: u64,
-    ) -> Option<Self> {
+    pub fn with_uniform_size(ctx: Box<dyn std::any::Any>, source: &str, uniform_size: u64) -> Option<Self> {
         // A renderer that declines and a surface that fails to build look
         // identical from the panel's side — both leave the panel with no
         // surface and a scene that is still a legal drawing. One line says
@@ -144,10 +140,7 @@ impl ShaderSurface {
             );
             return None;
         };
-        tracing::debug!(
-            shader.surface = "built",
-            shader.uniform_bytes = uniform_size
-        );
+        tracing::debug!(shader.surface = "built", shader.uniform_bytes = uniform_size);
         let device = Arc::new(device);
         let queue = Arc::new(queue);
 
@@ -229,27 +222,13 @@ impl ShaderSurface {
     /// `false` when the renderer would not take the texture — the caller then
     /// paints vectors instead, which is the whole point of asking rather than
     /// assuming.
-    pub fn draw(
-        &mut self,
-        ctx: &mut dyn RenderContext,
-        scene: &mut Scene,
-        w: u32,
-        h: u32,
-        uniforms: Uniforms,
-    ) -> bool {
+    pub fn draw(&mut self, ctx: &mut dyn RenderContext, scene: &mut Scene, w: u32, h: u32, uniforms: Uniforms) -> bool {
         self.draw_raw(ctx, scene, w, h, bytemuck::bytes_of(&uniforms))
     }
 
     /// Same, for a panel with its own uniform block. See
     /// [`with_uniform_size`](Self::with_uniform_size).
-    pub fn draw_raw(
-        &mut self,
-        ctx: &mut dyn RenderContext,
-        scene: &mut Scene,
-        w: u32,
-        h: u32,
-        uniforms: &[u8],
-    ) -> bool {
+    pub fn draw_raw(&mut self, ctx: &mut dyn RenderContext, scene: &mut Scene, w: u32, h: u32, uniforms: &[u8]) -> bool {
         if w == 0 || h == 0 {
             return false;
         }
@@ -262,11 +241,9 @@ impl ShaderSurface {
 
         self.queue.write_buffer(&self.uniforms, 0, uniforms);
 
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("fx-shader-encoder"),
-            });
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("fx-shader-encoder"),
+        });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("fx-shader-pass"),
@@ -336,9 +313,7 @@ impl ShaderSurface {
             // image atlas, so COPY_SRC is as required as the other two. Leave
             // it off and the frame dies in the command encoder rather than at
             // registration, which reads as a vello bug and is not one.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());

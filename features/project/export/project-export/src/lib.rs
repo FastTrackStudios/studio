@@ -139,12 +139,18 @@ mod tests {
     use super::*;
 
     fn named(name: &str) -> ExportRequest {
-        ExportRequest { name: Some(name.to_string()), ..ExportRequest::default() }
+        ExportRequest {
+            name: Some(name.to_string()),
+            ..ExportRequest::default()
+        }
     }
 
     #[test]
     fn with_no_name_it_is_the_songs_marked_as_studios() {
-        assert_eq!(file_name(&ExportRequest::default(), "Song ", Some("Song.RPP")).unwrap(), "Song (Studio).RPP");
+        assert_eq!(
+            file_name(&ExportRequest::default(), "Song ", Some("Song.RPP")).unwrap(),
+            "Song (Studio).RPP"
+        );
         assert_eq!(file_name(&named("  "), "Song", Some("Song.RPP")).unwrap(), "Song (Studio).RPP");
     }
 
@@ -157,14 +163,22 @@ mod tests {
     fn it_never_writes_over_the_song() {
         assert_eq!(
             file_name(&named("song"), "Song", Some("Song.RPP")),
-            Err(ExportError::WouldOverwriteSong { file: "song.RPP".to_string() })
+            Err(ExportError::WouldOverwriteSong {
+                file: "song.RPP".to_string()
+            })
         );
     }
 
     #[test]
     fn it_never_writes_out_of_the_songs_folder() {
         for name in ["../elsewhere", "a\\b", ".", ".."] {
-            assert!(matches!(file_name(&named(name), "Song", Some("Song.RPP")), Err(ExportError::NotAFileName { .. })), "{name}");
+            assert!(
+                matches!(
+                    file_name(&named(name), "Song", Some("Song.RPP")),
+                    Err(ExportError::NotAFileName { .. })
+                ),
+                "{name}"
+            );
         }
     }
 

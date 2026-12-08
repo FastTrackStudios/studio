@@ -81,13 +81,7 @@ impl ModeFamily {
     /// The modes in this family, in switcher order.
     pub fn modes(&self) -> &'static [Mode] {
         match self {
-            ModeFamily::Midi => &[
-                Mode::Midi,
-                Mode::Mpe,
-                Mode::Vocals,
-                Mode::Drums,
-                Mode::Guitar,
-            ],
+            ModeFamily::Midi => &[Mode::Midi, Mode::Mpe, Mode::Vocals, Mode::Drums, Mode::Guitar],
             ModeFamily::Audio => &[Mode::PitchedAudio, Mode::UnpitchedAudio],
         }
     }

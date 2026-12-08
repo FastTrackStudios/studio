@@ -232,7 +232,10 @@ impl FadeShape {
 
     /// REAPER's number for it.
     pub fn to_reaper(self) -> i32 {
-        FadeShape::ALL.iter().position(|shape| *shape == self).expect("every shape is listed") as i32
+        FadeShape::ALL
+            .iter()
+            .position(|shape| *shape == self)
+            .expect("every shape is listed") as i32
     }
 }
 
@@ -705,7 +708,10 @@ impl Items {
     }
 
     pub fn get(&self, id: ItemId) -> Option<&Item> {
-        self.list.binary_search_by_key(&id, |item| item.id).ok().and_then(|at| self.list.get(at))
+        self.list
+            .binary_search_by_key(&id, |item| item.id)
+            .ok()
+            .and_then(|at| self.list.get(at))
     }
 
     /// The items on one track, in id order.
@@ -714,7 +720,10 @@ impl Items {
     }
 
     fn item_mut(&mut self, id: ItemId) -> Result<&mut Item, ItemError> {
-        let at = self.list.binary_search_by_key(&id, |item| item.id).map_err(|_| ItemError::NoSuchItem { id })?;
+        let at = self
+            .list
+            .binary_search_by_key(&id, |item| item.id)
+            .map_err(|_| ItemError::NoSuchItem { id })?;
         Ok(&mut Arc::make_mut(&mut self.list)[at])
     }
 
@@ -766,7 +775,10 @@ impl Items {
     /// changed part way: for a holder that drops them on a refusal (a
     /// batch of edits run as one step).
     pub fn apply_in_place(&mut self, action: &ItemAction) -> Result<(), ItemError> {
-        if let Some(id) = action.moves_or_reshapes().filter(|id| self.get(*id).is_some_and(|item| item.locked)) {
+        if let Some(id) = action
+            .moves_or_reshapes()
+            .filter(|id| self.get(*id).is_some_and(|item| item.locked))
+        {
             return Err(ItemError::Locked { id });
         }
         let next = self;
@@ -975,7 +987,10 @@ impl Items {
             ItemAction::SetSnapOffset { id, seconds } => {
                 let item = next.item_mut(*id)?;
                 if !(0.0..=item.length).contains(seconds) {
-                    return Err(ItemError::SnapOutside { id: *id, seconds: *seconds });
+                    return Err(ItemError::SnapOutside {
+                        id: *id,
+                        seconds: *seconds,
+                    });
                 }
                 item.snap_offset = *seconds;
             }
@@ -1017,7 +1032,9 @@ impl Items {
             }
             ItemAction::SetItemColor { id, color } => {
                 if color.is_some_and(|color| color > 0xff_ffff) {
-                    return Err(ItemError::NotAColor { color: color.unwrap_or_default() });
+                    return Err(ItemError::NotAColor {
+                        color: color.unwrap_or_default(),
+                    });
                 }
                 next.item_mut(*id)?.color = *color;
             }
@@ -1029,7 +1046,11 @@ impl Items {
 
 /// A take marker sits at a place in the content: never before its start.
 fn check_mark(at: f64) -> Result<(), ItemError> {
-    if at >= 0.0 && at.is_finite() { Ok(()) } else { Err(ItemError::BadTakeMarker { at }) }
+    if at >= 0.0 && at.is_finite() {
+        Ok(())
+    } else {
+        Err(ItemError::BadTakeMarker { at })
+    }
 }
 
 impl ItemAction {
@@ -1093,26 +1114,58 @@ fn check(item: &Item) -> Result<(), ItemError> {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ItemAction {
     /// Add an item, of any kind, to a track.
-    AddItem { item: Item },
+    AddItem {
+        item: Item,
+    },
     /// Remove an item.
-    RemoveItem { id: ItemId },
+    RemoveItem {
+        id: ItemId,
+    },
     /// Move an item to a track and a position, in seconds.
-    MoveItem { id: ItemId, track: TrackId, position: f64 },
+    MoveItem {
+        id: ItemId,
+        track: TrackId,
+        position: f64,
+    },
     /// Move an item's edges to `start` and `end`, in seconds; its content stays where it was on the timeline.
-    TrimItem { id: ItemId, start: f64, end: f64 },
+    TrimItem {
+        id: ItemId,
+        start: f64,
+        end: f64,
+    },
     /// Cut an item in two at `at` seconds, outside its fades. The second part gets `new_id`.
-    SplitItem { id: ItemId, at: f64, new_id: ItemId },
+    SplitItem {
+        id: ItemId,
+        at: f64,
+        new_id: ItemId,
+    },
     /// Set how fast an item plays (1 as recorded); its length changes to keep its content.
-    SetRate { id: ItemId, rate: f64 },
+    SetRate {
+        id: ItemId,
+        rate: f64,
+    },
     /// Set an item's fade in and fade out, in seconds.
-    SetFades { id: ItemId, fade_in: f64, fade_out: f64 },
+    SetFades {
+        id: ItemId,
+        fade_in: f64,
+        fade_out: f64,
+    },
     /// Slide an item's content under its edges by `by` seconds of the
     /// timeline: later content shows when `by` is positive. Its edges stay.
-    SlipItem { id: ItemId, by: f64 },
+    SlipItem {
+        id: ItemId,
+        by: f64,
+    },
     /// Mute or unmute an item.
-    SetItemMute { id: ItemId, muted: bool },
+    SetItemMute {
+        id: ItemId,
+        muted: bool,
+    },
     /// Replace an item's kind-specific fields. Each kind's own actions come down to this.
-    SetItemData { id: ItemId, data: KindData },
+    SetItemData {
+        id: ItemId,
+        data: KindData,
+    },
     /// Put an item on one of its track's lanes, or on none. (Whether the
     /// lane is there is the project's rule.)
     SetItemLane {
@@ -1121,9 +1174,15 @@ pub enum ItemAction {
         lane: Option<LaneId>,
     },
     /// Set a take's own content and marks (by its lane), replacing any it had.
-    SetTake { id: ItemId, take: Take },
+    SetTake {
+        id: ItemId,
+        take: Take,
+    },
     /// Forget a take's own content: its lane plays the item's own again.
-    ClearTake { id: ItemId, lane: LaneId },
+    ClearTake {
+        id: ItemId,
+        lane: LaneId,
+    },
     /// Rate a take, or clear its rating.
     RateTake {
         id: ItemId,
@@ -1132,7 +1191,11 @@ pub enum ItemAction {
         rating: Option<Rating>,
     },
     /// Put a marker on a take's content.
-    AddTakeMarker { id: ItemId, lane: LaneId, marker: TakeMarker },
+    AddTakeMarker {
+        id: ItemId,
+        lane: LaneId,
+        marker: TakeMarker,
+    },
     /// Move a take marker to `at` seconds into the content.
     MoveTakeMarker {
         id: ItemId,
@@ -1146,38 +1209,89 @@ pub enum ItemAction {
         marker: TakeMarkerId,
     },
     /// Set the shape of an item's fade in or out, and how it bends (−1 to 1).
-    SetFadeShape { id: ItemId, end: FadeEnd, shape: FadeShape, curve: f64 },
+    SetFadeShape {
+        id: ItemId,
+        end: FadeEnd,
+        shape: FadeShape,
+        curve: f64,
+    },
     /// Set where an item's content starts: `offset` seconds into it; the
     /// item stays where it is (what `slip_item` does by an amount, to a place).
-    SetItemOffset { id: ItemId, offset: f64 },
+    SetItemOffset {
+        id: ItemId,
+        offset: f64,
+    },
     /// Set an item's own timebase, or `null` to use its track's.
-    SetItemTimebase { id: ItemId, timebase: Option<Timebase> },
+    SetItemTimebase {
+        id: ItemId,
+        timebase: Option<Timebase>,
+    },
     /// Set what an item's content is measured in: seconds, the project's beats, or its own tempo and meter.
-    SetItemRuler { id: ItemId, ruler: Ruler },
+    SetItemRuler {
+        id: ItemId,
+        ruler: Ruler,
+    },
     /// Set where an item snaps, in seconds from its start.
-    SetSnapOffset { id: ItemId, seconds: f64 },
+    SetSnapOffset {
+        id: ItemId,
+        seconds: f64,
+    },
     /// Lock or unlock an item: a locked item can't be moved, trimmed, split, slipped or retimed.
-    SetItemLock { id: ItemId, locked: bool },
+    SetItemLock {
+        id: ItemId,
+        locked: bool,
+    },
     /// Put an item in a group (edited together), or `null` for none.
-    SetItemGroup { id: ItemId, group: Option<u32> },
+    SetItemGroup {
+        id: ItemId,
+        group: Option<u32>,
+    },
     /// Loop an item's content when it runs out, or not.
-    SetLoopSource { id: ItemId, looped: bool },
+    SetLoopSource {
+        id: ItemId,
+        looped: bool,
+    },
     /// Play an item's content backwards, or forwards.
-    SetReverse { id: ItemId, reversed: bool },
+    SetReverse {
+        id: ItemId,
+        reversed: bool,
+    },
     /// Shift an item's pitch, in semitones (−48 to 48).
-    SetPitch { id: ItemId, semitones: f64 },
+    SetPitch {
+        id: ItemId,
+        semitones: f64,
+    },
     /// Whether a rate other than 1 keeps an item's pitch.
-    SetPreservePitch { id: ItemId, preserve: bool },
+    SetPreservePitch {
+        id: ItemId,
+        preserve: bool,
+    },
     /// Add a stretch marker to an item; markers stay in order of position and of source.
-    AddStretchMarker { id: ItemId, marker: StretchMarker },
+    AddStretchMarker {
+        id: ItemId,
+        marker: StretchMarker,
+    },
     /// Move an item's stretch marker `index` (in order of position) or change its slope.
-    SetStretchMarker { id: ItemId, index: u32, marker: StretchMarker },
+    SetStretchMarker {
+        id: ItemId,
+        index: u32,
+        marker: StretchMarker,
+    },
     /// Remove an item's stretch marker `index`.
-    RemoveStretchMarker { id: ItemId, index: u32 },
+    RemoveStretchMarker {
+        id: ItemId,
+        index: u32,
+    },
     /// Colour an item (`0xRRGGBB`), or `null` for its track's colour.
-    SetItemColor { id: ItemId, color: Option<u32> },
+    SetItemColor {
+        id: ItemId,
+        color: Option<u32>,
+    },
     /// Write notes on an item.
-    SetItemNotes { id: ItemId, notes: String },
+    SetItemNotes {
+        id: ItemId,
+        notes: String,
+    },
 }
 
 /// Why an item action was refused.
@@ -1298,13 +1412,20 @@ pub struct TakeCurve {
 impl ItemCurves {
     /// Whether it moves nothing.
     pub fn is_empty(&self) -> bool {
-        self.volume.is_empty() && self.pan.is_empty() && self.mute.is_empty() && self.pitch.is_empty() && self.takes.iter().all(|take| take.volume.is_empty())
+        self.volume.is_empty()
+            && self.pan.is_empty()
+            && self.mute.is_empty()
+            && self.pitch.is_empty()
+            && self.takes.iter().all(|take| take.volume.is_empty())
     }
 
     /// The take curve playing at timeline second `at`, if any: of two
     /// overlapping there (a crossfade between takes), the later starting.
     pub fn take_at(&self, at: f64) -> Option<&TakeCurve> {
-        self.takes.iter().filter(|take| take.from <= at && at < take.to).max_by(|a, b| a.from.total_cmp(&b.from))
+        self.takes
+            .iter()
+            .filter(|take| take.from <= at && at < take.to)
+            .max_by(|a, b| a.from.total_cmp(&b.from))
     }
 }
 
@@ -1328,7 +1449,11 @@ pub struct Song<'a> {
 impl<'a> Song<'a> {
     /// A song with no item envelopes.
     pub fn new(tempo: &'a TempoMap, timebases: &'a Timebases) -> Song<'a> {
-        Song { tempo, timebases, envelopes: &NO_ENVELOPES }
+        Song {
+            tempo,
+            timebases,
+            envelopes: &NO_ENVELOPES,
+        }
     }
 }
 
@@ -1410,7 +1535,11 @@ impl ItemKinds {
         );
         for part in &self.players {
             let (processor, _) = part.player();
-            let made: Vec<&Port> = processor.ports().iter().filter(|port| port.direction == Direction::Output).collect();
+            let made: Vec<&Port> = processor
+                .ports()
+                .iter()
+                .filter(|port| port.direction == Direction::Output)
+                .collect();
             let declared = part.outputs();
             if declared.len() != made.len() || declared.iter().any(|port| !made.contains(&port)) {
                 missing.push(format!(

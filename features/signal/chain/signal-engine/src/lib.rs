@@ -36,13 +36,13 @@ use std::sync::{
 
 use audio::{Audio, AudioBuffer};
 use midi::Midi;
-use processor::{Inputs, Outputs, Port, Processor};
 use parameters::Normalized;
 use plugin_processors::param::ParamSpec;
+use processor::{Inputs, Outputs, Port, Processor};
 use signal_dsp::block::ParamChange;
 use signal_dsp::engine::{Command, Controller, HostParam, HostParamEvent};
-use signal_dsp::param::{MACROS, host};
 use signal_dsp::midi::{MidiEvent, MidiMessage};
+use signal_dsp::param::{MACROS, host};
 use time::Block;
 
 /// The chain's channels: a stereo in and out.
@@ -129,7 +129,9 @@ pub struct SlotParameters {
 /// `graph`'s slot parameters, in the slot's numbering.
 #[must_use]
 pub fn numbered(graph: &signal_dsp::Graph) -> Vec<SlotParameter> {
-    let mut all: Vec<SlotParameter> = (0..HOST_PARAMETERS).map(|n| SlotParameter::Host { n, spec: host_param(n).1 }).collect();
+    let mut all: Vec<SlotParameter> = (0..HOST_PARAMETERS)
+        .map(|n| SlotParameter::Host { n, spec: host_param(n).1 })
+        .collect();
     for lane in 0..graph.lane_count() {
         for block in 0..graph.block_count(lane) {
             let Some(chain_block) = graph.block(lane, block) else { continue };
@@ -169,8 +171,14 @@ impl SlotParameters {
                 wanted[n as usize] = parameter.spec().denormalize(position);
             }
         }
-        let mut set = self.set.lock().expect("a slot's values aren't poisoned: nothing panics holding them");
-        let mut controller = self.controller.lock().expect("the chain's controller isn't poisoned: nothing panics holding it");
+        let mut set = self
+            .set
+            .lock()
+            .expect("a slot's values aren't poisoned: nothing panics holding them");
+        let mut controller = self
+            .controller
+            .lock()
+            .expect("the chain's controller isn't poisoned: nothing panics holding it");
         for (n, (parameter, plain)) in self.numbered.iter().zip(&wanted).enumerate() {
             if set[n].to_bits() == plain.to_bits() {
                 continue;
@@ -199,7 +207,10 @@ impl SlotParameters {
 
     /// Drop what the chain gave back (replaced graphs, retired commands).
     pub fn collect(&self) {
-        self.controller.lock().expect("the chain's controller isn't poisoned: nothing panics holding it").collect();
+        self.controller
+            .lock()
+            .expect("the chain's controller isn't poisoned: nothing panics holding it")
+            .collect();
     }
 }
 
@@ -267,7 +278,10 @@ impl SignalChain {
 /// A MIDI message as the chain reads it, if it reads that kind.
 fn message(offset: u32, [status, data1, data2]: [u8; 3]) -> Option<MidiEvent> {
     let message = match status & 0xf0 {
-        0x90 if data2 > 0 => MidiMessage::NoteOn { note: data1, velocity: data2 },
+        0x90 if data2 > 0 => MidiMessage::NoteOn {
+            note: data1,
+            velocity: data2,
+        },
         0x80 | 0x90 => MidiMessage::NoteOff { note: data1 },
         0xb0 => MidiMessage::Cc { cc: data1, value: data2 },
         0xe0 => MidiMessage::PitchBend(((i16::from(data2) << 7) | i16::from(data1)) - 8192),

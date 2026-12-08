@@ -98,11 +98,19 @@ impl Player {
         // Where each frame of the block sits: from the last event at or before it.
         let place = |offset: u32| {
             let (from, position) = events.iter().rev().find(|(at, _)| *at <= offset).copied().unwrap_or((0, self.at));
-            if self.playing { position + i64::from(offset - from) } else { position }
+            if self.playing {
+                position + i64::from(offset - from)
+            } else {
+                position
+            }
         };
         let heard = out.iter().map(|event| (place(event.offset), event.bytes)).collect();
         let (last, position) = events.last().copied().unwrap_or((0, self.at));
-        self.at = if self.playing { position + i64::from(self.block.frames - last) } else { position };
+        self.at = if self.playing {
+            position + i64::from(self.block.frames - last)
+        } else {
+            position
+        };
         self.block = self.block.next();
         heard
     }
@@ -149,17 +157,11 @@ fn a_tempo_change_inside_the_item_moves_every_note_after_it() {
     player.follow(&[midi(0.0, 4.0, &notes)], &tempo);
     let heard = player.run_to(4 * 48_000);
     let seconds = |s: f64| (s * 48_000.0) as i64;
-    let expected: Vec<(i64, [u8; 3])> = [
-        (0.0, 0.25),
-        (0.5, 0.75),
-        (1.0, 1.5),
-        (2.0, 2.5),
-        (3.0, 3.5),
-    ]
-    .iter()
-    .zip(60..)
-    .flat_map(|((start, end), pitch)| [(seconds(*start), on(pitch)), (seconds(*end), off(pitch))])
-    .collect();
+    let expected: Vec<(i64, [u8; 3])> = [(0.0, 0.25), (0.5, 0.75), (1.0, 1.5), (2.0, 2.5), (3.0, 3.5)]
+        .iter()
+        .zip(60..)
+        .flat_map(|((start, end), pitch)| [(seconds(*start), on(pitch)), (seconds(*end), off(pitch))])
+        .collect();
     let mut sorted = expected;
     sorted.sort_by_key(|(frame, _)| *frame);
     assert_eq!(heard, sorted);
@@ -178,12 +180,7 @@ fn the_items_start_offset_and_end_cut_what_plays() {
     player.follow(&[item], &constant());
     assert_eq!(
         player.run_to(3 * 48_000),
-        [
-            (36_000, on(60)),
-            (42_000, off(60)),
-            (60_000, on(62)),
-            (72_000, off(62)),
-        ]
+        [(36_000, on(60)), (42_000, off(60)), (60_000, on(62)), (72_000, off(62)),]
     );
     assert_eq!(player.sounding(), 0, "nothing hangs past the item");
 }
@@ -241,7 +238,11 @@ fn stopping_ends_every_sounding_note_and_playing_on_starts_them_again_where_they
     assert_eq!(player.run_to(24_064), [(0, on(60)), (0, on(64))]);
     assert_eq!(player.sounding(), 2);
     player.playing = false;
-    assert_eq!(player.block_with(&[(0, 24_064)]), [(24_064, off(60)), (24_064, off(64))], "on the stop's first frame");
+    assert_eq!(
+        player.block_with(&[(0, 24_064)]),
+        [(24_064, off(60)), (24_064, off(64))],
+        "on the stop's first frame"
+    );
     assert_eq!(player.sounding(), 0);
     player.playing = true;
     assert_eq!(
@@ -281,7 +282,10 @@ fn muting_or_removing_a_sounding_note_ends_it_and_an_edit_elsewhere_leaves_it_be
     assert_eq!(player.run_to(1_024), []);
     assert_eq!(player.sounding(), 1);
     // The note's item muted: it ends on the next block's first frame.
-    let muted = Item { muted: true, ..held.clone() };
+    let muted = Item {
+        muted: true,
+        ..held.clone()
+    };
     player.follow(&[muted, other.clone()], &constant());
     assert_eq!(player.block_with(&[(0, 1_024)]), [(1_024, off(60))]);
     // Unmuted again: no chasing, so it waits for its next start (none), and
@@ -294,8 +298,20 @@ fn muting_or_removing_a_sounding_note_ends_it_and_an_edit_elsewhere_leaves_it_be
 #[test]
 fn channel_messages_come_before_a_note_on_on_the_same_frame_and_what_doesnt_fit_isnt_sent() {
     let mut content = MidiItem::new();
-    content.notes.insert(NoteId(1), Note { channel: 3, ..Note::new(Q, Q, 60, 90) });
-    content.notes.insert(NoteId(2), Note { muted: true, ..Note::new(0, Q, 61, 90) });
+    content.notes.insert(
+        NoteId(1),
+        Note {
+            channel: 3,
+            ..Note::new(Q, Q, 60, 90)
+        },
+    );
+    content.notes.insert(
+        NoteId(2),
+        Note {
+            muted: true,
+            ..Note::new(0, Q, 61, 90)
+        },
+    );
     let events = [
         (Q, Message::Program { program: 5 }),
         (Q, Message::Controller { controller: 7, value: 100 }),
@@ -312,16 +328,17 @@ fn channel_messages_come_before_a_note_on_on_the_same_frame_and_what_doesnt_fit_
         };
         content.events.insert(EventId(n as u64), Event { at, body });
     }
-    content.events.insert(EventId(9), Event {
-        at: 0,
-        body: Body::Sysex { bytes: vec![0xf0, 0x7e, 0xf7] },
-    });
-    let item = content.item(ItemId(1), TrackId(1), 0.0, 2.0);
-    let played = schedule(
-        &[&item],
-        &Song::new(&constant(), &Timebases::default()),
-        RATE,
+    content.events.insert(
+        EventId(9),
+        Event {
+            at: 0,
+            body: Body::Sysex {
+                bytes: vec![0xf0, 0x7e, 0xf7],
+            },
+        },
     );
+    let item = content.item(ItemId(1), TrackId(1), 0.0, 2.0);
+    let played = schedule(&[&item], &Song::new(&constant(), &Timebases::default()), RATE);
     let sent: Vec<(i64, [u8; 3])> = played.events.iter().map(|event| (event.frame, event.bytes)).collect();
     assert_eq!(
         sent,
@@ -345,11 +362,7 @@ fn a_muted_item_plays_nothing_and_nothing_plays_while_stopped() {
         muted: true,
         ..midi(0.0, 1.0, &[(0, Q, 60)])
     };
-    let played = schedule(
-        &[&item],
-        &Song::new(&constant(), &Timebases::default()),
-        RATE,
-    );
+    let played = schedule(&[&item], &Song::new(&constant(), &Timebases::default()), RATE);
     assert!(played.events.is_empty());
     let mut player = Player::new(256);
     player.follow(&[midi(0.0, 1.0, &[(0, Q, 60)])], &constant());

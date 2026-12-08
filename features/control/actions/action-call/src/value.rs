@@ -167,7 +167,12 @@ impl<'de> Deserializer<'de> for Value {
 
     /// An enum is a name (`"master"`, a unit variant) or a one-field map
     /// (`{"variant": …}`), as JSON writes them.
-    fn deserialize_enum<V: Visitor<'de>>(self, _name: &'static str, _variants: &'static [&'static str], visitor: V) -> Result<V::Value, ValueError> {
+    fn deserialize_enum<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        _variants: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, ValueError> {
         match self {
             Value::Text(variant) => visitor.visit_enum(variant.into_deserializer()),
             Value::Map(fields) if fields.len() == 1 => {

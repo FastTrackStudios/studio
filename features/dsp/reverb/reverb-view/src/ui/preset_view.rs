@@ -31,19 +31,12 @@ pub fn load_library() -> (PresetBrowser, String) {
 ///
 /// A library outlives a build; naming what was dropped beats a preset that
 /// silently recalls half of itself.
-pub fn apply(
-    params: &[(String, f64)],
-    handles: &HashMap<String, ParamHandle>,
-    mut note: Signal<String>,
-) {
+pub fn apply(params: &[(String, f64)], handles: &HashMap<String, ParamHandle>, mut note: Signal<String>) {
     let (applied, unmatched) = preset_browser::ui::apply_to_handles(params, handles);
     if unmatched.is_empty() {
         note.set(String::new());
     } else {
-        note.set(format!(
-            "{applied} applied; this build has no {}",
-            unmatched.join(", ")
-        ));
+        note.set(format!("{applied} applied; this build has no {}", unmatched.join(", ")));
     }
 }
 

@@ -3,7 +3,6 @@
 
 use dioxus::prelude::*;
 
-
 /// A profile's icon — a sound-world you can tell apart at a glance; a
 /// profile with none of its own shows the stack of layers every one is.
 #[component]

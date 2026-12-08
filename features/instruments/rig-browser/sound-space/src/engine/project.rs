@@ -105,16 +105,9 @@ pub fn project_2d(data: &[f32], count: usize, dim: usize) -> Vec<(f32, f32)> {
             .collect();
         let perplexity = (count as f32 / 12.0).clamp(5.0, 40.0);
         let mut tsne = bhtsne::tSNE::new(&rows);
-        tsne.embedding_dim(2)
-            .perplexity(perplexity)
-            .epochs(750)
-            .barnes_hut(0.5, |a, b| {
-                a.iter()
-                    .zip(b.iter())
-                    .map(|(x, y)| (x - y) * (x - y))
-                    .sum::<f32>()
-                    .sqrt()
-            });
+        tsne.embedding_dim(2).perplexity(perplexity).epochs(750).barnes_hut(0.5, |a, b| {
+            a.iter().zip(b.iter()).map(|(x, y)| (x - y) * (x - y)).sum::<f32>().sqrt()
+        });
         let emb = tsne.embedding();
         emb.chunks_exact(2).map(|c| (c[0], c[1])).collect()
     };
@@ -131,8 +124,5 @@ fn normalize_01(coords: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
     }
     let sx = (max_x - min_x).max(1e-9);
     let sy = (max_y - min_y).max(1e-9);
-    coords
-        .into_iter()
-        .map(|(x, y)| ((x - min_x) / sx, (y - min_y) / sy))
-        .collect()
+    coords.into_iter().map(|(x, y)| ((x - min_x) / sx, (y - min_y) / sy)).collect()
 }

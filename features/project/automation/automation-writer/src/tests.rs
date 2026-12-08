@@ -25,17 +25,24 @@ fn writer(mode: Mode, settings: Writing) -> AutomationWriter {
 }
 
 fn actions(writer: &AutomationWriter) -> Vec<AutomationAction> {
-    writer.take().into_iter().filter_map(|written| match written {
-        Written::Action(action) => Some(action),
-        Written::Engine { .. } => None,
-    }).collect()
+    writer
+        .take()
+        .into_iter()
+        .filter_map(|written| match written {
+            Written::Action(action) => Some(action),
+            Written::Engine { .. } => None,
+        })
+        .collect()
 }
 
 fn engine(written: &[Written]) -> Vec<Effect> {
-    written.iter().filter_map(|written| match written {
-        Written::Engine { effect, .. } => Some(*effect),
-        Written::Action(_) => None,
-    }).collect()
+    written
+        .iter()
+        .filter_map(|written| match written {
+            Written::Engine { effect, .. } => Some(*effect),
+            Written::Action(_) => None,
+        })
+        .collect()
 }
 
 /// A hand riding the fader down from 1 to 0.5 between 2 and 3 s, twenty values.
@@ -50,16 +57,32 @@ fn ride(writer: &AutomationWriter) -> automation_writing::Touch {
 
 #[test]
 fn touch_writes_only_while_held_and_glides_back_in_return() {
-    let writer = writer(Mode::Touch, Writing { return_seconds: 0.25, ..Writing::default() });
+    let writer = writer(
+        Mode::Touch,
+        Writing {
+            return_seconds: 0.25,
+            ..Writing::default()
+        },
+    );
     writer.transport(Transport::Play, 0.0);
     let touch = ride(&writer);
     writer.end(touch, 3.0).unwrap();
     let written = actions(&writer);
     assert_eq!(written.len(), 1, "one pass, one action: one undo step");
-    let AutomationAction::WritePoints { id, points } = &written[0] else { panic!("{written:?}") };
+    let AutomationAction::WritePoints { id, points } = &written[0] else {
+        panic!("{written:?}")
+    };
     assert_eq!(*id, EnvelopeId(1));
-    assert_eq!(points.first().map(|p| (p.at, p.value)), Some((2.0, 1.0)), "from the envelope's value where it began");
-    assert_eq!(points.last().map(|p| (p.at, p.value)), Some((3.25, 1.0)), "back to the envelope over the return");
+    assert_eq!(
+        points.first().map(|p| (p.at, p.value)),
+        Some((2.0, 1.0)),
+        "from the envelope's value where it began"
+    );
+    assert_eq!(
+        points.last().map(|p| (p.at, p.value)),
+        Some((3.25, 1.0)),
+        "back to the envelope over the return"
+    );
     // Thinned in dB: fewer points than the 21 values, and the written curve
     // within 0.1 dB of every value the hand played.
     assert!(points.len() < 21, "thinned: {points:?}");
@@ -81,21 +104,37 @@ fn latch_holds_the_last_value_until_stop() {
     assert!(actions(&writer).is_empty(), "still writing after release");
     writer.transport(Transport::Stop, 6.0);
     let written = actions(&writer);
-    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else { panic!("{written:?}") };
-    assert!(points.iter().any(|p| p.at == 6.0 && (p.value - 0.5).abs() < 1e-12), "the last value held to stop: {points:?}");
+    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else {
+        panic!("{written:?}")
+    };
+    assert!(
+        points.iter().any(|p| p.at == 6.0 && (p.value - 0.5).abs() < 1e-12),
+        "the last value held to stop: {points:?}"
+    );
     assert_eq!(points.last().map(|p| (p.at, p.value)), Some((6.0, 1.0)), "then the envelope again");
 }
 
 #[test]
 fn latch_at_stop_can_write_on_to_the_next_point() {
-    let writer = writer(Mode::Latch, Writing { write_on_stop: OnStop::ToNextPoint, ..Writing::default() });
+    let writer = writer(
+        Mode::Latch,
+        Writing {
+            write_on_stop: OnStop::ToNextPoint,
+            ..Writing::default()
+        },
+    );
     writer.transport(Transport::Play, 0.0);
     let touch = ride(&writer);
     writer.end(touch, 3.0).unwrap();
     writer.transport(Transport::Stop, 6.0);
     let written = actions(&writer);
-    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else { panic!("{written:?}") };
-    assert!(points.iter().any(|p| p.at == 10.0 && (p.value - 0.5).abs() < 1e-12), "on to 10 s: {points:?}");
+    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else {
+        panic!("{written:?}")
+    };
+    assert!(
+        points.iter().any(|p| p.at == 10.0 && (p.value - 0.5).abs() < 1e-12),
+        "on to 10 s: {points:?}"
+    );
 }
 
 #[test]
@@ -108,7 +147,10 @@ fn an_unarmed_envelope_is_never_written_and_read_writes_nothing() {
     assert!(written.iter().all(|w| matches!(w, Written::Engine { .. })), "only heard");
     assert!(engine(&written).contains(&Effect::Release), "and let go");
     let unarmed = AutomationWriter::new(Writing::default());
-    unarmed.follow(Automation::from_envelopes([Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))]), [(volume(), Mode::Touch)]);
+    unarmed.follow(
+        Automation::from_envelopes([Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))]),
+        [(volume(), Mode::Touch)],
+    );
     unarmed.transport(Transport::Play, 0.0);
     let touch = ride(&unarmed);
     unarmed.end(touch, 3.0).unwrap();
@@ -124,8 +166,13 @@ fn latch_preview_writes_nothing_until_punch() {
     assert!(actions(&writer).is_empty());
     writer.punch(volume(), 4.0).unwrap();
     let written = actions(&writer);
-    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else { panic!("{written:?}") };
-    assert_eq!(points.iter().map(|p| (p.at, p.value)).collect::<Vec<_>>(), [(4.0, 1.0), (4.0, 0.5), (10.0, 0.5), (10.0, 1.0)]);
+    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else {
+        panic!("{written:?}")
+    };
+    assert_eq!(
+        points.iter().map(|p| (p.at, p.value)).collect::<Vec<_>>(),
+        [(4.0, 1.0), (4.0, 0.5), (10.0, 0.5), (10.0, 1.0)]
+    );
 }
 
 #[test]
@@ -136,8 +183,13 @@ fn write_overwrites_from_play_to_stop() {
     writer.end(touch, 3.0).unwrap();
     writer.transport(Transport::Stop, 5.0);
     let written = actions(&writer);
-    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else { panic!("{written:?}") };
-    assert!(points.iter().any(|p| p.at == 5.0 && (p.value - 0.5).abs() < 1e-12), "held on to stop: {points:?}");
+    let [AutomationAction::WritePoints { points, .. }] = written.as_slice() else {
+        panic!("{written:?}")
+    };
+    assert!(
+        points.iter().any(|p| p.at == 5.0 && (p.value - 0.5).abs() < 1e-12),
+        "held on to stop: {points:?}"
+    );
 }
 
 #[test]

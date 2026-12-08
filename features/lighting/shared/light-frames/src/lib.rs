@@ -273,14 +273,31 @@ pub fn compare(
 
 impl std::fmt::Display for Report {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        writeln!(f, "{} frames: {} exact, {} within tolerance", self.frames, self.exact_frames, self.within_frames)?;
+        writeln!(
+            f,
+            "{} frames: {} exact, {} within tolerance",
+            self.frames, self.exact_frames, self.within_frames
+        )?;
         for (kind, c) in &self.by_kind {
             if c.off > 0 {
-                writeln!(f, "  {kind:?}: {} of {} channel-frames off (largest {}), {} beyond", c.off, c.compared, c.largest, c.beyond)?;
+                writeln!(
+                    f,
+                    "  {kind:?}: {} of {} channel-frames off (largest {}), {} beyond",
+                    c.off, c.compared, c.largest, c.beyond
+                )?;
             }
         }
         for d in self.first_beyond.iter().take(16) {
-            writeln!(f, "  frame {} u{} ch{} ({:?}): golden {} got {}", d.frame, d.universe, d.channel0 + 1, d.kind, d.expected, d.actual)?;
+            writeln!(
+                f,
+                "  frame {} u{} ch{} ({:?}): golden {} got {}",
+                d.frame,
+                d.universe,
+                d.channel0 + 1,
+                d.kind,
+                d.expected,
+                d.actual
+            )?;
         }
         Ok(())
     }
@@ -299,7 +316,9 @@ mod tests {
         let mut frame = vec![0u8; 512];
         frame[0] = 2;
         frame[1] = 1;
-        let report = compare(&golden, 0..2, &kinds, &Tolerance::exact().with(Kind::Position, 1), |_, out| out.copy_from_slice(&frame));
+        let report = compare(&golden, 0..2, &kinds, &Tolerance::exact().with(Kind::Position, 1), |_, out| {
+            out.copy_from_slice(&frame)
+        });
         assert_eq!(report.frames, 2);
         assert_eq!(report.exact_frames, 0);
         assert_eq!(report.within_frames, 0);
@@ -363,7 +382,12 @@ pub fn flashing(golden: &Golden, kinds: &Kinds, ceiling_hz: f64) -> Vec<Flashing
             #[expect(clippy::cast_precision_loss, reason = "a count of frames in a second")]
             let rate = count as f64;
             if rate > ceiling_hz {
-                let s = stretch.get_or_insert(Flashing { channel, from_frame: k.saturating_sub(window - 1), to_frame: k, peak_hz: rate });
+                let s = stretch.get_or_insert(Flashing {
+                    channel,
+                    from_frame: k.saturating_sub(window - 1),
+                    to_frame: k,
+                    peak_hz: rate,
+                });
                 s.to_frame = k;
                 s.peak_hz = s.peak_hz.max(rate);
             } else if let Some(done) = stretch.take() {
@@ -381,7 +405,11 @@ pub fn flashing(golden: &Golden, kinds: &Kinds, ceiling_hz: f64) -> Vec<Flashing
 pub fn strobe_channel_frames(golden: &Golden, kinds: &Kinds) -> usize {
     let strobes: Vec<(u16, u16)> = kinds.0.iter().filter(|(_, k)| **k == Kind::Strobe).map(|(at, _)| *at).collect();
     (0..golden.frames.len())
-        .filter(|k| strobes.iter().any(|(u, c)| golden.universe(*k, *u).is_some_and(|b| b[usize::from(*c)] != 0)))
+        .filter(|k| {
+            strobes
+                .iter()
+                .any(|(u, c)| golden.universe(*k, *u).is_some_and(|b| b[usize::from(*c)] != 0))
+        })
         .count()
 }
 

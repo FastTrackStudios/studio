@@ -65,12 +65,24 @@ fn button_values(label: &str, on: bool, hover: bool, tint: Option<Color>) -> Val
 
 /// One button, drawn by the pack.
 #[component]
-fn ToolbarButton(id: String, label: String, #[props(default)] on: bool, #[props(default)] tint: Option<String>, onclick: EventHandler<MouseEvent>) -> Element {
+fn ToolbarButton(
+    id: String,
+    label: String,
+    #[props(default)] on: bool,
+    #[props(default)] tint: Option<String>,
+    onclick: EventHandler<MouseEvent>,
+) -> Element {
     let look = use_look();
     let mut hover = use_signal(|| false);
     let width = button_width(&label);
     let tint = tint.as_deref().and_then(Color::hex);
-    let drawn = painted::draw(&look, "toolbar.button", (width, BUTTON_H), &button_values(&label, on, hover(), tint), &format!("tb-{id}"));
+    let drawn = painted::draw(
+        &look,
+        "toolbar.button",
+        (width, BUTTON_H),
+        &button_values(&label, on, hover(), tint),
+        &format!("tb-{id}"),
+    );
     rsx! {
         div {
             "data-toolbar": "{id}",
@@ -99,7 +111,9 @@ fn shown(glyph: &str, label: &str) -> String {
 pub fn ModeDropdown(modes: Vec<ModeOption>, active_slug: String, on_mode_change: EventHandler<String>) -> Element {
     let mut open = use_signal(|| false);
     let active = modes.iter().find(|m| m.slug == active_slug).cloned();
-    let label = active.as_ref().map_or_else(|| "Mode".to_owned(), |m| format!("{} \u{25be}", shown(&m.glyph, &m.label)));
+    let label = active
+        .as_ref()
+        .map_or_else(|| "Mode".to_owned(), |m| format!("{} \u{25be}", shown(&m.glyph, &m.label)));
     rsx! {
         div { style: "position:relative;",
             ToolbarButton { id: "mode", label, on: true, onclick: move |_| open.toggle() }

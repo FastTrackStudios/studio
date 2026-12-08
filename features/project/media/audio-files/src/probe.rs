@@ -82,10 +82,7 @@ pub fn probe(path: &Path) -> Result<AudioInfo, SamplerError> {
     let mut riff = [0u8; 12];
     file.read_exact(&mut riff)?;
     if &riff[0..4] != b"RIFF" || &riff[8..12] != b"WAVE" {
-        return Err(SamplerError::Probe(format!(
-            "{}: not a RIFF/WAVE file",
-            path.display()
-        )));
+        return Err(SamplerError::Probe(format!("{}: not a RIFF/WAVE file", path.display())));
     }
 
     let mut fmt: Option<Vec<u8>> = None;
@@ -124,20 +121,12 @@ pub fn probe(path: &Path) -> Result<AudioInfo, SamplerError> {
     }
 
     let Some(fmt) = fmt else {
-        return Err(SamplerError::Probe(format!(
-            "{}: no fmt chunk",
-            path.display()
-        )));
+        return Err(SamplerError::Probe(format!("{}: no fmt chunk", path.display())));
     };
     parse_fmt(&fmt, data_size.unwrap_or(0), data_offset, path)
 }
 
-fn parse_fmt(
-    fmt: &[u8],
-    data_size: u64,
-    data_offset: u64,
-    path: &Path,
-) -> Result<AudioInfo, SamplerError> {
+fn parse_fmt(fmt: &[u8], data_size: u64, data_offset: u64, path: &Path) -> Result<AudioInfo, SamplerError> {
     if fmt.len() < 16 {
         return Err(SamplerError::Probe(format!(
             "{}: fmt chunk is {} bytes, want 16",
@@ -164,11 +153,7 @@ fn parse_fmt(
     } else {
         u64::from(channels) * u64::from(bits_per_sample / 8)
     };
-    let num_frames = if frame_bytes > 0 {
-        data_size / frame_bytes
-    } else {
-        0
-    };
+    let num_frames = if frame_bytes > 0 { data_size / frame_bytes } else { 0 };
     Ok(AudioInfo {
         channels,
         sample_rate: u32::from_le_bytes([fmt[4], fmt[5], fmt[6], fmt[7]]),
@@ -186,10 +171,7 @@ mod tests {
 
     /// A unique temp path (std-only; no tempfile dep).
     fn temp_wav(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "fts-sample-probe-{}-{name}.wav",
-            std::process::id()
-        ))
+        std::env::temp_dir().join(format!("fts-sample-probe-{}-{name}.wav", std::process::id()))
     }
 
     /// Build a minimal WAV: optional leading junk chunk, a `fmt ` chunk of

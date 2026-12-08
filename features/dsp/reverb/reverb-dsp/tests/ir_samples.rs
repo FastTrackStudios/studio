@@ -15,17 +15,19 @@ use std::path::PathBuf;
 
 use dsp_core::audio::{AudioConfig, Processor};
 use dsp_core::num;
+use reverb::AlgorithmType;
+use reverb_dsp::ReverbChain;
 use reverb_dsp::ir::asset::IrAsset;
 use reverb_dsp::ir::engine::IrEngine;
 use reverb_dsp::ir::prepared::PreparedIrPair;
 use reverb_dsp::ir::transforms::IrTransforms;
-use reverb::AlgorithmType;
-use reverb_dsp::ReverbChain;
 
 const SR: f64 = 48000.0;
 
 fn ir_dir() -> PathBuf {
-    std::env::var_os("FTS_IR_SAMPLES").map(PathBuf::from).expect("these tests need FTS_IR_SAMPLES: a folder of IR WAVs (assets.txt)")
+    std::env::var_os("FTS_IR_SAMPLES")
+        .map(PathBuf::from)
+        .expect("these tests need FTS_IR_SAMPLES: a folder of IR WAVs (assets.txt)")
 }
 
 fn list_wavs() -> Vec<PathBuf> {

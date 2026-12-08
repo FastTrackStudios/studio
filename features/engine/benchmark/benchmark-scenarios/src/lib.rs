@@ -124,7 +124,12 @@ impl Scenario {
         let sending = self.sends > 0;
         for r in 0..if sending { RETURNS } else { 0 } {
             let track = TrackId(id());
-            actions.push(TrackAction::AddTrack { track: Track::new(track, format!("Return {}", r + 1)) }.into());
+            actions.push(
+                TrackAction::AddTrack {
+                    track: Track::new(track, format!("Return {}", r + 1)),
+                }
+                .into(),
+            );
             add_effect(&mut actions, &mut layout, Owner::Track(track), "fts:reverb");
             layout.returns.push(track);
         }
@@ -133,7 +138,12 @@ impl Scenario {
         for t in 0..self.tracks {
             if self.folder_size > 0 && t % self.folder_size == 0 {
                 let made = TrackId(id());
-                actions.push(TrackAction::AddTrack { track: Track::new(made, format!("Folder {}", layout.folders.len() + 1)) }.into());
+                actions.push(
+                    TrackAction::AddTrack {
+                        track: Track::new(made, format!("Folder {}", layout.folders.len() + 1)),
+                    }
+                    .into(),
+                );
                 for _ in 0..self.folder_processors {
                     add_effect(&mut actions, &mut layout, Owner::Track(made), "fts:reverb");
                 }
@@ -156,7 +166,12 @@ impl Scenario {
                     break;
                 }
                 let source = &media[(t + n) % media.len()];
-                let item = audio_item::AudioItem::new(source.clone()).item(ItemId(1_000_000 + layout.items as u64), track, n as f64 * item_seconds, item_seconds);
+                let item = audio_item::AudioItem::new(source.clone()).item(
+                    ItemId(1_000_000 + layout.items as u64),
+                    track,
+                    n as f64 * item_seconds,
+                    item_seconds,
+                );
                 actions.push(ItemAction::AddItem { item }.into());
                 layout.items += 1;
             }
@@ -166,7 +181,12 @@ impl Scenario {
             for s in 0..self.sends {
                 let to = layout.returns[(t + s) % RETURNS];
                 layout.sends += 1;
-                actions.push(RoutingAction::AddSend { send: Send::to_track(SendId(layout.sends as u64), track, to) }.into());
+                actions.push(
+                    RoutingAction::AddSend {
+                        send: Send::to_track(SendId(layout.sends as u64), track, to),
+                    }
+                    .into(),
+                );
             }
             if t < self.live {
                 actions.extend(live_audio(track));
@@ -177,10 +197,30 @@ impl Scenario {
         }
         if let Some(device) = self.live_instrument {
             let track = TrackId(id());
-            actions.push(TrackAction::AddTrack { track: Track::new(track, "Keys") }.into());
+            actions.push(
+                TrackAction::AddTrack {
+                    track: Track::new(track, "Keys"),
+                }
+                .into(),
+            );
             add_effect(&mut actions, &mut layout, Owner::Track(track), "fts:synth");
-            actions.push(MixerAction::SetInput { id: track, input: Some(Input::Midi { device: Some(device), channel: None }) }.into());
-            actions.push(MixerAction::SetMonitoring { id: track, monitoring: Monitoring::On }.into());
+            actions.push(
+                MixerAction::SetInput {
+                    id: track,
+                    input: Some(Input::Midi {
+                        device: Some(device),
+                        channel: None,
+                    }),
+                }
+                .into(),
+            );
+            actions.push(
+                MixerAction::SetMonitoring {
+                    id: track,
+                    monitoring: Monitoring::On,
+                }
+                .into(),
+            );
             layout.instrument = Some(track);
         }
         (actions, layout)
@@ -190,17 +230,30 @@ impl Scenario {
 /// Track `track` armed, monitoring the sound card's first input.
 fn live_audio(track: TrackId) -> [ProjectAction; 3] {
     [
-        MixerAction::SetInput { id: track, input: Some(Input::Audio { channel: 0 }) }.into(),
-        MixerAction::SetMonitoring { id: track, monitoring: Monitoring::On }.into(),
+        MixerAction::SetInput {
+            id: track,
+            input: Some(Input::Audio { channel: 0 }),
+        }
+        .into(),
+        MixerAction::SetMonitoring {
+            id: track,
+            monitoring: Monitoring::On,
+        }
+        .into(),
         MixerAction::SetRecordArm { id: track, armed: true }.into(),
     ]
 }
 
 /// Built-in `effect` (`fts:eq`) as block `id` at the end of `owner`'s chain.
 fn add_block(owner: Owner, id: u64, effect: &str) -> ProjectAction {
-    let processor = plugin_host::PluginId::parse(effect).unwrap_or_else(|_| plugin_host::PluginId::new(plugin_host::Format::BuiltIn, effect));
+    let processor =
+        plugin_host::PluginId::parse(effect).unwrap_or_else(|_| plugin_host::PluginId::new(plugin_host::Format::BuiltIn, effect));
     let block = signal::Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     ProjectAction::Effects(EffectsAction { owner, action })
 }
 
@@ -215,7 +268,9 @@ pub fn media_extents(project: &project::ProjectState, sounding: bool) -> std::co
     use project::lanes::Owner;
     let mut extents = std::collections::BTreeMap::new();
     let mut add = |item: &item::Item| {
-        let Some(audio) = audio_item::AudioItem::from_data(&item.data) else { return };
+        let Some(audio) = audio_item::AudioItem::from_data(&item.data) else {
+            return;
+        };
         let reach = item.offset.max(0.0) + item.length * item.rate.abs().max(f64::MIN_POSITIVE);
         let extent = extents.entry(audio.source.0.clone()).or_insert(0.0_f64);
         *extent = extent.max(reach);
@@ -229,7 +284,12 @@ pub fn media_extents(project: &project::ProjectState, sounding: bool) -> std::co
             }
         }
     } else {
-        project.items.all().iter().filter(|item| item.kind == audio_item::KIND).for_each(add);
+        project
+            .items
+            .all()
+            .iter()
+            .filter(|item| item.kind == audio_item::KIND)
+            .for_each(add);
     }
     extents
 }
@@ -238,7 +298,12 @@ pub fn media_extents(project: &project::ProjectState, sounding: bool) -> std::co
 /// the master's): blocks in all their lanes.
 #[must_use]
 pub fn effect_slots(project: &project::ProjectState) -> usize {
-    project.effects.chains().iter().map(|owned| owned.chain.lanes.iter().map(|lane| lane.blocks.len()).sum::<usize>()).sum()
+    project
+        .effects
+        .chains()
+        .iter()
+        .map(|owned| owned.chain.lanes.iter().map(|lane| lane.blocks.len()).sum::<usize>())
+        .sum()
 }
 
 /// One run of the bench: what ran, where, and what the device's blocks

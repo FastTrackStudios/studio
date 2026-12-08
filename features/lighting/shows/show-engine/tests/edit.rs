@@ -25,7 +25,12 @@ fn an_edit_near_the_playhead_is_in_the_next_frame_evaluated() {
     let (controller, mut desk) = Desk::with(256, 4_096, Ticking::AfterEachBlock);
     let mut control = ShowControl::new(controller, RATE);
     control
-        .follow(norco(), &[light_show::contract::list_to_contract(&list, CueListId(1), 1)], &tempo, &sections)
+        .follow(
+            norco(),
+            &[light_show::contract::list_to_contract(&list, CueListId(1), 1)],
+            &tempo,
+            &sections,
+        )
         .unwrap();
     control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
 
@@ -50,7 +55,12 @@ fn an_edit_near_the_playhead_is_in_the_next_frame_evaluated() {
     let playing = resolved(&list, &sections, &tempo);
     let bars = show_cook::list::bars_at(&tempo, RATE.seconds(time::Samples(desk.at)));
     // Resolving sorts the cues by place, so the cue is found by its name.
-    let name = &playing.cues[playing.cues.iter().rposition(|c| c.position().is_some_and(|p| p <= bars)).expect("a cue is playing at 2:00")].name;
+    let name = &playing.cues[playing
+        .cues
+        .iter()
+        .rposition(|c| c.position().is_some_and(|p| p <= bars))
+        .expect("a cue is playing at 2:00")]
+    .name;
     let cue = list.cues.iter().position(|c| &c.name == name).unwrap();
     let mut edited = list.clone();
     edited.cues[cue].values.push(CueValue {
@@ -60,7 +70,12 @@ fn an_edit_near_the_playhead_is_in_the_next_frame_evaluated() {
     });
 
     control
-        .follow(norco(), &[light_show::contract::list_to_contract(&edited, CueListId(1), 1)], &tempo, &sections)
+        .follow(
+            norco(),
+            &[light_show::contract::list_to_contract(&edited, CueListId(1), 1)],
+            &tempo,
+            &sections,
+        )
         .unwrap();
     // The tick takes the build and evaluates from the playhead on: the
     // first frame it evaluates is the edited show's.
@@ -70,7 +85,11 @@ fn an_edit_near_the_playhead_is_in_the_next_frame_evaluated() {
     let shown = desk.at;
     let out = desk.block();
     let first = out.iter().find(|e| e.universe == universe && e.channel + 1 == offset);
-    assert_eq!(first.map(|e| (e.offset, e.level)), Some((0, 255)), "on the wire in the next block, on its first sample");
+    assert_eq!(
+        first.map(|e| (e.offset, e.level)),
+        Some((0, 255)),
+        "on the wire in the next block, on its first sample"
+    );
 
     // And what's on the wire is the edited show's frame, as played.
     let k = u64::try_from(shown).unwrap() * u64::from(HZ) / u64::from(RATE.hz());

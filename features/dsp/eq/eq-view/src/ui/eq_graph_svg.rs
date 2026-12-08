@@ -61,15 +61,10 @@ pub fn generate_all_eq_curves(
     let prepared = prepare_graph(bands, sample_rate);
     let combined_response: Vec<f64> = frequencies
         .iter()
-        .map(|&freq| {
-            prepared
-                .as_ref()
-                .map_or(f64::NAN, |eq| graph_magnitude(eq, freq))
-        })
+        .map(|&freq| prepared.as_ref().map_or(f64::NAN, |eq| graph_magnitude(eq, freq)))
         .collect();
 
-    let (combined_stroke, combined_fill) =
-        build_curve_paths(&frequencies, &combined_response, freq_to_x, db_to_y, zero_y);
+    let (combined_stroke, combined_fill) = build_curve_paths(&frequencies, &combined_response, freq_to_x, db_to_y, zero_y);
 
     let mut band_curves = Vec::new();
     for (idx, band) in bands.iter().enumerate() {
@@ -80,15 +75,10 @@ pub fn generate_all_eq_curves(
         let filter = prepare_band(band, sample_rate);
         let band_response: Vec<f64> = frequencies
             .iter()
-            .map(|&freq| {
-                filter
-                    .as_ref()
-                    .map_or(f64::NAN, |f| f.magnitude_db(freq).unwrap_or(f64::NAN))
-            })
+            .map(|&freq| filter.as_ref().map_or(f64::NAN, |f| f.magnitude_db(freq).unwrap_or(f64::NAN)))
             .collect();
 
-        let (stroke, fill) =
-            build_curve_paths(&frequencies, &band_response, freq_to_x, db_to_y, zero_y);
+        let (stroke, fill) = build_curve_paths(&frequencies, &band_response, freq_to_x, db_to_y, zero_y);
         band_curves.push((idx, stroke, fill));
     }
 
@@ -99,13 +89,7 @@ pub fn generate_all_eq_curves(
     }
 }
 
-fn build_curve_paths<F, G>(
-    frequencies: &[f64],
-    response_db: &[f64],
-    freq_to_x: F,
-    db_to_y: G,
-    zero_y: f64,
-) -> (String, String)
+fn build_curve_paths<F, G>(frequencies: &[f64], response_db: &[f64], freq_to_x: F, db_to_y: G, zero_y: f64) -> (String, String)
 where
     F: Fn(f64) -> f64,
     G: Fn(f64) -> f64,
@@ -172,11 +156,7 @@ pub fn generate_eq_curve_path(
     let prepared = prepare_graph(bands, sample_rate);
     let response_db: Vec<f64> = frequencies
         .iter()
-        .map(|&freq| {
-            prepared
-                .as_ref()
-                .map_or(f64::NAN, |eq| graph_magnitude(eq, freq))
-        })
+        .map(|&freq| prepared.as_ref().map_or(f64::NAN, |eq| graph_magnitude(eq, freq)))
         .collect();
 
     let freq_to_x = |freq: f64| -> f64 {
@@ -251,13 +231,7 @@ pub fn generate_grid_elements(
 }
 
 #[must_use]
-pub fn generate_freq_labels(
-    padding: f64,
-    graph_width: f64,
-    height: f64,
-    min_freq: f64,
-    max_freq: f64,
-) -> Vec<(f64, f64, String)> {
+pub fn generate_freq_labels(padding: f64, graph_width: f64, height: f64, min_freq: f64, max_freq: f64) -> Vec<(f64, f64, String)> {
     let mut labels = Vec::new();
     let log_min = min_freq.log10();
     let log_max = max_freq.log10();
@@ -291,11 +265,7 @@ pub fn generate_freq_labels(
 }
 
 #[must_use]
-pub fn generate_db_labels(
-    padding: f64,
-    graph_height: f64,
-    db_range: f64,
-) -> Vec<(f64, f64, String)> {
+pub fn generate_db_labels(padding: f64, graph_height: f64, db_range: f64) -> Vec<(f64, f64, String)> {
     let mut labels = Vec::new();
     let x = padding - 10.0;
 

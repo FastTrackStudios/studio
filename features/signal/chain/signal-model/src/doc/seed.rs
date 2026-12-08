@@ -39,10 +39,7 @@ fn keys_param(block: &str, param: &str) -> NodePath {
 
 fn guitar_rig() -> Rig {
     let scene = |seed: &str, name: &str, engine_scene: &str| {
-        RigScene::new(seed_id(seed), name).with_engine(EngineSelection::new(
-            seed_id("guitar-engine"),
-            seed_id(engine_scene),
-        ))
+        RigScene::new(seed_id(seed), name).with_engine(EngineSelection::new(seed_id("guitar-engine"), seed_id(engine_scene)))
     };
     let default = scene("guitar-megarig-default", "Default", "guitar-engine-default");
     let mut rig = Rig::new(
@@ -55,8 +52,7 @@ fn guitar_rig() -> Rig {
     .with_input_track("Guitar DI")
     .with_metadata(Metadata::new().with_tag("megarig").with_tag("guitar"));
     rig.add_variant(
-        scene("guitar-megarig-lead", "Lead", "guitar-engine-lead")
-            .with_override(Override::set(guitar_param("amp", "gain"), 0.80)),
+        scene("guitar-megarig-lead", "Lead", "guitar-engine-lead").with_override(Override::set(guitar_param("amp", "gain"), 0.80)),
     );
     rig.add_variant(
         scene("guitar-megarig-ambient", "Ambient", "guitar-engine-lead")
@@ -73,10 +69,7 @@ fn guitar_rig() -> Rig {
 
 fn keys_rig() -> Rig {
     let scene = |seed: &str, name: &str| {
-        RigScene::new(seed_id(seed), name).with_engine(EngineSelection::new(
-            seed_id("keys-engine"),
-            seed_id(&format!("{seed}-engine")),
-        ))
+        RigScene::new(seed_id(seed), name).with_engine(EngineSelection::new(seed_id("keys-engine"), seed_id(&format!("{seed}-engine"))))
     };
     let mut rig = Rig::new(
         seed_id(KEYS_RIG),
@@ -87,15 +80,9 @@ fn keys_rig() -> Rig {
     .with_rig_type(RigType::Keys)
     .with_input_track("Keys MIDI")
     .with_metadata(Metadata::new().with_tag("megarig").with_tag("keys"));
-    rig.add_variant(
-        scene("keys-megarig-wide", "Wide")
-            .with_override(Override::set(keys_param("chorus", "width"), 0.9)),
-    );
+    rig.add_variant(scene("keys-megarig-wide", "Wide").with_override(Override::set(keys_param("chorus", "width"), 0.9)));
     rig.add_variant(scene("keys-megarig-focus", "Focus"));
-    rig.add_variant(
-        scene("keys-megarig-air", "Air")
-            .with_override(Override::set(keys_param("verb", "mix"), 0.6)),
-    );
+    rig.add_variant(scene("keys-megarig-air", "Air").with_override(Override::set(keys_param("verb", "mix"), 0.6)));
     rig
 }
 
@@ -107,11 +94,7 @@ struct PatchDef {
     overrides: &'static [(&'static str, &'static str, f32)],
 }
 
-const fn def(
-    name: &'static str,
-    scene: &'static str,
-    overrides: &'static [(&'static str, &'static str, f32)],
-) -> PatchDef {
+const fn def(name: &'static str, scene: &'static str, overrides: &'static [(&'static str, &'static str, f32)]) -> PatchDef {
     PatchDef {
         name,
         keys: false,
@@ -120,11 +103,7 @@ const fn def(
     }
 }
 
-const fn keys_def(
-    name: &'static str,
-    scene: &'static str,
-    overrides: &'static [(&'static str, &'static str, f32)],
-) -> PatchDef {
+const fn keys_def(name: &'static str, scene: &'static str, overrides: &'static [(&'static str, &'static str, f32)]) -> PatchDef {
     PatchDef {
         name,
         keys: true,
@@ -142,25 +121,14 @@ const PROFILES: &[(&str, &str, &[PatchDef])] = &[
             def("Crunch", "default", &[("amp", "gain", 0.48)]),
             def("Drive", "default", &[("amp", "gain", 0.60)]),
             def("Lead", "lead", &[("amp", "gain", 0.75)]),
-            def(
-                "Ambient",
-                "ambient",
-                &[("dream-delay", "mix", 0.45), ("studio-verb", "mix", 0.55)],
-            ),
+            def("Ambient", "ambient", &[("dream-delay", "mix", 0.45), ("studio-verb", "mix", 0.55)]),
             def(
                 "Tremolo",
                 "default",
-                &[
-                    ("harmonic-tremolo", "depth", 0.6),
-                    ("harmonic-tremolo", "rate", 0.35),
-                ],
+                &[("harmonic-tremolo", "depth", 0.6), ("harmonic-tremolo", "rate", 0.35)],
             ),
             def("Delay", "default", &[("dream-delay", "mix", 0.35)]),
-            def(
-                "Solo",
-                "lead",
-                &[("amp", "gain", 0.72), ("dream-delay", "mix", 0.30)],
-            ),
+            def("Solo", "lead", &[("amp", "gain", 0.72), ("dream-delay", "mix", 0.30)]),
         ],
     ),
     (
@@ -169,11 +137,7 @@ const PROFILES: &[(&str, &str, &[PatchDef])] = &[
         &[
             def("Clean", "default", &[("amp", "gain", 0.22)]),
             def("Crunch", "crunch", &[("amp", "gain", 0.50)]),
-            def(
-                "Drive",
-                "crunch",
-                &[("amp", "gain", 0.65), ("tealbreaker", "drive", 0.4)],
-            ),
+            def("Drive", "crunch", &[("amp", "gain", 0.65), ("tealbreaker", "drive", 0.4)]),
             def("Lead", "lead", &[("amp", "gain", 0.80)]),
         ],
     ),
@@ -187,11 +151,7 @@ const PROFILES: &[(&str, &str, &[PatchDef])] = &[
             def(
                 "Solo",
                 "lead",
-                &[
-                    ("amp", "gain", 0.90),
-                    ("dream-delay", "mix", 0.25),
-                    ("jm-eq", "mid", 0.65),
-                ],
+                &[("amp", "gain", 0.90), ("dream-delay", "mix", 0.25), ("jm-eq", "mid", 0.65)],
             ),
         ],
     ),
@@ -200,25 +160,13 @@ const PROFILES: &[(&str, &str, &[PatchDef])] = &[
         "All-Around",
         &[
             def("Clean", "default", &[("amp", "gain", 0.20)]),
-            def(
-                "Sparkle",
-                "default",
-                &[("amp", "gain", 0.15), ("jm-eq", "treble", 0.7)],
-            ),
+            def("Sparkle", "default", &[("amp", "gain", 0.15), ("jm-eq", "treble", 0.7)]),
             def("Crunch", "crunch", &[("amp", "gain", 0.50)]),
             def("Drive", "crunch", &[("amp", "gain", 0.66)]),
             def("Lead", "lead", &[("amp", "gain", 0.78)]),
             def("Ambient", "ambient", &[("studio-verb", "mix", 0.6)]),
-            def(
-                "Fuzz",
-                "crunch",
-                &[("amp", "gain", 0.9), ("halfman-od", "drive", 0.85)],
-            ),
-            def(
-                "Solo",
-                "lead",
-                &[("amp", "gain", 0.82), ("dream-delay", "mix", 0.3)],
-            ),
+            def("Fuzz", "crunch", &[("amp", "gain", 0.9), ("halfman-od", "drive", 0.85)]),
+            def("Solo", "lead", &[("amp", "gain", 0.82), ("dream-delay", "mix", 0.3)]),
         ],
     ),
     (
@@ -226,11 +174,7 @@ const PROFILES: &[(&str, &str, &[PatchDef])] = &[
         "Keys",
         &[
             keys_def("Piano", "default", &[("piano", "tone", 0.5)]),
-            keys_def(
-                "Pad",
-                "air",
-                &[("pad", "attack", 0.7), ("verb", "mix", 0.5)],
-            ),
+            keys_def("Pad", "air", &[("pad", "attack", 0.7), ("verb", "mix", 0.5)]),
             keys_def("Organ", "focus", &[("organ", "drawbar-8", 0.8)]),
             keys_def("Wide Pad", "wide", &[("pad", "attack", 0.6)]),
         ],
@@ -244,23 +188,16 @@ fn profiles() -> Vec<Profile> {
             let mut patches = defs.iter().map(|d| {
                 let patch_slug = format!("{slug}-{}", slugify(d.name));
                 let rig = if d.keys { KEYS_RIG } else { GUITAR_RIG };
-                let param: fn(&str, &str) -> NodePath =
-                    if d.keys { keys_param } else { guitar_param };
-                let mut patch = Patch::from_rig_scene(
-                    seed_id(&patch_slug),
-                    d.name,
-                    seed_id(rig),
-                    seed_id(&format!("{rig}-{}", d.scene)),
-                )
-                .with_slug(patch_slug)
-                .with_metadata(Metadata::new().with_tag(*slug));
+                let param: fn(&str, &str) -> NodePath = if d.keys { keys_param } else { guitar_param };
+                let mut patch = Patch::from_rig_scene(seed_id(&patch_slug), d.name, seed_id(rig), seed_id(&format!("{rig}-{}", d.scene)))
+                    .with_slug(patch_slug)
+                    .with_metadata(Metadata::new().with_tag(*slug));
                 for (block, p, value) in d.overrides {
                     patch = patch.with_override(Override::set(param(block, p), *value));
                 }
                 patch
             });
-            let mut profile =
-                Profile::new(seed_id(&format!("{slug}-profile")), *name, patches.next()?);
+            let mut profile = Profile::new(seed_id(&format!("{slug}-profile")), *name, patches.next()?);
             for patch in patches {
                 profile.add_patch(patch);
             }
@@ -483,9 +420,7 @@ pub fn song(title: &str, album: Option<&str>, scenes: &[(&str, &str)]) -> Option
     song.artist = Some("FTS Collective".to_owned());
     let mut metadata = Metadata::new().with_tag("live");
     if let Some(album) = album {
-        metadata = metadata
-            .with_tag("album")
-            .with_folder(format!("Albums/{album}"));
+        metadata = metadata.with_tag("album").with_folder(format!("Albums/{album}"));
     }
     Some(song.with_metadata(metadata))
 }
@@ -493,11 +428,7 @@ pub fn song(title: &str, album: Option<&str>, scenes: &[(&str, &str)]) -> Option
 /// A setlist entry for the song titled `title`.
 #[must_use]
 pub fn entry(setlist: &str, title: &str) -> SetlistEntry {
-    SetlistEntry::new(
-        seed_id(&format!("setlist-{setlist}-{}", slugify(title))),
-        title,
-        song_id(title),
-    )
+    SetlistEntry::new(seed_id(&format!("setlist-{setlist}-{}", slugify(title))), title, song_id(title))
 }
 
 /// The whole demo library.

@@ -68,16 +68,7 @@ struct Popup {
 }
 
 impl Popup {
-    fn new(
-        x: f64,
-        y: f64,
-        min_width: f64,
-        render: Render,
-        on_close: Rc<dyn Fn()>,
-        above: bool,
-        sheet: bool,
-        wake: Option<Wake>,
-    ) -> Self {
+    fn new(x: f64, y: f64, min_width: f64, render: Render, on_close: Rc<dyn Fn()>, above: bool, sheet: bool, wake: Option<Wake>) -> Self {
         let alive = Rc::new(Cell::new(true));
         // Created in the scope opening it — an event handler runs in its own
         // component's scope — so it drops with that scope.
@@ -126,14 +117,7 @@ impl PopupHost {
     /// Show `render` with its top-left at client `(x, y)`, at least
     /// `min_width` wide. Replaces any open popup (closing it first).
     /// `on_close` runs however it closes — a pick, a click away, Escape.
-    pub fn open(
-        self,
-        x: f64,
-        y: f64,
-        min_width: f64,
-        render: impl Fn() -> Element + 'static,
-        on_close: impl Fn() + 'static,
-    ) {
+    pub fn open(self, x: f64, y: f64, min_width: f64, render: impl Fn() -> Element + 'static, on_close: impl Fn() + 'static) {
         self.show(x, y, min_width, Rc::new(render), on_close, false);
     }
 
@@ -141,14 +125,7 @@ impl PopupHost {
     /// edge at client `y`, and no taller than the room above it (scrolling
     /// past that). For controls at the bottom of the window — the rigs'
     /// footswitches — where a menu that drops down has nowhere to go.
-    pub fn open_up(
-        self,
-        x: f64,
-        y: f64,
-        min_width: f64,
-        render: impl Fn() -> Element + 'static,
-        on_close: impl Fn() + 'static,
-    ) {
+    pub fn open_up(self, x: f64, y: f64, min_width: f64, render: impl Fn() -> Element + 'static, on_close: impl Fn() + 'static) {
         self.show(x, y, min_width, Rc::new(render), on_close, true);
     }
 
@@ -178,27 +155,11 @@ impl PopupHost {
         self.open.read().as_ref().is_some_and(|p| p.sheet)
     }
 
-    fn show(
-        mut self,
-        x: f64,
-        y: f64,
-        min_width: f64,
-        render: Render,
-        on_close: impl Fn() + 'static,
-        above: bool,
-    ) {
+    fn show(mut self, x: f64, y: f64, min_width: f64, render: Render, on_close: impl Fn() + 'static, above: bool) {
         self.close();
         let wake = (*self.wake.peek()).clone();
-        self.open.set(Some(Popup::new(
-            x,
-            y,
-            min_width,
-            render,
-            Rc::new(on_close),
-            above,
-            false,
-            wake,
-        )));
+        self.open
+            .set(Some(Popup::new(x, y, min_width, render, Rc::new(on_close), above, false, wake)));
     }
 
     /// Close whatever is open.
@@ -268,9 +229,7 @@ pub fn PopupLayer() -> Element {
     // updates have tripped on.
     let (ox, oy, ow, oh) = origin();
     let place = match &popup {
-        Some(p) if p.sheet => {
-            "left: 3%; top: 3%; right: 3%; bottom: 3%; display: flex;".to_string()
-        }
+        Some(p) if p.sheet => "left: 3%; top: 3%; right: 3%; bottom: 3%; display: flex;".to_string(),
         Some(p) => {
             // Keep the menu on screen — only against a width actually
             // measured (clamping to an unmeasured zero pinned it left).

@@ -66,7 +66,11 @@ fn a_patch_entry_round_trips_through_json() {
         chan: 4,
         fixture_type: "generic/led-wash".into(),
         placement: Placement {
-            position: Vec3 { x: -4.48, y: -7.78, z: 3.25 },
+            position: Vec3 {
+                x: -4.48,
+                y: -7.78,
+                z: 3.25,
+            },
             orientation: Quat {
                 w: 0.842,
                 x: 0.537,
@@ -174,7 +178,14 @@ fn an_overlap_is_refused_unless_forced_and_then_reported_on_both() {
             },
         )
         .unwrap();
-    assert_eq!(forced.conflicts(&library()), [Conflict { universe: 1, first: 2, second: 4 }]);
+    assert_eq!(
+        forced.conflicts(&library()),
+        [Conflict {
+            universe: 1,
+            first: 2,
+            second: 4
+        }]
+    );
     assert!(patch().conflicts(&library()).is_empty());
     // Another universe is no overlap.
     assert!(add(&patch(), 4, Some(at(2, 1))).is_ok());
@@ -231,9 +242,18 @@ fn renumbering_and_removing_carry_the_groups() {
 fn names_labels_gels_tags_and_placement() {
     let mut patch = patch();
     for action in [
-        SetName { chan: 1, name: "SR wash".into() },
-        SetLabel { chan: 1, label: "FOH".into() },
-        SetGel { chan: 1, gel: "L201".into() },
+        SetName {
+            chan: 1,
+            name: "SR wash".into(),
+        },
+        SetLabel {
+            chan: 1,
+            label: "FOH".into(),
+        },
+        SetGel {
+            chan: 1,
+            gel: "L201".into(),
+        },
         SetTags {
             chan: 1,
             tags: vec!["wash".into()],
@@ -255,7 +275,10 @@ fn names_labels_gels_tags_and_placement() {
         patch = patch.apply(&library(), &action).unwrap();
     }
     let one = patch.get(1).unwrap();
-    assert_eq!((one.fixture.name.as_str(), one.label.as_str(), one.gel.as_str()), ("SR wash", "FOH", "L201"));
+    assert_eq!(
+        (one.fixture.name.as_str(), one.label.as_str(), one.gel.as_str()),
+        ("SR wash", "FOH", "L201")
+    );
     assert_eq!(one.tags, ["wash"]);
     assert_eq!(one.placement.as_ref().unwrap().position.z, 3.0);
     assert_eq!(patch.venue, "norco");
@@ -280,10 +303,20 @@ fn a_placement_must_be_a_whole_hang() {
         Err(PatchError::NotARotation { chan: 1 })
     );
     let nan = Placement {
-        position: Vec3 { x: f64::NAN, y: 0.0, z: 0.0 },
+        position: Vec3 {
+            x: f64::NAN,
+            y: 0.0,
+            z: 0.0,
+        },
         ..skewed
     };
-    assert_eq!(apply(SetPlacement { chan: 1, placement: Some(nan) }), Err(PatchError::NotFinite));
+    assert_eq!(
+        apply(SetPlacement {
+            chan: 1,
+            placement: Some(nan)
+        }),
+        Err(PatchError::NotFinite)
+    );
 }
 
 #[test]
@@ -326,7 +359,10 @@ fn group_refusals() {
         group: Group { name: name.into(), chans },
     };
     assert_eq!(apply(group(" ", vec![1])), Err(PatchError::NoGroupName));
-    assert_eq!(apply(group("Pars", vec![1])), Err(PatchError::GroupNameTaken { name: "Pars".into() }));
+    assert_eq!(
+        apply(group("Pars", vec![1])),
+        Err(PatchError::GroupNameTaken { name: "Pars".into() })
+    );
     assert_eq!(apply(group("Ghost", vec![9])), Err(PatchError::NoSuchFixture { chan: 9 }));
     assert_eq!(
         apply(RemoveFixtureGroup { name: "Nope".into() }),
@@ -354,17 +390,20 @@ fn focus_points_are_set_and_removed() {
     };
     let patch = patch.apply(&library(), &SetFocusPoint { point: moved.clone() }).unwrap();
     assert_eq!(patch.focus_points(), [moved]);
-    assert!(patch.apply(&library(), &RemoveFocusPoint { name: "Drums".into() }).unwrap().focus_points().is_empty());
+    assert!(
+        patch
+            .apply(&library(), &RemoveFocusPoint { name: "Drums".into() })
+            .unwrap()
+            .focus_points()
+            .is_empty()
+    );
     assert_eq!(
         apply(RemoveFocusPoint { name: "Drums".into() }),
         Err(PatchError::NoSuchFocusPoint { name: "Drums".into() })
     );
     assert_eq!(
         apply(SetFocusPoint {
-            point: FocusPoint {
-                name: "".into(),
-                ..point
-            }
+            point: FocusPoint { name: "".into(), ..point }
         }),
         Err(PatchError::NoFocusPointName)
     );
@@ -419,17 +458,36 @@ fn a_venue_loads_with_its_problems_reported_not_dropped() {
         [],
     );
     assert_eq!(patch.fixtures().count(), 3);
-    assert_eq!(patch.conflicts(&library()), [Conflict { universe: 1, first: 1, second: 8 }]);
+    assert_eq!(
+        patch.conflicts(&library()),
+        [Conflict {
+            universe: 1,
+            first: 1,
+            second: 8
+        }]
+    );
     let problems = patch.problems(&library());
     assert!(problems.contains(&PatchError::NoSuchFixture { chan: 99 }));
-    assert!(problems.iter().any(|p| matches!(p, PatchError::Fixture(FixtureError::NoSuchType { .. }))));
+    assert!(
+        problems
+            .iter()
+            .any(|p| matches!(p, PatchError::Fixture(FixtureError::NoSuchType { .. })))
+    );
     assert!(patch.uses_type(&library(), "par") && !patch.uses_type(&library(), "Dimmer"));
 }
 
 #[test]
 fn every_action_is_in_the_schema() {
     let schema = serde_json::to_string(&action_schema()).unwrap();
-    for name in ["add_fixture", "add_fixtures", "set_addresses", "set_type", "renumber_fixture", "add_fixture_group", "set_focus_point"] {
+    for name in [
+        "add_fixture",
+        "add_fixtures",
+        "set_addresses",
+        "set_type",
+        "renumber_fixture",
+        "add_fixture_group",
+        "set_focus_point",
+    ] {
         assert!(schema.contains(name), "{name}");
     }
 }
@@ -443,24 +501,59 @@ fn a_type_a_fixture_uses_can_be_changed_but_not_taken_away() {
         let after = before.apply(&action).unwrap();
         patch.check_library(&before, &after)
     };
-    assert_eq!(change(FixtureAction::RemoveType { name: "Dimmer".into() }), Ok(()), "no fixture is a dimmer");
+    assert_eq!(
+        change(FixtureAction::RemoveType { name: "Dimmer".into() }),
+        Ok(()),
+        "no fixture is a dimmer"
+    );
     assert_eq!(
         change(FixtureAction::RemoveType { name: "par".into() }),
-        Err(PatchError::TypeInUse { name: "Par".into(), chan: 1 })
+        Err(PatchError::TypeInUse {
+            name: "Par".into(),
+            chan: 1
+        })
     );
     let wider = FixtureType::new("Par", "7ch", ChannelMap::new(8, vec![(0, Attribute::Dimmer)]));
     let replace = |fixture_type: FixtureType| FixtureAction::ReplaceType {
         name: "Par".into(),
         fixture_type,
     };
-    assert_eq!(change(replace(wider)), Ok(()), "a wider par may overlap its neighbour: a conflict, reported");
+    assert_eq!(
+        change(replace(wider)),
+        Ok(()),
+        "a wider par may overlap its neighbour: a conflict, reported"
+    );
     let renamed_mode = FixtureType::new("Par", "8ch", ChannelMap::new(8, vec![(0, Attribute::Dimmer)]));
-    assert!(matches!(change(replace(renamed_mode)), Err(PatchError::Fixture(FixtureError::NoSuchMode { .. }))));
+    assert!(matches!(
+        change(replace(renamed_mode)),
+        Err(PatchError::Fixture(FixtureError::NoSuchMode { .. }))
+    ));
     let past = add(&Patch::default(), 1, Some(at(1, 506))).unwrap();
-    let huge = before.apply(&replace(FixtureType::new("Par", "7ch", ChannelMap::new(12, vec![(0, Attribute::Dimmer)])))).unwrap();
-    assert!(matches!(past.check_library(&before, &huge), Err(PatchError::PastTheUniverse { chan: 1, .. })));
-    let unknown = Patch::from_parts("", [Patched::new(Fixture { fixture_type: "Mover".into(), ..par(9) })], [], []);
-    assert_eq!(unknown.check_library(&before, &FixtureLibrary::default()), Ok(()), "an unknown type was unknown already");
+    let huge = before
+        .apply(&replace(FixtureType::new(
+            "Par",
+            "7ch",
+            ChannelMap::new(12, vec![(0, Attribute::Dimmer)]),
+        )))
+        .unwrap();
+    assert!(matches!(
+        past.check_library(&before, &huge),
+        Err(PatchError::PastTheUniverse { chan: 1, .. })
+    ));
+    let unknown = Patch::from_parts(
+        "",
+        [Patched::new(Fixture {
+            fixture_type: "Mover".into(),
+            ..par(9)
+        })],
+        [],
+        [],
+    );
+    assert_eq!(
+        unknown.check_library(&before, &FixtureLibrary::default()),
+        Ok(()),
+        "an unknown type was unknown already"
+    );
 }
 
 #[test]
@@ -489,7 +582,10 @@ fn lamps_of_one_fixture_share_its_address_and_are_no_conflict() {
     // A whole fixture again is a conflict again.
     let whole = lamps.apply(&library(), &SetCell { chan: 6, cell: None }).unwrap();
     assert_eq!(whole.get(6).map(|p| p.cell), Some(None));
-    assert_eq!(apply(SetCell { chan: 9, cell: Some(1) }), Err(PatchError::NoSuchFixture { chan: 9 }));
+    assert_eq!(
+        apply(SetCell { chan: 9, cell: Some(1) }),
+        Err(PatchError::NoSuchFixture { chan: 9 })
+    );
 }
 
 /// `rig_read`: each fixture's type, address, channel layout and groups; the
@@ -497,11 +593,36 @@ fn lamps_of_one_fixture_share_its_address_and_are_no_conflict() {
 #[test]
 fn the_rig_reads_compactly() {
     let patch = add(&Patch::default(), 1, Some(at(1, 1))).unwrap();
-    let patch = patch.apply(&library(), &AddFixtureGroup { group: Group { name: "Pars".into(), chans: vec![1] } }).unwrap();
+    let patch = patch
+        .apply(
+            &library(),
+            &AddFixtureGroup {
+                group: Group {
+                    name: "Pars".into(),
+                    chans: vec![1],
+                },
+            },
+        )
+        .unwrap();
     let rig = patch.rig_read(&library());
-    assert_eq!(rig.groups, vec![Group { name: "Pars".into(), chans: vec![1] }]);
+    assert_eq!(
+        rig.groups,
+        vec![Group {
+            name: "Pars".into(),
+            chans: vec![1]
+        }]
+    );
     let one = &rig.fixtures[0];
-    assert_eq!((one.chan, one.fixture_type.as_str(), one.addresses.clone(), one.footprint, one.groups.clone()), (1, "Par", vec![at(1, 1)], Some(7), vec!["Pars".to_string()]));
+    assert_eq!(
+        (
+            one.chan,
+            one.fixture_type.as_str(),
+            one.addresses.clone(),
+            one.footprint,
+            one.groups.clone()
+        ),
+        (1, "Par", vec![at(1, 1)], Some(7), vec!["Pars".to_string()])
+    );
     assert_eq!(one.channels, vec![(0, Attribute::Dimmer)]);
     assert!(Patch::default().rig_read(&FixtureLibrary::default()).fixtures.is_empty());
 }

@@ -294,7 +294,8 @@ fn a_queue_full_of_late_values_is_played_over_two_blocks_without_allocating() {
     // A queue's worth, all due already: more than one block takes.
     for n in 0..4096u32 {
         let db = if n == 4095 { -6.0 } else { -60.0 + f64::from(n % 60) };
-        host.set_value_at(instance, ParameterId::Number(0), parameters[0].normalize(db), 0).unwrap();
+        host.set_value_at(instance, ParameterId::Number(0), parameters[0].normalize(db), 0)
+            .unwrap();
     }
     architect::rt::assert_no_alloc(|| {
         for n in 1..4u64 {
@@ -304,7 +305,11 @@ fn a_queue_full_of_late_values_is_played_over_two_blocks_without_allocating() {
         }
     });
     let out = rig.output::<Audio>(0).unwrap().channel(0);
-    assert_eq!(out[BLOCK as usize - 1], 0.5 * sound::gain_factor(-6.0, false), "the last value sent is the one held");
+    assert_eq!(
+        out[BLOCK as usize - 1],
+        0.5 * sound::gain_factor(-6.0, false),
+        "the last value sent is the one held"
+    );
     assert_eq!(host.dropped(instance), Ok(0), "none dropped: the rest waited a block");
 }
 
@@ -348,9 +353,16 @@ fn a_plugin_that_aborts_is_blocked_by_the_scan_and_the_scan_completes() {
     let report = host.scan(vec![Format::Clap]);
     let crash = PluginId::new(Format::Clap, test_plugins::CRASH);
     let found: Vec<&str> = report.found.iter().map(|descriptor| descriptor.id.id.as_str()).collect();
-    assert_eq!(found, [test_plugins::GAIN_DELAY, test_plugins::SYNTH], "the scan carried on past it");
+    assert_eq!(
+        found,
+        [test_plugins::GAIN_DELAY, test_plugins::SYNTH],
+        "the scan carried on past it"
+    );
     assert!(
-        report.failed.iter().any(|failure| failure.why.contains(test_plugins::CRASH) && failure.why.contains("crashed")),
+        report
+            .failed
+            .iter()
+            .any(|failure| failure.why.contains(test_plugins::CRASH) && failure.why.contains("crashed")),
         "{:?}",
         report.failed
     );
@@ -367,7 +379,14 @@ fn what_a_scan_finds_says_what_each_plugin_is() {
     let host = host();
     let effect = host.describe(gain()).unwrap();
     assert!(!effect.instrument);
-    assert_eq!((effect.ports.audio_in.len(), effect.ports.audio_out[0].channels, effect.ports.midi_in), (1, 2, false));
+    assert_eq!(
+        (
+            effect.ports.audio_in.len(),
+            effect.ports.audio_out[0].channels,
+            effect.ports.midi_in
+        ),
+        (1, 2, false)
+    );
     assert_eq!(effect.vendor, "FastTrackStudio");
     let instrument = host.describe(synth()).unwrap();
     assert!(instrument.instrument && instrument.ports.midi_in && instrument.ports.audio_in.is_empty());

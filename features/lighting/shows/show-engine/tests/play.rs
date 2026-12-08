@@ -81,7 +81,10 @@ fn plays_the_old_runtimes_frames(ticking: Ticking) {
     assert_eq!(control.controller().late(), 0, "every event fitted its block");
     let missed = control.controller().missed();
     let first = u64::from(ticking == Ticking::AfterEachBlock);
-    assert!(missed <= first, "{ticking:?}: every frame was ready when due but the first block's ({missed})");
+    assert!(
+        missed <= first,
+        "{ticking:?}: every frame was ready when due but the first block's ({missed})"
+    );
 }
 
 /// A jump sends the frame under the playhead, as if played to there; a
@@ -117,19 +120,32 @@ fn a_change_reaches_the_wire_from_the_next_block() {
     let before = desk.sent.len();
     control.command(PlayerCommand::Release).expect("released");
     let out = desk.block();
-    assert!(!out.is_empty() && out.iter().all(|e| e.offset == 0), "the change, on the block's first frame");
+    assert!(
+        !out.is_empty() && out.iter().all(|e| e.offset == 0),
+        "the change, on the block's first frame"
+    );
     assert!(desk.sent.len() > before);
     let stage = norco();
     let numbers = stage.table.universes();
     let rest = reference(&stage, &light_show::CueList::default(), &tempo(), HZ, 1);
-    assert_eq!(state_at(&desk.sent, i64::MAX, &numbers), full(&rest[0], &numbers), "every universe at rest");
+    assert_eq!(
+        state_at(&desk.sent, i64::MAX, &numbers),
+        full(&rest[0], &numbers),
+        "every universe at rest"
+    );
 }
 
 #[test]
 fn commands_are_checked() {
     let (mut control, _desk) = loaded(256, Ticking::Inline);
-    assert!(matches!(control.command(PlayerCommand::SetRate { hz: 60 }), Err(CommandError::Refused(_))));
-    assert_eq!(control.command(PlayerCommand::Load { list: CueListId(9) }), Err(CommandError::NoSuchList { list: CueListId(9) }));
+    assert!(matches!(
+        control.command(PlayerCommand::SetRate { hz: 60 }),
+        Err(CommandError::Refused(_))
+    ));
+    assert_eq!(
+        control.command(PlayerCommand::Load { list: CueListId(9) }),
+        Err(CommandError::NoSuchList { list: CueListId(9) })
+    );
     assert_eq!(
         control.command(PlayerCommand::SetMaster {
             class: show::Class::Look,
@@ -137,7 +153,9 @@ fn commands_are_checked() {
         }),
         Err(CommandError::NoPlayback(show::Class::Look))
     );
-    control.command(PlayerCommand::SetFollow { follow: Follow::Manual }).expect("served");
+    control
+        .command(PlayerCommand::SetFollow { follow: Follow::Manual })
+        .expect("served");
     assert_eq!(control.state().follow, Follow::Manual);
     assert_eq!(control.state().list, Some(CueListId(1)));
 }

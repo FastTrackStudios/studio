@@ -84,15 +84,11 @@ impl FlacIndex {
         }
         let min_block = u16::from_be_bytes([info[0], info[1]]);
         let max_block = u16::from_be_bytes([info[2], info[3]]);
-        let sample_rate =
-            (u32::from(info[10]) << 12) | (u32::from(info[11]) << 4) | (u32::from(info[12]) >> 4);
+        let sample_rate = (u32::from(info[10]) << 12) | (u32::from(info[11]) << 4) | (u32::from(info[12]) >> 4);
         let channels = ((info[12] >> 1) & 0x07) as u16 + 1;
         let bits_per_sample = ((((info[12] & 0x01) as u16) << 4) | ((info[13] >> 4) as u16)) + 1;
-        let total_frames = ((info[13] & 0x0f) as u64) << 32
-            | (info[14] as u64) << 24
-            | (info[15] as u64) << 16
-            | (info[16] as u64) << 8
-            | info[17] as u64;
+        let total_frames =
+            ((info[13] & 0x0f) as u64) << 32 | (info[14] as u64) << 24 | (info[15] as u64) << 16 | (info[16] as u64) << 8 | info[17] as u64;
 
         let index = Self {
             header: bytes[..at].to_vec().into_boxed_slice(),
@@ -101,11 +97,7 @@ impl FlacIndex {
             // Our packs encode with a FIXED blocking strategy, so a frame's
             // "number" counts frames and the sample position is number ×
             // block size. Variable-strategy streams carry the sample number.
-            fixed_block: if min_block == max_block {
-                min_block as u64
-            } else {
-                0
-            },
+            fixed_block: if min_block == max_block { min_block as u64 } else { 0 },
             total_frames,
             channels,
             sample_rate,
@@ -153,9 +145,7 @@ impl FlacIndex {
             // order from the first frame, so a real frame starts EXACTLY
             // where the previous one ends.
             let plausible = match points.last() {
-                Some(prev) => {
-                    first_frame == u64::from(prev.first_frame) + u64::from(prev.block_size)
-                }
+                Some(prev) => first_frame == u64::from(prev.first_frame) + u64::from(prev.block_size),
                 None => first_frame == 0,
             } && (self.fixed_block == 0 || first_frame % self.fixed_block == 0);
             if !plausible {
@@ -196,15 +186,9 @@ impl FlacIndex {
             Err(0) => 0,
             Err(i) => i - 1,
         };
-        let end_i = points
-            .iter()
-            .position(|p| p.first_frame >= want_end)
-            .unwrap_or(points.len());
+        let end_i = points.iter().position(|p| p.first_frame >= want_end).unwrap_or(points.len());
         let start = *points.get(start_i)?;
-        let end_byte = points
-            .get(end_i)
-            .map(|p| p.offset as usize)
-            .unwrap_or(bytes.len());
+        let end_byte = points.get(end_i).map(|p| p.offset as usize).unwrap_or(bytes.len());
         let body = bytes.get(start.offset as usize..end_byte)?;
         let mut out = Vec::with_capacity(self.header.len() + body.len());
         out.extend_from_slice(&self.header);
@@ -313,11 +297,7 @@ fn crc8(bytes: &[u8]) -> u8 {
     for b in bytes {
         crc ^= b;
         for _ in 0..8 {
-            crc = if crc & 0x80 != 0 {
-                (crc << 1) ^ 0x07
-            } else {
-                crc << 1
-            };
+            crc = if crc & 0x80 != 0 { (crc << 1) ^ 0x07 } else { crc << 1 };
         }
     }
     crc
@@ -366,13 +346,7 @@ mod tests {
         }
         let idx = FlacIndex::build(&b).expect("index");
         idx.scan_to(&b, 20_000);
-        let firsts: Vec<u32> = idx
-            .points
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|p| p.first_frame)
-            .collect();
+        let firsts: Vec<u32> = idx.points.lock().unwrap().iter().map(|p| p.first_frame).collect();
         assert_eq!(firsts, vec![0, 4096, 8192, 12288]);
     }
 

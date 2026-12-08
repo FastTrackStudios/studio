@@ -22,10 +22,10 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::block::SamplerBlock;
-use sample_stream::cache::EvictStats;
 use crate::engine_spec::{EngineLayerSpec, EngineSpec, PortSpec};
 use crate::module_spec::ModuleSpec;
 use crate::preset_spec::{PresetSpec, RoutingRule};
+use sample_stream::cache::EvictStats;
 
 // ── Engine runtime ────────────────────────────────────────────────────────
 
@@ -84,9 +84,7 @@ impl EngineInstance {
         // Determine mic count: use the block's mic list, else 1 (single
         // implicit "default" mic).
         let mic_count = block.mics().len().max(1);
-        let mic_scratches = (0..mic_count)
-            .map(|_| vec![0.0; block_frames * 2])
-            .collect();
+        let mic_scratches = (0..mic_count).map(|_| vec![0.0; block_frames * 2]).collect();
 
         // Build LayerRuntimes. If spec.layers is empty, synthesize one
         // default layer subscribed to mic 0.
@@ -247,11 +245,7 @@ impl EngineInstance {
             let src = &self.mic_scratches[layer.mic_index];
             let pl = layer.pan_l;
             let pr = layer.pan_r;
-            for (out_pair, in_pair) in layer
-                .out_buffer
-                .chunks_exact_mut(2)
-                .zip(src.chunks_exact(2))
-            {
+            for (out_pair, in_pair) in layer.out_buffer.chunks_exact_mut(2).zip(src.chunks_exact(2)) {
                 out_pair[0] += in_pair[0] * pl;
                 out_pair[1] += in_pair[1] * pr;
             }
@@ -267,13 +261,7 @@ impl EngineInstance {
     /// bus is bit-identical to `render` + reading the first port, and split
     /// buses carry each voice wholly. `outputs` must arrive zeroed.
     /// Offline-only (allocates on first use / size change).
-    pub fn render_routed_buses(
-        &mut self,
-        outputs: &mut [Vec<f32>],
-        route_longs: usize,
-        route_shorts: usize,
-        block_frames: usize,
-    ) {
+    pub fn render_routed_buses(&mut self, outputs: &mut [Vec<f32>], route_longs: usize, route_shorts: usize, block_frames: usize) {
         let nmics = self.mic_scratches.len().max(1);
         let nbuses = outputs.len().max(1);
         let want = nbuses * nmics;
@@ -333,17 +321,11 @@ impl EngineInstance {
     /// Same mic id across engines (e.g. "Overhead", "Room Close") sums into one
     /// shared bus — the drum mic taxonomy. Pre-layer gain (the bus applies its
     /// own); skips a muted engine (its scratches are already zero).
-    pub fn accumulate_mic_buses(
-        &self,
-        buses: &mut std::collections::BTreeMap<String, Vec<f32>>,
-        block_frames: usize,
-    ) {
+    pub fn accumulate_mic_buses(&self, buses: &mut std::collections::BTreeMap<String, Vec<f32>>, block_frames: usize) {
         let ids = self.mic_ids();
         for (i, scratch) in self.mic_scratches.iter().enumerate() {
             let id = ids.get(i).cloned().unwrap_or_else(|| format!("mic{i}"));
-            let buf = buses
-                .entry(id)
-                .or_insert_with(|| vec![0.0; block_frames * 2]);
+            let buf = buses.entry(id).or_insert_with(|| vec![0.0; block_frames * 2]);
             let n = buf.len().min(scratch.len());
             for k in 0..n {
                 buf[k] += scratch[k];
@@ -391,8 +373,7 @@ impl EngineInstance {
     }
 
     pub fn resize_events(&self) -> u64 {
-        self.resize_events
-            .saturating_add(self.block.resize_events())
+        self.resize_events.saturating_add(self.block.resize_events())
     }
 
     pub fn all_notes_off(&mut self) {
@@ -451,12 +432,8 @@ pub struct ModuleInstance {
 impl ModuleInstance {
     #[must_use]
     pub fn new(spec: ModuleSpec, block_frames: usize) -> Self {
-        let input_buffers = (0..spec.inputs.len().max(1))
-            .map(|_| vec![0.0; block_frames * 2])
-            .collect();
-        let output_buffers = (0..spec.outputs.len().max(1))
-            .map(|_| vec![0.0; block_frames * 2])
-            .collect();
+        let input_buffers = (0..spec.inputs.len().max(1)).map(|_| vec![0.0; block_frames * 2]).collect();
+        let output_buffers = (0..spec.outputs.len().max(1)).map(|_| vec![0.0; block_frames * 2]).collect();
         Self {
             spec,
             muted: false,
@@ -615,14 +592,10 @@ impl PresetRuntime {
             if let Some(idx) = engine_id_to_idx.get(&er.id) {
                 engine_instances[*idx].muted = er.mute;
                 if !er.articulation.is_empty() {
-                    engine_instances[*idx]
-                        .block
-                        .pin_articulation(Some(er.articulation.clone()));
+                    engine_instances[*idx].block.pin_articulation(Some(er.articulation.clone()));
                 }
                 if !er.choke_group.is_empty() {
-                    engine_instances[*idx]
-                        .block
-                        .set_choke_group(Some(&er.choke_group), &er.choke_on);
+                    engine_instances[*idx].block.set_choke_group(Some(&er.choke_group), &er.choke_on);
                 }
             }
         }
@@ -718,10 +691,7 @@ impl PresetRuntime {
     /// # Errors
     ///
     /// Returns an error if the plugin preparation fails.
-    pub fn install_master_plugin(
-        &mut self,
-        plugin: plugin_instance::HostedPlugin,
-    ) -> Result<usize, plugin_instance::PluginError> {
+    pub fn install_master_plugin(&mut self, plugin: plugin_instance::HostedPlugin) -> Result<usize, plugin_instance::PluginError> {
         let mut plugin = plugin;
         plugin.prepare(self.sample_rate as f64, crate::mixer::FX_PREPARE_BLOCK)?;
         let display_name = plugin.descriptor().name.clone();
@@ -739,15 +709,8 @@ impl PresetRuntime {
     ///
     /// Returns an error if the NAM model fails to load.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn install_master_nam(
-        &mut self,
-        model_path: impl AsRef<std::path::Path>,
-    ) -> Result<usize, String> {
-        let nam = amp_sim_dsp::nam::NamProcessor::load(
-            model_path,
-            self.sample_rate as f64,
-            crate::mixer::FX_PREPARE_BLOCK as usize,
-        )?;
+    pub fn install_master_nam(&mut self, model_path: impl AsRef<std::path::Path>) -> Result<usize, String> {
+        let nam = amp_sim_dsp::nam::NamProcessor::load(model_path, self.sample_rate as f64, crate::mixer::FX_PREPARE_BLOCK as usize)?;
         let display_name = nam.display_name.clone();
         self.master_fx.slots.push(crate::mixer::FxSlot {
             backend: crate::mixer::FxBackend::Nam(nam),
@@ -771,10 +734,7 @@ impl PresetRuntime {
     /// (piece-specific close-mic ids stay separate). The host (e.g. the daw
     /// Sampler Block) maps these buses onto track channels. `block_frames` =
     /// frames per channel.
-    pub fn render_buses(
-        &mut self,
-        block_frames: usize,
-    ) -> std::collections::BTreeMap<String, Vec<f32>> {
+    pub fn render_buses(&mut self, block_frames: usize) -> std::collections::BTreeMap<String, Vec<f32>> {
         for eng in &mut self.engines {
             eng.render(block_frames);
         }
@@ -831,13 +791,7 @@ impl PresetRuntime {
                 // Borrow split: we read `from` (immutable) and write to `modules[mod_idx]` (mutable).
                 // Since `from` may itself be a module output (different index), we use a manual
                 // approach: read the source slice into a local accumulation via copy.
-                accumulate_edge_into_module(
-                    edge,
-                    &self.engines,
-                    &mut self.modules,
-                    target_mod_idx,
-                    target_port_idx,
-                );
+                accumulate_edge_into_module(edge, &self.engines, &mut self.modules, target_mod_idx, target_port_idx);
             }
             self.modules[mod_idx].render();
         }
@@ -847,13 +801,7 @@ impl PresetRuntime {
             if !matches!(edge.to, BufferRef::Master) {
                 continue;
             }
-            sum_buffer_ref_into(
-                &edge.from,
-                &self.engines,
-                &self.modules,
-                edge.gain_lin,
-                master,
-            );
+            sum_buffer_ref_into(&edge.from, &self.engines, &self.modules, edge.gain_lin, master);
         }
 
         // 5. If there are NO routing edges to master at all, fall back
@@ -894,10 +842,7 @@ impl PresetRuntime {
     }
 
     pub fn loaded_sample_bytes(&self) -> usize {
-        self.engines
-            .iter()
-            .map(EngineInstance::loaded_sample_bytes)
-            .sum()
+        self.engines.iter().map(EngineInstance::loaded_sample_bytes).sum()
     }
 
     #[must_use]
@@ -914,17 +859,11 @@ impl PresetRuntime {
     }
 
     pub fn recent_cache_misses(&self) -> Vec<String> {
-        self.engines
-            .iter()
-            .flat_map(EngineInstance::recent_cache_misses)
-            .collect()
+        self.engines.iter().flat_map(EngineInstance::recent_cache_misses).collect()
     }
 
     pub fn recent_sample_misses(&self) -> Vec<String> {
-        self.engines
-            .iter()
-            .flat_map(EngineInstance::recent_sample_misses)
-            .collect()
+        self.engines.iter().flat_map(EngineInstance::recent_sample_misses).collect()
     }
 
     pub fn resize_events(&self) -> u64 {
@@ -971,10 +910,7 @@ fn accumulate_edge_into_module(
     let g = edge.gain_lin;
     // Get source slice WITHOUT overlapping borrow with the target module.
     match edge.from {
-        BufferRef::EnginePort {
-            engine_idx,
-            port_idx,
-        } => {
+        BufferRef::EnginePort { engine_idx, port_idx } => {
             let eng = &engines[engine_idx];
             if let Some(port) = eng.ports.get(port_idx) {
                 let src = &eng.layers[port.layer_index].out_buffer;
@@ -985,10 +921,7 @@ fn accumulate_edge_into_module(
                 }
             }
         }
-        BufferRef::ModuleOutput {
-            module_idx,
-            port_idx,
-        } => {
+        BufferRef::ModuleOutput { module_idx, port_idx } => {
             // Disjoint mutable borrow: split modules around target_mod_idx.
             if module_idx == target_mod_idx {
                 // Self-loop — ignored (cycle detection should have caught
@@ -1014,18 +947,9 @@ fn accumulate_edge_into_module(
     }
 }
 
-fn sum_buffer_ref_into(
-    bref: &BufferRef,
-    engines: &[EngineInstance],
-    modules: &[ModuleInstance],
-    gain: f32,
-    dst: &mut [f32],
-) {
+fn sum_buffer_ref_into(bref: &BufferRef, engines: &[EngineInstance], modules: &[ModuleInstance], gain: f32, dst: &mut [f32]) {
     match bref {
-        BufferRef::EnginePort {
-            engine_idx,
-            port_idx,
-        } => {
+        BufferRef::EnginePort { engine_idx, port_idx } => {
             let eng = &engines[*engine_idx];
             if let Some(port) = eng.ports.get(*port_idx) {
                 let src = &eng.layers[port.layer_index].out_buffer;
@@ -1034,10 +958,7 @@ fn sum_buffer_ref_into(
                 }
             }
         }
-        BufferRef::ModuleOutput {
-            module_idx,
-            port_idx,
-        } => {
+        BufferRef::ModuleOutput { module_idx, port_idx } => {
             if let Some(src) = modules[*module_idx].output_buffer(*port_idx) {
                 for (d, s) in dst.iter_mut().zip(src.iter()) {
                     *d += *s * gain;
@@ -1080,11 +1001,7 @@ fn resolve_source(
     None
 }
 
-fn resolve_target(
-    s: &str,
-    module_idx: &HashMap<String, usize>,
-    modules: &[ModuleInstance],
-) -> Option<BufferRef> {
+fn resolve_target(s: &str, module_idx: &HashMap<String, usize>, modules: &[ModuleInstance]) -> Option<BufferRef> {
     if s == "master" {
         return Some(BufferRef::Master);
     }
@@ -1108,15 +1025,7 @@ fn topo_sort_modules(edges: &[ResolvedEdge], n: usize) -> Result<Vec<usize>, sam
     // Build module->module dependency graph.
     let mut deps: Vec<Vec<usize>> = vec![Vec::new(); n]; // deps[i] = nodes that must come BEFORE i
     for edge in edges {
-        if let (
-            BufferRef::ModuleOutput {
-                module_idx: src, ..
-            },
-            BufferRef::ModuleInput {
-                module_idx: dst, ..
-            },
-        ) = (edge.from, edge.to)
-        {
+        if let (BufferRef::ModuleOutput { module_idx: src, .. }, BufferRef::ModuleInput { module_idx: dst, .. }) = (edge.from, edge.to) {
             if src != dst && !deps[dst].contains(&src) {
                 deps[dst].push(src);
             }
@@ -1158,11 +1067,7 @@ fn resolve_mic_index(mics: &[String], mic_id: &str) -> usize {
 }
 
 fn db_to_lin(db: f32) -> f32 {
-    if db == 0.0 {
-        1.0
-    } else {
-        10f32.powf(db / 20.0)
-    }
+    if db == 0.0 { 1.0 } else { 10f32.powf(db / 20.0) }
 }
 
 /// Stereo BALANCE law: unity at centre, only the far side attenuated as the

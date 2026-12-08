@@ -128,10 +128,7 @@ impl Theme {
             key,
             value: color.to_hex(),
         };
-        let num = |key: &'static str, n: i32| SwellSetting {
-            key,
-            value: n.to_string(),
-        };
+        let num = |key: &'static str, n: i32| SwellSetting { key, value: n.to_string() };
 
         vec![
             // ── the bevel — also the menu bar and every menu ─────────────

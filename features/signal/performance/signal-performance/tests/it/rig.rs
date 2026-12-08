@@ -22,7 +22,9 @@ fn every_patch_is_in_the_rig_by_stack_and_patch_and_the_playing_one_is_named() {
 fn a_patch_played_is_the_one_the_rig_plays_first() {
     let mut profile = starter();
     let second = profile.stacks[1].clone();
-    profile.apply(PerformAction::PlayStack { stack: second.id.clone() }).expect("a stack of the profile");
+    profile
+        .apply(PerformAction::PlayStack { stack: second.id.clone() })
+        .expect("a stack of the profile");
     assert_eq!(profile.rig_patches().playing, patch_id(&second.id.0, &second.patches[0].id.0));
     assert_eq!(profile.playing_id(), profile.rig_patches().playing);
 }

@@ -60,7 +60,11 @@ fn the_frame_showing_is_the_one_the_sound_is_in() {
         AudioItem::new("take.mov").item(ItemId(2), TrackId(2), 1.0, 8.0),
     ]);
     for action in [
-        ItemAction::MoveItem { id: ItemId(1), track: TrackId(1), position: 2.0 },
+        ItemAction::MoveItem {
+            id: ItemId(1),
+            track: TrackId(1),
+            position: 2.0,
+        },
         ItemAction::SlipItem { id: ItemId(2), by: 0.7 },
     ] {
         for each in keep_linked(&items, &action) {
@@ -68,10 +72,15 @@ fn the_frame_showing_is_the_one_the_sound_is_in() {
         }
     }
     let (video_item, audio_item): (Item, Item) = (items.get(ItemId(1)).unwrap().clone(), items.get(ItemId(2)).unwrap().clone());
-    assert_eq!((video_item.position, video_item.offset, video_item.rate), (audio_item.position, audio_item.offset, audio_item.rate));
+    assert_eq!(
+        (video_item.position, video_item.offset, video_item.rate),
+        (audio_item.position, audio_item.offset, audio_item.rate)
+    );
     // A rate change moves both too (played here only at rate 1: the audio
     // player leaves another rate silent until stretching is built).
-    let sped: Items = keep_linked(&items, &ItemAction::SetRate { id: ItemId(1), rate: 1.5 }).iter().fold(items.clone(), |items, each| items.apply(each).unwrap());
+    let sped: Items = keep_linked(&items, &ItemAction::SetRate { id: ItemId(1), rate: 1.5 })
+        .iter()
+        .fold(items.clone(), |items, each| items.apply(each).unwrap());
     assert_eq!(sped.get(ItemId(2)).map(|item| item.rate), Some(1.5));
 
     let pool = Arc::new(FramePool::new(64, 2, 2));
@@ -81,7 +90,11 @@ fn the_frame_showing_is_the_one_the_sound_is_in() {
     follower.follow(&[&video_item], &Song::new(&TempoMap::default(), &Timebases::default()));
     let (sounds, mut heard) = audio_item_player::AudioItemPlayer::pair();
     sounds.play(audio_item_player::clip(&audio_item, RATE, |_| Some(sound.clone())));
-    let format = Format { max_frames: BLOCK, channels: 2, events: 8 };
+    let format = Format {
+        max_frames: BLOCK,
+        channels: 2,
+        events: 8,
+    };
     let (mut picture_rig, mut sound_rig) = (Rig::new(&pictures, &format), Rig::new(&heard, &format));
     let block = Block::new(0, BLOCK, RATE);
 

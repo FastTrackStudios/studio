@@ -66,37 +66,19 @@ fn amp_face(model: AmpModel) -> Face {
 /// The proportions (width ÷ height) each amp is also laid out at: signal
 /// draws whichever fits the amp's panel, so the amp reflows — knobs,
 /// badge, grille — as the window resizes instead of shrinking in place.
-const AMP_ASPECTS: [f64; 15] = [
-    1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2, 4.4,
-];
+const AMP_ASPECTS: [f64; 15] = [1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2, 4.4];
 /// The trio's (three amps side by side).
-const TRIO_ASPECTS: [f64; 13] = [
-    2.4, 2.7, 3.0, 3.3, 3.6, 3.9, 4.2, 4.5, 4.8, 5.2, 5.6, 6.0, 6.5,
-];
+const TRIO_ASPECTS: [f64; 13] = [2.4, 2.7, 3.0, 3.3, 3.6, 3.9, 4.2, 4.5, 4.8, 5.2, 5.6, 6.0, 6.5];
 
 fn amp_face_as(model: AmpModel, aspect: f64, variant: bool) -> Face {
     let f = amps::amp_compact(model, ns(model), AMP.1 * aspect, AMP.1);
     let base = format!(
         "2{}-amp-{}",
-        AmpModel::EVERY
-            .iter()
-            .position(|m| *m == model)
-            .unwrap_or(0),
+        AmpModel::EVERY.iter().position(|m| *m == model).unwrap_or(0),
         ns(model).replace('_', "-")
     );
-    let file: &'static str = Box::leak(
-        if variant {
-            format!("{base}@{aspect:.1}")
-        } else {
-            base
-        }
-        .into_boxed_str(),
-    );
-    Face {
-        file,
-        plugin: PLUGIN,
-        ..f
-    }
+    let file: &'static str = Box::leak(if variant { format!("{base}@{aspect:.1}") } else { base }.into_boxed_str());
+    Face { file, plugin: PLUGIN, ..f }
 }
 
 /// Each amp composed for a block of Signal's routing grid: the amp itself,
@@ -137,17 +119,10 @@ fn amp_face_phone_as(model: AmpModel, aspect: f64, variant: bool) -> Face {
     let f = amps::amp_compact_for(model, ns(model), AMP_PHONE.1 * aspect, AMP_PHONE.1, true);
     let base = format!(
         "2{}-amp-{}-phone",
-        AmpModel::EVERY
-            .iter()
-            .position(|m| *m == model)
-            .unwrap_or(0),
+        AmpModel::EVERY.iter().position(|m| *m == model).unwrap_or(0),
         ns(model).replace('_', "-")
     );
-    let file = if variant {
-        format!("{base}@{aspect:.2}")
-    } else {
-        base
-    };
+    let file = if variant { format!("{base}@{aspect:.2}") } else { base };
     Face {
         file: Box::leak(file.into_boxed_str()),
         plugin: PLUGIN,
@@ -159,26 +134,15 @@ fn amp_face_phone_as(model: AmpModel, aspect: f64, variant: bool) -> Face {
 fn trio_phone() -> Face {
     let (aw, gap) = (AMP_PHONE.0, 5.0);
     let w = 3.0 * aw + 2.0 * gap;
-    let models = [
-        AmpModel::Vibroverb,
-        AmpModel::SteelStringSinger,
-        AmpModel::TwoRock,
-    ];
-    let faces: Vec<Face> = models
-        .iter()
-        .map(|m| amps::amp_compact(*m, "trio", aw, AMP_PHONE.1))
-        .collect();
+    let models = [AmpModel::Vibroverb, AmpModel::SteelStringSinger, AmpModel::TwoRock];
+    let faces: Vec<Face> = models.iter().map(|m| amps::amp_compact(*m, "trio", aw, AMP_PHONE.1)).collect();
     let scene = canvas("John Mayer trio", |b, root| {
         ui::fit_root(b, root, w, AMP_PHONE.1);
         for (i, f) in faces.iter().enumerate() {
             crate::face::embed(b, root, f, (i as f64 * (aw + gap), 0.0, aw, AMP_PHONE.1));
         }
     });
-    let params = faces
-        .into_iter()
-        .next()
-        .map(|f| f.params)
-        .unwrap_or_default();
+    let params = faces.into_iter().next().map(|f| f.params).unwrap_or_default();
     Face {
         file: "27-amp-jm-trio-phone",
         plugin: PLUGIN,
@@ -198,26 +162,15 @@ fn trio() -> Face {
 fn trio_as(aspect: f64, variant: bool) -> Face {
     let w = AMP.1 * aspect;
     let (aw, gap) = ((w - 2.0 * 14.0) / 3.0, 14.0);
-    let models = [
-        AmpModel::Vibroverb,
-        AmpModel::SteelStringSinger,
-        AmpModel::TwoRock,
-    ];
-    let faces: Vec<Face> = models
-        .iter()
-        .map(|m| amps::amp_compact(*m, "trio", aw, AMP.1))
-        .collect();
+    let models = [AmpModel::Vibroverb, AmpModel::SteelStringSinger, AmpModel::TwoRock];
+    let faces: Vec<Face> = models.iter().map(|m| amps::amp_compact(*m, "trio", aw, AMP.1)).collect();
     let scene = canvas("John Mayer trio", |b, root| {
         ui::fit_root(b, root, w, AMP.1);
         for (i, f) in faces.iter().enumerate() {
             crate::face::embed(b, root, f, (i as f64 * (aw + gap), 0.0, aw, AMP.1));
         }
     });
-    let params = faces
-        .into_iter()
-        .next()
-        .map(|f| f.params)
-        .unwrap_or_default();
+    let params = faces.into_iter().next().map(|f| f.params).unwrap_or_default();
     let file: &'static str = if variant {
         Box::leak(format!("27-amp-jm-trio@{aspect:.1}").into_boxed_str())
     } else {
@@ -249,14 +202,7 @@ const POST_COMP_ASPECTS: [f64; 10] = [1.8, 2.1, 2.4, 2.7, 3.0, 3.3, 3.6, 4.0, 4.
 #[must_use]
 pub fn post_comp_phone(back: bool) -> Face {
     use crate::comp_vca::character_comp as dist;
-    let scene = dist::unit_phone(
-        "dist",
-        "Distressor",
-        "dist/input",
-        "dist/level",
-        "dist/on",
-        back,
-    );
+    let scene = dist::unit_phone("dist", "Distressor", "dist/input", "dist/level", "dist/on", back);
     let mut params = post_comp().params;
     params.extend(crate::rig_time::kit::nameplate_params("dist"));
     params.extend(crate::rig_time::kit::flip_params("dist"));
@@ -285,34 +231,10 @@ fn post_comp_as(aspect: f64, variant: bool) -> Face {
         POST_COMP.1,
     );
     let params = vec![
-        ui::param(
-            "dist/input",
-            "Input",
-            Range::linear(0.0, 10.0, Unit::None),
-            6.7,
-        )
-        .featured(),
-        ui::param(
-            "dist/attack",
-            "Attack",
-            Range::log(0.1, 200.0, Unit::Milliseconds),
-            10.0,
-        )
-        .featured(),
-        ui::param(
-            "dist/release",
-            "Release",
-            Range::log(5.0, 1000.0, Unit::Milliseconds),
-            120.0,
-        )
-        .featured(),
-        ui::param(
-            "dist/level",
-            "Output",
-            Range::linear(-24.0, 12.0, Unit::Db),
-            0.0,
-        )
-        .featured(),
+        ui::param("dist/input", "Input", Range::linear(0.0, 10.0, Unit::None), 6.7).featured(),
+        ui::param("dist/attack", "Attack", Range::log(0.1, 200.0, Unit::Milliseconds), 10.0).featured(),
+        ui::param("dist/release", "Release", Range::log(5.0, 1000.0, Unit::Milliseconds), 120.0).featured(),
+        ui::param("dist/level", "Output", Range::linear(-24.0, 12.0, Unit::Db), 0.0).featured(),
         ui::choice("dist/ratio", "Ratio", dist::RATIO_NAMES, 3).featured(),
         ui::choice("dist/detector", "Detector", &["HP", "Band", "Link"], 0),
         ui::choice("dist/audio", "Audio", &["HP", "Dist 2", "Dist 3"], 1),
@@ -390,13 +312,8 @@ fn spring_viz() -> Face {
         b.controls.insert(head, c);
         // The tank, drawn lying down and stood on end.
         let (len, depth) = (H - 44.0, W - 24.0);
-        let mut tank = frame::surface::kit::draw::frame(
-            "Tank",
-            W / 2.0 - len / 2.0,
-            34.0 + (H - 34.0) / 2.0 - depth / 2.0 - 4.0,
-            len,
-            depth,
-        );
+        let mut tank =
+            frame::surface::kit::draw::frame("Tank", W / 2.0 - len / 2.0, 34.0 + (H - 34.0) / 2.0 - depth / 2.0 - 4.0, len, depth);
         tank.clips_content = true;
         tank.corner_radii = frame::document::proto::CornerRadii::uniform(6.0);
         let tank = b.add(root, frame::surface::kit::draw::rotated(tank, 90.0));
@@ -404,30 +321,10 @@ fn spring_viz() -> Face {
     });
     let params = vec![
         ui::choice("spring/algorithm", "Algorithm", &VERB_ALGOS, 3),
-        ui::param(
-            "spring/decay",
-            "Decay",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.35,
-        ),
-        ui::param(
-            "spring/damping",
-            "Damping",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.3,
-        ),
-        ui::param(
-            "spring/tension",
-            "Tension",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        ),
-        ui::param(
-            "spring/modulation",
-            "Modulation",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.2,
-        ),
+        ui::param("spring/decay", "Decay", Range::linear(0.0, 1.0, Unit::None), 0.35),
+        ui::param("spring/damping", "Damping", Range::linear(0.0, 1.0, Unit::None), 0.3),
+        ui::param("spring/tension", "Tension", Range::linear(0.0, 1.0, Unit::None), 0.5),
+        ui::param("spring/modulation", "Modulation", Range::linear(0.0, 1.0, Unit::None), 0.2),
         ui::toggle("spring/on", "Reverb", true),
     ];
     Face {
@@ -454,13 +351,9 @@ fn cab() -> Face {
 fn eq() -> Face {
     let scene = canvas("Amp EQ", |b, root| {
         ui::fit_root(b, root, AMP.0, AMP.1);
-        let p = Place::new("Amp EQ").size(AMP.0).options(&[
-            "ns=eq",
-            "bands=24",
-            "f_max=24000",
-            "no_range",
-            &format!("h={}", AMP.1),
-        ]);
+        let p = Place::new("Amp EQ")
+            .size(AMP.0)
+            .options(&["ns=eq", "bands=24", "f_max=24000", "no_range", &format!("h={}", AMP.1)]);
         ui::put_at(b, root, "viz.eq_graph", &p, 0.0, 0.0);
     });
     let mut params = frame::surface::kit::viz::catalog::eq_params("eq", 24);
@@ -480,14 +373,9 @@ fn eq_row() -> Face {
     let (w, h) = crate::rig_amp::ROW;
     let scene = canvas("Amp EQ", move |b, root| {
         ui::fit_root(b, root, w, h);
-        let p = Place::new("Amp EQ").size(w).options(&[
-            "ns=eq",
-            "bands=24",
-            "f_max=24000",
-            "no_range",
-            "touch",
-            &format!("h={h}"),
-        ]);
+        let p = Place::new("Amp EQ")
+            .size(w)
+            .options(&["ns=eq", "bands=24", "f_max=24000", "no_range", "touch", &format!("h={h}")]);
         ui::put_at(b, root, "viz.eq_graph", &p, 0.0, 0.0);
     });
     let mut params = frame::surface::kit::viz::catalog::eq_params("eq", 24);
@@ -505,10 +393,7 @@ fn eq_row() -> Face {
 /// The drives' phone versions, in [`drive_entries`]' order.
 fn drive_phone() -> Vec<Face> {
     use crate::rig_time::kit::Tier::Phone;
-    let d = |f: Face| Face {
-        plugin: PLUGIN,
-        ..f
-    };
+    let d = |f: Face| Face { plugin: PLUGIN, ..f };
     vec![
         d(drives::king_of_tone_at(Phone)),
         d(drives::morning_glory_at(Phone)),
@@ -520,28 +405,13 @@ fn drive_phone() -> Vec<Face> {
 }
 
 fn drive_entries() -> Vec<(Face, &'static str, &'static [&'static str])> {
-    let d = |f: Face| Face {
-        plugin: PLUGIN,
-        ..f
-    };
+    let d = |f: Face| Face { plugin: PLUGIN, ..f };
     vec![
-        (
-            d(drives::king_of_tone()),
-            "kingoftone",
-            &["king of tone"][..],
-        ),
-        (
-            d(drives::morning_glory()),
-            "morningglory",
-            &["morning glory"][..],
-        ),
+        (d(drives::king_of_tone()), "kingoftone", &["king of tone"][..]),
+        (d(drives::morning_glory()), "morningglory", &["morning glory"][..]),
         (d(drives::blade()), "katana", &["katana"][..]),
         (d(drives::pegasus()), "klon", &["klon", "centaur"][..]),
-        (
-            d(drives::british_blues()),
-            "bluesbreaker",
-            &["bluesbreaker", "blues breaker"][..],
-        ),
+        (d(drives::british_blues()), "bluesbreaker", &["bluesbreaker", "blues breaker"][..]),
         (
             d(drives::tube_drive()),
             "tubescreamer",
@@ -574,23 +444,14 @@ fn tank_bind() -> crate::suite_studio_blues::tank::Tank {
 /// The pre effects: the Aqua-Puss on the Pre Delay; the Gravity Tank on
 /// the Pre Verb, its tremolo half on the Pre Motion.
 fn pre_entries() -> Vec<Face> {
-    let d = |f: Face| Face {
-        plugin: PLUGIN,
-        ..f
-    };
+    let d = |f: Face| Face { plugin: PLUGIN, ..f };
     // The rig row's tank: the suite's spring tank, compact, the knobs as big
     // as a row allows.
     // The Gravity Tank as two units, each loadable on its own: its
     // harmonic tremolo on a motion block, its spring on a reverb block.
     use crate::suite_studio_blues::tank::{TankHalf, tank_unit};
     let _ = TankHalf::Spring;
-    let trem = tank_unit(
-        &tank_bind(),
-        TankHalf::Tremolo,
-        "18-gravity-tank-trem",
-        360.0,
-        300.0,
-    );
+    let trem = tank_unit(&tank_bind(), TankHalf::Tremolo, "18-gravity-tank-trem", 360.0, 300.0);
     // The spring: frame's spring reverb, trimmed to a rig row.
     // The delay and the spring as lanes, in the Time module's form.
     vec![
@@ -601,10 +462,7 @@ fn pre_entries() -> Vec<Face> {
 }
 
 fn d_(f: Face) -> Face {
-    Face {
-        plugin: PLUGIN,
-        ..f
-    }
+    Face { plugin: PLUGIN, ..f }
 }
 
 /// Every face in the set.
@@ -629,17 +487,12 @@ fn comp_scope_at(file: &'static str, (w, h): (f64, f64), dials: bool) -> Face {
     let scene = canvas("Compressor", move |b, root| {
         ui::fit_root(b, root, w, h);
         let mut v = frame::surface::kit::draw::frame("Window", 0.0, 0.0, w, h);
-        v.fills = vec![frame::surface::kit::draw::linear(
-            180.0,
-            &[(0.0, "#0c0d10"), (1.0, "#08090b")],
-        )];
+        v.fills = vec![frame::surface::kit::draw::linear(180.0, &[(0.0, "#0c0d10"), (1.0, "#08090b")])];
         v.clips_content = true;
         let v = b.add(root, v);
-        let p = Place::new("Compressor").size(w - side).options(&[
-            "ns=comp",
-            &format!("h={h}"),
-            "no_range",
-        ]);
+        let p = Place::new("Compressor")
+            .size(w - side)
+            .options(&["ns=comp", &format!("h={h}"), "no_range"]);
         ui::put_at(b, v, "viz.comp_scope", &p, 0.0, 0.0);
         if dials {
             let knob = [
@@ -658,19 +511,12 @@ fn comp_scope_at(file: &'static str, (w, h): (f64, f64), dials: bool) -> Face {
                 ("comp/attack", "Attack", (x0, y1)),
                 ("comp/release", "Release", (x1, y1)),
             ] {
-                crate::rig_time::kit::knob3d(
-                    b, v, addr, legend, 44.0, at, &knob, "#e6e9ee", "#8a8f99",
-                );
+                crate::rig_time::kit::knob3d(b, v, addr, legend, 44.0, at, &knob, "#e6e9ee", "#8a8f99");
             }
         }
     });
     let mut params = lit_catalog::comp_scope("comp", 128).0;
-    params.push(ui::param(
-        "comp/attack",
-        "Attack",
-        Range::log(0.1, 200.0, Unit::Milliseconds),
-        20.0,
-    ));
+    params.push(ui::param("comp/attack", "Attack", Range::log(0.1, 200.0, Unit::Milliseconds), 20.0));
     params.push(ui::param(
         "comp/release",
         "Release",
@@ -697,10 +543,7 @@ pub fn faces() -> Vec<Face> {
         ..drives::compressor()
     });
     v.extend(pre_entries());
-    for t in [
-        crate::rig_time::kit::Tier::Desktop,
-        crate::rig_time::kit::Tier::Phone,
-    ] {
+    for t in [crate::rig_time::kit::Tier::Desktop, crate::rig_time::kit::Tier::Phone] {
         v.push(Face {
             plugin: PLUGIN,
             ..crate::rig_blues::prefx::aqua_back(t)
@@ -751,11 +594,11 @@ pub fn faces() -> Vec<Face> {
     v.extend(POST_COMP_ASPECTS.iter().map(|a| post_comp_as(*a, true)));
     v.extend(AmpModel::EVERY.iter().map(|m| amp_face(*m)));
     v.extend(AmpModel::EVERY.iter().map(|m| amp_face_phone(*m)));
-    v.extend(AmpModel::EVERY.iter().flat_map(|m| {
-        AMP_PHONE_ASPECTS
+    v.extend(
+        AmpModel::EVERY
             .iter()
-            .map(move |a| amp_face_phone_as(*m, *a, true))
-    }));
+            .flat_map(|m| AMP_PHONE_ASPECTS.iter().map(move |a| amp_face_phone_as(*m, *a, true))),
+    );
     v.push(trio_phone());
     v.extend(TRIO_ASPECTS.iter().map(|a| trio_as(*a, true)));
     v.extend(
@@ -808,12 +651,8 @@ pub fn manifest() -> String {
     // The trio first: its capture's name mentions all three amps
     // (`a+b` = every word).
     let t = trio();
-    let variants = |faces: Vec<Face>| -> Vec<serde_json::Value> {
-        faces
-            .iter()
-            .map(|f| json!({ "face": f.file, "size": size(f) }))
-            .collect()
-    };
+    let variants =
+        |faces: Vec<Face>| -> Vec<serde_json::Value> { faces.iter().map(|f| json!({ "face": f.file, "size": size(f) })).collect() };
     let tp = trio_phone();
     let mut amps = vec![
         json!({ "match": ["vibroverb+dumble+two-rock"], "face": t.file, "ns": "trio", "name": "JOHN MAYER TRIO", "size": size(&t), "variants": variants(TRIO_ASPECTS.iter().map(|a| trio_as(*a, true)).collect()), "tiers": { "phone": { "face": tp.file, "size": size(&tp) } } }),

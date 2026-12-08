@@ -33,8 +33,8 @@
 
 use timecode::timecode::{MtcDecoder, Timecode};
 use transport::TransportAction;
-use transport_sync::{DriftController, Pull};
 use transport_link::{FrameRate, LOST_AFTER_MS, Lock};
+use transport_sync::{DriftController, Pull};
 
 /// MIDI clock ticks a beat.
 pub const PPQN: u32 = 24;
@@ -151,7 +151,10 @@ impl ClockFollower {
         if n < 2 {
             return None;
         }
-        let (count, time) = self.window.iter().fold((0.0, 0.0), |(c, t), (k, at)| (c + *k as f64, t + *at as f64));
+        let (count, time) = self
+            .window
+            .iter()
+            .fold((0.0, 0.0), |(c, t), (k, at)| (c + *k as f64, t + *at as f64));
         let (mean_k, mean_t) = (count / n as f64, time / n as f64);
         let (mut num, mut den) = (0.0, 0.0);
         for (k, at) in &self.window {
@@ -327,7 +330,13 @@ impl MtcFollower {
         Heard {
             lock,
             playing,
-            position: self.last.map(|(seconds, at)| if playing { seconds + now_us.saturating_sub(at) as f64 / 1e6 * self.speed.unwrap_or(1.0) } else { seconds }),
+            position: self.last.map(|(seconds, at)| {
+                if playing {
+                    seconds + now_us.saturating_sub(at) as f64 / 1e6 * self.speed.unwrap_or(1.0)
+                } else {
+                    seconds
+                }
+            }),
             rate: self.speed,
             wrapped: false,
             note: self.notes.held(),
@@ -443,7 +452,10 @@ impl ByRate {
     /// often than [`RATE_EVERY_US`].
     pub fn follow(&mut self, outside: &Heard, target: Option<f64>, ours: Ours, now_us: f64) -> Vec<TransportAction> {
         let mut actions = follow_by_rate(outside, target, ours, &mut self.drift, now_us);
-        self.seeks += actions.iter().filter(|action| matches!(action, TransportAction::Seek { .. })).count() as u32;
+        self.seeks += actions
+            .iter()
+            .filter(|action| matches!(action, TransportAction::Seek { .. }))
+            .count() as u32;
         let (sent, at) = self.sent;
         // Due every RATE_EVERY_US, or at once for a step past what's
         // held (a large gap being pulled in).
@@ -458,7 +470,9 @@ impl ByRate {
         if due && rate != sent && !actions.iter().any(|action| matches!(action, TransportAction::SetPlayRate { .. })) {
             actions.push(TransportAction::SetPlayRate { rate });
         }
-        if let Some(TransportAction::SetPlayRate { rate }) = actions.iter().find(|action| matches!(action, TransportAction::SetPlayRate { .. })) {
+        if let Some(TransportAction::SetPlayRate { rate }) =
+            actions.iter().find(|action| matches!(action, TransportAction::SetPlayRate { .. }))
+        {
             self.sent = (*rate, now_us);
         }
         actions
@@ -514,7 +528,11 @@ impl BlockClock {
             self.lags.clear();
         }
         self.lags.push_back((now_us, lag));
-        while self.lags.front().is_some_and(|(at, _)| now_us.saturating_sub(*at) > BLOCK_CLOCK_WINDOW_US) {
+        while self
+            .lags
+            .front()
+            .is_some_and(|(at, _)| now_us.saturating_sub(*at) > BLOCK_CLOCK_WINDOW_US)
+        {
             self.lags.pop_front();
         }
         let least = self.lags.iter().map(|(_, lag)| *lag).fold(lag, f64::min);
@@ -654,7 +672,10 @@ impl MtcLeader {
             // The frame the eight pieces spell is the one piece 0 started.
             let frame = timecode_at((index - u64::from(piece)) as f64 * quarter, rate);
             let at = q * quarter - start;
-            out((at * f64::from(run.rate)).round().min(f64::from(run.frames - 1)) as u32, quarter_frame(frame, piece));
+            out(
+                (at * f64::from(run.rate)).round().min(f64::from(run.frames - 1)) as u32,
+                quarter_frame(frame, piece),
+            );
             q += 1.0;
         }
     }

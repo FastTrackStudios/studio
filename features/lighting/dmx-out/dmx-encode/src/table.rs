@@ -133,7 +133,12 @@ impl PatchTable {
             let chan = record.chan?;
             let address = record.address()?;
             let mut profile = if record.wired_as.is_empty() {
-                profile_for(library, record.manufacturer.as_deref().unwrap_or(""), record.model.as_deref().unwrap_or(""), gap)?
+                profile_for(
+                    library,
+                    record.manufacturer.as_deref().unwrap_or(""),
+                    record.model.as_deref().unwrap_or(""),
+                    gap,
+                )?
             } else {
                 profile_for(library, "", &record.wired_as, gap)?
             };
@@ -189,7 +194,13 @@ impl PatchTable {
     #[must_use]
     pub fn defaults(&self) -> HashMap<(ChanId, Attribute), f32> {
         self.iter()
-            .flat_map(|(chan, patch)| patch.profile.defaults.iter().map(move |(attr, value)| ((chan, attr.clone()), *value)))
+            .flat_map(|(chan, patch)| {
+                patch
+                    .profile
+                    .defaults
+                    .iter()
+                    .map(move |(attr, value)| ((chan, attr.clone()), *value))
+            })
             .collect()
     }
 }

@@ -6,10 +6,7 @@
 use crate::ui::context::PanelRenderer;
 use crate::ui::prelude::*;
 use crate::ui::transition::LayoutTransition;
-use crate::{
-    DockLayout, DockWorkspace, DropZone, NodeId, PanelId, PanelRegistry, PresetCollection,
-    WindowBounds, WindowId,
-};
+use crate::{DockLayout, DockWorkspace, DropZone, NodeId, PanelId, PanelRegistry, PresetCollection, WindowBounds, WindowId};
 use std::collections::HashSet;
 
 fn default_workspace() -> DockWorkspace {
@@ -25,8 +22,7 @@ fn default_workspace() -> DockWorkspace {
 
 /// The current active dock layout.
 #[deprecated(note = "Use DOCK_WORKSPACE (main window layout mirror only).")]
-pub static DOCK_LAYOUT: GlobalSignal<DockLayout> =
-    Signal::global(|| DockLayout::single(PanelId::Performance));
+pub static DOCK_LAYOUT: GlobalSignal<DockLayout> = Signal::global(|| DockLayout::single(PanelId::Performance));
 
 /// Full multi-window workspace state.
 pub static DOCK_WORKSPACE: GlobalSignal<DockWorkspace> = Signal::global(default_workspace);
@@ -35,15 +31,13 @@ pub static DOCK_WORKSPACE: GlobalSignal<DockWorkspace> = Signal::global(default_
 pub static DOCK_ACTIVE_WINDOW: GlobalSignal<Option<WindowId>> = Signal::global(|| None);
 
 /// Floating workspace windows already opened at the OS level.
-pub static DOCK_OPENED_FLOATING_WINDOWS: GlobalSignal<HashSet<WindowId>> =
-    Signal::global(HashSet::new);
+pub static DOCK_OPENED_FLOATING_WINDOWS: GlobalSignal<HashSet<WindowId>> = Signal::global(HashSet::new);
 
 /// Shared panel renderer used by additional desktop windows.
 pub static DOCK_PANEL_RENDERER: GlobalSignal<Option<PanelRenderer>> = Signal::global(|| None);
 
 /// All available dock presets (screensets).
-pub static DOCK_PRESETS: GlobalSignal<PresetCollection> =
-    Signal::global(|| PresetCollection::new(Vec::new()));
+pub static DOCK_PRESETS: GlobalSignal<PresetCollection> = Signal::global(|| PresetCollection::new(Vec::new()));
 
 /// Index of the currently active preset.
 pub static DOCK_ACTIVE_PRESET_INDEX: GlobalSignal<usize> = Signal::global(|| 0);
@@ -74,8 +68,7 @@ pub static DOCK_DRAG_DROPPED: GlobalSignal<bool> = Signal::global(|| false);
 pub static RIG_DOCK_WINDOW_ID: GlobalSignal<Option<WindowId>> = Signal::global(|| None);
 
 /// Rig-specific dock presets (rig screensets).
-pub static RIG_DOCK_PRESETS: GlobalSignal<PresetCollection> =
-    Signal::global(|| PresetCollection::new(Vec::new()));
+pub static RIG_DOCK_PRESETS: GlobalSignal<PresetCollection> = Signal::global(|| PresetCollection::new(Vec::new()));
 
 /// Index of the active rig preset.
 pub static RIG_DOCK_ACTIVE_PRESET_INDEX: GlobalSignal<usize> = Signal::global(|| 0);

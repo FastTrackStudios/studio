@@ -66,7 +66,12 @@ fn sample(name: &str) -> Option<Value> {
 fn every_device_setting_name_is_served() {
     let names: Vec<String> = CATALOG
         .iter()
-        .filter(|e| matches!(e.name.contract, "key_bindings" | "transport_preferences" | "render_ahead" | "audio_output"))
+        .filter(|e| {
+            matches!(
+                e.name.contract,
+                "key_bindings" | "transport_preferences" | "render_ahead" | "audio_output"
+            )
+        })
         .map(|e| e.name.to_string())
         .collect();
     assert_eq!(names.len(), 8, "{names:?}");
@@ -97,11 +102,24 @@ fn every_device_setting_name_is_served() {
 fn a_setting_is_kept_in_the_config_folder_and_read_by_the_next_engine() {
     let dir = tempfile::tempdir().unwrap();
     let first = engine(dir.path());
-    let answered = run(&first, "render_ahead.set_render_ahead", json!({"on": false, "depth_ms": 400})).unwrap().unwrap();
-    assert_eq!(answered, json!({"on": false, "depth_ms": 400, "block_frames": 1024}), "the group after the change");
+    let answered = run(&first, "render_ahead.set_render_ahead", json!({"on": false, "depth_ms": 400}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        answered,
+        json!({"on": false, "depth_ms": 400, "block_frames": 1024}),
+        "the group after the change"
+    );
     run(&first, "key_bindings.add_profile", json!({"name": "Mine"})).unwrap();
-    let refused = run(&first, "key_bindings.bind_keys", json!({"profile": "Mine", "binding": {"keys": [{"key": "s"}], "run": {"action": "no.such"}}}));
-    assert!(matches!(refused, Err(Refusal::KeyBindings(key_bindings::KeyError::UnknownAction { .. }))), "{refused:?}");
+    let refused = run(
+        &first,
+        "key_bindings.bind_keys",
+        json!({"profile": "Mine", "binding": {"keys": [{"key": "s"}], "run": {"action": "no.such"}}}),
+    );
+    assert!(
+        matches!(refused, Err(Refusal::KeyBindings(key_bindings::KeyError::UnknownAction { .. }))),
+        "{refused:?}"
+    );
     assert!(dir.path().join("config/device.styx").is_file());
     let next = engine(dir.path());
     assert_eq!(next.device_settings(), first.device_settings());

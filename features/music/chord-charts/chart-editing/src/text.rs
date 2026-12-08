@@ -10,8 +10,8 @@
 
 use chart::{ChartAction, ChartRefusal, TICKS_PER_WHOLE};
 use chord_chart::Chart;
-use keyflow_lang::edit::{ChordBar, Slot as Line};
 use keyflow_lang::edit::commit::splice_syntax;
+use keyflow_lang::edit::{ChordBar, Slot as Line};
 use keyflow_lang::text::chart::parse_chart;
 
 use crate::page::{drawn, drawn_bars};
@@ -37,9 +37,16 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         })?,
         ChartAction::SetPush { bar, beat, pushed } => chord_line(text, &chart, *bar, *beat, |line, at| {
             let starts = line.starts();
-            let found = starts.iter().position(|start| *start == at).filter(|i| matches!(line.events[*i].slot, Line::Chord(_)));
-            let Some(i) = found else { return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *beat }) };
-            let Line::Chord(token) = &line.events[i].slot else { unreachable!("found a chord") };
+            let found = starts
+                .iter()
+                .position(|start| *start == at)
+                .filter(|i| matches!(line.events[*i].slot, Line::Chord(_)));
+            let Some(i) = found else {
+                return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *beat });
+            };
+            let Line::Chord(token) = &line.events[i].slot else {
+                unreachable!("found a chord")
+            };
             let bare = token.trim_start_matches('\'').to_owned();
             line.events[i].slot = Line::Chord(if *pushed { format!("'{bare}") } else { bare });
             Ok(())
@@ -69,18 +76,26 @@ fn chord_line(
     change: impl FnOnce(&mut ChordBar, u32) -> Result<(), ChartRefusal>,
 ) -> Result<String, ChartRefusal> {
     let bars = drawn_bars(chart);
-    let measure = bars.get(number.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar: number })?;
+    let measure = bars
+        .get(number.wrapping_sub(1) as usize)
+        .ok_or(ChartRefusal::NoSuchBar { bar: number })?;
     let mut line = ChordBar::from_measure(measure);
     if let Some(why) = line.locked.clone().or_else(|| measure.read_only.clone()) {
         return Err(ChartRefusal::CannotEdit { bar: number, why });
     }
-    let meter = if measure.time_signature.0 == 0 { (4, 4) } else { measure.time_signature };
+    let meter = if measure.time_signature.0 == 0 {
+        (4, 4)
+    } else {
+        measure.time_signature
+    };
     if beat == 0 || beat > u32::from(meter.0) {
         return Err(ChartRefusal::NoSuchBeat { bar: number, beat });
     }
     change(&mut line, beat_at(meter, beat))?;
     let typed = line.to_text().map_err(|why| ChartRefusal::CannotEdit { bar: number, why })?;
-    splice_syntax(text, chart, number as usize - 1, &typed).map(|(text, _)| text).map_err(|why| ChartRefusal::CannotEdit { bar: number, why })
+    splice_syntax(text, chart, number as usize - 1, &typed)
+        .map(|(text, _)| text)
+        .map_err(|why| ChartRefusal::CannotEdit { bar: number, why })
 }
 
 /// Where the slot after `at` that is written (a chord or a rest, not the
@@ -119,7 +134,11 @@ fn places(text: &str, chart: &Chart) -> Result<Vec<Place>, ChartRefusal> {
                 bar: number,
                 why: measure.read_only.clone().unwrap_or_else(|| "it has no text of its own".to_owned()),
             })?;
-            out.push(Place { section: s, index: i, line: line_of(text, span.start) });
+            out.push(Place {
+                section: s,
+                index: i,
+                line: line_of(text, span.start),
+            });
         }
     }
     Ok(out)
@@ -134,13 +153,22 @@ fn line_of(text: &str, at: usize) -> (usize, usize) {
 
 /// Section `s`'s header line (byte range), from its span.
 fn header(text: &str, chart: &Chart, s: usize) -> Result<(usize, usize), ChartRefusal> {
-    let span = chart.sections[s].source_span.as_ref().ok_or_else(|| ChartRefusal::does_not_read("a section has no header"))?;
+    let span = chart.sections[s]
+        .source_span
+        .as_ref()
+        .ok_or_else(|| ChartRefusal::does_not_read("a section has no header"))?;
     Ok(line_of(text, span.start))
 }
 
 /// The drawn sections, as indexes into `chart.sections`.
 fn sections(chart: &Chart) -> Vec<usize> {
-    chart.sections.iter().enumerate().filter(|(_, section)| drawn(section)).map(|(s, _)| s).collect()
+    chart
+        .sections
+        .iter()
+        .enumerate()
+        .filter(|(_, section)| drawn(section))
+        .map(|(s, _)| s)
+        .collect()
 }
 
 /// Section `s`'s lines (byte range): its header to the next section's.
@@ -203,8 +231,14 @@ fn read_lane(lines: &str) -> Vec<(String, Vec<Stamp>)> {
                 .chain(parts)
                 .filter_map(|stamp| {
                     let (place, words) = stamp.split_once(' ').unwrap_or((stamp, ""));
-                    let (bar, at) = place.split_once(':').map_or((place, String::new()), |(bar, at)| (bar, format!(":{at}")));
-                    Some(Stamp { bar: bar.parse().ok()?, at, words: words.to_owned() })
+                    let (bar, at) = place
+                        .split_once(':')
+                        .map_or((place, String::new()), |(bar, at)| (bar, format!(":{at}")));
+                    Some(Stamp {
+                        bar: bar.parse().ok()?,
+                        at,
+                        words: words.to_owned(),
+                    })
                 })
                 .collect();
             (lead, stamps)
@@ -244,7 +278,11 @@ fn change_lane(lane: &str, change: impl FnOnce(&mut Vec<(String, Vec<Stamp>)>)) 
     let mut read = read_lane(own);
     change(&mut read);
     let written = write_lane(&read);
-    if written.is_empty() { after.trim_start_matches('\n').to_owned() } else { format!("{head}\n{written}{after}") }
+    if written.is_empty() {
+        after.trim_start_matches('\n').to_owned()
+    } else {
+        format!("{head}\n{written}{after}")
+    }
 }
 
 /// Every stamp past bar `from` moved by `by` bars.
@@ -288,14 +326,23 @@ fn add_bar(text: &str, chart: &Chart, after: u32) -> Result<String, ChartRefusal
         n => (places.get(n as usize - 1).ok_or(ChartRefusal::NoSuchBar { bar: n })?, false),
     };
     let measure = &chart.sections[anchor.section].measures()[anchor.index];
-    let meter = if measure.time_signature.0 == 0 { (4, 4) } else { measure.time_signature };
-    let empty = ChordBar::empty(meter).to_text().map_err(|why| ChartRefusal::CannotEdit { bar: after, why })?;
+    let meter = if measure.time_signature.0 == 0 {
+        (4, 4)
+    } else {
+        measure.time_signature
+    };
+    let empty = ChordBar::empty(meter)
+        .to_text()
+        .map_err(|why| ChartRefusal::CannotEdit { bar: after, why })?;
     let at = if before { anchor.line.0 } else { anchor.line.1 };
     let head = header(text, chart, anchor.section)?;
     let block = block(text, chart, anchor.section)?;
     // Its place in the section, from 1: the lane's stamps after it move on.
     let position = if before { 0 } else { anchor.index + 1 };
-    let mut edits = vec![((head.0, head.1), recount(&text[head.0..head.1], 1)), ((at, at), format!("{empty}\n"))];
+    let mut edits = vec![
+        ((head.0, head.1), recount(&text[head.0..head.1], 1)),
+        ((at, at), format!("{empty}\n")),
+    ];
     if let Some(lane) = lane(text, block) {
         edits.push((lane, change_lane(&text[lane.0..lane.1], |lines| shift(lines, position, 1))));
     }
@@ -309,7 +356,10 @@ fn remove_bar(text: &str, chart: &Chart, bar: u32) -> Result<String, ChartRefusa
         return Err(ChartRefusal::OnlyBar { bar });
     }
     if places.iter().filter(|other| other.line == place.line).count() > 1 {
-        return Err(ChartRefusal::CannotEdit { bar, why: "it shares its line with another bar".to_owned() });
+        return Err(ChartRefusal::CannotEdit {
+            bar,
+            why: "it shares its line with another bar".to_owned(),
+        });
     }
     let head = header(text, chart, place.section)?;
     let block = block(text, chart, place.section)?;
@@ -317,10 +367,13 @@ fn remove_bar(text: &str, chart: &Chart, bar: u32) -> Result<String, ChartRefusa
     if let Some(lane) = lane(text, block) {
         // Its own words go; those after it move back a bar.
         let bar = place.index + 1;
-        edits.push((lane, change_lane(&text[lane.0..lane.1], |lines| {
-            drop_bar(lines, bar);
-            shift(lines, bar, -1);
-        })));
+        edits.push((
+            lane,
+            change_lane(&text[lane.0..lane.1], |lines| {
+                drop_bar(lines, bar);
+                shift(lines, bar, -1);
+            }),
+        ));
     }
     Ok(splice(text, edits))
 }
@@ -344,23 +397,36 @@ const KINDS: [(&str, &str); 10] = [
 fn header_name(name: &str) -> String {
     let name = name.trim();
     let bare = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ').to_lowercase();
-    KINDS.iter().find(|(called, _)| *called == bare).map_or_else(|| format!("[{name}]"), |(_, kind)| (*kind).to_owned())
+    KINDS
+        .iter()
+        .find(|(called, _)| *called == bare)
+        .map_or_else(|| format!("[{name}]"), |(_, kind)| (*kind).to_owned())
 }
 
 fn name_section(text: &str, chart: &Chart, section: u32, name: &str) -> Result<String, ChartRefusal> {
     let drawn = sections(chart);
-    let s = *drawn.get(section.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchSection { section })?;
+    let s = *drawn
+        .get(section.wrapping_sub(1) as usize)
+        .ok_or(ChartRefusal::NoSuchSection { section })?;
     let (start, end) = header(text, chart, s)?;
     let line = &text[start..end];
-    let old_name_end = if line.starts_with('[') { line.find(']').map_or(0, |n| n + 1) } else { line.find([' ', '\n']).unwrap_or(line.len()) };
+    let old_name_end = if line.starts_with('[') {
+        line.find(']').map_or(0, |n| n + 1)
+    } else {
+        line.find([' ', '\n']).unwrap_or(line.len())
+    };
     let renamed = format!("{}{}", header_name(name), &line[old_name_end..]);
     Ok(splice(text, vec![((start, end), renamed)]))
 }
 
 fn move_section(text: &str, chart: &Chart, section: u32, to: u32) -> Result<String, ChartRefusal> {
     let drawn = sections(chart);
-    let from = *drawn.get(section.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchSection { section })?;
-    let onto = *drawn.get(to.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchSection { section: to })?;
+    let from = *drawn
+        .get(section.wrapping_sub(1) as usize)
+        .ok_or(ChartRefusal::NoSuchSection { section })?;
+    let onto = *drawn
+        .get(to.wrapping_sub(1) as usize)
+        .ok_or(ChartRefusal::NoSuchSection { section: to })?;
     if from == onto {
         return Ok(text.to_owned());
     }
@@ -371,7 +437,11 @@ fn move_section(text: &str, chart: &Chart, section: u32, to: u32) -> Result<Stri
     // Before the target when moving up, after it when moving down; the
     // place counted in the text without the moved section.
     let insert_at = if onto < from { target.0 } else { target.1 };
-    let at = if insert_at > moved.0 { insert_at - (moved.1 - moved.0) } else { insert_at };
+    let at = if insert_at > moved.0 {
+        insert_at - (moved.1 - moved.0)
+    } else {
+        insert_at
+    };
     let rest = format!("{}{}", &text[..moved.0], &text[moved.1..]);
     let (head, tail) = rest.split_at(at);
     let mut out = ensure(head);
@@ -391,7 +461,11 @@ fn key_token(key: &str) -> String {
     let root = key.trim_end_matches('m');
     let flats_major = ["F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb"];
     let flats_minor = ["D", "G", "C", "F", "Bb", "Eb", "Ab"];
-    let flat = if minor { flats_minor.contains(&root) } else { flats_major.contains(&root) } || root.ends_with('b');
+    let flat = if minor {
+        flats_minor.contains(&root)
+    } else {
+        flats_major.contains(&root)
+    } || root.ends_with('b');
     format!("{}{key}", if flat { 'b' } else { '#' })
 }
 
@@ -414,7 +488,10 @@ fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, Cha
     }
     let (start, end) = place.line;
     let line = &text[start..end];
-    let bare = line.split_once(' ').filter(|(first, _)| is_key_token(first)).map_or(line, |(_, rest)| rest);
+    let bare = line
+        .split_once(' ')
+        .filter(|(first, _)| is_key_token(first))
+        .map_or(line, |(_, rest)| rest);
     Ok(splice(text, vec![((start, end), format!("{token} {bare}"))]))
 }
 
@@ -434,7 +511,11 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
                 if words.is_empty() {
                     return;
                 }
-                let new = Stamp { bar: stamp, at: String::new(), words };
+                let new = Stamp {
+                    bar: stamp,
+                    at: String::new(),
+                    words,
+                };
                 // After the last stamp before it, on its line; else a line of
                 // its own before the first line after it.
                 let before = lines.iter().rposition(|(_, stamps)| stamps.iter().any(|s| s.bar < stamp));
@@ -452,7 +533,12 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
         None if words.is_empty() => Ok(text.to_owned()),
         None => {
             // A lane after the section's last bar.
-            let last = places.iter().filter(|other| other.section == place.section).map(|other| other.line.1).max().unwrap_or(block.1);
+            let last = places
+                .iter()
+                .filter(|other| other.section == place.section)
+                .map(|other| other.line.1)
+                .max()
+                .unwrap_or(block.1);
             Ok(splice(text, vec![((last, last), format!("[lyrics lrc]\n@{stamp} {words}\n"))]))
         }
     }
@@ -468,12 +554,27 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
 pub fn reads(text: &str) -> Result<(), ChartRefusal> {
     let Err(why) = parse_chart(text) else { return Ok(()) };
     let analysis = keyflow_lang::text::ide::analyze(text);
-    let first = analysis.diagnostics.iter().find(|d| matches!(d.severity, keyflow_lang::text::ide::Severity::Error));
+    let first = analysis
+        .diagnostics
+        .iter()
+        .find(|d| matches!(d.severity, keyflow_lang::text::ide::Severity::Error));
     Err(match first {
         // Placed by the language (some of its errors have no line: 0).
-        Some(error) if error.range.line > 0 => ChartRefusal::DoesNotRead { line: error.range.line, column: error.range.column, why: error.message.clone() },
-        Some(error) => ChartRefusal::DoesNotRead { line: failing_paragraph(text), column: 1, why: error.message.clone() },
-        None => ChartRefusal::DoesNotRead { line: failing_paragraph(text), column: 1, why },
+        Some(error) if error.range.line > 0 => ChartRefusal::DoesNotRead {
+            line: error.range.line,
+            column: error.range.column,
+            why: error.message.clone(),
+        },
+        Some(error) => ChartRefusal::DoesNotRead {
+            line: failing_paragraph(text),
+            column: 1,
+            why: error.message.clone(),
+        },
+        None => ChartRefusal::DoesNotRead {
+            line: failing_paragraph(text),
+            column: 1,
+            why,
+        },
     })
 }
 

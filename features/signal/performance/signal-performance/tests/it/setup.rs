@@ -24,7 +24,11 @@ fn a_control_change_presses_at_64_and_above_unless_any_value_presses() {
     let at_64 = Controller {
         port: String::new(),
         channel: 0,
-        bindings: vec![Binding { trigger: Trigger::ControlChange { cc: 20, any: false }, switch: 0, hold: false }],
+        bindings: vec![Binding {
+            trigger: Trigger::ControlChange { cc: 20, any: false },
+            switch: 0,
+            hold: false,
+        }],
     };
     assert_eq!(at_64.pressed(0, &[0xB0, 20, 64]), Some((0, false)));
     assert_eq!(at_64.pressed(0, &[0xB0, 20, 63]), None);

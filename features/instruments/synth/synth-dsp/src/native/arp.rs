@@ -74,11 +74,7 @@ impl ArpEngine {
     #[must_use]
     pub fn new(steps: Vec<ArpStep>, step_beats: f32) -> Self {
         Self {
-            steps: if steps.is_empty() {
-                vec![ArpStep::default(); 16]
-            } else {
-                steps
-            },
+            steps: if steps.is_empty() { vec![ArpStep::default(); 16] } else { steps },
             step_beats: step_beats.clamp(0.03125, 4.0),
             held: Vec::new(),
             step_idx: 0,
@@ -90,13 +86,7 @@ impl ArpEngine {
 
     /// Transform one block of MIDI. Note on/off is consumed into the held
     /// set; everything else passes through. Returns the stepped stream.
-    pub fn process(
-        &mut self,
-        events: &[PluginMidiEvent],
-        frames: usize,
-        sample_rate: f32,
-        tempo_bpm: f32,
-    ) -> Vec<PluginMidiEvent> {
+    pub fn process(&mut self, events: &[PluginMidiEvent], frames: usize, sample_rate: f32, tempo_bpm: f32) -> Vec<PluginMidiEvent> {
         use crate::midi::MidiEvent;
         let mut out = Vec::new();
         for ev in events {
@@ -165,9 +155,7 @@ impl ArpEngine {
                 self.frames_to_step += step_frames;
             }
             // Advance to the next event inside the block, or leave.
-            let next = self
-                .frames_to_step
-                .min(self.sounding.map_or(f32::INFINITY, |(_, off)| off));
+            let next = self.frames_to_step.min(self.sounding.map_or(f32::INFINITY, |(_, off)| off));
             if next >= frames as f32 {
                 break;
             }
@@ -211,12 +199,7 @@ mod tests {
     fn held_chord_steps_upward() {
         // 1/16 at 120 BPM = 0.125 s = 6000 frames at 48k.
         let mut arp = ArpEngine::new(vec![ArpStep::default(); 4], 0.25);
-        let first = arp.process(
-            &[note_on(60), note_on(64), note_on(67)],
-            6_000,
-            48_000.0,
-            120.0,
-        );
+        let first = arp.process(&[note_on(60), note_on(64), note_on(67)], 6_000, 48_000.0, 120.0);
         let ons: Vec<u8> = first
             .iter()
             .filter_map(|e| match e.message {
@@ -255,11 +238,7 @@ mod tests {
             .iter()
             .find(|e| matches!(e.message, MidiEvent::NoteOff { .. }))
             .expect("gated note-off");
-        assert!(
-            (2_900..3_100).contains(&off.offset),
-            "gate at ~3000, got {}",
-            off.offset
-        );
+        assert!((2_900..3_100).contains(&off.offset), "gate at ~3000, got {}", off.offset);
 
         // Releasing the key silences the arp.
         let release = [PluginMidiEvent {
@@ -268,8 +247,7 @@ mod tests {
         }];
         let evs = arp.process(&release, 6_000, 48_000.0, 120.0);
         assert!(
-            !evs.iter()
-                .any(|e| matches!(e.message, MidiEvent::NoteOn { .. })),
+            !evs.iter().any(|e| matches!(e.message, MidiEvent::NoteOn { .. })),
             "no steps after release"
         );
     }
@@ -287,8 +265,7 @@ mod tests {
         arp.process(&[note_on(60)], 6_000, 48_000.0, 120.0); // step 1 fires
         let evs = arp.process(&[], 6_000, 48_000.0, 120.0); // step 2 = rest
         assert!(
-            !evs.iter()
-                .any(|e| matches!(e.message, MidiEvent::NoteOn { .. })),
+            !evs.iter().any(|e| matches!(e.message, MidiEvent::NoteOn { .. })),
             "rest step emits no note"
         );
     }

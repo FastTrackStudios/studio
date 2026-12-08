@@ -91,7 +91,12 @@ pub fn spellings(content: &MidiItem) -> BTreeMap<NoteId, Spelling> {
 /// Every note of `content`, wherever the view is: its name in its spelling,
 /// whether it's selected, and the bar it starts in (what a painted roll
 /// places for itself as its camera moves).
-pub fn named(content: &MidiItem, spelt: &BTreeMap<NoteId, Spelling>, selection: &BTreeSet<NoteId>, bar_of: impl Fn(i64) -> i32) -> Vec<(NoteId, String, bool, i32)> {
+pub fn named(
+    content: &MidiItem,
+    spelt: &BTreeMap<NoteId, Spelling>,
+    selection: &BTreeSet<NoteId>,
+    bar_of: impl Fn(i64) -> i32,
+) -> Vec<(NoteId, String, bool, i32)> {
     content
         .notes
         .iter()
@@ -104,7 +109,13 @@ pub fn named(content: &MidiItem, spelt: &BTreeMap<NoteId, Spelling>, selection: 
 
 /// The notes `ids` names, wherever the view is (what the painted roll
 /// places for itself as its camera moves): each as [`named`] says it.
-pub fn named_among(content: &MidiItem, ids: &[NoteId], spelt: &BTreeMap<NoteId, Spelling>, selection: &BTreeSet<NoteId>, bar_of: impl Fn(i64) -> i32) -> Vec<(NoteId, String, bool, i32)> {
+pub fn named_among(
+    content: &MidiItem,
+    ids: &[NoteId],
+    spelt: &BTreeMap<NoteId, Spelling>,
+    selection: &BTreeSet<NoteId>,
+    bar_of: impl Fn(i64) -> i32,
+) -> Vec<(NoteId, String, bool, i32)> {
     ids.iter()
         .filter_map(|id| {
             let note = content.notes.get(id)?;

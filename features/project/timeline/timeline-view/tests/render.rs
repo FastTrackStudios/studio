@@ -93,7 +93,9 @@ fn the_arrangement_draws_tracks_items_marks_and_envelope_lanes() {
     render(app);
     // The track panel's rows and the lanes are painted by the canvas: what
     // they show is what's published.
-    let geometry = PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry");
+    let geometry = PUBLISHED
+        .with(|held| held.borrow().clone())
+        .expect("the view published its geometry");
     let rows: Vec<&str> = geometry.of_kind("tcp-row").map(|row| row.text("name")).collect();
     for name in ["Drums", "Kick", "Bass"] {
         assert!(rows.contains(&name), "{name}'s row is in the track panel: {rows:?}");
@@ -113,7 +115,10 @@ fn a_folder_shut_in_the_timeline_hides_its_tracks_and_their_items() {
     fn app() -> Element {
         let play = use_signal(|| 0.0f32);
         let timeline = Timeline::default()
-            .apply(&TimelineAction::FoldTrack { track: DRUMS, folded: true })
+            .apply(&TimelineAction::FoldTrack {
+                track: DRUMS,
+                folded: true,
+            })
             .expect("folds");
         rsx! {
             ArrangementView {
@@ -126,10 +131,18 @@ fn a_folder_shut_in_the_timeline_hides_its_tracks_and_their_items() {
         }
     }
     render(app);
-    let geometry = PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry");
-    assert!(geometry.of_kind("tcp-row").any(|row| row.text("name") == "Drums"), "the folder's row");
+    let geometry = PUBLISHED
+        .with(|held| held.borrow().clone())
+        .expect("the view published its geometry");
+    assert!(
+        geometry.of_kind("tcp-row").any(|row| row.text("name") == "Drums"),
+        "the folder's row"
+    );
     let names = item_names();
-    assert!(!names.contains(&"Kick In".to_owned()), "the kick's item is inside the shut folder: {names:?}");
+    assert!(
+        !names.contains(&"Kick In".to_owned()),
+        "the kick's item is inside the shut folder: {names:?}"
+    );
     assert!(names.contains(&"Bass DI".to_owned()), "{names:?}");
 }
 
@@ -156,10 +169,23 @@ fn the_track_panel_draws_a_row_per_track() {
 fn someone_elses_presence_puts_no_element_in_the_window() {
     fn app() -> Element {
         let play = use_signal(|| 0.0f32);
-        let mut sam = Someone { key: "2-2".into(), name: "Sam".into(), initials: "SA".into(), hue: 200, ..Someone::default() };
+        let mut sam = Someone {
+            key: "2-2".into(),
+            name: "Sam".into(),
+            initials: "SA".into(),
+            hue: 200,
+            ..Someone::default()
+        };
         sam.presence.items = vec![ItemId(11)];
         sam.presence.time_selection = Some(timeline::Range { start: 1.0, end: 2.0 });
-        sam.pointer = Some((timeline::Spot { seconds: 2.5, track: Some(BASS), down: 0.5 }, timeline::Tool::Razor));
+        sam.pointer = Some((
+            timeline::Spot {
+                seconds: 2.5,
+                track: Some(BASS),
+                down: 0.5,
+            },
+            timeline::Tool::Razor,
+        ));
         let people = use_signal(move || vec![sam.clone()]);
         rsx! {
             ArrangementView { project: project(), timeline: Timeline::default(), play_position: play, execute: execute(), people: Some(people.into()) }
@@ -185,7 +211,10 @@ fn no_presence_is_drawn_in_code() {
                 stack.push(path);
             } else if path.extension().is_some_and(|ext| ext == "rs") {
                 let text = std::fs::read_to_string(&path).expect("a source");
-                if text.lines().any(|line| line.contains("hsl(") && !line.trim_start().starts_with("//")) {
+                if text
+                    .lines()
+                    .any(|line| line.contains("hsl(") && !line.trim_start().starts_with("//"))
+                {
                     drawn_here.push(path.display().to_string());
                 }
             }
@@ -200,7 +229,9 @@ thread_local! {
 
 /// The names of the items the last render published.
 fn item_names() -> Vec<String> {
-    let geometry = PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry");
+    let geometry = PUBLISHED
+        .with(|held| held.borrow().clone())
+        .expect("the view published its geometry");
     geometry.of_kind("item").map(|item| item.text("name").to_owned()).collect()
 }
 
@@ -216,7 +247,10 @@ fn published(look: Option<theme::Look>) -> std::sync::Arc<tool::Geometry> {
         let play = use_signal(|| 0.0f32);
         let mut timeline = Timeline::default();
         timeline.presence.items = vec![ItemId(11)];
-        timeline.presence.razor = vec![timeline::RazorArea { track: KICK, range: timeline::Range { start: 1.0, end: 2.0 } }];
+        timeline.presence.razor = vec![timeline::RazorArea {
+            track: KICK,
+            range: timeline::Range { start: 1.0, end: 2.0 },
+        }];
         rsx! {
             ArrangementView {
                 project: project(),
@@ -229,7 +263,9 @@ fn published(look: Option<theme::Look>) -> std::sync::Arc<tool::Geometry> {
     }
     PUBLISHED.with(|held| *held.borrow_mut() = None);
     render(app);
-    PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry")
+    PUBLISHED
+        .with(|held| held.borrow().clone())
+        .expect("the view published its geometry")
 }
 
 /// The arrangement publishes what it draws (#1138): its lanes, its items
@@ -248,12 +284,23 @@ fn the_arrangement_publishes_its_lanes_items_hit_areas_and_selection() {
     assert!((bass.rect.x - x).abs() < 0.01, "at its start: {} and {x}", bass.rect.x);
     let start = geometry.get("item:11@start").expect("its trim-start hit area");
     assert_eq!((start.kind.as_str(), start.parent.as_deref()), ("item@start", Some("item:11")));
-    assert!((start.rect.x - (bass.rect.x - 6.0)).abs() < 0.01 && (start.rect.w - 12.0).abs() < 0.01, "FTS puts it 6 px either side of the item's left edge: {:?}", start.rect);
+    assert!(
+        (start.rect.x - (bass.rect.x - 6.0)).abs() < 0.01 && (start.rect.w - 12.0).abs() < 0.01,
+        "FTS puts it 6 px either side of the item's left edge: {:?}",
+        start.rect
+    );
     assert_eq!(geometry.get("selection").map(|s| s.rect), Some(bass.rect), "the selection's bounds");
     assert_eq!(geometry.of_kind("razor").count(), 1);
     assert_eq!(geometry.of_kind("lane").count(), 3);
     // What's under a point, topmost first: the hit area over the item over its lane.
-    let under: Vec<&str> = geometry.at(tool::Point { x: bass.rect.x + 1.0, y: start.rect.y + 10.0 }).iter().map(|a| a.id.as_str()).collect();
+    let under: Vec<&str> = geometry
+        .at(tool::Point {
+            x: bass.rect.x + 1.0,
+            y: start.rect.y + 10.0,
+        })
+        .iter()
+        .map(|a| a.id.as_str())
+        .collect();
     assert_eq!(under, ["selection", "item:11@start", "item:11", "lane:3"]);
 }
 

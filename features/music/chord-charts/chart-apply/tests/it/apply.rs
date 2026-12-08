@@ -15,13 +15,23 @@ use tempo_map::{TempoAction, TempoMap, TimeSignature};
 const REPEATS: &str = "Repeats - Fixtures\n120bpm 4/4 #C\n\nVS 4\n|: C | G :| F C\n\nCH 2\nF G\n";
 
 fn spans(text: &str) -> Vec<(String, f64, f64, u32)> {
-    layout(text).expect("laid out").sections.into_iter().map(|s| (s.name, s.start, s.end, s.bars)).collect()
+    layout(text)
+        .expect("laid out")
+        .sections
+        .into_iter()
+        .map(|s| (s.name, s.start, s.end, s.bars))
+        .collect()
 }
 
 /// The meters on the tempo map, `(seconds, n, d)`, the opening one at 0.
 fn meters(tempo: &TempoMap) -> Vec<(f64, u32, u32)> {
     let mut out = vec![(0.0, tempo.signature.numerator, tempo.signature.denominator)];
-    out.extend(tempo.points().iter().filter_map(|p| p.signature.map(|s| ((p.at * 1000.0).round() / 1000.0, s.numerator, s.denominator))));
+    out.extend(
+        tempo
+            .points()
+            .iter()
+            .filter_map(|p| p.signature.map(|s| ((p.at * 1000.0).round() / 1000.0, s.numerator, s.denominator))),
+    );
     out
 }
 
@@ -40,7 +50,13 @@ fn laid(text: &str, state: &ProjectState) -> (ProjectState, Applied) {
 }
 
 fn named(state: &ProjectState, lane: u32) -> Vec<(String, f64, f64)> {
-    state.marks.regions().iter().filter(|r| r.lane == Some(lane)).map(|r| (r.name.clone(), r.start, r.end)).collect()
+    state
+        .marks
+        .regions()
+        .iter()
+        .filter(|r| r.lane == Some(lane))
+        .map(|r| (r.name.clone(), r.start, r.end))
+        .collect()
 }
 
 fn marker_at(state: &ProjectState, name: &str) -> Option<f64> {
@@ -53,7 +69,11 @@ fn the_repeat_fixture_is_twenty_seconds_with_its_repeat_played() {
     // repeated: 6 played (0-12 s); the chorus 2 (12-16 s); `=END` 4 s on.
     let (state, applied) = laid(REPEATS, &ProjectState::default());
     assert_eq!(named(&state, SECTIONS_LANE), [("VS".into(), 0.0, 12.0), ("CH".into(), 12.0, 16.0)]);
-    assert_eq!(named(&state, SONG_LANE), [("Repeats".into(), 0.0, 20.0)], "the song, named by its chart");
+    assert_eq!(
+        named(&state, SONG_LANE),
+        [("Repeats".into(), 0.0, 20.0)],
+        "the song, named by its chart"
+    );
     assert_eq!(
         ["COUNT-IN", "SONGSTART", "SONGEND", END].map(|m| marker_at(&state, m)),
         [Some(0.0), Some(0.0), Some(16.0), Some(20.0)]
@@ -62,7 +82,10 @@ fn the_repeat_fixture_is_twenty_seconds_with_its_repeat_played() {
     assert_eq!(state.key.key(), Some(Key::major(0)));
     assert_eq!(state.chart.text.as_deref(), Some(REPEATS), "the chart kept in the song");
     assert_eq!(state.marks.lanes(), ["SONG", "SECTIONS", "MARKS"]);
-    assert_eq!((applied.applied.sections, applied.applied.bpm, applied.applied.song_start), (2, 120.0, 0.0));
+    assert_eq!(
+        (applied.applied.sections, applied.applied.bpm, applied.applied.song_start),
+        (2, 120.0, 0.0)
+    );
     assert_eq!(applied.layout.sections.iter().map(|s| s.bars).collect::<Vec<_>>(), [6, 2]);
 }
 
@@ -76,19 +99,38 @@ fn laid_again_it_changes_nothing() {
 #[test]
 fn the_chart_replaces_the_song_s_sections_and_tempo_and_leaves_the_rest() {
     let mut state = ProjectState::default();
-    let old = |id, start, end, name: &str, lane| Region { lane, ..Region::new(MarkId(id), start, end, name) };
+    let old = |id, start, end, name: &str, lane| Region {
+        lane,
+        ..Region::new(MarkId(id), start, end, name)
+    };
     let actions = [
-        ProjectAction::Marker(marker::MarkerAction::AddRegion { region: old(1, 0.0, 30.0, "Verse", None) }),
-        ProjectAction::Marker(marker::MarkerAction::AddRegion { region: old(2, 0.0, 8.0, "Chorus", Some(SECTIONS_LANE)) }),
-        ProjectAction::Marker(marker::MarkerAction::AddRegion { region: old(3, 2.0, 4.0, "Guitar solo", Some(5)) }),
-        ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(MarkId(4), 9.0, "SONGEND") }),
-        ProjectAction::Tempo(TempoAction::ReplaceTempoMap { bpm: 90.0, signature: TimeSignature::new(6, 8), points: Vec::new() }),
+        ProjectAction::Marker(marker::MarkerAction::AddRegion {
+            region: old(1, 0.0, 30.0, "Verse", None),
+        }),
+        ProjectAction::Marker(marker::MarkerAction::AddRegion {
+            region: old(2, 0.0, 8.0, "Chorus", Some(SECTIONS_LANE)),
+        }),
+        ProjectAction::Marker(marker::MarkerAction::AddRegion {
+            region: old(3, 2.0, 4.0, "Guitar solo", Some(5)),
+        }),
+        ProjectAction::Marker(marker::MarkerAction::AddMarker {
+            marker: marker::Marker::new(MarkId(4), 9.0, "SONGEND"),
+        }),
+        ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
+            bpm: 90.0,
+            signature: TimeSignature::new(6, 8),
+            points: Vec::new(),
+        }),
     ];
     state = state.apply_all(&actions).unwrap();
     let (laid, _) = laid(REPEATS, &state);
     let mut names: Vec<&str> = laid.marks.regions().iter().map(|r| r.name.as_str()).collect();
     names.sort_unstable();
-    assert_eq!(names, ["CH", "Guitar solo", "Repeats", "VS"], "the song's own lanes laid again; another lane's region kept");
+    assert_eq!(
+        names,
+        ["CH", "Guitar solo", "Repeats", "VS"],
+        "the song's own lanes laid again; another lane's region kept"
+    );
     assert_eq!(marker_at(&laid, "SONGEND"), Some(16.0));
     assert_eq!(laid.marks.markers().iter().filter(|m| m.name == "SONGEND").count(), 1);
     assert_eq!(laid.tempo, TempoMap::constant(120.0, TimeSignature::COMMON));
@@ -116,7 +158,10 @@ fn a_meter_change_lands_on_its_bar_after_the_opening_meter() {
 #[test]
 fn a_section_with_a_name_of_its_own_keeps_it() {
     // Old: same name.
-    let names: Vec<String> = spans("Named Song - Test\n#C 120bpm 4/4\n\nVS 2\nC\nG\n\n[End] 1\nC\n").into_iter().map(|s| s.0).collect();
+    let names: Vec<String> = spans("Named Song - Test\n#C 120bpm 4/4\n\nVS 2\nC\nG\n\n[End] 1\nC\n")
+        .into_iter()
+        .map(|s| s.0)
+        .collect();
     assert_eq!(names, ["VS", "End"]);
 }
 
@@ -140,7 +185,14 @@ fn a_tempo_change_is_on_the_map_at_its_bar() {
     assert_eq!(points, [(4.0, 60.0, false)]);
     let spans: Vec<(f64, f64)> = spans(text).iter().map(|s| (s.1, s.2)).collect();
     assert_eq!(spans, [(0.0, 12.0), (12.0, 16.0)]);
-    let bar_4 = laid.tempo.seconds_at_bar(tempo_map::BarPosition { bar: 4, beat: 1, fraction: 0.0 }).0;
+    let bar_4 = laid
+        .tempo
+        .seconds_at_bar(tempo_map::BarPosition {
+            bar: 4,
+            beat: 1,
+            fraction: 0.0,
+        })
+        .0;
     assert!((bar_4 - 8.0).abs() < 1e-9, "the map's bars are the chart's: bar 4 at {bar_4}");
 }
 
@@ -151,20 +203,40 @@ fn a_pickup_bar_is_a_short_bar_and_the_song_is_counted_from_it() {
     let laid = layout("Pickup - Test\n120bpm 4/4 #G\n\nVS 3\n!T1/4 D\n!T4/4 G C\n").unwrap();
     assert_eq!(meters(&laid.tempo), [(0.0, 4, 4), (0.0, 1, 4), (0.5, 4, 4)]);
     assert_eq!((laid.sections[0].start, laid.sections[0].end, laid.song_end), (0.0, 4.5, 4.5));
-    let bar_2 = laid.tempo.seconds_at_bar(tempo_map::BarPosition { bar: 2, beat: 1, fraction: 0.0 }).0;
-    assert!((bar_2 - 0.5).abs() < 1e-9, "the pickup is bar 1, half a second long: bar 2 at {bar_2}");
+    let bar_2 = laid
+        .tempo
+        .seconds_at_bar(tempo_map::BarPosition {
+            bar: 2,
+            beat: 1,
+            fraction: 0.0,
+        })
+        .0;
+    assert!(
+        (bar_2 - 0.5).abs() < 1e-9,
+        "the pickup is bar 1, half a second long: bar 2 at {bar_2}"
+    );
 }
 
 #[test]
 fn sections_are_numbered_and_lettered_as_old_studio_named_them() {
-    let names: Vec<String> = spans("Song - Test\n120bpm 4/4 #C\n\nVS 1\nC\n\nVS 1\nG\n\nCH 1\nF\n\nVS 1\nC\n\nBR 1\nA\n").into_iter().map(|s| s.0).collect();
+    let names: Vec<String> = spans("Song - Test\n120bpm 4/4 #C\n\nVS 1\nC\n\nVS 1\nG\n\nCH 1\nF\n\nVS 1\nC\n\nBR 1\nA\n")
+        .into_iter()
+        .map(|s| s.0)
+        .collect();
     assert_eq!(names, ["VS 1A", "VS 1B", "CH", "VS 2", "BR"]);
 }
 
 #[test]
 fn the_chart_s_key_is_the_song_s_from_the_start() {
     let laid = layout("Song - Test\n120bpm 4/4 #F#m\n\nVS 1\nF#m\n").unwrap();
-    assert_eq!(laid.key, Some(Key { root: 6, minor: true, sharps: true }));
+    assert_eq!(
+        laid.key,
+        Some(Key {
+            root: 6,
+            minor: true,
+            sharps: true
+        })
+    );
     // Keyflow reads a chart with no key as in C, and old Studio set C so.
     assert_eq!(layout("Song - Test\n120bpm 4/4\n\nVS 1\nC\n").unwrap().key, Some(Key::major(0)));
 }
@@ -183,7 +255,12 @@ fn the_chart_shown_keeps_step_with_the_sections_laid() {
         let laid = layout(text).unwrap();
         let shown = chart_reader::written("Song", text).unwrap();
         for section in &laid.sections {
-            assert!(shown.bars.iter().any(|bar| (bar.start - section.start).abs() < 1e-9), "{}: no bar at {}", section.name, section.start);
+            assert!(
+                shown.bars.iter().any(|bar| (bar.start - section.start).abs() < 1e-9),
+                "{}: no bar at {}",
+                section.name,
+                section.start
+            );
         }
         assert_eq!(shown.bars.last().map(|bar| bar.end), Some(laid.song_end));
     }
@@ -192,8 +269,20 @@ fn the_chart_shown_keeps_step_with_the_sections_laid() {
 /// The chart item on Chart/CHORD: `(start beats, pitches)` per chord and
 /// its text events `(beats, text)`.
 fn chart_item(state: &ProjectState) -> (Vec<(f64, Vec<u8>)>, Vec<(f64, String)>, item::Item) {
-    let folder = state.tracks.all().iter().find(|t| t.parent.is_none() && t.name == chart_apply::midi::FOLDER).expect("the chart's folder").id;
-    let chord = state.tracks.all().iter().find(|t| t.parent == Some(folder) && t.name == "CHORD").expect("its CHORD track").id;
+    let folder = state
+        .tracks
+        .all()
+        .iter()
+        .find(|t| t.parent.is_none() && t.name == chart_apply::midi::FOLDER)
+        .expect("the chart's folder")
+        .id;
+    let chord = state
+        .tracks
+        .all()
+        .iter()
+        .find(|t| t.parent == Some(folder) && t.name == "CHORD")
+        .expect("its CHORD track")
+        .id;
     let item = state.items.on(chord).next().expect("the chart item").clone();
     let content = midi_item::MidiItem::of(&item).expect("MIDI");
     let mut chords: std::collections::BTreeMap<i64, Vec<u8>> = std::collections::BTreeMap::new();
@@ -201,7 +290,13 @@ fn chart_item(state: &ProjectState) -> (Vec<(f64, Vec<u8>)>, Vec<(f64, String)>,
         chords.entry(note.start).or_default().push(note.pitch);
         assert_eq!((note.velocity, note.channel), (85, 0));
     }
-    let chords = chords.into_iter().map(|(at, mut p)| { p.sort_unstable(); (at as f64 / 960.0, p) }).collect();
+    let chords = chords
+        .into_iter()
+        .map(|(at, mut p)| {
+            p.sort_unstable();
+            (at as f64 / 960.0, p)
+        })
+        .collect();
     let mut texts: Vec<(f64, String)> = content
         .events
         .values()
@@ -223,23 +318,64 @@ fn the_chart_is_reflected_as_midi_on_every_pass_of_its_bars() {
     let (state, _) = laid(REPEATS, &ProjectState::default());
     let (chords, texts, item) = chart_item(&state);
     let (c, g, f) = (vec![60, 64, 67], vec![67, 71, 74], vec![65, 69, 72]);
-    assert_eq!(chords, [(0.0, c.clone()), (4.0, g.clone()), (8.0, c.clone()), (12.0, g.clone()), (16.0, f.clone()), (18.0, c), (24.0, f), (28.0, g)]);
-    let symbols: Vec<(f64, &str)> = texts.iter().filter(|(_, t)| t.len() == 1).map(|(at, t)| (*at, t.as_str())).collect();
-    assert_eq!(symbols, [(0.0, "C"), (4.0, "G"), (8.0, "C"), (12.0, "G"), (16.0, "F"), (18.0, "C"), (24.0, "F"), (28.0, "G")]);
-    assert!(texts.contains(&(0.0, "VS".into())) && texts.contains(&(24.0, "CH".into())), "the sections as markers: {texts:?}");
+    assert_eq!(
+        chords,
+        [
+            (0.0, c.clone()),
+            (4.0, g.clone()),
+            (8.0, c.clone()),
+            (12.0, g.clone()),
+            (16.0, f.clone()),
+            (18.0, c),
+            (24.0, f),
+            (28.0, g)
+        ]
+    );
+    let symbols: Vec<(f64, &str)> = texts
+        .iter()
+        .filter(|(_, t)| t.len() == 1)
+        .map(|(at, t)| (*at, t.as_str()))
+        .collect();
+    assert_eq!(
+        symbols,
+        [
+            (0.0, "C"),
+            (4.0, "G"),
+            (8.0, "C"),
+            (12.0, "G"),
+            (16.0, "F"),
+            (18.0, "C"),
+            (24.0, "F"),
+            (28.0, "G")
+        ]
+    );
+    assert!(
+        texts.contains(&(0.0, "VS".into())) && texts.contains(&(24.0, "CH".into())),
+        "the sections as markers: {texts:?}"
+    );
     assert!(texts.contains(&(0.0, "KEY: C".into())));
     assert_eq!((item.position, item.length), (0.0, 16.0), "the song's bars");
     assert_eq!(midi_conventions::Role::of(&item.data), Some(midi_conventions::Role::Chart));
-    assert_eq!(item.data.get(midi_conventions::chart::SOURCE), Some(&item::KindValue::Text(REPEATS.into())), "the chart's text with it");
+    assert_eq!(
+        item.data.get(midi_conventions::chart::SOURCE),
+        Some(&item::KindValue::Text(REPEATS.into())),
+        "the chart's text with it"
+    );
 }
 
 #[test]
 fn chords_split_a_bar_by_their_durations_or_evenly_and_a_count_in_holds_none() {
     // 120 in 4/4 with two bars of count-in (4 s): the verse's first bar
     // C G evenly (2 quarters each from 8), its second Am held whole.
-    let (state, _) = laid("Song - Test\n120bpm 4/4 #C\n\nCount 2\n\nVS 2\nC G | Am\n", &ProjectState::default());
+    let (state, _) = laid(
+        "Song - Test\n120bpm 4/4 #C\n\nCount 2\n\nVS 2\nC G | Am\n",
+        &ProjectState::default(),
+    );
     let (chords, _, _) = chart_item(&state);
-    assert_eq!(chords, [(8.0, vec![60, 64, 67]), (10.0, vec![67, 71, 74]), (12.0, vec![69, 72, 76])]);
+    assert_eq!(
+        chords,
+        [(8.0, vec![60, 64, 67]), (10.0, vec![67, 71, 74]), (12.0, vec![69, 72, 76])]
+    );
 }
 
 #[test]
@@ -254,7 +390,10 @@ fn sections_and_song_markers_wear_old_studio_s_colours() {
     assert_eq!(color("CH"), Some(bright(chord_chart::sections::SectionType::Chorus)));
     assert_ne!(color("VS"), color("CH"));
     let marker = |name: &str| state.marks.markers().iter().find(|m| m.name == name).and_then(|m| m.color);
-    assert_eq!([marker("COUNT-IN"), marker("SONGSTART"), marker("SONGEND"), marker(END)], [Some(0xEC4899), Some(0x22C55E), Some(0x475569), Some(0xDC2626)]);
+    assert_eq!(
+        [marker("COUNT-IN"), marker("SONGSTART"), marker("SONGEND"), marker(END)],
+        [Some(0xEC4899), Some(0x22C55E), Some(0x475569), Some(0xDC2626)]
+    );
     // Laid again: nothing, colours included.
     assert!(apply(REPEATS, "Song", &state, &mut ids()).unwrap().actions.is_empty());
 }
@@ -264,13 +403,32 @@ fn every_key_change_is_the_song_s_from_its_bar() {
     // 120 in 4/4 (2 s bars): the verse in C, the chorus in D from its
     // first bar (4 s), however the change is written; its chords spelt
     // and voiced in D.
-    for text in ["Song - Test\n120bpm 4/4 #C\n\nVS 2\nC G\n\nCH 2 #D\nD A\n", "Song - Test\n120bpm 4/4 #C\n\nVS 2\nC G\n#D\nCH 2\nD A\n"] {
+    for text in [
+        "Song - Test\n120bpm 4/4 #C\n\nVS 2\nC G\n\nCH 2 #D\nD A\n",
+        "Song - Test\n120bpm 4/4 #C\n\nVS 2\nC G\n#D\nCH 2\nD A\n",
+    ] {
         let (state, applied) = laid(text, &ProjectState::default());
-        assert_eq!(state.key.changes(), [song_key::KeyChange { at: 0.0, key: Key::major(0) }, song_key::KeyChange { at: 4.0, key: Key::major(2) }], "{text}");
+        assert_eq!(
+            state.key.changes(),
+            [
+                song_key::KeyChange {
+                    at: 0.0,
+                    key: Key::major(0)
+                },
+                song_key::KeyChange {
+                    at: 4.0,
+                    key: Key::major(2)
+                }
+            ],
+            "{text}"
+        );
         assert_eq!(applied.layout.key_changes.len(), 1);
         let (chords, texts, _) = chart_item(&state);
         assert_eq!(&chords[2..], [(8.0, vec![62, 66, 69]), (12.0, vec![69, 73, 76])]);
-        assert!(texts.contains(&(0.0, "KEY: C".into())) && texts.contains(&(8.0, "KEY: D".into())), "{texts:?}");
+        assert!(
+            texts.contains(&(0.0, "KEY: C".into())) && texts.contains(&(8.0, "KEY: D".into())),
+            "{texts:?}"
+        );
     }
     // Roman numerals follow the key they're played in: I is D in D.
     let (state, _) = laid("Song - Test\n120bpm 4/4 #C\n\nVS 1\nI\n\nCH 1 #D\nI\n", &ProjectState::default());
@@ -298,16 +456,41 @@ fn the_lyrics_are_lyric_events_on_their_own_track() {
     // chart-repeats (0-16 s, 2 s a bar at 120: 2 quarters a second).
     let applied = apply_with_lyrics(REPEATS, Some(LRC), "Song", &ProjectState::default(), &mut ids()).unwrap();
     let state = ProjectState::default().apply_all(&applied.actions).unwrap();
-    let folder = state.tracks.all().iter().find(|t| t.parent.is_none() && t.name == chart_apply::midi::FOLDER).unwrap().id;
-    let track = state.tracks.all().iter().find(|t| t.parent == Some(folder) && t.name == "Lyrics").expect("the Lyrics track").id;
+    let folder = state
+        .tracks
+        .all()
+        .iter()
+        .find(|t| t.parent.is_none() && t.name == chart_apply::midi::FOLDER)
+        .unwrap()
+        .id;
+    let track = state
+        .tracks
+        .all()
+        .iter()
+        .find(|t| t.parent == Some(folder) && t.name == "Lyrics")
+        .expect("the Lyrics track")
+        .id;
     let item = state.items.on(track).next().unwrap();
     assert_eq!(midi_conventions::Role::of(&item.data), Some(midi_conventions::Role::Lyrics));
     let content = midi_item::MidiItem::of(item).unwrap();
     assert!(content.notes.is_empty());
     let lines = midi_conventions::lyrics::lines(content.events.values(), 32 * 960);
-    assert_eq!(lines, [(0, 4 * 960, "Line one".into()), (4 * 960, 10 * 960, "Line two".into()), (12 * 960, 32 * 960, "Line three".into())], "the gap at 5 s ends line two");
+    assert_eq!(
+        lines,
+        [
+            (0, 4 * 960, "Line one".into()),
+            (4 * 960, 10 * 960, "Line two".into()),
+            (12 * 960, 32 * 960, "Line three".into())
+        ],
+        "the gap at 5 s ends line two"
+    );
     // Laid again with them: nothing.
-    assert!(apply_with_lyrics(REPEATS, Some(LRC), "Song", &state, &mut ids()).unwrap().actions.is_empty());
+    assert!(
+        apply_with_lyrics(REPEATS, Some(LRC), "Song", &state, &mut ids())
+            .unwrap()
+            .actions
+            .is_empty()
+    );
 }
 
 #[test]

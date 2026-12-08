@@ -102,7 +102,10 @@ mod tests {
         let old = ParameterRange::logarithmic(20.0, 20_000.0, Unit::Hz);
         let new = old.to_parameter("freq", "Frequency", 1000.0);
         assert_eq!(new.check(), Ok(()));
-        assert_eq!((new.unit.clone(), new.taper, new.steps), (parameters::Unit::Hertz, parameters::Taper::Logarithmic, Steps::Continuous));
+        assert_eq!(
+            (new.unit.clone(), new.taper, new.steps),
+            (parameters::Unit::Hertz, parameters::Taper::Logarithmic, Steps::Continuous)
+        );
         for n in [0.0_f32, 0.25, 0.5, 0.9, 1.0] {
             let (a, b) = (f64::from(old.denormalize(n)), new.plain(Normalized::new(f64::from(n))));
             assert!((a - b).abs() / b < 1e-4, "{n}: {a} vs {b}");
@@ -117,7 +120,10 @@ mod tests {
         for n in [0.0_f32, 0.3, 0.5, 0.8, 1.0] {
             assert_eq!(f64::from(old.denormalize(n)), new.plain(Normalized::new(f64::from(n))), "{n}");
         }
-        assert_eq!(ParameterRange::stepped(2.0, 9.0, 1, Unit::None).to_parameter("x", "X", 5.0).max, 2.0);
+        assert_eq!(
+            ParameterRange::stepped(2.0, 9.0, 1, Unit::None).to_parameter("x", "X", 5.0).max,
+            2.0
+        );
     }
 
     #[test]

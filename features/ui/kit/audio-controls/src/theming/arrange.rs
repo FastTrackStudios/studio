@@ -126,14 +126,7 @@ pub struct ArrangeTheme {
 impl ArrangeTheme {
     /// FTS dark defaults (match `Theme::dark`'s token family).
     pub fn fts_default() -> Self {
-        let c = |hex: u32| {
-            Color::rgba(
-                ((hex >> 16) & 0xff) as u8,
-                ((hex >> 8) & 0xff) as u8,
-                (hex & 0xff) as u8,
-                255,
-            )
-        };
+        let c = |hex: u32| Color::rgba(((hex >> 16) & 0xff) as u8, ((hex >> 8) & 0xff) as u8, (hex & 0xff) as u8, 255);
         Self {
             bg: c(0x0a0a0c),
             empty_bg: c(0x09090b),

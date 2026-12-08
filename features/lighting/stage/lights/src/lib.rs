@@ -118,7 +118,9 @@ pub enum LightsReadError {
 /// or more than [`MOST_PICTURE`].
 pub fn check(read: &LightsRead) -> Result<(), LightsReadError> {
     match *read {
-        LightsRead::Picture { width, height } if !(1..=MOST_PICTURE).contains(&width) || !(1..=MOST_PICTURE).contains(&height) => Err(LightsReadError::PictureSize { width, height }),
+        LightsRead::Picture { width, height } if !(1..=MOST_PICTURE).contains(&width) || !(1..=MOST_PICTURE).contains(&height) => {
+            Err(LightsReadError::PictureSize { width, height })
+        }
         _ => Ok(()),
     }
 }
@@ -134,20 +136,50 @@ mod tests {
 
     #[test]
     fn a_picture_with_no_pixels_or_too_many_is_refused() {
-        assert_eq!(check(&LightsRead::Picture { width: 0, height: 10 }), Err(LightsReadError::PictureSize { width: 0, height: 10 }));
-        assert_eq!(check(&LightsRead::Picture { width: 10, height: MOST_PICTURE + 1 }), Err(LightsReadError::PictureSize { width: 10, height: MOST_PICTURE + 1 }));
-        assert_eq!(check(&LightsRead::Picture { width: MOST_PICTURE, height: 1 }), Ok(()));
+        assert_eq!(
+            check(&LightsRead::Picture { width: 0, height: 10 }),
+            Err(LightsReadError::PictureSize { width: 0, height: 10 })
+        );
+        assert_eq!(
+            check(&LightsRead::Picture {
+                width: 10,
+                height: MOST_PICTURE + 1
+            }),
+            Err(LightsReadError::PictureSize {
+                width: 10,
+                height: MOST_PICTURE + 1
+            })
+        );
+        assert_eq!(
+            check(&LightsRead::Picture {
+                width: MOST_PICTURE,
+                height: 1
+            }),
+            Ok(())
+        );
     }
 
     #[test]
     fn a_frame_of_any_universe_is_answered() {
-        assert_eq!(check(&LightsRead::Frame { universe: Some(9), bytes: true }), Ok(()));
+        assert_eq!(
+            check(&LightsRead::Frame {
+                universe: Some(9),
+                bytes: true
+            }),
+            Ok(())
+        );
     }
 
     #[test]
     fn the_reads_read_from_their_names() {
         let frame: LightsRead = serde_json::from_str(r#"{"action": "frame"}"#).unwrap();
-        assert_eq!(frame, LightsRead::Frame { universe: None, bytes: false });
+        assert_eq!(
+            frame,
+            LightsRead::Frame {
+                universe: None,
+                bytes: false
+            }
+        );
         let picture: LightsRead = serde_json::from_str(r#"{"action": "picture", "width": 640, "height": 360}"#).unwrap();
         assert_eq!(picture, LightsRead::Picture { width: 640, height: 360 });
         let refused = serde_json::to_value(LightsReadError::PictureSize { width: 0, height: 1 }).unwrap();

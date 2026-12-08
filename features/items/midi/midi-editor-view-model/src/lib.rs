@@ -71,18 +71,14 @@ pub mod pitch;
 
 pub use drums::{drum, fills, flam, kit};
 pub use harmony::chord;
-pub use interact::{
-    camera, cursor, handles, memagic, menu, mode, mouse, multitool, razor, tools,
-};
+pub use interact::{camera, cursor, handles, memagic, menu, mode, mouse, multitool, razor, tools};
 pub use model::{cc, clipboard, doc, edit, rows, timing, tracks};
 pub use pitch::{blob, draft, modulation, reference, shape, tuning};
 
 pub use camera::{Bounds, Camera, Content, VerticalCamera};
 pub use cc::{CcDisplay, CcLane, CcSet};
 pub use cursor::Aim;
-pub use doc::{
-    Curve, CurveShape, Dimension, ExpressionDoc, Marker, Note, NoteId, Point, Target, TimeBase,
-};
+pub use doc::{Curve, CurveShape, Dimension, ExpressionDoc, Marker, Note, NoteId, Point, Target, TimeBase};
 pub use draft::PitchDraft;
 pub use edit::{Edit, History};
 pub use handles::Scope;

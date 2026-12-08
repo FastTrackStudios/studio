@@ -43,7 +43,10 @@ fn close(a: f64, b: f64) -> bool {
 fn inheriting_goes_item_then_track_then_project() {
     assert_eq!(resolve(None, None, Timebase::Beats), Timebase::Beats);
     assert_eq!(resolve(None, Some(Timebase::Time), Timebase::Beats), Timebase::Time);
-    assert_eq!(resolve(Some(Timebase::BeatsPosition), Some(Timebase::Time), Timebase::Beats), Timebase::BeatsPosition);
+    assert_eq!(
+        resolve(Some(Timebase::BeatsPosition), Some(Timebase::Time), Timebase::Beats),
+        Timebase::BeatsPosition
+    );
     let tracks = Tracks::from_tracks([Track::new(TrackId(1), "a"), Track::new(TrackId(2), "b")]);
     let timebases = Timebases::default()
         .apply(&tracks, &TimebaseAction::SetProjectTimebase { timebase: Timebase::Beats })
@@ -122,7 +125,11 @@ fn halving_the_tempo_does_what_each_timebase_says() {
     let beats = pinned(Timebase::Beats, Ruler::Time).retime(&slower);
     assert_eq!((beats.position, beats.length, beats.rate), (8.0, 4.0, 0.5));
     let midi = pinned(Timebase::Beats, Ruler::Project).retime(&slower);
-    assert_eq!((midi.position, midi.length, midi.rate), (8.0, 4.0, 1.0), "MIDI follows the beats without a rate");
+    assert_eq!(
+        (midi.position, midi.length, midi.rate),
+        (8.0, 4.0, 1.0),
+        "MIDI follows the beats without a rate"
+    );
     let stretch = pinned(Timebase::BeatsStretch, Ruler::Time).retime(&slower);
     assert_eq!((stretch.position, stretch.length, stretch.rate), (8.0, 4.0, 0.5));
 }
@@ -143,7 +150,13 @@ fn fades_that_no_longer_fit_shrink_together() {
 fn a_time_item_has_no_beat_place_and_an_unpinned_one_is_pinned_where_it_is() {
     assert_eq!(placed(Timebase::Time, Ruler::Time).pin(&at_120()), None);
     let fresh = placed(Timebase::Beats, Ruler::Time).retime(&at_120());
-    assert_eq!(fresh.beats, Some(BeatPlace { position: 8.0, length: 4.0 }));
+    assert_eq!(
+        fresh.beats,
+        Some(BeatPlace {
+            position: 8.0,
+            length: 4.0
+        })
+    );
     assert_eq!((fresh.position, fresh.length), (4.0, 2.0));
 }
 
@@ -171,7 +184,11 @@ fn content_in_project_beats_follows_the_song() {
     assert!(close(item.time_of_content_beats(&at_120(), Beats(1.0)).unwrap().0, 4.5));
     let slower = TempoMap::constant(60.0, TimeSignature::COMMON);
     assert!(close(item.time_of_content_beats(&slower, Beats(1.0)).unwrap().0, 5.0));
-    assert_eq!(placed(Timebase::Time, Ruler::Time).content_beats_at(&at_120(), Seconds(5.0)), None, "audio has no beats");
+    assert_eq!(
+        placed(Timebase::Time, Ruler::Time).content_beats_at(&at_120(), Seconds(5.0)),
+        None,
+        "audio has no beats"
+    );
 }
 
 #[test]
@@ -203,7 +220,8 @@ fn a_ruler_needs_a_tempo_and_a_meter() {
 
 #[test]
 fn actions_and_rulers_read_as_json() {
-    let action: TimebaseAction = serde_json::from_str(r#"{"action": "set_track_timebase", "track": 2, "timebase": "beats_position"}"#).unwrap();
+    let action: TimebaseAction =
+        serde_json::from_str(r#"{"action": "set_track_timebase", "track": 2, "timebase": "beats_position"}"#).unwrap();
     assert_eq!(
         action,
         TimebaseAction::SetTrackTimebase {

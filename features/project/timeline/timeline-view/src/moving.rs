@@ -24,7 +24,14 @@ pub(crate) struct Moving {
 
 /// Whether `action` only moves the view (where it's scrolled and zoomed).
 pub(crate) fn moves_view(action: &TimelineAction) -> bool {
-    matches!(action, TimelineAction::ScrollTo { .. } | TimelineAction::ScrollTracks { .. } | TimelineAction::SetZoom { .. } | TimelineAction::ZoomAround { .. } | TimelineAction::SetRows { .. })
+    matches!(
+        action,
+        TimelineAction::ScrollTo { .. }
+            | TimelineAction::ScrollTracks { .. }
+            | TimelineAction::SetZoom { .. }
+            | TimelineAction::ZoomAround { .. }
+            | TimelineAction::SetRows { .. }
+    )
 }
 
 impl Moving {
@@ -39,7 +46,13 @@ impl Moving {
             self.local = None;
         }
         match &self.local {
-            Some(local) => View { scroll: local.scroll, zoom: local.zoom, top: local.top, rows: local.rows, ..document.clone() },
+            Some(local) => View {
+                scroll: local.scroll,
+                zoom: local.zoom,
+                top: local.top,
+                rows: local.rows,
+                ..document.clone()
+            },
             None => document.clone(),
         }
     }
@@ -47,7 +60,10 @@ impl Moving {
     /// Move the view, now `current`, by `action`: the view after it, or
     /// none when the timeline refuses it (a zoom out of range).
     pub(crate) fn apply(&mut self, current: &View, action: &TimelineAction) -> Option<View> {
-        let timeline = timeline::Timeline { view: current.clone(), ..timeline::Timeline::default() };
+        let timeline = timeline::Timeline {
+            view: current.clone(),
+            ..timeline::Timeline::default()
+        };
         let next = timeline.apply(action).ok()?.view;
         self.local = Some(next.clone());
         Some(next)
@@ -83,7 +99,12 @@ mod tests {
     use super::*;
 
     fn view(scroll: f64, top: f64) -> View {
-        View { scroll, top, zoom: 100.0, ..View::default() }
+        View {
+            scroll,
+            top,
+            zoom: 100.0,
+            ..View::default()
+        }
     }
 
     #[test]
@@ -96,10 +117,16 @@ mod tests {
             drawn = moving.apply(&drawn, &TimelineAction::ScrollTracks { top }).expect("a scroll");
         }
         assert_eq!(drawn.top, 144.0, "drawn where the notches put it");
-        assert_eq!(moving.sends(&document), [TimelineAction::ScrollTracks { top: 144.0 }], "the latest, once");
+        assert_eq!(
+            moving.sends(&document),
+            [TimelineAction::ScrollTracks { top: 144.0 }],
+            "the latest, once"
+        );
         assert!(moving.sends(&document).is_empty(), "nothing more while that's on its way");
         // Another notch; the document then catches up with the first send.
-        drawn = moving.apply(&drawn, &TimelineAction::ScrollTracks { top: 192.0 }).expect("a scroll");
+        drawn = moving
+            .apply(&drawn, &TimelineAction::ScrollTracks { top: 192.0 })
+            .expect("a scroll");
         let caught_up = view(0.0, 144.0);
         assert_eq!(moving.settle(&caught_up).top, 192.0, "still drawn where it was moved to");
         assert_eq!(moving.sends(&caught_up), [TimelineAction::ScrollTracks { top: 192.0 }]);
@@ -114,7 +141,10 @@ mod tests {
         let mut moving = Moving::default();
         let document = view(0.0, 0.0);
         moving.apply(&document, &TimelineAction::ScrollTo { at: 5.0 }).expect("a scroll");
-        let folded = View { folded: vec![track::TrackId(3)], ..document };
+        let folded = View {
+            folded: vec![track::TrackId(3)],
+            ..document
+        };
         let drawn = moving.settle(&folded);
         assert_eq!((drawn.scroll, drawn.folded.clone()), (5.0, vec![track::TrackId(3)]));
     }
@@ -126,8 +156,15 @@ mod tests {
         let drawn = moving.apply(&document, &TimelineAction::SetRows { rows: 1.5 }).expect("taller");
         let drawn = moving.apply(&drawn, &TimelineAction::ScrollTracks { top: 30.0 }).expect("and down");
         assert_eq!((moving.settle(&document).rows, drawn.rows), (1.5, 1.5), "drawn taller at once");
-        assert_eq!(moving.sends(&document), [TimelineAction::SetRows { rows: 1.5 }, TimelineAction::ScrollTracks { top: 30.0 }], "the rows before the scroll they're scrolled at");
-        assert!(moving.apply(&drawn, &TimelineAction::SetRows { rows: 9.0 }).is_none(), "out of range: refused");
+        assert_eq!(
+            moving.sends(&document),
+            [TimelineAction::SetRows { rows: 1.5 }, TimelineAction::ScrollTracks { top: 30.0 }],
+            "the rows before the scroll they're scrolled at"
+        );
+        assert!(
+            moving.apply(&drawn, &TimelineAction::SetRows { rows: 9.0 }).is_none(),
+            "out of range: refused"
+        );
     }
 
     #[test]

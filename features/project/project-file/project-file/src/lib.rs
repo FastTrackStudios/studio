@@ -148,8 +148,13 @@ pub enum OpenStep {
 pub enum Opening {
     #[default]
     Idle,
-    Opening { step: OpenStep, title: String },
-    Failed { why: String },
+    Opening {
+        step: OpenStep,
+        title: String,
+    },
+    Failed {
+        why: String,
+    },
 }
 
 /// A song opened lately.
@@ -254,7 +259,8 @@ impl ProjectFile {
                 let title = match (name, path) {
                     (Some(name), None) => {
                         let song = self.song()?;
-                        song.version(name).ok_or_else(|| ProjectFileError::NoSuchVersion { name: name.clone() })?;
+                        song.version(name)
+                            .ok_or_else(|| ProjectFileError::NoSuchVersion { name: name.clone() })?;
                         song.title.clone()
                     }
                     (None, Some(path)) if !path.is_empty() => title_of(path),
@@ -371,13 +377,19 @@ impl ProjectFile {
 
 /// `path` with `.session` on it.
 fn with_extension(path: &str) -> String {
-    if path.ends_with(EXTENSION) { String::from(path) } else { format!("{path}{EXTENSION}") }
+    if path.ends_with(EXTENSION) {
+        String::from(path)
+    } else {
+        format!("{path}{EXTENSION}")
+    }
 }
 
 /// The name a path's file goes by: its last part, without its extension.
 pub fn title_of(path: &str) -> String {
     let file = path.trim_end_matches('/').rsplit('/').next().unwrap_or(path);
-    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| if stem.is_empty() { file } else { stem });
+    let stem = file
+        .rsplit_once('.')
+        .map_or(file, |(stem, _)| if stem.is_empty() { file } else { stem });
     String::from(stem)
 }
 
@@ -411,7 +423,9 @@ pub fn parse_section(text: &str) -> Result<Section, ProjectFileError> {
     let text = text.trim();
     let (kind, bars) = match text.rsplit_once(char::is_whitespace) {
         Some((kind, bars)) if !bars.is_empty() && bars.chars().all(|c| c.is_ascii_digit()) => {
-            let bars = bars.parse().map_err(|_| ProjectFileError::NotASection { text: String::from(text) })?;
+            let bars = bars
+                .parse()
+                .map_err(|_| ProjectFileError::NotASection { text: String::from(text) })?;
             (kind.trim(), Some(bars))
         }
         _ => (text, None),
@@ -508,7 +522,9 @@ pub fn is_automatic(name: &str) -> bool {
         let mut parts = d.split('-');
         (0..3).all(|_| parts.next().is_some_and(digits)) && parts.next().is_none()
     });
-    let time = words.next().is_some_and(|t| t.split_once(':').is_some_and(|(h, m)| digits(h) && digits(m)));
+    let time = words
+        .next()
+        .is_some_and(|t| t.split_once(':').is_some_and(|(h, m)| digits(h) && digits(m)));
     let tail = words.next().is_none_or(digits) && words.next().is_none();
     id && date && time && tail
 }
@@ -545,7 +561,8 @@ pub fn prune_plan(song: &SongFile, keep: Option<u32>, older_than_days: Option<f6
             out.left.push(format!("{}: it is the version open", version.name));
             out.kept += 1;
         } else if parent {
-            out.left.push(format!("{}: another version was forked from it and opens through it", version.name));
+            out.left
+                .push(format!("{}: another version was forked from it and opens through it", version.name));
             out.kept += 1;
         } else {
             out.removed.push(version.name.clone());
@@ -754,7 +771,9 @@ pub enum ProjectFileError {
     /// What this store can't do yet, and what it waits on.
     #[error("not yet: {why}")]
     NotYet { why: String },
-    #[error("{path} is a song old Studio saved ({format}): import it into a new session folder with `import_old_session` (the old song is left as it is)")]
+    #[error(
+        "{path} is a song old Studio saved ({format}): import it into a new session folder with `import_old_session` (the old song is left as it is)"
+    )]
     OldSession { path: String, format: String },
     #[error("import from an old song (`from`) into a new session folder (`to`), both")]
     ImportWhere,
@@ -767,7 +786,9 @@ pub enum FileDone {
     /// Done: a song made or opened, a checkpoint forked.
     Done,
     /// Saved, to this file.
-    Saved { path: String },
+    Saved {
+        path: String,
+    },
     Backup(BackupReport),
     Pruned(Pruned),
     Checked(SavedCheck),

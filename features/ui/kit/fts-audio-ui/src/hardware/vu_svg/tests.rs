@@ -25,10 +25,7 @@ fn a_leaning_numeral_turns_with_the_needle_that_points_at_it() {
     let left = numeral_placement(VuScale::Decibels, -40.0, 22.0, Numerals::PERIOD);
     let mid = numeral_placement(VuScale::Decibels, -10.0, 22.0, Numerals::PERIOD);
     let right = numeral_placement(VuScale::Decibels, 20.0, 22.0, Numerals::PERIOD);
-    assert_eq!(
-        (left.rotate, mid.rotate, right.rotate),
-        (-SWEEP_DEG, 0.0, SWEEP_DEG)
-    );
+    assert_eq!((left.rotate, mid.rotate, right.rotate), (-SWEEP_DEG, 0.0, SWEEP_DEG));
 }
 
 #[test]

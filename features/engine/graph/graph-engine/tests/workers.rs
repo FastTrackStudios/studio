@@ -40,7 +40,9 @@ impl Processor for Source {
         let Some(out) = outputs.get_mut::<Audio>(0) else { return };
         for channel in 0..2 {
             for (k, sample) in out.channel_mut(channel)[..block.frames as usize].iter_mut().enumerate() {
-                let n = (block.start + k as u64).wrapping_mul(6_364_136_223_846_793_005).wrapping_add(self.0 * 1_442_695_040_888_963_407 + channel as u64);
+                let n = (block.start + k as u64)
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(self.0 * 1_442_695_040_888_963_407 + channel as u64);
                 *sample = ((n >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 0.3;
             }
         }
@@ -174,7 +176,11 @@ fn each_processor_runs_once_a_block_on_one_thread_at_a_time() {
     let mut on = song(7);
     render(&mut on, 500);
     assert_eq!(on.runs.load(Ordering::Relaxed), 500 * (SOURCES + BUSES) as u64);
-    assert_eq!(on.entered.load(Ordering::Relaxed), 0, "a processor was entered by a second thread while one was in it");
+    assert_eq!(
+        on.entered.load(Ordering::Relaxed),
+        0,
+        "a processor was entered by a second thread while one was in it"
+    );
 }
 
 /// The real-time thread hands out a block's depths, waits for them and
@@ -213,7 +219,10 @@ fn every_worker_takes_the_priority_asked_and_says_what_it_got() {
         #[cfg(target_os = "macos")]
         assert_eq!(got, realtime_thread::Granted::TimeConstraint);
         #[cfg(not(target_os = "macos"))]
-        assert!(got.is_realtime() || matches!(&got, realtime_thread::Granted::Normal(why) if !why.is_empty()), "{got}");
+        assert!(
+            got.is_realtime() || matches!(&got, realtime_thread::Granted::Normal(why) if !why.is_empty()),
+            "{got}"
+        );
     }
 }
 

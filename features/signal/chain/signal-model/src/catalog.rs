@@ -188,11 +188,7 @@ impl PresetFingerprint {
             }
         }
 
-        if count > 0 {
-            total / f64::from(count)
-        } else {
-            f64::MAX
-        }
+        if count > 0 { total / f64::from(count) } else { f64::MAX }
     }
 }
 
@@ -266,11 +262,7 @@ pub fn ndsp_binary_string(data: &[u8], key: &[u8]) -> Option<String> {
         return None;
     }
     let bytes = &data[start..start + str_len];
-    Some(
-        String::from_utf8_lossy(bytes)
-            .trim_end_matches('\0')
-            .to_string(),
-    )
+    Some(String::from_utf8_lossy(bytes).trim_end_matches('\0').to_string())
 }
 
 /// Extract a string value at a specific byte offset in the binary data.
@@ -292,11 +284,7 @@ fn ndsp_binary_string_at(data: &[u8], offset: usize) -> Option<String> {
         return None;
     }
     let bytes = &data[start..start + str_len];
-    Some(
-        String::from_utf8_lossy(bytes)
-            .trim_end_matches('\0')
-            .to_string(),
-    )
+    Some(String::from_utf8_lossy(bytes).trim_end_matches('\0').to_string())
 }
 
 /// Extract tags from a Neural DSP binary preset file.
@@ -310,18 +298,12 @@ pub fn ndsp_binary_tags(data: &[u8]) -> Vec<String> {
         return tags;
     };
     // Tags end where appModel begins
-    let end = data
-        .windows(9)
-        .position(|w| w == b"appModel\x00")
-        .unwrap_or(data.len());
+    let end = data.windows(9).position(|w| w == b"appModel\x00").unwrap_or(data.len());
 
     let mut search_start = tag_section;
     while search_start < end {
         let val_needle = b"value\x00";
-        let val_idx = match data[search_start..end]
-            .windows(val_needle.len())
-            .position(|w| w == val_needle)
-        {
+        let val_idx = match data[search_start..end].windows(val_needle.len()).position(|w| w == val_needle) {
             Some(rel) => search_start + rel,
             None => break,
         };
@@ -530,10 +512,7 @@ pub fn scan_preset_library(preset_dir: &Path) -> Vec<DiskPreset> {
 /// Returns the closest match and its distance score. A distance of 0.0
 /// means an exact match. Returns `None` if the library is empty.
 #[must_use]
-pub fn match_preset<'a>(
-    library: &'a [DiskPreset],
-    fp: &PresetFingerprint,
-) -> Option<(&'a DiskPreset, f64)> {
+pub fn match_preset<'a>(library: &'a [DiskPreset], fp: &PresetFingerprint) -> Option<(&'a DiskPreset, f64)> {
     library
         .iter()
         .map(|p| (p, p.fingerprint.distance(fp)))
@@ -592,9 +571,7 @@ mod tests {
         params.insert("gain".to_string(), "0.5".to_string());
         params.insert("tone".to_string(), "0.7".to_string());
 
-        let fp = PresetFingerprint {
-            params: params.clone(),
-        };
+        let fp = PresetFingerprint { params: params.clone() };
         assert_eq!(fp.distance(&fp), 0.0);
     }
 
@@ -659,10 +636,7 @@ mod tests {
         let xml = r#"<?xml version="1.0"?><root><appModel selectedAmp="3" threeInOneGain="0.273937" outputGain="-4.5"/></root>"#;
         let fp = fingerprint_from_xml(xml);
         assert_eq!(fp.params.get("selectedAmp"), Some(&"3".to_string()));
-        assert_eq!(
-            fp.params.get("threeInOneGain"),
-            Some(&"0.273937".to_string())
-        );
+        assert_eq!(fp.params.get("threeInOneGain"), Some(&"0.273937".to_string()));
         assert_eq!(fp.params.get("outputGain"), Some(&"-4.5".to_string()));
     }
 
@@ -697,17 +671,12 @@ mod tests {
         assert_eq!(roundtrip.block, "archetype-john-mayer-x");
         assert_eq!(roundtrip.folder, "John Mayer");
         assert_eq!(roundtrip.state_file, "Gravity Clean.bin");
-        assert_eq!(
-            roundtrip.reaper_chunk_file,
-            Some("Gravity Clean.chunk".to_string())
-        );
-        assert_eq!(
-            roundtrip.preset_uid,
-            Some("4361648983680894524".to_string())
-        );
+        assert_eq!(roundtrip.reaper_chunk_file, Some("Gravity Clean.chunk".to_string()));
+        assert_eq!(roundtrip.preset_uid, Some("4361648983680894524".to_string()));
 
         // Test backwards compat: no reaper_chunk_file in old JSON
-        let old_json = r#"{"name":"Test","id":"test","block":"b","folder":"","tags":[],"state_file":"Test.bin","fingerprint":{"params":{}}}"#;
+        let old_json =
+            r#"{"name":"Test","id":"test","block":"b","folder":"","tags":[],"state_file":"Test.bin","fingerprint":{"params":{}}}"#;
         let old: SnapshotMetadata = serde_json::from_str(old_json).unwrap();
         assert_eq!(old.reaper_chunk_file, None);
     }

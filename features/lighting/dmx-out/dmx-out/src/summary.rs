@@ -55,4 +55,3 @@ impl OutputSummary {
         format!("OUT {protocols} ×{} {:.0}Hz", self.universes, self.hz)
     }
 }
-

@@ -29,6 +29,6 @@ pub mod translate;
 pub mod venue;
 
 pub use clock::{AudioPlan, audio_start, bar_starts, beat_of, song_clock};
+pub use project::{ImportError, Imported, Sources, import};
 pub use scenes::{Layer, Scene, cut};
-pub use project::{Imported, ImportError, Sources, import};
 pub use translate::{Counts, NotCarried, OldSong, Translation, translate};

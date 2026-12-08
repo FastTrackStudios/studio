@@ -620,10 +620,13 @@ fn render_survives_poisoned_plugin_instances() {
     assert!(crashed.is_ok(), "the edit went through: the making's panic is caught");
     assert!(!panics.load(Ordering::SeqCst), "and it did panic");
     assert!(
-        engine
-            .effects()
-            .iter()
-            .any(|report| report.slot == Some(10) && matches!(&report.status, EffectStatus::Unavailable { why: Unmade::Panicked { .. } })),
+        engine.effects().iter().any(|report| report.slot == Some(10)
+            && matches!(
+                &report.status,
+                EffectStatus::Unavailable {
+                    why: Unmade::Panicked { .. }
+                }
+            )),
         "the plug-in is reported, as panicked: {:?}",
         engine.effects()
     );

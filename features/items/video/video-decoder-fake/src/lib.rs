@@ -64,7 +64,11 @@ impl FakeDecoder {
 
 impl VideoDecoder for FakeDecoder {
     fn probe(&self, id: &MediaId) -> Result<VideoInfo, DecodeError> {
-        self.shared().media.get(id).copied().ok_or_else(|| DecodeError::NotFound { id: id.clone() })
+        self.shared()
+            .media
+            .get(id)
+            .copied()
+            .ok_or_else(|| DecodeError::NotFound { id: id.clone() })
     }
 
     fn open(&self, id: &MediaId) -> Result<Box<dyn FrameReader>, DecodeError> {

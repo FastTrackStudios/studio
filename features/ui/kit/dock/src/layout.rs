@@ -119,9 +119,7 @@ impl DockLayout {
 
     /// Update a split ratio (clamped to 5.0–95.0).
     pub fn update_split_ratio(&mut self, node_id: NodeId, new_ratio: f64) {
-        let constrained = self
-            .constrain_ratio(node_id, new_ratio.clamp(5.0, 95.0), 1000.0)
-            .clamp(5.0, 95.0);
+        let constrained = self.constrain_ratio(node_id, new_ratio.clamp(5.0, 95.0), 1000.0).clamp(5.0, 95.0);
         if let Some(FlatNode::Split { ratio, .. }) = self.nodes.get_mut(&node_id) {
             *ratio = constrained;
         }
@@ -140,10 +138,7 @@ impl DockLayout {
 
     /// Get a zone's display mode. Defaults to pinned.
     pub fn zone_mode(&self, node_id: NodeId) -> DockZoneMode {
-        self.zone_modes
-            .get(&node_id)
-            .copied()
-            .unwrap_or(DockZoneMode::Pinned)
+        self.zone_modes.get(&node_id).copied().unwrap_or(DockZoneMode::Pinned)
     }
 
     /// Toggle between pinned and auto-hide for a zone.
@@ -174,9 +169,7 @@ impl DockLayout {
     /// Visible size for a zone given its full expanded size.
     pub fn zone_visible_size(&self, node_id: NodeId, expanded_size: f64) -> f64 {
         match self.zone_mode(node_id) {
-            DockZoneMode::AutoHide if !self.is_zone_expanded(node_id) => {
-                Self::AUTO_HIDE_COLLAPSED_SIZE
-            }
+            DockZoneMode::AutoHide if !self.is_zone_expanded(node_id) => Self::AUTO_HIDE_COLLAPSED_SIZE,
             _ => expanded_size,
         }
     }
@@ -195,13 +188,7 @@ impl DockLayout {
 
     /// Compute effective split ratio with panel constraints applied.
     pub fn effective_ratio(&self, node_id: NodeId, available_size: f64) -> f64 {
-        let Some(FlatNode::Split {
-            ratio,
-            first,
-            second,
-            ..
-        }) = self.nodes.get(&node_id)
-        else {
+        let Some(FlatNode::Split { ratio, first, second, .. }) = self.nodes.get(&node_id) else {
             return 50.0;
         };
 
@@ -234,13 +221,7 @@ impl DockLayout {
     ///
     /// The original tile becomes `first`, a new tile with `new_panel` becomes `second`.
     /// The split node reuses the original tile's NodeId so parent references stay valid.
-    pub fn split_tile(
-        &mut self,
-        tile_node_id: NodeId,
-        direction: SplitDirection,
-        new_panel: PanelId,
-        ratio: f64,
-    ) -> Option<NodeId> {
+    pub fn split_tile(&mut self, tile_node_id: NodeId, direction: SplitDirection, new_panel: PanelId, ratio: f64) -> Option<NodeId> {
         // Verify the target is a tile
         let existing_tile = self.nodes.remove(&tile_node_id)?;
         if !matches!(existing_tile, FlatNode::Tile { .. }) {
@@ -297,16 +278,15 @@ impl DockLayout {
         };
 
         // Get the sibling
-        let sibling_id =
-            if let Some(FlatNode::Split { first, second, .. }) = self.nodes.get(&parent_id) {
-                if is_first_child {
-                    *second
-                } else {
-                    *first
-                }
+        let sibling_id = if let Some(FlatNode::Split { first, second, .. }) = self.nodes.get(&parent_id) {
+            if is_first_child {
+                *second
             } else {
-                return false;
-            };
+                *first
+            }
+        } else {
+            return false;
+        };
 
         // Remove the closing tile and the parent split
         self.nodes.remove(&tile_node_id);
@@ -416,12 +396,7 @@ impl DockLayout {
     /// 3. Create a new split at the target, placing the panel according to the drop zone
     ///
     /// If `drop_zone` is `Center`, the panel is added as a tab instead of splitting.
-    pub fn move_panel(
-        &mut self,
-        panel: PanelId,
-        target_node_id: NodeId,
-        drop_zone: crate::drop_zone::DropZone,
-    ) -> bool {
+    pub fn move_panel(&mut self, panel: PanelId, target_node_id: NodeId, drop_zone: crate::drop_zone::DropZone) -> bool {
         use crate::drop_zone::DropZone;
 
         // Find the source tile containing this panel
@@ -453,13 +428,12 @@ impl DockLayout {
             }
 
             // Now remove from source
-            let source_empty =
-                if let Some(FlatNode::Tile { tabs, .. }) = self.nodes.get_mut(&source_node_id) {
-                    tabs.remove_panel(panel);
-                    tabs.is_empty()
-                } else {
-                    false
-                };
+            let source_empty = if let Some(FlatNode::Tile { tabs, .. }) = self.nodes.get_mut(&source_node_id) {
+                tabs.remove_panel(panel);
+                tabs.is_empty()
+            } else {
+                false
+            };
 
             if source_empty {
                 self.close_tile(source_node_id);
@@ -469,16 +443,15 @@ impl DockLayout {
         }
 
         // Edge drop: remove panel from source, then split the target.
-        let source_was_single =
-            if let Some(FlatNode::Tile { tabs, .. }) = self.nodes.get_mut(&source_node_id) {
-                let was_single = tabs.len() == 1;
-                if !tabs.remove_panel(panel) {
-                    return false;
-                }
-                was_single
-            } else {
+        let source_was_single = if let Some(FlatNode::Tile { tabs, .. }) = self.nodes.get_mut(&source_node_id) {
+            let was_single = tabs.len() == 1;
+            if !tabs.remove_panel(panel) {
                 return false;
-            };
+            }
+            was_single
+        } else {
+            return false;
+        };
 
         if source_was_single {
             self.close_tile(source_node_id);
@@ -545,15 +518,14 @@ impl DockLayout {
             return false;
         };
 
-        let source_empty =
-            if let Some(FlatNode::Tile { tabs, .. }) = self.nodes.get_mut(&source_node_id) {
-                if !tabs.remove_panel(panel) {
-                    return false;
-                }
-                tabs.is_empty()
-            } else {
+        let source_empty = if let Some(FlatNode::Tile { tabs, .. }) = self.nodes.get_mut(&source_node_id) {
+            if !tabs.remove_panel(panel) {
                 return false;
-            };
+            }
+            tabs.is_empty()
+        } else {
+            return false;
+        };
 
         if source_empty {
             self.close_tile(source_node_id);
@@ -565,12 +537,7 @@ impl DockLayout {
     /// Insert a panel into this layout at a target node + drop zone.
     ///
     /// If the layout is empty, this creates a single-tile layout.
-    pub fn add_panel_at(
-        &mut self,
-        panel: PanelId,
-        target_node_id: NodeId,
-        drop_zone: crate::drop_zone::DropZone,
-    ) -> bool {
+    pub fn add_panel_at(&mut self, panel: PanelId, target_node_id: NodeId, drop_zone: crate::drop_zone::DropZone) -> bool {
         use crate::drop_zone::DropZone;
 
         if self.contains_panel(panel) {
@@ -594,8 +561,7 @@ impl DockLayout {
         let direction = drop_zone.split_direction();
 
         if self.nodes.contains_key(&target_node_id) {
-            self.split_tile(target_node_id, direction, panel, 50.0)
-                .is_some()
+            self.split_tile(target_node_id, direction, panel, 50.0).is_some()
         } else if let Some(root_id) = self.root {
             self.split_tile(root_id, direction, panel, 50.0).is_some()
         } else {
@@ -709,8 +675,7 @@ impl DockLayout {
                 );
             }
             DockNode::Tile { id, tabs } => {
-                self.nodes
-                    .insert(node_id, FlatNode::Tile { tile_id: id, tabs });
+                self.nodes.insert(node_id, FlatNode::Tile { tile_id: id, tabs });
             }
         }
         node_id
@@ -809,13 +774,7 @@ impl DockLayout {
         let split_nodes: Vec<NodeId> = self
             .nodes
             .iter()
-            .filter_map(|(id, node)| {
-                if matches!(node, FlatNode::Split { .. }) {
-                    Some(*id)
-                } else {
-                    None
-                }
-            })
+            .filter_map(|(id, node)| if matches!(node, FlatNode::Split { .. }) { Some(*id) } else { None })
             .collect();
 
         for split_id in split_nodes {
@@ -825,13 +784,10 @@ impl DockLayout {
             let first = *first;
             let second = *second;
 
-            let first_collapsed = self.zone_mode(first) == DockZoneMode::AutoHide
-                && !self.expanded_zones.contains(&first);
-            let second_collapsed = self.zone_mode(second) == DockZoneMode::AutoHide
-                && !self.expanded_zones.contains(&second);
+            let first_collapsed = self.zone_mode(first) == DockZoneMode::AutoHide && !self.expanded_zones.contains(&first);
+            let second_collapsed = self.zone_mode(second) == DockZoneMode::AutoHide && !self.expanded_zones.contains(&second);
 
-            let collapsed_ratio =
-                (Self::AUTO_HIDE_COLLAPSED_SIZE / 1000.0 * 100.0).clamp(1.0, 20.0);
+            let collapsed_ratio = (Self::AUTO_HIDE_COLLAPSED_SIZE / 1000.0 * 100.0).clamp(1.0, 20.0);
             let next_ratio = if first_collapsed && !second_collapsed {
                 Some(collapsed_ratio)
             } else if second_collapsed && !first_collapsed {
@@ -875,23 +831,13 @@ impl DockLayout {
         match region {
             LayoutRegion::LeftSidebar => tiles
                 .iter()
-                .min_by(|a, b| {
-                    a.x.total_cmp(&b.x)
-                        .then_with(|| b.area().total_cmp(&a.area()))
-                })
+                .min_by(|a, b| a.x.total_cmp(&b.x).then_with(|| b.area().total_cmp(&a.area())))
                 .map(|r| r.id),
             LayoutRegion::RightSidebar => tiles
                 .iter()
-                .max_by(|a, b| {
-                    a.right()
-                        .total_cmp(&b.right())
-                        .then_with(|| a.area().total_cmp(&b.area()))
-                })
+                .max_by(|a, b| a.right().total_cmp(&b.right()).then_with(|| a.area().total_cmp(&b.area())))
                 .map(|r| r.id),
-            LayoutRegion::Center => tiles
-                .iter()
-                .max_by(|a, b| a.area().total_cmp(&b.area()))
-                .map(|r| r.id),
+            LayoutRegion::Center => tiles.iter().max_by(|a, b| a.area().total_cmp(&b.area())).map(|r| r.id),
             LayoutRegion::BottomPanel => tiles
                 .iter()
                 .max_by(|a, b| {
@@ -903,23 +849,12 @@ impl DockLayout {
                 .map(|r| r.id),
             LayoutRegion::TopBar => tiles
                 .iter()
-                .min_by(|a, b| {
-                    a.y.total_cmp(&b.y)
-                        .then_with(|| b.width.total_cmp(&a.width))
-                })
+                .min_by(|a, b| a.y.total_cmp(&b.y).then_with(|| b.width.total_cmp(&a.width)))
                 .map(|r| r.id),
         }
     }
 
-    fn collect_tile_rects(
-        &self,
-        node_id: NodeId,
-        x: f64,
-        y: f64,
-        width: f64,
-        height: f64,
-        out: &mut Vec<RegionRect>,
-    ) {
+    fn collect_tile_rects(&self, node_id: NodeId, x: f64, y: f64, width: f64, height: f64, out: &mut Vec<RegionRect>) {
         let Some(node) = self.nodes.get(&node_id) else {
             return;
         };

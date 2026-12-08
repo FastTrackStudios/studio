@@ -187,7 +187,10 @@ impl Reader {
                 }
             })?
         };
-        Ok(Reader { shared, thread: Some(thread) })
+        Ok(Reader {
+            shared,
+            thread: Some(thread),
+        })
     }
 
     pub fn pool(&self) -> &Arc<FramePool> {
@@ -196,7 +199,11 @@ impl Reader {
 
     /// Keep `cache` filled from `reader` while anyone holds the cache.
     pub fn add(&self, cache: Arc<FrameCache>, reader: Box<dyn FrameReader>) {
-        self.shared.clips.lock().unwrap_or_else(PoisonError::into_inner).push((cache, reader));
+        self.shared
+            .clips
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((cache, reader));
     }
 }
 
@@ -219,7 +226,10 @@ fn pass(shared: &Shared, retired: &mut Vec<(FrameHandle, Instant)>) -> usize {
         }
         played
     });
-    clips.iter_mut().map(|(cache, reader)| cache.fill(reader.as_mut(), &shared.pool, retired, 4)).sum()
+    clips
+        .iter_mut()
+        .map(|(cache, reader)| cache.fill(reader.as_mut(), &shared.pool, retired, 4))
+        .sum()
 }
 
 /// One video item, as the processor plays it.
@@ -324,7 +334,11 @@ fn play(schedule: &Schedule, run: &Run, hz: f64, last: &mut Option<FrameHandle>,
     for clip in &schedule.clips {
         // Where it plays now, or its first frame while it's ahead.
         if at < clip.end {
-            let from = if at < clip.start { clip.frame_at(clip.start) } else { clip.frame_at(at) };
+            let from = if at < clip.start {
+                clip.frame_at(clip.start)
+            } else {
+                clip.frame_at(at)
+            };
             if let Some(frame) = from {
                 clip.cache.want(frame);
             }
@@ -450,7 +464,12 @@ pub struct Follower {
 impl Follower {
     /// A follower outside the engine (a test's): `controller`'s processor
     /// plays what it follows.
-    pub fn new(controller: VideoItemPlayerController, decoder: VideoDecoderRef, reader: Arc<Reader>, black: Option<FrameHandle>) -> Follower {
+    pub fn new(
+        controller: VideoItemPlayerController,
+        decoder: VideoDecoderRef,
+        reader: Arc<Reader>,
+        black: Option<FrameHandle>,
+    ) -> Follower {
         Follower {
             controller,
             decoder,
@@ -462,7 +481,12 @@ impl Follower {
 
     /// Frames its items showed late (the last repeated) since they opened.
     pub fn late(&self) -> u64 {
-        self.caches.lock().unwrap_or_else(PoisonError::into_inner).values().map(|(_, cache)| cache.late()).sum()
+        self.caches
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .map(|(_, cache)| cache.late())
+            .sum()
     }
 
     /// The clip `item` plays as, if it plays: a video item, not muted, whose

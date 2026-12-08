@@ -73,10 +73,7 @@ impl<M> Trace<M> {
     /// rate, so playback lands on the right frame either way.
     #[must_use]
     pub const fn at_rate(rate: f32) -> Self {
-        Self {
-            rate,
-            frames: Vec::new(),
-        }
+        Self { rate, frames: Vec::new() }
     }
 
     /// Record one frame.

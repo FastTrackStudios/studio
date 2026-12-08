@@ -56,7 +56,9 @@ pub fn clear_dead(folder: &std::path::Path) -> usize {
     let Ok(entries) = std::fs::read_dir(folder) else { return 0 };
     let mut removed = 0;
     for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
         let Some(rest) = name.strip_prefix("session-") else { continue };
         let pid: String = rest.chars().take_while(char::is_ascii_digit).collect();
         let after = &rest[pid.len()..];

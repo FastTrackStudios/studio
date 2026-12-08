@@ -73,11 +73,23 @@ fn bars_of(tempo: &TempoMap, (position, length): (f64, f64)) -> Vec<Bar> {
     let mut bars = Vec::new();
     let mut number = tempo.bar_at_beats(Beats(begin)).bar;
     loop {
-        let start = tempo.beats_at_bar(BarPosition { bar: number, beat: 1, fraction: 0.0 }).0;
+        let start = tempo
+            .beats_at_bar(BarPosition {
+                bar: number,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0;
         if start >= end - 1e-6 {
             break;
         }
-        let next = tempo.beats_at_bar(BarPosition { bar: number + 1, beat: 1, fraction: 0.0 }).0;
+        let next = tempo
+            .beats_at_bar(BarPosition {
+                bar: number + 1,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0;
         // A sliver, not a bar: a tempo point that sets the meter again a
         // hair past a barline (a song's start a few microseconds after its
         // count-in's end) leaves one no one reads.
@@ -110,7 +122,13 @@ impl Staff {
             .notes
             .iter()
             .filter(|(_, note)| !note.muted)
-            .map(|(id, note)| StaffNote { start: note.start, length: note.length, pitch: note.pitch, spelling: note.spelling, notation: midi.notation.get(id).cloned().unwrap_or_default() })
+            .map(|(id, note)| StaffNote {
+                start: note.start,
+                length: note.length,
+                pitch: note.pitch,
+                spelling: note.spelling,
+                notation: midi.notation.get(id).cloned().unwrap_or_default(),
+            })
             .collect();
         let mut keys = Vec::new();
         let mut places = Vec::new();
@@ -124,20 +142,39 @@ impl Staff {
         keys.sort_by_key(|(at, _, _)| *at);
         places.sort_by_key(|(at, _)| *at);
         let pitches: Vec<u8> = notes.iter().map(|note| note.pitch).collect();
-        Staff { name: track.to_owned(), instrument: Instrument::for_track(track, &pitches), bars, notes, keys, places, seconds: length, chart: Vec::new(), chart_text: None }
+        Staff {
+            name: track.to_owned(),
+            instrument: Instrument::for_track(track, &pitches),
+            bars,
+            notes,
+            keys,
+            places,
+            seconds: length,
+            chart: Vec::new(),
+            chart_text: None,
+        }
     }
 
     /// The chord chart `text` as a Master Rhythm staff, for its item at
     /// `position` seconds lasting `length` on a track named `track`:
     /// `played` is each bar the chart plays, where it starts (quarter notes
     /// on `tempo`) and the written bar it is (section, bar in it).
-    pub fn of_chart(text: std::sync::Arc<str>, played: &[(f64, usize, usize)], (position, length): (f64, f64), tempo: &TempoMap, track: &str) -> Staff {
+    pub fn of_chart(
+        text: std::sync::Arc<str>,
+        played: &[(f64, usize, usize)],
+        (position, length): (f64, f64),
+        tempo: &TempoMap,
+        track: &str,
+    ) -> Staff {
         let bars = bars_of(tempo, (position, length));
         let chart = bars
             .iter()
             .map(|bar| {
                 let at = tempo.beats_at(Seconds(position + bar.seconds.0)).0;
-                played.iter().find(|(start, _, _)| (start - at).abs() < 1e-3).map(|(_, section, measure)| (*section, *measure))
+                played
+                    .iter()
+                    .find(|(start, _, _)| (start - at).abs() < 1e-3)
+                    .map(|(_, section, measure)| (*section, *measure))
             })
             .collect();
         Staff {
@@ -166,24 +203,73 @@ impl Staff {
     pub fn window(&self, from: usize, to: usize) -> Staff {
         let to = to.min(self.bars.len());
         let from = from.min(to);
-        let Some(first) = self.bars.get(from) else { return Staff { bars: Vec::new(), notes: Vec::new(), places: Vec::new(), chart: Vec::new(), ..self.clone() } };
+        let Some(first) = self.bars.get(from) else {
+            return Staff {
+                bars: Vec::new(),
+                notes: Vec::new(),
+                places: Vec::new(),
+                chart: Vec::new(),
+                ..self.clone()
+            };
+        };
         let (base, base_seconds) = (first.start, first.seconds.0);
         let end = self.bars[to - 1].start + self.bars[to - 1].length;
-        let bars: Vec<Bar> = self.bars[from..to].iter().map(|bar| Bar { start: bar.start - base, seconds: (bar.seconds.0 - base_seconds, bar.seconds.1 - base_seconds), ..*bar }).collect();
+        let bars: Vec<Bar> = self.bars[from..to]
+            .iter()
+            .map(|bar| Bar {
+                start: bar.start - base,
+                seconds: (bar.seconds.0 - base_seconds, bar.seconds.1 - base_seconds),
+                ..*bar
+            })
+            .collect();
         let notes = self
             .notes
             .iter()
             .filter(|note| note.start < end && note.start + note.length > base)
             .map(|note| {
                 let start = note.start.max(base);
-                StaffNote { start: start - base, length: note.start + note.length - start, ..note.clone() }
+                StaffNote {
+                    start: start - base,
+                    length: note.start + note.length - start,
+                    ..note.clone()
+                }
             })
             .collect();
-        let mut keys: Vec<(i64, i8, bool)> = self.keys.iter().rfind(|(at, _, _)| *at <= base).map(|(_, sharps, minor)| (0, *sharps, *minor)).into_iter().collect();
-        keys.extend(self.keys.iter().filter(|(at, _, _)| *at > base && *at < end).map(|(at, sharps, minor)| (at - base, *sharps, *minor)));
-        let places = self.places.iter().filter(|(at, _)| *at >= base && *at < end).map(|(at, notation)| (at - base, notation.clone())).collect();
-        let chart = if self.chart.is_empty() { Vec::new() } else { self.chart[from..to].to_vec() };
+        let mut keys: Vec<(i64, i8, bool)> = self
+            .keys
+            .iter()
+            .rfind(|(at, _, _)| *at <= base)
+            .map(|(_, sharps, minor)| (0, *sharps, *minor))
+            .into_iter()
+            .collect();
+        keys.extend(
+            self.keys
+                .iter()
+                .filter(|(at, _, _)| *at > base && *at < end)
+                .map(|(at, sharps, minor)| (at - base, *sharps, *minor)),
+        );
+        let places = self
+            .places
+            .iter()
+            .filter(|(at, _)| *at >= base && *at < end)
+            .map(|(at, notation)| (at - base, notation.clone()))
+            .collect();
+        let chart = if self.chart.is_empty() {
+            Vec::new()
+        } else {
+            self.chart[from..to].to_vec()
+        };
         let seconds = bars.last().map_or(0.0, |bar| bar.seconds.1);
-        Staff { name: self.name.clone(), instrument: self.instrument, bars, notes, keys, places, seconds, chart, chart_text: self.chart_text.clone() }
+        Staff {
+            name: self.name.clone(),
+            instrument: self.instrument,
+            bars,
+            notes,
+            keys,
+            places,
+            seconds,
+            chart,
+            chart_text: self.chart_text.clone(),
+        }
     }
 }

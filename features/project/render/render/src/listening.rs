@@ -107,7 +107,10 @@ impl Span {
         if self.from.is_finite() && self.to.is_finite() && self.to > self.from {
             Ok(())
         } else {
-            Err(ListenError::EmptySpan { from: self.from, to: self.to })
+            Err(ListenError::EmptySpan {
+                from: self.from,
+                to: self.to,
+            })
         }
     }
 }
@@ -391,11 +394,7 @@ impl ListenHits {
         self.at.check()?;
         let pre_ok = self.window_pre_ms.is_finite() && self.window_pre_ms >= 0.0;
         let window_ok = self.window_ms.is_none_or(|ms| ms > 0.0 && ms <= MAX_HIT_WINDOW_MS);
-        if pre_ok && window_ok {
-            Ok(())
-        } else {
-            Err(ListenError::BadWindow)
-        }
+        if pre_ok && window_ok { Ok(()) } else { Err(ListenError::BadWindow) }
     }
 }
 
@@ -519,7 +518,11 @@ impl AllPass {
     pub fn check(&self) -> Result<(), ListenError> {
         let hz_ok = (30.0..=400.0).contains(&self.hz);
         let q_ok = self.q.is_none_or(|q| (0.5..=2.0).contains(&q));
-        if hz_ok && q_ok { Ok(()) } else { Err(ListenError::BadAllPass { section: *self }) }
+        if hz_ok && q_ok {
+            Ok(())
+        } else {
+            Err(ListenError::BadAllPass { section: *self })
+        }
     }
 }
 
@@ -1015,7 +1018,11 @@ pub fn peaks_of(samples: &[f32], points: u32) -> Vec<f32> {
         .map(|n| {
             let start = n * samples.len() / points.max(1);
             let end = (n + 1) * samples.len() / points.max(1);
-            samples.get(start..end).unwrap_or(&[]).iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()))
+            samples
+                .get(start..end)
+                .unwrap_or(&[])
+                .iter()
+                .fold(0.0f32, |peak, sample| peak.max(sample.abs()))
         })
         .collect()
 }

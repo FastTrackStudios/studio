@@ -9,10 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use editing::{
-    ClassLabel, EditGroup, Fills, PlanStep, RequestError, Settings, Song, Span, Target, Where, ZoneKind,
-    settings::Patch,
-};
+use editing::{ClassLabel, EditGroup, Fills, PlanStep, RequestError, Settings, Song, Span, Target, Where, ZoneKind, settings::Patch};
 use slip_dsp::solve::Stroke;
 use time::{Beats, Seconds};
 
@@ -83,7 +80,10 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
     };
     let event = |id: &str| group.events.iter().find(|e| e.id.0 == id);
     for moment in moments {
-        let lead_class = moment.iter().find(|s| lock_lines.contains_key(&s.id)).map(|s| ClassLabel::new(s.class.clone()));
+        let lead_class = moment
+            .iter()
+            .find(|s| lock_lines.contains_key(&s.id))
+            .map(|s| ClassLabel::new(s.class.clone()));
         let lead = moment
             .iter()
             .copied()
@@ -105,7 +105,10 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
             (_, Fills::Only) if !in_fill => continue,
             _ => {}
         }
-        let grid = zone.filter(|z| z.kind == ZoneKind::Grid).and_then(|z| z.grid).unwrap_or(settings.grid);
+        let grid = zone
+            .filter(|z| z.kind == ZoneKind::Grid)
+            .and_then(|z| z.grid)
+            .unwrap_or(settings.grid);
         let hand = event(&lead.id).and_then(|e| e.placed).filter(|_| asked.keep_manual);
         let goes = if let Some(placed) = hand {
             placed
@@ -117,7 +120,11 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
                 Target::Grid => {}
                 Target::Guided => {
                     if (line - at).abs() * 1000.0 > settings.sure_ms {
-                        out.notes.push(format!("{} at {at:.3} s is {:.1} ms off its line: left, to be listened to", lead.id, (line - at) * 1000.0));
+                        out.notes.push(format!(
+                            "{} at {at:.3} s is {:.1} ms off its line: left, to be listened to",
+                            lead.id,
+                            (line - at) * 1000.0
+                        ));
                         continue;
                     }
                 }
@@ -162,12 +169,20 @@ fn locked(
         let mut run: Vec<&Stroke> = strokes
             .iter()
             .filter(|s| s.class == class.0 && spans.is_none_or(|spans| inside(spans, s.recorded)))
-            .filter(|s| !group.zones.iter().any(|z| z.holds() && z.kind == ZoneKind::Protect && z.start <= s.recorded && s.recorded < z.end))
+            .filter(|s| {
+                !group
+                    .zones
+                    .iter()
+                    .any(|z| z.holds() && z.kind == ZoneKind::Protect && z.start <= s.recorded && s.recorded < z.end)
+            })
             .collect();
         run.sort_by(|a, b| a.recorded.total_cmp(&b.recorded));
         let beats: Vec<f64> = run.iter().map(|s| song.tempo.beats_at(Seconds(s.recorded)).0).collect();
         let step = step(grid);
-        for (s, (_, line)) in run.iter().zip(quantize_dsp::quantize::lock_in_order(&beats, step, |b| (b / step).round() * step)) {
+        for (s, (_, line)) in run
+            .iter()
+            .zip(quantize_dsp::quantize::lock_in_order(&beats, step, |b| (b / step).round() * step))
+        {
             out.insert(s.id.clone(), song.tempo.seconds_at(Beats(line)).0);
         }
     }

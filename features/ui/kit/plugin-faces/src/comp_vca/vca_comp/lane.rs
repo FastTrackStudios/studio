@@ -55,10 +55,7 @@ pub fn faces() -> Vec<Face> {
         .into_iter()
         .map(|shape| {
             let spots = if shape == Shape::Tall { &TALL } else { &LANE };
-            let scene = canvas(
-                &format!("VCA Compressor ({})", shape.suffix()),
-                |b, root| build(b, root, spots),
-            );
+            let scene = canvas(&format!("VCA Compressor ({})", shape.suffix()), |b, root| build(b, root, spots));
             Face {
                 file: shape.file("09-vca-comp"),
                 plugin: "comp",

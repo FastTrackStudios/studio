@@ -323,8 +323,16 @@ pub fn meter_level(levels: &mixer::Levels) -> u8 {
     if peak > 1.0 {
         return 0x0C;
     }
-    let db = if peak > 0.0 { 20.0 * f64::from(peak).log10() } else { f64::NEG_INFINITY };
-    if db < -60.0 { 0 } else { (((db + 60.0) / 5.0).floor() as u8 + 1).min(11) }
+    let db = if peak > 0.0 {
+        20.0 * f64::from(peak).log10()
+    } else {
+        f64::NEG_INFINITY
+    };
+    if db < -60.0 {
+        0
+    } else {
+        (((db + 60.0) / 5.0).floor() as u8 + 1).min(11)
+    }
 }
 
 /// Scribble strip text. `row` 0 = top, 1 = bottom. Text is clamped /
@@ -334,13 +342,7 @@ pub fn encode_lcd(strip: u8, row: u8, text: &str) -> Vec<u8> {
     let mut msg = vec![0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, pos as u8];
     let mut chars = text
         .chars()
-        .map(|c| {
-            if c.is_ascii() && !c.is_ascii_control() {
-                c as u8
-            } else {
-                b'?'
-            }
-        })
+        .map(|c| if c.is_ascii() && !c.is_ascii_control() { c as u8 } else { b'?' })
         .take(7)
         .collect::<Vec<u8>>();
     chars.resize(7, b' ');
@@ -451,7 +453,13 @@ mod tests {
 
     #[test]
     fn a_strips_levels_become_its_meter_value() {
-        let at = |peak: f32| meter_level(&mixer::Levels { peak_left: peak, peak_right: peak * 0.5, ..mixer::Levels::default() });
+        let at = |peak: f32| {
+            meter_level(&mixer::Levels {
+                peak_left: peak,
+                peak_right: peak * 0.5,
+                ..mixer::Levels::default()
+            })
+        };
         assert_eq!(at(0.0), 0);
         assert_eq!(at(10_f32.powf(-61.0 / 20.0)), 0);
         assert_eq!(at(10_f32.powf(-59.0 / 20.0)), 1);
@@ -472,21 +480,9 @@ mod tests {
 
     #[test]
     fn vpot_sign_magnitude() {
-        assert_eq!(
-            decode(&[0xB0, 0x10, 0x01]),
-            Some(SurfaceInput::VPot { strip: 0, delta: 1 })
-        );
-        assert_eq!(
-            decode(&[0xB0, 0x17, 0x43]),
-            Some(SurfaceInput::VPot {
-                strip: 7,
-                delta: -3
-            })
-        );
-        assert_eq!(
-            decode(&[0xB0, 0x3C, 0x41]),
-            Some(SurfaceInput::Jog { delta: -1 })
-        );
+        assert_eq!(decode(&[0xB0, 0x10, 0x01]), Some(SurfaceInput::VPot { strip: 0, delta: 1 }));
+        assert_eq!(decode(&[0xB0, 0x17, 0x43]), Some(SurfaceInput::VPot { strip: 7, delta: -3 }));
+        assert_eq!(decode(&[0xB0, 0x3C, 0x41]), Some(SurfaceInput::Jog { delta: -1 }));
     }
 
     #[test]
@@ -525,17 +521,11 @@ mod tests {
     fn fader_touch() {
         assert_eq!(
             decode(&[0x90, 0x68, 0x7F]),
-            Some(SurfaceInput::FaderTouch {
-                strip: 0,
-                touched: true
-            })
+            Some(SurfaceInput::FaderTouch { strip: 0, touched: true })
         );
         assert_eq!(
             decode(&[0x90, 0x70, 0x00]),
-            Some(SurfaceInput::FaderTouch {
-                strip: 8,
-                touched: false
-            })
+            Some(SurfaceInput::FaderTouch { strip: 8, touched: false })
         );
     }
 

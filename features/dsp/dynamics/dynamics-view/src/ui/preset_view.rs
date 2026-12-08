@@ -42,33 +42,20 @@ pub fn load_library() -> (PresetBrowser, String) {
 ///
 /// Built from [`CORE_PARAM_NAMES`] rather than a second hand-written list, so
 /// the browser and the profile system agree on what this plugin exposes.
-pub fn preset_handles(
-    stage: &CompStageParams,
-    ctx: &nice_plug_dioxus::prelude::ParamContext,
-) -> HashMap<String, ParamHandle> {
+pub fn preset_handles(stage: &CompStageParams, ctx: &nice_plug_dioxus::prelude::ParamContext) -> HashMap<String, ParamHandle> {
     CORE_PARAM_NAMES
         .iter()
-        .filter_map(|name| {
-            core_param_ptr(stage, name)
-                .map(|ptr| (name.to_string(), param_handle(ptr, ctx.clone())))
-        })
+        .filter_map(|name| core_param_ptr(stage, name).map(|ptr| (name.to_string(), param_handle(ptr, ctx.clone()))))
         .collect()
 }
 
 /// Write a preset to the focused stage, and report anything that did not land.
-pub fn apply(
-    values: &[(String, f64)],
-    handles: &HashMap<String, ParamHandle>,
-    mut note: Signal<String>,
-) {
+pub fn apply(values: &[(String, f64)], handles: &HashMap<String, ParamHandle>, mut note: Signal<String>) {
     let (applied, unmatched) = preset_browser::ui::apply_to_handles(values, handles);
     if unmatched.is_empty() {
         note.set(String::new());
     } else {
-        note.set(format!(
-            "{applied} applied; {} not in this build",
-            unmatched.len()
-        ));
+        note.set(format!("{applied} applied; {} not in this build", unmatched.len()));
     }
 }
 

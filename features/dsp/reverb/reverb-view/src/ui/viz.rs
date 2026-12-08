@@ -41,9 +41,7 @@ pub(crate) use reverb::Family;
 /// table; the effect that owns the table owns the mapping.
 #[must_use]
 pub fn family_of_algorithm(index: u32) -> Family {
-    reverb::AlgorithmType::ALL
-        .get(index as usize)
-        .map_or(Family::Hall, |a| a.family())
+    reverb::AlgorithmType::ALL.get(index as usize).map_or(Family::Hall, |a| a.family())
 }
 
 /// The family, as the shader's `u.style.x`. The order is the shader's
@@ -149,18 +147,8 @@ impl ReverbUniforms {
         Self {
             frame: [w, h, view.time, if view.on { 1.0 } else { 0.0 }],
             params: [view.decay, view.density, view.predelay, view.mix],
-            time: [
-                view.beat.max(1e-3),
-                window_of(view),
-                view.damp.clamp(0.0, 1.0),
-                0.0,
-            ],
-            color: [
-                f32::from(r) / 255.0,
-                f32::from(g) / 255.0,
-                f32::from(b) / 255.0,
-                1.0,
-            ],
+            time: [view.beat.max(1e-3), window_of(view), view.damp.clamp(0.0, 1.0), 0.0],
+            color: [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0],
             style: [family_index(view.family), 0.0, 0.0, 0.0],
         }
     }
@@ -203,23 +191,13 @@ impl ReverbWidget {
     /// Take a GPU device and build the shader surface — the
     /// host-agnostic half of `Widget::can_create_surfaces`.
     pub fn create_surfaces(&mut self, render_ctx: &mut dyn RenderContext) {
-        self.gpu = render_ctx.renderer_specific_context().and_then(|ctx| {
-            ShaderSurface::with_uniform_size(
-                ctx,
-                SHADER,
-                std::mem::size_of::<ReverbUniforms>() as u64,
-            )
-        });
+        self.gpu = render_ctx
+            .renderer_specific_context()
+            .and_then(|ctx| ShaderSurface::with_uniform_size(ctx, SHADER, std::mem::size_of::<ReverbUniforms>() as u64));
     }
 
     /// Record a frame — the host-agnostic half of `Widget::paint`.
-    pub fn paint_frame(
-        &mut self,
-        render_ctx: &mut dyn RenderContext,
-        width: u32,
-        height: u32,
-        _scale: f64,
-    ) -> Scene {
+    pub fn paint_frame(&mut self, render_ctx: &mut dyn RenderContext, width: u32, height: u32, _scale: f64) -> Scene {
         let mut scene = Scene::new();
         let (w, h) = (f64::from(width), f64::from(height));
         if w < 2.0 || h < 2.0 {
@@ -239,14 +217,7 @@ impl ReverbWidget {
                 // Geometry on purpose — see the delay's note: a 1 px ruled
                 // line is the one thing the vector pass does better, and the
                 // grid is what the tail's length is read against.
-                lane::beats(
-                    &mut scene,
-                    w,
-                    h,
-                    f64::from(window_of(&view)),
-                    f64::from(view.beat),
-                    view.on,
-                );
+                lane::beats(&mut scene, w, h, f64::from(window_of(&view)), f64::from(view.beat), view.on);
                 return scene;
             }
         }
@@ -263,14 +234,7 @@ impl Widget for ReverbWidget {
         self.create_surfaces(render_ctx);
     }
 
-    fn paint(
-        &mut self,
-        render_ctx: &mut dyn RenderContext,
-        _styles: &ComputedStyles,
-        width: u32,
-        height: u32,
-        scale: f64,
-    ) -> Scene {
+    fn paint(&mut self, render_ctx: &mut dyn RenderContext, _styles: &ComputedStyles, width: u32, height: u32, scale: f64) -> Scene {
         self.paint_frame(render_ctx, width, height, scale)
     }
 }
@@ -377,11 +341,10 @@ pub fn paint_reverb(scene: &mut Scene, view: &ReverbView, w: f64, h: f64) {
             scene.fill(
                 Fill::NonZero,
                 Affine::IDENTITY,
-                &Gradient::new_linear(Point::new(hx - w * 0.10, 0.0), Point::new(hx, 0.0))
-                    .with_stops([
-                        ColorStop::from((0.0, faded(signal, 0.0))),
-                        ColorStop::from((1.0, faded(signal, 0.26 * lit))),
-                    ]),
+                &Gradient::new_linear(Point::new(hx - w * 0.10, 0.0), Point::new(hx, 0.0)).with_stops([
+                    ColorStop::from((0.0, faded(signal, 0.0))),
+                    ColorStop::from((1.0, faded(signal, 0.26 * lit))),
+                ]),
                 None,
                 &Rect::new((hx - w * 0.10).max(0.0), top, hx, h),
             );
@@ -456,12 +419,10 @@ pub fn ReverbViz(
     let fresh = use_hook(fts_audio_ui::widget::Fresh::default);
     #[cfg(not(target_arch = "wasm32"))]
     let attr = use_hook(|| {
-        dioxus_native_dom::CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(
-            fts_audio_ui::widget::Freshened::new(
-                ReverbWidget::new(Rc::clone(&view)),
-                fresh.clone(),
-            ),
-        ))
+        dioxus_native_dom::CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(fts_audio_ui::widget::Freshened::new(
+            ReverbWidget::new(Rc::clone(&view)),
+            fresh.clone(),
+        )))
     });
 
     *view.borrow_mut() = ReverbView {
@@ -497,9 +458,7 @@ pub fn ReverbViz(
         // The same widget, on a canvas: vello on WebGPU gives it a real
         // device, so it builds its shader surface and paints the lit
         // picture — not the vector fallback.
-        let panel = use_hook(|| {
-            fts_audio_ui::scene_canvas::Panel::new(ReverbWidget::new(Rc::clone(&view)))
-        });
+        let panel = use_hook(|| fts_audio_ui::scene_canvas::Panel::new(ReverbWidget::new(Rc::clone(&view))));
         rsx! {
             fts_audio_ui::scene_canvas::SceneCanvas {
                 panel,

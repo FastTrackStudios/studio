@@ -9,8 +9,8 @@ use bevy::prelude::*;
 use fixture::Attribute;
 use stage_viz::camera::{CameraSources, ProgrammeView};
 use stage_viz::spawn::{
-    BeamEmitter, DmxRes, EmitterState, Fixture, GdtfLibraryRes, LiveDmx, VenueRes, VizSettings,
-    resolve_live_dmx, spawn_venue, update_live_fixtures,
+    BeamEmitter, DmxRes, EmitterState, Fixture, GdtfLibraryRes, LiveDmx, VenueRes, VizSettings, resolve_live_dmx, spawn_venue,
+    update_live_fixtures,
 };
 use stage_viz::{DmxUniverses, Venue};
 use std::collections::BTreeSet;
@@ -123,7 +123,9 @@ fn a_frame_with_one_par_s_dimmer_up_lights_that_par_and_nothing_else() {
             .map(|(offset, _)| *offset)
     };
     let dimmer = offset(&Attribute::Dimmer).expect("a par has a dimmer");
-    let red = offset(&Attribute::ColorAdd { channel: fixture::ColorChannel::Red });
+    let red = offset(&Attribute::ColorAdd {
+        channel: fixture::ColorChannel::Red,
+    });
 
     // One universe's frame, as the outlet sends it: the par's dimmer and
     // red at full, everything else zero.
@@ -184,10 +186,22 @@ fn the_golden_lights_the_rig_its_bytes_light() {
 fn a_movers_beam_turns_with_its_tilt() {
     let venue = room138();
     let mover = (0..venue.fixtures.len())
-        .find(|i| venue.patch().get(*i).is_some_and(|p| p.map.channels.iter().any(|(_, a)| *a == Attribute::Tilt)))
+        .find(|i| {
+            venue
+                .patch()
+                .get(*i)
+                .is_some_and(|p| p.map.channels.iter().any(|(_, a)| *a == Attribute::Tilt))
+        })
         .expect("room138 has a mover");
     let patch = venue.patch().get(mover).unwrap().clone();
-    let offset = |wanted: &Attribute| patch.map.channels.iter().find(|(_, attr)| attr == wanted).map(|(offset, _)| usize::from(*offset));
+    let offset = |wanted: &Attribute| {
+        patch
+            .map
+            .channels
+            .iter()
+            .find(|(_, attr)| attr == wanted)
+            .map(|(offset, _)| usize::from(*offset))
+    };
     let start = usize::from(patch.address.start_channel) - 1;
     // The wire's tilt: degrees from the middle over 270° (the encoder's).
     let byte = |degrees: f32| ((degrees / 270.0 + 0.5) * 255.0).round() as u8;
@@ -217,7 +231,10 @@ fn a_movers_beam_turns_with_its_tilt() {
     };
     let (low, high) = (beam(-20.0), beam(80.0));
     let turned = low.angle_between(high).to_degrees();
-    assert!((turned - 100.0).abs() < 15.0, "the beam turned {turned:.1}° for a 100° tilt ({low:?} -> {high:?})");
+    assert!(
+        (turned - 100.0).abs() < 15.0,
+        "the beam turned {turned:.1}° for a 100° tilt ({low:?} -> {high:?})"
+    );
 }
 
 /// A still with no view asked for frames the whole rig, near enough to
@@ -233,9 +250,15 @@ fn a_still_frames_every_fixture_of_the_rig() {
     let (width, height) = (1600.0_f32, 1000.0_f32);
     let room = venue.bounds();
     let (eye, look, fov) = stage_viz::ViewPreset::frame_rig(&rig, room, width / height).expect("a rig");
-    assert!(eye.x > room.0.x && eye.x < room.1.x && eye.y > room.0.y && eye.y < room.1.y, "the eye {eye:?} inside the room {room:?}");
+    assert!(
+        eye.x > room.0.x && eye.x < room.1.x && eye.y > room.0.y && eye.y < room.1.y,
+        "the eye {eye:?} inside the room {room:?}"
+    );
     assert!(eye.z - room.0.z > 1.5 && eye.z - room.0.z < 3.5, "about standing height: {eye:?}");
-    let on: Vec<(f32, f32, f32)> = rig.iter().map(|p| stage_viz::ViewPreset::project(eye, look, fov, width / height, *p).expect("in front of the eye")).collect();
+    let on: Vec<(f32, f32, f32)> = rig
+        .iter()
+        .map(|p| stage_viz::ViewPreset::project(eye, look, fov, width / height, *p).expect("in front of the eye"))
+        .collect();
     for (point, (x, y, _)) in rig.iter().zip(&on) {
         assert!(x.abs() <= 1.0 && y.abs() <= 1.0, "{point:?} out of the view at ({x:.2}, {y:.2})");
     }
@@ -255,7 +278,11 @@ fn a_still_frames_every_fixture_of_the_rig() {
             .fixtures
             .iter()
             .filter(|f| f.patched && f.name.starts_with(name))
-            .map(|f| stage_viz::ViewPreset::project(eye, look, fov, width / height, f.position.to_vec3()).expect("in front").0)
+            .map(|f| {
+                stage_viz::ViewPreset::project(eye, look, fov, width / height, f.position.to_vec3())
+                    .expect("in front")
+                    .0
+            })
             .collect();
         assert!(xs.len() >= 4, "{name}'s pars in the rig");
         xs.iter().sum::<f32>() / xs.len() as f32
@@ -293,9 +320,16 @@ fn a_fixture_moved_in_the_venue_files_moves_in_the_view() {
     app.update();
     app.update();
     let world = app.world_mut();
-    assert!((world.resource::<VenueRes>().0.fixtures[index].position.y + 9.0).abs() < 1e-4, "the venue read again");
+    assert!(
+        (world.resource::<VenueRes>().0.fixtures[index].position.y + 9.0).abs() < 1e-4,
+        "the venue read again"
+    );
     let mut moved = world.query::<(&Fixture, &GlobalTransform)>();
     let (_, at) = moved.iter(world).find(|(f, _)| f.index == index).expect("its entity");
-    assert!((at.translation().y + 9.0).abs() < 0.6, "hung where the file says: {:?}", at.translation());
+    assert!(
+        (at.translation().y + 9.0).abs() < 0.6,
+        "hung where the file says: {:?}",
+        at.translation()
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

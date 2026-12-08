@@ -76,7 +76,10 @@ impl Declarations {
                     return Err(DeclaredError::Unnamed);
                 }
                 if !(declared.from.is_finite() && declared.to.is_finite() && declared.to > declared.from) {
-                    return Err(DeclaredError::NotASpan { from: declared.from, to: declared.to });
+                    return Err(DeclaredError::NotASpan {
+                        from: declared.from,
+                        to: declared.to,
+                    });
                 }
                 next.declared.retain(|d| d.id != declared.id);
                 next.declared.push(declared.clone());
@@ -102,8 +105,16 @@ impl Declarations {
     /// new or changed declared. Nothing when they're the same.
     #[must_use]
     pub fn actions_to(&self, to: &Declarations) -> Vec<DeclaredAction> {
-        let gone = self.declared.iter().filter(|d| !to.declared.iter().any(|t| t.id == d.id)).map(|d| DeclaredAction::Undeclare { id: d.id });
-        let made = to.declared.iter().filter(|t| !self.declared.contains(t)).map(|t| DeclaredAction::Declare { declared: t.clone() });
+        let gone = self
+            .declared
+            .iter()
+            .filter(|d| !to.declared.iter().any(|t| t.id == d.id))
+            .map(|d| DeclaredAction::Undeclare { id: d.id });
+        let made = to
+            .declared
+            .iter()
+            .filter(|t| !self.declared.contains(t))
+            .map(|t| DeclaredAction::Declare { declared: t.clone() });
         gone.chain(made).collect()
     }
 
@@ -121,21 +132,61 @@ mod tests {
     use super::*;
 
     fn dark(id: u32, from: f64, to: f64) -> Declared {
-        Declared { id, kind: "dark".into(), section: "(before the first section)".into(), from, to, reason: "count-in".into(), programmed: String::new() }
+        Declared {
+            id,
+            kind: "dark".into(),
+            section: "(before the first section)".into(),
+            from,
+            to,
+            reason: "count-in".into(),
+            programmed: String::new(),
+        }
     }
 
     #[test]
     fn declared_replaced_let_go_and_made_again_by_its_actions() {
-        let one = Declarations::default().apply(&DeclaredAction::Declare { declared: dark(1, 0.0, 5.6) }).unwrap();
-        let two = one.apply(&DeclaredAction::Declare { declared: dark(2, 200.0, 214.0) }).unwrap();
-        let replaced = two.apply(&DeclaredAction::Declare { declared: dark(1, 0.0, 6.0) }).unwrap();
-        assert_eq!(replaced.declared.iter().map(|d| (d.id, d.to)).collect::<Vec<_>>(), vec![(1, 6.0), (2, 214.0)]);
+        let one = Declarations::default()
+            .apply(&DeclaredAction::Declare {
+                declared: dark(1, 0.0, 5.6),
+            })
+            .unwrap();
+        let two = one
+            .apply(&DeclaredAction::Declare {
+                declared: dark(2, 200.0, 214.0),
+            })
+            .unwrap();
+        let replaced = two
+            .apply(&DeclaredAction::Declare {
+                declared: dark(1, 0.0, 6.0),
+            })
+            .unwrap();
+        assert_eq!(
+            replaced.declared.iter().map(|d| (d.id, d.to)).collect::<Vec<_>>(),
+            vec![(1, 6.0), (2, 214.0)]
+        );
         assert_eq!(replaced.apply(&DeclaredAction::Undeclare { id: 2 }).unwrap().declared.len(), 1);
-        assert_eq!(replaced.apply(&DeclaredAction::Undeclare { id: 9 }), Err(DeclaredError::NoSuchDeclaration { id: 9 }));
-        assert!(Declarations::default().apply(&DeclaredAction::Declare { declared: dark(3, 5.0, 5.0) }).is_err());
-        let rebuilt = replaced.actions().iter().try_fold(Declarations::default(), |d, a| d.apply(a)).unwrap();
+        assert_eq!(
+            replaced.apply(&DeclaredAction::Undeclare { id: 9 }),
+            Err(DeclaredError::NoSuchDeclaration { id: 9 })
+        );
+        assert!(
+            Declarations::default()
+                .apply(&DeclaredAction::Declare {
+                    declared: dark(3, 5.0, 5.0)
+                })
+                .is_err()
+        );
+        let rebuilt = replaced
+            .actions()
+            .iter()
+            .try_fold(Declarations::default(), |d, a| d.apply(a))
+            .unwrap();
         assert_eq!(rebuilt, replaced);
-        let back = replaced.actions_to(&one).iter().try_fold(replaced.clone(), |d, a| d.apply(a)).unwrap();
+        let back = replaced
+            .actions_to(&one)
+            .iter()
+            .try_fold(replaced.clone(), |d, a| d.apply(a))
+            .unwrap();
         assert_eq!(back, one);
         assert_eq!(replaced.next_id(), 3);
     }

@@ -62,8 +62,7 @@ impl Clipboard {
     /// capturing nothing leaves the previous contents alone, so a
     /// mis-aimed copy does not destroy what you had.
     pub fn copy_from(&mut self, doc: &ExpressionDoc, ids: &[NoteId]) -> bool {
-        self.0
-            .copy(ids.iter().filter_map(|id| doc.note(*id).cloned()))
+        self.0.copy(ids.iter().filter_map(|id| doc.note(*id).cloned()))
     }
 
     /// The notes a paste at `(t, row)` would produce, with placeholder

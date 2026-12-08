@@ -114,7 +114,12 @@ impl Limiter {
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (LimiterController, LimiterProcessor) {
         let engine = Engine::new(f64::from(rate.hz()), settings(&values));
         let frames = max_frames as usize;
-        Limiter::pair((values, limiter::parameters()), Box::new(engine), vec![0.0; frames], vec![0.0; frames])
+        Limiter::pair(
+            (values, limiter::parameters()),
+            Box::new(engine),
+            vec![0.0; frames],
+            vec![0.0; frames],
+        )
     }
 }
 
@@ -126,7 +131,11 @@ impl LimiterController {
     /// [`LimiterError::NoSuchParameter`] for an id the contract doesn't have.
     pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), LimiterError> {
         let mut held = self.held.lock();
-        let at = held.1.iter().position(|p| p.id == *id).ok_or_else(|| LimiterError::NoSuchParameter { id: id.clone() })?;
+        let at = held
+            .1
+            .iter()
+            .position(|p| p.id == *id)
+            .ok_or_else(|| LimiterError::NoSuchParameter { id: id.clone() })?;
         let mut values = held.0;
         values.0[at] = held.1[at].plain(value);
         held.0 = values;
@@ -143,7 +152,12 @@ impl LimiterController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), LimiterError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(LimiterError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(LimiterError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -189,7 +203,9 @@ impl Processor for LimiterProcessor {
                 self.limiter.set_settings(settings);
             }
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {

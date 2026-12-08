@@ -27,11 +27,7 @@ impl BeatThisDetector {
     }
 
     fn id(&self) -> &'static str {
-        if self.drums.is_some() {
-            COMBINED_ID
-        } else {
-            ID
-        }
+        if self.drums.is_some() { COMBINED_ID } else { ID }
     }
 }
 
@@ -80,18 +76,14 @@ impl HitDetector for BeatThisDetector {
         if sessions.is_none() {
             let manifest = ModelManifest::from_json_str(include_str!("../models.json"))?;
             let load = |id| {
-                let spec = manifest
-                    .find(id)
-                    .ok_or_else(|| format!("{id} missing from model manifest"))?;
+                let spec = manifest.find(id).ok_or_else(|| format!("{id} missing from model manifest"))?;
                 load_session(resolve_cached_model(spec, None)?)
             };
             *sessions = Some((load("beat-this-logmel")?, load("beat-this-small0")?));
         }
         let (frontend, tracker) = sessions.as_mut().unwrap();
         let waveform = Tensor::from_array(([1, audio.len()], audio)).map_err(|e| e.to_string())?;
-        let mel = frontend
-            .run(ort::inputs!["audio" => waveform])
-            .map_err(|e| e.to_string())?;
+        let mel = frontend.run(ort::inputs!["audio" => waveform]).map_err(|e| e.to_string())?;
         let (shape, values) = mel
             .get("mel")
             .ok_or("missing mel frontend output")?
@@ -135,17 +127,11 @@ fn track(tracker: &mut Session, mel: &[f32]) -> Result<(Vec<f32>, Vec<f32>), Str
         let right = (end + BORDER).min(frames);
         let mut window = vec![0.0; (end - start + 2 * BORDER) * BINS];
         let offset = (BORDER - (start - left)) * BINS;
-        window[offset..offset + (right - left) * BINS]
-            .copy_from_slice(&mel[left * BINS..right * BINS]);
+        window[offset..offset + (right - left) * BINS].copy_from_slice(&mel[left * BINS..right * BINS]);
         let len = window.len() / BINS;
         let input = Tensor::from_array(([1, len, BINS], window)).map_err(|e| e.to_string())?;
-        let logits = tracker
-            .run(ort::inputs!["mel" => input])
-            .map_err(|e| e.to_string())?;
-        for (name, target) in [
-            ("beat_logits", &mut beats),
-            ("downbeat_logits", &mut downbeats),
-        ] {
+        let logits = tracker.run(ort::inputs!["mel" => input]).map_err(|e| e.to_string())?;
+        for (name, target) in [("beat_logits", &mut beats), ("downbeat_logits", &mut downbeats)] {
             let (shape, values) = logits
                 .get(name)
                 .ok_or_else(|| format!("missing {name} output"))?
@@ -165,9 +151,7 @@ fn peak_frames(logits: &[f32]) -> impl Iterator<Item = usize> + '_ {
         let score = logits[i];
         score > 0.0
             && logits[i.saturating_sub(3)..i].iter().all(|&x| score > x)
-            && logits[i + 1..(i + 4).min(logits.len())]
-                .iter()
-                .all(|&x| score >= x)
+            && logits[i + 1..(i + 4).min(logits.len())].iter().all(|&x| score >= x)
     })
 }
 
@@ -178,9 +162,7 @@ fn decode(beats: &[f32], downbeats: &[f32], duration: f64) -> Vec<BeatEvent> {
             let at = frame as f64 / 50.0;
             (at < duration).then(|| BeatEvent {
                 at,
-                downbeat: downbeat_frames
-                    .iter()
-                    .any(|&downbeat| frame.abs_diff(downbeat) <= 3),
+                downbeat: downbeat_frames.iter().any(|&downbeat| frame.abs_diff(downbeat) <= 3),
                 confidence: 1.0 / (1.0 + (-beats[frame]).exp()),
             })
         })

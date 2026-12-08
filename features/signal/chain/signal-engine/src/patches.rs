@@ -133,7 +133,9 @@ impl PatchesControl {
 
     /// Play patch `id` (`stack/patch`), with the fade. False: no such patch.
     pub fn play(&self, id: &str) -> bool {
-        let Some(at) = self.tables().iter().position(|built| built.id == id) else { return false };
+        let Some(at) = self.tables().iter().position(|built| built.id == id) else {
+            return false;
+        };
         self.wanted.store(at, Relaxed);
         true
     }
@@ -150,7 +152,10 @@ impl PatchesControl {
 
     /// The patch playing (or fading in).
     pub fn playing(&self) -> String {
-        self.tables().get(self.wanted.load(Relaxed)).map(|built| built.id.clone()).unwrap_or_default()
+        self.tables()
+            .get(self.wanted.load(Relaxed))
+            .map(|built| built.id.clone())
+            .unwrap_or_default()
     }
 
     /// Set `parameter` of block `block` of patch `patch` to `value` (plain,
@@ -231,7 +236,10 @@ impl PatchesControl {
         let format = format_of(self.making);
         let (patch, built) = build_patch(id, chain, self.making, &format, &self.make)?;
         let mut tables = self.tables();
-        let at = tables.iter().position(|built| built.id == id).ok_or_else(|| PatchesError::NoPatch { id: id.to_owned() })?;
+        let at = tables
+            .iter()
+            .position(|built| built.id == id)
+            .ok_or_else(|| PatchesError::NoPatch { id: id.to_owned() })?;
         self.swaps
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -286,7 +294,11 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
     let mut blocks = Vec::new();
     let mut collects = Vec::new();
     for block in chain.lanes.iter().flat_map(|layer| &layer.blocks) {
-        let MadeBlock { processor, parameters, collect } = make(block, making).map_err(|why| PatchesError::Unbuilt {
+        let MadeBlock {
+            processor,
+            parameters,
+            collect,
+        } = make(block, making).map_err(|why| PatchesError::Unbuilt {
             patch: id.to_owned(),
             block: block.id.clone(),
             why,
@@ -504,11 +516,19 @@ impl Processor for PatchesProcessor {
         let frames = block.frames as usize;
         self.blocks.fetch_add(1, Relaxed);
         self.take_swaps();
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
-        let split = self.pending.map(|(at, place)| (at.saturating_sub(block.start).min(frames as u64) as usize, place));
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        let split = self
+            .pending
+            .map(|(at, place)| (at.saturating_sub(block.start).min(frames as u64) as usize, place));
         let peak = match split {
             Some((k, place)) if k < frames => {
-                let before = if k > 0 { self.render(&Block::new(block.start, k as u32, block.rate), 0, input, out) } else { 0.0 };
+                let before = if k > 0 {
+                    self.render(&Block::new(block.start, k as u32, block.rate), 0, input, out)
+                } else {
+                    0.0
+                };
                 self.pending = None;
                 self.wanted.store(place, Relaxed);
                 let after = self.render(&Block::new(block.start + k as u64, (frames - k) as u32, block.rate), k, input, out);
@@ -556,7 +576,11 @@ impl PatchesProcessor {
         if self.level != target || target == 0.0 {
             let step = 1.0 / self.fade as f32;
             for k in 0..frames {
-                self.level = if target > self.level { (self.level + step).min(1.0) } else { (self.level - step).max(0.0) };
+                self.level = if target > self.level {
+                    (self.level + step).min(1.0)
+                } else {
+                    (self.level - step).max(0.0)
+                };
                 for n in 0..2 {
                     self.playing_work.channel_mut(n)[k] *= self.level;
                     self.leaving_work.channel_mut(n)[k] *= self.level;
@@ -592,7 +616,9 @@ impl PatchesProcessor {
         if let Some(patch) = leaving_patch {
             patch.run(block, &mut self.leaving_work);
             ringing = true;
-            let loudest = (0..2).flat_map(|n| self.leaving_work.channel(n)[..frames].iter()).fold(0.0f32, |m, s| m.max(s.abs()));
+            let loudest = (0..2)
+                .flat_map(|n| self.leaving_work.channel(n)[..frames].iter())
+                .fold(0.0f32, |m, s| m.max(s.abs()));
             if !fading {
                 self.rung += block.frames;
             }

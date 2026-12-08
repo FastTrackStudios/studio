@@ -75,9 +75,17 @@ pub fn lantern() -> Fixture {
         next += 1;
         next
     };
-    let applied = chart_apply::apply(LANTERN, "Morning Lantern", &ProjectState::default(), &mut fresh).expect("the made-up song's chart lays out");
-    let project = ProjectState::default().apply_all(&applied.actions).expect("the project takes the chart's song");
-    Fixture { name: "lantern", project, timeline: Timeline::default(), people: Vec::new() }
+    let applied =
+        chart_apply::apply(LANTERN, "Morning Lantern", &ProjectState::default(), &mut fresh).expect("the made-up song's chart lays out");
+    let project = ProjectState::default()
+        .apply_all(&applied.actions)
+        .expect("the project takes the chart's song");
+    Fixture {
+        name: "lantern",
+        project,
+        timeline: Timeline::default(),
+        people: Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -93,8 +101,14 @@ mod tests {
         assert_eq!(page.bars().count(), 32);
         assert!(page.bars().any(|bar| bar.key.as_deref() == Some("A")), "the chorus a step up");
         assert!(page.bars().any(|bar| bar.meter_change), "the bar of 7/8");
-        assert!(page.bars().filter(|bar| bar.lyric.is_some()).count() >= 12, "words under the verse and chorus");
-        assert!(chart_editing::chart_item(&fixture.project).is_some(), "the chart is the chart item's MIDI");
+        assert!(
+            page.bars().filter(|bar| bar.lyric.is_some()).count() >= 12,
+            "words under the verse and chorus"
+        );
+        assert!(
+            chart_editing::chart_item(&fixture.project).is_some(),
+            "the chart is the chart item's MIDI"
+        );
     }
 }
 
@@ -115,8 +129,15 @@ fn laid(name: &'static str, text: &str, title: &str) -> Fixture {
         next
     };
     let applied = chart_apply::apply(text, title, &ProjectState::default(), &mut fresh).expect("the fixture chart lays out");
-    let project = ProjectState::default().apply_all(&applied.actions).expect("the project takes the chart's song");
-    Fixture { name, project, timeline: Timeline::default(), people: Vec::new() }
+    let project = ProjectState::default()
+        .apply_all(&applied.actions)
+        .expect("the project takes the chart's song");
+    Fixture {
+        name,
+        project,
+        timeline: Timeline::default(),
+        people: Vec::new(),
+    }
 }
 
 /// "Harbor Lights" laid over an empty project.

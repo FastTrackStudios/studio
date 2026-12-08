@@ -27,10 +27,7 @@ impl Meter {
 
     #[must_use]
     pub const fn new(numerator: u32, denominator: u32) -> Self {
-        Self {
-            numerator,
-            denominator,
-        }
+        Self { numerator, denominator }
     }
 
     /// `3/4`, `6/8`.
@@ -39,10 +36,7 @@ impl Meter {
         let (n, d) = text.trim().split_once('/')?;
         let numerator: u32 = n.trim().parse().ok()?;
         let denominator: u32 = d.trim().parse().ok()?;
-        (numerator > 0 && denominator > 0 && denominator.is_power_of_two()).then_some(Self {
-            numerator,
-            denominator,
-        })
+        (numerator > 0 && denominator > 0 && denominator.is_power_of_two()).then_some(Self { numerator, denominator })
     }
 
     /// Whether the beat is a dotted note: 6/8, 9/8, 12/8.

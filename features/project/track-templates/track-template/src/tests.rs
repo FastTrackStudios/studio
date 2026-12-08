@@ -1,6 +1,8 @@
 extern crate std;
-use std::{string::{String, ToString}, vec::Vec};
-
+use std::{
+    string::{String, ToString},
+    vec::Vec,
+};
 
 use super::*;
 
@@ -153,15 +155,28 @@ fn top_tracks_are_tried_by_priority_and_the_first_kept() {
 
 #[test]
 fn one_fills_several_share_a_folder_none_is_unsorted() {
-    let landings = land(&golden(), [(t(1), "Kick In"), (t(2), "Kick Out"), (t(3), "Snare"), (t(4), "Shaker"), (t(5), "Bass"), (t(6), "Bass DI")]);
-    assert_eq!(landings, [
-        (t(1), Landing::Inside(k(2))),
-        (t(2), Landing::Inside(k(2))),
-        (t(3), Landing::Fill(k(3))),
-        (t(4), Landing::Unsorted),
-        (t(5), Landing::Inside(k(6))),
-        (t(6), Landing::Fill(k(7))),
-    ]);
+    let landings = land(
+        &golden(),
+        [
+            (t(1), "Kick In"),
+            (t(2), "Kick Out"),
+            (t(3), "Snare"),
+            (t(4), "Shaker"),
+            (t(5), "Bass"),
+            (t(6), "Bass DI"),
+        ],
+    );
+    assert_eq!(
+        landings,
+        [
+            (t(1), Landing::Inside(k(2))),
+            (t(2), Landing::Inside(k(2))),
+            (t(3), Landing::Fill(k(3))),
+            (t(4), Landing::Unsorted),
+            (t(5), Landing::Inside(k(6))),
+            (t(6), Landing::Fill(k(7))),
+        ]
+    );
 }
 
 // ── adding and organising, run through the contracts ──────────────────
@@ -201,7 +216,10 @@ impl Project {
                 Change::Routing(action) => self.routing = self.routing.apply(&self.tracks, action).expect("allowed"),
                 Change::Effects(action) => {
                     let tracks = &self.tracks;
-                    self.effects = self.effects.apply(action, |owner| matches!(owner, Owner::Track(id) if tracks.get(id).is_some())).expect("allowed");
+                    self.effects = self
+                        .effects
+                        .apply(action, |owner| matches!(owner, Owner::Track(id) if tracks.get(id).is_some()))
+                        .expect("allowed");
                 }
                 Change::Item(action) => panic!("no items here: {action:?}"),
             }
@@ -209,7 +227,12 @@ impl Project {
     }
 
     fn named(&self, name: &str) -> TrackId {
-        self.tracks.all().iter().find(|track| track.name == name).unwrap_or_else(|| panic!("no {name}")).id
+        self.tracks
+            .all()
+            .iter()
+            .find(|track| track.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+            .id
     }
 
     /// Each track as `name` or `folder/name`, in order.
@@ -245,7 +268,10 @@ fn insert_adds_every_track_with_its_settings_at_the_bottom() {
     let mut fresh = counter(100);
     let changes = insert(&golden(), project.song(), None, &mut fresh).expect("allowed");
     project.run(&changes);
-    assert_eq!(project.outline()[..5], ["Click", "Drums", "Drums/Drum Kit", "Drums/Drum Kit/Kick", "Drums/Drum Kit/Snare"]);
+    assert_eq!(
+        project.outline()[..5],
+        ["Click", "Drums", "Drums/Drum Kit", "Drums/Drum Kit/Kick", "Drums/Drum Kit/Snare"]
+    );
     assert_eq!(project.tracks.len(), 13);
     let snare = project.tracks.all()[4].id;
     assert_eq!(project.mixer.strip(snare).gain, 0.5);
@@ -265,7 +291,10 @@ fn insert_is_refused_where_a_top_track_is_already_there() {
     assert_eq!(refused, Err(TemplateError::NameTaken { name: "Drums".into() }));
     // Inside a folder it's another place.
     assert!(insert(&golden(), project.song(), Some(t(1)), &mut counter(100)).is_ok());
-    assert_eq!(insert(&golden(), project.song(), Some(t(9)), &mut counter(100)), Err(TemplateError::NoSuchTrack { track: t(9) }));
+    assert_eq!(
+        insert(&golden(), project.song(), Some(t(9)), &mut counter(100)),
+        Err(TemplateError::NoSuchTrack { track: t(9) })
+    );
 }
 
 #[test]
@@ -274,24 +303,30 @@ fn organize_puts_each_track_where_its_name_lands() {
     let incoming: Vec<TrackId> = (1..=5).map(t).collect();
     let organized = organize(&golden(), project.song(), &incoming, &mut counter(100)).expect("allowed");
     project.run(&organized.changes);
-    assert_eq!(project.outline(), [
-        "Click",
-        "Drums",
-        "Drums/Drum Kit",
-        "Drums/Drum Kit/Kick",
-        "Drums/Drum Kit/Kick/Kick In",
-        "Drums/Drum Kit/Kick/Kick Out",
-        "Drums/Drum Kit/Snare Top",
-        // Vocals is a group: a folder even for one track.
-        "Vocals",
-        "Vocals/Vox",
-        "UNSORTED",
-        "UNSORTED/Shaker",
-    ]);
+    assert_eq!(
+        project.outline(),
+        [
+            "Click",
+            "Drums",
+            "Drums/Drum Kit",
+            "Drums/Drum Kit/Kick",
+            "Drums/Drum Kit/Kick/Kick In",
+            "Drums/Drum Kit/Kick/Kick Out",
+            "Drums/Drum Kit/Snare Top",
+            // Vocals is a group: a folder even for one track.
+            "Vocals",
+            "Vocals/Vox",
+            "UNSORTED",
+            "UNSORTED/Shaker",
+        ]
+    );
     // Snare Top filled Snare: it has its settings, and kept its name.
     let snare = project.named("Snare Top");
     assert_eq!(project.mixer.strip(snare).gain, 0.5);
-    assert_eq!(project.effects.chain(Owner::Track(snare)).map(|chain| chain.lanes[0].blocks.len()), Some(1));
+    assert_eq!(
+        project.effects.chain(Owner::Track(snare)).map(|chain| chain.lanes[0].blocks.len()),
+        Some(1)
+    );
     // Verb wasn't needed, so Vocals' send to it wasn't made.
     assert!(project.routing.sends().is_empty());
 }
@@ -300,7 +335,11 @@ fn organize_puts_each_track_where_its_name_lands() {
 fn organizing_again_changes_nothing() {
     let mut project = Project::with(&["Kick In", "Vox", "Shaker", "Kick Out", "Snare Top"]);
     let all: Vec<TrackId> = project.tracks.all().iter().map(|track| track.id).collect();
-    project.run(&organize(&golden(), project.song(), &all, &mut counter(100)).expect("allowed").changes);
+    project.run(
+        &organize(&golden(), project.song(), &all, &mut counter(100))
+            .expect("allowed")
+            .changes,
+    );
     let once = project.clone();
     let all: Vec<TrackId> = project.tracks.all().iter().map(|track| track.id).collect();
     let again = organize(&golden(), project.song(), &all, &mut counter(200)).expect("allowed");
@@ -315,20 +354,41 @@ fn organizing_some_leaves_the_rest_alone() {
     let organized = organize(&golden(), project.song(), &[t(3)], &mut counter(100)).expect("allowed");
     project.run(&organized.changes);
     assert_eq!(project.outline(), ["Kick In", "Keys", "Bass", "Bass/Bass DI"]);
-    assert_eq!(organize(&golden(), project.song(), &[t(9)], &mut counter(100)), Err(TemplateError::NoSuchTrack { track: t(9) }));
+    assert_eq!(
+        organize(&golden(), project.song(), &[t(9)], &mut counter(100)),
+        Err(TemplateError::NoSuchTrack { track: t(9) })
+    );
 }
 
 #[test]
 fn an_incoming_folder_brings_whats_inside_it() {
     let mut project = Project::with(&["Overheads", "OH L", "OH R", "Snare"]);
-    project.run(&[Change::Track(TrackAction::MoveTrack { id: t(2), to: 1, parent: Some(t(1)) }), Change::Track(TrackAction::MoveTrack {
-        id: t(3),
-        to: 2,
-        parent: Some(t(1)),
-    })]);
+    project.run(&[
+        Change::Track(TrackAction::MoveTrack {
+            id: t(2),
+            to: 1,
+            parent: Some(t(1)),
+        }),
+        Change::Track(TrackAction::MoveTrack {
+            id: t(3),
+            to: 2,
+            parent: Some(t(1)),
+        }),
+    ]);
     let organized = organize(&golden(), project.song(), &[t(1), t(4)], &mut counter(100)).expect("allowed");
     project.run(&organized.changes);
-    assert_eq!(project.outline(), ["Drums", "Drums/Drum Kit", "Drums/Drum Kit/Snare", "UNSORTED", "UNSORTED/Overheads", "UNSORTED/Overheads/OH L", "UNSORTED/Overheads/OH R"]);
+    assert_eq!(
+        project.outline(),
+        [
+            "Drums",
+            "Drums/Drum Kit",
+            "Drums/Drum Kit/Snare",
+            "UNSORTED",
+            "UNSORTED/Overheads",
+            "UNSORTED/Overheads/OH L",
+            "UNSORTED/Overheads/OH R"
+        ]
+    );
 }
 
 #[test]
@@ -346,7 +406,12 @@ fn a_captured_template_adds_back_the_same_tracks() {
     let without_ids = |template: &TrackTemplate| {
         let mut template = template.clone();
         for track in &mut template.tracks {
-            for block in track.effects.iter_mut().flat_map(|chain| chain.lanes.iter_mut()).flat_map(|layer| layer.blocks.iter_mut()) {
+            for block in track
+                .effects
+                .iter_mut()
+                .flat_map(|chain| chain.lanes.iter_mut())
+                .flat_map(|layer| layer.blocks.iter_mut())
+            {
                 block.id = String::new();
             }
             if let Some(chain) = &mut track.effects {
@@ -373,9 +438,18 @@ fn a_template_saved_before_chains_reads_its_slots_as_a_chain() {
     let old = r#"{"name": "Vox", "patterns": ["vox"], "fx": [{"id": 4, "effect": "clap:fts.eq", "name": "EQ", "params": [{"index": 2, "value": 0.5}]}, {"id": 5, "effect": "not an id", "name": "Gone"}]}"#;
     let track: TemplateTrack = serde_json::from_str(old).expect("an old template track");
     let chain = track.effects.expect("its effects");
-    let [eq] = chain.lanes[0].blocks.as_slice() else { panic!("one block: {chain:?}") };
-    assert_eq!((eq.name.as_str(), eq.kind.processor().to_string(), eq.params.get("2")), ("EQ", "clap:fts.eq".into(), Some(&0.5)));
-    let written = serde_json::to_value(&TemplateTrack { effects: Some(chain.clone()), ..TemplateTrack::new("Vox") }).expect("JSON");
+    let [eq] = chain.lanes[0].blocks.as_slice() else {
+        panic!("one block: {chain:?}")
+    };
+    assert_eq!(
+        (eq.name.as_str(), eq.kind.processor().to_string(), eq.params.get("2")),
+        ("EQ", "clap:fts.eq".into(), Some(&0.5))
+    );
+    let written = serde_json::to_value(&TemplateTrack {
+        effects: Some(chain.clone()),
+        ..TemplateTrack::new("Vox")
+    })
+    .expect("JSON");
     assert!(written.get("fx").is_none() && written.get("effects").is_some(), "{written}");
     let back: TemplateTrack = serde_json::from_value(written).expect("read back");
     assert_eq!(back.effects, Some(chain));
@@ -388,7 +462,15 @@ fn a_template_adds_only_the_blocks_a_track_hasnt() {
     let snare = project.named("Snare");
     let template = golden().tracks[3].clone();
     let mut fresh = counter(900);
-    assert_eq!(effects(template.effects.as_ref().expect("a gate"), Owner::Track(snare), &project.effects, &mut fresh), []);
+    assert_eq!(
+        effects(
+            template.effects.as_ref().expect("a gate"),
+            Owner::Track(snare),
+            &project.effects,
+            &mut fresh
+        ),
+        []
+    );
 }
 
 // ── buses, groups, transparent tracks (the golden template's needs) ──
@@ -447,15 +529,18 @@ fn the_outermost_placed_track_feeds_its_bus_and_the_bus_is_made() {
     let mut project = Project::with(&["Bass", "Electric Gtr"]);
     let organized = organize(&routed(), project.song(), &[t(1), t(2)], &mut counter(100)).expect("allowed");
     project.run(&organized.changes);
-    assert_eq!(project.outline(), [
-        "Guitars",
-        "Guitars/Electric Gtr",
-        "Bass",
-        "Bass/Bass",
-        "MIX BUS",
-        "MIX BUS/GUITAR BUS",
-        "MIX BUS/BASS BUS",
-    ]);
+    assert_eq!(
+        project.outline(),
+        [
+            "Guitars",
+            "Guitars/Electric Gtr",
+            "Bass",
+            "Bass/Bass",
+            "MIX BUS",
+            "MIX BUS/GUITAR BUS",
+            "MIX BUS/BASS BUS",
+        ]
+    );
     let guitars = project.named("Guitars");
     let send = |from: TrackId| project.routing.sends_from(from).map(|send| send.to_track_id()).collect::<Vec<_>>();
     assert_eq!(send(guitars), [Some(project.named("GUITAR BUS"))]);
@@ -468,7 +553,13 @@ fn the_outermost_placed_track_feeds_its_bus_and_the_bus_is_made() {
     assert!(project.tracks.all().iter().all(|track| track.name != "ELECTRIC BUS"));
     // The Bass folder feeds BASS BUS; the track in it its folder; and it took
     // the group's colour.
-    let bass = project.tracks.all().iter().find(|track| track.name == "Bass" && track.parent.is_none()).expect("the folder").id;
+    let bass = project
+        .tracks
+        .all()
+        .iter()
+        .find(|track| track.name == "Bass" && track.parent.is_none())
+        .expect("the folder")
+        .id;
     assert_eq!(send(bass), [Some(project.named("BASS BUS"))]);
     assert_eq!(project.mixer.look(t(1)).color, Some(0xFA_CC_15));
     let sent = project.routing.sends_from(bass).next().expect("a send");
@@ -479,9 +570,19 @@ fn the_outermost_placed_track_feeds_its_bus_and_the_bus_is_made() {
 fn organizing_with_buses_again_changes_nothing() {
     let mut project = Project::with(&["Bass", "Electric Gtr", "Violin 1"]);
     let all: Vec<TrackId> = project.tracks.all().iter().map(|track| track.id).collect();
-    project.run(&organize(&routed(), project.song(), &all, &mut counter(100)).expect("allowed").changes);
+    project.run(
+        &organize(&routed(), project.song(), &all, &mut counter(100))
+            .expect("allowed")
+            .changes,
+    );
     let once = project.clone();
-    let top: Vec<TrackId> = project.tracks.all().iter().filter(|track| track.parent.is_none()).map(|track| track.id).collect();
+    let top: Vec<TrackId> = project
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| track.parent.is_none())
+        .map(|track| track.id)
+        .collect();
     let again = organize(&routed(), project.song(), &top, &mut counter(200)).expect("allowed");
     assert_eq!(again.changes, [], "buses found made, by name");
     project.run(&again.changes);
@@ -491,12 +592,20 @@ fn organizing_with_buses_again_changes_nothing() {
 #[test]
 fn a_bus_already_there_under_another_name_is_used() {
     let mut project = Project::with(&["MIX BUS", "LOW BUS", "Bass"]);
-    project.run(&[Change::Track(TrackAction::MoveTrack { id: t(2), to: 1, parent: Some(t(1)) })]);
+    project.run(&[Change::Track(TrackAction::MoveTrack {
+        id: t(2),
+        to: 1,
+        parent: Some(t(1)),
+    })]);
     let organized = organize(&routed(), project.song(), &[t(3)], &mut counter(100)).expect("allowed");
     project.run(&organized.changes);
     assert_eq!(project.outline(), ["Bass", "Bass/Bass", "MIX BUS", "MIX BUS/LOW BUS"]);
     let folder = project.tracks.all()[0].id;
-    assert_eq!(project.routing.sends_from(folder).next().and_then(|send| send.to_track_id()), Some(t(2)), "into LOW BUS");
+    assert_eq!(
+        project.routing.sends_from(folder).next().and_then(|send| send.to_track_id()),
+        Some(t(2)),
+        "into LOW BUS"
+    );
     assert!(project.tracks.all().iter().all(|track| track.name != "BASS BUS"));
 }
 
@@ -505,7 +614,11 @@ fn a_transparent_track_makes_no_folder() {
     let mut project = Project::with(&["Violin 1"]);
     let organized = organize(&routed(), project.song(), &[t(1)], &mut counter(100)).expect("allowed");
     project.run(&organized.changes);
-    assert_eq!(project.outline(), ["Strings", "Strings/Violin 1"], "First Violin filled, in Strings: no Violins folder");
+    assert_eq!(
+        project.outline(),
+        ["Strings", "Strings/Violin 1"],
+        "First Violin filled, in Strings: no Violins folder"
+    );
     let mut added = Project::with(&[]);
     added.run(&insert(&routed(), added.song(), None, &mut counter(100)).expect("allowed"));
     assert!(added.tracks.all().iter().all(|track| track.name != "Violins"));
@@ -520,11 +633,14 @@ fn a_transparent_track_makes_no_folder() {
 fn json_keeps_the_vocabulary() {
     let mut template = routed();
     template.tracks[0].vocabulary.prefix = Some("GTR".into());
-    template.tracks[0].vocabulary.descriptors.insert("MultiMic".into(), vec![Descriptor {
-        name: "DI".into(),
-        patterns: words(&["di"]),
-        exclude: Vec::new(),
-    }]);
+    template.tracks[0].vocabulary.descriptors.insert(
+        "MultiMic".into(),
+        vec![Descriptor {
+            name: "DI".into(),
+            patterns: words(&["di"]),
+            exclude: Vec::new(),
+        }],
+    );
     template.metadata = vec![TemplateField {
         name: "Performer".into(),
         patterns: words(&["Cody"]),
@@ -547,10 +663,21 @@ fn a_template_track_saved_with_slots_reads_as_the_chain_it_would_save_now() {
     ]);
     let old: TemplateTrack = serde_json::from_value(track).expect("the old form reads");
     let chain = old.effects.clone().expect("a chain");
-    let blocks: Vec<(&str, &str, bool)> = chain.lanes[0].blocks.iter().map(|b| (b.id.as_str(), b.name.as_str(), b.bypass)).collect();
-    assert_eq!(blocks, [("1", "EQ", false), ("2", "Comp", true)], "the slot whose effect isn't format:id left out");
+    let blocks: Vec<(&str, &str, bool)> = chain.lanes[0]
+        .blocks
+        .iter()
+        .map(|b| (b.id.as_str(), b.name.as_str(), b.bypass))
+        .collect();
+    assert_eq!(
+        blocks,
+        [("1", "EQ", false), ("2", "Comp", true)],
+        "the slot whose effect isn't format:id left out"
+    );
     assert_eq!(chain.lanes[0].blocks[0].params.get("2"), Some(&0.25));
     let saved = serde_json::to_value(&old).unwrap();
-    assert!(saved.get("fx").is_none() && saved.get("effects").is_some(), "saved as a chain: {saved}");
+    assert!(
+        saved.get("fx").is_none() && saved.get("effects").is_some(),
+        "saved as a chain: {saved}"
+    );
     assert_eq!(serde_json::from_value::<TemplateTrack>(saved).unwrap(), old);
 }

@@ -65,7 +65,10 @@ impl PeakLevel {
 
     /// The `(max, min)` of `channel` in window `peak`; silence past the end.
     pub fn pair(&self, channel: usize, peak: usize) -> (f32, f32) {
-        self.pairs.get(peak * usize::from(self.channels) + channel).copied().unwrap_or((0.0, 0.0))
+        self.pairs
+            .get(peak * usize::from(self.channels) + channel)
+            .copied()
+            .unwrap_or((0.0, 0.0))
     }
 }
 
@@ -82,7 +85,10 @@ impl MediaPeaks {
     pub fn of(decoded: &Decoded) -> MediaPeaks {
         MediaPeaks {
             rate: decoded.info.rate,
-            levels: ladder(decoded.info.rate).iter().map(|window| PeakLevel::of(decoded, *window)).collect(),
+            levels: ladder(decoded.info.rate)
+                .iter()
+                .map(|window| PeakLevel::of(decoded, *window))
+                .collect(),
         }
     }
 
@@ -163,7 +169,10 @@ mod tests {
         let decoded = Decoded::new(48_000, 48_000, vec![vec![0.5; 100_000]]);
         let peaks = MediaPeaks::of(&decoded);
         let window = |spp| peaks.level_for(spp).unwrap().samples_per_peak;
-        assert_eq!((window(10.0), window(160.0), window(5_000.0), window(1e9)), (160, 160, 2_400, 48_000));
+        assert_eq!(
+            (window(10.0), window(160.0), window(5_000.0), window(1e9)),
+            (160, 160, 2_400, 48_000)
+        );
         assert_eq!(peaks.levels[2].count(), 3);
     }
 

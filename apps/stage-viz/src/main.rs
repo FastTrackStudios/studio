@@ -114,9 +114,7 @@ impl Args {
         let mut cfg = Self::defaults();
         let mut args = argv.into_iter();
         while let Some(arg) = args.next() {
-            let mut next = |what: &str| -> anyhow::Result<String> {
-                args.next().ok_or_else(|| anyhow::anyhow!("{arg} needs {what}"))
-            };
+            let mut next = |what: &str| -> anyhow::Result<String> { args.next().ok_or_else(|| anyhow::anyhow!("{arg} needs {what}")) };
             match arg.as_str() {
                 "--venue" => cfg.venue_dir = PathBuf::from(next("a venue folder")?),
                 "--view" => cfg.view = next("house|stage|top")?,
@@ -127,8 +125,7 @@ impl Args {
                 "--auto-exposure" => cfg.auto_exposure = parse_switch(&next("on|off")?)?,
                 "--grade" => {
                     let name = next("neutral|warm|cool|punchy")?;
-                    cfg.grade = Grade::parse(&name)
-                        .ok_or_else(|| anyhow::anyhow!("--grade {name}: neutral, warm, cool or punchy"))?;
+                    cfg.grade = Grade::parse(&name).ok_or_else(|| anyhow::anyhow!("--grade {name}: neutral, warm, cool or punchy"))?;
                 }
                 "--ambient" => cfg.ambient = next("a number 0..1")?.parse()?,
                 "--max-universe" => cfg.max_universe = next("a number")?.parse()?,
@@ -230,8 +227,7 @@ fn main() -> ExitCode {
 fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     let mut args = Args::parse(argv)?;
     apply_venue_look(&mut args);
-    let view = ViewPreset::parse(&args.view)
-        .ok_or_else(|| anyhow::anyhow!("unknown --view {}; use house, stage, or top", args.view))?;
+    let view = ViewPreset::parse(&args.view).ok_or_else(|| anyhow::anyhow!("unknown --view {}; use house, stage, or top", args.view))?;
     if let Some(dir) = &args.gdtf_dir {
         stage_viz::paths::set_gdtf_dir(dir.clone());
     }
@@ -312,11 +308,7 @@ fn input(args: &Args, _venue: &Venue) -> anyhow::Result<Input> {
 
 /// Loads the venue's named camera presets and checks `--camera` (if
 /// given) actually names one.
-fn resolve_cameras(
-    venue_dir: &Path,
-    venue: &Venue,
-    camera_preset: Option<&str>,
-) -> anyhow::Result<stage_viz::Cameras> {
+fn resolve_cameras(venue_dir: &Path, venue: &Venue, camera_preset: Option<&str>) -> anyhow::Result<stage_viz::Cameras> {
     let (min, max) = venue.bounds();
     let cameras = stage_viz::Cameras::load_or_builtin(venue_dir, min, max);
     if let Some(name) = camera_preset
@@ -325,12 +317,7 @@ fn resolve_cameras(
         anyhow::bail!(
             "--camera {name}: no such preset; {} has {}",
             venue_dir.join(stage_viz::camera::FILE).display(),
-            cameras
-                .presets
-                .iter()
-                .map(|p| p.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
+            cameras.presets.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
         );
     }
     Ok(cameras)
@@ -387,6 +374,7 @@ fn parse_point(text: &str) -> anyhow::Result<Vec3> {
 /// The frame in the file at `path` (`--frame`).
 fn read_frame(path: &Path) -> anyhow::Result<Vec<(u16, Vec<u8>)>> {
     let text = std::fs::read_to_string(path).map_err(|why| anyhow::anyhow!("--frame {}: {why}", path.display()))?;
-    let value: serde_json::Value = serde_json::from_str(&text).map_err(|why| anyhow::anyhow!("--frame {}: not JSON: {why}", path.display()))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|why| anyhow::anyhow!("--frame {}: not JSON: {why}", path.display()))?;
     stage_viz::dmx::frame_from_json(&value).map_err(|why| anyhow::anyhow!("--frame {}: {why}", path.display()))
 }

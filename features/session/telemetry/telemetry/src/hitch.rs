@@ -34,7 +34,9 @@ pub fn watch_this_thread() {
 /// thread that isn't watched.
 pub fn take(most: usize) -> Vec<(&'static str, Duration)> {
     CLOSED.with(|closed| {
-        let Some(closed) = closed.borrow_mut().as_mut().map(std::mem::take) else { return Vec::new() };
+        let Some(closed) = closed.borrow_mut().as_mut().map(std::mem::take) else {
+            return Vec::new();
+        };
         let mut longest: Vec<(&'static str, Duration)> = Vec::new();
         for (name, length) in closed {
             match longest.iter_mut().find(|(kept, _)| *kept == name) {
@@ -61,7 +63,11 @@ impl Hitch {
     /// The spans, as `name 12.3 ms, …`.
     #[must_use]
     pub fn spans(&self) -> String {
-        self.longest.iter().map(|(name, length)| format!("{name} {:.1} ms", length.as_secs_f64() * 1e3)).collect::<Vec<_>>().join(", ")
+        self.longest
+            .iter()
+            .map(|(name, length)| format!("{name} {:.1} ms", length.as_secs_f64() * 1e3))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -87,7 +93,9 @@ where
 
     fn on_close(&self, id: Id, ctx: Context<'_, S>) {
         let Some(span) = ctx.span(&id) else { return };
-        let Some(opened) = span.extensions().get::<Opened>().map(|opened| opened.0) else { return };
+        let Some(opened) = span.extensions().get::<Opened>().map(|opened| opened.0) else {
+            return;
+        };
         let name = span.metadata().name();
         CLOSED.with(|closed| {
             if let Some(closed) = closed.borrow_mut().as_mut()
@@ -120,7 +128,11 @@ mod tests {
                 let _span = tracing::info_span!("other").entered();
             }
             let taken = take(5);
-            assert_eq!(taken.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["work", "other"], "longest first, each once");
+            assert_eq!(
+                taken.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+                ["work", "other"],
+                "longest first, each once"
+            );
             assert!(taken[0].1 >= Duration::from_millis(3), "a name's longest: {taken:?}");
             assert!(take(5).is_empty(), "taken: nothing until more closes");
             let elsewhere = std::thread::spawn(|| {

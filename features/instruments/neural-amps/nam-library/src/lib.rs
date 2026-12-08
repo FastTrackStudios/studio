@@ -82,13 +82,7 @@ pub enum NamError {
 pub fn slugify(s: &str) -> String {
     s.to_lowercase()
         .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
+        .map(|c| if c.is_alphanumeric() || c == '-' { c } else { '-' })
         .collect::<String>()
         .split('-')
         .filter(|s| !s.is_empty())
@@ -105,11 +99,7 @@ pub fn slugify(s: &str) -> String {
 ///
 /// Returns `NamError::IoError` if file operations fail or `NamError::ParseError` if
 /// catalog parsing fails.
-pub fn import_directory(
-    source_dir: &std::path::Path,
-    nam_root: &std::path::Path,
-    catalog: &mut NamCatalog,
-) -> Result<usize, NamError> {
+pub fn import_directory(source_dir: &std::path::Path, nam_root: &std::path::Path, catalog: &mut NamCatalog) -> Result<usize, NamError> {
     let files = scanner::collect_source_files(source_dir);
     let mut count = 0;
 
@@ -126,11 +116,7 @@ pub fn import_directory(
                 }
             }
         }
-        let filename = rel
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string();
+        let filename = rel.file_name().unwrap_or_default().to_string_lossy().to_string();
 
         let mut dest = nam_root.to_path_buf();
         for part in &dest_parts {
@@ -169,10 +155,7 @@ pub fn import_directory(
 ///
 /// Returns `NamError::IoError` if file operations fail or `NamError::ParseError` if
 /// JSON serialization fails.
-pub fn generate_pack_skeletons(
-    source_dir: &std::path::Path,
-    packs_output_dir: &std::path::Path,
-) -> Result<Vec<String>, NamError> {
+pub fn generate_pack_skeletons(source_dir: &std::path::Path, packs_output_dir: &std::path::Path) -> Result<Vec<String>, NamError> {
     use std::collections::HashMap;
 
     std::fs::create_dir_all(packs_output_dir)?;
@@ -214,9 +197,7 @@ pub fn generate_pack_skeletons(
             let vendor = infer_vendor_from_name(&label);
 
             // Try to extract a gear_model from the deepest directory name
-            let gear_model = model_dir
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string());
+            let gear_model = model_dir.file_name().map(|n| n.to_string_lossy().to_string());
 
             let pack = PackDefinition {
                 id: pack_id.clone(),
@@ -227,15 +208,11 @@ pub fn generate_pack_skeletons(
                 modeled_by: None,
                 default_tone: None,
                 characters: vec![],
-                files: files
-                    .into_iter()
-                    .map(|f| (f, pack::FileOverride::default()))
-                    .collect(),
+                files: files.into_iter().map(|f| (f, pack::FileOverride::default())).collect(),
                 directory: None,
             };
 
-            let json = serde_json::to_string_pretty(&pack)
-                .map_err(|e| NamError::ParseError(format!("serializing pack: {e}")))?;
+            let json = serde_json::to_string_pretty(&pack).map_err(|e| NamError::ParseError(format!("serializing pack: {e}")))?;
             let out_path = packs_output_dir.join(format!("{pack_id}.json"));
             std::fs::write(&out_path, &json)?;
 
@@ -305,13 +282,7 @@ fn dir_has_audio_files(dir: &std::path::Path) -> bool {
         .into_iter()
         .flatten()
         .flatten()
-        .any(|e| {
-            e.path().is_file()
-                && matches!(
-                    e.path().extension().and_then(|ext| ext.to_str()),
-                    Some("nam" | "wav")
-                )
-        })
+        .any(|e| e.path().is_file() && matches!(e.path().extension().and_then(|ext| ext.to_str()), Some("nam" | "wav")))
 }
 
 /// Collect .nam and .wav filenames from a directory (recursively).
@@ -320,20 +291,8 @@ fn collect_pack_files(dir: &std::path::Path) -> Vec<String> {
         .follow_links(true)
         .into_iter()
         .filter_map(std::result::Result::ok)
-        .filter(|e| {
-            e.path().is_file()
-                && matches!(
-                    e.path().extension().and_then(|ext| ext.to_str()),
-                    Some("nam" | "wav")
-                )
-        })
-        .map(|e| {
-            e.path()
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string()
-        })
+        .filter(|e| e.path().is_file() && matches!(e.path().extension().and_then(|ext| ext.to_str()), Some("nam" | "wav")))
+        .map(|e| e.path().file_name().unwrap_or_default().to_string_lossy().to_string())
         .collect()
 }
 
@@ -401,11 +360,7 @@ fn infer_vendor_from_name(name: &str) -> String {
     }
 
     // Fallback: first word
-    first_segment
-        .split_whitespace()
-        .next()
-        .unwrap_or(name)
-        .to_string()
+    first_segment.split_whitespace().next().unwrap_or(name).to_string()
 }
 
 /// A FULL-rig model file resolved to its pack and filesystem path.
@@ -455,9 +410,7 @@ pub fn full_rig_models_by_pack(
                 if let Some(name) = path.file_name() {
                     let name_str = name.to_string_lossy().to_string();
                     // First match wins — don't overwrite
-                    filename_index
-                        .entry(name_str)
-                        .or_insert_with(|| path.to_path_buf());
+                    filename_index.entry(name_str).or_insert_with(|| path.to_path_buf());
                 }
             }
         }
@@ -539,9 +492,7 @@ pub fn drive_models_by_pack(
             if path.is_file() && path.extension().is_some_and(|e| e == "nam") {
                 if let Some(name) = path.file_name() {
                     let name_str = name.to_string_lossy().to_string();
-                    filename_index
-                        .entry(name_str)
-                        .or_insert_with(|| path.to_path_buf());
+                    filename_index.entry(name_str).or_insert_with(|| path.to_path_buf());
                 }
             }
         }
@@ -679,9 +630,7 @@ mod tests {
             return;
         }
 
-        let output = std::path::Path::new(
-            "/Users/codywright/Documents/Development/FastTrackStudio/signal-library/nam/packs",
-        );
+        let output = std::path::Path::new("/Users/codywright/Documents/Development/FastTrackStudio/signal-library/nam/packs");
         let generated = generate_pack_skeletons(source, output).unwrap();
         eprintln!("Generated {} pack definitions:", generated.len());
         for id in &generated {

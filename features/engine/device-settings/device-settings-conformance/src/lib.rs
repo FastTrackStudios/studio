@@ -41,8 +41,14 @@ pub fn a_new_store_holds_the_defaults<S: DeviceSettingsStore>(new: impl Fn(fn(&s
 pub fn each_change_is_answered_and_held<S: DeviceSettingsStore>(new: impl Fn(fn(&str) -> bool) -> S) {
     let store = new(IS_ACTION);
     let changes = [
-        DeviceAction::Transport(TransportPreferenceAction::SetStopBehaviour { behaviour: StopBehaviour::Stay }),
-        DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: Some(false), depth_ms: Some(400), block_frames: None }),
+        DeviceAction::Transport(TransportPreferenceAction::SetStopBehaviour {
+            behaviour: StopBehaviour::Stay,
+        }),
+        DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead {
+            on: Some(false),
+            depth_ms: Some(400),
+            block_frames: None,
+        }),
         DeviceAction::Output(OutputAction::ChooseOutput {
             output_device: Some("Scarlett".into()),
             sample_rate: Some(48_000),
@@ -65,9 +71,14 @@ pub fn each_change_is_answered_and_held<S: DeviceSettingsStore>(new: impl Fn(fn(
 /// A change the group's rule refuses is refused, and changes nothing.
 pub fn a_refused_change_changes_nothing<S: DeviceSettingsStore>(new: impl Fn(fn(&str) -> bool) -> S) {
     let store = new(IS_ACTION);
-    store.change(DeviceAction::KeyBindings(KeyAction::AddProfile { name: "Mine".into() })).expect("a profile");
+    store
+        .change(DeviceAction::KeyBindings(KeyAction::AddProfile { name: "Mine".into() }))
+        .expect("a profile");
     let before = store.settings();
-    assert_eq!(store.change(bind("no.such")), Err(KeyError::UnknownAction { name: "no.such".into() }));
+    assert_eq!(
+        store.change(bind("no.such")),
+        Err(KeyError::UnknownAction { name: "no.such".into() })
+    );
     assert_eq!(
         store.change(DeviceAction::KeyBindings(KeyAction::RemoveProfile { name: "Theirs".into() })),
         Err(KeyError::NoSuchProfile { name: "Theirs".into() })

@@ -10,9 +10,7 @@
 use frame::document::proto::motion::{Dynamics, Motion, Target};
 use frame::document::proto::{NodeId, TextAlign};
 use frame::surface::kit::{Place, draw, motion};
-use frame::surface::proto::{
-    ButtonMode, Condition, Control, ControlKind, ParamInfo, Range, SlotRole, Unit,
-};
+use frame::surface::proto::{ButtonMode, Condition, Control, ControlKind, ParamInfo, Range, SlotRole, Unit};
 use frame::surface::widgets::Builder;
 
 use crate::face::{Face, canvas};
@@ -78,35 +76,20 @@ pub fn effect(b: &mut Builder<'_>, id: NodeId, name: &str, params: &[(&str, f64)
 /// same over every Time face's picture. Flat, not a lens: a handle in the
 /// picture stays where it is drawn.
 pub fn glass(b: &mut Builder<'_>, well: NodeId) {
-    let pane = b
-        .scene
-        .add_asset("text/wgsl", include_bytes!("pane.wgsl").to_vec());
-    effect(
-        b,
-        well,
-        &format!("asset:{}", pane.0),
-        &[("strength", 0.6), ("amount", 0.5)],
-    );
+    let pane = b.scene.add_asset("text/wgsl", include_bytes!("pane.wgsl").to_vec());
+    effect(b, well, &format!("asset:{}", pane.0), &[("strength", 0.6), ("amount", 0.5)]);
 }
 
 /// Brushed steel that catches the light (`steel.wgsl`) on `sheet`: its
 /// paint's light bands flare in streaks across the brushing.
 pub fn steel(b: &mut Builder<'_>, sheet: NodeId) {
-    let steel = b
-        .scene
-        .add_asset("text/wgsl", include_bytes!("steel.wgsl").to_vec());
-    effect(
-        b,
-        sheet,
-        &format!("asset:{}", steel.0),
-        &[("strength", 0.9), ("amount", 0.6)],
-    );
+    let steel = b.scene.add_asset("text/wgsl", include_bytes!("steel.wgsl").to_vec());
+    effect(b, sheet, &format!("asset:{}", steel.0), &[("strength", 0.9), ("amount", 0.6)]);
 }
 
 /// The delay's machines, in the block's `style` order.
 pub const DELAY_ALGOS: [&str; 13] = [
-    "Tape", "Digital", "Analog", "Lo-Fi", "Shimmer", "Reverse", "Ice", "Rhythm", "Drum", "Oil Can",
-    "MultiTap", "Spectral", "Filter",
+    "Tape", "Digital", "Analog", "Lo-Fi", "Shimmer", "Reverse", "Ice", "Rhythm", "Drum", "Oil Can", "MultiTap", "Spectral", "Filter",
 ];
 /// The reverb's algorithms, in the block's `algorithm` order.
 pub const VERB_ALGOS: [&str; 16] = [
@@ -146,92 +129,22 @@ pub fn delay_params() -> Vec<ParamInfo> {
 #[must_use]
 pub fn delay_params_in(n: &str) -> Vec<ParamInfo> {
     vec![
-        ui::param(
-            &a(n, "time"),
-            "Time",
-            Range::log(20.0, 2500.0, Unit::Milliseconds),
-            350.0,
-        ),
-        ui::param(
-            &a(n, "feedback"),
-            "Feedback",
-            Range::linear(0.0, 0.95, Unit::None),
-            0.3,
-        ),
-        ui::param(
-            &a(n, "level"),
-            "Level",
-            Range::linear(-60.0, 12.0, Unit::Db),
-            -16.0,
-        ),
+        ui::param(&a(n, "time"), "Time", Range::log(20.0, 2500.0, Unit::Milliseconds), 350.0),
+        ui::param(&a(n, "feedback"), "Feedback", Range::linear(0.0, 0.95, Unit::None), 0.3),
+        ui::param(&a(n, "level"), "Level", Range::linear(-60.0, 12.0, Unit::Db), -16.0),
         ui::choice(&a(n, "style"), "Machine", &DELAY_ALGOS, 1),
         ui::choice(&a(n, "tap_div_l"), "Division", &DIVS, 0),
-        ui::param(
-            &a(n, "high_pass"),
-            "Low Cut",
-            Range::linear(0.0, 900.0, Unit::Hz),
-            0.0,
-        ),
-        ui::param(
-            &a(n, "high_cut"),
-            "High Cut",
-            Range::log(500.0, 20_000.0, Unit::Hz),
-            8000.0,
-        ),
-        ui::param(
-            &a(n, "duck_sens"),
-            "Duck",
-            Range::linear(0.0, 18.0, Unit::Db),
-            0.0,
-        ),
-        ui::param(
-            &a(n, "duck_release"),
-            "Duck Release",
-            Range::log(0.05, 1.0, Unit::Seconds),
-            0.2,
-        ),
-        ui::param(
-            &a(n, "mod_rate"),
-            "Mod Rate",
-            Range::log(0.05, 8.0, Unit::Hz),
-            0.6,
-        ),
-        ui::param(
-            &a(n, "mod_depth"),
-            "Mod Depth",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.0,
-        ),
-        ui::param(
-            &a(n, "pan"),
-            "Pan",
-            Range::linear(-1.0, 1.0, Unit::None),
-            0.0,
-        ),
-        ui::param(
-            &a(n, "dry"),
-            "Dry",
-            Range::linear(0.0, 1.0, Unit::None),
-            1.0,
-        ),
-        ui::param(
-            &a(n, "repeat_dyn"),
-            "Repeat Dynamics",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.0,
-        ),
-        ui::param(
-            &a(n, "interval"),
-            "Interval",
-            Range::linear(0.0, 30.0, Unit::None),
-            30.0,
-        ),
-        ui::param(
-            &a(n, "blend"),
-            "Blend",
-            Range::linear(0.0, 1.0, Unit::None),
-            1.0,
-        ),
+        ui::param(&a(n, "high_pass"), "Low Cut", Range::linear(0.0, 900.0, Unit::Hz), 0.0),
+        ui::param(&a(n, "high_cut"), "High Cut", Range::log(500.0, 20_000.0, Unit::Hz), 8000.0),
+        ui::param(&a(n, "duck_sens"), "Duck", Range::linear(0.0, 18.0, Unit::Db), 0.0),
+        ui::param(&a(n, "duck_release"), "Duck Release", Range::log(0.05, 1.0, Unit::Seconds), 0.2),
+        ui::param(&a(n, "mod_rate"), "Mod Rate", Range::log(0.05, 8.0, Unit::Hz), 0.6),
+        ui::param(&a(n, "mod_depth"), "Mod Depth", Range::linear(0.0, 1.0, Unit::None), 0.0),
+        ui::param(&a(n, "pan"), "Pan", Range::linear(-1.0, 1.0, Unit::None), 0.0),
+        ui::param(&a(n, "dry"), "Dry", Range::linear(0.0, 1.0, Unit::None), 1.0),
+        ui::param(&a(n, "repeat_dyn"), "Repeat Dynamics", Range::linear(0.0, 1.0, Unit::None), 0.0),
+        ui::param(&a(n, "interval"), "Interval", Range::linear(0.0, 30.0, Unit::None), 30.0),
+        ui::param(&a(n, "blend"), "Blend", Range::linear(0.0, 1.0, Unit::None), 1.0),
         ui::toggle(&a(n, "on"), "Bypass", true),
     ]
 }
@@ -246,67 +159,17 @@ pub fn reverb_params() -> Vec<ParamInfo> {
 #[must_use]
 pub fn reverb_params_in(n: &str) -> Vec<ParamInfo> {
     vec![
-        ui::param(
-            &a(n, "decay"),
-            "Decay",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.4,
-        ),
-        ui::param(
-            &a(n, "size"),
-            "Size",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        ),
-        ui::param(
-            &a(n, "level"),
-            "Level",
-            Range::linear(-60.0, 12.0, Unit::Db),
-            -16.0,
-        ),
+        ui::param(&a(n, "decay"), "Decay", Range::linear(0.0, 1.0, Unit::None), 0.4),
+        ui::param(&a(n, "size"), "Size", Range::linear(0.0, 1.0, Unit::None), 0.5),
+        ui::param(&a(n, "level"), "Level", Range::linear(-60.0, 12.0, Unit::Db), -16.0),
         ui::choice(&a(n, "algorithm"), "Algorithm", &VERB_ALGOS, 1),
-        ui::param(
-            &a(n, "predelay"),
-            "Pre-Delay",
-            Range::linear(0.0, 200.0, Unit::Milliseconds),
-            0.0,
-        ),
-        ui::param(
-            &a(n, "damping"),
-            "Damping",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.3,
-        ),
-        ui::param(
-            &a(n, "tone"),
-            "Tone",
-            Range::linear(-1.0, 1.0, Unit::None),
-            0.0,
-        ),
-        ui::param(
-            &a(n, "modulation"),
-            "Modulation",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.2,
-        ),
-        ui::param(
-            &a(n, "low_cut"),
-            "Low Cut",
-            Range::log(20.0, 2000.0, Unit::Hz),
-            20.0,
-        ),
-        ui::param(
-            &a(n, "high_cut"),
-            "High Cut",
-            Range::log(1000.0, 20_000.0, Unit::Hz),
-            20_000.0,
-        ),
-        ui::param(
-            &a(n, "duck"),
-            "Duck",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.0,
-        ),
+        ui::param(&a(n, "predelay"), "Pre-Delay", Range::linear(0.0, 200.0, Unit::Milliseconds), 0.0),
+        ui::param(&a(n, "damping"), "Damping", Range::linear(0.0, 1.0, Unit::None), 0.3),
+        ui::param(&a(n, "tone"), "Tone", Range::linear(-1.0, 1.0, Unit::None), 0.0),
+        ui::param(&a(n, "modulation"), "Modulation", Range::linear(0.0, 1.0, Unit::None), 0.2),
+        ui::param(&a(n, "low_cut"), "Low Cut", Range::log(20.0, 2000.0, Unit::Hz), 20.0),
+        ui::param(&a(n, "high_cut"), "High Cut", Range::log(1000.0, 20_000.0, Unit::Hz), 20_000.0),
+        ui::param(&a(n, "duck"), "Duck", Range::linear(0.0, 1.0, Unit::None), 0.0),
         ui::param(
             &a(n, "duck_threshold"),
             "Duck Threshold",
@@ -319,30 +182,10 @@ pub fn reverb_params_in(n: &str) -> Vec<ParamInfo> {
             Range::log(20.0, 2000.0, Unit::Milliseconds),
             120.0,
         ),
-        ui::param(
-            &a(n, "pan_a"),
-            "Pan",
-            Range::linear(-1.0, 1.0, Unit::None),
-            0.0,
-        ),
-        ui::param(
-            &a(n, "dry"),
-            "Dry",
-            Range::linear(0.0, 1.0, Unit::None),
-            1.0,
-        ),
-        ui::param(
-            &a(n, "shim_shift1"),
-            "Shift",
-            Range::linear(-12.0, 12.0, Unit::None),
-            12.0,
-        ),
-        ui::param(
-            &a(n, "shim_amount"),
-            "Shimmer",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.35,
-        ),
+        ui::param(&a(n, "pan_a"), "Pan", Range::linear(-1.0, 1.0, Unit::None), 0.0),
+        ui::param(&a(n, "dry"), "Dry", Range::linear(0.0, 1.0, Unit::None), 1.0),
+        ui::param(&a(n, "shim_shift1"), "Shift", Range::linear(-12.0, 12.0, Unit::None), 12.0),
+        ui::param(&a(n, "shim_amount"), "Shimmer", Range::linear(0.0, 1.0, Unit::None), 0.35),
         ui::toggle(&a(n, "on"), "Bypass", true),
     ]
 }
@@ -500,23 +343,12 @@ pub fn tier_file(base: &'static str, tier: Tier, dark: bool) -> &'static str {
         return file(base, dark);
     }
     let t = tier.name();
-    Box::leak(
-        if dark {
-            format!("{base}-{t}-dark")
-        } else {
-            format!("{base}-{t}")
-        }
-        .into_boxed_str(),
-    )
+    Box::leak(if dark { format!("{base}-{t}-dark") } else { format!("{base}-{t}") }.into_boxed_str())
 }
 
 /// A lane's canvas at `tier`: `build` draws into the root, already
 /// `tier.lane_w()` × `H`.
-pub fn tier_lane(
-    name: &str,
-    tier: Tier,
-    build: impl FnOnce(&mut Builder<'_>, NodeId),
-) -> frame::document::proto::Scene {
+pub fn tier_lane(name: &str, tier: Tier, build: impl FnOnce(&mut Builder<'_>, NodeId)) -> frame::document::proto::Scene {
     let w = tier.lane_w();
     canvas(name, |b, root| {
         ui::fit_root(b, root, w, H);
@@ -526,10 +358,7 @@ pub fn tier_lane(
 }
 
 /// A lane's canvas: `build` draws into the root, already `W` × `H`.
-pub fn lane(
-    name: &str,
-    build: impl FnOnce(&mut Builder<'_>, NodeId),
-) -> frame::document::proto::Scene {
+pub fn lane(name: &str, build: impl FnOnce(&mut Builder<'_>, NodeId)) -> frame::document::proto::Scene {
     canvas(name, |b, root| {
         ui::fit_root(b, root, W, H);
         build(b, root);
@@ -571,16 +400,7 @@ pub fn nameplate(
     let arrow = size + 6.0;
     let nw = preset_w - 2.0 * arrow;
     let field = b.add(parent, draw::frame("preset", x, y, nw, h));
-    let mut name = draw::text(
-        "value",
-        "",
-        0.0,
-        (h - size * 1.3) / 2.0,
-        nw,
-        size,
-        accent,
-        TextAlign::Right,
-    );
+    let mut name = draw::text("value", "", 0.0, (h - size * 1.3) / 2.0, nw, size, accent, TextAlign::Right);
     if let frame::document::proto::NodeKind::Text(d) = &mut name.kind {
         d.font_family = Some(draw::family::INTER.into());
         d.font_weight = Some(650.0);
@@ -609,10 +429,7 @@ pub fn nameplate(
         dim,
     );
     press(b, prev, "preset_prev");
-    let next = b.add(
-        parent,
-        draw::frame("preset next", x + nw + arrow, y, arrow, h),
-    );
+    let next = b.add(parent, draw::frame("preset next", x + nw + arrow, y, arrow, h));
     ui::line(
         b,
         next,
@@ -628,10 +445,7 @@ pub fn nameplate(
     press(b, next, "preset_next");
     // Then the algorithm, at the right: its name, and a caret saying it
     // opens.
-    let t = b.add(
-        parent,
-        draw::frame("algorithm", x + preset_w + 6.0, y, title_w, h),
-    );
+    let t = b.add(parent, draw::frame("algorithm", x + preset_w + 6.0, y, title_w, h));
     title(b, t);
     let (cx, cy) = (title_w - 6.0, h / 2.0);
     ui::line(
@@ -660,18 +474,7 @@ pub fn nameplate_top_right(
     inks: (&str, &str),
     title: impl FnOnce(&mut Builder<'_>, NodeId),
 ) {
-    nameplate_right(
-        b,
-        parent,
-        ns,
-        tier.lane_w(),
-        (y, h),
-        title_w,
-        preset_w,
-        size,
-        inks,
-        title,
-    );
+    nameplate_right(b, parent, ns, tier.lane_w(), (y, h), title_w, preset_w, size, inks, title);
 }
 
 /// [`nameplate_top_right`] on a lane `w` wide (a Pre FX lane's 720).
@@ -689,17 +492,7 @@ pub fn nameplate_right(
     title: impl FnOnce(&mut Builder<'_>, NodeId),
 ) {
     let x = w - 12.0 - preset_w - 6.0 - title_w;
-    nameplate(
-        b,
-        parent,
-        ns,
-        (x, y, h),
-        title_w,
-        preset_w,
-        size,
-        inks,
-        title,
-    );
+    nameplate(b, parent, ns, (x, y, h), title_w, preset_w, size, inks, title);
 }
 
 /// The Time knob every Time face has, the same at every face: the face's
@@ -723,10 +516,7 @@ pub fn time_knob(
     // The time, under the knob.
     let (rw, rh) = (d + 70.0, (size * 1.35).ceil());
     let ry = cy + d / 2.0 + 3.0;
-    let field = b.add(
-        parent,
-        draw::frame("time readout", cx - rw / 2.0, ry, rw, rh),
-    );
+    let field = b.add(parent, draw::frame("time readout", cx - rw / 2.0, ry, rw, rh));
     let mut t = draw::text("value", "", 0.0, 0.0, rw, size, ink, TextAlign::Center);
     if let frame::document::proto::NodeKind::Text(td) = &mut t.kind {
         td.font_family = Some(draw::family::INTER.into());
@@ -749,23 +539,14 @@ pub fn time_knob(
         ((size * 5.4).max(70.0), (size * 0.8 + 8.0).ceil())
     };
     let sy = ry + rh + 2.0;
-    let pill = b.add(
-        parent,
-        draw::frame("time switch", cx - sw / 2.0, sy, sw, sh),
-    );
+    let pill = b.add(parent, draw::frame("time switch", cx - sw / 2.0, sy, sw, sh));
     b.add(
         pill,
-        draw::rounded(
-            draw::rect("well", 0.0, 0.0, sw, sh, draw::solid(&ui::alpha(dim, 0.22))),
-            sh / 2.0,
-        ),
+        draw::rounded(draw::rect("well", 0.0, 0.0, sw, sh, draw::solid(&ui::alpha(dim, 0.22))), sh / 2.0),
     );
-    for (i, (word, on)) in [
-        ("TIME", format!("1 - param({ns}/sync)")),
-        ("BEAT", format!("param({ns}/sync)")),
-    ]
-    .iter()
-    .enumerate()
+    for (i, (word, on)) in [("TIME", format!("1 - param({ns}/sync)")), ("BEAT", format!("param({ns}/sync)"))]
+        .iter()
+        .enumerate()
     {
         let x = i as f64 * sw / 2.0;
         let half = b.add(pill, draw::frame(word, x, 0.0, sw / 2.0, sh));
@@ -784,23 +565,11 @@ pub fn time_knob(
                 .range(0.0, 1.0)
                 .dynamics(Dynamics::spring(400.0, 36.0)),
         );
-        ui::silk(
-            b,
-            half,
-            word,
-            sw / 4.0,
-            sh / 2.0,
-            if touch { 10.5 } else { size * 0.8 },
-            ink,
-            800.0,
-        );
+        ui::silk(b, half, word, sw / 4.0, sh / 2.0, if touch { 10.5 } else { size * 0.8 }, ink, 800.0);
         b.controls.insert(
             half,
             Control::new(ControlKind::Button {
-                mode: ButtonMode::Select {
-                    index: i as u32,
-                    count: 2,
-                },
+                mode: ButtonMode::Select { index: i as u32, count: 2 },
             })
             .bound(ui::bind(&a(ns, "sync"))),
         );
@@ -809,14 +578,7 @@ pub fn time_knob(
 
 /// A `knob.3d` with no value or legend of its own (the [`time_knob`]
 /// prints them), in the kit's options.
-pub fn knob3d_bare(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    d: f64,
-    (cx, cy): (f64, f64),
-    options: &[&str],
-) -> NodeId {
+pub fn knob3d_bare(b: &mut Builder<'_>, parent: NodeId, addr: &str, d: f64, (cx, cy): (f64, f64), options: &[&str]) -> NodeId {
     let mut opts = vec!["touch=44", "ticks=none"];
     opts.extend_from_slice(options);
     let p = Place::new("Time")
@@ -835,48 +597,21 @@ pub fn knob3d_bare(
 #[must_use]
 pub fn time_params(ns: &str) -> Vec<ParamInfo> {
     vec![
-        ui::param(
-            &a(ns, "time_knob"),
-            "Time",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        )
-        .featured(),
+        ui::param(&a(ns, "time_knob"), "Time", Range::linear(0.0, 1.0, Unit::None), 0.5).featured(),
         ui::toggle(&a(ns, "sync"), "Beat", false),
-        ui::param(
-            &a(ns, "time_text"),
-            "Time",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.0,
-        )
-        .text(),
+        ui::param(&a(ns, "time_text"), "Time", Range::linear(0.0, 1.0, Unit::None), 0.0).text(),
     ]
 }
 
 /// Every Time face's bypass in the same place: on the right edge, at mid
 /// height, the same size at a tier (a finger's 44 points on a phone) —
 /// whatever the face, it is there to hit.
-pub fn face_bypass(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    ns: &str,
-    tier: Tier,
-    variant: &str,
-    legend: &str,
-) -> NodeId {
+pub fn face_bypass(b: &mut Builder<'_>, parent: NodeId, ns: &str, tier: Tier, variant: &str, legend: &str) -> NodeId {
     face_bypass_w(b, parent, ns, tier, tier.lane_w(), variant, legend)
 }
 
 /// [`face_bypass`] on a lane `w` wide.
-pub fn face_bypass_w(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    ns: &str,
-    tier: Tier,
-    w: f64,
-    variant: &str,
-    legend: &str,
-) -> NodeId {
+pub fn face_bypass_w(b: &mut Builder<'_>, parent: NodeId, ns: &str, tier: Tier, w: f64, variant: &str, legend: &str) -> NodeId {
     let (cx, cy, d) = bypass_spot_w(tier, w);
     bypass(b, parent, ns, cx, cy, d, variant, legend)
 }
@@ -905,41 +640,18 @@ pub fn bypass_spot_w(tier: Tier, w: f64) -> (f64, f64, f64) {
 /// every face — on the front "More" pointing down (its back carries the
 /// advanced controls), on the back "Back" pointing up. A press on
 /// `<ns>/flip`; the host shows the other side.
-pub fn flip_arrow(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    ns: &str,
-    tier: Tier,
-    back: bool,
-    inks: (&str, &str),
-) -> NodeId {
+pub fn flip_arrow(b: &mut Builder<'_>, parent: NodeId, ns: &str, tier: Tier, back: bool, inks: (&str, &str)) -> NodeId {
     flip_arrow_w(b, parent, ns, tier, tier.lane_w(), back, inks)
 }
 
 /// [`flip_arrow`] on a lane `lane_w` wide.
-pub fn flip_arrow_w(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    ns: &str,
-    tier: Tier,
-    lane_w: f64,
-    back: bool,
-    inks: (&str, &str),
-) -> NodeId {
+pub fn flip_arrow_w(b: &mut Builder<'_>, parent: NodeId, ns: &str, tier: Tier, lane_w: f64, back: bool, inks: (&str, &str)) -> NodeId {
     let (bx, by, bd) = bypass_spot_w(tier, lane_w);
     let small_room = tier.small();
     let size = if small_room { 9.0 } else { 6.5 };
     // Right of the bypass, as tall: its word over a chevron.
     let x = bx + bd / 2.0 + 6.0;
-    flip_arrow_at(
-        b,
-        parent,
-        ns,
-        (x, by - bd / 2.0, lane_w - 8.0 - x, bd),
-        back,
-        size,
-        inks,
-    )
+    flip_arrow_at(b, parent, ns, (x, by - bd / 2.0, lane_w - 8.0 - x, bd), back, size, inks)
 }
 
 /// The flip arrow in a box of its own (`x`, `y`, `w`, `h`), lettered at
@@ -955,20 +667,8 @@ pub fn flip_arrow_at(
     (ink, well): (&str, &str),
 ) -> NodeId {
     let g = b.add(parent, draw::frame("flip", x, y, w, h));
-    b.add(
-        g,
-        draw::rounded(draw::rect("well", 0.0, 0.0, w, h, draw::solid(well)), 6.0),
-    );
-    ui::silk(
-        b,
-        g,
-        if back { "Back" } else { "More" },
-        w / 2.0,
-        h * 0.34,
-        size,
-        ink,
-        800.0,
-    );
+    b.add(g, draw::rounded(draw::rect("well", 0.0, 0.0, w, h, draw::solid(well)), 6.0));
+    ui::silk(b, g, if back { "Back" } else { "More" }, w / 2.0, h * 0.34, size, ink, 800.0);
     let (cx, cy) = (w / 2.0, h * 0.68);
     let dy = if back { -2.5 } else { 2.5 };
     ui::line(
@@ -1006,34 +706,16 @@ pub fn standalone(ns: &str) -> Condition {
 /// shown only while the face stands alone ([`standalone`]), so stacked
 /// under its front the back does not repeat it. Returns where it was
 /// built.
-pub fn head(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    ns: &str,
-    back: bool,
-    build: impl FnOnce(&mut Builder<'_>, NodeId),
-) -> NodeId {
+pub fn head(b: &mut Builder<'_>, parent: NodeId, ns: &str, back: bool, build: impl FnOnce(&mut Builder<'_>, NodeId)) -> NodeId {
     if !back {
         build(b, parent);
         return parent;
     }
-    let (w, h) = b
-        .scene
-        .node(parent)
-        .map_or((W, H), |n| (n.size.width, n.size.height));
+    let (w, h) = b.scene.node(parent).map_or((W, H), |n| (n.size.width, n.size.height));
     let layer = b.add(parent, draw::frame("standalone head", 0.0, 0.0, w, h));
     // A layer carries its condition on a control: a readout of the switch
     // itself, its text never seen.
-    let mut seen = draw::text(
-        "stacked",
-        "",
-        0.0,
-        0.0,
-        1.0,
-        1.0,
-        "#00000000",
-        TextAlign::Left,
-    );
+    let mut seen = draw::text("stacked", "", 0.0, 0.0, 1.0, 1.0, "#00000000", TextAlign::Left);
     seen.opacity = 0.0;
     let seen = b.add(layer, seen);
     b.controls.insert(
@@ -1074,16 +756,7 @@ pub fn back_knobs_w(
     mut knob: impl FnMut(&mut Builder<'_>, NodeId, &str, &str, f64, (f64, f64)),
 ) {
     let small_room = tier.small();
-    ui::silk_left(
-        b,
-        parent,
-        "Advanced",
-        16.0,
-        20.0,
-        if small_room { 10.0 } else { 7.5 },
-        ink,
-        800.0,
-    );
+    ui::silk_left(b, parent, "Advanced", 16.0, 20.0, if small_room { 10.0 } else { 7.5 }, ink, 800.0);
     let (bx, _, bd) = bypass_spot_w(tier, w);
     let (d, cy) = match tier {
         Tier::Ipad => (42.0, 84.0),
@@ -1096,11 +769,7 @@ pub fn back_knobs_w(
         _ => knobs.len(),
     };
     let (x0, x1) = (16.0 + d / 2.0 + 10.0, bx - bd / 2.0 - d / 2.0 - 18.0);
-    let step = if shown > 1 {
-        (x1 - x0) / (shown - 1) as f64
-    } else {
-        0.0
-    };
+    let step = if shown > 1 { (x1 - x0) / (shown - 1) as f64 } else { 0.0 };
     for (i, (id, legend)) in knobs.iter().take(shown).enumerate() {
         knob(b, parent, id, legend, d, (x0 + step * i as f64, cy));
     }
@@ -1121,15 +790,7 @@ pub fn flip_params(ns: &str) -> Vec<ParamInfo> {
 /// fills) and the four presses.
 #[must_use]
 pub fn nameplate_params(ns: &str) -> Vec<ParamInfo> {
-    let mut v = vec![
-        ui::param(
-            &a(ns, "preset"),
-            "Preset",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.0,
-        )
-        .text(),
-    ];
+    let mut v = vec![ui::param(&a(ns, "preset"), "Preset", Range::linear(0.0, 1.0, Unit::None), 0.0).text()];
     for (id, name) in [
         ("algo_menu", "Algorithm"),
         ("preset_prev", "Previous preset"),
@@ -1143,17 +804,7 @@ pub fn nameplate_params(ns: &str) -> Vec<ParamInfo> {
 
 /// The machine selector: a rotary switch over the block's `style` (delay)
 /// or `algorithm` (reverb) — turning it swaps the face — in `ink`.
-pub fn selector(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    ns: &str,
-    cx: f64,
-    cy: f64,
-    d: f64,
-    variant: &str,
-    ink: &str,
-    dim: &str,
-) -> NodeId {
+pub fn selector(b: &mut Builder<'_>, parent: NodeId, ns: &str, cx: f64, cy: f64, d: f64, variant: &str, ink: &str, dim: &str) -> NodeId {
     let (addr, names): (String, &[&str]) = if ns == DLY {
         (a(ns, "style"), &DELAY_ALGOS)
     } else {
@@ -1167,16 +818,7 @@ pub fn selector(
 }
 
 /// An illuminated bypass key over `ns/on`, lit while the block plays.
-pub fn bypass(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    ns: &str,
-    cx: f64,
-    cy: f64,
-    d: f64,
-    variant: &str,
-    legend: &str,
-) -> NodeId {
+pub fn bypass(b: &mut Builder<'_>, parent: NodeId, ns: &str, cx: f64, cy: f64, d: f64, variant: &str, legend: &str) -> NodeId {
     let p = Place::new("Bypass")
         .size(d)
         .variant(variant)
@@ -1219,14 +861,7 @@ pub fn echo_train(
     f.clips_content = true;
     let f = b.add(parent, f);
     // The dry hit at zero, then the repeats.
-    ui::line(
-        b,
-        f,
-        "dry",
-        &[(2.0, h), (2.0, 0.0)],
-        2.0,
-        &ui::alpha(color, 0.5),
-    );
+    ui::line(b, f, "dry", &[(2.0, h), (2.0, 0.0)], 2.0, &ui::alpha(color, 0.5));
     for i in 1..=taps {
         let bar = draw::rect(&format!("tap {i}"), 0.0, 0.0, 3.0, h, draw::solid(color));
         let bar = b.add(f, ui::glowing(bar, color, 1.1, GLOW));
@@ -1255,12 +890,7 @@ pub fn echo_train(
 
 /// A live decay envelope in (`x`, `y`, `w`, `h`): an exponential tail in
 /// `color`, stretched across the box as `verb/decay` rises.
-pub fn decay(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    color: &str,
-) -> NodeId {
+pub fn decay(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), color: &str) -> NodeId {
     let mut f = draw::frame("Decay", x, y, w, h);
     f.clips_content = true;
     let f = b.add(parent, f);
@@ -1283,23 +913,12 @@ pub fn decay(
         w,
         h,
         d,
-        draw::linear(
-            180.0,
-            &[
-                (0.0, &ui::alpha(color, 0.55)),
-                (1.0, &ui::alpha(color, 0.05)),
-            ],
-        ),
+        draw::linear(180.0, &[(0.0, &ui::alpha(color, 0.55)), (1.0, &ui::alpha(color, 0.05))]),
     );
     b.add(g, fill);
     b.add(
         g,
-        ui::glowing(
-            ui::strokes("edge", &[pts], 1.6, draw::solid(color)),
-            color,
-            0.9,
-            GLOW,
-        ),
+        ui::glowing(ui::strokes("edge", &[pts], 1.6, draw::solid(color)), color, 0.9, GLOW),
     );
     motion::add(
         b,
@@ -1314,15 +933,7 @@ pub fn decay(
 }
 
 /// Printed legend, centred.
-pub fn legend(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-) -> NodeId {
+pub fn legend(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, size: f64, color: &str) -> NodeId {
     ui::silk(b, parent, s, cx, cy, size, color, 800.0)
 }
 
@@ -1347,39 +958,12 @@ pub fn stub(ns: &str, name: &str, color: &str, dark: bool) -> frame::document::p
         let panel = b.add(root, panel);
         b.add(
             panel,
-            ui::text(
-                "name",
-                &name,
-                22.0,
-                30.0,
-                200.0,
-                20.0,
-                &color,
-                TextAlign::Left,
-                800.0,
-                true,
-            ),
+            ui::text("name", &name, 22.0, 30.0, 200.0, 20.0, &color, TextAlign::Left, 800.0, true),
         );
-        bypass(
-            b,
-            panel,
-            &ns,
-            60.0,
-            100.0,
-            34.0,
-            if ns == DLY { "blue" } else { "purple" },
-            "On",
-        );
+        bypass(b, panel, &ns, 60.0, 100.0, 34.0, if ns == DLY { "blue" } else { "purple" }, "On");
         if ns == DLY {
             echo_train(b, panel, (220.0, 24.0, 380.0, 116.0), 8, 2000.0, &color);
-            for (i, (id, l)) in [
-                ("time", "Time"),
-                ("feedback", "Feedback"),
-                ("level", "Level"),
-            ]
-            .iter()
-            .enumerate()
-            {
+            for (i, (id, l)) in [("time", "Time"), ("feedback", "Feedback"), ("level", "Level")].iter().enumerate() {
                 knob(
                     b,
                     panel,
@@ -1396,10 +980,7 @@ pub fn stub(ns: &str, name: &str, color: &str, dark: bool) -> frame::document::p
             }
         } else {
             decay(b, panel, (220.0, 24.0, 380.0, 116.0), &color);
-            for (i, (id, l)) in [("decay", "Decay"), ("size", "Size"), ("level", "Level")]
-                .iter()
-                .enumerate()
-            {
+            for (i, (id, l)) in [("decay", "Decay"), ("size", "Size"), ("level", "Level")].iter().enumerate() {
                 knob(
                     b,
                     panel,
@@ -1430,21 +1011,9 @@ pub fn stub_small(ns: &str, name: &str, dark: bool, tier: Tier) -> frame::docume
     let w = tier.lane_w();
     tier_lane(&name.clone(), tier, move |b, root| {
         let (ink, dim, top, bottom, well) = if dark {
-            (
-                "#e8e6e1",
-                "#8a8d94",
-                "#1d1f24",
-                "#121317",
-                ("#0b0c0f", "#060708"),
-            )
+            ("#e8e6e1", "#8a8d94", "#1d1f24", "#121317", ("#0b0c0f", "#060708"))
         } else {
-            (
-                "#1d1f24",
-                "#686c74",
-                "#eceef1",
-                "#d7dae0",
-                ("#14161a", "#0b0c0f"),
-            )
+            ("#1d1f24", "#686c74", "#eceef1", "#d7dae0", ("#14161a", "#0b0c0f"))
         };
         let mut panel = draw::frame("Panel", 0.0, 0.0, w, H);
         panel.fills = vec![draw::linear(180.0, &[(0.0, top), (1.0, bottom)])];
@@ -1485,64 +1054,19 @@ pub fn stub_small(ns: &str, name: &str, dark: bool, tier: Tier) -> frame::docume
         );
         let (xs, ky, kd) = knob_row(tier);
         let knobs: [(&str, &str); 3] = if ns == DLY {
-            [
-                ("feedback", "Feedback"),
-                ("high_cut", "Hi Cut"),
-                ("level", "Level"),
-            ]
+            [("feedback", "Feedback"), ("high_cut", "Hi Cut"), ("level", "Level")]
         } else {
-            [
-                ("size", "Size"),
-                ("predelay", "Pre-Delay"),
-                ("level", "Level"),
-            ]
+            [("size", "Size"), ("predelay", "Pre-Delay"), ("level", "Level")]
         };
         for (i, (id, legend)) in knobs.iter().enumerate() {
-            knob3d(
-                b,
-                panel,
-                &a(&ns, id),
-                legend,
-                kd,
-                (xs[i], ky),
-                &opts,
-                ink,
-                dim,
-            );
+            knob3d(b, panel, &a(&ns, id), legend, kd, (xs[i], ky), &opts, ink, dim);
         }
         let (np_y, np_h, title_w, preset_w, size) = small_nameplate(tier);
         let title_w = title_w.max(name.chars().count() as f64 * (size * 0.75) + 22.0);
-        nameplate_top_right(
-            b,
-            panel,
-            &ns,
-            tier,
-            (np_y, np_h),
-            title_w,
-            preset_w,
-            size,
-            (&color, dim),
-            |b, t| {
-                ui::plain(
-                    b,
-                    t,
-                    &name,
-                    (title_w - 14.0) / 2.0,
-                    np_h / 2.0,
-                    size + 5.0,
-                    ink,
-                    800.0,
-                );
-            },
-        );
-        face_bypass(
-            b,
-            panel,
-            &ns,
-            tier,
-            if ns == DLY { "blue" } else { "purple" },
-            "On",
-        );
+        nameplate_top_right(b, panel, &ns, tier, (np_y, np_h), title_w, preset_w, size, (&color, dim), |b, t| {
+            ui::plain(b, t, &name, (title_w - 14.0) / 2.0, np_h / 2.0, size + 5.0, ink, 800.0);
+        });
+        face_bypass(b, panel, &ns, tier, if ns == DLY { "blue" } else { "purple" }, "On");
         responsive(b, panel, &[v]);
     })
 }
@@ -1574,16 +1098,7 @@ pub fn knob3d(
     ui::strip_legend(b, k);
     ui::add_value(b, k, (d * 0.16).clamp(7.0, 9.0), dim);
     let size = (d * 0.19).clamp(7.0, 10.0);
-    ui::silk(
-        b,
-        parent,
-        legend_text,
-        cx,
-        cy + d / 2.0 + 20.0,
-        size,
-        ink,
-        800.0,
-    );
+    ui::silk(b, parent, legend_text, cx, cy + d / 2.0 + 20.0, size, ink, 800.0);
     k
 }
 
@@ -1603,10 +1118,7 @@ pub fn seg_readout(
 ) -> NodeId {
     use frame::document::proto::{NodeKind, TextData};
     let h = (size * 1.3).ceil();
-    let root = b.add(
-        parent,
-        draw::frame(&format!("{addr} readout"), x, cy - h / 2.0, w, h),
-    );
+    let root = b.add(parent, draw::frame(&format!("{addr} readout"), x, cy - h / 2.0, w, h));
     let text = |s: &str, fill: &str| {
         let mut n = draw::text("segments", s, 0.0, 0.0, w, size, fill, TextAlign::Right);
         if let NodeKind::Text(t) = &mut n.kind {
@@ -1630,10 +1142,7 @@ pub fn seg_readout(
         )
     };
     b.add(root, text(&unlit, &ui::alpha(color, 0.12)));
-    let lit = b.add(
-        root,
-        draw::emissive(text("", color), draw::hex(color), 0.9, size * 0.5),
-    );
+    let lit = b.add(root, draw::emissive(text("", color), draw::hex(color), 0.9, size * 0.5));
     let c = frame::surface::proto::Control::new(frame::surface::proto::ControlKind::Readout)
         .slot(frame::surface::proto::SlotRole::Value, lit.0)
         .bound(ui::bind(addr))
@@ -1650,11 +1159,7 @@ pub fn seg_readout(
 /// whole face (its ground) stretches of itself.
 pub fn responsive(b: &mut Builder<'_>, parent: NodeId, stretch: &[NodeId]) {
     use frame::document::proto::ResizeX;
-    let span = |b: &Builder<'_>, id: NodeId| {
-        b.scene
-            .node(id)
-            .map(|n| (n.transform.tx, n.transform.tx + n.size.width))
-    };
+    let span = |b: &Builder<'_>, id: NodeId| b.scene.node(id).map(|n| (n.transform.tx, n.transform.tx + n.size.width));
     let Some((l, r)) = stretch
         .iter()
         .filter_map(|id| span(b, *id))
@@ -1662,11 +1167,7 @@ pub fn responsive(b: &mut Builder<'_>, parent: NodeId, stretch: &[NodeId]) {
     else {
         return;
     };
-    let kids = b
-        .scene
-        .node(parent)
-        .map(|n| n.children.clone())
-        .unwrap_or_default();
+    let kids = b.scene.node(parent).map(|n| n.children.clone()).unwrap_or_default();
     let pw = b.scene.node(parent).map_or(0.0, |n| n.size.width);
     for id in kids {
         let Some(n) = b.scene.node_mut(id) else {
@@ -1695,11 +1196,7 @@ pub fn responsive(b: &mut Builder<'_>, parent: NodeId, stretch: &[NodeId]) {
 /// [`responsive`].
 #[must_use]
 pub fn with_sibling(b: &Builder<'_>, parent: NodeId, id: NodeId, offset: isize) -> Vec<NodeId> {
-    let kids = b
-        .scene
-        .node(parent)
-        .map(|n| n.children.clone())
-        .unwrap_or_default();
+    let kids = b.scene.node(parent).map(|n| n.children.clone()).unwrap_or_default();
     let mut v = vec![id];
     if let Some(i) = kids.iter().position(|k| *k == id)
         && let Some(s) = kids.get(i.wrapping_add_signed(offset))
@@ -1714,11 +1211,7 @@ pub fn with_sibling(b: &Builder<'_>, parent: NodeId, id: NodeId, offset: isize) 
 /// proportion when the window resizes (their own children keep their size);
 /// what spans the window stretches with it instead.
 pub fn scale_children(b: &mut Builder<'_>, parent: NodeId) {
-    let kids = b
-        .scene
-        .node(parent)
-        .map(|n| n.children.clone())
-        .unwrap_or_default();
+    let kids = b.scene.node(parent).map(|n| n.children.clone()).unwrap_or_default();
     let pw = b.scene.node(parent).map_or(0.0, |n| n.size.width);
     for id in kids {
         if let Some(n) = b.scene.node_mut(id)
@@ -1782,10 +1275,7 @@ pub fn tall_file(base: &str, dark: bool) -> &'static str {
 
 /// A tall face's canvas: `build` draws into the root, already
 /// [`TALL_W`] × [`TALL_H`].
-pub fn tall_lane(
-    name: &str,
-    build: impl FnOnce(&mut Builder<'_>, NodeId),
-) -> frame::document::proto::Scene {
+pub fn tall_lane(name: &str, build: impl FnOnce(&mut Builder<'_>, NodeId)) -> frame::document::proto::Scene {
     canvas(name, |b, root| {
         ui::fit_root(b, root, TALL_W, TALL_H);
         build(b, root);
@@ -1813,10 +1303,7 @@ pub struct Tall<'a> {
 #[must_use]
 pub fn tall_more<'a>(ns: &str, main: &[(&str, &str)]) -> Vec<(&'a str, &'a str)> {
     let all: &[(&'a str, &'a str)] = if ns == DLY { &DLY_MORE } else { &VERB_MORE };
-    all.iter()
-        .filter(|(id, _)| !main.iter().any(|(m, _)| m == id))
-        .copied()
-        .collect()
+    all.iter().filter(|(id, _)| !main.iter().any(|(m, _)| m == id)).copied().collect()
 }
 
 /// Where a tall face's controls sit: the `split` they start below, and
@@ -1887,40 +1374,15 @@ pub fn tall_chrome_rows(
             vec![draw::drop_shadow("#00000040", 0.0, 2.0, 6.0)],
         ),
     );
-    nameplate_right(
-        b,
-        p,
-        t.ns,
-        right,
-        (np_y, np_h),
-        t.title_w,
-        preset_w,
-        12.0,
-        (accent, dim),
-        title,
-    );
+    nameplate_right(b, p, t.ns, right, (np_y, np_h), t.title_w, preset_w, 12.0, (accent, dim), title);
     // The bottom row: the Time knob at the left…
     let y0 = rows.split;
     let mid = (TALL_H - y0) / 2.0;
     let (tx, ty, td) = (78.0, y0 + mid - 30.0, 64.0);
-    time_knob(
-        b,
-        p,
-        t.ns,
-        (tx, ty, td),
-        11.0,
-        (ink, dim, lit),
-        |b, pp, addr| time(b, pp, addr, (tx, ty, td)),
-    );
-    ui::rule(
-        b,
-        p,
-        160.0,
-        y0 + 14.0,
-        1.0,
-        TALL_H - y0 - 28.0,
-        &ui::alpha(dim, 0.35),
-    );
+    time_knob(b, p, t.ns, (tx, ty, td), 11.0, (ink, dim, lit), |b, pp, addr| {
+        time(b, pp, addr, (tx, ty, td))
+    });
+    ui::rule(b, p, 160.0, y0 + 14.0, 1.0, TALL_H - y0 - 28.0, &ui::alpha(dim, 0.35));
     // …the bypass at the right…
     let (bx, by, bd) = (TALL_W - 52.0, y0 + mid - 26.0, 44.0);
     bypass(b, p, t.ns, bx, by, bd, t.bypass.0, t.bypass.1);
@@ -1933,14 +1395,7 @@ pub fn tall_chrome_rows(
         let step = ((x1 - x0) / n).min(92.0);
         let left = x0 + ((x1 - x0) - step * n) / 2.0;
         for (i, (id, legend)) in list.iter().enumerate() {
-            knob(
-                b,
-                p,
-                &a(t.ns, id),
-                legend,
-                d,
-                (left + step * (i as f64 + 0.5), cy),
-            );
+            knob(b, p, &a(t.ns, id), legend, d, (left + step * (i as f64 + 0.5), cy));
         }
     }
 }
@@ -1982,14 +1437,7 @@ pub fn stub_tall(ns: &str, name: &str, base: &str, dark: bool) -> Face {
         well.clips_content = true;
         let well = b.add(panel, well);
         if ns == DLY {
-            echo_train(
-                b,
-                well,
-                (16.0, 44.0, pw - 32.0, ph - 56.0),
-                10,
-                2500.0,
-                color,
-            );
+            echo_train(b, well, (16.0, 44.0, pw - 32.0, ph - 56.0), 10, 2500.0, color);
         } else {
             decay(b, well, (16.0, 44.0, pw - 32.0, ph - 56.0), color);
         }

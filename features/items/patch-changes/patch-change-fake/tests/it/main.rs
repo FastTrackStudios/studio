@@ -31,16 +31,30 @@ fn a_tracks_patch_changes_are_stepped_points_on_what_they_resolve_to() {
     muted.muted = true;
     let mut audio = at(5, "Intro", 5.0);
     audio.kind = "audio".into();
-    let items = [at(1, "Chorus drive", 8.0), at(2, "Verse clean", 0.0), at(3, "Unknown", 4.0), muted, audio];
+    let items = [
+        at(1, "Chorus drive", 8.0),
+        at(2, "Verse clean", 0.0),
+        at(3, "Unknown", 4.0),
+        muted,
+        audio,
+    ];
     let lanes = points(&items, &target);
     assert_eq!(lanes.len(), 1, "one parameter");
     let (_, lane) = lanes.iter().next().unwrap();
     let got: Vec<(f64, f64)> = lane.iter().map(|point| (point.at, point.value)).collect();
-    assert_eq!(got, [(0.0, place_value(1)), (8.0, place_value(2))], "the first item at the song's start: nothing before it");
+    assert_eq!(
+        got,
+        [(0.0, place_value(1)), (8.0, place_value(2))],
+        "the first item at the song's start: nothing before it"
+    );
     let later = [at(6, "Chorus drive", 4.0)];
     let lanes = points(&later, &target);
     let got: Vec<(f64, f64)> = lanes.values().next().unwrap().iter().map(|point| (point.at, point.value)).collect();
-    assert_eq!(got, [(0.0, place_value(0)), (4.0, place_value(2))], "before the first item: what the rig opens on");
+    assert_eq!(
+        got,
+        [(0.0, place_value(0)), (4.0, place_value(2))],
+        "before the first item: what the rig opens on"
+    );
     assert!(lane.iter().all(|point| point.shape == curve::Shape::Square), "held, not ramped");
 }
 
@@ -52,7 +66,11 @@ fn a_profile_answers_a_sound_by_its_patch_name_else_its_id() {
     assert_eq!(resolve_in_profile(&profile, &name), Some((place, name.clone(), colour.clone())));
     let stack = &profile.stacks[2];
     let id = signal_performance::patch_id(&stack.id.0, &stack.patches[0].id.0);
-    assert_eq!(resolve_in_profile(&profile, &id).map(|(place, ..)| place), Some(place), "by its id too");
+    assert_eq!(
+        resolve_in_profile(&profile, &id).map(|(place, ..)| place),
+        Some(place),
+        "by its id too"
+    );
     assert_eq!(resolve_in_profile(&profile, "No Such Patch"), None);
     assert_eq!(colour, stack.colour, "its stack's colour");
 }

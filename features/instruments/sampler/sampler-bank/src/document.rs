@@ -26,10 +26,7 @@
 //! equivalence of the two consumers is asserted over the whole `MusicXML`
 //! corpus in `tests/annotation_parity.rs`.
 
-use keyflow_annotate::{
-    CcTimeline, EPS, EdgeParams, LineNote, annotate_line, annotate_line_with, default_blocks_rebow,
-    ks_is_marcato,
-};
+use keyflow_annotate::{CcTimeline, EPS, EdgeParams, LineNote, annotate_line, annotate_line_with, default_blocks_rebow, ks_is_marcato};
 
 use sampler_dsp::engine::{ArticClass, LineId};
 use sampler_dsp::spec::{ArticulationKind, LatchedCcSelector, LibrarySpec};
@@ -109,10 +106,7 @@ pub struct TrackDocument {
 
 impl Default for TempoPoint {
     fn default() -> Self {
-        Self {
-            qn: 0.0,
-            bpm: 120.0,
-        }
+        Self { qn: 0.0, bpm: 120.0 }
     }
 }
 
@@ -190,12 +184,7 @@ pub const RR_SLOT_SPACE: u32 = 4096;
 #[must_use]
 pub fn stable_rr_slot(seed: u64, start_qn: f64, pitch: u8, chan: u8, purpose: RrPurpose) -> u32 {
     let mut h = seed;
-    for v in [
-        start_qn.to_bits(),
-        pitch as u64,
-        chan as u64,
-        purpose as u64,
-    ] {
+    for v in [start_qn.to_bits(), pitch as u64, chan as u64, purpose as u64] {
         h = splitmix64(h ^ v);
     }
     (h % RR_SLOT_SPACE as u64) as u32
@@ -215,12 +204,7 @@ pub enum DocEvent {
     /// mic / dynamic layer. Falls back to `short_note_timing.pre_delay_ms`
     /// for shorts and `0` (trigger == tick) for sustains when the library
     /// carries no measurements — the historical behaviour.
-    NoteOn {
-        note: u8,
-        vel: u8,
-        rr: u32,
-        lead: u32,
-    },
+    NoteOn { note: u8, vel: u8, rr: u32, lead: u32 },
     /// Note-off (fires the release tail; `rr` pins its round-robin).
     NoteOff { note: u8, rr: u32 },
     /// CC pass-through.
@@ -230,12 +214,7 @@ pub enum DocEvent {
     /// INSTEAD of a `NoteOn` for legato-followed notes. `lead` is the frame
     /// distance to the destination tick (`tick = frame + lead`), kept for
     /// diagnostics/analysis of the schedule.
-    LegatoPrefire {
-        note: u8,
-        vel: u8,
-        rr: u32,
-        lead: u32,
-    },
+    LegatoPrefire { note: u8, vel: u8, rr: u32, lead: u32 },
 }
 
 /// Kind of a [`RenderMarker`] — one point on the render's marker timeline.
@@ -370,11 +349,7 @@ pub const RECONSTRUCT_TAIL_SEC: f64 = 6.0;
 
 /// The channel's CC timeline for one controller (state machine over events).
 fn cc_timeline(ccs: &[DocCc], chan: u8, cc: u8) -> CcTimeline {
-    CcTimeline::from_events(
-        ccs.iter()
-            .filter(|e| e.chan == chan && e.cc == cc)
-            .map(|e| (e.qn, e.val)),
-    )
+    CcTimeline::from_events(ccs.iter().filter(|e| e.chan == chan && e.cc == cc).map(|e| (e.qn, e.val)))
 }
 
 /// What the spec says a CC58 state plays. `None` label / no articulation
@@ -395,11 +370,7 @@ fn kind_for_ks(spec: &LibrarySpec, ks_val: Option<u8>) -> ArticulationKind {
 
 /// What the spec says a latched-CC selector code plays. Unmatched code /
 /// no `ks_val` ⇒ the engine's default long articulation, i.e. sustain-like.
-fn kind_for_selector(
-    spec: &LibrarySpec,
-    sel: &LatchedCcSelector,
-    ks_val: Option<u8>,
-) -> ArticulationKind {
+fn kind_for_selector(spec: &LibrarySpec, sel: &LatchedCcSelector, ks_val: Option<u8>) -> ArticulationKind {
     ks_val
         .and_then(|v| sel.artic_for(v))
         .and_then(|id| spec.articulation(id))
@@ -413,9 +384,7 @@ fn kind_for_selector(
 fn artic_for_ks(spec: &LibrarySpec, ks_val: Option<u8>) -> Option<&sampler_dsp::spec::ArticulationSpec> {
     let val = ks_val?;
     let label = spec.keyswitch.as_ref()?.cc58_target(val)?;
-    spec.articulations
-        .iter()
-        .find(|a| a.id == label || a.label == label)
+    spec.articulations.iter().find(|a| a.id == label || a.label == label)
 }
 
 /// DIAGNOSTIC arrival-semantics sweep knob (`SIGNAL_ARRIVAL_SEMANTICS` =
@@ -449,26 +418,21 @@ pub(crate) fn arrival_semantics_env() -> (f32, f32) {
 /// selected one — mirrors the engine's initial pick (first `Sustain`-kind
 /// articulation, else the first playable one).
 fn default_sustain_artic(spec: &LibrarySpec) -> Option<&sampler_dsp::spec::ArticulationSpec> {
-    spec.articulations
-        .iter()
-        .find(|a| a.kind == ArticulationKind::Sustain)
-        .or_else(|| {
-            spec.articulations
-                .iter()
-                .find(|a| !matches!(a.kind, ArticulationKind::Release | ArticulationKind::Legato))
-        })
+    spec.articulations.iter().find(|a| a.kind == ArticulationKind::Sustain).or_else(|| {
+        spec.articulations
+            .iter()
+            .find(|a| !matches!(a.kind, ArticulationKind::Release | ArticulationKind::Legato))
+    })
 }
 
 /// Whether a latched-CC selector code names a marcato-technique
 /// articulation (no sampled pre-delay → zero-lead prefire, mirroring the
 /// CC58 marcato-band rule).
 fn selector_is_marcato(spec: &LibrarySpec, sel: &LatchedCcSelector, val: u8) -> bool {
-    sel.artic_for(val)
-        .and_then(|id| spec.articulation(id))
-        .is_some_and(|a| {
-            let m = |s: &str| s.to_ascii_lowercase().contains("marcato");
-            m(&a.id) || m(&a.label)
-        })
+    sel.artic_for(val).and_then(|id| spec.articulation(id)).is_some_and(|a| {
+        let m = |s: &str| s.to_ascii_lowercase().contains("marcato");
+        m(&a.id) || m(&a.label)
+    })
 }
 
 /// Working copy of a note through annotation.
@@ -511,10 +475,7 @@ impl ANote {
     }
 
     fn is_short(&self) -> bool {
-        matches!(
-            self.kind,
-            ArticulationKind::Short | ArticulationKind::OneShot
-        )
+        matches!(self.kind, ArticulationKind::Short | ArticulationKind::OneShot)
     }
 }
 
@@ -628,14 +589,8 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
     // Expressive). We pick the delay table per note from the last legato-mode
     // keyswitch, defaulting to Low Latency. `primary_mode` covers single-mode
     // libraries (brass, etc.) that ship flat zones instead.
-    let low_latency = spec
-        .legato_engine
-        .as_ref()
-        .and_then(|le| le.low_latency.clone());
-    let expressive = spec
-        .legato_engine
-        .as_ref()
-        .and_then(|le| le.expressive.clone());
+    let low_latency = spec.legato_engine.as_ref().and_then(|le| le.low_latency.clone());
+    let expressive = spec.legato_engine.as_ref().and_then(|le| le.expressive.clone());
     let primary = spec
         .legato_engine
         .as_ref()
@@ -690,9 +645,7 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
             legato_to: ann[i].legato_to,
             legato_expressive: false,
             marcato: match &selector {
-                Some(sel) => ann[i]
-                    .ks_val
-                    .is_some_and(|v| selector_is_marcato(spec, sel, v)),
+                Some(sel) => ann[i].ks_val.is_some_and(|v| selector_is_marcato(spec, sel, v)),
                 None => ann[i].ks_val.is_some_and(ks_is_marcato),
             },
         })
@@ -718,9 +671,7 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
         let ch = notes[list[0]].src.chan;
         let ks = cc_timeline(&doc.ccs, ch, 58);
         for &ni in list {
-            let mode_v = ks.last_matching(notes[ni].src.start_qn, |v| {
-                in_range(ll_range, v) || in_range(exp_range, v)
-            });
+            let mode_v = ks.last_matching(notes[ni].src.start_qn, |v| in_range(ll_range, v) || in_range(exp_range, v));
             // Default true (Expressive) for document; only an explicit
             // Low-Latency keyswitch (CC58 in ll_range) drops it to false.
             notes[ni].legato_expressive = mode_v.is_none_or(|v| !in_range(ll_range, v));
@@ -747,20 +698,9 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
         // auto-divisi one channel fans out into several lines, and its CC1
         // expression lane must drive ALL of them (CC58/mode CCs are
         // engine-global at dispatch, so replication is harmless there).
-        let (base, width) = chan_blocks
-            .get(&e.chan)
-            .copied()
-            .unwrap_or((line_capped(e.chan), 1));
+        let (base, width) = chan_blocks.get(&e.chan).copied().unwrap_or((line_capped(e.chan), 1));
         for line in base..base.saturating_add(width.max(1)) {
-            events.push((
-                frame,
-                0,
-                line,
-                DocEvent::Cc {
-                    cc: e.cc,
-                    val: e.val,
-                },
-            ));
+            events.push((frame, 0, line, DocEvent::Cc { cc: e.cc, val: e.val }));
         }
     }
 
@@ -805,13 +745,7 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
                     prev_start = None;
                 }
             }
-            let body_rr = stable_rr_slot(
-                doc.seed,
-                n.src.start_qn,
-                n.src.pitch,
-                n.src.chan,
-                RrPurpose::Body,
-            );
+            let body_rr = stable_rr_slot(doc.seed, n.src.start_qn, n.src.pitch, n.src.chan, RrPurpose::Body);
 
             // Per-note fresh-attack pre-roll: the LARGEST measured
             // heard-arrival over the zones this trigger can fire (the
@@ -822,10 +756,7 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
             // `pre_delay_ms`, sustains → trigger-on-tick.
             let attack_ids: Vec<String> = {
                 let named = match &selector {
-                    Some(sel) => n
-                        .ks_val
-                        .and_then(|v| sel.artic_for(v))
-                        .and_then(|id| spec.articulation(id)),
+                    Some(sel) => n.ks_val.and_then(|v| sel.artic_for(v)).and_then(|id| spec.articulation(id)),
                     None => artic_for_ks(spec, n.ks_val),
                 };
                 let base = if n.is_sustain_like() {
@@ -854,10 +785,7 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
             // naturally after. Shorts are unaffected (their pre-roll is the
             // recorded attack noise before the rhythmic peak, and their
             // per-RR arrival compensation stays).
-            let sustain_start_at_tick = spec
-                .performance
-                .attack_placement
-                .eq_ignore_ascii_case("start_at_tick");
+            let sustain_start_at_tick = spec.performance.attack_placement.eq_ignore_ascii_case("start_at_tick");
 
             let (trigger_frame, kind) = if n.is_short() {
                 // Shorts: pre-roll by the measured per-zone arrival bound,
@@ -956,8 +884,7 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
                     // Same-pitch re-bow (Legzero) is a different mechanism — no
                     // swell to skip — so it keeps its measured re-attack onset.
                     let want = if prev_pitch == Some(n.src.pitch) {
-                        spec.legato_lead_ms(n.src.pitch, n.src.pitch)
-                            .unwrap_or(mode_delay_ms) as f32
+                        spec.legato_lead_ms(n.src.pitch, n.src.pitch).unwrap_or(mode_delay_ms) as f32
                     } else {
                         mode_delay_ms as f32
                     };
@@ -986,13 +913,7 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
                         prev_pitch.and_then(|from| spec.legato_lead_ms(from, n.src.pitch))
                     );
                 }
-                let rr = stable_rr_slot(
-                    doc.seed,
-                    n.src.start_qn,
-                    n.src.pitch,
-                    n.src.chan,
-                    RrPurpose::Transition,
-                );
+                let rr = stable_rr_slot(doc.seed, n.src.start_qn, n.src.pitch, n.src.chan, RrPurpose::Transition);
                 (
                     start - ms_to_frames_i64(lead_ms, sample_rate),
                     DocEvent::LegatoPrefire {
@@ -1054,9 +975,7 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
             // pre_delay for pre-rolled shorts, the trigger itself for fresh
             // sustains — all equal `start` by construction).
             let start_marker = match kind {
-                DocEvent::LegatoPrefire { .. } if prev_pitch == Some(n.src.pitch) => {
-                    MarkerKind::Rebow
-                }
+                DocEvent::LegatoPrefire { .. } if prev_pitch == Some(n.src.pitch) => MarkerKind::Rebow,
                 DocEvent::LegatoPrefire { .. } => MarkerKind::TransitionStart,
                 _ => MarkerKind::NoteStart,
             };
@@ -1072,31 +991,19 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
                 note: n.src.pitch,
                 kind: MarkerKind::Arrival,
             });
-            spans.push((
-                trigger_frame as u64,
-                end.max(trigger_frame + 1).max(0) as u64 + tail_frames,
-            ));
+            spans.push((trigger_frame as u64, end.max(trigger_frame + 1).max(0) as u64 + tail_frames));
 
             // Note-off: dropped for re-bow sources — the transition into the
             // next same-pitch note replaces the release (fading this note is
             // `fire_legato`'s job, not a release tail's).
             if !n.legato_to {
-                let rr = stable_rr_slot(
-                    doc.seed,
-                    n.src.start_qn,
-                    n.src.pitch,
-                    n.src.chan,
-                    RrPurpose::Release,
-                );
+                let rr = stable_rr_slot(doc.seed, n.src.start_qn, n.src.pitch, n.src.chan, RrPurpose::Release);
                 prev_off = Some(end.max(trigger_frame + 1).max(0));
                 events.push((
                     end.max(trigger_frame + 1).max(0) as u64,
                     1,
                     line,
-                    DocEvent::NoteOff {
-                        note: n.src.pitch,
-                        rr,
-                    },
+                    DocEvent::NoteOff { note: n.src.pitch, rr },
                 ));
                 markers.push(RenderMarker {
                     frame: end.max(trigger_frame + 1).max(0) as u64,
@@ -1375,12 +1282,7 @@ pub(crate) fn dispatch_event(bank: &mut crate::bank::SamplerBank, id: &str, ev: 
                 bank.set_legato_mode(id, true, true);
             }
         }
-        DocEvent::NoteOn {
-            note,
-            vel,
-            rr,
-            lead,
-        } => {
+        DocEvent::NoteOn { note, vel, rr, lead } => {
             bank.set_forced_rr(id, Some(rr));
             // The pre-roll lead rides along so the engine can hold each
             // spawned voice back to its zone's measured heard-arrival.
@@ -1390,12 +1292,7 @@ pub(crate) fn dispatch_event(bank: &mut crate::bank::SamplerBank, id: &str, ev: 
             bank.set_forced_rr(id, Some(rr));
             bank.note_off_instrument_line(id, line, note);
         }
-        DocEvent::LegatoPrefire {
-            note,
-            vel,
-            rr,
-            lead,
-        } => {
+        DocEvent::LegatoPrefire { note, vel, rr, lead } => {
             bank.set_forced_rr(id, Some(rr));
             // The lead (frames to the destination tick) rides along so the
             // engine can align the sample's measured lead-in to it exactly.
@@ -1461,14 +1358,13 @@ fn walk_schedule(
     let mut reconstructed_events = 0u64;
     let base_engine_frame = engine_frames_rendered(bank, id);
 
-    let mut render_until =
-        |bank: &mut crate::bank::SamplerBank, cursor: &mut u64, target: u64, discard: bool| {
-            while *cursor < target {
-                let frames = ((target - *cursor) as usize).min(opts.block_frames.max(1));
-                render_chunk(bank, frames, discard);
-                *cursor += frames as u64;
-            }
-        };
+    let mut render_until = |bank: &mut crate::bank::SamplerBank, cursor: &mut u64, target: u64, discard: bool| {
+        while *cursor < target {
+            let frames = ((target - *cursor) as usize).min(opts.block_frames.max(1));
+            render_chunk(bank, frames, discard);
+            *cursor += frames as u64;
+        }
+    };
 
     for ev in &schedule.events {
         if ev.frame < recon_from {
@@ -1531,12 +1427,7 @@ fn walk_schedule(
     // The document has been played out — live dispatch resumes under the
     // strict zero-latency policy (see PlayMode).
     bank.set_play_mode(id, sampler_dsp::engine::PlayMode::StrictLive);
-    (
-        transitions,
-        reactive_fallbacks,
-        reconstructed_events,
-        emitted,
-    )
+    (transitions, reactive_fallbacks, reconstructed_events, emitted)
 }
 
 /// Walk a [`Schedule`] through a bank instrument, rendering block-sized
@@ -1571,12 +1462,7 @@ pub fn render_schedule(
         transitions,
         reactive_fallbacks,
         reconstructed_events,
-        markers: schedule
-            .markers
-            .iter()
-            .filter(|m| m.frame >= opts.start_frame)
-            .copied()
-            .collect(),
+        markers: schedule.markers.iter().filter(|m| m.frame >= opts.start_frame).copied().collect(),
         emitted_markers,
     }
 }
@@ -1599,12 +1485,7 @@ pub fn render_schedule_buses(
     opts: &DocumentRenderOptions,
     routing: &std::collections::BTreeMap<ArticClass, String>,
 ) -> DocumentBusRenderResult {
-    let bus_of = |class: ArticClass| -> String {
-        routing
-            .get(&class)
-            .cloned()
-            .unwrap_or_else(|| "main".to_string())
-    };
+    let bus_of = |class: ArticClass| -> String { routing.get(&class).cloned().unwrap_or_else(|| "main".to_string()) };
     let longs_bus = bus_of(ArticClass::Longs);
     let shorts_bus = bus_of(ArticClass::Shorts);
     let mut names: Vec<String> = vec![longs_bus.clone(), shorts_bus.clone()];
@@ -1638,12 +1519,7 @@ pub fn render_schedule_buses(
         transitions,
         reactive_fallbacks,
         reconstructed_events,
-        markers: schedule
-            .markers
-            .iter()
-            .filter(|m| m.frame >= opts.start_frame)
-            .copied()
-            .collect(),
+        markers: schedule.markers.iter().filter(|m| m.frame >= opts.start_frame).copied().collect(),
         emitted_markers,
     }
 }
@@ -1702,13 +1578,7 @@ keyswitch {
 
     #[test]
     fn qn_to_sec_integrates_tempo_map() {
-        let tempo = vec![
-            TempoPoint {
-                qn: 0.0,
-                bpm: 120.0,
-            },
-            TempoPoint { qn: 4.0, bpm: 60.0 },
-        ];
+        let tempo = vec![TempoPoint { qn: 0.0, bpm: 120.0 }, TempoPoint { qn: 4.0, bpm: 60.0 }];
         assert!((qn_to_sec(&tempo, 0.0) - 0.0).abs() < 1e-12);
         assert!((qn_to_sec(&tempo, 4.0) - 2.0).abs() < 1e-12);
         assert!((qn_to_sec(&tempo, 6.0) - 4.0).abs() < 1e-12);
@@ -1762,11 +1632,7 @@ keyswitch {
         ));
 
         // The first note is a plain note-on at frame 0; only one NoteOn total.
-        let note_ons: Vec<_> = sched
-            .events
-            .iter()
-            .filter(|e| matches!(e.kind, DocEvent::NoteOn { .. }))
-            .collect();
+        let note_ons: Vec<_> = sched.events.iter().filter(|e| matches!(e.kind, DocEvent::NoteOn { .. })).collect();
         assert_eq!(note_ons.len(), 1);
         assert_eq!(note_ons[0].frame, 0);
     }
@@ -1792,12 +1658,7 @@ short_note_timing { pre_delay_ms 60 }
         .expect("parse uacc test spec");
         assert!(spec.latched_cc_selector().is_some());
 
-        let cc = |qn: f64, val: u8| DocCc {
-            qn,
-            chan: 0,
-            cc: 32,
-            val,
-        };
+        let cc = |qn: f64, val: u8| DocCc { qn, chan: 0, cc: 32, val };
         let doc = TrackDocument {
             seed: 7,
             // Long (1) → sustain note at qn 0; Very Short (42) → short note
@@ -1858,11 +1719,7 @@ short_note_timing { pre_delay_ms 60 }
         };
         let sched = annotate(&doc, &spec_with_legato(), SR);
         assert_eq!(sched.legato_count, 1, "re-bow target arrives via prefire");
-        let offs: Vec<_> = sched
-            .events
-            .iter()
-            .filter(|e| matches!(e.kind, DocEvent::NoteOff { .. }))
-            .collect();
+        let offs: Vec<_> = sched.events.iter().filter(|e| matches!(e.kind, DocEvent::NoteOff { .. })).collect();
         assert_eq!(offs.len(), 1, "re-bow source's note-off is dropped");
     }
 
@@ -1960,23 +1817,11 @@ legato_engine {
         // DOCUMENT DEFAULT (no CC58) = Expressive: vel 30 → 333, vel 90 → 250.
         // Velocity — not a keyswitch — drives the slow/medium/fast zone.
         let (f, l) = lead_of(vec![], 30);
-        assert_eq!(
-            l,
-            ms_to_frames_i64(333, SR) as u32,
-            "EX slow = 333 ms (document default)"
-        );
+        assert_eq!(l, ms_to_frames_i64(333, SR) as u32, "EX slow = 333 ms (document default)");
         assert_eq!(f + l as u64, tick, "arrival on the tick");
-        assert_eq!(
-            lead_of(vec![], 90).1,
-            ms_to_frames_i64(250, SR) as u32,
-            "EX medium = 250 ms"
-        );
+        assert_eq!(lead_of(vec![], 90).1, ms_to_frames_i64(250, SR) as u32, "EX medium = 250 ms");
         // An Expressive keyswitch (CC58 8) is a no-op vs the default.
-        assert_eq!(
-            lead_of(cc58(8), 30).1,
-            ms_to_frames_i64(333, SR) as u32,
-            "EX keyswitch = still 333"
-        );
+        assert_eq!(lead_of(cc58(8), 30).1, ms_to_frames_i64(333, SR) as u32, "EX keyswitch = still 333");
 
         // An explicit Low-Latency keyswitch (CC58 2, in 0-5) overrides to the
         // Low-Latency table: vel 30 → 150, vel 90 → 100.
@@ -2166,11 +2011,7 @@ legato_engine {
     fn annotation_is_deterministic() {
         let doc = TrackDocument {
             seed: 99,
-            notes: vec![
-                note(0.0, 2.1, 60, 90),
-                note(2.0, 4.0, 62, 30),
-                note(4.0, 5.0, 64, 110),
-            ],
+            notes: vec![note(0.0, 2.1, 60, 90), note(2.0, 4.0, 62, 30), note(4.0, 5.0, 64, 110)],
             ccs: vec![DocCc {
                 qn: 3.9,
                 chan: 0,

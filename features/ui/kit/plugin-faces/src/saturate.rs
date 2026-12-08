@@ -50,12 +50,7 @@ pub fn faces() -> Vec<Face> {
 /// What a trim prints: its ends and noon (the circuit as designed).
 pub(crate) const TRIM_MARKS: &[(f64, &str)] = &[(0.0, "-"), (0.5, "0"), (1.0, "+")];
 /// Output's printed scale over −24 … +12 dB.
-pub(crate) const OUT_MARKS: &[(f64, &str)] = &[
-    (0.0, "-24"),
-    (12.0 / 36.0, "-12"),
-    (24.0 / 36.0, "0"),
-    (1.0, "+12"),
-];
+pub(crate) const OUT_MARKS: &[(f64, &str)] = &[(0.0, "-24"), (12.0 / 36.0, "-12"), (24.0 / 36.0, "0"), (1.0, "+12")];
 
 /// Output: −24 … +12 dB in whole dB, bipolar about unity.
 pub(crate) fn output(addr: &str) -> frame::surface::proto::ParamInfo {
@@ -63,9 +58,7 @@ pub(crate) fn output(addr: &str) -> frame::surface::proto::ParamInfo {
         steps: Some(37),
         ..frame::surface::proto::Range::linear(-24.0, 12.0, frame::surface::proto::Unit::Db)
     };
-    crate::delay::parts::param(addr, "Output", r, 0.0)
-        .bipolar()
-        .featured()
+    crate::delay::parts::param(addr, "Output", r, 0.0).bipolar().featured()
 }
 
 // ── Emphasis ──────────────────────────────────────────────────────────────
@@ -104,35 +97,20 @@ pub(crate) fn emphasis_params(ns: &str) -> Vec<ParamInfo> {
                 .short("Shape"),
         );
         v.push(
-            parts::param(
-                &addr("freq"),
-                &format!("Emph {n} Freq"),
-                Range::log(20.0, 20_000.0, Unit::Hz),
-                *f,
-            )
-            .in_group(group.clone())
-            .short("Freq"),
+            parts::param(&addr("freq"), &format!("Emph {n} Freq"), Range::log(20.0, 20_000.0, Unit::Hz), *f)
+                .in_group(group.clone())
+                .short("Freq"),
         );
         v.push(
-            parts::param(
-                &addr("gain"),
-                &format!("Emph {n} Gain"),
-                Range::linear(-12.0, 12.0, Unit::Db),
-                0.0,
-            )
-            .bipolar()
-            .in_group(group.clone())
-            .short("Gain"),
+            parts::param(&addr("gain"), &format!("Emph {n} Gain"), Range::linear(-12.0, 12.0, Unit::Db), 0.0)
+                .bipolar()
+                .in_group(group.clone())
+                .short("Gain"),
         );
         v.push(
-            parts::param(
-                &addr("q"),
-                &format!("Emph {n} Q"),
-                Range::log(0.1, 18.0, Unit::None),
-                0.707,
-            )
-            .in_group(group)
-            .short("Q"),
+            parts::param(&addr("q"), &format!("Emph {n} Q"), Range::log(0.1, 18.0, Unit::None), 0.707)
+                .in_group(group)
+                .short("Q"),
         );
     }
     v
@@ -140,14 +118,7 @@ pub(crate) fn emphasis_params(ns: &str) -> Vec<ParamInfo> {
 
 /// A layer the size of `parent`, drawn only while `when` holds: a frame
 /// carrying the condition on a readout of `addr` whose text is never seen.
-fn layer(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    addr: &str,
-    when: Condition,
-) -> NodeId {
+fn layer(b: &mut Builder<'_>, parent: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64), addr: &str, when: Condition) -> NodeId {
     let layer = b.add(parent, draw::frame(name, x, y, w, h));
     let mut seen = draw::text("seen", "", 0.0, 0.0, 1.0, 1.0, "#00000000", TextAlign::Left);
     seen.opacity = 0.0;
@@ -165,41 +136,14 @@ fn layer(
 /// The layer a face draws its picture (and the meters beside it) into:
 /// the whole panel `(w, h)`, hidden while the emphasis EQ shows.
 pub(crate) fn picture(b: &mut Builder<'_>, panel: NodeId, ns: &str, (w, h): (f64, f64)) -> NodeId {
-    layer(
-        b,
-        panel,
-        "Picture",
-        (0.0, 0.0, w, h),
-        &view(ns),
-        Condition::on(view(ns)).negated(),
-    )
+    layer(b, panel, "Picture", (0.0, 0.0, w, h), &view(ns), Condition::on(view(ns)).negated())
 }
 
 /// The emphasis EQ in `(x, y, w, h)` of `panel`, shown while the view is
 /// on: a recessed well holding the six-band graph in `tint`.
-pub(crate) fn emphasis_eq(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    ns: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    tint: &str,
-) {
-    let shown = layer(
-        b,
-        panel,
-        "Emphasis EQ",
-        (x, y, w, h),
-        &view(ns),
-        Condition::on(view(ns)),
-    );
-    let well = parts::well(
-        b,
-        shown,
-        "Emphasis well",
-        (0.0, 0.0, w, h),
-        draw::solid("#050505"),
-        6.0,
-    );
+pub(crate) fn emphasis_eq(b: &mut Builder<'_>, panel: NodeId, ns: &str, (x, y, w, h): (f64, f64, f64, f64), tint: &str) {
+    let shown = layer(b, panel, "Emphasis EQ", (x, y, w, h), &view(ns), Condition::on(view(ns)));
+    let well = parts::well(b, shown, "Emphasis well", (0.0, 0.0, w, h), draw::solid("#050505"), 6.0);
     let inset = 3.0;
     let opts = [
         format!("ns={ns}/emph"),

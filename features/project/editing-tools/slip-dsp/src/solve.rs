@@ -32,7 +32,6 @@ const DISAGREE: f64 = 0.002;
 /// it, s (`daw-view/src/stretch.rs:132` `STRETCH_KEEP`).
 pub const KEEP: f64 = 0.030;
 
-
 /// One event of the group as it plays now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
@@ -166,10 +165,7 @@ impl Solution {
     /// How many moments move.
     #[must_use]
     pub fn moved(&self) -> usize {
-        self.moments
-            .iter()
-            .filter(|m| !m.deleted && m.by.abs() > NO_MOVE)
-            .count()
+        self.moments.iter().filter(|m| !m.deleted && m.by.abs() > NO_MOVE).count()
     }
 
     /// Where each hit that was given a target, or rides one, lands:
@@ -210,11 +206,7 @@ pub fn solve(strokes: &[Stroke], edit: &Edit, limits: Limits) -> Solution {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let mut kept: Vec<Stroke> = strokes
-        .iter()
-        .filter(|s| !edit.remove.contains(&s.id))
-        .cloned()
-        .collect();
+    let mut kept: Vec<Stroke> = strokes.iter().filter(|s| !edit.remove.contains(&s.id)).cloned().collect();
     kept.sort_by(|a, b| a.now.total_cmp(&b.now));
     let mut out = Solution {
         moments: moments_of(&kept, limits.merge),
@@ -254,11 +246,7 @@ fn moments_of(strokes: &[Stroke], merge: f64) -> Vec<Moment> {
 /// Each riding stroke's leader, by stroke index: the edit's rides, and a
 /// pair's quieter stroke riding the louder.
 fn riders(strokes: &[Stroke], edit: &Edit) -> HashMap<usize, usize> {
-    let index: HashMap<&str, usize> = strokes
-        .iter()
-        .enumerate()
-        .map(|(k, s)| (s.id.as_str(), k))
-        .collect();
+    let index: HashMap<&str, usize> = strokes.iter().enumerate().map(|(k, s)| (s.id.as_str(), k)).collect();
     let mut out = HashMap::new();
     for (k, s) in strokes.iter().enumerate() {
         let Some(&main) = s.pair_with.as_deref().and_then(|m| index.get(m)) else {
@@ -367,12 +355,7 @@ fn deletes(out: &mut Solution, edit: &Edit) {
         let Some(m) = out.moments.get(i) else {
             continue;
         };
-        let ids: Vec<&str> = m
-            .hits
-            .iter()
-            .filter_map(|k| out.strokes.get(*k))
-            .map(|s| s.id.as_str())
-            .collect();
+        let ids: Vec<&str> = m.hits.iter().filter_map(|k| out.strokes.get(*k)).map(|s| s.id.as_str()).collect();
         let gone = ids.iter().filter(|id| edit.delete.contains(**id)).count();
         out.work += ids.len();
         if gone == 0 {
@@ -388,11 +371,7 @@ fn deletes(out: &mut Solution, edit: &Edit) {
             continue;
         }
         // Its cut stays with the slice before it, which is drawn out over it.
-        let before = out.moments[..i]
-            .iter()
-            .rev()
-            .find(|m| !m.deleted)
-            .map_or(0.0, |m| m.by);
+        let before = out.moments[..i].iter().rev().find(|m| !m.deleted).map_or(0.0, |m| m.by);
         out.work += i - out.moments[..i].iter().rposition(|m| !m.deleted).unwrap_or(0);
         if let Some(m) = out.moments.get_mut(i) {
             m.deleted = true;
@@ -404,8 +383,7 @@ fn deletes(out: &mut Solution, edit: &Edit) {
 
 /// Whether stroke `a` rides `b` or `b` rides `a`.
 fn riding(riders: &HashMap<usize, usize>, a: &[usize], b: &[usize]) -> bool {
-    a.iter().any(|x| b.iter().any(|y| riders.get(x) == Some(y)))
-        || b.iter().any(|y| a.iter().any(|x| riders.get(y) == Some(x)))
+    a.iter().any(|x| b.iter().any(|y| riders.get(x) == Some(y))) || b.iter().any(|y| a.iter().any(|x| riders.get(y) == Some(x)))
 }
 
 /// Order and overlaps: no moment sent past another, none onto another's
@@ -456,10 +434,7 @@ fn order(out: &mut Solution, edit: &Edit, riders: &HashMap<usize, usize>, limits
     for m in &live {
         for &k in &m.hits {
             if let Some(s) = out.strokes.get(k) {
-                by_class
-                    .entry(s.class.as_str())
-                    .or_default()
-                    .push((s.now + m.by, s.now, k));
+                by_class.entry(s.class.as_str()).or_default().push((s.now + m.by, s.now, k));
             }
         }
     }
@@ -472,10 +447,7 @@ fn order(out: &mut Solution, edit: &Edit, riders: &HashMap<usize, usize>, limits
             };
             let covered = riders.get(ka) == Some(kb) || riders.get(kb) == Some(ka);
             if lb - la < SAME_LINE && (nb - na).abs() >= SAME_LINE && !covered {
-                let ids: Vec<String> = [ka, kb]
-                    .iter()
-                    .filter_map(|k| out.strokes.get(**k).map(|s| s.id.clone()))
-                    .collect();
+                let ids: Vec<String> = [ka, kb].iter().filter_map(|k| out.strokes.get(**k).map(|s| s.id.clone())).collect();
                 let targeted = ids.iter().filter(|i| edit.targets.contains_key(*i)).count();
                 conflicts.push(Conflict {
                     kind: "line".to_owned(),
@@ -528,9 +500,7 @@ pub fn synthetic(n: usize) -> (Vec<Stroke>, Edit) {
     let sixteenth = 60.0 / 160.0 / 4.0;
     let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
     let mut jitter = move || {
-        seed = seed
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         let unit = f64::from(u32::try_from(seed >> 40).unwrap_or(0)) / f64::from(1_u32 << 24);
         (unit - 0.5) * 0.040
     };
@@ -575,4 +545,3 @@ pub fn synthetic(n: usize) -> (Vec<Stroke>, Edit) {
     strokes.sort_by(|a, b| a.now.total_cmp(&b.now));
     (strokes, edit)
 }
-

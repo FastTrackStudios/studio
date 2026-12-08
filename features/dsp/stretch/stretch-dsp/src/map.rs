@@ -82,12 +82,7 @@ const AT_SPEED: f64 = 1e-4;
 /// the map `anchors` (sorted by `out`; at least two). Before the first
 /// anchor and after the last the map runs on at speed.
 #[must_use]
-pub fn render(
-    channels: &[&[f32]],
-    anchors: &[Anchor],
-    out_len: usize,
-    config: &MapConfig,
-) -> Vec<Vec<f32>> {
+pub fn render(channels: &[&[f32]], anchors: &[Anchor], out_len: usize, config: &MapConfig) -> Vec<Vec<f32>> {
     let mut out: Vec<Vec<f32>> = channels.iter().map(|_| vec![0.0; out_len]).collect();
     if channels.is_empty() || out_len == 0 {
         return out;
@@ -118,25 +113,15 @@ fn cuts(anchors: &[Anchor], out_len: usize) -> Vec<(usize, usize, f64, f64)> {
     let end = out_len as f64;
     let src_at = |t: f64| -> f64 {
         let after = anchors.partition_point(|a| a.out <= t);
-        match (
-            after.checked_sub(1).and_then(|i| anchors.get(i)),
-            anchors.get(after),
-        ) {
-            (Some(a), Some(b)) if b.out > a.out => {
-                a.src + (t - a.out) * (b.src - a.src) / (b.out - a.out)
-            }
+        match (after.checked_sub(1).and_then(|i| anchors.get(i)), anchors.get(after)) {
+            (Some(a), Some(b)) if b.out > a.out => a.src + (t - a.out) * (b.src - a.src) / (b.out - a.out),
             (Some(a), _) => a.src + (t - a.out),
             (None, Some(b)) => b.src - (b.out - t),
             (None, None) => t,
         }
     };
     let mut points: Vec<f64> = vec![0.0];
-    points.extend(
-        anchors
-            .iter()
-            .map(|a| a.out.round())
-            .filter(|&t| t > 0.0 && t < end),
-    );
+    points.extend(anchors.iter().map(|a| a.out.round()).filter(|&t| t > 0.0 && t < end));
     points.push(end);
     points.dedup();
     points
@@ -169,14 +154,7 @@ fn render_pair(
         if (rate - 1.0).abs() <= AT_SPEED || s1 <= s0 {
             copy([left, right], s0, &mut piece, 0, n + more);
         } else {
-            stretched(
-                [left, right],
-                (n, more),
-                (s0, s1),
-                config,
-                stretcher,
-                &mut piece,
-            );
+            stretched([left, right], (n, more), (s0, s1), config, stretcher, &mut piece);
         }
         for (dest, src) in out.iter_mut().zip(&piece) {
             for (i, &s) in src.iter().enumerate() {
@@ -212,11 +190,7 @@ fn stretched(
     let span = s1 - s0;
     // The attack: at most a third of the segment either way, so a short
     // one still has room to stretch in.
-    let keep = (config.attack as f64)
-        .min(n as f64 / 3.0)
-        .min(span / 3.0)
-        .max(0.0)
-        .floor() as usize;
+    let keep = (config.attack as f64).min(n as f64 / 3.0).min(span / 3.0).max(0.0).floor() as usize;
     let joint = config.joint.max(1).min(keep.max(1));
     let rest_out = n - keep;
     let ratio = (span - keep as f64) / rest_out.max(1) as f64;
@@ -317,10 +291,7 @@ mod tests {
     }
 
     fn crossings_hz(x: &[f32]) -> f64 {
-        let n = x
-            .windows(2)
-            .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
-            .count();
+        let n = x.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
         n as f64 / 2.0 / (x.len() as f64 / SR)
     }
 
@@ -331,10 +302,7 @@ mod tests {
         let src = tone(440.0, 48_000);
         // 30 ms as played, then 70 ms of source over 280 ms.
         let anchors = [
-            Anchor {
-                out: 0.0,
-                src: 9_600.0,
-            },
+            Anchor { out: 0.0, src: 9_600.0 },
             Anchor {
                 out: 1_440.0,
                 src: 11_040.0,
@@ -360,10 +328,7 @@ mod tests {
             .map(|i| ((i as f32 * 0.37).sin() * (-(i as f32 % 6_000.0) / 900.0).exp()) as f32)
             .collect();
         let anchors = [
-            Anchor {
-                out: 0.0,
-                src: 6_000.0,
-            },
+            Anchor { out: 0.0, src: 6_000.0 },
             Anchor {
                 out: 9_000.0,
                 src: 12_000.0,
@@ -377,10 +342,7 @@ mod tests {
         let out = render(&[&src], &anchors, 15_000, &config);
         // The second segment's first attack frames (after the joint).
         for i in config.joint..config.attack - config.joint {
-            assert!(
-                (out[0][9_000 + i] - src[12_000 + i]).abs() < 1e-6,
-                "frame {i}"
-            );
+            assert!((out[0][9_000 + i] - src[12_000 + i]).abs() < 1e-6, "frame {i}");
         }
     }
 
@@ -392,15 +354,11 @@ mod tests {
         let a: Vec<f32> = (0..48_000)
             .map(|i| {
                 let t = i as f64 / SR;
-                (0.4 * decay(i)
-                    * ((core::f64::consts::TAU * 110.0 * t).sin()
-                        + 0.5 * (core::f64::consts::TAU * 347.0 * t).sin())) as f32
+                (0.4 * decay(i) * ((core::f64::consts::TAU * 110.0 * t).sin() + 0.5 * (core::f64::consts::TAU * 347.0 * t).sin())) as f32
             })
             .collect();
         let delay = 37;
-        let b: Vec<f32> = (0..48_000_usize)
-            .map(|i| i.checked_sub(delay).map_or(0.0, |j| a[j]))
-            .collect();
+        let b: Vec<f32> = (0..48_000_usize).map(|i| i.checked_sub(delay).map_or(0.0, |j| a[j])).collect();
         let anchors = [
             Anchor { out: 0.0, src: 0.0 },
             Anchor {
@@ -418,11 +376,7 @@ mod tests {
         // In the stretched decay, b is a still `delay` behind a.
         let (x, y) = (&oa[0][14_000..28_000], &ob[0][14_000..28_000]);
         let corr = |lag: usize| -> f64 {
-            let dot: f64 = x
-                .iter()
-                .zip(&y[lag..])
-                .map(|(p, q)| f64::from(*p) * f64::from(*q))
-                .sum();
+            let dot: f64 = x.iter().zip(&y[lag..]).map(|(p, q)| f64::from(*p) * f64::from(*q)).sum();
             let e = |s: &[f32]| s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>().sqrt();
             dot / (e(x) * e(&y[lag..])).max(1e-12)
         };

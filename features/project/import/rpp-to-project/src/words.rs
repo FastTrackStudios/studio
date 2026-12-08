@@ -34,7 +34,10 @@ impl fmt::Display for What {
             What::FxContainer { name } => write!(f, "an effect container \"{name}\": left out, its effects with it"),
             What::NoHostFormat { name, effect } => write!(f, "\"{name}\" ({effect}): no host loads its format; left out"),
             What::ParallelFx { name } => write!(f, "\"{name}\" runs in parallel with the effect before it: kept in series"),
-            What::AutomationItems { count } => write!(f, "{count} automation items: the envelope's own points are kept, the items left out"),
+            What::AutomationItems { count } => write!(
+                f,
+                "{count} automation items: the envelope's own points are kept, the items left out"
+            ),
             What::Envelopes { count } => write!(f, "{count} envelopes of a kind with no target: left out"),
             What::Receives { count } => write!(f, "{count} receives from no track in the file: left out"),
             What::Feedback { count } => write!(f, "{count} sends that would feed back or are out of range: left out"),
@@ -42,7 +45,10 @@ impl fmt::Display for What {
             What::GainClamped { gain } => write!(f, "gain {gain}: held at 4"),
             What::ItemsOutsideTracks { count } => write!(f, "{count} items outside any track: left out"),
             What::TakeColor => write!(f, "a take's own colour: left out (the item's colour is kept)"),
-            What::PooledMidi => write!(f, "pooled MIDI: each item keeps its own copy, so editing one no longer edits the others"),
+            What::PooledMidi => write!(
+                f,
+                "pooled MIDI: each item keeps its own copy, so editing one no longer edits the others"
+            ),
             What::NoAudio { source } => write!(f, "no audio to play ({source}): left out"),
             What::VideoSound => write!(f, "a video item: its picture is carried, its sound isn't yet"),
             What::Undecoded { format } => write!(f, "{format} media: kept, but silent until the store decodes it"),
@@ -58,10 +64,16 @@ impl fmt::Display for What {
             }
             What::TakePan { pan } => write!(f, "take pan {pan}: played centred"),
             What::ChannelMode { mode } => write!(f, "channel mode {mode}: played as normal"),
-            What::PastItsSection { seconds } => write!(f, "plays {seconds} s past the end of its source's section: REAPER stops there, it plays its source on"),
+            What::PastItsSection { seconds } => write!(
+                f,
+                "plays {seconds} s past the end of its source's section: REAPER stops there, it plays its source on"
+            ),
             What::ReversedToTheSourcesEnd => write!(f, "a reversed section to its source's end: its end not known here, played forward"),
             What::BeforeItsSource { seconds } => {
-                write!(f, "starts {seconds} s before its source: trimmed to it, and its fade in shortened as much")
+                write!(
+                    f,
+                    "starts {seconds} s before its source: trimmed to it, and its fade in shortened as much"
+                )
             }
             What::Unplayable { length } => write!(f, "length {length} s, or its offset, rate or fades: no item can be that; left out"),
         }

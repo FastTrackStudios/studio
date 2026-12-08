@@ -185,13 +185,7 @@ pub fn annotate_line(
     blocks_rebow: impl FnMut(usize, Option<u8>) -> bool,
     p: &EdgeParams,
 ) -> Vec<NoteAnnotation> {
-    annotate_line_with(
-        notes,
-        ks,
-        blocks_rebow,
-        |v| !ks_is_legato_toggle(v) && !ks_is_con_sord(v),
-        p,
-    )
+    annotate_line_with(notes, ks, blocks_rebow, |v| !ks_is_legato_toggle(v) && !ks_is_con_sord(v), p)
 }
 
 /// [`annotate_line`] with a caller-supplied articulation filter instead of
@@ -220,10 +214,7 @@ pub fn annotate_line_with(
                 ann[w + 1].legato_from = true;
                 ann[w].legato_to = true;
             }
-        } else if p.rebow_capable
-            && !blocks_rebow(w, ann[w].ks_val)
-            && !blocks_rebow(w + 1, ann[w + 1].ks_val)
-        {
+        } else if p.rebow_capable && !blocks_rebow(w, ann[w].ks_val) && !blocks_rebow(w + 1, ann[w + 1].ks_val) {
             let window = p.break_gap_qn * 2.0 + EPS;
             let connect = if p.connect_same_pitch_overlap {
                 gap <= window

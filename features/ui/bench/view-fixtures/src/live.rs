@@ -130,8 +130,16 @@ fn mono_wav(samples: &[f32], rate: u32) -> Vec<u8> {
 /// at `cabinet`), as blocks with ids `amp` and `cab`.
 pub fn amp_and_cab(amp: &str, cab: &str, capture: &str, cabinet: &str) -> Vec<Block> {
     let rig = format!(r#"{{"amp":{}}}"#, serde_json::to_string(capture).expect("a path is text"));
-    let amp = Block { name: "Amp".into(), state: Some(rig), ..Block::new(amp, BlockKind::Signal("amp-sim".into())) };
-    let cab = Block { name: "Cab".into(), asset: Some(AssetRef::path(cabinet)), ..Block::new(cab, BlockKind::Signal("cab".into())) };
+    let amp = Block {
+        name: "Amp".into(),
+        state: Some(rig),
+        ..Block::new(amp, BlockKind::Signal("amp-sim".into()))
+    };
+    let cab = Block {
+        name: "Cab".into(),
+        asset: Some(AssetRef::path(cabinet)),
+        ..Block::new(cab, BlockKind::Signal("cab".into()))
+    };
     vec![amp, cab]
 }
 
@@ -147,10 +155,19 @@ pub fn live() -> Fixture {
     built(
         "live",
         &[
-            TrackAction::AddTrack { track: Track::new(GUITAR, "Guitar") }.into(),
-            ProjectAction::Mixer(MixerAction::SetInput { id: GUITAR, input: Some(Input::Audio { channel: 0 }) }),
+            TrackAction::AddTrack {
+                track: Track::new(GUITAR, "Guitar"),
+            }
+            .into(),
+            ProjectAction::Mixer(MixerAction::SetInput {
+                id: GUITAR,
+                input: Some(Input::Audio { channel: 0 }),
+            }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: GUITAR, armed: true }),
-            ProjectAction::Mixer(MixerAction::SetMonitoring { id: GUITAR, monitoring: Monitoring::On }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: GUITAR,
+                monitoring: Monitoring::On,
+            }),
         ],
         Timeline::default(),
     )
@@ -184,7 +201,10 @@ mod tests {
     fn the_live_track_hears_its_input_always_with_no_effects() {
         let fixture = live();
         let strip = fixture.project.mixer.strip(GUITAR);
-        assert_eq!((strip.input, strip.monitoring, strip.armed), (Some(Input::Audio { channel: 0 }), Monitoring::On, true));
+        assert_eq!(
+            (strip.input, strip.monitoring, strip.armed),
+            (Some(Input::Audio { channel: 0 }), Monitoring::On, true)
+        );
         assert!(fixture.project.effects.chain(effect_chains::Owner::Track(GUITAR)).is_none());
     }
 }

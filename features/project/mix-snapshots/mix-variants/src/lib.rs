@@ -184,7 +184,10 @@ impl VariantGroup {
     }
 
     fn variant_mut(&mut self, id: VariantId) -> &mut Variant {
-        self.variants.iter_mut().find(|variant| variant.id == id).expect("a variant of the group")
+        self.variants
+            .iter_mut()
+            .find(|variant| variant.id == id)
+            .expect("a variant of the group")
     }
 
     /// The variants' ids in label order (A first).
@@ -218,7 +221,10 @@ impl VariantGroup {
         }
         let count = order.len();
         match which {
-            Which::Variant { id } => self.variant(id).map(|variant| variant.id).ok_or(MixVariantError::NoSuchVariant { id }),
+            Which::Variant { id } => self
+                .variant(id)
+                .map(|variant| variant.id)
+                .ok_or(MixVariantError::NoSuchVariant { id }),
             Which::Label { label } => order.get(label as usize).copied().ok_or(MixVariantError::NoSuchLabel { label }),
             Which::Next | Which::Previous => {
                 let at = self.playing().and_then(|playing| order.iter().position(|id| *id == playing));
@@ -345,9 +351,13 @@ fn exp(y: f64) -> f64 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "which", rename_all = "snake_case")]
 pub enum Which {
-    Variant { id: VariantId },
+    Variant {
+        id: VariantId,
+    },
     /// By label number, label order: A is 0 (blind or not).
-    Label { label: u32 },
+    Label {
+        label: u32,
+    },
     /// The next in label order after the one playing, round to the first.
     Next,
     /// The one before, round to the last.
@@ -464,7 +474,8 @@ impl MixVariants {
 
     /// The variant `id` of any group, and its group.
     pub fn variant(&self, id: VariantId) -> Option<(VariantGroupId, &Variant)> {
-        self.all().find_map(|(group_id, group)| group.variant(id).map(|variant| (group_id, variant)))
+        self.all()
+            .find_map(|(group_id, group)| group.variant(id).map(|variant| (group_id, variant)))
     }
 
     /// The groups from whatever a merged document holds: each id once, a
@@ -482,7 +493,9 @@ impl MixVariants {
                 let ids: BTreeSet<VariantId> = group.variants.iter().map(|variant| variant.id).collect();
                 let mut placed = BTreeSet::new();
                 blind.order.retain(|id| ids.contains(id) && placed.insert(*id));
-                blind.order.extend(group.variants.iter().map(|variant| variant.id).filter(|id| !placed.contains(id)));
+                blind
+                    .order
+                    .extend(group.variants.iter().map(|variant| variant.id).filter(|id| !placed.contains(id)));
             }
             out.order.push(id);
             out.groups.insert(id, group);
@@ -497,7 +510,10 @@ impl MixVariants {
         self.all()
             .map(|(id, group)| MixVariantAction::RestoreMixVariantGroup {
                 id,
-                group: VariantGroup { audition: None, ..group.clone() },
+                group: VariantGroup {
+                    audition: None,
+                    ..group.clone()
+                },
                 active: self.active == Some(id),
             })
             .collect()
@@ -555,7 +571,14 @@ impl MixVariants {
         let mut silent = Recall::default();
         let mut then = None;
         match action {
-            MixVariantAction::CreateMixVariantGroup { id, name, note, scope, only, again } => {
+            MixVariantAction::CreateMixVariantGroup {
+                id,
+                name,
+                note,
+                scope,
+                only,
+                again,
+            } => {
                 if self.groups.contains_key(id) {
                     return Err(MixVariantError::GroupExists { id: *id });
                 }
@@ -601,14 +624,27 @@ impl MixVariants {
                 }
                 let scope = g.scope(mix);
                 let (base, parent) = match from {
-                    VariantBase::Mix => (capture(name.clone(), g.roots.as_ref(), Some(&g.only), mix), snapshots.head.map(Parent::Snapshot)),
+                    VariantBase::Mix => (
+                        capture(name.clone(), g.roots.as_ref(), Some(&g.only), mix),
+                        snapshots.head.map(Parent::Snapshot),
+                    ),
                     VariantBase::Snapshot { id } => {
                         let snapshot = snapshots.get(*id).ok_or(MixVariantError::NoSuchSnapshot { id: *id })?;
                         (rescope(snapshot, scope.as_ref(), &g.only), Some(Parent::Snapshot(*id)))
                     }
                     VariantBase::Variant { group, id } => {
-                        let variant = self.groups.get(group).and_then(|g| g.variant(*id)).ok_or(MixVariantError::NoSuchVariant { id: *id })?;
-                        (rescope(&variant.mix, scope.as_ref(), &g.only), Some(Parent::Variant { group: *group, variant: *id }))
+                        let variant = self
+                            .groups
+                            .get(group)
+                            .and_then(|g| g.variant(*id))
+                            .ok_or(MixVariantError::NoSuchVariant { id: *id })?;
+                        (
+                            rescope(&variant.mix, scope.as_ref(), &g.only),
+                            Some(Parent::Variant {
+                                group: *group,
+                                variant: *id,
+                            }),
+                        )
                     }
                 };
                 let mut copy = base;
@@ -695,7 +731,13 @@ impl MixVariants {
             }
             MixVariantAction::RevealMixVariants { group } => {
                 let group_id = self.group_id(*group)?;
-                let blind = next.groups.get_mut(&group_id).expect("there").blind.as_mut().ok_or(MixVariantError::NotBlind)?;
+                let blind = next
+                    .groups
+                    .get_mut(&group_id)
+                    .expect("there")
+                    .blind
+                    .as_mut()
+                    .ok_or(MixVariantError::NotBlind)?;
                 blind.revealed = true;
             }
             MixVariantAction::SetMixVariantLoudness { group, lufs } => {
@@ -820,7 +862,8 @@ fn play(g: &mut VariantGroup, id: VariantId, mix: Mix) -> Recall {
                 }
             };
             let gain = (base * db_to_gain(trim)).clamp(0.0, MAX_GAIN);
-            out.changes.retain(|change| !matches!(change, Change::Mixer(MixerAction::SetVolume { id, .. }) if *id == strip));
+            out.changes
+                .retain(|change| !matches!(change, Change::Mixer(MixerAction::SetVolume { id, .. }) if *id == strip));
             out.changes.push(Change::Mixer(MixerAction::SetVolume { id: strip, gain }));
         }
     }
@@ -837,7 +880,8 @@ pub fn rescope(snapshot: &Snapshot, scope: Option<&BTreeSet<TrackId>>, only: &BT
         out.master = None;
         out.strips.retain(|track, _| scope.contains(track));
         out.sends.retain(|send| scope.contains(&send.from));
-        out.fx.retain(|_, fx| matches!(fx.chain, Chain::Track(track) | Chain::Input(track) if scope.contains(&track)));
+        out.fx
+            .retain(|_, fx| matches!(fx.chain, Chain::Track(track) | Chain::Input(track) if scope.contains(&track)));
         out.scope = Some(scope.clone());
     }
     out.only = out.only.intersection(only).copied().collect();
@@ -856,7 +900,10 @@ fn change_copy(copy: &mut Snapshot, change: &VariantChange) -> Result<(), MixVar
             soloed,
             inverted,
         } => {
-            let strip: &mut StripMix = copy.strips.get_mut(track).ok_or(MixVariantError::NotInVariant { what: Held::Track(*track) })?;
+            let strip: &mut StripMix = copy
+                .strips
+                .get_mut(track)
+                .ok_or(MixVariantError::NotInVariant { what: Held::Track(*track) })?;
             strip.gain = level(strip.gain, *gain, *nudge_db)?;
             if let Some(pan) = pan {
                 strip.pan = pan.clamp(-1.0, 1.0);
@@ -871,8 +918,18 @@ fn change_copy(copy: &mut Snapshot, change: &VariantChange) -> Result<(), MixVar
                 strip.inverted = *inverted;
             }
         }
-        VariantChange::Send { id, gain, nudge_db, pan, muted } => {
-            let send = copy.sends.iter_mut().find(|send| send.id == *id).ok_or(MixVariantError::NotInVariant { what: Held::Send(*id) })?;
+        VariantChange::Send {
+            id,
+            gain,
+            nudge_db,
+            pan,
+            muted,
+        } => {
+            let send = copy
+                .sends
+                .iter_mut()
+                .find(|send| send.id == *id)
+                .ok_or(MixVariantError::NotInVariant { what: Held::Send(*id) })?;
             send.gain = level(send.gain, *gain, *nudge_db)?;
             if let Some(pan) = pan {
                 send.pan = pan.clamp(-1.0, 1.0);
@@ -882,7 +939,10 @@ fn change_copy(copy: &mut Snapshot, change: &VariantChange) -> Result<(), MixVar
             }
         }
         VariantChange::Effect { id, enabled, params } => {
-            let fx = copy.fx.get_mut(id).ok_or(MixVariantError::NotInVariant { what: Held::Effect(*id) })?;
+            let fx = copy
+                .fx
+                .get_mut(id)
+                .ok_or(MixVariantError::NotInVariant { what: Held::Effect(*id) })?;
             if let Some(enabled) = enabled {
                 fx.enabled = *enabled;
             }
@@ -903,7 +963,11 @@ fn level(now: f64, gain: Option<f64>, nudge_db: Option<f64>) -> Result<f64, MixV
     if let Some(db) = nudge_db {
         out *= db_to_gain(db);
     }
-    if (0.0..=MAX_GAIN).contains(&out) { Ok(out) } else { Err(MixVariantError::GainOutOfRange { gain: out }) }
+    if (0.0..=MAX_GAIN).contains(&out) {
+        Ok(out)
+    } else {
+        Err(MixVariantError::GainOutOfRange { gain: out })
+    }
 }
 
 /// A group name has no `:`, `/` or new line (a variant is named
@@ -920,7 +984,11 @@ fn check_group_name(name: &str) -> Result<(), MixVariantError> {
 
 /// A variant name has no `/` or new line.
 fn check_variant_name(name: &str) -> Result<(), MixVariantError> {
-    if name.trim().is_empty() || name.contains(['/', '\n']) { Err(MixVariantError::BadVariantName) } else { Ok(()) }
+    if name.trim().is_empty() || name.contains(['/', '\n']) {
+        Err(MixVariantError::BadVariantName)
+    } else {
+        Ok(())
+    }
 }
 
 /// Everything anyone can do with mix variants. As JSON an action is

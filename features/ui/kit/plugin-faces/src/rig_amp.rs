@@ -32,10 +32,7 @@ const SHUT: &str = "#f87171";
 fn panel(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64)) -> NodeId {
     let mut p = draw::frame("Panel", 0.0, 0.0, w, h);
     p.fills = vec![draw::linear(180.0, &[(0.0, "#131518"), (1.0, "#0a0b0d")])];
-    b.add(
-        root,
-        draw::with_effects(p, vec![draw::inner_shadow("#ffffff12", 0.0, 1.0, 0.0)]),
-    )
+    b.add(root, draw::with_effects(p, vec![draw::inner_shadow("#ffffff12", 0.0, 1.0, 0.0)]))
 }
 
 /// A vertical fader on `addr`: a slot `len` long at (`cx`, `y`), its cap
@@ -51,14 +48,8 @@ pub(crate) fn fader(
     draw_cap: impl FnOnce(&mut Builder<'_>, NodeId, f64, f64),
 ) -> NodeId {
     let bw = cap_w + 8.0;
-    let root = b.add(
-        parent,
-        draw::frame(&format!("{addr} fader"), cx - bw / 2.0, y, bw, len),
-    );
-    let lane = b.add(
-        root,
-        draw::frame("lane", (bw - cap_w) / 2.0, 0.0, cap_w, len),
-    );
+    let root = b.add(parent, draw::frame(&format!("{addr} fader"), cx - bw / 2.0, y, bw, len));
+    let lane = b.add(root, draw::frame("lane", (bw - cap_w) / 2.0, 0.0, cap_w, len));
     let c = b.add(lane, draw::frame("cap", 0.0, 0.0, cap_w, cap));
     draw_cap(b, c, cap_w, cap);
     let ctl = Control::new(ControlKind::Fader {
@@ -71,23 +62,13 @@ pub(crate) fn fader(
 }
 
 /// A lit word, its brightness following `input` (0…1).
-fn lamp(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    word: &str,
-    (cx, cy): (f64, f64),
-    color: &str,
-    input: String,
-) {
+fn lamp(b: &mut Builder<'_>, parent: NodeId, word: &str, (cx, cy): (f64, f64), color: &str, input: String) {
     let w = 46.0;
     let g = b.add(parent, draw::frame(word, cx - w / 2.0, cy - 9.0, w, 18.0));
     b.add(
         g,
         draw::stroked(
-            draw::rounded(
-                draw::rect("bezel", 0.0, 0.0, w, 18.0, draw::solid("#0c0d0f")),
-                4.0,
-            ),
+            draw::rounded(draw::rect("bezel", 0.0, 0.0, w, 18.0, draw::solid("#0c0d0f")), 4.0),
             "#2a2d33",
             1.0,
         ),
@@ -97,14 +78,7 @@ fn lamp(
         lit,
         draw::emissive(
             draw::rounded(
-                draw::rect(
-                    "glow",
-                    1.0,
-                    1.0,
-                    w - 2.0,
-                    16.0,
-                    draw::solid(&ui::alpha(color, 0.25)),
-                ),
+                draw::rect("glow", 1.0, 1.0, w - 2.0, 16.0, draw::solid(&ui::alpha(color, 0.25))),
                 3.0,
             ),
             draw::hex(color),
@@ -112,21 +86,7 @@ fn lamp(
             8.0,
         ),
     );
-    b.add(
-        lit,
-        ui::text(
-            "word",
-            word,
-            0.0,
-            9.0,
-            w,
-            8.0,
-            color,
-            TextAlign::Center,
-            800.0,
-            true,
-        ),
-    );
+    b.add(lit, ui::text("word", word, 0.0, 9.0, w, 8.0, color, TextAlign::Center, 800.0, true));
     motion::add(
         b,
         lit,
@@ -165,34 +125,15 @@ fn gate() -> Face {
             let y = my + mh * (db / -90.0);
             b.add(
                 p,
-                ui::strokes(
-                    "tick",
-                    &[vec![(mx - 6.0, y), (mx - 1.0, y)]],
-                    1.0,
-                    draw::solid("#ffffff40"),
-                ),
+                ui::strokes("tick", &[vec![(mx - 6.0, y), (mx - 1.0, y)]], 1.0, draw::solid("#ffffff40")),
             );
             b.add(
                 p,
-                ui::text(
-                    "db",
-                    label,
-                    mx - 44.0,
-                    y,
-                    36.0,
-                    7.0,
-                    DIM,
-                    TextAlign::Right,
-                    700.0,
-                    false,
-                ),
+                ui::text("db", label, mx - 44.0, y, 36.0, 7.0, DIM, TextAlign::Right, 700.0, false),
             );
         }
         let mut track = draw::frame("Meter", mx, my, mw, mh);
-        track.fills = vec![draw::linear(
-            90.0,
-            &[(0.0, "#07080a"), (0.5, "#111317"), (1.0, "#07080a")],
-        )];
+        track.fills = vec![draw::linear(90.0, &[(0.0, "#07080a"), (0.5, "#111317"), (1.0, "#07080a")])];
         track.clips_content = true;
         track.corner_radii = frame::document::proto::CornerRadii::uniform(3.0);
         track.effects = vec![draw::inner_shadow("#000000", 0.0, 2.0, 4.0)];
@@ -208,10 +149,7 @@ fn gate() -> Face {
                     0.0,
                     mw - 16.0,
                     mh,
-                    draw::linear(
-                        180.0,
-                        &[(0.0, "#fde047"), (0.18, "#86efac"), (1.0, "#16a34a")],
-                    ),
+                    draw::linear(180.0, &[(0.0, "#fde047"), (0.18, "#86efac"), (1.0, "#16a34a")]),
                 ),
                 draw::hex(OPEN),
                 0.5,
@@ -246,10 +184,7 @@ fn gate() -> Face {
                 vec![(0.0, y), (mw, y - mw * 0.6)]
             })
             .collect();
-        b.add(
-            shade,
-            ui::strokes("hatch", &hatch, 1.0, draw::solid("#f8717114")),
-        );
+        b.add(shade, ui::strokes("hatch", &hatch, 1.0, draw::solid("#f8717114")));
         motion::add(
             b,
             shade,
@@ -269,17 +204,7 @@ fn gate() -> Face {
             mh + cap_h,
             (mw + 30.0, cap_h),
             |b, c, cw, ch| {
-                b.add(
-                    c,
-                    draw::rect(
-                        "line",
-                        0.0,
-                        ch / 2.0 - 0.75,
-                        cw,
-                        1.5,
-                        draw::solid("#fde68a"),
-                    ),
-                );
+                b.add(c, draw::rect("line", 0.0, ch / 2.0 - 0.75, cw, 1.5, draw::solid("#fde68a")));
                 let tab = draw::rounded(
                     draw::rect(
                         "tab",
@@ -291,10 +216,7 @@ fn gate() -> Face {
                     ),
                     4.0,
                 );
-                b.add(
-                    c,
-                    draw::with_effects(tab, vec![draw::drop_shadow("#000000a0", 0.0, 1.5, 3.0)]),
-                );
+                b.add(c, draw::with_effects(tab, vec![draw::drop_shadow("#000000a0", 0.0, 1.5, 3.0)]));
                 b.add(
                     c,
                     ui::text(
@@ -334,66 +256,16 @@ fn gate() -> Face {
             "skirt=plain",
             "skirt_color=#0a0b0d",
         ];
-        kit::knob3d(
-            b,
-            p,
-            "gate/attack",
-            "Attack",
-            36.0,
-            (rx, 170.0),
-            &knob,
-            INK,
-            DIM,
-        );
-        kit::knob3d(
-            b,
-            p,
-            "gate/release",
-            "Release",
-            36.0,
-            (rx, 262.0),
-            &knob,
-            INK,
-            DIM,
-        );
-        ui::silk(
-            b,
-            p,
-            "Shut below · open above",
-            w / 2.0,
-            h - 14.0,
-            6.0,
-            DIM,
-            700.0,
-        );
+        kit::knob3d(b, p, "gate/attack", "Attack", 36.0, (rx, 170.0), &knob, INK, DIM);
+        kit::knob3d(b, p, "gate/release", "Release", 36.0, (rx, 262.0), &knob, INK, DIM);
+        ui::silk(b, p, "Shut below · open above", w / 2.0, h - 14.0, 6.0, DIM, 700.0);
         ui::flush(b, root, w, h);
     });
     let params = vec![
-        ui::param(
-            "gate/threshold",
-            "Threshold",
-            Range::linear(-90.0, 0.0, Unit::Db),
-            -50.0,
-        )
-        .featured(),
-        ui::param(
-            "gate/attack",
-            "Attack",
-            Range::log(0.1, 50.0, Unit::Milliseconds),
-            1.0,
-        ),
-        ui::param(
-            "gate/release",
-            "Release",
-            Range::log(5.0, 500.0, Unit::Milliseconds),
-            120.0,
-        ),
-        ui::param(
-            "gate/in",
-            "Input",
-            Range::linear(-90.0, 0.0, Unit::Db),
-            -90.0,
-        ),
+        ui::param("gate/threshold", "Threshold", Range::linear(-90.0, 0.0, Unit::Db), -50.0).featured(),
+        ui::param("gate/attack", "Attack", Range::log(0.1, 50.0, Unit::Milliseconds), 1.0),
+        ui::param("gate/release", "Release", Range::log(5.0, 500.0, Unit::Milliseconds), 120.0),
+        ui::param("gate/in", "Input", Range::linear(-90.0, 0.0, Unit::Db), -90.0),
         ui::toggle("gate/on", "Gate", true).featured(),
     ];
     Face {
@@ -421,17 +293,7 @@ fn trim() -> Face {
             "skirt=plain",
             "skirt_color=#0a0b0d",
         ];
-        let k = kit::knob3d(
-            b,
-            p,
-            "trim/pan",
-            "Pan",
-            34.0,
-            (w / 2.0, 58.0),
-            &knob,
-            INK,
-            DIM,
-        );
+        let k = kit::knob3d(b, p, "trim/pan", "Pan", 34.0, (w / 2.0, 58.0), &knob, INK, DIM);
         let _ = k;
         ui::silk(b, p, "L", w / 2.0 - 26.0, 72.0, 6.0, DIM, 800.0);
         ui::silk(b, p, "R", w / 2.0 + 26.0, 72.0, 6.0, DIM, 800.0);
@@ -452,12 +314,7 @@ fn trim() -> Face {
             let col = if db == 0.0 { INK } else { "#ffffff38" };
             b.add(
                 p,
-                ui::strokes(
-                    "tick",
-                    &[vec![(w / 2.0 + 12.0, y), (w / 2.0 + 18.0, y)]],
-                    1.0,
-                    draw::solid(col),
-                ),
+                ui::strokes("tick", &[vec![(w / 2.0 + 12.0, y), (w / 2.0 + 18.0, y)]], 1.0, draw::solid(col)),
             );
             b.add(
                 p,
@@ -477,14 +334,7 @@ fn trim() -> Face {
         }
         // The slot.
         let slot = draw::rounded(
-            draw::rect(
-                "slot",
-                w / 2.0 - 2.5,
-                fy + cap_h / 2.0,
-                5.0,
-                travel,
-                draw::solid("#050506"),
-            ),
+            draw::rect("slot", w / 2.0 - 2.5, fy + cap_h / 2.0, 5.0, travel, draw::solid("#050506")),
             2.5,
         );
         b.add(
@@ -497,50 +347,21 @@ fn trim() -> Face {
                 ],
             ),
         );
-        fader(
-            b,
-            p,
-            "trim/gain_db",
-            (w / 2.0, fy),
-            flen,
-            (22.0, cap_h),
-            |b, c, cw, ch| {
-                let body = draw::rounded(
-                    draw::rect(
-                        "cap",
-                        0.0,
-                        0.0,
-                        cw,
-                        ch,
-                        draw::linear(
-                            180.0,
-                            &[
-                                (0.0, "#5b5f66"),
-                                (0.45, "#2c2f34"),
-                                (0.55, "#1c1e22"),
-                                (1.0, "#3b3e44"),
-                            ],
-                        ),
-                    ),
-                    3.0,
-                );
-                b.add(
-                    c,
-                    draw::with_effects(body, vec![draw::drop_shadow("#000000c0", 0.0, 3.0, 5.0)]),
-                );
-                b.add(
-                    c,
-                    draw::rect(
-                        "line",
-                        1.0,
-                        ch / 2.0 - 0.75,
-                        cw - 2.0,
-                        1.5,
-                        draw::solid("#f4f4f5"),
-                    ),
-                );
-            },
-        );
+        fader(b, p, "trim/gain_db", (w / 2.0, fy), flen, (22.0, cap_h), |b, c, cw, ch| {
+            let body = draw::rounded(
+                draw::rect(
+                    "cap",
+                    0.0,
+                    0.0,
+                    cw,
+                    ch,
+                    draw::linear(180.0, &[(0.0, "#5b5f66"), (0.45, "#2c2f34"), (0.55, "#1c1e22"), (1.0, "#3b3e44")]),
+                ),
+                3.0,
+            );
+            b.add(c, draw::with_effects(body, vec![draw::drop_shadow("#000000c0", 0.0, 3.0, 5.0)]));
+            b.add(c, draw::rect("line", 1.0, ch / 2.0 - 0.75, cw - 2.0, 1.5, draw::solid("#f4f4f5")));
+        });
         crate::delay::parts::readout(
             b,
             p,
@@ -554,13 +375,7 @@ fn trim() -> Face {
         ui::flush(b, root, w, h);
     });
     let params = vec![
-        ui::param(
-            "trim/gain_db",
-            "Level",
-            Range::linear(-24.0, 24.0, Unit::Db),
-            0.0,
-        )
-        .featured(),
+        ui::param("trim/gain_db", "Level", Range::linear(-24.0, 24.0, Unit::Db), 0.0).featured(),
         ui::param("trim/pan", "Pan", Range::linear(-1.0, 1.0, Unit::None), 0.0).featured(),
     ];
     Face {
@@ -578,23 +393,11 @@ fn gate_header(b: &mut Builder<'_>, p: NodeId, (sx, sy, sw, sh): (f64, f64, f64,
     use frame::surface::proto::ButtonMode;
     // GATE | EXPANDER: the type, over the meter at the left.
     for (i, word) in ["Gate", "Expander"].iter().enumerate() {
-        let cell = b.add(
-            p,
-            draw::frame(
-                &format!("gate/mode {word}"),
-                sx + (sw + 4.0) * i as f64,
-                sy,
-                sw,
-                sh,
-            ),
-        );
+        let cell = b.add(p, draw::frame(&format!("gate/mode {word}"), sx + (sw + 4.0) * i as f64, sy, sw, sh));
         b.add(
             cell,
             draw::stroked(
-                draw::rounded(
-                    draw::rect("well", 0.0, 0.0, sw, sh, draw::solid("#0c0d0f")),
-                    8.0,
-                ),
+                draw::rounded(draw::rect("well", 0.0, 0.0, sw, sh, draw::solid("#0c0d0f")), 8.0),
                 "#2a2d33",
                 1.0,
             ),
@@ -603,14 +406,7 @@ fn gate_header(b: &mut Builder<'_>, p: NodeId, (sx, sy, sw, sh): (f64, f64, f64,
             cell,
             draw::emissive(
                 draw::rounded(
-                    draw::rect(
-                        "lit",
-                        1.0,
-                        1.0,
-                        sw - 2.0,
-                        sh - 2.0,
-                        draw::solid(&ui::alpha(OPEN, 0.28)),
-                    ),
+                    draw::rect("lit", 1.0, 1.0, sw - 2.0, sh - 2.0, draw::solid(&ui::alpha(OPEN, 0.28))),
                     7.0,
                 ),
                 draw::hex(OPEN),
@@ -620,24 +416,10 @@ fn gate_header(b: &mut Builder<'_>, p: NodeId, (sx, sy, sw, sh): (f64, f64, f64,
         );
         let t = b.add(
             cell,
-            ui::text(
-                "legend",
-                word,
-                0.0,
-                sh / 2.0,
-                sw,
-                size,
-                INK,
-                TextAlign::Center,
-                800.0,
-                true,
-            ),
+            ui::text("legend", word, 0.0, sh / 2.0, sw, size, INK, TextAlign::Center, 800.0, true),
         );
         let mut c = Control::new(ControlKind::Button {
-            mode: ButtonMode::Select {
-                index: i as u32,
-                count: 2,
-            },
+            mode: ButtonMode::Select { index: i as u32, count: 2 },
         })
         .slot(SlotRole::Led, lit.0)
         .slot(SlotRole::Label, t.0);
@@ -646,14 +428,7 @@ fn gate_header(b: &mut Builder<'_>, p: NodeId, (sx, sy, sw, sh): (f64, f64, f64,
     }
     // OPEN and SHUT, lit as you play.
     let open = "clamp((param(gate/in) - param(gate/threshold)) * 0.7 + 0.3, 0, 1) * param(gate/on) + (1 - param(gate/on))".to_string();
-    lamp(
-        b,
-        p,
-        "OPEN",
-        (sx + 2.0 * sw + 8.0 + 34.0, sy + sh / 2.0),
-        OPEN,
-        open.clone(),
-    );
+    lamp(b, p, "OPEN", (sx + 2.0 * sw + 8.0 + 34.0, sy + sh / 2.0), OPEN, open.clone());
     lamp(
         b,
         p,
@@ -682,19 +457,13 @@ fn gate_meter(b: &mut Builder<'_>, p: NodeId, (vx, vy, vw, vh): (f64, f64, f64, 
         n
     };
     let mut track = draw::frame("Meter", mx, my, mw, mh);
-    track.fills = vec![draw::linear(
-        180.0,
-        &[(0.0, "#07080a"), (0.5, "#111317"), (1.0, "#07080a")],
-    )];
+    track.fills = vec![draw::linear(180.0, &[(0.0, "#07080a"), (0.5, "#111317"), (1.0, "#07080a")])];
     track.clips_content = true;
     track.corner_radii = frame::document::proto::CornerRadii::uniform(5.0);
     track.effects = vec![draw::inner_shadow("#000000", 0.0, 2.0, 4.0)];
     let track = b.add(v, stretched(track));
     // The level, live, rising to the right.
-    let bar = b.add(
-        track,
-        stretched(draw::frame("level", 0.0, 6.0, mw, mh - 12.0)),
-    );
+    let bar = b.add(track, stretched(draw::frame("level", 0.0, 6.0, mw, mh - 12.0)));
     b.add(
         bar,
         stretched(draw::emissive(
@@ -704,10 +473,7 @@ fn gate_meter(b: &mut Builder<'_>, p: NodeId, (vx, vy, vw, vh): (f64, f64, f64, 
                 0.0,
                 mw,
                 mh - 12.0,
-                draw::linear(
-                    90.0,
-                    &[(0.0, "#16a34a"), (0.82, "#86efac"), (1.0, "#fde047")],
-                ),
+                draw::linear(90.0, &[(0.0, "#16a34a"), (0.82, "#86efac"), (1.0, "#fde047")]),
             ),
             draw::hex(OPEN),
             0.5,
@@ -744,10 +510,7 @@ fn gate_meter(b: &mut Builder<'_>, p: NodeId, (vx, vy, vw, vh): (f64, f64, f64, 
             vec![(x, mh), (x + mh * 0.6, 0.0)]
         })
         .collect();
-    b.add(
-        hard,
-        ui::strokes("hatch", &hatch, 1.0, draw::solid("#f8717120")),
-    );
+    b.add(hard, ui::strokes("hatch", &hatch, 1.0, draw::solid("#f8717120")));
     motion::add(
         b,
         hard,
@@ -763,18 +526,13 @@ fn gate_meter(b: &mut Builder<'_>, p: NodeId, (vx, vy, vw, vh): (f64, f64, f64, 
             0.0,
             mw,
             mh,
-            draw::linear(
-                90.0,
-                &[(0.0, "#0b0506f0"), (0.7, "#1a0b0d90"), (1.0, "#1a0b0d00")],
-            ),
+            draw::linear(90.0, &[(0.0, "#0b0506f0"), (0.7, "#1a0b0d90"), (1.0, "#1a0b0d00")]),
         )),
     );
     motion::add(
         b,
         soft,
-        Motion::new(Target::Opacity)
-            .input("param(gate/mode)".to_string())
-            .range(0.0, 1.0),
+        Motion::new(Target::Opacity).input("param(gate/mode)".to_string()).range(0.0, 1.0),
     );
     motion::add(
         b,
@@ -790,30 +548,14 @@ fn gate_meter(b: &mut Builder<'_>, p: NodeId, (vx, vy, vw, vh): (f64, f64, f64, 
     let (cap_w, cap_h) = (64.0, vh);
     let froot = b.add(
         v,
-        stretched(draw::frame(
-            "gate/threshold fader",
-            mx - cap_w / 2.0,
-            0.0,
-            mw + cap_w,
-            cap_h,
-        )),
+        stretched(draw::frame("gate/threshold fader", mx - cap_w / 2.0, 0.0, mw + cap_w, cap_h)),
     );
-    let lane = b.add(
-        froot,
-        stretched(draw::frame("lane", 0.0, 0.0, mw + cap_w, cap_h)),
-    );
+    let lane = b.add(froot, stretched(draw::frame("lane", 0.0, 0.0, mw + cap_w, cap_h)));
     let c = b.add(lane, draw::frame("cap", 0.0, 0.0, cap_w, cap_h));
     b.add(
         c,
         draw::with_effects(
-            draw::rect(
-                "line",
-                cap_w / 2.0 - 1.25,
-                22.0,
-                2.5,
-                cap_h - 26.0,
-                draw::solid("#fde68a"),
-            ),
+            draw::rect("line", cap_w / 2.0 - 1.25, 22.0, 2.5, cap_h - 26.0, draw::solid("#fde68a")),
             vec![draw::drop_shadow("#fbbf2480", 0.0, 0.0, 4.0)],
         ),
     );
@@ -828,10 +570,7 @@ fn gate_meter(b: &mut Builder<'_>, p: NodeId, (vx, vy, vw, vh): (f64, f64, f64, 
         ),
         6.0,
     );
-    b.add(
-        c,
-        draw::with_effects(tab, vec![draw::drop_shadow("#000000a0", 0.0, 1.5, 3.0)]),
-    );
+    b.add(c, draw::with_effects(tab, vec![draw::drop_shadow("#000000a0", 0.0, 1.5, 3.0)]));
     crate::delay::parts::readout(
         b,
         c,
@@ -848,16 +587,7 @@ fn gate_meter(b: &mut Builder<'_>, p: NodeId, (vx, vy, vw, vh): (f64, f64, f64, 
     .slot(SlotRole::Thumb, c.0)
     .bound(ui::bind("gate/threshold"));
     b.controls.insert(froot, ctl);
-    ui::silk_left(
-        b,
-        v,
-        "Shut below · open above",
-        14.0,
-        vh - 8.0,
-        7.0,
-        DIM,
-        700.0,
-    );
+    ui::silk_left(b, v, "Shut below · open above", 14.0, vh - 8.0, 7.0, DIM, 700.0);
     v
 }
 
@@ -916,41 +646,16 @@ pub fn gate_pane(back: bool) -> Face {
             kit::responsive(b, p, &[v]);
         }
         let head = draw::Lettering::family(draw::family::INTER).weight(700.0);
-        kit::nameplate_right(
-            b,
-            p,
-            "gate",
-            w,
-            (8.0, 26.0),
-            80.0,
-            150.0,
-            11.0,
-            (OPEN, DIM),
-            |b, t| {
-                crate::suite_studio_blues::parts::set(
-                    b, t, "GATE", 34.0, 13.0, 14.0, INK, &head, 0.2,
-                );
-            },
-        );
+        kit::nameplate_right(b, p, "gate", w, (8.0, 26.0), 80.0, 150.0, 11.0, (OPEN, DIM), |b, t| {
+            crate::suite_studio_blues::parts::set(b, t, "GATE", 34.0, 13.0, 14.0, INK, &head, 0.2);
+        });
         kit::bypass(b, p, "gate", col_x + 28.0, 104.0, 40.0, "green", "On");
-        kit::flip_arrow_at(
-            b,
-            p,
-            "gate",
-            (col_x + 4.0, 136.0, 48.0, 40.0),
-            back,
-            8.0,
-            (INK, "#ffffff14"),
-        );
+        kit::flip_arrow_at(b, p, "gate", (col_x + 4.0, 136.0, 48.0, 40.0), back, 8.0, (INK, "#ffffff14"));
         ui::flush(b, root, w, h);
     });
     let mut f = gate_phone(back);
     f.scene = scene;
-    f.file = if back {
-        "51-gate-pane-back"
-    } else {
-        "51-gate-pane"
-    };
+    f.file = if back { "51-gate-pane-back" } else { "51-gate-pane" };
     f
 }
 
@@ -985,49 +690,13 @@ pub fn gate_row() -> Face {
             "skirt_color=#0a0b0d",
         ];
         let cx = w - side / 2.0;
-        kit::knob3d(
-            b,
-            p,
-            "gate/attack",
-            "Attack",
-            52.0,
-            (cx - 46.0, h / 2.0 + 6.0),
-            &knob,
-            INK,
-            DIM,
-        );
-        kit::knob3d(
-            b,
-            p,
-            "gate/release",
-            "Release",
-            52.0,
-            (cx + 46.0, h / 2.0 + 6.0),
-            &knob,
-            INK,
-            DIM,
-        );
+        kit::knob3d(b, p, "gate/attack", "Attack", 52.0, (cx - 46.0, h / 2.0 + 6.0), &knob, INK, DIM);
+        kit::knob3d(b, p, "gate/release", "Release", 52.0, (cx + 46.0, h / 2.0 + 6.0), &knob, INK, DIM);
     });
     let params = vec![
-        ui::param(
-            "gate/threshold",
-            "Threshold",
-            Range::linear(-90.0, 0.0, Unit::Db),
-            -50.0,
-        )
-        .featured(),
-        ui::param(
-            "gate/attack",
-            "Attack",
-            Range::log(0.1, 50.0, Unit::Milliseconds),
-            1.0,
-        ),
-        ui::param(
-            "gate/release",
-            "Release",
-            Range::log(5.0, 500.0, Unit::Milliseconds),
-            120.0,
-        ),
+        ui::param("gate/threshold", "Threshold", Range::linear(-90.0, 0.0, Unit::Db), -50.0).featured(),
+        ui::param("gate/attack", "Attack", Range::log(0.1, 50.0, Unit::Milliseconds), 1.0),
+        ui::param("gate/release", "Release", Range::log(5.0, 500.0, Unit::Milliseconds), 120.0),
         ui::toggle("gate/on", "Gate", true).featured(),
     ];
     Face {
@@ -1132,32 +801,14 @@ pub fn trim_row() -> Face {
                 0.0,
                 cap_w,
                 cap_h,
-                draw::linear(
-                    90.0,
-                    &[
-                        (0.0, "#5b5f66"),
-                        (0.45, "#2c2f34"),
-                        (0.55, "#1c1e22"),
-                        (1.0, "#3b3e44"),
-                    ],
-                ),
+                draw::linear(90.0, &[(0.0, "#5b5f66"), (0.45, "#2c2f34"), (0.55, "#1c1e22"), (1.0, "#3b3e44")]),
             ),
             5.0,
         );
+        b.add(c, draw::with_effects(body, vec![draw::drop_shadow("#000000c0", 0.0, 3.0, 6.0)]));
         b.add(
             c,
-            draw::with_effects(body, vec![draw::drop_shadow("#000000c0", 0.0, 3.0, 6.0)]),
-        );
-        b.add(
-            c,
-            draw::rect(
-                "line",
-                cap_w / 2.0 - 1.0,
-                4.0,
-                2.0,
-                cap_h - 8.0,
-                draw::solid("#f4f4f5"),
-            ),
+            draw::rect("line", cap_w / 2.0 - 1.0, 4.0, 2.0, cap_h - 8.0, draw::solid("#f4f4f5")),
         );
         let ctl = Control::new(ControlKind::Fader {
             orientation: Orientation::Horizontal,
@@ -1174,26 +825,10 @@ pub fn trim_row() -> Face {
             "skirt=plain",
             "skirt_color=#0a0b0d",
         ];
-        kit::knob3d(
-            b,
-            p,
-            "trim/pan",
-            "Pan",
-            56.0,
-            (w - 85.0, h / 2.0 - 4.0),
-            &knob,
-            INK,
-            DIM,
-        );
+        kit::knob3d(b, p, "trim/pan", "Pan", 56.0, (w - 85.0, h / 2.0 - 4.0), &knob, INK, DIM);
     });
     let params = vec![
-        ui::param(
-            "trim/gain_db",
-            "Level",
-            Range::linear(-24.0, 24.0, Unit::Db),
-            0.0,
-        )
-        .featured(),
+        ui::param("trim/gain_db", "Level", Range::linear(-24.0, 24.0, Unit::Db), 0.0).featured(),
         ui::param("trim/pan", "Pan", Range::linear(-1.0, 1.0, Unit::None), 0.0).featured(),
     ];
     Face {
@@ -1267,82 +902,29 @@ pub fn gate_phone(back: bool) -> Face {
         }
         let head = draw::Lettering::family(draw::family::INTER).weight(700.0);
         kit::head(b, p, "gate", back, |b, layer| {
-            kit::nameplate_top_right(
-                b,
-                layer,
-                "gate",
-                tier,
-                (8.0, 30.0),
-                96.0,
-                210.0,
-                12.0,
-                (OPEN, DIM),
-                |b, t| {
-                    crate::suite_studio_blues::parts::set(
-                        b, t, "GATE", 42.0, 15.0, 16.0, INK, &head, 0.2,
-                    );
-                },
-            );
+            kit::nameplate_top_right(b, layer, "gate", tier, (8.0, 30.0), 96.0, 210.0, 12.0, (OPEN, DIM), |b, t| {
+                crate::suite_studio_blues::parts::set(b, t, "GATE", 42.0, 15.0, 16.0, INK, &head, 0.2);
+            });
         });
         kit::face_bypass(b, p, "gate", tier, "green", "On");
         kit::flip_arrow(b, p, "gate", tier, back, (INK, "#ffffff14"));
         ui::flush(b, root, w, h);
     });
     let mut params = vec![
-        ui::param(
-            "gate/threshold",
-            "Threshold",
-            Range::linear(-90.0, 0.0, Unit::Db),
-            -50.0,
-        )
-        .featured(),
-        ui::param(
-            "gate/attack",
-            "Attack",
-            Range::log(0.1, 50.0, Unit::Milliseconds),
-            1.0,
-        ),
-        ui::param(
-            "gate/release",
-            "Release",
-            Range::log(5.0, 500.0, Unit::Milliseconds),
-            120.0,
-        ),
-        ui::param(
-            "gate/hold",
-            "Hold",
-            Range::linear(0.0, 500.0, Unit::Milliseconds),
-            0.0,
-        ),
-        ui::param(
-            "gate/hysteresis",
-            "Hysteresis",
-            Range::linear(0.0, 12.0, Unit::Db),
-            0.0,
-        ),
-        ui::param(
-            "gate/range",
-            "Range",
-            Range::linear(0.0, 90.0, Unit::Db),
-            90.0,
-        ),
+        ui::param("gate/threshold", "Threshold", Range::linear(-90.0, 0.0, Unit::Db), -50.0).featured(),
+        ui::param("gate/attack", "Attack", Range::log(0.1, 50.0, Unit::Milliseconds), 1.0),
+        ui::param("gate/release", "Release", Range::log(5.0, 500.0, Unit::Milliseconds), 120.0),
+        ui::param("gate/hold", "Hold", Range::linear(0.0, 500.0, Unit::Milliseconds), 0.0),
+        ui::param("gate/hysteresis", "Hysteresis", Range::linear(0.0, 12.0, Unit::Db), 0.0),
+        ui::param("gate/range", "Range", Range::linear(0.0, 90.0, Unit::Db), 90.0),
         ui::choice("gate/mode", "Type", &["Gate", "Expander"], 0),
-        ui::param(
-            "gate/in",
-            "Input",
-            Range::linear(-90.0, 0.0, Unit::Db),
-            -90.0,
-        ),
+        ui::param("gate/in", "Input", Range::linear(-90.0, 0.0, Unit::Db), -90.0),
         ui::toggle("gate/on", "Gate", true).featured(),
     ];
     params.extend(kit::nameplate_params("gate"));
     params.extend(kit::flip_params("gate"));
     Face {
-        file: if back {
-            "51-gate-phone-back"
-        } else {
-            "51-gate-phone"
-        },
+        file: if back { "51-gate-phone-back" } else { "51-gate-phone" },
         plugin: PLUGIN,
         scene,
         params,

@@ -148,11 +148,7 @@ impl Plan {
     /// `p` mirrored in wall `i`: its image source.
     fn mirror(&self, p: P, (i, upright): (usize, bool)) -> P {
         let c = self.wall(i);
-        if upright {
-            (2.0 * c - p.0, p.1)
-        } else {
-            (p.0, 2.0 * c - p.1)
-        }
+        if upright { (2.0 * c - p.0, p.1) } else { (p.0, 2.0 * c - p.1) }
     }
 
     /// Where the line from `from` to `to` crosses wall `i`.
@@ -177,28 +173,13 @@ impl Plan {
     fn first(&self) -> Vec<Vec<P>> {
         WALLS
             .iter()
-            .map(|w| {
-                vec![
-                    self.src,
-                    self.hit(self.mirror(self.src, *w), self.ear, *w),
-                    self.ear,
-                ]
-            })
+            .map(|w| vec![self.src, self.hit(self.mirror(self.src, *w), self.ear, *w), self.ear])
             .collect()
     }
 
     /// The second-order paths, off two walls that face each other or meet.
     fn second(&self) -> Vec<Vec<P>> {
-        let pairs = [
-            (0, 2),
-            (2, 0),
-            (1, 3),
-            (3, 1),
-            (0, 1),
-            (2, 3),
-            (1, 2),
-            (3, 0),
-        ];
+        let pairs = [(0, 2), (2, 0), (1, 3), (3, 1), (0, 1), (2, 3), (1, 2), (3, 0)];
         pairs
             .iter()
             .map(|(i, j)| {
@@ -217,9 +198,7 @@ impl Plan {
 
 /// A path's length.
 fn length(p: &[P]) -> f64 {
-    p.windows(2)
-        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-        .sum()
+    p.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum()
 }
 
 /// The wavefront, clipped to the room's inside: it leaves the source and
@@ -242,13 +221,7 @@ fn wavefront(b: &mut Builder<'_>, room: NodeId, p: &Plan) {
     let reach = (p.r - p.l).max(p.b - p.t) * 1.2;
     for (lag, strength) in [(0.0, 1.0), (0.5, 0.6)] {
         let ring = draw::stroked(
-            draw::circle(
-                "wavefront",
-                p.src.0 - p.l,
-                p.src.1 - p.t,
-                reach,
-                draw::solid("#00000000"),
-            ),
+            draw::circle("wavefront", p.src.0 - p.l, p.src.1 - p.t, reach, draw::solid("#00000000")),
             RAY,
             // Scaled with the ring: a hairline near the source that
             // broadens as it spreads.
@@ -262,19 +235,10 @@ fn wavefront(b: &mut Builder<'_>, room: NodeId, p: &Plan) {
         motion::add(
             b,
             ring,
-            Motion::new(Target::Scale)
-                .input(phase.clone())
-                .range(0.02, 1.0)
-                .pivot(0.5, 0.5),
+            Motion::new(Target::Scale).input(phase.clone()).range(0.02, 1.0).pivot(0.5, 0.5),
         );
-        let fade = format!(
-            "pow(1 - {phase}, 1 + 4 * (1 - norm({VERB}/decay))) * param({VERB}/on) * {strength}"
-        );
-        motion::add(
-            b,
-            ring,
-            Motion::new(Target::Opacity).input(fade).range(0.0, 0.9),
-        );
+        let fade = format!("pow(1 - {phase}, 1 + 4 * (1 - norm({VERB}/decay))) * param({VERB}/on) * {strength}");
+        motion::add(b, ring, Motion::new(Target::Opacity).input(fade).range(0.0, 0.9));
     }
 }
 
@@ -293,20 +257,10 @@ fn walls(b: &mut Builder<'_>, room: NodeId, p: &Plan, l: &Look) {
     let panel = ui::alpha(l.line, 0.85);
     for k in 0..3 {
         let y = p.t + rh * (0.12 + 0.3 * f64::from(k));
+        b.add(room, draw::rect("absorber", p.l, y, 3.0, rh * 0.16, draw::solid(&panel)));
         b.add(
             room,
-            draw::rect("absorber", p.l, y, 3.0, rh * 0.16, draw::solid(&panel)),
-        );
-        b.add(
-            room,
-            draw::rect(
-                "absorber",
-                p.r - 3.0,
-                y + rh * 0.08,
-                3.0,
-                rh * 0.16,
-                draw::solid(&panel),
-            ),
+            draw::rect("absorber", p.r - 3.0, y + rh * 0.08, 3.0, rh * 0.16, draw::solid(&panel)),
         );
     }
     let wells: Vec<Vec<P>> = (0..9)
@@ -316,21 +270,8 @@ fn walls(b: &mut Builder<'_>, room: NodeId, p: &Plan, l: &Look) {
             vec![(x, p.t), (x, p.t + d)]
         })
         .collect();
-    b.add(
-        room,
-        ui::strokes("diffuser", &wells, 2.4, draw::solid(&panel)),
-    );
-    b.add(
-        room,
-        draw::rect(
-            "door",
-            p.l + rw * 0.06,
-            p.b,
-            rw * 0.12,
-            t,
-            draw::solid("#0d0e12"),
-        ),
-    );
+    b.add(room, ui::strokes("diffuser", &wells, 2.4, draw::solid(&panel)));
+    b.add(room, draw::rect("door", p.l + rw * 0.06, p.b, rw * 0.12, t, draw::solid("#0d0e12")));
     let swing: Vec<P> = (0..=12)
         .map(|k| draw::polar(p.l + rw * 0.06, p.b, rw * 0.12, 90.0 * f64::from(k) / 12.0))
         .collect();
@@ -351,10 +292,7 @@ fn plan(b: &mut Builder<'_>, sheet: NodeId, (w, h): (f64, f64), l: &Look) {
         grid.push(vec![(0.0, y), (w, y)]);
         y += 14.0;
     }
-    b.add(
-        sheet,
-        ui::strokes("grid", &grid, 0.5, draw::solid("#ffffff08")),
-    );
+    b.add(sheet, ui::strokes("grid", &grid, 0.5, draw::solid("#ffffff08")));
     let p = Plan::new(w, h);
     let room = b.add(sheet, draw::frame("Room", 0.0, 0.0, w, h));
     wavefront(b, room, &p);
@@ -362,12 +300,7 @@ fn plan(b: &mut Builder<'_>, sheet: NodeId, (w, h): (f64, f64), l: &Look) {
     let second = b.add(
         room,
         ui::glowing(
-            ui::strokes(
-                "second order",
-                &p.second(),
-                0.9,
-                draw::solid(&ui::alpha(RAY, 0.55)),
-            ),
+            ui::strokes("second order", &p.second(), 0.9, draw::solid(&ui::alpha(RAY, 0.55))),
             RAY,
             0.45,
             kit::GLOW,
@@ -377,49 +310,28 @@ fn plan(b: &mut Builder<'_>, sheet: NodeId, (w, h): (f64, f64), l: &Look) {
         b,
         second,
         Motion::new(Target::Opacity)
-            .input(format!(
-                "(0.1 + 0.8 * norm({VERB}/decay)) * (0.3 + 0.7 * param({VERB}/on))"
-            ))
+            .input(format!("(0.1 + 0.8 * norm({VERB}/decay)) * (0.3 + 0.7 * param({VERB}/on))"))
             .range(0.0, 1.0)
             .dynamics(Dynamics::spring(200.0, 26.0)),
     );
     let first = b.add(
         room,
-        ui::glowing(
-            ui::strokes("first order", &p.first(), 1.3, draw::solid(RAY)),
-            RAY,
-            1.1,
-            kit::GLOW,
-        ),
+        ui::glowing(ui::strokes("first order", &p.first(), 1.3, draw::solid(RAY)), RAY, 1.1, kit::GLOW),
     );
     // Its light comes up with the decay: a live room rings brighter.
     motion::add(
         b,
         first,
         Motion::new(Target::Opacity)
-            .input(format!(
-                "(0.35 + 0.65 * param({VERB}/on)) * (0.7 + 0.3 * norm({VERB}/decay))"
-            ))
+            .input(format!("(0.35 + 0.65 * param({VERB}/on)) * (0.7 + 0.3 * norm({VERB}/decay))"))
             .range(0.0, 1.0),
     );
-    ui::line(
-        b,
-        room,
-        "direct",
-        &[p.src, p.ear],
-        0.9,
-        &ui::alpha(l.wall, 0.45),
-    );
+    ui::line(b, room, "direct", &[p.src, p.ear], 0.9, &ui::alpha(l.wall, 0.45));
     for path in p.first() {
         let (x, y) = path[1];
         b.add(
             room,
-            ui::glowing(
-                draw::circle("bounce", x, y, 2.2, draw::solid(RAY)),
-                RAY,
-                1.3,
-                kit::GLOW,
-            ),
+            ui::glowing(draw::circle("bounce", x, y, 2.2, draw::solid(RAY)), RAY, 1.3, kit::GLOW),
         );
     }
     walls(b, room, &p, l);
@@ -455,14 +367,7 @@ fn plan(b: &mut Builder<'_>, sheet: NodeId, (w, h): (f64, f64), l: &Look) {
             1.2,
         ),
     );
-    ui::line(
-        b,
-        room,
-        "mic stand",
-        &[p.ear, (p.ear.0 + 9.0, p.ear.1 + 9.0)],
-        1.2,
-        "#f3ecff",
-    );
+    ui::line(b, room, "mic stand", &[p.ear, (p.ear.0 + 9.0, p.ear.1 + 9.0)], 1.2, "#f3ecff");
     b.add(
         room,
         ui::glowing(
@@ -478,33 +383,13 @@ fn plan(b: &mut Builder<'_>, sheet: NodeId, (w, h): (f64, f64), l: &Look) {
 /// the direct sound and each reflection at its path's time, the
 /// first-order taps bright, the second-order ones up with the decay; the
 /// taps spread as the room grows.
-fn taps(
-    b: &mut Builder<'_>,
-    sheet: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    plan_wh: (f64, f64),
-    l: &Look,
-) {
+fn taps(b: &mut Builder<'_>, sheet: NodeId, (x, y, w, h): (f64, f64, f64, f64), plan_wh: (f64, f64), l: &Look) {
     let g = b.add(sheet, draw::frame("Taps", x, y, w, h));
     let base = h - 14.0;
-    ui::line(
-        b,
-        g,
-        "axis",
-        &[(0.0, base), (w, base)],
-        0.8,
-        &ui::alpha(l.line, 0.8),
-    );
+    ui::line(b, g, "axis", &[(0.0, base), (w, base)], 0.8, &ui::alpha(l.line, 0.8));
     for k in 0..=4 {
         let tx = w * f64::from(k) / 4.0;
-        ui::line(
-            b,
-            g,
-            "tick",
-            &[(tx, base), (tx, base + 3.0)],
-            0.8,
-            &ui::alpha(l.line, 0.8),
-        );
+        ui::line(b, g, "tick", &[(tx, base), (tx, base + 3.0)], 0.8, &ui::alpha(l.line, 0.8));
     }
     ui::silk_left(b, g, "Early reflections", 0.0, 8.0, 5.5, l.wall, 800.0);
     ui::silk_left(b, g, "0", 0.0, base + 9.0, 5.0, l.line, 700.0);
@@ -517,26 +402,12 @@ fn taps(
     all.extend(p.second().iter().map(|q| (length(q), 0.5, false)));
     for (i, (len, hgt, bright)) in all.iter().enumerate() {
         let tall = (base - 16.0) * hgt * (0.9 + 0.1 * crate::reverb::jitter(i as f64));
-        let fill = if *bright {
-            RAY.to_string()
-        } else {
-            ui::alpha(RAY, 0.7)
-        };
+        let fill = if *bright { RAY.to_string() } else { ui::alpha(RAY, 0.7) };
         let bar = b.add(g, draw::frame("tap", -1.0, base - tall, 2.4, tall));
         let line = draw::rect("line", 0.0, 0.0, 2.4, tall, draw::solid(&fill));
-        b.add(
-            bar,
-            if *bright {
-                ui::glowing(line, RAY, 1.0, kit::GLOW)
-            } else {
-                line
-            },
-        );
+        b.add(bar, if *bright { ui::glowing(line, RAY, 1.0, kit::GLOW) } else { line });
         // The room's size stretches the times (the bars keep their width).
-        let xpos = format!(
-            "{:.2} * (0.66 + 0.34 * norm({VERB}/size))",
-            len / longest * w
-        );
+        let xpos = format!("{:.2} * (0.66 + 0.34 * norm({VERB}/size))", len / longest * w);
         motion::add(
             b,
             bar,
@@ -562,13 +433,7 @@ fn taps(
 /// The picture in `at` (x, y, w, h) on `panel`: the sheet, the plan and,
 /// when it is wide, the taps beside it, from `taps_top` down (below a
 /// nameplate over the sheet's top right). Returns the sheet.
-fn picture(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    taps_top: f64,
-    l: &Look,
-) -> NodeId {
+fn picture(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), taps_top: f64, l: &Look) -> NodeId {
     let mut sheet = draw::frame("Sheet", x, y, w, h);
     sheet.fills = vec![draw::linear(180.0, &l.sheet)];
     sheet.clips_content = true;
@@ -580,13 +445,7 @@ fn picture(
     let room = b.add(sheet, draw::frame("Plan", 0.0, 0.0, pw, h));
     plan(b, room, (pw, h), l);
     if wide {
-        taps(
-            b,
-            sheet,
-            (pw + 16.0, taps_top, w - pw - 30.0, h - taps_top - 6.0),
-            (pw, h),
-            l,
-        );
+        taps(b, sheet, (pw + 16.0, taps_top, w - pw - 30.0, h - taps_top - 6.0), (pw, h), l);
     }
     ui::silk_left(b, sheet, "Live room · plan", 8.0, 9.0, 5.5, l.wall, 800.0);
     kit::glass(b, sheet);
@@ -613,16 +472,10 @@ fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), l: &Look) -> No
     let mut i = 0.0;
     while i < rows {
         let y = 1.0 + i * 3.0 + crate::reverb::jitter(i) * 0.8;
-        grain.push(vec![
-            (0.0, y),
-            (w, y + crate::reverb::jitter(i * 1.7) * 2.0),
-        ]);
+        grain.push(vec![(0.0, y), (w, y + crate::reverb::jitter(i * 1.7) * 2.0)]);
         i += 1.0;
     }
-    b.add(
-        panel,
-        ui::strokes("grain", &grain, 0.8, draw::solid(l.grain)),
-    );
+    b.add(panel, ui::strokes("grain", &grain, 0.8, draw::solid(l.grain)));
     panel
 }
 
@@ -646,86 +499,31 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let panel = ground(b, root, (w, kit::H), l);
-        let sw = if small_room {
-            kit::PHONE_PICTURE_R - 10.0
-        } else {
-            560.0
-        };
+        let sw = if small_room { kit::PHONE_PICTURE_R - 10.0 } else { 560.0 };
         let sheet = picture(b, panel, (10.0, 10.0, sw, kit::H - 20.0), 12.0, l);
         let lit = ui::alpha(kit::PURPLE_LAMP, 0.55);
         if small_room {
-            kit::nameplate_top_right(
-                b,
-                panel,
-                VERB,
-                tier,
-                (6.0, 30.0),
-                84.0,
-                220.0,
-                12.0,
-                (l.accent, l.dim),
-                |b, t| title(b, t, 30.0, 22.0, l.ink),
-            );
+            kit::nameplate_top_right(b, panel, VERB, tier, (6.0, 30.0), 84.0, 220.0, 12.0, (l.accent, l.dim), |b, t| {
+                title(b, t, 30.0, 22.0, l.ink)
+            });
             let (tx, ty, td) = kit::PHONE_TIME;
-            kit::time_knob(
-                b,
-                panel,
-                VERB,
-                (tx, ty, td),
-                11.0,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, panel, VERB, (tx, ty, td), 11.0, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             let (xs, ky, kd) = kit::PHONE_KNOBS;
             for (i, (id, legend)) in [("size", "Size"), ("level", "Level")].iter().enumerate() {
-                kit::knob3d(
-                    b,
-                    panel,
-                    &a(id),
-                    legend,
-                    kd,
-                    (xs[i], ky),
-                    &l.knob,
-                    l.ink,
-                    l.dim,
-                );
+                kit::knob3d(b, panel, &a(id), legend, kd, (xs[i], ky), &l.knob, l.ink, l.dim);
             }
         } else {
-            kit::nameplate_top_right(
-                b,
-                panel,
-                VERB,
-                tier,
-                (10.0, 28.0),
-                80.0,
-                200.0,
-                10.0,
-                (l.accent, l.dim),
-                |b, t| title(b, t, 28.0, 20.0, l.ink),
-            );
+            kit::nameplate_top_right(b, panel, VERB, tier, (10.0, 28.0), 80.0, 200.0, 10.0, (l.accent, l.dim), |b, t| {
+                title(b, t, 28.0, 20.0, l.ink)
+            });
             let x0 = 10.0 + sw + 20.0;
             let (tx, ty, td) = (x0 + 40.0, 78.0, 52.0);
-            kit::time_knob(
-                b,
-                panel,
-                VERB,
-                (tx, ty, td),
-                8.5,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
-            for (i, (id, legend)) in [
-                ("size", "Size"),
-                ("predelay", "Pre-Delay"),
-                ("level", "Level"),
-            ]
-            .iter()
-            .enumerate()
-            {
+            kit::time_knob(b, panel, VERB, (tx, ty, td), 8.5, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
+            for (i, (id, legend)) in [("size", "Size"), ("predelay", "Pre-Delay"), ("level", "Level")].iter().enumerate() {
                 kit::knob3d(
                     b,
                     panel,
@@ -759,34 +557,18 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let panel = ground(b, root, (w, kit::H), l);
-        kit::back_knobs(
-            b,
-            panel,
-            tier,
-            &kit::VERB_MORE,
-            l.ink,
-            |b, p, id, legend, d, at| {
-                kit::knob3d(b, p, &a(id), legend, d, at, &l.knob, l.ink, l.dim);
-            },
-        );
+        kit::back_knobs(b, panel, tier, &kit::VERB_MORE, l.ink, |b, p, id, legend, d, at| {
+            kit::knob3d(b, p, &a(id), legend, d, at, &l.knob, l.ink, l.dim);
+        });
         let (np, title_w, preset_w, size, ts) = if small_room {
             ((6.0, 30.0), 84.0, 220.0, 12.0, 22.0)
         } else {
             ((10.0, 28.0), 80.0, 200.0, 10.0, 20.0)
         };
         kit::head(b, panel, VERB, true, |b, head| {
-            kit::nameplate_top_right(
-                b,
-                head,
-                VERB,
-                tier,
-                np,
-                title_w,
-                preset_w,
-                size,
-                (l.accent, l.dim),
-                |b, t| title(b, t, np.1, ts, l.ink),
-            );
+            kit::nameplate_top_right(b, head, VERB, tier, np, title_w, preset_w, size, (l.accent, l.dim), |b, t| {
+                title(b, t, np.1, ts, l.ink)
+            });
             kit::face_bypass(b, head, VERB, tier, "purple", "On");
         });
         kit::flip_arrow(b, panel, VERB, tier, true, (l.ink, &ui::alpha(l.dim, 0.3)));
@@ -805,13 +587,7 @@ pub fn tall(dark: bool) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
     let scene = kit::tall_lane(NAME, |b, root| {
         let panel = ground(b, root, (kit::TALL_W, kit::TALL_H), l);
-        picture(
-            b,
-            panel,
-            (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0),
-            50.0,
-            l,
-        );
+        picture(b, panel, (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0), 50.0, l);
         let t = kit::Tall {
             ns: VERB,
             main: &[

@@ -47,7 +47,9 @@ fn cue(name: &str, bar: u32, level: f32) -> Cue {
             },
             CueValue {
                 chan: 1,
-                attr: Attribute::ColorAdd { channel: ColorChannel::Red },
+                attr: Attribute::ColorAdd {
+                    channel: ColorChannel::Red,
+                },
                 value: 1.0,
             },
         ],
@@ -68,7 +70,11 @@ fn list() -> show::CueList {
 
 /// The first sample at or after bar 3's downbeat.
 fn downbeat(tempo: &TempoMap) -> i64 {
-    let at = tempo.seconds_at_bar(BarPosition { bar: 3, beat: 1, fraction: 0.0 });
+    let at = tempo.seconds_at_bar(BarPosition {
+        bar: 3,
+        beat: 1,
+        fraction: 0.0,
+    });
     (at.0 * f64::from(RATE.hz())).ceil() as i64
 }
 
@@ -88,11 +94,19 @@ fn check(tempo: &TempoMap, hz: u32, block: u32, from: i64, ticking: Ticking) -> 
     desk.play_to(beat + 48_000);
     let k = (beat as u64 * u64::from(hz)) / u64::from(RATE.hz());
     let start = show_player::frame_start(k, RATE.hz(), hz) as i64;
-    assert!(start <= beat && beat < show_player::frame_start(k + 1, RATE.hz(), hz) as i64, "frame {k} holds sample {beat}");
+    assert!(
+        start <= beat && beat < show_player::frame_start(k + 1, RATE.hz(), hz) as i64,
+        "frame {k} holds sample {beat}"
+    );
     let context = format!("{hz} Hz, blocks of {block}, from sample {from}, {ticking:?}: bar 3 at sample {beat}, frame {k} from {start}");
     assert_eq!(dimmer_at(&desk, start - 1), 0, "dark in the frame before; {context}");
     assert_eq!(dimmer_at(&desk, start), 255, "full in the frame that holds the downbeat; {context}");
-    let lit: Vec<i64> = desk.sent.iter().filter(|(_, e)| e.channel == 0 && e.level == 255).map(|(at, _)| *at).collect();
+    let lit: Vec<i64> = desk
+        .sent
+        .iter()
+        .filter(|(_, e)| e.channel == 0 && e.level == 255)
+        .map(|(at, _)| *at)
+        .collect();
     assert_eq!(lit, [start], "sent once, on the frame's first sample; {context}");
     (beat, k, start)
 }
@@ -102,7 +116,10 @@ fn a_cue_fires_on_the_frame_of_its_downbeat_at_120_bpm() {
     let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
     for hz in [44, 30] {
         for block in [64, 256, 1_024] {
-            for (from, ticking) in [0, 30_011].into_iter().flat_map(|from| [(from, Ticking::Inline), (from, Ticking::AfterEachBlock)]) {
+            for (from, ticking) in [0, 30_011]
+                .into_iter()
+                .flat_map(|from| [(from, Ticking::Inline), (from, Ticking::AfterEachBlock)])
+            {
                 let (beat, k, start) = check(&tempo, hz, block, from, ticking);
                 assert_eq!(beat, 192_000, "bar 3 at 120 bpm is 4 s in");
                 if block == 256 && from == 0 && ticking == Ticking::Inline {
@@ -120,7 +137,10 @@ fn a_cue_fires_on_the_frame_of_its_downbeat_through_a_tempo_change() {
     let tempo = TempoMap::from_points(120.0, TimeSignature::COMMON, [TempoPoint::new(1.0, 97.0)]);
     for hz in [44, 30] {
         for block in [64, 256, 1_024] {
-            for (from, ticking) in [0, 30_011].into_iter().flat_map(|from| [(from, Ticking::Inline), (from, Ticking::AfterEachBlock)]) {
+            for (from, ticking) in [0, 30_011]
+                .into_iter()
+                .flat_map(|from| [(from, Ticking::Inline), (from, Ticking::AfterEachBlock)])
+            {
                 let (beat, k, start) = check(&tempo, hz, block, from, ticking);
                 assert!((226_140..226_150).contains(&beat), "bar 3 moved with the tempo: {beat}");
                 if block == 256 && from == 0 && ticking == Ticking::Inline {
@@ -139,7 +159,10 @@ fn four_full_universes() -> Stage {
         (
             u32::from(universe),
             Patched {
-                address: patch::DmxAddress { universe, start_channel: 1 },
+                address: patch::DmxAddress {
+                    universe,
+                    start_channel: 1,
+                },
                 mirrors: Vec::new(),
                 map: map.clone(),
                 profile: FixtureProfile::from_channel_map(map.clone()),
@@ -163,7 +186,13 @@ fn a_cue_touching_every_channel_of_four_universes_lands_whole_on_its_downbeat() 
     let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
     let full = |name: &str, bar, level| Cue {
         name: name.into(),
-        values: (1..=4).map(|chan| CueValue { chan, attr: Attribute::Dimmer, value: level }).collect(),
+        values: (1..=4)
+            .map(|chan| CueValue {
+                chan,
+                attr: Attribute::Dimmer,
+                value: level,
+            })
+            .collect(),
         at: Some(Position::Absolute(Bars::bar(bar))),
         ..Cue::default()
     };
@@ -175,7 +204,10 @@ fn a_cue_touching_every_channel_of_four_universes_lands_whole_on_its_downbeat() 
         CueListId(1),
         1,
     );
-    for (block, ticking) in [64, 256, 1_024].into_iter().flat_map(|b| [(b, Ticking::Inline), (b, Ticking::AfterEachBlock)]) {
+    for (block, ticking) in [64, 256, 1_024]
+        .into_iter()
+        .flat_map(|b| [(b, Ticking::Inline), (b, Ticking::AfterEachBlock)])
+    {
         let (controller, mut desk) = Desk::with(block, 64, ticking);
         let mut control = ShowControl::new(controller, RATE);
         control.follow(four_full_universes(), &[list.clone()], &tempo, &[]).unwrap();
@@ -185,8 +217,15 @@ fn a_cue_touching_every_channel_of_four_universes_lands_whole_on_its_downbeat() 
         let start = show_player::frame_start(160, RATE.hz(), 40) as i64;
         assert_eq!(start, 192_000);
         let lit: Vec<i64> = desk.sent.iter().filter(|(_, e)| e.level == 255).map(|(at, _)| *at).collect();
-        assert_eq!(lit.len(), 4 * 512, "blocks of {block}, {ticking:?}: every channel of four universes");
-        assert!(lit.iter().all(|at| *at == start), "blocks of {block}: all on the downbeat's frame, sample {start}");
+        assert_eq!(
+            lit.len(),
+            4 * 512,
+            "blocks of {block}, {ticking:?}: every channel of four universes"
+        );
+        assert!(
+            lit.iter().all(|at| *at == start),
+            "blocks of {block}: all on the downbeat's frame, sample {start}"
+        );
         let state = state_at(&desk.sent, start, &[1, 2, 3, 4]);
         assert!((1..=4).all(|u| state.universe(u).unwrap().iter().all(|l| *l == 255)));
         assert_eq!(control.controller().late(), 0, "blocks of {block}: nothing late");

@@ -72,13 +72,21 @@ fn kit(dir: &Path) -> (Engine, Vec<f64>) {
     let (mut kick, mut snare, mut overhead) = (silence(), silence(), silence());
     let late = OVERHEAD as f64 / f64::from(RATE);
     for (n, at) in struck.iter().enumerate() {
-        let (hz, decay, own, other) = if n % 2 == 0 { (60.0, 0.30, &mut kick, &mut snare) } else { (200.0, 0.20, &mut snare, &mut kick) };
+        let (hz, decay, own, other) = if n % 2 == 0 {
+            (60.0, 0.30, &mut kick, &mut snare)
+        } else {
+            (200.0, 0.20, &mut snare, &mut kick)
+        };
         strike(own, *at, hz, 0.75, decay, 10 + n as u64);
         strike(other, *at, hz, 0.06, decay, 10 + n as u64);
         strike(&mut overhead, at + late, hz, 0.3, decay, 10 + n as u64);
     }
     let engine = offline();
-    let tracks = [(1, "Kick In", "kick.wav", kick), (2, "Snare Top", "snare.wav", snare), (3, "Overheads", "overheads.wav", overhead)];
+    let tracks = [
+        (1, "Kick In", "kick.wav", kick),
+        (2, "Snare Top", "snare.wav", snare),
+        (3, "Overheads", "overheads.wav", overhead),
+    ];
     for (id, name, file, samples) in &tracks {
         let path = dir.join(file);
         write(&path, samples);
@@ -88,7 +96,9 @@ fn kit(dir: &Path) -> (Engine, Vec<f64>) {
             })))
             .unwrap();
         let item = AudioItem::new(path.display().to_string()).item(item::ItemId(*id), TrackId(*id), 0.0, 9.0);
-        engine.execute(EngineAction::Project(ProjectAction::Item(ItemAction::AddItem { item }))).unwrap();
+        engine
+            .execute(EngineAction::Project(ProjectAction::Item(ItemAction::AddItem { item })))
+            .unwrap();
     }
     engine
         .execute(EngineAction::Project(ProjectAction::Track(TrackAction::AddTrack {
@@ -107,10 +117,14 @@ fn kit(dir: &Path) -> (Engine, Vec<f64>) {
         // 120 a minute: two quarter notes a second.
         let start = (line * 2.0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
         let pitch = if n % 2 == 0 { 36 } else { 38 };
-        written.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, pitch, 100));
+        written
+            .notes
+            .insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, pitch, 100));
     }
     let item = written.item(item::ItemId(5), TrackId(5), 0.0, 9.0);
-    engine.execute(EngineAction::Project(ProjectAction::Item(ItemAction::AddItem { item }))).unwrap();
+    engine
+        .execute(EngineAction::Project(ProjectAction::Item(ItemAction::AddItem { item })))
+        .unwrap();
     let mut drums = EditGroup::new(GROUP, "Drums", edit_classes_dsp::presets::drums());
     drums.tracks = vec![
         GroupTrack::new(TrackId(1), [ClassLabel::new("Kick")]),
@@ -118,7 +132,9 @@ fn kit(dir: &Path) -> (Engine, Vec<f64>) {
         GroupTrack::new(TrackId(3), []),
     ];
     engine
-        .execute(EngineAction::Project(ProjectAction::Editing(EditingAction::AddEditGroup { group: drums })))
+        .execute(EngineAction::Project(ProjectAction::Editing(EditingAction::AddEditGroup {
+            group: drums,
+        })))
         .unwrap();
     (engine, lines)
 }
@@ -142,7 +158,10 @@ fn prepared(dir: &Path) -> (Engine, Vec<f64>) {
     let (engine, lines) = kit(dir);
     let started = std::time::Instant::now();
     run(&engine, "edit.detect", json!({})).expect("detect");
-    eprintln!("detect through Engine::run (3 tracks, 9 s): {:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
+    eprintln!(
+        "detect through Engine::run (3 tracks, 9 s): {:.2} ms",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
     run(&engine, "edit.set_up_lanes", json!({})).expect("lanes");
     (engine, lines)
 }
@@ -170,7 +189,16 @@ fn song(engine: &Engine) -> Song {
 
 fn first_kick(engine: &Engine) -> String {
     let song = song(engine);
-    song.editing.group(GROUP).unwrap().events.iter().find(|e| e.class.0 == "Kick").expect("a kick found").id.0.clone()
+    song.editing
+        .group(GROUP)
+        .unwrap()
+        .events
+        .iter()
+        .find(|e| e.class.0 == "Kick")
+        .expect("a kick found")
+        .id
+        .0
+        .clone()
 }
 
 /// Arguments for every editing name: a name added to the catalog without
@@ -195,7 +223,9 @@ fn sample(name: &str, kick: &str) -> Option<Value> {
         "edit.bench" => json!({"from": "events"}),
         "edit_read.events" | "edit_read.audit" | "edit_read.slices" | "edit_read.review" | "edit_read.groove" => json!({}),
         "edit_read.notes_in_step" => json!({"track": 4}),
-        "edit_read.note_map" | "edit_read.settings" | "edit_read.detect_settings" | "edit_read.zones" | "edit_read.change_list" => json!({}),
+        "edit_read.note_map" | "edit_read.settings" | "edit_read.detect_settings" | "edit_read.zones" | "edit_read.change_list" => {
+            json!({})
+        }
         "edit_read.explain" => json!({"id": kick}),
         "edit_read.bars" => json!({"from_bar": 1, "to_bar": 4}),
         "edit_read.compare" => json!({"class": "Kick"}),
@@ -221,7 +251,9 @@ fn every_editing_name_is_served_or_waits_with_its_reason() {
         let (engine, _) = prepared(dir.path());
         let kick = first_kick(&engine);
         let Some(value) = sample(name, &kick) else {
-            problems.push(format!("{name}: no sample here: serve it and give it one, or list it in editing_engine::WAITING"));
+            problems.push(format!(
+                "{name}: no sample here: serve it and give it one, or list it in editing_engine::WAITING"
+            ));
             continue;
         };
         let ran = run(&engine, name, value);
@@ -236,7 +268,10 @@ fn every_editing_name_is_served_or_waits_with_its_reason() {
         }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
-    assert_eq!((served, waiting), (names.len() - editing_engine::WAITING.len(), editing_engine::WAITING.len()));
+    assert_eq!(
+        (served, waiting),
+        (names.len() - editing_engine::WAITING.len(), editing_engine::WAITING.len())
+    );
 }
 
 #[test]
@@ -245,17 +280,28 @@ fn a_drum_edit_is_one_step_and_undoing_it_restores_the_project_exactly() {
     let (engine, lines) = prepared(dir.path());
     let before = engine.project.state();
     let started = std::time::Instant::now();
-    let answer = run(&engine, "edit.quantize_events", json!({"settings": {"grid": 16, "target": "Grid", "tolerance_ms": 0.5}}))
-        .expect("quantize")
-        .expect("an answer");
-    eprintln!("quantize through Engine::run, applied as one step: {:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
+    let answer = run(
+        &engine,
+        "edit.quantize_events",
+        json!({"settings": {"grid": 16, "target": "Grid", "tolerance_ms": 0.5}}),
+    )
+    .expect("quantize")
+    .expect("an answer");
+    eprintln!(
+        "quantize through Engine::run, applied as one step: {:.2} ms",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
     assert_eq!(answer["report"]["moved"], json!(14), "{answer}");
     let edited = song(&engine);
     let group = edited.editing.group(GROUP).unwrap().clone();
     // Each kick and snare plays on its line, its detection's error aside.
     for (event, line) in group.events.iter().zip(&lines) {
         let plays = edited.plays(&group, event).expect("plays");
-        assert!((plays - line).abs() <= 0.0015, "{} plays at {plays}, its line is {line}", event.id.0);
+        assert!(
+            (plays - line).abs() <= 0.0015,
+            "{} plays at {plays}, its line is {line}",
+            event.id.0
+        );
     }
     // Every track cut by the same pieces.
     let cuts = |t: &GroupTrack| -> Vec<(f64, f64, f64)> { edited.edit_items(t).iter().map(|i| (i.position, i.length, i.offset)).collect() };
@@ -263,8 +309,15 @@ fn a_drum_edit_is_one_step_and_undoing_it_restores_the_project_exactly() {
     assert!(group.tracks.iter().all(|t| cuts(t) == first), "phase-locked");
     // One step: undone, the project is what it was; redone, it's the edit again.
     let after = engine.project.state();
-    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).expect("undo");
-    assert!(engine.project.state() == before, "undoing the quantize restores the project exactly");
-    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Redo))).expect("redo");
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .expect("undo");
+    assert!(
+        engine.project.state() == before,
+        "undoing the quantize restores the project exactly"
+    );
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Redo)))
+        .expect("redo");
     assert!(engine.project.state() == after, "and redoing it is the edit again");
 }

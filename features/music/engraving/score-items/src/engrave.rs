@@ -7,8 +7,10 @@
 use engraver::renderer::RenderConfig;
 use engraver::renderer::theme::InkMap;
 use engraver::scene::{ElementType, PaintCommand, SceneNode};
+use finale_import::score::layout::{
+    ExplicitLayout, ExplicitSystem, LayoutOptions, Margins, MeasureNumberMode, MeasureNumbers, layout_part,
+};
 use finale_import::score::model::Event;
-use finale_import::score::layout::{ExplicitLayout, ExplicitSystem, LayoutOptions, Margins, MeasureNumberMode, MeasureNumbers, layout_part};
 use finale_import::score::model::Score;
 use finale_import::score::section_marks::MarkStyle;
 use frame::render::canvas::{Canvas, Cmd, Recording};
@@ -196,8 +198,19 @@ impl Piece {
                 };
                 (Some(bounds), stretch)
             }
-            Cmd::Stroke { transform, style, shape, .. } => (Some(transform.transform_rect_bbox(shape.bounding_box()).inflate(style.width, style.width)), Stretch::Exact),
-            Cmd::FillRect { transform, rect, .. } | Cmd::StrokeRect { transform, rect, .. } => (Some(transform.transform_rect_bbox(rect.rect())), Stretch::Exact),
+            Cmd::Stroke {
+                transform, style, shape, ..
+            } => (
+                Some(
+                    transform
+                        .transform_rect_bbox(shape.bounding_box())
+                        .inflate(style.width, style.width),
+                ),
+                Stretch::Exact,
+            ),
+            Cmd::FillRect { transform, rect, .. } | Cmd::StrokeRect { transform, rect, .. } => {
+                (Some(transform.transform_rect_bbox(rect.rect())), Stretch::Exact)
+            }
             _ => (None, Stretch::Exact),
         };
         Piece { cmd, bounds, stretch }
@@ -206,7 +219,11 @@ impl Piece {
 
 /// Whether `shape` is a few straight sides (a stem, a beam, a box).
 fn is_polygon(shape: &BezPath) -> bool {
-    shape.elements().len() <= 6 && shape.elements().iter().all(|el| matches!(el, PathEl::MoveTo(_) | PathEl::LineTo(_) | PathEl::ClosePath))
+    shape.elements().len() <= 6
+        && shape
+            .elements()
+            .iter()
+            .all(|el| matches!(el, PathEl::MoveTo(_) | PathEl::LineTo(_) | PathEl::ClosePath))
 }
 
 /// `scene`'s calls, glyph runs as their outlines, ready to paint.
@@ -280,7 +297,9 @@ fn measure_heads(root: &SceneNode, spatium: f64) -> Vec<Vec<Vec<Rect>>> {
 /// Each bar's and staff's chords as the layout writes them: the primary
 /// voice's (the one with most chords, as the layout picks it), by tick.
 fn chords_of(score: &Score, bar: usize, staff: u8) -> Vec<(u32, u32)> {
-    let Some(measure) = score.parts.first().and_then(|part| part.measures.get(bar)) else { return Vec::new() };
+    let Some(measure) = score.parts.first().and_then(|part| part.measures.get(bar)) else {
+        return Vec::new();
+    };
     let mut counts: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
     for event in &measure.events {
         if let Event::Chord(c) = event
@@ -290,7 +309,9 @@ fn chords_of(score: &Score, bar: usize, staff: u8) -> Vec<(u32, u32)> {
             *counts.entry(c.voice).or_default() += 1;
         }
     }
-    let Some(voice) = counts.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(v, _)| v) else { return Vec::new() };
+    let Some(voice) = counts.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(v, _)| v) else {
+        return Vec::new();
+    };
     let mut out: Vec<(u32, u32)> = measure
         .events
         .iter()
@@ -319,7 +340,13 @@ fn heads(root: &SceneNode, score: &Score, geometry: &Geometry) -> Vec<Head> {
         if written.len() != chords.len() {
             continue;
         }
-        out.extend(written.into_iter().zip(chords).map(|((tick, duration), boxes)| Head { boxes, bar, tick, duration, staff }));
+        out.extend(written.into_iter().zip(chords).map(|((tick, duration), boxes)| Head {
+            boxes,
+            bar,
+            tick,
+            duration,
+            staff,
+        }));
     }
     out
 }
@@ -332,15 +359,30 @@ fn options(geometry: &Geometry, widths: &[f64], bars: usize) -> LayoutOptions {
         page_width: width,
         page_height: geometry.height.max(1.0) * 4.0,
         margin: 0.0,
-        margins: Some(Margins { top: 0.0, right: 0.0, bottom: 0.0, left: 0.0 }),
+        margins: Some(Margins {
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.0,
+            left: 0.0,
+        }),
         spatium: geometry.spatium,
         title_block_height: 0.0,
         multirest_min: usize::MAX,
-        measure_numbers: MeasureNumbers { mode: MeasureNumberMode::None, ..MeasureNumbers::default() },
+        measure_numbers: MeasureNumbers {
+            mode: MeasureNumberMode::None,
+            ..MeasureNumbers::default()
+        },
         page_texts: Some(Vec::new()),
         marks: MarkStyle::Classic,
         explicit: Some(ExplicitLayout {
-            systems: vec![ExplicitSystem { measures: 0..bars, page: 0, staff_top: geometry.staff_top(), left: 0.0, right: width, spatium: geometry.spatium }],
+            systems: vec![ExplicitSystem {
+                measures: 0..bars,
+                page: 0,
+                staff_top: geometry.staff_top(),
+                left: 0.0,
+                right: width,
+                spatium: geometry.spatium,
+            }],
             multirests: Vec::new(),
             measure_widths: widths.iter().map(|w| Some(w.max(1.0))).collect(),
         }),
@@ -410,7 +452,11 @@ pub fn engrave(score: &Score, geometry: &Geometry, inks: Option<Inks>) -> Result
         x += w;
         ends.push(x);
     }
-    let off = ends.iter().map(|end| found.iter().map(|b| (b - end).abs()).fold(f64::INFINITY, f64::min)).filter(|d| d.is_finite()).fold(0.0, f64::max);
+    let off = ends
+        .iter()
+        .map(|end| found.iter().map(|b| (b - end).abs()).fold(f64::INFINITY, f64::min))
+        .filter(|d| d.is_finite())
+        .fold(0.0, f64::max);
     if inks.is_some() {
         mark_staff_lines(&mut root, width);
     }
@@ -425,8 +471,28 @@ pub fn engrave(score: &Score, geometry: &Geometry, inks: Option<Inks>) -> Result
     let scene = engraving_canvas::record_with(&root, inks.and_then(Inks::map), &text_faces())?;
     let drawn = drawn(&scene, geometry.spatium);
     // One bar: its clef, key and time end a space before its first note.
-    let prefix = prefix.or_else(|| heads.iter().flat_map(|head| &head.boxes).map(|b| b.x0).reduce(f64::min).map(|x| x - geometry.spatium)).unwrap_or(0.0).max(0.0);
-    Ok(Engraved { scene, width, height: geometry.height, barlines: found, off, heads, staff_top, prefix, drawn })
+    let prefix = prefix
+        .or_else(|| {
+            heads
+                .iter()
+                .flat_map(|head| &head.boxes)
+                .map(|b| b.x0)
+                .reduce(f64::min)
+                .map(|x| x - geometry.spatium)
+        })
+        .unwrap_or(0.0)
+        .max(0.0);
+    Ok(Engraved {
+        scene,
+        width,
+        height: geometry.height,
+        barlines: found,
+        off,
+        heads,
+        staff_top,
+        prefix,
+        drawn,
+    })
 }
 
 /// The chord chart `text` engraved along its bars (#1139): `bars` the
@@ -450,11 +516,22 @@ pub fn engrave_chart(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geo
 ///
 /// # Errors
 /// The text doesn't read, or the engraver's fonts didn't load.
-pub fn engrave_chart_form(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geometry, inks: Option<Inks>) -> Result<Engraved, String> {
+pub fn engrave_chart_form(
+    text: &str,
+    bars: &[Option<(usize, usize)>],
+    geometry: &Geometry,
+    inks: Option<Inks>,
+) -> Result<Engraved, String> {
     chart_along(text, bars, geometry, inks, true)
 }
 
-fn chart_along(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geometry, inks: Option<Inks>, form: bool) -> Result<Engraved, String> {
+fn chart_along(
+    text: &str,
+    bars: &[Option<(usize, usize)>],
+    geometry: &Geometry,
+    inks: Option<Inks>,
+    form: bool,
+) -> Result<Engraved, String> {
     use engraver::api::pipeline::{ChartPipeline, Preset, PresetOptions};
     use engraver::layout::chart::BarAlong;
     let chart = keyflow_lang::text::chart::parse_chart(text).map_err(|why| why.to_string())?;
@@ -469,16 +546,28 @@ fn chart_along(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geometry,
         .enumerate()
         .map(|(n, width)| {
             // A count-in bar (a compact section's) is drawn as an empty bar.
-            let bar = bars.get(n).copied().flatten().filter(|(section, _)| chart.sections.get(*section).is_some_and(|s| !s.section.section_type.is_compact()));
-            let laid = BarAlong { x: x / scale, width: width / scale, bar };
+            let bar = bars
+                .get(n)
+                .copied()
+                .flatten()
+                .filter(|(section, _)| chart.sections.get(*section).is_some_and(|s| !s.section.section_type.is_compact()));
+            let laid = BarAlong {
+                x: x / scale,
+                width: width / scale,
+                bar,
+            };
             x += width;
             laid
         })
         .collect();
     let laid = if form {
-        pipeline.engine().layout_chart_form_with_config(&chart, &along, geometry.staff_top() / scale, &config)
+        pipeline
+            .engine()
+            .layout_chart_form_with_config(&chart, &along, geometry.staff_top() / scale, &config)
     } else {
-        pipeline.engine().layout_chart_along_with_config(&chart, &along, geometry.staff_top() / scale, &config)
+        pipeline
+            .engine()
+            .layout_chart_along_with_config(&chart, &along, geometry.staff_top() / scale, &config)
     };
     let mut root = laid.scene;
     let width = geometry.width();
@@ -496,7 +585,17 @@ fn chart_along(text: &str, bars: &[Option<(usize, usize)>], geometry: &Geometry,
     }
     let scene = engraving_canvas::record(&root, inks.and_then(Inks::chart_map))?;
     let drawn = drawn(&scene, geometry.spatium);
-    Ok(Engraved { scene, width, height: geometry.height, barlines: ends, off: 0.0, heads: Vec::new(), staff_top, prefix: laid.prefix_width * scale, drawn })
+    Ok(Engraved {
+        scene,
+        width,
+        height: geometry.height,
+        barlines: ends,
+        off: 0.0,
+        heads: Vec::new(),
+        staff_top,
+        prefix: laid.prefix_width * scale,
+        drawn,
+    })
 }
 
 impl Engraved {
@@ -513,7 +612,9 @@ impl Engraved {
         let (sx, sy) = (slot.width() / self.width.max(1e-9), slot.height() / self.height.max(1e-9));
         // What of it the clip shows, engraved pixels across.
         let shown = ((clip.x0 - slot.x0) / sx, (clip.x1 - slot.x0) / sx);
-        self.draw(canvas, at, (slot.origin(), sx, sy), |_, bounds| bounds.is_none_or(|b| b.x1 >= shown.0 && b.x0 <= shown.1));
+        self.draw(canvas, at, (slot.origin(), sx, sy), |_, bounds| {
+            bounds.is_none_or(|b| b.x1 >= shown.0 && b.x0 <= shown.1)
+        });
         canvas.pop();
     }
 
@@ -533,11 +634,13 @@ impl Engraved {
         canvas.push_clip(at, &strip.to_path(0.1));
         canvas.fill(at, peniko::Fill::NonZero, &peniko::Brush::Solid(paper), None, &strip.to_path(0.1));
         let prefix = self.prefix;
-        self.draw(canvas, at, (Point::new(clip.x0, slot.y0), tall, sy), |piece, bounds| match (piece.stretch, bounds) {
-            (Stretch::Exact, Some(b)) => b.x0 < prefix,
-            (Stretch::Kept, Some(b)) => b.x1 <= prefix,
-            (_, None) => true,
-            _ => false,
+        self.draw(canvas, at, (Point::new(clip.x0, slot.y0), tall, sy), |piece, bounds| {
+            match (piece.stretch, bounds) {
+                (Stretch::Exact, Some(b)) => b.x0 < prefix,
+                (Stretch::Kept, Some(b)) => b.x1 <= prefix,
+                (_, None) => true,
+                _ => false,
+            }
         });
         canvas.pop();
     }
@@ -555,10 +658,24 @@ impl Engraved {
                 continue;
             }
             match (&piece.cmd, piece.stretch, piece.bounds) {
-                (Cmd::Fill { transform, rule, brush, brush_transform, shape }, Stretch::Kept | Stretch::Stepped, Some(bounds)) => {
+                (
+                    Cmd::Fill {
+                        transform,
+                        rule,
+                        brush,
+                        brush_transform,
+                        shape,
+                    },
+                    Stretch::Kept | Stretch::Stepped,
+                    Some(bounds),
+                ) => {
                     let wide = if piece.stretch == Stretch::Kept { tall } else { stepped };
                     let middle = bounds.center();
-                    let placed = at * Affine::translate((fit * middle).to_vec2()) * Affine::scale_non_uniform(wide, tall) * Affine::translate(-middle.to_vec2()) * *transform;
+                    let placed = at
+                        * Affine::translate((fit * middle).to_vec2())
+                        * Affine::scale_non_uniform(wide, tall)
+                        * Affine::translate(-middle.to_vec2())
+                        * *transform;
                     canvas.fill(placed, *rule, brush, *brush_transform, shape);
                 }
                 (cmd, _, _) => cmd.replay(canvas, whole),

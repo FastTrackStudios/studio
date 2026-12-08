@@ -56,10 +56,7 @@ pub fn keys() -> Vec<String> {
 
 /// Forget everything installed.
 pub fn clear() {
-    registry()
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clear();
+    registry().write().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
 }
 
 /// The display stem of an asset key (`…/Deluxe Reverb.nam` → `Deluxe Reverb`).
@@ -79,8 +76,7 @@ pub fn stem(key: &str) -> String {
 /// `NotFound`, saying to pin it, for a file of the Signal home that Drive
 /// has not brought to this computer yet.
 pub fn on_disk(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
-    studio_utils::home::locate(&path.to_string_lossy())
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::NotFound, e.to_string()))
+    studio_utils::home::locate(&path.to_string_lossy()).map_err(|e| std::io::Error::new(std::io::ErrorKind::NotFound, e.to_string()))
 }
 
 #[cfg(test)]

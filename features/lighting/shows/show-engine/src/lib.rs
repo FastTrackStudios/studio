@@ -265,7 +265,13 @@ impl ShowControl {
     ///
     /// # Errors
     /// The list loaded doesn't read, or the tick isn't taking builds.
-    pub fn follow(&mut self, stage: Stage, lists: &[show::CueList], tempo: &TempoMap, sections: &[song_map::Section]) -> Result<(), CommandError> {
+    pub fn follow(
+        &mut self,
+        stage: Stage,
+        lists: &[show::CueList],
+        tempo: &TempoMap,
+        sections: &[song_map::Section],
+    ) -> Result<(), CommandError> {
         self.stage = Arc::new(stage);
         self.lists = lists.to_vec();
         self.tempo = tempo.clone();
@@ -332,9 +338,16 @@ impl ShowControl {
     /// Where cue `cue` is in the loaded list (as it plays: sorted by place).
     fn cue_index(&self, cue: show::CueId) -> Result<usize, CommandError> {
         let (id, read) = self.loaded.as_ref().ok_or(CommandError::NothingLoaded)?;
-        let list = self.lists.iter().find(|l| l.id == *id).ok_or(CommandError::NoSuchList { list: *id })?;
+        let list = self
+            .lists
+            .iter()
+            .find(|l| l.id == *id)
+            .ok_or(CommandError::NoSuchList { list: *id })?;
         let (_, wanted) = list.cue(cue).ok_or(CommandError::NoSuchCue { cue })?;
-        read.cues.iter().position(|c| c.name == wanted.name).ok_or(CommandError::NoSuchCue { cue })
+        read.cues
+            .iter()
+            .position(|c| c.name == wanted.name)
+            .ok_or(CommandError::NoSuchCue { cue })
     }
 
     /// The cue the timeline is on in frame `k`, in the loaded list.
@@ -363,7 +376,9 @@ impl ShowControl {
             }
             None if matches!(command, HandCommand::Go | HandCommand::GoTo(_)) => {
                 let mut player = CuePlayer::from_list(read);
-                let from = (self.state.follow == Follow::Transport).then(|| self.timeline_cue_at(read, self.controller.frame())).flatten();
+                let from = (self.state.follow == Follow::Transport)
+                    .then(|| self.timeline_cue_at(read, self.controller.frame()))
+                    .flatten();
                 if let Some(from) = from {
                     player.load(from + 1);
                 }
@@ -403,8 +418,15 @@ impl ShowControl {
     }
 
     fn load(&mut self, id: CueListId) -> Result<(), CommandError> {
-        let list = self.lists.iter().find(|l| l.id == id).ok_or(CommandError::NoSuchList { list: id })?;
-        let mut read = light_show::contract::list_from_contract(list).map_err(|why| CommandError::Unreadable { list: id, why: why.to_string() })?;
+        let list = self
+            .lists
+            .iter()
+            .find(|l| l.id == id)
+            .ok_or(CommandError::NoSuchList { list: id })?;
+        let mut read = light_show::contract::list_from_contract(list).map_err(|why| CommandError::Unreadable {
+            list: id,
+            why: why.to_string(),
+        })?;
         // A cue placed in a section ("bar 4 of the second chorus") is
         // placed by the song's sections, through the project's whole tempo
         // map (every tempo and meter change) as the cue engine reads it.

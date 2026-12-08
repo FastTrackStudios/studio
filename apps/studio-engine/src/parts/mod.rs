@@ -2,23 +2,23 @@
 //! methods, its arm of [`Engine::run`], and its own types (the crate's
 //! README says what goes where).
 
-pub(crate) mod project;
-pub(crate) mod transport;
-pub(crate) mod hosting;
-pub(crate) mod recording;
-pub(crate) mod video;
-pub(crate) mod render;
-pub(crate) mod media;
-pub(crate) mod health;
-pub(crate) mod midi;
-pub(crate) mod devices;
-pub(crate) mod lighting;
 pub(crate) mod chart;
-pub(crate) mod setlists;
-pub(crate) mod session;
-pub(crate) mod import_export;
-pub(crate) mod template;
-pub(crate) mod recolour;
-pub(crate) mod mix;
+pub(crate) mod devices;
 pub(crate) mod footswitch;
+pub(crate) mod health;
+pub(crate) mod hosting;
+pub(crate) mod import_export;
+pub(crate) mod lighting;
+pub(crate) mod media;
+pub(crate) mod midi;
+pub(crate) mod mix;
+pub(crate) mod project;
+pub(crate) mod recolour;
+pub(crate) mod recording;
+pub(crate) mod render;
+pub(crate) mod session;
+pub(crate) mod setlists;
+pub(crate) mod template;
+pub(crate) mod transport;
+pub(crate) mod video;
 pub(crate) mod writing;

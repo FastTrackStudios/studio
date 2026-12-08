@@ -202,7 +202,8 @@ impl PartitionedConv {
         let zero = Complex::new(0.0, 0.0);
         let have = self.ir_partitions.len().saturating_add(self.spare_partitions.len());
         self.ir_partitions.reserve(partitions.saturating_sub(self.ir_partitions.len()));
-        self.spare_partitions.reserve(partitions.saturating_sub(self.spare_partitions.len()));
+        self.spare_partitions
+            .reserve(partitions.saturating_sub(self.spare_partitions.len()));
         for _ in have..partitions {
             self.spare_partitions.push(vec![zero; SPECTRUM_LEN]);
         }
@@ -219,7 +220,12 @@ impl PartitionedConv {
         len > 0
             && n <= self.ir_partitions.len().saturating_add(self.spare_partitions.len())
             && n <= self.ir_partitions.capacity()
-            && self.ir_partitions.len().saturating_sub(n).saturating_add(self.spare_partitions.len()) <= self.spare_partitions.capacity()
+            && self
+                .ir_partitions
+                .len()
+                .saturating_sub(n)
+                .saturating_add(self.spare_partitions.len())
+                <= self.spare_partitions.capacity()
             && n <= self.input_history.len().saturating_add(self.spare_history.len())
             && n <= self.input_history.capacity()
     }
@@ -1131,7 +1137,10 @@ impl Convolution {
     /// with the new IR. Otherwise made anew, from silence.
     fn rebuild_synth_ir(&mut self, seconds: f64) {
         let sample_rate = self.sample_rate;
-        for (slot, pair, (seed_l, seed_r)) in [(IrSlot::A, &mut self.direct_a, SYNTH_SEEDS[0]), (IrSlot::B, &mut self.direct_b, SYNTH_SEEDS[1])] {
+        for (slot, pair, (seed_l, seed_r)) in [
+            (IrSlot::A, &mut self.direct_a, SYNTH_SEEDS[0]),
+            (IrSlot::B, &mut self.direct_b, SYNTH_SEEDS[1]),
+        ] {
             let state = &mut self.slots[slot];
             if state.user_loaded {
                 continue;

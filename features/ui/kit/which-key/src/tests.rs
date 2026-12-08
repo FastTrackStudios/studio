@@ -14,8 +14,21 @@ fn bindings() -> KeyBindings {
     };
     let profile = Profile {
         name: "Mine".into(),
-        bindings: vec![bind("z t", "command.toggle_tracks", Some("Toggle tracks")), bind("z x", "40295", None), bind("z p v", "command.fit", None)],
-        labels: vec![Label { keys: Keys::parse("z").expect("keys"), label: "Zoom".into() }, Label { keys: Keys::parse("z p").expect("keys"), label: "Project".into() }],
+        bindings: vec![
+            bind("z t", "command.toggle_tracks", Some("Toggle tracks")),
+            bind("z x", "40295", None),
+            bind("z p v", "command.fit", None),
+        ],
+        labels: vec![
+            Label {
+                keys: Keys::parse("z").expect("keys"),
+                label: "Zoom".into(),
+            },
+            Label {
+                keys: Keys::parse("z p").expect("keys"),
+                label: "Project".into(),
+            },
+        ],
     };
     KeyBindings::from_profiles(vec![profile], Some("Mine".into()))
 }
@@ -30,10 +43,19 @@ fn after_a_prefix_it_lists_what_follows_with_unserved_ones_dimmed() {
     let which = WhichKey::of(&bindings(), &Context::Main, &z, served).expect("z opens a group");
     assert_eq!((which.title.as_str(), which.typed.as_str()), ("Zoom", "z"));
     assert_eq!(heading(&which), "z  Zoom");
-    let row = |key: &str, label: &str, group, available| Entry { key: key.into(), label: label.into(), group, available };
+    let row = |key: &str, label: &str, group, available| Entry {
+        key: key.into(),
+        label: label.into(),
+        group,
+        available,
+    };
     assert_eq!(
         which.entries,
-        [row("p", "Project", true, true), row("t", "Toggle tracks", false, true), row("x", "40295", false, false)],
+        [
+            row("p", "Project", true, true),
+            row("t", "Toggle tracks", false, true),
+            row("x", "40295", false, false)
+        ],
         "a group by its label, a binding by its description, else what it runs"
     );
 }
@@ -41,7 +63,10 @@ fn after_a_prefix_it_lists_what_follows_with_unserved_ones_dimmed() {
 #[test]
 fn nothing_typed_or_nothing_following_shows_nothing() {
     assert_eq!(WhichKey::of(&bindings(), &Context::Main, &Keys(Vec::new()), served), None);
-    assert_eq!(WhichKey::of(&bindings(), &Context::Main, &Keys::parse("q").expect("keys"), served), None);
+    assert_eq!(
+        WhichKey::of(&bindings(), &Context::Main, &Keys::parse("q").expect("keys"), served),
+        None
+    );
     let untitled = WhichKey::of(&bindings(), &Context::Main, &Keys::parse("z p").expect("keys"), served).expect("z p opens a group");
     assert_eq!(untitled.title, "Project");
 }
@@ -80,7 +105,16 @@ fn the_panel_draws_each_row_and_is_hidden_not_gone_when_nothing_is_pending() {
         rsx! { Panel { showing: None, look: look() } }
     }
     let html = render(showing);
-    for text in ["z  Zoom", "+Project", "Toggle tracks", "color:#555;\">40295", "position:absolute", "right:22px", "bottom:16px", "background:#222"] {
+    for text in [
+        "z  Zoom",
+        "+Project",
+        "Toggle tracks",
+        "color:#555;\">40295",
+        "position:absolute",
+        "right:22px",
+        "bottom:16px",
+        "background:#222",
+    ] {
         assert!(html.contains(text), "{text} in {html}");
     }
     let html = render(hidden);

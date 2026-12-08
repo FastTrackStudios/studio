@@ -29,20 +29,14 @@ const NAME_HINTS: &[(&[&str], &str)] = &[
     (&["compressor", "comp"], "compressor"),
     (&["gate", "expander"], "gate"),
     (&["eq", "equalizer", "parametric"], "eq"),
-    (
-        &["drive", "od", "dist", "overdrive", "distortion", "fuzz"],
-        "drive",
-    ),
+    (&["drive", "od", "dist", "overdrive", "distortion", "fuzz"], "drive"),
     (&["amp", "amplifier", "head"], "amp"),
     (&["cab", "cabinet", "ir", "speaker"], "cabinet"),
     (&["chorus"], "chorus"),
     (&["flanger", "flange"], "flanger"),
     (&["phaser", "phase"], "modulation"),
     (&["delay", "echo"], "delay"),
-    (
-        &["reverb", "verb", "room", "hall", "plate", "spring"],
-        "reverb",
-    ),
+    (&["reverb", "verb", "room", "hall", "plate", "spring"], "reverb"),
     (&["saturator", "saturation", "tape"], "saturator"),
     (&["deesser", "de-esser", "sibilance"], "deesser"),
     (&["tuner", "tune"], "tuner"),
@@ -76,15 +70,9 @@ impl BlockRegistry {
             definitions::tuner(),
         ];
 
-        let type_categories: Vec<(String, BlockCategory)> = all_defs
-            .iter()
-            .map(|d| (d.type_id.clone(), d.category))
-            .collect();
+        let type_categories: Vec<(String, BlockCategory)> = all_defs.iter().map(|d| (d.type_id.clone(), d.category)).collect();
 
-        let by_type_id: HashMap<String, BlockDefinition> = all_defs
-            .into_iter()
-            .map(|d| (d.type_id.clone(), d))
-            .collect();
+        let by_type_id: HashMap<String, BlockDefinition> = all_defs.into_iter().map(|d| (d.type_id.clone(), d)).collect();
 
         Self {
             by_type_id,

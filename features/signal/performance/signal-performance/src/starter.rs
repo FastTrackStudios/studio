@@ -65,7 +65,13 @@ pub fn worship_bass(captures: &str) -> Profile {
         ..with(id, "nam", &[("output_db", output_db)])
     };
     let hammer = |file: &str, name: &str, output_db: f64| capture("Aguilar Tone Hammer", file, "hammer", name, output_db);
-    let flat = |output_db| hammer("Full Flat - Gain 5, Bass 5, Mid Level 5, Mid Freq 5, Treble 5.nam", "Tone Hammer", output_db);
+    let flat = |output_db| {
+        hammer(
+            "Full Flat - Gain 5, Bass 5, Mid Level 5, Mid Freq 5, Treble 5.nam",
+            "Tone Hammer",
+            output_db,
+        )
+    };
     let kilt = |file: &str, name: &str, output_db: f64| capture("JHS Kilt", file, "kilt", name, output_db);
     // The MicroSynth, as near as the engine has: a tracking sub an octave
     // down (the PLL), well up in the mix. No filter sweep yet.
@@ -78,13 +84,27 @@ pub fn worship_bass(captures: &str) -> Profile {
     let stacks = vec![
         stack("clean", "Clean", "#3b82f6", scene(vec![flat(10.0)])),
         stack("moog", "Moog", "#8b5cf6", scene(vec![microsynth(), flat(12.5)])),
-        stack("crunch", "Crunch", "#f59e0b", scene(vec![hammer("Bethel tone hammer.nam", "Tone Hammer (Bethel)", -5.0)])),
-        stack("drive", "Drive", "#f97316", scene(vec![kilt("JHS Kilt v2 OD gain 5.nam", "Kilt (OD 5)", -6.5), flat(0.0)])),
+        stack(
+            "crunch",
+            "Crunch",
+            "#f59e0b",
+            scene(vec![hammer("Bethel tone hammer.nam", "Tone Hammer (Bethel)", -5.0)]),
+        ),
+        stack(
+            "drive",
+            "Drive",
+            "#f97316",
+            scene(vec![kilt("JHS Kilt v2 OD gain 5.nam", "Kilt (OD 5)", -6.5), flat(0.0)]),
+        ),
         stack(
             "flame",
             "FLAME",
             "#ef4444",
-            scene(vec![microsynth(), kilt("JHS Kilt v1 Fuzz gain 3.nam", "Kilt (Fuzz)", -10.0), flat(0.0)]),
+            scene(vec![
+                microsynth(),
+                kilt("JHS Kilt v1 Fuzz gain 3.nam", "Kilt (Fuzz)", -10.0),
+                flat(0.0),
+            ]),
         ),
     ];
     let on = |id: &str| Switch::Stack(StackId(id.into()));

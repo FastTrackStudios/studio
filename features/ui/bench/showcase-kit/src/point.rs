@@ -88,12 +88,17 @@ impl Vocabulary {
     /// it ends with, if any.
     pub fn meaning(&self, phrase: &str) -> Result<(String, Option<String>), Missing> {
         let phrase = phrase.trim();
-        let unknown = || Missing::Unknown { phrase: phrase.to_owned(), known: self.known() };
+        let unknown = || Missing::Unknown {
+            phrase: phrase.to_owned(),
+            known: self.known(),
+        };
         // A place along: the longest match at the end.
         let mut main = phrase.to_owned();
         let mut along = None;
         for (_, word) in &self.words {
-            let Some(pattern) = word.phrase.strip_prefix("… ") else { continue };
+            let Some(pattern) = word.phrase.strip_prefix("… ") else {
+                continue;
+            };
             if let Some((start, holes)) = match_end(pattern, phrase) {
                 main = phrase[..start].trim_end().to_owned();
                 along = Some(fill(word.find, &holes));
@@ -103,7 +108,13 @@ impl Vocabulary {
         // Of every phrase that matches, the one that says the most in words
         // (its holes filled least): "the foot of the {envelope} lane" over
         // "the {envelope} lane", whatever order the views gave them in.
-        let literal = |phrase: &str| pieces(phrase).iter().filter(|(hole, _)| !hole).map(|(_, text)| text.len()).sum::<usize>();
+        let literal = |phrase: &str| {
+            pieces(phrase)
+                .iter()
+                .filter(|(hole, _)| !hole)
+                .map(|(_, text)| text.len())
+                .sum::<usize>()
+        };
         self.words
             .iter()
             .filter(|(_, word)| !word.phrase.starts_with("… "))
@@ -117,7 +128,10 @@ impl Vocabulary {
     pub fn element<'t>(&self, phrase: &str, tree: &'t Tree, size: (u32, u32)) -> Result<&'t Element, Missing> {
         let (find, _) = self.meaning(phrase)?;
         let (selector, _) = split_at_fraction(&find);
-        find_in(tree, selector, size).ok_or_else(|| Missing::NotShown { phrase: phrase.trim().to_owned(), looked_for: selector.to_owned() })
+        find_in(tree, selector, size).ok_or_else(|| Missing::NotShown {
+            phrase: phrase.trim().to_owned(),
+            looked_for: selector.to_owned(),
+        })
     }
 
     /// Where `phrase`'s element is, shown or not, and the elements around it
@@ -163,7 +177,10 @@ impl Vocabulary {
     pub fn point(&self, phrase: &str, tree: &Tree, size: (u32, u32)) -> Result<(f32, f32), Missing> {
         let (find, along) = self.meaning(phrase)?;
         let (selector, (fx, fy)) = split_at_fraction(&find);
-        let not_shown = |looked_for: &str| Missing::NotShown { phrase: phrase.trim().to_owned(), looked_for: looked_for.to_owned() };
+        let not_shown = |looked_for: &str| Missing::NotShown {
+            phrase: phrase.trim().to_owned(),
+            looked_for: looked_for.to_owned(),
+        };
         let element = find_in(tree, selector, size).ok_or_else(|| not_shown(selector))?;
         let (x, y, w, h) = element.rect;
         let seen = element.shown;
@@ -200,7 +217,9 @@ fn split_at_fraction(find: &str) -> (&str, (f32, f32)) {
 /// Fill `{hole}`s in `find`. A value's spaces travel as no-break spaces so
 /// the selector still splits on its own spaces only.
 fn fill(find: &str, holes: &[(String, String)]) -> String {
-    holes.iter().fold(find.to_owned(), |out, (name, value)| out.replace(&format!("{{{name}}}"), &value.replace(' ', "\u{a0}")))
+    holes.iter().fold(find.to_owned(), |out, (name, value)| {
+        out.replace(&format!("{{{name}}}"), &value.replace(' ', "\u{a0}"))
+    })
 }
 
 /// Pieces of a pattern: literal text and holes.
@@ -231,9 +250,9 @@ fn match_end(pattern: &str, text: &str) -> Option<(usize, Vec<(String, String)>)
     let lower = text.to_lowercase();
     let pieces = pieces(pattern);
     // Try every start at a word boundary, earliest last so the longest wins.
-    (0..text.len()).filter(|&i| text.is_char_boundary(i) && (i == 0 || text.as_bytes()[i - 1] == b' ')).find_map(|start| {
-        match_from(&pieces, &lower[start..], &text[start..], 0).map(|holes| (start, holes))
-    })
+    (0..text.len())
+        .filter(|&i| text.is_char_boundary(i) && (i == 0 || text.as_bytes()[i - 1] == b' '))
+        .find_map(|start| match_from(&pieces, &lower[start..], &text[start..], 0).map(|holes| (start, holes)))
 }
 
 fn match_from(pieces: &[(bool, String)], lower: &str, text: &str, at: usize) -> Option<Vec<(String, String)>> {
@@ -242,7 +261,10 @@ fn match_from(pieces: &[(bool, String)], lower: &str, text: &str, at: usize) -> 
     };
     if !hole {
         let piece = piece.to_lowercase();
-        return lower[at..].starts_with(&piece).then(|| match_from(rest, lower, text, at + piece.len())).flatten();
+        return lower[at..]
+            .starts_with(&piece)
+            .then(|| match_from(rest, lower, text, at + piece.len()))
+            .flatten();
     }
     // A hole takes at least one character; the shortest that lets the rest match.
     (at + 1..=lower.len()).filter(|&end| lower.is_char_boundary(end)).find_map(|end| {
@@ -251,7 +273,6 @@ fn match_from(pieces: &[(bool, String)], lower: &str, text: &str, at: usize) -> 
         Some(holes)
     })
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -269,9 +290,18 @@ mod tests {
     }
 
     const WORDS: &[Word] = &[
-        Word { phrase: "the fader of track {track}", find: "[data-strip][data-track-name={track}] [data-fader] @ 0.5,0.25" },
-        Word { phrase: "the lane of track {track}", find: "[data-lane][data-track-name={track}]" },
-        Word { phrase: "… at bar {bar}", find: "[data-bar={bar}]" },
+        Word {
+            phrase: "the fader of track {track}",
+            find: "[data-strip][data-track-name={track}] [data-fader] @ 0.5,0.25",
+        },
+        Word {
+            phrase: "the lane of track {track}",
+            find: "[data-lane][data-track-name={track}]",
+        },
+        Word {
+            phrase: "… at bar {bar}",
+            find: "[data-bar={bar}]",
+        },
     ];
 
     fn tree() -> Tree {
@@ -291,20 +321,30 @@ mod tests {
     fn a_name_with_a_hole_finds_its_element_inside_another() {
         let words = Vocabulary::new().with("mixer", WORDS);
         assert_eq!(words.point("the fader of track Drums", &tree(), (1000, 1000)), Ok((70.0, 120.0)));
-        assert_eq!(words.point("the fader of track lead vox", &tree(), (1000, 1000)), Ok((20.0, 120.0)), "a name with a space, any case");
+        assert_eq!(
+            words.point("the fader of track lead vox", &tree(), (1000, 1000)),
+            Ok((20.0, 120.0)),
+            "a name with a space, any case"
+        );
     }
 
     #[test]
     fn a_place_along_gives_the_horizontal_position() {
         let words = Vocabulary::new().with("arrangement", WORDS);
-        assert_eq!(words.point("the lane of track Drums at bar 3", &tree(), (1000, 1000)), Ok((302.0, 320.0)));
+        assert_eq!(
+            words.point("the lane of track Drums at bar 3", &tree(), (1000, 1000)),
+            Ok((302.0, 320.0))
+        );
     }
 
     #[test]
     fn what_isnt_there_says_what_was_looked_for() {
         let words = Vocabulary::new().with("mixer", WORDS);
         let missing = words.point("the fader of track Bass", &tree(), (1000, 1000)).unwrap_err();
-        assert!(matches!(&missing, Missing::NotShown { looked_for, .. } if looked_for.contains("Bass")), "{missing}");
+        assert!(
+            matches!(&missing, Missing::NotShown { looked_for, .. } if looked_for.contains("Bass")),
+            "{missing}"
+        );
         let unknown = words.point("the knob of track Bass", &tree(), (1000, 1000)).unwrap_err();
         assert!(matches!(unknown, Missing::Unknown { .. }));
         let off = words.point("the lane of track Drums at bar 9", &tree(), (1000, 1000)).unwrap_err();
@@ -314,8 +354,14 @@ mod tests {
     #[test]
     fn the_phrase_that_says_the_most_wins() {
         const MORE: &[Word] = &[
-            Word { phrase: "the {envelope} lane of track {track}", find: "[data-lane={envelope}][data-track-name={track}]" },
-            Word { phrase: "the foot of the {envelope} lane of track {track}", find: "[data-foot={envelope}][data-track-name={track}]" },
+            Word {
+                phrase: "the {envelope} lane of track {track}",
+                find: "[data-lane={envelope}][data-track-name={track}]",
+            },
+            Word {
+                phrase: "the foot of the {envelope} lane of track {track}",
+                find: "[data-foot={envelope}][data-track-name={track}]",
+            },
         ];
         let words = Vocabulary::new().with("arrangement", MORE);
         let (find, _) = words.meaning("the foot of the volume lane of track Bass").unwrap();
@@ -328,10 +374,16 @@ mod tests {
         let mut cut = tree();
         // Drums' fader, inside a box that shows nothing past x 55.
         cut.elements[3].shown = (60.0, 100.0, 0.0, 80.0);
-        assert!(matches!(words.point("the fader of track Drums", &cut, (1000, 1000)), Err(Missing::NotShown { .. })));
+        assert!(matches!(
+            words.point("the fader of track Drums", &cut, (1000, 1000)),
+            Err(Missing::NotShown { .. })
+        ));
         // A sliver (5 of its 20 pixels): too little to point at.
         cut.elements[3].shown = (60.0, 100.0, 5.0, 80.0);
-        assert!(matches!(words.point("the fader of track Drums", &cut, (1000, 1000)), Err(Missing::NotShown { .. })));
+        assert!(matches!(
+            words.point("the fader of track Drums", &cut, (1000, 1000)),
+            Err(Missing::NotShown { .. })
+        ));
         // Half of it shown: the point named is moved into the half that is,
         // a pixel inside its edge.
         cut.elements[3].shown = (60.0, 100.0, 10.0, 80.0);
@@ -355,28 +407,58 @@ mod tests {
         let anchors = vec![
             Anchor::new("tcp:1", "tcp-row", rect(-100.0, 0.0, 100.0, 40.0)).with("name", Value::Text("Bass".into())),
             Anchor::new("lane:1", "lane", rect(0.0, 0.0, 2_000.0, 40.0)).with("name", Value::Text("Bass".into())),
-            Anchor::new("item:7", "item", rect(400.0, 1.0, 200.0, 37.0)).inside("lane:1").with("name", Value::Text("Bass DI".into())),
+            Anchor::new("item:7", "item", rect(400.0, 1.0, 200.0, 37.0))
+                .inside("lane:1")
+                .with("name", Value::Text("Bass DI".into())),
             Anchor::new("item:7@start", "item@start", rect(394.0, 1.0, 12.0, 37.0)).inside("item:7"),
             Anchor::new("tcp:1@mute", "tcp-row@mute", rect(-30.0, 8.0, 20.0, 20.0)).inside("tcp:1"),
             Anchor::new("item:8", "item", rect(0.0, 1.0, 50.0, 37.0)).inside("lane:1"),
             Anchor::new("item:8@start", "item@start", rect(-6.0, 1.0, 12.0, 37.0)).inside("item:8"),
         ];
         // Scrolled 300 px across; the lanes' box at (100, 20), 500 x 300.
-        let geometry = Geometry { view: "arrangement".into(), revision: 1, size: (2_000.0, 40.0), visible: rect(300.0, 0.0, 500.0, 300.0), anchors, axes: Vec::new() };
-        let window = Tree { elements: vec![el(0, &[("data-view", "")], (0.0, 0.0, 800.0, 400.0)), el(1, &[("data-lanes", "origin")], (100.0, 20.0, 500.0, 300.0)), el(0, &[("data-status", "")], (0.0, 380.0, 800.0, 20.0))] };
+        let geometry = Geometry {
+            view: "arrangement".into(),
+            revision: 1,
+            size: (2_000.0, 40.0),
+            visible: rect(300.0, 0.0, 500.0, 300.0),
+            anchors,
+            axes: Vec::new(),
+        };
+        let window = Tree {
+            elements: vec![
+                el(0, &[("data-view", "")], (0.0, 0.0, 800.0, 400.0)),
+                el(1, &[("data-lanes", "origin")], (100.0, 20.0, 500.0, 300.0)),
+                el(0, &[("data-status", "")], (0.0, 380.0, 800.0, 20.0)),
+            ],
+        };
         let tree = with_anchors(window, &geometry, (800, 400));
         let found = |selector: &str| find_in(&tree, selector, (800, 400)).map(|element| (element.rect, element.shown));
         // The panel doesn't scroll across; its button is inside its row.
-        assert_eq!(found("[data-anchor=tcp-row][data-name=Bass] [data-area=mute]"), Some(((70.0, 28.0, 20.0, 20.0), (70.0, 28.0, 20.0, 20.0))));
+        assert_eq!(
+            found("[data-anchor=tcp-row][data-name=Bass] [data-area=mute]"),
+            Some(((70.0, 28.0, 20.0, 20.0), (70.0, 28.0, 20.0, 20.0)))
+        );
         // An item scrolls with the lanes, inside its lane (a space in a
         // value is a no-break space in a selector, as a filled hole has it).
-        assert_eq!(found("[data-anchor=lane][data-name=Bass] [data-anchor=item][data-name=Bass\u{a0}DI]").map(|(rect, _)| rect), Some((200.0, 21.0, 200.0, 37.0)));
-        assert!(found("[data-anchor=item][data-name=Bass\u{a0}DI] [data-area=start]").is_some(), "its edge, by the area's name");
+        assert_eq!(
+            found("[data-anchor=lane][data-name=Bass] [data-anchor=item][data-name=Bass\u{a0}DI]").map(|(rect, _)| rect),
+            Some((200.0, 21.0, 200.0, 37.0))
+        );
+        assert!(
+            found("[data-anchor=item][data-name=Bass\u{a0}DI] [data-area=start]").is_some(),
+            "its edge, by the area's name"
+        );
         // Scrolled off to the left: not on screen, though published.
         assert_eq!(found("[data-anchor-id=item:8]"), None);
-        assert_eq!(tree.elements.last().and_then(|element| element.attr("data-status")), Some(""), "what came after the lanes' box still does");
+        assert_eq!(
+            tree.elements.last().and_then(|element| element.attr("data-status")),
+            Some(""),
+            "what came after the lanes' box still does"
+        );
         // Nothing past the lanes' box changes: a tree with none is as it was.
-        let none = Tree { elements: vec![el(0, &[("data-view", "")], (0.0, 0.0, 10.0, 10.0))] };
+        let none = Tree {
+            elements: vec![el(0, &[("data-view", "")], (0.0, 0.0, 10.0, 10.0))],
+        };
         assert_eq!(with_anchors(none.clone(), &geometry, (10, 10)), none);
     }
 
@@ -388,8 +470,17 @@ mod tests {
         use tool::{Anchor, Geometry, Rect};
         let rect = |x, y, w, h| Rect { x, y, w, h };
         let anchors = vec![Anchor::new("item:8@start", "item@start", rect(-6.0, 1.0, 12.0, 37.0))];
-        let geometry = Geometry { view: "arrangement".into(), revision: 1, size: (2_000.0, 40.0), visible: rect(0.0, 0.0, 500.0, 300.0), anchors, axes: Vec::new() };
-        let window = Tree { elements: vec![el(0, &[("data-lanes", "origin")], (100.0, 20.0, 500.0, 300.0))] };
+        let geometry = Geometry {
+            view: "arrangement".into(),
+            revision: 1,
+            size: (2_000.0, 40.0),
+            visible: rect(0.0, 0.0, 500.0, 300.0),
+            anchors,
+            axes: Vec::new(),
+        };
+        let window = Tree {
+            elements: vec![el(0, &[("data-lanes", "origin")], (100.0, 20.0, 500.0, 300.0))],
+        };
         let tree = with_anchors(window, &geometry, (800, 400));
         let edge = find_in(&tree, "[data-area=start]", (800, 400)).expect("on screen");
         assert_eq!((edge.rect, edge.shown), ((94.0, 21.0, 12.0, 37.0), (100.0, 21.0, 6.0, 37.0)));

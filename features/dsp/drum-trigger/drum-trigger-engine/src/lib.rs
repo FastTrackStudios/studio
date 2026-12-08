@@ -274,7 +274,11 @@ pub struct Trigger {
     at: usize,
 }
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out"), Port::output::<Midi>("midi")];
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::output::<Audio>("out"),
+    Port::output::<Midi>("midi"),
+];
 
 /// How many algorithms there are.
 const ALGORITHMS: usize = DetectAlgorithm::ALL.len();
@@ -391,7 +395,11 @@ impl TriggerController {
     pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), TriggerError> {
         let (mut values, at) = {
             let held = self.held.lock();
-            let at = held.1.iter().position(|p| p.id == *id).ok_or_else(|| TriggerError::NoSuchParameter { id: id.clone() })?;
+            let at = held
+                .1
+                .iter()
+                .position(|p| p.id == *id)
+                .ok_or_else(|| TriggerError::NoSuchParameter { id: id.clone() })?;
             (held.0, at)
         };
         values.0[at] = self.held.lock().1[at].plain(value);
@@ -406,7 +414,12 @@ impl TriggerController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), TriggerError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(TriggerError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(TriggerError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at

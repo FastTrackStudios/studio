@@ -42,7 +42,11 @@ impl OutputChoice {
     /// `AudioDevice::open`, with `DeviceError::Unsupported`).
     pub fn apply(&self, action: &OutputAction) -> OutputChoice {
         match action {
-            OutputAction::ChooseOutput { output_device, sample_rate, buffer_size } => OutputChoice {
+            OutputAction::ChooseOutput {
+                output_device,
+                sample_rate,
+                buffer_size,
+            } => OutputChoice {
                 output_device: output_device.clone().unwrap_or_else(|| self.output_device.clone()),
                 sample_rate: sample_rate.unwrap_or(self.sample_rate),
                 buffer_size: buffer_size.unwrap_or(self.buffer_size),
@@ -84,14 +88,31 @@ mod tests {
             sample_rate: Some(48_000),
             buffer_size: None,
         });
-        assert_eq!(chosen, OutputChoice { output_device: "Scarlett".to_string(), sample_rate: 48_000, buffer_size: 0 });
-        let smaller = chosen.apply(&OutputAction::ChooseOutput { output_device: None, sample_rate: None, buffer_size: Some(128) });
-        assert_eq!((smaller.output_device.as_str(), smaller.sample_rate, smaller.buffer_size), ("Scarlett", 48_000, 128));
+        assert_eq!(
+            chosen,
+            OutputChoice {
+                output_device: "Scarlett".to_string(),
+                sample_rate: 48_000,
+                buffer_size: 0
+            }
+        );
+        let smaller = chosen.apply(&OutputAction::ChooseOutput {
+            output_device: None,
+            sample_rate: None,
+            buffer_size: Some(128),
+        });
+        assert_eq!(
+            (smaller.output_device.as_str(), smaller.sample_rate, smaller.buffer_size),
+            ("Scarlett", 48_000, 128)
+        );
     }
 
     #[test]
     fn a_choice_names_a_device_by_part_of_its_name() {
-        let choice = OutputChoice { output_device: "scarlett".to_string(), ..OutputChoice::default() };
+        let choice = OutputChoice {
+            output_device: "scarlett".to_string(),
+            ..OutputChoice::default()
+        };
         assert!(choice.names("Focusrite Scarlett 2i2"));
         assert!(!choice.names("Built-in Output"));
         assert!(OutputChoice::default().names("anything"), "none named: the default, any");
@@ -100,7 +121,14 @@ mod tests {
     #[test]
     fn the_action_reads_as_json() {
         let action: OutputAction = serde_json::from_str(r#"{"action": "choose_output", "sample_rate": 48000}"#).unwrap();
-        assert_eq!(action, OutputAction::ChooseOutput { output_device: None, sample_rate: Some(48_000), buffer_size: None });
+        assert_eq!(
+            action,
+            OutputAction::ChooseOutput {
+                output_device: None,
+                sample_rate: Some(48_000),
+                buffer_size: None
+            }
+        );
         assert!(output_action_schema().as_object().is_some());
     }
 }

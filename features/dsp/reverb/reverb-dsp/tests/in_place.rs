@@ -121,7 +121,10 @@ fn render(chain: &mut ReverbChain, from: usize, len: usize) -> Vec<f64> {
 /// FNV-1a over the samples' bits.
 fn hash(samples: &[f64]) -> u64 {
     samples.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, s| {
-        s.to_bits().to_le_bytes().iter().fold(h, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+        s.to_bits()
+            .to_le_bytes()
+            .iter()
+            .fold(h, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
     })
 }
 
@@ -141,7 +144,11 @@ fn a_fresh_chain_at_each_setting_plays_what_it_played_before_the_change() {
             }
         }
     }
-    assert!(drifted.is_empty(), "renders moved past the tolerance of their references:\n{}", drifted.join("\n"));
+    assert!(
+        drifted.is_empty(),
+        "renders moved past the tolerance of their references:\n{}",
+        drifted.join("\n")
+    );
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         // The old code's hashes are x86_64 Linux's (see the module docs).
         return;
@@ -151,8 +158,17 @@ fn a_fresh_chain_at_each_setting_plays_what_it_played_before_the_change() {
         return;
     }
     let recorded = std::fs::read_to_string(FIXTURE).expect("the fixture: run once with RECORD_IN_PLACE=1 on the old code");
-    let differ: Vec<_> = recorded.lines().zip(rendered.lines()).filter(|(a, b)| a != b).map(|(a, b)| format!("{a} -> {b}")).collect();
-    assert!(differ.is_empty() && recorded.lines().count() == rendered.lines().count(), "renders changed:\n{}", differ.join("\n"));
+    let differ: Vec<_> = recorded
+        .lines()
+        .zip(rendered.lines())
+        .filter(|(a, b)| a != b)
+        .map(|(a, b)| format!("{a} -> {b}"))
+        .collect();
+    assert!(
+        differ.is_empty() && recorded.lines().count() == rendered.lines().count(),
+        "renders changed:\n{}",
+        differ.join("\n")
+    );
 }
 
 #[test]
@@ -171,7 +187,10 @@ fn a_chain_moved_to_a_setting_while_it_plays_allocates_nothing_and_once_reset_pl
                 let mut left = [0.0; BLOCK];
                 let mut right = [0.0; BLOCK];
                 for n in 0..8 {
-                    left.iter_mut().chain(right.iter_mut()).enumerate().for_each(|(k, s)| *s = input(n * BLOCK + k % BLOCK, k / BLOCK));
+                    left.iter_mut()
+                        .chain(right.iter_mut())
+                        .enumerate()
+                        .for_each(|(k, s)| *s = input(n * BLOCK + k % BLOCK, k / BLOCK));
                     chain.process(&mut left, &mut right);
                 }
             });
@@ -182,7 +201,12 @@ fn a_chain_moved_to_a_setting_while_it_plays_allocates_nothing_and_once_reset_pl
             let moved = render(&mut chain, 0, LEN);
             let made = render(&mut fresh(algorithm, variant, voice, setting), 0, LEN);
             if let Some(k) = moved.iter().zip(&made).position(|(a, b)| a.to_bits() != b.to_bits()) {
-                panic!("{name} {at}: first difference at sample {}: {} against {}", k / 2, moved[k], made[k]);
+                panic!(
+                    "{name} {at}: first difference at sample {}: {} against {}",
+                    k / 2,
+                    moved[k],
+                    made[k]
+                );
             }
         }
     }

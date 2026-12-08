@@ -49,8 +49,7 @@ pub fn decode_wav_mono(path: &std::path::Path) -> Result<(Vec<f32>, f32), String
     // Quality is deliberately the lowest (linear interpolation): fidelity is
     // irrelevant for similarity features and speed matters across 10^5 files.
     let (mut mono, _) =
-        sample_stream::load_mono_f32(path, Some(ANALYSIS_SR), sample_stream::ResampleQuality::Low)
-            .map_err(|e| e.to_string())?;
+        sample_stream::load_mono_f32(path, Some(ANALYSIS_SR), sample_stream::ResampleQuality::Low).map_err(|e| e.to_string())?;
     let full_dur = mono.len() as f32 / ANALYSIS_SR as f32;
     // Trim leading silence (< -60 dBFS), keep 2 ms pre-roll.
     let thr = 10f32.powi(-3);
@@ -113,10 +112,7 @@ pub fn analyze(mono: &[f32], full_duration_s: f32) -> Option<Analysis> {
     for (b, band) in bands.iter_mut().enumerate() {
         let lo = f_lo * (f_hi / f_lo).powf(b as f32 / BANDS as f32);
         let hi = f_lo * (f_hi / f_lo).powf((b + 1) as f32 / BANDS as f32);
-        let (i0, i1) = (
-            (lo / bin_hz) as usize,
-            ((hi / bin_hz) as usize).max((lo / bin_hz) as usize + 1),
-        );
+        let (i0, i1) = ((lo / bin_hz) as usize, ((hi / bin_hz) as usize).max((lo / bin_hz) as usize + 1));
         let mut e = 0.0f32;
         for m in avg_mag.iter().take(i1.min(n_bins)).skip(i0.min(n_bins - 1)) {
             e += m * m;
@@ -154,28 +150,16 @@ pub fn analyze(mono: &[f32], full_duration_s: f32) -> Option<Analysis> {
         }
         z as f32 / mono.len() as f32
     };
-    let rms = (mono
-        .iter()
-        .map(|&s| f64::from(s) * f64::from(s))
-        .sum::<f64>()
-        / mono.len() as f64)
-        .sqrt() as f32;
+    let rms = (mono.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>() / mono.len() as f64).sqrt() as f32;
     let rms_db = 20.0 * rms.max(1e-6).log10();
 
     // ── envelope: 5 ms RMS frames → attack / decay / percussiveness ──
     let frame = (sr * 0.005) as usize;
     let env: Vec<f32> = mono
         .chunks(frame)
-        .map(|c| {
-            (c.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>() / c.len() as f64).sqrt()
-                as f32
-        })
+        .map(|c| (c.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>() / c.len() as f64).sqrt() as f32)
         .collect();
-    let peak_i = env
-        .iter()
-        .enumerate()
-        .max_by(|a, b| a.1.total_cmp(b.1))
-        .map_or(0, |(i, _)| i);
+    let peak_i = env.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
     let peak = env[peak_i].max(1e-6);
     let attack_ms = (peak_i as f32) * 5.0;
     let decay_ms = env[peak_i..]
@@ -184,15 +168,8 @@ pub fn analyze(mono: &[f32], full_duration_s: f32) -> Option<Analysis> {
         .map_or((env.len() - peak_i) as f32 * 5.0, |i| i as f32 * 5.0);
     // Percussive = energy concentrated right after the peak.
     let total_e: f32 = env.iter().map(|e| e * e).sum();
-    let head_e: f32 = env[peak_i..(peak_i + 20).min(env.len())]
-        .iter()
-        .map(|e| e * e)
-        .sum();
-    let percussiveness = if total_e > 0.0 {
-        (head_e / total_e).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
+    let head_e: f32 = env[peak_i..(peak_i + 20).min(env.len())].iter().map(|e| e * e).sum();
+    let percussiveness = if total_e > 0.0 { (head_e / total_e).clamp(0.0, 1.0) } else { 0.0 };
 
     // ── coarse band-energy split for classification ──
     let mut split = [0.0f32; 3];

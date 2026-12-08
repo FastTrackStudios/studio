@@ -30,33 +30,19 @@ fn a(id: &str) -> String {
 
 /// A source in the field at (`cx`, `cy`): a dot and the rings it sends
 /// out, one ring a second (a phase offset `late` behind the note's).
-fn source(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (cx, cy): (f64, f64),
-    color: &str,
-    late: &str,
-) -> NodeId {
+fn source(b: &mut Builder<'_>, parent: NodeId, name: &str, (cx, cy): (f64, f64), color: &str, late: &str) -> NodeId {
     let r = 46.0;
     let g = b.add(parent, draw::frame(name, cx - r, cy - r, 2.0 * r, 2.0 * r));
     for k in 0..3 {
         let ring = b.add(g, draw::frame("ring", 0.0, 0.0, 2.0 * r, 2.0 * r));
-        let mut c = draw::stroked(
-            draw::circle("wave", r, r, r - 2.0, draw::solid("#00000000")),
-            color,
-            1.4,
-        );
+        let mut c = draw::stroked(draw::circle("wave", r, r, r - 2.0, draw::solid("#00000000")), color, 1.4);
         c.fills.clear();
         b.add(ring, c);
         let phase = format!("fract(time * 0.8 - ({late}) + {})", f64::from(k) / 3.0);
         motion::add(
             b,
             ring,
-            Motion::new(Target::Scale)
-                .input(phase.clone())
-                .range(0.1, 1.0)
-                .pivot(0.5, 0.5),
+            Motion::new(Target::Scale).input(phase.clone()).range(0.1, 1.0).pivot(0.5, 0.5),
         );
         motion::add(
             b,
@@ -66,15 +52,7 @@ fn source(
                 .range(0.0, 0.8),
         );
     }
-    b.add(
-        g,
-        ui::glowing(
-            draw::circle("dot", r, r, 6.0, draw::solid(color)),
-            color,
-            0.9,
-            6.0,
-        ),
-    );
+    b.add(g, ui::glowing(draw::circle("dot", r, r, 6.0, draw::solid(color)), color, 0.9, 6.0));
     g
 }
 
@@ -94,22 +72,12 @@ fn field(b: &mut Builder<'_>, f: NodeId, fw: f64, fh: f64) {
     ui::silk(b, f, "L", 14.0, cy + 6.0, 7.0, DIM, 800.0);
     ui::silk(b, f, "R", fw - 14.0, cy + 6.0, 7.0, DIM, 800.0);
     // The listener, below.
-    b.add(
-        f,
-        draw::circle("listener", cx, fh - 14.0, 5.0, draw::solid("#ffffff30")),
-    );
+    b.add(f, draw::circle("listener", cx, fh - 14.0, 5.0, draw::solid("#ffffff30")));
     // The note, in the middle; the two takes, out to the sides by the
     // width, late by the delay, drifting with the detune.
     source(b, f, "note", (cx, cy), "#f4f2fa", "0");
     for (side, drift) in [(-1.0, 0.0), (1.0, 3.14)] {
-        let t = source(
-            b,
-            f,
-            "take",
-            (cx, cy),
-            TAKE,
-            &format!("norm({NS}/delay) * 0.25"),
-        );
+        let t = source(b, f, "take", (cx, cy), TAKE, &format!("norm({NS}/delay) * 0.25"));
         motion::add(
             b,
             t,
@@ -118,7 +86,15 @@ fn field(b: &mut Builder<'_>, f: NodeId, fw: f64, fh: f64) {
                 .range(0.0, side * fw * 0.38)
                 .dynamics(Dynamics::spring(220.0, 26.0)),
         );
-        motion::add(b, t, Motion::new(Target::Y).input(format!("0.5 + 0.5 * sin(time * (0.5 + 3 * norm({NS}/detune)) + {drift}) * norm({NS}/detune)")).range(-5.0, 5.0));
+        motion::add(
+            b,
+            t,
+            Motion::new(Target::Y)
+                .input(format!(
+                    "0.5 + 0.5 * sin(time * (0.5 + 3 * norm({NS}/detune)) + {drift}) * norm({NS}/detune)"
+                ))
+                .range(-5.0, 5.0),
+        );
         motion::add(
             b,
             t,
@@ -135,10 +111,7 @@ pub fn doubler_unit() -> Face {
         ui::fit_root(b, root, W, H);
         let mut p = draw::frame("Panel", 0.0, 0.0, W, H);
         p.fills = vec![draw::linear(180.0, &[(0.0, "#1b1824"), (1.0, "#110f18")])];
-        let p = b.add(
-            root,
-            draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]),
-        );
+        let p = b.add(root, draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]));
         let head = Lettering::family(family::INTER).weight(800.0);
         set(b, p, "DOUBLER", 44.0, 18.0, 12.0, TAKE, &head, 0.3);
         // Its On key by the name: the top-right corner is the host's.
@@ -164,50 +137,18 @@ pub fn doubler_unit() -> Face {
             "skirt=plain",
             "skirt_color=#0c0a12",
         ];
-        for (i, (id, legend)) in [
-            ("detune", "Detune"),
-            ("delay", "Delay"),
-            ("width", "Width"),
-            ("mix", "Mix"),
-        ]
-        .iter()
-        .enumerate()
+        for (i, (id, legend)) in [("detune", "Detune"), ("delay", "Delay"), ("width", "Width"), ("mix", "Mix")]
+            .iter()
+            .enumerate()
         {
-            kit::knob3d(
-                b,
-                p,
-                &a(id),
-                legend,
-                32.0,
-                (38.0 + 75.0 * i as f64, 208.0),
-                &knob,
-                INK,
-                DIM,
-            );
+            kit::knob3d(b, p, &a(id), legend, 32.0, (38.0 + 75.0 * i as f64, 208.0), &knob, INK, DIM);
         }
         kit::responsive(b, p, &[f]);
     });
     let params = vec![
-        ui::param(
-            &a("detune"),
-            "Detune",
-            Range::linear(0.0, 30.0, Unit::None),
-            9.0,
-        )
-        .featured(),
-        ui::param(
-            &a("delay"),
-            "Delay",
-            Range::linear(5.0, 40.0, Unit::Milliseconds),
-            18.0,
-        )
-        .featured(),
-        ui::param(
-            &a("width"),
-            "Width",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.8,
-        ),
+        ui::param(&a("detune"), "Detune", Range::linear(0.0, 30.0, Unit::None), 9.0).featured(),
+        ui::param(&a("delay"), "Delay", Range::linear(5.0, 40.0, Unit::Milliseconds), 18.0).featured(),
+        ui::param(&a("width"), "Width", Range::linear(0.0, 1.0, Unit::None), 0.8),
         ui::param(&a("mix"), "Mix", Range::linear(0.0, 1.0, Unit::None), 0.6),
         ui::toggle(&a("on"), "Doubler", true),
     ];
@@ -231,10 +172,7 @@ pub fn doubler_phone() -> Face {
         ui::fit_root(b, root, w, kit::H);
         let mut p = draw::frame("Panel", 0.0, 0.0, w, kit::H);
         p.fills = vec![draw::linear(180.0, &[(0.0, "#1b1824"), (1.0, "#110f18")])];
-        let p = b.add(
-            root,
-            draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]),
-        );
+        let p = b.add(root, draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]));
         let (fx, fy, fw, fh) = (10.0, 10.0, kit::PHONE_PICTURE_R - 10.0, kit::H - 20.0);
         let mut f = draw::frame("Field", fx, fy, fw, fh);
         f.fills = vec![draw::linear(180.0, &[(0.0, "#0c0a12"), (1.0, "#08070d")])];
@@ -254,27 +192,13 @@ pub fn doubler_phone() -> Face {
         let (tx, ty, td) = kit::PHONE_TIME;
         kit::knob3d(b, p, &a("detune"), "Detune", td, (tx, ty), &knob, INK, DIM);
         let (xs, ky, kd) = kit::PHONE_KNOBS;
-        for (i, (id, legend)) in [("delay", "Delay"), ("width", "Width"), ("mix", "Mix")]
-            .iter()
-            .enumerate()
-        {
+        for (i, (id, legend)) in [("delay", "Delay"), ("width", "Width"), ("mix", "Mix")].iter().enumerate() {
             kit::knob3d(b, p, &a(id), legend, kd, (xs[i], ky), &knob, INK, DIM);
         }
         let head = Lettering::family(family::INTER).weight(800.0);
-        kit::nameplate_top_right(
-            b,
-            p,
-            NS,
-            tier,
-            (8.0, 30.0),
-            130.0,
-            200.0,
-            12.0,
-            (TAKE, DIM),
-            |b, t| {
-                set(b, t, "DOUBLER", 58.0, 15.0, 14.0, TAKE, &head, 0.25);
-            },
-        );
+        kit::nameplate_top_right(b, p, NS, tier, (8.0, 30.0), 130.0, 200.0, 12.0, (TAKE, DIM), |b, t| {
+            set(b, t, "DOUBLER", 58.0, 15.0, 14.0, TAKE, &head, 0.25);
+        });
         kit::face_bypass(b, p, NS, tier, "purple", "On");
         kit::responsive(b, p, &[f]);
     });

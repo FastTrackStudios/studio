@@ -22,9 +22,7 @@ use crate::ui::widget::{ComputedStyles, UiEvent, Widget};
 use eq_dsp::PreparedFilter;
 
 use super::eq_graph_model::{EqBand, EqGraphRenderState, GraphConfig, freq_to_color};
-use super::eq_graph_response::{
-    calculate_band_response, graph_magnitude, prepare_band, prepare_graph,
-};
+use super::eq_graph_response::{calculate_band_response, graph_magnitude, prepare_band, prepare_graph};
 use crate::analyzer::{paint_collisions, paint_spectrum_fill, paint_spectrum_line};
 
 // ── Color helpers ───────────────────────────────────────────────────
@@ -64,13 +62,11 @@ impl CoordMapper {
     }
 
     fn freq_to_x(&self, freq: f64) -> f64 {
-        self.freq_axis
-            .freq_to_x(freq, self.padding, self.padding + self.graph_w)
+        self.freq_axis.freq_to_x(freq, self.padding, self.padding + self.graph_w)
     }
 
     fn db_to_y(&self, db: f64) -> f64 {
-        self.db_axis
-            .db_to_y(db, self.padding, self.padding + self.graph_h)
+        self.db_axis.db_to_y(db, self.padding, self.padding + self.graph_h)
     }
 }
 
@@ -133,13 +129,7 @@ mod widget_host {
         ///
         /// `true` when the light actually went down, which tells the caller the
         /// vector pass must not lay its own ground on top of it.
-        fn paint_glow(
-            &mut self,
-            render_ctx: &mut dyn RenderContext,
-            scene: &mut Scene,
-            width: u32,
-            height: u32,
-        ) -> bool {
+        fn paint_glow(&mut self, render_ctx: &mut dyn RenderContext, scene: &mut Scene, width: u32, height: u32) -> bool {
             let Some(glow) = self.glow.as_mut() else {
                 return false;
             };
@@ -177,8 +167,7 @@ mod widget_host {
                 // every node on a flat curve as a 9 px, 22%-bright dot — which is
                 // indistinguishable from no glow at all. Gain still reads, as a
                 // halo that grows and brightens; it just is not the whole of it.
-                let lift =
-                    (f64::from(band.gain).abs() / cfg.db_range.max(1.0)).clamp(0.0, 1.0) as f32;
+                let lift = (f64::from(band.gain).abs() / cfg.db_range.max(1.0)).clamp(0.0, 1.0) as f32;
                 let radius = 30.0 + 34.0 * lift;
                 let strength = 0.80 + 0.45 * lift;
                 // The band's own colour, from the one function that decides it —
@@ -190,11 +179,7 @@ mod widget_host {
                     y,
                     radius,
                     strength,
-                    [
-                        f32::from(c.r) / 255.0,
-                        f32::from(c.g) / 255.0,
-                        f32::from(c.b) / 255.0,
-                    ],
+                    [f32::from(c.r) / 255.0, f32::from(c.g) / 255.0, f32::from(c.b) / 255.0],
                 );
             }
 
@@ -206,19 +191,11 @@ mod widget_host {
         /// Take a GPU device and build the glow surface — the host-agnostic
         /// half of `Widget::can_create_surfaces`.
         pub fn create_surfaces(&mut self, render_ctx: &mut dyn RenderContext) {
-            self.glow = render_ctx
-                .renderer_specific_context()
-                .and_then(crate::ui::eq_glow::surface);
+            self.glow = render_ctx.renderer_specific_context().and_then(crate::ui::eq_glow::surface);
         }
 
         /// Record a frame — the host-agnostic half of `Widget::paint`.
-        pub fn paint_frame(
-            &mut self,
-            render_ctx: &mut dyn RenderContext,
-            width: u32,
-            height: u32,
-            scale: f64,
-        ) -> Scene {
+        pub fn paint_frame(&mut self, render_ctx: &mut dyn RenderContext, width: u32, height: u32, scale: f64) -> Scene {
             let mut scene = Scene::new();
             // Publish the live canvas size + DPR so the component's hit-testing stays
             // in sync (it derives CSS px as `rect_w / scale`). blitz hands us the
@@ -274,14 +251,7 @@ mod widget_host {
             self.create_surfaces(render_ctx);
         }
 
-        fn paint(
-            &mut self,
-            render_ctx: &mut dyn RenderContext,
-            _styles: &ComputedStyles,
-            width: u32,
-            height: u32,
-            scale: f64,
-        ) -> Scene {
+        fn paint(&mut self, render_ctx: &mut dyn RenderContext, _styles: &ComputedStyles, width: u32, height: u32, scale: f64) -> Scene {
             self.paint_frame(render_ctx, width, height, scale)
         }
 
@@ -306,13 +276,7 @@ mod widget_host {
             self.create_surfaces(ctx);
         }
 
-        fn paint(
-            &mut self,
-            ctx: &mut dyn RenderContext,
-            width: u32,
-            height: u32,
-            scale: f64,
-        ) -> Scene {
+        fn paint(&mut self, ctx: &mut dyn RenderContext, width: u32, height: u32, scale: f64) -> Scene {
             self.paint_frame(ctx, width, height, scale)
         }
     }
@@ -326,13 +290,7 @@ pub use widget_host::EqGraphWidget;
 /// Called by [`EqGraphWidget::paint`] (the blitz custom widget) each frame.
 /// `transform` is normally `Affine::IDENTITY` since blitz hands the widget its
 /// node box in physical pixels.
-pub fn paint_eq_graph_scene(
-    scene: &mut Scene,
-    state: &EqGraphRenderState,
-    transform: Affine,
-    width: u32,
-    height: u32,
-) {
+pub fn paint_eq_graph_scene(scene: &mut Scene, state: &EqGraphRenderState, transform: Affine, width: u32, height: u32) {
     let paint = GraphPaint {
         background: state.config.read().fill_background,
         ..GraphPaint::default()
@@ -417,8 +375,7 @@ pub fn paint_eq_graph_scene_with(
     // Prefer the full analyzer snapshot (pre/post/external/collision); fall back
     // to the legacy single `spectrum_db` curve when the analyzer has no data.
     let has_analyzer = analyzer.freq_hz.len() >= 2
-        && (analyzer.pre_db.len() == analyzer.freq_hz.len()
-            || analyzer.post_db.len() == analyzer.freq_hz.len());
+        && (analyzer.pre_db.len() == analyzer.freq_hz.len() || analyzer.post_db.len() == analyzer.freq_hz.len());
     if paint.spectrum {
         if has_analyzer {
             paint_analyzer(scene, &cm, &cfg, &analyzer, transform, elem_h);
@@ -516,20 +473,8 @@ fn paint_cheatsheet_overlay(
         );
         // Faint edges.
         let edge = Color::from_rgba8(r, g, b, 90);
-        scene.stroke(
-            &Stroke::new(1.0),
-            transform,
-            edge,
-            None,
-            &Line::new((x0, 0.0), (x0, h)),
-        );
-        scene.stroke(
-            &Stroke::new(1.0),
-            transform,
-            edge,
-            None,
-            &Line::new((x1, 0.0), (x1, h)),
-        );
+        scene.stroke(&Stroke::new(1.0), transform, edge, None, &Line::new((x0, 0.0), (x0, h)));
+        scene.stroke(&Stroke::new(1.0), transform, edge, None, &Line::new((x1, 0.0), (x1, h)));
     }
     // Suggested highpass marker.
     if let Some(hp) = profile.highpass_hz {
@@ -634,11 +579,7 @@ fn paint_analyzer(
 ) {
     let min_freq = cfg.min_freq;
     let max_freq = cfg.max_freq;
-    let range = if snap.range_db > 0.0 {
-        f64::from(snap.range_db)
-    } else {
-        90.0
-    };
+    let range = if snap.range_db > 0.0 { f64::from(snap.range_db) } else { 90.0 };
     let ceiling = 0.0f64; // dB at the top of the graph
     let freq_to_x = |f: f64| cm.freq_to_x(f);
     let db_to_y = |db: f64| ((ceiling - db) / range).clamp(0.0, 1.0) * elem_h;
@@ -709,13 +650,7 @@ fn paint_analyzer(
     }
 }
 
-fn paint_spectrum(
-    scene: &mut Scene,
-    cm: &CoordMapper,
-    cfg: &GraphConfig,
-    spectrum: &[f32],
-    transform: Affine,
-) {
+fn paint_spectrum(scene: &mut Scene, cm: &CoordMapper, cfg: &GraphConfig, spectrum: &[f32], transform: Affine) {
     let num_bins = spectrum.len();
     let log_min = cfg.min_freq.log10();
     let log_max = cfg.max_freq.log10();
@@ -751,14 +686,7 @@ fn paint_spectrum(
     scene.fill(Fill::NonZero, transform, fill_color, None, &fill_path);
 }
 
-fn paint_band_curve(
-    scene: &mut Scene,
-    cm: &CoordMapper,
-    cfg: &GraphConfig,
-    band: &EqBand,
-    frequencies: &[f64],
-    transform: Affine,
-) {
+fn paint_band_curve(scene: &mut Scene, cm: &CoordMapper, cfg: &GraphConfig, band: &EqBand, frequencies: &[f64], transform: Affine) {
     let band_hex = freq_to_color(f64::from(band.frequency));
     let band_color = hex_to_color(&band_hex);
     let fill_color = hex_to_color_alpha(&band_hex, 0.25);
@@ -772,9 +700,7 @@ fn paint_band_curve(
 
     let filter = prepare_band(band, cfg.sample_rate);
     for (i, &freq) in frequencies.iter().enumerate() {
-        let db = filter
-            .as_ref()
-            .map_or(f64::NAN, |f| f.magnitude_db(freq).unwrap_or(f64::NAN));
+        let db = filter.as_ref().map_or(f64::NAN, |f| f.magnitude_db(freq).unwrap_or(f64::NAN));
         if !db.is_finite() {
             continue;
         }
@@ -799,13 +725,7 @@ fn paint_band_curve(
     }
 
     // Stroke
-    scene.stroke(
-        &Stroke::new(1.5),
-        transform,
-        band_color.with_alpha(0.6),
-        None,
-        &stroke_path,
-    );
+    scene.stroke(&Stroke::new(1.5), transform, band_color.with_alpha(0.6), None, &stroke_path);
 }
 
 /// Draw the range a dynamic band may travel, the way Pro-Q 4 draws it.
@@ -858,9 +778,7 @@ fn paint_dynamic_range(
     // Same accessor `paint_band_curve` uses: a filter that failed to design
     // reads NaN, and NaN points are skipped rather than drawn at zero.
     let db_at = |f: &Result<PreparedFilter, eq_dsp::Error>, hz: f64| -> f64 {
-        f.as_ref().map_or(f64::NAN, |filter| {
-            filter.magnitude_db(hz).unwrap_or(f64::NAN)
-        })
+        f.as_ref().map_or(f64::NAN, |filter| filter.magnitude_db(hz).unwrap_or(f64::NAN))
     };
 
     let mut ribbon_path = BezPath::new();
@@ -914,31 +832,13 @@ fn paint_dynamic_range(
     scene.fill(Fill::NonZero, transform, ribbon, None, &ribbon_path);
     // A quiet edge on the far side so the ribbon reads as bounded rather than
     // as a fill that fades out.
-    scene.stroke(
-        &Stroke::new(1.0),
-        transform,
-        edge.with_alpha(0.45),
-        None,
-        &extreme_edge,
-    );
+    scene.stroke(&Stroke::new(1.0), transform, edge.with_alpha(0.45), None, &extreme_edge);
     if live_moved {
-        scene.stroke(
-            &Stroke::new(1.75),
-            transform,
-            edge.with_alpha(0.95),
-            None,
-            &live_line,
-        );
+        scene.stroke(&Stroke::new(1.75), transform, edge.with_alpha(0.95), None, &live_line);
     }
 }
 
-fn paint_connecting_lines(
-    scene: &mut Scene,
-    cm: &CoordMapper,
-    cfg: &GraphConfig,
-    bands: &[EqBand],
-    transform: Affine,
-) {
+fn paint_connecting_lines(scene: &mut Scene, cm: &CoordMapper, cfg: &GraphConfig, bands: &[EqBand], transform: Affine) {
     let zero_y = cm.db_to_y(0.0);
     // Stops short of the node it hangs from, so the two read as one
     // object — which means it has to know how big that node is.
@@ -954,11 +854,7 @@ fn paint_connecting_lines(
         }
         let bx = cm.freq_to_x(f64::from(band.frequency));
         let node_y = cm.db_to_y(f64::from(band.gain));
-        let start_y = if node_y < zero_y {
-            node_y + node_r
-        } else {
-            node_y - node_r
-        };
+        let start_y = if node_y < zero_y { node_y + node_r } else { node_y - node_r };
 
         let line = Line::new((bx, start_y), (bx, zero_y));
         let color = hex_to_color_alpha(&freq_to_color(f64::from(band.frequency)), 0.5);
@@ -966,14 +862,7 @@ fn paint_connecting_lines(
     }
 }
 
-fn paint_combined_curve(
-    scene: &mut Scene,
-    cm: &CoordMapper,
-    cfg: &GraphConfig,
-    bands: &[EqBand],
-    frequencies: &[f64],
-    transform: Affine,
-) {
+fn paint_combined_curve(scene: &mut Scene, cm: &CoordMapper, cfg: &GraphConfig, bands: &[EqBand], frequencies: &[f64], transform: Affine) {
     let golden = Color::from_rgb8(212, 169, 50);
     let fill_color = Color::from_rgba8(212, 169, 50, 20);
     let zero_y = cm.db_to_y(0.0);
@@ -984,9 +873,7 @@ fn paint_combined_curve(
 
     let prepared = prepare_graph(bands, cfg.sample_rate);
     for (i, &freq) in frequencies.iter().enumerate() {
-        let db = prepared
-            .as_ref()
-            .map_or(f64::NAN, |eq| graph_magnitude(eq, freq));
+        let db = prepared.as_ref().map_or(f64::NAN, |eq| graph_magnitude(eq, freq));
         if !db.is_finite() {
             continue;
         }
@@ -1010,13 +897,7 @@ fn paint_combined_curve(
     scene.stroke(&Stroke::new(2.0), transform, golden, None, &stroke_path);
 }
 
-fn paint_model_response_curve(
-    scene: &mut Scene,
-    cm: &CoordMapper,
-    cfg: &GraphConfig,
-    response_db: &[f32],
-    transform: Affine,
-) {
+fn paint_model_response_curve(scene: &mut Scene, cm: &CoordMapper, cfg: &GraphConfig, response_db: &[f32], transform: Affine) {
     let color = Color::from_rgb8(92, 214, 179);
     let fill_color = Color::from_rgba8(92, 214, 179, 18);
     let zero_y = cm.db_to_y(0.0);
@@ -1077,11 +958,7 @@ fn paint_band_node(
         7.0
     } * node_scale;
 
-    let fill = if band.enabled {
-        band_color
-    } else {
-        inactive_color
-    };
+    let fill = if band.enabled { band_color } else { inactive_color };
 
     // Glow ring (subtle white outer ring with blur simulation)
     if band.enabled {
@@ -1119,12 +996,6 @@ fn paint_band_node(
     // thicker outline — which is what hover and drag already use.
     if is_selected && band.enabled {
         let ring = Circle::new((x, y), radius + 5.0);
-        scene.stroke(
-            &Stroke::new(1.5),
-            transform,
-            band_color.with_alpha(0.9),
-            None,
-            &ring,
-        );
+        scene.stroke(&Stroke::new(1.5), transform, band_color.with_alpha(0.9), None, &ring);
     }
 }

@@ -12,9 +12,7 @@ use frame::surface::kit::Place;
 use frame::surface::kit::draw::{self, Lettering, family};
 use frame::surface::kit::materials::light;
 use frame::surface::kit::materials::paint::{self, Cloth, Grain, Material};
-use frame::surface::proto::{
-    Axis, Binding, ButtonMode, Control, ControlKind, HandleAxis, Range, SlotRole, Unit, ValueFormat,
-};
+use frame::surface::proto::{Axis, Binding, ButtonMode, Control, ControlKind, HandleAxis, Range, SlotRole, Unit, ValueFormat};
 use frame::surface::widgets::Builder;
 
 use super::parts::{Cap, PLUGIN, knob, set};
@@ -45,12 +43,7 @@ fn ui_font(weight: f64) -> Lettering {
 }
 
 /// The mic dropdown: a black box printing the chosen mic, a chevron.
-fn mic_picker(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    (x, cy, w): (f64, f64, f64),
-) -> NodeId {
+fn mic_picker(b: &mut Builder<'_>, parent: NodeId, addr: &str, (x, cy, w): (f64, f64, f64)) -> NodeId {
     let mut f = draw::frame("Mic model", x, cy - 22.0, w, 44.0);
     f.fills = vec![draw::solid("#0b0b0c")];
     f.corner_radii = CornerRadii::uniform(5.0);
@@ -102,16 +95,10 @@ fn mic_picker(
 
 /// A dark square button with the power glyph, lit while on.
 fn power(b: &mut Builder<'_>, parent: NodeId, addr: &str, (cx, cy): (f64, f64)) -> NodeId {
-    let root = b.add(
-        parent,
-        draw::frame("Mic on", cx - 22.0, cy - 22.0, 44.0, 44.0),
-    );
+    let root = b.add(parent, draw::frame("Mic on", cx - 22.0, cy - 22.0, 44.0, 44.0));
     b.add(
         root,
-        draw::rounded(
-            draw::rect("bg", 0.0, 0.0, 44.0, 44.0, draw::solid("#1f1f22")),
-            5.0,
-        ),
+        draw::rounded(draw::rect("bg", 0.0, 0.0, 44.0, 44.0, draw::solid("#1f1f22")), 5.0),
     );
     let glyph = |c: &str| {
         let arc = draw::path(
@@ -120,14 +107,7 @@ fn power(b: &mut Builder<'_>, parent: NodeId, addr: &str, (cx, cy): (f64, f64)) 
             0.0,
             44.0,
             44.0,
-            frame::surface::widgets::sector_path(
-                22.0,
-                23.0,
-                8.0,
-                9.8,
-                35f64.to_radians(),
-                325f64.to_radians(),
-            ),
+            frame::surface::widgets::sector_path(22.0, 23.0, 8.0, 9.8, 35f64.to_radians(), 325f64.to_radians()),
             draw::solid(c),
         );
         let stem = draw::rect("stem", 21.1, 11.5, 1.8, 10.5, draw::solid(c));
@@ -140,10 +120,7 @@ fn power(b: &mut Builder<'_>, parent: NodeId, addr: &str, (cx, cy): (f64, f64)) 
     let (arc, stem) = glyph(INK);
     b.add(lit, draw::emissive(arc, draw::hex(INK), 0.25, 4.0));
     b.add(lit, stem);
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, lit.0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).slot(SlotRole::Led, lit.0);
     c.binding = Some(Binding::param(addr));
     b.controls.insert(root, c);
     root
@@ -166,58 +143,28 @@ fn arc_knob(
         c.format = Some(format);
     }
     ui::add_value(b, k, 13.0, INK);
-    set(
-        b,
-        parent,
-        legend,
-        cx,
-        cy + d * 0.5 + 44.0,
-        12.5,
-        INK,
-        &ui_font(650.0),
-        0.02,
-    );
+    set(b, parent, legend, cx, cy + d * 0.5 + 44.0, 12.5, INK, &ui_font(650.0), 0.02);
     k
 }
 
 /// A pill switch (the plugin's toggle): a track that lights, a thumb that
 /// slides right when on.
-fn pill(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    addr: &str,
-    (cx, cy): (f64, f64),
-) -> NodeId {
+fn pill(b: &mut Builder<'_>, parent: NodeId, name: &str, addr: &str, (cx, cy): (f64, f64)) -> NodeId {
     let root = b.add(parent, draw::frame(name, cx - 22.0, cy - 22.0, 44.0, 44.0));
     b.add(
         root,
         draw::stroked(
-            draw::rounded(
-                draw::rect("track", 6.0, 14.0, 32.0, 16.0, draw::solid("#00000000")),
-                8.0,
-            ),
+            draw::rounded(draw::rect("track", 6.0, 14.0, 32.0, 16.0, draw::solid("#00000000")), 8.0),
             INK,
             1.4,
         ),
     );
-    let lit = b.add(
-        root,
-        draw::rounded(
-            draw::rect("lit", 6.0, 14.0, 32.0, 16.0, draw::solid(INK)),
-            8.0,
-        ),
-    );
+    let lit = b.add(root, draw::rounded(draw::rect("lit", 6.0, 14.0, 32.0, 16.0, draw::solid(INK)), 8.0));
     let lane = b.add(root, draw::frame("lane", 9.0, 17.0, 26.0, 10.0));
-    let thumb = b.add(
-        lane,
-        draw::circle("thumb", 5.0, 5.0, 5.0, draw::solid("#8a8a8e")),
-    );
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Thumb, thumb.0)
-    .slot(SlotRole::Led, lit.0);
+    let thumb = b.add(lane, draw::circle("thumb", 5.0, 5.0, 5.0, draw::solid("#8a8a8e")));
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
+        .slot(SlotRole::Thumb, thumb.0)
+        .slot(SlotRole::Led, lit.0);
     c.binding = Some(Binding::param(addr));
     b.controls.insert(root, c);
     root
@@ -228,17 +175,7 @@ fn mic_panel(b: &mut Builder<'_>, parent: NodeId, n: u8, x: f64, w: f64) {
     let ns = format!("cab/m{n}");
     let p = b.add(parent, draw::frame(&format!("Mic {n}"), x, 160.0, w, 480.0));
     let c = w / 2.0;
-    set(
-        b,
-        p,
-        &format!("MIC {n}"),
-        c,
-        12.0,
-        12.0,
-        DIM,
-        &ui_font(650.0),
-        0.1,
-    );
+    set(b, p, &format!("MIC {n}"), c, 12.0, 12.0, DIM, &ui_font(650.0), 0.1);
     mic_picker(b, p, &format!("{ns}_model"), (0.0, 52.0, w - 50.0));
     power(b, p, &format!("{ns}_on"), (w - 22.0, 52.0));
     let (l, r) = (w * 0.26, w * 0.74);
@@ -337,18 +274,9 @@ fn cabinet(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f6
             panel,
             (0.0, 0.0, side, h - 44.0),
             2.0,
-            &Material::GrilleCloth {
-                cloth: Cloth::Black,
-            },
+            &Material::GrilleCloth { cloth: Cloth::Black },
         );
-        for e in light::edge(
-            "side recess",
-            (0.0, 0.0, side, h - 44.0),
-            2.0,
-            5.0,
-            1.0,
-            false,
-        ) {
+        for e in light::edge("side recess", (0.0, 0.0, side, h - 44.0), 2.0, 5.0, 1.0, false) {
             b.add(panel, e);
         }
     }
@@ -365,35 +293,15 @@ fn cabinet(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f6
                 scale: 0.7,
             },
         );
-        for e in light::edge(
-            "upright edge",
-            (0.0, 0.0, 14.0, h - 16.0),
-            3.0,
-            3.0,
-            1.0,
-            true,
-        ) {
+        for e in light::edge("upright edge", (0.0, 0.0, 14.0, h - 16.0), 3.0, 3.0, 1.0, true) {
             b.add(up, e);
         }
     }
-    let (gx, gy, gw, gh) = (
-        16.0 + side + 22.0,
-        26.0,
-        w - 2.0 * (16.0 + side + 22.0),
-        h - 52.0,
-    );
+    let (gx, gy, gw, gh) = (16.0 + side + 22.0, 26.0, w - 2.0 * (16.0 + side + 22.0), h - 52.0);
     let mut g = draw::frame("grille", gx, gy, gw, gh);
     g.clips_content = true;
     let grille = b.add(cab, g);
-    paint::fill(
-        b,
-        grille,
-        (0.0, 0.0, gw, gh),
-        2.0,
-        &Material::GrilleCloth {
-            cloth: Cloth::Black,
-        },
-    );
+    paint::fill(b, grille, (0.0, 0.0, gw, gh), 2.0, &Material::GrilleCloth { cloth: Cloth::Black });
     // The speaker behind the cloth: a soft disc and its rim.
     let (sx, sy, r) = (gw / 2.0, gh / 2.0, gh * 0.4);
     b.add(
@@ -416,28 +324,14 @@ fn cabinet(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f6
     b.add(
         grille,
         draw::with_opacity(
-            draw::stroked(
-                draw::circle("speaker rim", sx, sy, r, draw::solid("#00000000")),
-                "#ffffff14",
-                2.0,
-            ),
+            draw::stroked(draw::circle("speaker rim", sx, sy, r, draw::solid("#00000000")), "#ffffff14", 2.0),
             1.0,
         ),
     );
     b.add(
         grille,
         draw::stroked(
-            draw::rounded(
-                draw::rect(
-                    "frame",
-                    1.0,
-                    1.0,
-                    gw - 2.0,
-                    gh - 2.0,
-                    draw::solid("#00000000"),
-                ),
-                2.0,
-            ),
+            draw::rounded(draw::rect("frame", 1.0, 1.0, gw - 2.0, gh - 2.0, draw::solid("#00000000")), 2.0),
             "#6a686c",
             2.0,
         ),
@@ -459,17 +353,11 @@ fn ribbon(b: &mut Builder<'_>, h: NodeId) {
             cy - 9.0,
             100.0,
             18.0,
-            draw::linear(
-                180.0,
-                &[(0.0, "#eceef0"), (0.45, "#9aa0a6"), (1.0, "#4a4e54")],
-            ),
+            draw::linear(180.0, &[(0.0, "#eceef0"), (0.45, "#9aa0a6"), (1.0, "#4a4e54")]),
         ),
         8.0,
     );
-    b.add(
-        h,
-        draw::with_effects(body, vec![draw::drop_shadow("#000000a0", 2.0, 6.0, 8.0)]),
-    );
+    b.add(h, draw::with_effects(body, vec![draw::drop_shadow("#000000a0", 2.0, 6.0, 8.0)]));
     b.add(
         h,
         draw::rounded(
@@ -494,10 +382,7 @@ fn ribbon(b: &mut Builder<'_>, h: NodeId) {
                     cy - 14.0,
                     58.0,
                     28.0,
-                    draw::linear(
-                        180.0,
-                        &[(0.0, "#e2e4e6"), (0.5, "#8a9096"), (1.0, "#4a4e54")],
-                    ),
+                    draw::linear(180.0, &[(0.0, "#e2e4e6"), (0.5, "#8a9096"), (1.0, "#4a4e54")]),
                 ),
                 6.0,
             ),
@@ -523,19 +408,13 @@ fn dynamic(b: &mut Builder<'_>, h: NodeId) {
             c - 13.0,
             80.0,
             26.0,
-            draw::linear(
-                180.0,
-                &[(0.0, "#4a4a4e"), (0.5, "#1c1c1e"), (1.0, "#08080a")],
-            ),
+            draw::linear(180.0, &[(0.0, "#4a4a4e"), (0.5, "#1c1c1e"), (1.0, "#08080a")]),
         ),
         10.0,
     );
     b.add(
         h,
-        draw::with_effects(
-            draw::rotated(body, -30.0),
-            vec![draw::drop_shadow("#000000a0", 2.0, 6.0, 8.0)],
-        ),
+        draw::with_effects(draw::rotated(body, -30.0), vec![draw::drop_shadow("#000000a0", 2.0, 6.0, 8.0)]),
     );
     b.add(
         h,
@@ -553,11 +432,7 @@ fn dynamic(b: &mut Builder<'_>, h: NodeId) {
     b.add(
         h,
         draw::with_opacity(
-            draw::stroked(
-                draw::circle("dynamic ring", c, c, 16.0, draw::solid("#00000000")),
-                "#6a6a70",
-                1.2,
-            ),
+            draw::stroked(draw::circle("dynamic ring", c, c, 16.0, draw::solid("#00000000")), "#6a6a70", 1.2),
             0.8,
         ),
     );
@@ -569,15 +444,8 @@ fn dynamic(b: &mut Builder<'_>, h: NodeId) {
 pub fn mic_handle(b: &mut Builder<'_>, grille: NodeId, n: u8, left: bool, (gw, gh): (f64, f64)) {
     let ns = format!("cab/m{n}");
     let r = gh * 0.4;
-    let (ax, aw) = if left {
-        (gw / 2.0 - r, r)
-    } else {
-        (gw / 2.0, r)
-    };
-    let area = b.add(
-        grille,
-        draw::frame(&format!("Mic {n} area"), ax, gh / 2.0 - 30.0, aw, gh * 0.35),
-    );
+    let (ax, aw) = if left { (gw / 2.0 - r, r) } else { (gw / 2.0, r) };
+    let area = b.add(grille, draw::frame(&format!("Mic {n} area"), ax, gh / 2.0 - 30.0, aw, gh * 0.35));
     let h = b.add(area, draw::frame(&format!("Mic {n}"), 0.0, 0.0, 44.0, 44.0));
     if left {
         ribbon(b, h)
@@ -592,55 +460,27 @@ pub fn mic_handle(b: &mut Builder<'_>, grille: NodeId, n: u8, left: bool, (gw, g
         x_map: if left { lin(1.0, 0.0) } else { lin(0.0, 1.0) },
         y_map: lin(1.0, 0.0),
     };
-    b.controls.insert(
-        h,
-        Control::new(kind).bound(Binding::param(format!("{ns}_position"))),
-    );
+    b.controls
+        .insert(h, Control::new(kind).bound(Binding::param(format!("{ns}_position"))));
 }
 
 /// An outlined latching button printing `text` (PHASE Ø).
-fn outline_button(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    addr: &str,
-    text: &str,
-    (cx, cy, w): (f64, f64, f64),
-) -> NodeId {
+fn outline_button(b: &mut Builder<'_>, parent: NodeId, name: &str, addr: &str, text: &str, (cx, cy, w): (f64, f64, f64)) -> NodeId {
     let root = b.add(parent, draw::frame(name, cx - w / 2.0, cy - 22.0, w, 44.0));
     b.add(
         root,
         draw::stroked(
-            draw::rounded(
-                draw::rect("outline", 0.0, 4.0, w, 36.0, draw::solid("#0b0b0c")),
-                5.0,
-            ),
+            draw::rounded(draw::rect("outline", 0.0, 4.0, w, 36.0, draw::solid("#0b0b0c")), 5.0),
             "#8e8f94",
             1.4,
         ),
     );
     let lit = b.add(
         root,
-        draw::rounded(
-            draw::rect("latched", 1.0, 5.0, w - 2.0, 34.0, draw::solid("#ffffff26")),
-            4.0,
-        ),
+        draw::rounded(draw::rect("latched", 1.0, 5.0, w - 2.0, 34.0, draw::solid("#ffffff26")), 4.0),
     );
-    set(
-        b,
-        root,
-        text,
-        w / 2.0,
-        22.0,
-        14.0,
-        INK,
-        &ui_font(650.0),
-        0.04,
-    );
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, lit.0);
+    set(b, root, text, w / 2.0, 22.0, 14.0, INK, &ui_font(650.0), 0.04);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).slot(SlotRole::Led, lit.0);
     c.binding = Some(Binding::param(addr));
     b.controls.insert(root, c);
     root
@@ -678,15 +518,7 @@ pub fn cab() -> Face {
                     -4.0,
                     22.0,
                     H * 0.62 + 4.0,
-                    draw::linear(
-                        180.0,
-                        &[
-                            (0.0, "#1a0e08"),
-                            (0.35, tone.0),
-                            (0.8, tone.1),
-                            (1.0, "#2a160c"),
-                        ],
-                    ),
+                    draw::linear(180.0, &[(0.0, "#1a0e08"), (0.35, tone.0), (0.8, tone.1), (1.0, "#2a160c")]),
                 ),
                 3.0,
             );
@@ -699,10 +531,7 @@ pub fn cab() -> Face {
                     0.0,
                     3.0,
                     H * 0.62,
-                    draw::linear(
-                        180.0,
-                        &[(0.0, "#ffffff00"), (0.7, "#ffd0a018"), (1.0, "#ffffff00")],
-                    ),
+                    draw::linear(180.0, &[(0.0, "#ffffff00"), (0.7, "#ffd0a018"), (1.0, "#ffffff00")]),
                 ),
             );
         }
@@ -712,10 +541,7 @@ pub fn cab() -> Face {
                 vec![(0.0, y), (W, y)]
             })
             .collect();
-        b.add(
-            room,
-            ui::strokes("boards", &boards, 1.0, draw::solid("#00000050")),
-        );
+        b.add(room, ui::strokes("boards", &boards, 1.0, draw::solid("#00000050")));
         b.add(
             room,
             draw::rect(
@@ -733,17 +559,7 @@ pub fn cab() -> Face {
         pill_bg.fills = vec![draw::solid("#0b0b0cb0")];
         pill_bg.corner_radii = CornerRadii::uniform(26.0);
         b.add(room, pill_bg);
-        set(
-            b,
-            room,
-            "ROOM SIZE",
-            372.0,
-            92.0,
-            14.0,
-            INK,
-            &ui_font(650.0),
-            0.04,
-        );
+        set(b, room, "ROOM SIZE", 372.0, 92.0, 14.0, INK, &ui_font(650.0), 0.04);
         let size = Place::new("Room size")
             .size(34.0)
             .variant("white")
@@ -754,10 +570,7 @@ pub fn cab() -> Face {
 
         let (cx, cy, cw, ch) = (226.0, 196.0, 448.0, 300.0);
         let grille = cabinet(b, room, (cx, cy, cw, ch));
-        let (gw, gh) = b
-            .scene
-            .node(grille)
-            .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+        let (gw, gh) = b.scene.node(grille).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
         mic_handle(b, grille, 1, true, (gw, gh));
         mic_handle(b, grille, 2, false, (gw, gh));
 
@@ -765,17 +578,7 @@ pub fn cab() -> Face {
         mic_panel(b, room, 2, W - 208.0, 196.0);
 
         // The room send, its level and phase under the cab.
-        set(
-            b,
-            room,
-            "ROOM SEND",
-            432.0,
-            600.0,
-            14.0,
-            INK,
-            &ui_font(650.0),
-            0.02,
-        );
+        set(b, room, "ROOM SEND", 432.0, 600.0, 14.0, INK, &ui_font(650.0), 0.02);
         pill(b, room, "Room send", "cab/room_on", (516.0, 600.0));
         arc_knob(
             b,
@@ -787,32 +590,12 @@ pub fn cab() -> Face {
             64.0,
             ValueFormat::decimals(1).unit("dB"),
         );
-        outline_button(
-            b,
-            room,
-            "Phase",
-            "cab/phase",
-            "PHASE Ø",
-            (450.0, 836.0, 120.0),
-        );
+        outline_button(b, room, "Phase", "cab/phase", "PHASE Ø", (450.0, 836.0, 120.0));
     });
-    let mut params = vec![ui::choice(
-        "cab/room_size",
-        "Room size",
-        &["S", "M", "L"],
-        1,
-    )];
+    let mut params = vec![ui::choice("cab/room_size", "Room size", &["S", "M", "L"], 1)];
     for (n, model, position) in [(1, 9, 0.3), (2, 0, 0.3)] {
         let ns = format!("cab/m{n}");
-        params.push(
-            ui::choice(
-                &format!("{ns}_model"),
-                &format!("Mic {n} model"),
-                MICS,
-                model,
-            )
-            .featured(),
-        );
+        params.push(ui::choice(&format!("{ns}_model"), &format!("Mic {n} model"), MICS, model).featured());
         params.push(ui::toggle(&format!("{ns}_on"), &format!("Mic {n}"), true));
         params.push(ui::param(
             &format!("{ns}_position"),

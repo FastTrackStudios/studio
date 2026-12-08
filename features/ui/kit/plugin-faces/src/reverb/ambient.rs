@@ -28,12 +28,7 @@ fn halo(b: &mut Builder<'_>, panel: NodeId, cx: f64, cy: f64) {
             cx,
             cy,
             120.0,
-            draw::radial(&[
-                (0.0, "#a584f466"),
-                (0.35, "#7d5fd62a"),
-                (0.7, "#5a40b010"),
-                (1.0, "#3a2a8000"),
-            ]),
+            draw::radial(&[(0.0, "#a584f466"), (0.35, "#7d5fd62a"), (0.7, "#5a40b010"), (1.0, "#3a2a8000")]),
         ),
     );
     // Horizon.
@@ -53,12 +48,7 @@ fn halo(b: &mut Builder<'_>, panel: NodeId, cx: f64, cy: f64) {
         let pts = ui::ellipse_pts(cx, cy, r, r * 0.86, 96);
         b.add(
             panel,
-            ui::glowing(
-                ui::line_node("ring", &pts, w, &ui::alpha(GLOW, o)),
-                GLOW,
-                o,
-                6.0,
-            ),
+            ui::glowing(ui::line_node("ring", &pts, w, &ui::alpha(GLOW, o)), GLOW, o, 6.0),
         );
     }
     b.add(
@@ -82,24 +72,11 @@ pub fn face() -> Face {
     let scene = canvas("Ambient Reverb", |b, root| {
         ui::fit_root(b, root, W, H);
         let panel = ui::panel(b, root, "panel.painted", "black", W, H, "ears");
-        ui::repaint(
-            b,
-            panel,
-            &[(0.0, "#2a2447"), (0.5, "#1d1834"), (1.0, "#120f22")],
-        );
+        ui::repaint(b, panel, &[(0.0, "#2a2447"), (0.5, "#1d1834"), (1.0, "#120f22")]);
 
         ui::plain(b, panel, "Ambient", 94.0, 34.0, 17.0, INK, 800.0);
         ui::silk_left(b, panel, "Wash generator", 146.0, 30.0, 7.5, INK, 800.0);
-        ui::silk_left(
-            b,
-            panel,
-            "No walls · infinite diffusion",
-            146.0,
-            42.0,
-            6.0,
-            DIM,
-            700.0,
-        );
+        ui::silk_left(b, panel, "No walls · infinite diffusion", 146.0, 42.0, 6.0, DIM, 700.0);
 
         halo(b, panel, 480.0, 132.0);
 
@@ -150,28 +127,14 @@ pub fn face() -> Face {
             ("ambient/mix", "Mix"),
         ];
         for (i, (addr, legend)) in row.iter().enumerate() {
-            ui::dial(
-                b,
-                panel,
-                addr,
-                legend,
-                180.0 + 120.0 * i as f64,
-                262.0,
-                &small,
-            );
+            ui::dial(b, panel, addr, legend, 180.0 + 120.0 * i as f64, 262.0, &small);
         }
     });
 
     let params = vec![
         super::decay("ambient/decay", "Decay", 1.0, 30.0, 8.0),
         super::pct("ambient/spread", "Spread", 70.0).featured(),
-        ui::choice(
-            "ambient/engine",
-            "Engine",
-            &["Cloud", "Bloom", "Swell", "Velvet"],
-            0,
-        )
-        .featured(),
+        ui::choice("ambient/engine", "Engine", &["Cloud", "Bloom", "Swell", "Velvet"], 0).featured(),
         super::predelay("ambient/onset", "Onset", 40.0),
         super::pct("ambient/air", "Air", 40.0),
         super::pct("ambient/shape", "Shape", 50.0),

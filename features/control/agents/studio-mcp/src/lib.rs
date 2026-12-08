@@ -11,8 +11,8 @@
 
 use std::sync::Arc;
 
-pub use architect_mcp::{HttpReply, HttpRequest, Server, Session};
 use architect_mcp::{Alias, Prompt, Scripts, ToolSet};
+pub use architect_mcp::{HttpReply, HttpRequest, Server, Session};
 use architect_surface::Surface;
 use serde_json::json;
 
@@ -60,19 +60,154 @@ pub const SETS: &[Set] = &[
             "timeline.set_time_selection",
         ],
     },
-    Set { name: "transport", about: "Playing, stopping, tempo and the loop", ops: &["transport", "transport_link", "transport_preferences"] },
-    Set { name: "mix", about: "Faders, pans, sends, effects, snapshots and mix variants", ops: &["mixer", "routing", "effects", "effects_move", "effects_read", "mix_snapshot", "mix_variants", "mix_read", "group", "vocal_leveling", "presets", "plugin_query"] },
-    Set { name: "edit", about: "Tracks, items, tempo, markers and computed edits", ops: &["track", "item", "audio_item", "tempo", "marker", "track_marks", "points_of_interest", "editing", "edit", "edit_read", "timebase", "grouped", "automation", "automation_items", "timeline"] },
-    Set { name: "midi", about: "MIDI items and their notes", ops: &["midi_item", "midi_selection", "midi_device"] },
-    Set { name: "comp", about: "Takes, lanes and comping", ops: &["comping", "takes", "comp_holds", "comp_analysis", "recording", "recorder", "live_tracks"] },
-    Set { name: "chart", about: "The song's chart and key", ops: &["chart", "song_chart", "song_key", "read.get_chart", "read.get_chart_at"] },
-    Set { name: "lighting", about: "Programming a light show: the song, rig, palettes and what's programmed in one read each (lighting.*), placing looks and effects over sections, the offline check and the stage picture; fixtures, the patch, palettes and schemes, lighting items, the cue list by hand, safety, DMX output and what was sent, and the effect library (effect_library.*: Luau effects and MAtricks presets)", ops: &["lighting", "palette", "desk", "playback", "playback_read", "lighting_item", "lighting_item_read", "desk_convert", "patch_import", "show_import", "setlist_lighting", "lighting_declared", "patch", "lights_read", "effect_library"] },
-    Set { name: "lighting_rig", about: "The rig and the show by hand, beyond programming a song: fixture types, safety rules, DMX outputs, the cue list by hand and the programmer (big schemas: asked for apart from `lighting`)", ops: &["fixture", "show", "light_safety", "hand", "dmx_output", "dmx_output_read"] },
-    Set { name: "setlist", about: "Songs, setlists and performing a set", ops: &["setlist", "library", "perform", "set_playback", "read.get_setlists", "read.get_setlist", "read.get_library", "read.get_set_performance", "read.get_followed_song"] },
-    Set { name: "listen", about: "Rendering and measuring sound, jobs", ops: &["listen", "analysis", "jobs", "render_ahead", "project_export"] },
-    Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "room", "account"] },
-    Set { name: "window", about: "The window's own: its workspace, docks, windows and arrangement view (only with a window attached)", ops: &["studio", "workspace", "dock", "windows", "arrangement"] },
-    Set { name: "devices", about: "Audio output, key bindings, control surfaces, plug-ins, streaming, video capture", ops: &["audio_output", "key_bindings", "control_surface", "plugin_host", "streaming", "video_item", "video_capture"] },
+    Set {
+        name: "transport",
+        about: "Playing, stopping, tempo and the loop",
+        ops: &["transport", "transport_link", "transport_preferences"],
+    },
+    Set {
+        name: "mix",
+        about: "Faders, pans, sends, effects, snapshots and mix variants",
+        ops: &[
+            "mixer",
+            "routing",
+            "effects",
+            "effects_move",
+            "effects_read",
+            "mix_snapshot",
+            "mix_variants",
+            "mix_read",
+            "group",
+            "vocal_leveling",
+            "presets",
+            "plugin_query",
+        ],
+    },
+    Set {
+        name: "edit",
+        about: "Tracks, items, tempo, markers and computed edits",
+        ops: &[
+            "track",
+            "item",
+            "audio_item",
+            "tempo",
+            "marker",
+            "track_marks",
+            "points_of_interest",
+            "editing",
+            "edit",
+            "edit_read",
+            "timebase",
+            "grouped",
+            "automation",
+            "automation_items",
+            "timeline",
+        ],
+    },
+    Set {
+        name: "midi",
+        about: "MIDI items and their notes",
+        ops: &["midi_item", "midi_selection", "midi_device"],
+    },
+    Set {
+        name: "comp",
+        about: "Takes, lanes and comping",
+        ops: &[
+            "comping",
+            "takes",
+            "comp_holds",
+            "comp_analysis",
+            "recording",
+            "recorder",
+            "live_tracks",
+        ],
+    },
+    Set {
+        name: "chart",
+        about: "The song's chart and key",
+        ops: &["chart", "song_chart", "song_key", "read.get_chart", "read.get_chart_at"],
+    },
+    Set {
+        name: "lighting",
+        about: "Programming a light show: the song, rig, palettes and what's programmed in one read each (lighting.*), placing looks and effects over sections, the offline check and the stage picture; fixtures, the patch, palettes and schemes, lighting items, the cue list by hand, safety, DMX output and what was sent, and the effect library (effect_library.*: Luau effects and MAtricks presets)",
+        ops: &[
+            "lighting",
+            "palette",
+            "desk",
+            "playback",
+            "playback_read",
+            "lighting_item",
+            "lighting_item_read",
+            "desk_convert",
+            "patch_import",
+            "show_import",
+            "setlist_lighting",
+            "lighting_declared",
+            "patch",
+            "lights_read",
+            "effect_library",
+        ],
+    },
+    Set {
+        name: "lighting_rig",
+        about: "The rig and the show by hand, beyond programming a song: fixture types, safety rules, DMX outputs, the cue list by hand and the programmer (big schemas: asked for apart from `lighting`)",
+        ops: &["fixture", "show", "light_safety", "hand", "dmx_output", "dmx_output_read"],
+    },
+    Set {
+        name: "setlist",
+        about: "Songs, setlists and performing a set",
+        ops: &[
+            "setlist",
+            "library",
+            "perform",
+            "set_playback",
+            "read.get_setlists",
+            "read.get_setlist",
+            "read.get_library",
+            "read.get_set_performance",
+            "read.get_followed_song",
+        ],
+    },
+    Set {
+        name: "listen",
+        about: "Rendering and measuring sound, jobs",
+        ops: &["listen", "analysis", "jobs", "render_ahead", "project_export"],
+    },
+    Set {
+        name: "session",
+        about: "The session, its people, files and history",
+        ops: &[
+            "session",
+            "sync",
+            "connection",
+            "project_file",
+            "project_file_read",
+            "project_history",
+            "project_history_read",
+            "history",
+            "watch",
+            "room",
+            "account",
+        ],
+    },
+    Set {
+        name: "window",
+        about: "The window's own: its workspace, docks, windows and arrangement view (only with a window attached)",
+        ops: &["studio", "workspace", "dock", "windows", "arrangement"],
+    },
+    Set {
+        name: "devices",
+        about: "Audio output, key bindings, control surfaces, plug-ins, streaming, video capture",
+        ops: &[
+            "audio_output",
+            "key_bindings",
+            "control_surface",
+            "plugin_host",
+            "streaming",
+            "video_item",
+            "video_capture",
+        ],
+    },
 ];
 
 /// Modules an app adds beside the action table, which sets may name: the
@@ -127,14 +262,32 @@ pub const PARITY: &[(&str, Parity)] = &[
     ("session_tree", Parity::Carried(&["read.get_project"])),
     ("sections", Parity::Carried(&["read.get_chart", "read.get_chart_at"])),
     ("mix_state", Parity::Carried(&["read.get_project", "effects_read.list_chains"])),
-    ("track_set", Parity::Carried(&["mixer.set_volume", "mixer.set_pan", "mixer.set_mute", "mixer.set_solo", "track.rename_track"])),
+    (
+        "track_set",
+        Parity::Carried(&[
+            "mixer.set_volume",
+            "mixer.set_pan",
+            "mixer.set_mute",
+            "mixer.set_solo",
+            "track.rename_track",
+        ]),
+    ),
     ("fx_params", Parity::Carried(&["plugin_query.list_effect_parameters"])),
     ("fx_set", Parity::Carried(&["effects.set_block_parameter"])),
     ("mix_snapshot", Parity::Carried(&["mix_snapshot.take_snapshot"])),
     ("mix_restore", Parity::Carried(&["mix_snapshot.recall_snapshot"])),
-    ("mix_diff", Parity::Carried(&["mix_read.compare_mixes", "mix_snapshot.compare_snapshot"])),
-    ("signal_block", Parity::Carried(&["effects_read.get_block", "effects_read.get_chain"])),
-    ("signal_block_set", Parity::Carried(&["effects.set_block_parameter", "effects.bypass_block"])),
+    (
+        "mix_diff",
+        Parity::Carried(&["mix_read.compare_mixes", "mix_snapshot.compare_snapshot"]),
+    ),
+    (
+        "signal_block",
+        Parity::Carried(&["effects_read.get_block", "effects_read.get_chain"]),
+    ),
+    (
+        "signal_block_set",
+        Parity::Carried(&["effects.set_block_parameter", "effects.bypass_block"]),
+    ),
     ("signal_run", Parity::Carried(&["effects.add_block", "effects.replace_chain"])),
     ("listen", Parity::Carried(&["listen.listen"])),
     ("listen_hits", Parity::Carried(&["listen.listen_hits"])),
@@ -149,11 +302,30 @@ pub const PARITY: &[(&str, Parity)] = &[
     ("jobs", Parity::Carried(&["jobs.list_jobs"])),
     ("job_cancel", Parity::Carried(&["jobs.cancel_job"])),
     ("hits_mark", Parity::Carried(&["edit.mark_kinds"])),
-    ("listen_ab", Parity::NotCarried("comparing two renders by ear waits on #1049 (listen.compare); listen.render_mix twice and mix_read.compare_mixes cover the numbers")),
-    ("balance", Parity::NotCarried("the automatic balance is the mixer plan's (#924); listen.measure_mix and mixer.set_volume are the steps")),
-    ("drums_level", Parity::NotCarried("leveling with a target is the mixer plan's (#924); nothing drum-specific is carried in editing code")),
-    ("more", Parity::NotCarried("answers aren't paged: a read answers whole (queries that page are #1007)")),
-    ("session_mode", Parity::NotCarried("a screenset is a window's own (workspace.recall_screenset): an agent reaches it only with a window attached, by that name")),
+    (
+        "listen_ab",
+        Parity::NotCarried(
+            "comparing two renders by ear waits on #1049 (listen.compare); listen.render_mix twice and mix_read.compare_mixes cover the numbers",
+        ),
+    ),
+    (
+        "balance",
+        Parity::NotCarried("the automatic balance is the mixer plan's (#924); listen.measure_mix and mixer.set_volume are the steps"),
+    ),
+    (
+        "drums_level",
+        Parity::NotCarried("leveling with a target is the mixer plan's (#924); nothing drum-specific is carried in editing code"),
+    ),
+    (
+        "more",
+        Parity::NotCarried("answers aren't paged: a read answers whole (queries that page are #1007)"),
+    ),
+    (
+        "session_mode",
+        Parity::NotCarried(
+            "a screenset is a window's own (workspace.recall_screenset): an agent reaches it only with a window attached, by that name",
+        ),
+    ),
 ];
 
 /// The old names kept as tools (in the set `aliases`): each old tool carried
@@ -205,10 +377,17 @@ Reads are resources too (studio://read.get_project). `script` runs Luau against 
 
 /// Studio's server over `surface` (and `scripts` for the `script` tool).
 pub fn server(surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> Server {
-    let mut sets: Vec<ToolSet> = SETS.iter().map(|set| ToolSet::new(set.name, set.about, set.ops.iter().copied())).collect();
+    let mut sets: Vec<ToolSet> = SETS
+        .iter()
+        .map(|set| ToolSet::new(set.name, set.about, set.ops.iter().copied()))
+        .collect();
     let more = unsorted(surface.ops());
     if !more.is_empty() {
-        sets.push(ToolSet::new(MORE, "Every module no other set names yet (a contract new since the sets were written)", more));
+        sets.push(ToolSet::new(
+            MORE,
+            "Every module no other set names yet (a contract new since the sets were written)",
+            more,
+        ));
     }
     let server = Server::new("Studio", env!("CARGO_PKG_VERSION"), surface)
         .with_scheme("studio")

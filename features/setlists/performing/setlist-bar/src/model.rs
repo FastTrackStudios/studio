@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use marker::{MarkId, Marker, Marks, Region};
 use project::ProjectState;
-use setlist::{Availability, EntryId, Performance, PerformAction, Piece, Resolved};
+use setlist::{Availability, EntryId, PerformAction, Performance, Piece, Resolved};
 use song::Library;
 
 /// The ruler lane a song's own region is on (`chart_apply::SONG_LANE`).
@@ -57,7 +57,10 @@ impl Outline {
                 .sections
                 .iter()
                 .filter(|span| span.start >= start - 1e-6 && span.start < end - 1e-6)
-                .map(|span| Span { end: span.end.min(end), ..span.clone() })
+                .map(|span| Span {
+                    end: span.end.min(end),
+                    ..span.clone()
+                })
                 .collect(),
         }
     }
@@ -82,7 +85,11 @@ pub fn outline(project: &ProjectState) -> Option<Outline> {
     let regions = project.marks.regions();
     let song = regions.iter().find(|r| r.lane == Some(SONG_LANE) && !r.name.is_empty());
     let on_lane: Vec<&Region> = regions.iter().filter(|r| r.lane == Some(SECTIONS_LANE)).collect();
-    let mut sections: Vec<&Region> = if on_lane.is_empty() { regions.iter().filter(|r| r.lane.is_none()).collect() } else { on_lane };
+    let mut sections: Vec<&Region> = if on_lane.is_empty() {
+        regions.iter().filter(|r| r.lane.is_none()).collect()
+    } else {
+        on_lane
+    };
     sections.sort_by(|a, b| a.start.total_cmp(&b.start));
     let (start, end) = match song {
         Some(song) => (song.start, song.end),
@@ -122,7 +129,10 @@ pub struct Listed {
 /// when it isn't open), its remembered song loaded. The one shown already:
 /// nothing.
 pub fn pick_setlist(listed: &Listed) -> Option<PerformAction> {
-    (!listed.shown).then(|| PerformAction::OpenSetlist { setlist: listed.id.clone(), from: None })
+    (!listed.shown).then(|| PerformAction::OpenSetlist {
+        setlist: listed.id.clone(),
+        from: None,
+    })
 }
 
 /// Closing the setlist shown (the switcher's ×): the one opened before it is shown.
@@ -161,9 +171,15 @@ impl Set {
             .iter()
             .zip(&resolved.availability)
             .filter_map(|(entry, available)| {
-                let Piece::Song { song, title, part, .. } = &entry.piece else { return None };
+                let Piece::Song { song, title, part, .. } = &entry.piece else {
+                    return None;
+                };
                 let placed = library.get(song);
-                let title = if title.trim().is_empty() { placed.map_or_else(|| song.0.clone(), |p| p.song.title.clone()) } else { title.clone() };
+                let title = if title.trim().is_empty() {
+                    placed.map_or_else(|| song.0.clone(), |p| p.song.title.clone())
+                } else {
+                    title.clone()
+                };
                 // A part of a show is its own song to look at: its title's colour, not the show's.
                 let own = if part.is_some() { None } else { placed.and_then(|p| p.song.colour) };
                 let colour = entry.colour.or(own).unwrap_or_else(|| song::title_colour(&title));
@@ -183,7 +199,8 @@ impl Set {
     }
 
     fn at(&self) -> Option<usize> {
-        self.current.and_then(|entry| self.songs.iter().position(|song| song.entry == entry))
+        self.current
+            .and_then(|entry| self.songs.iter().position(|song| song.entry == entry))
     }
 
     /// The playable song after the current one, else before: what the
@@ -222,20 +239,41 @@ pub struct Tab {
 /// outline from `outlines`, the current one's from `current` (the project
 /// loaded now), its progress from `playhead`, the others' from where they
 /// were left.
-pub fn tabs(set: &Set, outlines: &BTreeMap<EntryId, Outline>, current: Option<&Outline>, playhead: f64, left_at: &BTreeMap<EntryId, f64>, max_shown: usize) -> Vec<Tab> {
+pub fn tabs(
+    set: &Set,
+    outlines: &BTreeMap<EntryId, Outline>,
+    current: Option<&Outline>,
+    playhead: f64,
+    left_at: &BTreeMap<EntryId, f64>,
+    max_shown: usize,
+) -> Vec<Tab> {
     let at = set.at();
     let shown = shown(set.songs.len(), at.unwrap_or(0), max_shown);
     let mut tabs: Vec<Tab> = Vec::with_capacity(shown.len());
     for index in shown {
         let song = &set.songs[index];
         let is_current = at == Some(index);
-        let whole = if is_current { current.or_else(|| outlines.get(&song.entry)) } else { outlines.get(&song.entry) };
+        let whole = if is_current {
+            current.or_else(|| outlines.get(&song.entry))
+        } else {
+            outlines.get(&song.entry)
+        };
         let cut = whole
             .map(|outline| song.part.map_or_else(|| outline.clone(), |(start, end)| outline.within(start, end)))
             // A part of a session with no regions: its stretch, no sections.
-            .or_else(|| song.part.map(|(start, end)| Outline { start, end, sections: Vec::new() }));
+            .or_else(|| {
+                song.part.map(|(start, end)| Outline {
+                    start,
+                    end,
+                    sections: Vec::new(),
+                })
+            });
         let outline = cut.as_ref();
-        let there = if is_current { Some(playhead) } else { left_at.get(&song.entry).copied() };
+        let there = if is_current {
+            Some(playhead)
+        } else {
+            left_at.get(&song.entry).copied()
+        };
         let progress = match (outline, there) {
             (Some(outline), Some(there)) => outline.progress(there),
             _ => 0.0,
@@ -243,7 +281,11 @@ pub fn tabs(set: &Set, outlines: &BTreeMap<EntryId, Outline>, current: Option<&O
         let sections = outline.map_or_else(Vec::new, |outline| {
             let span = (outline.end - outline.start).max(f64::EPSILON);
             let fraction = |t: f64| ((t - outline.start) / span).clamp(0.0, 1.0);
-            outline.sections.iter().map(|s| (fraction(s.start), fraction(s.end), s.colour)).collect()
+            outline
+                .sections
+                .iter()
+                .map(|s| (fraction(s.start), fraction(s.end), s.colour))
+                .collect()
         });
         let divider = !is_current && tabs.last().is_some_and(|before| !before.current);
         tabs.push(Tab {
@@ -255,7 +297,11 @@ pub fn tabs(set: &Set, outlines: &BTreeMap<EntryId, Outline>, current: Option<&O
             divider,
             progress,
             sections,
-            playing: if is_current { outline.and_then(|outline| outline.current(playhead)) } else { None },
+            playing: if is_current {
+                outline.and_then(|outline| outline.current(playhead))
+            } else {
+                None
+            },
         });
     }
     tabs
@@ -299,7 +345,13 @@ pub fn press(set: &Set, entry: EntryId) -> Option<PerformAction> {
 /// The arrow after (`forward`) or before the tabs: the next or previous
 /// song, when there's one to go to.
 pub fn step(set: &Set, forward: bool) -> Option<PerformAction> {
-    set.neighbour(forward).map(|_| if forward { PerformAction::NextSong } else { PerformAction::PreviousSong })
+    set.neighbour(forward).map(|_| {
+        if forward {
+            PerformAction::NextSong
+        } else {
+            PerformAction::PreviousSong
+        }
+    })
 }
 
 /// Whether there's a song to step to that way.
@@ -339,15 +391,31 @@ pub struct NavSection {
 /// The navigator's rows: every song of the set, each filled as far as the
 /// set has got through it (the playhead in the song loaded, where each
 /// other was left), the one loaded opened into its sections.
-pub fn navigator(set: &Set, outlines: &BTreeMap<EntryId, Outline>, current: Option<&Outline>, playhead: f64, left_at: &BTreeMap<EntryId, f64>) -> Vec<NavSong> {
+pub fn navigator(
+    set: &Set,
+    outlines: &BTreeMap<EntryId, Outline>,
+    current: Option<&Outline>,
+    playhead: f64,
+    left_at: &BTreeMap<EntryId, f64>,
+) -> Vec<NavSong> {
     tabs(set, outlines, current, playhead, left_at, 0)
         .into_iter()
         .map(|tab| {
             let part = set.songs.iter().find(|song| song.entry == tab.entry).and_then(|song| song.part);
-            let whole = if tab.current { current.or_else(|| outlines.get(&tab.entry)) } else { None };
+            let whole = if tab.current {
+                current.or_else(|| outlines.get(&tab.entry))
+            } else {
+                None
+            };
             let cut = whole
                 .map(|outline| part.map_or_else(|| outline.clone(), |(start, end)| outline.within(start, end)))
-                .or_else(|| part.filter(|_| tab.current).map(|(start, end)| Outline { start, end, sections: Vec::new() }));
+                .or_else(|| {
+                    part.filter(|_| tab.current).map(|(start, end)| Outline {
+                        start,
+                        end,
+                        sections: Vec::new(),
+                    })
+                });
             let sections = cut.as_ref().map_or_else(Vec::new, |outline| {
                 outline
                     .sections
@@ -411,23 +479,38 @@ pub fn on_the_bar(project: &ProjectState, part: Option<((f64, f64), &str)>) -> P
                 .regions()
                 .iter()
                 .filter(|region| region.start >= start - 1e-6 && region.start < end - 1e-6)
-                .map(|region| Region { end: region.end.min(end), ..region.clone() })
+                .map(|region| Region {
+                    end: region.end.min(end),
+                    ..region.clone()
+                })
                 .collect();
             if regions.is_empty() {
                 regions.push(Region::new(MarkId(1), start, end, title));
             }
             let next = regions.iter().map(|region| region.id.0).max().unwrap_or(0);
-            let markers = [Marker::new(MarkId(next + 1), start, START_MARKER), Marker::new(MarkId(next + 2), end, END_MARKER)];
+            let markers = [
+                Marker::new(MarkId(next + 1), start, START_MARKER),
+                Marker::new(MarkId(next + 2), end, END_MARKER),
+            ];
             Marks::from_parts(markers, regions, project.marks.lanes().to_vec())
         }
         None => {
             let mut markers = project.marks.markers().to_vec();
             if !markers.iter().any(|marker| marker.name == END_MARKER) {
-                let next = markers.iter().map(|m| m.id.0).chain(project.marks.regions().iter().map(|r| r.id.0)).max().unwrap_or(0);
+                let next = markers
+                    .iter()
+                    .map(|m| m.id.0)
+                    .chain(project.marks.regions().iter().map(|r| r.id.0))
+                    .max()
+                    .unwrap_or(0);
                 markers.push(Marker::new(MarkId(next + 1), project.end(), END_MARKER));
             }
             Marks::from_parts(markers, project.marks.regions().to_vec(), project.marks.lanes().to_vec())
         }
     };
-    ProjectState::from(project::Parts { tempo: project.tempo.clone(), marks, ..project::Parts::default() })
+    ProjectState::from(project::Parts {
+        tempo: project.tempo.clone(),
+        marks,
+        ..project::Parts::default()
+    })
 }

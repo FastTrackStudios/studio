@@ -124,10 +124,32 @@ fn record(queue: &(Mutex<Queue>, Condvar), send: &mpsc::Sender<Done>, encode: fn
         };
         painter.follow_pages(&job.lanes);
         let (index, folded, k) = job.key;
-        let (recorded, whole) = painter.record_chunk(&job.lanes, index, (job.height, job.share, folded), job.zoom, &job.camera, k, &mut Painted::default());
+        let (recorded, whole) = painter.record_chunk(
+            &job.lanes,
+            index,
+            (job.height, job.share, folded),
+            job.zoom,
+            &job.camera,
+            k,
+            &mut Painted::default(),
+        );
         encode(&recorded);
-        queue.0.lock().unwrap_or_else(PoisonError::into_inner).running.remove(&(job.set, job.key));
-        if send.send(Done { set: job.set, key: job.key, recorded, height: job.height, whole }).is_err() {
+        queue
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .running
+            .remove(&(job.set, job.key));
+        if send
+            .send(Done {
+                set: job.set,
+                key: job.key,
+                recorded,
+                height: job.height,
+                whole,
+            })
+            .is_err()
+        {
             return;
         }
     }

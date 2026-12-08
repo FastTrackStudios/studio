@@ -49,7 +49,9 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
     let mut block = Block::new(0, FRAMES, RATE);
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a compressor parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a compressor parameter");
         }
         rig.clear_inputs(FRAMES);
         let sound = rig.input::<Audio>(0).expect("a sound in");
@@ -127,8 +129,15 @@ fn it_plays_what_dynamics_dsp_plays_called_directly_through_parameter_and_profil
     let direct = by_hand(80, &changes);
     assert!(engine[0].iter().any(|s| s.abs() > 1e-3), "it played");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
 }
@@ -155,8 +164,16 @@ fn its_declared_latency_is_what_an_impulse_measures() {
             heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
             block = block.next();
         }
-        let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
-        assert_eq!(peak.0 as u32 - (FRAMES + 100), comp.latency(), "lookahead {lookahead}: the impulse lands at {}", peak.0);
+        let peak = heard
+            .iter()
+            .enumerate()
+            .fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
+        assert_eq!(
+            peak.0 as u32 - (FRAMES + 100),
+            comp.latency(),
+            "lookahead {lookahead}: the impulse lands at {}",
+            peak.0
+        );
     }
     // The longest lookahead the engine holds: 10 ms, 480 frames.
     let mut values = Values::default();
@@ -167,9 +184,14 @@ fn its_declared_latency_is_what_an_impulse_measures() {
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Comp::new(RATE, FRAMES);
-    assert!(matches!(controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)), Err(CompError::NoSuchParameter { .. })));
+    assert!(matches!(
+        controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)),
+        Err(CompError::NoSuchParameter { .. })
+    ));
     assert!(controller.set_index(comp::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
-    controller.set_index(comp::position(id::MIX).unwrap() as u32, Normalized::new(0.25)).unwrap();
+    controller
+        .set_index(comp::position(id::MIX).unwrap() as u32, Normalized::new(0.25))
+        .unwrap();
     assert_eq!(controller.values().get(id::MIX), 0.25);
 }
 
@@ -177,7 +199,11 @@ fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = Comp::new(RATE, FRAMES);
     let (mix, knee) = (comp::position(id::MIX).unwrap() as u32, comp::position(id::KNEE).unwrap() as u32);
-    controller.set_all([(mix, Normalized::new(0.5)), (knee, Normalized::new(0.5)), (9_999, Normalized::new(0.1))]);
+    controller.set_all([
+        (mix, Normalized::new(0.5)),
+        (knee, Normalized::new(0.5)),
+        (9_999, Normalized::new(0.1)),
+    ]);
     assert_eq!((controller.values().get(id::MIX), controller.values().get(id::KNEE)), (0.5, 36.0));
     controller.set_all([(knee, Normalized::new(0.5))]);
     assert_eq!(controller.values().get(id::MIX), 1.0, "the contract's default mix");
@@ -212,7 +238,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
                 }
             }
             rig.run(&mut comp, &block);
-            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            peak = rig
+                .output::<Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
             block = block.next();
         }
         peak
@@ -248,7 +276,11 @@ fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
                     }
                 });
                 if calls > 0 {
-                    allocated.push(format!("{} {:?} = {value}: {calls}", comp::profiles::PROFILES[profile].id, comp::parameters()[index as usize].id));
+                    allocated.push(format!(
+                        "{} {:?} = {value}: {calls}",
+                        comp::profiles::PROFILES[profile].id,
+                        comp::parameters()[index as usize].id
+                    ));
                 }
             }
         }

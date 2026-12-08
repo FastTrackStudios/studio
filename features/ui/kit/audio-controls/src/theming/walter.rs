@@ -149,13 +149,7 @@ pub struct Margin {
 
 impl Margin {
     pub const fn new(l: f32, t: f32, r: f32, b: f32, justify: f32) -> Self {
-        Self {
-            l,
-            t,
-            r,
-            b,
-            justify,
-        }
+        Self { l, t, r, b, justify }
     }
 
     /// CSS `text-align` for the justification scalar.
@@ -171,10 +165,7 @@ impl Margin {
 
     /// CSS `padding` shorthand.
     pub fn css_padding(&self) -> String {
-        format!(
-            "{:.0}px {:.0}px {:.0}px {:.0}px",
-            self.t, self.r, self.b, self.l
-        )
+        format!("{:.0}px {:.0}px {:.0}px {:.0}px", self.t, self.r, self.b, self.l)
     }
 }
 

@@ -946,9 +946,16 @@ mod tests {
 
     #[test]
     fn the_same_scene_writes_the_same_svg_its_metadata_in_key_order() {
-        let scene = SceneNode::leaf(SemanticId::new(ElementType::Clef, 1), vec![]).with_metadata("page", "1").with_metadata("clef-type", "Bass").with_metadata("measure", "3");
+        let scene = SceneNode::leaf(SemanticId::new(ElementType::Clef, 1), vec![])
+            .with_metadata("page", "1")
+            .with_metadata("clef-type", "Bass")
+            .with_metadata("measure", "3");
         let svg = SvgSerializer::new(SvgExportConfig::default()).serialize(&scene);
-        let (clef, measure, page) = (svg.find("data-clef-type").unwrap(), svg.find("data-measure").unwrap(), svg.find("data-page").unwrap());
+        let (clef, measure, page) = (
+            svg.find("data-clef-type").unwrap(),
+            svg.find("data-measure").unwrap(),
+            svg.find("data-page").unwrap(),
+        );
         assert!(clef < measure && measure < page, "{svg}");
     }
 

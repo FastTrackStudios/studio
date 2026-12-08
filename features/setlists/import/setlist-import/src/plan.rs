@@ -57,7 +57,12 @@ pub fn plan(note: &Note, id: &SetlistId, has_session: &dyn Fn(&Line) -> bool) ->
 
 /// [`plan`], each line's song shaped as `shape` says; the show (its song
 /// and its folder under the songs' root) for the lines that are parts of it.
-pub fn plan_shaped(note: &Note, id: &SetlistId, show: Option<&Planned>, shape: &dyn Fn(&Line) -> Shape) -> (Vec<Planned>, Vec<LibraryAction>, Vec<SetlistAction>) {
+pub fn plan_shaped(
+    note: &Note,
+    id: &SetlistId,
+    show: Option<&Planned>,
+    shape: &dyn Fn(&Line) -> Shape,
+) -> (Vec<Planned>, Vec<LibraryAction>, Vec<SetlistAction>) {
     let shapes: Vec<Shape> = note.songs().map(shape).collect();
     let songs: Vec<Planned> = note
         .songs()
@@ -96,7 +101,10 @@ pub fn plan_shaped(note: &Note, id: &SetlistId, show: Option<&Planned>, shape: &
     let mut setlist = vec![SetlistAction::CreateSetlist {
         id: id.clone(),
         name: note.title.clone(),
-        details: Details { kind: Kind::Show, ..Details::default() },
+        details: Details {
+            kind: Kind::Show,
+            ..Details::default()
+        },
     }];
     let mut planned = songs.iter().zip(&shapes);
     for set in &note.sets {
@@ -121,7 +129,11 @@ pub fn plan_shaped(note: &Note, id: &SetlistId, show: Option<&Planned>, shape: &
                 },
                 _ => Piece::song(song.id.clone(), &song.title),
             };
-            setlist.push(SetlistAction::AddEntry { setlist: id.clone(), piece, at: None });
+            setlist.push(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece,
+                at: None,
+            });
         }
     }
     (songs, library, setlist)
@@ -135,5 +147,16 @@ pub fn key(name: &str) -> Option<Key> {
 
 /// A title as a folder's name: what a file system takes everywhere.
 pub fn folder_name(title: &str) -> String {
-    title.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '-' } else { c }).collect::<String>().trim().to_owned()
+    title
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }

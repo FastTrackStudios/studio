@@ -51,7 +51,9 @@ fn samples(wav: &[u8]) -> impl Iterator<Item = f32> + '_ {
 
 /// The bits of every byte, as one number (FNV-1a).
 fn print(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// Played through, 512 frames a block, each count a fresh engine: the mean
@@ -65,7 +67,10 @@ fn golden_multitrack_block_time() {
     let blocks = (seconds * f64::from(RATE)) as u64 / u64::from(FRAMES);
     let frames = blocks * u64::from(FRAMES);
     let budget = f64::from(FRAMES) / f64::from(RATE) * 1e6;
-    let mut report = format!("the golden multitrack: {} tracks, {seconds}s in {blocks} blocks of {FRAMES}\n", opens.tracks.all().len());
+    let mut report = format!(
+        "the golden multitrack: {} tracks, {seconds}s in {blocks} blocks of {FRAMES}\n",
+        opens.tracks.all().len()
+    );
     let mut prints = Vec::new();
     for workers in [0, 1, 3, 7] {
         let engine = golden(workers, &opens);
@@ -85,5 +90,8 @@ fn golden_multitrack_block_time() {
         prints.push(print(&wav));
     }
     eprintln!("{report}");
-    assert!(prints.windows(2).all(|pair| pair[0] == pair[1]), "every thread count renders the same:\n{report}");
+    assert!(
+        prints.windows(2).all(|pair| pair[0] == pair[1]),
+        "every thread count renders the same:\n{report}"
+    );
 }

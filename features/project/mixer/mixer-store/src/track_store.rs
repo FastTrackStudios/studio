@@ -69,7 +69,6 @@ impl TrackStore {
         self.order.read().clone()
     }
 
-
     /// Recompute the order from the tracks themselves.
     ///
     /// By `Track::index`, which is the same order `Tracks::all` returns and
@@ -78,15 +77,9 @@ impl TrackStore {
     /// remove, a move — because getting this wrong is silent: every meter
     /// still moves, they are just each pointing at the wrong track.
     fn reorder(&mut self) {
-        let mut by_index: Vec<(u32, String)> = self
-            .tracks
-            .read()
-            .values()
-            .map(|t| (t.index, t.guid.clone()))
-            .collect();
+        let mut by_index: Vec<(u32, String)> = self.tracks.read().values().map(|t| (t.index, t.guid.clone())).collect();
         by_index.sort_unstable();
-        self.order
-            .set(by_index.into_iter().map(|(_, g)| g).collect());
+        self.order.set(by_index.into_iter().map(|(_, g)| g).collect());
     }
 
     /// The values the UI is holding. A control writes its drag here and
@@ -106,10 +99,7 @@ impl TrackStore {
 
     /// The same for pan, which a drag owns the same way.
     pub fn pan(&self, guid: &str) -> f64 {
-        self.drafts
-            .pan(guid)
-            .or_else(|| self.track(guid).map(|t| t.pan))
-            .unwrap_or(0.0)
+        self.drafts.pan(guid).or_else(|| self.track(guid).map(|t| t.pan)).unwrap_or(0.0)
     }
 
     /// Replace everything with the project's current track list.
@@ -117,8 +107,7 @@ impl TrackStore {
     /// The seeding read, and deliberately a *replace*: a track removed while
     /// the app was not listening must not survive the reseed.
     pub fn seed(&mut self, tracks: impl IntoIterator<Item = Track>) {
-        self.tracks
-            .set(tracks.into_iter().map(|t| (t.guid.clone(), t)).collect());
+        self.tracks.set(tracks.into_iter().map(|t| (t.guid.clone(), t)).collect());
         self.reorder();
     }
 

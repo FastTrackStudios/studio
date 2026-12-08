@@ -323,7 +323,10 @@ impl Comping {
     }
 
     fn comp_mut(&mut self, id: CompId) -> Result<&mut Comp, CompingError> {
-        self.comps.iter_mut().find(|comp| comp.id == id).ok_or(CompingError::NoSuchComp { id })
+        self.comps
+            .iter_mut()
+            .find(|comp| comp.id == id)
+            .ok_or(CompingError::NoSuchComp { id })
     }
 
     fn area_mut(&mut self, comp: CompId, index: u32) -> Result<&mut Area, CompingError> {
@@ -427,7 +430,11 @@ impl Comping {
             }
             CompingAction::RenameComp { id, name } => next.comp_mut(*id)?.name.clone_from(name),
             CompingAction::MoveComp { id, to } => {
-                let from = self.comps.iter().position(|comp| comp.id == *id).ok_or(CompingError::NoSuchComp { id: *id })?;
+                let from = self
+                    .comps
+                    .iter()
+                    .position(|comp| comp.id == *id)
+                    .ok_or(CompingError::NoSuchComp { id: *id })?;
                 if *to as usize >= self.comps.len() {
                     return Err(CompingError::OutOfRange {
                         to: *to,
@@ -459,7 +466,10 @@ impl Comping {
                 check_time(*to)?;
                 let areas = &mut next.comp_mut(*comp)?.areas;
                 let at = *index as usize;
-                let area = *areas.get(at).ok_or(CompingError::NoSuchArea { comp: *comp, index: *index })?;
+                let area = *areas.get(at).ok_or(CompingError::NoSuchArea {
+                    comp: *comp,
+                    index: *index,
+                })?;
                 let (moved, neighbour) = match edge {
                     Edge::Start => (Area { start: *to, ..area }, at.checked_sub(1)),
                     Edge::End => (Area { end: *to, ..area }, Some(at + 1).filter(|n| *n < areas.len())),
@@ -525,7 +535,10 @@ impl Comping {
                 }
                 let (first, second) = (areas[at], areas[at + 1]);
                 if first.end != second.start || first.lane != second.lane {
-                    return Err(CompingError::CantJoin { comp: *comp, index: *index });
+                    return Err(CompingError::CantJoin {
+                        comp: *comp,
+                        index: *index,
+                    });
                 }
                 areas[at] = Area {
                     end: second.end,
@@ -587,13 +600,21 @@ fn swipe(areas: &mut Vec<Area>, area: Area) {
 }
 
 fn check_time(at: f64) -> Result<(), CompingError> {
-    if at.is_finite() { Ok(()) } else { Err(CompingError::NotATime { at }) }
+    if at.is_finite() {
+        Ok(())
+    } else {
+        Err(CompingError::NotATime { at })
+    }
 }
 
 fn check_span(start: f64, end: f64) -> Result<(), CompingError> {
     check_time(start)?;
     check_time(end)?;
-    if end > start { Ok(()) } else { Err(CompingError::EmptyArea { start, end }) }
+    if end > start {
+        Ok(())
+    } else {
+        Err(CompingError::EmptyArea { start, end })
+    }
 }
 
 fn check_fades(area: &Area) -> Result<(), CompingError> {
@@ -639,47 +660,94 @@ pub enum CompingAction {
         at: Option<u32>,
     },
     /// Remove a lane. Comps lose what they took from it.
-    RemoveLane { id: LaneId },
-    RenameLane { id: LaneId, name: String },
+    RemoveLane {
+        id: LaneId,
+    },
+    RenameLane {
+        id: LaneId,
+        name: String,
+    },
     /// Move a lane to place `to` (0 is the top).
-    MoveLane { id: LaneId, to: u32 },
+    MoveLane {
+        id: LaneId,
+        to: u32,
+    },
     /// Move a comp to place `to` in the list (0 is first).
-    MoveComp { id: CompId, to: u32 },
+    MoveComp {
+        id: CompId,
+        to: u32,
+    },
     /// The lane new recordings land on, or none.
     SetRecordLane {
         #[serde(default)]
         lane: Option<LaneId>,
     },
     /// Let one lane sound throughout: choose a take.
-    PlayLane { lane: LaneId },
+    PlayLane {
+        lane: LaneId,
+    },
     /// Choose the next lane down (or, `back`, up), round the end.
     PlayNextLane {
         #[serde(default)]
         back: bool,
     },
     /// Make an empty comp and choose it.
-    CreateComp { id: CompId, name: String },
+    CreateComp {
+        id: CompId,
+        name: String,
+    },
     /// Copy a comp under a new id and name, and choose the copy.
-    DuplicateComp { id: CompId, new_id: CompId, name: String },
-    RenameComp { id: CompId, name: String },
+    DuplicateComp {
+        id: CompId,
+        new_id: CompId,
+        name: String,
+    },
+    RenameComp {
+        id: CompId,
+        name: String,
+    },
     /// Delete a comp; if it was chosen, nothing is.
-    DeleteComp { id: CompId },
+    DeleteComp {
+        id: CompId,
+    },
     /// Choose a comp, or (none) nothing.
     SetActiveComp {
         #[serde(default)]
         id: Option<CompId>,
     },
     /// Swipe a range on a lane: it replaces whatever the comp had there.
-    AddCompArea { comp: CompId, area: Area },
+    AddCompArea {
+        comp: CompId,
+        area: Area,
+    },
     /// Move an area's start or end; a neighbour sharing that edge moves with it.
-    MoveCompAreaEdge { comp: CompId, index: u32, edge: Edge, to: f64 },
+    MoveCompAreaEdge {
+        comp: CompId,
+        index: u32,
+        edge: Edge,
+        to: f64,
+    },
     /// Take an area from another lane.
-    SetCompAreaLane { comp: CompId, index: u32, lane: LaneId },
+    SetCompAreaLane {
+        comp: CompId,
+        index: u32,
+        lane: LaneId,
+    },
     /// Cut an area in two at `at`.
-    SplitCompArea { comp: CompId, index: u32, at: f64 },
+    SplitCompArea {
+        comp: CompId,
+        index: u32,
+        at: f64,
+    },
     /// Join area `index` with the next: they must touch and share a lane.
-    JoinCompAreas { comp: CompId, index: u32 },
-    RemoveCompArea { comp: CompId, index: u32 },
+    JoinCompAreas {
+        comp: CompId,
+        index: u32,
+    },
+    RemoveCompArea {
+        comp: CompId,
+        index: u32,
+    },
     /// Set an area's crossfade lengths.
     SetCompAreaFades {
         comp: CompId,
@@ -688,9 +756,16 @@ pub enum CompingAction {
         fade_out: f64,
     },
     /// Take every area out of a comp.
-    ClearComp { id: CompId },
+    ClearComp {
+        id: CompId,
+    },
     /// Make a comp one lane from `start` to `end` (the owner's extent).
-    CompWholeLane { comp: CompId, lane: LaneId, start: f64, end: f64 },
+    CompWholeLane {
+        comp: CompId,
+        lane: LaneId,
+        start: f64,
+        end: f64,
+    },
 }
 
 /// Why a comping action was refused.
@@ -734,12 +809,12 @@ mod analysis;
 mod holds;
 
 pub use self::analysis::{
-    BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, Stretch, StretchRanking, TakeRank,
-    analysis_action_schema,
+    BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, Stretch, StretchRanking,
+    TakeRank, analysis_action_schema,
 };
 pub use self::holds::{CompHoldAction, CompHoldError, CompHolds, GRAIN, Kept, Take, hold_action_schema};
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod holds_tests;
+#[cfg(test)]
+mod tests;

@@ -29,10 +29,10 @@ mod audio_line;
 mod pool;
 
 pub use pool::{WorkerPriority, WorkerReading, Workers, workers_for_this_machine};
-mod compile;
-mod outlet;
 #[cfg(test)]
 mod ahead_tests;
+mod compile;
+mod outlet;
 
 use std::{
     cell::UnsafeCell,
@@ -82,7 +82,12 @@ where
     let mut depth_of: HashMap<N, usize> = HashMap::new();
     let mut depths = Vec::new();
     for (node, fed) in nodes {
-        let depth = fed.into_iter().filter_map(|from| depth_of.get(&from)).map(|d| d + 1).max().unwrap_or(0);
+        let depth = fed
+            .into_iter()
+            .filter_map(|from| depth_of.get(&from))
+            .map(|d| d + 1)
+            .max()
+            .unwrap_or(0);
         depth_of.insert(node, depth);
         depths.push(depth);
     }
@@ -484,11 +489,19 @@ impl GraphController {
     /// substitute's outputs aside), and any feeding a live node anything
     /// but sound.
     fn sides(&self) -> HashMap<NodeId, bool> {
-        let mut ahead: HashMap<NodeId, bool> = self.nodes.iter().map(|(id, info)| (*id, info.ahead && !info.substitute && !info.never_ahead)).collect();
+        let mut ahead: HashMap<NodeId, bool> = self
+            .nodes
+            .iter()
+            .map(|(id, info)| (*id, info.ahead && !info.substitute && !info.never_ahead))
+            .collect();
         loop {
             let mut changed = false;
             // A parked node's connections don't run: they decide nothing.
-            for edge in self.edges.iter().filter(|edge| !self.nodes[&edge.from].parked && !self.nodes[&edge.to].parked) {
+            for edge in self
+                .edges
+                .iter()
+                .filter(|edge| !self.nodes[&edge.from].parked && !self.nodes[&edge.to].parked)
+            {
                 let (from, to) = (ahead[&edge.from], ahead[&edge.to]);
                 if !from && to && !self.nodes[&edge.from].substitute {
                     ahead.insert(edge.to, false);
@@ -620,7 +633,12 @@ impl GraphController {
             })
             .collect();
         let parked = |id: &NodeId| self.nodes.get(id).is_some_and(|info| info.parked);
-        let edges: Vec<Edge> = self.edges.iter().filter(|edge| !parked(&edge.from) && !parked(&edge.to)).copied().collect();
+        let edges: Vec<Edge> = self
+            .edges
+            .iter()
+            .filter(|edge| !parked(&edge.from) && !parked(&edge.to))
+            .copied()
+            .collect();
         let pairs: Vec<(NodeId, NodeId)> = edges.iter().map(|edge| (edge.from, edge.to)).collect();
         let plan = compile::plan(&nodes, &pairs);
 
@@ -645,7 +663,11 @@ impl GraphController {
                 let delay = plan.delays.get(n).copied().unwrap_or(0);
                 let from_ahead = sides.get(&edge.from).copied().unwrap_or(false);
                 let fed = from_ahead && !to_ahead;
-                let at = if fed { LinkAt::Feed(feeds.len()) } else { LinkAt::Step(s, step.links.len()) };
+                let at = if fed {
+                    LinkAt::Feed(feeds.len())
+                } else {
+                    LinkAt::Step(s, step.links.len())
+                };
                 let mut link = self.link(edge, delay, at, &mut running, &mut placed);
                 if fed {
                     let count = lanes.len();
@@ -677,7 +699,12 @@ impl GraphController {
         // too: the graph run whole runs them in their live step).
         let mut depths: Vec<Vec<usize>> = Vec::new();
         let fed = steps.iter().map(|step| {
-            let from: Vec<usize> = step.links.iter().map(|link| link.from).chain(step.feeds.iter().map(|f| feeds[*f].link.from)).collect();
+            let from: Vec<usize> = step
+                .links
+                .iter()
+                .map(|link| link.from)
+                .chain(step.feeds.iter().map(|f| feeds[*f].link.from))
+                .collect();
             (step.slot, from)
         });
         for (s, depth) in depths_of(fed).into_iter().enumerate() {
@@ -698,7 +725,10 @@ impl GraphController {
         let (live_depths, ahead_depths) = (side(false), side(true));
 
         let inserts: Vec<(usize, Option<Node>)> = self.staged.drain(..).map(|node| (node.id.slot() as usize, Some(node))).collect();
-        let granted = inserts.iter().filter_map(|(_, node)| node.as_ref().map(|node| node.id)).chain(self.regranted.drain(..));
+        let granted = inserts
+            .iter()
+            .filter_map(|(_, node)| node.as_ref().map(|node| node.id))
+            .chain(self.regranted.drain(..));
         let grants = granted
             .filter_map(|id| self.nodes.get(&id).map(|info| (id.slot() as usize, info.latency)))
             .collect();
@@ -734,7 +764,14 @@ impl GraphController {
 
     /// The connection `edge` delayed by `delay`, at `at` in the schedule
     /// being made: what its line holds carried over from the running one.
-    fn link(&self, edge: &Edge, delay: u32, at: LinkAt, running: &mut HashMap<(Edge, u32), LinkAt>, placed: &mut HashMap<Edge, (LinkAt, u32)>) -> Link {
+    fn link(
+        &self,
+        edge: &Edge,
+        delay: u32,
+        at: LinkAt,
+        running: &mut HashMap<(Edge, u32), LinkAt>,
+        placed: &mut HashMap<Edge, (LinkAt, u32)>,
+    ) -> Link {
         let kind = self.kind(edge);
         placed.insert(*edge, (at, delay));
         let before = self.placed.get(edge).copied();
@@ -1082,7 +1119,11 @@ impl GraphProcessor {
                     // step only when nothing else holds it.
                     unsafe { run(core, schedule, s, &fill, block, budget) }
                 };
-                if held { schedule.live.iter().copied().for_each(one) } else { (0..schedule.steps.len()).for_each(one) }
+                if held {
+                    schedule.live.iter().copied().for_each(one)
+                } else {
+                    (0..schedule.steps.len()).for_each(one)
+                }
                 return;
             }
             for indices in if held { &schedule.live_depths } else { &schedule.depths } {
@@ -1110,7 +1151,13 @@ impl GraphProcessor {
     }
 
     /// [`process_live`](Self::process_live), then outlet `outlet` into `out`.
-    pub fn process_live_into<M: Media>(&mut self, block: &Block, lanes: &dyn LaneSource, outlet: NodeId, out: &mut M::Buffer) -> Result<(), TooLong> {
+    pub fn process_live_into<M: Media>(
+        &mut self,
+        block: &Block,
+        lanes: &dyn LaneSource,
+        outlet: NodeId,
+        out: &mut M::Buffer,
+    ) -> Result<(), TooLong> {
         self.process_live(block, lanes)?;
         self.read_outlet::<M>(block, outlet, out);
         Ok(())
@@ -1302,8 +1349,12 @@ impl AheadPass {
             // SAFETY: the feeds are this side's; their sources are ahead
             // nodes, run above.
             let feed = unsafe { &mut *feed.get() };
-            let Some(Some(from)) = self.core.slots().get(feed.link.from).map(|slot| unsafe { &*slot.get() }) else { continue };
-            let (Some(source), Some(lane)) = (from.outputs.get(feed.link.output), self.lanes.get_mut(feed.lane)) else { continue };
+            let Some(Some(from)) = self.core.slots().get(feed.link.from).map(|slot| unsafe { &*slot.get() }) else {
+                continue;
+            };
+            let (Some(source), Some(lane)) = (from.outputs.get(feed.link.output), self.lanes.get_mut(feed.lane)) else {
+                continue;
+            };
             pass(&mut feed.link, source, lane, frames);
         }
     }
@@ -1464,7 +1515,9 @@ unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block
     let step = unsafe { &mut *step.get() };
     let Some(cell) = core.slots().get(step.slot) else { return };
     // SAFETY: the caller's: this step's node is ours alone.
-    let Some(node) = (unsafe { &mut *cell.get() }).as_mut() else { return };
+    let Some(node) = (unsafe { &mut *cell.get() }).as_mut() else {
+        return;
+    };
     node.inputs.iter_mut().for_each(|input| input.clear(frames));
     node.outputs.iter_mut().for_each(|output| output.clear(frames));
     // What comes from the nodes ahead first, then the live connections:
@@ -1474,10 +1527,17 @@ unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block
         Fill::Whole => {
             for &f in &step.feeds {
                 // SAFETY: the graph runs whole: the feeds are this side's.
-                let Some(feed) = schedule.feeds.get(f).map(|feed| unsafe { &mut *feed.get() }) else { continue };
+                let Some(feed) = schedule.feeds.get(f).map(|feed| unsafe { &mut *feed.get() }) else {
+                    continue;
+                };
                 // SAFETY: as for any connection.
                 let from = core.slots().get(feed.link.from).and_then(|from| unsafe { &*from.get() }.as_ref());
-                let (Some(source), Some(input)) = (from.and_then(|from| from.outputs.get(feed.link.output)), node.inputs.get_mut(feed.link.input)) else { continue };
+                let (Some(source), Some(input)) = (
+                    from.and_then(|from| from.outputs.get(feed.link.output)),
+                    node.inputs.get_mut(feed.link.input),
+                ) else {
+                    continue;
+                };
                 pass(&mut feed.link, source, input, frames);
             }
         }
@@ -1502,7 +1562,9 @@ unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block
                 from.and_then(|from| from.outputs.get(link.output))
             }
         };
-        let (Some(source), Some(input)) = (source, node.inputs.get_mut(link.input)) else { continue };
+        let (Some(source), Some(input)) = (source, node.inputs.get_mut(link.input)) else {
+            continue;
+        };
         pass(link, source, input, frames);
     }
     let Node {
@@ -1512,5 +1574,7 @@ unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block
         recorder,
         ..
     } = node;
-    recorder.time(budget, || processor.process(block, &Inputs::new(inputs), &mut Outputs::new(outputs)));
+    recorder.time(budget, || {
+        processor.process(block, &Inputs::new(inputs), &mut Outputs::new(outputs))
+    });
 }

@@ -31,7 +31,11 @@ impl Engine {
             .spawn()
             .expect("the engine binary starts");
         // Made first, so it's killed even if what follows fails.
-        let mut engine = Engine { child, url: String::new(), mcp_session: std::sync::Mutex::new(None) };
+        let mut engine = Engine {
+            child,
+            url: String::new(),
+            mcp_session: std::sync::Mutex::new(None),
+        };
         let stderr = engine.child.stderr.take().expect("stderr is piped");
         let mut lines = BufReader::new(stderr)
             .lines()
@@ -85,11 +89,17 @@ impl Engine {
     fn mcp(&self, id: u64, method: &str, params: Value) -> Value {
         let mut session = self.mcp_session.lock().expect("one test thread");
         if session.is_none() && method != "initialize" {
-            let (_, id) = self.post_mcp(None, json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }));
+            let (_, id) = self.post_mcp(
+                None,
+                json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }),
+            );
             *session = id.clone();
             self.post_mcp(id, json!({ "jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": { "name": "tools", "arguments": { "sets": ["all"] } } }));
         }
-        let (reply, id) = self.post_mcp(session.clone(), json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        let (reply, id) = self.post_mcp(
+            session.clone(),
+            json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
+        );
         if method == "initialize" {
             self.post_mcp(id.clone(), json!({ "jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": { "name": "tools", "arguments": { "sets": ["all"] } } }));
             *session = id;
@@ -106,7 +116,12 @@ impl Engine {
             sending = sending.header("mcp-session-id", session);
         }
         let response = sending.body(request.to_string()).send().expect("the engine answers MCP");
-        let id = response.headers().get("mcp-session-id").and_then(|id| id.to_str().ok()).map(str::to_owned).or(session);
+        let id = response
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|id| id.to_str().ok())
+            .map(str::to_owned)
+            .or(session);
         (serde_json::from_str(&response.text().expect("a body")).expect("JSON"), id)
     }
 }
@@ -187,7 +202,20 @@ fn it_plays_seeks_and_renders_a_click_on_the_beat_and_meters_every_processor() {
     let stats = engine.get("/stats");
     let meters = stats["processors"].as_array().expect("a list of meters");
     let names: Vec<&str> = meters.iter().map(|meter| meter["name"].as_str().unwrap_or("?")).collect();
-    assert_eq!(names, ["graph", "transport", "metronome", "track fader", "strip meter", "recorder", "outlet", "wake-up lateness"], "the track fader and the strip meter are the master's; the recorder follows the transport");
+    assert_eq!(
+        names,
+        [
+            "graph",
+            "transport",
+            "metronome",
+            "track fader",
+            "strip meter",
+            "recorder",
+            "outlet",
+            "wake-up lateness"
+        ],
+        "the track fader and the strip meter are the master's; the recorder follows the transport"
+    );
     for meter in meters {
         assert!(
             meter["stats"]["blocks"].as_u64() >= Some(94),
@@ -227,13 +255,27 @@ fn its_actions_are_tools_over_mcp() {
         assert!(names.contains(&name), "{name} is missing from {names:?}");
     }
 
-    let called = engine.mcp(3, "tools/call", json!({ "name": "transport_seek", "arguments": { "seconds": 2.0 } }));
+    let called = engine.mcp(
+        3,
+        "tools/call",
+        json!({ "name": "transport_seek", "arguments": { "seconds": 2.0 } }),
+    );
     assert_eq!(called["result"]["isError"], false, "{called}");
     let refused = engine.mcp(4, "tools/call", json!({ "name": "transport_stop", "arguments": {} }));
     assert_eq!(refused["result"]["isError"], true, "{refused}");
     let refusal = &refused["result"]["structuredContent"];
-    assert_eq!((refusal["class"].clone(), refusal["detail"]["contract"].clone()), (json!("refused"), json!("transport")), "{refused}");
-    assert!(refused["result"]["content"][0]["text"].as_str().unwrap_or_default().starts_with("not playing"), "{refused}");
+    assert_eq!(
+        (refusal["class"].clone(), refusal["detail"]["contract"].clone()),
+        (json!("refused"), json!("transport")),
+        "{refused}"
+    );
+    assert!(
+        refused["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("not playing"),
+        "{refused}"
+    );
     // Time moves on the offline output only while it renders; run one block so the seek lands.
     engine.ok(&[
         "render",
@@ -496,7 +538,11 @@ fn a_reaper_project_opens_says_what_it_didnt_carry_and_renders_the_whole_song() 
 
     let answer = engine.mcp(1, "tools/call", json!({ "name": "engine_open", "arguments": { "path": rpp } }));
     assert_eq!(answer["result"]["isError"], false, "{answer}");
-    assert_eq!(answer["result"]["structuredContent"]["not_carried"], json!([]), "the pan mode is carried now");
+    assert_eq!(
+        answer["result"]["structuredContent"]["not_carried"],
+        json!([]),
+        "the pan mode is carried now"
+    );
     // Removing a folder we made: look, then remove only it.
     assert!(folder.join("song.RPP").is_file());
     std::fs::remove_dir_all(&folder).expect("our folder");
@@ -522,14 +568,21 @@ fn a_session_saved_edited_as_text_and_reopened_renders_the_edit_and_undo_takes_i
         first.ok(&["do", "add_item", &format!("item={item}")]);
     }
     let before = rendered(&first, "session-before.wav", "0.75");
-    assert!(before.iter().filter(|sample| **sample != 0.0).count() > 20_000, "it played the session");
+    assert!(
+        before.iter().filter(|sample| **sample != 0.0).count() > 20_000,
+        "it played the session"
+    );
     assert!(first.ok(&["save"]).contains("Song.session"));
     drop(first);
 
     // Edited as text: the gain halved, written as an exact factor.
     let file = folder.join("Song.session");
     let text = std::fs::read_to_string(&file).expect("the saved text");
-    let line = text.lines().find(|line| line.contains("name Ramp")).expect("the track's line").to_owned();
+    let line = text
+        .lines()
+        .find(|line| line.contains("name Ramp"))
+        .expect("the track's line")
+        .to_owned();
     assert!(line.contains("gain -6.020599913279624dB"), "0.5 in dB, exactly: {line}");
     std::fs::write(&file, text.replace(&line, &line.replace("gain -6.020599913279624dB", "gain 0.25"))).expect("our file");
 
@@ -556,10 +609,26 @@ fn a_session_saved_edited_as_text_and_reopened_renders_the_edit_and_undo_takes_i
     // MCP saves too, and the text has the new gain.
     let answer = second.mcp(1, "tools/call", json!({ "name": "project_file_save_session", "arguments": {} }));
     assert_eq!(answer["result"]["isError"], false, "{answer}");
-    assert!(std::fs::read_to_string(&file).expect("saved").contains("{id 1, name Ramp}"), "unity is left out");
+    assert!(
+        std::fs::read_to_string(&file).expect("saved").contains("{id 1, name Ramp}"),
+        "unity is left out"
+    );
     let tools = second.mcp(2, "tools/list", json!({}));
-    for name in ["project_file_new_session", "project_file_open_session", "project_file_save_session", "engine_open", "engine_import"] {
-        assert!(tools["result"]["tools"].as_array().expect("tools").iter().any(|tool| tool["name"] == name), "{name}");
+    for name in [
+        "project_file_new_session",
+        "project_file_open_session",
+        "project_file_save_session",
+        "engine_open",
+        "engine_import",
+    ] {
+        assert!(
+            tools["result"]["tools"]
+                .as_array()
+                .expect("tools")
+                .iter()
+                .any(|tool| tool["name"] == name),
+            "{name}"
+        );
     }
     drop(second);
     // Removing a folder we made: look, then remove only it.
@@ -591,9 +660,17 @@ fn an_unknown_action_is_refused_by_name_and_a_refusal_names_its_contract() {
         (422, json!({ "contract": "actions", "error": "unknown_action", "name": "fly" }))
     );
     let (_, mixer) = post(json!({ "action": "mixer.set_mute", "id": 9, "muted": true }));
-    assert_eq!((&mixer["contract"], &mixer["error"]), (&json!("mixer"), &json!("no_such_track")), "{mixer}");
+    assert_eq!(
+        (&mixer["contract"], &mixer["error"]),
+        (&json!("mixer"), &json!("no_such_track")),
+        "{mixer}"
+    );
     let (_, track) = post(json!({ "action": "rename_track", "id": 9, "name": "Keys" }));
-    assert_eq!((&track["contract"], &track["error"]), (&json!("track"), &json!("no_such_track")), "{track}");
+    assert_eq!(
+        (&track["contract"], &track["error"]),
+        (&json!("track"), &json!("no_such_track")),
+        "{track}"
+    );
     assert_eq!(post(json!({ "action": "transport.seek", "seconds": 1.0 })).0, 204);
     let (status, project) = post(json!({ "action": "get_project" }));
     assert_eq!((status, project["tracks"].clone()), (200, json!([])));
@@ -602,14 +679,23 @@ fn an_unknown_action_is_refused_by_name_and_a_refusal_names_its_contract() {
     // A window's own state is a front end's to hold, never sent: the engine
     // says so, typed (video capture, the example before, is served now).
     let (_, not_here) = post(json!({ "action": "set_docks_hidden", "hidden": true }));
-    assert_eq!(not_here, json!({ "contract": "actions", "error": "windows_own", "name": "workspace.set_docks_hidden" }));
+    assert_eq!(
+        not_here,
+        json!({ "contract": "actions", "error": "windows_own", "name": "workspace.set_docks_hidden" })
+    );
 
     let called = engine.mcp(1, "tools/call", json!({ "name": "run", "arguments": { "name": "fly" } }));
     assert_eq!(
-        (called["result"]["isError"].clone(), called["result"]["structuredContent"]["class"].clone()),
+        (
+            called["result"]["isError"].clone(),
+            called["result"]["structuredContent"]["class"].clone()
+        ),
         (json!(true), json!("not_found"))
     );
-    assert!(called["result"]["content"][0]["text"].as_str().unwrap_or_default().contains("fly"), "{called}");
+    assert!(
+        called["result"]["content"][0]["text"].as_str().unwrap_or_default().contains("fly"),
+        "{called}"
+    );
     let tools = engine.mcp(2, "tools/list", json!({}));
     let remove = tools["result"]["tools"]
         .as_array()
@@ -631,7 +717,11 @@ fn tool(engine: &Engine, name: &str, arguments: Value) -> Value {
     let result = &called["result"];
     // The server's structured answer: `{"result": …}` around the action's.
     let structured = &result["structuredContent"];
-    if let Some(answer) = structured.as_object().filter(|fields| fields.len() == 1).and_then(|fields| fields.get("result")) {
+    if let Some(answer) = structured
+        .as_object()
+        .filter(|fields| fields.len() == 1)
+        .and_then(|fields| fields.get("result"))
+    {
         return answer.clone();
     }
     if !structured.is_null() {
@@ -651,30 +741,74 @@ fn tool(engine: &Engine, name: &str, arguments: Value) -> Value {
 #[test]
 fn an_agent_lights_a_rig_over_mcp_and_reads_it_back() {
     let engine = Engine::start();
-    assert_eq!(tool(&engine, "lights_read_frame", json!({})), Value::Null, "no lighting yet: nothing to read");
+    assert_eq!(
+        tool(&engine, "lights_read_frame", json!({})),
+        Value::Null,
+        "no lighting yet: nothing to read"
+    );
     let colour = |offset: u8, channel: &str| json!([offset, { "ColorAdd": { "channel": channel } }]);
-    tool(&engine, "fixture_add_type", json!({ "fixture_type": {
+    tool(
+        &engine,
+        "fixture_add_type",
+        json!({ "fixture_type": {
         "name": "Par",
         "modes": { "4ch": { "channels": { "footprint": 4, "channels": [[0, "Dimmer"], colour(1, "Red"), colour(2, "Green"), colour(3, "Blue")] } } },
         "colour": {}, "beam": {}, "confidence": "guessed"
-    } }));
+    } }),
+    );
     for (chan, start, x) in [(1, 1, -1.0), (2, 5, 1.0)] {
-        tool(&engine, "patch_add_fixture", json!({ "fixture": { "chan": chan, "fixture_type": "Par", "mode": "4ch", "name": format!("Par {chan}") }, "address": null, "force": true }));
-        tool(&engine, "patch_set_addresses", json!({ "chan": chan, "addresses": [{ "universe": 1, "start_channel": start }], "force": true }));
-        tool(&engine, "patch_set_placement", json!({ "chan": chan, "placement": { "position": { "x": x, "y": 0.0, "z": 3.0 }, "orientation": { "w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0 } } }));
+        tool(
+            &engine,
+            "patch_add_fixture",
+            json!({ "fixture": { "chan": chan, "fixture_type": "Par", "mode": "4ch", "name": format!("Par {chan}") }, "address": null, "force": true }),
+        );
+        tool(
+            &engine,
+            "patch_set_addresses",
+            json!({ "chan": chan, "addresses": [{ "universe": 1, "start_channel": start }], "force": true }),
+        );
+        tool(
+            &engine,
+            "patch_set_placement",
+            json!({ "chan": chan, "placement": { "position": { "x": x, "y": 0.0, "z": 3.0 }, "orientation": { "w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0 } } }),
+        );
     }
-    tool(&engine, "patch_add_fixture_group", json!({ "group": { "name": "Front", "chans": [1, 2] } }));
-    tool(&engine, "show_set_library", json!({ "library": { "colours": [r#"{"name": "Red", "red": 1.0, "green": 0.0, "blue": 0.0}"#] } }));
+    tool(
+        &engine,
+        "patch_add_fixture_group",
+        json!({ "group": { "name": "Front", "chans": [1, 2] } }),
+    );
+    tool(
+        &engine,
+        "show_set_library",
+        json!({ "library": { "colours": [r#"{"name": "Red", "red": 1.0, "green": 0.0, "blue": 0.0}"#] } }),
+    );
     tool(&engine, "track_add_track", json!({ "track": { "id": 1, "name": "Lights" } }));
-    tool(&engine, "item_add_item", json!({ "item": { "id": 1, "track": 1, "kind": "lighting", "position": 0.0, "length": 8.0 } }));
-    tool(&engine, "lighting_item_edit_lighting", json!({ "id": 1, "edit": { "edit": "add_lane", "lane": 1, "name": "Front", "index": 0 } }));
-    tool(&engine, "lighting_item_edit_lighting", json!({ "id": 1, "edit": { "edit": "set_lane_target", "lane": 1, "target": { "group": "Front" } } }));
-    tool(&engine, "lighting_item_edit_lighting", json!({ "id": 1, "edit": { "edit": "add_clip", "clip": {
+    tool(
+        &engine,
+        "item_add_item",
+        json!({ "item": { "id": 1, "track": 1, "kind": "lighting", "position": 0.0, "length": 8.0 } }),
+    );
+    tool(
+        &engine,
+        "lighting_item_edit_lighting",
+        json!({ "id": 1, "edit": { "edit": "add_lane", "lane": 1, "name": "Front", "index": 0 } }),
+    );
+    tool(
+        &engine,
+        "lighting_item_edit_lighting",
+        json!({ "id": 1, "edit": { "edit": "set_lane_target", "lane": 1, "target": { "group": "Front" } } }),
+    );
+    tool(
+        &engine,
+        "lighting_item_edit_lighting",
+        json!({ "id": 1, "edit": { "edit": "add_clip", "clip": {
         "id": 1, "lane": 1, "start": 0.0, "length": 8.0, "offset": 0.0, "fade_in": 0.0, "fade_out": 0.0,
         "speed": 1.0, "phase": 0.0, "intensity": 0.5, "blend": "ltp", "priority": 2, "looped": false,
         "loop_beats": null, "muted": false, "target": null, "tracks": false,
         "content": { "content": "preset", "kind": "set", "name": "red at half", "palettes": { "colour": "Red", "level": 1.0 } }
-    } } }));
+    } } }),
+    );
     tool(&engine, "transport_play", json!({}));
     tool(&engine, "engine_render", json!({ "seconds": 1.0 }));
 
@@ -690,11 +824,17 @@ fn an_agent_lights_a_rig_over_mcp_and_reads_it_back() {
     }
     assert_eq!(frame["universes"][0]["universe"], 1);
     assert_eq!(frame["universes"][0]["bytes"][1], 255, "par 1's red on the wire");
-    assert_eq!(tool(&engine, "lights_read_frame", json!({ "universe": 7 }))["fixtures"], json!([]), "nothing patched there");
+    assert_eq!(
+        tool(&engine, "lights_read_frame", json!({ "universe": 7 }))["fixtures"],
+        json!([]),
+        "nothing patched there"
+    );
 
     let picture = tool(&engine, "lights_read_picture", json!({ "width": 400, "height": 200 }));
     use base64::Engine as _;
-    let file = base64::engine::general_purpose::STANDARD.decode(picture["png_base64"].as_str().unwrap_or_default()).expect("base64");
+    let file = base64::engine::general_purpose::STANDARD
+        .decode(picture["png_base64"].as_str().unwrap_or_default())
+        .expect("base64");
     let mut reader = png::Decoder::new(std::io::Cursor::new(file)).read_info().expect("a PNG");
     let mut pixels = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut pixels).expect("its pixels");
@@ -704,9 +844,19 @@ fn an_agent_lights_a_rig_over_mcp_and_reads_it_back() {
     let (r, g, b) = (pixels[at], pixels[at + 1], pixels[at + 2]);
     assert!(r.abs_diff(128) <= 2 && g < 20 && b < 20, "par 1 drawn red at half: {:?}", (r, g, b));
 
-    let refused = engine.mcp(9, "tools/call", json!({ "name": "lights_read_picture", "arguments": { "width": 0, "height": 10 } }));
+    let refused = engine.mcp(
+        9,
+        "tools/call",
+        json!({ "name": "lights_read_picture", "arguments": { "width": 0, "height": 10 } }),
+    );
     assert_eq!(refused["result"]["isError"], true, "{refused}");
-    assert!(refused["result"]["content"][0]["text"].as_str().unwrap_or_default().contains("1 to 4096"), "{refused}");
+    assert!(
+        refused["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("1 to 4096"),
+        "{refused}"
+    );
 }
 
 /// A batch of twenty lighting placements over MCP is one undo step on the
@@ -714,7 +864,11 @@ fn an_agent_lights_a_rig_over_mcp_and_reads_it_back() {
 #[test]
 fn a_batch_of_twenty_placements_is_one_undo_over_mcp() {
     let engine = Engine::start();
-    let started = engine.mcp(1, "tools/call", json!({ "name": "run", "arguments": { "name": "lighting.start_show", "args": { "lanes": [{ "name": "All" }] } } }));
+    let started = engine.mcp(
+        1,
+        "tools/call",
+        json!({ "name": "run", "arguments": { "name": "lighting.start_show", "args": { "lanes": [{ "name": "All" }] } } }),
+    );
     let item = started["result"]["structuredContent"]["item"].clone();
     assert!(item.is_u64(), "{started}");
     // Twenty short clips with a gap between each: touching end to end, a
@@ -723,11 +877,17 @@ fn a_batch_of_twenty_placements_is_one_undo_over_mcp() {
     let calls: Vec<Value> = (0..20)
         .map(|n| json!({ "name": "lighting.place", "args": { "item": item, "lane": 1, "at": { "seconds": [f64::from(n) * 0.045, f64::from(n) * 0.045 + 0.03] }, "content": { "content": "preset", "kind": "set", "name": "Scene" } } }))
         .collect();
-    let batch = engine.mcp(2, "tools/call", json!({ "name": "batch", "arguments": { "calls": calls, "label": "Twenty" } }));
+    let batch = engine.mcp(
+        2,
+        "tools/call",
+        json!({ "name": "batch", "arguments": { "calls": calls, "label": "Twenty" } }),
+    );
     assert_eq!(batch["result"]["isError"], false, "{batch}");
     let clips = || {
         let shows = engine.mcp(3, "tools/call", json!({ "name": "run", "arguments": { "name": "lighting.shows" } }));
-        shows["result"]["structuredContent"]["items"][0]["clips"].as_array().map_or(0, Vec::len)
+        shows["result"]["structuredContent"]["items"][0]["clips"]
+            .as_array()
+            .map_or(0, Vec::len)
     };
     assert_eq!(clips(), 20);
     engine.mcp(4, "tools/call", json!({ "name": "run", "arguments": { "name": "history.undo" } }));

@@ -20,12 +20,36 @@ pub struct Held {
 }
 
 impl Held {
-    pub const NONE: Held = Held { ctrl: false, shift: false, alt: false };
-    pub const CTRL: Held = Held { ctrl: true, shift: false, alt: false };
-    pub const SHIFT: Held = Held { ctrl: false, shift: true, alt: false };
-    pub const ALT: Held = Held { ctrl: false, shift: false, alt: true };
-    pub const CTRL_SHIFT: Held = Held { ctrl: true, shift: true, alt: false };
-    pub const CTRL_ALT: Held = Held { ctrl: true, shift: false, alt: true };
+    pub const NONE: Held = Held {
+        ctrl: false,
+        shift: false,
+        alt: false,
+    };
+    pub const CTRL: Held = Held {
+        ctrl: true,
+        shift: false,
+        alt: false,
+    };
+    pub const SHIFT: Held = Held {
+        ctrl: false,
+        shift: true,
+        alt: false,
+    };
+    pub const ALT: Held = Held {
+        ctrl: false,
+        shift: false,
+        alt: true,
+    };
+    pub const CTRL_SHIFT: Held = Held {
+        ctrl: true,
+        shift: true,
+        alt: false,
+    };
+    pub const CTRL_ALT: Held = Held {
+        ctrl: true,
+        shift: false,
+        alt: true,
+    };
 }
 
 /// Where a drag starts.
@@ -130,7 +154,10 @@ impl Default for Bindings {
 impl Bindings {
     /// What a drag from `place` with `held` does, if anything.
     pub fn does(&self, place: Place, held: Held) -> Option<Does> {
-        self.drags.iter().find(|binding| binding.place == place && binding.held == held).map(|binding| binding.does)
+        self.drags
+            .iter()
+            .find(|binding| binding.place == place && binding.held == held)
+            .map(|binding| binding.does)
     }
 
     /// Whether `held` includes the copy keys (Alt pressed while dragging).
@@ -142,10 +169,17 @@ impl Bindings {
     /// Every binding in words, for the interactions page: (where, keys, what).
     pub fn described(&self) -> Vec<(String, String, String)> {
         let keys = |held: Held| {
-            let words: Vec<&str> = [(held.ctrl, "Ctrl"), (held.shift, "Shift"), (held.alt, "Alt")].into_iter().filter(|(on, _)| *on).map(|(_, word)| word).collect();
+            let words: Vec<&str> = [(held.ctrl, "Ctrl"), (held.shift, "Shift"), (held.alt, "Alt")]
+                .into_iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, word)| word)
+                .collect();
             if words.is_empty() { "none".to_owned() } else { words.join("+") }
         };
-        self.drags.iter().map(|b| (format!("{:?}", b.place), keys(b.held), format!("{:?}", b.does))).collect()
+        self.drags
+            .iter()
+            .map(|b| (format!("{:?}", b.place), keys(b.held), format!("{:?}", b.does)))
+            .collect()
     }
 }
 
@@ -165,9 +199,20 @@ mod tests {
         assert_eq!(bindings.does(Place::FadeHandle, Held::NONE), Some(Does::Fade));
         assert_eq!(bindings.does(Place::Item, Held::CTRL_ALT), Some(Does::Slip));
         for place in [Place::EmptyLane, Place::Item, Place::ItemEdge, Place::RazorArea, Place::TakeLane] {
-            assert_eq!(bindings.does(place, Held::CTRL), Some(Does::Razor), "a razor starts anywhere: {place:?}");
+            assert_eq!(
+                bindings.does(place, Held::CTRL),
+                Some(Does::Razor),
+                "a razor starts anywhere: {place:?}"
+            );
         }
-        assert!(bindings.copies(Held::ALT) && bindings.copies(Held { ctrl: true, shift: false, alt: true }));
+        assert!(
+            bindings.copies(Held::ALT)
+                && bindings.copies(Held {
+                    ctrl: true,
+                    shift: false,
+                    alt: true
+                })
+        );
         assert!(!bindings.copies(Held::NONE));
     }
 
@@ -175,9 +220,19 @@ mod tests {
     fn a_binding_changed_as_data_changes_what_a_drag_does() {
         let mut bindings = Bindings::default();
         bindings.drags.retain(|b| b.does != Does::Razor);
-        bindings.drags.push(Binding { place: Place::EmptyLane, held: Held::ALT, does: Does::Razor });
-        assert_eq!(bindings.does(Place::EmptyLane, Held::ALT), Some(Does::SelectTime), "the first binding found wins");
-        bindings.drags.retain(|b| !(b.place == Place::EmptyLane && b.held == Held::ALT && b.does == Does::SelectTime));
+        bindings.drags.push(Binding {
+            place: Place::EmptyLane,
+            held: Held::ALT,
+            does: Does::Razor,
+        });
+        assert_eq!(
+            bindings.does(Place::EmptyLane, Held::ALT),
+            Some(Does::SelectTime),
+            "the first binding found wins"
+        );
+        bindings
+            .drags
+            .retain(|b| !(b.place == Place::EmptyLane && b.held == Held::ALT && b.does == Does::SelectTime));
         assert_eq!(bindings.does(Place::EmptyLane, Held::ALT), Some(Does::Razor));
     }
 }

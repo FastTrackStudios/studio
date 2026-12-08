@@ -107,17 +107,34 @@ pub fn details(following: &Following, song: Option<&str>) -> Vec<(&'static str, 
         Some(Place::Unknown { .. }) => "not known".to_owned(),
         None => "–".to_owned(),
     };
-    let beats = following.position.map_or_else(|| "–".to_owned(), |beats| format!("beat {beats:.2}"));
+    let beats = following
+        .position
+        .map_or_else(|| "–".to_owned(), |beats| format!("beat {beats:.2}"));
     rows.extend([
-        ("Ableton", format!("{place} ({beats}), {}", if following.playing { "playing" } else { "stopped" })),
-        ("Last message", following.quiet_ms.map_or_else(|| "–".to_owned(), |quiet| format!("{quiet:.0} ms ago"))),
+        (
+            "Ableton",
+            format!("{place} ({beats}), {}", if following.playing { "playing" } else { "stopped" }),
+        ),
+        (
+            "Last message",
+            following
+                .quiet_ms
+                .map_or_else(|| "–".to_owned(), |quiet| format!("{quiet:.0} ms ago")),
+        ),
         ("Link latency", ms(following.late_ms, false)),
         ("Follow error", ms(following.error_ms, true)),
     ]);
     // Following by rate (OSC): how hard Studio is pulled onto Ableton, and
     // how often it had to jump.
     if let Some(ppm) = following.rate_ppm {
-        rows.push(("Correction", format!("{ppm:+.0} ppm, {} seek{}", following.seeks, if following.seeks == 1 { "" } else { "s" })));
+        rows.push((
+            "Correction",
+            format!(
+                "{ppm:+.0} ppm, {} seek{}",
+                following.seeks,
+                if following.seeks == 1 { "" } else { "s" }
+            ),
+        ));
     }
     if following.role == Role::Remote {
         let commands = match (following.asked, following.unheard) {
@@ -156,12 +173,22 @@ pub struct Item {
 pub fn items(following: &Following, hearing: Hearing) -> Vec<Item> {
     let now = mode(following, hearing);
     let linked = following.lock.is_some() || following.detached;
-    let item = |choice, label, on, enabled| Item { choice, label, on, enabled };
+    let item = |choice, label, on, enabled| Item {
+        choice,
+        label,
+        on,
+        enabled,
+    };
     let mut menu = vec![
         item(Choice::Local, "Local", now == Mode::Local, true),
         item(Choice::Reference, "Reference", now == Mode::Reference, true),
         item(Choice::Follow, "Follow Ableton", now == Mode::Follow, linked),
-        item(Choice::Remote, "Remote Ableton", now == Mode::Remote, linked && following.remote_known),
+        item(
+            Choice::Remote,
+            "Remote Ableton",
+            now == Mode::Remote,
+            linked && following.remote_known,
+        ),
     ];
     if following.detached {
         menu.push(item(Choice::Attach, "Re-attach", false, true));
@@ -201,7 +228,12 @@ const RAISED: &str = "#26292f";
 /// The face in the bar: the dot, the mode's name, and under it where
 /// Ableton is. Pressing it opens the menu ([`Menu`]).
 #[component]
-pub fn Face(following: ReadSignal<Following>, hearing: ReadSignal<Hearing>, song: ReadSignal<Option<String>>, open: Signal<bool>) -> Element {
+pub fn Face(
+    following: ReadSignal<Following>,
+    hearing: ReadSignal<Hearing>,
+    song: ReadSignal<Option<String>>,
+    open: Signal<bool>,
+) -> Element {
     let following = following();
     let now = mode(&following, hearing());
     let colour = dot(following.health());
@@ -329,8 +361,21 @@ mod tests {
         assert_eq!(mode(&Following::default(), Hearing::Stems), Mode::Local);
         assert_eq!(mode(&Following::default(), Hearing::Reference), Mode::Reference);
         assert_eq!(mode(&remote(), Hearing::Stems), Mode::Remote);
-        assert_eq!(mode(&Following { role: Role::Follow, ..remote() }, Hearing::Reference), Mode::Follow, "following, what's heard is Ableton's");
-        let detached = Following { detached: true, ..remote() };
+        assert_eq!(
+            mode(
+                &Following {
+                    role: Role::Follow,
+                    ..remote()
+                },
+                Hearing::Reference
+            ),
+            Mode::Follow,
+            "following, what's heard is Ableton's"
+        );
+        let detached = Following {
+            detached: true,
+            ..remote()
+        };
         assert_eq!(mode(&detached, Hearing::Stems), Mode::Detached(Role::Remote));
         assert_eq!(Mode::Detached(Role::Remote).label(), "Detached");
     }
@@ -338,13 +383,52 @@ mod tests {
     #[test]
     fn the_dot_and_the_face() {
         assert_eq!(dot(remote().health()), "#22c55e");
-        assert_eq!(dot(Following { error_ms: Some(40.0), ..remote() }.health()), "#f59e0b");
-        assert_eq!(dot(Following { lock: Some(Lock::Lost), ..remote() }.health()), "#ef4444");
-        assert_eq!(dot(Following { detached: true, ..remote() }.health()), "#6b7280");
+        assert_eq!(
+            dot(Following {
+                error_ms: Some(40.0),
+                ..remote()
+            }
+            .health()),
+            "#f59e0b"
+        );
+        assert_eq!(
+            dot(Following {
+                lock: Some(Lock::Lost),
+                ..remote()
+            }
+            .health()),
+            "#ef4444"
+        );
+        assert_eq!(
+            dot(Following {
+                detached: true,
+                ..remote()
+            }
+            .health()),
+            "#6b7280"
+        );
         assert_eq!(subtitle(&remote(), Some("Sleeptalker")), "Sleeptalker");
         assert_eq!(subtitle(&Following::default(), None), "Mode");
-        assert_eq!(subtitle(&Following { lock: Some(Lock::Seeking), ..remote() }, None), "waiting for Ableton");
-        assert_eq!(subtitle(&Following { place: Some(Place::Between), ..remote() }, None), "between songs");
+        assert_eq!(
+            subtitle(
+                &Following {
+                    lock: Some(Lock::Seeking),
+                    ..remote()
+                },
+                None
+            ),
+            "waiting for Ableton"
+        );
+        assert_eq!(
+            subtitle(
+                &Following {
+                    place: Some(Place::Between),
+                    ..remote()
+                },
+                None
+            ),
+            "between songs"
+        );
     }
 
     #[test]
@@ -356,12 +440,45 @@ mod tests {
         assert_eq!(row("Last message").as_deref(), Some("4 ms ago"));
         assert_eq!(row("Link latency").as_deref(), Some("1.2 ms"));
         assert_eq!(row("Follow error").as_deref(), Some("+0.3 ms"));
-        assert_eq!(row("Correction").as_deref(), Some("-82 ppm, 1 seek"), "the rate Studio plays at to keep with Ableton");
-        assert!(details(&Following { rate_ppm: None, ..remote() }, None).iter().all(|(label, _)| *label != "Correction"), "not following by rate: no row");
+        assert_eq!(
+            row("Correction").as_deref(),
+            Some("-82 ppm, 1 seek"),
+            "the rate Studio plays at to keep with Ableton"
+        );
+        assert!(
+            details(
+                &Following {
+                    rate_ppm: None,
+                    ..remote()
+                },
+                None
+            )
+            .iter()
+            .all(|(label, _)| *label != "Correction"),
+            "not following by rate: no row"
+        );
         assert_eq!(row("Commands").as_deref(), Some("taken"));
-        assert_eq!(details(&Following { unheard: true, ..remote() }, None).last().unwrap().1, "not taken by Ableton");
-        assert_eq!(details(&Following::default(), None), vec![("Link", "off".to_owned())], "no link: nothing more");
-        assert!(row("Commands").is_some() && details(&Following { role: Role::Follow, ..remote() }, None).iter().all(|(label, _)| *label != "Commands"));
+        assert_eq!(
+            details(&Following { unheard: true, ..remote() }, None).last().unwrap().1,
+            "not taken by Ableton"
+        );
+        assert_eq!(
+            details(&Following::default(), None),
+            vec![("Link", "off".to_owned())],
+            "no link: nothing more"
+        );
+        assert!(
+            row("Commands").is_some()
+                && details(
+                    &Following {
+                        role: Role::Follow,
+                        ..remote()
+                    },
+                    None
+                )
+                .iter()
+                .all(|(label, _)| *label != "Commands")
+        );
     }
 
     #[test]
@@ -369,24 +486,54 @@ mod tests {
         let labels = |menu: Vec<Item>| menu.iter().map(|item| (item.label, item.on, item.enabled)).collect::<Vec<_>>();
         assert_eq!(
             labels(items(&remote(), Hearing::Stems)),
-            [("Local", false, true), ("Reference", false, true), ("Follow Ableton", false, true), ("Remote Ableton", true, true), ("Detach", false, true)]
+            [
+                ("Local", false, true),
+                ("Reference", false, true),
+                ("Follow Ableton", false, true),
+                ("Remote Ableton", true, true),
+                ("Detach", false, true)
+            ]
         );
         assert_eq!(
             labels(items(&Following::default(), Hearing::Stems)),
-            [("Local", true, true), ("Reference", false, true), ("Follow Ableton", false, false), ("Remote Ableton", false, false)],
+            [
+                ("Local", true, true),
+                ("Reference", false, true),
+                ("Follow Ableton", false, false),
+                ("Remote Ableton", false, false)
+            ],
             "no link: following can't be picked, and there's nothing to detach"
         );
-        let detached = items(&Following { detached: true, ..remote() }, Hearing::Stems);
+        let detached = items(
+            &Following {
+                detached: true,
+                ..remote()
+            },
+            Hearing::Stems,
+        );
         assert_eq!(detached.last().map(|item| item.label), Some("Re-attach"));
         assert!(detached.iter().all(|item| !item.on), "detached is none of the four");
-        let follow_only = items(&Following { role: Role::Follow, remote_known: false, ..remote() }, Hearing::Stems);
+        let follow_only = items(
+            &Following {
+                role: Role::Follow,
+                remote_known: false,
+                ..remote()
+            },
+            Hearing::Stems,
+        );
         assert!(!follow_only[3].enabled, "no remote known: Remote can't be picked");
     }
 
     #[test]
     fn each_choice_s_actions() {
-        assert_eq!(actions(Choice::Local), (vec![LinkAction::SetRole { role: Role::Local }], Some(Hearing::Stems)));
-        assert_eq!(actions(Choice::Reference), (vec![LinkAction::SetRole { role: Role::Local }], Some(Hearing::Reference)));
+        assert_eq!(
+            actions(Choice::Local),
+            (vec![LinkAction::SetRole { role: Role::Local }], Some(Hearing::Stems))
+        );
+        assert_eq!(
+            actions(Choice::Reference),
+            (vec![LinkAction::SetRole { role: Role::Local }], Some(Hearing::Reference))
+        );
         assert_eq!(actions(Choice::Remote), (vec![LinkAction::SetRole { role: Role::Remote }], None));
         assert_eq!(actions(Choice::Follow), (vec![LinkAction::SetRole { role: Role::Follow }], None));
         assert_eq!(actions(Choice::Detach), (vec![LinkAction::Detach], None));

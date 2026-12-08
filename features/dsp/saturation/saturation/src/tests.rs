@@ -53,7 +53,10 @@ fn every_emphasis_band_starts_idle_at_its_own_frequency() {
 
 #[test]
 fn a_skewed_knob_travels_as_nice_plugs_does() {
-    let freq = parameters().into_iter().find(|p| p.id == ParameterId::name(band_id(id::EMPHASIS_FREQ, 0))).expect("a band");
+    let freq = parameters()
+        .into_iter()
+        .find(|p| p.id == ParameterId::name(band_id(id::EMPHASIS_FREQ, 0)))
+        .expect("a band");
     // nice-plug: normalized = proportion ^ factor.
     let plain = 20.0 + 0.25 * (20_000.0 - 20.0);
     let n = freq.normalize(plain).get();
@@ -63,7 +66,14 @@ fn a_skewed_knob_travels_as_nice_plugs_does() {
 
 #[test]
 fn a_shaper_is_found_by_its_number_and_anything_past_the_last_is_a_wire() {
-    for shaper in [SideShaper::Clean, SideShaper::OpAmp, SideShaper::Tube, SideShaper::Transformer, SideShaper::Diode, SideShaper::Hard] {
+    for shaper in [
+        SideShaper::Clean,
+        SideShaper::OpAmp,
+        SideShaper::Tube,
+        SideShaper::Transformer,
+        SideShaper::Diode,
+        SideShaper::Hard,
+    ] {
         assert_eq!(SideShaper::from_index(shaper as u32), shaper);
     }
     assert_eq!(SideShaper::from_index(6), SideShaper::Clean);

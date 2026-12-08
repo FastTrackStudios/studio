@@ -38,7 +38,9 @@ fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f3
     // Fed past the end with silence, until the delay and the length are out.
     while out[0].len() < frames + delay {
         let take = |side: &[f64]| -> Vec<f64> { (at..at + chunk).map(|i| side.get(i).copied().unwrap_or(0.0)).collect() };
-        let made = resampler.process(&[take(&left), take(&right)], None).map_err(|why| failed(why.to_string()))?;
+        let made = resampler
+            .process(&[take(&left), take(&right)], None)
+            .map_err(|why| failed(why.to_string()))?;
         out[0].extend(&made[0]);
         out[1].extend(&made[1]);
         at += chunk;
@@ -61,7 +63,14 @@ fn pull(mixing: &mut dyn render::Mixing, frames: u64, into: &mut Vec<f32>, work:
 /// One planned file rendered at the mix's rate, interleaved stereo: its
 /// range, then its tail (to its end, or until `until_db` holds for
 /// [`TAIL_QUIET_MS`]).
-pub fn rendered(mix: &dyn Mixdown, hears: &Hears, file: &PlannedFile, tail_s: f64, until_db: Option<f64>, work: &mut Work<'_>) -> Result<Vec<f32>, ListenError> {
+pub fn rendered(
+    mix: &dyn Mixdown,
+    hears: &Hears,
+    file: &PlannedFile,
+    tail_s: f64,
+    until_db: Option<f64>,
+    work: &mut Work<'_>,
+) -> Result<Vec<f32>, ListenError> {
     let rate = mix.rate();
     let total = file.frames(rate);
     let tail = ((tail_s * f64::from(rate)) + 0.5) as u64;
@@ -135,7 +144,11 @@ pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenE
         },
         sample_rate: format.sample_rate,
         bits_per_sample: bits,
-        sample_format: if float { hound::SampleFormat::Float } else { hound::SampleFormat::Int },
+        sample_format: if float {
+            hound::SampleFormat::Float
+        } else {
+            hound::SampleFormat::Int
+        },
     };
     let written = (|| -> Result<(), hound::Error> {
         let mut writer = hound::WavWriter::create(&part, spec)?;
@@ -150,7 +163,10 @@ pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenE
         }
         writer.finalize()
     })();
-    match written.map_err(|why| why.to_string()).and_then(|()| std::fs::rename(&part, path).map_err(|why| why.to_string())) {
+    match written
+        .map_err(|why| why.to_string())
+        .and_then(|()| std::fs::rename(&part, path).map_err(|why| why.to_string()))
+    {
         Ok(()) => Ok(()),
         Err(why) => {
             let _ = std::fs::remove_file(&part);

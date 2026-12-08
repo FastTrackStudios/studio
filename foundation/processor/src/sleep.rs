@@ -132,8 +132,16 @@ impl SleepState {
     /// [`falls_asleep`] says so, keyed by `key`. Whether it fell asleep.
     pub fn ran(&mut self, status: Status, heard: Heard, latency: u32, key: u64) -> bool {
         let frames = u64::from(heard.frames);
-        self.silent_in = if heard.input_silent && !heard.events { self.silent_in.saturating_add(frames) } else { 0 };
-        self.quiet = if heard.input_silent && !heard.events && heard.output_quiet { self.quiet.saturating_add(frames) } else { 0 };
+        self.silent_in = if heard.input_silent && !heard.events {
+            self.silent_in.saturating_add(frames)
+        } else {
+            0
+        };
+        self.quiet = if heard.input_silent && !heard.events && heard.output_quiet {
+            self.quiet.saturating_add(frames)
+        } else {
+            0
+        };
         if falls_asleep(status, heard, self.silent_in, self.quiet, latency) {
             self.asleep = true;
             self.key = key;

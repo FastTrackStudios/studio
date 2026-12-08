@@ -67,7 +67,9 @@ fn show() -> Vec<show::CueList> {
             },
             light_show::CueValue {
                 chan: 1,
-                attr: Attribute::ColorAdd { channel: ColorChannel::Red },
+                attr: Attribute::ColorAdd {
+                    channel: ColorChannel::Red,
+                },
                 value: 1.0,
             },
         ],
@@ -106,7 +108,12 @@ fn room138() -> Stage {
     let data = lighting_data::root().join("data");
     let mut library = light_fixture::Library::load_dir(data.join("fixtures"));
     library.load_aliases(data.join("gdtf/aliases.json"));
-    Stage::from_venue(&data.join("venues/room138-cbu"), &data.join("profiles/ignition.ig-profile"), &library).expect("Room 138 reads")
+    Stage::from_venue(
+        &data.join("venues/room138-cbu"),
+        &data.join("profiles/ignition.ig-profile"),
+        &library,
+    )
+    .expect("Room 138 reads")
 }
 
 /// A look on the wall bars and the tower lamps (a level and a colour) with
@@ -117,7 +124,11 @@ fn effects(n: u32) -> item::Item {
     let look = |colour: &str| ClipContent::Preset {
         kind: PresetKind::Set,
         name: format!("{colour} look"),
-        palettes: Palettes { colour: Some(colour.into()), level: Some(0.6), ..Palettes::default() },
+        palettes: Palettes {
+            colour: Some(colour.into()),
+            level: Some(0.6),
+            ..Palettes::default()
+        },
     };
     let effect = |name: &str| ClipContent::Effect {
         effect: name.into(),
@@ -137,9 +148,16 @@ fn effects(n: u32) -> item::Item {
     let mut read = LightingItem::default();
     for (n_lane, (group, content)) in lanes.into_iter().enumerate() {
         let lane = LaneId(u32::try_from(n_lane + 1).unwrap());
-        read.lanes.push(Lane { target: Some(Target::Group(group.into())), ..Lane::new(lane, group) });
+        read.lanes.push(Lane {
+            target: Some(Target::Group(group.into())),
+            ..Lane::new(lane, group)
+        });
         let length = if n_lane == 1 { 4.0 + f64::from(n % 4) } else { 8.0 };
-        read = read.apply(&Edit::AddClip { clip: Clip::new(ClipId(lane.0), lane, 0.0, length, content) }).unwrap();
+        read = read
+            .apply(&Edit::AddClip {
+                clip: Clip::new(ClipId(lane.0), lane, 0.0, length, content),
+            })
+            .unwrap();
     }
     read.item(ItemId(1), TrackId(1), 0.0, 2.0)
 }
@@ -233,5 +251,8 @@ fn allocates_nothing(stage: Stage, lists: &[show::CueList], made: fn(u32) -> ite
         spinner.join().expect("a spinner finished");
     }
     println!("{sent} DMX events, no allocation, while {edits} edits were built and handed over");
-    assert!(edits >= 200 && sent > 0, "it sent {sent} DMX events while {edits} edits were built and handed over");
+    assert!(
+        edits >= 200 && sent > 0,
+        "it sent {sent} DMX events while {edits} edits were built and handed over"
+    );
 }

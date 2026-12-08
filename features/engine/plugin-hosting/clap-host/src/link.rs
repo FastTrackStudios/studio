@@ -143,12 +143,18 @@ impl Link {
 
     /// CLAP's id for `parameter`, and its description.
     pub fn find(&self, parameter: &ParameterId) -> Option<(u32, Parameter)> {
-        lock(&self.parameters).iter().find(|(_, described)| described.id == *parameter).cloned()
+        lock(&self.parameters)
+            .iter()
+            .find(|(_, described)| described.id == *parameter)
+            .cloned()
     }
 
     /// The description of CLAP's parameter `id`.
     pub fn by_clap(&self, id: u32) -> Option<Parameter> {
-        lock(&self.parameters).iter().find(|(clap, _)| *clap == id).map(|(_, parameter)| parameter.clone())
+        lock(&self.parameters)
+            .iter()
+            .find(|(clap, _)| *clap == id)
+            .map(|(_, parameter)| parameter.clone())
     }
 
     pub fn sent(&self, id: u32) -> Option<f64> {
@@ -233,7 +239,11 @@ pub(crate) fn describe(info: &ParamInfo) -> Parameter {
     let name = String::from_utf8_lossy(info.name).trim().to_string();
     let mut parameter = Parameter::new(
         info.id.get(),
-        if name.is_empty() { format!("Parameter {}", info.id.get()) } else { name },
+        if name.is_empty() {
+            format!("Parameter {}", info.id.get())
+        } else {
+            name
+        },
         Unit::Number { decimals: 2 },
         min,
         max,

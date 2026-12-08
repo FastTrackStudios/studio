@@ -44,11 +44,51 @@ pub struct Look {
 
 /// Every look by name, each a pack's theme.
 pub const LOOKS: &[Look] = &[
-    Look { name: "studio", title: "Studio", pack: "fts", theme: "console", accent: (70, 185, 254), bar: "#11202b", backdrop: "#09090b" },
-    Look { name: "ableton", title: "Ableton dark", pack: "ableton", theme: "ableton-dark", accent: (255, 166, 0), bar: "#3a3a3a", backdrop: "#2b2b2b" },
-    Look { name: "ableton-light", title: "Ableton light", pack: "ableton", theme: "ableton-light", accent: (255, 166, 0), bar: "#8d8d8d", backdrop: "#7f7f7f" },
-    Look { name: "pro-tools", title: "Pro Tools dark", pack: "protools", theme: "protools-dark", accent: (120, 220, 120), bar: "#1d2230", backdrop: "#151924" },
-    Look { name: "pro-tools-classic", title: "Pro Tools classic", pack: "protools", theme: "protools-classic", accent: (120, 220, 120), bar: "#505050", backdrop: "#464646" },
+    Look {
+        name: "studio",
+        title: "Studio",
+        pack: "fts",
+        theme: "console",
+        accent: (70, 185, 254),
+        bar: "#11202b",
+        backdrop: "#09090b",
+    },
+    Look {
+        name: "ableton",
+        title: "Ableton dark",
+        pack: "ableton",
+        theme: "ableton-dark",
+        accent: (255, 166, 0),
+        bar: "#3a3a3a",
+        backdrop: "#2b2b2b",
+    },
+    Look {
+        name: "ableton-light",
+        title: "Ableton light",
+        pack: "ableton",
+        theme: "ableton-light",
+        accent: (255, 166, 0),
+        bar: "#8d8d8d",
+        backdrop: "#7f7f7f",
+    },
+    Look {
+        name: "pro-tools",
+        title: "Pro Tools dark",
+        pack: "protools",
+        theme: "protools-dark",
+        accent: (120, 220, 120),
+        bar: "#1d2230",
+        backdrop: "#151924",
+    },
+    Look {
+        name: "pro-tools-classic",
+        title: "Pro Tools classic",
+        pack: "protools",
+        theme: "protools-classic",
+        accent: (120, 220, 120),
+        bar: "#505050",
+        backdrop: "#464646",
+    },
 ];
 
 /// Where the outside packs are: `STUDIO_THEMES`, else the data folder's
@@ -61,7 +101,9 @@ pub fn themes_folder() -> Option<std::path::PathBuf> {
     Some(if cfg!(target_os = "macos") {
         home.join("Library/Application Support/studio/Themes")
     } else {
-        std::env::var_os("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), std::path::PathBuf::from).join("studio/Themes")
+        std::env::var_os("XDG_DATA_HOME")
+            .map_or_else(|| home.join(".local/share"), std::path::PathBuf::from)
+            .join("studio/Themes")
     })
 }
 
@@ -69,7 +111,8 @@ pub fn themes_folder() -> Option<std::path::PathBuf> {
 /// its pack isn't in `themes` (or won't read). Never another look under
 /// its name.
 pub fn load(look: &Look, themes: Option<&std::path::Path>) -> Result<std::sync::Arc<theme::Look>, String> {
-    theme::Look::find(themes, look.pack, Some(look.theme)).map_err(|why| format!("skipped: the {} pack isn't here ({why}); `just themes` fetches it", look.pack))
+    theme::Look::find(themes, look.pack, Some(look.theme))
+        .map_err(|why| format!("skipped: the {} pack isn't here ({why}); `just themes` fetches it", look.pack))
 }
 
 /// The look named `name`, or none.

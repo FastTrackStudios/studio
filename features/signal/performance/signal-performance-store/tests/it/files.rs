@@ -35,13 +35,24 @@ fn the_profile_and_setup_stay_under_signals_home() {
     assert!(path.ends_with("Worship Bass.json"));
     assert!(home().ends_with("Library/Application Support/Signal/Studio"));
     assert_eq!(setup_path(), home().join("setup.json"));
-    assert!(signal_performance_store::starter().blocks().iter().filter_map(|b| b.state.as_deref()).all(|state| state.starts_with(&*home().join("captures").display().to_string())));
+    assert!(
+        signal_performance_store::starter()
+            .blocks()
+            .iter()
+            .filter_map(|b| b.state.as_deref())
+            .all(|state| state.starts_with(&*home().join("captures").display().to_string()))
+    );
 }
 
 #[test]
 fn captures_and_profiles_are_listed_in_order_and_neighbours_found() {
     let dir = tempfile::tempdir().unwrap();
-    for (folder, file) in [("Pedal B", "two.nam"), ("Pedal A", "one.nam"), ("Pedal A", "zero.NAM"), ("Pedal A", "notes.txt")] {
+    for (folder, file) in [
+        ("Pedal B", "two.nam"),
+        ("Pedal A", "one.nam"),
+        ("Pedal A", "zero.NAM"),
+        ("Pedal A", "notes.txt"),
+    ] {
         std::fs::create_dir_all(dir.path().join("captures").join(folder)).unwrap();
         std::fs::write(dir.path().join("captures").join(folder).join(file), "{}").unwrap();
     }
@@ -50,7 +61,10 @@ fn captures_and_profiles_are_listed_in_order_and_neighbours_found() {
     std::fs::write(dir.path().join("profiles/First.json"), "{}").unwrap();
     let files = Files::under(dir.path().to_owned(), dir.path().join("profiles/First.json"));
     let captures = files.captures();
-    let names: Vec<(&str, &str)> = captures.iter().map(|(folder, path)| (folder.as_str(), path.rsplit('/').next().unwrap())).collect();
+    let names: Vec<(&str, &str)> = captures
+        .iter()
+        .map(|(folder, path)| (folder.as_str(), path.rsplit('/').next().unwrap()))
+        .collect();
     assert_eq!(names, [("Pedal A", "one.nam"), ("Pedal A", "zero.NAM"), ("Pedal B", "two.nam")]);
     assert_eq!(files.profiles(), ["First", "Second"]);
     assert_eq!(files.captures_beside(&captures[0].1).len(), 2);
@@ -60,13 +74,22 @@ fn captures_and_profiles_are_listed_in_order_and_neighbours_found() {
 fn presets_go_through_the_service_and_its_refusals_are_the_contracts() {
     let dir = tempfile::tempdir().unwrap();
     let files = Files::under(dir.path().to_owned(), dir.path().join("p.json"));
-    let preset = BlockPreset { params: [("gain".to_owned(), 2.0)].into(), bypass: true };
+    let preset = BlockPreset {
+        params: [("gain".to_owned(), 2.0)].into(),
+        bypass: true,
+    };
     files.save_preset("eq", "Warm", &preset).unwrap();
     assert_eq!(files.presets("eq"), ["Warm"]);
     assert_eq!(files.load_preset("eq", "Warm").unwrap(), preset);
     files.save_preset("eq", "Cold", &preset).unwrap();
-    assert_eq!(files.rename_preset("eq", "Warm", "Cold"), Err(signal_performance::PresetError::Taken { name: "Cold".into() }));
-    assert_eq!(files.save_preset("eq", "a/b", &preset), Err(signal_performance::PresetError::BadName { name: "a/b".into() }));
+    assert_eq!(
+        files.rename_preset("eq", "Warm", "Cold"),
+        Err(signal_performance::PresetError::Taken { name: "Cold".into() })
+    );
+    assert_eq!(
+        files.save_preset("eq", "a/b", &preset),
+        Err(signal_performance::PresetError::BadName { name: "a/b".into() })
+    );
     files.delete_preset("eq", "Cold").unwrap();
     assert_eq!(files.presets("eq"), ["Warm"]);
 }

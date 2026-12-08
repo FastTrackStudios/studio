@@ -7,8 +7,8 @@ use std::sync::Arc;
 use carrier::Invite;
 use carrier_fake::FakeNetwork;
 use session::{DeviceId, PersonId, Pointer};
-use timeline::Tool;
 use sync_fake::FakeDocument;
+use timeline::Tool;
 
 use super::*;
 
@@ -49,7 +49,12 @@ struct Device {
 fn on(network: &FakeNetwork, person: u64) -> Device {
     let document = Arc::new(FakeDocument::new(person));
     let host = host(&document, person, Some(me(person)));
-    host.attach(Arc::new(network.join(PeerId(person))), Connection::Joined { invite: Invite::loopback(4100) });
+    host.attach(
+        Arc::new(network.join(PeerId(person))),
+        Connection::Joined {
+            invite: Invite::loopback(4100),
+        },
+    );
     Device { document, host }
 }
 
@@ -77,7 +82,13 @@ fn hosts_converge_over_a_network_that_loses_a_fifth() {
                 tool: Tool::Pointer,
                 down: 0.5,
             };
-            device.host.set_presence(Presence { pointer: Some(pointer), ..Presence::default() }, now_ms);
+            device.host.set_presence(
+                Presence {
+                    pointer: Some(pointer),
+                    ..Presence::default()
+                },
+                now_ms,
+            );
         }
         pump(&devices, now_ms);
         if round % 5 == 4 {
@@ -136,13 +147,28 @@ fn leaving_drops_the_carrier_and_everyone_else_and_connecting_says_who_we_are() 
     let network = FakeNetwork::new();
     let (a, b) = (on(&network, 1), on(&network, 2));
     let a_host = a.host.with_network(Arc::new(network.clone()));
-    let devices = [Device { document: a.document, host: a_host }, b];
+    let devices = [
+        Device {
+            document: a.document,
+            host: a_host,
+        },
+        b,
+    ];
     pump(&devices, 0.0);
     assert_eq!(devices[0].host.session().people().len(), 2);
     devices[0].host.connect(ConnectionAction::Disconnect).expect("leaves");
-    assert_eq!(devices[0].host.session().people().iter().map(|p| p.id).collect::<Vec<_>>(), [PersonId(1)], "alone, still ourselves");
+    assert_eq!(
+        devices[0].host.session().people().iter().map(|p| p.id).collect::<Vec<_>>(),
+        [PersonId(1)],
+        "alone, still ourselves"
+    );
     assert_eq!(devices[0].host.status().connection, Connection::Alone);
-    devices[0].host.connect(ConnectionAction::Connect { invite: Invite::loopback(4100) }).expect("back");
+    devices[0]
+        .host
+        .connect(ConnectionAction::Connect {
+            invite: Invite::loopback(4100),
+        })
+        .expect("back");
     pump(&devices, 0.0);
     assert_eq!(devices[1].host.session().people().len(), 2, "b sees a again at once");
 }
@@ -158,14 +184,23 @@ fn a_step_announced_since_its_own_before_sends_the_step_alone() {
     for n in 0..50 {
         devices[0].document.edit(n);
     }
-    let theirs = devices[0].document.updates_since(Version::NOTHING).expect("a version").expect("the edits");
+    let theirs = devices[0]
+        .document
+        .updates_since(Version::NOTHING)
+        .expect("a version")
+        .expect("the edits");
     devices[1].document.receive(vec![theirs]).expect("taken in");
     // The second's own step, and only it, reaches the third.
     let before = devices[1].document.version();
     devices[1].document.edit(1_000);
     devices[1].host.announce_since(before);
     pump(&devices, 0.0);
-    assert_eq!(devices[2].document.state().len(), 1, "the step alone: {:?}", devices[2].document.state());
+    assert_eq!(
+        devices[2].document.state().len(),
+        1,
+        "the step alone: {:?}",
+        devices[2].document.state()
+    );
 }
 
 /// The engine opened another song (its document is another): a window
@@ -184,7 +219,12 @@ fn a_copy_of_the_last_song_never_merges_into_the_next() {
         let song = song.clone();
         host(&engine_document, 9, None).with_document(move || Some(song.load(Ordering::Relaxed)))
     };
-    engine.attach(Arc::new(network.join(PeerId(9))), Connection::Joined { invite: Invite::loopback(4100) });
+    engine.attach(
+        Arc::new(network.join(PeerId(9))),
+        Connection::Joined {
+            invite: Invite::loopback(4100),
+        },
+    );
     let stale = on(&network, 1);
     stale.host.set_document(Some(1));
     stale.document.edit(1);
@@ -205,7 +245,12 @@ fn a_copy_of_the_last_song_never_merges_into_the_next() {
         let song = song.clone();
         host(&next, 19, None).with_document(move || Some(song.load(Ordering::Relaxed)))
     };
-    engine.attach(Arc::new(network.join(PeerId(19))), Connection::Joined { invite: Invite::loopback(4100) });
+    engine.attach(
+        Arc::new(network.join(PeerId(19))),
+        Connection::Joined {
+            invite: Invite::loopback(4100),
+        },
+    );
     next.edit(2);
     next.edit(3);
     engine.announce();

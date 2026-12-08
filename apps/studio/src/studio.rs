@@ -21,8 +21,8 @@ use carrier::{CarrierRef, Connection, Invite};
 use project::{Project, ProjectAction, ProjectRef, ProjectState};
 use serde_json::Value;
 use session::{Author, Device, DeviceKind, Pointer, Presence, Role, Session, SessionError, SessionHost};
-use studio_engine::{Me, SessionHost as Host};
 use session_link::link::Arrived;
+use studio_engine::{Me, SessionHost as Host};
 use sync::{SharedDocument as _, SharedDocumentRef};
 use timeline::Timeline;
 use transport::{Transport, TransportRef};
@@ -126,7 +126,10 @@ impl Recording for studio_engine::Engine {
     }
 
     fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal> {
-        self.project.execute(project::ProjectAction::Recording(recording::RecordingAction::SetRecordMode { mode }))?;
+        self.project
+            .execute(project::ProjectAction::Recording(recording::RecordingAction::SetRecordMode {
+                mode,
+            }))?;
         Ok(())
     }
 }
@@ -236,7 +239,9 @@ pub fn starting_workspace() -> workspace::Workspace {
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours
-            .apply(&WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Id(id) })
+            .apply(&WorkspaceAction::RecallScreenset {
+                screenset: workspace::ScreensetRef::Id(id),
+            })
             .expect("a shipped set"),
         None => with_ours,
     }
@@ -384,7 +389,13 @@ impl Studio {
 
     /// Everyone else's devices, and what each is doing.
     pub fn others(&self) -> Vec<Device> {
-        self.host.session().devices().iter().filter(|device| device.author != self.who.author).cloned().collect()
+        self.host
+            .session()
+            .devices()
+            .iter()
+            .filter(|device| device.author != self.who.author)
+            .cloned()
+            .collect()
     }
 
     /// Record through `recorder` (the engine's) from now on.
@@ -397,8 +408,14 @@ impl Studio {
     /// this person. Refused as not served without one.
     pub fn serve(&self, action: Action) -> Result<Option<Value>, Refusal> {
         match &self.recorder {
-            Some(engine) => engine.serve(Request { by: self.who.author, action }),
-            None => Err(ActionError::NotServed { name: action.name().to_string() }.into()),
+            Some(engine) => engine.serve(Request {
+                by: self.who.author,
+                action,
+            }),
+            None => Err(ActionError::NotServed {
+                name: action.name().to_string(),
+            }
+            .into()),
         }
     }
 
@@ -416,7 +433,10 @@ impl Studio {
     pub fn presence(&self) -> Presence {
         Presence {
             timeline: self.timeline.presence.clone(),
-            pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }),
+            pointer: self.pointer.map(|pointer| Pointer {
+                tool: self.tool,
+                ..pointer
+            }),
             playhead: None,
             gesture: self.gesture.clone(),
             // The MIDI editor's selection isn't published from here yet.
@@ -455,7 +475,8 @@ impl Studio {
             Action::MidiItem(action) => {
                 let state = self.project.state();
                 let edits = action.to_item_actions(&state.items, &state.tempo)?;
-                self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
+                self.project
+                    .execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
                 self.stepped(before);
                 Ok(None)
             }
@@ -469,7 +490,8 @@ impl Studio {
             Action::LightingItem(action) => {
                 let state = self.project.state();
                 let edits = action.to_item_actions(&state.items)?;
-                self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
+                self.project
+                    .execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
                 self.stepped(before);
                 Ok(None)
             }
@@ -488,7 +510,9 @@ impl Studio {
             }
             // Stopping while recording ends the recording, its takes in (the
             // engine's rule for its own stop, kept for the window's).
-            Action::Transport(transport::TransportAction::Stop) if self.recording() => self.record(recording::RecorderAction::StopRecording, by),
+            Action::Transport(transport::TransportAction::Stop) if self.recording() => {
+                self.record(recording::RecorderAction::StopRecording, by)
+            }
             Action::Transport(action) => Ok(self.transport.execute(action).map(|()| None)?),
             Action::Recorder(step) => self.record(step, by),
             // The window's own: not the project's, not sent to anyone.
@@ -547,7 +571,10 @@ impl Studio {
                     || (matches!(step, recording::RecorderAction::ToggleRecording) && !recorder.recording());
                 if starts {
                     let mode = match (self.transport.state().looping, self.timeline.presence.time_selection) {
-                        (true, Some(range)) => recording::RecordMode::Loop { start: range.start, end: range.end },
+                        (true, Some(range)) => recording::RecordMode::Loop {
+                            start: range.start,
+                            end: range.end,
+                        },
                         _ => recording::RecordMode::Normal,
                     };
                     recorder.set_mode(mode)?;
@@ -753,11 +780,18 @@ static SHUT_ON_OPEN: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new
 /// with its text), that `seen` hasn't had yet, now in it.
 fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collections::HashSet<track::TrackId>) -> Vec<track::TrackId> {
     let tracks = project.tracks.all();
-    let holds_chart = |track: track::TrackId| project.items.on(track).any(|item| item.data.contains_key(midi_conventions::chart::SOURCE));
+    let holds_chart = |track: track::TrackId| {
+        project
+            .items
+            .on(track)
+            .any(|item| item.data.contains_key(midi_conventions::chart::SOURCE))
+    };
     tracks
         .iter()
         .filter(|track| tracks.iter().any(|inside| inside.parent == Some(track.id)))
-        .filter(|track| track.parent.is_none() || names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id))
+        .filter(|track| {
+            track.parent.is_none() || names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id)
+        })
         .filter(|track| seen.insert(track.id))
         .map(|track| track.id)
         .collect()
@@ -770,21 +804,48 @@ mod shut_tests {
     #[test]
     fn the_templates_shut_folders_shut_once_each() {
         let mut project = ProjectState::default();
-        let (mix, inst, refs, drums, kick, sum) = (track::TrackId(1), track::TrackId(2), track::TrackId(3), track::TrackId(4), track::TrackId(5), track::TrackId(6));
+        let (mix, inst, refs, drums, kick, sum) = (
+            track::TrackId(1),
+            track::TrackId(2),
+            track::TrackId(3),
+            track::TrackId(4),
+            track::TrackId(5),
+            track::TrackId(6),
+        );
         project.tracks = track::Tracks::from_tracks(vec![
             track::Track::new(mix, "MIX BUS"),
-            track::Track { parent: Some(mix), ..track::Track::new(inst, "INST BUS") },
+            track::Track {
+                parent: Some(mix),
+                ..track::Track::new(inst, "INST BUS")
+            },
             track::Track::new(refs, "References"),
             track::Track::new(drums, "Drums"),
-            track::Track { parent: Some(drums), ..track::Track::new(kick, "Kick") },
-            track::Track { parent: Some(kick), ..track::Track::new(sum, "Sum") },
+            track::Track {
+                parent: Some(drums),
+                ..track::Track::new(kick, "Kick")
+            },
+            track::Track {
+                parent: Some(kick),
+                ..track::Track::new(sum, "Sum")
+            },
         ]);
         let names = vec!["MIX BUS".to_owned(), "REFERENCES".to_owned(), "Kick".to_owned()];
         let mut seen = std::collections::HashSet::new();
-        assert_eq!(shut_on_open(&project, &names, &mut seen), [mix, drums, kick], "every top-level folder (old Studio's families), and named ones at any depth; an empty track of the name isn't a folder");
-        assert!(shut_on_open(&project, &names, &mut seen).is_empty(), "once: opened again, it stays open");
+        assert_eq!(
+            shut_on_open(&project, &names, &mut seen),
+            [mix, drums, kick],
+            "every top-level folder (old Studio's families), and named ones at any depth; an empty track of the name isn't a folder"
+        );
+        assert!(
+            shut_on_open(&project, &names, &mut seen).is_empty(),
+            "once: opened again, it stays open"
+        );
         for name in ["MIX BUS", "Kick", "Lead Harm", "Keys"] {
-            assert!(SHUT_ON_OPEN.iter().any(|shut| shut == name), "the template's list has {name}: {:?}", *SHUT_ON_OPEN);
+            assert!(
+                SHUT_ON_OPEN.iter().any(|shut| shut == name),
+                "the template's list has {name}: {:?}",
+                *SHUT_ON_OPEN
+            );
         }
     }
 
@@ -795,9 +856,21 @@ mod shut_tests {
             next += 1;
             next
         };
-        let applied = chart_apply::apply("Shut Test - Nobody\n#C 120bpm 4/4\n\nVS 2\n>C_4 r2.\nG\n", "Shut Test", &ProjectState::default(), &mut fresh).expect("lays out");
+        let applied = chart_apply::apply(
+            "Shut Test - Nobody\n#C 120bpm 4/4\n\nVS 2\n>C_4 r2.\nG\n",
+            "Shut Test",
+            &ProjectState::default(),
+            &mut fresh,
+        )
+        .expect("lays out");
         let project = ProjectState::default().apply_all(&applied.actions).expect("takes it");
-        let folder = project.tracks.all().iter().find(|track| track.name == chart_apply::midi::FOLDER).expect("the chart's folder").id;
+        let folder = project
+            .tracks
+            .all()
+            .iter()
+            .find(|track| track.name == chart_apply::midi::FOLDER)
+            .expect("the chart's folder")
+            .id;
         let mut seen = std::collections::HashSet::new();
         assert_eq!(shut_on_open(&project, &[], &mut seen), [folder], "shut: its row the whole chart");
         assert!(shut_on_open(&project, &[], &mut seen).is_empty(), "once");

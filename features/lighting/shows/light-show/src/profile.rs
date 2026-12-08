@@ -300,8 +300,6 @@ impl AuthoredLooks {
     }
 }
 
-
-
 /// What a page fader plays.
 // r[impl profile.pages]
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

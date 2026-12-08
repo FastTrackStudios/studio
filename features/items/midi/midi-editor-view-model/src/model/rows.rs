@@ -206,14 +206,7 @@ pub struct DrumMap {
 
 /// One row of the `fts()` table: pitch, name, group, hand, the pitch of
 /// the other hand, and the piece both hands belong to.
-type LaneRow = (
-    i32,
-    &'static str,
-    Option<u8>,
-    Option<Hand>,
-    Option<i32>,
-    Option<&'static str>,
-);
+type LaneRow = (i32, &'static str, Option<u8>, Option<Hand>, Option<i32>, Option<&'static str>);
 
 impl DrumMap {
     /// General MIDI, trimmed to the kit pieces people actually
@@ -359,8 +352,7 @@ impl DrumMap {
         if self.hand_of(row) == Some(hand) {
             return Some(row);
         }
-        self.other_hand_row(row)
-            .filter(|&o| self.hand_of(o) == Some(hand))
+        self.other_hand_row(row).filter(|&o| self.hand_of(o) == Some(hand))
     }
 
     /// Which hand `row` is played with, for a two-handed piece.
@@ -394,9 +386,7 @@ impl DrumMap {
                         // hand most parts lead with — and *some* row has
                         // to be the one you draw on when sticking does
                         // not matter.
-                        split.contains(&i)
-                            || self.other_hand_row(i).is_some_and(|o| split.contains(&o))
-                            || lane.hand == Some(Hand::Right)
+                        split.contains(&i) || self.other_hand_row(i).is_some_and(|o| split.contains(&o)) || lane.hand == Some(Hand::Right)
                     }
                 }
             })
@@ -496,10 +486,7 @@ impl SliceBands {
     /// Banding is a view, not a commitment: a slice keeps its measured
     /// centroid, so moving a split re-sorts without losing anything.
     pub fn band_of(&self, centroid_hz: f64) -> usize {
-        self.splits
-            .iter()
-            .position(|&s| centroid_hz < s)
-            .unwrap_or(self.splits.len())
+        self.splits.iter().position(|&s| centroid_hz < s).unwrap_or(self.splits.len())
     }
 
     pub fn name(&self, band: usize) -> &str {
@@ -542,10 +529,7 @@ impl RowSpace {
             // and the string is an annotation on the note. Bounded by
             // the neck rather than by 0..127, because a note above the
             // top fret is not playable on this instrument.
-            RowSpace::Strings(t) => (
-                t.open(0),
-                t.open(t.strings().saturating_sub(1)) + t.frets as i32,
-            ),
+            RowSpace::Strings(t) => (t.open(0), t.open(t.strings().saturating_sub(1)) + t.frets as i32),
             RowSpace::Bands(b) => (0, b.count().saturating_sub(1) as i32),
         }
     }
@@ -653,11 +637,7 @@ impl RowSpace {
             // The fret number is the whole point of a tab view — and it
             // is computed, because the note stores the string and the
             // row is the pitch.
-            RowSpace::Strings(t) => Some(
-                fret_of(note, t)
-                    .map(|f| f.to_string())
-                    .unwrap_or_else(|| "?".into()),
-            ),
+            RowSpace::Strings(t) => Some(fret_of(note, t).map(|f| f.to_string()).unwrap_or_else(|| "?".into())),
             // The band is already the row, and a hit is too narrow to
             // print in anyway.
             RowSpace::Bands(_) => None,
@@ -915,10 +895,7 @@ impl Articulation {
     /// the same string. Riffer's rule: the legato is marked on the
     /// *first* note of the pair.
     pub fn is_legato(&self) -> bool {
-        matches!(
-            self,
-            Articulation::HammerOn | Articulation::PullOff | Articulation::LegatoSlide
-        )
+        matches!(self, Articulation::HammerOn | Articulation::PullOff | Articulation::LegatoSlide)
     }
 
     /// Natural harmonics only speak at these frets.
@@ -943,11 +920,36 @@ mod hues {
 
     #[test]
     fn every_hue_named_here_is_a_token_the_default_pack_sets() {
-        let families = [DrumFamily::Kick, DrumFamily::Snare, DrumFamily::Tom, DrumFamily::HiHat, DrumFamily::Cymbal, DrumFamily::Ride, DrumFamily::Other];
-        let drums = [DRUM_KICK_COLOR, DRUM_SNARE_COLOR, DRUM_TOM_COLOR, DRUM_HAT_COLOR, DRUM_RIDE_COLOR, DRUM_CYMBAL_COLOR, DRUM_OTHER_COLOR];
-        let named = CC_COLORS.iter().chain(&STRING_COLORS).chain(&BAND_COLORS).chain(&drums).copied().chain(families.map(FamilyBand::band));
+        let families = [
+            DrumFamily::Kick,
+            DrumFamily::Snare,
+            DrumFamily::Tom,
+            DrumFamily::HiHat,
+            DrumFamily::Cymbal,
+            DrumFamily::Ride,
+            DrumFamily::Other,
+        ];
+        let drums = [
+            DRUM_KICK_COLOR,
+            DRUM_SNARE_COLOR,
+            DRUM_TOM_COLOR,
+            DRUM_HAT_COLOR,
+            DRUM_RIDE_COLOR,
+            DRUM_CYMBAL_COLOR,
+            DRUM_OTHER_COLOR,
+        ];
+        let named = CC_COLORS
+            .iter()
+            .chain(&STRING_COLORS)
+            .chain(&BAND_COLORS)
+            .chain(&drums)
+            .copied()
+            .chain(families.map(FamilyBand::band));
         for token in named {
-            assert!(set_by_the_default_pack(token), "{token} is named here, and the default pack doesn't set it");
+            assert!(
+                set_by_the_default_pack(token),
+                "{token} is named here, and the default pack doesn't set it"
+            );
         }
     }
 }

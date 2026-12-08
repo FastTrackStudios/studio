@@ -76,7 +76,11 @@ pub struct SurfaceHost {
 
 /// Modifier buttons: Mackie's four, and any button a mapping holds.
 fn is_modifier(surface: &Surface, control: &str) -> bool {
-    matches!(control, "shift" | "option" | "control" | "alt") || surface.mappings.iter().any(|mapping| mapping.modifiers.iter().any(|held| held == control))
+    matches!(control, "shift" | "option" | "control" | "alt")
+        || surface
+            .mappings
+            .iter()
+            .any(|mapping| mapping.modifiers.iter().any(|held| held == control))
 }
 
 /// A gain as a scribble strip shows it: `-6.0dB`, `-inf`.
@@ -113,7 +117,10 @@ impl SurfaceHost {
             SurfaceAction::RemoveSurface { id } => {
                 self.live.remove(id);
             }
-            SurfaceAction::MapControl { .. } | SurfaceAction::UnmapControl { .. } | SurfaceAction::BankSurface { .. } | SurfaceAction::GoToZone { .. } => {}
+            SurfaceAction::MapControl { .. }
+            | SurfaceAction::UnmapControl { .. }
+            | SurfaceAction::BankSurface { .. }
+            | SurfaceAction::GoToZone { .. } => {}
         }
         Ok(())
     }
@@ -121,7 +128,9 @@ impl SurfaceHost {
     /// The calls a message from surface `id` makes, against `project` as it
     /// is now. Run each through the dispatch.
     pub fn input(&mut self, id: &str, bytes: &[u8], project: &ProjectState) -> Vec<Call> {
-        let (Some(surface), Some(live)) = (self.surfaces.surface(id), self.live.get_mut(id)) else { return Vec::new() };
+        let (Some(surface), Some(live)) = (self.surfaces.surface(id), self.live.get_mut(id)) else {
+            return Vec::new();
+        };
         let Some(gesture) = wire::gesture(bytes) else { return Vec::new() };
         let control = match &gesture {
             Gesture::Touched { strip, touched } => {
@@ -146,7 +155,9 @@ impl SurfaceHost {
             Gesture::Moved { control, .. } | Gesture::Turned { control, .. } | Gesture::Pressed { control, .. } => control.clone(),
         };
         let held: Vec<String> = live.held.iter().cloned().collect();
-        let Some(target) = surface.target(&control, &held) else { return Vec::new() };
+        let Some(target) = surface.target(&control, &held) else {
+            return Vec::new();
+        };
         let strip = surface.control(&control).and_then(|control| control.strip);
         let track = strip.and_then(|strip| surface.track_of(strip, project));
         if strip.is_some() && track.is_none() {
@@ -179,9 +190,20 @@ impl SurfaceHost {
             (Target::Bank { by }, _) => Some(
                 Call::new("control_surface.bank_surface")
                     .with("surface", Value::Text(id.to_string()))
-                    .with("by", if *by < 0 { Value::Int(i64::from(*by)) } else { Value::Uint(*by as u64) }),
+                    .with(
+                        "by",
+                        if *by < 0 {
+                            Value::Int(i64::from(*by))
+                        } else {
+                            Value::Uint(*by as u64)
+                        },
+                    ),
             ),
-            (Target::GoToZone { zone }, _) => Some(Call::new("control_surface.go_to_zone").with("surface", Value::Text(id.to_string())).with("zone", Value::Text(zone.clone()))),
+            (Target::GoToZone { zone }, _) => Some(
+                Call::new("control_surface.go_to_zone")
+                    .with("surface", Value::Text(id.to_string()))
+                    .with("zone", Value::Text(zone.clone())),
+            ),
             (Target::Move { .. } | Target::Show { .. }, _) => None,
         };
         call.into_iter().collect()
@@ -190,11 +212,15 @@ impl SurfaceHost {
     /// What surface `id` must be sent to show `project` now: only what
     /// changed since it was last sent. A touched fader isn't moved.
     pub fn feedback(&mut self, id: &str, project: &ProjectState) -> Vec<Vec<u8>> {
-        let (Some(surface), Some(live)) = (self.surfaces.surface(id), self.live.get_mut(id)) else { return Vec::new() };
+        let (Some(surface), Some(live)) = (self.surfaces.surface(id), self.live.get_mut(id)) else {
+            return Vec::new();
+        };
         let held: Vec<String> = live.held.iter().cloned().collect();
         let mut out = Vec::new();
         for control in &surface.controls {
-            let Some(shows) = surface.target(&control.id, &held).and_then(Target::shows) else { continue };
+            let Some(shows) = surface.target(&control.id, &held).and_then(Target::shows) else {
+                continue;
+            };
             let track = control.strip.and_then(|strip| surface.track_of(strip, project));
             let what = shown(shows, track, project);
             let strip_of = wire::on_strip(&control.id);
@@ -243,7 +269,9 @@ impl SurfaceHost {
     /// sent at most every [`METER_EVERY_US`] and only as it rises (the
     /// surface lets a bar fall by itself).
     pub fn meters(&mut self, id: &str, project: &ProjectState, now_us: u64, level: impl Fn(TrackId) -> Option<f64>) -> Vec<Vec<u8>> {
-        let (Some(surface), Some(live)) = (self.surfaces.surface(id), self.live.get_mut(id)) else { return Vec::new() };
+        let (Some(surface), Some(live)) = (self.surfaces.surface(id), self.live.get_mut(id)) else {
+            return Vec::new();
+        };
         if live.meters_at.is_some_and(|at| now_us < at + METER_EVERY_US) {
             return Vec::new();
         }
@@ -254,7 +282,9 @@ impl SurfaceHost {
             if !matches!(surface.target(&control.id, &held).and_then(Target::shows), Some(Shows::Level)) {
                 continue;
             }
-            let (Some(strip), Some(track)) = (control.strip, control.strip.and_then(|strip| surface.track_of(strip, project))) else { continue };
+            let (Some(strip), Some(track)) = (control.strip, control.strip.and_then(|strip| surface.track_of(strip, project))) else {
+                continue;
+            };
             let peak = level(track).unwrap_or(0.0);
             // 12 bars over 60 dB, the top one at full scale.
             let db = if peak > 0.0 { 20.0 * peak.log10() } else { -120.0 };

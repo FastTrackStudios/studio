@@ -33,18 +33,12 @@ fn a(s: &str) -> String {
 /// A step key: a coloured cap with its LED above, one toggle.
 fn step_key(b: &mut Builder<'_>, parent: NodeId, i: usize, (cx, top): (f64, f64)) -> NodeId {
     let (w, h) = (30.0, 58.0);
-    let root = b.add(
-        parent,
-        draw::frame(&format!("Step {}", i + 1), cx - w / 2.0, top, w, h),
-    );
+    let root = b.add(parent, draw::frame(&format!("Step {}", i + 1), cx - w / 2.0, top, w, h));
     let c = w / 2.0;
     parts::lamp(b, root, (c, 8.0), 7.0, LED, false);
     let lit = b.add(root, parts::lens(c, 8.0, 3.5, LED));
     let cap_c = KEYS[i / 4];
-    let well = draw::rounded(
-        draw::rect("key well", 1.0, 20.0, w - 2.0, 36.0, draw::solid("#0c0d0f")),
-        4.0,
-    );
+    let well = draw::rounded(draw::rect("key well", 1.0, 20.0, w - 2.0, 36.0, draw::solid("#0c0d0f")), 4.0);
     b.add(
         root,
         draw::with_effects(
@@ -96,11 +90,9 @@ fn step_key(b: &mut Builder<'_>, parent: NodeId, i: usize, (cx, top): (f64, f64)
             TextAlign::Center,
         ),
     );
-    let mut ctl = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, lit.0)
-    .slot(SlotRole::Label, num.0);
+    let mut ctl = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
+        .slot(SlotRole::Led, lit.0)
+        .slot(SlotRole::Label, num.0);
     ctl.binding = Some(bind(&a(&format!("step_{:02}", i + 1))));
     b.controls.insert(root, ctl);
     root
@@ -110,21 +102,10 @@ pub fn face() -> Face {
     let scene = canvas("Rhythmic Delay", |b, root| {
         parts::fit_root(b, root, W, H);
         let panel = parts::panel(b, root, "panel.painted", "charcoal", W, H, "ears");
-        parts::repaint(
-            b,
-            panel,
-            &[(0.0, "#44474e"), (0.5, "#33363c"), (1.0, "#25282d")],
-        );
+        parts::repaint(b, panel, &[(0.0, "#44474e"), (0.5, "#33363c"), (1.0, "#25282d")]);
 
         // ── Model line ─────────────────────────────────────────────────
-        parts::silk_left(
-            b,
-            panel,
-            "Multi-Tap",
-            50.0,
-            34.0,
-            Ink::new(15.0, INK).weight(800.0).track(0.08),
-        );
+        parts::silk_left(b, panel, "Multi-Tap", 50.0, 34.0, Ink::new(15.0, INK).weight(800.0).track(0.08));
         parts::silk_left(
             b,
             panel,
@@ -155,25 +136,10 @@ pub fn face() -> Face {
                     38.0,
                     Ink::new(8.0, INK).weight(800.0).track(0.0),
                 );
-                parts::rule(
-                    b,
-                    panel,
-                    cx - 12.0,
-                    cx + pitch * 4.0 - 20.0,
-                    48.0,
-                    1.0,
-                    "#eef1f540",
-                );
+                parts::rule(b, panel, cx - 12.0, cx + pitch * 4.0 - 20.0, 48.0, 1.0, "#eef1f540");
             } else {
                 let sub = ["", "e", "+", "a"][i % 4];
-                parts::silk(
-                    b,
-                    panel,
-                    sub,
-                    cx,
-                    38.0,
-                    Ink::new(7.0, DIM).weight(600.0).track(0.0).plain(),
-                );
+                parts::silk(b, panel, sub, cx, 38.0, Ink::new(7.0, DIM).weight(600.0).track(0.0).plain());
             }
             step_key(b, panel, i, (cx, 56.0));
         }
@@ -208,20 +174,8 @@ pub fn face() -> Face {
             LED,
             TextAlign::Center,
         );
-        parts::note_picker(
-            b,
-            win,
-            "Note",
-            &a("div"),
-            (26.0, 39.0, 66.0),
-            10.0,
-            LED,
-            "#7a3a14",
-        );
-        let sync = Place::new("Time mode")
-            .size(30.0)
-            .bind(bind(&a("sync")))
-            .options(parts::TIME_MODES);
+        parts::note_picker(b, win, "Note", &a("div"), (26.0, 39.0, 66.0), 10.0, LED, "#7a3a14");
+        let sync = Place::new("Time mode").size(30.0).bind(bind(&a("sync"))).options(parts::TIME_MODES);
         parts::put(b, panel, "button.square_bank", &sync, 822.0, 112.0);
         let tap = Place::new("Tap")
             .size(34.0)
@@ -238,14 +192,7 @@ pub fn face() -> Face {
             .legend("Kill")
             .bind(bind(&a("kill_dry")));
         parts::put(b, panel, "button.square", &kill, 72.0, 100.0);
-        parts::silk(
-            b,
-            panel,
-            "Dry",
-            72.0,
-            126.0,
-            Ink::new(6.5, DIM).weight(700.0).track(0.2),
-        );
+        parts::silk(b, panel, "Dry", 72.0, 126.0, Ink::new(6.5, DIM).weight(700.0).track(0.2));
         // Wet level, beside the steps it comes from.
         for (i, x) in [150.0, 166.0].into_iter().enumerate() {
             parts::led_column(
@@ -259,14 +206,7 @@ pub fn face() -> Face {
                 (-36.0, 3.0),
             );
         }
-        parts::silk(
-            b,
-            panel,
-            "Wet",
-            164.0,
-            146.0,
-            Ink::new(6.5, DIM).weight(700.0).track(0.2),
-        );
+        parts::silk(b, panel, "Wet", 164.0, 146.0, Ink::new(6.5, DIM).weight(700.0).track(0.2));
 
         // ── Knob row ───────────────────────────────────────────────────
         parts::groove(b, panel, 40.0, W - 40.0, 160.0);
@@ -307,11 +247,7 @@ pub fn face() -> Face {
             "Swing",
             frame::surface::proto::Range {
                 steps: Some(76),
-                ..frame::surface::proto::Range::linear(
-                    0.0,
-                    75.0,
-                    frame::surface::proto::Unit::Percent,
-                )
+                ..frame::surface::proto::Range::linear(0.0, 75.0, frame::surface::proto::Unit::Percent)
             },
             0.0,
         ),
@@ -323,11 +259,7 @@ pub fn face() -> Face {
         parts::toggle(&a("kill_dry"), "Kill Dry", false),
     ];
     for i in 0..16 {
-        let p = parts::toggle(
-            &a(&format!("step_{:02}", i + 1)),
-            &format!("Step {}", i + 1),
-            PATTERN.contains(&i),
-        );
+        let p = parts::toggle(&a(&format!("step_{:02}", i + 1)), &format!("Step {}", i + 1), PATTERN.contains(&i));
         params.push(if i == 0 { p.featured() } else { p });
     }
     let streams = vec![parts::level_stream(&a("wet"), "Wet Level", 2)];

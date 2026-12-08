@@ -118,10 +118,7 @@ fn a(id: &str) -> String {
 /// The algorithm's program number on the unit: its place in the block's
 /// `algorithm` order, from 1.
 fn program() -> usize {
-    VERB_ALGOS
-        .iter()
-        .position(|n| *n == NAME)
-        .map_or(0, |i| i + 1)
+    VERB_ALGOS.iter().position(|n| *n == NAME).map_or(0, |i| i + 1)
 }
 
 /// The faceplate, `w` wide: enamel or anodising with a faint grain, three
@@ -147,24 +144,11 @@ fn faceplate(b: &mut Builder<'_>, root: NodeId, w: f64, l: &Look, ear_w: f64) ->
             vec![(0.0, y), (w, y)]
         })
         .collect();
-    b.add(
-        plate,
-        ui::strokes("grain", &grain, 0.6, draw::solid(l.brush)),
-    );
-    for (i, c) in [kit::PURPLE_DEEP, kit::PURPLE, kit::PURPLE_LIGHT]
-        .iter()
-        .enumerate()
-    {
+    b.add(plate, ui::strokes("grain", &grain, 0.6, draw::solid(l.brush)));
+    for (i, c) in [kit::PURPLE_DEEP, kit::PURPLE, kit::PURPLE_LIGHT].iter().enumerate() {
         b.add(
             plate,
-            draw::rect(
-                "pinstripe",
-                ear_w,
-                3.0 + 2.6 * i as f64,
-                w - ear_w,
-                1.5,
-                draw::solid(c),
-            ),
+            draw::rect("pinstripe", ear_w, 3.0 + 2.6 * i as f64, w - ear_w, 1.5, draw::solid(c)),
         );
     }
     if ear_w > 0.0 {
@@ -176,20 +160,10 @@ fn faceplate(b: &mut Builder<'_>, root: NodeId, w: f64, l: &Look, ear_w: f64) ->
 /// The rack ear, `w` wide at the left: two slotted holes, the chrome
 /// handle between them, and the fold where it meets the face.
 fn ear(b: &mut Builder<'_>, plate: NodeId, w: f64, l: &Look) {
-    b.add(
-        plate,
-        draw::rect("ear", 0.0, 0.0, w, kit::H, draw::linear(90.0, &l.ear)),
-    );
+    b.add(plate, draw::rect("ear", 0.0, 0.0, w, kit::H, draw::linear(90.0, &l.ear)));
     for cy in [18.0, kit::H - 18.0] {
         let slot = draw::rounded(
-            draw::rect(
-                "rack slot",
-                w / 2.0 - 6.0,
-                cy - 3.5,
-                12.0,
-                7.0,
-                draw::solid("#060607"),
-            ),
+            draw::rect("rack slot", w / 2.0 - 6.0, cy - 3.5, 12.0, 7.0, draw::solid("#060607")),
             3.5,
         );
         b.add(
@@ -207,17 +181,7 @@ fn ear(b: &mut Builder<'_>, plate: NodeId, w: f64, l: &Look) {
     for y in [hy - 3.0, hy + hh - 5.0] {
         b.add(
             plate,
-            draw::rounded(
-                draw::rect(
-                    "handle foot",
-                    hx - 2.0,
-                    y,
-                    12.0,
-                    8.0,
-                    draw::solid("#1a1a1d"),
-                ),
-                2.0,
-            ),
+            draw::rounded(draw::rect("handle foot", hx - 2.0, y, 12.0, 8.0, draw::solid("#1a1a1d")), 2.0),
         );
     }
     let bar = draw::rounded(
@@ -227,22 +191,11 @@ fn ear(b: &mut Builder<'_>, plate: NodeId, w: f64, l: &Look) {
             hy,
             8.0,
             hh,
-            draw::linear(
-                90.0,
-                &[
-                    (0.0, "#6e7177"),
-                    (0.35, "#f1f2f4"),
-                    (0.6, "#a9adb3"),
-                    (1.0, "#55585e"),
-                ],
-            ),
+            draw::linear(90.0, &[(0.0, "#6e7177"), (0.35, "#f1f2f4"), (0.6, "#a9adb3"), (1.0, "#55585e")]),
         ),
         4.0,
     );
-    b.add(
-        plate,
-        draw::with_effects(bar, vec![draw::drop_shadow("#00000090", 2.0, 3.0, 4.0)]),
-    );
+    b.add(plate, draw::with_effects(bar, vec![draw::drop_shadow("#00000090", 2.0, 3.0, 4.0)]));
     ui::rule(b, plate, w, 0.0, 1.0, kit::H, l.rules.0);
     ui::rule(b, plate, w + 1.0, 0.0, 1.0, kit::H, l.rules.1);
 }
@@ -251,29 +204,14 @@ fn ear(b: &mut Builder<'_>, plate: NodeId, w: f64, l: &Look) {
 /// their unlit "88", right-aligned in the box (`x`, `cy`, `w`).
 fn segments(b: &mut Builder<'_>, parent: NodeId, s: &str, (x, cy, w): (f64, f64, f64), size: f64) {
     let digits = |label: &str, text: &str, fill: &str| {
-        let mut n = draw::text(
-            label,
-            text,
-            x,
-            cy - size * 0.65,
-            w,
-            size,
-            fill,
-            TextAlign::Right,
-        );
+        let mut n = draw::text(label, text, x, cy - size * 0.65, w, size, fill, TextAlign::Right);
         if let frame::document::proto::NodeKind::Text(t) = &mut n.kind {
             t.font_family = Some(draw::family::DSEG7.into());
         }
         n
     };
-    b.add(
-        parent,
-        digits("unlit", &"8".repeat(s.len()), &ui::alpha(LED, 0.12)),
-    );
-    b.add(
-        parent,
-        draw::emissive(digits("program", s, LED), draw::hex(LED), 1.0, kit::GLOW),
-    );
+    b.add(parent, digits("unlit", &"8".repeat(s.len()), &ui::alpha(LED, 0.12)));
+    b.add(parent, draw::emissive(digits("program", s, LED), draw::hex(LED), 1.0, kit::GLOW));
 }
 
 /// A line of the dot-matrix display, lit, its left edge at `x`.
@@ -296,54 +234,27 @@ fn dots(b: &mut Builder<'_>, parent: NodeId, s: &str, (x, cy, w): (f64, f64, f64
 /// row's lit dot is its tap, random-walking about its own place and
 /// snapping LED to LED, a fading trail behind it. The walk widens with the
 /// modulation and the whole matrix goes dark when the reverb is out.
-fn lines(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    rows: u32,
-    cols: u32,
-) {
+fn lines(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), rows: u32, cols: u32) {
     let g = b.add(parent, draw::frame("Lines", x, y, w, h));
     let (px, py) = (w / f64::from(cols), h / f64::from(rows));
     let (dw, dh) = (px * 0.64, py * 0.56);
     let mut unlit = String::new();
     for r in 0..rows {
         for c in 0..cols {
-            let (x0, y0) = (
-                px * (f64::from(c) + 0.5) - dw / 2.0,
-                py * (f64::from(r) + 0.5) - dh / 2.0,
-            );
-            unlit.push_str(&format!(
-                "M {x0:.2} {y0:.2} h {dw:.2} v {dh:.2} h {:.2} Z ",
-                -dw
-            ));
+            let (x0, y0) = (px * (f64::from(c) + 0.5) - dw / 2.0, py * (f64::from(r) + 0.5) - dh / 2.0);
+            unlit.push_str(&format!("M {x0:.2} {y0:.2} h {dw:.2} v {dh:.2} h {:.2} Z ", -dw));
         }
     }
-    b.add(
-        g,
-        ui::area("unlit", unlit, w, h, draw::solid(&ui::alpha(LED, 0.1))),
-    );
+    b.add(g, ui::area("unlit", unlit, w, h, draw::solid(&ui::alpha(LED, 0.1))));
     let last = f64::from(cols - 1);
     let (lo, hi) = (px * 0.5 - dw / 2.0, px * (last + 0.5) - dw / 2.0);
     for r in 0..rows {
         let fr = f64::from(r);
         let j = |k: f64| crate::reverb::jitter(fr * 3.7 + k);
         let mean = 0.2 + 0.6 * j(0.0);
-        let (w1, w2, p1, p2) = (
-            0.3 + 0.4 * j(1.0),
-            0.9 + 0.8 * j(2.0),
-            6.0 * j(3.0),
-            6.0 * j(4.0),
-        );
+        let (w1, w2, p1, p2) = (0.3 + 0.4 * j(1.0), 0.9 + 0.8 * j(2.0), 6.0 * j(3.0), 6.0 * j(4.0));
         for (lag, glow) in [(0.0, 1.0), (0.22, 0.5), (0.44, 0.22)] {
-            let dot = draw::rect(
-                "tap",
-                0.0,
-                py * (fr + 0.5) - dh / 2.0,
-                dw,
-                dh,
-                draw::solid(LED),
-            );
+            let dot = draw::rect("tap", 0.0, py * (fr + 0.5) - dh / 2.0, dw, dh, draw::solid(LED));
             let dot = b.add(g, ui::glowing(dot, LED, 1.2 * glow, kit::GLOW));
             let t = format!("(time - {lag})");
             let walk = format!(
@@ -368,61 +279,17 @@ fn lines(
 /// pre-delay and size readouts, and under them the delay lines.
 fn display(b: &mut Builder<'_>, win: NodeId, w: f64, h: f64, compact: bool) {
     let label = ui::alpha(LED, 0.6);
-    ui::lit_text(
-        b,
-        win,
-        "Program",
-        8.0,
-        10.0,
-        60.0,
-        5.5,
-        &label,
-        TextAlign::Left,
-        700.0,
-    );
+    ui::lit_text(b, win, "Program", 8.0, 10.0, 60.0, 5.5, &label, TextAlign::Left, 700.0);
     let n = format!("{:02}", program());
     segments(b, win, &n, (6.0, 30.0, 46.0), 22.0);
     if compact {
         dots(b, win, "RANDOM", (62.0, 29.0, w - 66.0), 13.0);
     } else {
         dots(b, win, "RANDOM SPACE", (66.0, 21.0, w - 70.0), 13.0);
-        ui::lit_text(
-            b,
-            win,
-            "Pre",
-            66.0,
-            40.0,
-            24.0,
-            5.5,
-            &label,
-            TextAlign::Left,
-            700.0,
-        );
+        ui::lit_text(b, win, "Pre", 66.0, 40.0, 24.0, 5.5, &label, TextAlign::Left, 700.0);
         kit::seg_readout(b, win, &a("predelay"), (82.0, 40.0, 38.0), 11.0, 3, 0, LED);
-        ui::lit_text(
-            b,
-            win,
-            "ms",
-            123.0,
-            40.0,
-            16.0,
-            5.5,
-            &label,
-            TextAlign::Left,
-            700.0,
-        );
-        ui::lit_text(
-            b,
-            win,
-            "Size",
-            154.0,
-            40.0,
-            24.0,
-            5.5,
-            &label,
-            TextAlign::Left,
-            700.0,
-        );
+        ui::lit_text(b, win, "ms", 123.0, 40.0, 16.0, 5.5, &label, TextAlign::Left, 700.0);
+        ui::lit_text(b, win, "Size", 154.0, 40.0, 24.0, 5.5, &label, TextAlign::Left, 700.0);
         kit::seg_readout(b, win, &a("size"), (174.0, 40.0, 40.0), 11.0, 3, 2, LED);
     }
     ui::rule(b, win, 6.0, 52.0, w - 12.0, 0.6, &ui::alpha(LED, 0.25));
@@ -432,14 +299,7 @@ fn display(b: &mut Builder<'_>, win: NodeId, w: f64, h: f64, compact: bool) {
 
 /// A long-throw fader on `id`, its slot centred on `cx` from `top`, its
 /// legend printed under it at `legend_y`.
-fn fader(
-    b: &mut Builder<'_>,
-    plate: NodeId,
-    (id, legend): (&str, &str),
-    (cx, top, travel): (f64, f64, f64),
-    legend_y: f64,
-    l: &Look,
-) {
+fn fader(b: &mut Builder<'_>, plate: NodeId, (id, legend): (&str, &str), (cx, top, travel): (f64, f64, f64), legend_y: f64, l: &Look) {
     let p = Place::new(legend)
         .size(travel)
         .variant(l.fader)
@@ -457,20 +317,10 @@ fn fader(
 /// (`x`, `y`): each a
 /// `Select` over the block's algorithm, its lamp above it lit while it is
 /// the one playing.
-fn program_keys(
-    b: &mut Builder<'_>,
-    plate: NodeId,
-    (x, y): (f64, f64),
-    (kw, kh, gap): (f64, f64, f64),
-    l: &Look,
-) {
+fn program_keys(b: &mut Builder<'_>, plate: NodeId, (x, y): (f64, f64), (kw, kh, gap): (f64, f64, f64), l: &Look) {
     let count = u32::try_from(VERB_ALGOS.len()).unwrap_or(u32::MAX);
     for (i, (algo, legend)) in KEYS.iter().enumerate() {
-        let Some(index) = VERB_ALGOS
-            .iter()
-            .position(|n| n == algo)
-            .and_then(|p| u32::try_from(p).ok())
-        else {
+        let Some(index) = VERB_ALGOS.iter().position(|n| n == algo).and_then(|p| u32::try_from(p).ok()) else {
             continue;
         };
         let root = b.add(
@@ -483,10 +333,7 @@ fn program_keys(
                 kh + 12.0,
             ),
         );
-        b.add(
-            root,
-            draw::circle("lamp well", kw / 2.0, 4.0, 3.4, draw::solid("#0b0a0d")),
-        );
+        b.add(root, draw::circle("lamp well", kw / 2.0, 4.0, 3.4, draw::solid("#0b0a0d")));
         let lamp = b.add(
             root,
             draw::emissive(
@@ -497,21 +344,11 @@ fn program_keys(
             ),
         );
         let well = draw::rounded(
-            draw::rect(
-                "key well",
-                -1.5,
-                10.5,
-                kw + 3.0,
-                kh + 3.0,
-                draw::solid("#00000066"),
-            ),
+            draw::rect("key well", -1.5, 10.5, kw + 3.0, kh + 3.0, draw::solid("#00000066")),
             4.0,
         );
         b.add(root, well);
-        let cap = draw::rounded(
-            draw::rect("key", 0.0, 12.0, kw, kh, draw::linear(180.0, &l.key)),
-            3.0,
-        );
+        let cap = draw::rounded(draw::rect("key", 0.0, 12.0, kw, kh, draw::linear(180.0, &l.key)), 3.0);
         b.add(
             root,
             draw::with_effects(
@@ -522,16 +359,7 @@ fn program_keys(
                 ],
             ),
         );
-        ui::silk(
-            b,
-            root,
-            legend,
-            kw / 2.0,
-            12.0 + kh / 2.0,
-            6.0,
-            l.ink,
-            800.0,
-        );
+        ui::silk(b, root, legend, kw / 2.0, 12.0 + kh / 2.0, 6.0, l.ink, 800.0);
         let c = Control::new(ControlKind::Button {
             mode: ButtonMode::Select { index, count },
         })
@@ -547,17 +375,7 @@ fn title(b: &mut Builder<'_>, t: NodeId, h: f64, size: f64, ink: &str) {
     let l = draw::Lettering::family(draw::family::MICHROMA).weight(400.0);
     b.add(
         t,
-        draw::styled_text(
-            "title",
-            NAME,
-            2.0,
-            h / 2.0 - size * 0.68,
-            80.0,
-            size,
-            ink,
-            TextAlign::Left,
-            &l,
-        ),
+        draw::styled_text("title", NAME, 2.0, h / 2.0 - size * 0.68, 80.0, size, ink, TextAlign::Left, &l),
     );
 }
 
@@ -583,22 +401,14 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
 
         // ── The display ────────────────────────────────────────────────
         let (dx, dy) = (ear_w + 16.0, 32.0);
-        let dw = if small_room {
-            kit::PHONE_PICTURE_R - dx - 4.0
-        } else {
-            282.0
-        };
+        let dw = if small_room { kit::PHONE_PICTURE_R - dx - 4.0 } else { 282.0 };
         let dh = kit::H - dy - 14.0;
         let mark = draw::Lettering::family(draw::family::MICHROMA).weight(400.0);
         b.add(
             plate,
             draw::styled_text(
                 "maker",
-                if small_room {
-                    "Digital Reverb"
-                } else {
-                    "Digital Reverberator"
-                },
+                if small_room { "Digital Reverb" } else { "Digital Reverberator" },
                 dx,
                 13.0,
                 200.0,
@@ -626,70 +436,26 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
         ui::glass(b, win);
 
         if small_room {
-            kit::nameplate_top_right(
-                b,
-                plate,
-                VERB,
-                tier,
-                (6.0, 30.0),
-                92.0,
-                220.0,
-                12.0,
-                (l.accent, l.dim),
-                |b, t| title(b, t, 30.0, 13.0, l.ink),
-            );
+            kit::nameplate_top_right(b, plate, VERB, tier, (6.0, 30.0), 92.0, 220.0, 12.0, (l.accent, l.dim), |b, t| {
+                title(b, t, 30.0, 13.0, l.ink)
+            });
             let (tx, ty, td) = kit::PHONE_TIME;
-            kit::time_knob(
-                b,
-                plate,
-                VERB,
-                (tx, ty, td),
-                11.0,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, plate, VERB, (tx, ty, td), 11.0, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             let (xs, ky, kd) = kit::PHONE_KNOBS;
             for (i, (id, legend)) in [("size", "Size"), ("level", "Level")].iter().enumerate() {
-                kit::knob3d(
-                    b,
-                    plate,
-                    &a(id),
-                    legend,
-                    kd,
-                    (xs[i], ky),
-                    &l.cap,
-                    l.ink,
-                    l.dim,
-                );
+                kit::knob3d(b, plate, &a(id), legend, kd, (xs[i], ky), &l.cap, l.ink, l.dim);
             }
         } else {
-            kit::nameplate_top_right(
-                b,
-                plate,
-                VERB,
-                tier,
-                (12.0, 26.0),
-                88.0,
-                200.0,
-                10.0,
-                (l.accent, l.dim),
-                |b, t| title(b, t, 26.0, 11.0, l.ink),
-            );
+            kit::nameplate_top_right(b, plate, VERB, tier, (12.0, 26.0), 88.0, 200.0, 10.0, (l.accent, l.dim), |b, t| {
+                title(b, t, 26.0, 11.0, l.ink)
+            });
             // The data wheel: the Time knob.
             let (tx, ty, td) = (dx + dw + 60.0, 68.0, 52.0);
-            kit::time_knob(
-                b,
-                plate,
-                VERB,
-                (tx, ty, td),
-                8.5,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, plate, VERB, (tx, ty, td), 8.5, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             // The fader bank.
             let fx = tx + 74.0;
             ui::rule(b, plate, fx - 20.0, 30.0, 1.0, kit::H - 44.0, l.rules.0);
@@ -702,50 +468,18 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 ("level", "Level"),
             ];
             for (i, f) in bank.iter().enumerate() {
-                fader(
-                    b,
-                    plate,
-                    *f,
-                    (fx + 38.0 * i as f64, 30.0, 92.0),
-                    kit::H - 12.0,
-                    l,
-                );
+                fader(b, plate, *f, (fx + 38.0 * i as f64, 30.0, 92.0), kit::H - 12.0, l);
             }
             // The program keys, under the nameplate.
             let kx = fx + 38.0 * 4.0 + 34.0;
             ui::rule(b, plate, kx - 16.0, 46.0, 1.0, kit::H - 60.0, l.rules.0);
             ui::rule(b, plate, kx - 15.0, 46.0, 1.0, kit::H - 60.0, l.rules.1);
             program_keys(b, plate, (kx, 46.0), (36.0, 20.0, 8.0), l);
-            ui::silk(
-                b,
-                plate,
-                "Program",
-                kx + 2.0 * 36.0 + 1.5 * 8.0,
-                128.0,
-                6.5,
-                l.ink,
-                800.0,
-            );
-            ui::silk(
-                b,
-                plate,
-                "Algorithm select",
-                kx + 2.0 * 36.0 + 1.5 * 8.0,
-                139.0,
-                5.5,
-                l.dim,
-                700.0,
-            );
+            ui::silk(b, plate, "Program", kx + 2.0 * 36.0 + 1.5 * 8.0, 128.0, 6.5, l.ink, 800.0);
+            ui::silk(b, plate, "Algorithm select", kx + 2.0 * 36.0 + 1.5 * 8.0, 139.0, 5.5, l.dim, 700.0);
         }
         kit::face_bypass(b, plate, VERB, tier, "purple", "In");
-        kit::flip_arrow(
-            b,
-            plate,
-            VERB,
-            tier,
-            false,
-            (l.ink, &ui::alpha(l.dim, 0.25)),
-        );
+        kit::flip_arrow(b, plate, VERB, tier, false, (l.ink, &ui::alpha(l.dim, 0.25)));
         // Responsive: the display (and its bezel) takes the width.
         let stretch = kit::with_sibling(b, plate, win, -1);
         kit::responsive(b, plate, &stretch);
@@ -824,31 +558,13 @@ pub fn tall(dark: bool) -> Face {
             draw::with_effects(plate, vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)]),
         );
         let grain: Vec<Vec<(f64, f64)>> = (0..110)
-            .map(|i| {
-                vec![
-                    (0.0, 1.5 + f64::from(i) * 3.0),
-                    (kit::TALL_W, 1.5 + f64::from(i) * 3.0),
-                ]
-            })
+            .map(|i| vec![(0.0, 1.5 + f64::from(i) * 3.0), (kit::TALL_W, 1.5 + f64::from(i) * 3.0)])
             .collect();
-        b.add(
-            plate,
-            ui::strokes("grain", &grain, 0.6, draw::solid(l.brush)),
-        );
-        for (i, c) in [kit::PURPLE_DEEP, kit::PURPLE, kit::PURPLE_LIGHT]
-            .iter()
-            .enumerate()
-        {
+        b.add(plate, ui::strokes("grain", &grain, 0.6, draw::solid(l.brush)));
+        for (i, c) in [kit::PURPLE_DEEP, kit::PURPLE, kit::PURPLE_LIGHT].iter().enumerate() {
             b.add(
                 plate,
-                draw::rect(
-                    "pinstripe",
-                    0.0,
-                    kit::H + 3.0 + 2.6 * i as f64,
-                    kit::TALL_W,
-                    1.5,
-                    draw::solid(c),
-                ),
+                draw::rect("pinstripe", 0.0, kit::H + 3.0 + 2.6 * i as f64, kit::TALL_W, 1.5, draw::solid(c)),
             );
         }
         let (dx, dy, dw, dh) = kit::TALL_PICTURE;

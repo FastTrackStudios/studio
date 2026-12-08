@@ -66,7 +66,11 @@ pub struct Cost {
 
 impl Perf {
     pub fn fps(&self) -> f64 {
-        if self.seconds > 0.0 { f64::from(self.frames) / self.seconds } else { 0.0 }
+        if self.seconds > 0.0 {
+            f64::from(self.frames) / self.seconds
+        } else {
+            0.0
+        }
     }
 
     /// As metrics: one event, every number a histogram, split by platform.
@@ -113,10 +117,7 @@ impl Perf {
     /// The bottom line of the window.
     pub fn line(&self) -> String {
         if self.frames == 0 {
-            return format!(
-                "nothing to draw · {} renders/s · {} messages/s",
-                self.renders, self.messages_in
-            );
+            return format!("nothing to draw · {} renders/s · {} messages/s", self.renders, self.messages_in);
         }
         if self.frame_ms == 0.0 {
             // Every gap between frames was a pause: there's no frame time to give.
@@ -128,19 +129,41 @@ impl Perf {
             );
         }
         let cost = self.cost.map_or_else(String::new, |cost| {
-            format!(" · drawn in {:.1} ms (layout {:.1}, scene {:.1}, GPU {:.1})", cost.frame, cost.resolve, cost.encode, cost.present)
+            format!(
+                " · drawn in {:.1} ms (layout {:.1}, scene {:.1}, GPU {:.1})",
+                cost.frame, cost.resolve, cost.encode, cost.present
+            )
         });
         // The arrangement's part, when it painted or rendered, in a window
         // (headless, its times are the machine's: a filmed line would
         // differ between two runs of one script; the metrics still have it).
-        let arrangement = self.arrangement.filter(|a| self.platform != "headless" && (a.canvas.painted > 0 || a.renders > 0)).map_or_else(String::new, |a| {
-            format!(
-                " · arrangement: paint {:.1} ms (longest {:.1}), {} pages recorded, {} renders (longest {:.1} ms)",
-                a.canvas.paint_ms, a.canvas.paint_max_ms, a.canvas.recorded, a.renders, a.render_max_ms
-            )
-        });
-        let mixer = self.mixer.filter(|m| self.platform != "headless" && m.painted > 0).map_or_else(String::new, |m| format!(" · mixer: paint {:.1} ms (longest {:.1}), {} pages recorded", m.paint_ms, m.paint_max_ms, m.recorded));
-        let midi = self.midi.filter(|m| self.platform != "headless" && m.painted > 0).map_or_else(String::new, |m| format!(" · MIDI editor: paint {:.1} ms (longest {:.1}), {} pages recorded", m.paint_ms, m.paint_max_ms, m.recorded));
+        let arrangement = self
+            .arrangement
+            .filter(|a| self.platform != "headless" && (a.canvas.painted > 0 || a.renders > 0))
+            .map_or_else(String::new, |a| {
+                format!(
+                    " · arrangement: paint {:.1} ms (longest {:.1}), {} pages recorded, {} renders (longest {:.1} ms)",
+                    a.canvas.paint_ms, a.canvas.paint_max_ms, a.canvas.recorded, a.renders, a.render_max_ms
+                )
+            });
+        let mixer = self
+            .mixer
+            .filter(|m| self.platform != "headless" && m.painted > 0)
+            .map_or_else(String::new, |m| {
+                format!(
+                    " · mixer: paint {:.1} ms (longest {:.1}), {} pages recorded",
+                    m.paint_ms, m.paint_max_ms, m.recorded
+                )
+            });
+        let midi = self
+            .midi
+            .filter(|m| self.platform != "headless" && m.painted > 0)
+            .map_or_else(String::new, |m| {
+                format!(
+                    " · MIDI editor: paint {:.1} ms (longest {:.1}), {} pages recorded",
+                    m.paint_ms, m.paint_max_ms, m.recorded
+                )
+            });
         format!(
             "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s{cost}{arrangement}{mixer}{midi}",
             self.fps(),
@@ -333,7 +356,11 @@ mod tests {
         assert!(!reports.is_empty(), "it reports");
         for report in &reports {
             assert!((report.fps() - 3.0).abs() < 0.2, "3 fps: {}", report.line());
-            assert!(report.line().starts_with("3 fps · frames too far apart to time"), "{}", report.line());
+            assert!(
+                report.line().starts_with("3 fps · frames too far apart to time"),
+                "{}",
+                report.line()
+            );
         }
     }
 
@@ -342,9 +369,13 @@ mod tests {
         let mut meter = FrameMeter::new("desktop", 0.0);
         meter.frame(0.0);
         meter.frame(16_667.0);
-        let report = (1..=90).find_map(|tick| meter.due(f64::from(tick) * 16_667.0)).expect("a report a second, drawn or not");
+        let report = (1..=90)
+            .find_map(|tick| meter.due(f64::from(tick) * 16_667.0))
+            .expect("a report a second, drawn or not");
         assert_eq!(report.frames, 1);
-        let quiet = (91..=200).find_map(|tick| meter.due(f64::from(tick) * 16_667.0)).expect("and the next second");
+        let quiet = (91..=200)
+            .find_map(|tick| meter.due(f64::from(tick) * 16_667.0))
+            .expect("and the next second");
         assert_eq!(quiet.frames, 0);
         assert!(quiet.line().starts_with("nothing to draw"), "{}", quiet.line());
     }

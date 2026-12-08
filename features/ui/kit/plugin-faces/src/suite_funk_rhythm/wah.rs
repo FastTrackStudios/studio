@@ -20,15 +20,7 @@ use crate::reverb::ui;
 
 const BLUE: &str = "#3f5fb3";
 
-fn rounded_rect(
-    name: &str,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    r: f64,
-    fill: frame::document::proto::Paint,
-) -> Node {
+fn rounded_rect(name: &str, x: f64, y: f64, w: f64, h: f64, r: f64, fill: frame::document::proto::Paint) -> Node {
     draw::rounded(draw::rect(name, x, y, w, h, fill), r)
 }
 
@@ -43,29 +35,14 @@ fn chevrons(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f
     for r in 0..rows {
         let base = y - amp * 0.3 + r as f64 * 24.0;
         let line: Vec<(f64, f64)> = (0..=(peaks as usize * 2))
-            .map(|i| {
-                (
-                    x + pitch / 2.0 * i as f64,
-                    base + if i % 2 == 0 { 0.0 } else { amp },
-                )
-            })
+            .map(|i| (x + pitch / 2.0 * i as f64, base + if i % 2 == 0 { 0.0 } else { amp }))
             .map(|(px, py)| (px, py.clamp(y + 1.0, y + h - 1.0)))
             .collect();
-        light.push(
-            line.iter()
-                .map(|(px, py)| (*px, (py + 1.6).min(y + h - 1.0)))
-                .collect::<Vec<_>>(),
-        );
+        light.push(line.iter().map(|(px, py)| (*px, (py + 1.6).min(y + h - 1.0))).collect::<Vec<_>>());
         dark.push(line);
     }
-    b.add(
-        parent,
-        ui::strokes("ridge light", &light, 1.0, draw::solid("#8d8d8a80")),
-    );
-    b.add(
-        parent,
-        ui::strokes("ridges", &dark, 3.2, draw::solid("#1b1b1b")),
-    );
+    b.add(parent, ui::strokes("ridge light", &light, 1.0, draw::solid("#8d8d8a80")));
+    b.add(parent, ui::strokes("ridges", &dark, 3.2, draw::solid("#1b1b1b")));
 }
 
 pub(super) fn face() -> Face {
@@ -103,10 +80,7 @@ pub(super) fn face() -> Face {
                     4.0,
                     34.0,
                     1.5,
-                    draw::linear(
-                        90.0,
-                        &[(0.0, "#6d6e70"), (0.5, "#e9e9e6"), (1.0, "#6d6e70")],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#6d6e70"), (0.5, "#e9e9e6"), (1.0, "#6d6e70")]),
                 ),
             );
             parts::screw(b, root, x + 2.0, 470.0, 3.0, "#8a8b88");
@@ -120,10 +94,7 @@ pub(super) fn face() -> Face {
             tw,
             th,
             30.0,
-            draw::linear(
-                165.0,
-                &[(0.0, "#6b89d6"), (0.4, "#4565b8"), (1.0, "#2a4185")],
-            ),
+            draw::linear(165.0, &[(0.0, "#6b89d6"), (0.4, "#4565b8"), (1.0, "#2a4185")]),
         );
         b.add(
             root,
@@ -176,22 +147,12 @@ pub(super) fn face() -> Face {
                 0.0,
                 pw,
                 band_h,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#ffffff00"), (0.5, "#ffffff1f"), (1.0, "#ffffff00")],
-                ),
+                draw::linear(180.0, &[(0.0, "#ffffff00"), (0.5, "#ffffff1f"), (1.0, "#ffffff00")]),
             ),
         );
         b.add(
             band,
-            draw::rect(
-                "toe mark",
-                pw * 0.3,
-                band_h / 2.0 - 1.0,
-                pw * 0.4,
-                2.0,
-                draw::solid("#ffffff3d"),
-            ),
+            draw::rect("toe mark", pw * 0.3, band_h / 2.0 - 1.0, pw * 0.4, 2.0, draw::solid("#ffffff3d")),
         );
         let mut c = frame::surface::proto::Control::new(ControlKind::Fader {
             orientation: Orientation::Vertical,
@@ -200,23 +161,11 @@ pub(super) fn face() -> Face {
         c.binding = Some(ui::bind("wah/position"));
         b.controls.insert(lane, c);
         // The toe lip engages it; its LED sits in the base above.
-        let lip = b.add(
-            root,
-            draw::frame("Toe switch", tx + 50.0, 0.0, tw - 100.0, ty),
-        );
+        let lip = b.add(root, draw::frame("Toe switch", tx + 50.0, 0.0, tw - 100.0, ty));
         let mut fc = frame::surface::proto::Control::new(ControlKind::footswitch());
         fc.binding = Some(ui::bind("wah/on"));
         b.controls.insert(lip, fc);
-        parts::status_led(
-            b,
-            root,
-            "wah/on",
-            6.0,
-            (w / 2.0, 22.0),
-            "#ff4630",
-            "dark",
-            None,
-        );
+        parts::status_led(b, root, "wah/on", 6.0, (w / 2.0, 22.0), "#ff4630", "dark", None);
     });
     let params = vec![
         parts::pct("wah/position", "Position", 50.0),

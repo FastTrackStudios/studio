@@ -54,7 +54,9 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 /// Connect to the running Studio `which` names.
 pub fn connect(which: &Which) -> Result<Arc<Client>, String> {
     let card = agent_socket::find(&agent_socket::runtime_path(), which)?;
-    Client::connect(&card).map(Arc::new).map_err(|why| format!("Studio (process {}) refused the connection: {why}", card.pid))
+    Client::connect(&card)
+        .map(Arc::new)
+        .map_err(|why| format!("Studio (process {}) refused the connection: {why}", card.pid))
 }
 
 /// The window's own ops beside the table: the windows, which one calls go
@@ -113,12 +115,19 @@ impl Windows {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .find(|window| [&window["id"], &window["title"], &window["name"]].iter().any(|said| said.as_str().is_some_and(|said| said.to_lowercase() == wanted)))
+                    .find(|window| {
+                        [&window["id"], &window["title"], &window["name"]]
+                            .iter()
+                            .any(|said| said.as_str().is_some_and(|said| said.to_lowercase() == wanted))
+                    })
                     .and_then(|window| window["window"].as_u64())
                     .map(|n| Some(n as usize))
                     .ok_or_else(|| Fault::new(Class::NotFound, format!("no window is called {name}")).with_see(["studio.windows"]))
             }
-            other => Err(Fault::bad_arguments("window", format!("{other} isn't a window's number, id or title"))),
+            other => Err(Fault::bad_arguments(
+                "window",
+                format!("{other} isn't a window's number, id or title"),
+            )),
         }
     }
 }
@@ -195,7 +204,15 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         print!("{MCP_HELP}");
         return Ok(());
     }
-    let sets: Vec<String> = flag(args, "--tools").map(|sets| sets.split(',').map(str::to_owned).collect()).unwrap_or_else(|| studio_mcp::DEFAULT_SETS.iter().map(|set| (*set).to_owned()).chain(["window".to_owned()]).collect());
+    let sets: Vec<String> = flag(args, "--tools")
+        .map(|sets| sets.split(',').map(str::to_owned).collect())
+        .unwrap_or_else(|| {
+            studio_mcp::DEFAULT_SETS
+                .iter()
+                .map(|set| (*set).to_owned())
+                .chain(["window".to_owned()])
+                .collect()
+        });
     let surface: Arc<dyn Surface> = if args.iter().any(|arg| arg == "--offline") {
         offline(flag(args, "--session").map(PathBuf::from))?
     } else {
@@ -205,7 +222,11 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
             Err(_) if args.iter().any(|arg| arg == "--start") => start(flag(args, "--session").map(PathBuf::from))?,
             Err(why) => return Err(why),
         };
-        eprintln!("studio mcp: attached to Studio, process {} ({} windows)", client.hello()["pid"], client.hello()["windows"].as_array().map_or(0, Vec::len));
+        eprintln!(
+            "studio mcp: attached to Studio, process {} ({} windows)",
+            client.hello()["pid"],
+            client.hello()["windows"].as_array().map_or(0, Vec::len)
+        );
         surface(client)
     };
     let runtime: Arc<dyn architect_mcp::Scripts> = Arc::new(crate::scripting::scripts(surface.clone()));
@@ -214,7 +235,9 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         return http(&server, &address);
     }
     let mut session = studio_mcp::Session::with_sets(sets);
-    server.serve_stdio(std::io::stdin().lock(), std::io::stdout().lock(), &mut session).map_err(|why| format!("stdio: {why}"))
+    server
+        .serve_stdio(std::io::stdin().lock(), std::io::stdout().lock(), &mut session)
+        .map_err(|why| format!("stdio: {why}"))
 }
 
 /// A headless engine of this process's own, no window: what `--offline`
@@ -265,7 +288,10 @@ fn start(session: Option<PathBuf>) -> Result<Arc<Client>, String> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err(format!("the headless Studio (process {}) didn't open its control socket within a minute", child.id()))
+    Err(format!(
+        "the headless Studio (process {}) didn't open its control socket within a minute",
+        child.id()
+    ))
 }
 
 /// Streamable HTTP on `address`: each request answered by the server (the
@@ -275,7 +301,10 @@ fn http(server: &studio_mcp::Server, address: &str) -> Result<(), String> {
     if !listener.local_addr().is_ok_and(|bound| bound.ip().is_loopback()) {
         eprintln!("studio mcp: {address} isn't this machine's loopback: anyone who can reach it can act on Studio");
     }
-    eprintln!("studio mcp: MCP over streamable HTTP at http://{}/mcp", listener.local_addr().map_err(|why| why.to_string())?);
+    eprintln!(
+        "studio mcp: MCP over streamable HTTP at http://{}/mcp",
+        listener.local_addr().map_err(|why| why.to_string())?
+    );
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         if let Err(why) = http_one(server, stream) {
@@ -301,11 +330,21 @@ fn http_one(server: &studio_mcp::Server, mut stream: std::net::TcpStream) -> std
             headers.push((name.trim().to_lowercase(), value.trim().to_owned()));
         }
     }
-    let length = headers.iter().find(|(name, _)| name == "content-length").and_then(|(_, value)| value.parse::<usize>().ok()).unwrap_or(0).min(16 * 1024 * 1024);
+    let length = headers
+        .iter()
+        .find(|(name, _)| name == "content-length")
+        .and_then(|(_, value)| value.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(16 * 1024 * 1024);
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
     let reply = server.handle_http(studio_mcp::HttpRequest { method, headers, body });
-    write!(stream, "HTTP/1.1 {} OK\r\ncontent-length: {}\r\nconnection: close\r\n", reply.status, reply.body.len())?;
+    write!(
+        stream,
+        "HTTP/1.1 {} OK\r\ncontent-length: {}\r\nconnection: close\r\n",
+        reply.status,
+        reply.body.len()
+    )?;
     for (name, value) in &reply.headers {
         write!(stream, "{name}: {value}\r\n")?;
     }
@@ -320,7 +359,10 @@ pub fn fields(args: &[String]) -> Value {
     let mut fields = serde_json::Map::new();
     for arg in args {
         if let Some((name, value)) = arg.split_once('=') {
-            fields.insert(name.to_owned(), serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.to_owned())));
+            fields.insert(
+                name.to_owned(),
+                serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.to_owned())),
+            );
         }
     }
     Value::Object(fields)
@@ -373,7 +415,11 @@ pub fn act(args: &[String]) -> i32 {
         Err(fault) => {
             println!("{}", serde_json::to_value(&fault).unwrap_or(Value::Null));
             eprintln!("studio do: {fault}");
-            if fault.message.contains("didn't answer") { exit::NO_STUDIO } else { exit::REFUSED }
+            if fault.message.contains("didn't answer") {
+                exit::NO_STUDIO
+            } else {
+                exit::REFUSED
+            }
         }
     }
 }
@@ -407,7 +453,11 @@ pub fn script(args: &[String]) -> i32 {
             return exit::REFUSED;
         }
     };
-    let mut rest = vec!["script.run".to_owned(), "--json".to_owned(), json!({ "source": source, "args": given, "name": file }).to_string()];
+    let mut rest = vec![
+        "script.run".to_owned(),
+        "--json".to_owned(),
+        json!({ "source": source, "args": given, "name": file }).to_string(),
+    ];
     for name in ["--socket", "--session", "--window"] {
         if let Some(value) = flag(args, name) {
             rest.extend([name.to_owned(), value]);
@@ -455,7 +505,9 @@ pub fn look(args: &[String]) -> i32 {
         Ok(mut seen) => {
             let image = seen.as_object_mut().and_then(|fields| fields.remove(architect_mcp_images()));
             if let (Some(out), Some(image)) = (&out, image) {
-                let bytes = base64::engine::general_purpose::STANDARD.decode(image[0]["data"].as_str().unwrap_or_default()).unwrap_or_default();
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(image[0]["data"].as_str().unwrap_or_default())
+                    .unwrap_or_default();
                 if let Err(why) = std::fs::write(out, bytes) {
                     eprintln!("studio look: {out}: {why}");
                     return exit::REFUSED;
@@ -532,7 +584,9 @@ pub fn light_set(args: &[String]) -> i32 {
 /// The `.session` text in `folder` (its own name's, else the only one),
 /// read as a project.
 fn session_text_in(folder: &std::path::Path) -> Result<(PathBuf, project::ProjectState), String> {
-    let named = folder.file_name().map(|name| folder.join(format!("{}.session", name.to_string_lossy())));
+    let named = folder
+        .file_name()
+        .map(|name| folder.join(format!("{}.session", name.to_string_lossy())));
     let file = match named.filter(|file| file.is_file()) {
         Some(file) => file,
         None => {
@@ -544,8 +598,19 @@ fn session_text_in(folder: &std::path::Path) -> Result<(PathBuf, project::Projec
                 .collect();
             match texts.as_slice() {
                 [only] => only.clone(),
-                [] => return Err(format!("{} has no .session text (never saved: open it in Studio and save)", folder.display())),
-                _ => return Err(format!("{} has {} .session files; which is the song's isn't clear", folder.display(), texts.len())),
+                [] => {
+                    return Err(format!(
+                        "{} has no .session text (never saved: open it in Studio and save)",
+                        folder.display()
+                    ));
+                }
+                _ => {
+                    return Err(format!(
+                        "{} has {} .session files; which is the song's isn't clear",
+                        folder.display(),
+                        texts.len()
+                    ));
+                }
             }
         }
     };

@@ -86,8 +86,18 @@ pub struct Matrix {
 }
 
 impl Matrix {
-    pub const SILENT: Matrix = Matrix { ll: 0.0, lr: 0.0, rl: 0.0, rr: 0.0 };
-    pub const UNITY: Matrix = Matrix { ll: 1.0, lr: 0.0, rl: 0.0, rr: 1.0 };
+    pub const SILENT: Matrix = Matrix {
+        ll: 0.0,
+        lr: 0.0,
+        rl: 0.0,
+        rr: 0.0,
+    };
+    pub const UNITY: Matrix = Matrix {
+        ll: 1.0,
+        lr: 0.0,
+        rl: 0.0,
+        rr: 1.0,
+    };
 
     /// Every term times `gain`.
     pub fn scaled(self, gain: f64) -> Matrix {
@@ -137,7 +147,11 @@ pub fn mono(at: f64, law: f64) -> (f64, f64) {
 impl Panning {
     /// The matrix at unity gain.
     pub fn matrix(&self) -> Matrix {
-        let law = if self.law.is_nan() { 1.0 } else { self.law.clamp(MIN_PAN_LAW, MAX_PAN_LAW) };
+        let law = if self.law.is_nan() {
+            1.0
+        } else {
+            self.law.clamp(MIN_PAN_LAW, MAX_PAN_LAW)
+        };
         let pan = tidy(self.pan);
         // Two inputs placed at `left` and `right`.
         let placed = |left: f64, right: f64| {

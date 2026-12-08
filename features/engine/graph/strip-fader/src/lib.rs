@@ -350,7 +350,9 @@ impl StripFaderProcessor {
     /// An event with `playing` (a locate) fades out, then in; one without
     /// (play starting: nothing before it) fades in only.
     fn declick(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let starts = inputs.get::<Timeline>(2).and_then(|events| events.iter().map(|event| (event.offset, event.playing)).last());
+        let starts = inputs
+            .get::<Timeline>(2)
+            .and_then(|events| events.iter().map(|event| (event.offset, event.playing)).last());
         if self.declick.is_none() && starts.is_none() {
             return;
         }

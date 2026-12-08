@@ -6,9 +6,9 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+use crate::primitives::{Token, token::parse_token_line};
 use tempo_map::{TempoMap, TempoPoint, TempoShape, TimeSignature};
 use time::Seconds;
-use crate::primitives::{Token, token::parse_token_line};
 
 /// A tempo/time signature change point
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

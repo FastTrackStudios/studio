@@ -104,7 +104,11 @@ fn with_keys(mut pass: Vec<Pass>, parents: &[Option<usize>], keys: &[Vec<usize>]
     }
     for i in 0..n {
         if keying[i] {
-            pass[i] = if parents[i].is_some_and(|p| keying[p]) { Pass::On } else { Pass::Feed };
+            pass[i] = if parents[i].is_some_and(|p| keying[p]) {
+                Pass::On
+            } else {
+                Pass::Feed
+            };
         }
     }
     pass

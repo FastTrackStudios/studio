@@ -20,7 +20,10 @@ pub fn group(name: &str) -> Option<TrackTemplate> {
 /// `template`'s top-level track `name` and everything under it, as a
 /// template of its own (keys renumbered; routes to outside it dropped).
 pub fn subtree(template: &TrackTemplate, name: &str) -> Option<TrackTemplate> {
-    let top = template.tracks.iter().position(|track| track.parent.is_none() && track.name == name)?;
+    let top = template
+        .tracks
+        .iter()
+        .position(|track| track.parent.is_none() && track.name == name)?;
     let inside = |mut key: usize| loop {
         if key == top {
             return true;
@@ -31,7 +34,11 @@ pub fn subtree(template: &TrackTemplate, name: &str) -> Option<TrackTemplate> {
         }
     };
     let kept: Vec<usize> = (0..template.tracks.len()).filter(|key| inside(*key)).collect();
-    let renumber = |key: TemplateKey| kept.iter().position(|kept| *kept == key.0 as usize).map(|at| TemplateKey(at as u32));
+    let renumber = |key: TemplateKey| {
+        kept.iter()
+            .position(|kept| *kept == key.0 as usize)
+            .map(|at| TemplateKey(at as u32))
+    };
     let tracks = kept
         .iter()
         .map(|key| {
@@ -41,7 +48,11 @@ pub fn subtree(template: &TrackTemplate, name: &str) -> Option<TrackTemplate> {
             track
         })
         .collect();
-    Some(TrackTemplate { name: name.to_owned(), tracks, metadata: Vec::new() })
+    Some(TrackTemplate {
+        name: name.to_owned(),
+        tracks,
+        metadata: Vec::new(),
+    })
 }
 
 /// `template` inserted into `project` at the bottom, new track ids after
@@ -53,7 +64,12 @@ pub fn insert(project: &ProjectState, template: &TrackTemplate) -> Result<Edit, 
         next += 1;
         next
     };
-    let song = Song { tracks: &project.tracks, mixer: &project.mixer, routing: &project.routing, effects: &project.effects };
+    let song = Song {
+        tracks: &project.tracks,
+        mixer: &project.mixer,
+        routing: &project.routing,
+        effects: &project.effects,
+    };
     let changes = track_template::insert(template, song, None, &mut fresh).map_err(|why| why.to_string())?;
     let actions = changes
         .into_iter()
@@ -77,7 +93,10 @@ mod tests {
         for name in OFFERED {
             let template = group(name).unwrap_or_else(|| panic!("{name} is a group"));
             assert_eq!(template.tracks[0].name, name);
-            assert!(template.tracks.iter().skip(1).all(|track| track.parent.is_some()), "{name}: one top track");
+            assert!(
+                template.tracks.iter().skip(1).all(|track| track.parent.is_some()),
+                "{name}: one top track"
+            );
             template.check().unwrap_or_else(|why| panic!("{name}: {why}"));
         }
     }
@@ -85,7 +104,9 @@ mod tests {
     #[test]
     fn the_drums_go_in_at_the_bottom_coloured_as_one_step() {
         let song = ProjectState::from_parts([track::Track::new(track::TrackId(1), "Guitar")], []);
-        let Ok(Edit::Together(actions)) = insert(&song, &group("Drums").unwrap()) else { panic!("one step") };
+        let Ok(Edit::Together(actions)) = insert(&song, &group("Drums").unwrap()) else {
+            panic!("one step")
+        };
         let after = song.apply_all(&actions).expect("the project takes it");
         let names: Vec<&str> = after.tracks.all().iter().map(|track| track.name.as_str()).collect();
         assert_eq!(names[0], "Guitar", "at the bottom");

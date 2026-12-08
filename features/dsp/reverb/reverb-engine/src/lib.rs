@@ -36,12 +36,12 @@ use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
-use transport::{Follow, Run, Timeline};
 use reverb::{DECAY_BANDS, PARAMETER_COUNT, POST_EQ_BANDS, id};
 use reverb_dsp::ReverbChain;
 use reverb_dsp::algorithm::DecayBand;
 use reverb_dsp::chain::PostEqBand;
 use time::{Block, SampleRate};
+use transport::{Follow, Run, Timeline};
 
 /// How many chains may be on their way at once (sent, or back and not yet freed).
 const IN_FLIGHT: usize = 4;
@@ -296,7 +296,11 @@ pub struct Reverb {
     right: Vec<f64>,
 }
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Timeline>("timeline"), Port::output::<Audio>("out")];
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Timeline>("timeline"),
+    Port::output::<Audio>("out"),
+];
 
 /// How many runs of a block are played apart; any after play at the last one's.
 const RUNS: usize = 64;
@@ -366,7 +370,12 @@ impl ReverbController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), ReverbError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(ReverbError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(ReverbError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -461,7 +470,9 @@ impl Processor for ReverbProcessor {
                 self.playing = values;
             }
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
@@ -482,7 +493,11 @@ impl Processor for ReverbProcessor {
         let mut at = 0;
         for k in 0..self.runs.len() {
             let run = self.runs[k];
-            let end = if k + 1 == self.runs.len() { frames } else { (run.offset + run.frames) as usize };
+            let end = if k + 1 == self.runs.len() {
+                frames
+            } else {
+                (run.offset + run.frames) as usize
+            };
             if self.tempo != Some(run.bpm) {
                 let first = self.tempo.is_none();
                 self.tempo = Some(run.bpm);

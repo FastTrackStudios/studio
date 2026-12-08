@@ -30,10 +30,7 @@
 use plugin_core::prelude::*;
 
 use crate::ui::params::{TriggerUiState, WAVE_HISTORY_LEN};
-use crate::ui::trigger_waveform_svg::{
-    DB_MARKERS, RANGE_DB, bars_path, db_to_y, marker_columns, scale_peaks, threshold_line_y,
-    y_to_db,
-};
+use crate::ui::trigger_waveform_svg::{DB_MARKERS, RANGE_DB, bars_path, db_to_y, marker_columns, scale_peaks, threshold_line_y, y_to_db};
 
 /// viewBox width. Stretched to the container width (visual only).
 pub const GRAPH_VB_W: f64 = 360.0;
@@ -49,9 +46,7 @@ const THRESHOLD_GRAB_PX: f64 = 16.0;
 #[component]
 pub fn TriggerWaveform() -> Element {
     let shared = use_context::<SharedState>();
-    let ui = shared
-        .get::<TriggerUiState>()
-        .expect("TriggerUiState missing");
+    let ui = shared.get::<TriggerUiState>().expect("TriggerUiState missing");
     let ctx = use_param_context();
     let params = ui.params.clone();
 

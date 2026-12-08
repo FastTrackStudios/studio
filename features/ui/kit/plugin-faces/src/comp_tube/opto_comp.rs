@@ -69,50 +69,13 @@ pub fn face() -> Face {
             -20.0,
         )
         .short("Thresh"),
-        ui::param(
-            "optocomp/ratio",
-            "Ratio",
-            Range::linear(2.0, 10.0, Unit::Ratio),
-            4.0,
-        ),
-        ui::param(
-            "optocomp/attack",
-            "Attack",
-            Range::log(0.5, 300.0, Unit::Milliseconds),
-            10.0,
-        ),
-        ui::param(
-            "optocomp/release",
-            "Release",
-            Range::log(0.05, 10.0, Unit::Seconds),
-            0.5,
-        ),
-        ui::choice(
-            "optocomp/timing",
-            "Attack / Release Select",
-            &["Fixed", "Fix-Man", "Manual"],
-            2,
-        )
-        .short("Timing"),
-        ui::param(
-            "optocomp/gain",
-            "Gain",
-            ui::printed_range(GAIN, SWEEP, Unit::Db),
-            0.0,
-        ),
-        ui::choice(
-            "optocomp/meter",
-            "Meter",
-            &["Input", "Compression", "Output"],
-            1,
-        ),
-        ui::choice(
-            "optocomp/sidechain",
-            "Sidechain Bus Select",
-            &["Off", "1", "2"],
-            0,
-        )
-        .short("SC Bus"),
+        ui::param("optocomp/ratio", "Ratio", Range::linear(2.0, 10.0, Unit::Ratio), 4.0),
+        ui::param("optocomp/attack", "Attack", Range::log(0.5, 300.0, Unit::Milliseconds), 10.0),
+        ui::param("optocomp/release", "Release", Range::log(0.05, 10.0, Unit::Seconds), 0.5),
+        ui::choice("optocomp/timing", "Attack / Release Select", &["Fixed", "Fix-Man", "Manual"], 2).short("Timing"),
+        ui::param("optocomp/gain", "Gain", ui::printed_range(GAIN, SWEEP, Unit::Db), 0.0),
+        ui::choice("optocomp/meter", "Meter", &["Input", "Compression", "Output"], 1),
+        ui::choice("optocomp/sidechain", "Sidechain Bus Select", &["Off", "1", "2"], 0).short("SC Bus"),
         ui::toggle("optocomp/active", "In", true),
         ui::toggle("optocomp/power", "Power", true),
     ];
@@ -141,27 +104,13 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
             .variant("blue")
             .options(&[&format!("w={W}"), &format!("h={H}"), "ends=none"]),
     );
-    ui::repaint(
-        b,
-        panel,
-        &[(0.0, "#0f6aa6"), (0.5, "#0a5d95"), (1.0, "#084f80")],
-    );
+    ui::repaint(b, panel, &[(0.0, "#0f6aa6"), (0.5, "#0a5d95"), (1.0, "#084f80")]);
 
     // ── Rack holes and screws ────────────────────────────────────────
-    for (x, y) in [
-        (67.0, 185.0),
-        (67.0, 410.0),
-        (1927.0, 188.0),
-        (1927.0, 418.0),
-    ] {
+    for (x, y) in [(67.0, 185.0), (67.0, 410.0), (1927.0, 188.0), (1927.0, 418.0)] {
         ui::rack_slot(b, panel, at(x, y), 20.0, 13.0);
     }
-    for (x, y) in [
-        (180.0, 143.0),
-        (178.0, 455.0),
-        (1808.0, 147.0),
-        (1808.0, 460.0),
-    ] {
+    for (x, y) in [(180.0, 143.0), (178.0, 455.0), (1808.0, 147.0), (1808.0, 460.0)] {
         ui::phillips(b, panel, at(x, y), 15.0, CHROME);
     }
 
@@ -198,12 +147,7 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
     // ── The knobs ────────────────────────────────────────────────────
     let labels = Ink::new(9.0, INK).weight(500.0).track(0.02).plain();
     let caption = Ink::new(8.6, INK).weight(700.0).track(0.06);
-    let knob = |b: &mut Builder<'_>,
-                name: &str,
-                addr: &str,
-                marks: &[(f64, &str)],
-                (x, y): (f64, f64),
-                cap_y: f64| {
+    let knob = |b: &mut Builder<'_>, name: &str, addr: &str, marks: &[(f64, &str)], (x, y): (f64, f64), cap_y: f64| {
         let c = at(x, y);
         let k = ui::rotary_at(
             b,
@@ -269,50 +213,29 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
 
     // ── The selectors ────────────────────────────────────────────────
     let words = Ink::new(8.6, INK).weight(500.0).track(0.02).plain();
-    let selector =
-        |b: &mut Builder<'_>, name: &str, addr: &str, options: &[&str], (x, y): (f64, f64)| {
-            let c = at(x, y);
-            let k = ui::rotary_at(
-                b,
-                panel,
-                "knob.bar_pointer",
-                &Place::new(name)
-                    .size(50.0)
-                    .legend(" ")
-                    .options(&["1", "2", "3"])
-                    .sweep(SELECT)
-                    .touch(frame::surface::kit::TOUCH_MIN)
-                    .bind(ui::bind(addr)),
-                c.0,
-                c.1,
-            );
-            ui::hide_ring(b, k);
-            ui::dial_numerals(b, panel, c, 40.0, SELECT, options, words);
-        };
-    selector(
-        b,
-        "Meter",
-        "optocomp/meter",
-        &["input", "", "output"],
-        (1230.0, 175.0),
-    );
-    ui::silk(
-        b,
-        panel,
-        "compres-",
-        at(1230.0, 0.0).0,
-        at(0.0, 80.0).1,
-        words,
-    );
+    let selector = |b: &mut Builder<'_>, name: &str, addr: &str, options: &[&str], (x, y): (f64, f64)| {
+        let c = at(x, y);
+        let k = ui::rotary_at(
+            b,
+            panel,
+            "knob.bar_pointer",
+            &Place::new(name)
+                .size(50.0)
+                .legend(" ")
+                .options(&["1", "2", "3"])
+                .sweep(SELECT)
+                .touch(frame::surface::kit::TOUCH_MIN)
+                .bind(ui::bind(addr)),
+            c.0,
+            c.1,
+        );
+        ui::hide_ring(b, k);
+        ui::dial_numerals(b, panel, c, 40.0, SELECT, options, words);
+    };
+    selector(b, "Meter", "optocomp/meter", &["input", "", "output"], (1230.0, 175.0));
+    ui::silk(b, panel, "compres-", at(1230.0, 0.0).0, at(0.0, 80.0).1, words);
     ui::silk(b, panel, "sion", at(1230.0, 0.0).0, at(0.0, 98.0).1, words);
-    ui::silk(
-        b,
-        panel,
-        "Meter",
-        at(1228.0, 0.0).0,
-        at(0.0, 268.0).1,
-        caption,
-    );
+    ui::silk(b, panel, "Meter", at(1228.0, 0.0).0, at(0.0, 268.0).1, caption);
     selector(
         b,
         "Attack / Release Select",
@@ -320,45 +243,11 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
         &["fixed", "fix./man.", "manual"],
         (1007.0, 425.0),
     );
-    ui::silk(
-        b,
-        panel,
-        "attack/release",
-        at(1007.0, 0.0).0,
-        at(0.0, 510.0).1,
-        words,
-    );
-    ui::silk(
-        b,
-        panel,
-        "Select",
-        at(1007.0, 0.0).0,
-        at(0.0, 530.0).1,
-        caption,
-    );
-    selector(
-        b,
-        "Sidechain Bus Select",
-        "optocomp/sidechain",
-        &["off", "1", "2"],
-        (1230.0, 425.0),
-    );
-    ui::silk(
-        b,
-        panel,
-        "sidechain",
-        at(1230.0, 0.0).0,
-        at(0.0, 511.0).1,
-        words,
-    );
-    ui::silk(
-        b,
-        panel,
-        "Bus Select",
-        at(1230.0, 0.0).0,
-        at(0.0, 531.0).1,
-        caption,
-    );
+    ui::silk(b, panel, "attack/release", at(1007.0, 0.0).0, at(0.0, 510.0).1, words);
+    ui::silk(b, panel, "Select", at(1007.0, 0.0).0, at(0.0, 530.0).1, caption);
+    selector(b, "Sidechain Bus Select", "optocomp/sidechain", &["off", "1", "2"], (1230.0, 425.0));
+    ui::silk(b, panel, "sidechain", at(1230.0, 0.0).0, at(0.0, 511.0).1, words);
+    ui::silk(b, panel, "Bus Select", at(1230.0, 0.0).0, at(0.0, 531.0).1, caption);
 
     // ── The meter, the jewel and power ───────────────────────────────
     let (mx, my) = at(1551.0, 180.0);
@@ -404,14 +293,7 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
     b.add(
         panel,
         draw::rounded(
-            draw::rect(
-                "card tint",
-                mx - cw / 2.0,
-                my - ch / 2.0,
-                cw,
-                ch,
-                draw::solid("#f3e2b833"),
-            ),
+            draw::rect("card tint", mx - cw / 2.0, my - ch / 2.0, cw, ch, draw::solid("#f3e2b833")),
             3.0,
         ),
     );
@@ -420,10 +302,7 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
         b,
         panel,
         "button.jewel",
-        &Place::new("Pilot")
-            .size(34.0)
-            .variant("red")
-            .bind(ui::bind("optocomp/power")),
+        &Place::new("Pilot").size(34.0).variant("red").bind(ui::bind("optocomp/power")),
         at(1450.0, 428.0).0,
         at(0.0, 428.0).1,
     );
@@ -443,14 +322,7 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
         c.1,
     );
     ui::hide_ring(b, power);
-    ui::silk(
-        b,
-        panel,
-        "Off",
-        at(1652.0, 0.0).0,
-        at(0.0, 356.0).1,
-        caption,
-    );
+    ui::silk(b, panel, "Off", at(1652.0, 0.0).0, at(0.0, 356.0).1, caption);
     ui::silk(b, panel, "On", at(1708.0, 0.0).0, at(0.0, 377.0).1, caption);
 
     ui::fit_root(b, root, panel);

@@ -25,7 +25,9 @@ impl Windows {
     #[must_use]
     pub fn average(&self) -> Vec<f64> {
         let n = self.hits.iter().map(Vec::len).min().unwrap_or(0);
-        (0..n).map(|i| self.hits.iter().map(|h| h[i]).sum::<f64>() / self.hits.len().max(1) as f64).collect()
+        (0..n)
+            .map(|i| self.hits.iter().map(|h| h[i]).sum::<f64>() / self.hits.len().max(1) as f64)
+            .collect()
     }
 }
 
@@ -35,7 +37,11 @@ impl Windows {
 pub fn windows(stereo: &[f32], rate: u32, from: f64, hits: &[f64], pre_s: f64, post_s: f64) -> Windows {
     let r = f64::from(rate);
     let (pre, post) = ((pre_s * r) as usize, (post_s * r) as usize);
-    let frame = |i: usize| -> f64 { stereo.get(2 * i..2 * i + 2).map_or(0.0, |f| (f64::from(f[0]) + f64::from(f[1])) / 2.0) };
+    let frame = |i: usize| -> f64 {
+        stereo
+            .get(2 * i..2 * i + 2)
+            .map_or(0.0, |f| (f64::from(f[0]) + f64::from(f[1])) / 2.0)
+    };
     Windows {
         rate,
         pre,
@@ -43,7 +49,9 @@ pub fn windows(stereo: &[f32], rate: u32, from: f64, hits: &[f64], pre_s: f64, p
             .iter()
             .map(|at| {
                 let start = ((at - from) * r).round() as i64 - pre as i64;
-                (0..pre + post).map(|k| usize::try_from(start + k as i64).map_or(0.0, frame)).collect()
+                (0..pre + post)
+                    .map(|k| usize::try_from(start + k as i64).map_or(0.0, frame))
+                    .collect()
             })
             .collect(),
     }
@@ -54,7 +62,11 @@ fn db(power: f64) -> f64 {
 }
 
 fn power(x: &[f64]) -> f64 {
-    if x.is_empty() { 0.0 } else { x.iter().map(|s| s * s).sum::<f64>() / x.len() as f64 }
+    if x.is_empty() {
+        0.0
+    } else {
+        x.iter().map(|s| s * s).sum::<f64>() / x.len() as f64
+    }
 }
 
 fn peak(x: &[f64]) -> f64 {
@@ -85,7 +97,11 @@ fn spectrum(x: &[f64], rate: u32) -> Spectrum {
     let powers: Vec<f64> = centres.iter().map(|c| band(x, rate, *c, std::f64::consts::SQRT_2)).collect();
     let total: f64 = powers.iter().sum();
     Spectrum {
-        centroid_hz: if total > 0.0 { centres.iter().zip(&powers).map(|(c, p)| c * p).sum::<f64>() / total } else { 0.0 },
+        centroid_hz: if total > 0.0 {
+            centres.iter().zip(&powers).map(|(c, p)| c * p).sum::<f64>() / total
+        } else {
+            0.0
+        },
         bands_db: powers.into_iter().map(db).collect(),
     }
 }
@@ -132,7 +148,12 @@ pub fn averaged(windows: &Windows) -> AveragedHit {
 fn moved(x: &[f64], delay: i32, invert: bool) -> Vec<f64> {
     let sign = if invert { -1.0 } else { 1.0 };
     (0..x.len())
-        .map(|i| usize::try_from(i as i64 - i64::from(delay)).ok().and_then(|j| x.get(j)).map_or(0.0, |s| s * sign))
+        .map(|i| {
+            usize::try_from(i as i64 - i64::from(delay))
+                .ok()
+                .and_then(|j| x.get(j))
+                .map_or(0.0, |s| s * sign)
+        })
         .collect()
 }
 
@@ -154,7 +175,13 @@ pub fn offset(mic: &[f64], reference: &[f64], rate: u32, pre: usize) -> (i32, bo
     let (low, high) = (-(0.002 * r) as i32, (0.030 * r) as i32);
     let attack = |x: &[f64], lag: i32| -> Vec<f64> {
         (pre..(pre + (0.020 * r) as usize).min(x.len()))
-            .map(|i| usize::try_from(i as i64 + i64::from(lag)).ok().and_then(|j| x.get(j)).copied().unwrap_or(0.0))
+            .map(|i| {
+                usize::try_from(i as i64 + i64::from(lag))
+                    .ok()
+                    .and_then(|j| x.get(j))
+                    .copied()
+                    .unwrap_or(0.0)
+            })
             .collect()
     };
     let reference = attack(reference, 0);
@@ -225,7 +252,11 @@ pub fn mic_figures(mics: &[Vec<f64>], reference: usize, rate: u32, pre: usize) -
                 c,
                 correlation(&mics[k], &rest),
                 db(total) - db(power(&rest)),
-                if total > 0.0 { dot(&mics[k], &sum) / (total * sum.len() as f64) } else { 0.0 },
+                if total > 0.0 {
+                    dot(&mics[k], &sum) / (total * sum.len() as f64)
+                } else {
+                    0.0
+                },
             )
         })
         .collect()
@@ -235,7 +266,13 @@ pub fn mic_figures(mics: &[Vec<f64>], reference: usize, rate: u32, pre: usize) -
 /// turn against the sum with the fixes before it: `(now, candidates,
 /// chosen)`; and the sum's gains with every chosen fix.
 #[must_use]
-pub fn align(mics: &[Vec<f64>], order: &[usize], rate: u32, pre: usize, request: &AlignMics) -> (Vec<(usize, Fix, Vec<Fix>, Option<Fix>)>, Gains) {
+pub fn align(
+    mics: &[Vec<f64>],
+    order: &[usize],
+    rate: u32,
+    pre: usize,
+    request: &AlignMics,
+) -> (Vec<(usize, Fix, Vec<Fix>, Option<Fix>)>, Gains) {
     let reach = (request.max_ms / 1000.0 * f64::from(rate)) as i32;
     let original = added(mics);
     let mut current: Vec<Vec<f64>> = mics.to_vec();
@@ -281,7 +318,10 @@ pub fn post_s(hits: &[f64], window_ms: Option<f64>) -> f64 {
     }
     let mut gaps: Vec<f64> = hits.windows(2).map(|w| (w[1] - w[0]).abs()).filter(|g| *g > 0.0).collect();
     gaps.sort_by(f64::total_cmp);
-    gaps.get(gaps.len() / 2).copied().unwrap_or(0.4).min(render::MAX_HIT_WINDOW_MS / 1000.0)
+    gaps.get(gaps.len() / 2)
+        .copied()
+        .unwrap_or(0.4)
+        .min(render::MAX_HIT_WINDOW_MS / 1000.0)
 }
 
 /// The request's window before each hit, s.

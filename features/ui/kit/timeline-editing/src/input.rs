@@ -180,10 +180,7 @@ impl<H: Copy> Clicks<H> {
         press.dragging = true;
         let delta = ((x - press.last.0) * scale, (y - press.last.1) * scale);
         press.last = (x, y);
-        Some(ClickEvent::Drag {
-            hit: press.hit,
-            delta,
-        })
+        Some(ClickEvent::Drag { hit: press.hit, delta })
     }
 
     /// The pointer came up. Returns the click, if it was one.
@@ -196,9 +193,9 @@ impl<H: Copy> Clicks<H> {
         if beyond_slop((x, y), press.at) {
             return None;
         }
-        let double = self.last_click.is_some_and(|(when, at)| {
-            now.saturating_duration_since(when) <= DOUBLE && !beyond_slop((x, y), at)
-        });
+        let double = self
+            .last_click
+            .is_some_and(|(when, at)| now.saturating_duration_since(when) <= DOUBLE && !beyond_slop((x, y), at));
         if double {
             // Consumed, so three clicks are a double and a single rather
             // than two doubles.
@@ -305,10 +302,7 @@ mod tests {
         g.press(2, 50.0, 50.0);
         assert_eq!(g.release(50.0, 50.0, base), Some(ClickEvent::Click(2)));
         g.press(2, 50.0, 50.0);
-        assert_eq!(
-            g.release(50.0, 50.0, at(base, 120)),
-            Some(ClickEvent::DoubleClick(2))
-        );
+        assert_eq!(g.release(50.0, 50.0, at(base, 120)), Some(ClickEvent::DoubleClick(2)));
     }
 
     #[test]
@@ -318,19 +312,13 @@ mod tests {
         g.press(2, 50.0, 50.0);
         g.release(50.0, 50.0, base);
         g.press(2, 50.0, 50.0);
-        assert_eq!(
-            g.release(50.0, 50.0, at(base, 900)),
-            Some(ClickEvent::Click(2))
-        );
+        assert_eq!(g.release(50.0, 50.0, at(base, 900)), Some(ClickEvent::Click(2)));
 
         let mut g = Clicks::default();
         g.press(2, 50.0, 50.0);
         g.release(50.0, 50.0, base);
         g.press(2, 400.0, 50.0);
-        assert_eq!(
-            g.release(400.0, 50.0, at(base, 100)),
-            Some(ClickEvent::Click(2))
-        );
+        assert_eq!(g.release(400.0, 50.0, at(base, 100)), Some(ClickEvent::Click(2)));
     }
 
     #[test]
@@ -399,11 +387,7 @@ mod tests {
     #[test]
     fn one_axis_waits_then_holds() {
         let mut lock = AxisLock::Commit(None);
-        assert_eq!(
-            lock.allows(2.0, 1.0),
-            (false, false),
-            "inside the dead zone"
-        );
+        assert_eq!(lock.allows(2.0, 1.0), (false, false), "inside the dead zone");
         assert_eq!(lock.allows(10.0, 3.0), (true, false));
         // Wandering the other way later does not re-decide.
         assert_eq!(lock.allows(10.0, 300.0), (true, false));

@@ -38,7 +38,10 @@ pub struct Span {
 impl Span {
     pub fn check(self) -> Result<Span, AutomationError> {
         if !(self.from.is_finite() && self.to.is_finite()) || self.to < self.from {
-            return Err(AutomationError::BackwardsRange { from: self.from, to: self.to });
+            return Err(AutomationError::BackwardsRange {
+                from: self.from,
+                to: self.to,
+            });
         }
         Ok(self)
     }
@@ -89,7 +92,11 @@ fn is_gain(address: &Address) -> bool {
 #[must_use]
 pub fn to_space(address: &Address, value: f64) -> f64 {
     if is_gain(address) {
-        if value <= 0.0 { FLOOR_DB } else { (20.0 * libm_log10(value)).max(FLOOR_DB) }
+        if value <= 0.0 {
+            FLOOR_DB
+        } else {
+            (20.0 * libm_log10(value)).max(FLOOR_DB)
+        }
     } else {
         value
     }
@@ -145,9 +152,20 @@ pub fn pin_edges(envelope: &Envelope, span: Span) -> Envelope {
         }
         let Some(value) = value_at(&envelope.points, edge) else { continue };
         // The edge carries the segment's own shape on, so the curve before it is unchanged.
-        let shape = envelope.points.iter().rev().find(|point| point.at < edge).map_or(Shape::Linear, |point| point.shape);
+        let shape = envelope
+            .points
+            .iter()
+            .rev()
+            .find(|point| point.at < edge)
+            .map_or(Shape::Linear, |point| point.shape);
         let id = pinned.next_point_id();
-        pinned.insert(id, Point { shape, ..Point::new(edge, value) });
+        pinned.insert(
+            id,
+            Point {
+                shape,
+                ..Point::new(edge, value)
+            },
+        );
     }
     pinned
 }
@@ -281,7 +299,10 @@ pub fn plan_thin(envelope: &Envelope, ids: Option<&[PointId]>, span: Option<Span
         .iter()
         .map(|n| {
             let point = envelope.points[*n];
-            Point { value: to_space(&envelope.target, point.value), ..point }
+            Point {
+                value: to_space(&envelope.target, point.value),
+                ..point
+            }
         })
         .collect();
     let keep = curve::thin(&in_space, tolerance);
@@ -350,7 +371,10 @@ pub fn take_span(envelope: &Envelope, span: Span) -> Vec<Point> {
         .points
         .iter()
         .filter(|point| span.holds(point.at))
-        .map(|point| Point { at: point.at - span.from, ..*point })
+        .map(|point| Point {
+            at: point.at - span.from,
+            ..*point
+        })
         .collect()
 }
 
@@ -365,8 +389,9 @@ pub fn convert_points(points: &[Point], from: &Address, to: &Address, convert: C
         ParameterId::Number(_) => value,
     };
     let plain = |address: &Address, value: f64| match &address.parameter {
-        ParameterId::Name(name) => strip::describe(address.holder, name)
-            .map_or(value, |parameter| parameter.plain(parameters::Normalized::new(value))),
+        ParameterId::Name(name) => {
+            strip::describe(address.holder, name).map_or(value, |parameter| parameter.plain(parameters::Normalized::new(value)))
+        }
         ParameterId::Number(_) => value,
     };
     match convert {
@@ -375,9 +400,21 @@ pub fn convert_points(points: &[Point], from: &Address, to: &Address, convert: C
                 return Err(AutomationError::CannotConvert);
             }
             let (low, high) = range(to);
-            Ok(points.iter().map(|point| Point { value: point.value.clamp(low, high), ..*point }).collect())
+            Ok(points
+                .iter()
+                .map(|point| Point {
+                    value: point.value.clamp(low, high),
+                    ..*point
+                })
+                .collect())
         }
-        Convert::Normalised => Ok(points.iter().map(|point| Point { value: plain(to, normal(from, point.value)), ..*point }).collect()),
+        Convert::Normalised => Ok(points
+            .iter()
+            .map(|point| Point {
+                value: plain(to, normal(from, point.value)),
+                ..*point
+            })
+            .collect()),
     }
 }
 
@@ -406,7 +443,10 @@ pub fn plan_paste(envelope: &Envelope, points: &[Point], at: f64, replace: bool)
     let end = at + length;
     for point in points {
         let id = next.next_point_id();
-        let placed = Point { at: point.at + at, ..*point };
+        let placed = Point {
+            at: point.at + at,
+            ..*point
+        };
         if replace && placed.at == end && length > 0.0 {
             // On the trailing edge: before the pinned point, so the curve
             // after the span is the one that was there.

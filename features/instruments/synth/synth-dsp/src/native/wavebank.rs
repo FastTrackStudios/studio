@@ -46,10 +46,7 @@ impl WaveBank {
     pub fn from_frames(frames: &[Vec<f32>]) -> Self {
         assert!(!frames.is_empty(), "a wavetable needs a frame");
         let cycle = frames[0].len();
-        assert!(
-            frames.iter().all(|f| f.len() == cycle),
-            "frames differ in length"
-        );
+        assert!(frames.iter().all(|f| f.len() == cycle), "frames differ in length");
         let mut planner = realfft::RealFftPlanner::<f32>::new();
         let fwd = planner.plan_fft_forward(cycle);
         let inv = planner.plan_fft_inverse(cycle);
@@ -91,21 +88,12 @@ impl WaveBank {
     /// When the file cannot be read or holds no whole frame.
     pub fn load(path: &Path, cycle: usize, stride: usize) -> Result<Arc<Self>, String> {
         let key = (path.to_path_buf(), cycle, stride.max(1));
-        if let Some(b) = cache()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&key)
-        {
+        if let Some(b) = cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
             return Ok(b.clone());
         }
         let bytes = std::fs::read(path).map_err(|e| format!("read {path:?}: {e}"))?;
-        let samples =
-            float_samples(&bytes).ok_or_else(|| format!("{path:?}: not 32-bit float audio"))?;
-        let frames: Vec<Vec<f32>> = samples
-            .chunks_exact(cycle)
-            .step_by(stride.max(1))
-            .map(<[f32]>::to_vec)
-            .collect();
+        let samples = float_samples(&bytes).ok_or_else(|| format!("{path:?}: not 32-bit float audio"))?;
+        let frames: Vec<Vec<f32>> = samples.chunks_exact(cycle).step_by(stride.max(1)).map(<[f32]>::to_vec).collect();
         if frames.is_empty() {
             return Err(format!("{path:?}: no whole {cycle}-sample frame"));
         }
@@ -174,11 +162,7 @@ impl WaveBank {
 /// The samples of a 32-bit float WAV (first channel), or of a raw
 /// headerless float file.
 fn float_samples(bytes: &[u8]) -> Option<Vec<f32>> {
-    let floats = |b: &[u8]| -> Vec<f32> {
-        b.chunks_exact(4)
-            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-            .collect()
-    };
+    let floats = |b: &[u8]| -> Vec<f32> { b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Some(floats(bytes));
     }
@@ -209,9 +193,7 @@ mod tests {
     use super::*;
 
     fn saw(cycle: usize) -> Vec<f32> {
-        (0..cycle)
-            .map(|i| 2.0 * i as f32 / cycle as f32 - 1.0)
-            .collect()
+        (0..cycle).map(|i| 2.0 * i as f32 / cycle as f32 - 1.0).collect()
     }
 
     #[test]
@@ -227,10 +209,7 @@ mod tests {
         // The band-limited copy has no energy above its harmonic limit:
         // a 2-harmonic copy of a saw is smooth (small sample-to-sample steps).
         let top = &bank.levels[9][0];
-        let max_step = top
-            .windows(2)
-            .map(|w| (w[1] - w[0]).abs())
-            .fold(0.0f32, f32::max);
+        let max_step = top.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
         assert!(max_step < 0.01, "{max_step}");
     }
 
@@ -247,9 +226,7 @@ mod tests {
         assert_eq!(bank.frames(), 64);
         let inc = 130.8 / 48_000.0;
         let n = 2048;
-        let cycle: Vec<f32> = (0..n)
-            .map(|i| bank.sample(0.0, i as f32 / n as f32, inc))
-            .collect();
+        let cycle: Vec<f32> = (0..n).map(|i| bank.sample(0.0, i as f32 / n as f32, inc)).collect();
         let h = |k: usize| {
             let (mut re, mut im) = (0.0f64, 0.0f64);
             for (i, v) in cycle.iter().enumerate() {
@@ -260,13 +237,7 @@ mod tests {
             re.hypot(im)
         };
         let db = |k: usize| 20.0 * (h(k) / h(1)).log10();
-        eprintln!(
-            "frames {} h2 {:.1} h3 {:.1} h4 {:.1}",
-            bank.frames(),
-            db(2),
-            db(3),
-            db(4)
-        );
+        eprintln!("frames {} h2 {:.1} h3 {:.1} h4 {:.1}", bank.frames(), db(2), db(3), db(4));
         assert!((db(2) + 6.1).abs() < 1.0, "h2 {}", db(2));
         assert!((db(3) + 9.6).abs() < 1.0, "h3 {}", db(3));
     }
@@ -283,9 +254,7 @@ mod tests {
         }
         let bank = WaveBank::load(p, 4096, 1).unwrap();
         let n = 4096;
-        let cycle: Vec<f32> = (0..n)
-            .map(|i| bank.sample(0.0, i as f32 / n as f32, 100.0 / 48_000.0))
-            .collect();
+        let cycle: Vec<f32> = (0..n).map(|i| bank.sample(0.0, i as f32 / n as f32, 100.0 / 48_000.0)).collect();
         let h = |k: usize| {
             let (mut re, mut im) = (0.0f64, 0.0f64);
             for (i, v) in cycle.iter().enumerate() {

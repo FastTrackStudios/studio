@@ -23,8 +23,8 @@
 use std::collections::BTreeMap;
 
 use comping::{
-    Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Hit, LaneId, SeamSurvey,
-    Stretch, StretchRanking, Take, TakeRank,
+    Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Hit, LaneId,
+    SeamSurvey, Stretch, StretchRanking, Take, TakeRank,
 };
 use editing::{RequestError, Song};
 use hits_dsp::gate::{Gate, gate};
@@ -60,7 +60,13 @@ struct Member {
 fn lane_name(comping: &Comping, lane: LaneId) -> String {
     comping
         .lane(lane)
-        .map(|l| if l.name.is_empty() { format!("lane {}", lane.0) } else { l.name.clone() })
+        .map(|l| {
+            if l.name.is_empty() {
+                format!("lane {}", lane.0)
+            } else {
+                l.name.clone()
+            }
+        })
         .unwrap_or_default()
 }
 
@@ -89,7 +95,10 @@ fn members(song: &Song, folder: Option<TrackId>) -> Vec<Member> {
             .tracks
             .iter()
             .map(|t| {
-                let class = t.classes.first().map_or_else(|| song.tracks.get(t.track).map(|t| t.name.clone()).unwrap_or_default(), |c| c.0.clone());
+                let class = t.classes.first().map_or_else(
+                    || song.tracks.get(t.track).map(|t| t.name.clone()).unwrap_or_default(),
+                    |c| c.0.clone(),
+                );
                 (t.track, class)
             })
             .collect(),
@@ -150,7 +159,13 @@ impl EditingEngine {
     }
 
     /// A stretch's ranking, best first.
-    fn ranking(&self, song: &Song, members: &[Member], holds: Option<&CompHolds>, stretch: Stretch) -> Result<StretchRanking, RequestError> {
+    fn ranking(
+        &self,
+        song: &Song,
+        members: &[Member],
+        holds: Option<&CompHolds>,
+        stretch: Stretch,
+    ) -> Result<StretchRanking, RequestError> {
         let candidates = self.candidates(song, members, stretch)?;
         let plain: Vec<Candidate> = candidates.iter().map(|(c, _)| c.clone()).collect();
         let line_of = |t: f64| crate::quantize::line(song, 16, t);
@@ -158,16 +173,32 @@ impl EditingEngine {
         let now = members
             .first()
             .and_then(|m| Some((m, song.lanes.get(&m.track)?)))
-            .and_then(|(m, comping)| playing(comping, mid).and_then(|lane| m.lanes.iter().find(|(_, l)| **l == lane)).map(|(name, _)| name.clone()));
+            .and_then(|(m, comping)| {
+                playing(comping, mid)
+                    .and_then(|lane| m.lanes.iter().find(|(_, l)| **l == lane))
+                    .map(|(name, _)| name.clone())
+            });
         let held_to = now.as_deref().map_or(Reference::Part, Reference::Before);
         let ranked = rank(&plain, &[], &line_of, held_to);
         let main = holds.and_then(|h| h.main()).map(|t| t.0.clone());
         let kept: Option<String> = holds.and_then(|h| h.kept().iter().find(|k| k.start <= mid && mid < k.end).map(|k| k.take.0.clone()));
-        let part = typical(&plain).map_or_else(Vec::new, |c| c.hits.iter().map(|s| Hit { class: s.class.clone(), at: s.t }).collect());
+        let part = typical(&plain).map_or_else(Vec::new, |c| {
+            c.hits
+                .iter()
+                .map(|s| Hit {
+                    class: s.class.clone(),
+                    at: s.t,
+                })
+                .collect()
+        });
         let takes = ranked
             .into_iter()
             .map(|r| {
-                let (candidate, sounds) = candidates.iter().find(|(c, _)| c.take == r.take).cloned().expect("ranked from these");
+                let (candidate, sounds) = candidates
+                    .iter()
+                    .find(|(c, _)| c.take == r.take)
+                    .cloned()
+                    .expect("ranked from these");
                 TakeRank {
                     lane: r.take.clone(),
                     take: Take(r.take.clone()),
@@ -177,7 +208,14 @@ impl EditingEngine {
                     feel_ms: r.feel_ms,
                     coverage: r.coverage,
                     hits: r.hits as u32,
-                    played: candidate.hits.iter().map(|s| Hit { class: s.class.clone(), at: s.t }).collect(),
+                    played: candidate
+                        .hits
+                        .iter()
+                        .map(|s| Hit {
+                            class: s.class.clone(),
+                            at: s.t,
+                        })
+                        .collect(),
                     empty: r.empty,
                     unplayable: !sounds,
                     undetected: false,
@@ -215,11 +253,19 @@ impl EditingEngine {
             })
             .collect();
         let spans: Vec<(f64, f64)> = if stretches.is_empty() {
-            sections.first().zip(sections.last()).map(|(a, b)| (a.start, b.end)).into_iter().collect()
+            sections
+                .first()
+                .zip(sections.last())
+                .map(|(a, b)| (a.start, b.end))
+                .into_iter()
+                .collect()
         } else {
             stretches.iter().map(|s| (s.start, s.end)).collect()
         };
-        spans.into_iter().flat_map(|span| comping_dsp::phrases(&sections, span, bars)).collect()
+        spans
+            .into_iter()
+            .flat_map(|span| comping_dsp::phrases(&sections, span, bars))
+            .collect()
     }
 
     /// The comping actions that comp `start..end` from `take` on every
@@ -236,9 +282,21 @@ impl EditingEngine {
                     out.push((member.track, CompingAction::CreateComp { id, name: "Comp".into() }));
                     // A new comp plays only what it's given: the whole song from the lane that plays now first.
                     if let Some(Choice::Lane(lane)) = comping.active() {
-                        let (start, end) = song.items.on(member.track).map(|i| (i.position, i.end())).fold((f64::INFINITY, 0.0_f64), |(a, b), (c, d)| (a.min(c), b.max(d)));
+                        let (start, end) = song
+                            .items
+                            .on(member.track)
+                            .map(|i| (i.position, i.end()))
+                            .fold((f64::INFINITY, 0.0_f64), |(a, b), (c, d)| (a.min(c), b.max(d)));
                         if start < end {
-                            out.push((member.track, CompingAction::CompWholeLane { comp: id, lane, start, end }));
+                            out.push((
+                                member.track,
+                                CompingAction::CompWholeLane {
+                                    comp: id,
+                                    lane,
+                                    start,
+                                    end,
+                                },
+                            ));
                         }
                     }
                     id
@@ -246,33 +304,45 @@ impl EditingEngine {
             };
             for choice in choices {
                 let Some(lane) = member.lanes.get(&choice.take.0) else { continue };
-                out.push((member.track, CompingAction::AddCompArea {
-                    comp,
-                    area: Area {
-                        start: choice.stretch.start,
-                        end: choice.stretch.end,
-                        lane: *lane,
-                        fade_in: COMP_FADE,
-                        fade_out: COMP_FADE,
+                out.push((
+                    member.track,
+                    CompingAction::AddCompArea {
+                        comp,
+                        area: Area {
+                            start: choice.stretch.start,
+                            end: choice.stretch.end,
+                            lane: *lane,
+                            fade_in: COMP_FADE,
+                            fade_out: COMP_FADE,
+                        },
                     },
-                }));
+                ));
             }
         }
         out
     }
 
     /// Answer a comp analysis against `song`, for the group `folder` (none:
-/// see [`members`]) and its holds.
+    /// see [`members`]) and its holds.
     ///
     /// # Errors
     ///
     /// Media that can't be read.
-    pub fn analyse_comps(&self, song: &Song, folder: Option<TrackId>, holds: Option<&CompHolds>, action: &CompAnalysisAction) -> Result<CompAnalysis, RequestError> {
+    pub fn analyse_comps(
+        &self,
+        song: &Song,
+        folder: Option<TrackId>,
+        holds: Option<&CompHolds>,
+        action: &CompAnalysisAction,
+    ) -> Result<CompAnalysis, RequestError> {
         let members = members(song, folder);
         match action {
             CompAnalysisAction::RankTakes { stretches } => Ok(CompAnalysis {
                 answer: CompAnalysisAnswer::Ranking {
-                    stretches: stretches.iter().map(|s| self.ranking(song, &members, holds, *s)).collect::<Result<_, _>>()?,
+                    stretches: stretches
+                        .iter()
+                        .map(|s| self.ranking(song, &members, holds, *s))
+                        .collect::<Result<_, _>>()?,
                 },
                 actions: Vec::new(),
             }),
@@ -301,7 +371,12 @@ impl EditingEngine {
                         .collect();
                     let current = ranking.takes.iter().find(|t| t.current).map(|t| t.take.0.clone());
                     if let Some(best) = comping_dsp::stay_or_leave(&judged, main.as_deref()) {
-                        picks.push((stretch, Take(best.take.to_string()), best.score, current.as_deref() == Some(best.take)));
+                        picks.push((
+                            stretch,
+                            Take(best.take.to_string()),
+                            best.score,
+                            current.as_deref() == Some(best.take),
+                        ));
                     }
                 }
                 attacks.sort_by(f64::total_cmp);
@@ -336,13 +411,21 @@ impl EditingEngine {
                 let comping = song.lanes.get(&first.track).cloned().unwrap_or_default();
                 let areas = comping.active_comp().map(|c| c.areas.clone()).unwrap_or_default();
                 let span = (start.unwrap_or(f64::NEG_INFINITY), end.unwrap_or(f64::INFINITY));
-                let name = |lane: LaneId| first.lanes.iter().find(|(_, l)| **l == lane).map_or_else(|| format!("lane {}", lane.0), |(n, _)| n.clone());
+                let name = |lane: LaneId| {
+                    first
+                        .lanes
+                        .iter()
+                        .find(|(_, l)| **l == lane)
+                        .map_or_else(|| format!("lane {}", lane.0), |(n, _)| n.clone())
+                };
                 let mut seams = Vec::new();
                 for (at, before, after) in comping_dsp::seams(&areas, span) {
                     let window = (at - 0.1, at + 0.1);
                     let mut heard_tracks = Vec::new();
                     for member in &members {
-                        let (Some(b), Some(a)) = (member.lanes.get(&name(before)), member.lanes.get(&name(after))) else { continue };
+                        let (Some(b), Some(a)) = (member.lanes.get(&name(before)), member.lanes.get(&name(after))) else {
+                            continue;
+                        };
                         let out = audio::hear(&self.media, &song.on_lane(member.track, Some(*b)), window)?;
                         let incoming = audio::hear(&self.media, &song.on_lane(member.track, Some(*a)), window)?;
                         heard_tracks.push((out, incoming));

@@ -85,11 +85,7 @@ const MACHINE: Machine = Machine {
         ("high_cut", "Tone"),
         ("level", "Level"),
     ],
-    phone: [
-        ("feedback", "Repeats"),
-        ("interval", "Spread"),
-        ("level", "Level"),
-    ],
+    phone: [("feedback", "Repeats"), ("interval", "Spread"), ("level", "Level")],
     main: [
         ("feedback", "Repeats"),
         ("interval", "Spread"),
@@ -111,10 +107,7 @@ fn length(ghosts: bool) -> String {
 /// Where tap `i` (1…) sits along the pattern, 0…1: bunched early or late
 /// by the spread.
 fn place(i: usize) -> String {
-    format!(
-        "pow({:.4}, lerp(1.8, 0.55, param({DLY}/interval) / 30))",
-        i as f64 / TAPS as f64
-    )
+    format!("pow({:.4}, lerp(1.8, 0.55, param({DLY}/interval) / 30))", i as f64 / TAPS as f64)
 }
 
 /// The ladder in `well` (`w × h`), its top rail at `top`.
@@ -127,10 +120,7 @@ fn ladder(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64, ghost
         well,
         ui::strokes(
             "rails",
-            &[
-                vec![(x0 - 10.0, top), (x1, top)],
-                vec![(x0 - 10.0, bottom), (x1, bottom)],
-            ],
+            &[vec![(x0 - 10.0, top), (x1, top)], vec![(x0 - 10.0, bottom), (x1, bottom)]],
             1.4,
             draw::solid(&ui::alpha(RAIL, 0.6)),
         ),
@@ -142,24 +132,14 @@ fn ladder(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64, ghost
             vec![(x, top - l), (x, top)]
         })
         .collect();
-    b.add(
-        well,
-        ui::strokes("ruler", &ticks, 0.8, draw::solid(&ui::alpha(RAIL, 0.35))),
-    );
+    b.add(well, ui::strokes("ruler", &ticks, 0.8, draw::solid(&ui::alpha(RAIL, 0.35))));
     ui::silk_right(b, well, "In", x0 - 13.0, top, 5.0, DIM, 800.0);
     ui::silk_right(b, well, "Out", x0 - 13.0, bottom, 5.0, DIM, 800.0);
     // The note, at the head of the line.
     b.add(
         well,
         ui::glowing(
-            draw::rect(
-                "note",
-                x0 - 1.0,
-                top,
-                2.0,
-                bottom - top,
-                draw::solid(kit::BLUE_LIGHT),
-            ),
+            draw::rect("note", x0 - 1.0, top, 2.0, bottom - top, draw::solid(kit::BLUE_LIGHT)),
             kit::BLUE_LIGHT,
             1.1,
             kit::GLOW,
@@ -178,24 +158,13 @@ fn ladder(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64, ghost
     let run = format!("fract(time * 1000 / {PERIOD}) * {}", length(ghosts));
     motion::add(b, pulse, Motion::new(Target::X).input(run).range(0.0, span));
     let rung_h = bottom - top;
-    let rung = |b: &mut Builder<'_>,
-                name: &str,
-                at: String,
-                level: String,
-                light: Option<String>,
-                color: &str| {
+    let rung = |b: &mut Builder<'_>, name: &str, at: String, level: String, light: Option<String>, color: &str| {
         let lit = light.is_some();
-        let col = b.add(
-            well,
-            draw::frame(name, x0 - 6.0, top - 6.0, 12.0, rung_h + 6.0),
-        );
+        let col = b.add(well, draw::frame(name, x0 - 6.0, top - 6.0, 12.0, rung_h + 6.0));
         motion::add(
             b,
             col,
-            Motion::new(Target::X)
-                .input(at)
-                .range(0.0, span)
-                .dynamics(machine::spring()),
+            Motion::new(Target::X).input(at).range(0.0, span).dynamics(machine::spring()),
         );
         b.add(
             col,
@@ -211,14 +180,7 @@ fn ladder(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64, ghost
         // its own node.)
         let bar = b.add(col, draw::frame("level", 3.5, 14.0, 5.0, rung_h - 8.0));
         let fill = draw::rect("bar", 0.0, 0.0, 5.0, rung_h - 8.0, draw::solid(color));
-        b.add(
-            bar,
-            if lit {
-                ui::glowing(fill, color, 0.9, kit::GLOW)
-            } else {
-                fill
-            },
-        );
+        b.add(bar, if lit { ui::glowing(fill, color, 0.9, kit::GLOW) } else { fill });
         motion::add(
             b,
             bar,
@@ -240,20 +202,13 @@ fn ladder(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64, ghost
         );
         let head = b.add(col, draw::emissive(head, draw::hex(color), 1.2, kit::GLOW));
         if let Some(light) = light {
-            motion::add(
-                b,
-                head,
-                Motion::new(Target::Opacity).input(light).range(0.35, 1.0),
-            );
+            motion::add(b, head, Motion::new(Target::Opacity).input(light).range(0.35, 1.0));
         }
     };
     for (k, lv) in LEVELS.iter().enumerate() {
         let i = k + 1;
         let at = format!("{} * {}", place(i), length(ghosts));
-        let light = format!(
-            "pow(1 - fract(time * 1000 / {PERIOD} - {}), 6) * {ON}",
-            place(i)
-        );
+        let light = format!("pow(1 - fract(time * 1000 / {PERIOD} - {}), 6) * {ON}", place(i));
         rung(
             b,
             &format!("tap {i}"),
@@ -280,22 +235,12 @@ fn ladder(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), top: f64, ghost
     }
 }
 
-fn picture(
-    b: &mut Builder<'_>,
-    well: NodeId,
-    (w, h): (f64, f64),
-    _l: &Look,
-    room: Room,
-    _dark: bool,
-) {
+fn picture(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), _l: &Look, room: Room, _dark: bool) {
     // A faint grid behind the ladder.
     let grid: Vec<Vec<(f64, f64)>> = (1..(w / 18.0) as i32)
         .map(|i| vec![(f64::from(i) * 18.0, 0.0), (f64::from(i) * 18.0, h)])
         .collect();
-    b.add(
-        well,
-        ui::strokes("grid", &grid, 0.5, draw::solid(&ui::alpha(RAIL, 0.06))),
-    );
+    b.add(well, ui::strokes("grid", &grid, 0.5, draw::solid(&ui::alpha(RAIL, 0.06))));
     match room {
         Room::Phone => ladder(b, well, (w, h), 30.0, false),
         Room::Lane => ladder(b, well, (w, h), 30.0, true),

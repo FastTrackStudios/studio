@@ -254,7 +254,13 @@ impl FixtureType {
             manufacturer: String::new(),
             model: String::new(),
             aliases: Vec::new(),
-            modes: BTreeMap::from([(mode.into(), Mode { channels, rest: Vec::new() })]),
+            modes: BTreeMap::from([(
+                mode.into(),
+                Mode {
+                    channels,
+                    rest: Vec::new(),
+                },
+            )]),
             colour: ColourSystem::default(),
             beam: Beam::default(),
             movement: None,
@@ -337,7 +343,9 @@ impl FixtureLibrary {
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&FixtureType> {
         let key = normalize(name);
-        self.types.get(&key).or_else(|| self.types.values().find(|t| t.aliases.iter().any(|a| normalize(a) == key)))
+        self.types
+            .get(&key)
+            .or_else(|| self.types.values().find(|t| t.aliases.iter().any(|a| normalize(a) == key)))
     }
 
     /// Every type, by name.

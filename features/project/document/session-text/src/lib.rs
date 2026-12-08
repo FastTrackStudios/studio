@@ -138,7 +138,12 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         track_gone(send.from) || to
     };
     let block_ids = |owned: &effect_chains::OwnedChain| -> Vec<u64> {
-        owned.chain.lanes.iter().flat_map(|layer| layer.blocks.iter().filter_map(|block| block.id.parse().ok())).collect()
+        owned
+            .chain
+            .lanes
+            .iter()
+            .flat_map(|layer| layer.blocks.iter().filter_map(|block| block.id.parse().ok()))
+            .collect()
     };
     let blocks: BTreeSet<u64> = parts.effects.iter().flat_map(block_ids).collect();
     let chain_gone = |chain: Chain| match chain {
@@ -150,11 +155,17 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         Target::SendVolume(send) | Target::SendPan(send) | Target::SendMute(send) => {
             !sends.contains(send) || parts.sends.iter().any(|s| s.id == *send && send_gone(s))
         }
-        Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) | Target::TakeVolume { item, .. } => {
-            item_gone(*item)
-        }
+        Target::ItemVolume(item)
+        | Target::ItemPan(item)
+        | Target::ItemMute(item)
+        | Target::ItemPitch(item)
+        | Target::TakeVolume { item, .. } => item_gone(*item),
         Target::Parameter { slot, .. } => {
-            !blocks.contains(&slot.0) || parts.effects.iter().any(|owned| chain_gone(owned.owner) && block_ids(owned).contains(&slot.0))
+            !blocks.contains(&slot.0)
+                || parts
+                    .effects
+                    .iter()
+                    .any(|owned| chain_gone(owned.owner) && block_ids(owned).contains(&slot.0))
         }
         Target::MasterVolume | Target::MasterPan => false,
         Target::Volume(_)
@@ -347,39 +358,79 @@ fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState
     }
     for (group, holds) in parts.comp_holds.iter().filter(|(track, _)| !track_gone(**track)) {
         if project.comp_holds.get(group) != Some(holds) {
-            return Err(refuse(format!("comp holds {}", group.0), "comp holds", "its group's track isn't there, or nothing is held"));
+            return Err(refuse(
+                format!("comp holds {}", group.0),
+                "comp holds",
+                "its group's track isn't there, or nothing is held",
+            ));
         }
     }
     for (track, leveler) in parts.levelers.tracks().filter(|(track, _)| !track_gone(*track)) {
         let mut expected = leveler.clone();
         expected.items.retain(|item, _| !item_gone(*item));
         if project.levelers.leveler(track) != Some(&expected) {
-            return Err(refuse(format!("leveler {}", track.0), "leveler", "its track isn't there, or an item it levels isn't on it"));
+            return Err(refuse(
+                format!("leveler {}", track.0),
+                "leveler",
+                "its track isn't there, or an item it levels isn't on it",
+            ));
         }
     }
     let envelope_gone = |envelope| current.automation.get(envelope).is_some() && project.automation.get(envelope).is_none();
     for item in parts.automation_items.items().iter().filter(|item| !envelope_gone(item.envelope)) {
         if project.automation_items.item(item.id) != Some(item) {
-            return Err(refuse(format!("automation item {}", item.id.0), "automation item", "its envelope isn't there"));
+            return Err(refuse(
+                format!("automation item {}", item.id.0),
+                "automation item",
+                "its envelope isn't there",
+            ));
         }
     }
-    if let Some(track) = parts.live_tracks.tracks().find(|track| !track_gone(*track) && !project.live_tracks.is_live(*track)) {
+    if let Some(track) = parts
+        .live_tracks
+        .tracks()
+        .find(|track| !track_gone(*track) && !project.live_tracks.is_live(*track))
+    {
         let _ = track;
         return Err(refuse("live tracks".into(), "live track", "a track it names isn't there"));
     }
-    if parts.safety.actions().iter().try_fold(light_safety::SafetyRules::default(), |rules, action| rules.apply(action)).as_ref() != Ok(&parts.safety) {
+    if parts
+        .safety
+        .actions()
+        .iter()
+        .try_fold(light_safety::SafetyRules::default(), |rules, action| rules.apply(action))
+        .as_ref()
+        != Ok(&parts.safety)
+    {
         return Err(refuse(
             "light safety".into(),
             "light safety",
             "a strobe ceiling above the venue's (or the venue's above 22 Hz), a level outside 0 to 1, a minimum above its maximum, or a value below zero",
         ));
     }
-    if parts.declared.actions().iter().try_fold(show::Declarations::default(), |declared, action| declared.apply(action)).as_ref() != Ok(&parts.declared) {
-        return Err(refuse("declared findings".into(), "declared finding", "one with no kind, an id of 0 or the same id twice, or a span that isn't one"));
+    if parts
+        .declared
+        .actions()
+        .iter()
+        .try_fold(show::Declarations::default(), |declared, action| declared.apply(action))
+        .as_ref()
+        != Ok(&parts.declared)
+    {
+        return Err(refuse(
+            "declared findings".into(),
+            "declared finding",
+            "one with no kind, an id of 0 or the same id twice, or a span that isn't one",
+        ));
     }
     // The show's palettes as their own actions make them: a name taken
     // twice in a kind, a body out of range, or a slot naming nothing is refused.
-    match parts.show.palettes.actions().iter().try_fold(palette::Palettes::default(), |palettes, action| palettes.apply(action)) {
+    match parts
+        .show
+        .palettes
+        .actions()
+        .iter()
+        .try_fold(palette::Palettes::default(), |palettes, action| palettes.apply(action))
+    {
         Ok(rebuilt) if rebuilt == parts.show.palettes => {}
         Ok(_) => return Err(refuse("show".into(), "palettes", "they don't rebuild as written")),
         Err(why) => {
@@ -387,7 +438,9 @@ fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState
             let why = match why {
                 E::Duplicate { .. } | E::DuplicateScheme { .. } => "a name used twice in a kind, or two schemes of one name",
                 E::BadBody { .. } | E::NoName => "a palette with no name, or a colour or a level outside 0 to 1",
-                E::Unknown { .. } | E::UnknownScheme { .. } | E::WrongKind { .. } => "a scheme's slot naming no colour palette, or the scheme in use missing",
+                E::Unknown { .. } | E::UnknownScheme { .. } | E::WrongKind { .. } => {
+                    "a scheme's slot naming no colour palette, or the scheme in use missing"
+                }
                 E::StillUsed { .. } => "a colour named by what doesn't keep it",
             };
             return Err(refuse("show".into(), "palettes", why));
@@ -395,8 +448,20 @@ fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState
     }
     // The show's desk as its own actions make it: a column or entry name or
     // number twice, or an entry its column's family can't hold, is refused.
-    if parts.show.desk.actions().iter().try_fold(playback::Desk::default(), |desk, action| desk.apply(action)).as_ref() != Ok(&parts.show.desk) {
-        return Err(refuse("show".into(), "desk", "a column or an entry named or numbered twice, or an entry its column's family can't hold"));
+    if parts
+        .show
+        .desk
+        .actions()
+        .iter()
+        .try_fold(playback::Desk::default(), |desk, action| desk.apply(action))
+        .as_ref()
+        != Ok(&parts.show.desk)
+    {
+        return Err(refuse(
+            "show".into(),
+            "desk",
+            "a column or an entry named or numbered twice, or an entry its column's family can't hold",
+        ));
     }
     for (id, group) in parts.mix_variants.all() {
         let mut ours = project.mix_variants.get(id).cloned();
@@ -404,7 +469,11 @@ fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState
             ours.audition = None;
         }
         if ours.as_ref() != Some(group) {
-            return Err(refuse(format!("variant group {}", id.0), "mix variant group", "the contract keeps it differently (a repeated name or id)"));
+            return Err(refuse(
+                format!("variant group {}", id.0),
+                "mix variant group",
+                "the contract keeps it differently (a repeated name or id)",
+            ));
         }
     }
     Ok(())
@@ -433,23 +502,32 @@ fn kept_patch(read: &read::Read, current: &ProjectState, project: &ProjectState)
             continue;
         }
         Patch::default()
-            .apply(library, &P::AddFixture {
-                fixture: patched.fixture.clone(),
-                address: None,
-                force: true,
-            })
-            .and_then(|made| {
-                made.apply(library, &P::SetAddresses {
-                    chan,
-                    addresses: patched.addresses.clone(),
+            .apply(
+                library,
+                &P::AddFixture {
+                    fixture: patched.fixture.clone(),
+                    address: None,
                     force: true,
-                })
+                },
+            )
+            .and_then(|made| {
+                made.apply(
+                    library,
+                    &P::SetAddresses {
+                        chan,
+                        addresses: patched.addresses.clone(),
+                        force: true,
+                    },
+                )
             })
             .and_then(|made| {
-                made.apply(library, &P::SetPlacement {
-                    chan,
-                    placement: patched.placement.clone(),
-                })
+                made.apply(
+                    library,
+                    &P::SetPlacement {
+                        chan,
+                        placement: patched.placement.clone(),
+                    },
+                )
             })
             .map_err(|why| refuse(format!("fixture {chan}"), why))?;
     }
@@ -463,7 +541,12 @@ fn kept_patch(read: &read::Read, current: &ProjectState, project: &ProjectState)
             .apply(library, &P::AddFixtureGroup { group: group.clone() })
             .map_err(|why| refuse(format!("fixture group {}", group.name), why))?;
     }
-    for point in project.patch.focus_points().iter().filter(|point| !current.patch.focus_points().contains(point)) {
+    for point in project
+        .patch
+        .focus_points()
+        .iter()
+        .filter(|point| !current.patch.focus_points().contains(point))
+    {
         Patch::default()
             .apply(library, &P::SetFocusPoint { point: point.clone() })
             .map_err(|why| refuse(format!("focus point {}", point.name), why))?;

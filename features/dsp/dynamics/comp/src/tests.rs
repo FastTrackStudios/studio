@@ -23,7 +23,16 @@ fn every_parameter_keeps_its_rule_and_has_a_unique_id() {
 fn the_classic_eight_come_first_in_the_pre_stack_order() {
     // Hosts persist VST3 state by index: these never move.
     let first: Vec<ParameterId> = parameters().into_iter().take(8).map(|p| p.id).collect();
-    let classic = [id::THRESHOLD, id::RATIO, id::ATTACK, id::RELEASE, id::KNEE, id::MAKEUP, id::MIX, id::LINK];
+    let classic = [
+        id::THRESHOLD,
+        id::RATIO,
+        id::ATTACK,
+        id::RELEASE,
+        id::KNEE,
+        id::MAKEUP,
+        id::MIX,
+        id::LINK,
+    ];
     assert_eq!(first, classic.map(ParameterId::name));
     assert_eq!(position(id::PROFILE), Some(33));
     assert_eq!(position(&band_id(id::SC_SHAPE, 0)), Some(36));
@@ -70,7 +79,10 @@ fn the_side_chain_bands_start_on_their_spread() {
 
 #[test]
 fn a_skewed_knob_travels_as_nice_plugs_does() {
-    let ratio = parameters().into_iter().find(|p| p.id == ParameterId::name(id::RATIO)).expect("ratio");
+    let ratio = parameters()
+        .into_iter()
+        .find(|p| p.id == ParameterId::name(id::RATIO))
+        .expect("ratio");
     // nice-plug: normalized = proportion ^ factor, factor 2^-1.5.
     let n = ratio.normalize(4.0).get();
     assert!((n - pow(3.0 / 99.0, SKEW_MINUS_1_5)).abs() < 1e-9, "{n}");
@@ -81,7 +93,12 @@ fn a_skewed_knob_travels_as_nice_plugs_does() {
 #[test]
 fn every_preset_names_a_profile() {
     for preset in presets::all_factory_presets() {
-        assert!(profiles::profile_index(preset.profile_id).is_some(), "{} names {}", preset.id, preset.profile_id);
+        assert!(
+            profiles::profile_index(preset.profile_id).is_some(),
+            "{} names {}",
+            preset.id,
+            preset.profile_id
+        );
     }
 }
 

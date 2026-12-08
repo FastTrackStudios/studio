@@ -7,9 +7,7 @@
 
 use std::cell::RefCell;
 
-use transport_sync::{
-    AudioSnapshot, BufferClock, ClockEstimator, Correction, Follower, Position, TransportBackend,
-};
+use transport_sync::{AudioSnapshot, BufferClock, ClockEstimator, Correction, Follower, Position, TransportBackend};
 
 /// An engine driven by simulated real time `t` (seconds).
 struct Sim {
@@ -170,8 +168,7 @@ fn run(speed: f64, jitter_up: f64, jitter_down: f64) -> Run {
     leader.state.borrow_mut().playing = true;
 
     let dt = 0.0005;
-    let (mut next_leader, mut next_follower, mut next_ping, mut next_tick) =
-        (0.0, 0.0003, 0.0, 0.0);
+    let (mut next_leader, mut next_follower, mut next_ping, mut next_tick) = (0.0, 0.0003, 0.0, 0.0);
     let settled_at = 12.0;
     let mut out = Run {
         worst_samples: 0.0,
@@ -193,10 +190,7 @@ fn run(speed: f64, jitter_up: f64, jitter_down: f64) -> Run {
         }
         // 10 Hz pings from the follower to the leader.
         if t >= next_ping {
-            let (up, down) = (
-                0.0002 + jitter_up * jitter.next(),
-                0.0002 + jitter_down * jitter.next(),
-            );
+            let (up, down) = (0.0002 + jitter_up * jitter.next(), 0.0002 + jitter_down * jitter.next());
             let t1 = follower.clock(t);
             let t2 = leader.clock(t + up);
             let t3 = leader.clock(t + up + 0.00005);
@@ -271,16 +265,8 @@ fn the_offset_is_found_through_asymmetric_jitter() {
     let offset = 1_234_567.0;
     for i in 0..64 {
         let t1 = f64::from(i) * 100_000.0;
-        let (up, down) = (
-            500.0 + 8_000.0 * jitter.next(),
-            500.0 + 2_000.0 * jitter.next(),
-        );
-        estimator.record(
-            t1,
-            t1 + up + offset,
-            t1 + up + offset + 50.0,
-            t1 + up + 50.0 + down,
-        );
+        let (up, down) = (500.0 + 8_000.0 * jitter.next(), 500.0 + 2_000.0 * jitter.next());
+        estimator.record(t1, t1 + up + offset, t1 + up + offset + 50.0, t1 + up + 50.0 + down);
     }
     let error = (estimator.offset_micros().unwrap() - offset).abs();
     assert!(error < 1_000.0, "{error} µs");
@@ -298,10 +284,7 @@ fn a_leader_that_stops_stops_the_follower() {
         playrate: 1.0,
         is_playing: false,
     };
-    assert_eq!(
-        follow.tick(&follower, &stopped, 0.0, 1_000.0),
-        Correction::Stop { position: 42.0 }
-    );
+    assert_eq!(follow.tick(&follower, &stopped, 0.0, 1_000.0), Correction::Stop { position: 42.0 });
     assert!(!follower.state.borrow().playing);
 }
 

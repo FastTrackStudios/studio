@@ -41,7 +41,11 @@ pub fn lane_name(channel: u8, lane: Lane) -> String {
         Lane::ChannelPressure => "Pressure".to_owned(),
         Lane::PolyPressure(note) => format!("Poly {note}"),
     };
-    if channel == 0 { name } else { format!("{name} · ch {}", channel + 1) }
+    if channel == 0 {
+        name
+    } else {
+        format!("{name} · ch {}", channel + 1)
+    }
 }
 
 /// Every lane the item's events have, by channel then kind.
@@ -72,7 +76,9 @@ pub fn points(content: &MidiItem, channel: u8, lane: Lane) -> Vec<(EventId, i64,
         .events
         .iter()
         .filter_map(|(id, event)| match &event.body {
-            Body::Channel { channel: on, message, .. } if *on == channel && message.lane() == lane => Some((*id, event.at, message.value())),
+            Body::Channel { channel: on, message, .. } if *on == channel && message.lane() == lane => {
+                Some((*id, event.at, message.value()))
+            }
             _ => None,
         })
         .collect();
@@ -99,7 +105,12 @@ pub fn press_lane(content: &MidiItem, channel: u8, lane: Lane, camera: &Camera, 
                 Body::Channel { message, .. } => message.value(),
                 _ => 0,
             };
-            Grab::Point { event, from: camera.ticks_at(x).round() as i64, at: found.at, value }
+            Grab::Point {
+                event,
+                from: camera.ticks_at(x).round() as i64,
+                at: found.at,
+                value,
+            }
         }
         None => Grab::NewPoint { channel, lane },
     }
@@ -113,7 +124,11 @@ pub fn stem_at(content: &MidiItem, camera: &Camera, x: f64, selection: &BTreeSet
         .iter()
         .map(|(id, note)| (*id, (camera.x_of(note.start as f64) - x).abs()))
         .filter(|(_, far)| *far <= NEAR_PX)
-        .min_by(|a, b| (!selection.contains(&a.0), a.1).partial_cmp(&(!selection.contains(&b.0), b.1)).unwrap_or(std::cmp::Ordering::Equal))
+        .min_by(|a, b| {
+            (!selection.contains(&a.0), a.1)
+                .partial_cmp(&(!selection.contains(&b.0), b.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
         .map(|(id, _)| id)
 }
 
@@ -121,6 +136,10 @@ pub fn stem_at(content: &MidiItem, camera: &Camera, x: f64, selection: &BTreeSet
 /// note when it's one of them.
 pub fn press_stem(content: &MidiItem, note: NoteId, selection: &BTreeSet<NoteId>) -> Option<Grab> {
     let base = content.notes.get(&note)?.velocity;
-    let notes = if selection.contains(&note) { selection.iter().copied().filter(|id| content.notes.contains_key(id)).collect() } else { vec![note] };
+    let notes = if selection.contains(&note) {
+        selection.iter().copied().filter(|id| content.notes.contains_key(id)).collect()
+    } else {
+        vec![note]
+    };
     Some(Grab::Velocity { notes, base })
 }

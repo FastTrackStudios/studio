@@ -7,10 +7,7 @@
 
 use std::cell::RefCell;
 
-use app_shell::{
-    WindowId,
-    ui::Windows,
-};
+use app_shell::{WindowId, ui::Windows};
 use dioxus::prelude::*;
 use studio::hosted::Hosted;
 use studio::screen::Platform;
@@ -77,8 +74,17 @@ fn main_window() -> Element {
         {
             // What the last frame cost, as the window's shell timed it.
             let micros = |counter: &std::sync::atomic::AtomicU64| counter.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1_000.0;
-            let (frame, encode, present) = (micros(&blitz_traits::LAST_FRAME_MICROS), micros(&blitz_traits::LAST_ENCODE_MICROS), micros(&blitz_traits::LAST_PRESENT_MICROS));
-            screen.presented((frame > 0.0).then(|| studio::meter::Cost { frame, resolve: (frame - encode - present).max(0.0), encode, present }));
+            let (frame, encode, present) = (
+                micros(&blitz_traits::LAST_FRAME_MICROS),
+                micros(&blitz_traits::LAST_ENCODE_MICROS),
+                micros(&blitz_traits::LAST_PRESENT_MICROS),
+            );
+            screen.presented((frame > 0.0).then(|| studio::meter::Cost {
+                frame,
+                resolve: (frame - encode - present).max(0.0),
+                encode,
+                present,
+            }));
         }
     });
     let title = title_of(0);

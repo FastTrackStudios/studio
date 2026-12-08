@@ -66,10 +66,7 @@ impl Halo {
     /// The bloom's strokes, widest first, so the crisp needle can be drawn
     /// over them. Two is enough to read as light and cheap enough to be free.
     pub fn widths(&self, needle_width: f64) -> [f64; 2] {
-        [
-            needle_width * self.spread,
-            needle_width * (1.0 + (self.spread - 1.0) * 0.45),
-        ]
+        [needle_width * self.spread, needle_width * (1.0 + (self.spread - 1.0) * 0.45)]
     }
 }
 

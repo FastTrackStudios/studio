@@ -26,8 +26,20 @@ const FORMAT: Format = Format {
 fn messages(n: usize) -> Vec<MidiEvent> {
     match n {
         0 => vec![MidiEvent::note_on(100, 0, 60, 100)],
-        8 => vec![MidiEvent::note_on(30, 0, 67, 90), MidiEvent { offset: 31, bytes: [0xB0, 1, 127] }],
-        20 => vec![MidiEvent { offset: 7, bytes: [0xE0, 0, 96] }, MidiEvent::note_off(200, 0, 60)],
+        8 => vec![
+            MidiEvent::note_on(30, 0, 67, 90),
+            MidiEvent {
+                offset: 31,
+                bytes: [0xB0, 1, 127],
+            },
+        ],
+        20 => vec![
+            MidiEvent {
+                offset: 7,
+                bytes: [0xE0, 0, 96],
+            },
+            MidiEvent::note_off(200, 0, 60),
+        ],
         30 => vec![MidiEvent::note_on(0, 0, 72, 110)],
         45 => vec![MidiEvent::note_off(10, 0, 67), MidiEvent::note_off(11, 0, 72)],
         _ => Vec::new(),
@@ -58,7 +70,9 @@ fn through_the_engine() -> [Vec<f32>; 2] {
     let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
     for n in 0..BLOCKS {
         for (_, name, value) in CHANGES.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a synth parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a synth parameter");
         }
         rig.clear_inputs(FRAMES);
         let input = rig.input::<Midi>(0).expect("a midi input");
@@ -117,7 +131,13 @@ fn by_hand() -> [Vec<f32>; 2] {
                 ..PluginEvents::EMPTY
             };
             let [left, right] = &mut out;
-            source.render(&[], &[], &mut left[base + from..base + to], &mut right[base + from..base + to], &events);
+            source.render(
+                &[],
+                &[],
+                &mut left[base + from..base + to],
+                &mut right[base + from..base + to],
+                &events,
+            );
         }
     }
     out
@@ -129,8 +149,15 @@ fn it_plays_what_the_oscillator_plays_called_directly_through_parameter_changes(
     let direct = by_hand();
     assert!(engine[0].iter().any(|s| s.abs() > 1e-3), "it played");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
 }
@@ -155,7 +182,10 @@ fn the_changes_are_heard() {
     }
     let changed = through_the_engine();
     let from = 5 * FRAMES as usize;
-    assert!(plain[from..].iter().zip(&changed[0][from..]).any(|(a, b)| a != b), "the cutoff, the wave and the rest were heard");
+    assert!(
+        plain[from..].iter().zip(&changed[0][from..]).any(|(a, b)| a != b),
+        "the cutoff, the wave and the rest were heard"
+    );
 }
 
 /// The first frame a note at frame 0 sounds on, from the oscillator called
@@ -169,7 +199,16 @@ fn own_onset() -> usize {
         message: Message::decode(&[0x90, 60, 127]).expect("a note").0,
     }];
     let (mut left, mut right) = (vec![0.0; FRAMES as usize], vec![0.0; FRAMES as usize]);
-    source.render(&[], &[], &mut left, &mut right, &PluginEvents { midi: &on, ..PluginEvents::EMPTY });
+    source.render(
+        &[],
+        &[],
+        &mut left,
+        &mut right,
+        &PluginEvents {
+            midi: &on,
+            ..PluginEvents::EMPTY
+        },
+    );
     left.iter().position(|s| *s != 0.0).expect("the note sounded")
 }
 
@@ -177,15 +216,21 @@ fn own_onset() -> usize {
 fn its_declared_latency_is_what_a_note_measures() {
     // A note's sound starts on its message's frame, as the oscillator's own does.
     let (controller, mut processor) = Synth::new(FRAMES, SR as f32);
-    controller.set(&ParameterId::name(id::AMP_ATTACK), Normalized::new(0.0)).expect("a synth parameter");
-    controller.play(Box::new(NativeOscillator::new(SR).with_wave(synth::Wave::Square))).expect("room");
+    controller
+        .set(&ParameterId::name(id::AMP_ATTACK), Normalized::new(0.0))
+        .expect("a synth parameter");
+    controller
+        .play(Box::new(NativeOscillator::new(SR).with_wave(synth::Wave::Square)))
+        .expect("room");
     let mut rig = Rig::new(&processor, &FORMAT);
     let mut heard = Vec::new();
     let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
     for n in 0..3 {
         rig.clear_inputs(FRAMES);
         if n == 1 {
-            rig.input::<Midi>(0).expect("a midi input").push(MidiEvent::note_on(100, 0, 60, 127));
+            rig.input::<Midi>(0)
+                .expect("a midi input")
+                .push(MidiEvent::note_on(100, 0, 60, 127));
         }
         rig.run(&mut processor, &block);
         heard.extend_from_slice(rig.output::<Audio>(0).expect("out").channel(0));
@@ -200,9 +245,17 @@ fn its_declared_latency_is_what_a_note_measures() {
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Synth::new(FRAMES, SR as f32);
-    assert!(matches!(controller.set(&ParameterId::name("detune"), Normalized::new(0.5)), Err(SynthError::NoSuchParameter { .. })));
-    assert!(matches!(controller.set_index(synth::PARAMETER_COUNT as u32, Normalized::new(0.5)), Err(SynthError::NoSuchParameter { .. })));
-    controller.set_index(synth::number::RESONANCE, Normalized::new(0.25)).expect("a synth parameter");
+    assert!(matches!(
+        controller.set(&ParameterId::name("detune"), Normalized::new(0.5)),
+        Err(SynthError::NoSuchParameter { .. })
+    ));
+    assert!(matches!(
+        controller.set_index(synth::PARAMETER_COUNT as u32, Normalized::new(0.5)),
+        Err(SynthError::NoSuchParameter { .. })
+    ));
+    controller
+        .set_index(synth::number::RESONANCE, Normalized::new(0.25))
+        .expect("a synth parameter");
     assert_eq!(controller.values().get(id::RESONANCE), 0.25);
 }
 
@@ -210,16 +263,29 @@ fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = Synth::new(FRAMES, SR as f32);
     let (cutoff, sustain) = (synth::number::CUTOFF, synth::number::AMP_SUSTAIN);
-    controller.set_all([(cutoff, Normalized::new(0.0)), (sustain, Normalized::new(0.5)), (9_999, Normalized::new(0.1))]);
-    assert_eq!((controller.values().get(id::CUTOFF), controller.values().get(id::AMP_SUSTAIN)), (20.0, 0.5));
+    controller.set_all([
+        (cutoff, Normalized::new(0.0)),
+        (sustain, Normalized::new(0.5)),
+        (9_999, Normalized::new(0.1)),
+    ]);
+    assert_eq!(
+        (controller.values().get(id::CUTOFF), controller.values().get(id::AMP_SUSTAIN)),
+        (20.0, 0.5)
+    );
     controller.set_all([(sustain, Normalized::new(0.5))]);
-    assert_eq!(controller.values().get(id::CUTOFF), synth::default::CUTOFF_HZ, "the contract's default cutoff");
+    assert_eq!(
+        controller.values().get(id::CUTOFF),
+        synth::default::CUTOFF_HZ,
+        "the contract's default cutoff"
+    );
 }
 
 #[test]
 fn a_generator_swapped_in_is_handed_what_was_set_before_it() {
     let (controller, mut processor) = Synth::new(FRAMES, SR as f32);
-    controller.set(&ParameterId::name(id::AMP_SUSTAIN), Normalized::new(0.25)).expect("a synth parameter");
+    controller
+        .set(&ParameterId::name(id::AMP_SUSTAIN), Normalized::new(0.25))
+        .expect("a synth parameter");
     controller.play(Box::new(NativeOscillator::new(SR))).expect("room");
     let mut rig = Rig::new(&processor, &FORMAT);
     let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));

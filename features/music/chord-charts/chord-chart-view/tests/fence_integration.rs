@@ -27,33 +27,23 @@ fn state(text: &str) -> EditorState {
 
 fn keyflow_widget(text: &str) -> Option<String> {
     register_fence_renderer("kf", Arc::new(chord_chart_view::Fences));
-    live_preview(&state(text))
-        .into_iter()
-        .find_map(|d| match d.kind {
-            DecorationKind::Widget { html } if html.contains("md-keyflow-widget") => Some(html),
-            _ => None,
-        })
+    live_preview(&state(text)).into_iter().find_map(|d| match d.kind {
+        DecorationKind::Widget { html } if html.contains("md-keyflow-widget") => Some(html),
+        _ => None,
+    })
 }
 
 #[test]
 fn a_kf_fence_engraves_a_real_chart() {
     // The snippet the keyflow guide's chords chapter ships.
-    let html = keyflow_widget("```kf\nCmaj7 | F#m7b5 | Bbmaj9 | G7b9\n```\n\ntail")
-        .expect("a kf fence should produce a chart widget");
-    assert!(
-        html.contains("<svg"),
-        "the widget should embed engraved SVG"
-    );
-    assert!(
-        html.contains("md-keyflow-toggle"),
-        "a rendered chart carries the source toggle"
-    );
+    let html = keyflow_widget("```kf\nCmaj7 | F#m7b5 | Bbmaj9 | G7b9\n```\n\ntail").expect("a kf fence should produce a chart widget");
+    assert!(html.contains("<svg"), "the widget should embed engraved SVG");
+    assert!(html.contains("md-keyflow-toggle"), "a rendered chart carries the source toggle");
 }
 
 #[test]
 fn the_source_is_keyflow_highlighted_not_plain_text() {
-    let html = keyflow_widget("```kf+\nCmaj7 | F#m7b5\n```\n\ntail")
-        .expect("a kf+ fence should produce a widget");
+    let html = keyflow_widget("```kf+\nCmaj7 | F#m7b5\n```\n\ntail").expect("a kf+ fence should produce a widget");
     assert!(
         html.contains("class=\"kf-root\""),
         "the source block should carry keyflow highlighting"

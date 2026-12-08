@@ -4,8 +4,8 @@
 use dioxus::prelude::*;
 use parameters::{Normalized, Parameter, ParameterId, Unit};
 
-use face_form::FormFactor;
 use crate::registry::FaceProps;
+use face_form::FormFactor;
 
 /// The controls a generic face shows in `form`: the automatable
 /// parameters, in order, as many as it has room for, each with its plain
@@ -162,4 +162,3 @@ fn Control(parameter: Parameter, plain: f64, on_change: EventHandler<(ParameterI
         }
     }
 }
-

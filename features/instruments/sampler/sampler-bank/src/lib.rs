@@ -31,16 +31,14 @@ pub mod sampler_rig;
 pub use crate::bank::{Playback, PreloadProfile, SamplerBank};
 pub use crate::block::{BlockParams, BlockSpec, SamplerBlock};
 pub use crate::document::{
-    DocCc, DocEvent, DocNote, DocumentBusRenderResult, DocumentRenderOptions, DocumentRenderResult, Schedule, ScheduledEvent,
-    TempoPoint, TrackDocument, annotate, line_for_chan,
+    DocCc, DocEvent, DocNote, DocumentBusRenderResult, DocumentRenderOptions, DocumentRenderResult, Schedule, ScheduledEvent, TempoPoint,
+    TrackDocument, annotate, line_for_chan,
 };
 pub use crate::document_player::{DocumentPlayer, Input, LiveEvent, Played, SeekPolicy};
 pub use crate::document_rt::{BlockTransport, RealtimeScheduler, Reconstructed, reconstruct_at};
 pub use crate::engine_spec::{BlockRef, EngineLayerSpec, EngineSpec, FxChainSlot, PortSpec};
 pub use crate::mixer::{FxBackend, FxSlotStrip};
 pub use crate::module_spec::{ModulePort, ModuleSpec};
-pub use crate::preset_spec::{
-    MacroDef, MacroTarget, MasterFxSlot, NoteRoute, PresetEngineRef, PresetModuleRef, PresetSpec, RoutingRule,
-};
-pub use crate::sampler_rig::SamplerRig;
+pub use crate::preset_spec::{MacroDef, MacroTarget, MasterFxSlot, NoteRoute, PresetEngineRef, PresetModuleRef, PresetSpec, RoutingRule};
 pub use crate::runtime::{BufferRef, EngineInstance, LayerRuntime, ModuleInstance, PortRuntime, PresetRuntime, ResolvedEdge};
+pub use crate::sampler_rig::SamplerRig;

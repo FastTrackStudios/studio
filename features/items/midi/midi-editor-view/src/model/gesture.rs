@@ -132,7 +132,13 @@ pub enum Grab {
     /// Notes by a body: moved (or copied) as the pointer moves from
     /// `from`, the grabbed note's start `anchor` kept on the grid. A click
     /// (no move) leaves `on_click` selected.
-    Move { notes: Vec<NoteId>, from: At, anchor: i64, copy: bool, on_click: BTreeSet<NoteId> },
+    Move {
+        notes: Vec<NoteId>,
+        from: At,
+        anchor: i64,
+        copy: bool,
+        on_click: BTreeSet<NoteId>,
+    },
     /// A note's edge, following the pointer; the other edge stays.
     Resize { note: NoteId, edge: Edge, start: i64, end: i64 },
     /// Stems in the velocity lane: the grabbed one's top follows the
@@ -162,13 +168,25 @@ fn toggled(selection: &BTreeSet<NoteId>, id: NoteId) -> BTreeSet<NoteId> {
 /// | an edge | resize | resize, no snap | resize | resize |
 pub fn press(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Option<Grab> {
     Some(match hit {
-        Hit::Empty if mods.alt => Grab::Draw { start: if ed.snapping(mods) { grid::floor(at.ticks, ed.grid) } else { at.ticks }.max(0), pitch: at.pitch },
+        Hit::Empty if mods.alt => Grab::Draw {
+            start: if ed.snapping(mods) {
+                grid::floor(at.ticks, ed.grid)
+            } else {
+                at.ticks
+            }
+            .max(0),
+            pitch: at.pitch,
+        },
         Hit::Empty => Grab::Marquee { from: at, add: mods.shift },
         Hit::Body(id) => {
             let note = ed.note(id)?;
             let mut with: BTreeSet<NoteId> = ed.selection.clone();
             with.insert(id);
-            let notes: BTreeSet<NoteId> = if ed.selection.contains(&id) || mods.ctrl || mods.shift { with.clone() } else { BTreeSet::from([id]) };
+            let notes: BTreeSet<NoteId> = if ed.selection.contains(&id) || mods.ctrl || mods.shift {
+                with.clone()
+            } else {
+                BTreeSet::from([id])
+            };
             let on_click = if mods.ctrl {
                 toggled(ed.selection, id)
             } else if mods.shift {
@@ -176,11 +194,22 @@ pub fn press(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Option<Grab> {
             } else {
                 BTreeSet::from([id])
             };
-            Grab::Move { notes: notes.into_iter().collect(), from: at, anchor: note.start, copy: mods.alt || mods.ctrl, on_click }
+            Grab::Move {
+                notes: notes.into_iter().collect(),
+                from: at,
+                anchor: note.start,
+                copy: mods.alt || mods.ctrl,
+                on_click,
+            }
         }
         Hit::Edge(id, edge) => {
             let note = ed.note(id)?;
-            Grab::Resize { note: id, edge, start: note.start, end: note.end() }
+            Grab::Resize {
+                note: id,
+                edge,
+                start: note.start,
+                end: note.end(),
+            }
         }
     })
 }
@@ -195,18 +224,28 @@ pub struct Done {
 
 impl Done {
     fn sends(action: MidiItemAction, selection: Option<BTreeSet<NoteId>>) -> Done {
-        Done { action: Some(action), selection }
+        Done {
+            action: Some(action),
+            selection,
+        }
     }
 
     fn selects(selection: BTreeSet<NoteId>) -> Done {
-        Done { action: None, selection: Some(selection) }
+        Done {
+            action: None,
+            selection: Some(selection),
+        }
     }
 }
 
 /// The notes `action` selects, from what's selected now: the selection
 /// contract's own rule (`midi-selection`), as a script's would be.
 fn selecting(ed: &Editing<'_>, action: &SelectionAction) -> Done {
-    let now = MidiSelection { item: Some(ed.item), notes: ed.selection.clone(), events: BTreeSet::new() };
+    let now = MidiSelection {
+        item: Some(ed.item),
+        notes: ed.selection.clone(),
+        events: BTreeSet::new(),
+    };
     match now.apply(ed.content, action) {
         Ok(next) => Done::selects(next.notes),
         Err(_) => Done::default(),
@@ -216,13 +255,23 @@ fn selecting(ed: &Editing<'_>, action: &SelectionAction) -> Done {
 /// A free note id in this person's span (`base`), past every one used
 /// there: the ids after it are free too, for a run of copies.
 pub fn fresh_notes(content: &MidiItem, base: u64) -> NoteId {
-    let used = content.notes.keys().map(|id| id.0).filter(|id| (base..base.saturating_add(ID_SPAN)).contains(id)).max();
+    let used = content
+        .notes
+        .keys()
+        .map(|id| id.0)
+        .filter(|id| (base..base.saturating_add(ID_SPAN)).contains(id))
+        .max();
     NoteId(used.map_or(base + 1, |id| id + 1))
 }
 
 /// A free event id in this person's span (`base`).
 pub fn fresh_event(content: &MidiItem, base: u64) -> EventId {
-    let used = content.events.keys().map(|id| id.0).filter(|id| (base..base.saturating_add(ID_SPAN)).contains(id)).max();
+    let used = content
+        .events
+        .keys()
+        .map(|id| id.0)
+        .filter(|id| (base..base.saturating_add(ID_SPAN)).contains(id))
+        .max();
     EventId(used.map_or(base + 1, |id| id + 1))
 }
 
@@ -242,7 +291,13 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             let (p0, p1) = (from.pitch.min(at.pitch), from.pitch.max(at.pitch));
             let inside: Vec<NoteId> = match ed.index {
                 Some(index) => index.within((t0, t1), (p0, p1)).0,
-                None => ed.content.notes.iter().filter(|(_, note)| (p0..=p1).contains(&note.pitch) && note.start <= t1 && note.end() >= t0).map(|(id, _)| *id).collect(),
+                None => ed
+                    .content
+                    .notes
+                    .iter()
+                    .filter(|(_, note)| (p0..=p1).contains(&note.pitch) && note.start <= t1 && note.end() >= t0)
+                    .map(|(id, _)| *id)
+                    .collect(),
             };
             let mut selection = if *add { ed.selection.clone() } else { BTreeSet::new() };
             selection.extend(inside);
@@ -254,9 +309,21 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             let length = (end - start).max(shortest);
             let id = fresh_notes(ed.content, ed.ids);
             let note = Note::new(*start, length, *pitch, VELOCITY);
-            Done::sends(MidiItemAction::AddNotes { id: item, notes: vec![NewNote { id, note }] }, Some(BTreeSet::from([id])))
+            Done::sends(
+                MidiItemAction::AddNotes {
+                    id: item,
+                    notes: vec![NewNote { id, note }],
+                },
+                Some(BTreeSet::from([id])),
+            )
         }
-        Grab::Move { notes, from, anchor, copy, on_click } => {
+        Grab::Move {
+            notes,
+            from,
+            anchor,
+            copy,
+            on_click,
+        } => {
             let moved: Vec<&Note> = notes.iter().filter_map(|id| ed.note(*id)).collect();
             let mut ticks = at.ticks - from.ticks;
             if snapping {
@@ -265,7 +332,9 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             // Never before the content, never off the keyboard.
             let earliest = moved.iter().map(|note| note.start).min().unwrap_or(0);
             ticks = ticks.max(-earliest);
-            let (low, high) = moved.iter().fold((127i32, 0i32), |(low, high), note| (low.min(i32::from(note.pitch)), high.max(i32::from(note.pitch))));
+            let (low, high) = moved.iter().fold((127i32, 0i32), |(low, high), note| {
+                (low.min(i32::from(note.pitch)), high.max(i32::from(note.pitch)))
+            });
             let semitones = (i32::from(at.pitch) - i32::from(from.pitch)).clamp(-low, 127 - high);
             if ticks == 0 && semitones == 0 {
                 return Done::selects(on_click.clone());
@@ -273,9 +342,26 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             if *copy {
                 let first = fresh_notes(ed.content, ed.ids);
                 let copies = (0..notes.len() as u64).map(|n| NoteId(first.0 + n)).collect();
-                Done::sends(MidiItemAction::CopyNotes { id: item, notes: notes.clone().into(), ticks, semitones, first }, Some(copies))
+                Done::sends(
+                    MidiItemAction::CopyNotes {
+                        id: item,
+                        notes: notes.clone().into(),
+                        ticks,
+                        semitones,
+                        first,
+                    },
+                    Some(copies),
+                )
             } else {
-                Done::sends(MidiItemAction::MoveNotes { id: item, notes: notes.clone().into(), ticks, semitones }, Some(notes.iter().copied().collect()))
+                Done::sends(
+                    MidiItemAction::MoveNotes {
+                        id: item,
+                        notes: notes.clone().into(),
+                        ticks,
+                        semitones,
+                    },
+                    Some(notes.iter().copied().collect()),
+                )
             }
         }
         Grab::Resize { note, edge, start, end } => {
@@ -288,7 +374,15 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             if (s, e) == (*start, *end) {
                 return Done { action: None, selection };
             }
-            Done::sends(MidiItemAction::ResizeNote { id: item, note: *note, start: s, length: e - s }, selection)
+            Done::sends(
+                MidiItemAction::ResizeNote {
+                    id: item,
+                    note: *note,
+                    start: s,
+                    length: e - s,
+                },
+                selection,
+            )
         }
         Grab::Velocity { notes, base } => {
             let velocity = y_value.clamp(1, 127);
@@ -297,27 +391,74 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, mods: Mods) 
             }
             Done::sends(
                 match notes.as_slice() {
-                    [_] => MidiItemAction::SetVelocity { id: item, notes: notes.clone().into(), velocity: velocity as u8 },
-                    _ => MidiItemAction::NudgeVelocity { id: item, notes: notes.clone().into(), by: velocity - i32::from(*base) },
+                    [_] => MidiItemAction::SetVelocity {
+                        id: item,
+                        notes: notes.clone().into(),
+                        velocity: velocity as u8,
+                    },
+                    _ => MidiItemAction::NudgeVelocity {
+                        id: item,
+                        notes: notes.clone().into(),
+                        by: velocity - i32::from(*base),
+                    },
                 },
                 None,
             )
         }
-        Grab::Point { event, from, at: was, value } => {
-            let Some(old) = ed.content.events.get(event) else { return Done::default() };
-            let Body::Channel { channel, message, shape } = old.body.clone() else { return Done::default() };
+        Grab::Point {
+            event,
+            from,
+            at: was,
+            value,
+        } => {
+            let Some(old) = ed.content.events.get(event) else {
+                return Done::default();
+            };
+            let Body::Channel { channel, message, shape } = old.body.clone() else {
+                return Done::default();
+            };
             let moved = grid::snap(was + at.ticks - from, ed.grid, snapping).max(0);
-            let Some(message) = message.lane().message(y_value) else { return Done::default() };
+            let Some(message) = message.lane().message(y_value) else {
+                return Done::default();
+            };
             if moved == *was && message.value() == *value {
                 return Done::default();
             }
-            Done::sends(MidiItemAction::SetEvent { id: item, event: *event, value: Event { at: moved, body: Body::Channel { channel, message, shape } } }, None)
+            Done::sends(
+                MidiItemAction::SetEvent {
+                    id: item,
+                    event: *event,
+                    value: Event {
+                        at: moved,
+                        body: Body::Channel { channel, message, shape },
+                    },
+                },
+                None,
+            )
         }
         Grab::NewPoint { channel, lane } => {
-            let Some(message) = lane.message(y_value) else { return Done::default() };
+            let Some(message) = lane.message(y_value) else {
+                return Done::default();
+            };
             let at = grid::snap(at.ticks, ed.grid, snapping).max(0);
-            let event = Event { at, body: Body::Channel { channel: *channel, message, shape: CurveShape::Square } };
-            Done::sends(MidiItemAction::AddEvents { id: item, events: vec![NewEvent { id: fresh_event(ed.content, ed.ids), event }] }, None)
+            let event = Event {
+                at,
+                body: Body::Channel {
+                    channel: *channel,
+                    message,
+                    shape: CurveShape::Square,
+                },
+            };
+            Done::sends(
+                MidiItemAction::AddEvents {
+                    id: item,
+                    events: vec![NewEvent {
+                        id: fresh_event(ed.content, ed.ids),
+                        event,
+                    }],
+                },
+                None,
+            )
         }
     }
 }
@@ -328,20 +469,49 @@ pub fn double_click(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Done {
     match hit {
         // Shift: every note on its pitch selected, by the selection
         // contract's "similar" (what a script sends too).
-        Hit::Body(id) | Hit::Edge(id, _) if mods.shift => selecting(ed, &SelectionAction::SelectSimilar { item: ed.item, to: id, by: vec![Likeness::Pitch], bar: 4 * TICKS_PER_QUARTER, how: Pick::Only }),
-        Hit::Body(id) | Hit::Edge(id, _) => Done::sends(MidiItemAction::RemoveNotes { id: ed.item, notes: vec![id].into() }, Some(BTreeSet::new())),
+        Hit::Body(id) | Hit::Edge(id, _) if mods.shift => selecting(
+            ed,
+            &SelectionAction::SelectSimilar {
+                item: ed.item,
+                to: id,
+                by: vec![Likeness::Pitch],
+                bar: 4 * TICKS_PER_QUARTER,
+                how: Pick::Only,
+            },
+        ),
+        Hit::Body(id) | Hit::Edge(id, _) => Done::sends(
+            MidiItemAction::RemoveNotes {
+                id: ed.item,
+                notes: vec![id].into(),
+            },
+            Some(BTreeSet::new()),
+        ),
         Hit::Empty => {
-            let start = if ed.snapping(mods) { grid::floor(at.ticks, ed.grid) } else { at.ticks }.max(0);
+            let start = if ed.snapping(mods) {
+                grid::floor(at.ticks, ed.grid)
+            } else {
+                at.ticks
+            }
+            .max(0);
             let id = fresh_notes(ed.content, ed.ids);
             let note = Note::new(start, ed.grid.max(1), at.pitch, VELOCITY);
-            Done::sends(MidiItemAction::AddNotes { id: ed.item, notes: vec![NewNote { id, note }] }, Some(BTreeSet::from([id])))
+            Done::sends(
+                MidiItemAction::AddNotes {
+                    id: ed.item,
+                    notes: vec![NewNote { id, note }],
+                },
+                Some(BTreeSet::from([id])),
+            )
         }
     }
 }
 
 /// A double-click on a controller lane's point: it goes.
 pub fn remove_point(item: ItemId, event: EventId) -> MidiItemAction {
-    MidiItemAction::RemoveEvents { id: item, events: vec![event] }
+    MidiItemAction::RemoveEvents {
+        id: item,
+        events: vec![event],
+    }
 }
 
 /// A click on a key: every note on that row selected (old Studio's
@@ -370,7 +540,12 @@ pub fn select_row(ed: &Editing<'_>, pitch: u8, mods: Mods) -> Done {
 /// | Escape | select none |
 pub fn key(ed: &Editing<'_>, name: &str, mods: Mods) -> Done {
     let item = ed.item;
-    let notes: Vec<NoteId> = ed.selection.iter().copied().filter(|id| ed.content.notes.contains_key(id)).collect();
+    let notes: Vec<NoteId> = ed
+        .selection
+        .iter()
+        .copied()
+        .filter(|id| ed.content.notes.contains_key(id))
+        .collect();
     let selected = || -> Vec<&Note> { notes.iter().filter_map(|id| ed.note(*id)).collect() };
     let lower = name.to_ascii_lowercase();
     if lower == "a" && mods.ctrl {
@@ -386,10 +561,22 @@ pub fn key(ed: &Editing<'_>, name: &str, mods: Mods) -> Done {
         return Done::default();
     }
     let action = match lower.as_str() {
-        "delete" | "backspace" => return Done::sends(MidiItemAction::RemoveNotes { id: item, notes: notes.into() }, Some(BTreeSet::new())),
+        "delete" | "backspace" => {
+            return Done::sends(
+                MidiItemAction::RemoveNotes {
+                    id: item,
+                    notes: notes.into(),
+                },
+                Some(BTreeSet::new()),
+            );
+        }
         "arrowup" | "arrowdown" => {
             let by = if mods.shift { 12 } else { 1 };
-            MidiItemAction::TransposeNotes { id: item, notes: notes.into(), semitones: if lower == "arrowup" { by } else { -by } }
+            MidiItemAction::TransposeNotes {
+                id: item,
+                notes: notes.into(),
+                semitones: if lower == "arrowup" { by } else { -by },
+            }
         }
         "arrowleft" | "arrowright" => {
             let earliest = selected().iter().map(|note| note.start).min().unwrap_or(0);
@@ -397,7 +584,12 @@ pub fn key(ed: &Editing<'_>, name: &str, mods: Mods) -> Done {
             if ticks == 0 {
                 return Done::default();
             }
-            MidiItemAction::MoveNotes { id: item, notes: notes.into(), ticks, semitones: 0 }
+            MidiItemAction::MoveNotes {
+                id: item,
+                notes: notes.into(),
+                ticks,
+                semitones: 0,
+            }
         }
         "d" if mods.ctrl => {
             let start = selected().iter().map(|note| note.start).min().unwrap_or(0);
@@ -405,16 +597,47 @@ pub fn key(ed: &Editing<'_>, name: &str, mods: Mods) -> Done {
             let span = grid::nearest(end - start, ed.grid).max(ed.grid);
             let first = fresh_notes(ed.content, ed.ids);
             let copies = (0..notes.len() as u64).map(|n| NoteId(first.0 + n)).collect();
-            return Done::sends(MidiItemAction::CopyNotes { id: item, notes: notes.into(), ticks: span, semitones: 0, first }, Some(copies));
+            return Done::sends(
+                MidiItemAction::CopyNotes {
+                    id: item,
+                    notes: notes.into(),
+                    ticks: span,
+                    semitones: 0,
+                    first,
+                },
+                Some(copies),
+            );
         }
-        "q" if !mods.ctrl => MidiItemAction::Quantize { id: item, notes: notes.into(), grid: ed.grid, offset: 0, strength: 1.0, ends: false },
+        "q" if !mods.ctrl => MidiItemAction::Quantize {
+            id: item,
+            notes: notes.into(),
+            grid: ed.grid,
+            offset: 0,
+            strength: 1.0,
+            ends: false,
+        },
         "m" if !mods.ctrl => {
             let muted = !selected().iter().all(|note| note.muted);
-            MidiItemAction::SetNotesMuted { id: item, notes: notes.into(), muted }
+            MidiItemAction::SetNotesMuted {
+                id: item,
+                notes: notes.into(),
+                muted,
+            }
         }
-        "#" => MidiItemAction::RespellNotes { id: item, notes: notes.into(), sharps: true },
-        "b" if !mods.ctrl => MidiItemAction::RespellNotes { id: item, notes: notes.into(), sharps: false },
-        "n" if !mods.ctrl => MidiItemAction::ClearNoteSpelling { id: item, notes: notes.into() },
+        "#" => MidiItemAction::RespellNotes {
+            id: item,
+            notes: notes.into(),
+            sharps: true,
+        },
+        "b" if !mods.ctrl => MidiItemAction::RespellNotes {
+            id: item,
+            notes: notes.into(),
+            sharps: false,
+        },
+        "n" if !mods.ctrl => MidiItemAction::ClearNoteSpelling {
+            id: item,
+            notes: notes.into(),
+        },
         _ => return Done::default(),
     };
     Done::sends(action, None)

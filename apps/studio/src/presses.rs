@@ -83,7 +83,9 @@ fn starts(sections: &[Region]) -> Vec<f64> {
 fn back(song: &Song<'_>) -> f64 {
     let starts = starts(song.sections);
     // The last section that started at or before the playhead.
-    let Some(this) = starts.iter().rposition(|start| *start <= song.at) else { return 0.0 };
+    let Some(this) = starts.iter().rposition(|start| *start <= song.at) else {
+        return 0.0;
+    };
     if song.at - starts[this] >= AGAIN {
         return starts[this];
     }
@@ -91,10 +93,7 @@ fn back(song: &Song<'_>) -> f64 {
 }
 
 fn forward(song: &Song<'_>) -> f64 {
-    starts(song.sections)
-        .into_iter()
-        .find(|start| *start > song.at)
-        .unwrap_or(song.end)
+    starts(song.sections).into_iter().find(|start| *start > song.at).unwrap_or(song.end)
 }
 
 #[cfg(test)]
@@ -138,23 +137,40 @@ mod tests {
         let sections = [section(1, 10.0, 20.0), section(2, 20.0, 40.0)];
         for playing in [false, true] {
             for looping in [false, true] {
-                let at = Song { playing, looping, ..song(25.0, &sections) };
-                for pressed in [Press::PlayPause, Press::Loop, Press::Record, Press::Arm, Press::Back, Press::Forward] {
+                let at = Song {
+                    playing,
+                    looping,
+                    ..song(25.0, &sections)
+                };
+                for pressed in [
+                    Press::PlayPause,
+                    Press::Loop,
+                    Press::Record,
+                    Press::Arm,
+                    Press::Back,
+                    Press::Forward,
+                ] {
                     let does = press(pressed, &at);
                     let valid = match does {
-                        Does::Transport(action) => transport::TransportState { playing, ..transport::TransportState::new(time::SampleRate::constant(48_000), 120.0) }
-                            .apply(
-                                match action {
-                                    // A loop needs a range to turn on: a song's has one.
-                                    TransportAction::SetLooping { .. } => TransportAction::SetLooping { on: false },
-                                    other => other,
-                                },
-                                0,
-                            )
-                            .is_ok(),
+                        Does::Transport(action) => transport::TransportState {
+                            playing,
+                            ..transport::TransportState::new(time::SampleRate::constant(48_000), 120.0)
+                        }
+                        .apply(
+                            match action {
+                                // A loop needs a range to turn on: a song's has one.
+                                TransportAction::SetLooping { .. } => TransportAction::SetLooping { on: false },
+                                other => other,
+                            },
+                            0,
+                        )
+                        .is_ok(),
                         Does::ToggleRecording | Does::ToggleArm => true,
                     };
-                    assert!(valid, "{pressed:?} ({playing}, {looping}) does {does:?}, which the transport refuses");
+                    assert!(
+                        valid,
+                        "{pressed:?} ({playing}, {looping}) does {does:?}, which the transport refuses"
+                    );
                 }
             }
         }
@@ -165,9 +181,18 @@ mod tests {
         let sections = [];
         let stopped = song(0.0, &sections);
         assert_eq!(press(Press::PlayPause, &stopped), Does::Transport(TransportAction::Play));
-        assert_eq!(press(Press::PlayPause, &Song { playing: true, ..stopped }), Does::Transport(TransportAction::Stop));
-        assert_eq!(press(Press::Loop, &stopped), Does::Transport(TransportAction::SetLooping { on: true }));
-        assert_eq!(press(Press::Loop, &Song { looping: true, ..stopped }), Does::Transport(TransportAction::SetLooping { on: false }));
+        assert_eq!(
+            press(Press::PlayPause, &Song { playing: true, ..stopped }),
+            Does::Transport(TransportAction::Stop)
+        );
+        assert_eq!(
+            press(Press::Loop, &stopped),
+            Does::Transport(TransportAction::SetLooping { on: true })
+        );
+        assert_eq!(
+            press(Press::Loop, &Song { looping: true, ..stopped }),
+            Does::Transport(TransportAction::SetLooping { on: false })
+        );
         assert_eq!(press(Press::Record, &stopped), Does::ToggleRecording);
         assert_eq!(press(Press::Arm, &stopped), Does::ToggleArm);
     }
@@ -175,9 +200,17 @@ mod tests {
     #[test]
     fn forward_goes_to_the_next_section_and_after_the_last_to_the_end() {
         let sections = [section(2, 20.0, 40.0), section(1, 10.0, 20.0)];
-        assert_eq!(press(Press::Forward, &song(0.0, &sections)), seek(10.0), "before the first: the first");
+        assert_eq!(
+            press(Press::Forward, &song(0.0, &sections)),
+            seek(10.0),
+            "before the first: the first"
+        );
         assert_eq!(press(Press::Forward, &song(10.0, &sections)), seek(20.0), "on a start: the next");
-        assert_eq!(press(Press::Forward, &song(25.0, &sections)), seek(60.0), "in the last: the song's end");
+        assert_eq!(
+            press(Press::Forward, &song(25.0, &sections)),
+            seek(60.0),
+            "in the last: the song's end"
+        );
         assert_eq!(press(Press::Forward, &song(5.0, &[])), seek(60.0), "no sections: the song's end");
     }
 
@@ -185,8 +218,16 @@ mod tests {
     fn back_goes_to_this_sections_start_and_again_within_a_second_to_the_one_before() {
         let sections = [section(1, 10.0, 20.0), section(2, 20.0, 40.0)];
         assert_eq!(press(Press::Back, &song(25.0, &sections)), seek(20.0), "this section's start");
-        assert_eq!(press(Press::Back, &song(20.5, &sections)), seek(10.0), "within a second of it: the one before");
-        assert_eq!(press(Press::Back, &song(10.2, &sections)), seek(0.0), "the first, just started: the start");
+        assert_eq!(
+            press(Press::Back, &song(20.5, &sections)),
+            seek(10.0),
+            "within a second of it: the one before"
+        );
+        assert_eq!(
+            press(Press::Back, &song(10.2, &sections)),
+            seek(0.0),
+            "the first, just started: the start"
+        );
         assert_eq!(press(Press::Back, &song(5.0, &sections)), seek(0.0), "before the first: the start");
     }
 }

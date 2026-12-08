@@ -59,7 +59,10 @@ pub struct StrobeRules {
 
 impl Default for StrobeRules {
     fn default() -> StrobeRules {
-        StrobeRules { max_hz: DEFAULT_MAX_HZ, enabled: true }
+        StrobeRules {
+            max_hz: DEFAULT_MAX_HZ,
+            enabled: true,
+        }
     }
 }
 
@@ -126,16 +129,25 @@ impl Default for SafetyRules {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum SafetyAction {
     /// The show's strobe ceiling and its "no strobes" switch.
-    SetStrobe { max_hz: f32, enabled: bool },
+    SetStrobe {
+        max_hz: f32,
+        enabled: bool,
+    },
     /// The protected fixtures, all of them, in order.
-    SetProtected { protected: Vec<Protected> },
-    SetOnStop { on_stop: OnStop },
+    SetProtected {
+        protected: Vec<Protected>,
+    },
+    SetOnStop {
+        on_stop: OnStop,
+    },
     /// Blackout, until `clear_panic`.
     Panic,
     ClearPanic,
     /// The venue's cap on the show's strobe ceiling. Lowering it below the
     /// show's ceiling lowers the show's to it.
-    SetVenueCeiling { hz: f32 },
+    SetVenueCeiling {
+        hz: f32,
+    },
 }
 
 /// Why a safety action was refused.
@@ -169,7 +181,10 @@ impl SafetyRules {
             SafetyAction::SetStrobe { max_hz, enabled } => {
                 let max_hz = rate(*max_hz)?;
                 if max_hz > self.venue_ceiling_hz {
-                    return Err(SafetyError::AboveVenueCeiling { max_hz, ceiling: self.venue_ceiling_hz });
+                    return Err(SafetyError::AboveVenueCeiling {
+                        max_hz,
+                        ceiling: self.venue_ceiling_hz,
+                    });
                 }
                 next.strobe = StrobeRules { max_hz, enabled: *enabled };
             }
@@ -211,7 +226,8 @@ impl SafetyRules {
     #[must_use]
     pub fn actions_to(&self, to: &SafetyRules) -> Vec<SafetyAction> {
         let mut out = Vec::new();
-        let venue = (to.venue_ceiling_hz.to_bits() != self.venue_ceiling_hz.to_bits()).then_some(SafetyAction::SetVenueCeiling { hz: to.venue_ceiling_hz });
+        let venue = (to.venue_ceiling_hz.to_bits() != self.venue_ceiling_hz.to_bits())
+            .then_some(SafetyAction::SetVenueCeiling { hz: to.venue_ceiling_hz });
         let raising = to.venue_ceiling_hz > self.venue_ceiling_hz;
         if raising {
             out.extend(venue.clone());
@@ -226,7 +242,9 @@ impl SafetyRules {
             out.extend(venue);
         }
         if to.protected != self.protected {
-            out.push(SafetyAction::SetProtected { protected: to.protected.clone() });
+            out.push(SafetyAction::SetProtected {
+                protected: to.protected.clone(),
+            });
         }
         if to.on_stop != self.on_stop {
             out.push(SafetyAction::SetOnStop { on_stop: to.on_stop });

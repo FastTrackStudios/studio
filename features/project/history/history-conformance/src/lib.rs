@@ -7,9 +7,7 @@
 //! They read the history only: what a restore does to the document is the
 //! implementation's own test (`session-history`'s).
 
-use history::{
-    By, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Moment, NewStep, RestoreTo, Revision, When,
-};
+use history::{By, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Moment, NewStep, RestoreTo, Revision, When};
 
 fn step(label: &str, person: u64, when: i64) -> NewStep {
     NewStep {
@@ -72,7 +70,12 @@ pub fn a_restore_is_a_new_step_and_rewrites_nothing<S: HistoryStore>(new: impl F
     let HistoryAnswer::History(moments) = store.answer(HistoryQuery::ListHistory { offset: 0, limit: None }) else {
         panic!("the history was asked for")
     };
-    assert!(moments.moments.iter().any(|m| matches!(m, Moment::Mark { name, .. } if name == "Here")));
+    assert!(
+        moments
+            .moments
+            .iter()
+            .any(|m| matches!(m, Moment::Mark { name, .. } if name == "Here"))
+    );
 }
 
 /// Steps recorded while a named step is open join it.
@@ -86,10 +89,20 @@ pub fn a_named_step_gathers_what_is_recorded_while_it_is_open<S: HistoryStore>(n
     store.record(step("a", 1, 101));
     store.record(step("b", 1, 102));
     store
-        .apply(HistoryAction::EndHistoryStep { name: "Agent: tidy".into() }, By::default(), When(103))
+        .apply(
+            HistoryAction::EndHistoryStep {
+                name: "Agent: tidy".into(),
+            },
+            By::default(),
+            When(103),
+        )
         .expect("ended");
     store.record(step("c", 1, 104));
-    let named: Vec<Option<&str>> = changes(&store, 0).changes.iter().map(|s| s.named.as_deref().map(|_| "n")).collect::<Vec<_>>();
+    let named: Vec<Option<&str>> = changes(&store, 0)
+        .changes
+        .iter()
+        .map(|s| s.named.as_deref().map(|_| "n"))
+        .collect::<Vec<_>>();
     assert_eq!(named, [Some("n"), Some("n"), None]);
 }
 
@@ -99,15 +112,24 @@ pub fn what_the_rules_refuse_is_refused<S: HistoryStore>(new: impl Fn() -> S) {
     store.record(step("one", 1, 100));
     let mark = || HistoryAction::MarkHistory { name: "Here".into() };
     store.apply(mark(), By::default(), When(101)).unwrap();
-    assert_eq!(store.apply(mark(), By::default(), When(102)), Err(HistoryError::MarkExists { name: "Here".into() }));
+    assert_eq!(
+        store.apply(mark(), By::default(), When(102)),
+        Err(HistoryError::MarkExists { name: "Here".into() })
+    );
     let nowhere = HistoryAction::RestoreHistory {
         to: RestoreTo::Mark { name: "Nowhere".into() },
     };
-    assert_eq!(store.apply(nowhere, By::default(), When(103)), Err(HistoryError::NoSuchMark { name: "Nowhere".into() }));
+    assert_eq!(
+        store.apply(nowhere, By::default(), When(103)),
+        Err(HistoryError::NoSuchMark { name: "Nowhere".into() })
+    );
     let unknown = HistoryAction::RestoreHistory {
         to: RestoreTo::Step { revision: Revision(99) },
     };
-    assert_eq!(store.apply(unknown, By::default(), When(103)), Err(HistoryError::NoSuchStep { revision: Revision(99) }));
+    assert_eq!(
+        store.apply(unknown, By::default(), When(103)),
+        Err(HistoryError::NoSuchStep { revision: Revision(99) })
+    );
     assert_eq!(
         store.apply(HistoryAction::EndHistoryStep { name: "x".into() }, By::default(), When(104)),
         Err(HistoryError::NoOpenStep { name: "x".into() })

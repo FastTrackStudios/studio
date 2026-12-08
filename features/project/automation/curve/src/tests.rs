@@ -32,7 +32,9 @@ fn a_shaped_segment_keeps_both_its_ends() {
 fn wobbly(seed: u64, count: usize) -> Vec<Point> {
     let mut state = seed;
     let mut next = || {
-        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         ((state >> 33) as f64) / f64::from(u32::MAX)
     };
     let mut at = 0.0;
@@ -54,7 +56,12 @@ fn thinning_never_moves_the_curve_by_more_than_the_tolerance() {
             assert!(keep[0] && keep[points.len() - 1]);
             for point in &points {
                 let now = value_at(&kept, point.at).expect("kept points");
-                assert!((now - point.value).abs() <= tolerance + 1e-9, "seed {seed}: {} off at {}", (now - point.value).abs(), point.at);
+                assert!(
+                    (now - point.value).abs() <= tolerance + 1e-9,
+                    "seed {seed}: {} off at {}",
+                    (now - point.value).abs(),
+                    point.at
+                );
             }
         }
     }
@@ -62,7 +69,14 @@ fn thinning_never_moves_the_curve_by_more_than_the_tolerance() {
 
 #[test]
 fn a_cursor_gives_exactly_what_value_at_gives_for_every_shape_and_tension() {
-    let shapes = [Shape::Linear, Shape::Square, Shape::SlowStartEnd, Shape::FastStart, Shape::FastEnd, Shape::Bezier];
+    let shapes = [
+        Shape::Linear,
+        Shape::Square,
+        Shape::SlowStartEnd,
+        Shape::FastStart,
+        Shape::FastEnd,
+        Shape::Bezier,
+    ];
     for seed in 0..100 {
         let mut points = wobbly(seed, 40);
         for (n, point) in points.iter_mut().enumerate() {
@@ -75,12 +89,20 @@ fn a_cursor_gives_exactly_what_value_at_gives_for_every_shape_and_tension() {
         let mut cursor = Cursor::new();
         let mut at = -1.0;
         while at < end {
-            assert_eq!(cursor.value(&points, at).map(f64::to_bits), value_at(&points, at).map(f64::to_bits), "seed {seed} at {at}");
+            assert_eq!(
+                cursor.value(&points, at).map(f64::to_bits),
+                value_at(&points, at).map(f64::to_bits),
+                "seed {seed} at {at}"
+            );
             at += 0.003_7;
         }
         // Jumps back (a loop's wrap) and forward (a locate).
         for at in [0.5, end * 0.9, 0.1, end * 0.3, end * 0.2, -3.0, end + 5.0] {
-            assert_eq!(cursor.value(&points, at).map(f64::to_bits), value_at(&points, at).map(f64::to_bits), "seed {seed} jump to {at}");
+            assert_eq!(
+                cursor.value(&points, at).map(f64::to_bits),
+                value_at(&points, at).map(f64::to_bits),
+                "seed {seed} jump to {at}"
+            );
         }
     }
 }

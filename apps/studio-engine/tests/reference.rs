@@ -300,16 +300,22 @@ fn render(rpp: &Path, set: &Set, keep: &Path) -> (Vec<f32>, Vec<String>) {
             chart: studio_engine::ChartSource::Beside(rpp.to_path_buf()),
             guide,
         };
-        let prepared = engine.prepare_with(options).unwrap_or_else(|why| panic!("{}: preparing: {why}", rpp.display()));
-        not_carried.extend(prepared.notes.into_iter().filter(|note| note.contains("not carried") || note.contains("unavailable")));
-        engine.mute_guide(set.guide_muted).unwrap_or_else(|why| panic!("{}: muting the guide: {why}", rpp.display()));
+        let prepared = engine
+            .prepare_with(options)
+            .unwrap_or_else(|why| panic!("{}: preparing: {why}", rpp.display()));
+        not_carried.extend(
+            prepared
+                .notes
+                .into_iter()
+                .filter(|note| note.contains("not carried") || note.contains("unavailable")),
+        );
+        engine
+            .mute_guide(set.guide_muted)
+            .unwrap_or_else(|why| panic!("{}: muting the guide: {why}", rpp.display()));
     }
     let (wav, _) = engine.render_song_wav().expect("the song renders");
     std::fs::write(keep, &wav).expect("our own folder");
-    (
-        samples(std::io::Cursor::new(wav)),
-        not_carried,
-    )
+    (samples(std::io::Cursor::new(wav)), not_carried)
 }
 
 /// What a row's result is, from whether it passes and whether it is
@@ -399,7 +405,10 @@ fn compare(set: &Set, kept: &Path) -> Vec<String> {
 #[test]
 fn a_rows_result_fails_the_test_only_when_it_contradicts_its_list() {
     assert_eq!(verdict(true, false, "pass"), Ok("pass"));
-    assert_eq!(verdict(true, false, AS_OPENED_OLD_PLACEMENT.pass), Ok("matches with the old placement reproduced"));
+    assert_eq!(
+        verdict(true, false, AS_OPENED_OLD_PLACEMENT.pass),
+        Ok("matches with the old placement reproduced")
+    );
     assert_eq!(verdict(false, true, "pass"), Ok("fail (expected)"));
     assert!(verdict(false, false, "pass").is_err(), "a failure nobody listed");
     assert!(verdict(true, true, "pass").is_err(), "a listed session that passes now");

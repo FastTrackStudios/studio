@@ -197,7 +197,14 @@ fn played_with(library: &Library, clip: &PerFrameClip) -> Option<Matricks> {
 
 /// The clip's `tricks` set over `matricks`.
 fn over(matricks: &mut Matricks, tricks: PerFrameTricks) {
-    let PerFrameTricks { block, group, wings, interleave, shuffle, phase } = tricks;
+    let PerFrameTricks {
+        block,
+        group,
+        wings,
+        interleave,
+        shuffle,
+        phase,
+    } = tricks;
     matricks.block = block.unwrap_or(matricks.block);
     matricks.group = group.unwrap_or(matricks.group);
     matricks.wings = wings.unwrap_or(matricks.wings);

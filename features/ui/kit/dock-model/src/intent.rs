@@ -11,10 +11,7 @@
 
 use facet::Facet;
 
-use crate::dockspace::{
-    Chrome, DockError, Dockspace, FloatId, InstanceId, Panel, Place, Rect, Share, Shown, Side,
-    SplitId, StackId, Zone,
-};
+use crate::dockspace::{Chrome, DockError, Dockspace, FloatId, InstanceId, Panel, Place, Rect, Share, Shown, Side, SplitId, StackId, Zone};
 use crate::screenset::ScreensetId;
 
 /// One change a dock control makes.
@@ -70,12 +67,7 @@ impl DockIntent {
     pub fn apply_to(&self, space: &mut Dockspace) -> Result<bool, DockError> {
         match self {
             Self::Move { panel, place } => space.move_panel(*panel, *place)?,
-            Self::Attach {
-                panel,
-                beside,
-                side,
-                px,
-            } => space.attach(*panel, *beside, *side, *px)?,
+            Self::Attach { panel, beside, side, px } => space.attach(*panel, *beside, *side, *px)?,
             Self::Duplicate { panel, copy } => {
                 let Some(original) = space.panel(*panel).cloned() else {
                     return Err(DockError::NoPanel(*panel));
@@ -131,9 +123,7 @@ mod tests {
                 side: Side::Bottom,
                 shown: Shown::Collapsed,
             },
-            DockIntent::Recall {
-                set: ScreensetId::new(),
-            },
+            DockIntent::Recall { set: ScreensetId::new() },
             DockIntent::Arrange,
         ] {
             let json = facet_json::to_string(&intent).expect("it says itself");
@@ -146,19 +136,14 @@ mod tests {
     #[test]
     fn a_layout_changes_by_intent() {
         let mut space = Dockspace::default();
-        let id = space
-            .add(Panel::new("mixer"), Place::Center)
-            .expect("a panel in the centre");
+        let id = space.add(Panel::new("mixer"), Place::Center).expect("a panel in the centre");
         let moved = DockIntent::Move {
             panel: id,
             place: Place::Edge(Side::Bottom),
         };
         assert_eq!(moved.apply_to(&mut space), Ok(true));
         assert_eq!(space.edge_of(id), Some(Side::Bottom));
-        assert_eq!(
-            DockIntent::Close { panel: id }.apply_to(&mut space),
-            Ok(true)
-        );
+        assert_eq!(DockIntent::Close { panel: id }.apply_to(&mut space), Ok(true));
         assert!(space.panel(id).is_none());
         assert_eq!(DockIntent::Save.apply_to(&mut space), Ok(false));
     }

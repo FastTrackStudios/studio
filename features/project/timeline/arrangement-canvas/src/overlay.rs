@@ -101,12 +101,17 @@ impl Overlay {
     #[must_use]
     pub fn placed(&self, over: &Over, now: web_time::Instant) -> (f64, f64) {
         let target = (over.start, over.top);
-        let Some(who) = over.glide.filter(|_| self.gliding.get()) else { return target };
+        let Some(who) = over.glide.filter(|_| self.gliding.get()) else {
+            return target;
+        };
         let mut glides = self.glides.borrow_mut();
         let glide = glides.entry(who).or_insert(Glide { shown: target, at: now });
         let dt = now.saturating_duration_since(glide.at).as_secs_f64();
         let k = 1.0 - (-dt / GLIDE_S).exp();
-        glide.shown = (glide.shown.0 + (target.0 - glide.shown.0) * k, glide.shown.1 + (target.1 - glide.shown.1) * k);
+        glide.shown = (
+            glide.shown.0 + (target.0 - glide.shown.0) * k,
+            glide.shown.1 + (target.1 - glide.shown.1) * k,
+        );
         glide.at = now;
         glide.shown
     }
@@ -120,7 +125,11 @@ impl Overlay {
         }
         let parts = self.parts.borrow();
         let glides = self.glides.borrow();
-        parts.iter().flatten().filter_map(|over| Some((over, glides.get(&over.glide?)?))).any(|(over, glide)| (over.start - glide.shown.0).abs() * px_per_second > 0.25 || (over.top - glide.shown.1).abs() > 0.25)
+        parts
+            .iter()
+            .flatten()
+            .filter_map(|over| Some((over, glides.get(&over.glide?)?)))
+            .any(|(over, glide)| (over.start - glide.shown.0).abs() * px_per_second > 0.25 || (over.top - glide.shown.1).abs() > 0.25)
     }
 
     /// How many times the pages have changed.
@@ -135,7 +144,19 @@ mod tests {
     use super::*;
 
     fn over(layer: u8) -> Over {
-        Over { page: "selection.item", values: Values::new(), key: u64::from(layer), start: 1.0, end: Some(2.0), width: 2.0, top: 0.0, height: 10.0, full_width: false, layer, glide: None }
+        Over {
+            page: "selection.item",
+            values: Values::new(),
+            key: u64::from(layer),
+            start: 1.0,
+            end: Some(2.0),
+            width: 2.0,
+            top: 0.0,
+            height: 10.0,
+            full_width: false,
+            layer,
+            glide: None,
+        }
     }
 
     #[test]

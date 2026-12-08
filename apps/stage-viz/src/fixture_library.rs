@@ -121,4 +121,3 @@ pub fn profile_for(manufacturer: &str, model: &str, gap: Option<u16>) -> Option<
         confidence: String::new(),
     })
 }
-

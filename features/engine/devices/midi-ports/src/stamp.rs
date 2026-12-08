@@ -68,13 +68,20 @@ mod tests {
 
     #[test]
     fn two_messages_keep_their_spacing() {
-        let (a, b) = (offset_in_block(2_000, 1_000, BLOCK, RATE), offset_in_block(6_000, 1_000, BLOCK, RATE));
+        let (a, b) = (
+            offset_in_block(2_000, 1_000, BLOCK, RATE),
+            offset_in_block(6_000, 1_000, BLOCK, RATE),
+        );
         assert_eq!(b - a, 192, "4 ms apart is 192 frames apart");
     }
 
     #[test]
     fn a_late_block_puts_what_would_spill_on_its_last_frame_and_nothing_before_its_window() {
-        assert_eq!(offset_in_block(25_000, 1_000, BLOCK, RATE), BLOCK - 1, "a block that came 14 ms late");
+        assert_eq!(
+            offset_in_block(25_000, 1_000, BLOCK, RATE),
+            BLOCK - 1,
+            "a block that came 14 ms late"
+        );
         assert_eq!(offset_in_block(500, 1_000, BLOCK, RATE), 0, "before the window: its first frame");
     }
 
@@ -95,6 +102,15 @@ mod tests {
 
     #[test]
     fn message_lengths_follow_the_status_byte() {
-        assert_eq!([message_len(0x90), message_len(0xc3), message_len(0xf8), message_len(0xf2), message_len(0xf0)], [3, 2, 1, 3, 0]);
+        assert_eq!(
+            [
+                message_len(0x90),
+                message_len(0xc3),
+                message_len(0xf8),
+                message_len(0xf2),
+                message_len(0xf0)
+            ],
+            [3, 2, 1, 3, 0]
+        );
     }
 }

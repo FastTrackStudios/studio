@@ -132,7 +132,10 @@ impl FakeDevice {
     pub fn with_input(microphone: Microphone, latency: Latency) -> Self {
         FakeDevice {
             microphone,
-            status: Status { latency, ..Status::default() },
+            status: Status {
+                latency,
+                ..Status::default()
+            },
             ..Self::default()
         }
     }
@@ -230,13 +233,19 @@ mod tests {
 
     #[test]
     fn a_microphone_plays_its_samples_then_silence() {
-        assert_eq!(heard(Microphone::plays(vec![vec![1.0, 2.0, 3.0, 4.0, 5.0]]), 7), [1.0, 2.0, 3.0, 4.0, 5.0, 0.0, 0.0]);
+        assert_eq!(
+            heard(Microphone::plays(vec![vec![1.0, 2.0, 3.0, 4.0, 5.0]]), 7),
+            [1.0, 2.0, 3.0, 4.0, 5.0, 0.0, 0.0]
+        );
         assert_eq!(heard(Microphone::Silent, 3), [0.0; 3]);
     }
 
     #[test]
     fn a_looping_microphone_plays_its_samples_round_and_round() {
-        assert_eq!(heard(Microphone::looping(vec![vec![1.0, 2.0, 3.0]]), 8), [1.0, 2.0, 3.0, 1.0, 2.0, 3.0, 1.0, 2.0]);
+        assert_eq!(
+            heard(Microphone::looping(vec![vec![1.0, 2.0, 3.0]]), 8),
+            [1.0, 2.0, 3.0, 1.0, 2.0, 3.0, 1.0, 2.0]
+        );
         assert_eq!(heard(Microphone::looping(Vec::new()), 3), [0.0; 3], "nothing to loop: silence");
     }
 

@@ -62,13 +62,7 @@ pub fn face() -> Face {
             0.0,
         )
         .short("Input"),
-        ui::param(
-            "twinvalve/threshold",
-            "Threshold",
-            Range::linear(0.0, 10.0, Unit::None),
-            4.0,
-        )
-        .short("Thresh"),
+        ui::param("twinvalve/threshold", "Threshold", Range::linear(0.0, 10.0, Unit::None), 4.0).short("Thresh"),
         ui::choice(
             "twinvalve/time_constant",
             "Time Constant",
@@ -76,13 +70,7 @@ pub fn face() -> Face {
             1,
         )
         .short("Time"),
-        ui::choice(
-            "twinvalve/metering",
-            "Metering",
-            &["Bal −", "Zero", "Bal +"],
-            1,
-        )
-        .short("Meter"),
+        ui::choice("twinvalve/metering", "Metering", &["Bal −", "Zero", "Bal +"], 1).short("Meter"),
         ui::choice("twinvalve/agc", "AGC", &["Left / Right", "Lat / Vert"], 0),
         ui::toggle("twinvalve/power", "Power", true),
     ];
@@ -101,23 +89,12 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
         b,
         root,
         "panel.painted",
-        &Place::new("Cabinet front").variant("grey").options(&[
-            &format!("w={W}"),
-            &format!("h={H}"),
-            "ends=none",
-        ]),
+        &Place::new("Cabinet front")
+            .variant("grey")
+            .options(&[&format!("w={W}"), &format!("h={H}"), "ends=none"]),
     );
-    ui::repaint(
-        b,
-        front,
-        &[(0.0, "#d6d6d2"), (0.5, "#cacac6"), (1.0, "#bdbdb9")],
-    );
-    for (x, y) in [
-        (W - 25.0, 60.0),
-        (W - 25.0, H - 60.0),
-        (30.0, H - 22.0),
-        (W - 70.0, H - 22.0),
-    ] {
+    ui::repaint(b, front, &[(0.0, "#d6d6d2"), (0.5, "#cacac6"), (1.0, "#bdbdb9")]);
+    for (x, y) in [(W - 25.0, 60.0), (W - 25.0, H - 60.0), (30.0, H - 22.0), (W - 70.0, H - 22.0)] {
         ui::phillips(b, front, (x, y), 11.0, CHROME);
     }
 
@@ -129,10 +106,7 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
             PY,
             PW,
             PH,
-            draw::linear(
-                180.0,
-                &[(0.0, "#1a1a1b"), (0.5, "#111112"), (1.0, "#0a0a0b")],
-            ),
+            draw::linear(180.0, &[(0.0, "#1a1a1b"), (0.5, "#111112"), (1.0, "#0a0a0b")]),
         ),
         5.0,
     );
@@ -165,10 +139,7 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
         b,
         front,
         "button.jewel",
-        &Place::new("Pilot")
-            .size(30.0)
-            .variant("white")
-            .bind(ui::bind("twinvalve/power")),
+        &Place::new("Pilot").size(30.0).variant("white").bind(ui::bind("twinvalve/power")),
         lx,
         220.0,
     );
@@ -216,14 +187,7 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
     let fine = Ink::new(4.8, INK).weight(600.0).track(0.1);
     ui::silk_left(b, front, "Variable-Mu Valve", nx + 142.0, ny - 4.0, fine);
     ui::silk_left(b, front, "Two-Channel", nx + 142.0, ny + 3.5, fine);
-    ui::silk_left(
-        b,
-        front,
-        "Limiter",
-        nx + 214.0,
-        ny,
-        plate_ink.size(8.5).weight(600.0),
-    );
+    ui::silk_left(b, front, "Limiter", nx + 214.0, ny, plate_ink.size(8.5).weight(600.0));
 
     ui::fit_root(b, root, front);
 }
@@ -238,17 +202,12 @@ fn channel(b: &mut Builder<'_>, front: NodeId, ink: Ink<'_>) {
     // The meter: gain reduction; the BAL positions show the output.
     let (mx, my) = at(0.165, 0.245);
     let out = MeterTap::new("twinvalve/out");
-    let select = SourceSelect::new(
-        addr("metering"),
-        vec![Some(out.clone()), Some(MeterTap::new(gr)), Some(out)],
-    );
+    let select = SourceSelect::new(addr("metering"), vec![Some(out.clone()), Some(MeterTap::new(gr)), Some(out)]);
     meter(
         b,
         front,
         (mx, my),
-        &Place::new("Gain Reduction meter")
-            .bind(ui::stream(gr))
-            .select(select),
+        &Place::new("Gain Reduction meter").bind(ui::stream(gr)).select(select),
     );
 
     // METERING, with the trims under it.
@@ -269,15 +228,7 @@ fn channel(b: &mut Builder<'_>, front: NodeId, ink: Ink<'_>) {
     );
     ui::hide_ring(b, m);
     ui::silk(b, front, "Metering", c.0, at(0.0, 0.08).1, ink);
-    ui::ring_numerals(
-        b,
-        front,
-        c,
-        54.0,
-        80.0,
-        &["Bal", "Zero", "Bal"],
-        ink.size(10.0).weight(800.0),
-    );
+    ui::ring_numerals(b, front, c, 54.0, 80.0, &["Bal", "Zero", "Bal"], ink.size(10.0).weight(800.0));
     for (u, name) in [(0.30, "Zero"), (0.40, "Bal")] {
         let s = at(u, 0.43);
         ui::silk(b, front, name, s.0, s.1 - 17.0, ink.size(7.6));
@@ -303,15 +254,7 @@ fn channel(b: &mut Builder<'_>, front: NodeId, ink: Ink<'_>) {
     ui::hide_ring(b, k);
     ui::silk(b, front, "Input Gain", c.0, at(0.0, 0.08).1, ink);
     let numerals = ink.size(10.0).weight(600.0).track(0.0);
-    ui::ring_numerals(
-        b,
-        front,
-        c,
-        62.0,
-        290.0,
-        &interleave(&GAIN_STEPS, ""),
-        numerals,
-    );
+    ui::ring_numerals(b, front, c, 62.0, 290.0, &interleave(&GAIN_STEPS, ""), numerals);
     ui::ring_numerals(
         b,
         front,
@@ -367,15 +310,7 @@ fn channel(b: &mut Builder<'_>, front: NodeId, ink: Ink<'_>) {
     );
     ui::hide_ring(b, tc);
     ui::silk(b, front, "Time Constant", c.0, c.1 - 56.0, ink);
-    ui::ring_numerals(
-        b,
-        front,
-        c,
-        38.0,
-        150.0,
-        &["1", "2", "3", "4", "5", "6"],
-        numerals.size(9.0),
-    );
+    ui::ring_numerals(b, front, c, 38.0, 150.0, &["1", "2", "3", "4", "5", "6"], numerals.size(9.0));
 }
 
 /// `labels` with `between` set between each pair.
@@ -402,10 +337,7 @@ fn meter(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), place: &Plac
             y,
             side,
             side,
-            draw::linear(
-                165.0,
-                &[(0.0, "#2a2a2c"), (0.4, "#161618"), (1.0, "#0b0b0c")],
-            ),
+            draw::linear(165.0, &[(0.0, "#2a2a2c"), (0.4, "#161618"), (1.0, "#0b0b0c")]),
         ),
         9.0,
     );
@@ -438,27 +370,12 @@ fn meter(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), place: &Plac
         parent,
         draw::with_effects(recess, vec![draw::inner_shadow("#000000", 0.0, 2.0, 3.0)]),
     );
-    let p = place
-        .clone()
-        .size(cw)
-        .variant("open")
-        .legend("VU")
-        .options(&["glass"]);
+    let p = place.clone().size(cw).variant("open").legend("VU").options(&["glass"]);
     let m = ui::put(b, parent, "meter.vu_ivory", &p);
     ui::move_to(b, m, cx - cw / 2.0, top);
     b.add(
         parent,
-        draw::rounded(
-            draw::rect(
-                "card tint",
-                cx - cw / 2.0,
-                top,
-                cw,
-                ch,
-                draw::solid("#e8d6ae40"),
-            ),
-            3.0,
-        ),
+        draw::rounded(draw::rect("card tint", cx - cw / 2.0, top, cw, ch, draw::solid("#e8d6ae40")), 3.0),
     );
     // The zero-set rib and its screw.
     let rib_top = top + ch + 8.0;
@@ -469,27 +386,14 @@ fn meter(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), place: &Plac
             rib_top,
             26.0,
             y + side - 14.0 - rib_top,
-            draw::linear(
-                90.0,
-                &[(0.0, "#101011"), (0.5, "#2a2a2c"), (1.0, "#0c0c0d")],
-            ),
+            draw::linear(90.0, &[(0.0, "#101011"), (0.5, "#2a2a2c"), (1.0, "#0c0c0d")]),
         ),
         3.0,
     );
+    b.add(parent, draw::with_effects(rib, vec![draw::drop_shadow("#00000099", 0.0, 1.0, 2.0)]));
     b.add(
         parent,
-        draw::with_effects(rib, vec![draw::drop_shadow("#00000099", 0.0, 1.0, 2.0)]),
-    );
-    b.add(
-        parent,
-        draw::rect(
-            "zero rib groove",
-            cx - 0.6,
-            rib_top + 3.0,
-            1.2,
-            26.0,
-            draw::solid("#00000099"),
-        ),
+        draw::rect("zero rib groove", cx - 0.6, rib_top + 3.0, 1.2, 26.0, draw::solid("#00000099")),
     );
     let s = (cx, y + side - 22.0);
     b.add(
@@ -505,14 +409,7 @@ fn meter(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), place: &Plac
     b.add(
         parent,
         draw::rotated(
-            draw::rect(
-                "zero screw slot",
-                s.0 - 5.0,
-                s.1 - 0.7,
-                10.0,
-                1.4,
-                draw::solid("#000000"),
-            ),
+            draw::rect("zero screw slot", s.0 - 5.0, s.1 - 0.7, 10.0, 1.4, draw::solid("#000000")),
             35.0,
         ),
     );
@@ -527,12 +424,7 @@ fn trim(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64)) {
             cx,
             cy,
             7.5,
-            draw::radial_at(
-                0.36,
-                0.3,
-                0.9,
-                &[(0.0, "#e6e6e0"), (0.6, "#8f8f89"), (1.0, "#3c3c38")],
-            ),
+            draw::radial_at(0.36, 0.3, 0.9, &[(0.0, "#e6e6e0"), (0.6, "#8f8f89"), (1.0, "#3c3c38")]),
         ),
     );
     b.add(
@@ -547,30 +439,13 @@ fn trim(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64)) {
     );
     b.add(
         parent,
-        draw::rotated(
-            draw::rect(
-                "trim slot",
-                cx - 3.8,
-                cy - 0.6,
-                7.6,
-                1.2,
-                draw::solid("#1a1a1a"),
-            ),
-            -30.0,
-        ),
+        draw::rotated(draw::rect("trim slot", cx - 3.8, cy - 0.6, 7.6, 1.2, draw::solid("#1a1a1a")), -30.0),
     );
 }
 
 /// The AGC switch's mark: a step between its two positions.
 fn agc_mark(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64)) {
-    let pts = [
-        (-14.0, -6.0),
-        (-6.0, -6.0),
-        (-6.0, 6.0),
-        (6.0, -6.0),
-        (6.0, 6.0),
-        (14.0, 6.0),
-    ];
+    let pts = [(-14.0, -6.0), (-6.0, -6.0), (-6.0, 6.0), (6.0, -6.0), (6.0, 6.0), (14.0, 6.0)];
     let mut d = String::new();
     for w in pts.windows(2) {
         let (a, c) = ((cx + w[0].0, cy + w[0].1), (cx + w[1].0, cy + w[1].1));
@@ -585,10 +460,7 @@ fn agc_mark(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64)) {
         ]));
         d.push(' ');
     }
-    b.add(
-        parent,
-        draw::path("agc mark", 0.0, 0.0, W, H, d, draw::solid(INK)),
-    );
+    b.add(parent, draw::path("agc mark", 0.0, 0.0, W, H, d, draw::solid(INK)));
 }
 
 /// The fuse holder: a knurled black cap in a chrome ring, FUSE on its face.
@@ -601,12 +473,7 @@ fn fuse(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64) {
                 cx,
                 cy,
                 17.0,
-                draw::radial_at(
-                    0.36,
-                    0.3,
-                    0.9,
-                    &[(0.0, "#f0f0ea"), (0.6, "#9a9a94"), (1.0, "#44443f")],
-                ),
+                draw::radial_at(0.36, 0.3, 0.9, &[(0.0, "#f0f0ea"), (0.6, "#9a9a94"), (1.0, "#44443f")]),
             ),
             vec![draw::drop_shadow("#00000066", 0.0, 1.5, 2.5)],
         ),
@@ -623,20 +490,6 @@ fn fuse(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64) {
             draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#3c3c3e"), (1.0, "#0c0c0d")]),
         ),
     );
-    ui::silk(
-        b,
-        parent,
-        "Fuse",
-        cx,
-        cy,
-        Ink::new(5.2, INK).weight(700.0).track(0.1),
-    );
-    ui::silk(
-        b,
-        parent,
-        "5A",
-        cx,
-        cy + 27.0,
-        Ink::new(8.0, "#2a2a28").weight(700.0).track(0.04),
-    );
+    ui::silk(b, parent, "Fuse", cx, cy, Ink::new(5.2, INK).weight(700.0).track(0.1));
+    ui::silk(b, parent, "5A", cx, cy + 27.0, Ink::new(8.0, "#2a2a28").weight(700.0).track(0.04));
 }

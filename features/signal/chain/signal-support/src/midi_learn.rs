@@ -49,27 +49,9 @@ impl Trigger {
     pub fn from_raw(status: u8, d1: u8, d2: u8) -> Option<(Self, bool)> {
         let channel = status & 0x0f;
         match status & 0xf0 {
-            0xb0 => Some((
-                Self::Cc {
-                    channel,
-                    number: d1,
-                },
-                d2 >= 64,
-            )),
-            0x90 => Some((
-                Self::Note {
-                    channel,
-                    number: d1,
-                },
-                d2 > 0,
-            )),
-            0x80 => Some((
-                Self::Note {
-                    channel,
-                    number: d1,
-                },
-                false,
-            )),
+            0xb0 => Some((Self::Cc { channel, number: d1 }, d2 >= 64)),
+            0x90 => Some((Self::Note { channel, number: d1 }, d2 > 0)),
+            0x80 => Some((Self::Note { channel, number: d1 }, false)),
             _ => None,
         }
     }
@@ -195,10 +177,7 @@ impl MidiLearn {
     /// Every binding, as `(target, trigger label)`.
     #[must_use]
     pub fn labels(&self) -> Vec<(String, String)> {
-        self.bindings
-            .iter()
-            .map(|b| (b.target.clone(), b.trigger.label()))
-            .collect()
+        self.bindings.iter().map(|b| (b.target.clone(), b.trigger.label())).collect()
     }
 
     /// The bindings.
@@ -218,8 +197,7 @@ impl MidiLearn {
             if let Some(target) = self.learning.take() {
                 // One pedal does one thing, and learning a switch again
                 // replaces what it had.
-                self.bindings
-                    .retain(|b| b.trigger != trigger && b.target != target);
+                self.bindings.retain(|b| b.trigger != trigger && b.target != target);
                 self.bindings.push(Binding {
                     trigger,
                     target: target.clone(),
@@ -261,12 +239,7 @@ mod tests {
         // The release of whatever was down is not learned.
         assert_eq!(m.on_raw(0xb0, 101, 0), Outcome::Pass);
         assert_eq!(m.learning(), Some("stack:2"));
-        assert_eq!(
-            m.on_raw(0xb0, 101, 127),
-            Outcome::Learned {
-                target: "stack:2".into()
-            }
-        );
+        assert_eq!(m.on_raw(0xb0, 101, 127), Outcome::Learned { target: "stack:2".into() });
         assert_eq!(m.learning(), None);
         assert_eq!(
             m.on_raw(0xb0, 101, 127),
@@ -290,16 +263,8 @@ mod tests {
     fn pads_learn_as_notes() {
         let mut m = MidiLearn::in_memory();
         m.learn("tap");
-        assert_eq!(
-            m.on_raw(0x99, 36, 100),
-            Outcome::Learned {
-                target: "tap".into()
-            }
-        );
-        assert_eq!(
-            m.labels(),
-            vec![("tap".to_string(), "C2 · ch 10".to_string())]
-        );
+        assert_eq!(m.on_raw(0x99, 36, 100), Outcome::Learned { target: "tap".into() });
+        assert_eq!(m.labels(), vec![("tap".to_string(), "C2 · ch 10".to_string())]);
         assert_eq!(
             m.on_raw(0x89, 36, 0),
             Outcome::Fire {
@@ -329,10 +294,7 @@ mod tests {
         // Another pedal onto that switch: it replaces the first pedal.
         m.learn("stack:1");
         m.on_raw(0xb0, 21, 127);
-        assert_eq!(
-            m.labels(),
-            vec![("stack:1".to_string(), "CC 21 · ch 1".to_string())]
-        );
+        assert_eq!(m.labels(), vec![("stack:1".to_string(), "CC 21 · ch 1".to_string())]);
         m.clear("stack:1");
         assert!(m.bindings().is_empty());
     }

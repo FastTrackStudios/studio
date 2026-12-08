@@ -48,10 +48,7 @@ fn corpus_files() -> Option<Vec<std::path::PathBuf>> {
 }
 
 /// keyflow engine channels are 1-based; documents are 0-based.
-fn to_document(
-    notes: &[MidiNote],
-    ccs: &[keyflow_lang::orchestra::engine::CcEvent],
-) -> TrackDocument {
+fn to_document(notes: &[MidiNote], ccs: &[keyflow_lang::orchestra::engine::CcEvent]) -> TrackDocument {
     TrackDocument {
         version: 1,
         seed: 0,

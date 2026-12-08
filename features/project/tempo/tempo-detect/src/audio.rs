@@ -52,8 +52,7 @@ impl std::error::Error for AudioError {}
 ///
 /// A file that is not a WAV.
 pub fn duration(path: &Path) -> Result<f64, AudioError> {
-    let reader =
-        hound::WavReader::open(path).map_err(|e| AudioError(format!("{}: {e}", path.display())))?;
+    let reader = hound::WavReader::open(path).map_err(|e| AudioError(format!("{}: {e}", path.display())))?;
     let spec = reader.spec();
     Ok(f64::from(reader.duration()) / f64::from(spec.sample_rate.max(1)))
 }
@@ -157,11 +156,7 @@ pub fn resample(audio: &Audio, to: u32) -> Audio {
             // Tap k reads input index floor(pos) - HALF + 1 + k.
             let x = (k as f64 - (HALF as f64 - 1.0)) - frac;
             let arg = std::f64::consts::PI * x * cutoff;
-            let sinc = if arg.abs() < 1e-12 {
-                1.0
-            } else {
-                arg.sin() / arg
-            };
+            let sinc = if arg.abs() < 1e-12 { 1.0 } else { arg.sin() / arg };
             let r = x / HALF as f64;
             let window = if r.abs() >= 1.0 {
                 0.0
@@ -179,29 +174,24 @@ pub fn resample(audio: &Audio, to: u32) -> Audio {
     let n_out = (input.len() as u128 * up as u128 / down as u128) as usize;
     let mut out = vec![0.0_f32; n_out];
     use rayon::prelude::*;
-    out.par_chunks_mut(1 << 16)
-        .enumerate()
-        .for_each(|(chunk, slice)| {
-            let base = chunk << 16;
-            for (i, o) in slice.iter_mut().enumerate() {
-                let n = base + i;
-                let pos = n as u128 * down as u128;
-                let whole = (pos / up as u128) as usize;
-                let phase = (pos % up as u128) as usize;
-                let row = &bank[phase * taps..(phase + 1) * taps];
-                let first = whole as isize - HALF as isize + 1;
-                let mut acc = 0.0_f32;
-                for (k, w) in row.iter().enumerate() {
-                    let idx = first + k as isize;
-                    if idx >= 0 && (idx as usize) < input.len() {
-                        acc += w * input[idx as usize];
-                    }
+    out.par_chunks_mut(1 << 16).enumerate().for_each(|(chunk, slice)| {
+        let base = chunk << 16;
+        for (i, o) in slice.iter_mut().enumerate() {
+            let n = base + i;
+            let pos = n as u128 * down as u128;
+            let whole = (pos / up as u128) as usize;
+            let phase = (pos % up as u128) as usize;
+            let row = &bank[phase * taps..(phase + 1) * taps];
+            let first = whole as isize - HALF as isize + 1;
+            let mut acc = 0.0_f32;
+            for (k, w) in row.iter().enumerate() {
+                let idx = first + k as isize;
+                if idx >= 0 && (idx as usize) < input.len() {
+                    acc += w * input[idx as usize];
                 }
-                *o = acc;
             }
-        });
-    Audio {
-        rate: to,
-        samples: out,
-    }
+            *o = acc;
+        }
+    });
+    Audio { rate: to, samples: out }
 }

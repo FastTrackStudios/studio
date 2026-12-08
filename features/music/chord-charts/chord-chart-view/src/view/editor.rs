@@ -17,9 +17,7 @@ use std::rc::Rc;
 use std::sync::PoisonError;
 
 use dioxus::prelude::*;
-use editor_view::editor_state::{
-    Changes, EditorState, HoverSource, Keymap, Selection, TransactionSpec, commands,
-};
+use editor_view::editor_state::{Changes, EditorState, HoverSource, Keymap, Selection, TransactionSpec, commands};
 use editor_view::palette::{CommandPalette, PaletteState};
 use editor_view::{DecorationSource, EDITOR_CSS, Editor, TransactionEvent, dispatch_spec};
 use futures_util::StreamExt;
@@ -156,8 +154,7 @@ pub fn KeyflowEditor(
                     Command::Focus => *focus_req.write() += 1,
                     Command::SetOffset(offset) => {
                         let len = state.peek().doc.len();
-                        let spec =
-                            TransactionSpec::new().selection(Selection::caret(offset.min(len)));
+                        let spec = TransactionSpec::new().selection(Selection::caret(offset.min(len)));
                         dispatch_spec(state, spec, Some(forward));
                     }
                     Command::SetLineCol { line, col } => {
@@ -266,9 +263,7 @@ fn chart_keymap() -> Keymap {
         .with("Mod-b", |s: &_| commands::toggle_bold(s))
         .with("Mod-i", |s: &_| commands::toggle_italic(s))
         .with("Mod-k", |s: &_| commands::toggle_link(s))
-        .with("Mod-Shift-k", |s: &_| {
-            commands::add_block_id(s).map(|(t, _)| t)
-        })
+        .with("Mod-Shift-k", |s: &_| commands::add_block_id(s).map(|(t, _)| t))
         .with("Mod-l", |s: &_| commands::cycle_list(s))
         .with("Mod-t", |s: &_| commands::toggle_task(s))
         .with("Mod-1", |s: &_| commands::set_heading(s, 1))

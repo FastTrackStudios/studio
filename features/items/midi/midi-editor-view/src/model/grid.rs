@@ -1,8 +1,16 @@
 //! The grid notes snap to, in ticks.
 
 /// The divisions the tool bar offers, by name, in ticks.
-pub const DIVISIONS: [(&str, i64); 8] =
-    [("1/1", 3840), ("1/2", 1920), ("1/4", 960), ("1/8", 480), ("1/16", 240), ("1/32", 120), ("1/8T", 320), ("1/16T", 160)];
+pub const DIVISIONS: [(&str, i64); 8] = [
+    ("1/1", 3840),
+    ("1/2", 1920),
+    ("1/4", 960),
+    ("1/8", 480),
+    ("1/16", 240),
+    ("1/32", 120),
+    ("1/8T", 320),
+    ("1/16T", 160),
+];
 
 /// A sixteenth: the grid an editor opens with.
 pub const DEFAULT: i64 = 240;
@@ -26,5 +34,8 @@ pub fn snap(at: i64, grid: i64, on: bool) -> i64 {
 
 /// A division's name, or its ticks when it has none.
 pub fn name(grid: i64) -> String {
-    DIVISIONS.iter().find(|(_, ticks)| *ticks == grid).map_or_else(|| format!("{grid} ticks"), |(name, _)| (*name).to_owned())
+    DIVISIONS
+        .iter()
+        .find(|(_, ticks)| *ticks == grid)
+        .map_or_else(|| format!("{grid} ticks"), |(name, _)| (*name).to_owned())
 }

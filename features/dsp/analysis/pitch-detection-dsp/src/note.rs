@@ -68,11 +68,7 @@ pub fn segment_notes(frames: &[PitchFrame], cfg: NoteConfig) -> Vec<Note> {
     let mut centre = 0.0;
     let mut gap = 0usize;
 
-    let flush = |start: usize,
-                 end: usize,
-                 midis: &mut Vec<f64>,
-                 rmss: &mut Vec<f64>,
-                 out: &mut Vec<Note>| {
+    let flush = |start: usize, end: usize, midis: &mut Vec<f64>, rmss: &mut Vec<f64>, out: &mut Vec<Note>| {
         if !midis.is_empty() && (end - start + 1) >= cfg.min_frames {
             let mut sorted = midis.clone();
             sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));

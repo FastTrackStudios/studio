@@ -15,8 +15,9 @@ use objc2_av_foundation::{
 };
 use objc2_core_media::{CMTime, CMTimeRange};
 use objc2_core_video::{
-    CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth,
-    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress, kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_32BGRA,
+    CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetPixelFormatType,
+    CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+    kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_32BGRA,
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 use video::{FrameRate, Writing, rgba};
@@ -31,7 +32,10 @@ struct Asset {
 }
 
 fn unreadable(id: &MediaId, why: impl Into<String>) -> DecodeError {
-    DecodeError::Unreadable { id: id.clone(), why: why.into() }
+    DecodeError::Unreadable {
+        id: id.clone(),
+        why: why.into(),
+    }
 }
 
 /// The rate a track says (a float) as an exact fraction: a whole number,
@@ -56,7 +60,10 @@ fn asset(id: &MediaId, path: &Path) -> Result<Asset, DecodeError> {
         let asset = AVURLAsset::URLAssetWithURL_options(&url, None);
         let video_type = AVMediaTypeVideo.ok_or_else(|| unreadable(id, "AVFoundation has no video media type"))?;
         #[allow(deprecated)]
-        let track = asset.tracksWithMediaType(video_type).firstObject().ok_or_else(|| unreadable(id, "no video track"))?;
+        let track = asset
+            .tracksWithMediaType(video_type)
+            .firstObject()
+            .ok_or_else(|| unreadable(id, "no video track"))?;
         #[allow(deprecated)]
         let has_audio = AVMediaTypeAudio.is_some_and(|audio| asset.tracksWithMediaType(audio).count() > 0);
         let fps = f64::from(track.nominalFrameRate());
@@ -115,7 +122,8 @@ impl AvReader {
         // reader; the pixel-format key is CoreVideo's constant, a CFString
         // toll-free bridged to NSString.
         unsafe {
-            let reader = AVAssetReader::assetReaderWithAsset_error(&self.asset.asset).map_err(|why| unreadable(&self.id, why.localizedDescription().to_string()))?;
+            let reader = AVAssetReader::assetReaderWithAsset_error(&self.asset.asset)
+                .map_err(|why| unreadable(&self.id, why.localizedDescription().to_string()))?;
             let key: &NSString = &*(kCVPixelBufferPixelFormatTypeKey as *const _ as *const NSString);
             let format = NSNumber::new_u32(kCVPixelFormatType_32BGRA);
             let settings = NSDictionary::<NSString, AnyObject>::from_slices(&[key], &[format.as_ref()]);
@@ -124,7 +132,10 @@ impl AvReader {
             // The timescale: per-frame steps at this rate, exactly.
             let scale = rate.frames as i32;
             let start = CMTime::new(i64::try_from(frame).unwrap_or(i64::MAX) * i64::from(rate.per), scale);
-            let length = CMTime::new(i64::try_from(self.asset.info.frames.saturating_sub(frame) + 1).unwrap_or(i64::MAX) * i64::from(rate.per), scale);
+            let length = CMTime::new(
+                i64::try_from(self.asset.info.frames.saturating_sub(frame) + 1).unwrap_or(i64::MAX) * i64::from(rate.per),
+                scale,
+            );
             reader.setTimeRange(CMTimeRange { start, duration: length });
             if !reader.canAddOutput(&output) {
                 return Err(unreadable(&self.id, "its video can't be read as BGRA"));
@@ -162,14 +173,19 @@ impl FrameReader for AvReader {
             self.seek(frame)?;
         }
         let rate = self.asset.info.rate;
-        let Some((reader, output)) = &self.reading else { unreachable!("seeked above") };
+        let Some((reader, output)) = &self.reading else {
+            unreachable!("seeked above")
+        };
         loop {
             // SAFETY: AVFoundation and CoreMedia calls on the sample buffers
             // this reader's output hands out, on this thread.
             let sample = unsafe { output.copyNextSampleBuffer() };
             let Some(sample) = sample else {
                 // SAFETY: as above.
-                let failed = unsafe { (reader.status() == AVAssetReaderStatus::Failed).then(|| reader.error().map(|why| why.localizedDescription().to_string())) };
+                let failed = unsafe {
+                    (reader.status() == AVAssetReaderStatus::Failed)
+                        .then(|| reader.error().map(|why| why.localizedDescription().to_string()))
+                };
                 self.reading = None;
                 return Err(match failed {
                     Some(why) => unreadable(&self.id, format!("AVAssetReader failed: {}", why.unwrap_or_default())),
@@ -201,7 +217,11 @@ fn write(image: &objc2_core_video::CVPixelBuffer, into: &Writing<'_>) -> Result<
         if CVPixelBufferLockBaseAddress(image, CVPixelBufferLockFlags::ReadOnly) != 0 {
             return Err("its pixels couldn't be locked".into());
         }
-        let (width, height, row) = (CVPixelBufferGetWidth(image), CVPixelBufferGetHeight(image), CVPixelBufferGetBytesPerRow(image));
+        let (width, height, row) = (
+            CVPixelBufferGetWidth(image),
+            CVPixelBufferGetHeight(image),
+            CVPixelBufferGetBytesPerRow(image),
+        );
         let base = CVPixelBufferGetBaseAddress(image) as *const u8;
         if !base.is_null() && width > 0 && height > 0 {
             let bytes = std::slice::from_raw_parts(base, row * height);

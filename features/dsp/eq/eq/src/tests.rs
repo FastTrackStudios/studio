@@ -29,7 +29,11 @@ fn every_parameter_keeps_its_rule_and_has_a_unique_id() {
 fn a_bands_place_is_where_its_parameter_is() {
     for band in [0, 1, 7, BANDS - 1] {
         for field in BAND_IDS {
-            assert_eq!(band_position(band, field), position(&band_id(field, band)), "{field} of band {band}");
+            assert_eq!(
+                band_position(band, field),
+                position(&band_id(field, band)),
+                "{field} of band {band}"
+            );
         }
     }
     assert_eq!(band_position(BANDS, id::BAND_ON), None);
@@ -58,8 +62,14 @@ fn the_model_is_a_choice_of_every_model_opening_on_the_parametric_engine() {
 fn a_new_eq_has_two_flat_shelves_on_and_every_other_band_off() {
     let all = parameters();
     let value = |band: usize, field: &str| all[band_position(band, field).expect("a band parameter")].default;
-    assert_eq!((value(0, id::BAND_ON), value(0, id::BAND_SHAPE), value(0, id::BAND_FREQ)), (1.0, 1.0, 400.0));
-    assert_eq!((value(1, id::BAND_ON), value(1, id::BAND_SHAPE), value(1, id::BAND_FREQ)), (1.0, 2.0, 2_500.0));
+    assert_eq!(
+        (value(0, id::BAND_ON), value(0, id::BAND_SHAPE), value(0, id::BAND_FREQ)),
+        (1.0, 1.0, 400.0)
+    );
+    assert_eq!(
+        (value(1, id::BAND_ON), value(1, id::BAND_SHAPE), value(1, id::BAND_FREQ)),
+        (1.0, 2.0, 2_500.0)
+    );
     let shape = &all[band_position(1, id::BAND_SHAPE).expect("a band parameter")];
     assert_eq!(shape.text(shape.default), "High Shelf");
     for band in 2..BANDS {

@@ -28,18 +28,13 @@ pub struct PatternMapper {
 impl PatternMapper {
     #[must_use]
     pub const fn new(width: f64, height: f64) -> Self {
-        Self {
-            width,
-            height,
-            pad: 6.0,
-        }
+        Self { width, height, pad: 6.0 }
     }
 
     #[inline]
     #[must_use]
     pub fn x_to_px(&self, x: f64) -> f64 {
-        x.clamp(0.0, 1.0)
-            .mul_add(2.0f64.mul_add(-self.pad, self.width), self.pad)
+        x.clamp(0.0, 1.0).mul_add(2.0f64.mul_add(-self.pad, self.width), self.pad)
     }
 
     #[inline]
@@ -65,13 +60,7 @@ impl PatternMapper {
 /// or `None`. Points are the editable handles, so hit-testing runs in
 /// pixel space (a fixed grab radius regardless of zoom).
 #[must_use]
-pub fn nearest_point(
-    points: &[Point],
-    mapper: &PatternMapper,
-    px: f64,
-    py: f64,
-    radius_px: f64,
-) -> Option<usize> {
+pub fn nearest_point(points: &[Point], mapper: &PatternMapper, px: f64, py: f64, radius_px: f64) -> Option<usize> {
     let mut best: Option<(usize, f64)> = None;
     for (i, p) in points.iter().enumerate() {
         let dx = mapper.x_to_px(p.x) - px;
@@ -88,11 +77,7 @@ pub fn nearest_point(
 /// fill path (down to the bottom edge). `samples` ≥ 2; 128–256 renders
 /// smoothly at typical widths.
 #[must_use]
-pub fn pattern_paths(
-    pattern: &Pattern,
-    mapper: &PatternMapper,
-    samples: usize,
-) -> (String, String) {
+pub fn pattern_paths(pattern: &Pattern, mapper: &PatternMapper, samples: usize) -> (String, String) {
     let n = samples.max(2);
     let mut stroke = String::with_capacity(n * 14 + 8);
     for i in 0..n {

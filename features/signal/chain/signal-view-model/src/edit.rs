@@ -29,17 +29,38 @@ pub fn preset_owner(owner: Owner) -> signal::Owner {
 pub fn add_block(chains: &EffectChains, owner: Owner, layer: &str, processor: &Processor, at: Option<u32>) -> Option<SignalEdit> {
     let id = PluginId::parse(&processor.id).ok()?;
     let block = Block::new(next_block_id(chains), BlockKind::from_processor(&id, processor.name.clone()));
-    Some(effects(owner, ChainAction::AddBlock { layer: layer.into(), block, at }))
+    Some(effects(
+        owner,
+        ChainAction::AddBlock {
+            layer: layer.into(),
+            block,
+            at,
+        },
+    ))
 }
 
 pub fn remove_block(owner: Owner, layer: &str, block: &str) -> SignalEdit {
-    effects(owner, ChainAction::RemoveBlock { layer: layer.into(), block: block.into() })
+    effects(
+        owner,
+        ChainAction::RemoveBlock {
+            layer: layer.into(),
+            block: block.into(),
+        },
+    )
 }
 
 /// A block dragged to place `to` of `to_layer` (its own, or another).
 pub fn move_block(owner: Owner, layer: &str, block: &str, to_layer: &str, to: u32) -> SignalEdit {
     let to_layer = (to_layer != layer).then(|| to_layer.to_owned());
-    effects(owner, ChainAction::MoveBlock { layer: layer.into(), block: block.into(), to, to_layer })
+    effects(
+        owner,
+        ChainAction::MoveBlock {
+            layer: layer.into(),
+            block: block.into(),
+            to,
+            to_layer,
+        },
+    )
 }
 
 /// Another processor in a block's place.
@@ -58,11 +79,25 @@ pub fn replace_block(owner: Owner, layer: &str, block: &str, processor: &Process
 }
 
 pub fn bypass_block(owner: Owner, layer: &str, block: &str, bypass: bool) -> SignalEdit {
-    effects(owner, ChainAction::BypassBlock { layer: layer.into(), block: block.into(), bypass })
+    effects(
+        owner,
+        ChainAction::BypassBlock {
+            layer: layer.into(),
+            block: block.into(),
+            bypass,
+        },
+    )
 }
 
 pub fn set_wet(owner: Owner, layer: &str, block: &str, wet: f64) -> SignalEdit {
-    effects(owner, ChainAction::SetBlockWet { layer: layer.into(), block: block.into(), wet })
+    effects(
+        owner,
+        ChainAction::SetBlockWet {
+            layer: layer.into(),
+            block: block.into(),
+            wet,
+        },
+    )
 }
 
 /// A face's control moved: parameter `parameter` (by its `parameters` id)
@@ -81,7 +116,10 @@ pub fn set_parameter(owner: Owner, layer: &str, block: &str, parameter: &Paramet
 
 /// A new empty layer `name`, after the others.
 pub fn add_layer(owner: Owner, name: &str) -> SignalEdit {
-    let layer = Layer { name: name.into(), ..Layer::default() };
+    let layer = Layer {
+        name: name.into(),
+        ..Layer::default()
+    };
     effects(owner, ChainAction::AddLayer { layer, at: None })
 }
 
@@ -91,7 +129,13 @@ pub fn remove_layer(owner: Owner, layer: &str) -> SignalEdit {
 
 /// Show `layer` in `form` (its id), or the view's choice.
 pub fn set_layer_form(owner: Owner, layer: &str, form: Option<face_form::FormFactor>) -> SignalEdit {
-    effects(owner, ChainAction::SetLayerForm { layer: layer.into(), form: form.map(|form| form.id().to_owned()) })
+    effects(
+        owner,
+        ChainAction::SetLayerForm {
+            layer: layer.into(),
+            form: form.map(|form| form.id().to_owned()),
+        },
+    )
 }
 
 /// The blocks `blocks` of `layer` grouped as module `module`, named `name`.
@@ -108,7 +152,13 @@ pub fn add_module(owner: Owner, layer: &str, module: &str, name: &str, blocks: &
 }
 
 pub fn remove_module(owner: Owner, layer: &str, module: &str) -> SignalEdit {
-    effects(owner, ChainAction::UngroupModule { layer: layer.into(), module: module.into() })
+    effects(
+        owner,
+        ChainAction::UngroupModule {
+            layer: layer.into(),
+            module: module.into(),
+        },
+    )
 }
 
 pub fn add_macro(owner: Owner, name: &str) -> SignalEdit {
@@ -130,7 +180,13 @@ pub fn assign_macro(owner: Owner, name: &str, layer: &str, block: &str, paramete
 }
 
 pub fn set_macro(owner: Owner, name: &str, value: f64) -> SignalEdit {
-    effects(owner, ChainAction::SetMacro { name: name.into(), value: Normalized::new(value) })
+    effects(
+        owner,
+        ChainAction::SetMacro {
+            name: name.into(),
+            value: Normalized::new(value),
+        },
+    )
 }
 
 /// Where a preset is saved from or loaded into.
@@ -146,8 +202,20 @@ pub enum PresetLevel {
 pub fn save_preset(owner: Owner, level: PresetLevel, id: &str, name: &str) -> SignalEdit {
     let (id, name, owner) = (PresetId(id.into()), name.to_owned(), preset_owner(owner));
     SignalEdit::Presets(match level {
-        PresetLevel::Block { layer, block } => PresetAction::SaveBlockPreset { id, name, owner, layer, block },
-        PresetLevel::Module { layer, module } => PresetAction::SaveModulePreset { id, name, owner, layer, module },
+        PresetLevel::Block { layer, block } => PresetAction::SaveBlockPreset {
+            id,
+            name,
+            owner,
+            layer,
+            block,
+        },
+        PresetLevel::Module { layer, module } => PresetAction::SaveModulePreset {
+            id,
+            name,
+            owner,
+            layer,
+            module,
+        },
         PresetLevel::Layer { layer } => PresetAction::SaveLayerPreset { id, name, owner, layer },
         PresetLevel::Chain => PresetAction::SaveChainPreset { id, name, owner },
     })
@@ -159,7 +227,13 @@ pub fn load_preset(owner: Owner, level: PresetLevel, id: &str) -> SignalEdit {
     let (id, owner) = (PresetId(id.into()), preset_owner(owner));
     SignalEdit::Presets(match level {
         PresetLevel::Block { layer, block } => PresetAction::LoadBlockPreset { id, owner, layer, block },
-        PresetLevel::Module { layer, module } => PresetAction::LoadModulePreset { id, owner, layer, module, at: None },
+        PresetLevel::Module { layer, module } => PresetAction::LoadModulePreset {
+            id,
+            owner,
+            layer,
+            module,
+            at: None,
+        },
         PresetLevel::Layer { layer } => PresetAction::LoadLayerPreset { id, owner, layer },
         PresetLevel::Chain => PresetAction::LoadChainPreset { id, owner },
     })

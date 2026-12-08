@@ -136,9 +136,16 @@ fn chord(inside: &str) -> Option<Chord> {
     let mut letter = key.chars();
     if let (Some(one), None) = (letter.next(), letter.next())
         && one.is_alphabetic()
-        && modifiers == (Modifiers { shift: true, ..Modifiers::default() })
+        && modifiers
+            == (Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            })
     {
-        return Some(Chord { key: one.to_uppercase().collect(), modifiers: Modifiers::default() });
+        return Some(Chord {
+            key: one.to_uppercase().collect(),
+            modifiers: Modifiers::default(),
+        });
     }
     (!key.is_empty()).then_some(Chord { key, modifiers })
 }
@@ -247,9 +254,9 @@ impl Profile {
     /// The binding that holds `keys` in `context`, or whose keys start or
     /// are started by them: the one a new binding there would conflict with.
     pub fn conflict(&self, keys: &Keys, context: &Context) -> Option<&Binding> {
-        self.bindings
-            .iter()
-            .find(|binding| binding.context == *context && (binding.keys == *keys || binding.keys.starts(keys) || keys.starts(&binding.keys)))
+        self.bindings.iter().find(|binding| {
+            binding.context == *context && (binding.keys == *keys || binding.keys.starts(keys) || keys.starts(&binding.keys))
+        })
     }
 }
 
@@ -314,7 +321,9 @@ impl KeyBindings {
     /// What `keys` pressed in `context` do with the profile in use: the
     /// context's own binding first, then a global one.
     pub fn lookup(&self, context: &Context, keys: &Keys) -> Lookup<'_> {
-        let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else { return Lookup::Miss };
+        let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else {
+            return Lookup::Miss;
+        };
         let in_context = |context: &Context| {
             let bound = profile.bindings.iter().filter(move |binding| binding.context == *context);
             let mut found = Lookup::Miss;
@@ -341,11 +350,17 @@ impl KeyBindings {
     /// chord that both completes a binding and starts longer ones runs the
     /// binding. Empty when nothing follows (or no profile is in use).
     pub fn continuations(&self, context: &Context, keys: &Keys) -> Vec<Continuation<'_>> {
-        let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else { return Vec::new() };
+        let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else {
+            return Vec::new();
+        };
         let mut found: Vec<(Continuation<'_>, bool)> = Vec::new();
         let contexts = [Some(context), (*context != Context::Global).then_some(&Context::Global)];
         for (place, own) in contexts.into_iter().flatten().zip([true, false]) {
-            for binding in profile.bindings.iter().filter(|binding| binding.context == *place && keys.starts(&binding.keys)) {
+            for binding in profile
+                .bindings
+                .iter()
+                .filter(|binding| binding.context == *place && keys.starts(&binding.keys))
+            {
                 let chord = binding.keys.0[keys.0.len()].clone();
                 let completes = binding.keys.0.len() == keys.0.len() + 1;
                 let at = found.iter().position(|(held, _)| held.chord == chord);
@@ -360,7 +375,11 @@ impl KeyBindings {
                 }
                 let mut next = keys.0.clone();
                 next.push(chord.clone());
-                let group_label = profile.labels.iter().find(|label| label.keys.0 == next).map(|label| label.label.as_str());
+                let group_label = profile
+                    .labels
+                    .iter()
+                    .find(|label| label.keys.0 == next)
+                    .map(|label| label.label.as_str());
                 let (next, label) = if completes {
                     (Next::Binding(binding), binding.description.as_deref().or(group_label))
                 } else {
@@ -377,14 +396,23 @@ impl KeyBindings {
     /// The name the profile in use gives `keys` as a group (`z`: "Zoom").
     pub fn label(&self, keys: &Keys) -> Option<&str> {
         let profile = self.active.as_deref().and_then(|name| self.profile(name))?;
-        profile.labels.iter().find(|label| label.keys == *keys).map(|label| label.label.as_str())
+        profile
+            .labels
+            .iter()
+            .find(|label| label.keys == *keys)
+            .map(|label| label.label.as_str())
     }
 
     /// The bindings after `action`, or why it's refused. `is_action` says
     /// whether a name is an action (`actions::is_action`).
     pub fn apply(&self, action: &KeyAction, is_action: &dyn Fn(&str) -> bool) -> Result<KeyBindings, KeyError> {
         let mut next = self.clone();
-        let index = |name: &str| self.profiles.iter().position(|profile| profile.name == name).ok_or(KeyError::NoSuchProfile { name: name.to_string() });
+        let index = |name: &str| {
+            self.profiles
+                .iter()
+                .position(|profile| profile.name == name)
+                .ok_or(KeyError::NoSuchProfile { name: name.to_string() })
+        };
         match action {
             KeyAction::AddProfile { name } => {
                 if name.trim().is_empty() {
@@ -450,15 +478,22 @@ impl KeyBindings {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum KeyAction {
     /// A new, empty profile.
-    AddProfile { name: String },
-    RemoveProfile { name: String },
+    AddProfile {
+        name: String,
+    },
+    RemoveProfile {
+        name: String,
+    },
     /// Use a profile's bindings, or none.
     UseProfile {
         #[serde(default)]
         name: Option<String>,
     },
     /// Bind keys in a profile.
-    BindKeys { profile: String, binding: Binding },
+    BindKeys {
+        profile: String,
+        binding: Binding,
+    },
     /// Take a binding out of a profile.
     UnbindKeys {
         profile: String,

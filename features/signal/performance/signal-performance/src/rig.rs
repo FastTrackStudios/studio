@@ -36,7 +36,12 @@ impl Profile {
             patches: self
                 .stacks
                 .iter()
-                .flat_map(|stack| stack.patches.iter().map(|patch| (patch_id(&stack.id.0, &patch.id.0), patch.chain.clone())))
+                .flat_map(|stack| {
+                    stack
+                        .patches
+                        .iter()
+                        .map(|patch| (patch_id(&stack.id.0, &patch.id.0), patch.chain.clone()))
+                })
                 .collect(),
             playing: self.playing_id(),
         }
@@ -55,13 +60,23 @@ impl Profile {
 
     /// The playing patch's block `id`, to change.
     pub fn block_mut(&mut self, id: &str) -> Option<&mut signal::Block> {
-        self.playing_patch_mut()?.chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()).find(|block| block.id == id)
+        self.playing_patch_mut()?
+            .chain
+            .lanes
+            .iter_mut()
+            .flat_map(|lane| lane.blocks.iter_mut())
+            .find(|block| block.id == id)
     }
 
     /// The playing patch's blocks, in order.
     #[must_use]
     pub fn blocks(&self) -> Vec<signal::Block> {
-        self.playing_patch().chain.lanes.iter().flat_map(|lane| lane.blocks.iter().cloned()).collect()
+        self.playing_patch()
+            .chain
+            .lanes
+            .iter()
+            .flat_map(|lane| lane.blocks.iter().cloned())
+            .collect()
     }
 }
 

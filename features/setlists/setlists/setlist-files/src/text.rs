@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use setlist::{Date, Details, Entry, EntryId, ItemKind, Kind, Piece, SeriesId, Series, Setlist, SetlistId, TimeOfDay, Transition};
+use setlist::{Date, Details, Entry, EntryId, ItemKind, Kind, Piece, Series, SeriesId, Setlist, SetlistId, TimeOfDay, Transition};
 use song::{Arrangement, RelativePath, Song, SongId};
 use song_key::Key;
 use styx_tree::{Payload, ScalarKind, Span, Value};
@@ -215,7 +215,12 @@ pub fn song_to_text(song: &Song) -> String {
 
 /// A setlist's file.
 pub fn setlist_to_text(setlist: &Setlist) -> String {
-    let Setlist { id, name, details, entries } = setlist;
+    let Setlist {
+        id,
+        name,
+        details,
+        entries,
+    } = setlist;
     let Details {
         kind: set_kind,
         date: set_date,
@@ -649,7 +654,12 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
                 entries.push(entry);
             }
         }
-        let setlist = Setlist { id, name, details, entries };
+        let setlist = Setlist {
+            id,
+            name,
+            details,
+            entries,
+        };
         setlist.check().map_err(|why| reader.refused(id_value, why))?;
         Ok(setlist)
     })
@@ -669,7 +679,10 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
             part: match (fields.take("from"), fields.take("to")) {
                 (None, None) => None,
                 (Some(from), Some(to)) => {
-                    let part = setlist::Part { start: reader.number(from, "where its part starts, seconds")?, end: reader.number(to, "where its part ends, seconds")? };
+                    let part = setlist::Part {
+                        start: reader.number(from, "where its part starts, seconds")?,
+                        end: reader.number(to, "where its part ends, seconds")?,
+                    };
                     if !part.is_valid() {
                         return Err(reader.expected(to, "a part's end after its start (seconds, from 0)"));
                     }
@@ -679,7 +692,9 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
             },
         }
     } else if let Some(section) = fields.take("section") {
-        Piece::Section { name: reader.text(section)? }
+        Piece::Section {
+            name: reader.text(section)?,
+        }
     } else if let Some(kind) = fields.take("item") {
         let item = match reader.scalar(kind, "a kind of item")?.0 {
             "break" => ItemKind::Break,
@@ -738,7 +753,11 @@ pub fn series_from_text(text: &str) -> Result<Series> {
             id,
             name,
             days,
-            size: fields.take("size").map(|v| reader.whole(v, "a number of songs")).transpose()?.unwrap_or(0),
+            size: fields
+                .take("size")
+                .map(|v| reader.whole(v, "a number of songs"))
+                .transpose()?
+                .unwrap_or(0),
             room: fields.take("room").map(|v| reader.text(v)).transpose()?.unwrap_or_default(),
             starts: fields.take("starts").map(|v| reader.time(v)).transpose()?,
             call: fields.take("call").map(|v| reader.time(v)).transpose()?,

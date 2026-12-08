@@ -9,13 +9,13 @@
 use carrier::{CarrierRef, To};
 use project::{Project as _, ProjectRef, ProjectState};
 use session::{Author, DeviceKind, PersonKind, Pointer, Presence, Role, Session, SessionAction};
-use timeline::Tool;
 use session_link::{
     frame::{Frame, Said},
     link::Link,
 };
 use sync::{SharedDocument, SharedDocumentRef};
 use timeline::Timeline;
+use timeline::Tool;
 use timeline_view_model::{Edit, Refusal, gesture::PointerAt};
 use transport::TransportState;
 use view_shell::{Shown, Source};
@@ -60,7 +60,10 @@ impl Joined {
             tool: Tool::Pointer,
             gesture: None,
             seen: session_people::Seen::default(),
-            transport: TransportState { metronome: false, ..TransportState::new(view_fixtures_rate(), 120.0) },
+            transport: TransportState {
+                metronome: false,
+                ..TransportState::new(view_fixtures_rate(), 120.0)
+            },
             presence_changed: false,
             sent_presence_ms: now_ms,
             heartbeat_ms: now_ms,
@@ -72,15 +75,39 @@ impl Joined {
     }
 
     fn join(&self, now_ms: f64) -> SessionAction {
-        SessionAction::Join { name: self.name.clone(), kind: PersonKind::Human, role: Role::Member, device: DeviceKind::Desktop, at_ms: now_ms }
+        SessionAction::Join {
+            name: self.name.clone(),
+            kind: PersonKind::Human,
+            role: Role::Member,
+            device: DeviceKind::Desktop,
+            at_ms: now_ms,
+        }
     }
 
     fn presence(&self) -> Presence {
-        Presence { timeline: self.timeline.presence.clone(), pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }), playhead: None, gesture: self.gesture.clone(), midi: Default::default() }
+        Presence {
+            timeline: self.timeline.presence.clone(),
+            pointer: self.pointer.map(|pointer| Pointer {
+                tool: self.tool,
+                ..pointer
+            }),
+            playhead: None,
+            gesture: self.gesture.clone(),
+            midi: Default::default(),
+        }
     }
 
     fn hello(&self, now_ms: f64) -> Frame {
-        Frame::Session(Said { by: self.author, actions: vec![self.join(now_ms), SessionAction::SetPresence { presence: self.presence(), at_ms: now_ms }] })
+        Frame::Session(Said {
+            by: self.author,
+            actions: vec![
+                self.join(now_ms),
+                SessionAction::SetPresence {
+                    presence: self.presence(),
+                    at_ms: now_ms,
+                },
+            ],
+        })
     }
 
     /// Say who we are and what we have; forget whoever went quiet.
@@ -94,7 +121,11 @@ impl Joined {
 
     /// The people here, by name.
     pub fn people(&self) -> Vec<String> {
-        self.session.devices().iter().filter_map(|device| self.session.person(device.author.person).map(|person| person.name.clone())).collect()
+        self.session
+            .devices()
+            .iter()
+            .filter_map(|device| self.session.person(device.author.person).map(|person| person.name.clone()))
+            .collect()
     }
 }
 
@@ -121,7 +152,10 @@ impl Source for Joined {
     }
 
     fn shown(&self) -> Shown {
-        Shown { playing: self.transport.playing, looping: self.transport.looping }
+        Shown {
+            playing: self.transport.playing,
+            looping: self.transport.looping,
+        }
     }
 
     fn execute(&mut self, edit: Edit, now_ms: f64) -> Result<(), Refusal> {
@@ -167,12 +201,19 @@ impl Source for Joined {
         if arrived.changed {
             self.state = self.project.state();
             let state = &self.state;
-            self.timeline = self.timeline.prune(|track| state.tracks.get(track).is_some(), |item| state.items.get(item).is_some(), |_| true);
+            self.timeline = self.timeline.prune(
+                |track| state.tracks.get(track).is_some(),
+                |item| state.items.get(item).is_some(),
+                |_| true,
+            );
         }
         if self.presence_changed && now_ms - self.sent_presence_ms >= PRESENCE_EVERY_MS {
             self.presence_changed = false;
             self.sent_presence_ms = now_ms;
-            let set = SessionAction::SetPresence { presence: self.presence(), at_ms: now_ms };
+            let set = SessionAction::SetPresence {
+                presence: self.presence(),
+                at_ms: now_ms,
+            };
             if let Ok(next) = self.session.apply(self.author, &set) {
                 self.session = next;
             }
@@ -185,7 +226,12 @@ impl Source for Joined {
     }
 
     fn pointer(&mut self, at: Option<PointerAt>) {
-        let pointer = at.map(|at| Pointer { seconds: at.seconds, track: at.track, tool: Tool::Pointer, down: at.across });
+        let pointer = at.map(|at| Pointer {
+            seconds: at.seconds,
+            track: at.track,
+            tool: Tool::Pointer,
+            down: at.across,
+        });
         if self.pointer != pointer {
             self.pointer = pointer;
             self.presence_changed = true;
@@ -213,8 +259,8 @@ impl Source for Joined {
 mod tests {
     use std::sync::Arc;
 
-    use item::{Item, ItemAction};
     use item::ItemId;
+    use item::{Item, ItemAction};
     use session::{DeviceId, PersonId};
     use timeline::{Pick, TimelineAction};
     use track::{Track, TrackAction, TrackId};
@@ -222,7 +268,10 @@ mod tests {
     use super::*;
 
     fn person(n: u64, network: &carrier_fake::FakeNetwork) -> Joined {
-        let author = Author { person: PersonId(n), device: DeviceId(100 + n) };
+        let author = Author {
+            person: PersonId(n),
+            device: DeviceId(100 + n),
+        };
         let copy = studio_assembly::copy(author.peer());
         let carrier: CarrierRef = Arc::new(network.join(carrier::PeerId(author.peer())));
         Joined::new(author, format!("Person {n}"), copy.project, copy.shared, carrier, 0.0)
@@ -242,14 +291,43 @@ mod tests {
         let network = carrier_fake::FakeNetwork::new();
         let (mut cody, mut bench) = (person(1, &network), person(2, &network));
         pump(&mut [&mut cody, &mut bench], 0.0);
-        cody.execute(Edit::Project(TrackAction::AddTrack { track: Track::new(TrackId(1), "Drums") }.into()), 0.0).expect("adds");
-        cody.execute(Edit::Project(ItemAction::AddItem { item: Item::new(ItemId(10), TrackId(1), "audio", 0.0, 2.0) }.into()), 0.0).expect("adds");
+        cody.execute(
+            Edit::Project(
+                TrackAction::AddTrack {
+                    track: Track::new(TrackId(1), "Drums"),
+                }
+                .into(),
+            ),
+            0.0,
+        )
+        .expect("adds");
+        cody.execute(
+            Edit::Project(
+                ItemAction::AddItem {
+                    item: Item::new(ItemId(10), TrackId(1), "audio", 0.0, 2.0),
+                }
+                .into(),
+            ),
+            0.0,
+        )
+        .expect("adds");
         pump(&mut [&mut cody, &mut bench], 10.0);
         assert_eq!(bench.project().tracks.len(), 1, "the bench has the track Cody added");
-        cody.execute(TimelineAction::SelectItems { items: vec![ItemId(10)], how: Pick::Only }.into(), 50.0).expect("selects");
+        cody.execute(
+            TimelineAction::SelectItems {
+                items: vec![ItemId(10)],
+                how: Pick::Only,
+            }
+            .into(),
+            50.0,
+        )
+        .expect("selects");
         pump(&mut [&mut cody, &mut bench], 100.0);
         let people = view_shell::Source::people(&mut bench, 100.0);
-        let cody_there = people.iter().find(|someone| someone.name == "Person 1").expect("Cody is among the bench's people");
+        let cody_there = people
+            .iter()
+            .find(|someone| someone.name == "Person 1")
+            .expect("Cody is among the bench's people");
         assert_eq!(cody_there.presence.items, [ItemId(10)], "Cody's selection");
         assert_eq!(cody_there.hue, bench.session.hue_of(PersonId(1)), "in Cody's hue");
         assert!(!cody_there.is_me);

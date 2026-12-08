@@ -246,7 +246,11 @@ impl Algorithm {
                 engine.id, engine.family, def.family
             )));
         }
-        let targets = if old_eq { old_eq_targets() } else { crate::engines::targets_of(engine.id).ok_or_else(|| fail("engine has no targets".into()))? };
+        let targets = if old_eq {
+            old_eq_targets()
+        } else {
+            crate::engines::targets_of(engine.id).ok_or_else(|| fail("engine has no targets".into()))?
+        };
         if old_eq && def.controls.is_none() {
             return Err(fail("an algorithm on the old EQ engine names its controls".into()));
         }
@@ -869,7 +873,11 @@ map {
             let mut l = alloc::vec![0.1_f32; 256];
             let mut r = l.clone();
             block.process(&mut l, &mut r);
-            assert!(l.iter().all(|s| s.is_finite()) && l.iter().any(|s| (s - 0.1).abs() > 1e-4), "{}: tilts", block.algorithm().id);
+            assert!(
+                l.iter().all(|s| s.is_finite()) && l.iter().any(|s| (s - 0.1).abs() > 1e-4),
+                "{}: tilts",
+                block.algorithm().id
+            );
         }
         let bad = file.replace("band.1.gain tilt", "band.1.gane tilt");
         assert!(

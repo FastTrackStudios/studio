@@ -15,7 +15,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset};
 use dioxus::prelude::*;
 use fts_audio_ui::prelude::*;
 use fts_audio_ui::shell::{PluginShell, RailButton, ShellItem};
@@ -23,11 +22,15 @@ use nice_plug::editor::ResizeHint;
 use nice_plug::editor::dpi::LogicalSize;
 use nice_plug::prelude::Param;
 use nice_plug_dioxus::prelude::use_param_context;
+use theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset};
 
 use crate::ui::faces::SatFace;
 use crate::ui::param_adapter::param_handle;
 use crate::ui::params::{EditorFormParams, SatParams, SatUiState};
-use {plugin_editor::stack_host::{FocusedStage, StackHandle, add_stage, add_target_lane}, plugin_core::fx::stack_host::{StackHost}};
+use {
+    plugin_core::fx::stack_host::StackHost,
+    plugin_editor::stack_host::{FocusedStage, StackHandle, add_stage, add_target_lane},
+};
 
 pub(crate) use fts_audio_ui::shell::RAIL_W;
 
@@ -59,10 +62,7 @@ pub fn max_editor_size() -> (f32, f32) {
 pub fn resize_hint() -> ResizeHint {
     let (min_w, min_h) = min_editor_size();
     let (max_w, max_h) = max_editor_size();
-    ResizeHint::RESIZABLE.with_min_max_logical_size(
-        Some(LogicalSize::new(min_w, min_h)),
-        Some(LogicalSize::new(max_w, max_h)),
-    )
+    ResizeHint::RESIZABLE.with_min_max_logical_size(Some(LogicalSize::new(min_w, min_h)), Some(LogicalSize::new(max_w, max_h)))
 }
 
 /// Everything the editor needs from the plugin.
@@ -86,11 +86,7 @@ pub const EQ_SIDECAR_W: u32 = 560;
 /// The editor size with the emphasis sidecar open: the face's box plus the
 /// column, capped at the resize bounds.
 #[must_use]
-pub fn editor_size_with_eq(
-    profile_index: usize,
-    form: fts_audio_ui::EditorForm,
-    eq_open: bool,
-) -> (u32, u32) {
+pub fn editor_size_with_eq(profile_index: usize, form: fts_audio_ui::EditorForm, eq_open: bool) -> (u32, u32) {
     let (w, h) = editor_size_for(profile_index, form);
     if eq_open {
         ((w + EQ_SIDECAR_W).min(max_editor_size().0 as u32), h)
@@ -108,9 +104,7 @@ pub fn App() -> Element {
     // type-erased `SharedState`, so this is where it comes back out. The
     // headless harness provides the same thing, so one mount serves both.
     let shared = use_context::<nice_plug_dioxus::SharedState>();
-    let ui = shared
-        .get::<SatUi>()
-        .expect("the editor was mounted without its SatUi");
+    let ui = shared.get::<SatUi>().expect("the editor was mounted without its SatUi");
     let params = ui.params.clone();
     let ctx = use_param_context();
     let theme = use_signal(|| ThemeState::new(default_theme_preset(), ThemeMode::Dark));
@@ -129,9 +123,7 @@ pub fn App() -> Element {
     // A stage removed under the editor (host undo, automation of `use`)
     // must not leave the face on a stage that is no longer in the stack.
     let focused = params.visible_stage(focus.read().0);
-    ui.state
-        .focused_stage
-        .store(focused, std::sync::atomic::Ordering::Relaxed);
+    ui.state.focused_stage.store(focused, std::sync::atomic::Ordering::Relaxed);
     let stage = params.stage(focused);
 
     let profile_index = stage.resolved_profile_index();
@@ -149,9 +141,8 @@ pub fn App() -> Element {
     // plain Cell rather than an effect: the profile lives in a plugin param,
     // not a signal, so comparing here also catches the host automating it.
     #[expect(clippy::type_complexity)]
-    let last: std::rc::Rc<
-        std::cell::Cell<Option<(usize, usize, fts_audio_ui::EditorForm, bool)>>,
-    > = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
+    let last: std::rc::Rc<std::cell::Cell<Option<(usize, usize, fts_audio_ui::EditorForm, bool)>>> =
+        use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None)));
     if last.get() != Some((focused, profile_index, form, emphasis_on)) {
         last.set(Some((focused, profile_index, form, emphasis_on)));
         // Keep the focused stage's automatable index in step with its
@@ -364,13 +355,7 @@ pub fn App() -> Element {
 /// its row, so the panel scales to the space above the EQ strip rather than
 /// the whole window.
 #[component]
-fn FaceInBox(
-    profile_id: String,
-    handles: std::collections::HashMap<String, ParamHandle>,
-    frame: u64,
-    box_w: f64,
-    box_h: f64,
-) -> Element {
+fn FaceInBox(profile_id: String, handles: std::collections::HashMap<String, ParamHandle>, frame: u64, box_w: f64, box_h: f64) -> Element {
     use_context_provider(|| fts_audio_ui::hardware::panel::PanelBox(box_w, box_h));
     rsx! {
         SatFace { profile_id, handles, frame }

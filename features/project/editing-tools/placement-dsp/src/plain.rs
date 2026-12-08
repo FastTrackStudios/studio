@@ -45,7 +45,9 @@ fn two_plain_click_tracks_move_together_and_their_labels_mean_nothing() {
     let rendered = render_group(&plan, &clicks(2.0), 2, RATE).expect("renders");
     let peak = |channel: usize, from: f64, to: f64| {
         let (a, b) = ((from * f64::from(RATE)) as usize, (to * f64::from(RATE)) as usize);
-        (a..b).max_by(|x, y| rendered[x * 2 + channel].abs().total_cmp(&rendered[y * 2 + channel].abs())).expect("frames")
+        (a..b)
+            .max_by(|x, y| rendered[x * 2 + channel].abs().total_cmp(&rendered[y * 2 + channel].abs()))
+            .expect("frames")
     };
     // The moved click plays 20 ms early on both tracks, in phase.
     let (left, right) = (peak(0, 0.9, 1.1), peak(1, 0.9, 1.1));

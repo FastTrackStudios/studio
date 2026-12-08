@@ -217,54 +217,41 @@ impl BandParams {
         // and flat (0 dB) so they sit ready to pull "as needed", pre-named so the
         // intent is obvious. All other bands start off/empty (Bell @ 1k).
         // Instrument profiles reposition these at runtime per track name.
-        let (default_enabled, default_type, default_freq, default_name): (f32, i32, f32, &str) =
-            match idx {
-                0 => (1.0, 1, 400.0, "Low Shelf"),   // 1 = Low Shelf
-                1 => (1.0, 3, 2500.0, "High Shelf"), // 3 = High Shelf
-                _ => (0.0, 0, 1000.0, ""),           // 0 = Bell, off
-            };
+        let (default_enabled, default_type, default_freq, default_name): (f32, i32, f32, &str) = match idx {
+            0 => (1.0, 1, 400.0, "Low Shelf"),   // 1 = Low Shelf
+            1 => (1.0, 3, 2500.0, "High Shelf"), // 3 = High Shelf
+            _ => (0.0, 0, 1000.0, ""),           // 0 = Bell, off
+        };
         Self {
             enabled: FloatParam::new(
                 format!("B{} On", idx + 1),
                 default_enabled,
                 FloatRange::Linear { min: 0.0, max: 1.0 },
             )
-            .with_value_to_string(Arc::new(|v| {
-                if v > 0.5 {
-                    "On".to_string()
-                } else {
-                    "Off".to_string()
-                }
-            }))
-            .with_string_to_value(Arc::new(|s| {
-                match s.trim().to_lowercase().as_str() {
-                    "on" | "1" | "true" => Some(1.0),
-                    "off" | "0" | "false" => Some(0.0),
-                    _ => s.parse().ok(),
-                }
+            .with_value_to_string(Arc::new(|v| if v > 0.5 { "On".to_string() } else { "Off".to_string() }))
+            .with_string_to_value(Arc::new(|s| match s.trim().to_lowercase().as_str() {
+                "on" | "1" | "true" => Some(1.0),
+                "off" | "0" | "false" => Some(0.0),
+                _ => s.parse().ok(),
             })),
 
-            filter_type: IntParam::new(
-                format!("B{} Type", idx + 1),
-                default_type,
-                IntRange::Linear { min: 0, max: 12 },
-            )
-            // The engine's canonical order (`eq_dsp::host::FilterShape`),
-            // which is NOT Pro-Q's: 2 and 3 are the other way round there.
-            // These strings used to carry Pro-Q's order, so picking "High
-            // Shelf" in this plugin built a low cut.
-            .with_value_to_string(Arc::new(|v| match v {
-                1 => "Low Shelf".to_string(),
-                2 => "High Shelf".to_string(),
-                3 => "Low Cut".to_string(),
-                4 => "High Cut".to_string(),
-                5 => "Notch".to_string(),
-                6 => "Bandpass".to_string(),
-                7 => "Tilt Shelf".to_string(),
-                8 => "Flat Tilt".to_string(),
-                9 => "All Pass".to_string(),
-                _ => "Bell".to_string(),
-            })),
+            filter_type: IntParam::new(format!("B{} Type", idx + 1), default_type, IntRange::Linear { min: 0, max: 12 })
+                // The engine's canonical order (`eq_dsp::host::FilterShape`),
+                // which is NOT Pro-Q's: 2 and 3 are the other way round there.
+                // These strings used to carry Pro-Q's order, so picking "High
+                // Shelf" in this plugin built a low cut.
+                .with_value_to_string(Arc::new(|v| match v {
+                    1 => "Low Shelf".to_string(),
+                    2 => "High Shelf".to_string(),
+                    3 => "Low Cut".to_string(),
+                    4 => "High Cut".to_string(),
+                    5 => "Notch".to_string(),
+                    6 => "Bandpass".to_string(),
+                    7 => "Tilt Shelf".to_string(),
+                    8 => "Flat Tilt".to_string(),
+                    9 => "All Pass".to_string(),
+                    _ => "Bell".to_string(),
+                })),
 
             freq_hz: FloatParam::new(
                 format!("B{} Freq", idx + 1),
@@ -337,53 +324,42 @@ impl BandParams {
             )
             .with_value_to_string(formatters::v2s_f32_rounded(2)),
 
-            slope: FloatParam::new(
-                format!("B{} Slope", idx + 1),
-                2.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 10.0,
-                },
-            )
-            .with_value_to_string(Arc::new(|v| {
-                // Continuous up to 36 dB/oct, then discrete steps.
-                if v <= 6.0 {
-                    let db = v * 6.0;
-                    if (db - db.round()).abs() < 0.05 {
-                        format!("{db:.0} dB/oct")
+            slope: FloatParam::new(format!("B{} Slope", idx + 1), 2.0, FloatRange::Linear { min: 0.0, max: 10.0 })
+                .with_value_to_string(Arc::new(|v| {
+                    // Continuous up to 36 dB/oct, then discrete steps.
+                    if v <= 6.0 {
+                        let db = v * 6.0;
+                        if (db - db.round()).abs() < 0.05 {
+                            format!("{db:.0} dB/oct")
+                        } else {
+                            format!("{db:.1} dB/oct")
+                        }
                     } else {
-                        format!("{db:.1} dB/oct")
+                        match v.round() as i32 {
+                            7 => "48 dB/oct".to_string(),
+                            8 => "72 dB/oct".to_string(),
+                            9 => "96 dB/oct".to_string(),
+                            _ => "Brickwall".to_string(),
+                        }
                     }
-                } else {
-                    match v.round() as i32 {
-                        7 => "48 dB/oct".to_string(),
-                        8 => "72 dB/oct".to_string(),
-                        9 => "96 dB/oct".to_string(),
-                        _ => "Brickwall".to_string(),
+                }))
+                // The inverse of the mapping above. The stored value is Pro-Q's
+                // step index, not dB/oct, so "12 dB/oct" has to come back as 2 —
+                // and the four steps past 36 dB/oct are not on the ×6 line at
+                // all, so they are matched by name.
+                .with_string_to_value(Arc::new(|s| {
+                    let s = s.trim();
+                    if s.eq_ignore_ascii_case("brickwall") {
+                        return Some(10.0);
                     }
-                }
-            }))
-            // The inverse of the mapping above. The stored value is Pro-Q's
-            // step index, not dB/oct, so "12 dB/oct" has to come back as 2 —
-            // and the four steps past 36 dB/oct are not on the ×6 line at
-            // all, so they are matched by name.
-            .with_string_to_value(Arc::new(|s| {
-                let s = s.trim();
-                if s.eq_ignore_ascii_case("brickwall") {
-                    return Some(10.0);
-                }
-                let db: f32 = s
-                    .trim_end_matches(|c: char| !c.is_ascii_digit() && c != '.')
-                    .trim()
-                    .parse()
-                    .ok()?;
-                Some(match db as i32 {
-                    48 => 7.0,
-                    72 => 8.0,
-                    96 => 9.0,
-                    _ => (db / 6.0).clamp(0.0, 6.0),
-                })
-            })),
+                    let db: f32 = s.trim_end_matches(|c: char| !c.is_ascii_digit() && c != '.').trim().parse().ok()?;
+                    Some(match db as i32 {
+                        48 => 7.0,
+                        72 => 8.0,
+                        96 => 9.0,
+                        _ => (db / 6.0).clamp(0.0, 6.0),
+                    })
+                })),
 
             // Focus: the engine's band listen.
             //
@@ -392,48 +368,26 @@ impl BandParams {
             // Nothing is muted and the band's own gain is not what you hear,
             // which is why the name it carried before ("solo") described
             // neither what it does nor what it is for.
-            focus: FloatParam::new(
-                format!("B{} Focus", idx + 1),
-                0.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_value_to_string(Arc::new(|v| {
-                if v > 0.5 {
-                    "On".to_string()
-                } else {
-                    "Off".to_string()
-                }
-            }))
-            .with_string_to_value(Arc::new(|s| {
-                match s.trim().to_lowercase().as_str() {
+            focus: FloatParam::new(format!("B{} Focus", idx + 1), 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_value_to_string(Arc::new(|v| if v > 0.5 { "On".to_string() } else { "Off".to_string() }))
+                .with_string_to_value(Arc::new(|s| match s.trim().to_lowercase().as_str() {
                     "on" | "1" | "true" => Some(1.0),
                     "off" | "0" | "false" => Some(0.0),
                     _ => s.parse().ok(),
-                }
-            })),
+                })),
 
             name: parking_lot::RwLock::new(default_name.to_string()),
             notes: parking_lot::RwLock::new(String::new()),
 
-            dyn_range_db: FloatParam::new(
-                format!("B{} Dyn Range", idx + 1),
-                0.0,
-                FloatRange::Linear {
-                    min: -30.0,
-                    max: 30.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_step_size(0.1),
+            dyn_range_db: FloatParam::new(format!("B{} Dyn Range", idx + 1), 0.0, FloatRange::Linear { min: -30.0, max: 30.0 })
+                .with_unit(" dB")
+                .with_step_size(0.1),
 
             dyn_threshold_db: FloatParam::new(
                 format!("B{} Dyn Threshold", idx + 1),
                 -18.0,
                 // Pro-Q's threshold reaches -90 dB.
-                FloatRange::Linear {
-                    min: -90.0,
-                    max: 0.0,
-                },
+                FloatRange::Linear { min: -90.0, max: 0.0 },
             )
             .with_unit(" dB")
             .with_step_size(0.1),
@@ -441,10 +395,7 @@ impl BandParams {
             dyn_attack: FloatParam::new(
                 format!("B{} Dyn Attack", idx + 1),
                 50.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 100.0,
-                },
+                FloatRange::Linear { min: 0.0, max: 100.0 },
             )
             .with_unit(" %")
             .with_step_size(0.1),
@@ -452,74 +403,41 @@ impl BandParams {
             dyn_release: FloatParam::new(
                 format!("B{} Dyn Release", idx + 1),
                 50.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 100.0,
-                },
+                FloatRange::Linear { min: 0.0, max: 100.0 },
             )
             .with_unit(" %")
             .with_step_size(0.1),
 
-            dyn_auto: FloatParam::new(
-                format!("B{} Dyn Auto", idx + 1),
-                1.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_value_to_string(Arc::new(|v| {
-                if v > 0.5 {
-                    "On".to_string()
-                } else {
-                    "Off".to_string()
-                }
-            }))
-            .with_string_to_value(Arc::new(|s| {
-                match s.trim().to_lowercase().as_str() {
+            dyn_auto: FloatParam::new(format!("B{} Dyn Auto", idx + 1), 1.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_value_to_string(Arc::new(|v| if v > 0.5 { "On".to_string() } else { "Off".to_string() }))
+                .with_string_to_value(Arc::new(|s| match s.trim().to_lowercase().as_str() {
                     "on" | "1" | "true" => Some(1.0),
                     "off" | "0" | "false" => Some(0.0),
                     _ => s.parse().ok(),
-                }
-            })),
+                })),
 
-            spectral: FloatParam::new(
-                format!("B{} Spectral", idx + 1),
-                0.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_value_to_string(Arc::new(|v| {
-                if v > 0.5 {
-                    "On".to_string()
-                } else {
-                    "Off".to_string()
-                }
-            }))
-            .with_string_to_value(Arc::new(|s| {
-                match s.trim().to_lowercase().as_str() {
+            spectral: FloatParam::new(format!("B{} Spectral", idx + 1), 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_value_to_string(Arc::new(|v| if v > 0.5 { "On".to_string() } else { "Off".to_string() }))
+                .with_string_to_value(Arc::new(|s| match s.trim().to_lowercase().as_str() {
                     "on" | "1" | "true" => Some(1.0),
                     "off" | "0" | "false" => Some(0.0),
                     _ => s.parse().ok(),
-                }
-            })),
+                })),
 
-            placement: IntParam::new(
-                format!("B{} Placement", idx + 1),
-                0,
-                IntRange::Linear { min: 0, max: 4 },
-            )
-            .with_value_to_string(Arc::new(|v| match v {
-                1 => "Left".to_string(),
-                2 => "Right".to_string(),
-                3 => "Mid".to_string(),
-                4 => "Side".to_string(),
-                _ => "Stereo".to_string(),
-            })),
+            placement: IntParam::new(format!("B{} Placement", idx + 1), 0, IntRange::Linear { min: 0, max: 4 }).with_value_to_string(
+                Arc::new(|v| match v {
+                    1 => "Left".to_string(),
+                    2 => "Right".to_string(),
+                    3 => "Mid".to_string(),
+                    4 => "Side".to_string(),
+                    _ => "Stereo".to_string(),
+                }),
+            ),
 
             spectral_density: FloatParam::new(
                 format!("B{} Spectral Density", idx + 1),
                 50.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 100.0,
-                },
+                FloatRange::Linear { min: 0.0, max: 100.0 },
             )
             .with_unit(" %")
             .with_step_size(0.1),
@@ -529,40 +447,20 @@ impl BandParams {
                 0.0,
                 FloatRange::Linear { min: 0.0, max: 1.0 },
             )
-            .with_value_to_string(Arc::new(|v| {
-                if v > 0.5 {
-                    "On".to_string()
-                } else {
-                    "Off".to_string()
-                }
-            }))
-            .with_string_to_value(Arc::new(|s| {
-                match s.trim().to_lowercase().as_str() {
-                    "on" | "1" | "true" => Some(1.0),
-                    "off" | "0" | "false" => Some(0.0),
-                    _ => s.parse().ok(),
-                }
+            .with_value_to_string(Arc::new(|v| if v > 0.5 { "On".to_string() } else { "Off".to_string() }))
+            .with_string_to_value(Arc::new(|s| match s.trim().to_lowercase().as_str() {
+                "on" | "1" | "true" => Some(1.0),
+                "off" | "0" | "false" => Some(0.0),
+                _ => s.parse().ok(),
             })),
 
-            side_filtered: FloatParam::new(
-                format!("B{} SC Filter", idx + 1),
-                0.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_value_to_string(Arc::new(|v| {
-                if v > 0.5 {
-                    "On".to_string()
-                } else {
-                    "Off".to_string()
-                }
-            }))
-            .with_string_to_value(Arc::new(|s| {
-                match s.trim().to_lowercase().as_str() {
+            side_filtered: FloatParam::new(format!("B{} SC Filter", idx + 1), 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_value_to_string(Arc::new(|v| if v > 0.5 { "On".to_string() } else { "Off".to_string() }))
+                .with_string_to_value(Arc::new(|s| match s.trim().to_lowercase().as_str() {
                     "on" | "1" | "true" => Some(1.0),
                     "off" | "0" | "false" => Some(0.0),
                     _ => s.parse().ok(),
-                }
-            })),
+                })),
 
             side_lo_hz: FloatParam::new(
                 format!("B{} SC Low", idx + 1),
@@ -806,8 +704,15 @@ impl EqStageParams {
         Self {
             model_id: parking_lot::RwLock::new(String::new()),
 
-            model: IntParam::new("Model", 0, IntRange::Linear { min: 0, max: ::eq::MODELS.len() as i32 - 1 })
-                .with_value_to_string(Arc::new(|v| model_name(v).to_string())),
+            model: IntParam::new(
+                "Model",
+                0,
+                IntRange::Linear {
+                    min: 0,
+                    max: ::eq::MODELS.len() as i32 - 1,
+                },
+            )
+            .with_value_to_string(Arc::new(|v| model_name(v).to_string())),
 
             output_gain_db: FloatParam::new(
                 "Output",
@@ -827,136 +732,78 @@ impl EqStageParams {
             // Index 1 = ±6 dB. See `DEFAULT_DB_RANGE` — the two must agree, or
             // the graph opens at a different range than the param reports.
             delta: FloatParam::new("Delta", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
-                .with_value_to_string(Arc::new(|v| {
-                    if v > 0.5 {
-                        "On".to_string()
-                    } else {
-                        "Off".to_string()
-                    }
-                }))
+                .with_value_to_string(Arc::new(|v| if v > 0.5 { "On".to_string() } else { "Off".to_string() }))
                 .with_string_to_value(Arc::new(|s| match s.trim().to_lowercase().as_str() {
                     "on" | "1" | "true" => Some(1.0),
                     "off" | "0" | "false" => Some(0.0),
                     _ => s.parse().ok(),
                 })),
 
-            db_range: IntParam::new("dB Range", 1, IntRange::Linear { min: 0, max: 5 })
-                .with_value_to_string(Arc::new(|v| match v {
-                    0 => "3 dB".to_string(),
-                    1 => "6 dB".to_string(),
-                    2 => "12 dB".to_string(),
-                    3 => "18 dB".to_string(),
-                    4 => "24 dB".to_string(),
-                    5 => "30 dB".to_string(),
-                    _ => format!("{v}"),
-                })),
+            db_range: IntParam::new("dB Range", 1, IntRange::Linear { min: 0, max: 5 }).with_value_to_string(Arc::new(|v| match v {
+                0 => "3 dB".to_string(),
+                1 => "6 dB".to_string(),
+                2 => "12 dB".to_string(),
+                3 => "18 dB".to_string(),
+                4 => "24 dB".to_string(),
+                5 => "30 dB".to_string(),
+                _ => format!("{v}"),
+            })),
 
-            gain_scale: FloatParam::new(
-                "Scale",
-                100.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 200.0,
-                },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            gain_scale: FloatParam::new("Scale", 100.0, FloatRange::Linear { min: 0.0, max: 200.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_rounded(0)),
 
             auto_gain: FloatParam::new("Auto Gain", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 }),
 
             character: IntParam::new("Character", 0, IntRange::Linear { min: 0, max: 2 }),
 
-            output_pan: FloatParam::new(
-                "Output Pan",
-                0.0,
-                FloatRange::Linear {
-                    min: -1.0,
-                    max: 1.0,
-                },
-            ),
+            output_pan: FloatParam::new("Output Pan", 0.0, FloatRange::Linear { min: -1.0, max: 1.0 }),
 
-            output_pan_mid_side: FloatParam::new(
-                "Pan Mode",
-                0.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            ),
+            output_pan_mid_side: FloatParam::new("Pan Mode", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 }),
 
-            tune_peak_q_comp: FloatParam::new(
-                "Tune: Peak Q Comp",
-                0.105,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_value_to_string(formatters::v2s_f32_rounded(4)),
+            tune_peak_q_comp: FloatParam::new("Tune: Peak Q Comp", 0.105, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_value_to_string(formatters::v2s_f32_rounded(4)),
 
-            neve_eq_in: FloatParam::new(
-                "Neve EQ In",
-                1.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_value_to_string(on_off_string("In", "Out"))
-            .with_string_to_value(on_off_value("In", "Out")),
+            neve_eq_in: FloatParam::new("Neve EQ In", 1.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_value_to_string(on_off_string("In", "Out"))
+                .with_string_to_value(on_off_value("In", "Out")),
 
-            neve_phase: FloatParam::new(
-                "Neve Phase",
-                0.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_value_to_string(on_off_string("Invert", "Normal"))
-            .with_string_to_value(on_off_value("Invert", "Normal")),
+            neve_phase: FloatParam::new("Neve Phase", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_value_to_string(on_off_string("Invert", "Normal"))
+                .with_string_to_value(on_off_value("Invert", "Normal")),
 
-            neve_trim_db: FloatParam::new(
-                "Neve Trim",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            neve_trim_db: FloatParam::new("Neve Trim", 0.0, FloatRange::Linear { min: -24.0, max: 24.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
 
-            neve_drive: FloatParam::new(
-                "Neve Drive",
-                0.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 100.0,
-                },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            neve_drive: FloatParam::new("Neve Drive", 0.0, FloatRange::Linear { min: 0.0, max: 100.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_rounded(0)),
 
-            neve_hpf: IntParam::new("Neve HPF", 0, IntRange::Linear { min: 0, max: 4 })
-                .with_value_to_string(Arc::new(|v| match v {
-                    1 => "50 Hz".to_string(),
-                    2 => "80 Hz".to_string(),
-                    3 => "160 Hz".to_string(),
-                    4 => "300 Hz".to_string(),
-                    _ => "Off".to_string(),
-                })),
+            neve_hpf: IntParam::new("Neve HPF", 0, IntRange::Linear { min: 0, max: 4 }).with_value_to_string(Arc::new(|v| match v {
+                1 => "50 Hz".to_string(),
+                2 => "80 Hz".to_string(),
+                3 => "160 Hz".to_string(),
+                4 => "300 Hz".to_string(),
+                _ => "Off".to_string(),
+            })),
 
-            neve_low_freq: IntParam::new("Neve Low Freq", 0, IntRange::Linear { min: 0, max: 4 })
-                .with_value_to_string(Arc::new(|v| match v {
+            neve_low_freq: IntParam::new("Neve Low Freq", 0, IntRange::Linear { min: 0, max: 4 }).with_value_to_string(Arc::new(
+                |v| match v {
                     1 => "35 Hz".to_string(),
                     2 => "60 Hz".to_string(),
                     3 => "110 Hz".to_string(),
                     4 => "220 Hz".to_string(),
                     _ => "Off".to_string(),
-                })),
-
-            neve_low_gain_db: FloatParam::new(
-                "Neve Low Gain",
-                0.0,
-                FloatRange::Linear {
-                    min: -16.0,
-                    max: 16.0,
                 },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            )),
 
-            neve_mid_freq: IntParam::new("Neve Mid Freq", 0, IntRange::Linear { min: 0, max: 6 })
-                .with_value_to_string(Arc::new(|v| match v {
+            neve_low_gain_db: FloatParam::new("Neve Low Gain", 0.0, FloatRange::Linear { min: -16.0, max: 16.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
+
+            neve_mid_freq: IntParam::new("Neve Mid Freq", 0, IntRange::Linear { min: 0, max: 6 }).with_value_to_string(Arc::new(
+                |v| match v {
                     1 => "360 Hz".to_string(),
                     2 => "700 Hz".to_string(),
                     3 => "1.6 kHz".to_string(),
@@ -964,69 +811,31 @@ impl EqStageParams {
                     5 => "4.8 kHz".to_string(),
                     6 => "7.2 kHz".to_string(),
                     _ => "Off".to_string(),
-                })),
-
-            neve_mid_gain_db: FloatParam::new(
-                "Neve Mid Gain",
-                0.0,
-                FloatRange::Linear {
-                    min: -18.0,
-                    max: 18.0,
                 },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            )),
 
-            neve_high_gain_db: FloatParam::new(
-                "Neve High Gain",
-                0.0,
-                FloatRange::Linear {
-                    min: -16.0,
-                    max: 16.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            neve_mid_gain_db: FloatParam::new("Neve Mid Gain", 0.0, FloatRange::Linear { min: -18.0, max: 18.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
 
-            pultec_eq_in: FloatParam::new(
-                "Pultec EQ In",
-                1.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_value_to_string(on_off_string("In", "Out"))
-            .with_string_to_value(on_off_value("In", "Out")),
-            pultec_low_freq: IntParam::new(
-                "Pultec Low Freq",
-                1,
-                IntRange::Linear { min: 0, max: 3 },
-            )
-            .with_value_to_string(index_string(&["20 Hz", "30 Hz", "60 Hz", "100 Hz"])),
+            neve_high_gain_db: FloatParam::new("Neve High Gain", 0.0, FloatRange::Linear { min: -16.0, max: 16.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
+
+            pultec_eq_in: FloatParam::new("Pultec EQ In", 1.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_value_to_string(on_off_string("In", "Out"))
+                .with_string_to_value(on_off_value("In", "Out")),
+            pultec_low_freq: IntParam::new("Pultec Low Freq", 1, IntRange::Linear { min: 0, max: 3 })
+                .with_value_to_string(index_string(&["20 Hz", "30 Hz", "60 Hz", "100 Hz"])),
             pultec_low_boost_db: db_param("Pultec Low Boost", 0.0, 0.0, 13.0),
             pultec_low_atten_db: db_param("Pultec Low Atten", 0.0, 0.0, 13.0),
-            pultec_high_boost_freq: IntParam::new(
-                "Pultec High Boost Freq",
-                3,
-                IntRange::Linear { min: 0, max: 6 },
-            )
-            .with_value_to_string(index_string(&[
-                "3 kHz", "4 kHz", "5 kHz", "8 kHz", "10 kHz", "12 kHz", "16 kHz",
-            ])),
+            pultec_high_boost_freq: IntParam::new("Pultec High Boost Freq", 3, IntRange::Linear { min: 0, max: 6 })
+                .with_value_to_string(index_string(&["3 kHz", "4 kHz", "5 kHz", "8 kHz", "10 kHz", "12 kHz", "16 kHz"])),
             pultec_high_boost_db: db_param("Pultec High Boost", 0.0, 0.0, 16.0),
-            pultec_bandwidth: FloatParam::new(
-                "Pultec Bandwidth",
-                5.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 10.0,
-                },
-            )
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
-            pultec_high_atten_freq: IntParam::new(
-                "Pultec High Atten Freq",
-                1,
-                IntRange::Linear { min: 0, max: 2 },
-            )
-            .with_value_to_string(index_string(&["5 kHz", "10 kHz", "20 kHz"])),
+            pultec_bandwidth: FloatParam::new("Pultec Bandwidth", 5.0, FloatRange::Linear { min: 0.0, max: 10.0 })
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            pultec_high_atten_freq: IntParam::new("Pultec High Atten Freq", 1, IntRange::Linear { min: 0, max: 2 })
+                .with_value_to_string(index_string(&["5 kHz", "10 kHz", "20 kHz"])),
             pultec_high_atten_db: db_param("Pultec High Atten", 0.0, 0.0, 16.0),
             pultec_drive: percent_param("Pultec Drive"),
             pultec_trim_db: db_param("Pultec Trim", 0.0, -24.0, 24.0),
@@ -1038,14 +847,10 @@ impl EqStageParams {
                 .with_value_to_string(index_string(&["50 Hz", "100 Hz", "200 Hz", "400 Hz"])),
             api_low_gain_db: db_param("API Low Gain", 0.0, -12.0, 12.0),
             api_mid_freq: IntParam::new("API Mid Freq", 2, IntRange::Linear { min: 0, max: 4 })
-                .with_value_to_string(index_string(&[
-                    "400 Hz", "800 Hz", "1.5 kHz", "3 kHz", "5 kHz",
-                ])),
+                .with_value_to_string(index_string(&["400 Hz", "800 Hz", "1.5 kHz", "3 kHz", "5 kHz"])),
             api_mid_gain_db: db_param("API Mid Gain", 0.0, -12.0, 12.0),
             api_high_freq: IntParam::new("API High Freq", 2, IntRange::Linear { min: 0, max: 4 })
-                .with_value_to_string(index_string(&[
-                    "5 kHz", "7 kHz", "10 kHz", "12.5 kHz", "15 kHz",
-                ])),
+                .with_value_to_string(index_string(&["5 kHz", "7 kHz", "10 kHz", "12.5 kHz", "15 kHz"])),
             api_high_gain_db: db_param("API High Gain", 0.0, -12.0, 12.0),
             api_drive: percent_param("API Drive"),
             api_trim_db: db_param("API Trim", 0.0, -24.0, 24.0),
@@ -1068,13 +873,9 @@ impl EqStageParams {
 
             bands: std::array::from_fn(BandParams::new),
 
-            auto_range: FloatParam::new(
-                "Auto Range",
-                1.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_value_to_string(on_off_string("On", "Off"))
-            .with_string_to_value(on_off_value("On", "Off")),
+            auto_range: FloatParam::new("Auto Range", 1.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_value_to_string(on_off_string("On", "Off"))
+                .with_string_to_value(on_off_value("On", "Off")),
 
             place: StagePlacement::new(first, MAX_STAGES),
         }
@@ -1208,26 +1009,13 @@ fn freq_param(name: &'static str, default: f32, min: f32, max: f32) -> FloatPara
 }
 
 fn percent_param(name: &'static str) -> FloatParam {
-    FloatParam::new(
-        name,
-        0.0,
-        FloatRange::Linear {
-            min: 0.0,
-            max: 100.0,
-        },
-    )
-    .with_unit("%")
-    .with_value_to_string(formatters::v2s_f32_rounded(0))
+    FloatParam::new(name, 0.0, FloatRange::Linear { min: 0.0, max: 100.0 })
+        .with_unit("%")
+        .with_value_to_string(formatters::v2s_f32_rounded(0))
 }
 
 fn on_off_string(on: &'static str, off: &'static str) -> Arc<dyn Fn(f32) -> String + Send + Sync> {
-    Arc::new(move |v| {
-        if v > 0.5 {
-            on.to_string()
-        } else {
-            off.to_string()
-        }
-    })
+    Arc::new(move |v| if v > 0.5 { on.to_string() } else { off.to_string() })
 }
 
 /// Reads back what [`on_off_string`] prints.
@@ -1236,10 +1024,7 @@ fn on_off_string(on: &'static str, off: &'static str) -> Arc<dyn Fn(f32) -> Stri
 /// text field, and without this it is one the user can look at and not set.
 /// The generic "on"/"off"/"1"/"0" spellings are accepted too, because that is
 /// what a host's own automation entry tends to send.
-fn on_off_value(
-    on: &'static str,
-    off: &'static str,
-) -> Arc<dyn Fn(&str) -> Option<f32> + Send + Sync> {
+fn on_off_value(on: &'static str, off: &'static str) -> Arc<dyn Fn(&str) -> Option<f32> + Send + Sync> {
     Arc::new(move |s| {
         let s = s.trim();
         if s.eq_ignore_ascii_case(on) || s.eq_ignore_ascii_case("on") || s == "1" {
@@ -1253,13 +1038,7 @@ fn on_off_value(
 }
 
 fn index_string(labels: &'static [&'static str]) -> Arc<dyn Fn(i32) -> String + Send + Sync> {
-    Arc::new(move |v| {
-        labels
-            .get(v as usize)
-            .copied()
-            .unwrap_or("Unknown")
-            .to_string()
-    })
+    Arc::new(move |v| labels.get(v as usize).copied().unwrap_or("Unknown").to_string())
 }
 
 // ── The models ─────────────────────────────────────────────────────────────
@@ -1322,7 +1101,11 @@ pub static CATEGORIES: &[EqCategory] = &[
 /// one it doesn't have).
 const fn model_of(model: i32) -> &'static ::eq::Model {
     let models = ::eq::MODELS;
-    if model > 0 && (model as usize) < models.len() { &models[model as usize] } else { &models[0] }
+    if model > 0 && (model as usize) < models.len() {
+        &models[model as usize]
+    } else {
+        &models[0]
+    }
 }
 
 /// The stable id for a `model` value — what a session persists instead of the
@@ -1381,11 +1164,8 @@ pub fn model_badge(model: i32) -> String {
 /// The category a `model` value belongs to, and its position within it.
 #[must_use]
 pub fn category_of(model: i32) -> Option<(usize, usize)> {
-    CATEGORIES.iter().enumerate().find_map(|(ci, category)| {
-        category
-            .models
-            .iter()
-            .position(|m| *m == model)
-            .map(|vi| (ci, vi))
-    })
+    CATEGORIES
+        .iter()
+        .enumerate()
+        .find_map(|(ci, category)| category.models.iter().position(|m| *m == model).map(|vi| (ci, vi)))
 }

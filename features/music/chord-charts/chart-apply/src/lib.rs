@@ -68,16 +68,16 @@ use std::collections::BTreeMap;
 
 use chord_chart::sections::SectionType;
 use chord_chart::{Chart, ScaleMode};
+use item::{ItemAction, ItemId};
 use keyflow_lang::text::bar_times::{BarClock, BarTime, DEFAULT_BPM, bar_times};
 use keyflow_lang::text::chart::parse_chart;
-use item::{ItemAction, ItemId};
 use marker::{MarkId, Marker, MarkerAction, Marks, Region};
-use track::{Track, TrackAction, TrackId};
 use project::{ProjectAction, ProjectState};
 use song_chart::{ChartApplied, SongChartAction};
 use song_key::{Key, KeyChange, SongKeyAction};
-use time::Seconds;
 use tempo_map::{TempoAction, TempoMap, TempoPoint, TimeSignature};
+use time::Seconds;
+use track::{Track, TrackAction, TrackId};
 
 /// The ruler lane the song's region is on (old `CoreLane::Song`).
 pub const SONG_LANE: u32 = 0;
@@ -188,11 +188,25 @@ fn laid_out(chart: &Chart) -> Result<Layout, NotApplied> {
         }
     }
     let beats_at = |at: f64| tempo.beats_at(Seconds(at)).0;
-    let count = chart.sections.first().filter(|s| s.section.section_type.is_compact()).map_or(0, |s| s.measures().len());
+    let count = chart
+        .sections
+        .first()
+        .filter(|s| s.section.section_type.is_compact())
+        .map_or(0, |s| s.measures().len());
     let mut bars: Vec<chart_midi::PlacedBar> = (0..count)
-        .map(|index| chart_midi::PlacedBar { section: 0, index, pass: 1, at: beats_at(index as f64 * opening.bar_seconds()) })
+        .map(|index| chart_midi::PlacedBar {
+            section: 0,
+            index,
+            pass: 1,
+            at: beats_at(index as f64 * opening.bar_seconds()),
+        })
         .collect();
-    bars.extend(played.iter().map(|bar| chart_midi::PlacedBar { section: bar.section, index: bar.index, pass: bar.pass, at: beats_at(bar.start) }));
+    bars.extend(played.iter().map(|bar| chart_midi::PlacedBar {
+        section: bar.section,
+        index: bar.index,
+        pass: bar.pass,
+        at: beats_at(bar.start),
+    }));
     Ok(Layout {
         bars,
         title: chart.metadata.title.clone().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
@@ -223,7 +237,13 @@ pub fn apply(text: &str, title: &str, state: &ProjectState, fresh: &mut dyn FnMu
 /// # Errors
 ///
 /// [`NotApplied`]: the text doesn't read, or has no bars; nothing changes.
-pub fn apply_with_lyrics(text: &str, lrc: Option<&str>, title: &str, state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> Result<Applied, NotApplied> {
+pub fn apply_with_lyrics(
+    text: &str,
+    lrc: Option<&str>,
+    title: &str,
+    state: &ProjectState,
+    fresh: &mut dyn FnMut() -> u64,
+) -> Result<Applied, NotApplied> {
     let layout = layout(text)?;
     let mut actions = Vec::new();
     if state.chart.text.as_deref() != Some(text) {
@@ -240,8 +260,18 @@ pub fn apply_with_lyrics(text: &str, lrc: Option<&str>, title: &str, state: &Pro
         let mut wanted = vec![KeyChange { at: 0.0, key }];
         wanted.extend(layout.key_changes.iter().copied());
         if state.key.changes() != wanted.as_slice() {
-            actions.extend(state.key.changes().iter().map(|change| ProjectAction::SongKey(SongKeyAction::RemoveKeyChange { at: change.at })));
-            actions.extend(wanted.into_iter().map(|change| ProjectAction::SongKey(SongKeyAction::SetKeyChange { change })));
+            actions.extend(
+                state
+                    .key
+                    .changes()
+                    .iter()
+                    .map(|change| ProjectAction::SongKey(SongKeyAction::RemoveKeyChange { at: change.at })),
+            );
+            actions.extend(
+                wanted
+                    .into_iter()
+                    .map(|change| ProjectAction::SongKey(SongKeyAction::SetKeyChange { change })),
+            );
         }
     }
     actions.extend(marks(&layout, layout.title.as_deref().unwrap_or(title), &state.marks, fresh));
@@ -268,14 +298,38 @@ pub fn apply_with_lyrics(text: &str, lrc: Option<&str>, title: &str, state: &Pro
             .bars
             .iter()
             .map(|bar| {
-                let clef = chart.sections.get(bar.section).and_then(|section| section.clef).or(chart.initial_clef);
-                ((bar.at * midi_item::TICKS_PER_QUARTER as f64).round() as i64, clef == Some(chord_chart::chart::ChartClef::Bass))
+                let clef = chart
+                    .sections
+                    .get(bar.section)
+                    .and_then(|section| section.clef)
+                    .or(chart.initial_clef);
+                (
+                    (bar.at * midi_item::TICKS_PER_QUARTER as f64).round() as i64,
+                    clef == Some(chord_chart::chart::ChartClef::Bass),
+                )
             })
             .collect();
-        let bass_at = |tick: i64| bass_bars.iter().take_while(|(at, _)| *at <= tick).last().is_some_and(|(_, bass)| *bass);
+        let bass_at = |tick: i64| {
+            bass_bars
+                .iter()
+                .take_while(|(at, _)| *at <= tick)
+                .last()
+                .is_some_and(|(_, bass)| *bass)
+        };
         let bars: Vec<i64> = bass_bars.iter().map(|(at, _)| *at).collect();
-        let seconds = |tick: i64| layout.tempo.seconds_at(time::Beats(tick as f64 / midi_item::TICKS_PER_QUARTER as f64)).0;
-        actions.extend(parts::items(&chart_midi::write(&chart, &layout.bars), (&bass_at, &bars, &seconds), &charted, folder, &mut fresh_once));
+        let seconds = |tick: i64| {
+            layout
+                .tempo
+                .seconds_at(time::Beats(tick as f64 / midi_item::TICKS_PER_QUARTER as f64))
+                .0
+        };
+        actions.extend(parts::items(
+            &chart_midi::write(&chart, &layout.bars),
+            (&bass_at, &bars, &seconds),
+            &charted,
+            folder,
+            &mut fresh_once,
+        ));
     }
     if let Some(lrc) = lrc {
         let charted = state.apply_all(&actions).unwrap_or_else(|_| state.clone());
@@ -306,7 +360,10 @@ impl Opening {
             None => chart.tempo.as_ref(),
         };
         let bpm = tempo.map(|t| t.bpm).filter(|bpm| *bpm > 0.0).unwrap_or(DEFAULT_BPM);
-        let meter = chart.initial_time_signature.or(chart.time_signature).map_or(TimeSignature::COMMON, |ts| meter(ts.numerator, ts.denominator));
+        let meter = chart
+            .initial_time_signature
+            .or(chart.time_signature)
+            .map_or(TimeSignature::COMMON, |ts| meter(ts.numerator, ts.denominator));
         Opening { bpm, meter }
     }
 
@@ -317,7 +374,11 @@ impl Opening {
 
 /// A meter, a missing one (0) read as 4/4 as `bar_times` reads it.
 fn meter(numerator: u32, denominator: u32) -> TimeSignature {
-    if numerator == 0 || denominator == 0 { TimeSignature::COMMON } else { TimeSignature::new(numerator, denominator) }
+    if numerator == 0 || denominator == 0 {
+        TimeSignature::COMMON
+    } else {
+        TimeSignature::new(numerator, denominator)
+    }
 }
 
 /// A bar of `meter` in quarter notes: what the tempo counts.
@@ -328,10 +389,14 @@ fn quarters(meter: TimeSignature) -> f64 {
 /// The bars of a leading `Count` section: as many as it says, else as many
 /// as it writes (as `chart_reader::written` counts them).
 fn count_in_bars(chart: &Chart) -> u32 {
-    chart.sections.first().filter(|first| first.section.section_type.is_compact()).map_or(0, |count| {
-        let bars = count.section.measure_count.unwrap_or_else(|| count.measures().len());
-        u32::try_from(bars).unwrap_or(u32::MAX)
-    })
+    chart
+        .sections
+        .first()
+        .filter(|first| first.section.section_type.is_compact())
+        .map_or(0, |count| {
+            let bars = count.section.measure_count.unwrap_or_else(|| count.measures().len());
+            u32::try_from(bars).unwrap_or(u32::MAX)
+        })
 }
 
 /// The meter a played bar is written in.
@@ -340,7 +405,9 @@ fn bar_meter(chart: &Chart, bar: &BarTime) -> TimeSignature {
         .sections
         .get(bar.section)
         .and_then(|section| section.measures().get(bar.index))
-        .map_or(TimeSignature::COMMON, |measure| meter(measure.time_signature.0.into(), measure.time_signature.1.into()))
+        .map_or(TimeSignature::COMMON, |measure| {
+            meter(measure.time_signature.0.into(), measure.time_signature.1.into())
+        })
 }
 
 /// A tempo to a millionth of a beat a minute.
@@ -365,7 +432,10 @@ fn bar_tempos(chart: &Chart, opening: Opening) -> BTreeMap<(usize, usize), BarTe
     for change in &chart.tempo_changes {
         let at = &change.position.total_duration;
         let bar = usize::try_from(at.measure).unwrap_or(0);
-        changes.entry((change.section_index, bar)).or_default().push((f64::from(at.beat.max(0)), change.to_tempo.bpm));
+        changes
+            .entry((change.section_index, bar))
+            .or_default()
+            .push((f64::from(at.beat.max(0)), change.to_tempo.bpm));
     }
     let mut bpm = opening.bpm;
     let mut out = BTreeMap::new();
@@ -375,7 +445,10 @@ fn bar_tempos(chart: &Chart, opening: Opening) -> BTreeMap<(usize, usize), BarTe
                 (0, _) | (_, 0) => (4, 4),
                 m => m,
             };
-            let mut bar = BarTempo { start: bpm, inside: Vec::new() };
+            let mut bar = BarTempo {
+                start: bpm,
+                inside: Vec::new(),
+            };
             let mut carried = None;
             for &(beat, to) in changes.get(&(s, i)).into_iter().flatten() {
                 if to <= 0.0 {
@@ -409,7 +482,10 @@ fn tempo_map(chart: &Chart, played: &[BarTime], opening: Opening) -> TempoMap {
     let mut points = Vec::new();
     for bar in played {
         let this_meter = bar_meter(chart, bar);
-        let tempo = tempos.get(&(bar.section, bar.index)).cloned().unwrap_or(BarTempo { start: bpm, inside: Vec::new() });
+        let tempo = tempos.get(&(bar.section, bar.index)).cloned().unwrap_or(BarTempo {
+            start: bpm,
+            inside: Vec::new(),
+        });
         let meter_changes = this_meter != meter;
         if meter_changes || (tempo.start - bpm).abs() > 1e-6 {
             points.push(TempoPoint {
@@ -438,7 +514,9 @@ fn key_changes<'c>(chart: &'c Chart, played: &[BarTime]) -> Vec<(usize, &'c chor
         .iter()
         .filter_map(|change| {
             let bar = usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0);
-            let k = played.iter().position(|b| (b.section == change.section_index && b.index >= bar) || b.section > change.section_index)?;
+            let k = played
+                .iter()
+                .position(|b| (b.section == change.section_index && b.index >= bar) || b.section > change.section_index)?;
             Some((k, &change.to_key))
         })
         .collect();
@@ -474,8 +552,19 @@ fn sections(chart: &Chart, played: &[BarTime]) -> Vec<Section> {
                 run.bars += 1;
             }
             _ => {
-                let kind = chart.sections.get(bar.section).map_or(SectionType::Custom(String::new()), |s| s.section.section_type.clone());
-                runs.push((bar.section, Run { kind, start: bar.start, end: bar.end, bars: 1 }));
+                let kind = chart
+                    .sections
+                    .get(bar.section)
+                    .map_or(SectionType::Custom(String::new()), |s| s.section.section_type.clone());
+                runs.push((
+                    bar.section,
+                    Run {
+                        kind,
+                        start: bar.start,
+                        end: bar.end,
+                        bars: 1,
+                    },
+                ));
             }
         }
     }
@@ -556,7 +645,9 @@ fn letters(mut n: usize) -> String {
 
 /// Whether `name` is one of the song markers the chart lays.
 fn is_song_marker(name: &str) -> bool {
-    [COUNT_IN, SONG_START, SONG_END, END].iter().any(|m| name.trim().eq_ignore_ascii_case(m))
+    [COUNT_IN, SONG_START, SONG_END, END]
+        .iter()
+        .any(|m| name.trim().eq_ignore_ascii_case(m))
 }
 
 /// Whether `region` is on a lane the chart lays: the song's (the first,
@@ -592,14 +683,19 @@ fn marks(layout: &Layout, title: &str, marks: &Marks, fresh: &mut dyn FnMut() ->
         color: Some(section.color),
         ..Region::new(MarkId(0), section.start, section.end, section.name.clone())
     }));
-    let markers: Vec<Marker> = [(COUNT_IN, 0.0), (SONG_START, layout.song_start), (SONG_END, layout.song_end), (END, layout.end())]
-        .into_iter()
-        .map(|(name, at)| Marker {
-            lane: Some(MARKS_LANE),
-            color: Some(marker_color(name)),
-            ..Marker::new(MarkId(0), at, name)
-        })
-        .collect();
+    let markers: Vec<Marker> = [
+        (COUNT_IN, 0.0),
+        (SONG_START, layout.song_start),
+        (SONG_END, layout.song_end),
+        (END, layout.end()),
+    ]
+    .into_iter()
+    .map(|(name, at)| Marker {
+        lane: Some(MARKS_LANE),
+        color: Some(marker_color(name)),
+        ..Marker::new(MarkId(0), at, name)
+    })
+    .collect();
 
     let shape = |regions: &mut dyn Iterator<Item = Mark>| {
         let mut list: Vec<Mark> = regions.collect();
@@ -608,8 +704,18 @@ fn marks(layout: &Layout, title: &str, marks: &Marks, fresh: &mut dyn FnMut() ->
     };
     let had_regions: Vec<&Region> = marks.regions().iter().filter(|r| is_laid_region(r)).collect();
     let had_markers: Vec<&Marker> = marks.markers().iter().filter(|m| is_song_marker(&m.name)).collect();
-    let had = shape(&mut had_regions.iter().map(|r| (r.name.clone(), r.start, r.end, r.lane, r.color)).chain(had_markers.iter().map(|m| (m.name.clone(), m.at, m.at, m.lane, m.color))));
-    let wanted = shape(&mut regions.iter().map(|r| (r.name.clone(), r.start, r.end, r.lane, r.color)).chain(markers.iter().map(|m| (m.name.clone(), m.at, m.at, m.lane, m.color))));
+    let had = shape(
+        &mut had_regions
+            .iter()
+            .map(|r| (r.name.clone(), r.start, r.end, r.lane, r.color))
+            .chain(had_markers.iter().map(|m| (m.name.clone(), m.at, m.at, m.lane, m.color))),
+    );
+    let wanted = shape(
+        &mut regions
+            .iter()
+            .map(|r| (r.name.clone(), r.start, r.end, r.lane, r.color))
+            .chain(markers.iter().map(|m| (m.name.clone(), m.at, m.at, m.lane, m.color))),
+    );
 
     let mut actions = Vec::new();
     for (lane, name) in LANE_NAMES.iter().enumerate() {
@@ -623,8 +729,16 @@ fn marks(layout: &Layout, title: &str, marks: &Marks, fresh: &mut dyn FnMut() ->
     if had == wanted {
         return actions;
     }
-    actions.extend(had_regions.iter().map(|r| ProjectAction::Marker(MarkerAction::RemoveRegion { id: r.id })));
-    actions.extend(had_markers.iter().map(|m| ProjectAction::Marker(MarkerAction::RemoveMarker { id: m.id })));
+    actions.extend(
+        had_regions
+            .iter()
+            .map(|r| ProjectAction::Marker(MarkerAction::RemoveRegion { id: r.id })),
+    );
+    actions.extend(
+        had_markers
+            .iter()
+            .map(|m| ProjectAction::Marker(MarkerAction::RemoveMarker { id: m.id })),
+    );
     let used = |id: u64| marks.regions().iter().any(|r| r.id.0 == id) || marks.markers().iter().any(|m| m.id.0 == id);
     let mut id = || loop {
         let id = fresh();
@@ -633,17 +747,26 @@ fn marks(layout: &Layout, title: &str, marks: &Marks, fresh: &mut dyn FnMut() ->
         }
     };
     for region in regions {
-        actions.push(ProjectAction::Marker(MarkerAction::AddRegion { region: Region { id: id(), ..region } }));
+        actions.push(ProjectAction::Marker(MarkerAction::AddRegion {
+            region: Region { id: id(), ..region },
+        }));
     }
     for marker in markers {
-        actions.push(ProjectAction::Marker(MarkerAction::AddMarker { marker: Marker { id: id(), ..marker } }));
+        actions.push(ProjectAction::Marker(MarkerAction::AddMarker {
+            marker: Marker { id: id(), ..marker },
+        }));
     }
     actions
 }
 
 /// The top-level track called `name`, or one inside `parent` called so.
 fn track_named(state: &ProjectState, parent: Option<TrackId>, name: &str) -> Option<TrackId> {
-    state.tracks.all().iter().find(|t| t.parent == parent && t.name.trim().eq_ignore_ascii_case(name)).map(|t| t.id)
+    state
+        .tracks
+        .all()
+        .iter()
+        .find(|t| t.parent == parent && t.name.trim().eq_ignore_ascii_case(name))
+        .map(|t| t.id)
 }
 
 /// The Keyflow folder: the top-level track of that name, or the action
@@ -655,8 +778,13 @@ fn keyflow_folder(state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> (Vec<
     let folder = TrackId(fresh_id(state, fresh));
     // Twice a row: the whole chart is drawn on it, its parts on its tracks (#1139).
     let made = vec![
-        ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, midi::FOLDER) }),
-        ProjectAction::Track(TrackAction::SetHeight { id: folder, height: Some(midi::FOLDER_HEIGHT) }),
+        ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(folder, midi::FOLDER),
+        }),
+        ProjectAction::Track(TrackAction::SetHeight {
+            id: folder,
+            height: Some(midi::FOLDER_HEIGHT),
+        }),
     ];
     (made, folder)
 }
@@ -686,12 +814,19 @@ fn one_item(
     let track = track_named(state, Some(folder), name).unwrap_or_else(|| {
         let track = TrackId(fresh_id(state, fresh));
         actions.push(ProjectAction::Track(TrackAction::AddTrack {
-            track: Track { parent: Some(folder), ..Track::new(track, name) },
+            track: Track {
+                parent: Some(folder),
+                ..Track::new(track, name)
+            },
         }));
         track
     });
     let wanted = wanted(track);
-    let mine: Vec<&item::Item> = state.items.on(track).filter(|i| midi_conventions::Role::of(&i.data) == Some(role)).collect();
+    let mine: Vec<&item::Item> = state
+        .items
+        .on(track)
+        .filter(|i| midi_conventions::Role::of(&i.data) == Some(role))
+        .collect();
     let same = |i: &item::Item| i.position == wanted.position && i.length == wanted.length && i.data == wanted.data;
     if let [one] = mine.as_slice()
         && same(one)
@@ -700,7 +835,10 @@ fn one_item(
     }
     actions.extend(mine.iter().map(|i| ProjectAction::Item(ItemAction::RemoveItem { id: i.id })));
     actions.push(ProjectAction::Item(ItemAction::AddItem {
-        item: item::Item { id: ItemId(fresh_id(state, fresh)), ..wanted },
+        item: item::Item {
+            id: ItemId(fresh_id(state, fresh)),
+            ..wanted
+        },
     }));
     actions
 }
@@ -708,17 +846,35 @@ fn one_item(
 /// `wanted` (their ids and track aside) as the items of `role` on the
 /// track called `name` in `folder` (made when missing): nothing when
 /// they're there so, else every item of that role there replaced by them.
-fn some_items(state: &ProjectState, folder: TrackId, name: &str, role: midi_conventions::Role, wanted: Vec<item::Item>, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
+fn some_items(
+    state: &ProjectState,
+    folder: TrackId,
+    name: &str,
+    role: midi_conventions::Role,
+    wanted: Vec<item::Item>,
+    fresh: &mut dyn FnMut() -> u64,
+) -> Vec<ProjectAction> {
     let mut actions = Vec::new();
     let track = track_named(state, Some(folder), name).unwrap_or_else(|| {
         let track = TrackId(fresh_id(state, fresh));
         actions.push(ProjectAction::Track(TrackAction::AddTrack {
-            track: Track { parent: Some(folder), ..Track::new(track, name) },
+            track: Track {
+                parent: Some(folder),
+                ..Track::new(track, name)
+            },
         }));
         track
     });
-    let mine: Vec<&item::Item> = state.items.on(track).filter(|i| midi_conventions::Role::of(&i.data) == Some(role)).collect();
-    let same = mine.len() == wanted.len() && mine.iter().zip(&wanted).all(|(have, want)| have.position == want.position && have.length == want.length && have.data == want.data);
+    let mine: Vec<&item::Item> = state
+        .items
+        .on(track)
+        .filter(|i| midi_conventions::Role::of(&i.data) == Some(role))
+        .collect();
+    let same = mine.len() == wanted.len()
+        && mine
+            .iter()
+            .zip(&wanted)
+            .all(|(have, want)| have.position == want.position && have.length == want.length && have.data == want.data);
     if same {
         return actions;
     }
@@ -732,7 +888,13 @@ fn some_items(state: &ProjectState, folder: TrackId, name: &str, role: midi_conv
                 break id;
             }
         };
-        actions.push(ProjectAction::Item(ItemAction::AddItem { item: item::Item { id: ItemId(id), track, ..want } }));
+        actions.push(ProjectAction::Item(ItemAction::AddItem {
+            item: item::Item {
+                id: ItemId(id),
+                track,
+                ..want
+            },
+        }));
     }
     actions
 }
@@ -742,7 +904,14 @@ fn some_items(state: &ProjectState, folder: TrackId, name: &str, role: midi_conv
 fn chart_item(layout: &Layout, text: &str, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
     let Ok(chart) = parse_chart(text) else { return Vec::new() };
     let content = chart_midi::write(&chart, &layout.bars);
-    one_item(state, folder, midi::CHORD_TRACK, midi_conventions::Role::Chart, |track| midi::item(&content, text, ItemId(0), track, layout.song_end), fresh)
+    one_item(
+        state,
+        folder,
+        midi::CHORD_TRACK,
+        midi_conventions::Role::Chart,
+        |track| midi::item(&content, text, ItemId(0), track, layout.song_end),
+        fresh,
+    )
 }
 
 /// The whole chart drawn on its folder (#1139): an item of the folder's
@@ -751,8 +920,14 @@ fn chart_item(layout: &Layout, text: &str, state: &ProjectState, folder: TrackId
 fn folder_view(layout: &Layout, text: &str, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
     let mut wanted = midi_item::MidiItem::new().item(ItemId(0), folder, 0.0, layout.song_end);
     midi_conventions::Role::ChartPart.write_into(&mut wanted.data);
-    wanted.data.insert(midi_conventions::chart::SOURCE.into(), item::KindValue::Text(text.to_string()));
-    let mine: Vec<&item::Item> = state.items.on(folder).filter(|i| midi_conventions::Role::of(&i.data) == Some(midi_conventions::Role::ChartPart)).collect();
+    wanted
+        .data
+        .insert(midi_conventions::chart::SOURCE.into(), item::KindValue::Text(text.to_string()));
+    let mine: Vec<&item::Item> = state
+        .items
+        .on(folder)
+        .filter(|i| midi_conventions::Role::of(&i.data) == Some(midi_conventions::Role::ChartPart))
+        .collect();
     if let [one] = mine.as_slice()
         && one.position == wanted.position
         && one.length == wanted.length
@@ -760,8 +935,16 @@ fn folder_view(layout: &Layout, text: &str, state: &ProjectState, folder: TrackI
     {
         return Vec::new();
     }
-    let mut actions: Vec<ProjectAction> = mine.iter().map(|i| ProjectAction::Item(ItemAction::RemoveItem { id: i.id })).collect();
-    actions.push(ProjectAction::Item(ItemAction::AddItem { item: item::Item { id: ItemId(fresh_id(state, fresh)), ..wanted } }));
+    let mut actions: Vec<ProjectAction> = mine
+        .iter()
+        .map(|i| ProjectAction::Item(ItemAction::RemoveItem { id: i.id }))
+        .collect();
+    actions.push(ProjectAction::Item(ItemAction::AddItem {
+        item: item::Item {
+            id: ItemId(fresh_id(state, fresh)),
+            ..wanted
+        },
+    }));
     actions
 }
 
@@ -778,9 +961,17 @@ pub const LYRICS_TRACK: &str = lyrics::LYRICS_TRACK;
 pub fn lyric_lines(lrc: &str, layout: &Layout) -> (Vec<(f64, f64, String)>, Option<bool>) {
     let mut lines = lyrics::Lyrics::from_lrc(lrc, layout.song_start, layout.song_end);
     let placed = lyrics::Anchor::in_lrc(lrc).map(|anchor| {
-        let downbeat = layout.sections.iter().filter(|s| anchor.names(&s.name)).map(|s| s.start).reduce(f64::min);
+        let downbeat = layout
+            .sections
+            .iter()
+            .filter(|s| anchor.names(&s.name))
+            .map(|s| s.start)
+            .reduce(f64::min);
         downbeat.is_some_and(|downbeat| {
-            let at = layout.tempo.seconds_at(time::Beats(layout.tempo.beats_at(Seconds(downbeat)).0 + anchor.beats)).0;
+            let at = layout
+                .tempo
+                .seconds_at(time::Beats(layout.tempo.beats_at(Seconds(downbeat)).0 + anchor.beats))
+                .0;
             lines.align(&anchor.line, at, anchor.drop_before, layout.song_end)
         })
     });
@@ -790,15 +981,27 @@ pub fn lyric_lines(lrc: &str, layout: &Layout) -> (Vec<(f64, f64, String)>, Opti
 /// The lyrics' MIDI item on the Keyflow folder's Lyrics track: a lyric
 /// event where each line starts, a gap where one ends before the next
 /// starts (`midi_conventions::lyrics`), from 0 to the song's end.
-pub fn lyrics_item(lrc: &str, layout: &Layout, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
+pub fn lyrics_item(
+    lrc: &str,
+    layout: &Layout,
+    state: &ProjectState,
+    folder: TrackId,
+    fresh: &mut dyn FnMut() -> u64,
+) -> Vec<ProjectAction> {
     let (lines, _) = lyric_lines(lrc, layout);
     let tick = |at: f64| (layout.tempo.beats_at(Seconds(at.max(0.0))).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
     let mut content = midi_item::MidiItem::new();
     for (k, (start, end, text)) in lines.iter().enumerate() {
-        content.events.insert(midi_item::EventId(content.events.len() as u64), midi_conventions::lyrics::line(tick(*start), text));
+        content.events.insert(
+            midi_item::EventId(content.events.len() as u64),
+            midi_conventions::lyrics::line(tick(*start), text),
+        );
         let next = lines.get(k + 1).map_or(layout.song_end, |l| l.0);
         if *end < next - TOUCHING {
-            content.events.insert(midi_item::EventId(content.events.len() as u64), midi_conventions::lyrics::gap(tick(*end)));
+            content.events.insert(
+                midi_item::EventId(content.events.len() as u64),
+                midi_conventions::lyrics::gap(tick(*end)),
+            );
         }
     }
     let wanted = |track| {

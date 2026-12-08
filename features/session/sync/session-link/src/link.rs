@@ -199,7 +199,12 @@ mod tests {
         let frame = Frame::Update(Update(big));
         host.send(To::Everyone, &frame);
         assert_eq!(host.sent, 1, "one frame sent");
-        let events: Vec<Event> = window.carrier.receive().into_iter().filter(|event| matches!(event, Event::Received { .. })).collect();
+        let events: Vec<Event> = window
+            .carrier
+            .receive()
+            .into_iter()
+            .filter(|event| matches!(event, Event::Received { .. }))
+            .collect();
         assert_eq!(events.len(), 3, "in three parts, none over {SMALLEST_MAX_MESSAGE} bytes");
         let mut whole = None;
         for event in events {

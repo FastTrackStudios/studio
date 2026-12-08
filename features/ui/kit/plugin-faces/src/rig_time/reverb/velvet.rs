@@ -25,11 +25,7 @@ const UNIT: Unit = Unit {
     base: "92-verb-velvet",
     title_w: 92.0,
     legend: "On",
-    lane: [
-        ("size", "Density"),
-        ("predelay", "Pre-Delay"),
-        ("level", "Level"),
-    ],
+    lane: [("size", "Density"), ("predelay", "Pre-Delay"), ("level", "Level")],
     tall: [
         ("size", "Density"),
         ("predelay", "Pre-Delay"),
@@ -148,14 +144,7 @@ fn reach() -> String {
 fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), dark: bool) -> NodeId {
     let f = finish(dark);
     let panel = shell::panel(b, root, (w, h), &f.case, 10.0);
-    let mut s = draw::rect(
-        "stitching",
-        4.0,
-        4.0,
-        w - 8.0,
-        h - 8.0,
-        draw::solid("#00000000"),
-    );
+    let mut s = draw::rect("stitching", 4.0, 4.0, w - 8.0, h - 8.0, draw::solid("#00000000"));
     s.fills.clear();
     s.corner_radii = frame::document::proto::CornerRadii::uniform(7.0);
     s.stroke = frame::document::proto::Stroke {
@@ -170,13 +159,7 @@ fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), dark: bool) -> 
 
 /// The tray in (x, y, w, h) on `panel`: the velvet, its pile, the silver
 /// thread, the envelope and the pins. Returns the tray.
-fn tray(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    room: Room,
-    f: &Finish,
-) -> NodeId {
+fn tray(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), room: Room, f: &Finish) -> NodeId {
     let mut t = draw::frame("Tray", x, y, w, h);
     t.fills = vec![draw::linear(165.0, &f.velvet)];
     t.clips_content = true;
@@ -216,25 +199,11 @@ fn tray(
     // In the tall face the nameplate covers the top right: the train keeps
     // below it there (its pins are short by then anyway).
     let half = h / 2.0 - 12.0;
-    ui::silk_left(
-        b,
-        t,
-        "Velvet noise · ±1 impulses",
-        8.0,
-        8.0,
-        5.5,
-        f.print,
-        800.0,
-    );
+    ui::silk_left(b, t, "Velvet noise · ±1 impulses", 8.0, 8.0, 5.5, f.print, 800.0);
     // The thread.
     b.add(
         t,
-        ui::line_node(
-            "thread",
-            &[(x0, mid), (w - 6.0, mid)],
-            0.8,
-            &ui::alpha(SILVER, 0.55),
-        ),
+        ui::line_node("thread", &[(x0, mid), (w - 6.0, mid)], 0.8, &ui::alpha(SILVER, 0.55)),
     );
     // The envelope, top and bottom, out to the decay: stretched, it is
     // lines alone.
@@ -268,21 +237,10 @@ fn tray(
             span,
             2.0 * half,
             d,
-            draw::linear(
-                90.0,
-                &[
-                    (0.0, &ui::alpha(GLINT, 0.32)),
-                    (1.0, &ui::alpha(GLINT, 0.0)),
-                ],
-            ),
+            draw::linear(90.0, &[(0.0, &ui::alpha(GLINT, 0.32)), (1.0, &ui::alpha(GLINT, 0.0))]),
         ),
     );
-    let mut e = ui::strokes(
-        "envelope",
-        &[curve(1.0), curve(-1.0)],
-        0.7,
-        draw::solid(&ui::alpha(SILVER, 0.4)),
-    );
+    let mut e = ui::strokes("envelope", &[curve(1.0), curve(-1.0)], 0.7, draw::solid(&ui::alpha(SILVER, 0.4)));
     e.stroke.dash_pattern = vec![2.0, 3.0];
     b.add(env, e);
     motion::add(
@@ -304,11 +262,7 @@ fn tray(
             draw::frame(
                 &format!("pin {i}"),
                 x0 - 3.0,
-                if *sign > 0.0 {
-                    mid - len - 3.0
-                } else {
-                    mid - 3.0
-                },
+                if *sign > 0.0 { mid - len - 3.0 } else { mid - 3.0 },
                 6.0,
                 len + 6.0,
             ),
@@ -326,12 +280,7 @@ fn tray(
                 head.0,
                 head.1,
                 2.0,
-                draw::radial_at(
-                    0.35,
-                    0.3,
-                    0.8,
-                    &[(0.0, "#ffffff"), (0.6, SILVER), (1.0, "#8d879a")],
-                ),
+                draw::radial_at(0.35, 0.3, 0.8, &[(0.0, "#ffffff"), (0.6, SILVER), (1.0, "#8d879a")]),
             ),
         );
         motion::add(
@@ -346,9 +295,7 @@ fn tray(
             b,
             pin,
             Motion::new(Target::Opacity)
-                .input(format!(
-                    "clamp((lerp(0.25, 1.05, norm({VERB}/size)) - {rank:.3}) * 12, 0, 1)"
-                ))
+                .input(format!("clamp((lerp(0.25, 1.05, norm({VERB}/size)) - {rank:.3}) * 12, 0, 1)"))
                 .range(0.0, 1.0),
         );
         // Every fifth pin's head catches the light now and then.
@@ -367,11 +314,7 @@ fn tray(
                 0.9 + 0.8 * crate::reverb::jitter(f64::from(i as u32) * 5.1),
                 f64::from(i as u32) * 1.7
             );
-            motion::add(
-                b,
-                glint,
-                Motion::new(Target::Opacity).input(when).range(0.0, 1.0),
-            );
+            motion::add(b, glint, Motion::new(Target::Opacity).input(when).range(0.0, 1.0));
         }
     }
     // The pearl-headed pin at the train's end: drag it for the decay.
@@ -385,12 +328,7 @@ fn tray(
         |b, p| {
             b.add(
                 p,
-                ui::line_node(
-                    "shaft",
-                    &[(8.0, 4.0), (8.0, ph - 4.0)],
-                    1.0,
-                    &ui::alpha(SILVER, 0.8),
-                ),
+                ui::line_node("shaft", &[(8.0, 4.0), (8.0, ph - 4.0)], 1.0, &ui::alpha(SILVER, 0.8)),
             );
             b.add(
                 p,
@@ -400,12 +338,7 @@ fn tray(
                         8.0,
                         ph / 2.0,
                         5.0,
-                        draw::radial_at(
-                            0.35,
-                            0.3,
-                            0.9,
-                            &[(0.0, "#ffffff"), (0.5, "#efe4ff"), (1.0, "#a58fd6")],
-                        ),
+                        draw::radial_at(0.35, 0.3, 0.9, &[(0.0, "#ffffff"), (0.5, "#efe4ff"), (1.0, "#a58fd6")]),
                     ),
                     GLINT,
                     0.7,
@@ -419,35 +352,17 @@ fn tray(
 }
 
 /// The picture: the tray, under glass, in a silver rim.
-fn picture(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    room: Room,
-    dark: bool,
-) -> Vec<NodeId> {
+fn picture(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), room: Room, dark: bool) -> Vec<NodeId> {
     let f = finish(dark);
     let t = tray(b, panel, (x, y, w, h), room, f);
     kit::glass(b, t);
-    let mut rim = draw::rect(
-        "rim",
-        x - 2.0,
-        y - 2.0,
-        w + 4.0,
-        h + 4.0,
-        draw::solid("#00000000"),
-    );
+    let mut rim = draw::rect("rim", x - 2.0, y - 2.0, w + 4.0, h + 4.0, draw::solid("#00000000"));
     rim.fills.clear();
     rim.corner_radii = frame::document::proto::CornerRadii::uniform(7.0);
     rim.stroke = frame::document::proto::Stroke {
         paints: vec![draw::linear(
             100.0,
-            &[
-                (0.0, "#f3f2f6"),
-                (0.45, "#8f8a9a"),
-                (0.6, "#e6e3ec"),
-                (1.0, "#7d7888"),
-            ],
+            &[(0.0, "#f3f2f6"), (0.45, "#8f8a9a"), (0.6, "#e6e3ec"), (1.0, "#7d7888")],
         )],
         weight: 2.5,
         ..frame::document::proto::Stroke::default()
@@ -459,17 +374,7 @@ fn picture(
 /// The nameplate's title: "Velvet" in a script.
 fn title(b: &mut Builder<'_>, t: NodeId, h: f64, size: f64, dark: bool) {
     let l = draw::Lettering::family(draw::family::DANCING_SCRIPT).weight(700.0);
-    crate::suite_studio_blues::parts::set(
-        b,
-        t,
-        "Velvet",
-        38.0,
-        h / 2.0,
-        size * 1.1,
-        finish(dark).look.ink,
-        &l,
-        0.02,
-    );
+    crate::suite_studio_blues::parts::set(b, t, "Velvet", 38.0, h / 2.0, size * 1.1, finish(dark).look.ink, &l, 0.02);
 }
 
 #[must_use]

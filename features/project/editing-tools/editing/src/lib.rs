@@ -62,7 +62,9 @@ use track::TrackId;
 pub use events::{ClassLabel, Event, EventId, EventMark, Flag, Heard, Origin, Ride, RideKind, TakeKey};
 pub use placement::{Cut, Fill, Filled, Piece, Stretched, Take, TakeSwitch};
 pub use preset::{ClassSpec, Preset};
-pub use request::{ChangeList, EditOutcome, EditQuery, EditRequest, GeneratedNote, LevelChange, ListedEvent, Report, RequestError, Written};
+pub use request::{
+    ChangeList, EditOutcome, EditQuery, EditRequest, GeneratedNote, LevelChange, ListedEvent, Report, RequestError, Written,
+};
 pub use scope::{Scope, ScopeError, Span};
 pub use service::{EditAnswer, Editor, Section, Song};
 pub use settings::{DetectPatch, DetectSettings, Fills, Patch, PlanStep, Settings, Target, Trust, Where};
@@ -376,7 +378,12 @@ impl EditGroup {
     /// part is read through.
     #[must_use]
     pub fn written_notes(&self) -> BTreeMap<ClassLabel, u8> {
-        let mut map: BTreeMap<ClassLabel, u8> = self.preset.classes.iter().filter_map(|c| Some((c.label.clone(), c.note?))).collect();
+        let mut map: BTreeMap<ClassLabel, u8> = self
+            .preset
+            .classes
+            .iter()
+            .filter_map(|c| Some((c.label.clone(), c.note?)))
+            .collect();
         for (class, note) in &self.note_map {
             map.retain(|_, n| n != note);
             map.insert(class.clone(), *note);

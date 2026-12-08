@@ -107,7 +107,11 @@ fn a_sixteen_track_three_minute_project_renders() {
     // block takes longer than the block lasts (PERF.md records the machine).
     if !cfg!(debug_assertions) {
         for meter in engine.meters().iter().filter(|meter| meter.name != "wake-up lateness") {
-            assert_eq!(meter.stats.over_budget, 0, "{} ({:?}) over budget: {:?}", meter.name, meter.node, meter.stats);
+            assert_eq!(
+                meter.stats.over_budget, 0,
+                "{} ({:?}) over budget: {:?}",
+                meter.name, meter.node, meter.stats
+            );
         }
     }
     for (name, (count, load, mean, longest)) in seen.iter().filter(|(_, (count, ..))| *count > 1) {

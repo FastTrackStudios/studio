@@ -34,7 +34,12 @@ fn song() -> (ProjectState, item::Item) {
         (column(&room, "Towers level"), "Full", 1.0),
     ]);
     let song = room
-        .apply_all(&[project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Lights") }), project::ProjectAction::Item(item::ItemAction::AddItem { item: look.clone() })])
+        .apply_all(&[
+            project::ProjectAction::Track(track::TrackAction::AddTrack {
+                track: track::Track::new(track::TrackId(1), "Lights"),
+            }),
+            project::ProjectAction::Item(item::ItemAction::AddItem { item: look.clone() }),
+        ])
         .unwrap();
     (song, look)
 }
@@ -50,13 +55,31 @@ fn migrated(project: &ProjectState, venue: &str) -> (ProjectState, pairing::Migr
 fn bytes(project: &ProjectState) -> Vec<u8> {
     let rig = pairing::rig(project);
     let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
-    let items: Vec<item::Item> = project.items.all().iter().filter(|i| i.kind == lighting_item::KIND).cloned().collect();
+    let items: Vec<item::Item> = project
+        .items
+        .all()
+        .iter()
+        .filter(|i| i.kind == lighting_item::KIND)
+        .cloned()
+        .collect();
     let played = desk_items::played(&items, &rig.show.desk, &playback::Live::default(), &rig.show.palettes, &tempo, DESK);
     let stage = Arc::new(Stage::from_project(&rig.patch, &rig.fixtures, &rig.show));
-    let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+    let mut lights = ItemLights::build(&PlayingItems {
+        stage,
+        lists: &show_cook::items::Lists::default(),
+        items: &played,
+        tempo: &tempo,
+        rate: SampleRate::constant(48_000),
+        hz: 40,
+        hand: None,
+    });
     let mut frame = Vec::new();
     for k in 0..=80 {
-        frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0).universe(1).map(|u| u.to_vec()).unwrap_or_default();
+        frame = lights
+            .evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0)
+            .universe(1)
+            .map(|u| u.to_vec())
+            .unwrap_or_default();
     }
     frame
 }
@@ -70,7 +93,14 @@ fn mover_aims(project: &ProjectState) -> Vec<(u8, u8)> {
         .iter()
         .map(|chan| {
             let patched = rig.patch.get(*chan).unwrap();
-            let map = &rig.fixtures.get(&patched.fixture.fixture_type).unwrap().modes.get(&patched.fixture.mode).unwrap().channels;
+            let map = &rig
+                .fixtures
+                .get(&patched.fixture.fixture_type)
+                .unwrap()
+                .modes
+                .get(&patched.fixture.mode)
+                .unwrap()
+                .channels;
             let at = |attr| usize::from(patched.addresses[0].start_channel) - 1 + usize::from(map.offset_of(&attr).unwrap());
             (b[at(fixture::Attribute::Pan)], b[at(fixture::Attribute::Tilt)])
         })
@@ -85,20 +115,41 @@ fn mover_aims(project: &ProjectState) -> Vec<(u8, u8)> {
 fn a_session_that_copied_a_venue_in_is_paired_and_its_copy_dropped() {
     let (song, _) = song();
     assert!(pairing::holds_a_venue(&song) && song.show.venue.is_empty());
-    assert_eq!(pairing::venue_of(&song).as_deref(), Some("room138-cbu"), "the copy's own venue name");
+    assert_eq!(
+        pairing::venue_of(&song).as_deref(),
+        Some("room138-cbu"),
+        "the copy's own venue name"
+    );
     let before = bytes(&song);
     // The copy differs from the venue: one fixture moved on the wire.
     let moved = song.patch.fixtures().next().unwrap().clone();
     let mut shifted = moved.clone();
     shifted.addresses[0].start_channel += 400;
-    let differing = song.apply(&project::ProjectAction::Patch(patch::PatchAction::SetAddresses { chan: moved.fixture.chan, addresses: shifted.addresses.clone(), force: true })).unwrap();
+    let differing = song
+        .apply(&project::ProjectAction::Patch(patch::PatchAction::SetAddresses {
+            chan: moved.fixture.chan,
+            addresses: shifted.addresses.clone(),
+            force: true,
+        }))
+        .unwrap();
     let (paired, migration) = migrated(&differing, "room138-cbu");
-    assert!(migration.differences.iter().any(|d| d.contains(&format!("fixture {}", moved.fixture.chan)) && d.contains("patched")), "{:#?}", migration.differences);
+    assert!(
+        migration
+            .differences
+            .iter()
+            .any(|d| d.contains(&format!("fixture {}", moved.fixture.chan)) && d.contains("patched")),
+        "{:#?}",
+        migration.differences
+    );
     assert_eq!(paired.show.venue, "room138-cbu");
     assert!(!pairing::holds_a_venue(&paired), "nothing of the venue kept");
     assert!(paired.patch.fixtures().next().is_none() && paired.fixtures.types().next().is_none());
     assert!(!paired.show.palettes.palettes.iter().any(pairing::venue_owned));
-    assert!(migration.dropped["fixtures"] > 0 && migration.dropped["palettes"] > 0, "{:?}", migration.dropped);
+    assert!(
+        migration.dropped["fixtures"] > 0 && migration.dropped["palettes"] > 0,
+        "{:?}",
+        migration.dropped
+    );
     // The desk, the schemes, the items and the colours stay the session's.
     assert_eq!(paired.show.desk, song.show.desk);
     assert_eq!(paired.items, song.items);
@@ -114,14 +165,32 @@ fn a_session_that_copied_a_venue_in_is_paired_and_its_copy_dropped() {
 fn a_paired_sessions_text_holds_no_coordinate_and_no_address() {
     let (song, _) = song();
     let copied = session_text::to_text(&song);
-    assert!(copied.contains("start_channel") && copied.contains("focus_point"), "the copy did hold them (the test sees them)");
+    assert!(
+        copied.contains("start_channel") && copied.contains("focus_point"),
+        "the copy did hold them (the test sees them)"
+    );
     let (paired, _) = migrated(&song, "room138-cbu");
     let text = session_text::to_text(&paired);
-    for word in ["start_channel", "universe", "address", "placement", "orientation", "focus_point", "\"x\"", " x "] {
+    for word in [
+        "start_channel",
+        "universe",
+        "address",
+        "placement",
+        "orientation",
+        "focus_point",
+        "\"x\"",
+        " x ",
+    ] {
         assert!(!text.contains(word), "the saved text holds {word:?}");
     }
     // The rig's sections are there, empty.
-    for empty in ["fixture-types ()", "patch {}", "fixtures ()", "fixture-groups ()", "focus-points ()"] {
+    for empty in [
+        "fixture-types ()",
+        "patch {}",
+        "fixtures ()",
+        "fixture-groups ()",
+        "focus-points ()",
+    ] {
         assert!(text.lines().any(|line| line == empty), "{empty:?} isn't empty");
     }
     assert!(text.contains("room138-cbu"), "the link");
@@ -140,14 +209,28 @@ fn a_paired_sessions_text_holds_no_coordinate_and_no_address() {
 fn one_show_plays_on_two_venues_and_says_what_doesnt_map() {
     let (song, _) = song();
     let (paired, _) = migrated(&song, "room138-cbu");
-    assert!(pairing::rig(&paired).unmapped.is_empty(), "on its own venue everything maps: {:#?}", pairing::rig(&paired).unmapped);
+    assert!(
+        pairing::rig(&paired).unmapped.is_empty(),
+        "on its own venue everything maps: {:#?}",
+        pairing::rig(&paired).unmapped
+    );
     assert!(bytes(&paired).iter().any(|b| *b > 0));
-    let elsewhere = paired.apply(&project::ProjectAction::Show(show::ShowAction::SetShowVenue { venue: "riverside".into() })).unwrap();
+    let elsewhere = paired
+        .apply(&project::ProjectAction::Show(show::ShowAction::SetShowVenue {
+            venue: "riverside".into(),
+        }))
+        .unwrap();
     let rig = pairing::rig(&elsewhere);
     assert!(rig.venue.is_some(), "Riverside reads: {:?}", rig.error);
     // Riverside's own groups, roles and focus points, read from its files.
     let dir = lighting_data::root().join("data/venues/riverside");
-    let groups: Vec<String> = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(dir.join("groups.json")).unwrap()).unwrap().as_array().unwrap().iter().map(|g| g["label"].as_str().unwrap().to_string()).collect();
+    let groups: Vec<String> = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(dir.join("groups.json")).unwrap())
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["label"].as_str().unwrap().to_string())
+        .collect();
     let profile: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("profile.json")).unwrap()).unwrap();
     let roles: Vec<String> = profile["groups"].as_object().unwrap().keys().cloned().collect();
     // Every group the show names.
@@ -164,11 +247,31 @@ fn one_show_plays_on_two_venues_and_says_what_doesnt_map() {
         }
         walk(target, &mut named);
     };
-    elsewhere.show.desk.columns.iter().filter_map(|c| c.target.as_ref()).for_each(&mut add);
-    let want: std::collections::BTreeSet<String> = named.iter().filter(|n| !groups.contains(n) && !roles.contains(n)).cloned().collect();
+    elsewhere
+        .show
+        .desk
+        .columns
+        .iter()
+        .filter_map(|c| c.target.as_ref())
+        .for_each(&mut add);
+    let want: std::collections::BTreeSet<String> = named
+        .iter()
+        .filter(|n| !groups.contains(n) && !roles.contains(n))
+        .cloned()
+        .collect();
     let by_role: std::collections::BTreeSet<String> = named.iter().filter(|n| !groups.contains(n) && roles.contains(n)).cloned().collect();
-    let unmapped: std::collections::BTreeSet<String> = rig.unmapped.iter().filter(|u| u.kind == "group" && u.fallback.is_none()).map(|u| u.name.clone()).collect();
-    let fell_back: std::collections::BTreeSet<String> = rig.unmapped.iter().filter(|u| u.kind == "group" && u.fallback.is_some()).map(|u| u.name.clone()).collect();
+    let unmapped: std::collections::BTreeSet<String> = rig
+        .unmapped
+        .iter()
+        .filter(|u| u.kind == "group" && u.fallback.is_none())
+        .map(|u| u.name.clone())
+        .collect();
+    let fell_back: std::collections::BTreeSet<String> = rig
+        .unmapped
+        .iter()
+        .filter(|u| u.kind == "group" && u.fallback.is_some())
+        .map(|u| u.name.clone())
+        .collect();
     assert_eq!(unmapped, want, "exactly the groups Riverside lacks");
     assert_eq!(fell_back, by_role, "a group Riverside binds as a role plays as it");
     assert!(want.contains("Wall Bars") && want.contains("Towers"), "{want:?}");
@@ -201,24 +304,40 @@ fn moving_the_venues_audience_back_moves_the_movers_with_no_session_edit() {
     // Audience Back moved 3 m to house left in the venue's palettes.
     let palettes = dir.join("palettes.json");
     let mut venue: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&palettes).unwrap()).unwrap();
-    let back = venue["focus"].as_array_mut().unwrap().iter_mut().find(|p| p["name"] == "Audience Back").unwrap();
+    let back = venue["focus"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|p| p["name"] == "Audience Back")
+        .unwrap();
     back["target"]["x"] = serde_json::json!(3.0);
     std::fs::write(&palettes, serde_json::to_string_pretty(&venue).unwrap()).unwrap();
     let after = mover_aims(&paired);
     let _ = std::fs::remove_dir_all(&dir);
     assert_ne!(before, after, "the movers follow the venue's Audience Back");
-    assert!(before.iter().zip(&after).all(|(b, a)| b.0 != a.0), "every mover's pan moved: {before:?} -> {after:?}");
+    assert!(
+        before.iter().zip(&after).all(|(b, a)| b.0 != a.0),
+        "every mover's pan moved: {before:?} -> {after:?}"
+    );
 }
-
-
 
 /// `project` with a beam column on the movers (the pilot's desk had no beam
 /// palettes to make one from), and its id.
 fn with_beam_column(project: &ProjectState) -> (ProjectState, playback::ColumnId) {
     let id = playback::ColumnId(project.show.desk.columns.iter().map(|c| c.id.0).max().unwrap_or(0) + 1);
-    let column = playback::Column::new(id, "Movers beam", Some(palette::Target::Group("Movers".into())), playback::Family::Beam);
+    let column = playback::Column::new(
+        id,
+        "Movers beam",
+        Some(palette::Target::Group("Movers".into())),
+        playback::Family::Beam,
+    );
     let index = project.show.desk.columns.len();
-    (project.apply(&project::ProjectAction::Desk(playback::DeskAction::AddColumn { column, index })).unwrap(), id)
+    (
+        project
+            .apply(&project::ProjectAction::Desk(playback::DeskAction::AddColumn { column, index }))
+            .unwrap(),
+        id,
+    )
 }
 
 /// Out of the Black, imported with Room 138 copied in, migrated: the movers
@@ -230,15 +349,30 @@ fn with_beam_column(project: &ProjectState) -> (ProjectState, playback::ColumnId
 fn out_of_the_black_migrated_plays_its_movers_beams_as_before() {
     let imported = crate::out_of_the_black::imported();
     let copied = imported.project.clone();
-    assert!(copied.show.palettes.palettes.iter().any(|p| p.name == "raw: GoboWheel 0 1%"), "the copy holds the raw beams");
+    assert!(
+        copied.show.palettes.palettes.iter().any(|p| p.name == "raw: GoboWheel 0 1%"),
+        "the copy holds the raw beams"
+    );
     let (paired, migration) = migrated(&copied, "room138-cbu");
-    assert!(migration.kept.is_empty(), "the venue holds every one it uses: {:#?}", migration.kept);
+    assert!(
+        migration.kept.is_empty(),
+        "the venue holds every one it uses: {:#?}",
+        migration.kept
+    );
     assert!(pairing::rig(&paired).unmapped.is_empty(), "{:#?}", pairing::rig(&paired).unmapped);
     let play = |project: &ProjectState| {
         let rig = pairing::rig(project);
         let stage = Arc::new(Stage::from_project(&rig.patch, &rig.fixtures, &rig.show));
         let items: Vec<item::Item> = project.items.all().to_vec();
-        ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &items, tempo: &imported.tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None })
+        ItemLights::build(&PlayingItems {
+            stage,
+            lists: &show_cook::items::Lists::default(),
+            items: &items,
+            tempo: &imported.tempo,
+            rate: SampleRate::constant(48_000),
+            hz: 40,
+            hand: None,
+        })
     };
     let (mut before, mut after) = (play(&copied), play(&paired));
     let rig = pairing::rig(&paired);
@@ -247,8 +381,16 @@ fn out_of_the_black_migrated_plays_its_movers_beams_as_before() {
         .iter()
         .map(|chan| {
             let patched = rig.patch.get(*chan).unwrap();
-            let map = &rig.fixtures.get(&patched.fixture.fixture_type).unwrap().modes.get(&patched.fixture.mode).unwrap().channels;
-            usize::from(patched.addresses[0].start_channel) - 1 + usize::from(map.offset_of(&fixture::Attribute::GoboWheel { slot: 0 }).unwrap())
+            let map = &rig
+                .fixtures
+                .get(&patched.fixture.fixture_type)
+                .unwrap()
+                .modes
+                .get(&patched.fixture.mode)
+                .unwrap()
+                .channels;
+            usize::from(patched.addresses[0].start_channel) - 1
+                + usize::from(map.offset_of(&fixture::Attribute::GoboWheel { slot: 0 }).unwrap())
         })
         .collect();
     let length = imported.project.items.all().iter().map(item::Item::end).fold(0.0, f64::max);
@@ -273,18 +415,61 @@ fn a_beam_palette_the_venue_lacks_is_unmapped() {
     let (paired, _) = migrated(&song, "room138-cbu");
     let (paired, beam) = with_beam_column(&paired);
     let mut library = paired.show.library.clone();
-    library.scenes.insert("Prism Full".into(), show::Json(serde_json::json!({ "beam": "raw: Prism 50%", "level": 1.0 }).to_string()));
-    let entry = |id: u32, name: &str, content: playback::Content| playback::Entry { id: playback::EntryId(id), name: name.into(), content, mode: playback::Mode::Latch, releases_all: false };
+    library.scenes.insert(
+        "Prism Full".into(),
+        show::Json(serde_json::json!({ "beam": "raw: Prism 50%", "level": 1.0 }).to_string()),
+    );
+    let entry = |id: u32, name: &str, content: playback::Content| playback::Entry {
+        id: playback::EntryId(id),
+        name: name.into(),
+        content,
+        mode: playback::Mode::Latch,
+        releases_all: false,
+    };
     let actions: Vec<project::ProjectAction> = vec![
         show::ShowAction::SetLibrary { library }.into(),
-        playback::DeskAction::AddDeskEntry { column: beam, index: 0, entry: entry(900, "Prism", playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Beam, name: "raw: Prism 50%".into() } }) }.into(),
-        playback::DeskAction::AddDeskEntry { column: column(&paired, "Movers hits"), index: 0, entry: playback::Entry { mode: playback::Mode::Flash, ..entry(901, "Prism Full", playback::Content::Scene { scene: "Prism Full".into() }) } }.into(),
+        playback::DeskAction::AddDeskEntry {
+            column: beam,
+            index: 0,
+            entry: entry(
+                900,
+                "Prism",
+                playback::Content::Palette {
+                    palette: palette::PaletteRef {
+                        kind: palette::PaletteKind::Beam,
+                        name: "raw: Prism 50%".into(),
+                    },
+                },
+            ),
+        }
+        .into(),
+        playback::DeskAction::AddDeskEntry {
+            column: column(&paired, "Movers hits"),
+            index: 0,
+            entry: playback::Entry {
+                mode: playback::Mode::Flash,
+                ..entry(
+                    901,
+                    "Prism Full",
+                    playback::Content::Scene {
+                        scene: "Prism Full".into(),
+                    },
+                )
+            },
+        }
+        .into(),
     ];
     let pressing = paired.apply_all(&actions).unwrap();
     let unmapped = pairing::rig(&pressing).unmapped;
-    let prism = unmapped.iter().find(|u| u.kind == "beam" && u.name == "raw: Prism 50%").unwrap_or_else(|| panic!("unmapped: {unmapped:#?}"));
+    let prism = unmapped
+        .iter()
+        .find(|u| u.kind == "beam" && u.name == "raw: Prism 50%")
+        .unwrap_or_else(|| panic!("unmapped: {unmapped:#?}"));
     assert!(prism.fallback.is_none(), "it plays nothing: {prism:?}");
-    assert!(prism.used_by.iter().any(|u| u.contains("entry Prism")) && prism.used_by.iter().any(|u| u.contains("scene Prism Full")), "{prism:?}");
+    assert!(
+        prism.used_by.iter().any(|u| u.contains("entry Prism")) && prism.used_by.iter().any(|u| u.contains("scene Prism Full")),
+        "{prism:?}"
+    );
     // (The session's own copy, kept by the migration, is the next test's:
     // a paired session refuses a beam palette put in.)
 }
@@ -296,25 +481,62 @@ fn a_beam_palette_the_venue_lacks_is_unmapped() {
 fn the_migration_keeps_a_used_palette_the_venue_lacks() {
     let (song, _) = song();
     let (song, beam) = with_beam_column(&song);
-    let raw = |name: &str| palette::Palette::new(name, palette::Body::Beam(palette::Beam { values: vec![(fixture::Attribute::Custom("Prism".into()), 0.5)] }));
+    let raw = |name: &str| {
+        palette::Palette::new(
+            name,
+            palette::Body::Beam(palette::Beam {
+                values: vec![(fixture::Attribute::Custom("Prism".into()), 0.5)],
+            }),
+        )
+    };
     let actions: Vec<project::ProjectAction> = vec![
-        palette::PaletteAction::AddPalette { palette: raw("raw: Prism 50%") }.into(),
-        palette::PaletteAction::AddPalette { palette: raw("raw: Unused 10%") }.into(),
+        palette::PaletteAction::AddPalette {
+            palette: raw("raw: Prism 50%"),
+        }
+        .into(),
+        palette::PaletteAction::AddPalette {
+            palette: raw("raw: Unused 10%"),
+        }
+        .into(),
         playback::DeskAction::AddDeskEntry {
             column: beam,
             index: 0,
-            entry: playback::Entry { id: playback::EntryId(900), name: "Prism".into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Beam, name: "raw: Prism 50%".into() } }, mode: playback::Mode::Latch, releases_all: false },
+            entry: playback::Entry {
+                id: playback::EntryId(900),
+                name: "Prism".into(),
+                content: playback::Content::Palette {
+                    palette: palette::PaletteRef {
+                        kind: palette::PaletteKind::Beam,
+                        name: "raw: Prism 50%".into(),
+                    },
+                },
+                mode: playback::Mode::Latch,
+                releases_all: false,
+            },
         }
         .into(),
     ];
     let copy = song.apply_all(&actions).unwrap();
     let (paired, migration) = migrated(&copy, "room138-cbu");
-    assert!(paired.show.palettes.get(palette::PaletteKind::Beam, "raw: Prism 50%").is_some(), "the used one kept");
-    assert!(paired.show.palettes.get(palette::PaletteKind::Beam, "raw: Unused 10%").is_none(), "the unused one dropped");
+    assert!(
+        paired.show.palettes.get(palette::PaletteKind::Beam, "raw: Prism 50%").is_some(),
+        "the used one kept"
+    );
+    assert!(
+        paired.show.palettes.get(palette::PaletteKind::Beam, "raw: Unused 10%").is_none(),
+        "the unused one dropped"
+    );
     assert!(migration.kept.iter().any(|k| k.contains("raw: Prism 50%")), "{:#?}", migration.kept);
-    assert!(migration.differences.iter().any(|d| d.contains("raw: Unused 10%")), "{:#?}", migration.differences);
+    assert!(
+        migration.differences.iter().any(|d| d.contains("raw: Unused 10%")),
+        "{:#?}",
+        migration.differences
+    );
     let unmapped = pairing::rig(&paired).unmapped;
-    assert!(unmapped.iter().any(|u| u.name == "raw: Prism 50%" && u.fallback.is_some()), "still said: {unmapped:#?}");
+    assert!(
+        unmapped.iter().any(|u| u.name == "raw: Prism 50%" && u.fallback.is_some()),
+        "still said: {unmapped:#?}"
+    );
 }
 
 /// On a paired session nothing puts the venue back (WIRING.md): adding or
@@ -332,19 +554,60 @@ fn a_paired_session_refuses_whatever_would_put_the_venue_back() {
     let (paired, _) = migrated(&song, "room138-cbu");
     let fixture = copy.patch.fixtures().next().unwrap().clone();
     let kind = copy.fixtures.types().next().unwrap().clone();
-    let point = patch::FocusPoint { name: "Somewhere".into(), at: patch::Vec3 { x: 1.0, y: -3.0, z: 1.6 } };
+    let point = patch::FocusPoint {
+        name: "Somewhere".into(),
+        at: patch::Vec3 { x: 1.0, y: -3.0, z: 1.6 },
+    };
     let tries: Vec<(&str, A)> = vec![
         ("a fixture type", A::Fixture(fixture::FixtureAction::AddType { fixture_type: kind })),
-        ("the patch", A::Patch(patch::PatchAction::AddFixture { fixture: fixture.fixture.clone(), address: fixture.addresses.first().cloned(), force: true })),
-        ("the patch", A::Patch(patch::PatchAction::AddFixtureGroup { group: patch::Group { name: "Mine".into(), chans: vec![1] } })),
-        ("the patch", A::Patch(patch::PatchAction::SetBindings { bindings: copy.patch.bindings().clone() })),
+        (
+            "the patch",
+            A::Patch(patch::PatchAction::AddFixture {
+                fixture: fixture.fixture.clone(),
+                address: fixture.addresses.first().cloned(),
+                force: true,
+            }),
+        ),
+        (
+            "the patch",
+            A::Patch(patch::PatchAction::AddFixtureGroup {
+                group: patch::Group {
+                    name: "Mine".into(),
+                    chans: vec![1],
+                },
+            }),
+        ),
+        (
+            "the patch",
+            A::Patch(patch::PatchAction::SetBindings {
+                bindings: copy.patch.bindings().clone(),
+            }),
+        ),
         ("a focus point", A::Patch(patch::PatchAction::SetFocusPoint { point })),
-        ("a position palette that's a point in the room", A::Palette(palette::PaletteAction::AddPalette { palette: palette::Palette::new("Somewhere", palette::Body::Position(palette::Position::FocusPoint { x: 1.0, y: -3.0, z: 1.6 })) })),
+        (
+            "a position palette that's a point in the room",
+            A::Palette(palette::PaletteAction::AddPalette {
+                palette: palette::Palette::new(
+                    "Somewhere",
+                    palette::Body::Position(palette::Position::FocusPoint { x: 1.0, y: -3.0, z: 1.6 }),
+                ),
+            }),
+        ),
         (
             "the protected fixtures",
-            A::Safety(light_safety::SafetyAction::SetProtected { protected: vec![light_safety::Protected { target: patch::Selection::Group("Movers".into()), max_level: 0.5, min_level: 0.0, survives_blackout: false }] }),
+            A::Safety(light_safety::SafetyAction::SetProtected {
+                protected: vec![light_safety::Protected {
+                    target: patch::Selection::Group("Movers".into()),
+                    max_level: 0.5,
+                    min_level: 0.0,
+                    survives_blackout: false,
+                }],
+            }),
         ),
-        ("the strobe ceiling", A::Safety(light_safety::SafetyAction::SetVenueCeiling { hz: 5.0 })),
+        (
+            "the strobe ceiling",
+            A::Safety(light_safety::SafetyAction::SetVenueCeiling { hz: 5.0 }),
+        ),
     ];
     for (what, action) in tries {
         match paired.apply(&action) {
@@ -356,21 +619,55 @@ fn a_paired_session_refuses_whatever_would_put_the_venue_back() {
         }
     }
     // A beam palette (raw fixture channels) is the venue's too.
-    let beam = A::Palette(palette::PaletteAction::AddPalette { palette: palette::Palette::new("Narrow", palette::Body::Beam(palette::Beam { values: vec![(fixture::Attribute::Zoom, 0.1)] })) });
-    assert!(matches!(paired.apply(&beam), Err(ProjectError::Project(ProjectRefusal::Paired { .. }))), "a beam palette is the venue's");
+    let beam = A::Palette(palette::PaletteAction::AddPalette {
+        palette: palette::Palette::new(
+            "Narrow",
+            palette::Body::Beam(palette::Beam {
+                values: vec![(fixture::Attribute::Zoom, 0.1)],
+            }),
+        ),
+    });
+    assert!(
+        matches!(paired.apply(&beam), Err(ProjectError::Project(ProjectRefusal::Paired { .. }))),
+        "a beam palette is the venue's"
+    );
     // The show's own palettes still go in: a direction, a colour.
     for palette in [
-        palette::Palette::new("Straight Out", palette::Body::Position(palette::Position::Direction { x: 0.0, y: -1.0, z: 0.0 })),
-        palette::Palette::new("Teal Mine", palette::Body::Colour(palette::Colour { red: 0.0, green: 0.8, blue: 0.7, ..palette::Colour::default() })),
+        palette::Palette::new(
+            "Straight Out",
+            palette::Body::Position(palette::Position::Direction { x: 0.0, y: -1.0, z: 0.0 }),
+        ),
+        palette::Palette::new(
+            "Teal Mine",
+            palette::Body::Colour(palette::Colour {
+                red: 0.0,
+                green: 0.8,
+                blue: 0.7,
+                ..palette::Colour::default()
+            }),
+        ),
     ] {
-        paired.apply(&A::Palette(palette::PaletteAction::AddPalette { palette })).expect("the show's own");
+        paired
+            .apply(&A::Palette(palette::PaletteAction::AddPalette { palette }))
+            .expect("the show's own");
     }
     // A text edited to hold a copy again: its diff doesn't apply.
-    let with_copy = ProjectState { patch: copy.patch.clone(), fixtures: copy.fixtures.clone(), ..paired.clone() };
-    assert!(paired.apply_all(&session_text::changes(&paired, &with_copy)).is_err(), "a text edit can't put the copy back");
+    let with_copy = ProjectState {
+        patch: copy.patch.clone(),
+        fixtures: copy.fixtures.clone(),
+        ..paired.clone()
+    };
+    assert!(
+        paired.apply_all(&session_text::changes(&paired, &with_copy)).is_err(),
+        "a text edit can't put the copy back"
+    );
     // A text holding a link and a copy (an older Studio's): builds, and
     // the migration drops the copy.
-    let both = copy.apply(&A::Show(show::ShowAction::SetShowVenue { venue: "room138-cbu".into() })).unwrap();
+    let both = copy
+        .apply(&A::Show(show::ShowAction::SetShowVenue {
+            venue: "room138-cbu".into(),
+        }))
+        .unwrap();
     let back = session_text::from_text(&session_text::to_text(&both)).expect("an older text with link and copy builds");
     assert!(pairing::holds_a_venue(&back) && back.show.venue == "room138-cbu");
     let (dropped, _) = migrated(&back, "room138-cbu");
@@ -385,18 +682,37 @@ fn the_safety_fixtures_are_the_venues() {
     let dir = std::env::temp_dir().join(format!("room138-safety-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu")).unwrap().flatten().filter(|e| e.path().is_file()) {
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+    {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
     std::fs::write(dir.join("safety.json"), r#"{"protected": [{"target": {"Group": "Movers"}, "max_level": 0.5, "min_level": 0.0, "survives_blackout": false}], "venue_ceiling_hz": 8.0}"#).unwrap();
     let (song, _) = song();
-    let own = light_safety::Protected { target: patch::Selection::Group("Trees".into()), max_level: 0.3, min_level: 0.0, survives_blackout: true };
+    let own = light_safety::Protected {
+        target: patch::Selection::Group("Trees".into()),
+        max_level: 0.3,
+        min_level: 0.0,
+        survives_blackout: true,
+    };
     let guarded = song
-        .apply_all(&[light_safety::SafetyAction::SetProtected { protected: vec![own] }.into(), light_safety::SafetyAction::SetVenueCeiling { hz: 6.0 }.into()])
+        .apply_all(&[
+            light_safety::SafetyAction::SetProtected { protected: vec![own] }.into(),
+            light_safety::SafetyAction::SetVenueCeiling { hz: 6.0 }.into(),
+        ])
         .unwrap();
     let (paired, migration) = migrated(&guarded, dir.to_str().unwrap());
-    assert!(paired.safety.protected.is_empty() && (paired.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() < f32::EPSILON, "the session's own dropped");
-    assert!(migration.differences.iter().any(|d| d.contains("protected")) && migration.differences.iter().any(|d| d.contains("ceiling")), "{:#?}", migration.differences);
+    assert!(
+        paired.safety.protected.is_empty() && (paired.safety.venue_ceiling_hz - light_safety::DEFAULT_MAX_HZ).abs() < f32::EPSILON,
+        "the session's own dropped"
+    );
+    assert!(
+        migration.differences.iter().any(|d| d.contains("protected")) && migration.differences.iter().any(|d| d.contains("ceiling")),
+        "{:#?}",
+        migration.differences
+    );
     let rig = pairing::rig(&paired);
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(rig.safety.protected.len(), 1, "the venue's");

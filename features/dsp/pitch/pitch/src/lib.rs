@@ -48,7 +48,15 @@ pub const ENGINES: [Algorithm; 7] = [
     Algorithm::Pll,
 ];
 /// Their names, as the plug-in shows them.
-pub const ENGINE_NAMES: [&str; 7] = ["PSOLA", "WSOLA", "Granular", "Spectral", "Poly Octave", "Octave Divider", "Sub (PLL)"];
+pub const ENGINE_NAMES: [&str; 7] = [
+    "PSOLA",
+    "WSOLA",
+    "Granular",
+    "Spectral",
+    "Poly Octave",
+    "Octave Divider",
+    "Sub (PLL)",
+];
 /// The engine a new shifter opens on: Spectral (polyphonic, no grain warble).
 pub const DEFAULT_ENGINE: usize = 3;
 
@@ -67,7 +75,11 @@ pub fn position(id: &str) -> Option<usize> {
 pub fn engine(algo: f64) -> Algorithm {
     // Nearest, without `round` (not in `core`).
     let at = algo + 0.5;
-    if at >= 0.0 && at < ENGINES.len() as f64 { ENGINES[at as usize] } else { Algorithm::Psola }
+    if at >= 0.0 && at < ENGINES.len() as f64 {
+        ENGINES[at as usize]
+    } else {
+        Algorithm::Psola
+    }
 }
 
 /// The parameters, in the plug-in's order: a parameter's place here is its

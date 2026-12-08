@@ -16,7 +16,9 @@ use std::{
 };
 
 fn reference(file: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../reference/6985ad98f").join(file)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../reference/6985ad98f")
+        .join(file)
 }
 
 fn read(file: &str) -> String {
@@ -71,7 +73,11 @@ fn olds() -> BTreeMap<String, BTreeSet<String>> {
     let actions: serde_json::Value = serde_json::from_str(&read("actions.json")).expect("JSON");
     let tools: serde_json::Value = serde_json::from_str(&read("mcp-tools.json")).expect("JSON");
     let ids = |list: &serde_json::Value, field: &str| -> BTreeSet<String> {
-        list.as_array().expect("a list").iter().map(|entry| entry[field].as_str().expect("a name").to_owned()).collect()
+        list.as_array()
+            .expect("a list")
+            .iter()
+            .map(|entry| entry[field].as_str().expect("a name").to_owned())
+            .collect()
     };
     let mut olds = BTreeMap::new();
     olds.insert("action".to_owned(), ids(&actions["actions"], "id"));
@@ -92,7 +98,11 @@ fn every_old_action_and_tool_has_one_row_and_every_covering_action_exists() {
     for row in &rows {
         let ids = olds.get(&row.kind).unwrap_or_else(|| panic!("{}: no kind {}", row.old, row.kind));
         assert!(ids.contains(&row.old), "{} isn't an old {}", row.old, row.kind);
-        assert!(seen.entry(row.kind.clone()).or_default().insert(row.old.clone()), "{} has two rows", row.old);
+        assert!(
+            seen.entry(row.kind.clone()).or_default().insert(row.old.clone()),
+            "{} has two rows",
+            row.old
+        );
         match &row.verdict {
             Verdict::Covered(names) => {
                 for name in names {
@@ -108,7 +118,10 @@ fn every_old_action_and_tool_has_one_row_and_every_covering_action_exists() {
         }
     }
     for (kind, ids) in &olds {
-        let missing: Vec<&String> = ids.iter().filter(|id| !seen.get(kind).is_some_and(|seen| seen.contains(*id))).collect();
+        let missing: Vec<&String> = ids
+            .iter()
+            .filter(|id| !seen.get(kind).is_some_and(|seen| seen.contains(*id)))
+            .collect();
         assert!(missing.is_empty(), "{kind}: no row for {missing:?}");
     }
 }
@@ -118,7 +131,9 @@ fn table() -> String {
     let rows = rows();
     let mut out = String::new();
     let count = |kind: Option<&str>, what: fn(&Verdict) -> bool| {
-        rows.iter().filter(|row| kind.is_none_or(|kind| row.kind == kind) && what(&row.verdict)).count()
+        rows.iter()
+            .filter(|row| kind.is_none_or(|kind| row.kind == kind) && what(&row.verdict))
+            .count()
     };
     let covered = |verdict: &Verdict| matches!(verdict, Verdict::Covered(_));
     let missing = |verdict: &Verdict| matches!(verdict, Verdict::Missing(_));
@@ -134,7 +149,13 @@ fn table() -> String {
     writeln!(out).unwrap();
     writeln!(out, "| | rows | covered | missing | not carried |").unwrap();
     writeln!(out, "|---|---|---|---|---|").unwrap();
-    for (kind, label) in [(Some("action"), "old actions"), (Some("engine-mcp"), "engine MCP tools"), (Some("studio-mcp"), "studio-mcp tools"), (Some("studio"), "the app's actions"), (None, "**all**")] {
+    for (kind, label) in [
+        (Some("action"), "old actions"),
+        (Some("engine-mcp"), "engine MCP tools"),
+        (Some("studio-mcp"), "studio-mcp tools"),
+        (Some("studio"), "the app's actions"),
+        (None, "**all**"),
+    ] {
         writeln!(
             out,
             "| {label} | {} | {} | {} | {} |",
@@ -161,7 +182,12 @@ fn table() -> String {
     for (contract, olds) in &groups {
         writeln!(out, "| {contract} | {} | {} |", olds.len(), olds.join(", ")).unwrap();
     }
-    for (kind, title) in [("action", "Old actions"), ("engine-mcp", "The engine's MCP tools"), ("studio-mcp", "studio-mcp's tools"), ("studio", "The app's own actions (`STUDIO_*`)")] {
+    for (kind, title) in [
+        ("action", "Old actions"),
+        ("engine-mcp", "The engine's MCP tools"),
+        ("studio-mcp", "studio-mcp's tools"),
+        ("studio", "The app's own actions (`STUDIO_*`)"),
+    ] {
         writeln!(out).unwrap();
         writeln!(out, "## {title}").unwrap();
         writeln!(out).unwrap();
@@ -169,7 +195,10 @@ fn table() -> String {
         writeln!(out, "|---|---|---|").unwrap();
         for row in rows.iter().filter(|row| row.kind == kind) {
             let verdict = match &row.verdict {
-                Verdict::Covered(names) => format!("covered: {}", names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")),
+                Verdict::Covered(names) => format!(
+                    "covered: {}",
+                    names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
+                ),
                 Verdict::Missing(contract) => format!("**missing: {contract}**"),
                 Verdict::NotCarried(why) => format!("not carried: {why}"),
             };
@@ -188,5 +217,8 @@ fn the_coverage_table_is_up_to_date() {
         return;
     }
     let kept = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(kept == made, "ACTION-COVERAGE.md is stale: run `UPDATE_COVERAGE=1 cargo test -p actions --test coverage`");
+    assert!(
+        kept == made,
+        "ACTION-COVERAGE.md is stale: run `UPDATE_COVERAGE=1 cargo test -p actions --test coverage`"
+    );
 }

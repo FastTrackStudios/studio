@@ -44,11 +44,7 @@ mod tests {
         let quiet = integrated_lufs(&sine(1000.0, 0.1, 3.0, sr), sr);
         let loud = integrated_lufs(&sine(1000.0, 0.2, 3.0, sr), sr);
         assert!(quiet.is_finite() && loud.is_finite());
-        assert!(
-            (loud - quiet - 6.020_599).abs() < 0.01,
-            "expected +6.02 LU, got {}",
-            loud - quiet
-        );
+        assert!((loud - quiet - 6.020_599).abs() < 0.01, "expected +6.02 LU, got {}", loud - quiet);
     }
 
     /// A 1 kHz sine near −20 dBFS RMS should read in a sane LUFS range (the
@@ -72,10 +68,7 @@ mod tests {
         assert_eq!(integrated_lufs(&[], sr), SILENCE_LUFS);
         assert_eq!(integrated_lufs(&vec![0.0; 48_000], sr), SILENCE_LUFS);
         // 100 ms < one 400 ms block.
-        assert_eq!(
-            integrated_lufs(&sine(1000.0, 0.5, 0.1, sr), sr),
-            SILENCE_LUFS
-        );
+        assert_eq!(integrated_lufs(&sine(1000.0, 0.5, 0.1, sr), sr), SILENCE_LUFS);
     }
 
     /// Works at a non-48k rate too (coefficients are SR-parametrised): the same

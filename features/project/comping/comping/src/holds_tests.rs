@@ -22,7 +22,16 @@ fn spans(holds: &CompHolds) -> Vec<(f64, f64)> {
 
 #[test]
 fn from_parts_orders_drops_and_lets_a_later_overlap_win() {
-    let merged = CompHolds::from_parts(Some(" ".into()), [kept(5.0, 9.0, "a"), kept(1.0, 1.0, "x"), kept(f64::NAN, 2.0, "x"), kept(8.0, 12.0, "b"), kept(0.0, 2.0, "c")]);
+    let merged = CompHolds::from_parts(
+        Some(" ".into()),
+        [
+            kept(5.0, 9.0, "a"),
+            kept(1.0, 1.0, "x"),
+            kept(f64::NAN, 2.0, "x"),
+            kept(8.0, 12.0, "b"),
+            kept(0.0, 2.0, "c"),
+        ],
+    );
     assert_eq!((spans(&merged), merged.main()), (vec![(0.0, 2.0), (8.0, 12.0)], None));
 }
 
@@ -45,14 +54,19 @@ fn keep_is_refused_without_length_a_time_or_a_take() {
         end,
         take: take.into(),
     };
-    assert_eq!(holds().apply(&keep(3.0, 3.0, "1")), Err(CompHoldError::EmptyStretch { start: 3.0, end: 3.0 }));
+    assert_eq!(
+        holds().apply(&keep(3.0, 3.0, "1")),
+        Err(CompHoldError::EmptyStretch { start: 3.0, end: 3.0 })
+    );
     assert_eq!(holds().apply(&keep(f64::INFINITY, 3.0, "1")), Err(CompHoldError::NotATime));
     assert_eq!(holds().apply(&keep(1.0, 3.0, "")), Err(CompHoldError::NoTake));
 }
 
 #[test]
 fn release_lets_go_every_stretch_it_overlaps() {
-    let next = holds().apply(&CompHoldAction::ReleaseCompStretch { start: 9.5, end: 30.0 }).unwrap();
+    let next = holds()
+        .apply(&CompHoldAction::ReleaseCompStretch { start: 9.5, end: 30.0 })
+        .unwrap();
     assert!(next.kept().is_empty());
     assert_eq!(
         holds().apply(&CompHoldAction::ReleaseCompStretch { start: 10.0, end: 20.0 }),
@@ -67,7 +81,10 @@ fn set_main_take_or_none() {
     assert_eq!(none.main(), None);
     let two = holds().apply(&CompHoldAction::SetMainTake { take: Some("2".into()) }).unwrap();
     assert_eq!(two.main(), Some(&Take::from("2")));
-    assert_eq!(holds().apply(&CompHoldAction::SetMainTake { take: Some(" ".into()) }), Err(CompHoldError::NoTake));
+    assert_eq!(
+        holds().apply(&CompHoldAction::SetMainTake { take: Some(" ".into()) }),
+        Err(CompHoldError::NoTake)
+    );
 }
 
 #[test]
@@ -87,11 +104,14 @@ fn holds_read_and_write_as_json() {
     let json = serde_json::to_string(&holds()).unwrap();
     assert_eq!(serde_json::from_str::<CompHolds>(&json).unwrap(), holds());
     let action: CompHoldAction = serde_json::from_str(r#"{"action": "keep_comp_stretch", "start": 1, "end": 2, "take": "3"}"#).unwrap();
-    assert_eq!(action, CompHoldAction::KeepCompStretch {
-        start: 1.0,
-        end: 2.0,
-        take: "3".into()
-    });
+    assert_eq!(
+        action,
+        CompHoldAction::KeepCompStretch {
+            start: 1.0,
+            end: 2.0,
+            take: "3".into()
+        }
+    );
     assert!(serde_json::to_string(&hold_action_schema()).unwrap().contains("set_main_take"));
 }
 
@@ -100,16 +120,25 @@ fn an_analysis_is_checked_before_it_is_asked() {
     let rank = |stretches: Vec<Stretch>| CompAnalysisAction::RankTakes { stretches };
     assert_eq!(rank(vec![Stretch { start: 1.0, end: 2.0 }]).check(), Ok(()));
     assert_eq!(rank(vec![]).check(), Err(CompAnalysisError::NoStretch));
-    assert_eq!(rank(vec![Stretch { start: 2.0, end: 1.0 }]).check(), Err(CompAnalysisError::EmptyStretch { start: 2.0, end: 1.0 }));
+    assert_eq!(
+        rank(vec![Stretch { start: 2.0, end: 1.0 }]).check(),
+        Err(CompAnalysisError::EmptyStretch { start: 2.0, end: 1.0 })
+    );
     let survey = |start, end| CompAnalysisAction::SurveySeams { start, end };
     assert_eq!((survey(None, None).check(), survey(Some(1.0), None).check()), (Ok(()), Ok(())));
     assert_eq!(survey(Some(f64::NAN), None).check(), Err(CompAnalysisError::NotATime));
-    assert_eq!(survey(Some(3.0), Some(3.0)).check(), Err(CompAnalysisError::EmptyStretch { start: 3.0, end: 3.0 }));
+    assert_eq!(
+        survey(Some(3.0), Some(3.0)).check(),
+        Err(CompAnalysisError::EmptyStretch { start: 3.0, end: 3.0 })
+    );
     let best: CompAnalysisAction = serde_json::from_str(r#"{"action": "propose_best_comp"}"#).unwrap();
-    assert_eq!(best, CompAnalysisAction::ProposeBestComp {
-        stretches: vec![],
-        phrase_bars: PHRASE_BARS
-    });
+    assert_eq!(
+        best,
+        CompAnalysisAction::ProposeBestComp {
+            stretches: vec![],
+            phrase_bars: PHRASE_BARS
+        }
+    );
     assert_eq!(best.check(), Ok(()));
     let short = CompAnalysisAction::ProposeBestComp {
         stretches: vec![],
@@ -138,6 +167,12 @@ fn comping_a_stretch_from_a_take_is_an_ordinary_area() {
             area: Area::new(8.0, 10.0, LaneId(2)),
         })
         .unwrap();
-    let lanes: Vec<(f64, f64, u64)> = chosen.comp(CompId(1)).unwrap().areas.iter().map(|area| (area.start, area.end, area.lane.0)).collect();
+    let lanes: Vec<(f64, f64, u64)> = chosen
+        .comp(CompId(1))
+        .unwrap()
+        .areas
+        .iter()
+        .map(|area| (area.start, area.end, area.lane.0))
+        .collect();
     assert_eq!(lanes, [(0.0, 8.0, 1), (8.0, 10.0, 2), (10.0, 30.0, 1)]);
 }

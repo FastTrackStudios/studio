@@ -19,11 +19,17 @@ use transport::{Timeline, TimelineEvent};
 const RATE: SampleRate = SampleRate::constant(48_000);
 const HZ: f64 = 48_000.0;
 const BLOCK: u32 = 128;
-const FORMAT: Format = Format { max_frames: BLOCK, channels: 2, events: 8 };
+const FORMAT: Format = Format {
+    max_frames: BLOCK,
+    channels: 2,
+    events: 8,
+};
 const TONE: f64 = 440.0;
 
 fn tone(seconds: usize) -> Arc<Decoded> {
-    let left: Vec<f32> = (0..seconds * 48_000).map(|n| (0.5 * (std::f64::consts::TAU * TONE * n as f64 / HZ).sin()) as f32).collect();
+    let left: Vec<f32> = (0..seconds * 48_000)
+        .map(|n| (0.5 * (std::f64::consts::TAU * TONE * n as f64 / HZ).sin()) as f32)
+        .collect();
     Arc::new(Decoded::new(48_000, 48_000, vec![left.clone(), left]))
 }
 
@@ -53,7 +59,15 @@ fn render_media(media: Arc<Decoded>, rate: f64, keep: bool, seconds: f64) -> (Ve
     while (out.len() as f64) < seconds * HZ {
         rig.clear_inputs(BLOCK);
         let whole = place.floor();
-        let event = TimelineEvent { offset: 0, position: Samples(whole as i64), playing: true, bpm: 120.0, metronome: false, rate, fraction: place - whole };
+        let event = TimelineEvent {
+            offset: 0,
+            position: Samples(whole as i64),
+            playing: true,
+            bpm: 120.0,
+            metronome: false,
+            rate,
+            fraction: place - whole,
+        };
         assert!(rig.input::<Timeline>(0).unwrap().push(event));
         rig.run(&mut processor, &block);
         out.extend_from_slice(&rig.output::<Audio>(0).unwrap().channel(0)[..BLOCK as usize]);
@@ -99,7 +113,11 @@ fn a_correction_of_a_tenth_of_a_percent_keeps_440_hz() {
         assert!(pitch.abs() < 0.05, "at {rate}: {pitch:.4} cents off 440 Hz");
         // Every window but those a splice falls in is the tone exactly.
         let exact = found.iter().filter(|hz| cents(**hz).abs() < 0.05).count();
-        assert!(exact * 10 >= found.len() * 8, "at {rate}: only {exact} of {} windows at 440 Hz", found.len());
+        assert!(
+            exact * 10 >= found.len() * 8,
+            "at {rate}: only {exact} of {} windows at 440 Hz",
+            found.len()
+        );
     }
 }
 
@@ -110,7 +128,12 @@ fn a_correction_still_follows_the_playhead() {
     // way by the end).
     for rate in [1.001, 0.999] {
         let (out, places) = render_media(ramp(12), rate, true, 10.0);
-        let worst = out.iter().zip(&places).skip(1).map(|(heard, place)| (f64::from(*heard) * 1e6 - place).abs()).fold(0.0, f64::max);
+        let worst = out
+            .iter()
+            .zip(&places)
+            .skip(1)
+            .map(|(heard, place)| (f64::from(*heard) * 1e6 - place).abs())
+            .fold(0.0, f64::max);
         assert!(worst <= 98.0, "at {rate}: heard {worst:.1} frames off the playhead");
         let pulled = places[out.len() - 1] - (out.len() - 1) as f64;
         assert!(pulled.abs() > 400.0, "at {rate}: the playhead moved {pulled:.0} frames off rate 1");
@@ -124,8 +147,15 @@ fn the_splices_never_click() {
     let steepest = 0.5 * std::f64::consts::TAU * TONE / HZ;
     for rate in [1.001, 0.999, 1.01, 0.99] {
         let (out, _) = render(rate, true, 4.0);
-        let jump = out.windows(2).skip(1).map(|pair| f64::from((pair[1] - pair[0]).abs())).fold(0.0, f64::max);
-        assert!(jump <= steepest * 1.05, "at {rate}: a step of {jump:.4} (the tone's steepest {steepest:.4})");
+        let jump = out
+            .windows(2)
+            .skip(1)
+            .map(|pair| f64::from((pair[1] - pair[0]).abs()))
+            .fold(0.0, f64::max);
+        assert!(
+            jump <= steepest * 1.05,
+            "at {rate}: a step of {jump:.4} (the tone's steepest {steepest:.4})"
+        );
     }
 }
 
@@ -147,7 +177,11 @@ fn a_persons_varispeed_moves_pitch_with_speed_as_before() {
 fn cost_of_keeping_pitch_on_100_stems() {
     let media = tone(12);
     let tracks: usize = std::env::var("TRACKS").ok().and_then(|n| n.parse().ok()).unwrap_or(100);
-    for (name, rate, keep) in [("rate 1", 1.0, true), ("kept 1.001", 1.001, true), ("varispeed 1.001", 1.001, false)] {
+    for (name, rate, keep) in [
+        ("rate 1", 1.0, true),
+        ("kept 1.001", 1.001, true),
+        ("varispeed 1.001", 1.001, false),
+    ] {
         let mut players: Vec<_> = (0..tracks)
             .map(|_| {
                 let (controller, processor) = AudioItemPlayer::pair();
@@ -165,7 +199,15 @@ fn cost_of_keeping_pitch_on_100_stems() {
         let blocks = (10.0 * HZ) as u32 / BLOCK;
         for _ in 0..blocks {
             let whole = place.floor();
-            let event = TimelineEvent { offset: 0, position: Samples(whole as i64), playing: true, bpm: 120.0, metronome: false, rate, fraction: place - whole };
+            let event = TimelineEvent {
+                offset: 0,
+                position: Samples(whole as i64),
+                playing: true,
+                bpm: 120.0,
+                metronome: false,
+                rate,
+                fraction: place - whole,
+            };
             for (_, processor, rig) in &mut players {
                 rig.clear_inputs(BLOCK);
                 rig.input::<Timeline>(0).unwrap().push(event);
@@ -175,6 +217,10 @@ fn cost_of_keeping_pitch_on_100_stems() {
             block = block.next();
         }
         let spent = started.elapsed().as_secs_f64();
-        println!("{tracks} tracks, {name}: {:.1} ms for 10 s ({:.2} % of one core)", spent * 1e3, spent / 10.0 * 100.0);
+        println!(
+            "{tracks} tracks, {name}: {:.1} ms for 10 s ({:.2} % of one core)",
+            spent * 1e3,
+            spent / 10.0 * 100.0
+        );
     }
 }

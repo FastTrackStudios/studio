@@ -190,7 +190,11 @@ impl EqController {
     pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), EqError> {
         let values = {
             let held = self.held.lock();
-            let at = held.1.iter().position(|p| p.id == *id).ok_or_else(|| EqError::NoSuchParameter { id: id.clone() })?;
+            let at = held
+                .1
+                .iter()
+                .position(|p| p.id == *id)
+                .ok_or_else(|| EqError::NoSuchParameter { id: id.clone() })?;
             let mut values = held.0;
             values.0[at] = held.1[at].plain(value);
             values
@@ -207,7 +211,12 @@ impl EqController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), EqError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(EqError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(EqError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -281,7 +290,9 @@ impl Processor for EqProcessor {
             self.taken = *self.values.read();
         }
         self.follow();
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {

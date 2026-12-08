@@ -99,7 +99,12 @@ pub fn song_clock(plan: &AudioPlan, bar_starts: &[f64]) -> TempoMap {
         segments.push((lead + s, *bpm, plan.beat_at(*s)));
     }
     let second_of = |beat: f64| -> (f64, f64) {
-        let seg = segments.iter().rev().find(|(_, _, b)| *b <= beat + 1e-9).copied().unwrap_or(segments[0]);
+        let seg = segments
+            .iter()
+            .rev()
+            .find(|(_, _, b)| *b <= beat + 1e-9)
+            .copied()
+            .unwrap_or(segments[0]);
         (seg.0 + (beat - seg.2) * 60.0 / seg.1, seg.1)
     };
     let mut points: Vec<TempoPoint> = segments.iter().skip(1).map(|(at, bpm, _)| TempoPoint::new(*at, *bpm)).collect();
@@ -154,7 +159,13 @@ mod tests {
             warp: vec![(0.0, 2.0), (100.0, 202.0)],
         };
         let map = song_clock(&plan, &bar_starts(&[1.75, 1.0]));
-        let bar3 = map.beats_at_bar(tempo_map::BarPosition { bar: 3, beat: 1, fraction: 0.0 }).0;
+        let bar3 = map
+            .beats_at_bar(tempo_map::BarPosition {
+                bar: 3,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0;
         assert!((bar3 - 7.0).abs() < 1e-9, "{bar3}");
     }
 }

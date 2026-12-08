@@ -39,7 +39,10 @@ pub const PROGRAM_ENV: &str = "STUDIO_STAGE_VIZ";
 #[must_use]
 pub fn program_path() -> PathBuf {
     std::env::var_os(PROGRAM_ENV).map(PathBuf::from).unwrap_or_else(|| {
-        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("stage-viz"))).unwrap_or_else(|| PathBuf::from("stage-viz"))
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("stage-viz")))
+            .unwrap_or_else(|| PathBuf::from("stage-viz"))
     })
 }
 
@@ -49,7 +52,11 @@ pub fn program_path() -> PathBuf {
 pub fn sacn_port() -> u16 {
     // layout:allow(static) one port a Studio process picks for its viewers' sACN
     static PORT: OnceLock<u16> = OnceLock::new();
-    *PORT.get_or_init(|| std::net::UdpSocket::bind(("127.0.0.1", 0)).and_then(|socket| socket.local_addr()).map_or(15_568, |addr| addr.port()))
+    *PORT.get_or_init(|| {
+        std::net::UdpSocket::bind(("127.0.0.1", 0))
+            .and_then(|socket| socket.local_addr())
+            .map_or(15_568, |addr| addr.port())
+    })
 }
 
 /// What a session's stage shows: its paired venue's folder and the
@@ -57,7 +64,11 @@ pub fn sacn_port() -> u16 {
 #[must_use]
 pub fn wanted(project: &project::ProjectState) -> Option<(PathBuf, Vec<u16>)> {
     let venue = show_import::pairing::venue(project)?;
-    let mut universes: Vec<u16> = venue.patch.fixtures().flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe)).collect();
+    let mut universes: Vec<u16> = venue
+        .patch
+        .fixtures()
+        .flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe))
+        .collect();
     universes.sort_unstable();
     universes.dedup();
     Some((venue.dir.clone(), universes))
@@ -68,7 +79,15 @@ pub fn wanted(project: &project::ProjectState) -> Option<(PathBuf, Vec<u16>)> {
 pub fn program(venue: &std::path::Path, universes: &[u16], port: u16) -> Program {
     let most = universes.iter().max().copied().unwrap_or(1).max(1);
     Program::new(program_path())
-        .args(["--process-view".to_owned(), "--venue".to_owned(), venue.display().to_string(), "--sacn-port".to_owned(), port.to_string(), "--max-universe".to_owned(), most.to_string()])
+        .args([
+            "--process-view".to_owned(),
+            "--venue".to_owned(),
+            venue.display().to_string(),
+            "--sacn-port".to_owned(),
+            port.to_string(),
+            "--max-universe".to_owned(),
+            most.to_string(),
+        ])
         // Another venue is another program: the session starts it again.
         .stamp(venue.display().to_string())
 }
@@ -234,7 +253,9 @@ fn StageLive(instance: String, venue: PathBuf, universes: Vec<u16>) -> Element {
 }
 
 fn name_of(venue: &std::path::Path) -> String {
-    venue.file_name().map_or_else(|| venue.display().to_string(), |name| name.to_string_lossy().into_owned())
+    venue
+        .file_name()
+        .map_or_else(|| venue.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
 fn button(event: &MouseEvent) -> Button {
@@ -300,7 +321,11 @@ struct PaneWidget {
 
 impl PaneWidget {
     fn new(session: Arc<Session>) -> PaneWidget {
-        PaneWidget { importer: shared_importer(&session), gpu: None, registered: Vec::new() }
+        PaneWidget {
+            importer: shared_importer(&session),
+            gpu: None,
+            registered: Vec::new(),
+        }
     }
 }
 
@@ -330,7 +355,14 @@ impl blitz_dom::Widget for PaneWidget {
         self.requires_redraw()
     }
 
-    fn paint(&mut self, ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+    fn paint(
+        &mut self,
+        ctx: &mut dyn anyrender::RenderContext,
+        _styles: &blitz_dom::node::ComputedStyles,
+        width: u32,
+        height: u32,
+        scale: f64,
+    ) -> anyrender::Scene {
         use anyrender::PaintScene as _;
         let mut scene = anyrender::Scene::new();
         // A widget attached once the window's renderer is up may never be
@@ -340,7 +372,13 @@ impl blitz_dom::Widget for PaneWidget {
         }
         let Some((device, queue, adapter)) = &self.gpu else { return scene };
         #[expect(clippy::cast_possible_truncation, reason = "a display's scale")]
-        let Some(frame) = self.importer.borrow_mut().paint(device, queue, adapter, (width, height, scale as f32)) else { return scene };
+        let Some(frame) = self
+            .importer
+            .borrow_mut()
+            .paint(device, queue, adapter, (width, height, scale as f32))
+        else {
+            return scene;
+        };
         let id = match self.registered.iter().find(|(texture, _)| *texture == frame.texture) {
             Some((_, id)) => *id,
             None => {
@@ -351,7 +389,9 @@ impl blitz_dom::Widget for PaneWidget {
                         ctx.unregister_resource(id);
                     }
                 }
-                let Ok(id) = ctx.try_register_custom_resource(Box::new(frame.texture.clone())) else { return scene };
+                let Ok(id) = ctx.try_register_custom_resource(Box::new(frame.texture.clone())) else {
+                    return scene;
+                };
                 self.registered.push((frame.texture.clone(), id));
                 id
             }
@@ -362,7 +402,10 @@ impl blitz_dom::Widget for PaneWidget {
         scene.fill(
             peniko::Fill::NonZero,
             kurbo::Affine::IDENTITY,
-            anyrender::Paint::Resource(peniko::ImageBrush { image: id, sampler: peniko::ImageSampler::default() }),
+            anyrender::Paint::Resource(peniko::ImageBrush {
+                image: id,
+                sampler: peniko::ImageSampler::default(),
+            }),
             Some(kurbo::Affine::scale(1.0 / scale)),
             &kurbo::Rect::new(0.0, 0.0, w, h),
         );

@@ -10,7 +10,12 @@ architect::rt::count_allocations!();
 
 #[test]
 fn a_frame_allocates_nothing() {
-    let rules = SafetyRules::default().apply(&SafetyAction::SetStrobe { max_hz: 3.0, enabled: false }).unwrap();
+    let rules = SafetyRules::default()
+        .apply(&SafetyAction::SetStrobe {
+            max_hz: 3.0,
+            enabled: false,
+        })
+        .unwrap();
     let panic = rules.apply(&SafetyAction::Panic).unwrap();
     let chans: Vec<u32> = (1..=64).collect();
     let mut state = SafetyState::new(chans.iter().copied(), []);

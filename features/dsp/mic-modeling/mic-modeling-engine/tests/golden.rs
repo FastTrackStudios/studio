@@ -21,7 +21,11 @@ const LEN: usize = 48_000;
 #[ignore = "needs the private mic models (mic-models repository; FTS_MIC_MODELS or ~/.local/share/fts/mic-models; assets.txt): run with --ignored where they are"]
 fn ld47k_renders_as_recorded_through_the_engine() {
     let folder = mic_modeling_engine::models_folder(std::env::var_os("FTS_MIC_MODELS"), None, std::env::var_os("HOME"));
-    assert!(folder.join("48000/LD-47K.micm").is_file(), "this test needs the mic models: 48000/LD-47K.micm under {} (assets.txt)", folder.display());
+    assert!(
+        folder.join("48000/LD-47K.micm").is_file(),
+        "this test needs the mic models: 48000/LD-47K.micm under {} (assets.txt)",
+        folder.display()
+    );
     // The reference's settings: pattern 2, 30° off axis, 25 % proximity.
     let mut values = Values::default();
     for (name, plain) in [(id::PATTERN_1, 2.0), (id::AXIS_1, 30.0), (id::PROXIMITY, 0.25)] {
@@ -47,7 +51,11 @@ fn ld47k_renders_as_recorded_through_the_engine() {
         sound.channel_mut(0)[..frames as usize].copy_from_slice(&front[at..at + frames as usize]);
         sound.channel_mut(1)[..frames as usize].copy_from_slice(&rear[at..at + frames as usize]);
         rig.run(&mut mic, &block);
-        out.extend(rig.output::<Audio>(0).unwrap().channel(0)[..frames as usize].iter().map(|s| f64::from(*s)));
+        out.extend(
+            rig.output::<Audio>(0).unwrap().channel(0)[..frames as usize]
+                .iter()
+                .map(|s| f64::from(*s)),
+        );
         at += frames as usize;
         block = Block::new(block.end(), BLOCK, block.rate);
     }

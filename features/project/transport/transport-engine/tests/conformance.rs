@@ -54,7 +54,11 @@ impl transport_conformance::Rig for Engine {
         }
         // Nothing to wait for: once a block returns, the controller reads
         // what it set (subscribers are woken a moment later).
-        assert_eq!(self.controller.state(), self.processor.state(), "the controller reads what the block set");
+        assert_eq!(
+            self.controller.state(),
+            self.processor.state(),
+            "the controller reads what the block set"
+        );
     }
 }
 

@@ -26,7 +26,13 @@ impl Section {
     /// A section from a region's name.
     pub fn named(start: f64, end: f64, name: &str) -> Section {
         let (kind, number) = parse_name(name);
-        Section { start, end, kind, number, announced: true }
+        Section {
+            start,
+            end,
+            kind,
+            number,
+            announced: true,
+        }
     }
 
     /// The song's ring-out, from where its sections end to `=END`: old
@@ -148,7 +154,11 @@ fn kind_of(kind: &str, original: &str) -> SectionType {
                 .ok()
                 .or_else(|| matches!(rest, "chorus" | "ch" | "c" | "").then_some(SectionType::Chorus));
             if let Some(inner) = inner {
-                return if wrap { SectionType::Pre(Box::new(inner)) } else { SectionType::Post(Box::new(inner)) };
+                return if wrap {
+                    SectionType::Pre(Box::new(inner))
+                } else {
+                    SectionType::Post(Box::new(inner))
+                };
             }
         }
     }
@@ -215,7 +225,12 @@ pub fn song_of(regions: &[Region], markers: &[Marker]) -> Option<Song> {
         sections.push(Section::ring_out(last, ring_out));
         end = ring_out;
     }
-    Some(Song { sections, start, end, count_in })
+    Some(Song {
+        sections,
+        start,
+        end,
+        count_in,
+    })
 }
 
 #[cfg(test)]
@@ -234,7 +249,11 @@ mod tests {
         assert_eq!(read("IN B"), ("Intro".into(), Some(2)), "a letter is a number");
         assert_eq!(read("Pre-Chorus 2"), ("Pre-Chorus".into(), Some(2)));
         assert_eq!(read("Chorus 3 \"big\""), ("Chorus".into(), Some(3)), "a comment off");
-        assert_eq!(read("Verse (2)"), ("Verse".into(), None), "a number in parentheses isn't a comment, nor a number");
+        assert_eq!(
+            read("Verse (2)"),
+            ("Verse".into(), None),
+            "a number in parentheses isn't a comment, nor a number"
+        );
     }
 
     #[test]
@@ -248,8 +267,15 @@ mod tests {
 
     #[test]
     fn the_song_is_its_section_lane_and_its_markers() {
-        let region = |id, start, end, name: &str, lane| Region { lane, ..Region::new(marker::MarkId(id), start, end, name) };
-        let regions = [region(1, 0.0, 4.0, "Intro", None), region(2, 4.0, 12.0, "Verse 1", None), region(3, 0.0, 12.0, "Song", Some(1))];
+        let region = |id, start, end, name: &str, lane| Region {
+            lane,
+            ..Region::new(marker::MarkId(id), start, end, name)
+        };
+        let regions = [
+            region(1, 0.0, 4.0, "Intro", None),
+            region(2, 4.0, 12.0, "Verse 1", None),
+            region(3, 0.0, 12.0, "Song", Some(1)),
+        ];
         let song = song_of(&regions, &[]).unwrap();
         assert_eq!((song.sections.len(), song.start, song.end, song.count_in), (2, 0.0, 12.0, None));
         let markers = [Marker::new(marker::MarkId(9), 11.0, "SONGEND")];
@@ -260,15 +286,25 @@ mod tests {
     #[test]
     fn an_end_marker_past_the_song_s_end_is_its_ring_out() {
         // chart-repeats as laid: VS 0-12, CH 12-16, SONGEND 16, =END 20.
-        let regions = [Region::new(marker::MarkId(1), 0.0, 12.0, "VS"), Region::new(marker::MarkId(2), 12.0, 16.0, "CH")];
+        let regions = [
+            Region::new(marker::MarkId(1), 0.0, 12.0, "VS"),
+            Region::new(marker::MarkId(2), 12.0, 16.0, "CH"),
+        ];
         let at = |id, t, name: &str| Marker::new(marker::MarkId(id), t, name);
         let song = song_of(&regions, &[at(8, 16.0, "SONGEND"), at(9, 20.0, "=END")]).unwrap();
         assert_eq!(song.end, 20.0, "the song runs on to =END");
         let last = song.sections.last().unwrap();
-        assert_eq!((last.start, last.end, &last.kind, last.cue()), (16.0, 20.0, &SectionType::End, None), "counted into, never announced");
+        assert_eq!(
+            (last.start, last.end, &last.kind, last.cue()),
+            (16.0, 20.0, &SectionType::End, None),
+            "counted into, never announced"
+        );
         assert_eq!(song.sections.len(), 3);
         // At SONGEND (or within 10 ms of it), or with none: no ring-out.
-        assert_eq!(song_of(&regions, &[at(8, 16.0, "SONGEND"), at(9, 16.005, "=END")]).unwrap().end, 16.0);
+        assert_eq!(
+            song_of(&regions, &[at(8, 16.0, "SONGEND"), at(9, 16.005, "=END")]).unwrap().end,
+            16.0
+        );
         assert_eq!(song_of(&regions, &[]).unwrap().sections.len(), 2);
         // A region someone named End is announced as ever.
         assert_eq!(Section::named(0.0, 1.0, "End").cue(), cue_of(&SectionType::End));

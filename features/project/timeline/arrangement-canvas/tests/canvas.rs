@@ -11,7 +11,18 @@ use theme::pages::{Pages, Values};
 fn session() -> Lanes {
     let mut lanes = Lanes::empty(Pages::fts());
     for track in 0..103u64 {
-        lanes.rows.push(Row { top: track as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new().flag("lane.alt", track % 2 == 1), key: track % 2, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
+        lanes.rows.push(Row {
+            top: track as f64 * 71.0,
+            height: 70.0,
+            page: "lane.track",
+            values: Values::new().flag("lane.alt", track % 2 == 1),
+            key: track % 2,
+            fill: None,
+            head: None,
+            layers: Vec::new(),
+            follow: None,
+            scales: true,
+        });
         for n in 0..40u64 {
             let label = format!("Take {n}");
             std::sync::Arc::make_mut(&mut lanes.items).push(Shown {
@@ -40,7 +51,14 @@ fn session() -> Lanes {
 }
 
 fn camera(scroll: f64, zoom: f64) -> Camera {
-    Camera { scroll, zoom, top: 0.0, width: 5120.0 - 280.0, height: 1440.0 - 54.0, rows: 1.0 }
+    Camera {
+        scroll,
+        zoom,
+        top: 0.0,
+        width: 5120.0 - 280.0,
+        height: 1440.0 - 54.0,
+        rows: 1.0,
+    }
 }
 
 #[test]
@@ -58,7 +76,12 @@ fn a_frame_places_only_what_is_on_screen() {
     assert!(ticks < 200 && painted.placed < rows * 6 + ticks + 60, "{painted:?}, {ticks} ticks");
     // The same frame again records nothing.
     let mut again = anyrender::Scene::new();
-    assert_eq!(painter.paint(&lanes, &camera(0.0, 242.0), Some((5.0, 90.0)), 1.0, &mut again).recorded, 0);
+    assert_eq!(
+        painter
+            .paint(&lanes, &camera(0.0, 242.0), Some((5.0, 90.0)), 1.0, &mut again)
+            .recorded,
+        0
+    );
 }
 
 #[test]
@@ -106,17 +129,70 @@ fn a_scroll_records_nothing_new_and_a_frame_fits_the_budget() {
 /// 71 with two take lanes, a comp area on the second, and an item.
 fn lanes_with_takes_and_an_envelope(seen: std::sync::Arc<std::sync::Mutex<Vec<f64>>>) -> Lanes {
     let mut lanes = Lanes::empty(Pages::fts());
-    let follow: arrangement_canvas::Follow = std::sync::Arc::new(move |_canvas, _slot, camera: &Camera| seen.lock().expect("not poisoned").push(camera.scroll));
+    let follow: arrangement_canvas::Follow =
+        std::sync::Arc::new(move |_canvas, _slot, camera: &Camera| seen.lock().expect("not poisoned").push(camera.scroll));
     let envelope = Values::new().text("lane.name", "Volume");
-    lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.envelope", values: envelope, key: 1, fill: None, head: None, layers: Vec::new(), follow: Some(follow), scales: false });
-    let take = |n: usize| Layer { top: 35.0 * n as f64, height: 35.0, page: "lane.take", values: Values::new().num("take.index", n as f64).num("take.count", 2.0), key: n as u64 };
-    lanes.rows.push(Row { top: 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: 2, fill: None, head: None, layers: vec![take(0), take(1)], follow: None, scales: true });
-    let span = |start: f64, page: &'static str, band: Option<(f64, f64)>| Shown { row: 1, start, length: 4.0, page, values: Values::new(), fades: (0.0, 0.0), key: start as u64, fill: None, band, wave: None, detail: None, run: None, plays: true, look: None, name: std::sync::Arc::from("") };
+    lanes.rows.push(Row {
+        top: 0.0,
+        height: 70.0,
+        page: "lane.envelope",
+        values: envelope,
+        key: 1,
+        fill: None,
+        head: None,
+        layers: Vec::new(),
+        follow: Some(follow),
+        scales: false,
+    });
+    let take = |n: usize| Layer {
+        top: 35.0 * n as f64,
+        height: 35.0,
+        page: "lane.take",
+        values: Values::new().num("take.index", n as f64).num("take.count", 2.0),
+        key: n as u64,
+    };
+    lanes.rows.push(Row {
+        top: 71.0,
+        height: 70.0,
+        page: "lane.track",
+        values: Values::new(),
+        key: 2,
+        fill: None,
+        head: None,
+        layers: vec![take(0), take(1)],
+        follow: None,
+        scales: true,
+    });
+    let span = |start: f64, page: &'static str, band: Option<(f64, f64)>| Shown {
+        row: 1,
+        start,
+        length: 4.0,
+        page,
+        values: Values::new(),
+        fades: (0.0, 0.0),
+        key: start as u64,
+        fill: None,
+        band,
+        wave: None,
+        detail: None,
+        run: None,
+        plays: true,
+        look: None,
+        name: std::sync::Arc::from(""),
+    };
     lanes.under.push(span(2.0, "comp.area", Some((35.0, 35.0))));
     std::sync::Arc::make_mut(&mut lanes.items).push(span(1.0, "item.audio", None));
     // Envelope points: one on screen, one far off it.
     for at in [3.0, 500.0] {
-        lanes.dots.push(Dot { row: 0, at, down: 0.5, size: (7.0, 7.0), page: "envelope.point", values: Values::new(), key: 9 });
+        lanes.dots.push(Dot {
+            row: 0,
+            at,
+            down: 0.5,
+            size: (7.0, 7.0),
+            page: "envelope.point",
+            values: Values::new(),
+            key: 9,
+        });
     }
     lanes
 }
@@ -133,9 +209,17 @@ fn a_rows_moving_slots_are_drawn_for_each_view_and_its_page_recorded_once() {
     paint(0.0, 100.0);
     assert_eq!(paint(2.5, 100.0).recorded, 0, "a scroll records nothing");
     let zoomed = paint(2.5, 150.0);
-    assert_eq!((zoomed.recorded, zoomed.fitted), (0, 2), "a zoom records nothing: the item and the comp area are drawn from their pages fitted over a new span of widths, the lane at the view's width");
+    assert_eq!(
+        (zoomed.recorded, zoomed.fitted),
+        (0, 2),
+        "a zoom records nothing: the item and the comp area are drawn from their pages fitted over a new span of widths, the lane at the view's width"
+    );
     assert_eq!(paint(2.5, 160.0).fitted, 0, "a zoom within that span fits nothing either");
-    assert_eq!(*seen.lock().expect("not poisoned"), [0.0, 2.5, 2.5, 2.5], "the curve is handed each frame's view");
+    assert_eq!(
+        *seen.lock().expect("not poisoned"),
+        [0.0, 2.5, 2.5, 2.5],
+        "the curve is handed each frame's view"
+    );
 }
 
 #[test]
@@ -154,9 +238,29 @@ fn take_lanes_comp_areas_and_points_are_placed_and_points_off_screen_are_not() {
 fn a_heads_meter_is_two_bars_from_its_strips_levels() {
     let mut lanes = Lanes::empty(Pages::fts());
     lanes.panel = 280.0;
-    let meter = arrangement_canvas::MeterSlot { rect: kurbo::Rect::new(270.0, 2.0, 274.0, 68.0), ink: peniko::Color::WHITE, strip: "7".into() };
-    let head = arrangement_canvas::Head { page: "tcp.row", values: Values::new(), key: 7, meter: Some(meter) };
-    lanes.rows.push(Row { top: 0.0, height: 71.0, page: "lane.track", values: Values::new(), key: 1, fill: None, head: Some(head), layers: Vec::new(), follow: None, scales: true });
+    let meter = arrangement_canvas::MeterSlot {
+        rect: kurbo::Rect::new(270.0, 2.0, 274.0, 68.0),
+        ink: peniko::Color::WHITE,
+        strip: "7".into(),
+    };
+    let head = arrangement_canvas::Head {
+        page: "tcp.row",
+        values: Values::new(),
+        key: 7,
+        meter: Some(meter),
+    };
+    lanes.rows.push(Row {
+        top: 0.0,
+        height: 71.0,
+        page: "lane.track",
+        values: Values::new(),
+        key: 1,
+        fill: None,
+        head: Some(head),
+        layers: Vec::new(),
+        follow: None,
+        scales: true,
+    });
     let levels = arrangement_canvas::Levels::new();
     let mut painter = Painter::new();
     painter.show_levels(levels.clone());
@@ -181,12 +285,35 @@ fn the_overlays_pages_on_screen_are_placed_and_the_rest_are_not() {
     let mut painter = Painter::new();
     let overlay = arrangement_canvas::Overlay::new();
     painter.show_overlay(overlay.clone());
-    let span = |start: f64, full_width: bool| arrangement_canvas::Over { page: "selection.item", values: Values::new(), key: 1, start, end: Some(start + 2.0), width: 2.0, top: 71.0, height: 67.0, full_width, layer: 8, glide: None };
+    let span = |start: f64, full_width: bool| arrangement_canvas::Over {
+        page: "selection.item",
+        values: Values::new(),
+        key: 1,
+        start,
+        end: Some(start + 2.0),
+        width: 2.0,
+        top: 71.0,
+        height: 67.0,
+        full_width,
+        layer: 8,
+        glide: None,
+    };
     overlay.set(0, vec![span(1.0, false), span(500.0, false), span(500.0, true)]);
-    let lanes_frame = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new()).placed;
+    let lanes_frame = painter
+        .paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new())
+        .placed;
     let moving = painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new());
-    assert_eq!(moving.placed, 2, "on the moving layer: the span on screen and the row-wide one; not the one at 500 s");
-    assert_eq!(painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new()).placed, lanes_frame, "and none of them in the lanes");
+    assert_eq!(
+        moving.placed, 2,
+        "on the moving layer: the span on screen and the row-wide one; not the one at 500 s"
+    );
+    assert_eq!(
+        painter
+            .paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new())
+            .placed,
+        lanes_frame,
+        "and none of them in the lanes"
+    );
 }
 
 /// A rows' zoom moved since the lanes were laid out is drawn at once: a
@@ -196,10 +323,24 @@ fn the_overlays_pages_on_screen_are_placed_and_the_rest_are_not() {
 #[test]
 fn a_rows_zoom_moved_since_the_lanes_were_laid_out_is_drawn_at_once() {
     let mut lanes = Lanes::empty(Pages::fts());
-    let row = |top, height, scales| Row { top, height, page: "lane.track", values: Values::new(), key: 0, fill: None, head: None, layers: Vec::new(), follow: None, scales };
+    let row = |top, height, scales| Row {
+        top,
+        height,
+        page: "lane.track",
+        values: Values::new(),
+        key: 0,
+        fill: None,
+        head: None,
+        layers: Vec::new(),
+        follow: None,
+        scales,
+    };
     lanes.rows = vec![row(0.0, 71.0, true), row(71.0, 41.0, false), row(112.0, 71.0, true)];
     let plan = Plan::of(&lanes, 2.0);
-    assert_eq!((plan.span(0), plan.span(1), plan.span(2)), ((0.0, 141.0), (141.0, 41.0), (182.0, 141.0)));
+    assert_eq!(
+        (plan.span(0), plan.span(1), plan.span(2)),
+        ((0.0, 141.0), (141.0, 41.0), (182.0, 141.0))
+    );
     assert_eq!(plan.height(), 323.0);
     assert_eq!(plan.y(35.5), 70.5, "halfway down the first track: halfway down it, drawn");
     assert_eq!(plan.y(80.0), 150.0, "in the envelope lane: as far down it");
@@ -216,10 +357,22 @@ fn a_rows_zoom_moved_since_the_lanes_were_laid_out_is_drawn_at_once() {
     let shown = |painted: arrangement_canvas::Painted| painted.placed + painted.pending;
     let as_laid = shown(painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene));
     let mut scene = anyrender::Scene::new();
-    let taller = shown(painter.paint(&lanes, &Camera { rows: 2.0, ..camera(0.0, 100.0) }, None, 1.0, &mut scene));
+    let taller = shown(painter.paint(
+        &lanes,
+        &Camera {
+            rows: 2.0,
+            ..camera(0.0, 100.0)
+        },
+        None,
+        1.0,
+        &mut scene,
+    ));
     // 19 rows of 71 px on screen as laid out, 10 of 141 twice as tall: 9
     // rows fewer, each its ground and 8 items.
-    assert!(as_laid - taller >= 9 * 9, "fewer rows on screen: {taller} placed, {as_laid} as laid out");
+    assert!(
+        as_laid - taller >= 9 * 9,
+        "fewer rows on screen: {taller} placed, {as_laid} as laid out"
+    );
 }
 
 /// A wave that counts what it's asked for: every column at half loudness,
@@ -253,12 +406,46 @@ impl arrangement_canvas::Wave for Counted {
 /// arrive late are drawn once they're here.
 #[test]
 fn a_waveform_is_read_once_a_level_and_only_where_the_view_looks() {
-    let (asked, here) = (std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)), std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let (asked, here) = (
+        std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    );
     let mut lanes = Lanes::empty(Pages::fts());
-    lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
-    let wave: std::sync::Arc<dyn arrangement_canvas::Wave> = std::sync::Arc::new(Counted { asked: asked.clone(), here: here.clone(), length: 240.0 });
+    lanes.rows.push(Row {
+        top: 0.0,
+        height: 70.0,
+        page: "lane.track",
+        values: Values::new(),
+        key: 1,
+        fill: None,
+        head: None,
+        layers: Vec::new(),
+        follow: None,
+        scales: true,
+    });
+    let wave: std::sync::Arc<dyn arrangement_canvas::Wave> = std::sync::Arc::new(Counted {
+        asked: asked.clone(),
+        here: here.clone(),
+        length: 240.0,
+    });
     let values = Values::new().text("item.name", "Take").flag("item.labelled", true);
-    std::sync::Arc::make_mut(&mut lanes.items).push(Shown { row: 0, start: 0.0, length: 240.0, page: "item.audio", values, fades: (0.0, 0.0), key: 7, fill: None, band: None, wave: Some(wave), detail: None, run: None, plays: true, look: None, name: std::sync::Arc::from("") });
+    std::sync::Arc::make_mut(&mut lanes.items).push(Shown {
+        row: 0,
+        start: 0.0,
+        length: 240.0,
+        page: "item.audio",
+        values,
+        fades: (0.0, 0.0),
+        key: 7,
+        fill: None,
+        band: None,
+        wave: Some(wave),
+        detail: None,
+        run: None,
+        plays: true,
+        look: None,
+        name: std::sync::Arc::from(""),
+    });
     let mut painter = Painter::new();
     let mut paint = |scroll: f64, zoom: f64| {
         painter.paint(&lanes, &camera(scroll, zoom), None, 1.0, &mut anyrender::Scene::new());
@@ -270,10 +457,17 @@ fn a_waveform_is_read_once_a_level_and_only_where_the_view_looks() {
     // 4,840 + 1,024 + 64 px: at 100 px a second and 1/128 s a column, about
     // 7,588 columns, a chunk either side at most; never the item's 30,720.
     let first = paint(0.0, 100.0);
-    assert!((7_588..=7_588 + 2 * 257).contains(&first), "{first} columns read for what's recorded");
+    assert!(
+        (7_588..=7_588 + 2 * 257).contains(&first),
+        "{first} columns read for what's recorded"
+    );
     assert_eq!(paint(0.0, 120.0), first, "a zoom within the level reads nothing");
     let scrolled = paint(10.0, 100.0);
-    assert!(scrolled > first && scrolled - first <= 10 * 128 + 257, "a scroll on reads what came on screen: {}", scrolled - first);
+    assert!(
+        scrolled > first && scrolled - first <= 10 * 128 + 257,
+        "a scroll on reads what came on screen: {}",
+        scrolled - first
+    );
     assert_eq!(paint(0.0, 100.0), scrolled, "and back reads nothing");
     assert!(paint(0.0, 400.0) > scrolled, "another level is read");
 }
@@ -281,7 +475,18 @@ fn a_waveform_is_read_once_a_level_and_only_where_the_view_looks() {
 /// A drum edit's lane: `count` slices `length` seconds each, touching, drawn alike.
 fn slices(count: u64, length: f64) -> Lanes {
     let mut lanes = Lanes::empty(Pages::fts());
-    lanes.rows.push(Row { top: 0.0, height: 70.0, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
+    lanes.rows.push(Row {
+        top: 0.0,
+        height: 70.0,
+        page: "lane.track",
+        values: Values::new(),
+        key: 1,
+        fill: None,
+        head: None,
+        layers: Vec::new(),
+        follow: None,
+        scales: true,
+    });
     for n in 0..count {
         std::sync::Arc::make_mut(&mut lanes.items).push(Shown {
             row: 0,
@@ -333,7 +538,11 @@ fn a_run_of_narrow_items_is_drawn_as_one_and_of_wide_ones_item_by_item() {
     // 400 px a second: a slice is 100 px: each drawn.
     let wide = painter.paint(&lanes, &camera(0.0, 400.0), None, 1.0, &mut anyrender::Scene::new());
     assert_eq!(wide.runs, 0, "{wide:?}");
-    assert!(wide.placed > placed_narrow, "{} items placed wide, {placed_narrow} narrow", wide.placed);
+    assert!(
+        wide.placed > placed_narrow,
+        "{} items placed wide, {placed_narrow} narrow",
+        wide.placed
+    );
 }
 
 #[test]
@@ -366,12 +575,51 @@ fn a_runs_waveform_is_its_items_where_each_is() {
 /// channel of any pixel, and how many pixels differ by more than a step.
 fn fitted_against_recorded(name: &str, length: f64, zoom: f64, row: f64) -> (u8, usize) {
     use anyrender::{ImageRenderer as _, PaintScene as _};
-    let values = Values::new().text("item.name", name).flag("item.labelled", true).flag("item.folder", false).flag("item.in_lane", false).color("item.color", theme::look::Color::rgb(180, 60, 60));
+    let values = Values::new()
+        .text("item.name", name)
+        .flag("item.labelled", true)
+        .flag("item.folder", false)
+        .flag("item.in_lane", false)
+        .color("item.color", theme::look::Color::rgb(180, 60, 60));
     let mut lanes = Lanes::empty(Pages::fts());
-    lanes.rows.push(Row { top: 0.0, height: row, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
-    std::sync::Arc::make_mut(&mut lanes.items).push(Shown { row: 0, start: 0.0, length, page: "item.audio", values: values.clone(), fades: (0.0, 0.0), key: 9, fill: None, band: None, wave: None, detail: None, run: None, plays: true, look: None, name: std::sync::Arc::from("") });
+    lanes.rows.push(Row {
+        top: 0.0,
+        height: row,
+        page: "lane.track",
+        values: Values::new(),
+        key: 1,
+        fill: None,
+        head: None,
+        layers: Vec::new(),
+        follow: None,
+        scales: true,
+    });
+    std::sync::Arc::make_mut(&mut lanes.items).push(Shown {
+        row: 0,
+        start: 0.0,
+        length,
+        page: "item.audio",
+        values: values.clone(),
+        fades: (0.0, 0.0),
+        key: 9,
+        fill: None,
+        band: None,
+        wave: None,
+        detail: None,
+        run: None,
+        plays: true,
+        look: None,
+        name: std::sync::Arc::from(""),
+    });
     let (w, h) = (1200u32, (row as u32) + 4);
-    let camera = Camera { scroll: 0.0, zoom, top: 0.0, width: f64::from(w), height: f64::from(h), rows: 1.0 };
+    let camera = Camera {
+        scroll: 0.0,
+        zoom,
+        top: 0.0,
+        width: f64::from(w),
+        height: f64::from(h),
+        rows: 1.0,
+    };
     let paint = |draw: &mut dyn FnMut(&mut anyrender::Scene)| {
         let mut scene = anyrender::Scene::new();
         draw(&mut scene);
@@ -392,7 +640,15 @@ fn fitted_against_recorded(name: &str, length: f64, zoom: f64, row: f64) -> (u8,
         ground.rows = lanes.rows.clone();
         Painter::new().paint(&ground, &camera, None, 1.0, scene);
         let mut canvas = frame::theme::runtime::AnyRender(scene);
-        lanes.pages.paint("item.audio", (width, row - 3.0), &values.clone().num("item.fade_in", 0.0).num("item.fade_out", 0.0), &mut canvas, kurbo::Affine::translate((0.0, 1.0)), lanes.ink, &mut |_, _| {});
+        lanes.pages.paint(
+            "item.audio",
+            (width, row - 3.0),
+            &values.clone().num("item.fade_in", 0.0).num("item.fade_out", 0.0),
+            &mut canvas,
+            kurbo::Affine::translate((0.0, 1.0)),
+            lanes.ink,
+            &mut |_, _| {},
+        );
     });
     // The row alone, to be sure the item is there to compare.
     let ground = paint(&mut |scene| {
@@ -401,9 +657,16 @@ fn fitted_against_recorded(name: &str, length: f64, zoom: f64, row: f64) -> (u8,
         Painter::new().paint(&ground, &camera, None, 1.0, scene);
     });
     let drawn = ground.chunks(4).zip(recorded.chunks(4)).filter(|(a, b)| a != b).count();
-    assert!(drawn as f64 > width * (row - 6.0) * 0.5, "the item is drawn: {drawn} pixels of its {width} x {row}");
+    assert!(
+        drawn as f64 > width * (row - 6.0) * 0.5,
+        "the item is drawn: {drawn} pixels of its {width} x {row}"
+    );
     let worst = fitted.iter().zip(&recorded).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
-    let off = fitted.chunks(4).zip(recorded.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 2)).count();
+    let off = fitted
+        .chunks(4)
+        .zip(recorded.chunks(4))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 2))
+        .count();
     (worst, off)
 }
 
@@ -411,9 +674,20 @@ fn fitted_against_recorded(name: &str, length: f64, zoom: f64, row: f64) -> (u8,
 fn an_item_drawn_from_its_fitted_page_is_its_page_recorded_at_that_size() {
     let long = "Kick In 260906_1808-01 (comp take 30)";
     // Widths across an octave and its edges, the name whole and cut, rows short and tall.
-    for (length, zoom, row) in [(4.0, 100.0, 70.0), (4.0, 61.3, 70.0), (4.0, 33.0, 70.0), (1.0, 47.0, 70.0), (4.0, 100.0, 140.0), (2.0, 255.9, 96.0), (0.5, 40.0, 70.0)] {
+    for (length, zoom, row) in [
+        (4.0, 100.0, 70.0),
+        (4.0, 61.3, 70.0),
+        (4.0, 33.0, 70.0),
+        (1.0, 47.0, 70.0),
+        (4.0, 100.0, 140.0),
+        (2.0, 255.9, 96.0),
+        (0.5, 40.0, 70.0),
+    ] {
         let (worst, off) = fitted_against_recorded(long, length, zoom, row);
-        assert!(off == 0, "{length} s at {zoom} px/s in a {row} px row: {off} pixels differ (worst {worst})");
+        assert!(
+            off == 0,
+            "{length} s at {zoom} px/s in a {row} px row: {off} pixels differ (worst {worst})"
+        );
     }
 }
 
@@ -424,15 +698,55 @@ fn an_item_drawn_from_its_fitted_page_is_its_page_recorded_at_that_size() {
 fn the_panel_and_the_lanes_paint_apart() {
     let mut lanes = Lanes::empty(Pages::fts());
     lanes.panel = 280.0;
-    let head = |key| Some(arrangement_canvas::Head { page: "tcp.row", values: Values::new().text("track.name", "Kick"), key, meter: None });
+    let head = |key| {
+        Some(arrangement_canvas::Head {
+            page: "tcp.row",
+            values: Values::new().text("track.name", "Kick"),
+            key,
+            meter: None,
+        })
+    };
     for n in 0..3u64 {
-        lanes.rows.push(Row { top: n as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: n, fill: None, head: head(n), layers: Vec::new(), follow: None, scales: true });
-        std::sync::Arc::make_mut(&mut lanes.items).push(Shown { row: n as usize, start: 1.0, length: 2.0, page: "item.audio", values: Values::new(), fades: (0.0, 0.0), key: 100 + n, fill: None, band: None, wave: None, detail: None, run: None, plays: true, look: None, name: std::sync::Arc::from("") });
+        lanes.rows.push(Row {
+            top: n as f64 * 71.0,
+            height: 70.0,
+            page: "lane.track",
+            values: Values::new(),
+            key: n,
+            fill: None,
+            head: head(n),
+            layers: Vec::new(),
+            follow: None,
+            scales: true,
+        });
+        std::sync::Arc::make_mut(&mut lanes.items).push(Shown {
+            row: n as usize,
+            start: 1.0,
+            length: 2.0,
+            page: "item.audio",
+            values: Values::new(),
+            fades: (0.0, 0.0),
+            key: 100 + n,
+            fill: None,
+            band: None,
+            wave: None,
+            detail: None,
+            run: None,
+            plays: true,
+            look: None,
+            name: std::sync::Arc::from(""),
+        });
     }
     let mut painter = Painter::new();
-    let both = painter.paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new()).placed;
-    let panel = painter.paint_panel(&lanes, &camera(0.0, 100.0), 1.0, &mut anyrender::Scene::new()).placed;
-    let lanes_only = painter.paint_lanes(&lanes, &camera(0.0, 100.0), 1.0, &mut anyrender::Scene::new()).placed;
+    let both = painter
+        .paint(&lanes, &camera(0.0, 100.0), None, 1.0, &mut anyrender::Scene::new())
+        .placed;
+    let panel = painter
+        .paint_panel(&lanes, &camera(0.0, 100.0), 1.0, &mut anyrender::Scene::new())
+        .placed;
+    let lanes_only = painter
+        .paint_lanes(&lanes, &camera(0.0, 100.0), 1.0, &mut anyrender::Scene::new())
+        .placed;
     assert_eq!(panel, 3, "the three heads");
     assert_eq!(panel + lanes_only, both, "between them, what one frame of both draws");
 }
@@ -444,17 +758,62 @@ fn items_alike_drawn_from_one_shared_page_are_each_their_own_page() {
     use anyrender::{ImageRenderer as _, PaintScene as _};
     let (zoom, row) = (60.0, 70.0);
     let colour = theme::look::Color::rgb(60, 120, 180);
-    let values = |name: &str| Values::new().text("item.name", name).flag("item.labelled", true).flag("item.folder", false).flag("item.in_lane", false).color("item.color", colour);
+    let values = |name: &str| {
+        Values::new()
+            .text("item.name", name)
+            .flag("item.labelled", true)
+            .flag("item.folder", false)
+            .flag("item.in_lane", false)
+            .color("item.color", colour)
+    };
     // (start, length, name, fades): one look, three names; the first two
     // with fades in the same octaves (one page between them), the third not.
-    let items = [(0.5, 4.0, "Kick In 260906_1808-01 (comp take 30)", (0.25, 0.5)), (5.0, 3.4, "Snare", (0.2, 0.4)), (9.0, 3.0, "Tom", (0.1, 1.2))];
+    let items = [
+        (0.5, 4.0, "Kick In 260906_1808-01 (comp take 30)", (0.25, 0.5)),
+        (5.0, 3.4, "Snare", (0.2, 0.4)),
+        (9.0, 3.0, "Tom", (0.1, 1.2)),
+    ];
     let mut lanes = Lanes::empty(Pages::fts());
-    lanes.rows.push(Row { top: 0.0, height: row, page: "lane.track", values: Values::new(), key: 1, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
+    lanes.rows.push(Row {
+        top: 0.0,
+        height: row,
+        page: "lane.track",
+        values: Values::new(),
+        key: 1,
+        fill: None,
+        head: None,
+        layers: Vec::new(),
+        follow: None,
+        scales: true,
+    });
     for (n, (start, length, name, fades)) in items.iter().enumerate() {
-        std::sync::Arc::make_mut(&mut lanes.items).push(Shown { row: 0, start: *start, length: *length, page: "item.audio", values: values(name), fades: *fades, key: 50 + n as u64, fill: None, band: None, wave: None, detail: None, run: None, plays: true, look: Some(7), name: std::sync::Arc::from(*name) });
+        std::sync::Arc::make_mut(&mut lanes.items).push(Shown {
+            row: 0,
+            start: *start,
+            length: *length,
+            page: "item.audio",
+            values: values(name),
+            fades: *fades,
+            key: 50 + n as u64,
+            fill: None,
+            band: None,
+            wave: None,
+            detail: None,
+            run: None,
+            plays: true,
+            look: Some(7),
+            name: std::sync::Arc::from(*name),
+        });
     }
     let (w, h) = (1000u32, row as u32 + 4);
-    let camera = Camera { scroll: 0.0, zoom, top: 0.0, width: f64::from(w), height: f64::from(h), rows: 1.0 };
+    let camera = Camera {
+        scroll: 0.0,
+        zoom,
+        top: 0.0,
+        width: f64::from(w),
+        height: f64::from(h),
+        rows: 1.0,
+    };
     let paint = |draw: &mut dyn FnMut(&mut anyrender::Scene)| {
         let mut scene = anyrender::Scene::new();
         draw(&mut scene);
@@ -475,11 +834,25 @@ fn items_alike_drawn_from_one_shared_page_are_each_their_own_page() {
         let mut canvas = frame::theme::runtime::AnyRender(scene);
         for (start, length, name, fades) in items {
             let width = ((start + length) * zoom).round() - (start * zoom).round();
-            let own = values(name).num("item.fade_in", fades.0 * zoom).num("item.fade_out", fades.1 * zoom);
-            lanes.pages.paint("item.audio", (width, row - 3.0), &own, &mut canvas, kurbo::Affine::translate(((start * zoom).round(), 1.0)), lanes.ink, &mut |_, _| {});
+            let own = values(name)
+                .num("item.fade_in", fades.0 * zoom)
+                .num("item.fade_out", fades.1 * zoom);
+            lanes.pages.paint(
+                "item.audio",
+                (width, row - 3.0),
+                &own,
+                &mut canvas,
+                kurbo::Affine::translate(((start * zoom).round(), 1.0)),
+                lanes.ink,
+                &mut |_, _| {},
+            );
         }
     });
-    let off = shared.chunks(4).zip(recorded.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 2)).count();
+    let off = shared
+        .chunks(4)
+        .zip(recorded.chunks(4))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 2))
+        .count();
     assert_eq!(off, 0, "{off} pixels differ");
 }
 
@@ -493,7 +866,14 @@ fn rows_drawn_from_chunks_are_the_rows_drawn_item_by_item() {
     lanes.join_runs();
     let (w, h) = (1200u32, 500u32);
     let picture = |painter: &mut Painter, scroll: f64| {
-        let camera = Camera { scroll, zoom: 37.0, top: 30.0, width: f64::from(w) - lanes.panel, height: f64::from(h), rows: 1.0 };
+        let camera = Camera {
+            scroll,
+            zoom: 37.0,
+            top: 30.0,
+            width: f64::from(w) - lanes.panel,
+            height: f64::from(h),
+            rows: 1.0,
+        };
         let mut scene = anyrender::Scene::new();
         painter.paint(&lanes, &camera, None, 1.0, &mut scene);
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
@@ -506,7 +886,11 @@ fn rows_drawn_from_chunks_are_the_rows_drawn_item_by_item() {
     let mut plain = Painter::new();
     for scroll in [3.3, 17.9, 18.2] {
         let (a, b) = (picture(&mut chunked, scroll), picture(&mut plain, scroll));
-        let off = a.chunks(4).zip(b.chunks(4)).filter(|(x, y)| x.iter().zip(*y).any(|(p, q)| p.abs_diff(*q) > 2)).count();
+        let off = a
+            .chunks(4)
+            .zip(b.chunks(4))
+            .filter(|(x, y)| x.iter().zip(*y).any(|(p, q)| p.abs_diff(*q) > 2))
+            .count();
         assert_eq!(off, 0, "scrolled to {scroll} s: {off} pixels differ");
     }
 }
@@ -543,7 +927,18 @@ impl arrangement_canvas::Detail for Moves {
 fn lighting_lanes(selected: &[u64], seen: &std::sync::Arc<std::sync::Mutex<Vec<(u64, f64)>>>) -> Lanes {
     let mut lanes = Lanes::empty(Pages::fts());
     for row in 0..12u64 {
-        lanes.rows.push(Row { top: row as f64 * 71.0, height: 70.0, page: "lane.track", values: Values::new(), key: 0, fill: None, head: None, layers: Vec::new(), follow: None, scales: true });
+        lanes.rows.push(Row {
+            top: row as f64 * 71.0,
+            height: 70.0,
+            page: "lane.track",
+            values: Values::new(),
+            key: 0,
+            fill: None,
+            head: None,
+            layers: Vec::new(),
+            follow: None,
+            scales: true,
+        });
         for (n, start) in [(0u64, 0.0), (100, 30.0)] {
             if n == 100 && row >= 3 {
                 continue;
@@ -579,7 +974,14 @@ fn lighting_lanes(selected: &[u64], seen: &std::sync::Arc<std::sync::Mutex<Vec<(
 fn items_move_while_played_or_selected_eight_at_most() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     // 20 s across: the items at 30 s are off screen.
-    let camera = Camera { scroll: 0.0, zoom: 100.0, top: 0.0, width: 2000.0, height: 1400.0, rows: 1.0 };
+    let camera = Camera {
+        scroll: 0.0,
+        zoom: 100.0,
+        top: 0.0,
+        width: 2000.0,
+        height: 1400.0,
+        rows: 1.0,
+    };
     let mut painter = Painter::new();
     let moving = |painter: &mut Painter, lanes: &Lanes, play: Option<(f64, f64)>| {
         seen.lock().unwrap().clear();
@@ -593,12 +995,22 @@ fn items_move_while_played_or_selected_eight_at_most() {
     assert!(!painter.animating());
     let played = moving(&mut painter, &still, Some((4.0, 1.0)));
     assert_eq!(played.len(), 8, "eight of the twelve playing");
-    assert!(played.iter().all(|(item, at)| *item < 12 && (*at - 4.0).abs() < 1e-9), "at the cursor's time: {played:?}");
+    assert!(
+        played.iter().all(|(item, at)| *item < 12 && (*at - 4.0).abs() < 1e-9),
+        "at the cursor's time: {played:?}"
+    );
     assert!(painter.animating());
     let selected = lighting_lanes(&[2, 5, 101], &seen);
     let looping = moving(&mut painter, &selected, None);
-    assert_eq!(looping.iter().map(|(item, _)| *item).collect::<Vec<_>>(), vec![2, 5], "selected on screen (101 is off it)");
-    assert!(looping.iter().all(|(_, at)| (0.0..10.0).contains(at)), "within its own length: {looping:?}");
+    assert_eq!(
+        looping.iter().map(|(item, _)| *item).collect::<Vec<_>>(),
+        vec![2, 5],
+        "selected on screen (101 is off it)"
+    );
+    assert!(
+        looping.iter().all(|(_, at)| (0.0..10.0).contains(at)),
+        "within its own length: {looping:?}"
+    );
 }
 
 /// A picture whose every frame is a new 64x36 image, made at once.
@@ -619,7 +1031,16 @@ impl arrangement_canvas::Tiles for Frames {
     }
     fn frame(&self, frame: u64) -> Option<(peniko::ImageData, bool)> {
         let pixels: Vec<u8> = [(frame % 255) as u8, 40, 200, 255].repeat(64 * 36);
-        Some((peniko::ImageData { data: peniko::Blob::new(std::sync::Arc::new(pixels)), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: 64, height: 36 }, true))
+        Some((
+            peniko::ImageData {
+                data: peniko::Blob::new(std::sync::Arc::new(pixels)),
+                format: peniko::ImageFormat::Rgba8,
+                alpha_type: peniko::ImageAlphaType::Alpha,
+                width: 64,
+                height: 36,
+            },
+            true,
+        ))
     }
 }
 
@@ -632,9 +1053,21 @@ fn moving_cost() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut lanes = lighting_lanes(&[], &seen);
     for shown in std::sync::Arc::make_mut(&mut lanes.items) {
-        shown.detail = Some(std::sync::Arc::new(arrangement_canvas::PictureDetail::new("swatches", std::sync::Arc::new(Frames), shown.length, None)));
+        shown.detail = Some(std::sync::Arc::new(arrangement_canvas::PictureDetail::new(
+            "swatches",
+            std::sync::Arc::new(Frames),
+            shown.length,
+            None,
+        )));
     }
-    let camera = Camera { scroll: 0.0, zoom: 100.0, top: 0.0, width: 2000.0, height: 1400.0, rows: 1.0 };
+    let camera = Camera {
+        scroll: 0.0,
+        zoom: 100.0,
+        top: 0.0,
+        width: 2000.0,
+        height: 1400.0,
+        rows: 1.0,
+    };
     let mut painter = Painter::new();
     let mut costs = Vec::new();
     for n in 0..240 {
@@ -646,5 +1079,8 @@ fn moving_cost() {
     }
     costs.sort_by(f64::total_cmp);
     let mean = costs.iter().sum::<f64>() / costs.len() as f64;
-    println!("eight items moving, the moving layer's frame: mean {mean:.3} ms, p99 {:.3} ms (the cursor and the layer's clip included)", costs[costs.len() * 99 / 100]);
+    println!(
+        "eight items moving, the moving layer's frame: mean {mean:.3} ms, p99 {:.3} ms (the cursor and the layer's clip included)",
+        costs[costs.len() * 99 / 100]
+    );
 }

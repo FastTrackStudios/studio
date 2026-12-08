@@ -83,14 +83,7 @@ pub enum EntityKind {
 }
 
 impl EntityKind {
-    pub const ALL: [Self; 6] = [
-        Self::Rig,
-        Self::Patch,
-        Self::Profile,
-        Self::Song,
-        Self::Setlist,
-        Self::Library,
-    ];
+    pub const ALL: [Self; 6] = [Self::Rig, Self::Patch, Self::Profile, Self::Song, Self::Setlist, Self::Library];
 
     /// The root map's name, and the prefix of every key in it.
     #[must_use]
@@ -182,9 +175,7 @@ impl SignalDoc {
     /// An empty doc.
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            doc: LoroDoc::new(),
-        }
+        Self { doc: LoroDoc::new() }
     }
 
     /// Wrap an existing doc — one restored from disk or handed over by a
@@ -207,9 +198,7 @@ impl SignalDoc {
     /// A replica with its own peer id, for a second participant.
     #[must_use]
     pub fn fork(&self) -> Self {
-        Self {
-            doc: self.doc.fork(),
-        }
+        Self { doc: self.doc.fork() }
     }
 
     /// The underlying Loro doc (for sync drivers, persistence, history).
@@ -229,10 +218,7 @@ impl SignalDoc {
     /// When the entity does not serialize, or a Loro operation fails.
     pub fn put<E: DocEntity>(&self, entity: &E) -> Result<(), DocError> {
         let key = entity.doc_key();
-        let value = serde_json::to_value(entity).map_err(|source| DocError::Json {
-            key: key.clone(),
-            source,
-        })?;
+        let value = serde_json::to_value(entity).map_err(|source| DocError::Json { key: key.clone(), source })?;
         codec::put_value(&self.doc.get_map(META), "schema", LoroValue::I64(SCHEMA))?;
         codec::put(&self.root(E::KIND), &key, &value)?;
         Ok(())
@@ -260,12 +246,10 @@ impl SignalDoc {
         let Some(value) = codec::get(&self.root(E::KIND), key) else {
             return Ok(None);
         };
-        serde_json::from_value(value)
-            .map(Some)
-            .map_err(|source| DocError::Json {
-                key: key.to_owned(),
-                source,
-            })
+        serde_json::from_value(value).map(Some).map_err(|source| DocError::Json {
+            key: key.to_owned(),
+            source,
+        })
     }
 
     /// Every `E` the doc holds, by key.
@@ -273,10 +257,7 @@ impl SignalDoc {
     /// # Errors
     /// When one of them does not read as an `E`.
     pub fn all<E: DocEntity>(&self) -> Result<Vec<E>, DocError> {
-        self.keys(E::KIND)
-            .iter()
-            .filter_map(|key| self.get(key).transpose())
-            .collect()
+        self.keys(E::KIND).iter().filter_map(|key| self.get(key).transpose()).collect()
     }
 
     /// The keys of every entity of `kind` the doc holds, sorted.
@@ -331,15 +312,9 @@ impl SignalDoc {
     #[must_use]
     pub fn dump(&self) -> serde_json::Value {
         let mut out = serde_json::Map::new();
-        out.insert(
-            META.to_owned(),
-            codec::from_deep(&self.doc.get_map(META).get_deep_value()),
-        );
+        out.insert(META.to_owned(), codec::from_deep(&self.doc.get_map(META).get_deep_value()));
         for kind in EntityKind::ALL {
-            out.insert(
-                kind.as_str().to_owned(),
-                codec::from_deep(&self.root(kind).get_deep_value()),
-            );
+            out.insert(kind.as_str().to_owned(), codec::from_deep(&self.root(kind).get_deep_value()));
         }
         serde_json::Value::Object(out)
     }

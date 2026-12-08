@@ -26,10 +26,7 @@ fn chorus() -> DmxUniverses {
 
 /// What the viewer resolves for console channel `chan`.
 fn resolved(venue: &Venue, dmx: &DmxUniverses, chan: u32) -> ResolvedAttributes {
-    let patch = venue
-        .patch()
-        .by_chan(chan)
-        .unwrap_or_else(|| panic!("chan {chan} is patched"));
+    let patch = venue.patch().by_chan(chan).unwrap_or_else(|| panic!("chan {chan} is patched"));
     dmx.resolve_patch(patch)
 }
 
@@ -68,7 +65,14 @@ fn the_chorus_tree_pars_draw_their_own_split() {
     for chan in 27..=34 {
         let r = resolved(&venue, &dmx, chan);
         assert_near(chan, "dimmer", r.dimmer, byte(&venue, &dmx, chan, &Attribute::Dimmer));
-        for (i, (name, channel)) in [("red", ColorChannel::Red), ("green", ColorChannel::Green), ("blue", ColorChannel::Blue)].into_iter().enumerate() {
+        for (i, (name, channel)) in [
+            ("red", ColorChannel::Red),
+            ("green", ColorChannel::Green),
+            ("blue", ColorChannel::Blue),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             assert_near(chan, name, r.color[i], byte(&venue, &dmx, chan, &Attribute::ColorAdd { channel }));
         }
         colours.push(r.color.map(|c| (c * 255.0).round() as u8));

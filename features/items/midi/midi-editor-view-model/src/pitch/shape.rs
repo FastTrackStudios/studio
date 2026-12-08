@@ -85,11 +85,7 @@ pub fn simplify(points: &[(f64, f64)], tolerance: f64) -> Vec<(f64, f64)> {
     keep[0] = true;
     keep[points.len() - 1] = true;
     simplify_range(points, 0, points.len() - 1, tolerance, &mut keep);
-    points
-        .iter()
-        .zip(&keep)
-        .filter_map(|(&p, &k)| k.then_some(p))
-        .collect()
+    points.iter().zip(&keep).filter_map(|(&p, &k)| k.then_some(p)).collect()
 }
 
 fn simplify_range(points: &[(f64, f64)], first: usize, last: usize, tol: f64, keep: &mut [bool]) {

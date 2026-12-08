@@ -45,29 +45,20 @@ fn build(b: &mut Builder<'_>, root: NodeId, spec: &CabinetSpec) -> (NodeId, Node
                     hh - bs * 0.55,
                     bs * 1.2,
                     bs * 0.9,
-                    draw::linear(
-                        light::sheen_angle(),
-                        &[(0.0, "#6a6c70"), (0.45, "#2a2b2e"), (1.0, "#111214")],
-                    ),
+                    draw::linear(light::sheen_angle(), &[(0.0, "#6a6c70"), (0.45, "#2a2b2e"), (1.0, "#111214")]),
                 ),
                 bs * 0.25,
             );
             b.add(c.root, br);
         }
     }
-    let size = b
-        .scene
-        .node(c.faceplate)
-        .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+    let size = b.scene.node(c.faceplate).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
     (c.faceplate, c.grille, size)
 }
 
 /// A cloth (the kit's woven grille) over the whole of `grille`, recessed.
 fn cloth(b: &mut Builder<'_>, grille: NodeId, variant: &str, extra: &[&str]) {
-    let (w, h) = b
-        .scene
-        .node(grille)
-        .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+    let (w, h) = b.scene.node(grille).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
     let mut opts = vec![format!("w={w}"), format!("h={h}"), "r=0".into()];
     opts.extend(extra.iter().map(ToString::to_string));
     let p = Place {
@@ -95,12 +86,7 @@ fn jack(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, r: f64) {
                 cx,
                 cy,
                 r,
-                draw::radial_at(
-                    hx,
-                    hy,
-                    0.9,
-                    &[(0.0, "#fafaf8"), (0.5, "#9a9b9e"), (1.0, "#3e3f42")],
-                ),
+                draw::radial_at(hx, hy, 0.9, &[(0.0, "#fafaf8"), (0.5, "#9a9b9e"), (1.0, "#3e3f42")]),
             ),
             light::stand(1.5, 1.0),
         ),
@@ -125,15 +111,7 @@ fn screw(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, r: f64) {
 /// The pilot/bypass jewel: a kit jewel on `addr`. Its lamp burns steady:
 /// a flicker keeps the face (and the whole window around it) redrawing
 /// thirty times a second for a wobble nobody sees.
-fn jewel(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    variant: &str,
-    d: f64,
-    cx: f64,
-    cy: f64,
-) -> NodeId {
+fn jewel(b: &mut Builder<'_>, parent: NodeId, addr: &str, variant: &str, d: f64, cx: f64, cy: f64) -> NodeId {
     let p = Place::new("Power")
         .size(d)
         .variant(variant)
@@ -147,16 +125,7 @@ fn jewel(
 
 /// A mini slide switch on `addr`.
 #[allow(clippy::too_many_arguments)]
-fn slide(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    name: &str,
-    variant: &str,
-    h: f64,
-    cx: f64,
-    cy: f64,
-) -> NodeId {
+fn slide(b: &mut Builder<'_>, parent: NodeId, addr: &str, name: &str, variant: &str, h: f64, cx: f64, cy: f64) -> NodeId {
     let p = Place::new(name)
         .size(h)
         .variant(variant)
@@ -167,12 +136,7 @@ fn slide(
 }
 
 fn pct(ns: &str, id: &str, name: &str, default: f64) -> frame::surface::proto::ParamInfo {
-    ui::param(
-        &format!("{ns}/{id}"),
-        name,
-        Range::linear(0.0, 10.0, Unit::None),
-        default,
-    )
+    ui::param(&format!("{ns}/{id}"), name, Range::linear(0.0, 10.0, Unit::None), default)
 }
 
 fn with_shadow(n: Node, a: &str) -> Node {
@@ -244,10 +208,7 @@ impl AmpModel {
     /// A blackface Fender.
     #[must_use]
     pub fn blackface(self) -> bool {
-        matches!(
-            self,
-            Self::Vibroverb | Self::DeluxeReverb | Self::TwinReverb
-        )
+        matches!(self, Self::Vibroverb | Self::DeluxeReverb | Self::TwinReverb)
     }
 
     /// The model name printed under the Fender script.
@@ -280,31 +241,11 @@ fn upright_panel(
     match model {
         AmpModel::SteelStringSinger | AmpModel::DumbleOds => {
             let script = Lettering::family(family::DANCING_SCRIPT).weight(700.0);
-            set(
-                b,
-                plate,
-                "Dumble",
-                lx,
-                ly,
-                big * 1.3,
-                "#0e0e0e",
-                &script,
-                0.0,
-            );
+            set(b, plate, "Dumble", lx, ly, big * 1.3, "#0e0e0e", &script, 0.0);
         }
         AmpModel::Vibroverb | AmpModel::DeluxeReverb | AmpModel::TwinReverb => {
             let script = Lettering::family(family::DANCING_SCRIPT).weight(700.0);
-            set(
-                b,
-                plate,
-                "Fender",
-                lx,
-                ly,
-                big * 1.3,
-                "#f4f4f2",
-                &script,
-                0.0,
-            );
+            set(b, plate, "Fender", lx, ly, big * 1.3, "#f4f4f2", &script, 0.0);
         }
         AmpModel::Ac30 => {
             set(
@@ -333,22 +274,11 @@ fn upright_panel(
             );
         }
     }
-    jewel(
-        b,
-        plate,
-        &format!("{prefix}/on"),
-        "red",
-        (pw * 0.07).min(ph * 0.08),
-        pw * 0.9,
-        ly,
-    );
+    jewel(b, plate, &format!("{prefix}/on"), "red", (pw * 0.07).min(ph * 0.08), pw * 0.9, ly);
     let d = (pw * 0.34).min(ph * 0.42);
     let numbered: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
     let dots: &[&str] = &["", "", "", "", "", "", "", "", "", "", ""];
-    for (i, (id, name)) in [("drive", "GAIN"), ("level", "LEVEL")]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, (id, name)) in [("drive", "GAIN"), ("level", "LEVEL")].into_iter().enumerate() {
         let addr = format!("{prefix}/{id}");
         let (cx, cy) = (pw * (0.27 + 0.46 * i as f64), ph * 0.56);
         match model {
@@ -362,17 +292,7 @@ fn upright_panel(
                 knob(b, plate, cap, &addr, name, d, cx, cy);
             }
         }
-        set(
-            b,
-            plate,
-            name,
-            cx,
-            ph * 0.9,
-            (ph * 0.075).min(pw * 0.06),
-            ink,
-            legend,
-            0.08,
-        );
+        set(b, plate, name, cx, ph * 0.9, (ph * 0.075).min(pw * 0.06), ink, legend, 0.08);
     }
 }
 
@@ -413,9 +333,7 @@ pub fn amp_compact_for(model: AmpModel, prefix: &str, w: f64, h: f64, phone: boo
             upright_panel(b, plate, model, prefix, (pw, ph), ink, cap, &legend);
             return;
         }
-        let d = (ph * 0.58)
-            .min(pw * 0.2)
-            .min(if phone { 96.0 } else { f64::MAX });
+        let d = (ph * 0.58).min(pw * 0.2).min(if phone { 96.0 } else { f64::MAX });
         let numbered: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
         let dots: &[&str] = &["", "", "", "", "", "", "", "", "", "", ""];
         // Laid out from the knobs' size, not the panel's width: a wider amp
@@ -424,10 +342,7 @@ pub fn amp_compact_for(model: AmpModel, prefix: &str, w: f64, h: f64, phone: boo
         // a wider real one does.
         let gap = (d * 1.75).min(pw * 0.24);
         let first = (d * 0.95 + pw * 0.02).min(pw * 0.16);
-        for (i, (id, name)) in [("drive", "GAIN"), ("level", "LEVEL")]
-            .into_iter()
-            .enumerate()
-        {
+        for (i, (id, name)) in [("drive", "GAIN"), ("level", "LEVEL")].into_iter().enumerate() {
             let addr = format!("{prefix}/{id}");
             let (cx, cy) = (first + gap * i as f64, ph * 0.43);
             match model {
@@ -450,17 +365,7 @@ pub fn amp_compact_for(model: AmpModel, prefix: &str, w: f64, h: f64, phone: boo
         match model {
             AmpModel::SteelStringSinger | AmpModel::DumbleOds => {
                 let script = Lettering::family(family::DANCING_SCRIPT).weight(700.0);
-                set(
-                    b,
-                    plate,
-                    "Dumble",
-                    lx,
-                    ph * 0.38,
-                    big * 1.4,
-                    "#0e0e0e",
-                    &script,
-                    0.0,
-                );
+                set(b, plate, "Dumble", lx, ph * 0.38, big * 1.4, "#0e0e0e", &script, 0.0);
                 let sub = if model == AmpModel::DumbleOds {
                     "Overdrive Special"
                 } else {
@@ -474,25 +379,13 @@ pub fn amp_compact_for(model: AmpModel, prefix: &str, w: f64, h: f64, phone: boo
                     ph * 0.72,
                     big * 0.5,
                     "#1a1a1a",
-                    &Lettering::family(family::PLAYFAIR_DISPLAY)
-                        .weight(700.0)
-                        .italic(),
+                    &Lettering::family(family::PLAYFAIR_DISPLAY).weight(700.0).italic(),
                     0.04,
                 );
             }
             AmpModel::Vibroverb | AmpModel::DeluxeReverb | AmpModel::TwinReverb => {
                 let script = Lettering::family(family::DANCING_SCRIPT).weight(700.0);
-                set(
-                    b,
-                    plate,
-                    "Fender",
-                    lx,
-                    ph * 0.4,
-                    big * 1.3,
-                    "#f4f4f2",
-                    &script,
-                    0.0,
-                );
+                set(b, plate, "Fender", lx, ph * 0.4, big * 1.3, "#f4f4f2", &script, 0.0);
                 set(
                     b,
                     plate,
@@ -507,17 +400,7 @@ pub fn amp_compact_for(model: AmpModel, prefix: &str, w: f64, h: f64, phone: boo
             }
             AmpModel::Ac30 => {
                 let badge = Lettering::family(family::INTER).weight(900.0);
-                set(
-                    b,
-                    plate,
-                    "VOX",
-                    lx,
-                    ph * 0.4,
-                    big * 1.3,
-                    "#e8c36a",
-                    &badge,
-                    0.18,
-                );
+                set(b, plate, "VOX", lx, ph * 0.4, big * 1.3, "#e8c36a", &badge, 0.18);
                 set(
                     b,
                     plate,
@@ -532,17 +415,7 @@ pub fn amp_compact_for(model: AmpModel, prefix: &str, w: f64, h: f64, phone: boo
             }
             AmpModel::TwoRock => {
                 let logo = Lettering::family(family::OSWALD).weight(700.0).italic();
-                set(
-                    b,
-                    plate,
-                    "TWO-ROCK",
-                    lx,
-                    ph * 0.42,
-                    big * 0.95,
-                    "#d9d9dc",
-                    &logo,
-                    0.06,
-                );
+                set(b, plate, "TWO-ROCK", lx, ph * 0.42, big * 0.95, "#d9d9dc", &logo, 0.06);
                 set(
                     b,
                     plate,
@@ -567,20 +440,8 @@ pub fn amp_compact_for(model: AmpModel, prefix: &str, w: f64, h: f64, phone: boo
         );
     });
     let params = vec![
-        ui::param(
-            &format!("{prefix}/drive"),
-            "Gain",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        )
-        .featured(),
-        ui::param(
-            &format!("{prefix}/level"),
-            "Level",
-            Range::linear(-24.0, 12.0, Unit::Db),
-            0.0,
-        )
-        .featured(),
+        ui::param(&format!("{prefix}/drive"), "Gain", Range::linear(0.0, 1.0, Unit::None), 0.5).featured(),
+        ui::param(&format!("{prefix}/level"), "Level", Range::linear(-24.0, 12.0, Unit::Db), 0.0).featured(),
         ui::toggle(&format!("{prefix}/on"), "Power", true),
     ];
     Face {
@@ -592,13 +453,7 @@ pub fn amp_compact_for(model: AmpModel, prefix: &str, w: f64, h: f64, phone: boo
     }
 }
 
-fn clean_head_as(
-    h: f64,
-    handle: Handle,
-    face_frac: f64,
-    knob_d: f64,
-    inside: impl FnOnce(&mut Builder<'_>, NodeId),
-) -> Face {
+fn clean_head_as(h: f64, handle: Handle, face_frac: f64, knob_d: f64, inside: impl FnOnce(&mut Builder<'_>, NodeId)) -> Face {
     const W: f64 = 1200.0;
     const INK: &str = "#141414";
     let big = knob_d / 52.0;
@@ -642,17 +497,11 @@ fn clean_head_as(
         }
         b.add(
             plate,
-            draw::with_opacity(
-                ui::strokes("age", &specks, 1.2, draw::solid("#3a3434")),
-                0.3,
-            ),
+            draw::with_opacity(ui::strokes("age", &specks, 1.2, draw::solid("#3a3434")), 0.3),
         );
         b.add(
             plate,
-            draw::with_opacity(
-                ui::strokes("rust", &rust, 2.2, draw::solid("#8a2a1c")),
-                0.45,
-            ),
+            draw::with_opacity(ui::strokes("rust", &rust, 2.2, draw::solid("#8a2a1c")), 0.45),
         );
         let sy = ph / 132.0;
         let sx = pw / 1120.0;
@@ -667,18 +516,7 @@ fn clean_head_as(
         jack(b, plate, x(78.0), y(100.0), 9.0);
         let dots: &[&str] = &["", "", "", "", "", "", "", "", "", "", ""];
         let chrome = |b: &mut Builder<'_>, addr: &str, name: &str, cx: f64| {
-            knob_scaled(
-                b,
-                plate,
-                Cap::ChromeSkirt,
-                addr,
-                name,
-                knob_d,
-                x(cx),
-                ky,
-                dots,
-                INK,
-            );
+            knob_scaled(b, plate, Cap::ChromeSkirt, addr, name, knob_d, x(cx), ky, dots, INK);
             set(
                 b,
                 plate,
@@ -714,42 +552,13 @@ fn clean_head_as(
         ] {
             chrome(b, addr, name, cx);
         }
-        set(
-            b,
-            plate,
-            "FILTER",
-            x(573.0),
-            y(14.0),
-            14.0,
-            INK,
-            &legend,
-            0.04,
-        );
+        set(b, plate, "FILTER", x(573.0), y(14.0), 14.0, INK, &legend, 0.04);
         set(b, plate, "ON", x(663.0), y(20.0), 7.0, INK, &small, 0.02);
         screw(b, plate, x(663.0), y(34.0), 3.2);
-        slide(
-            b,
-            plate,
-            "clean/reverb_on",
-            "Reverb on",
-            "red",
-            26.0,
-            x(663.0),
-            ky,
-        );
+        slide(b, plate, "clean/reverb_on", "Reverb on", "red", 26.0, x(663.0), ky);
         screw(b, plate, x(663.0), y(100.0), 3.2);
         set(b, plate, "OFF", x(663.0), y(116.0), 7.0, INK, &small, 0.02);
-        set(
-            b,
-            plate,
-            "REVERB",
-            x(752.0),
-            y(14.0),
-            14.0,
-            INK,
-            &legend,
-            0.04,
-        );
+        set(b, plate, "REVERB", x(752.0), y(14.0), 14.0, INK, &legend, 0.04);
         chrome(b, "clean/send", "SEND", 716.0);
         chrome(b, "clean/return", "RETURN", 789.0);
         set(b, plate, "MID", x(839.0), y(20.0), 7.0, INK, &small, 0.02);
@@ -758,42 +567,10 @@ fn clean_head_as(
         screw(b, plate, x(839.0), y(100.0), 3.2);
         chrome(b, "clean/level", "LEVEL", 892.0);
         // The logo: heavy slab capitals, a little italic, inked on.
-        let slab = Lettering::family(family::PLAYFAIR_DISPLAY)
-            .weight(900.0)
-            .italic();
-        set(
-            b,
-            plate,
-            "OPEN",
-            x(1010.0),
-            y(40.0),
-            25.0,
-            "#0e0e0e",
-            &slab,
-            0.0,
-        );
-        set(
-            b,
-            plate,
-            "ROOM",
-            x(1010.0),
-            y(72.0),
-            25.0,
-            "#0e0e0e",
-            &slab,
-            0.0,
-        );
-        set(
-            b,
-            plate,
-            "hand wired",
-            x(1010.0),
-            y(104.0),
-            17.0,
-            "#1a1a1a",
-            &legend,
-            0.08,
-        );
+        let slab = Lettering::family(family::PLAYFAIR_DISPLAY).weight(900.0).italic();
+        set(b, plate, "OPEN", x(1010.0), y(40.0), 25.0, "#0e0e0e", &slab, 0.0);
+        set(b, plate, "ROOM", x(1010.0), y(72.0), 25.0, "#0e0e0e", &slab, 0.0);
+        set(b, plate, "hand wired", x(1010.0), y(104.0), 17.0, "#1a1a1a", &legend, 0.08);
         jewel(b, plate, "clean/on", "red", 30.0, x(1088.0), y(70.0));
         inside(b, grille);
     });
@@ -836,9 +613,7 @@ pub fn lead_head() -> Face {
             color: "#1b1a1a".into(),
             scale: 0.8,
         };
-        spec.grille = Material::GrilleCloth {
-            cloth: Cloth::Black,
-        };
+        spec.grille = Material::GrilleCloth { cloth: Cloth::Black };
         spec.face = Material::Plastic {
             color: "#161415".into(),
             gloss: 0.35,
@@ -884,16 +659,7 @@ pub fn lead_head() -> Face {
         ];
         for (addr, name, cx) in knobs {
             set(b, plate, name, x(cx), y(64.0), 12.0, INK, &sans, -0.01);
-            knob(
-                b,
-                plate,
-                Cap::ChickenHead,
-                addr,
-                name,
-                60.0,
-                x(cx),
-                y(110.0),
-            );
+            knob(b, plate, Cap::ChickenHead, addr, name, 60.0, x(cx), y(110.0));
         }
         // The logo in a painted script, a model number under it in gold marker.
         let script = Lettering::family(family::DANCING_SCRIPT).weight(700.0);
@@ -928,17 +694,7 @@ pub fn lead_head() -> Face {
         );
         print(b, plate, "ON", x(1028.0), y(38.0), 10.0, INK, 400.0, 0.0);
         parts::toggle(b, plate, "lead/on", "Standby", 15.0, x(1028.0), y(76.0));
-        print(
-            b,
-            plate,
-            "STANDBY",
-            x(1028.0),
-            y(128.0),
-            10.0,
-            INK,
-            400.0,
-            0.0,
-        );
+        print(b, plate, "STANDBY", x(1028.0), y(128.0), 10.0, INK, 400.0, 0.0);
         // The pilot light, steady (see `jewel`).
         b.add(
             plate,
@@ -955,12 +711,7 @@ pub fn lead_head() -> Face {
             x(1085.0),
             y(76.0),
             7.0,
-            draw::radial_at(
-                0.4,
-                0.35,
-                0.9,
-                &[(0.0, "#ffe0e0"), (0.35, "#ff4a4a"), (1.0, "#8a0a0a")],
-            ),
+            draw::radial_at(0.4, 0.35, 0.9, &[(0.0, "#ffe0e0"), (0.35, "#ff4a4a"), (1.0, "#8a0a0a")]),
         );
         b.add(plate, draw::emissive(lens, draw::hex("#ff2a2a"), 0.9, 18.0));
     });
@@ -1004,9 +755,7 @@ pub fn silk_combo() -> Face {
             color: "#4c2c20".into(),
             scale: 1.0,
         };
-        spec.grille = Material::GrilleCloth {
-            cloth: Cloth::Wheat,
-        };
+        spec.grille = Material::GrilleCloth { cloth: Cloth::Wheat };
         spec.face = Material::Plastic {
             color: "#141313".into(),
             gloss: 0.3,
@@ -1022,17 +771,7 @@ pub fn silk_combo() -> Face {
         b.add(
             plate,
             draw::stroked(
-                draw::rounded(
-                    draw::rect(
-                        "frame",
-                        3.0,
-                        3.0,
-                        pw - 6.0,
-                        ph - 6.0,
-                        draw::solid("#00000000"),
-                    ),
-                    2.0,
-                ),
+                draw::rounded(draw::rect("frame", 3.0, 3.0, pw - 6.0, ph - 6.0, draw::solid("#00000000")), 2.0),
                 "#cfc9be",
                 1.4,
             ),
@@ -1065,16 +804,7 @@ pub fn silk_combo() -> Face {
         }
         set(b, plate, "NORMAL", x(54.0), y(56.0), 11.0, INK, &sans, 0.02);
         set(b, plate, "BRIGHT", x(100.0), y(9.0), 5.5, INK, &sans, 0.0);
-        slide(
-            b,
-            plate,
-            "combo/normal_bright",
-            "Normal bright",
-            "black",
-            20.0,
-            x(100.0),
-            y(32.0),
-        );
+        slide(b, plate, "combo/normal_bright", "Normal bright", "black", 20.0, x(100.0), y(32.0));
         for (addr, name, cx) in [
             ("combo/normal_volume", "VOLUME", 147.0),
             ("combo/normal_treble", "TREBLE", 195.0),
@@ -1082,44 +812,15 @@ pub fn silk_combo() -> Face {
         ] {
             numbered(b, addr, name, cx);
         }
-        b.add(
-            plate,
-            draw::rect(
-                "divider",
-                x(273.0),
-                6.0,
-                1.2,
-                ph - 12.0,
-                draw::solid("#cfc9be"),
-            ),
-        );
+        b.add(plate, draw::rect("divider", x(273.0), 6.0, 1.2, ph - 12.0, draw::solid("#cfc9be")));
         // Vibrato channel.
         for (label, cx) in [("1", 304.0), ("2", 340.0)] {
             set(b, plate, label, x(cx), y(11.0), 8.0, INK, &sans, 0.0);
             jack(b, plate, x(cx), y(32.0), 9.0);
         }
-        set(
-            b,
-            plate,
-            "VIBRATO",
-            x(322.0),
-            y(56.0),
-            11.0,
-            INK,
-            &sans,
-            0.02,
-        );
+        set(b, plate, "VIBRATO", x(322.0), y(56.0), 11.0, INK, &sans, 0.02);
         set(b, plate, "BRIGHT", x(366.0), y(9.0), 5.5, INK, &sans, 0.0);
-        slide(
-            b,
-            plate,
-            "combo/bright",
-            "Bright",
-            "black",
-            20.0,
-            x(366.0),
-            y(32.0),
-        );
+        slide(b, plate, "combo/bright", "Bright", "black", 20.0, x(366.0), y(32.0));
         for (addr, name, cx) in [
             ("combo/volume", "VOLUME", 412.0),
             ("combo/treble", "TREBLE", 458.0),
@@ -1165,17 +866,7 @@ pub fn silk_combo() -> Face {
                 "#00000080",
             ),
         );
-        set(
-            b,
-            plate,
-            "TWO CHANNEL",
-            x(840.0),
-            y(62.0),
-            5.5,
-            INK,
-            &sans,
-            0.06,
-        );
+        set(b, plate, "TWO CHANNEL", x(840.0), y(62.0), 5.5, INK, &sans, 0.06);
         jewel(b, plate, "combo/on", "red", 24.0, x(912.0), y(30.0));
     });
     let ns = "combo";
@@ -1222,11 +913,7 @@ fn dress(model: AmpModel, spec: &mut CabinetSpec) -> (&'static str, Cap, Letteri
                 dir: Dir::Horizontal,
             };
             spec.piping = Some("#b9babc".into());
-            (
-                "#141414",
-                Cap::ChromeSkirt,
-                Lettering::family(family::PIRATA_ONE),
-            )
+            ("#141414", Cap::ChromeSkirt, Lettering::family(family::PIRATA_ONE))
         }
         AmpModel::Vibroverb | AmpModel::DeluxeReverb | AmpModel::TwinReverb => {
             spec.covering = Material::Tolex {
@@ -1234,20 +921,14 @@ fn dress(model: AmpModel, spec: &mut CabinetSpec) -> (&'static str, Cap, Letteri
                 color: "#161616".into(),
                 scale: 0.8,
             };
-            spec.grille = Material::GrilleCloth {
-                cloth: Cloth::Silver,
-            };
+            spec.grille = Material::GrilleCloth { cloth: Cloth::Silver };
             spec.face = Material::Plastic {
                 color: "#121213".into(),
                 gloss: 0.3,
             };
             spec.piping = Some("#d8d8d8".into());
             spec.corners = Some("chrome".into());
-            (
-                "#f2f2f0",
-                Cap::BlackSkirt,
-                Lettering::family(family::INTER).weight(600.0),
-            )
+            ("#f2f2f0", Cap::BlackSkirt, Lettering::family(family::INTER).weight(600.0))
         }
         AmpModel::Ac30 => {
             spec.covering = Material::Tolex {
@@ -1266,11 +947,7 @@ fn dress(model: AmpModel, spec: &mut CabinetSpec) -> (&'static str, Cap, Letteri
             };
             spec.piping = Some("#d8c7a0".into());
             spec.corners = Some("chrome".into());
-            (
-                "#1c1208",
-                Cap::Cream,
-                Lettering::family(family::INTER).weight(700.0),
-            )
+            ("#1c1208", Cap::Cream, Lettering::family(family::INTER).weight(700.0))
         }
         AmpModel::TwoRock => {
             spec.covering = Material::Tolex {
@@ -1278,19 +955,13 @@ fn dress(model: AmpModel, spec: &mut CabinetSpec) -> (&'static str, Cap, Letteri
                 color: "#1b1a1a".into(),
                 scale: 0.8,
             };
-            spec.grille = Material::GrilleCloth {
-                cloth: Cloth::Black,
-            };
+            spec.grille = Material::GrilleCloth { cloth: Cloth::Black };
             spec.face = Material::Plastic {
                 color: "#161415".into(),
                 gloss: 0.35,
             };
             spec.piping = Some("#a8997c".into());
-            (
-                "#ebe7df",
-                Cap::ChickenHead,
-                Lettering::family(family::INTER).weight(500.0),
-            )
+            ("#ebe7df", Cap::ChickenHead, Lettering::family(family::INTER).weight(500.0))
         }
     }
 }
@@ -1308,33 +979,18 @@ pub fn amp_block(model: AmpModel, prefix: &str, s: f64) -> Face {
         let (ink, _, legend) = dress(model, &mut spec);
         spec.face_frac = 0.2;
         let (plate, grille, (pw, ph)) = build(b, root, &spec);
-        let (gw, gh) = b
-            .scene
-            .node(grille)
-            .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+        let (gw, gh) = b.scene.node(grille).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
         let script = Lettering::family(family::DANCING_SCRIPT).weight(700.0);
         let (name, brand): (&str, Option<(&str, &str, Lettering, f64)>) = match model {
-            AmpModel::Vibroverb | AmpModel::DeluxeReverb | AmpModel::TwinReverb => (
-                model.fender_name(),
-                Some(("Fender", "#f4f4f2", script, 0.0)),
-            ),
+            AmpModel::Vibroverb | AmpModel::DeluxeReverb | AmpModel::TwinReverb => {
+                (model.fender_name(), Some(("Fender", "#f4f4f2", script, 0.0)))
+            }
             AmpModel::Ac30 => (
                 "AC30",
-                Some((
-                    "VOX",
-                    "#e8c36a",
-                    Lettering::family(family::INTER).weight(900.0),
-                    0.18,
-                )),
+                Some(("VOX", "#e8c36a", Lettering::family(family::INTER).weight(900.0), 0.18)),
             ),
-            AmpModel::SteelStringSinger => (
-                "Steel String Singer",
-                Some(("Dumble", "#e8e2d2", script, 0.0)),
-            ),
-            AmpModel::DumbleOds => (
-                "Overdrive Special",
-                Some(("Dumble", "#e8e2d2", script, 0.0)),
-            ),
+            AmpModel::SteelStringSinger => ("Steel String Singer", Some(("Dumble", "#e8e2d2", script, 0.0))),
+            AmpModel::DumbleOds => ("Overdrive Special", Some(("Dumble", "#e8e2d2", script, 0.0))),
             AmpModel::TwoRock => (
                 "Signature",
                 Some((
@@ -1345,23 +1001,10 @@ pub fn amp_block(model: AmpModel, prefix: &str, s: f64) -> Face {
                 )),
             ),
         };
-        set(
-            b,
-            plate,
-            name,
-            pw / 2.0,
-            ph * 0.52,
-            (ph * 0.42).min(pw * 0.07),
-            ink,
-            &legend,
-            0.12,
-        );
+        set(b, plate, name, pw / 2.0, ph * 0.52, (ph * 0.42).min(pw * 0.07), ink, &legend, 0.12);
         // A blackface's silver cloth, its weave drawn large enough to read
         // at a block's size: dark threads across, light threads over them.
-        if matches!(
-            model,
-            AmpModel::Vibroverb | AmpModel::DeluxeReverb | AmpModel::TwinReverb
-        ) {
+        if matches!(model, AmpModel::Vibroverb | AmpModel::DeluxeReverb | AmpModel::TwinReverb) {
             let pitch = 6.0;
             let n = ((gw + gh) / pitch) as i32;
             let threads = |shift: f64, up: bool| -> Vec<Vec<(f64, f64)>> {
@@ -1378,35 +1021,15 @@ pub fn amp_block(model: AmpModel, prefix: &str, s: f64) -> Face {
             };
             b.add(
                 grille,
-                ui::strokes(
-                    "weave dark",
-                    &threads(0.0, true),
-                    1.6,
-                    draw::solid("#1c1e2299"),
-                ),
+                ui::strokes("weave dark", &threads(0.0, true), 1.6, draw::solid("#1c1e2299")),
             );
             b.add(
                 grille,
-                ui::strokes(
-                    "weave light",
-                    &threads(pitch / 2.0, false),
-                    1.0,
-                    draw::solid("#f4f6f566"),
-                ),
+                ui::strokes("weave light", &threads(pitch / 2.0, false), 1.0, draw::solid("#f4f6f566")),
             );
         }
         if let Some((word, colour, l, track)) = brand {
-            set(
-                b,
-                grille,
-                word,
-                gw / 2.0,
-                gh * 0.24,
-                (gh * 0.24).min(gw * 0.24),
-                colour,
-                &l,
-                track,
-            );
+            set(b, grille, word, gw / 2.0, gh * 0.24, (gh * 0.24).min(gw * 0.24), colour, &l, track);
         }
     });
     let params = vec![ui::toggle(&format!("{prefix}/on"), "Power", true)];

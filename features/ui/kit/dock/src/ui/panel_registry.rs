@@ -26,9 +26,7 @@ pub struct PanelRendererRegistry {
 impl PanelRendererRegistry {
     /// Create an empty registry.
     pub fn new() -> Self {
-        Self {
-            renderers: HashMap::new(),
-        }
+        Self { renderers: HashMap::new() }
     }
 
     /// Register a render function for a panel.

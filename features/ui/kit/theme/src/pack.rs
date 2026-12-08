@@ -91,10 +91,7 @@ impl Pack {
     /// Its manifest does not parse or asks for a newer spec, or it has no
     /// `themes/` to read.
     pub fn open(root: &Path) -> Result<Self, Error> {
-        let folder = root
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let folder = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         Self::open_as(root, &folder)
     }
 
@@ -111,10 +108,7 @@ impl Pack {
             .to_owned();
         let manifest_path = root.join(MANIFEST);
         let manifest = match std::fs::read_to_string(&manifest_path) {
-            Ok(src) => Some(
-                facet_styx::from_str::<Manifest>(&src)
-                    .map_err(|e| Error::Manifest(manifest_path.clone(), e.to_string()))?,
-            ),
+            Ok(src) => Some(facet_styx::from_str::<Manifest>(&src).map_err(|e| Error::Manifest(manifest_path.clone(), e.to_string()))?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(Error::Io(manifest_path, e)),
         };
@@ -169,11 +163,7 @@ impl Pack {
         found.ok_or_else(|| {
             Error::NoTheme(
                 name.unwrap_or("").to_owned(),
-                self.themes
-                    .iter()
-                    .map(|t| t.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", "),
+                self.themes.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", "),
             )
         })
     }
@@ -188,10 +178,7 @@ fn discover(root: &Path) -> Result<Vec<ThemeDef>, Error> {
         .map(|e| e.path())
         .filter(|p| p.is_dir() || is_theme_file(p))
         .map(|p| {
-            let name = p
-                .file_stem()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+            let name = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             ThemeDef {
                 title: name.clone(),
                 name,
@@ -205,9 +192,7 @@ fn discover(root: &Path) -> Result<Vec<ThemeDef>, Error> {
 /// Whether `path` is a Frame document: `.frame`, or the older `.fm`.
 #[must_use]
 pub fn is_theme_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e == "frame" || e == "fm")
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e == "frame" || e == "fm")
 }
 
 /// The files `layers` come to, in layering order: a folder's by name.
@@ -246,19 +231,9 @@ pub fn compile(files: &[PathBuf], mode: Option<&str>) -> Result<Theme, Error> {
         let src = std::fs::read_to_string(path).map_err(|e| Error::Io(path.clone(), e))?;
         sources.push((path.display().to_string(), src));
     }
-    let sources: Vec<(&str, &str)> = sources
-        .iter()
-        .map(|(l, s)| (l.as_str(), s.as_str()))
-        .collect();
-    Theme::from_sources(&sources, crate::spec::schema(), mode).map_err(|errors| {
-        Error::Compile(
-            errors
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("; "),
-        )
-    })
+    let sources: Vec<(&str, &str)> = sources.iter().map(|(l, s)| (l.as_str(), s.as_str())).collect();
+    Theme::from_sources(&sources, crate::spec::schema(), mode)
+        .map_err(|errors| Error::Compile(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")))
 }
 
 /// A pack given as its files' text (one built into the app): `manifest`
@@ -289,7 +264,12 @@ pub fn from_sources(manifest: &str, files: &[(&str, &str)], name: Option<&str>) 
         })
         .collect();
     themes.sort_by(|a, b| a.name.cmp(&b.name));
-    let pack = Pack { name: pack_name.clone(), title: manifest.title.unwrap_or_default(), root: PathBuf::new(), themes };
+    let pack = Pack {
+        name: pack_name.clone(),
+        title: manifest.title.unwrap_or_default(),
+        root: PathBuf::new(),
+        themes,
+    };
     let def = pack.theme(name)?.clone();
     let chosen = chosen(&def, files);
     if chosen.is_empty() {
@@ -311,7 +291,12 @@ pub fn chosen<'a>(def: &ThemeDef, files: &[(&'a str, &'a str)]) -> Vec<(&'a str,
         let mut inside: Vec<(&str, &str)> = files
             .iter()
             .copied()
-            .filter(|(at, _)| *at == layer || at.strip_prefix(layer.as_ref()).is_some_and(|rest| rest.starts_with('/') && !rest[1..].contains('/')))
+            .filter(|(at, _)| {
+                *at == layer
+                    || at
+                        .strip_prefix(layer.as_ref())
+                        .is_some_and(|rest| rest.starts_with('/') && !rest[1..].contains('/'))
+            })
             .collect();
         inside.sort_by(|a, b| a.0.cmp(b.0));
         chosen.extend(inside);
@@ -342,11 +327,7 @@ pub(crate) mod tests {
 
     impl Scratch {
         pub fn new(tag: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "daw-theme-{tag}-{}-{:?}",
-                std::process::id(),
-                std::thread::current().id()
-            ));
+            let dir = std::env::temp_dir().join(format!("daw-theme-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).expect("scratch");
             Self(dir)
@@ -365,7 +346,8 @@ pub(crate) mod tests {
         }
     }
 
-    pub const TOKENS: &str = r##"<Document><Variables modes="dark light"><Var name="text" dark="#ffffff" light="#000000" /></Variables></Document>"##;
+    pub const TOKENS: &str =
+        r##"<Document><Variables modes="dark light"><Var name="text" dark="#ffffff" light="#000000" /></Variables></Document>"##;
 
     #[test]
     fn a_pack_without_a_manifest_has_a_theme_per_entry() {
@@ -375,12 +357,7 @@ pub(crate) mod tests {
         let pack = Pack::open(&s.0).expect("opens");
         let names: Vec<_> = pack.themes.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["console", "flat"]);
-        assert!(
-            pack.theme(Some("console"))
-                .expect("theme")
-                .compile()
-                .is_ok()
-        );
+        assert!(pack.theme(Some("console")).expect("theme").compile().is_ok());
         assert!(pack.theme(None).is_err(), "two themes and none named");
     }
 
@@ -405,9 +382,6 @@ pub(crate) mod tests {
         let s = Scratch::new("newer");
         s.write("themes/a.frame", TOKENS);
         s.write(MANIFEST, "spec 99\n");
-        assert!(matches!(
-            Pack::open(&s.0),
-            Err(Error::Spec { wants: 99, .. })
-        ));
+        assert!(matches!(Pack::open(&s.0), Err(Error::Spec { wants: 99, .. })));
     }
 }

@@ -15,8 +15,8 @@ use dioxus::prelude::*;
 use dioxus_native_dom::DioxusDocument;
 
 use dock::builtin::{self, kind};
-use dock_model::dockspace::{InstanceId, Place, Side};
 use dock::host::{use_dock, use_dock_provider, use_panel, Catalog, DockHost, Kind, ScreensetBar};
+use dock_model::dockspace::{InstanceId, Place, Side};
 use dock_model::screenset::{FormClass, ScreensetId, Screensets};
 
 const SIZES: [(FormClass, u32, u32); 5] = [
@@ -28,9 +28,7 @@ const SIZES: [(FormClass, u32, u32); 5] = [
 ];
 
 fn main() {
-    let dir = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "/tmp/dock".into());
+    let dir = std::env::args().nth(1).unwrap_or_else(|| "/tmp/dock".into());
     std::fs::create_dir_all(&dir).expect("output directory");
     let sets = builtin::screensets();
     for set in &sets.sets {
@@ -49,14 +47,7 @@ fn main() {
 }
 
 fn picture(set: ScreensetId, class: FormClass, w: u32, h: u32) -> image::RgbaImage {
-    let vdom = VirtualDom::new_with_props(
-        Shot,
-        ShotProps {
-            set,
-            class,
-            size: (w, h),
-        },
-    );
+    let vdom = VirtualDom::new_with_props(Shot, ShotProps { set, class, size: (w, h) });
     let mut document = DioxusDocument::new(
         vdom,
         DocumentConfig {
@@ -134,19 +125,9 @@ fn catalog() -> Catalog {
         k(kind::TCP, "Tracks", "TCP", Place::Edge(Side::Left)),
         k(kind::MIXER, "Mixer", "MIX", Place::Edge(Side::Bottom)),
         k(kind::CHART, "Chart", "CHT", Place::Edge(Side::Right)),
-        k(
-            kind::CHART_EDITOR,
-            "Chart editor",
-            "CED",
-            Place::Edge(Side::Right),
-        ),
+        k(kind::CHART_EDITOR, "Chart editor", "CED", Place::Edge(Side::Right)),
         k(kind::LYRICS, "Lyrics", "LYR", Place::Edge(Side::Right)),
-        k(
-            kind::LYRIC_EDITOR,
-            "Lyric editor",
-            "LED",
-            Place::Edge(Side::Right),
-        ),
+        k(kind::LYRIC_EDITOR, "Lyric editor", "LED", Place::Edge(Side::Right)),
         k(kind::FX_ROW, "FX", "FX", Place::Edge(Side::Bottom)),
         k(kind::EDITOR, "Editor", "EDT", Place::Edge(Side::Bottom)),
         k(kind::TRANSPORT, "Transport", "▶", Place::Edge(Side::Bottom)),
@@ -154,12 +135,7 @@ fn catalog() -> Catalog {
         k(kind::BROWSER, "Browser", "BRW", Place::Edge(Side::Left)),
         k(kind::SETLIST, "Setlist", "SET", Place::Edge(Side::Left)),
         k(kind::RIG, "Rig", "RIG", Place::Center),
-        k(
-            kind::INSPECTOR,
-            "Inspector",
-            "INS",
-            Place::Edge(Side::Right),
-        ),
+        k(kind::INSPECTOR, "Inspector", "INS", Place::Edge(Side::Right)),
         k(kind::PROGRESS, "Progress", "PRG", Place::Edge(Side::Top)),
     ])
 }
@@ -173,15 +149,8 @@ fn stand_in(id: InstanceId) -> Element {
 fn StandIn(id: InstanceId) -> Element {
     let dock = use_dock();
     let me = use_panel();
-    let kind = dock
-        .space()
-        .panel(me)
-        .map(|p| p.kind.as_str().to_owned())
-        .unwrap_or_default();
-    let hue = kind
-        .bytes()
-        .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)))
-        % 360;
+    let kind = dock.space().panel(me).map(|p| p.kind.as_str().to_owned()).unwrap_or_default();
+    let hue = kind.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b))) % 360;
     let _ = id;
     rsx! {
         div {

@@ -8,9 +8,7 @@
 
 use frame::document::proto::{Node, NodeId, NodeKind, StrokeAlign, TextAlign, TextCase, Transform};
 use frame::surface::kit::{Place, draw};
-use frame::surface::proto::{
-    Binding, Curve, CurvePoint, EntryId, ParamInfo, Range, SlotRole, StreamInfo, StreamKind, Unit,
-};
+use frame::surface::proto::{Binding, Curve, CurvePoint, EntryId, ParamInfo, Range, SlotRole, StreamInfo, StreamKind, Unit};
 use frame::surface::widgets::Builder;
 
 // ── placing ──────────────────────────────────────────────────────────────
@@ -33,10 +31,7 @@ fn anchor(b: &Builder<'_>, root: NodeId) -> (f64, f64) {
         if let Some(k) = b.scene.node(*c)
             && matches!(k.name.as_str(), "knob" | "dial")
         {
-            return (
-                k.transform.tx + k.size.width / 2.0,
-                k.transform.ty + k.size.height / 2.0,
-            );
+            return (k.transform.tx + k.size.width / 2.0, k.transform.ty + k.size.height / 2.0);
         }
     }
     (n.size.width / 2.0, n.size.height / 2.0)
@@ -68,15 +63,7 @@ pub fn put_at(b: &mut Builder<'_>, parent: NodeId, id: &str, p: &Place, x: f64, 
 ///
 /// # Panics
 /// On an unknown panel id or variant.
-pub fn panel(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    id: &str,
-    variant: &str,
-    w: f64,
-    h: f64,
-    ends: &str,
-) -> NodeId {
+pub fn panel(b: &mut Builder<'_>, parent: NodeId, id: &str, variant: &str, w: f64, h: f64, ends: &str) -> NodeId {
     let opts = [format!("w={w}"), format!("h={h}"), format!("ends={ends}")];
     let p = Place {
         options: Some(opts.to_vec()),
@@ -89,10 +76,7 @@ pub fn panel(
 /// panel's size.
 pub fn fit_root(b: &mut Builder<'_>, root: NodeId, w: f64, h: f64) {
     if let Some(n) = b.scene.node_mut(root) {
-        n.size = frame::document::proto::Size {
-            width: w,
-            height: h,
-        };
+        n.size = frame::document::proto::Size { width: w, height: h };
     }
 }
 
@@ -119,17 +103,7 @@ pub fn strip_legend(b: &mut Builder<'_>, control: NodeId) {
 /// knob's ticks at the sides. The knob prints the ticks (a blank scale of
 /// as many positions).
 #[allow(clippy::too_many_arguments)]
-pub fn scale_labels(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    cx: f64,
-    cy: f64,
-    r: f64,
-    labels: &[&str],
-    sweep: f64,
-    size: f64,
-    color: &str,
-) {
+pub fn scale_labels(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, r: f64, labels: &[&str], sweep: f64, size: f64, color: &str) {
     let n = labels.len();
     for (i, l) in labels.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
         let a = if n < 2 {
@@ -142,33 +116,14 @@ pub fn scale_labels(
         let (lx, ly) = draw::polar(cx, cy, r + push, a);
         b.add(
             parent,
-            text(
-                "scale label",
-                l,
-                lx - w,
-                ly,
-                2.0 * w,
-                size,
-                color,
-                TextAlign::Center,
-                600.0,
-                false,
-            ),
+            text("scale label", l, lx - w, ly, 2.0 * w, size, color, TextAlign::Center, 600.0, false),
         );
     }
 }
 
 /// A filter-shape glyph (what a Neve prints over a band instead of its
 /// name): a stroked curve `w` wide centred on (`cx`, `cy`).
-pub fn glyph(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    shape: Glyph,
-    cx: f64,
-    cy: f64,
-    w: f64,
-    color: &str,
-) {
+pub fn glyph(b: &mut Builder<'_>, parent: NodeId, shape: Glyph, cx: f64, cy: f64, w: f64, color: &str) {
     let h = w * 0.42;
     let (x0, y0) = (cx - w / 2.0, cy - h / 2.0);
     let ease = |t: f64| {
@@ -186,23 +141,10 @@ pub fn glyph(
     let mut d = String::new();
     for i in 0..=n {
         let u = f64::from(i) / f64::from(n);
-        d.push_str(&format!(
-            "{} {:.3} {:.3} ",
-            if i == 0 { "M" } else { "L" },
-            u * w,
-            curve(u) * h
-        ));
+        d.push_str(&format!("{} {:.3} {:.3} ", if i == 0 { "M" } else { "L" }, u * w, curve(u) * h));
     }
     let mut node = draw::stroked(
-        draw::path(
-            "glyph",
-            x0,
-            y0,
-            w,
-            h,
-            d.trim_end().to_string(),
-            draw::solid("#00000000"),
-        ),
+        draw::path("glyph", x0, y0, w, h, d.trim_end().to_string(), draw::solid("#00000000")),
         color,
         (w * 0.06).max(1.4),
     );
@@ -254,10 +196,7 @@ pub fn printed(values: &[f64], unit: Unit) -> Range {
 /// or, with none, under everything it draws (its printed scale too).
 pub fn add_value(b: &mut Builder<'_>, control: NodeId, size: f64, color: &str) -> NodeId {
     let w = b.scene.node(control).map_or(0.0, |n| n.size.width);
-    let label = b
-        .controls
-        .get(&control)
-        .and_then(|c| c.slots_of(SlotRole::Label).next());
+    let label = b.controls.get(&control).and_then(|c| c.slots_of(SlotRole::Label).next());
     let below = label.and_then(|l| b.scene.node(NodeId(l))).map_or_else(
         || {
             let (_, y, _, h) = frame::surface::kit::drawn_bounds(b.scene, control);
@@ -295,18 +234,7 @@ pub fn add_value(b: &mut Builder<'_>, control: NodeId, size: f64, color: &str) -
 /// A text node whose box is `w` wide from `x`, vertically centred on `cy`.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
-pub fn text(
-    name: &str,
-    s: &str,
-    x: f64,
-    cy: f64,
-    w: f64,
-    size: f64,
-    color: &str,
-    align: TextAlign,
-    weight: f64,
-    upper: bool,
-) -> Node {
+pub fn text(name: &str, s: &str, x: f64, cy: f64, w: f64, size: f64, color: &str, align: TextAlign, weight: f64, upper: bool) -> Node {
     let mut n = draw::text(name, s, x, cy - size * 0.68, w, size, color, align);
     if let NodeKind::Text(t) = &mut n.kind {
         t.font_weight = Some(weight);
@@ -326,155 +254,48 @@ pub fn text_w(s: &str, size: f64) -> f64 {
 
 /// Silkscreen: uppercase, tracked, centred on (`cx`, `cy`).
 #[allow(clippy::too_many_arguments)]
-pub fn silk(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-) -> NodeId {
+pub fn silk(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, size: f64, color: &str, weight: f64) -> NodeId {
     let w = text_w(s, size) + size * 2.0;
     b.add(
         parent,
-        text(
-            "silk",
-            s,
-            cx - w / 2.0,
-            cy,
-            w,
-            size,
-            color,
-            TextAlign::Center,
-            weight,
-            true,
-        ),
+        text("silk", s, cx - w / 2.0, cy, w, size, color, TextAlign::Center, weight, true),
     )
 }
 
 /// Silkscreen set from its left edge.
 #[allow(clippy::too_many_arguments)]
-pub fn silk_left(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    x: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-) -> NodeId {
+pub fn silk_left(b: &mut Builder<'_>, parent: NodeId, s: &str, x: f64, cy: f64, size: f64, color: &str, weight: f64) -> NodeId {
     let w = text_w(s, size) + size * 2.0;
-    b.add(
-        parent,
-        text(
-            "silk",
-            s,
-            x,
-            cy,
-            w,
-            size,
-            color,
-            TextAlign::Left,
-            weight,
-            true,
-        ),
-    )
+    b.add(parent, text("silk", s, x, cy, w, size, color, TextAlign::Left, weight, true))
 }
 
 /// Silkscreen set to end at `x`.
 #[allow(clippy::too_many_arguments)]
-pub fn silk_right(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    x: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-) -> NodeId {
+pub fn silk_right(b: &mut Builder<'_>, parent: NodeId, s: &str, x: f64, cy: f64, size: f64, color: &str, weight: f64) -> NodeId {
     let w = text_w(s, size) + size * 2.0;
-    b.add(
-        parent,
-        text(
-            "silk",
-            s,
-            x - w,
-            cy,
-            w,
-            size,
-            color,
-            TextAlign::Right,
-            weight,
-            true,
-        ),
-    )
+    b.add(parent, text("silk", s, x - w, cy, w, size, color, TextAlign::Right, weight, true))
 }
 
 /// Mixed-case text (a model line in script-less caps is too loud).
 #[allow(clippy::too_many_arguments)]
-pub fn plain(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-) -> NodeId {
+pub fn plain(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, size: f64, color: &str, weight: f64) -> NodeId {
     let w = text_w(s, size) + size * 2.0;
     b.add(
         parent,
-        text(
-            "print",
-            s,
-            cx - w / 2.0,
-            cy,
-            w,
-            size,
-            color,
-            TextAlign::Center,
-            weight,
-            false,
-        ),
+        text("print", s, cx - w / 2.0, cy, w, size, color, TextAlign::Center, weight, false),
     )
 }
 
 /// A hairline rule.
-pub fn rule(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    color: &str,
-) -> NodeId {
+pub fn rule(b: &mut Builder<'_>, parent: NodeId, x: f64, y: f64, w: f64, h: f64, color: &str) -> NodeId {
     b.add(parent, draw::rect("rule", x, y, w, h, draw::solid(color)))
 }
 
 /// A rounded outline box (section frame) with an optional title set into
 /// its top edge on a patch of `panel` colour.
 #[allow(clippy::too_many_arguments)]
-pub fn section(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    color: &str,
-    weight: f64,
-) -> NodeId {
-    let n = draw::stroked(
-        draw::rounded(draw::frame("section", x, y, w, h), 6.0),
-        color,
-        weight,
-    );
+pub fn section(b: &mut Builder<'_>, parent: NodeId, x: f64, y: f64, w: f64, h: f64, color: &str, weight: f64) -> NodeId {
+    let n = draw::stroked(draw::rounded(draw::frame("section", x, y, w, h), 6.0), color, weight);
     b.add(parent, n)
 }
 
@@ -554,33 +375,19 @@ pub fn param(addr: &str, name: &str, range: Range, default: f64) -> ParamInfo {
 #[must_use]
 pub fn db(addr: &str, name: &str, min: f64, max: f64, default: f64) -> ParamInfo {
     let p = param(addr, name, Range::linear(min, max, Unit::Db), default);
-    if min < 0.0 && max > 0.0 {
-        p.bipolar()
-    } else {
-        p
-    }
+    if min < 0.0 && max > 0.0 { p.bipolar() } else { p }
 }
 
 /// A time in ms swept logarithmically.
 #[must_use]
 pub fn ms(addr: &str, name: &str, min: f64, max: f64, default: f64) -> ParamInfo {
-    param(
-        addr,
-        name,
-        Range::log(min, max, Unit::Milliseconds),
-        default,
-    )
+    param(addr, name, Range::log(min, max, Unit::Milliseconds), default)
 }
 
 /// 0–100 %.
 #[must_use]
 pub fn percent(addr: &str, name: &str, default: f64) -> ParamInfo {
-    param(
-        addr,
-        name,
-        Range::linear(0.0, 100.0, Unit::Percent),
-        default,
-    )
+    param(addr, name, Range::linear(0.0, 100.0, Unit::Percent), default)
 }
 
 /// A stepped selector over named positions; `default` is an index.

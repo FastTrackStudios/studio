@@ -111,9 +111,8 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(spec::schema);
 
 /// FTS's pages, compiled once.
 // layout:allow(static) the built-in pack's pages, compiled once: every look without a pack of its own, and every pack's base layer, draws from them
-static FTS: LazyLock<Pages> = LazyLock::new(|| {
-    Pages::compile(&[], None).unwrap_or_else(|why| panic!("the built-in FTS pages compile (its test holds it): {why}"))
-});
+static FTS: LazyLock<Pages> =
+    LazyLock::new(|| Pages::compile(&[], None).unwrap_or_else(|why| panic!("the built-in FTS pages compile (its test holds it): {why}")));
 
 /// A look's pages: one compiled theme, or (a pack that doesn't compile
 /// over FTS's) the pack's and FTS's, asked in that order.
@@ -133,7 +132,10 @@ impl PartialEq for Pages {
 
 impl fmt::Debug for Pages {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Pages").field("roles", &self.roles()).field("layering", &self.layering).finish()
+        f.debug_struct("Pages")
+            .field("roles", &self.roles())
+            .field("layering", &self.layering)
+            .finish()
     }
 }
 
@@ -154,11 +156,17 @@ impl Pages {
         layered.extend_from_slice(files);
         let joined = |errors: Vec<frame::theme::runtime::Diagnostic>| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
         match Theme::from_sources(&layered, SCHEMA.clone(), mode) {
-            Ok(theme) => Ok(Pages { themes: vec![Arc::new(theme)], layering: None }),
+            Ok(theme) => Ok(Pages {
+                themes: vec![Arc::new(theme)],
+                layering: None,
+            }),
             Err(over) if !files.is_empty() => {
                 // The pack's pages alone, then FTS's for what it lacks.
                 let own = Theme::from_sources(files, SCHEMA.clone(), mode).map_err(joined)?;
-                Ok(Pages { themes: vec![Arc::new(own), FTS.themes[0].clone()], layering: Some(joined(over)) })
+                Ok(Pages {
+                    themes: vec![Arc::new(own), FTS.themes[0].clone()],
+                    layering: Some(joined(over)),
+                })
             }
             Err(errors) => Err(joined(errors)),
         }
@@ -167,7 +175,11 @@ impl Pages {
     /// Every page it draws, by name.
     #[must_use]
     pub fn roles(&self) -> Vec<String> {
-        let mut out: Vec<String> = self.themes.iter().flat_map(|t| t.roles().map(str::to_owned).collect::<Vec<_>>()).collect();
+        let mut out: Vec<String> = self
+            .themes
+            .iter()
+            .flat_map(|t| t.roles().map(str::to_owned).collect::<Vec<_>>())
+            .collect();
         out.sort();
         out.dedup();
         out
@@ -188,14 +200,31 @@ impl Pages {
     /// Paint page `role` at `size` with `values` into `canvas` under `at`
     /// (canvas ← instance space), `slots` filling its slots. `ink` is a
     /// slot's colour when it names none. False: no such page.
-    pub fn paint<C: Canvas>(&self, role: &str, size: (f64, f64), values: &Values, canvas: &mut C, at: Affine, ink: peniko::Color, slots: &mut SlotPaint<'_>) -> bool {
+    pub fn paint<C: Canvas>(
+        &self,
+        role: &str,
+        size: (f64, f64),
+        values: &Values,
+        canvas: &mut C,
+        at: Affine,
+        ink: peniko::Color,
+        slots: &mut SlotPaint<'_>,
+    ) -> bool {
         let Some(theme) = self.theme_of(role) else { return false };
         theme.record_slots(role, size, values, canvas, at, &mut |canvas, slot| {
             let ink = slot.color("ink").map_or(ink, |c| {
                 let [r, g, b, a] = c.to_rgba8();
                 peniko::Color::from_rgba8(r, g, b, a)
             });
-            slots(canvas, &SlotAt { name: &slot.name, rect: slot.rect, at, ink });
+            slots(
+                canvas,
+                &SlotAt {
+                    name: &slot.name,
+                    rect: slot.rect,
+                    at,
+                    ink,
+                },
+            );
         });
         theme.live(role, size, values, canvas, at);
         true
@@ -206,14 +235,31 @@ impl Pages {
     /// [`Values::static_key`] and paints [`Pages::live`] over each frame.
     /// False: no such page.
     #[allow(clippy::too_many_arguments)]
-    pub fn record<C: Canvas>(&self, role: &str, size: (f64, f64), values: &Values, canvas: &mut C, at: Affine, ink: peniko::Color, slots: &mut SlotPaint<'_>) -> bool {
+    pub fn record<C: Canvas>(
+        &self,
+        role: &str,
+        size: (f64, f64),
+        values: &Values,
+        canvas: &mut C,
+        at: Affine,
+        ink: peniko::Color,
+        slots: &mut SlotPaint<'_>,
+    ) -> bool {
         let Some(theme) = self.theme_of(role) else { return false };
         theme.record_slots(role, size, values, canvas, at, &mut |canvas, slot| {
             let ink = slot.color("ink").map_or(ink, |c| {
                 let [r, g, b, a] = c.to_rgba8();
                 peniko::Color::from_rgba8(r, g, b, a)
             });
-            slots(canvas, &SlotAt { name: &slot.name, rect: slot.rect, at, ink });
+            slots(
+                canvas,
+                &SlotAt {
+                    name: &slot.name,
+                    rect: slot.rect,
+                    at,
+                    ink,
+                },
+            );
         });
         true
     }
@@ -232,7 +278,9 @@ impl Pages {
     /// each slot's ink.
     #[must_use]
     pub fn places(&self, role: &str, size: (f64, f64), values: &Values) -> Places {
-        let Some(theme) = self.theme_of(role) else { return Places::default() };
+        let Some(theme) = self.theme_of(role) else {
+            return Places::default();
+        };
         let targets = theme
             .targets(role, size, values)
             .into_iter()
@@ -241,7 +289,11 @@ impl Pages {
                 Some((name.trim_start_matches('@').to_owned(), at))
             })
             .collect();
-        let slots = theme.slot_list(role, size, values).into_iter().map(|slot| (slot.name.trim_start_matches('%').to_owned(), slot.rect, slot.color("ink"))).collect();
+        let slots = theme
+            .slot_list(role, size, values)
+            .into_iter()
+            .map(|slot| (slot.name.trim_start_matches('%').to_owned(), slot.rect, slot.color("ink")))
+            .collect();
         Places { targets, slots }
     }
 
@@ -251,21 +303,36 @@ impl Pages {
     pub fn draw(&self, role: &str, size: (f64, f64), values: &Values, key: &str, ink: Color, slots: &mut SlotPaint<'_>) -> Option<Drawn> {
         let mut canvas = svg::Svg::new(key, size);
         let mut inks = Vec::new();
-        if !self.paint(role, size, values, &mut canvas, Affine::IDENTITY, paint_of(ink), &mut |canvas, slot| {
-            inks.push((slot.name.to_owned(), svg::css(slot.ink)));
-            slots(canvas, slot);
-        }) {
+        if !self.paint(
+            role,
+            size,
+            values,
+            &mut canvas,
+            Affine::IDENTITY,
+            paint_of(ink),
+            &mut |canvas, slot| {
+                inks.push((slot.name.to_owned(), svg::css(slot.ink)));
+                slots(canvas, slot);
+            },
+        ) {
             return None;
         }
         let places = self.places(role, size, values);
         let svg = canvas.finish(size.0, size.1);
-        Some(Drawn { svg, targets: places.targets, slots: places.slots.into_iter().map(|(name, at, _)| (name, at)).collect(), inks })
+        Some(Drawn {
+            svg,
+            targets: places.targets,
+            slots: places.slots.into_iter().map(|(name, at, _)| (name, at)).collect(),
+            inks,
+        })
     }
 
     /// The hit area under `point` (instance space), by name without its `@`.
     #[must_use]
     pub fn hit(&self, role: &str, size: (f64, f64), values: &Values, point: kurbo::Point) -> Option<String> {
-        self.theme_of(role)?.hit(role, size, values, point).map(|name| name.trim_start_matches('@').to_owned())
+        self.theme_of(role)?
+            .hit(role, size, values, point)
+            .map(|name| name.trim_start_matches('@').to_owned())
     }
 }
 
@@ -288,7 +355,10 @@ impl Places {
     /// The hit area under `point`, topmost first.
     #[must_use]
     pub fn hit(&self, point: Point) -> Option<&str> {
-        self.targets.iter().find(|(_, at)| at.contains(point)).map(|(name, _)| name.as_str())
+        self.targets
+            .iter()
+            .find(|(_, at)| at.contains(point))
+            .map(|(name, _)| name.as_str())
     }
 }
 
@@ -311,7 +381,11 @@ impl Drawn {
     #[must_use]
     pub fn slot(&self, name: &str) -> Option<(Rect, &str)> {
         let at = self.slots.iter().find(|(n, _)| n == name).map(|(_, at)| *at)?;
-        let ink = self.inks.iter().find(|(n, _)| n == name).map_or("currentColor", |(_, ink)| ink.as_str());
+        let ink = self
+            .inks
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or("currentColor", |(_, ink)| ink.as_str());
         Some((at, ink))
     }
 
@@ -353,7 +427,8 @@ impl Values {
     pub fn new() -> Self {
         // Every field missing, shared: the first field set makes it its own.
         // layout:allow(static) an immutable empty value shared by every new `Values`; never written, so nothing to hand in
-        static NONE: std::sync::LazyLock<std::sync::Arc<Vec<Value>>> = std::sync::LazyLock::new(|| std::sync::Arc::new(vec![Value::Missing; SCHEMA.names().count()]));
+        static NONE: std::sync::LazyLock<std::sync::Arc<Vec<Value>>> =
+            std::sync::LazyLock::new(|| std::sync::Arc::new(vec![Value::Missing; SCHEMA.names().count()]));
         Values(NONE.clone())
     }
 
@@ -364,7 +439,10 @@ impl Values {
     /// fields, and its test lists them against it.
     #[must_use]
     pub fn set(mut self, name: &str, value: Value) -> Self {
-        let slot = SCHEMA.slot(name).and_then(|s| usize::try_from(s).ok()).unwrap_or_else(|| panic!("`{name}` is a field of the spec"));
+        let slot = SCHEMA
+            .slot(name)
+            .and_then(|s| usize::try_from(s).ok())
+            .unwrap_or_else(|| panic!("`{name}` is a field of the spec"));
         if let Some(at) = std::sync::Arc::make_mut(&mut self.0).get_mut(slot) {
             *at = value;
         }
@@ -384,7 +462,11 @@ impl Values {
     /// so a meter moving never records it again.
     #[must_use]
     pub fn static_key(&self) -> String {
-        self.key_where(|slot| crate::spec::FIELDS.get(slot).is_none_or(|field| field.class != crate::spec::Class::Live))
+        self.key_where(|slot| {
+            crate::spec::FIELDS
+                .get(slot)
+                .is_none_or(|field| field.class != crate::spec::Class::Live)
+        })
     }
 
     fn key_where(&self, keep: impl Fn(usize) -> bool) -> String {
@@ -406,7 +488,12 @@ impl Values {
     /// list for its page.
     #[must_use]
     pub fn named(&self) -> Vec<&str> {
-        SCHEMA.names().zip(self.0.iter()).filter(|(_, v)| !v.is_missing()).map(|(name, _)| name).collect()
+        SCHEMA
+            .names()
+            .zip(self.0.iter())
+            .filter(|(_, v)| !v.is_missing())
+            .map(|(name, _)| name)
+            .collect()
     }
 
     #[must_use]
@@ -424,7 +511,11 @@ impl Values {
     /// an item's state (`item.selected`).
     #[must_use]
     pub fn flag_of(&self, name: &str) -> bool {
-        SCHEMA.slot(name).and_then(|s| usize::try_from(s).ok()).and_then(|slot| self.0.get(slot)).is_some_and(|value| matches!(value, Value::Bool(true)))
+        SCHEMA
+            .slot(name)
+            .and_then(|s| usize::try_from(s).ok())
+            .and_then(|slot| self.0.get(slot))
+            .is_some_and(|value| matches!(value, Value::Bool(true)))
     }
 
     #[must_use]
@@ -453,9 +544,22 @@ mod tests {
 
     #[test]
     fn a_static_key_leaves_out_the_live_fields() {
-        let at = |meter: f64, name: &str| Values::new().text("track.name", name).num("meter.left", meter).num("track.fader", meter);
-        assert_eq!(at(0.1, "Kick").static_key(), at(0.9, "Kick").static_key(), "a meter or a fader moving keeps the recording");
-        assert_ne!(at(0.1, "Kick").static_key(), at(0.1, "Snare").static_key(), "a static field changing doesn't");
+        let at = |meter: f64, name: &str| {
+            Values::new()
+                .text("track.name", name)
+                .num("meter.left", meter)
+                .num("track.fader", meter)
+        };
+        assert_eq!(
+            at(0.1, "Kick").static_key(),
+            at(0.9, "Kick").static_key(),
+            "a meter or a fader moving keeps the recording"
+        );
+        assert_ne!(
+            at(0.1, "Kick").static_key(),
+            at(0.1, "Snare").static_key(),
+            "a static field changing doesn't"
+        );
         assert_ne!(at(0.1, "Kick").key(), at(0.9, "Kick").key(), "the whole key still sees them");
     }
 
@@ -464,10 +568,20 @@ mod tests {
     #[test]
     fn a_muted_item_and_someone_idle_are_drawn_faded() {
         let pages = Pages::fts();
-        let draw = |role: &str, values: &Values| pages.draw(role, (100.0, 60.0), values, "probe", Color::rgb(255, 255, 255), &mut |_, _| {}).expect("drawn").svg;
+        let draw = |role: &str, values: &Values| {
+            pages
+                .draw(role, (100.0, 60.0), values, "probe", Color::rgb(255, 255, 255), &mut |_, _| {})
+                .expect("drawn")
+                .svg
+        };
         let muted = draw("item.audio", &Values::new().flag("item.muted", true));
         assert!(muted.contains("opacity=\"0.45\""), "{muted}");
-        let idle = draw("selection.time", &Values::new().flag("person.active", false).color("person.color", Color::rgb(82, 177, 224)));
+        let idle = draw(
+            "selection.time",
+            &Values::new()
+                .flag("person.active", false)
+                .color("person.color", Color::rgb(82, 177, 224)),
+        );
         assert!(idle.contains("opacity=\"0.45\""), "{idle}");
     }
 
@@ -488,7 +602,9 @@ mod tests {
         let pack = r##"<Document><Page name="zz.test"><Frame name="Row" w=10 h=10><Rectangle name="Ground" w=10 h=10 fill="#ff00ff" /></Frame></Page></Document>"##;
         let pages = Pages::compile(&[("mine.frame", pack)], None).expect("compiles over FTS");
         assert!(pages.has("tcp.row"), "FTS's track panel row");
-        let drawn = pages.draw("zz.test", (10.0, 10.0), &Values::new(), "k", Color::rgb(0, 0, 0), &mut |_, _| {}).expect("its own page");
+        let drawn = pages
+            .draw("zz.test", (10.0, 10.0), &Values::new(), "k", Color::rgb(0, 0, 0), &mut |_, _| {})
+            .expect("its own page");
         assert!(drawn.svg.contains("rgb(255,0,255)"), "{}", drawn.svg);
     }
 
@@ -498,15 +614,41 @@ mod tests {
         let pages = Pages::compile(&[("mine.frame", pack)], None).expect("compiles");
         let mut asked = Vec::new();
         let drawn = pages
-            .draw("zz.test", (80.0, 10.0), &Values::new(), "k", Color::rgb(1, 2, 3), &mut |canvas, slot| {
-                asked.push((slot.name.to_owned(), slot.rect));
-                canvas.fill(slot.at, peniko::Fill::NonZero, &peniko::Brush::Solid(slot.ink), None, &kurbo::Shape::to_path(&slot.rect, 0.1));
-            })
+            .draw(
+                "zz.test",
+                (80.0, 10.0),
+                &Values::new(),
+                "k",
+                Color::rgb(1, 2, 3),
+                &mut |canvas, slot| {
+                    asked.push((slot.name.to_owned(), slot.rect));
+                    canvas.fill(
+                        slot.at,
+                        peniko::Fill::NonZero,
+                        &peniko::Brush::Solid(slot.ink),
+                        None,
+                        &kurbo::Shape::to_path(&slot.rect, 0.1),
+                    );
+                },
+            )
             .expect("drawn");
-        assert_eq!(drawn.target("mute"), Some(Rect::new(70.0, 0.0, 80.0, 10.0)), "laid out at the size asked");
+        assert_eq!(
+            drawn.target("mute"),
+            Some(Rect::new(70.0, 0.0, 80.0, 10.0)),
+            "laid out at the size asked"
+        );
         assert_eq!(asked, [("peaks".to_owned(), Rect::new(2.0, 2.0, 8.0, 8.0))]);
-        assert!(drawn.svg.contains("fill=\"rgb(1,2,3)\""), "no ink of its own: the default ink: {}", drawn.svg);
-        assert_eq!(pages.hit("zz.test", (80.0, 10.0), &Values::new(), kurbo::Point::new(75.0, 5.0)).as_deref(), Some("mute"));
+        assert!(
+            drawn.svg.contains("fill=\"rgb(1,2,3)\""),
+            "no ink of its own: the default ink: {}",
+            drawn.svg
+        );
+        assert_eq!(
+            pages
+                .hit("zz.test", (80.0, 10.0), &Values::new(), kurbo::Point::new(75.0, 5.0))
+                .as_deref(),
+            Some("mute")
+        );
     }
 
     #[test]
@@ -514,7 +656,10 @@ mod tests {
         let a = Values::new().text("item.name", "Kick").flag("item.selected", false);
         assert_eq!(a.key(), a.clone().key());
         assert_ne!(a.key(), a.clone().flag("item.selected", true).key());
-        assert_ne!(a.key(), Values::new().text("item.name", "Kick\";").flag("item.selected", false).key());
+        assert_ne!(
+            a.key(),
+            Values::new().text("item.name", "Kick\";").flag("item.selected", false).key()
+        );
     }
 
     #[test]
@@ -531,8 +676,17 @@ mod tests {
     fn a_tracks_name_reads_on_any_row_colour() {
         let pages = Pages::fts();
         let ink_on = |tint: Color| {
-            let values = Values::new().color("track.tint", tint).color("track.band", tint).text("row.name", "GUIDE").num("row.name_size", 11.0).num("row.indent", 0.0).flag("track.selected", false);
-            let svg = pages.draw("tcp.row", (343.0, 70.0), &values, "k", Color::rgb(255, 255, 255), &mut |_, _| {}).expect("FTS draws a row").svg;
+            let values = Values::new()
+                .color("track.tint", tint)
+                .color("track.band", tint)
+                .text("row.name", "GUIDE")
+                .num("row.name_size", 11.0)
+                .num("row.indent", 0.0)
+                .flag("track.selected", false);
+            let svg = pages
+                .draw("tcp.row", (343.0, 70.0), &values, "k", Color::rgb(255, 255, 255), &mut |_, _| {})
+                .expect("FTS draws a row")
+                .svg;
             let at = svg.find(">GUIDE</text>").unwrap_or_else(|| panic!("the name in {svg}"));
             let open = svg[..at].rfind("<text").expect("its text element");
             let text = &svg[open..at];
@@ -541,7 +695,15 @@ mod tests {
         };
         let mixed = |r: u8, g: u8, b: u8| Color::rgb((f64::from(r) * 0.7) as u8, (f64::from(g) * 0.7) as u8, (f64::from(b) * 0.7) as u8);
         assert_eq!(ink_on(mixed(0xf1, 0xf5, 0xf9)), "rgb(24,24,27)", "near-white row: dark name");
-        assert_eq!(ink_on(mixed(0x94, 0xa3, 0xb8)), "rgb(250,250,250)", "slate-400 row: near-white name");
-        assert_eq!(ink_on(Color::rgb(0x11, 0x11, 0x14)), "rgb(161,161,170)", "the panel's own ground: its grey, as before");
+        assert_eq!(
+            ink_on(mixed(0x94, 0xa3, 0xb8)),
+            "rgb(250,250,250)",
+            "slate-400 row: near-white name"
+        );
+        assert_eq!(
+            ink_on(Color::rgb(0x11, 0x11, 0x14)),
+            "rgb(161,161,170)",
+            "the panel's own ground: its grey, as before"
+        );
     }
 }

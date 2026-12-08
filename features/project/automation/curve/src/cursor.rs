@@ -71,4 +71,3 @@ pub fn fill(points: &[Point], cursor: &mut Cursor, from: f64, step: f64, fallbac
         *value = cursor.value(points, from + n as f64 * step).unwrap_or(fallback);
     }
 }
-

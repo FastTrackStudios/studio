@@ -118,27 +118,57 @@ pub enum Place {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum DockAction {
     /// Move a panel to a place.
-    MovePanel { panel: PanelId, place: Place },
+    MovePanel {
+        panel: PanelId,
+        place: Place,
+    },
     /// Attach a panel beside another, on `side`, `px` thick.
-    AttachPanel { panel: PanelId, beside: PanelId, side: Side, px: f32 },
+    AttachPanel {
+        panel: PanelId,
+        beside: PanelId,
+        side: Side,
+        px: f32,
+    },
     /// A new panel of `kind`, where the kind lives.
-    OpenPanel { kind: String },
+    OpenPanel {
+        kind: String,
+    },
     /// A copy of a panel, named `copy`, split off to its right.
-    DuplicatePanel { panel: PanelId, copy: PanelId },
-    ClosePanel { panel: PanelId },
+    DuplicatePanel {
+        panel: PanelId,
+        copy: PanelId,
+    },
+    ClosePanel {
+        panel: PanelId,
+    },
     /// Make a panel the one its stack shows.
-    ShowPanel { panel: PanelId },
+    ShowPanel {
+        panel: PanelId,
+    },
     /// A panel filling the window, or back.
-    MaximizePanel { panel: PanelId },
+    MaximizePanel {
+        panel: PanelId,
+    },
     /// Open a panel of `kind` where it lives when the window shows none,
     /// else close every one it shows.
-    TogglePanelKind { kind: String },
+    TogglePanelKind {
+        kind: String,
+    },
     /// Show or hide a stack's tab strip.
-    SetStackChrome { stack: StackId, chrome: Chrome },
+    SetStackChrome {
+        stack: StackId,
+        chrome: Chrome,
+    },
     /// Where a divider sits.
-    SetSplitShare { split: SplitId, share: Share },
+    SetSplitShare {
+        split: SplitId,
+        share: Share,
+    },
     /// Where a floating window is and how big.
-    SetFloatBounds { float: FloatId, bounds: Rect },
+    SetFloatBounds {
+        float: FloatId,
+        bounds: Rect,
+    },
 }
 
 impl DockAction {
@@ -172,7 +202,11 @@ impl DockAction {
             DockAction::DuplicatePanel { panel, copy } => {
                 named(&panel.0)?;
                 named(&copy.0)?;
-                if panel == copy { Err(DockError::CopyIsItself { panel: panel.clone() }) } else { Ok(()) }
+                if panel == copy {
+                    Err(DockError::CopyIsItself { panel: panel.clone() })
+                } else {
+                    Ok(())
+                }
             }
             DockAction::ClosePanel { panel } | DockAction::ShowPanel { panel } | DockAction::MaximizePanel { panel } => named(&panel.0),
             DockAction::SetStackChrome { stack, .. } => named(&stack.0),
@@ -193,7 +227,11 @@ fn named(id: &str) -> Result<(), DockError> {
 }
 
 fn check_px(px: f32) -> Result<(), DockError> {
-    if px.is_finite() && px > 0.0 { Ok(()) } else { Err(DockError::BadLength { px }) }
+    if px.is_finite() && px > 0.0 {
+        Ok(())
+    } else {
+        Err(DockError::BadLength { px })
+    }
 }
 
 fn check_share(share: Share) -> Result<(), DockError> {
@@ -201,14 +239,22 @@ fn check_share(share: Share) -> Result<(), DockError> {
         Share::Ratio(ratio) if ratio.is_finite() && (0.0..=1.0).contains(&ratio) => Ok(()),
         Share::Ratio(ratio) => Err(DockError::BadRatio { ratio }),
         Share::First(px) | Share::Second(px) => {
-            if px.is_finite() && px >= 0.0 { Ok(()) } else { Err(DockError::BadLength { px }) }
+            if px.is_finite() && px >= 0.0 {
+                Ok(())
+            } else {
+                Err(DockError::BadLength { px })
+            }
         }
     }
 }
 
 fn check_rect(bounds: &Rect) -> Result<(), DockError> {
     let finite = [bounds.x, bounds.y, bounds.w, bounds.h].iter().all(|v| v.is_finite());
-    if finite && bounds.w > 0.0 && bounds.h > 0.0 { Ok(()) } else { Err(DockError::BadBounds { bounds: *bounds }) }
+    if finite && bounds.w > 0.0 && bounds.h > 0.0 {
+        Ok(())
+    } else {
+        Err(DockError::BadBounds { bounds: *bounds })
+    }
 }
 
 /// Why a dock action was refused: by its values ([`DockAction::check`]),

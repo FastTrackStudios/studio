@@ -85,11 +85,7 @@ fn arc_point(cx: f64, cy: f64, r: f64, angle_deg: f64) -> (f64, f64) {
 fn svg_arc(cx: f64, cy: f64, r: f64, start_deg: f64, end_deg: f64) -> String {
     let (x1, y1) = arc_point(cx, cy, r, start_deg);
     let (x2, y2) = arc_point(cx, cy, r, end_deg);
-    let large = if (end_deg - start_deg).abs() > 180.0 {
-        1
-    } else {
-        0
-    };
+    let large = if (end_deg - start_deg).abs() > 180.0 { 1 } else { 0 };
     format!("M {x1:.1} {y1:.1} A {r:.1} {r:.1} 0 {large} 1 {x2:.1} {y2:.1}")
 }
 
@@ -141,11 +137,7 @@ pub fn Knob(
     // Check if THIS knob is being text-edited
     let edit_state = text_edit.read();
     let is_editing = edit_state.active && edit_state.param_ptr == Some(param_ptr);
-    let edit_text_display = if is_editing {
-        edit_state.text.clone()
-    } else {
-        String::new()
-    };
+    let edit_text_display = if is_editing { edit_state.text.clone() } else { String::new() };
     drop(edit_state);
 
     let d = size.diameter();

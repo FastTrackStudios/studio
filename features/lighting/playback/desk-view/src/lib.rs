@@ -78,7 +78,9 @@ pub fn DeskView(board: Board, #[props(default)] look: DeskLook, press: Callback<
         };
     }
     let held = board.columns.iter().filter(|c| c.active && c.whose != "timeline").count();
-    let cards = board.columns.iter().map(|column| rsx! { Card { key: "{column.id.0}", column: column.clone(), look: look.clone(), press: move |action| run(Some(action)) } });
+    let cards = board.columns.iter().map(
+        |column| rsx! { Card { key: "{column.id.0}", column: column.clone(), look: look.clone(), press: move |action| run(Some(action)) } },
+    );
     rsx! {
         div {
             "data-desk": "{board.columns.len()}",
@@ -109,15 +111,26 @@ pub fn DeskView(board: Board, #[props(default)] look: DeskLook, press: Callback<
 /// One column's card.
 #[component]
 fn Card(column: ColumnCard, look: DeskLook, press: EventHandler<PlaybackAction>) -> Element {
-    let edge = if column.active && column.whose != "timeline" { look.accent.clone() } else { look.rule.clone() };
+    let edge = if column.active && column.whose != "timeline" {
+        look.accent.clone()
+    } else {
+        look.rule.clone()
+    };
     let tier = match column.tier {
         Tier::Look => "",
         Tier::Pin => " · pin",
         Tier::Hit => " · hit",
     };
     let (release, lock) = (column.release(), column.toggle_lock());
-    let lock_style = if column.locked { format!("background:{}; color:{};", look.accent, look.on_accent) } else { String::new() };
-    let entries = column.entries.iter().map(|entry| rsx! { Button { key: "{entry.id.0}", entry: entry.clone(), look: look.clone(), press } });
+    let lock_style = if column.locked {
+        format!("background:{}; color:{};", look.accent, look.on_accent)
+    } else {
+        String::new()
+    };
+    let entries = column
+        .entries
+        .iter()
+        .map(|entry| rsx! { Button { key: "{entry.id.0}", entry: entry.clone(), look: look.clone(), press } });
     rsx! {
         div {
             "data-desk-column": "{column.name}",
@@ -155,7 +168,11 @@ fn Card(column: ColumnCard, look: DeskLook, press: EventHandler<PlaybackAction>)
 #[component]
 fn Button(entry: EntryButton, look: DeskLook, press: EventHandler<PlaybackAction>) -> Element {
     let on = entry.live || entry.held;
-    let fill = if on { format!("background:{}; color:{};", look.accent, look.on_accent) } else { String::new() };
+    let fill = if on {
+        format!("background:{}; color:{};", look.accent, look.on_accent)
+    } else {
+        String::new()
+    };
     let (down, up) = (entry.press(true), entry.press(false));
     let flash = if entry.flash { " ⚡" } else { "" };
     rsx! {

@@ -38,7 +38,11 @@ impl Grid {
     /// A straight grid.
     #[must_use]
     pub const fn straight(division: i64) -> Grid {
-        Grid { division, offset: 0, swing: 0.0 }
+        Grid {
+            division,
+            offset: 0,
+            swing: 0.0,
+        }
     }
 
     pub(crate) fn is_valid(&self) -> bool {
@@ -57,8 +61,15 @@ impl Grid {
         let pair = 2 * self.division;
         let k = (at - self.offset).div_euclid(pair);
         let base = k * pair + self.offset;
-        let candidates = [(base, 2 * k), (base + self.division + self.delay(), 2 * k + 1), (base + pair, 2 * k + 2)];
-        candidates.into_iter().min_by_key(|(point, _)| ((point - at).abs(), *point)).expect("three candidates")
+        let candidates = [
+            (base, 2 * k),
+            (base + self.division + self.delay(), 2 * k + 1),
+            (base + pair, 2 * k + 2),
+        ];
+        candidates
+            .into_iter()
+            .min_by_key(|(point, _)| ((point - at).abs(), *point))
+            .expect("three candidates")
     }
 
     /// Every grid point strictly between `from` and `to`.
@@ -101,7 +112,11 @@ fn yes() -> bool {
 
 impl Default for QuantizeWhat {
     fn default() -> Self {
-        QuantizeWhat { starts: true, ends: false, lengths: false }
+        QuantizeWhat {
+            starts: true,
+            ends: false,
+            lengths: false,
+        }
     }
 }
 
@@ -124,7 +139,11 @@ pub type Timed = (i64, i64, u8);
 #[must_use]
 pub fn quantized((start, length, velocity): Timed, grid: &Grid, what: QuantizeWhat, strength: f64, (within, leave): (i64, i64)) -> Timed {
     let end = start + length;
-    let start2 = if what.starts { pulled(start, grid.nearest(start).0, strength, within, leave) } else { start };
+    let start2 = if what.starts {
+        pulled(start, grid.nearest(start).0, strength, within, leave)
+    } else {
+        start
+    };
     let end2 = if what.ends {
         pulled(end, grid.nearest(end).0, strength, within, leave)
     } else if what.lengths {
@@ -164,7 +183,13 @@ pub struct Groove {
 impl Groove {
     pub(crate) fn is_valid(&self) -> bool {
         self.length >= 1
-            && self.steps.iter().all(|step| (0..self.length).contains(&step.at) && step.velocity.is_finite() && step.velocity >= 0.0 && step.length.is_finite() && step.length > 0.0)
+            && self.steps.iter().all(|step| {
+                (0..self.length).contains(&step.at)
+                    && step.velocity.is_finite()
+                    && step.velocity >= 0.0
+                    && step.length.is_finite()
+                    && step.length > 0.0
+            })
     }
 
     /// The step nearest `at`, and where it lands near `at`.
@@ -203,7 +228,11 @@ impl Groove {
             .map(|(n, (offset, velocity, len, many))| {
                 let at = n as i64 * division;
                 if *many == 0 {
-                    return GrooveStep { at, velocity: 1.0, length: 1.0 };
+                    return GrooveStep {
+                        at,
+                        velocity: 1.0,
+                        length: 1.0,
+                    };
                 }
                 let many = *many as f64;
                 GrooveStep {
@@ -213,7 +242,11 @@ impl Groove {
                 }
             })
             .collect();
-        Groove { name: name.into(), length, steps }
+        Groove {
+            name: name.into(),
+            length,
+            steps,
+        }
     }
 }
 
@@ -222,7 +255,9 @@ impl Groove {
 /// and `length` (each 0 to 1).
 #[must_use]
 pub fn grooved((start, len, velocity): Timed, groove: &Groove, (timing, loud, long): (f64, f64, f64)) -> Timed {
-    let Some((step, point)) = groove.nearest(start) else { return (start, len, velocity) };
+    let Some((step, point)) = groove.nearest(start) else {
+        return (start, len, velocity);
+    };
     let start2 = start + round((point - start) as f64 * timing);
     let scaled = |x: f64, by: f64, strength: f64| x * (1.0 + (by - 1.0) * strength);
     let v = round(scaled(f64::from(velocity), step.velocity, loud)).clamp(1, 127) as u8;
@@ -346,13 +381,19 @@ impl Scale {
     /// The major scale on `root`.
     #[must_use]
     pub fn major(root: Spelling) -> Scale {
-        Scale { root, steps: alloc::vec![0, 2, 4, 5, 7, 9, 11] }
+        Scale {
+            root,
+            steps: alloc::vec![0, 2, 4, 5, 7, 9, 11],
+        }
     }
 
     /// The natural minor scale on `root`.
     #[must_use]
     pub fn minor(root: Spelling) -> Scale {
-        Scale { root, steps: alloc::vec![0, 2, 3, 5, 7, 8, 10] }
+        Scale {
+            root,
+            steps: alloc::vec![0, 2, 3, 5, 7, 8, 10],
+        }
     }
 
     pub(crate) fn check(&self) -> Result<(), BadScale> {
@@ -389,7 +430,11 @@ impl Scale {
         let rel = pitch - self.root_pc();
         let octave = rel.div_euclid(12);
         let within = rel.rem_euclid(12);
-        let index = self.steps.iter().rposition(|s| i32::from(*s) <= within).expect("the first step is 0") as i32;
+        let index = self
+            .steps
+            .iter()
+            .rposition(|s| i32::from(*s) <= within)
+            .expect("the first step is 0") as i32;
         let degree = octave * self.n() + index;
         (degree, pitch - self.pitch_of(degree))
     }

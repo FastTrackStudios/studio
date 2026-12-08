@@ -11,7 +11,14 @@ use timeline_view_model::Edit;
 use timeline_view_model::people::{Someone, initials};
 
 /// Who they are: a name and a colour round the wheel each.
-const NAMES: [(&str, u16); 6] = [("Sam Lee", 222), ("Ana Ruiz", 84), ("Kai Ito", 320), ("Mo Diaz", 30), ("Lu Chen", 160), ("Ida Berg", 270)];
+const NAMES: [(&str, u16); 6] = [
+    ("Sam Lee", 222),
+    ("Ana Ruiz", 84),
+    ("Kai Ito", 320),
+    ("Mo Diaz", 30),
+    ("Lu Chen", 160),
+    ("Ida Berg", 270),
+];
 
 /// How often they move, seconds (about thirty times a second).
 const STEP: f64 = 1.0 / 30.0;
@@ -34,7 +41,15 @@ impl Fakes {
     #[must_use]
     pub fn from_env() -> Option<Fakes> {
         let count: usize = std::env::var("STUDIO_FAKE_PEOPLE").ok()?.parse().ok()?;
-        (count > 0).then(|| Fakes { count: count.min(NAMES.len()), started: None, last: f64::NEG_INFINITY, people: Vec::new(), next_clip: 12.0, next_knob: 5.0, turns: 0 })
+        (count > 0).then(|| Fakes {
+            count: count.min(NAMES.len()),
+            started: None,
+            last: f64::NEG_INFINITY,
+            people: Vec::new(),
+            next_clip: 12.0,
+            next_knob: 5.0,
+            turns: 0,
+        })
     }
 
     /// Them at `now` (seconds) over `project` as `view` shows it, when it's
@@ -62,31 +77,82 @@ impl Fakes {
                 let seconds = left + seen * wave(0.21 + 0.03 * i as f64, phase * 2.0);
                 let tools = [Tool::Pointer, Tool::Razor, Tool::Move];
                 let tool = tools[((t / 9.0) as usize + i) % tools.len()];
-                let mut someone = Someone { key: format!("fake-{i}"), name: name.to_owned(), initials: initials(name), role: "member".into(), seat: "desktop".into(), hue, ..Someone::default() };
-                someone.pointer = Some((Spot { seconds, track: Some(track), down: wave(0.9, phase) }, tool));
+                let mut someone = Someone {
+                    key: format!("fake-{i}"),
+                    name: name.to_owned(),
+                    initials: initials(name),
+                    role: "member".into(),
+                    seat: "desktop".into(),
+                    hue,
+                    ..Someone::default()
+                };
+                someone.pointer = Some((
+                    Spot {
+                        seconds,
+                        track: Some(track),
+                        down: wave(0.9, phase),
+                    },
+                    tool,
+                ));
                 // Their playhead: 12 s playing in every 20, from where each starts.
                 let cycle = (t + 3.0 * i as f64) % 20.0;
                 someone.presence.edit_cursor = left + seen * (0.15 + 0.2 * i as f64).min(0.9) + cycle.min(12.0);
                 // An item near their pointer, picked every few seconds.
-                let picked = project.items.on(track).find(|item| item.position <= seconds + 2.0 && item.position + item.length >= seconds - 2.0).map(|item| item.id);
+                let picked = project
+                    .items
+                    .on(track)
+                    .find(|item| item.position <= seconds + 2.0 && item.position + item.length >= seconds - 2.0)
+                    .map(|item| item.id);
                 if ((t / 6.0) as usize + i) % 2 == 0 {
                     someone.presence.items = picked.into_iter().collect();
                 }
                 match i % 3 {
-                    0 => someone.presence.time_selection = Some(Range { start: seconds - 1.5, end: seconds + 1.5 }),
-                    1 => someone.presence.razor = vec![RazorArea { track, range: Range { start: seconds - 1.0, end: seconds + 1.0 } }],
+                    0 => {
+                        someone.presence.time_selection = Some(Range {
+                            start: seconds - 1.5,
+                            end: seconds + 1.5,
+                        })
+                    }
+                    1 => {
+                        someone.presence.razor = vec![RazorArea {
+                            track,
+                            range: Range {
+                                start: seconds - 1.0,
+                                end: seconds + 1.0,
+                            },
+                        }]
+                    }
                     _ => someone.presence.tracks = vec![track],
                 }
                 // In the middle of something: a marquee, then an item's ghost.
                 let ten = (t + 4.0 * i as f64) % 10.0;
                 if ten < 1.5 {
-                    let from = Spot { seconds: seconds - seen * 0.08, track: Some(track), down: 0.0 };
-                    someone.gesture = Some(Gesture::Marquee { from, to: Spot { seconds, track: Some(track), down: 1.0 } });
+                    let from = Spot {
+                        seconds: seconds - seen * 0.08,
+                        track: Some(track),
+                        down: 0.0,
+                    };
+                    someone.gesture = Some(Gesture::Marquee {
+                        from,
+                        to: Spot {
+                            seconds,
+                            track: Some(track),
+                            down: 1.0,
+                        },
+                    });
                 } else if (5.0..6.5).contains(&ten)
                     && let Some(item) = picked.and_then(|id| project.items.get(id))
                 {
                     let by = (ten - 5.0) * 0.6;
-                    someone.gesture = Some(Gesture::Item { item: item.id, how: Reshape::Move, track, start: item.position + by, end: item.position + item.length + by, fade_in: item.fade_in.seconds, fade_out: item.fade_out.seconds });
+                    someone.gesture = Some(Gesture::Item {
+                        item: item.id,
+                        how: Reshape::Move,
+                        track,
+                        start: item.position + by,
+                        end: item.position + item.length + by,
+                        fade_in: item.fade_in.seconds,
+                        fade_out: item.fade_out.seconds,
+                    });
                 }
                 someone
             })
@@ -103,7 +169,13 @@ impl Fakes {
                 .iter()
                 .filter(|item| item.position + item.length > left && item.position < left + seen)
                 .nth((self.turns as usize * 7) % 13)
-                .map(|item| Edit::Project(project::ProjectAction::Item(item::ItemAction::MoveItem { id: item.id, track: item.track, position: (item.position + by).max(0.0) })));
+                .map(|item| {
+                    Edit::Project(project::ProjectAction::Item(item::ItemAction::MoveItem {
+                        id: item.id,
+                        track: item.track,
+                        position: (item.position + by).max(0.0),
+                    }))
+                });
         } else if t >= self.next_knob {
             self.next_knob = t + 5.0;
             self.turns += 1;
@@ -111,7 +183,14 @@ impl Fakes {
             let strip = mixer::StripId::Track(track);
             let gain = project.mixer.strip(track).gain;
             let (from, to) = (0.0, if self.turns % 2 == 0 { -12.0 } else { 12.0 });
-            edit = Some(timeline_view_model::gesture::knob_release(timeline_view_model::gesture::Knob::Volume, strip, gain, from, to, false));
+            edit = Some(timeline_view_model::gesture::knob_release(
+                timeline_view_model::gesture::Knob::Volume,
+                strip,
+                gain,
+                from,
+                to,
+                false,
+            ));
         }
         Some((self.people.clone(), edit))
     }

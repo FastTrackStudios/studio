@@ -116,7 +116,10 @@ pub enum Role {
     /// costs nothing.
     Trim(TrackId),
     /// The player for one kind of item on one track.
-    Player { track: TrackId, kind: &'static str },
+    Player {
+        track: TrackId,
+        kind: &'static str,
+    },
     /// A track's MIDI input, while it's monitored: MIDI from a device,
     /// placed on the timeline; routed as a player's MIDI is.
     MidiInput(TrackId),
@@ -294,10 +297,18 @@ struct Placed<'s> {
 /// so bypassing never clicks and never changes the chain's latency); an
 /// unloaded one is left out.
 fn in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> Vec<Placed<'s>> {
-    let Some(of) = project.effects.chain(chain) else { return Vec::new() };
+    let Some(of) = project.effects.chain(chain) else {
+        return Vec::new();
+    };
     effects::of(of, chain)
         .into_iter()
-        .filter_map(|(id, run)| (makes.effect)(&run.block).map(|takes| Placed { id, block: run.block, takes }))
+        .filter_map(|(id, run)| {
+            (makes.effect)(&run.block).map(|takes| Placed {
+                id,
+                block: run.block,
+                takes,
+            })
+        })
         .collect()
 }
 
@@ -355,10 +366,7 @@ pub fn place_taps(
             TapAt::FxOut(at) => effect(at).map(|effect| (effect, "out")).into_iter().collect(),
             TapAt::FxIn(at) => effect(at).map(|effect| into(description, effect)).unwrap_or_default(),
             TapAt::PreFx => into(description, entry(&effects, fader)),
-            TapAt::Input => into(description, head)
-                .into_iter()
-                .filter(|(from, _)| own(from))
-                .collect(),
+            TapAt::Input => into(description, head).into_iter().filter(|(from, _)| own(from)).collect(),
         };
         for (from, output) in heard {
             description.connect_ordered(from, output, node, "in");
@@ -386,9 +394,11 @@ fn entry(effects: &[Placed<'_>], then: Role) -> Role {
 /// it. A kind that makes sound is left playing: the fader silences it
 /// without a click. A track at volume 0 isn't muted.
 pub fn muted_with_its_fader(project: &ProjectState, track: TrackId, plays: &Plays) -> bool {
-    let makes_sound = plays.outputs.iter().any(|port| Destination::of(port.kind) == Some(Destination::Fader));
-    !makes_sound
-        && (project.mixer.strip(track).muted || project.mixer.pass(&project.tracks, &project.routing, track) == Pass::Off)
+    let makes_sound = plays
+        .outputs
+        .iter()
+        .any(|port| Destination::of(port.kind) == Some(Destination::Fader));
+    !makes_sound && (project.mixer.strip(track).muted || project.mixer.pass(&project.tracks, &project.routing, track) == Pass::Off)
 }
 
 /// The nodes and connections every engine has, whatever the project: the
@@ -461,7 +471,10 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             .filter(|plays| project.items.on(track.id).any(|item| item.kind == plays.kind))
             .collect();
         for plays in &plays {
-            description.node_ordered(Role::Player { track: track.id, kind: plays.kind });
+            description.node_ordered(Role::Player {
+                track: track.id,
+                kind: plays.kind,
+            });
         }
         let effects = in_graph(project, makes, Chain::Track(track.id));
         // The track's own sound goes in through its trim, when it has one,
@@ -500,11 +513,16 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
                 description.connect_ordered(from, output, instrument, "midi");
             }
             if let Some(click) = click {
-                description.connect_ordered(from, output, click, "midi").connect_ordered(click, "out", into, "in");
+                description
+                    .connect_ordered(from, output, click, "midi")
+                    .connect_ordered(click, "out", into, "in");
             }
         };
         for plays in &plays {
-            let player = Role::Player { track: track.id, kind: plays.kind };
+            let player = Role::Player {
+                track: track.id,
+                kind: plays.kind,
+            };
             description.connect_ordered(Role::Transport, "timeline", player, "timeline");
             for port in plays.outputs {
                 match Destination::of(port.kind) {
@@ -524,7 +542,9 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         }
         if hears_midi_live(project, track.id) {
             let live = Role::MidiInput(track.id);
-            description.node_ordered(live).connect_ordered(Role::Transport, "timeline", live, "timeline");
+            description
+                .node_ordered(live)
+                .connect_ordered(Role::Transport, "timeline", live, "timeline");
             route_midi(&mut description, live, "out");
         }
         if hears_audio_live(project, track.id) {
@@ -557,8 +577,11 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
 
     for send in project.routing.sends().iter().filter(|send| send.midi.is_some() && !send.muted) {
         let Some(to) = send.to_track_id() else { continue };
-        let of = |list: &[(TrackId, Vec<(Role, &'static str)>)], track| list.iter().find(|(id, _)| *id == track).map(|(_, roles)| roles.clone());
-        let (Some(sources), Some(into)) = (of(&midi, send.from), of(&receivers, to)) else { continue };
+        let of =
+            |list: &[(TrackId, Vec<(Role, &'static str)>)], track| list.iter().find(|(id, _)| *id == track).map(|(_, roles)| roles.clone());
+        let (Some(sources), Some(into)) = (of(&midi, send.from), of(&receivers, to)) else {
+            continue;
+        };
         for &(from, output) in &sources {
             for &(node, input) in &into {
                 description.connect_ordered(from, output, node, input);
@@ -603,7 +626,10 @@ fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Option
         routing::Destination::Track { track, channels } => {
             let effects = in_graph(project, makes, Chain::Track(track));
             if channels.start >= 2 {
-                effects.iter().find(|placed| (makes.key_in)(&placed.block)).map(|placed| (Role::Effect(placed.id), "key"))
+                effects
+                    .iter()
+                    .find(|placed| (makes.key_in)(&placed.block))
+                    .map(|placed| (Role::Effect(placed.id), "key"))
             } else {
                 Some((entry(&effects, Role::Fader(track)), "in"))
             }
@@ -631,9 +657,12 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
         .filter_map(|send| destination(project, makes, send).map(|to| (send, to)))
         .collect();
     for (send, (to, input)) in &sounding {
-        description
-            .connect_ordered(Role::Send(send.id), "out", *to, input)
-            .connect_ordered(Role::Transport, "timeline", Role::Send(send.id), "timeline");
+        description.connect_ordered(Role::Send(send.id), "out", *to, input).connect_ordered(
+            Role::Transport,
+            "timeline",
+            Role::Send(send.id),
+            "timeline",
+        );
     }
     let taps: Vec<(SendId, Vec<(Role, &'static str)>)> = sounding
         .iter()

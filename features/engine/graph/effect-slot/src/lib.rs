@@ -126,7 +126,12 @@ impl Lanes {
             lanes: lanes
                 .into_iter()
                 .filter(|(_, points)| !points.is_empty())
-                .map(|(index, points)| Lane { index, points, cursor: curve::Cursor::new(), told: None })
+                .map(|(index, points)| Lane {
+                    index,
+                    points,
+                    cursor: curve::Cursor::new(),
+                    told: None,
+                })
                 .collect(),
             step: 1,
         }
@@ -140,7 +145,10 @@ impl Lanes {
     /// every `frames` frames, never one a frame.
     #[must_use]
     pub fn stepped(self, frames: u32) -> Lanes {
-        Lanes { step: frames.max(1), ..self }
+        Lanes {
+            step: frames.max(1),
+            ..self
+        }
     }
 
     #[must_use]
@@ -362,7 +370,9 @@ impl Processor for EffectSlot {
         self.run_effect(block, inputs, outputs);
         let target = f32::from_bits(self.share.load(Ordering::Relaxed));
         let dry = self.sound_in.and_then(|n| inputs.get::<Audio>(n));
-        let Some(out) = self.sound_out.and_then(|n| outputs.get_mut::<Audio>(n)) else { return };
+        let Some(out) = self.sound_out.and_then(|n| outputs.get_mut::<Audio>(n)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(out.frames());
         let length = self.lines.first().map_or(0, Vec::len);
         let settled = self.now == target && target == 1.0;
@@ -376,12 +386,23 @@ impl Processor for EffectSlot {
             }
             let share = self.now;
             for (channel, line) in self.lines.iter_mut().enumerate().take(out.channels()) {
-                let input = dry.map_or(0.0, |dry| dry.channel(channel.min(dry.channels().saturating_sub(1))).get(k).copied().unwrap_or(0.0));
+                let input = dry.map_or(0.0, |dry| {
+                    dry.channel(channel.min(dry.channels().saturating_sub(1)))
+                        .get(k)
+                        .copied()
+                        .unwrap_or(0.0)
+                });
                 // The dry sound as it was the effect's latency ago.
                 let delayed = if length == 0 {
                     input
                 } else {
-                    let read = |delay: usize| if delay == 0 { input } else { line[(self.at + length - delay) % length] };
+                    let read = |delay: usize| {
+                        if delay == 0 {
+                            input
+                        } else {
+                            line[(self.at + length - delay) % length]
+                        }
+                    };
                     let (now, then) = (read(self.delay), read(self.was));
                     line[self.at] = input;
                     if self.fading > 0 {
@@ -395,8 +416,14 @@ impl Processor for EffectSlot {
                 if settled || share == 1.0 {
                     continue;
                 }
-                let Some(sample) = out.channel_mut(channel).get_mut(k) else { continue };
-                *sample = if share == 0.0 { delayed } else { *sample * share + delayed * (1.0 - share) };
+                let Some(sample) = out.channel_mut(channel).get_mut(k) else {
+                    continue;
+                };
+                *sample = if share == 0.0 {
+                    delayed
+                } else {
+                    *sample * share + delayed * (1.0 - share)
+                };
             }
             if length > 0 {
                 self.at = (self.at + 1) % length;

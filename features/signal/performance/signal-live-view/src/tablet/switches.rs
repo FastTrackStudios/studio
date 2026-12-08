@@ -67,9 +67,7 @@ fn channels(colour: &str) -> [f64; 3] {
         }
         return out;
     }
-    let ch = |i: usize| {
-        f64::from(u8::from_str_radix(c.get(1 + i..3 + i).unwrap_or("00"), 16).unwrap_or(0))
-    };
+    let ch = |i: usize| f64::from(u8::from_str_radix(c.get(1 + i..3 + i).unwrap_or("00"), 16).unwrap_or(0));
     [ch(0), ch(2), ch(4)]
 }
 
@@ -100,18 +98,12 @@ pub fn contrast(a: &str, b: &str) -> f64 {
 /// reads better.
 #[must_use]
 pub fn ink_on(bg: &str) -> &'static str {
-    if contrast(WHITE, bg) >= contrast(BLACK, bg) {
-        WHITE
-    } else {
-        BLACK
-    }
+    if contrast(WHITE, bg) >= contrast(BLACK, bg) { WHITE } else { BLACK }
 }
 
 /// switches::dim — a colour darkened toward the grid's ground.
 fn dim(hex: &str, amount: f64) -> String {
-    let ch = |i: usize| {
-        f64::from(u8::from_str_radix(hex.get(1 + i..3 + i).unwrap_or("00"), 16).unwrap_or(0))
-    };
+    let ch = |i: usize| f64::from(u8::from_str_radix(hex.get(1 + i..3 + i).unwrap_or("00"), 16).unwrap_or(0));
     let base = [10.0, 10.0, 12.0];
     let c: Vec<String> = [0usize, 2, 4]
         .iter()
@@ -151,7 +143,6 @@ const MAIN_H: f64 = (super::fx_row::FX_H - 2.0) * 2.0 / 3.0;
 const COMPACT_HOLD_H: f64 = 38.0;
 const COMPACT_H: f64 = 58.0;
 
-
 #[component]
 fn SwitchNo(no: u32, ink: String) -> Element {
     rsx! {
@@ -164,9 +155,7 @@ fn SwitchNo(no: u32, ink: String) -> Element {
 /// Clean") — the tile has room for the one thing it loads.
 fn core_line(preset: &str) -> &str {
     match preset.find(" · ") {
-        Some(dot) => preset[dot..]
-            .find(" + ")
-            .map_or(preset, |plus| &preset[..dot + plus]),
+        Some(dot) => preset[dot..].find(" + ").map_or(preset, |plus| &preset[..dot + plus]),
         None => preset,
     }
 }
@@ -200,7 +189,11 @@ impl TileStack {
         let stack = profile.stacks.iter().find(|stack| &stack.id == id)?;
         let is_active = profile.playing.stack == stack.id;
         let position = if is_active {
-            stack.patches.iter().position(|patch| patch.id == profile.playing.patch).unwrap_or(stack.playing_patch)
+            stack
+                .patches
+                .iter()
+                .position(|patch| patch.id == profile.playing.patch)
+                .unwrap_or(stack.playing_patch)
         } else {
             stack.playing_patch
         };
@@ -224,14 +217,38 @@ pub struct Place {
 
 /// The pointer handlers every tile wears: down / up / leave on the main
 /// row, a click on the hold row.
-fn pressing(rig: &Rig, place: Place) -> (EventHandler<PointerEvent>, EventHandler<PointerEvent>, EventHandler<PointerEvent>, EventHandler<MouseEvent>) {
+fn pressing(
+    rig: &Rig,
+    place: Place,
+) -> (
+    EventHandler<PointerEvent>,
+    EventHandler<PointerEvent>,
+    EventHandler<PointerEvent>,
+    EventHandler<MouseEvent>,
+) {
     let (down, up, leave, click) = (rig.clone(), rig.clone(), rig.clone(), rig.clone());
     let n = place.switch;
     (
-        EventHandler::new(move |_| if !place.hold { down.switch_down(n) }),
-        EventHandler::new(move |_| if !place.hold { up.switch_up(n) }),
-        EventHandler::new(move |_| if !place.hold { leave.switch_left(n) }),
-        EventHandler::new(move |_| if place.hold { click.hold(n) }),
+        EventHandler::new(move |_| {
+            if !place.hold {
+                down.switch_down(n)
+            }
+        }),
+        EventHandler::new(move |_| {
+            if !place.hold {
+                up.switch_up(n)
+            }
+        }),
+        EventHandler::new(move |_| {
+            if !place.hold {
+                leave.switch_left(n)
+            }
+        }),
+        EventHandler::new(move |_| {
+            if place.hold {
+                click.hold(n)
+            }
+        }),
     )
 }
 
@@ -240,10 +257,8 @@ pub fn TouchSwitches(
     /// Both rows, cut down.
     #[props(default)]
     compact: bool,
-    #[props(default)]
-    size: SwitchSize,
-    #[props(default)]
-    fill: bool,
+    #[props(default)] size: SwitchSize,
+    #[props(default)] fill: bool,
 ) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
@@ -301,7 +316,13 @@ fn Tile(no: u32, switch: Switch, place: Place, compact: bool, gig: bool, down: b
         },
         Switch::TapTempo => rsx! { TapTempo { no, bpm: profile.tempo_bpm.round() as u32, place, compact, gig } },
         Switch::Toggle { name, patch_block } => {
-            let on = profile.playing_patch().chain.lanes.iter().flat_map(|lane| &lane.blocks).any(|block| block.id == patch_block && !block.bypass);
+            let on = profile
+                .playing_patch()
+                .chain
+                .lanes
+                .iter()
+                .flat_map(|lane| &lane.blocks)
+                .any(|block| block.id == patch_block && !block.bypass);
             let bg = if name.eq_ignore_ascii_case("boost") { BOOST_BG } else { FX_BG };
             let subtitle = if on { format!("{name} on") } else { format!("{name} off") };
             rsx! { FnTile { no, title: name, subtitle, bg, lit: on, gig, place } }
@@ -314,23 +335,12 @@ fn Tile(no: u32, switch: Switch, place: Place, compact: bool, gig: bool, down: b
 /// The part it plays is the big name; the stack's name small at the top;
 /// dots say where the next press lands.
 #[component]
-fn StackTile(
-    no: u32,
-    stack: TileStack,
-    place: Place,
-    compact: bool,
-    #[props(default)] gig: bool,
-    #[props(default)] down: bool,
-) -> Element {
+fn StackTile(no: u32, stack: TileStack, place: Place, compact: bool, #[props(default)] gig: bool, #[props(default)] down: bool) -> Element {
     let rig = use_context::<Rig>();
     let bg = stack.colour.as_str();
     let lit = stack.is_active;
     let showing = stack.patches.get(stack.position).cloned().unwrap_or_default();
-    let part = if showing.is_empty() {
-        stack.name.clone()
-    } else {
-        showing
-    };
+    let part = if showing.is_empty() { stack.name.clone() } else { showing };
     let count = stack.patches.len();
     let pos = stack.position;
     let tile_bg = if lit { bg.to_string() } else { dim(bg, 0.24) };
@@ -371,15 +381,7 @@ fn StackTile(
 
 /// A function switch: a title and what it is doing, lit in its colour.
 #[component]
-fn FnTile(
-    no: u32,
-    title: String,
-    subtitle: String,
-    bg: &'static str,
-    lit: bool,
-    #[props(default)] gig: bool,
-    place: Place,
-) -> Element {
+fn FnTile(no: u32, title: String, subtitle: String, bg: &'static str, lit: bool, #[props(default)] gig: bool, place: Place) -> Element {
     let rig = use_context::<Rig>();
     let (on_down, on_up, on_leave, on_click) = pressing(&rig, place);
     let tile_bg = if lit { bg.to_string() } else { dim(bg, 0.3) };
@@ -498,16 +500,8 @@ fn TunerTile(no: u32, muted: bool, #[props(default)] gig: bool, place: Place) ->
         (TUNER_BG, INK, "#facc15")
     };
     let at = 50.0 + r.cents.clamp(-50.0, 50.0);
-    let note = if r.active {
-        r.note.clone()
-    } else {
-        "—".to_string()
-    };
-    let cents = if r.active {
-        format!("{:+.0}", r.cents)
-    } else {
-        String::new()
-    };
+    let note = if r.active { r.note.clone() } else { "—".to_string() };
+    let cents = if r.active { format!("{:+.0}", r.cents) } else { String::new() };
     rsx! {
         button {
             "aria-label": if muted { "Tuner, muted" } else { "Tuner" },

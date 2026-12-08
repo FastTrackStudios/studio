@@ -83,7 +83,11 @@ impl RenderAhead {
     /// which is the engine's to do when the setting changed.
     pub fn apply(&self, action: &RenderAheadAction) -> RenderAhead {
         match action {
-            RenderAheadAction::SetRenderAhead { on, depth_ms, block_frames } => RenderAhead {
+            RenderAheadAction::SetRenderAhead {
+                on,
+                depth_ms,
+                block_frames,
+            } => RenderAhead {
                 on: on.unwrap_or(self.on),
                 depth_ms: depth_ms.unwrap_or(self.depth_ms).clamp(1, MOST_MS),
                 block_frames: block_frames.unwrap_or(self.block_frames).clamp(FEWEST_BLOCK, MOST_BLOCK),
@@ -118,7 +122,9 @@ pub struct LiveTracks {
 
 impl LiveTracks {
     pub fn from_tracks(tracks: impl IntoIterator<Item = TrackId>) -> LiveTracks {
-        LiveTracks { tracks: tracks.into_iter().collect() }
+        LiveTracks {
+            tracks: tracks.into_iter().collect(),
+        }
     }
 
     /// Whether `track` is kept live always.
@@ -178,30 +184,90 @@ mod tests {
 
     #[test]
     fn the_default_is_reapers() {
-        assert_eq!(RenderAhead::default(), RenderAhead { on: false, depth_ms: 200, block_frames: 1_024 });
+        assert_eq!(
+            RenderAhead::default(),
+            RenderAhead {
+                on: false,
+                depth_ms: 200,
+                block_frames: 1_024
+            }
+        );
         assert!(DEPTHS.contains(&RenderAhead::default().depth_ms));
         assert!(BLOCKS.contains(&RenderAhead::default().block_frames));
     }
 
     #[test]
     fn set_render_ahead_changes_what_it_names() {
-        let off = RenderAhead { on: true, ..RenderAhead::default() }.apply(&RenderAheadAction::SetRenderAhead { on: Some(false), depth_ms: None, block_frames: None });
-        assert_eq!(off, RenderAhead { on: false, depth_ms: 200, block_frames: 1_024 });
-        let deeper = off.apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(400), block_frames: None });
-        assert_eq!(deeper, RenderAhead { on: false, depth_ms: 400, block_frames: 1_024 });
-        let bigger = deeper.apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: None, block_frames: Some(2_048) });
-        assert_eq!(bigger, RenderAhead { on: false, depth_ms: 400, block_frames: 2_048 });
+        let off = RenderAhead {
+            on: true,
+            ..RenderAhead::default()
+        }
+        .apply(&RenderAheadAction::SetRenderAhead {
+            on: Some(false),
+            depth_ms: None,
+            block_frames: None,
+        });
+        assert_eq!(
+            off,
+            RenderAhead {
+                on: false,
+                depth_ms: 200,
+                block_frames: 1_024
+            }
+        );
+        let deeper = off.apply(&RenderAheadAction::SetRenderAhead {
+            on: None,
+            depth_ms: Some(400),
+            block_frames: None,
+        });
+        assert_eq!(
+            deeper,
+            RenderAhead {
+                on: false,
+                depth_ms: 400,
+                block_frames: 1_024
+            }
+        );
+        let bigger = deeper.apply(&RenderAheadAction::SetRenderAhead {
+            on: None,
+            depth_ms: None,
+            block_frames: Some(2_048),
+        });
+        assert_eq!(
+            bigger,
+            RenderAhead {
+                on: false,
+                depth_ms: 400,
+                block_frames: 2_048
+            }
+        );
     }
 
     #[test]
     fn a_depth_out_of_range_is_held_to_it() {
-        let set = |ms| RenderAhead::default().apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(ms), block_frames: None }).depth_ms;
+        let set = |ms| {
+            RenderAhead::default()
+                .apply(&RenderAheadAction::SetRenderAhead {
+                    on: None,
+                    depth_ms: Some(ms),
+                    block_frames: None,
+                })
+                .depth_ms
+        };
         assert_eq!((set(0), set(5_000), set(2_000)), (1, MOST_MS, 2_000));
     }
 
     #[test]
     fn a_guard_block_out_of_range_is_held_to_it() {
-        let set = |frames| RenderAhead::default().apply(&RenderAheadAction::SetRenderAhead { on: None, depth_ms: None, block_frames: Some(frames) }).block_frames;
+        let set = |frames| {
+            RenderAhead::default()
+                .apply(&RenderAheadAction::SetRenderAhead {
+                    on: None,
+                    depth_ms: None,
+                    block_frames: Some(frames),
+                })
+                .block_frames
+        };
         assert_eq!((set(0), set(100_000), set(512)), (FEWEST_BLOCK, MOST_BLOCK, 512));
     }
 
@@ -209,33 +275,72 @@ mod tests {
     #[test]
     fn a_setting_saved_without_a_block_loads_with_the_default() {
         let old: RenderAhead = serde_json::from_str(r#"{"on": false, "depth_ms": 100}"#).unwrap();
-        assert_eq!(old, RenderAhead { on: false, depth_ms: 100, block_frames: 1_024 });
+        assert_eq!(
+            old,
+            RenderAhead {
+                on: false,
+                depth_ms: 100,
+                block_frames: 1_024
+            }
+        );
         let action: RenderAheadAction = serde_json::from_str(r#"{"action": "set_render_ahead", "depth_ms": 50}"#).unwrap();
-        assert_eq!(action, RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(50), block_frames: None });
+        assert_eq!(
+            action,
+            RenderAheadAction::SetRenderAhead {
+                on: None,
+                depth_ms: Some(50),
+                block_frames: None
+            }
+        );
     }
 
     #[test]
     fn set_track_render_live_keeps_and_frees_a_track() {
-        let live = LiveTracks::default().apply(&LiveTrackAction::SetTrackRenderLive { track: TrackId(4), live: true });
+        let live = LiveTracks::default().apply(&LiveTrackAction::SetTrackRenderLive {
+            track: TrackId(4),
+            live: true,
+        });
         assert!(live.is_live(TrackId(4)) && !live.is_live(TrackId(5)));
-        let again = live.apply(&LiveTrackAction::SetTrackRenderLive { track: TrackId(4), live: true });
+        let again = live.apply(&LiveTrackAction::SetTrackRenderLive {
+            track: TrackId(4),
+            live: true,
+        });
         assert_eq!(again, live, "keeping a live track live changes nothing");
-        let freed = live.apply(&LiveTrackAction::SetTrackRenderLive { track: TrackId(4), live: false });
+        let freed = live.apply(&LiveTrackAction::SetTrackRenderLive {
+            track: TrackId(4),
+            live: false,
+        });
         assert_eq!(freed, LiveTracks::default());
     }
 
     #[test]
     fn a_removed_track_takes_its_flag() {
         let live = LiveTracks::from_tracks([TrackId(1), TrackId(2)]);
-        assert_eq!(live.retain(|track| track != TrackId(1)).tracks().collect::<alloc::vec::Vec<_>>(), [TrackId(2)]);
+        assert_eq!(
+            live.retain(|track| track != TrackId(1)).tracks().collect::<alloc::vec::Vec<_>>(),
+            [TrackId(2)]
+        );
     }
 
     #[test]
     fn actions_read_as_json() {
         let action: LiveTrackAction = serde_json::from_str(r#"{"action": "set_track_render_live", "track": 4, "live": true}"#).unwrap();
-        assert_eq!(action, LiveTrackAction::SetTrackRenderLive { track: TrackId(4), live: true });
+        assert_eq!(
+            action,
+            LiveTrackAction::SetTrackRenderLive {
+                track: TrackId(4),
+                live: true
+            }
+        );
         let action: RenderAheadAction = serde_json::from_str(r#"{"action": "set_render_ahead", "depth_ms": 400}"#).unwrap();
-        assert_eq!(action, RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(400), block_frames: None });
+        assert_eq!(
+            action,
+            RenderAheadAction::SetRenderAhead {
+                on: None,
+                depth_ms: Some(400),
+                block_frames: None
+            }
+        );
         assert_eq!(serde_json::to_string(&LiveTracks::from_tracks([TrackId(3)])).unwrap(), "[3]");
         assert!(render_ahead_schema().as_object().is_some() && live_track_schema().as_object().is_some());
     }

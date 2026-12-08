@@ -14,8 +14,16 @@ fn project() -> project::ProjectState {
     let mut block = signal::Block::signal("12", "signal");
     block.state = Some(serde_json::to_string(&profile()).unwrap());
     let actions: Vec<ProjectAction> = vec![
-        track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(3), "Bass") }.into(),
-        ProjectAction::Effects(EffectsAction { owner: Owner::Track(track::TrackId(3)), action: signal::ChainAction::ReplaceChain { chain: signal::Chain::serial("Bass", vec![block]) } }),
+        track::TrackAction::AddTrack {
+            track: track::Track::new(track::TrackId(3), "Bass"),
+        }
+        .into(),
+        ProjectAction::Effects(EffectsAction {
+            owner: Owner::Track(track::TrackId(3)),
+            action: signal::ChainAction::ReplaceChain {
+                chain: signal::Chain::serial("Bass", vec![block]),
+            },
+        }),
     ];
     let mut state = project::ProjectState::default();
     for action in actions {
@@ -39,7 +47,10 @@ fn the_track_with_a_profile_is_a_rig_and_one_without_isnt() {
 #[test]
 fn a_sound_sets_the_fxs_first_parameter_to_its_patchs_place() {
     let resolved = rig().resolve(&profile().stacks[1].patches[0].name).expect("a patch of it");
-    assert_eq!(resolved.address, parameters::Address::new(parameters::Holder::Slot(12), parameters::ParameterId::Number(0)));
+    assert_eq!(
+        resolved.address,
+        parameters::Address::new(parameters::Holder::Slot(12), parameters::ParameterId::Number(0))
+    );
     assert_eq!(resolved.value, patch_change::place_value(1));
     assert_eq!(resolved.colour, profile().stacks[1].colour);
 }

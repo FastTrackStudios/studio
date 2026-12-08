@@ -173,7 +173,10 @@ pub fn open_profile(path: &Path, starter: Profile) -> Profile {
         Ok(mut profile) => {
             if profile.fill_in() {
                 let kept = path.with_extension(format!("json.bak-{}", now_seconds()));
-                match fs::copy(path, &kept).map_err(FileError::from).and_then(|_| save_profile(path, &profile)) {
+                match fs::copy(path, &kept)
+                    .map_err(FileError::from)
+                    .and_then(|_| save_profile(path, &profile))
+                {
                     Ok(()) => tracing::info!(kept = %kept.display(), "the profile filled in: the gate's threshold, the macros"),
                     Err(why) => tracing::warn!(%why, "the filled-in profile wasn't saved; playing it"),
                 }
@@ -220,7 +223,10 @@ impl Files {
     /// The files under `home`, the profile saved to `profile`.
     #[must_use]
     pub fn under(home: PathBuf, profile: PathBuf) -> Files {
-        Files { home, saves: saver(profile) }
+        Files {
+            home,
+            saves: saver(profile),
+        }
     }
 
     fn presets_root(&self) -> PathBuf {

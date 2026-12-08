@@ -184,7 +184,10 @@ fn keyboard(engine: &Engine) -> (midir::MidiOutputConnection, u8) {
     use midi_device::{Direction, MidiDevice as _, MidiDeviceAction};
     use midir::os::unix::VirtualOutput as _;
     let name = format!("studio bench keys {}", std::process::id());
-    let keys = midir::MidiOutput::new("studio bench").expect("the MIDI driver").create_virtual(&name).expect("a virtual source");
+    let keys = midir::MidiOutput::new("studio bench")
+        .expect("the MIDI driver")
+        .create_virtual(&name)
+        .expect("a virtual source");
     let ports = Arc::new(midi_ports::MidiPorts::new("studio bench", midi_ports::Clock::monotonic()).expect("the MIDI driver answers"));
     let listed = ports.state();
     let inputs: Vec<_> = listed.ports.iter().filter(|port| port.direction == Direction::Input).collect();
@@ -302,7 +305,8 @@ fn commit() -> String {
 }
 
 fn set_render_ahead(engine: &Engine, on: bool) {
-    let body: action_call::Value = serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": on})).expect("an object");
+    let body: action_call::Value =
+        serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": on})).expect("an object");
     let action = actions::Action::from_value(body).expect("render_ahead.set_render_ahead");
     engine
         .run(actions::Request {
@@ -356,7 +360,10 @@ fn golden(a: &Args) -> PathBuf {
         if real.is_some() {
             "the owner's media linked".to_string()
         } else if a.generate {
-            format!("{files} stand-ins generated or kept ({:.0} min of mono 16-bit audio)", seconds / 60.0)
+            format!(
+                "{files} stand-ins generated or kept ({:.0} min of mono 16-bit audio)",
+                seconds / 60.0
+            )
         } else {
             "media offline (the items are silent; the players and effects still run)".to_string()
         }
@@ -464,7 +471,10 @@ fn main() {
     let open_ms = opened.elapsed().as_secs_f64() * 1e3;
     for action in [
         TransportAction::SetMetronome { on: false },
-        TransportAction::SetLoopRange { start: loop_range.0, end: loop_range.1 },
+        TransportAction::SetLoopRange {
+            start: loop_range.0,
+            end: loop_range.1,
+        },
         TransportAction::SetLooping { on: true },
         TransportAction::Seek { seconds: loop_range.0 },
         TransportAction::Play,
@@ -497,7 +507,9 @@ fn main() {
         let before = engine.media_underruns();
         // As any front end locates: through the engine (which reads where
         // it lands before the transport moves).
-        engine.execute(studio_engine::EngineAction::Transport(TransportAction::Seek { seconds })).expect("the locate");
+        engine
+            .execute(studio_engine::EngineAction::Transport(TransportAction::Seek { seconds }))
+            .expect("the locate");
         std::thread::sleep(Duration::from_secs_f64(a.play_seconds / 2.0));
         located = Some((seconds, engine.media_underruns() - before));
         locate_report = format!(
@@ -509,7 +521,10 @@ fn main() {
         for _ in 0..a.play_seconds as u64 {
             std::thread::sleep(Duration::from_secs(1));
             let h = engine.audio_health().unwrap_or_default();
-            println!("trace: fill {:.0} ms, aim {:.0} ms, underruns {}, restarts {}, rewinds {}, load {:.2}", h.ahead_ms, h.ahead_aim_ms, h.ahead_underruns, h.ahead_restarts, h.ahead_rewinds, h.ahead_load);
+            println!(
+                "trace: fill {:.0} ms, aim {:.0} ms, underruns {}, restarts {}, rewinds {}, load {:.2}",
+                h.ahead_ms, h.ahead_aim_ms, h.ahead_underruns, h.ahead_restarts, h.ahead_rewinds, h.ahead_load
+            );
         }
     } else {
         std::thread::sleep(Duration::from_secs_f64(a.play_seconds));
@@ -535,10 +550,18 @@ fn main() {
             if a.golden {
                 case = format!("golden{}", if a.generate { " (generated audio)" } else { " (media offline)" });
             }
-            if a.realtime { case } else { format!("{case} (no real-time threads)") }
+            if a.realtime {
+                case
+            } else {
+                format!("{case} (no real-time threads)")
+            }
         },
         machine: machine(),
-        profile: if cfg!(debug_assertions) { format!("{} (debug assertions)", a.profile) } else { a.profile.clone() },
+        profile: if cfg!(debug_assertions) {
+            format!("{} (debug assertions)", a.profile)
+        } else {
+            a.profile.clone()
+        },
         commit: commit(),
         block_frames: a.block,
         rate: RATE,
@@ -595,7 +618,11 @@ fn main() {
         report.effects,
         report.sends,
         report.live,
-        if report.live_instrument { format!(", a live instrument ({} notes)", report.notes) } else { String::new() },
+        if report.live_instrument {
+            format!(", a live instrument ({} notes)", report.notes)
+        } else {
+            String::new()
+        },
         report.open_ms
     );
     println!(
@@ -620,7 +647,12 @@ fn main() {
         report.media_held_mb
     );
     let cores: Vec<String> = report.per_core.iter().map(|c| format!("{:.0}", c * 100.0)).collect();
-    println!("cpu: {:.2} cores; per core % [{}]; load average {:.1} at the start", report.cpu_cores, cores.join(" "), report.load_average);
+    println!(
+        "cpu: {:.2} cores; per core % [{}]; load average {:.1} at the start",
+        report.cpu_cores,
+        cores.join(" "),
+        report.load_average
+    );
     if report.render_ahead {
         println!(
             "buffer guard: blocks of {} ahead, window {} ms; {} restarts, {} underruns, rendering ahead at {:.2} of real time",
@@ -629,9 +661,15 @@ fn main() {
     }
     println!("{}", report.line());
     if a.record {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../perf/results").join(format!("{}.jsonl", report.machine));
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../perf/results")
+            .join(format!("{}.jsonl", report.machine));
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("perf/results");
-        let mut out = std::fs::OpenOptions::new().create(true).append(true).open(&file).expect("the results file");
+        let mut out = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&file)
+            .expect("the results file");
         writeln!(out, "{}", report.line()).expect("the line written");
         println!("recorded in {}", file.display());
     }

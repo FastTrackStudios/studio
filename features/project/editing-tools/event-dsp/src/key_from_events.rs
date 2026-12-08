@@ -114,7 +114,11 @@ fn sure(event: &Event) -> bool {
 /// what a key made for a take that has none clicks at.
 #[must_use]
 pub fn sure_events(events: &[Event], class: &str) -> Vec<f64> {
-    let mut at: Vec<f64> = events.iter().filter(|e| e.class.as_str() == class && sure(e)).map(|e| e.at).collect();
+    let mut at: Vec<f64> = events
+        .iter()
+        .filter(|e| e.class.as_str() == class && sure(e))
+        .map(|e| e.at)
+        .collect();
     at.sort_by(f64::total_cmp);
     at
 }

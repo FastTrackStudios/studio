@@ -58,7 +58,11 @@ fn every_other_parameter_is_linear_from_its_low_end() {
     // The oscillator maps a normalized v onto min + v · (max − min).
     for p in parameters().iter().filter(|p| p.id != ParameterId::name(id::CUTOFF)) {
         let half = p.plain(Normalized::new(0.5));
-        assert!((half - (p.min + p.max) / 2.0).abs() < 1e-9 || p.step_count().is_some(), "{:?}", p.id);
+        assert!(
+            (half - (p.min + p.max) / 2.0).abs() < 1e-9 || p.step_count().is_some(),
+            "{:?}",
+            p.id
+        );
     }
 }
 

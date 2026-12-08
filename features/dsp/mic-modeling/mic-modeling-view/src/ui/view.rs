@@ -6,12 +6,12 @@
 //! pattern steps).
 
 use dioxus::prelude::*;
+use fts_audio_ui::prelude::*;
 use nice_plug::editor::ResizeHint;
 use nice_plug::editor::dpi::LogicalSize;
 use nice_plug::prelude::*;
 use nice_plug_dioxus::{SharedState, use_param_context};
 use plugin_core::editor::prelude::*;
-use fts_audio_ui::prelude::*;
 
 use mic_modeling::{FILTERS, MICS, PATTERNS, SOURCES};
 
@@ -86,15 +86,7 @@ fn Switch(handle: ParamHandle, testid: String, label: String, skin: Skin) -> Ele
 
 /// One mic's own controls.
 #[component]
-fn MicSection(
-    label: String,
-    n: u8,
-    kind: ParamPtr,
-    pattern: ParamPtr,
-    filter: ParamPtr,
-    axis: ParamPtr,
-    skin: Skin,
-) -> Element {
+fn MicSection(label: String, n: u8, kind: ParamPtr, pattern: ParamPtr, filter: ParamPtr, axis: ParamPtr, skin: Skin) -> Element {
     let ctx = use_param_context();
     rsx! {
         Section { label, skin,

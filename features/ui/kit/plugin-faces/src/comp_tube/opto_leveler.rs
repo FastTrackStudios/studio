@@ -43,12 +43,7 @@ pub fn face() -> Face {
         ui::dial_0_100("opto/gain", "Gain", 40.0).short("Gain"),
         ui::dial_0_100("opto/peak_reduction", "Peak Reduction", 45.0).short("Peak Red"),
         ui::toggle("opto/limit", "Compress / Limit", false).short("Limit"),
-        ui::choice(
-            "opto/meter",
-            "Meter",
-            &["Output +10", "Gain Reduction", "Output +4"],
-            1,
-        ),
+        ui::choice("opto/meter", "Meter", &["Output +10", "Gain Reduction", "Output +4"], 1),
         ui::toggle("opto/power", "Power", true),
     ];
     Face {
@@ -65,17 +60,11 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
         b,
         root,
         "panel.painted",
-        &Place::new("Leveler panel").variant("grey").options(&[
-            &format!("w={W}"),
-            &format!("h={H}"),
-            "ends=none",
-        ]),
+        &Place::new("Leveler panel")
+            .variant("grey")
+            .options(&[&format!("w={W}"), &format!("h={H}"), "ends=none"]),
     );
-    ui::repaint(
-        b,
-        panel,
-        &[(0.0, "#cbcdca"), (0.5, "#bfc1be"), (1.0, "#afb1ae")],
-    );
+    ui::repaint(b, panel, &[(0.0, "#cbcdca"), (0.5, "#bfc1be"), (1.0, "#afb1ae")]);
 
     // ── Folded ears and the hardware ─────────────────────────────────
     let ear = draw::linear(90.0, &[(0.0, "#b3b5b2"), (1.0, "#a5a7a4")]);
@@ -100,15 +89,7 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
 
     // ── The name: red, slanted, over a double swoosh ─────────────────
     let (x0, y0) = at(203.0, 120.0);
-    ui::silk_slanted(
-        b,
-        panel,
-        "Opto Leveler",
-        x0,
-        y0,
-        Ink::new(15.5, RED).weight(800.0).track(0.0),
-        0.22,
-    );
+    ui::silk_slanted(b, panel, "Opto Leveler", x0, y0, Ink::new(15.5, RED).weight(800.0).track(0.0), 0.22);
     ui::silk_left(
         b,
         panel,
@@ -119,22 +100,8 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
     );
     swoosh(b, panel);
     let side = Ink::new(6.3, DIM).weight(600.0).track(0.12);
-    ui::silk(
-        b,
-        panel,
-        "Leveling Amplifier",
-        at(575.0, 0.0).0,
-        at(0.0, 118.0).1,
-        side,
-    );
-    ui::silk(
-        b,
-        panel,
-        "Photo-Optical",
-        at(575.0, 0.0).0,
-        at(0.0, 150.0).1,
-        side,
-    );
+    ui::silk(b, panel, "Leveling Amplifier", at(575.0, 0.0).0, at(0.0, 118.0).1, side);
+    ui::silk(b, panel, "Photo-Optical", at(575.0, 0.0).0, at(0.0, 150.0).1, side);
 
     // COMPRESS / LIMIT, and the hex plug beside it.
     let (tx, ty) = at(200.0, 365.0);
@@ -154,15 +121,10 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
     hex_plug(b, panel, hx, hy, 11.5);
 
     // ── Gain | meter | Peak reduction ────────────────────────────────
-    let scale = [
-        "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100",
-    ];
+    let scale = ["0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100"];
     let numerals = Ink::new(12.0, INK).weight(700.0).track(0.0);
     let caption = Ink::new(7.2, DIM).weight(600.0).track(0.16);
-    for (name, addr, x) in [
-        ("Gain", "opto/gain", 560.0),
-        ("Peak Reduction", "opto/peak_reduction", 1365.0),
-    ] {
+    for (name, addr, x) in [("Gain", "opto/gain", 560.0), ("Peak Reduction", "opto/peak_reduction", 1365.0)] {
         let c = at(x, 320.0);
         let k = ui::rotary_at(
             b,
@@ -208,35 +170,14 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
     b.add(
         panel,
         draw::rounded(
-            draw::rect(
-                "card tint",
-                mx - cw / 2.0,
-                my - ch / 2.0,
-                cw,
-                ch,
-                draw::solid("#e6cf8f52"),
-            ),
+            draw::rect("card tint", mx - cw / 2.0, my - ch / 2.0, cw, ch, draw::solid("#e6cf8f52")),
             3.0,
         ),
     );
     let card = Ink::new(6.2, "#3a3129").weight(600.0).track(0.06);
     ui::silk(b, panel, "VU", mx - 60.0, my - 17.0, card.size(8.0));
-    ui::silk(
-        b,
-        panel,
-        "VU",
-        mx + 60.0,
-        my - 17.0,
-        card.size(8.0).color("#a32a22"),
-    );
-    ui::silk(
-        b,
-        panel,
-        "VU Level Indicator",
-        mx,
-        my - 33.0,
-        card.size(4.6).track(0.12),
-    );
+    ui::silk(b, panel, "VU", mx + 60.0, my - 17.0, card.size(8.0).color("#a32a22"));
+    ui::silk(b, panel, "VU Level Indicator", mx, my - 33.0, card.size(4.6).track(0.12));
 
     // ── Meter selector over power, right ─────────────────────────────
     let (sx, sy) = at(1620.0, 185.0);
@@ -257,22 +198,8 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
     ui::hide_ring(b, meter);
     let small = Ink::new(6.4, DIM).weight(600.0).track(0.1);
     ui::silk(b, panel, "Gain Reduction", sx, at(0.0, 68.0).1, small);
-    ui::silk(
-        b,
-        panel,
-        "Output +10",
-        at(1520.0, 0.0).0,
-        at(0.0, 98.0).1,
-        small,
-    );
-    ui::silk(
-        b,
-        panel,
-        "Output +4",
-        at(1716.0, 0.0).0,
-        at(0.0, 98.0).1,
-        small,
-    );
+    ui::silk(b, panel, "Output +10", at(1520.0, 0.0).0, at(0.0, 98.0).1, small);
+    ui::silk(b, panel, "Output +4", at(1716.0, 0.0).0, at(0.0, 98.0).1, small);
 
     let (px, py) = at(1620.0, 365.0);
     let power = ui::put(
@@ -294,12 +221,10 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
 /// Put a `switch.toggle_bare` with its bushing at (`cx`, `cy`).
 pub(super) fn place_toggle(b: &mut Builder<'_>, sw: NodeId, cx: f64, cy: f64) {
     let bushing = b.scene.walk(sw).into_iter().find_map(|id| {
-        b.scene.node(id).filter(|n| n.name == "bushing").map(|n| {
-            (
-                n.transform.tx + n.size.width / 2.0,
-                n.transform.ty + n.size.height / 2.0,
-            )
-        })
+        b.scene
+            .node(id)
+            .filter(|n| n.name == "bushing")
+            .map(|n| (n.transform.tx + n.size.width / 2.0, n.transform.ty + n.size.height / 2.0))
     });
     let (bx, by) = bushing.unwrap_or_default();
     ui::move_to(b, sw, cx - bx, cy - by);
@@ -328,10 +253,7 @@ fn swoosh(b: &mut Builder<'_>, panel: NodeId) {
             ]));
             d.push(' ');
         }
-        b.add(
-            panel,
-            draw::path("swoosh", 0.0, 0.0, W, H, d, draw::solid(RED)),
-        );
+        b.add(panel, draw::path("swoosh", 0.0, 0.0, W, H, d, draw::solid(RED)));
     }
 }
 
@@ -363,50 +285,21 @@ fn vu_frame(b: &mut Builder<'_>, panel: NodeId, cx: f64, cy: f64) {
     let (ix, iy) = (cx - iw / 2.0, cy - ih / 2.0);
     let (ox, oy, ow2, oh2) = (ix - c, iy - c, iw + 2.0 * c, ih + 2.0 * c);
     let faces = [
-        (
-            "chamfer top",
-            "#18181a",
-            [(ox, oy), (ox + ow2, oy), (ix + iw, iy), (ix, iy)],
-        ),
-        (
-            "chamfer left",
-            "#202022",
-            [(ox, oy), (ix, iy), (ix, iy + ih), (ox, oy + oh2)],
-        ),
+        ("chamfer top", "#18181a", [(ox, oy), (ox + ow2, oy), (ix + iw, iy), (ix, iy)]),
+        ("chamfer left", "#202022", [(ox, oy), (ix, iy), (ix, iy + ih), (ox, oy + oh2)]),
         (
             "chamfer right",
             "#8e9093",
-            [
-                (ox + ow2, oy),
-                (ox + ow2, oy + oh2),
-                (ix + iw, iy + ih),
-                (ix + iw, iy),
-            ],
+            [(ox + ow2, oy), (ox + ow2, oy + oh2), (ix + iw, iy + ih), (ix + iw, iy)],
         ),
         (
             "chamfer bottom",
             "#505154",
-            [
-                (ox, oy + oh2),
-                (ix, iy + ih),
-                (ix + iw, iy + ih),
-                (ox + ow2, oy + oh2),
-            ],
+            [(ox, oy + oh2), (ix, iy + ih), (ix + iw, iy + ih), (ox + ow2, oy + oh2)],
         ),
     ];
     for (name, color, pts) in faces {
-        b.add(
-            panel,
-            draw::path(
-                name,
-                0.0,
-                0.0,
-                W,
-                H,
-                draw::polygon(&pts),
-                draw::solid(color),
-            ),
-        );
+        b.add(panel, draw::path(name, 0.0, 0.0, W, H, draw::polygon(&pts), draw::solid(color)));
     }
 }
 
@@ -419,17 +312,9 @@ fn hex_plug(b: &mut Builder<'_>, panel: NodeId, cx: f64, cy: f64, r: f64) {
         W,
         H,
         draw::regular(cx, cy, r, 6, 0.0),
-        draw::radial_at(
-            0.36,
-            0.3,
-            0.9,
-            &[(0.0, "#f2f2ee"), (0.55, "#aaaaa4"), (1.0, "#4e4e4a")],
-        ),
+        draw::radial_at(0.36, 0.3, 0.9, &[(0.0, "#f2f2ee"), (0.55, "#aaaaa4"), (1.0, "#4e4e4a")]),
     );
-    b.add(
-        panel,
-        draw::with_effects(nut, vec![draw::drop_shadow("#00000066", 0.6, 1.4, 2.0)]),
-    );
+    b.add(panel, draw::with_effects(nut, vec![draw::drop_shadow("#00000066", 0.6, 1.4, 2.0)]));
     b.add(
         panel,
         draw::circle(
@@ -443,28 +328,14 @@ fn hex_plug(b: &mut Builder<'_>, panel: NodeId, cx: f64, cy: f64, r: f64) {
     b.add(
         panel,
         draw::rotated(
-            draw::rect(
-                "hex plug slot",
-                cx - r * 0.5,
-                cy - 0.7,
-                r,
-                1.4,
-                draw::solid("#00000099"),
-            ),
+            draw::rect("hex plug slot", cx - r * 0.5, cy - 0.7, r, 1.4, draw::solid("#00000099")),
             20.0,
         ),
     );
     b.add(
         panel,
         draw::rotated(
-            draw::rect(
-                "hex plug slot",
-                cx - r * 0.5,
-                cy - 0.7,
-                r,
-                1.4,
-                draw::solid("#00000099"),
-            ),
+            draw::rect("hex plug slot", cx - r * 0.5, cy - 0.7, r, 1.4, draw::solid("#00000099")),
             110.0,
         ),
     );

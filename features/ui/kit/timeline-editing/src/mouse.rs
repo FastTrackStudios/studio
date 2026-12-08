@@ -31,12 +31,7 @@ pub struct Binding<C, A> {
 }
 
 /// The row for exactly this context, gesture and chord, if there is one.
-pub fn find<C: PartialEq, A: Copy>(
-    bindings: &[Binding<C, A>],
-    context: &C,
-    gesture: Gesture,
-    mods: ModKey,
-) -> Option<A> {
+pub fn find<C: PartialEq, A: Copy>(bindings: &[Binding<C, A>], context: &C, gesture: Gesture, mods: ModKey) -> Option<A> {
     bindings
         .iter()
         .find(|b| b.context == *context && b.gesture == gesture && b.mods == mods)
@@ -49,21 +44,16 @@ pub fn find<C: PartialEq, A: Copy>(
 /// Falling back matters: without it every unbound chord is dead, and a
 /// user who happens to be holding Shift gets nothing instead of the
 /// obvious thing.
-pub fn lookup<C: PartialEq, A: Copy>(
-    bindings: &[Binding<C, A>],
-    context: &C,
-    gesture: Gesture,
-    mods: ModKey,
-) -> Option<A> {
-    find(bindings, context, gesture, mods)
-        .or_else(|| find(bindings, context, gesture, ModKey::NONE))
+pub fn lookup<C: PartialEq, A: Copy>(bindings: &[Binding<C, A>], context: &C, gesture: Gesture, mods: ModKey) -> Option<A> {
+    find(bindings, context, gesture, mods).or_else(|| find(bindings, context, gesture, ModKey::NONE))
 }
 
 /// Add a row, or replace the one for the same context, gesture and chord.
 pub fn bind<C: PartialEq, A>(bindings: &mut Vec<Binding<C, A>>, binding: Binding<C, A>) {
-    match bindings.iter_mut().find(|b| {
-        b.context == binding.context && b.gesture == binding.gesture && b.mods == binding.mods
-    }) {
+    match bindings
+        .iter_mut()
+        .find(|b| b.context == binding.context && b.gesture == binding.gesture && b.mods == binding.mods)
+    {
         Some(b) => b.action = binding.action,
         None => bindings.push(binding),
     }
@@ -99,14 +89,7 @@ impl<C: PartialEq, A: Copy> MouseMap<C, A> {
 
     /// [`MouseMap::resolve`], an armed tool first taking the plain
     /// gestures it claims (as `claimed`).
-    pub fn resolve_for(
-        &self,
-        context: &C,
-        gesture: Gesture,
-        mods: Mods,
-        tool: &impl ToolClaims<C>,
-        (claimed, none): (A, A),
-    ) -> A {
+    pub fn resolve_for(&self, context: &C, gesture: Gesture, mods: Mods, tool: &impl ToolClaims<C>, (claimed, none): (A, A)) -> A {
         if ModKey::of(mods) == ModKey::NONE && tool.claims(context, gesture) {
             return claimed;
         }
@@ -163,14 +146,8 @@ mod tests {
     #[test]
     fn an_unbound_chord_falls_back_to_the_plain_gesture() {
         let m = map();
-        assert_eq!(
-            m.resolve(&Place::Empty, Gesture::Drag, mods(2), "-"),
-            "razor"
-        );
-        assert_eq!(
-            m.resolve(&Place::Empty, Gesture::Drag, mods(1), "-"),
-            "marquee"
-        );
+        assert_eq!(m.resolve(&Place::Empty, Gesture::Drag, mods(2), "-"), "razor");
+        assert_eq!(m.resolve(&Place::Empty, Gesture::Drag, mods(1), "-"), "marquee");
         assert_eq!(m.resolve(&Place::Body, Gesture::Click, mods(0), "-"), "-");
     }
 
@@ -197,15 +174,7 @@ mod tests {
     #[test]
     fn a_tool_claims_only_plain_gestures() {
         let m = map();
-        let r = |bits| {
-            m.resolve_for(
-                &Place::Empty,
-                Gesture::Drag,
-                mods(bits),
-                &Pen,
-                ("tool", "-"),
-            )
-        };
+        let r = |bits| m.resolve_for(&Place::Empty, Gesture::Drag, mods(bits), &Pen, ("tool", "-"));
         assert_eq!(r(0), "tool");
         assert_eq!(r(2), "razor");
     }

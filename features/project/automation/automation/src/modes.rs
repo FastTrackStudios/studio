@@ -54,14 +54,22 @@ impl TrackModes {
 
     /// Every mode set, in owner order.
     pub fn iter(&self) -> impl Iterator<Item = OwnedMode> + '_ {
-        self.modes.iter().map(|(owner, mode)| OwnedMode { owner: *owner, mode: *mode })
+        self.modes.iter().map(|(owner, mode)| OwnedMode {
+            owner: *owner,
+            mode: *mode,
+        })
     }
 
     /// The modes of the owners `keep` says are still there.
     #[must_use]
     pub fn retain(&self, keep: impl Fn(ModeOwner) -> bool) -> TrackModes {
         TrackModes {
-            modes: self.modes.iter().filter(|(owner, _)| keep(**owner)).map(|(owner, mode)| (*owner, *mode)).collect(),
+            modes: self
+                .modes
+                .iter()
+                .filter(|(owner, _)| keep(**owner))
+                .map(|(owner, mode)| (*owner, *mode))
+                .collect(),
         }
     }
 }

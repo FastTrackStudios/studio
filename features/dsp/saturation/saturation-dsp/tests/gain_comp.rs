@@ -9,9 +9,9 @@
 
 use effect_stack::Stage;
 use effect_stack::verify::{self, FULL_RANGE_BOUND_DB};
+use saturation::profiles::{Controls, profile_by_id};
 use saturation_dsp::digital::DigitalStage;
 use saturation_dsp::preamp::ClassAPreamp;
-use saturation::profiles::{Controls, profile_by_id};
 use saturation_dsp::profiles::apply;
 
 /// One saturate voicing as a harness [`Stage`].

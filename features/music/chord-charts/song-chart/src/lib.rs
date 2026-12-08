@@ -166,7 +166,9 @@ mod tests {
 
     #[test]
     fn set_chart_keeps_the_text() {
-        let chart = SongChart::default().apply(&SongChartAction::SetChart { text: "VS 8".to_string() }).unwrap();
+        let chart = SongChart::default()
+            .apply(&SongChartAction::SetChart { text: "VS 8".to_string() })
+            .unwrap();
         assert_eq!(chart.text.as_deref(), Some("VS 8"));
     }
 
@@ -180,9 +182,14 @@ mod tests {
 
     #[test]
     fn clear_chart_leaves_none() {
-        let chart = SongChart { text: Some("VS 8".to_string()) };
+        let chart = SongChart {
+            text: Some("VS 8".to_string()),
+        };
         assert_eq!(chart.apply(&SongChartAction::ClearChart).unwrap(), SongChart::default());
-        assert_eq!(SongChart::default().apply(&SongChartAction::ClearChart).unwrap(), SongChart::default());
+        assert_eq!(
+            SongChart::default().apply(&SongChartAction::ClearChart).unwrap(),
+            SongChart::default()
+        );
     }
 
     fn bars() -> alloc::vec::Vec<ChartBar> {
@@ -200,7 +207,11 @@ mod tests {
     #[test]
     fn the_place_is_the_bar_holding_the_time() {
         let place = place_at(&bars(), ChartSource::Chart, 6.0);
-        assert_eq!(place.bar.map(|bar| (bar.bar, bar.pass)), Some((2, Some(2))), "a bar holds its start");
+        assert_eq!(
+            place.bar.map(|bar| (bar.bar, bar.pass)),
+            Some((2, Some(2))),
+            "a bar holds its start"
+        );
         assert_eq!(place_at(&bars(), ChartSource::Chart, 1.0).bar, None, "the count-in has no bar");
         assert_eq!(place_at(&bars(), ChartSource::Chart, 8.0).bar, None, "nor past the end");
     }

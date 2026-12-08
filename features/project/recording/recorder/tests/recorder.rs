@@ -20,7 +20,9 @@ use comping::{Comping, CompingAction, LaneId};
 use item::{Item, ItemAction, ItemId};
 use mixer::{Input, Monitoring};
 use processor::{Format, Rig};
-use recorder::{Armed, Capture, Done, Files, InputTap, MidiIn, Recorder, RecorderError, Setup, Sink, StartContext, StopContext, TakeAction};
+use recorder::{
+    Armed, Capture, Done, Files, InputTap, MidiIn, Recorder, RecorderError, Setup, Sink, StartContext, StopContext, TakeAction,
+};
 use recording::{Compensation, LanePolicy, RecordMode, RecordingError, RecordingSettings};
 use time::{Block, SampleRate, Samples};
 use track::TrackId;
@@ -100,7 +102,8 @@ impl Bench {
         if let Some((at, to)) = jump {
             timeline.push(event(at, to));
         }
-        self.rig.run(&mut self.capture, &Block::new(self.clock, BLOCK, SampleRate::constant(RATE)));
+        self.rig
+            .run(&mut self.capture, &Block::new(self.clock, BLOCK, SampleRate::constant(RATE)));
         self.clock += u64::from(BLOCK);
         self.rig.output::<Audio>(0).unwrap().channel(0).to_vec()
     }
@@ -195,15 +198,35 @@ fn a_take_is_what_its_input_heard_from_where_recording_started_shifted_by_the_co
     assert_eq!(done.media, ["Vocal-01.wav"]);
     let heard = bench.file("Vocal-01.wav");
     assert_eq!(heard.len(), 10 * BLOCK as usize);
-    assert!(heard.iter().enumerate().all(|(n, sample)| *sample == signal(n as u64)), "input 0, every frame");
-    let [take] = done.takes.as_slice() else { panic!("{:?}", done.takes) };
+    assert!(
+        heard.iter().enumerate().all(|(n, sample)| *sample == signal(n as u64)),
+        "input 0, every frame"
+    );
+    let [take] = done.takes.as_slice() else {
+        panic!("{:?}", done.takes)
+    };
     assert_eq!((frames(take.position), frames(take.length)), (1_024, 10 * i64::from(BLOCK)));
     assert_eq!(frames(take.offset), 64, "moved earlier by the round trip");
     // A lane made for it, the item on it, and that lane playing.
-    assert!(matches!(&done.actions[0], TakeAction::Lanes { action: CompingAction::AddLane { .. }, .. }));
+    assert!(matches!(
+        &done.actions[0],
+        TakeAction::Lanes {
+            action: CompingAction::AddLane { .. },
+            ..
+        }
+    ));
     let [item] = items(&done)[..] else { panic!() };
-    assert_eq!((item.kind.as_str(), item.lane, frames(item.offset)), (audio_item::KIND, Some(LaneId(501)), 64));
-    assert!(matches!(done.actions.last(), Some(TakeAction::Lanes { action: CompingAction::PlayLane { lane: LaneId(501) }, .. })));
+    assert_eq!(
+        (item.kind.as_str(), item.lane, frames(item.offset)),
+        (audio_item::KIND, Some(LaneId(501)), 64)
+    );
+    assert!(matches!(
+        done.actions.last(),
+        Some(TakeAction::Lanes {
+            action: CompingAction::PlayLane { lane: LaneId(501) },
+            ..
+        })
+    ));
     assert_eq!((done.dropped, done.lost), (0, 0));
 }
 
@@ -252,15 +275,29 @@ fn loop_recording_three_passes_makes_three_takes_on_three_lanes_and_the_last_pla
         };
     }
     let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
-    let spans: Vec<(i64, i64, i64)> = done.takes.iter().map(|take| (frames(take.position), frames(take.length), frames(take.offset))).collect();
+    let spans: Vec<(i64, i64, i64)> = done
+        .takes
+        .iter()
+        .map(|take| (frames(take.position), frames(take.length), frames(take.offset)))
+        .collect();
     assert_eq!(
         spans,
         [(start, 768, 0), (start, 768, 768), (start, 768, 1_536), (start, 256, 2_304)],
         "each pass a take, one after the other in the file"
     );
     let lanes: Vec<Option<LaneId>> = items(&done).iter().map(|item| item.lane).collect();
-    assert_eq!(lanes, [Some(LaneId(501)), Some(LaneId(502)), Some(LaneId(503)), Some(LaneId(504))], "a lane each: they overlap");
-    assert!(matches!(done.actions.last(), Some(TakeAction::Lanes { action: CompingAction::PlayLane { lane: LaneId(504) }, .. })));
+    assert_eq!(
+        lanes,
+        [Some(LaneId(501)), Some(LaneId(502)), Some(LaneId(503)), Some(LaneId(504))],
+        "a lane each: they overlap"
+    );
+    assert!(matches!(
+        done.actions.last(),
+        Some(TakeAction::Lanes {
+            action: CompingAction::PlayLane { lane: LaneId(504) },
+            ..
+        })
+    ));
     assert_eq!(bench.file("Vocal-01.wav").len(), 3 * 768 + 256);
 }
 
@@ -301,7 +338,13 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
         })
         .unwrap();
     assert_eq!(items_of(&done), [Some(LaneId(7))], "lane 7 is free after the first second");
-    assert!(!done.actions.iter().any(|action| matches!(action, TakeAction::Lanes { action: CompingAction::AddLane { .. }, .. })));
+    assert!(!done.actions.iter().any(|action| matches!(
+        action,
+        TakeAction::Lanes {
+            action: CompingAction::AddLane { .. },
+            ..
+        }
+    )));
 }
 
 fn items_of(done: &Done) -> Vec<Option<LaneId>> {
@@ -328,10 +371,19 @@ fn stopping_mid_pass_keeps_what_was_recorded() {
 #[test]
 fn the_contracts_refusals_come_through() {
     let bench = Bench::new();
-    assert_eq!(bench.start(&RecordingSettings::default(), Vec::new(), 0.0), Err(RecorderError::Refused(RecordingError::NothingArmed)));
+    assert_eq!(
+        bench.start(&RecordingSettings::default(), Vec::new(), 0.0),
+        Err(RecorderError::Refused(RecordingError::NothingArmed))
+    );
     // An input the device doesn't have records nothing: as if unarmed.
-    assert_eq!(bench.start(&RecordingSettings::default(), vec![vocal(9)], 0.0), Err(RecorderError::Refused(RecordingError::NothingArmed)));
-    assert_eq!(bench.stop(Compensation::default(), LanePolicy::LowestFree), Err(RecorderError::Refused(RecordingError::NotRecording)));
+    assert_eq!(
+        bench.start(&RecordingSettings::default(), vec![vocal(9)], 0.0),
+        Err(RecorderError::Refused(RecordingError::NothingArmed))
+    );
+    assert_eq!(
+        bench.stop(Compensation::default(), LanePolicy::LowestFree),
+        Err(RecorderError::Refused(RecordingError::NotRecording))
+    );
     bench.start(&RecordingSettings::default(), vec![vocal(0)], 0.0).unwrap();
     assert_eq!(
         bench.start(&RecordingSettings::default(), vec![vocal(0)], 0.0),
@@ -426,9 +478,15 @@ fn a_full_disk_stops_the_recording_with_a_typed_error_and_places_nothing() {
         bench.block(i64::from(n * BLOCK), true, None);
     }
     let stopped = bench.stop(Compensation::default(), LanePolicy::LowestFree);
-    let Err(RecorderError::Write(failed)) = stopped else { panic!("{stopped:?}") };
+    let Err(RecorderError::Write(failed)) = stopped else {
+        panic!("{stopped:?}")
+    };
     assert!(failed.why.contains("no space"), "{failed}");
-    assert_eq!(bench.recorder.state(), recording::Recorder::Idle, "stopped cleanly: ready for the next");
+    assert_eq!(
+        bench.recorder.state(),
+        recording::Recorder::Idle,
+        "stopped cleanly: ready for the next"
+    );
 }
 
 /// A disk that holds every write until let go: a writer running late.
@@ -493,10 +551,18 @@ fn a_writer_running_late_loses_nothing_until_the_ring_is_full_then_counts_what_h
     // 9,600 frames fit. Held after its first block (taken or not before it
     // stuck): 37 or 38 blocks wait, so the last two or three blocks of the
     // 40 had no room.
-    assert!((u64::from(2 * BLOCK)..=u64::from(3 * BLOCK)).contains(&done.dropped), "the blocks past the ring's room: {}", done.dropped);
+    assert!(
+        (u64::from(2 * BLOCK)..=u64::from(3 * BLOCK)).contains(&done.dropped),
+        "the blocks past the ring's room: {}",
+        done.dropped
+    );
     assert_eq!(done.lost, 0);
     assert!(done.high_water >= 9_000, "it waited nearly the whole ring: {}", done.high_water);
-    assert_eq!(frames(done.takes[0].length), 40 * i64::from(BLOCK), "dropped frames stay, as silence: the take keeps time");
+    assert_eq!(
+        frames(done.takes[0].length),
+        40 * i64::from(BLOCK),
+        "dropped frames stay, as silence: the take keeps time"
+    );
 }
 
 #[test]
@@ -515,7 +581,10 @@ fn a_file_is_readable_up_to_its_last_flush_while_it_is_still_being_written() {
         }
         std::thread::yield_now();
     }
-    assert!(readable >= recorder::writer::FLUSH_FRAMES as u32, "readable mid-take: {readable} frames");
+    assert!(
+        readable >= recorder::writer::FLUSH_FRAMES as u32,
+        "readable mid-take: {readable} frames"
+    );
     let partial = read(&path);
     assert!(partial.iter().enumerate().all(|(n, sample)| *sample == signal(n as u64)));
     bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
@@ -545,7 +614,10 @@ fn midi_is_recorded_into_a_midi_item_on_its_frames() {
     let keys = Armed {
         track: TrackId(2),
         name: "Keys".into(),
-        input: Input::Midi { device: Some(0), channel: Some(1) },
+        input: Input::Midi {
+            device: Some(0),
+            channel: Some(1),
+        },
     };
     bench.start(&RecordingSettings::default(), vec![keys], 0.0).unwrap();
     // A note on at device frame 300 (block 1), off at 12,300: a quarter
@@ -561,7 +633,11 @@ fn midi_is_recorded_into_a_midi_item_on_its_frames() {
     let [item] = items(&done)[..] else { panic!("{:?}", done.actions) };
     assert_eq!(item.kind, midi_item::KIND);
     let content = midi_item::MidiItem::of(item).unwrap();
-    let notes: Vec<(i64, i64, u8, u8)> = content.notes.values().map(|note| (note.start, note.length, note.pitch, note.velocity)).collect();
+    let notes: Vec<(i64, i64, u8, u8)> = content
+        .notes
+        .values()
+        .map(|note| (note.start, note.length, note.pitch, note.velocity))
+        .collect();
     // 300 frames is 0.00625 s, 12 ticks.
     assert_eq!(notes, [(12, 480, 60, 100)]);
 }
@@ -570,7 +646,20 @@ fn midi_is_recorded_into_a_midi_item_on_its_frames() {
 fn a_block_allocates_nothing_while_recording_with_every_core_busy() {
     let mut bench = Bench::new();
     bench.recorder.monitor(&[(0, Monitoring::On), (1, Monitoring::Auto)]);
-    bench.start(&RecordingSettings::default(), vec![vocal(0), Armed { track: TrackId(2), name: "Guitar".into(), input: Input::Audio { channel: 1 } }], 0.0).unwrap();
+    bench
+        .start(
+            &RecordingSettings::default(),
+            vec![
+                vocal(0),
+                Armed {
+                    track: TrackId(2),
+                    name: "Guitar".into(),
+                    input: Input::Audio { channel: 1 },
+                },
+            ],
+            0.0,
+        )
+        .unwrap();
     bench.play(0, 1);
     let stop = Arc::new(AtomicBool::new(false));
     let spinning: Vec<_> = (0..std::thread::available_parallelism().map_or(2, |n| n.get()).max(2))

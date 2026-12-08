@@ -5,12 +5,12 @@
 
 use std::sync::Arc;
 
+use signal::Chain as Preset;
+use signal::SessionId;
 use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::NoHost;
 use signal_dsp::kit::{KitPieces, drum_kit};
 use signal_dsp::session::{HitBus, Session};
-use signal::SessionId;
-use signal::Chain as Preset;
 use signal_dsp::{BlockFactory, BuiltinFactory, Processor};
 
 const SR: f32 = 48_000.0;
@@ -191,11 +191,11 @@ fn wav16(samples: &[f32]) -> Vec<u8> {
 /// span once more: the sample plays each hit once, as from fresh.
 #[test]
 fn a_reset_port_hears_no_hit_from_before_it() {
-    use signal_dsp::host::MemoryHost;
     use signal::AssetRef;
     use signal::Block as BlockSpec;
     use signal::Layer as LaneSpec;
     use signal::Trigger as TriggerSpec;
+    use signal_dsp::host::MemoryHost;
     let host = MemoryHost::default().with("kick.wav", wav16(&[0.5; 100]));
     let preset = Preset {
         bypass: false,

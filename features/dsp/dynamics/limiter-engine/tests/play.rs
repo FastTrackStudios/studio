@@ -43,7 +43,9 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
     let mut block = Block::new(0, FRAMES, RATE);
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a limiter parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a limiter parameter");
         }
         rig.clear_inputs(FRAMES);
         let sound = rig.input::<Audio>(0).expect("a sound in");
@@ -97,17 +99,33 @@ fn the_places_it_reads_are_the_contracts() {
 
 #[test]
 fn it_plays_what_dynamics_dsp_plays_called_directly_through_parameter_changes() {
-    let changes = [(10, id::INPUT, 0.8), (20, id::CEILING, 0.5), (30, id::RELEASE, 0.2), (40, id::CHARACTER, 1.0), (50, id::TRUE_PEAK, 0.0)];
+    let changes = [
+        (10, id::INPUT, 0.8),
+        (20, id::CEILING, 0.5),
+        (30, id::RELEASE, 0.2),
+        (40, id::CHARACTER, 1.0),
+        (50, id::TRUE_PEAK, 0.0),
+    ];
     let engine = through_the_engine(70, &changes);
     let direct = by_hand(70, &changes);
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
     // -10 dB from block 20 on: nothing over it (in f32).
     let ceiling = 10.0_f32.powf(-10.0 / 20.0);
-    let over = engine.iter().flat_map(|c| c[20 * FRAMES as usize..].iter()).fold(0.0_f32, |p, s| p.max(s.abs()));
+    let over = engine
+        .iter()
+        .flat_map(|c| c[20 * FRAMES as usize..].iter())
+        .fold(0.0_f32, |p, s| p.max(s.abs()));
     assert!(over <= ceiling * (1.0 + 1e-6), "{over} over {ceiling}");
 }
 
@@ -131,7 +149,10 @@ fn its_declared_latency_is_what_an_impulse_measures() {
         heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
         block = block.next();
     }
-    let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
+    let peak = heard
+        .iter()
+        .enumerate()
+        .fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
     assert_eq!(peak.0 as u32 - (FRAMES + 100), limiter.latency());
     assert_eq!(limiter.latency(), 0);
 }
@@ -139,18 +160,33 @@ fn its_declared_latency_is_what_an_impulse_measures() {
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Limiter::new(RATE, FRAMES);
-    assert!(matches!(controller.set(&ParameterId::name("lookahead"), Normalized::new(0.5)), Err(LimiterError::NoSuchParameter { .. })));
+    assert!(matches!(
+        controller.set(&ParameterId::name("lookahead"), Normalized::new(0.5)),
+        Err(LimiterError::NoSuchParameter { .. })
+    ));
     assert!(controller.set_index(limiter::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
-    controller.set_index(limiter::position(id::CEILING).unwrap() as u32, Normalized::new(0.0)).unwrap();
+    controller
+        .set_index(limiter::position(id::CEILING).unwrap() as u32, Normalized::new(0.0))
+        .unwrap();
     assert_eq!(controller.values().get(id::CEILING), -20.0);
 }
 
 #[test]
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = Limiter::new(RATE, FRAMES);
-    let (ceiling, input) = (limiter::position(id::CEILING).unwrap() as u32, limiter::position(id::INPUT).unwrap() as u32);
-    controller.set_all([(ceiling, Normalized::new(0.5)), (input, Normalized::new(1.0)), (9_999, Normalized::new(0.1))]);
-    assert_eq!((controller.values().get(id::CEILING), controller.values().get(id::INPUT)), (-10.0, 24.0));
+    let (ceiling, input) = (
+        limiter::position(id::CEILING).unwrap() as u32,
+        limiter::position(id::INPUT).unwrap() as u32,
+    );
+    controller.set_all([
+        (ceiling, Normalized::new(0.5)),
+        (input, Normalized::new(1.0)),
+        (9_999, Normalized::new(0.1)),
+    ]);
+    assert_eq!(
+        (controller.values().get(id::CEILING), controller.values().get(id::INPUT)),
+        (-10.0, 24.0)
+    );
     controller.set_all([(input, Normalized::new(1.0))]);
     assert_eq!(controller.values().get(id::CEILING), -0.3, "the contract's default ceiling");
 }
@@ -183,7 +219,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters() {
                 }
             }
             rig.run(&mut limiter, &block);
-            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            peak = rig
+                .output::<Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
             block = block.next();
         }
         peak

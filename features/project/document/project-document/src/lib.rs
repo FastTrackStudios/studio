@@ -124,14 +124,23 @@ impl Reader {
                 }
             })
             .ok();
-        Reader { feed: Some(feed), read, sent: Mutex::new(version), thread }
+        Reader {
+            feed: Some(feed),
+            read,
+            sent: Mutex::new(version),
+            thread,
+        }
     }
 
     /// Send the reader what `copy` has that it hasn't been sent: the copy
     /// whole when it's a shallow song the reader hasn't reached.
     fn feed(&self, copy: &LoroProject) {
         let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
-        let fed = if copy.is_folded_past(&sent) { Fed::Whole(copy.shallow_snapshot()) } else { Fed::Changes(copy.missing_from(&sent)) };
+        let fed = if copy.is_folded_past(&sent) {
+            Fed::Whole(copy.shallow_snapshot())
+        } else {
+            Fed::Changes(copy.missing_from(&sent))
+        };
         *sent = copy.version();
         if let Some(feed) = &self.feed {
             let _ = feed.send(fed);
@@ -175,16 +184,23 @@ impl ProjectDocument {
     /// The project as last read, at once ([`project::Project::latest`]).
     pub fn latest(&self) -> Latest {
         let _span = tracing::info_span!("project.latest").entered();
-        let Some(reader) = self.reader.get() else { return Latest::now(self.copy().state()) };
+        let Some(reader) = self.reader.get() else {
+            return Latest::now(self.copy().state());
+        };
         // Taking something large in: what was answered last.
-        let Some(copy) = self.try_copy() else { return self.answered_before() };
+        let Some(copy) = self.try_copy() else {
+            return self.answered_before();
+        };
         let latest = if copy.is_read() || reader.lend(&copy) {
             Latest::now(copy.state())
         } else {
             match copy.last_read() {
                 Some(project) => Latest { project, current: false },
                 // Nothing read yet, and it's being read apart.
-                None => Latest { project: ProjectState::default(), current: false },
+                None => Latest {
+                    project: ProjectState::default(),
+                    current: false,
+                },
             }
         };
         self.answered.lock().unwrap_or_else(PoisonError::into_inner).0 = Some(latest.project.clone());
@@ -193,7 +209,13 @@ impl ProjectDocument {
 
     /// The project answered last, as behind: the copy is busy.
     fn answered_before(&self) -> Latest {
-        let project = self.answered.lock().unwrap_or_else(PoisonError::into_inner).0.clone().unwrap_or_default();
+        let project = self
+            .answered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .clone()
+            .unwrap_or_default();
         Latest { project, current: false }
     }
 
@@ -326,7 +348,9 @@ impl ProjectDocument {
     /// What this copy has seen, encoded; while it's busy taking something
     /// in, what it had seen before.
     pub fn version(&self) -> Vec<u8> {
-        let Some(copy) = self.try_copy() else { return self.answered.lock().unwrap_or_else(PoisonError::into_inner).1.clone() };
+        let Some(copy) = self.try_copy() else {
+            return self.answered.lock().unwrap_or_else(PoisonError::into_inner).1.clone();
+        };
         let version = copy.version();
         self.answered.lock().unwrap_or_else(PoisonError::into_inner).1.clone_from(&version);
         version
@@ -365,7 +389,11 @@ impl sync::SharedDocument for ProjectDocument {
         }
         let taken = {
             // A window's copy busy taking something in: after it.
-            let copy = if self.reader.get().is_some() { self.try_copy() } else { Some(self.copy()) };
+            let copy = if self.reader.get().is_some() {
+                self.try_copy()
+            } else {
+                Some(self.copy())
+            };
             let Some(mut copy) = copy else {
                 self.waiting.lock().unwrap_or_else(PoisonError::into_inner).extend(changes);
                 return Ok(());

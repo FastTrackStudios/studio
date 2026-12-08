@@ -74,10 +74,7 @@ impl ExtError {
             .strip_prefix("{\"error\":")
             .and_then(|r| r.strip_suffix('}'))
             .and_then(|s| json_unstring(s.trim()));
-        Self::Failed(
-            why.filter(|w| !w.is_empty())
-                .unwrap_or_else(|| fallback.into()),
-        )
+        Self::Failed(why.filter(|w| !w.is_empty()).unwrap_or_else(|| fallback.into()))
     }
 }
 
@@ -150,16 +147,8 @@ mod tests {
             let e = ExtError::Failed(why.into());
             let back = ExtError::from_json_or(&e.to_json(), "fallback");
             let want = if why.is_empty() { "fallback" } else { why };
-            assert_eq!(
-                back,
-                ExtError::Failed(want.into()),
-                "{why:?} -> {}",
-                e.to_json()
-            );
+            assert_eq!(back, ExtError::Failed(want.into()), "{why:?} -> {}", e.to_json());
         }
-        assert_eq!(
-            ExtError::from_json_or("not json", "fb"),
-            ExtError::Failed("fb".into())
-        );
+        assert_eq!(ExtError::from_json_or("not json", "fb"), ExtError::Failed("fb".into()));
     }
 }

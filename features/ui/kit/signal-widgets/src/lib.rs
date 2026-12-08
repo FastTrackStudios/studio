@@ -11,7 +11,6 @@
 //! additive only; no external stylesheets.
 
 pub mod arc;
-mod sleep;
 pub mod drag_bus;
 pub mod kit;
 pub mod knob;
@@ -21,6 +20,7 @@ pub mod piano;
 pub mod picker;
 pub mod popup;
 pub mod preset_tree;
+mod sleep;
 pub mod sound_browser;
 pub mod switches;
 pub mod theme;
@@ -37,6 +37,6 @@ pub use touch::{Touch, TouchMenuButton, is_touch, reveal, right_click, use_touch
 pub use preset_tree::PresetTree;
 pub use sound_browser::{BrowseChip, BrowseEntry, BrowseScope, SoundBrowser};
 pub use switches::{
-    HoldButton, InlineMenu, LearnBadge, MenuRow, MidiLearnRows, SwitchMenuFrame, SwitchNo,
-    SwitchTile, SwitchesMode, SwitchesToggle, close_menu, open_menu,
+    HoldButton, InlineMenu, LearnBadge, MenuRow, MidiLearnRows, SwitchMenuFrame, SwitchNo, SwitchTile, SwitchesMode, SwitchesToggle,
+    close_menu, open_menu,
 };

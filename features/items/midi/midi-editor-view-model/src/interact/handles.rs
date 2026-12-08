@@ -44,9 +44,7 @@ pub trait HandleDimension {
 impl HandleDimension for Handle {
     fn dimension(&self) -> Option<Dimension> {
         match self {
-            Handle::Pitch | Handle::FinePitch | Handle::LeftSlope | Handle::RightSlope => {
-                Some(Dimension::Pitch)
-            }
+            Handle::Pitch | Handle::FinePitch | Handle::LeftSlope | Handle::RightSlope => Some(Dimension::Pitch),
             Handle::Formant => Some(Dimension::Timbre),
             Handle::Amplitude => Some(Dimension::Pressure),
             Handle::Vibrato => None,
@@ -217,24 +215,14 @@ impl HandleDrag {
     }
 
     /// As [`HandleDrag::begin`], with the sibilant scope armed.
-    pub fn begin_with(
-        handle: Handle,
-        note: &Note,
-        scope: Scope,
-        origin_y: f64,
-        sibilants: bool,
-    ) -> Self {
+    pub fn begin_with(handle: Handle, note: &Note, scope: Scope, origin_y: f64, sibilants: bool) -> Self {
         Self {
             sibilants,
             handle,
             note: note.id,
             scope,
             origin_y,
-            base: [
-                note.pitch.clone(),
-                note.timbre.clone(),
-                note.pressure.clone(),
-            ],
+            base: [note.pitch.clone(), note.timbre.clone(), note.pressure.clone()],
             base_row: note.row,
             applied: 0.0,
         }

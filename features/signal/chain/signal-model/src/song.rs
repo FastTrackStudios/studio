@@ -66,17 +66,11 @@ pub struct Scene {
 }
 
 impl Scene {
-    pub fn from_patch(
-        id: impl Into<SceneId>,
-        name: impl Into<String>,
-        patch_id: impl Into<PatchId>,
-    ) -> Self {
+    pub fn from_patch(id: impl Into<SceneId>, name: impl Into<String>, patch_id: impl Into<PatchId>) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
-            source: SceneSource::Patch {
-                patch_id: patch_id.into(),
-            },
+            source: SceneSource::Patch { patch_id: patch_id.into() },
             overrides: Vec::new(),
             metadata: Metadata::new(),
         }
@@ -224,11 +218,7 @@ impl Song {
     /// Each scene is named after its source patch and linked via
     /// `SceneSource::Patch { patch_id }`. The first patch becomes the
     /// default scene. The profile's ID is stored in `metadata.base_profile_id`.
-    pub fn from_profile(
-        id: impl Into<SongId>,
-        name: impl Into<String>,
-        profile: &crate::profile::Profile,
-    ) -> Self {
+    pub fn from_profile(id: impl Into<SongId>, name: impl Into<String>, profile: &crate::profile::Profile) -> Self {
         let scenes: Vec<Scene> = profile
             .patches
             .iter()
@@ -258,18 +248,10 @@ impl Song {
     ///
     /// If the new profile has more patches than the old one, extra scenes are
     /// appended. If fewer, orphaned scenes keep their old reference.
-    pub fn change_base_profile(
-        &mut self,
-        old_profile: &crate::profile::Profile,
-        new_profile: &crate::profile::Profile,
-    ) {
+    pub fn change_base_profile(&mut self, old_profile: &crate::profile::Profile, new_profile: &crate::profile::Profile) {
         // Build old patch_id → slot index lookup
-        let old_slots: std::collections::HashMap<String, usize> = old_profile
-            .patches
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.id.to_string(), i))
-            .collect();
+        let old_slots: std::collections::HashMap<String, usize> =
+            old_profile.patches.iter().enumerate().map(|(i, p)| (p.id.to_string(), i)).collect();
 
         // Remap existing scenes
         for scene in &mut self.scenes {
@@ -293,11 +275,7 @@ impl Song {
         // If new profile has more patches, append new scenes for extra slots
         let existing_slot_count = old_profile.patches.len();
         for patch in new_profile.patches.iter().skip(existing_slot_count) {
-            self.scenes.push(Scene::from_patch(
-                SceneId::new(),
-                &patch.name,
-                patch.id.clone(),
-            ));
+            self.scenes.push(Scene::from_patch(SceneId::new(), &patch.name, patch.id.clone()));
         }
 
         self.metadata.base_profile_id = Some(new_profile.id.to_string());
@@ -405,13 +383,9 @@ mod tests {
     fn test_section_from_rig_scene() {
         let rig_id = RigId::new();
         let scene_id = RigSceneId::new();
-        let scene =
-            Scene::from_rig_scene(SceneId::new(), "Intro", rig_id.clone(), scene_id.clone());
+        let scene = Scene::from_rig_scene(SceneId::new(), "Intro", rig_id.clone(), scene_id.clone());
         match &scene.source {
-            SceneSource::RigScene {
-                rig_id: r,
-                scene_id: s,
-            } => {
+            SceneSource::RigScene { rig_id: r, scene_id: s } => {
                 assert_eq!(r, &rig_id);
                 assert_eq!(s, &scene_id);
             }
@@ -426,10 +400,8 @@ mod tests {
         let rig_id = RigId::new();
         let scene_id = RigSceneId::new();
 
-        let clean =
-            Patch::from_rig_scene(PatchId::new(), "Clean", rig_id.clone(), scene_id.clone());
-        let crunch =
-            Patch::from_rig_scene(PatchId::new(), "Crunch", rig_id.clone(), scene_id.clone());
+        let clean = Patch::from_rig_scene(PatchId::new(), "Clean", rig_id.clone(), scene_id.clone());
+        let crunch = Patch::from_rig_scene(PatchId::new(), "Crunch", rig_id.clone(), scene_id.clone());
         let lead = Patch::from_rig_scene(PatchId::new(), "Lead", rig_id, scene_id);
 
         let clean_pid = clean.id.clone();
@@ -465,10 +437,7 @@ mod tests {
         assert_eq!(song.default_scene_id, song.scenes[0].id);
 
         // base_profile_id is set
-        assert_eq!(
-            song.metadata.base_profile_id.as_deref(),
-            Some(profile.id.to_string().as_str())
-        );
+        assert_eq!(song.metadata.base_profile_id.as_deref(), Some(profile.id.to_string().as_str()));
     }
 
     #[test]
@@ -479,23 +448,17 @@ mod tests {
         let scene_id = RigSceneId::new();
 
         // Old profile: Clean, Crunch, Lead
-        let old_clean =
-            Patch::from_rig_scene(PatchId::new(), "Clean", rig_id.clone(), scene_id.clone());
-        let old_crunch =
-            Patch::from_rig_scene(PatchId::new(), "Crunch", rig_id.clone(), scene_id.clone());
-        let old_lead =
-            Patch::from_rig_scene(PatchId::new(), "Lead", rig_id.clone(), scene_id.clone());
+        let old_clean = Patch::from_rig_scene(PatchId::new(), "Clean", rig_id.clone(), scene_id.clone());
+        let old_crunch = Patch::from_rig_scene(PatchId::new(), "Crunch", rig_id.clone(), scene_id.clone());
+        let old_lead = Patch::from_rig_scene(PatchId::new(), "Lead", rig_id.clone(), scene_id.clone());
         let mut old_profile = Profile::new(ProfileId::new(), "Rock", old_clean);
         old_profile.add_patch(old_crunch);
         old_profile.add_patch(old_lead);
 
         // New profile: Shimmer, Funk, Solo, Ambient (4 patches — more than old)
-        let new_shimmer =
-            Patch::from_rig_scene(PatchId::new(), "Shimmer", rig_id.clone(), scene_id.clone());
-        let new_funk =
-            Patch::from_rig_scene(PatchId::new(), "Funk", rig_id.clone(), scene_id.clone());
-        let new_solo =
-            Patch::from_rig_scene(PatchId::new(), "Solo", rig_id.clone(), scene_id.clone());
+        let new_shimmer = Patch::from_rig_scene(PatchId::new(), "Shimmer", rig_id.clone(), scene_id.clone());
+        let new_funk = Patch::from_rig_scene(PatchId::new(), "Funk", rig_id.clone(), scene_id.clone());
+        let new_solo = Patch::from_rig_scene(PatchId::new(), "Solo", rig_id.clone(), scene_id.clone());
         let new_ambient = Patch::from_rig_scene(PatchId::new(), "Ambient", rig_id, scene_id);
         let new_shimmer_pid = new_shimmer.id.clone();
         let _new_funk_pid = new_funk.id.clone();
@@ -552,9 +515,6 @@ mod tests {
         }
 
         // base_profile_id updated
-        assert_eq!(
-            song.metadata.base_profile_id.as_deref(),
-            Some(new_profile.id.to_string().as_str())
-        );
+        assert_eq!(song.metadata.base_profile_id.as_deref(), Some(new_profile.id.to_string().as_str()));
     }
 }

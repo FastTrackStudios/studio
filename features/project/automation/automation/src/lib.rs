@@ -43,11 +43,11 @@ extern crate alloc;
 mod address;
 mod authored;
 pub mod by_section;
-mod items;
 pub mod edits;
 pub mod follow;
-pub mod manager;
 pub mod generate;
+mod items;
+pub mod manager;
 mod modes;
 pub mod timebase;
 
@@ -56,15 +56,15 @@ pub use self::address::OTHER;
 // The curve itself (a point, a segment's shape, the value at a time) is
 // its own contract, `curve`, so an item's player can apply one without
 // this one (which depends on `item`). Its saved form is as before.
-use curve::{Point, Shape, value_at};
-pub use self::modes::{ModeOwner, OwnedMode, TrackModes};
-pub use self::timebase::EnvelopeTime;
 pub use self::authored::{Author, plan_authored, plan_clear_authored};
 pub use self::edits::{Convert, Pivot, PointSet, Span};
 pub use self::items::{
-    ADDED_GRAIN, AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Combine, MOST_POINTS, MOST_RATE,
-    Pool, PoolId, curve_between, flatten, flatten_in_seconds, item_action_schema,
+    ADDED_GRAIN, AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Combine, MOST_POINTS,
+    MOST_RATE, Pool, PoolId, curve_between, flatten, flatten_in_seconds, item_action_schema,
 };
+pub use self::modes::{ModeOwner, OwnedMode, TrackModes};
+pub use self::timebase::EnvelopeTime;
+use curve::{Point, Shape, value_at};
 
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
@@ -108,14 +108,23 @@ pub enum Target {
     /// One take's own volume (REAPER's take volume envelope): the take is
     /// the item's lane. What leveling writes, so it rides with the audio
     /// through every edit.
-    TakeVolume { item: ItemId, lane: comping::LaneId },
+    TakeVolume {
+        item: ItemId,
+        lane: comping::LaneId,
+    },
     MasterVolume,
     MasterPan,
     /// One of an effect's parameters, by its index.
-    Parameter { slot: BlockId, index: u32 },
+    Parameter {
+        slot: BlockId,
+        index: u32,
+    },
     /// A track envelope REAPER has that's named nothing above, by its
     /// chunk's name: kept so nothing a file holds is dropped.
-    Other { track: TrackId, name: String },
+    Other {
+        track: TrackId,
+        name: String,
+    },
 }
 
 /// The largest gain a volume envelope reaches: 4, about +12 dB.
@@ -130,9 +139,7 @@ impl Target {
             | Target::SendVolume(_)
             | Target::ItemVolume(_)
             | Target::TakeVolume { .. }
-            | Target::MasterVolume => {
-                (0.0, MAX_GAIN)
-            }
+            | Target::MasterVolume => (0.0, MAX_GAIN),
             Target::Pan(_)
             | Target::PanPreFx(_)
             | Target::Width(_)
@@ -218,7 +225,9 @@ pub fn range(address: &Address) -> (f64, f64) {
         return (0.0, 1.0);
     }
     match &address.parameter {
-        ParameterId::Name(name) => strip::describe(address.holder, name).map_or((f64::MIN, f64::MAX), |parameter| (parameter.min, parameter.max)),
+        ParameterId::Name(name) => {
+            strip::describe(address.holder, name).map_or((f64::MIN, f64::MAX), |parameter| (parameter.min, parameter.max))
+        }
         ParameterId::Number(_) => (f64::MIN, f64::MAX),
     }
 }
@@ -247,7 +256,11 @@ pub fn check_address(address: &Address) -> Result<(), AutomationError> {
         ParameterId::Name(name) => strip::describe(address.holder, name).is_some() || name.starts_with(names::OTHER),
         ParameterId::Number(_) => false,
     };
-    if automatable { Ok(()) } else { Err(AutomationError::NotAutomatable) }
+    if automatable {
+        Ok(())
+    } else {
+        Err(AutomationError::NotAutomatable)
+    }
 }
 
 /// The value a point on `address` holds for `text` typed in `parameter`'s
@@ -259,7 +272,11 @@ pub fn point_value(address: &Address, parameter: &Parameter, text: &str) -> Resu
         return Err(AutomationError::NotAutomatable);
     }
     let plain = parameter.parse(text).map_err(|_| AutomationError::Unreadable)?;
-    Ok(if strip::names(address.holder).is_empty() { parameter.normalize(plain).get() } else { plain })
+    Ok(if strip::names(address.holder).is_empty() {
+        parameter.normalize(plain).get()
+    } else {
+        plain
+    })
 }
 
 /// The track the parameter at `address` belongs to, when it belongs to one directly.
@@ -522,7 +539,9 @@ pub fn mode_owner_of(address: &Address) -> Option<ModeOwner> {
     match address.holder {
         Holder::Track(track) => Some(ModeOwner::Track(TrackId(track))),
         Holder::Master => Some(ModeOwner::Master),
-        Holder::Send(_) | Holder::Item(_) | Holder::Take { .. } | Holder::Slot(_) | Holder::Project | Holder::Lighting | Holder::Video => None,
+        Holder::Send(_) | Holder::Item(_) | Holder::Take { .. } | Holder::Slot(_) | Holder::Project | Holder::Lighting | Holder::Video => {
+            None
+        }
     }
 }
 
@@ -678,7 +697,11 @@ impl Automation {
 
     /// Envelope `id` replaced by what `plan` makes of it, every point
     /// checked (a time, a value in range, a tension).
-    fn planned(&mut self, id: EnvelopeId, plan: impl FnOnce(&Envelope) -> Result<Envelope, AutomationError>) -> Result<(), AutomationError> {
+    fn planned(
+        &mut self,
+        id: EnvelopeId,
+        plan: impl FnOnce(&Envelope) -> Result<Envelope, AutomationError>,
+    ) -> Result<(), AutomationError> {
         let envelope = self.envelope_mut(id)?;
         let planned = plan(envelope)?;
         for point in &planned.points {
@@ -849,7 +872,14 @@ impl Automation {
             AutomationAction::CutSpan { id, span, close } => {
                 next.planned(*id, |envelope| edits::plan_cut(envelope, *span, *close))?;
             }
-            AutomationAction::CopySpan { from, span, to, at, convert, new_id } => {
+            AutomationAction::CopySpan {
+                from,
+                span,
+                to,
+                at,
+                convert,
+                new_id,
+            } => {
                 let span = span.check()?;
                 let source = self.get(*from).ok_or(AutomationError::NoSuchEnvelope { id: *from })?;
                 check_address(to)?;
@@ -860,7 +890,10 @@ impl Automation {
                         if self.get(*new_id).is_some() {
                             return Err(AutomationError::EnvelopeExists { id: *new_id });
                         }
-                        let made = Envelope { time: source.time, ..Envelope::new(*new_id, to.clone()) };
+                        let made = Envelope {
+                            time: source.time,
+                            ..Envelope::new(*new_id, to.clone())
+                        };
                         let place = next.envelopes.partition_point(|other| other.id < *new_id);
                         next.envelopes.insert(place, made);
                         *new_id
@@ -896,7 +929,8 @@ impl Automation {
                 }
             }
             AutomationAction::RemoveEmptyEnvelopes { holder } => {
-                next.envelopes.retain(|envelope| !(envelope.points.is_empty() && holder.is_none_or(|holder| envelope.target.holder == holder)));
+                next.envelopes
+                    .retain(|envelope| !(envelope.points.is_empty() && holder.is_none_or(|holder| envelope.target.holder == holder)));
             }
             AutomationAction::Automate { address, new_id } => {
                 check_address(address)?;
@@ -909,7 +943,11 @@ impl Automation {
                         if self.get(*new_id).is_some() {
                             return Err(AutomationError::EnvelopeExists { id: *new_id });
                         }
-                        let made = Envelope { visible: true, armed: true, ..Envelope::new(*new_id, address.clone()) };
+                        let made = Envelope {
+                            visible: true,
+                            armed: true,
+                            ..Envelope::new(*new_id, address.clone())
+                        };
                         let place = next.envelopes.partition_point(|other| other.id < *new_id);
                         next.envelopes.insert(place, made);
                     }
@@ -918,12 +956,19 @@ impl Automation {
             AutomationAction::Unautomate { address, force } => {
                 let envelope = self.on(address).ok_or(AutomationError::NotAutomated)?;
                 if !envelope.points.is_empty() && !force {
-                    return Err(AutomationError::HasPoints { points: envelope.points.len() as u32 });
+                    return Err(AutomationError::HasPoints {
+                        points: envelope.points.len() as u32,
+                    });
                 }
                 let id = envelope.id;
                 next.envelopes.retain(|envelope| envelope.id != id);
             }
-            AutomationAction::WriteAuthored { id, author, points, keep_user_edits } => {
+            AutomationAction::WriteAuthored {
+                id,
+                author,
+                points,
+                keep_user_edits,
+            } => {
                 next.planned(*id, |envelope| plan_authored(envelope, author, points, *keep_user_edits))?;
             }
             AutomationAction::ClearAuthored { id, author } => {
@@ -990,7 +1035,11 @@ pub enum AutomationAction {
     /// Count an envelope's points in seconds or beats from now on; their
     /// times are converted through `tempo` (the project's map), so the
     /// curve is where it was.
-    SetEnvelopeTime { id: EnvelopeId, time: EnvelopeTime, tempo: TempoMap },
+    SetEnvelopeTime {
+        id: EnvelopeId,
+        time: EnvelopeTime,
+        tempo: TempoMap,
+    },
     /// Point an envelope at another parameter, its points kept (they must
     /// be in the new one's range). One envelope per parameter. What a
     /// replaced processor's envelopes are moved by, and how an unresolved
@@ -1052,7 +1101,12 @@ pub enum AutomationAction {
         tension: Option<f64>,
     },
     /// One segment from `from` to `to` in `shape`; what lay between goes.
-    RampBetween { id: EnvelopeId, from: PointId, to: PointId, shape: Shape },
+    RampBetween {
+        id: EnvelopeId,
+        from: PointId,
+        to: PointId,
+        shape: Shape,
+    },
     /// Drop the points (these, or those in `span`, or all) the curve can
     /// lose and stay within `tolerance` (in the parameter's space).
     ThinPoints {
@@ -1072,10 +1126,22 @@ pub enum AutomationAction {
     /// Copy `span` of one envelope onto the parameter at `to`, starting
     /// at `at`, replacing what was there; the envelope is made (as
     /// `new_id`) when `to` has none.
-    CopySpan { from: EnvelopeId, span: Span, to: Address, at: f64, convert: Convert, new_id: EnvelopeId },
+    CopySpan {
+        from: EnvelopeId,
+        span: Span,
+        to: Address,
+        at: f64,
+        convert: Convert,
+        new_id: EnvelopeId,
+    },
     /// Lay `points` (times from 0, in order) into an envelope at `at`;
     /// with `replace`, what was under them goes.
-    PasteSpan { id: EnvelopeId, points: Vec<Point>, at: f64, replace: bool },
+    PasteSpan {
+        id: EnvelopeId,
+        points: Vec<Point>,
+        at: f64,
+        replace: bool,
+    },
     /// Delete every point of an envelope (the envelope stays).
     ClearEnvelope { id: EnvelopeId },
     /// Show or hide every envelope `filter` takes.
@@ -1174,6 +1240,6 @@ pub fn action_schema() -> schemars::Schema {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod items_tests;
+#[cfg(test)]
+mod tests;

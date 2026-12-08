@@ -22,10 +22,16 @@ use std::{
 
 use video_decoder::writer::{CaptureError, EncodeError, VideoEncoderRef, VideoFileWriter};
 use video_device::{CaptureFormat, CapturedFrame, FrameCallback, PixelFormat};
-use video_item::{RecordAction, recording::{Placement, RecordState, Recording}};
+use video_item::{
+    RecordAction,
+    recording::{Placement, RecordState, Recording},
+};
 
 enum Sent {
-    Frame { nanos: u64, pixels: Vec<u8> },
+    Frame {
+        nanos: u64,
+        pixels: Vec<u8>,
+    },
     /// Everything sent before this has been placed: say so.
     Flush(mpsc::Sender<()>),
 }
@@ -153,8 +159,12 @@ fn place(inner: &Mutex<Inner>, nanos: u64, pixels: &[u8]) {
     let Inner { state, writer, failed } = &mut *inner;
     let RecordState::Recording { recording } = state else { return };
     let format = recording.format;
-    let Placement::Write { repeat, .. } = recording.take(nanos) else { return };
-    let (Some(file), None) = (writer.as_mut(), failed.as_ref()) else { return };
+    let Placement::Write { repeat, .. } = recording.take(nanos) else {
+        return;
+    };
+    let (Some(file), None) = (writer.as_mut(), failed.as_ref()) else {
+        return;
+    };
     let written = rgba(format, pixels).and_then(|rgba| file.write(&rgba, repeat));
     if let Err(why) = written {
         *failed = Some(why);
@@ -165,7 +175,10 @@ fn place(inner: &Mutex<Inner>, nanos: u64, pixels: &[u8]) {
 fn rgba(format: CaptureFormat, pixels: &[u8]) -> Result<Vec<u8>, EncodeError> {
     match format.pixels {
         PixelFormat::Rgba8 => Ok(pixels.to_vec()),
-        PixelFormat::Bgra8 => Ok(pixels.chunks_exact(4).flat_map(|bgra| [bgra[2], bgra[1], bgra[0], bgra[3]]).collect()),
+        PixelFormat::Bgra8 => Ok(pixels
+            .chunks_exact(4)
+            .flat_map(|bgra| [bgra[2], bgra[1], bgra[0], bgra[3]])
+            .collect()),
         other => Err(EncodeError::NotAvailable {
             why: format!("{other:?} frames aren't converted yet (RGBA and BGRA are)"),
         }),

@@ -4,7 +4,15 @@ use alloc::{vec, vec::Vec};
 
 use super::*;
 
-const MODES: [Mode; 7] = [Mode::TrimRead, Mode::Read, Mode::Touch, Mode::Latch, Mode::LatchPreview, Mode::Write, Mode::Off];
+const MODES: [Mode; 7] = [
+    Mode::TrimRead,
+    Mode::Read,
+    Mode::Touch,
+    Mode::Latch,
+    Mode::LatchPreview,
+    Mode::Write,
+    Mode::Off,
+];
 const EVENTS: [Event; 9] = [
     Event::Begin,
     Event::Value(0.25),
@@ -20,10 +28,19 @@ const EVENTS: [Event; 9] = [
 fn phases() -> Vec<Phase> {
     vec![
         Phase::Idle,
-        Phase::Touched { writing: false, last: None },
-        Phase::Touched { writing: false, last: Some(0.5) },
+        Phase::Touched {
+            writing: false,
+            last: None,
+        },
+        Phase::Touched {
+            writing: false,
+            last: Some(0.5),
+        },
         Phase::Touched { writing: true, last: None },
-        Phase::Touched { writing: true, last: Some(0.5) },
+        Phase::Touched {
+            writing: true,
+            last: Some(0.5),
+        },
         Phase::Latched { last: 0.5 },
         Phase::Writing,
         Phase::Previewing { value: 0.5 },
@@ -78,7 +95,11 @@ fn every_mode_and_event_keeps_the_pass_books_straight() {
                         Effect::Hold(_) | Effect::Trim(_) | Effect::Release | Effect::SetControl(_) | Effect::Punch(_) => {}
                     }
                 }
-                assert_eq!(pass, open(after), "{phase:?} {event:?} {context:?} -> {after:?}: the books and the phase disagree");
+                assert_eq!(
+                    pass,
+                    open(after),
+                    "{phase:?} {event:?} {context:?} -> {after:?}: the books and the phase disagree"
+                );
                 if effects.contains(&Effect::StartPass) {
                     assert!(
                         matches!(context.mode, Mode::Touch | Mode::Latch | Mode::Write) && context.armed,
@@ -86,7 +107,10 @@ fn every_mode_and_event_keeps_the_pass_books_straight() {
                     );
                 }
                 if event == Event::Stop {
-                    assert!(!open(after) || effects.is_empty() && open(phase), "{phase:?} {context:?}: still writing after a stop");
+                    assert!(
+                        !open(after) || effects.is_empty() && open(phase),
+                        "{phase:?} {context:?}: still writing after a stop"
+                    );
                 }
             }
         }
@@ -106,7 +130,11 @@ fn run(context: Context, events: &[Event]) -> (Phase, Vec<Effect>) {
 }
 
 fn ctx(mode: Mode) -> Context {
-    Context { mode, armed: true, playing: true }
+    Context {
+        mode,
+        armed: true,
+        playing: true,
+    }
 }
 
 #[test]
@@ -148,7 +176,17 @@ fn latch_keeps_writing_across_a_loop_wrap() {
 
 #[test]
 fn write_writes_from_play_to_stop_touched_or_not() {
-    let (phase, effects) = run(ctx(Mode::Write), &[Event::Play, Event::Value(0.2), Event::Begin, Event::Value(0.6), Event::End, Event::Stop]);
+    let (phase, effects) = run(
+        ctx(Mode::Write),
+        &[
+            Event::Play,
+            Event::Value(0.2),
+            Event::Begin,
+            Event::Value(0.6),
+            Event::End,
+            Event::Stop,
+        ],
+    );
     assert_eq!(phase, Phase::Idle);
     assert_eq!(effects.first(), Some(&Effect::StartPass));
     assert!(effects.contains(&Effect::Record(0.2)) && effects.contains(&Effect::Record(0.6)));
@@ -173,15 +211,28 @@ fn trim_read_offsets_and_writes_nothing() {
 #[test]
 fn an_unarmed_envelope_is_never_written() {
     for mode in [Mode::Touch, Mode::Latch, Mode::Write] {
-        let unarmed = Context { mode, armed: false, playing: true };
+        let unarmed = Context {
+            mode,
+            armed: false,
+            playing: true,
+        };
         let (_, effects) = run(unarmed, &[Event::Play, Event::Begin, Event::Value(0.5), Event::End, Event::Stop]);
-        assert!(effects.iter().all(|effect| !matches!(effect, Effect::StartPass | Effect::Record(_))), "{mode:?}: {effects:?}");
+        assert!(
+            effects
+                .iter()
+                .all(|effect| !matches!(effect, Effect::StartPass | Effect::Record(_))),
+            "{mode:?}: {effects:?}"
+        );
     }
 }
 
 #[test]
 fn a_touch_while_stopped_sets_the_control() {
-    let stopped = Context { mode: Mode::Touch, armed: true, playing: false };
+    let stopped = Context {
+        mode: Mode::Touch,
+        armed: true,
+        playing: false,
+    };
     let (phase, effects) = run(stopped, &[Event::Begin, Event::Value(0.4), Event::End]);
     assert_eq!((phase, effects), (Phase::Idle, vec![Effect::SetControl(0.4)]));
 }
@@ -192,6 +243,12 @@ fn a_locate_ends_the_pass_and_a_mode_change_mid_pass_ends_it() {
     let (_, effects) = next(phase, Event::Locate, ctx(Mode::Touch));
     assert_eq!(effects, [Effect::RecordHeld, Effect::EndPass { on_stop: false }, Effect::StartPass]);
     let (after, effects) = next(phase, Event::ModeChanged, ctx(Mode::Read));
-    assert_eq!(after, Phase::Touched { writing: false, last: Some(0.4) });
+    assert_eq!(
+        after,
+        Phase::Touched {
+            writing: false,
+            last: Some(0.4)
+        }
+    );
     assert_eq!(effects, [Effect::RecordHeld, Effect::EndPass { on_stop: false }]);
 }

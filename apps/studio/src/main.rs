@@ -159,20 +159,33 @@ impl Options {
                     options.headless = true;
                 }
                 "--screenset" => {
-                    options.screenset = Some(args.next().cloned().ok_or("--screenset takes a screenset's number or name (3 Session, 4 Mix, 5 Edit, Collaborate)")?);
+                    options.screenset = Some(
+                        args.next()
+                            .cloned()
+                            .ok_or("--screenset takes a screenset's number or name (3 Session, 4 Mix, 5 Edit, Collaborate)")?,
+                    );
                 }
                 "--join" => {
                     let invite = args.next().map(|invite| Invite(invite.clone()));
-                    options.join = Some(invite.ok_or("--join takes a hosted session folder, or the invite another studio said (unix:<socket>)")?);
+                    options.join =
+                        Some(invite.ok_or("--join takes a hosted session folder, or the invite another studio said (unix:<socket>)")?);
                 }
                 "--headless" => options.headless = true,
                 "--stage-desk" => options.stage_desk = true,
                 "--stage-without" => {
-                    options.stage_without.push(args.next().cloned().ok_or("--stage-without takes a stage-desk window's name (Chart, Lighting, Mixer)")?);
+                    options.stage_without.push(
+                        args.next()
+                            .cloned()
+                            .ok_or("--stage-without takes a stage-desk window's name (Chart, Lighting, Mixer)")?,
+                    );
                 }
                 "--keep" => options.keep = true,
                 "--setlist" => {
-                    options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
+                    options.setlists.push(
+                        args.next()
+                            .cloned()
+                            .ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?,
+                    );
                 }
                 "--dmx-to" => {
                     let to = args.next().and_then(|to| dmx_destination(to));
@@ -180,7 +193,9 @@ impl Options {
                 }
                 "--dmx-usb" => {
                     let port = args.next().and_then(|port| dmx_out::UsbDevice::named(port));
-                    options.dmx_usb = Some(port.ok_or("--dmx-usb takes the converter's port: a path (/dev/ttyUSB0, /dev/cu.usbserial-…) or serial:<number>")?);
+                    options.dmx_usb = Some(
+                        port.ok_or("--dmx-usb takes the converter's port: a path (/dev/ttyUSB0, /dev/cu.usbserial-…) or serial:<number>")?,
+                    );
                 }
                 "--import-to" => {
                     let to = args.next().map(PathBuf::from);
@@ -241,10 +256,20 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 path => paths.push(path),
             }
         }
-        let [rpp, folder] = paths.as_slice() else { return Err(USAGE.into()) };
+        let [rpp, folder] = paths.as_slice() else {
+            return Err(USAGE.into());
+        };
         let rate = time::SampleRate::constant(rate);
-        let engine = studio_engine::start(Config { output: Output::Offline, rate, ..Config::default() }).map_err(|why| why.to_string())?;
-        print!("{}", studio::sync_check::run(&engine, Path::new(rpp), Path::new(folder), playing_on)?);
+        let engine = studio_engine::start(Config {
+            output: Output::Offline,
+            rate,
+            ..Config::default()
+        })
+        .map_err(|why| why.to_string())?;
+        print!(
+            "{}",
+            studio::sync_check::run(&engine, Path::new(rpp), Path::new(folder), playing_on)?
+        );
         return Ok(());
     }
     // `studio rehearse <table.json> …`: what the outside player sends,
@@ -259,7 +284,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     if let Some(("follow-table", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         let options = studio::follow_table::Options::parse(rest)?;
         let engine = start(Output::Offline, false, None)?;
-        let (config, _) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+        let (config, _) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
+            .map_err(|why| format!("the configuration: {why}"))?;
         print!("{}", studio::follow_table::run(&engine, &config, &options)?);
         return Ok(());
     }
@@ -267,7 +293,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     if let Some(("import-setlist", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         let options = studio::setlist_import::Options::parse(rest)?;
         let engine = start(Output::Offline, false, None)?;
-        let config = studio_config::load(env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+        let config = studio_config::load(env, &studio::library::platform(), &studio::library::read_file)
+            .map_err(|why| format!("the configuration: {why}"))?;
         print!("{}", studio::setlist_import::run(&engine, &config, &options)?);
         return Ok(());
     }
@@ -281,14 +308,22 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     };
     let options = Options::parse(&args)?;
     // Signal Live plays through the rig's interface, as the setup says.
-    let interface = signal.as_ref().map(|signal| signal.interface(&studio_engine::rig::open_setup(&studio_engine::rig::home())));
+    let interface = signal
+        .as_ref()
+        .map(|signal| signal.interface(&studio_engine::rig::open_setup(&studio_engine::rig::home())));
     // Sessions between this user's processes: a Unix socket behind a pass.
     let network = studio_assembly::local_network()?;
     // The launcher: a session folder hosted on this machine already is
     // joined, not opened twice.
     let folder = options.path.as_deref().and_then(session_folder);
     // `--join <session folder>` is the launcher's join, asked for.
-    let folder = folder.or_else(|| options.join.as_ref().map(|invite| PathBuf::from(&invite.0)).filter(|path| path.is_dir()));
+    let folder = folder.or_else(|| {
+        options
+            .join
+            .as_ref()
+            .map(|invite| PathBuf::from(&invite.0))
+            .filter(|path| path.is_dir())
+    });
     // Host or join, decided by the folder's lock before anything opens it:
     // of two Studios started on one folder at once, the one that doesn't
     // get the lock never opened the folder, and joins the one that did.
@@ -298,7 +333,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             Claimed::Join(invite) => (Some(invite), None),
         },
         (Some(invite), None) => {
-            eprintln!("studio: joining by invite: its media is looked for here, not in the host's folder; join by the session folder to see it");
+            eprintln!(
+                "studio: joining by invite: its media is looked for here, not in the host's folder; join by the session folder to see it"
+            );
             (Some(invite.clone()), None)
         }
         (None, None) => (None, None),
@@ -322,7 +359,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // The configuration, read once: where the songs and setlists are, who one is.
     let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
         .map_err(|why| format!("the configuration: {why}"))?;
-    eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
+    eprintln!(
+        "studio: songs in {}, setlists in {}",
+        config.songs.display(),
+        config.setlists.display()
+    );
     // The MIDI ports open, and the surfaces and the transport link ticked,
     // for as long as the app runs.
     let _devices = studio::devices::start(&engine);
@@ -349,15 +390,30 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         .map_err(|why| format!("the session: {why}"))?;
     let invite = match &joining {
         Some(invite) => invite.clone(),
-        None => Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned()),
+        None => Invite(
+            status
+                .as_ref()
+                .and_then(|status| status["invite"].as_str())
+                .ok_or("sharing gave no invite")?
+                .to_owned(),
+        ),
     };
     if joining.is_none() {
         // A session with a folder is joined by the folder; one without (a
         // REAPER project imported, unsaved) by the invite it's shared on.
-        eprintln!("studio: hosting the session; another studio joins with `studio {}`", folder.as_deref().map_or_else(|| format!("--join {}", invite.0), |folder| folder.display().to_string()));
+        eprintln!(
+            "studio: hosting the session; another studio joins with `studio {}`",
+            folder
+                .as_deref()
+                .map_or_else(|| format!("--join {}", invite.0), |folder| folder.display().to_string())
+        );
     }
     let network_ref = network.network();
-    let carrier = |peer: u64| network_ref.connect(&invite, PeerId(peer)).map_err(|why| format!("joining the session: {why}"));
+    let carrier = |peer: u64| {
+        network_ref
+            .connect(&invite, PeerId(peer))
+            .map_err(|why| format!("joining the session: {why}"))
+    };
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
     // The setlists asked for, through the hub (what the setlist bar shows):
     // the last one shown, its first song loaded.
@@ -366,7 +422,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             open_setlist(&mut hub.borrow_mut(), setlist)?;
             // Its outside player's table, when one was written beside it.
             if studio::follow_table::load(&engine, &config, setlist)? {
-                eprintln!("studio: setlist {setlist}: following an outside player reads {}", studio::follow_table::table_file(&config, setlist).display());
+                eprintln!(
+                    "studio: setlist {setlist}: following an outside player reads {}",
+                    studio::follow_table::table_file(&config, setlist).display()
+                );
             }
         }
     }
@@ -396,9 +455,25 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let me = accounts.state();
     // The stage desk: three windows, all me, for the setlist shown; else a window a person.
     let stage = options.stage_desk.then(|| {
-        let (set, kind) = shown_setlist(&engine, options.setlists.last()).unwrap_or_else(|| (folder.as_deref().and_then(Path::file_name).map_or_else(|| "Stage".to_owned(), |name| name.to_string_lossy().into_owned()), setlist::Kind::Show));
-        let left_out = |window: &studio::stage::StageWindow| options.stage_without.iter().any(|name| window.title.split(" — ").next() == Some(name.as_str()));
-        studio::stage::desk(&set, kind).into_iter().filter(|window| !left_out(window)).collect::<Vec<_>>()
+        let (set, kind) = shown_setlist(&engine, options.setlists.last()).unwrap_or_else(|| {
+            (
+                folder
+                    .as_deref()
+                    .and_then(Path::file_name)
+                    .map_or_else(|| "Stage".to_owned(), |name| name.to_string_lossy().into_owned()),
+                setlist::Kind::Show,
+            )
+        });
+        let left_out = |window: &studio::stage::StageWindow| {
+            options
+                .stage_without
+                .iter()
+                .any(|name| window.title.split(" — ").next() == Some(name.as_str()))
+        };
+        studio::stage::desk(&set, kind)
+            .into_iter()
+            .filter(|window| !left_out(window))
+            .collect::<Vec<_>>()
     });
     let windows = stage.as_ref().map_or(options.people, |desk| desk.len());
     // Requests from outside (an agent's tools) wait here for the windows.
@@ -406,14 +481,23 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let platforms = (0..windows)
         .map(|n| {
             // The first window is me, as the account says; the others stand in.
-            let (person, name) = studio::library::window(&me, if stage.is_some() { 0 } else { n }, seed, PEOPLE[if stage.is_some() { 0 } else { n }]);
+            let (person, name) = studio::library::window(
+                &me,
+                if stage.is_some() { 0 } else { n },
+                seed,
+                PEOPLE[if stage.is_some() { 0 } else { n }],
+            );
             let author = Author {
                 person,
                 device: DeviceId(seed.wrapping_add(100 + n as u64)),
             };
             // A window on the display's clock reads changes from elsewhere
             // apart; headless, in place (what a step drew is what it made).
-            let copy = if options.headless { studio_assembly::copy(author.peer()) } else { studio_assembly::copy_reading_apart(author.peer()) };
+            let copy = if options.headless {
+                studio_assembly::copy(author.peer())
+            } else {
+                studio_assembly::copy_reading_apart(author.peer())
+            };
             let parts = Parts {
                 project: copy.project,
                 shared: copy.shared,
@@ -445,16 +529,20 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 presents: false,
                 themes: Some(config.themes.clone()),
                 // Several people: the set with the thin track panel, more timeline.
-                screenset: stage.as_ref().map(|desk| desk[n].screenset.to_owned()).or_else(|| options.screenset.clone()).unwrap_or_else(|| {
-                    (if signal.is_some() {
-                        studio::studio::SIGNAL_LIVE
-                    } else if options.people > 1 || joining.is_some() {
-                        studio::studio::COLLABORATE
-                    } else {
-                        "Session"
-                    })
-                    .to_owned()
-                }),
+                screenset: stage
+                    .as_ref()
+                    .map(|desk| desk[n].screenset.to_owned())
+                    .or_else(|| options.screenset.clone())
+                    .unwrap_or_else(|| {
+                        (if signal.is_some() {
+                            studio::studio::SIGNAL_LIVE
+                        } else if options.people > 1 || joining.is_some() {
+                            studio::studio::COLLABORATE
+                        } else {
+                            "Session"
+                        })
+                        .to_owned()
+                    }),
                 control: control.clone().map(|inbox| studio::control::Slot { inbox, window: n }),
             })
         })
@@ -464,17 +552,31 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     {
         let mut hub = hub.borrow_mut();
         for platform in &platforms {
-            hub.add_window(platform.studio.clone(), if options.headless { studio_assembly::copy } else { studio_assembly::copy_reading_apart });
+            hub.add_window(
+                platform.studio.clone(),
+                if options.headless {
+                    studio_assembly::copy
+                } else {
+                    studio_assembly::copy_reading_apart
+                },
+            );
         }
         let (network, invite) = (network.network(), invite.clone());
         hub.rejoin_with(Box::new(move |peer| {
-            network.connect(&invite, PeerId(peer)).map(|carrier| (carrier, invite.clone())).map_err(|why| format!("rejoining the session: {why}"))
+            network
+                .connect(&invite, PeerId(peer))
+                .map(|carrier| (carrier, invite.clone()))
+                .map_err(|why| format!("rejoining the session: {why}"))
         }));
     }
     // A crowd of made-up collaborators, when asked for (`STUDIO_CROWD=3`):
     // real copies of the session on a thread of their own, for as long as
     // the app runs.
-    let _crowd = if options.headless { None } else { studio::crowd::Crowd::from_env(network_ref.clone(), invite.clone(), engine.transport.clone(), seed, now_ms) };
+    let _crowd = if options.headless {
+        None
+    } else {
+        studio::crowd::Crowd::from_env(network_ref.clone(), invite.clone(), engine.transport.clone(), seed, now_ms)
+    };
     // The control socket, served once the windows are there to take its
     // requests in; gone (socket and card) when the app ends.
     let _control = match control {
@@ -484,10 +586,18 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             let shots = (!options.headless).then(native::shot_socket);
             #[cfg(not(feature = "window"))]
             let shots = None;
-            let host = Arc::new(studio::control::Host { inbox, windows: platforms.len(), engine: engine.clone(), shots });
+            let host = Arc::new(studio::control::Host {
+                inbox,
+                windows: platforms.len(),
+                engine: engine.clone(),
+                shots,
+            });
             match agent_socket::serve(host, "Studio", &agent_socket::runtime_path(), folder.as_deref()) {
                 Ok(serving) => {
-                    eprintln!("studio: agents reach this Studio with `studio mcp` (control socket {})", serving.socket().display());
+                    eprintln!(
+                        "studio: agents reach this Studio with `studio mcp` (control socket {})",
+                        serving.socket().display()
+                    );
                     Some(serving)
                 }
                 Err(why) => {
@@ -518,15 +628,26 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         // Each window's title: the stage desk's own (what the desktop places
         // by), else whose window it is.
-        let titles: Vec<String> =
-            platforms.iter().enumerate().map(|(n, platform)| stage.as_ref().map_or_else(|| format!("Studio — {}", platform.studio.borrow().who().name), |desk| desk[n].title.clone())).collect();
+        let titles: Vec<String> = platforms
+            .iter()
+            .enumerate()
+            .map(|(n, platform)| {
+                stage.as_ref().map_or_else(
+                    || format!("Studio — {}", platform.studio.borrow().who().name),
+                    |desk| desk[n].title.clone(),
+                )
+            })
+            .collect();
         // On KDE the stage desk places itself, for as long as it runs.
-        let _placed = stage.as_ref().filter(|_| studio::stage::on_kde(env("XDG_CURRENT_DESKTOP").as_deref())).and_then(|desk| {
-            let dir = env("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
-            studio::stage::Placement::load(&studio::stage::kwin_script(desk, std::process::id()), &dir)
-                .inspect_err(|why| eprintln!("studio: the stage desk isn't placed: {why}"))
-                .ok()
-        });
+        let _placed = stage
+            .as_ref()
+            .filter(|_| studio::stage::on_kde(env("XDG_CURRENT_DESKTOP").as_deref()))
+            .and_then(|desk| {
+                let dir = env("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+                studio::stage::Placement::load(&studio::stage::kwin_script(desk, std::process::id()), &dir)
+                    .inspect_err(|why| eprintln!("studio: the stage desk isn't placed: {why}"))
+                    .ok()
+            });
         #[cfg(feature = "window")]
         native::run(platforms, titles);
         #[cfg(not(feature = "window"))]
@@ -583,7 +704,11 @@ enum Claimed {
 /// unshared. `only_join`: hosting isn't asked for (`--join <folder>`).
 fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool) -> Result<Claimed, String> {
     let join = |holder: studio_assembly::FolderHost| {
-        eprintln!("studio: {} is open in Studio already (process {}): joining it", folder.display(), holder.pid);
+        eprintln!(
+            "studio: {} is open in Studio already (process {}): joining it",
+            folder.display(),
+            holder.pid
+        );
         Claimed::Join(Invite::socket(&holder.socket.to_string_lossy()))
     };
     if let Some(holder) = studio_assembly::folder_host(folder) {
@@ -597,7 +722,11 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
     match studio_assembly::claim_folder(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
         studio_assembly::FolderClaim::Host(lock) => {
             if let Some(dead) = &lock.took_over {
-                eprintln!("studio: took {} over from process {}, which had stopped", folder.display(), dead.pid);
+                eprintln!(
+                    "studio: took {} over from process {}, which had stopped",
+                    folder.display(),
+                    dead.pid
+                );
             }
             Ok(Claimed::Host(lock))
         }
@@ -614,7 +743,11 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
 fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::setup::RigSetup>) -> Result<Engine, String> {
     let config = Config {
         output,
-        dmx: if send_dmx { studio_engine::DmxOutput::Sender } else { studio_engine::DmxOutput::Off },
+        dmx: if send_dmx {
+            studio_engine::DmxOutput::Sender
+        } else {
+            studio_engine::DmxOutput::Off
+        },
         // Buffer Guard there to be turned on (`render_ahead.set_render_ahead`,
         // or this device's settings when they open): off by default; its
         // block and window the setting's defaults (a changed block or window
@@ -649,14 +782,24 @@ fn shown_setlist(engine: &Engine, id: Option<&String>) -> Option<(String, setlis
     use setlist::SetlistStore as _;
     let store = engine.setlist_store()?;
     let id = id?;
-    store.setlists().setlists().find(|setlist| &setlist.id.0 == id).map(|setlist| (setlist.name.clone(), setlist.details.kind))
+    store
+        .setlists()
+        .setlists()
+        .find(|setlist| &setlist.id.0 == id)
+        .map(|setlist| (setlist.name.clone(), setlist.details.kind))
 }
 
 fn open_setlist(hub: &mut Hub, id: &str) -> Result<(), String> {
     use setlist::SetPerformer as _;
     let started = Instant::now();
-    hub.perform(setlist::PerformAction::OpenSetlist { setlist: setlist::SetlistId(id.to_owned()), from: None }, now_ms())
-        .map_err(|why| format!("setlist {id}: {why}"))?;
+    hub.perform(
+        setlist::PerformAction::OpenSetlist {
+            setlist: setlist::SetlistId(id.to_owned()),
+            from: None,
+        },
+        now_ms(),
+    )
+    .map_err(|why| format!("setlist {id}: {why}"))?;
     let followed = hub.engine().performer().and_then(|performer| performer.followed());
     eprintln!(
         "studio: setlist {id}: playing {} ({}) in {:.0?}",
@@ -672,14 +815,19 @@ fn open_setlist(hub: &mut Hub, id: &str) -> Result<(), String> {
 /// a changed frame at most 40 times a second, a keepalive a second.
 /// Where `--dmx-to` sends: `<ip>`, on sACN's port, or `<ip>:<port>`.
 fn dmx_destination(to: &str) -> Option<std::net::SocketAddrV4> {
-    to.parse().ok().or_else(|| to.parse().ok().map(|ip| std::net::SocketAddrV4::new(ip, 5568)))
+    to.parse()
+        .ok()
+        .or_else(|| to.parse().ok().map(|ip| std::net::SocketAddrV4::new(ip, 5568)))
 }
 
 fn universe_one(to: Option<std::net::SocketAddrV4>, usb: Option<dmx_out::UsbDevice>) -> Option<dmx_out::Output> {
     let sacn = to.map(|to| {
         dmx_out::OutputKind::Sacn(dmx_out::Sacn {
             multicast: false,
-            unicast: vec![dmx_out::Destination { ip: to.ip().octets(), port: to.port() }],
+            unicast: vec![dmx_out::Destination {
+                ip: to.ip().octets(),
+                port: to.port(),
+            }],
             ..dmx_out::Sacn::default()
         })
     });
@@ -696,9 +844,13 @@ fn universe_one(to: Option<std::net::SocketAddrV4>, usb: Option<dmx_out::UsbDevi
 
 /// `output` patched through the engine's own action (`dmx_output.add_output`).
 fn send_dmx(engine: &Engine, output: dmx_out::Output) -> Result<(), String> {
-    let call = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).map_err(|why| format!("--dmx-to/--dmx-usb: {why}"))?;
+    let call = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output}))
+        .map_err(|why| format!("--dmx-to/--dmx-usb: {why}"))?;
     let request = Request::from_value(call).map_err(|why| format!("--dmx-to/--dmx-usb: {why}"))?;
-    engine.run(request).map(|_| ()).map_err(|why| format!("--dmx-to/--dmx-usb: {why:?}"))
+    engine
+        .run(request)
+        .map(|_| ())
+        .map_err(|why| format!("--dmx-to/--dmx-usb: {why:?}"))
 }
 
 /// Open `path`: a session folder (made if it isn't there), or a file the
@@ -728,7 +880,11 @@ fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), St
     match engine.open(path) {
         Ok(Open::Session(how, actions)) => eprintln!("studio: opened {} ({how:?}, {actions} actions from its text)", path.display()),
         Ok(Open::Imported(not_carried)) => {
-            eprintln!("studio: imported {} ({} things it holds aren't carried yet)", path.display(), not_carried.len());
+            eprintln!(
+                "studio: imported {} ({} things it holds aren't carried yet)",
+                path.display(),
+                not_carried.len()
+            );
         }
         Err(why @ studio_engine::OpenError::OldSession { .. }) => {
             return Err(format!("{why}; or run Studio again with `--import-to <new session folder>`"));
@@ -818,7 +974,11 @@ fn process_seed() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_u32(std::process::id());
-    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos()));
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos()),
+    );
     // Room for a few people above it.
     hasher.finish() >> 8
 }
@@ -851,7 +1011,11 @@ mod tests {
         let rpp = root.path().join("Song.rpp");
         std::fs::write(&rpp, "<REAPER_PROJECT\n>").expect("a project file");
         assert_eq!(session_folder(&rpp), None, "a project file opens into no folder");
-        assert_eq!(session_folder(&made.join("Song.session")), Some(made), "a session's text: its folder");
+        assert_eq!(
+            session_folder(&made.join("Song.session")),
+            Some(made),
+            "a session's text: its folder"
+        );
     }
 
     fn parsed(args: &[&str]) -> Result<Options, String> {
@@ -864,13 +1028,22 @@ mod tests {
         assert_eq!(options.dmx_usb, Some(dmx_out::UsbDevice::Serial("A10K".into())));
         let output = universe_one(options.dmx_to, options.dmx_usb).expect("universe 1 goes out");
         assert_eq!(output.universe, 1);
-        assert_eq!(output.kinds, vec![dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Serial("A10K".into())))]);
+        assert_eq!(
+            output.kinds,
+            vec![dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Serial(
+                "A10K".into()
+            )))]
+        );
         assert!(output.check().is_ok(), "the engine's rule takes it");
 
         let both = parsed(&["--dmx-to", "127.0.0.1", "--dmx-usb", "/dev/ttyUSB0"]).unwrap();
         let output = universe_one(both.dmx_to, both.dmx_usb).unwrap();
         let protocols: Vec<dmx_out::Protocol> = output.kinds.iter().map(dmx_out::OutputKind::protocol).collect();
-        assert_eq!(protocols, [dmx_out::Protocol::Sacn, dmx_out::Protocol::Usb], "one universe, both ways");
+        assert_eq!(
+            protocols,
+            [dmx_out::Protocol::Sacn, dmx_out::Protocol::Usb],
+            "one universe, both ways"
+        );
         assert!(output.check().is_ok());
 
         assert!(universe_one(None, None).is_none(), "no flag, no output");
@@ -889,8 +1062,20 @@ mod tests {
                 other => panic!("sACN, not {other:?}"),
             }
         };
-        assert_eq!(sacn_to(&["--dmx-to", "127.0.0.1"]), [dmx_out::Destination { ip: [127, 0, 0, 1], port: 5568 }]);
-        assert_eq!(sacn_to(&["--dmx-to", "127.0.0.1:15568"]), [dmx_out::Destination { ip: [127, 0, 0, 1], port: 15568 }]);
+        assert_eq!(
+            sacn_to(&["--dmx-to", "127.0.0.1"]),
+            [dmx_out::Destination {
+                ip: [127, 0, 0, 1],
+                port: 5568
+            }]
+        );
+        assert_eq!(
+            sacn_to(&["--dmx-to", "127.0.0.1:15568"]),
+            [dmx_out::Destination {
+                ip: [127, 0, 0, 1],
+                port: 15568
+            }]
+        );
         assert!(parsed(&["--dmx-to", "the viewer"]).is_err());
         assert!(parsed(&["--dmx-to", "127.0.0.1:"]).is_err());
     }

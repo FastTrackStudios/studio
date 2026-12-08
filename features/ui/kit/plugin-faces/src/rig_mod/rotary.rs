@@ -63,25 +63,10 @@ fn params() -> Vec<ParamInfo> {
     vec![
         ui::param(&a("rate"), "Rate", Range::log(0.05, 12.0, Unit::Hz), 6.7),
         ui::toggle(&a("fast"), "Fast", false),
-        ui::param(
-            &a("drive"),
-            "Drive",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.2,
-        ),
-        ui::param(
-            &a("balance"),
-            "Balance",
-            Range::linear(-1.0, 1.0, Unit::None),
-            0.0,
-        ),
+        ui::param(&a("drive"), "Drive", Range::linear(0.0, 1.0, Unit::None), 0.2),
+        ui::param(&a("balance"), "Balance", Range::linear(-1.0, 1.0, Unit::None), 0.0),
         ui::param(&a("mix"), "Mix", Range::linear(0.0, 1.0, Unit::None), 1.0),
-        ui::param(
-            &a("depth"),
-            "Depth",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        ),
+        ui::param(&a("depth"), "Depth", Range::linear(0.0, 1.0, Unit::None), 0.5),
         ui::toggle(&a("on"), "Bypass", true),
     ]
 }
@@ -95,9 +80,7 @@ pub(super) fn face_at(tier: kit::Tier) -> Face {
 /// through the rotor's inertia (`spin_up`, the spring's stiffness: the
 /// horn's light, the drum's heavy), `scale` of the horn's.
 fn rotor_speed(name: &str, spin_up: f64, scale: f64) -> Motion {
-    let target = format!(
-        "{scale} * (0.8 + (param({MOTION}/rate) - 0.8) * param({MOTION}/fast)) * param({MOTION}/on)"
-    );
+    let target = format!("{scale} * (0.8 + (param({MOTION}/rate) - 0.8) * param({MOTION}/fast)) * param({MOTION}/on)");
     Motion::new(Target::None)
         .named(name)
         .input(target)
@@ -140,19 +123,14 @@ fn horn(b: &mut Builder<'_>, v: NodeId, (cx, cy, r): (f64, f64, f64), t: &Theme)
             side,
             side,
             beam,
-            draw::linear(
-                0.0,
-                &[(0.0, &ui::alpha(PINK, 0.5)), (1.0, &ui::alpha(PINK, 0.0))],
-            ),
+            draw::linear(0.0, &[(0.0, &ui::alpha(PINK, 0.5)), (1.0, &ui::alpha(PINK, 0.0))]),
         ),
     );
     motion::add(
         b,
         beam,
         Motion::new(Target::Opacity)
-            .input(format!(
-                "(0.25 + 0.75 * norm({MOTION}/depth)) * param({MOTION}/on)"
-            ))
+            .input(format!("(0.25 + 0.75 * norm({MOTION}/depth)) * param({MOTION}/on)"))
             .range(0.0, 1.0),
     );
     // The horn: a throat flaring to the bell, and the dummy, a stub.
@@ -177,10 +155,7 @@ fn horn(b: &mut Builder<'_>, v: NodeId, (cx, cy, r): (f64, f64, f64), t: &Theme)
                 side,
                 side,
                 flare,
-                draw::linear(
-                    90.0,
-                    &[(0.0, "#c9c2bd"), (0.5, "#f4efe9"), (1.0, "#8f8780")],
-                ),
+                draw::linear(90.0, &[(0.0, "#c9c2bd"), (0.5, "#f4efe9"), (1.0, "#8f8780")]),
             ),
             vec![draw::drop_shadow("#000000a0", 0.0, 2.0, 3.0)],
         ),
@@ -224,10 +199,7 @@ fn horn(b: &mut Builder<'_>, v: NodeId, (cx, cy, r): (f64, f64, f64), t: &Theme)
 /// The drum rotor at (`cx`, `cy`), radius `r`: the drum and its curved
 /// scoop, slower than the horn and later to change.
 fn drum(b: &mut Builder<'_>, v: NodeId, (cx, cy, r): (f64, f64, f64)) {
-    b.add(
-        v,
-        draw::circle("drum well", cx, cy, r + 3.0, draw::solid("#00000066")),
-    );
+    b.add(v, draw::circle("drum well", cx, cy, r + 3.0, draw::solid("#00000066")));
     let side = 2.0 * r;
     let rotor = b.add(v, draw::frame("Drum", cx - r, cy - r, side, side));
     b.add(
@@ -261,10 +233,7 @@ fn drum(b: &mut Builder<'_>, v: NodeId, (cx, cy, r): (f64, f64, f64)) {
         .map(|i| draw::polar(r, r, r * 0.66, -80.0 + 160.0 * f64::from(i) / 24.0))
         .collect();
     ui::line(b, rotor, "baffle", &baffle, 2.0, "#e8c3ad");
-    b.add(
-        rotor,
-        draw::circle("hub", r, r, 4.5, draw::solid("#d9b49e")),
-    );
+    b.add(rotor, draw::circle("hub", r, r, 4.5, draw::solid("#d9b49e")));
     motion::add(b, rotor, rotor_speed("drum speed", 6.0, 0.85));
     motion::add(
         b,
@@ -287,10 +256,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
             vec![(0.0, y), (vw, y)]
         })
         .collect();
-    b.add(
-        v,
-        ui::strokes("louvres", &slats, 3.0, draw::solid("#ffffff07")),
-    );
+    b.add(v, ui::strokes("louvres", &slats, 3.0, draw::solid("#ffffff07")));
     let r = (vh * 0.36).min(vw * 0.2);
     let cy = vh * 0.5 - 4.0;
     horn(b, v, (vw * 0.29, cy, r), t);
@@ -306,9 +272,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
         motion::add(
             b,
             s,
-            Motion::new(Target::Opacity)
-                .input(format!("0.3 + 0.7 * {on}"))
-                .range(0.0, 1.0),
+            Motion::new(Target::Opacity).input(format!("0.3 + 0.7 * {on}")).range(0.0, 1.0),
         );
     }
 }

@@ -45,7 +45,12 @@ fn amount(text: &str) -> Result<(f64, bool), Typed> {
     };
     match number.trim() {
         "-inf" | "-∞" if !relative => Ok((f64::NEG_INFINITY, false)),
-        number => number.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| (n, relative)).ok_or(Typed::NotANumber),
+        number => number
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map(|n| (n, relative))
+            .ok_or(Typed::NotANumber),
     }
 }
 
@@ -74,7 +79,12 @@ pub fn pan(text: &str) -> Result<f64, Typed> {
         _ if upper.ends_with('R') => (&text[..text.len() - 1], 1.0),
         _ => (text, 1.0),
     };
-    let percent = number.trim().parse::<f64>().ok().filter(|n| n.is_finite()).ok_or(Typed::NotANumber)?;
+    let percent = number
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite())
+        .ok_or(Typed::NotANumber)?;
     let pan = side * percent / 100.0;
     if !(-1.0..=1.0).contains(&pan) || (side < 0.0 || upper.ends_with('R')) && percent < 0.0 {
         return Err(Typed::OutOfRange);
@@ -99,15 +109,31 @@ pub fn typed(entry: Entry, strip: &Strip, text: &str) -> Result<Edit, Typed> {
         StripId::Master(_) => Err(Typed::NotOnTheMaster),
     };
     Ok(match entry {
-        Entry::Volume => MixerAction::SetVolume { id: strip.id, gain: level(text, strip.volume)? }.into(),
-        Entry::Pan => MixerAction::SetPan { id: strip.id, pan: pan(text)? }.into(),
-        Entry::Trim => MixerAction::SetTrim { id: track()?, db: trim(text, strip.trim)? }.into(),
+        Entry::Volume => MixerAction::SetVolume {
+            id: strip.id,
+            gain: level(text, strip.volume)?,
+        }
+        .into(),
+        Entry::Pan => MixerAction::SetPan {
+            id: strip.id,
+            pan: pan(text)?,
+        }
+        .into(),
+        Entry::Trim => MixerAction::SetTrim {
+            id: track()?,
+            db: trim(text, strip.trim)?,
+        }
+        .into(),
         Entry::Name => {
             let name = text.trim();
             if name.is_empty() {
                 return Err(Typed::Empty);
             }
-            TrackAction::RenameTrack { id: track()?, name: name.to_owned() }.into()
+            TrackAction::RenameTrack {
+                id: track()?,
+                name: name.to_owned(),
+            }
+            .into()
         }
         Entry::Notes => {
             if text.chars().count() > MAX_NOTES {

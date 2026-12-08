@@ -22,8 +22,8 @@
 //!   Comp editor's Basic/Advanced split) rather than letting them wrap.
 
 use crate::prelude::*;
-use theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset};
 use fts_audio_ui::prelude::*;
+use theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset};
 
 use crate::editor::skin::Skin;
 
@@ -222,13 +222,7 @@ pub fn ParamKnob(
 
 /// A segmented selector under a caption, `data-testid="select-<testid>"`.
 #[component]
-pub fn ParamSelector(
-    handle: ParamHandle,
-    testid: String,
-    label: String,
-    options: Vec<String>,
-    skin: Skin,
-) -> Element {
+pub fn ParamSelector(handle: ParamHandle, testid: String, label: String, options: Vec<String>, skin: Skin) -> Element {
     rsx! {
         div {
             "data-testid": "select-{testid}",

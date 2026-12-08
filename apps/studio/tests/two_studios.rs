@@ -28,14 +28,35 @@ impl Process {
     fn start(at: std::net::SocketAddr, traffic: &studio_assembly::Traffic, seed: u64, name: &str) -> Process {
         let engine = common::engine();
         let join = |peer: u64| studio_assembly::join_counted(at, peer, traffic.clone()).expect("the relay takes a peer");
-        let engine_author = Author { person: PersonId(0), device: DeviceId(seed) };
+        let engine_author = Author {
+            person: PersonId(0),
+            device: DeviceId(seed),
+        };
         let invite = carrier::Invite(at.to_string());
         let hub = Hub::new(engine.clone(), join(engine_author.peer()), invite.clone());
-        let author = Author { person: PersonId(seed + 1), device: DeviceId(seed + 100) };
+        let author = Author {
+            person: PersonId(seed + 1),
+            device: DeviceId(seed + 100),
+        };
         let copy = studio_assembly::copy(author.peer());
-        let parts = Parts { project: copy.project, shared: copy.shared, carrier: join(author.peer()), invite, transport: engine.transport.clone() };
-        let who = Who { author, name: name.into(), role: Role::Member, device: DeviceKind::Desktop };
-        Process { engine, hub, person: Rc::new(RefCell::new(Studio::new(who, parts, 0.0))) }
+        let parts = Parts {
+            project: copy.project,
+            shared: copy.shared,
+            carrier: join(author.peer()),
+            invite,
+            transport: engine.transport.clone(),
+        };
+        let who = Who {
+            author,
+            name: name.into(),
+            role: Role::Member,
+            device: DeviceKind::Desktop,
+        };
+        Process {
+            engine,
+            hub,
+            person: Rc::new(RefCell::new(Studio::new(who, parts, 0.0))),
+        }
     }
 
     /// One frame: take in what arrived, answer, say what the engine was told.
@@ -75,8 +96,21 @@ fn two_studios_share_one_project_over_loopback() {
     assert_eq!(second.engine.project.state(), song, "and its engine plays it");
 
     // An edit in one studio is in the other's window and engine.
-    common::run(&first.person, TrackAction::RenameTrack { id: TrackId(2), name: "Bass DI".into() }).expect("a rename");
-    common::run(&second.person, TrackAction::AddTrack { track: Track::new(TrackId(3), "Keys") }).expect("a track");
+    common::run(
+        &first.person,
+        TrackAction::RenameTrack {
+            id: TrackId(2),
+            name: "Bass DI".into(),
+        },
+    )
+    .expect("a rename");
+    common::run(
+        &second.person,
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(3), "Keys"),
+        },
+    )
+    .expect("a track");
     run(&mut [&mut first, &mut second], &traffic);
     for process in [&first, &second] {
         let project = process.person.borrow().project();

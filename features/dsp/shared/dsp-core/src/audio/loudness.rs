@@ -242,7 +242,11 @@ mod meter_ebur128 {
         pub fn live(sample_rate: f64) -> Self {
             let sr = sample_rate as u32;
             let mode = Mode::M | Mode::S | Mode::I | Mode::TRUE_PEAK | Mode::HISTOGRAM;
-            Self { inner: EbuR128::new(2, sr, mode).ok(), sample_rate: sr, ..Self::new() }
+            Self {
+                inner: EbuR128::new(2, sr, mode).ok(),
+                sample_rate: sr,
+                ..Self::new()
+            }
         }
 
         /// Feed a block of stereo audio (planar f32) and update every

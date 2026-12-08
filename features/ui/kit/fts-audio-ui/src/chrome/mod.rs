@@ -55,10 +55,7 @@ use dioxus::prelude::*;
 mod frame;
 mod icon;
 
-pub use frame::{
-    AppFrame, Crumbs, DragSpace, IconRail, PanelHost, PanelRail, TopBar, TrafficLights,
-    WindowButton, WindowCluster,
-};
+pub use frame::{AppFrame, Crumbs, DragSpace, IconRail, PanelHost, PanelRail, TopBar, TrafficLights, WindowButton, WindowCluster};
 pub use icon::{Glyph, Icon};
 
 /// A step in the crumb trail. Clicking it navigates there; if it carries
@@ -106,11 +103,7 @@ impl PartialEq for Crumb {
         self.label == other.label
             && self.on_click.is_some() == other.on_click.is_some()
             && self.menu.len() == other.menu.len()
-            && self
-                .menu
-                .iter()
-                .zip(other.menu.iter())
-                .all(|(a, b)| a.0 == b.0 && a.1 == b.1)
+            && self.menu.iter().zip(other.menu.iter()).all(|(a, b)| a.0 == b.0 && a.1 == b.1)
     }
 }
 
@@ -124,12 +117,7 @@ pub struct ChromeTab {
 }
 
 impl ChromeTab {
-    pub fn new(
-        id: impl Into<String>,
-        label: impl Into<String>,
-        active: bool,
-        on_select: Callback<()>,
-    ) -> Self {
+    pub fn new(id: impl Into<String>, label: impl Into<String>, active: bool, on_select: Callback<()>) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
@@ -150,27 +138,16 @@ impl PartialEq for ChromeTab {
 #[derive(Clone, PartialEq)]
 pub enum StatusItem {
     /// A coloured pill — the active stack lens, the loaded preset.
-    Pill {
-        text: String,
-        fg: String,
-        bg: String,
-    },
+    Pill { text: String, fg: String, bg: String },
     /// Quiet text.
     Text { text: String },
     /// A state LED, lit or not.
     Dot { on: bool, color: String },
     /// A level meter, 0..1.
-    Meter {
-        level: f32,
-        color: String,
-        width_px: u32,
-    },
+    Meter { level: f32, color: String, width_px: u32 },
     /// Any other item, wrapped with a `data-testid` so an e2e suite can find
     /// it in the bar. Purely additive — renders exactly like the wrapped item.
-    Tagged {
-        testid: String,
-        item: Box<StatusItem>,
-    },
+    Tagged { testid: String, item: Box<StatusItem> },
 }
 
 impl StatusItem {
@@ -185,10 +162,7 @@ impl StatusItem {
         Self::Text { text: text.into() }
     }
     pub fn dot(on: bool, color: impl Into<String>) -> Self {
-        Self::Dot {
-            on,
-            color: color.into(),
-        }
+        Self::Dot { on, color: color.into() }
     }
     pub fn meter(level: f32, color: impl Into<String>) -> Self {
         Self::Meter {
@@ -217,13 +191,7 @@ pub struct RailItem {
 }
 
 impl RailItem {
-    pub fn new(
-        id: impl Into<String>,
-        label: impl Into<String>,
-        icon: Icon,
-        active: bool,
-        on_select: Callback<()>,
-    ) -> Self {
+    pub fn new(id: impl Into<String>, label: impl Into<String>, icon: Icon, active: bool, on_select: Callback<()>) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
@@ -236,10 +204,7 @@ impl RailItem {
 
 impl PartialEq for RailItem {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-            && self.label == other.label
-            && self.icon == other.icon
-            && self.active == other.active
+        self.id == other.id && self.label == other.label && self.icon == other.icon && self.active == other.active
     }
 }
 
@@ -327,13 +292,7 @@ impl Chrome {
     /// The deepest level's pages — tabs describe one view, so they replace
     /// rather than stack.
     pub fn active_tabs(&self) -> Vec<ChromeTab> {
-        self.tabs
-            .read()
-            .values()
-            .rev()
-            .find(|v| !v.is_empty())
-            .cloned()
-            .unwrap_or_default()
+        self.tabs.read().values().rev().find(|v| !v.is_empty()).cloned().unwrap_or_default()
     }
 
     /// Every level's readouts, shallowest first — the rig's meters and the
@@ -443,13 +402,7 @@ impl ChromeLevel {
         // strand its flyout open with nothing to render it.
         let open = self.chrome.open_panel.peek().clone();
         if let Some(id) = open {
-            let mine = self
-                .chrome
-                .panels
-                .peek()
-                .get(&self.depth)
-                .cloned()
-                .unwrap_or_default();
+            let mine = self.chrome.panels.peek().get(&self.depth).cloned().unwrap_or_default();
             let was_mine = mine.iter().any(|p| p.id == id);
             if was_mine && !panels.iter().any(|p| p.id == id) {
                 self.chrome.close_panel();
@@ -463,11 +416,7 @@ impl ChromeLevel {
         self.chrome
     }
 
-    fn put<T: PartialEq + Clone + 'static>(
-        &self,
-        mut signal: Signal<BTreeMap<Depth, T>>,
-        value: T,
-    ) {
+    fn put<T: PartialEq + Clone + 'static>(&self, mut signal: Signal<BTreeMap<Depth, T>>, value: T) {
         if signal.peek().get(&self.depth) != Some(&value) {
             signal.write().insert(self.depth, value);
         }

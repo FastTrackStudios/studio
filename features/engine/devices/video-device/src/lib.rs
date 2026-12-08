@@ -31,9 +31,8 @@ pub mod fake;
 use alloc::{boxed::Box, string::String, vec::Vec};
 
 use schemars::JsonSchema;
-use video::FrameRate;
 use serde::{Deserialize, Serialize};
-
+use video::FrameRate;
 
 /// How a frame's pixels are laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]

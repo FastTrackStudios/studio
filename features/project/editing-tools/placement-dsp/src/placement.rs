@@ -87,12 +87,7 @@ pub fn place(hits: &[Hit], span: (f64, f64), cut: Cut) -> Vec<Piece> {
 /// recorded attacks just before the first of `hits` and just after the
 /// last, which the pieces at the span's ends may not play either.
 #[must_use]
-pub fn place_within(
-    hits: &[Hit],
-    span: (f64, f64),
-    cut: Cut,
-    outside: (Option<f64>, Option<f64>),
-) -> Vec<Piece> {
+pub fn place_within(hits: &[Hit], span: (f64, f64), cut: Cut, outside: (Option<f64>, Option<f64>)) -> Vec<Piece> {
     place_filled(hits, span, cut, outside, (&[], Fill::default())).pieces
 }
 
@@ -305,11 +300,7 @@ impl Rules<'_> {
     fn runs_on(&self, run: &Run, next: Option<f64>, within: bool) -> (f64, bool) {
         let attack = next.map_or(f64::INFINITY, |n| n - self.cut.lead);
         let take = self.take(run.last).to;
-        if within && take < attack {
-            (take, true)
-        } else {
-            (attack, false)
-        }
+        if within && take < attack { (take, true) } else { (attack, false) }
     }
 
     /// The earliest the run may start, recording time: `past` (the
@@ -319,11 +310,7 @@ impl Rules<'_> {
     fn reaches_back(&self, run: &Run, past: f64, within: bool) -> (f64, bool) {
         let attack = run.before.map_or(f64::NEG_INFINITY, |p| p + past);
         let take = self.take(run.first).from;
-        if within && take > attack {
-            (take, true)
-        } else {
-            (attack, false)
-        }
+        if within && take > attack { (take, true) } else { (attack, false) }
     }
 
     /// The seam between two runs, in the order they play (the module's
@@ -331,12 +318,7 @@ impl Rules<'_> {
     fn seam(&self, before: &Run, after: &Run, opened: f64) -> Seam {
         let within = self.seam_within(before, after, opened, true);
         let leaves = |s: &Seam| s.report.as_ref().map_or(0.0, stretch_cost);
-        if leaves(&within) > 0.0
-            && within
-                .report
-                .as_ref()
-                .is_some_and(|r| r.take_switch == TakeSwitch::Stopped)
-        {
+        if leaves(&within) > 0.0 && within.report.as_ref().is_some_and(|r| r.take_switch == TakeSwitch::Stopped) {
             let crossed = self.seam_within(before, after, opened, false);
             if leaves(&crossed) < leaves(&within) - SAME {
                 return crossed;
@@ -382,10 +364,7 @@ impl Rules<'_> {
                 stretched: done.stretched,
                 left: done.left,
                 forced_rate: done.forced,
-                take_switch: if done.stretched.is_some()
-                    || done.left > 0.0
-                    || done.ends < lead - SAME
-                {
+                take_switch: if done.stretched.is_some() || done.left > 0.0 || done.ends < lead - SAME {
                     switch
                 } else {
                     TakeSwitch::None
@@ -494,11 +473,7 @@ impl Rules<'_> {
             Fill::default().least_rate
         };
         let floor = self.fill.least_rate_leftover;
-        let floor = if floor > 0.0 && floor <= least {
-            floor
-        } else {
-            least
-        };
+        let floor = if floor > 0.0 && floor <= least { floor } else { least };
         let room = |keep: f64| ends - (attack + keep).max(opened);
         let rate = |span: f64| span / (span + short);
         let keep = room(self.fill.keep);
@@ -544,10 +519,7 @@ impl Rules<'_> {
         let within = self.tail_within(run, (start, end), next, true)?;
         let cost = within.report.as_ref().map_or(0.0, stretch_cost);
         if cost > 0.0
-            && within
-                .report
-                .as_ref()
-                .is_some_and(|r| r.take_switch == TakeSwitch::Stopped)
+            && within.report.as_ref().is_some_and(|r| r.take_switch == TakeSwitch::Stopped)
             && let Some(crossed) = self.tail_within(run, (start, end), next, false)
             && crossed.report.as_ref().map_or(0.0, stretch_cost) < cost - SAME
         {
@@ -556,13 +528,7 @@ impl Rules<'_> {
         Some(within)
     }
 
-    fn tail_within(
-        &self,
-        run: &Run,
-        (start, end): (f64, f64),
-        next: Option<f64>,
-        within: bool,
-    ) -> Option<Tail> {
+    fn tail_within(&self, run: &Run, (start, end): (f64, f64), next: Option<f64>, within: bool) -> Option<Tail> {
         let (runs_rec, stopped) = self.runs_on(run, next, within);
         let runs_to = runs_rec + run.shift;
         if runs_to >= end || runs_to <= start {

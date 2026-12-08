@@ -62,8 +62,14 @@ fn a_pedal_reverb_is_hardware_from_its_contracts_parameters() {
     }
     let html = render(app);
     assert!(html.contains("face-hardware") && html.contains("data-form=\"pedal\""), "{html}");
-    assert!(html.contains("data-knob=\"decay\"") && html.contains("data-footswitch"), "its knobs and its footswitch: {html}");
-    assert!(html.contains("data-switch=\"profile\"") && html.contains("Concert Hall"), "its space as a switch: {html}");
+    assert!(
+        html.contains("data-knob=\"decay\"") && html.contains("data-footswitch"),
+        "its knobs and its footswitch: {html}"
+    );
+    assert!(
+        html.contains("data-switch=\"profile\"") && html.contains("Concert Hall"),
+        "its space as a switch: {html}"
+    );
 }
 
 #[test]

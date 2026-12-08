@@ -6,18 +6,18 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
 impl Engine {
     /// [`run`](Self::run)'s devices actions (its arms, as they were).
     pub(crate) fn run_devices(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        use actions::{Action};
+        use actions::Action;
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
             // This device's settings: kept in its file, answered by group.
@@ -27,10 +27,12 @@ impl Engine {
             Action::TransportPreferences(preference) => self
                 .change_settings(device_settings::DeviceAction::Transport(*preference))
                 .map(|settings| answer(serde_json::to_value(settings.transport))),
-            Action::RenderAhead(ahead) => self.change_settings(device_settings::DeviceAction::RenderAhead(ahead.clone())).map(|settings| {
-                self.set_buffer_guard(settings.render_ahead.on);
-                answer(serde_json::to_value(settings.render_ahead))
-            }),
+            Action::RenderAhead(ahead) => self
+                .change_settings(device_settings::DeviceAction::RenderAhead(ahead.clone()))
+                .map(|settings| {
+                    self.set_buffer_guard(settings.render_ahead.on);
+                    answer(serde_json::to_value(settings.render_ahead))
+                }),
             Action::AudioOutput(output) => self
                 .change_settings(device_settings::DeviceAction::Output(output.clone()))
                 .map(|settings| answer(serde_json::to_value(settings.output))),
@@ -60,7 +62,10 @@ impl Engine {
     /// while the engine runs either way. Taking a new output or
     /// render-ahead up (opening the device again) waits on the engine
     /// reopening its device.
-    pub(crate) fn change_settings(&self, action: device_settings::DeviceAction) -> Result<device_settings::DeviceSettings, actions::Refusal> {
+    pub(crate) fn change_settings(
+        &self,
+        action: device_settings::DeviceAction,
+    ) -> Result<device_settings::DeviceSettings, actions::Refusal> {
         use device_settings::DeviceSettingsStore as _;
         let store = self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let settings = store.change(action).map_err(actions::Refusal::KeyBindings)?;

@@ -34,7 +34,10 @@ pub fn a_checkpoint_is_a_version<F: ProjectFiles>(new: impl Fn(&Path) -> F) {
     assert_eq!(versions(&files), [(MAIN_VERSION.to_string(), true)]);
     checkpoint(&files, "Mix A", 100).expect("a checkpoint");
     assert_eq!(versions(&files), [("Mix A".to_string(), false), (MAIN_VERSION.to_string(), true)]);
-    assert_eq!(checkpoint(&files, "Mix A", 101), Err(ProjectFileError::VersionExists { name: "Mix A".into() }));
+    assert_eq!(
+        checkpoint(&files, "Mix A", 101),
+        Err(ProjectFileError::VersionExists { name: "Mix A".into() })
+    );
     assert_eq!(checkpoint(&files, " ", 101), Err(ProjectFileError::NoName));
     let ProjectFileAnswer::SongFile(Some(song)) = files.read(ProjectFileQuery::GetSongFile) else {
         panic!("a song is open")
@@ -47,9 +50,14 @@ pub fn a_checkpoint_is_a_version<F: ProjectFiles>(new: impl Fn(&Path) -> F) {
 pub fn pruning_lets_go_of_older_automatic_checkpoints<F: ProjectFiles>(new: impl Fn(&Path) -> F) {
     let folder = tempfile::tempdir().expect("a folder");
     let files = new(folder.path());
-    for (n, name) in ["Before QUANTIZE 2026-01-01 10:00", "Before QUANTIZE 2026-01-02 10:00", "Mix A", "Before QUANTIZE 2026-01-03 10:00"]
-        .into_iter()
-        .enumerate()
+    for (n, name) in [
+        "Before QUANTIZE 2026-01-01 10:00",
+        "Before QUANTIZE 2026-01-02 10:00",
+        "Mix A",
+        "Before QUANTIZE 2026-01-03 10:00",
+    ]
+    .into_iter()
+    .enumerate()
     {
         checkpoint(&files, name, 100 + n as i64).expect("a checkpoint");
     }
@@ -58,10 +66,17 @@ pub fn pruning_lets_go_of_older_automatic_checkpoints<F: ProjectFiles>(new: impl
         older_than_days: None,
         dry_run,
     };
-    let Ok(FileDone::Pruned(dry)) = files.run(prune(true), When(200)) else { panic!("a dry run") };
-    assert_eq!(dry.removed, ["Before QUANTIZE 2026-01-02 10:00", "Before QUANTIZE 2026-01-01 10:00"]);
+    let Ok(FileDone::Pruned(dry)) = files.run(prune(true), When(200)) else {
+        panic!("a dry run")
+    };
+    assert_eq!(
+        dry.removed,
+        ["Before QUANTIZE 2026-01-02 10:00", "Before QUANTIZE 2026-01-01 10:00"]
+    );
     assert_eq!(versions(&files).len(), 5, "a dry run lets go of nothing");
-    let Ok(FileDone::Pruned(pruned)) = files.run(prune(false), When(200)) else { panic!("a prune") };
+    let Ok(FileDone::Pruned(pruned)) = files.run(prune(false), When(200)) else {
+        panic!("a prune")
+    };
     assert_eq!(pruned.removed, dry.removed);
     let left: Vec<String> = versions(&files).into_iter().map(|(name, _)| name).collect();
     assert_eq!(left, ["Before QUANTIZE 2026-01-03 10:00", "Mix A", MAIN_VERSION]);
@@ -82,7 +97,10 @@ pub fn opens_and_backups_keep_the_rules<F: ProjectFiles>(new: impl Fn(&Path) -> 
         path: None,
     };
     assert_eq!(files.run(open(None), When(1)), Err(ProjectFileError::OpenWhat));
-    assert_eq!(files.run(open(Some("Nope")), When(1)), Err(ProjectFileError::NoSuchVersion { name: "Nope".into() }));
+    assert_eq!(
+        files.run(open(Some("Nope")), When(1)),
+        Err(ProjectFileError::NoSuchVersion { name: "Nope".into() })
+    );
     let to = folder.path().join("Backups").display().to_string();
     let Ok(FileDone::Backup(report)) = files.run(ProjectFileAction::BackupSession { to: Some(to.clone()) }, When(1_700_000_000)) else {
         panic!("a backup")

@@ -28,7 +28,10 @@ fn run(events: &[(u32, MidiEvent)], blocks: u32) -> Vec<f32> {
         rig.clear_inputs(256);
         let input = rig.input::<Midi>(0).expect("a MIDI input");
         for (at, event) in events.iter().filter(|(at, _)| at / 256 == n) {
-            assert!(input.push(MidiEvent { offset: at % 256, ..*event }));
+            assert!(input.push(MidiEvent {
+                offset: at % 256,
+                ..*event
+            }));
         }
         architect::rt::assert_no_alloc(|| rig.run(&mut instrument, &block));
         left.extend_from_slice(rig.output::<Audio>(0).expect("an audio output").channel(0));
@@ -76,7 +79,10 @@ fn other_notes_and_messages_are_ignored() {
 #[test]
 fn a_new_click_cuts_the_one_sounding() {
     let left = run(
-        &[(0, MidiEvent::note_on(0, 0, click::BEAT, 127)), (100, MidiEvent::note_on(0, 0, click::EIGHTH, 127))],
+        &[
+            (0, MidiEvent::note_on(0, 0, click::BEAT, 127)),
+            (100, MidiEvent::note_on(0, 0, click::EIGHTH, 127)),
+        ],
         6,
     );
     assert_eq!((left[0], left[100]), (LEVEL, LEVEL), "the second starts from its first sample");

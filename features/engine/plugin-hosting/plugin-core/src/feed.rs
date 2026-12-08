@@ -89,10 +89,7 @@ impl PeakMeter {
             Self::FLOOR_DB
         };
         let prev = self.db.load(Ordering::Relaxed);
-        self.db.store(
-            if db > prev { db } else { prev - Self::DECAY_DB },
-            Ordering::Relaxed,
-        );
+        self.db.store(if db > prev { db } else { prev - Self::DECAY_DB }, Ordering::Relaxed);
     }
 
     /// UI thread: current level in dB.

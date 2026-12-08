@@ -36,7 +36,14 @@ impl Look {
     /// 0.5, in `line`.
     #[must_use]
     pub fn of(line: Color) -> Look {
-        Look { line, width: 2.0, trail: 90.0, glow: 6.0, trail_strength: 0.28, glow_strength: 0.5 }
+        Look {
+            line,
+            width: 2.0,
+            trail: 90.0,
+            glow: 6.0,
+            trail_strength: 0.28,
+            glow_strength: 0.5,
+        }
     }
 }
 
@@ -62,7 +69,12 @@ impl Trail {
             }
         }
         self.seen.push_back((now, at));
-        while self.seen.len() > 2 && self.seen.get(1).is_some_and(|&(t, _)| now.saturating_duration_since(t) >= Self::MAX_LAG) {
+        while self.seen.len() > 2
+            && self
+                .seen
+                .get(1)
+                .is_some_and(|&(t, _)| now.saturating_duration_since(t) >= Self::MAX_LAG)
+        {
             self.seen.pop_front();
         }
     }
@@ -97,7 +109,9 @@ impl Trail {
             return 0.0;
         }
         let lag = Duration::from_secs_f64((full / zoom).min(Self::MAX_LAG.as_secs_f64()));
-        let (Some(&(_, head)), Some(tail)) = (self.seen.back(), self.tail(now, lag)) else { return 0.0 };
+        let (Some(&(_, head)), Some(tail)) = (self.seen.back(), self.tail(now, lag)) else {
+            return 0.0;
+        };
         ((head - tail) * zoom).clamp(0.0, full)
     }
 
@@ -105,7 +119,9 @@ impl Trail {
     /// stop): what keeps frames coming.
     #[must_use]
     pub fn alive(&self, now: Instant) -> bool {
-        let (Some(&(_, head)), Some(tail)) = (self.seen.back(), self.tail(now, Self::MAX_LAG)) else { return false };
+        let (Some(&(_, head)), Some(tail)) = (self.seen.back(), self.tail(now, Self::MAX_LAG)) else {
+            return false;
+        };
         head - tail > 1e-6
     }
 }
@@ -131,7 +147,11 @@ impl PartialEq for Play {
 
 impl Default for Play {
     fn default() -> Self {
-        Play(Rc::new(RefCell::new(PlayState { playhead: Playhead::stopped(0.0), trail: Trail::default(), last: None })))
+        Play(Rc::new(RefCell::new(PlayState {
+            playhead: Playhead::stopped(0.0),
+            trail: Trail::default(),
+            last: None,
+        })))
     }
 }
 
@@ -150,7 +170,9 @@ impl Play {
     pub fn report(&self, seconds: f64, now: Instant) {
         let mut state = self.0.borrow_mut();
         let moved = state.last.is_some_and(|(was, _)| (seconds - was).abs() > 1e-9);
-        let forward = state.last.is_some_and(|(was, then)| seconds > was && seconds - was <= now.saturating_duration_since(then).as_secs_f64() + 0.25);
+        let forward = state
+            .last
+            .is_some_and(|(was, then)| seconds > was && seconds - was <= now.saturating_duration_since(then).as_secs_f64() + 0.25);
         if moved && forward {
             if !state.playhead.playing() {
                 state.playhead.set_playing(true, 1.0, now);
@@ -214,9 +236,18 @@ pub fn paint_play(scene: &mut impl PaintScene, at: Affine, look: Look, trail: f6
         let mut stops = ColorStops::new();
         for i in 0..=FALLOFF_STOPS {
             let t = i as f64 / FALLOFF_STOPS as f64;
-            stops.push(ColorStop { offset: t as f32, color: look.line.with_alpha(falloff(t) * peak).into() });
+            stops.push(ColorStop {
+                offset: t as f32,
+                color: look.line.with_alpha(falloff(t) * peak).into(),
+            });
         }
-        scene.fill(Fill::NonZero, at, &Gradient::new_linear((from, top), (to, top)).with_stops(stops), None, &Rect::new(lo, top, hi, bottom));
+        scene.fill(
+            Fill::NonZero,
+            at,
+            &Gradient::new_linear((from, top), (to, top)).with_stops(stops),
+            None,
+            &Rect::new(lo, top, hi, bottom),
+        );
     };
     if trail > 0.0 {
         ramp(x, x - trail, look.trail_strength);
@@ -233,7 +264,17 @@ pub fn paint_play(scene: &mut impl PaintScene, at: Affine, look: Look, trail: f6
 /// The time selection as a wash with its edges, and the edit cursor over
 /// it, `top` to `bottom`; `x_of` places a second.
 #[allow(clippy::too_many_arguments)]
-pub fn paint_edit(scene: &mut impl PaintScene, at: Affine, edit: Option<f64>, selection: Option<(f64, f64)>, colours: (Color, Color), x_of: impl Fn(f64) -> f64, top: f64, bottom: f64, left: f64) {
+pub fn paint_edit(
+    scene: &mut impl PaintScene,
+    at: Affine,
+    edit: Option<f64>,
+    selection: Option<(f64, f64)>,
+    colours: (Color, Color),
+    x_of: impl Fn(f64) -> f64,
+    top: f64,
+    bottom: f64,
+    left: f64,
+) {
     let (cursor, accent) = colours;
     if let Some((start, end)) = selection {
         let (e0, e1) = (x_of(start), x_of(end));
@@ -241,7 +282,13 @@ pub fn paint_edit(scene: &mut impl PaintScene, at: Affine, edit: Option<f64>, se
         if x1 > x0 {
             scene.fill(Fill::NonZero, at, accent.with_alpha(0.22), None, &Rect::new(x0, top, x1, bottom));
             for edge in [e0, e1].into_iter().filter(|edge| *edge >= left) {
-                scene.fill(Fill::NonZero, at, accent.with_alpha(0.85), None, &Rect::new(edge, top, edge + 1.0, bottom));
+                scene.fill(
+                    Fill::NonZero,
+                    at,
+                    accent.with_alpha(0.85),
+                    None,
+                    &Rect::new(edge, top, edge + 1.0, bottom),
+                );
             }
         }
     }

@@ -38,7 +38,14 @@ pub fn takes_of(lane: &[Item]) -> Vec<Take> {
             Some((take, f, o)) if *f == file && file.is_some() && (*o - origin).abs() < 1e-6 && c.position <= take.to + 1e-3 => {
                 take.to = take.to.max(c.end());
             }
-            _ => out.push((Take { from: c.position, to: c.end() }, file, origin)),
+            _ => out.push((
+                Take {
+                    from: c.position,
+                    to: c.end(),
+                },
+                file,
+                origin,
+            )),
         }
     }
     out.into_iter().map(|(take, _, _)| take).collect()

@@ -8,10 +8,7 @@
 use dioxus::prelude::*;
 
 use crate::hardware::vu_kit::{Bezel, VuSpec, Wash};
-use crate::hardware::vu_svg::{
-    numeral_placement, scale_arc_for, scale_needle_tip, scale_point, VuScale, PIVOT_X, PIVOT_Y,
-    VU_H, VU_W,
-};
+use crate::hardware::vu_svg::{numeral_placement, scale_arc_for, scale_needle_tip, scale_point, VuScale, PIVOT_X, PIVOT_Y, VU_H, VU_W};
 
 /// What the needle is reading.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -54,13 +51,7 @@ pub enum VuFace {
 impl VuFace {
     /// Every face in the kit, so a test or a contact sheet can walk them all
     /// without anyone having to remember to add the new one.
-    pub const ALL: [VuFace; 5] = [
-        Self::Amber,
-        Self::Ivory,
-        Self::AmberBlue,
-        Self::Blue,
-        Self::Backlit,
-    ];
+    pub const ALL: [VuFace; 5] = [Self::Amber, Self::Ivory, Self::AmberBlue, Self::Blue, Self::Backlit];
 
     /// How this face is printed and lit — see
     /// [`vu_kit`](crate::hardware::vu_kit).
@@ -203,13 +194,9 @@ pub fn VuMeter(
     let spec = face.spec();
     // A tint only reaches a face that says it takes one.
     let wash = tint.as_deref().filter(|_| spec.wash != Wash::None);
-    let card_css = wash
-        .and_then(|c| spec.wash.card(c))
-        .unwrap_or_else(|| spec.card.to_string());
+    let card_css = wash.and_then(|c| spec.wash.card(c)).unwrap_or_else(|| spec.card.to_string());
     let lamp_css = match wash.and_then(|c| spec.wash.lamp(c)) {
-        Some(color) => spec
-            .lamp
-            .map(|l| crate::hardware::vu_kit::lamp_layers(l, &color)),
+        Some(color) => spec.lamp.map(|l| crate::hardware::vu_kit::lamp_layers(l, &color)),
         None => spec.lamp_css(),
     };
     let halo_color = wash

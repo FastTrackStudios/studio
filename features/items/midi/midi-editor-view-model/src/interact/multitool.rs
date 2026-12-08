@@ -93,10 +93,7 @@ impl Zone {
     /// edited together, because a value transform needs a single dimension's
     /// range to be meaningful.
     pub fn is_positional(&self) -> bool {
-        matches!(
-            self,
-            Zone::Warp | Zone::StretchLeft | Zone::StretchRight | Zone::Move
-        )
+        matches!(self, Zone::Warp | Zone::StretchLeft | Zone::StretchRight | Zone::Move)
     }
 }
 
@@ -288,11 +285,7 @@ pub fn apply(zone: Zone, cap: &Capture, drag: Drag, bend: Bend, steep: Steepness
             // Scale about the OPPOSITE edge: grabbing the top and
             // pulling down should shrink the range toward the bottom,
             // not slide the whole thing.
-            let pivot = if zone == Zone::ScaleTop {
-                cap.v_lo
-            } else {
-                cap.v_hi
-            };
+            let pivot = if zone == Zone::ScaleTop { cap.v_lo } else { cap.v_hi };
             let factor = 1.0 + a;
             for p in out.iter_mut() {
                 let x = cap.tx(p.t);
@@ -322,11 +315,7 @@ pub fn apply(zone: Zone, cap: &Capture, drag: Drag, bend: Bend, steep: Steepness
             }
         }
         Zone::StretchLeft | Zone::StretchRight => {
-            let anchor = if zone == Zone::StretchLeft {
-                cap.t1
-            } else {
-                cap.t0
-            };
+            let anchor = if zone == Zone::StretchLeft { cap.t1 } else { cap.t0 };
             let factor = (1.0 + a).max(0.01);
             for p in out.iter_mut() {
                 p.t = anchor + (p.t - anchor) * factor;
@@ -416,11 +405,7 @@ fn warp_x(x: f64, amount: f64, bend: Bend, steep: Steepness) -> f64 {
     // `amount` blends between the identity and the shaped curve, and
     // negative amounts blend toward its inverse — so one axis of drag
     // covers "bunch left" through "even" to "bunch right".
-    let target = if amount >= 0.0 {
-        shaped
-    } else {
-        1.0 - steep.curve(1.0 - x, bend)
-    };
+    let target = if amount >= 0.0 { shaped } else { 1.0 - steep.curve(1.0 - x, bend) };
     let blend = amount.abs().clamp(0.0, 1.0);
     (x + (target - x) * blend).clamp(0.0, 1.0)
 }

@@ -10,9 +10,9 @@
 
 use crate::chrome::Caption;
 use crate::film::{self, Arrange};
-use headless_window::{At, Headless, Picture, Tree};
 use crate::point::{Missing, Vocabulary};
 use crate::script::{Does, Planned, Script, ScriptError, Target};
+use headless_window::{At, Headless, Picture, Tree};
 
 /// One person's window, as the runner drives it.
 pub trait Window {
@@ -134,7 +134,13 @@ pub struct Filming {
 
 impl Default for Filming {
     fn default() -> Filming {
-        Filming { fps: 10, shrink: 2, arrange: Arrange::SideBySide, frames: true, stills: Vec::new() }
+        Filming {
+            fps: 10,
+            shrink: 2,
+            arrange: Arrange::SideBySide,
+            frames: true,
+            stills: Vec::new(),
+        }
     }
 }
 
@@ -165,7 +171,10 @@ impl Run {
     }
 
     pub fn via_action(&self) -> usize {
-        self.reports.iter().filter(|r| matches!(r.outcome, Outcome::ViaAction | Outcome::FellBack(_))).count()
+        self.reports
+            .iter()
+            .filter(|r| matches!(r.outcome, Outcome::ViaAction | Outcome::FellBack(_)))
+            .count()
     }
 }
 
@@ -202,9 +211,16 @@ fn judged(window: &mut dyn Window, before: &[String; 3], must_change: bool) -> O
         return Outcome::Failed(Failure::Refused(why));
     }
     let after = window.state();
-    let changed: Vec<&'static str> = ["document", "presence", "view"].into_iter().zip(before.iter().zip(&after)).filter(|(_, (a, b))| a != b).map(|(name, _)| name).collect();
+    let changed: Vec<&'static str> = ["document", "presence", "view"]
+        .into_iter()
+        .zip(before.iter().zip(&after))
+        .filter(|(_, (a, b))| a != b)
+        .map(|(name, _)| name)
+        .collect();
     if must_change && changed.is_empty() {
-        return Outcome::Failed(Failure::NoWay("the gesture changed nothing (no document, presence or view change)".into()));
+        return Outcome::Failed(Failure::NoWay(
+            "the gesture changed nothing (no document, presence or view change)".into(),
+        ));
     }
     Outcome::Done(changed)
 }
@@ -249,7 +265,10 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
     let plan = script.plan()?;
     let fps = f64::from(filming.fps.max(1));
     let frames = (script.seconds * fps).ceil() as usize;
-    let mut out = Run { fps: filming.fps, ..Run::default() };
+    let mut out = Run {
+        fps: filming.fps,
+        ..Run::default()
+    };
     let mut next = 0;
     let mut active: Vec<Active> = Vec::new();
     // Instant steps under way, judged at the end of the frame after the one
@@ -289,7 +308,10 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             group = step.group.clone();
             let mut windows = room.windows();
             let Some(window) = windows.get_mut(step.client) else {
-                out.reports.push(Report { outcome: Outcome::Failed(Failure::NoWay(format!("no window {}", step.client + 1))), step });
+                out.reports.push(Report {
+                    outcome: Outcome::Failed(Failure::NoWay(format!("no window {}", step.client + 1))),
+                    step,
+                });
                 continue;
             };
             let caption = &mut captions[step.client];
@@ -319,15 +341,25 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
                 screen.hold(modifiers(&gesture.hold));
                 // Within a millionth of its end is its end (0.3 s from 8.4 is 8.7,
                 // whatever the floating point says).
-                let p = if gesture.lasts <= 0.0 { 1.0 } else { ((seconds - gesture.started) / gesture.lasts + 1e-6).clamp(0.0, 1.0) };
-                let at = (gesture.from.0 + (gesture.to.0 - gesture.from.0) * p as f32, gesture.from.1 + (gesture.to.1 - gesture.from.1) * p as f32);
+                let p = if gesture.lasts <= 0.0 {
+                    1.0
+                } else {
+                    ((seconds - gesture.started) / gesture.lasts + 1e-6).clamp(0.0, 1.0)
+                };
+                let at = (
+                    gesture.from.0 + (gesture.to.0 - gesture.from.0) * p as f32,
+                    gesture.from.1 + (gesture.to.1 - gesture.from.1) * p as f32,
+                );
                 if !gesture.pressed {
                     screen.move_to(gesture.from, false, now_ms);
                     screen.down(gesture.from, now_ms);
                     gesture.pressed = true;
                     return true;
                 }
-                if p >= 0.5 && !gesture.switched && let Some(then) = &gesture.then_hold {
+                if p >= 0.5
+                    && !gesture.switched
+                    && let Some(then) = &gesture.then_hold
+                {
                     gesture.hold = then.clone();
                     gesture.switched = true;
                     captions[gesture.client].held = badge(then);
@@ -376,12 +408,19 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             if !active.iter().any(|g| g.client == n) {
                 captions[n].held = None;
             }
-            if !active.iter().any(|g| g.client == n) && captions[n].doing.is_some() && !plan[..next].iter().any(|s| s.client == n && s.at + s.lasts + 0.6 > seconds) {
+            if !active.iter().any(|g| g.client == n)
+                && captions[n].doing.is_some()
+                && !plan[..next].iter().any(|s| s.client == n && s.at + s.lasts + 0.6 > seconds)
+            {
                 captions[n].doing = None;
                 captions[n].via_action = false;
             }
             window.caption(captions[n].clone());
-            let due: Vec<&Still> = stills_due.iter().copied().filter(|s| s.client == n && s.seconds <= seconds + 1e-9).collect();
+            let due: Vec<&Still> = stills_due
+                .iter()
+                .copied()
+                .filter(|s| s.client == n && s.seconds <= seconds + 1e-9)
+                .collect();
             if !want_frame && due.is_empty() {
                 continue;
             }
@@ -395,7 +434,10 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
                     None => Ok(picture.clone()),
                     Some(phrase) => {
                         let tree = window.tree();
-                        window.vocabulary().element(phrase, &tree, size).map(|e| film::crop(&picture, e.rect))
+                        window
+                            .vocabulary()
+                            .element(phrase, &tree, size)
+                            .map(|e| film::crop(&picture, e.rect))
                     }
                 };
                 out.stills.push((still.name.clone(), cropped));
@@ -415,7 +457,10 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
     }
     // Steps after the end never ran.
     for step in &plan[next..] {
-        out.reports.push(Report { step: step.clone(), outcome: Outcome::Failed(Failure::NoWay(format!("starts at {} s, after the clip ends", step.at))) });
+        out.reports.push(Report {
+            step: step.clone(),
+            outcome: Outcome::Failed(Failure::NoWay(format!("starts at {} s, after the clip ends", step.at))),
+        });
     }
     unedit(&plan);
     Ok(out)
@@ -441,13 +486,17 @@ const TURNS_TO_REVEAL: usize = 6;
 /// wheel (its scroll is its state), so the first turn is a notch, and how
 /// far that moved the target sets how many notches the next turn needs.
 fn scrolled_towards(window: &mut dyn Window, step: &Planned, revealing: &mut Option<Reveal>, now_ms: f64) -> bool {
-    let (Does::Click { on, .. } | Does::Drag { on, .. } | Does::Wheel { on, .. }) = &step.does else { return false };
+    let (Does::Click { on, .. } | Does::Drag { on, .. } | Does::Wheel { on, .. }) = &step.does else {
+        return false;
+    };
     let size = window.screen().size();
     let tree = window.tree();
     if !matches!(window.vocabulary().point(on, &tree, size), Err(Missing::NotShown { .. })) {
         return false;
     }
-    let Some((target, around)) = window.vocabulary().hidden(on, &tree, size) else { return false };
+    let Some((target, around)) = window.vocabulary().hidden(on, &tree, size) else {
+        return false;
+    };
     let Some(around) = around.first() else { return false };
     let (x, y, w, h) = around.shown;
     let middle = (x + w / 2.0, y + h / 2.0);
@@ -466,14 +515,25 @@ fn scrolled_towards(window: &mut dyn Window, step: &Planned, revealing: &mut Opt
     };
     window.screen().wheel(middle, notches, now_ms);
     let turns = revealing.as_ref().map_or(0, |reveal| reveal.turns) + 1;
-    *revealing = Some(Reveal { was: now, turned: notches, turns });
+    *revealing = Some(Reveal {
+        was: now,
+        turned: notches,
+        turns,
+    });
     true
 }
 
 /// Start `step` on `window`: an instant gesture is done now, one that lasts goes on `active`.
 /// Start `step`: what became of it so far, and the window's state before
 /// it (what it's judged against when it's done).
-fn begin(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, now_ms: f64, active: &mut Vec<Active>) -> (Outcome, [String; 3]) {
+fn begin(
+    window: &mut dyn Window,
+    step: &Planned,
+    report: usize,
+    seconds: f64,
+    now_ms: f64,
+    active: &mut Vec<Active>,
+) -> (Outcome, [String; 3]) {
     let before = window.state();
     let _ = window.take_refusal(); // a refusal from before this step isn't this step's
     let outcome = start(window, step, report, seconds, now_ms, active, &before);
@@ -482,7 +542,15 @@ fn begin(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
 }
 
 #[allow(clippy::too_many_arguments)]
-fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, now_ms: f64, active: &mut Vec<Active>, before: &[String; 3]) -> Outcome {
+fn start(
+    window: &mut dyn Window,
+    step: &Planned,
+    report: usize,
+    seconds: f64,
+    now_ms: f64,
+    active: &mut Vec<Active>,
+    before: &[String; 3],
+) -> Outcome {
     window.screen().hold(modifiers(&step.hold));
     let size = window.screen().size();
     // What a step names, found; scrolled into view first when it's there
@@ -496,7 +564,9 @@ fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
             let found = window.vocabulary().point(phrase, &tree, size);
             match found {
                 Err(Missing::NotShown { .. }) => {
-                    let Some((target, around)) = window.vocabulary().hidden(phrase, &tree, size) else { return found.map_err(Failure::Missing) };
+                    let Some((target, around)) = window.vocabulary().hidden(phrase, &tree, size) else {
+                        return found.map_err(Failure::Missing);
+                    };
                     let now = (target.rect.0, target.rect.1);
                     stuck = if was == Some(now) { stuck + 1 } else { 0 };
                     if stuck > 2 {
@@ -504,11 +574,15 @@ fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
                     }
                     was = Some(now);
                     // The wheel over the nearest thing around it, towards it.
-                    let Some(around) = around.first() else { return found.map_err(Failure::Missing) };
+                    let Some(around) = around.first() else {
+                        return found.map_err(Failure::Missing);
+                    };
                     let (x, y, w, h) = around.shown;
                     let middle = (x + w / 2.0, y + h / 2.0);
                     let below = target.rect.1 + target.rect.3 / 2.0 > middle.1;
-                    window.screen().wheel(middle, if below { NOTCHES_A_SCROLL } else { -NOTCHES_A_SCROLL }, now_ms);
+                    window
+                        .screen()
+                        .wheel(middle, if below { NOTCHES_A_SCROLL } else { -NOTCHES_A_SCROLL }, now_ms);
                 }
                 other => return other.map_err(Failure::Missing),
             }
@@ -567,12 +641,15 @@ fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
                 key(window.screen(), &format!("ctrl+{slot}"), now_ms);
                 Outcome::Done(Vec::new())
             }
-            Some((_, None)) => Outcome::Failed(Failure::NoWay(format!("the {name} screenset has no number key, and nothing on screen switches to it"))),
+            Some((_, None)) => Outcome::Failed(Failure::NoWay(format!(
+                "the {name} screenset has no number key, and nothing on screen switches to it"
+            ))),
             None => Outcome::Failed(Failure::NoWay(format!("this window has no {name} screenset"))),
         },
-        Does::Panel { name, open } => {
-            Outcome::Failed(Failure::NoWay(format!("nothing on screen {} a {name} panel: switch screenset instead", if *open { "opens" } else { "closes" })))
-        }
+        Does::Panel { name, open } => Outcome::Failed(Failure::NoWay(format!(
+            "nothing on screen {} a {name} panel: switch screenset instead",
+            if *open { "opens" } else { "closes" }
+        ))),
         Does::Action { name, args } => match window.action(name, args, now_ms) {
             Ok(()) => Outcome::ViaAction,
             Err(why) => Outcome::Failed(Failure::Refused(why)),
@@ -643,7 +720,12 @@ pub fn table(run: &Run, script: &Script) -> String {
             Outcome::FellBack(why) => format!("not yet through the UI ({}); **via action**", why.to_string().replace('|', "\\|")),
             Outcome::Failed(why) => format!("FAILED: {}", why.to_string().replace('|', "\\|")),
         };
-        out.push_str(&format!("| {} | {:.1} | {who} | {} | {outcome} |\n", report.step.index, report.step.at, report.step.says.replace('|', "\\|")));
+        out.push_str(&format!(
+            "| {} | {:.1} | {who} | {} | {outcome} |\n",
+            report.step.index,
+            report.step.at,
+            report.step.says.replace('|', "\\|")
+        ));
     }
     out
 }

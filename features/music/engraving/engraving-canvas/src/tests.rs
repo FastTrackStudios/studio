@@ -37,13 +37,23 @@ impl Canvas for Counted {
 
 /// A made-up chart laid out on A4 pages, its first page's box.
 fn laid_out() -> (engraver::layout::chart::ChartLayoutResult, Rect) {
-    let text = "Lantern Light\n120bpm 4/4 #G\n\nVS 4\nG // D/F# //\nEm7\nCmaj7_2 r2\nG_1 \\fermata\n[lyrics lrc]\n@1 Light the @2 lan- @3 tern\n";
+    let text =
+        "Lantern Light\n120bpm 4/4 #G\n\nVS 4\nG // D/F# //\nEm7\nCmaj7_2 r2\nG_1 \\fermata\n[lyrics lrc]\n@1 Light the @2 lan- @3 tern\n";
     let (chart, _) = keyflow_lang::text::chart::parse_document(text).expect("reads");
     let style: &'static MStyle = Box::leak(Box::new(MStyle::new()));
     let engine = ChartFontBundle::shared().expect("fonts").create_layout_engine(style);
-    let layout = engine.layout_chart_with_config(&chart, &LayoutMode::paginated_a4(), &ChartLayoutConfig::master_rhythm().with_page_offsets(true));
+    let layout = engine.layout_chart_with_config(
+        &chart,
+        &LayoutMode::paginated_a4(),
+        &ChartLayoutConfig::master_rhythm().with_page_offsets(true),
+    );
     let page = &layout.pages[0];
-    let rect = Rect::new(page.x_offset, page.y_offset, page.x_offset + page.width, page.y_offset + page.height);
+    let rect = Rect::new(
+        page.x_offset,
+        page.y_offset,
+        page.x_offset + page.width,
+        page.y_offset + page.height,
+    );
     (layout, rect)
 }
 
@@ -51,12 +61,19 @@ fn laid_out() -> (engraver::layout::chart::ChartLayoutResult, Rect) {
 fn a_page_recorded_and_replayed_draws_its_music_glyph_runs_as_outlines() {
     let (layout, _) = laid_out();
     let scene = record(&layout.scene, None).expect("recorded");
-    let glyph_runs = scene.flattened().iter().filter(|c| matches!(c, anyrender::recording::RenderCommand::GlyphRun(_))).count();
+    let glyph_runs = scene
+        .flattened()
+        .iter()
+        .filter(|c| matches!(c, anyrender::recording::RenderCommand::GlyphRun(_)))
+        .count();
     assert!(glyph_runs > 0, "the chord symbols and words are glyph runs");
     let mut canvas = Counted::default();
     replay(&scene, &mut canvas, Affine::IDENTITY);
     assert!(canvas.strokes > 0, "staff lines and barlines");
-    assert!(canvas.fills.len() > glyph_runs, "glyphs, slashes and every glyph of every run filled");
+    assert!(
+        canvas.fills.len() > glyph_runs,
+        "glyphs, slashes and every glyph of every run filled"
+    );
     assert_eq!(canvas.depth, 0, "every layer it opens it closes");
 }
 
@@ -72,5 +89,9 @@ fn a_page_painted_in_a_slot_is_clipped_to_it_and_fills_it() {
     assert_eq!(canvas.clips.first().copied(), Some(placed), "the slot's clip first");
     assert_eq!(canvas.depth, 0);
     let inside = canvas.fills.iter().filter(|r| placed.inflate(1.0, 1.0).contains_rect(**r)).count();
-    assert!(inside * 10 >= canvas.fills.len() * 9, "the first page's music lands in the slot: {inside} of {}", canvas.fills.len());
+    assert!(
+        inside * 10 >= canvas.fills.len() * 9,
+        "the first page's music lands in the slot: {inside} of {}",
+        canvas.fills.len()
+    );
 }

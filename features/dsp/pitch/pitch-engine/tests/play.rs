@@ -203,7 +203,12 @@ fn its_declared_latency_is_what_an_impulse_measures_for_every_engine() {
                 // later one); the phase vocoder exactly. Held here so a
                 // change to any shows.
                 let measured = [1023, 1281, 1023, 2048][at];
-                assert_eq!(lands, measured, "{:?} shifted by nothing lands {lands} frames late", pitch::ENGINES[at]);
+                assert_eq!(
+                    lands,
+                    measured,
+                    "{:?} shifted by nothing lands {lands} frames late",
+                    pitch::ENGINES[at]
+                );
                 continue;
             }
             assert_eq!(
@@ -227,7 +232,12 @@ fn its_latency_is_its_engines() {
         let mut values = Values::default();
         values.0[pitch::position(id::ENGINE).unwrap()] = at as f64;
         let (controller, processor) = Pitch::with_values(values, RATE, FRAMES);
-        assert_eq!((processor.latency(), controller.latency()), ([1024, 1024, 1024, 2048, 0, 0, 0][at], [1024, 1024, 1024, 2048, 0, 0, 0][at]), "{:?}", pitch::ENGINES[at]);
+        assert_eq!(
+            (processor.latency(), controller.latency()),
+            ([1024, 1024, 1024, 2048, 0, 0, 0][at], [1024, 1024, 1024, 2048, 0, 0, 0][at]),
+            "{:?}",
+            pitch::ENGINES[at]
+        );
     }
 }
 

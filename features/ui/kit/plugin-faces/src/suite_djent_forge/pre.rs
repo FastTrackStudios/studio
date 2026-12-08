@@ -19,13 +19,7 @@ use crate::face::{Face, canvas};
 use crate::rigkit::{self as rk, Enclosure, KnobStyle, lcd};
 
 pub fn faces() -> Vec<Face> {
-    vec![
-        compressor(),
-        tape_drift(),
-        twin_octave(),
-        tight_drive(),
-        havoc(),
-    ]
+    vec![compressor(), tape_drift(), twin_octave(), tight_drive(), havoc()]
 }
 
 /// The pedals' knob, 38 across (the Micro's is bigger).
@@ -46,14 +40,7 @@ const RULE_Y: f64 = 233.0;
 /// The maker's mark, as the silver and navy boxes print it: a heavy
 /// geometric word over a second line spread letter by letter to its width.
 fn maker_mark(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, w: f64, color: &str) {
-    let (_, size) = rk::letter_fit(
-        b,
-        parent,
-        "AZIMUTH",
-        (cx, cy),
-        w,
-        mark(20.0, color).track(0.01),
-    );
+    let (_, size) = rk::letter_fit(b, parent, "AZIMUTH", (cx, cy), w, mark(20.0, color).track(0.01));
     let l = mark(5.0, color).weight(500.0);
     let chars: Vec<char> = "CIRCUITS".chars().collect();
     let n = chars.len() as f64;
@@ -82,37 +69,17 @@ fn stomp_band(b: &mut Builder<'_>, parent: NodeId, w: f64, addr: &str, d: f64) {
 
 /// The printed rule with a small notch over the "designed by" line (the
 /// green and champagne boxes).
-fn rule_and_line(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    w: f64,
-    y: f64,
-    color: &str,
-    notch_down: bool,
-) {
+fn rule_and_line(b: &mut Builder<'_>, parent: NodeId, w: f64, y: f64, color: &str, notch_down: bool) {
     let (x0, x1, cx) = (w * 0.2, w * 0.8, w / 2.0);
     let k = if notch_down { 1.0 } else { -1.0 };
     rk::line(
         b,
         parent,
-        &[
-            (x0, y),
-            (cx - 7.0, y),
-            (cx, y + 5.0 * k),
-            (cx + 7.0, y),
-            (x1, y),
-        ],
+        &[(x0, y), (cx - 7.0, y), (cx, y + 5.0 * k), (cx + 7.0, y), (x1, y)],
         0.8,
         color,
     );
-    rk::letter_fit(
-        b,
-        parent,
-        "DESIGNED IN THE FORGE",
-        (cx, y + 16.0),
-        w * 0.7,
-        fine(4.6, color),
-    );
+    rk::letter_fit(b, parent, "DESIGNED IN THE FORGE", (cx, y + 16.0), w * 0.7, fine(4.6, color));
 }
 
 // ── 01 · Skyline Compressor ──────────────────────────────────────────────
@@ -153,13 +120,7 @@ fn compressor() -> Face {
             true,
         );
         for (i, l) in ["-20", "-10", "-7", "-5", "-3", "-1"].iter().enumerate() {
-            rk::letter(
-                b,
-                p,
-                l,
-                (mx0 + 4.0 + (mx1 - mx0 - 8.0) * i as f64 / 5.0, 8.6),
-                legend(5.2, BLUE),
-            );
+            rk::letter(b, p, l, (mx0 + 4.0 + (mx1 - mx0 - 8.0) * i as f64 / 5.0, 8.6), legend(5.2, BLUE));
         }
         rk::letter(b, p, "COMPRESSION", (w / 2.0, 26.6), lg);
         let dome = Place::new("Intensity")
@@ -170,14 +131,7 @@ fn compressor() -> Face {
         let dome = parts::put(b, p, "switch.push_dome", &dome, w / 2.0, 62.0);
         rk::label_l(b, dome, "INTENSITY", (w / 2.0, 81.0), lg);
 
-        rk::letter_fit(
-            b,
-            p,
-            "COMPRESSOR",
-            (w / 2.0, NAME_Y),
-            117.0,
-            name(11.0, BLUE),
-        );
+        rk::letter_fit(b, p, "COMPRESSOR", (w / 2.0, NAME_Y), 117.0, name(11.0, BLUE));
         stomp_band(b, p, w, &a("on"), 40.0);
         maker_mark(b, p, w / 2.0, MARK_Y, w * 0.76, BLUE);
     });
@@ -233,16 +187,7 @@ fn tape_drift() -> Face {
         rk::knob_l(b, p, &KNOB, &a("mix"), "Mix", TOP_L, LEGEND_TOP, lg);
         rk::knob_l(b, p, &KNOB, &a("feedback"), "Feed", TOP_R, LEGEND_TOP, lg);
         rk::knob_l(b, p, &KNOB, &a("time"), "Time", LOW_L, LEGEND_LOW, lg);
-        rk::knob_l(
-            b,
-            p,
-            &KNOB.touch(38.0),
-            &a("mod"),
-            "Mod",
-            LOW_M,
-            LEGEND_LOW,
-            lg,
-        );
+        rk::knob_l(b, p, &KNOB.touch(38.0), &a("mod"), "Mod", LOW_M, LEGEND_LOW, lg);
         rk::knob_l(b, p, &KNOB, &a("tone"), "Tone", LOW_R, LEGEND_LOW, lg);
         // The time readout: a small dark LCD, 14-segment characters.
         let win = parts::screen(
@@ -280,14 +225,7 @@ fn tape_drift() -> Face {
         let small = legend(5.8, WHITE);
         rk::letter_aligned(b, p, "• MS", (87.0, 42.0), small, TextAlign::Left);
         rk::letter_aligned(b, p, "• NOTE", (87.0, 58.0), small, TextAlign::Left);
-        rk::letter_fit(
-            b,
-            p,
-            "TAPE DRIFT",
-            (w / 2.0, NAME_Y),
-            96.0,
-            name(11.0, WHITE),
-        );
+        rk::letter_fit(b, p, "TAPE DRIFT", (w / 2.0, NAME_Y), 96.0, name(11.0, WHITE));
         stomp_band(b, p, w, &a("on"), 40.0);
         rule_and_line(b, p, w, RULE_Y, "#eef0ea", false);
     });
@@ -297,11 +235,7 @@ fn tape_drift() -> Face {
         parts::param(
             &a("time"),
             "Time",
-            frame::surface::proto::Range::linear(
-                40.0,
-                3960.0,
-                frame::surface::proto::Unit::Milliseconds,
-            ),
+            frame::surface::proto::Range::linear(40.0, 3960.0, frame::surface::proto::Unit::Milliseconds),
             2000.0,
         )
         .featured(),
@@ -335,14 +269,7 @@ fn twin_octave() -> Face {
         rk::knob_l(b, p, &KNOB, &a("sub"), "Oct-1", TOP_L, LEGEND_TOP, lg);
         rk::knob_l(b, p, &KNOB, &a("up"), "Oct+1", TOP_R, LEGEND_TOP, lg);
         rk::knob_l(b, p, &KNOB, &a("direct"), "Direct", LOW_M, LEGEND_LOW, lg);
-        rk::letter_fit(
-            b,
-            p,
-            "TWIN OCTAVE",
-            (w / 2.0, NAME_Y),
-            128.0,
-            name(11.0, WHITE),
-        );
+        rk::letter_fit(b, p, "TWIN OCTAVE", (w / 2.0, NAME_Y), 128.0, name(11.0, WHITE));
         stomp_band(b, p, w, &a("on"), 40.0);
         rule_and_line(b, p, w, RULE_Y, "#f6f2ea", true);
     });
@@ -387,11 +314,7 @@ fn tight_drive() -> Face {
             78.0,
             88.5,
             14.0,
-            frame::surface::kit::draw::radial(&[
-                (0.0, "#8fd0ffcc"),
-                (0.55, "#3f8fe066"),
-                (1.0, "#3f8fe000"),
-            ]),
+            frame::surface::kit::draw::radial(&[(0.0, "#8fd0ffcc"), (0.55, "#3f8fe066"), (1.0, "#3f8fe000")]),
         );
         b.add(p, parts::emit(glow, "#6fb8ff", 0.8, 14.0));
         let gate = super::knob(
@@ -450,16 +373,7 @@ fn havoc() -> Face {
         let e = Enclosure::new("micro", "#7a3531", "powder").base("#4f2320");
         let p = rk::pedal_body(b, root, &e);
         let (w, _) = e.size();
-        rk::knob_l(
-            b,
-            p,
-            &pedal_knob(58.0),
-            &a("mix"),
-            "Mix",
-            (w / 2.0, 42.0),
-            94.0,
-            legend(8.4, WHITE),
-        );
+        rk::knob_l(b, p, &pedal_knob(58.0), &a("mix"), "Mix", (w / 2.0, 42.0), 94.0, legend(8.4, WHITE));
         rk::letter_fit(b, p, "HAVOC", (w / 2.0, NAME_Y), 58.0, name(11.0, WHITE));
         stomp_band(b, p, w, &a("on"), 36.0);
         // The squiggle: a flat line that breaks into a few jagged teeth.

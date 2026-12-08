@@ -66,14 +66,7 @@ impl KMeterPainter {
 }
 
 impl SceneOverlay for KMeterPainter {
-    fn paint(
-        &mut self,
-        scene: &mut Scene,
-        transform: Affine,
-        width: u32,
-        height: u32,
-        _scale: f64,
-    ) {
+    fn paint(&mut self, scene: &mut Scene, transform: Affine, width: u32, height: u32, _scale: f64) {
         let w = width as f64;
         let h = height as f64;
         if w < 2.0 || h < 2.0 {
@@ -86,13 +79,7 @@ impl SceneOverlay for KMeterPainter {
         let ref_dbfs = mode.reference_dbfs() as f64;
 
         // Background
-        scene.fill(
-            Fill::NonZero,
-            transform,
-            COLOR_BG,
-            None,
-            &Rect::new(0.0, 0.0, w, h),
-        );
+        scene.fill(Fill::NonZero, transform, COLOR_BG, None, &Rect::new(0.0, 0.0, w, h));
 
         let scale_range = SCALE_MAX_DBFS - SCALE_MIN_DBFS;
         let dbfs_to_y = |db: f64| -> f64 {
@@ -101,13 +88,7 @@ impl SceneOverlay for KMeterPainter {
         };
 
         // Background track
-        scene.fill(
-            Fill::NonZero,
-            transform,
-            COLOR_DIM,
-            None,
-            &Rect::new(0.0, 0.0, w, h),
-        );
+        scene.fill(Fill::NonZero, transform, COLOR_DIM, None, &Rect::new(0.0, 0.0, w, h));
 
         if rms_db.is_finite() {
             // Color zones relative to the K reference:
@@ -133,13 +114,7 @@ impl SceneOverlay for KMeterPainter {
                 if draw_top >= draw_bot {
                     continue;
                 }
-                scene.fill(
-                    Fill::NonZero,
-                    transform,
-                    color,
-                    None,
-                    &Rect::new(0.0, draw_top, w, draw_bot),
-                );
+                scene.fill(Fill::NonZero, transform, color, None, &Rect::new(0.0, draw_top, w, draw_bot));
             }
         }
 

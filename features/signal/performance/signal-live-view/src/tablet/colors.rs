@@ -2,8 +2,8 @@
 
 /// The hues a song can be: none of them the live green or the danger red.
 pub const SONG_PALETTE: [&str; 14] = [
-    "#38bdf8", "#60a5fa", "#818cf8", "#a78bfa", "#c084fc", "#e879f9", "#f472b6", "#fb7185",
-    "#fb923c", "#fbbf24", "#facc15", "#a3e635", "#2dd4bf", "#22d3ee",
+    "#38bdf8", "#60a5fa", "#818cf8", "#a78bfa", "#c084fc", "#e879f9", "#f472b6", "#fb7185", "#fb923c", "#fbbf24", "#facc15", "#a3e635",
+    "#2dd4bf", "#22d3ee",
 ];
 
 /// FNV-1a, 32-bit, over UTF-16 code units (JavaScript's `charCodeAt`).

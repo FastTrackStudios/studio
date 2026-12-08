@@ -63,9 +63,13 @@ impl Surface for Agent {
         let name = self.op(op)?.name.clone();
         match name.as_str() {
             "read.describe_action" => {
-                let asked = args["name"].as_str().ok_or_else(|| Fault::bad_arguments("read.describe_action", "`name` is an action's name"))?;
+                let asked = args["name"]
+                    .as_str()
+                    .ok_or_else(|| Fault::bad_arguments("read.describe_action", "`name` is an action's name"))?;
                 let op = self.base.op(asked).or_else(|_| self.op(asked))?;
-                Ok(json!({ "name": op.name, "effect": op.effect, "description": op.description, "input": op.input, "output": op.output, "unavailable": op.unavailable }))
+                Ok(
+                    json!({ "name": op.name, "effect": op.effect, "description": op.description, "input": op.input, "output": op.output, "unavailable": op.unavailable }),
+                )
             }
             "read.find_actions" => {
                 let query = args["query"].as_str().unwrap_or_default().to_lowercase();
@@ -82,10 +86,14 @@ impl Surface for Agent {
                 Ok(json!({ "count": found.len(), "actions": found }))
             }
             "script.run" => {
-                let source = args["source"].as_str().ok_or_else(|| Fault::bad_arguments("script.run", "`source` is the script's text"))?;
+                let source = args["source"]
+                    .as_str()
+                    .ok_or_else(|| Fault::bad_arguments("script.run", "`source` is the script's text"))?;
                 let script = args["name"].as_str().unwrap_or("script");
                 let given = if args["args"].is_null() { json!({}) } else { args["args"].clone() };
-                let report = scripts(self.base.clone()).run(script, source, given, &architect_luau::Cancel::new()).map_err(|error| error.to_fault())?;
+                let report = scripts(self.base.clone())
+                    .run(script, source, given, &architect_luau::Cancel::new())
+                    .map_err(|error| error.to_fault())?;
                 Ok(json!({ "value": report.value, "printed": report.printed, "calls": report.calls }))
             }
             other => unreachable!("{other} is in the list"),
@@ -105,7 +113,9 @@ mod tests {
 
     #[test]
     fn an_action_is_described_with_its_schema() {
-        let described = surface().call("read.describe_action", json!({ "name": "script.run" })).expect("described");
+        let described = surface()
+            .call("read.describe_action", json!({ "name": "script.run" }))
+            .expect("described");
         assert_eq!(described["input"]["required"], json!(["source"]));
     }
 
@@ -122,14 +132,21 @@ mod tests {
 
     #[test]
     fn a_script_calls_ops_and_answers() {
-        let ran = surface().call("script.run", json!({ "source": "print(args.n) return args.n + 1", "args": { "n": 41 } })).expect("ran");
+        let ran = surface()
+            .call(
+                "script.run",
+                json!({ "source": "print(args.n) return args.n + 1", "args": { "n": 41 } }),
+            )
+            .expect("ran");
         assert_eq!(ran["value"], 42);
         assert_eq!(ran["printed"], json!(["41"]));
     }
 
     #[test]
     fn a_broken_script_is_refused_with_its_line() {
-        let fault = surface().call("script.run", json!({ "source": "local x = 1\nerror('no')" })).expect_err("refused");
+        let fault = surface()
+            .call("script.run", json!({ "source": "local x = 1\nerror('no')" }))
+            .expect_err("refused");
         assert!(fault.message.contains("no"), "{fault}");
     }
 }

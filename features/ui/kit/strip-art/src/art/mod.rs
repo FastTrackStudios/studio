@@ -57,8 +57,8 @@ pub use art_data::{ArtData, ArtImage, ColorMode, Rect};
 pub use slice::{NamedArt, Slice};
 
 pub use mixer_controls::{
-    FxButton, FxChain, InputMonitorIndicator, Monitoring, MuteButton, PanningKnob, RecordArm,
-    RecordArmButton, RoutingButton, Solo, SoloButton, VolumeFaderCap, VolumeFaderTrack,
+    FxButton, FxChain, InputMonitorIndicator, Monitoring, MuteButton, PanningKnob, RecordArm, RecordArmButton, RoutingButton, Solo,
+    SoloButton, VolumeFaderCap, VolumeFaderTrack,
 };
 pub use primitives::{Button, ControlState, Groove, Meter, Panel, Thumb};
 pub use strip::{Mixer, MixerStrip};

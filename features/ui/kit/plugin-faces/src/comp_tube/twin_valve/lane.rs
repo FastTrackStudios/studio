@@ -23,10 +23,7 @@ pub fn faces() -> Vec<Face> {
     Shape::ALL
         .into_iter()
         .map(|shape| {
-            let scene = canvas(
-                &format!("Twin Valve Limiter ({})", shape.suffix()),
-                |b, root| build(b, root, shape),
-            );
+            let scene = canvas(&format!("Twin Valve Limiter ({})", shape.suffix()), |b, root| build(b, root, shape));
             let mut params = vec![
                 ui::param(
                     "twinvalve/input_gain",
@@ -38,13 +35,7 @@ pub fn faces() -> Vec<Face> {
                     0.0,
                 )
                 .short("Input"),
-                ui::param(
-                    "twinvalve/threshold",
-                    "Threshold",
-                    Range::linear(0.0, 10.0, Unit::None),
-                    4.0,
-                )
-                .short("Thresh"),
+                ui::param("twinvalve/threshold", "Threshold", Range::linear(0.0, 10.0, Unit::None), 4.0).short("Thresh"),
                 ui::choice(
                     "twinvalve/time_constant",
                     "Time Constant",
@@ -55,13 +46,7 @@ pub fn faces() -> Vec<Face> {
             ];
             if shape == Shape::Tall {
                 params.extend([
-                    ui::choice(
-                        "twinvalve/metering",
-                        "Metering",
-                        &["Bal −", "Zero", "Bal +"],
-                        1,
-                    )
-                    .short("Meter"),
+                    ui::choice("twinvalve/metering", "Metering", &["Bal −", "Zero", "Bal +"], 1).short("Meter"),
                     ui::choice("twinvalve/agc", "AGC", &["Left / Right", "Lat / Vert"], 0),
                     ui::toggle("twinvalve/power", "Power", true),
                 ]);
@@ -127,17 +112,11 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
         b,
         root,
         "panel.painted",
-        &Place::new("Cabinet front").variant("grey").options(&[
-            &format!("w={w}"),
-            &format!("h={h}"),
-            "ends=none",
-        ]),
+        &Place::new("Cabinet front")
+            .variant("grey")
+            .options(&[&format!("w={w}"), &format!("h={h}"), "ends=none"]),
     );
-    ui::repaint(
-        b,
-        front,
-        &[(0.0, "#d6d6d2"), (0.5, "#cacac6"), (1.0, "#bdbdb9")],
-    );
+    ui::repaint(b, front, &[(0.0, "#d6d6d2"), (0.5, "#cacac6"), (1.0, "#bdbdb9")]);
     if let Some(n) = b.scene.node_mut(front) {
         n.corner_radii = frame::document::proto::CornerRadii::uniform(8.0);
     }
@@ -151,10 +130,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
             py,
             pw,
             ph,
-            draw::linear(
-                180.0,
-                &[(0.0, "#1a1a1b"), (0.5, "#111112"), (1.0, "#0a0a0b")],
-            ),
+            draw::linear(180.0, &[(0.0, "#1a1a1b"), (0.5, "#111112"), (1.0, "#0a0a0b")]),
         ),
         5.0,
     );
@@ -169,13 +145,8 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
         ),
     );
 
-    let ink = Ink::new(if tall { 10.5 } else { 9.5 }, INK)
-        .weight(800.0)
-        .track(0.06);
-    let numerals = ink
-        .size(if tall { 11.0 } else { 10.0 })
-        .weight(600.0)
-        .track(0.0);
+    let ink = Ink::new(if tall { 10.5 } else { 9.5 }, INK).weight(800.0).track(0.06);
+    let numerals = ink.size(if tall { 11.0 } else { 10.0 }).weight(600.0).track(0.0);
 
     // ── The meter ────────────────────────────────────────────────────
     let mut gr = Place::new("Gain Reduction meter").bind(ui::stream("twinvalve/gr"));
@@ -183,11 +154,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
         let out = MeterTap::new("twinvalve/out");
         gr = gr.select(SourceSelect::new(
             "twinvalve/metering",
-            vec![
-                Some(out.clone()),
-                Some(MeterTap::new("twinvalve/gr")),
-                Some(out),
-            ],
+            vec![Some(out.clone()), Some(MeterTap::new("twinvalve/gr")), Some(out)],
         ));
     }
     meter(b, front, s.meter, &gr);
@@ -205,24 +172,8 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
     let k = ui::rotary_at(b, front, "knob.fluted_stack", &p, gx, gy);
     ui::hide_ring(b, k);
     ui::silk(b, front, "Input Gain", gx, s.titles, ink);
-    ui::ring_numerals(
-        b,
-        front,
-        (gx, gy),
-        r,
-        290.0,
-        &interleave(&GAIN_STEPS, ""),
-        numerals,
-    );
-    ui::ring_numerals(
-        b,
-        front,
-        (gx, gy),
-        r,
-        290.0,
-        &interleave(&[""; 11], "o"),
-        numerals.size(6.5),
-    );
+    ui::ring_numerals(b, front, (gx, gy), r, 290.0, &interleave(&GAIN_STEPS, ""), numerals);
+    ui::ring_numerals(b, front, (gx, gy), r, 290.0, &interleave(&[""; 11], "o"), numerals.size(6.5));
 
     let (tx, ty) = s.threshold;
     let p = Place::new("Threshold")
@@ -256,15 +207,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
     let tc = ui::rotary_at(b, front, "knob.paddle", &p, cx, cy);
     ui::hide_ring(b, tc);
     ui::silk(b, front, "Time Constant", cx, s.titles, ink);
-    ui::ring_numerals(
-        b,
-        front,
-        (cx, cy),
-        d * 0.8,
-        150.0,
-        &["1", "2", "3", "4", "5", "6"],
-        numerals,
-    );
+    ui::ring_numerals(b, front, (cx, cy), d * 0.8, 150.0, &["1", "2", "3", "4", "5", "6"], numerals);
 
     // ── The name ─────────────────────────────────────────────────────
     let (nx, ny, size) = s.name;
@@ -314,10 +257,7 @@ fn meter(b: &mut Builder<'_>, parent: NodeId, (cx, cy, side): (f64, f64, f64), p
             y,
             side,
             side,
-            draw::linear(
-                165.0,
-                &[(0.0, "#2a2a2c"), (0.4, "#161618"), (1.0, "#0b0b0c")],
-            ),
+            draw::linear(165.0, &[(0.0, "#2a2a2c"), (0.4, "#161618"), (1.0, "#0b0b0c")]),
         ),
         9.0 * k,
     );
@@ -349,27 +289,12 @@ fn meter(b: &mut Builder<'_>, parent: NodeId, (cx, cy, side): (f64, f64, f64), p
         parent,
         draw::with_effects(recess, vec![draw::inner_shadow("#000000", 0.0, 2.0, 3.0)]),
     );
-    let p = place
-        .clone()
-        .size(cw)
-        .variant("open")
-        .legend("VU")
-        .options(&["glass"]);
+    let p = place.clone().size(cw).variant("open").legend("VU").options(&["glass"]);
     let m = ui::put(b, parent, "meter.vu_ivory", &p);
     ui::move_to(b, m, cx - cw / 2.0, top);
     b.add(
         parent,
-        draw::rounded(
-            draw::rect(
-                "card tint",
-                cx - cw / 2.0,
-                top,
-                cw,
-                ch,
-                draw::solid("#e8d6ae40"),
-            ),
-            3.0,
-        ),
+        draw::rounded(draw::rect("card tint", cx - cw / 2.0, top, cw, ch, draw::solid("#e8d6ae40")), 3.0),
     );
     let rib_top = top + ch + 8.0 * k;
     let rib = draw::rounded(
@@ -379,27 +304,14 @@ fn meter(b: &mut Builder<'_>, parent: NodeId, (cx, cy, side): (f64, f64, f64), p
             rib_top,
             26.0 * k,
             y + side - 14.0 * k - rib_top,
-            draw::linear(
-                90.0,
-                &[(0.0, "#101011"), (0.5, "#2a2a2c"), (1.0, "#0c0c0d")],
-            ),
+            draw::linear(90.0, &[(0.0, "#101011"), (0.5, "#2a2a2c"), (1.0, "#0c0c0d")]),
         ),
         3.0,
     );
+    b.add(parent, draw::with_effects(rib, vec![draw::drop_shadow("#00000099", 0.0, 1.0, 2.0)]));
     b.add(
         parent,
-        draw::with_effects(rib, vec![draw::drop_shadow("#00000099", 0.0, 1.0, 2.0)]),
-    );
-    b.add(
-        parent,
-        draw::rect(
-            "zero rib groove",
-            cx - 0.6,
-            rib_top + 3.0,
-            1.2,
-            26.0 * k,
-            draw::solid("#00000099"),
-        ),
+        draw::rect("zero rib groove", cx - 0.6, rib_top + 3.0, 1.2, 26.0 * k, draw::solid("#00000099")),
     );
     let s = (cx, y + side - 22.0 * k);
     b.add(
@@ -415,14 +327,7 @@ fn meter(b: &mut Builder<'_>, parent: NodeId, (cx, cy, side): (f64, f64, f64), p
     b.add(
         parent,
         draw::rotated(
-            draw::rect(
-                "zero screw slot",
-                s.0 - 5.0 * k,
-                s.1 - 0.7,
-                10.0 * k,
-                1.4,
-                draw::solid("#000000"),
-            ),
+            draw::rect("zero screw slot", s.0 - 5.0 * k, s.1 - 0.7, 10.0 * k, 1.4, draw::solid("#000000")),
             35.0,
         ),
     );
@@ -441,15 +346,7 @@ fn metering(b: &mut Builder<'_>, front: NodeId, ink: Ink<'_>, numerals: Ink<'_>)
     let m = ui::rotary_at(b, front, "knob.paddle", &p, c.0, c.1);
     ui::hide_ring(b, m);
     ui::silk(b, front, "Metering", c.0, 30.0, ink);
-    ui::ring_numerals(
-        b,
-        front,
-        c,
-        50.0,
-        80.0,
-        &["Bal", "Zero", "Bal"],
-        numerals.weight(800.0),
-    );
+    ui::ring_numerals(b, front, c, 50.0, 80.0, &["Bal", "Zero", "Bal"], numerals.weight(800.0));
     for (dx, name) in [(-30.0, "Zero"), (30.0, "Bal")] {
         let s = (c.0 + dx, 160.0);
         ui::silk(b, front, name, s.0, s.1 - 16.0, ink.size(8.0));
@@ -477,20 +374,10 @@ fn agc(b: &mut Builder<'_>, front: NodeId, ink: Ink<'_>, (w, h): (f64, f64)) {
     ui::silk_left(b, front, "Vert", c.0 + 24.0, 78.0, small);
     // The mark: a step between the two positions.
     let (cx, cy) = (c.0, 71.0);
-    let pts = [
-        (-14.0, -6.0),
-        (-6.0, -6.0),
-        (-6.0, 6.0),
-        (6.0, -6.0),
-        (6.0, 6.0),
-        (14.0, 6.0),
-    ];
+    let pts = [(-14.0, -6.0), (-6.0, -6.0), (-6.0, 6.0), (6.0, -6.0), (6.0, 6.0), (14.0, 6.0)];
     let mut d = String::new();
     for seg in pts.windows(2) {
-        let (a, e) = (
-            (cx + seg[0].0, cy + seg[0].1),
-            (cx + seg[1].0, cy + seg[1].1),
-        );
+        let (a, e) = ((cx + seg[0].0, cy + seg[0].1), (cx + seg[1].0, cy + seg[1].1));
         let (ux, uy) = (e.0 - a.0, e.1 - a.1);
         let len = ux.hypot(uy);
         let (nx, ny) = (-uy / len * 0.6, ux / len * 0.6);
@@ -502,10 +389,7 @@ fn agc(b: &mut Builder<'_>, front: NodeId, ink: Ink<'_>, (w, h): (f64, f64)) {
         ]));
         d.push(' ');
     }
-    b.add(
-        front,
-        draw::path("agc mark", 0.0, 0.0, w, h, d, draw::solid(INK)),
-    );
+    b.add(front, draw::path("agc mark", 0.0, 0.0, w, h, d, draw::solid(INK)));
 }
 
 /// Down the grey at the left of the tall face: ON, the pilot lamp, the
@@ -528,10 +412,7 @@ fn grey_strip(b: &mut Builder<'_>, front: NodeId, (w, h): (f64, f64)) {
         b,
         front,
         "button.jewel",
-        &Place::new("Pilot")
-            .size(34.0)
-            .variant("white")
-            .bind(ui::bind("twinvalve/power")),
+        &Place::new("Pilot").size(34.0).variant("white").bind(ui::bind("twinvalve/power")),
         lx,
         174.0,
     );
@@ -544,12 +425,7 @@ fn grey_strip(b: &mut Builder<'_>, front: NodeId, (w, h): (f64, f64)) {
                 lx,
                 cy,
                 18.0,
-                draw::radial_at(
-                    0.36,
-                    0.3,
-                    0.9,
-                    &[(0.0, "#f0f0ea"), (0.6, "#9a9a94"), (1.0, "#44443f")],
-                ),
+                draw::radial_at(0.36, 0.3, 0.9, &[(0.0, "#f0f0ea"), (0.6, "#9a9a94"), (1.0, "#44443f")]),
             ),
             vec![draw::drop_shadow("#00000066", 0.0, 1.5, 2.5)],
         ),
@@ -566,20 +442,6 @@ fn grey_strip(b: &mut Builder<'_>, front: NodeId, (w, h): (f64, f64)) {
             draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#3c3c3e"), (1.0, "#0c0c0d")]),
         ),
     );
-    ui::silk(
-        b,
-        front,
-        "Fuse",
-        lx,
-        cy,
-        Ink::new(5.6, INK).weight(700.0).track(0.1),
-    );
-    ui::silk(
-        b,
-        front,
-        "5A",
-        lx,
-        cy + 29.0,
-        Ink::new(8.5, "#2a2a28").weight(700.0).track(0.04),
-    );
+    ui::silk(b, front, "Fuse", lx, cy, Ink::new(5.6, INK).weight(700.0).track(0.1));
+    ui::silk(b, front, "5A", lx, cy + 29.0, Ink::new(8.5, "#2a2a28").weight(700.0).track(0.04));
 }

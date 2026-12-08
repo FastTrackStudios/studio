@@ -79,9 +79,7 @@ pub fn fader_area(stretch: f32, io: bool, envelope: bool, phase: bool) -> f32 {
     const PHASE_H: f32 = 22.0;
     // `vol_margin_t` 3 and `vol_margin_b` 3-or-1.
     const MARGINS: f32 = 4.0;
-    let taken = if io { IO_H } else { 0.0 }
-        + if envelope { ENV_H } else { 0.0 }
-        + if phase { PHASE_H } else { 0.0 };
+    let taken = if io { IO_H } else { 0.0 } + if envelope { ENV_H } else { 0.0 } + if phase { PHASE_H } else { 0.0 };
     (stretch - taken - MARGINS).max(0.0)
 }
 

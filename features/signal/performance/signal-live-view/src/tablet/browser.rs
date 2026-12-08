@@ -86,7 +86,13 @@ impl Kind {
     }
 }
 
-const KINDS: [Kind; 5] = [Kind::Patches, Kind::Profiles, Kind::Module("Amp"), Kind::Module("Drive"), Kind::Module("Captures")];
+const KINDS: [Kind; 5] = [
+    Kind::Patches,
+    Kind::Profiles,
+    Kind::Module("Amp"),
+    Kind::Module("Drive"),
+    Kind::Module("Captures"),
+];
 
 #[derive(Clone, PartialEq, Debug)]
 enum State {
@@ -109,7 +115,15 @@ struct Thing {
 
 impl Thing {
     fn new(id: impl Into<String>, name: impl Into<String>, colour: impl Into<String>) -> Self {
-        Self { id: id.into(), name: name.into(), from: String::new(), colour: colour.into(), state: None, group: String::new(), profile_mark: false }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            from: String::new(),
+            colour: colour.into(),
+            state: None,
+            group: String::new(),
+            profile_mark: false,
+        }
     }
 }
 
@@ -123,8 +137,15 @@ struct Disk {
 }
 
 fn read_disk(files: &dyn signal_performance::RigFiles) -> Disk {
-    let captures = files.captures().into_iter().map(|(folder, path)| (folder, PathBuf::from(path))).collect();
-    Disk { captures, profiles: files.profiles() }
+    let captures = files
+        .captures()
+        .into_iter()
+        .map(|(folder, path)| (folder, PathBuf::from(path)))
+        .collect();
+    Disk {
+        captures,
+        profiles: files.profiles(),
+    }
 }
 
 /// The block a capture tap fills: the routing grid's pick when it's a
@@ -132,7 +153,11 @@ fn read_disk(files: &dyn signal_performance::RigFiles) -> Disk {
 fn target_block(rig: &Rig, module: &str) -> Option<String> {
     let profile = rig.profile.peek();
     let blocks = rig::blocks(&profile);
-    let is_capture = |id: &str| blocks.iter().any(|b| b.id == id && b.kind == signal::BlockKind::Signal("nam".into()));
+    let is_capture = |id: &str| {
+        blocks
+            .iter()
+            .any(|b| b.id == id && b.kind == signal::BlockKind::Signal("nam".into()))
+    };
     rig.selected
         .peek()
         .clone()
@@ -171,13 +196,25 @@ fn things(kind: &Kind, rig: &Rig, disk: &Disk) -> Vec<Thing> {
             .collect(),
         Kind::Module(m) => {
             let playing: Vec<signal::Block> = rig::blocks(&profile);
-            let in_patch = |path: &Path| playing.iter().filter(|b| b.state.as_deref() == Some(&*path.display().to_string())).map(rig::block_name).next();
+            let in_patch = |path: &Path| {
+                playing
+                    .iter()
+                    .filter(|b| b.state.as_deref() == Some(&*path.display().to_string()))
+                    .map(rig::block_name)
+                    .next()
+            };
             let everywhere = |path: &Path| {
                 profile
                     .stacks
                     .iter()
                     .flat_map(|s| s.patches.iter())
-                    .filter(|p| p.chain.lanes.iter().flat_map(|l| &l.blocks).any(|b| b.state.as_deref() == Some(&*path.display().to_string())))
+                    .filter(|p| {
+                        p.chain
+                            .lanes
+                            .iter()
+                            .flat_map(|l| &l.blocks)
+                            .any(|b| b.state.as_deref() == Some(&*path.display().to_string()))
+                    })
                     .map(|p| p.name.clone())
                     .collect::<Vec<_>>()
             };
@@ -221,7 +258,10 @@ fn apply(rig: &Rig, kind: &Kind, t: &Thing) {
     match kind {
         Kind::Patches => {
             if let Some((stack, patch)) = t.id.split_once('/') {
-                rig.play_patch(&signal_performance::StackId(stack.into()), &signal_performance::PatchId(patch.into()));
+                rig.play_patch(
+                    &signal_performance::StackId(stack.into()),
+                    &signal_performance::PatchId(patch.into()),
+                );
             }
         }
         Kind::Profiles => {
@@ -247,7 +287,11 @@ pub fn focus_for(block: &signal::Block) -> Option<Kind> {
     if block.kind != signal::BlockKind::Signal("nam".into()) {
         return None;
     }
-    let folder = block.state.as_deref().and_then(|p| Path::new(p).parent()?.file_name().map(|f| f.to_string_lossy().into_owned())).unwrap_or_default();
+    let folder = block
+        .state
+        .as_deref()
+        .and_then(|p| Path::new(p).parent()?.file_name().map(|f| f.to_string_lossy().into_owned()))
+        .unwrap_or_default();
     match module_of_folder(&folder) {
         "Amp" => Some(Kind::Module("Amp")),
         "Drive" => Some(Kind::Module("Drive")),
@@ -266,7 +310,11 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
     if *focused.peek() != picked {
         focused.set(picked.clone());
         let profile = rig.profile.peek();
-        if let Some(kind) = picked.and_then(|id| rig::blocks(&profile).into_iter().find(|b| b.id == id)).as_ref().and_then(focus_for) {
+        if let Some(kind) = picked
+            .and_then(|id| rig::blocks(&profile).into_iter().find(|b| b.id == id))
+            .as_ref()
+            .and_then(focus_for)
+        {
             kind_id.set(kind.id());
         }
     }
@@ -447,7 +495,11 @@ fn Row(kind: Kind, item: Thing, sub: String, applies: bool) -> Element {
         None => "",
     };
     let state_ink = LIVE.to_string();
-    let mark = if item.colour == TAPE_GAFFER { INK_3.to_string() } else { item.colour.clone() };
+    let mark = if item.colour == TAPE_GAFFER {
+        INK_3.to_string()
+    } else {
+        item.colour.clone()
+    };
     let weight = if on { 700 } else { 560 };
     let (k2, i2) = (kind.clone(), item.clone());
     rsx! {

@@ -5,9 +5,8 @@
 
 use crate::ExtError;
 use crate::sys::{
-    FTS_TIMELINE_CC, FTS_TIMELINE_CHANNEL_PRESSURE, FTS_TIMELINE_MAGIC, FTS_TIMELINE_PITCH_BEND,
-    FTS_TIMELINE_POLY_PRESSURE, FTS_TIMELINE_PROGRAM, FTS_TIMELINE_TEMPO_RAMP, fts_timeline_ctrl,
-    fts_timeline_header, fts_timeline_note, fts_timeline_tempo,
+    FTS_TIMELINE_CC, FTS_TIMELINE_CHANNEL_PRESSURE, FTS_TIMELINE_MAGIC, FTS_TIMELINE_PITCH_BEND, FTS_TIMELINE_POLY_PRESSURE,
+    FTS_TIMELINE_PROGRAM, FTS_TIMELINE_TEMPO_RAMP, fts_timeline_ctrl, fts_timeline_header, fts_timeline_note, fts_timeline_tempo,
 };
 
 /// One note of the track, as the song plays it. Positions are project
@@ -120,9 +119,7 @@ impl Ctrl {
             Control::Cc { controller, value } => (FTS_TIMELINE_CC, controller, u16::from(value)),
             Control::PitchBend(v) => (FTS_TIMELINE_PITCH_BEND, 0, v),
             Control::ChannelPressure(v) => (FTS_TIMELINE_CHANNEL_PRESSURE, 0, u16::from(v)),
-            Control::PolyPressure { key, value } => {
-                (FTS_TIMELINE_POLY_PRESSURE, key, u16::from(value))
-            }
+            Control::PolyPressure { key, value } => (FTS_TIMELINE_POLY_PRESSURE, key, u16::from(value)),
             Control::Program(p) => (FTS_TIMELINE_PROGRAM, 0, u16::from(p)),
         };
         fts_timeline_ctrl {
@@ -197,9 +194,7 @@ fn put<T: Copy>(out: &mut Vec<u8>, value: &T) {
     // SAFETY: `T` is one of this module's `#[repr(C)]` plain-data structs
     // (no padding holes: their layouts are asserted in `sys`), read as
     // bytes for the length of the value.
-    let bytes = unsafe {
-        std::slice::from_raw_parts(std::ptr::from_ref(value).cast::<u8>(), size_of::<T>())
-    };
+    let bytes = unsafe { std::slice::from_raw_parts(std::ptr::from_ref(value).cast::<u8>(), size_of::<T>()) };
     out.extend_from_slice(bytes);
 }
 
@@ -212,11 +207,7 @@ fn take<T: Copy + Default>(bytes: &[u8]) -> T {
     // SAFETY: `T` is plain data (every bit pattern of its fields valid);
     // `n` bytes fit both the source and the value.
     unsafe {
-        std::ptr::copy_nonoverlapping(
-            bytes.as_ptr(),
-            std::ptr::from_mut(&mut value).cast::<u8>(),
-            n,
-        );
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), std::ptr::from_mut(&mut value).cast::<u8>(), n);
     }
     value
 }
@@ -226,12 +217,7 @@ fn count(n: usize) -> u32 {
 }
 
 /// A section of `count` elements of `size` bytes from `at`, advancing it.
-fn section<'a>(
-    bytes: &'a [u8],
-    at: &mut usize,
-    count: u32,
-    size: u32,
-) -> Result<impl Iterator<Item = &'a [u8]>, ExtError> {
+fn section<'a>(bytes: &'a [u8], at: &mut usize, count: u32, size: u32) -> Result<impl Iterator<Item = &'a [u8]>, ExtError> {
     let size = size as usize;
     let len = (count as usize)
         .checked_mul(size)
@@ -355,10 +341,7 @@ mod tests {
                 Ctrl {
                     qn: 0.0,
                     channel: 0,
-                    control: Control::Cc {
-                        controller: 1,
-                        value: 96,
-                    },
+                    control: Control::Cc { controller: 1, value: 96 },
                 },
                 Ctrl {
                     qn: 1.5,

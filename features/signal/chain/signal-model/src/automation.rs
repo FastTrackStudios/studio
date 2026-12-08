@@ -80,11 +80,7 @@ impl AutomationLane {
     /// Add an event and maintain sorted order by position.
     pub fn add_event(&mut self, event: AutomationEvent) {
         let pos = event.position_beats;
-        let insert_idx = self
-            .events
-            .iter()
-            .position(|e| e.position_beats > pos)
-            .unwrap_or(self.events.len());
+        let insert_idx = self.events.iter().position(|e| e.position_beats > pos).unwrap_or(self.events.len());
         self.events.insert(insert_idx, event);
     }
 
@@ -97,9 +93,7 @@ impl AutomationLane {
     pub fn events_in_range(&self, start_beats: f64, end_beats: f64) -> Vec<&AutomationEvent> {
         self.events
             .iter()
-            .filter(|e| {
-                e.enabled && e.position_beats >= start_beats && e.position_beats < end_beats
-            })
+            .filter(|e| e.enabled && e.position_beats >= start_beats && e.position_beats < end_beats)
             .collect()
     }
 }
@@ -128,11 +122,7 @@ impl SnapshotAutomation {
             .iter()
             .flat_map(|lane| lane.events_in_range(start_beats, end_beats))
             .collect();
-        events.sort_by(|a, b| {
-            a.position_beats
-                .partial_cmp(&b.position_beats)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        events.sort_by(|a, b| a.position_beats.partial_cmp(&b.position_beats).unwrap_or(std::cmp::Ordering::Equal));
         events
     }
 }
@@ -144,21 +134,9 @@ mod tests {
     #[test]
     fn events_maintain_sorted_order() {
         let mut lane = AutomationLane::new("Test");
-        lane.add_event(AutomationEvent::new(
-            "b",
-            4.0,
-            AutomationAction::SetMorphPosition { position: 0.5 },
-        ));
-        lane.add_event(AutomationEvent::new(
-            "a",
-            1.0,
-            AutomationAction::SetMorphPosition { position: 0.0 },
-        ));
-        lane.add_event(AutomationEvent::new(
-            "c",
-            8.0,
-            AutomationAction::SetMorphPosition { position: 1.0 },
-        ));
+        lane.add_event(AutomationEvent::new("b", 4.0, AutomationAction::SetMorphPosition { position: 0.5 }));
+        lane.add_event(AutomationEvent::new("a", 1.0, AutomationAction::SetMorphPosition { position: 0.0 }));
+        lane.add_event(AutomationEvent::new("c", 8.0, AutomationAction::SetMorphPosition { position: 1.0 }));
 
         assert_eq!(lane.events[0].id, "a");
         assert_eq!(lane.events[1].id, "b");
@@ -168,16 +146,8 @@ mod tests {
     #[test]
     fn events_in_range_filters_correctly() {
         let mut lane = AutomationLane::new("Test");
-        lane.add_event(AutomationEvent::new(
-            "a",
-            1.0,
-            AutomationAction::SetMorphPosition { position: 0.0 },
-        ));
-        lane.add_event(AutomationEvent::new(
-            "b",
-            5.0,
-            AutomationAction::SetMorphPosition { position: 0.5 },
-        ));
+        lane.add_event(AutomationEvent::new("a", 1.0, AutomationAction::SetMorphPosition { position: 0.0 }));
+        lane.add_event(AutomationEvent::new("b", 5.0, AutomationAction::SetMorphPosition { position: 0.5 }));
         lane.add_event(AutomationEvent::new(
             "c",
             10.0,

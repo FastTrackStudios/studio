@@ -28,7 +28,13 @@ fn the_cue_engines_tempo_map_is_the_projects_whole_map() {
     let song = show_cook::list::song_tempo(&project);
     assert_eq!(song.points().len(), 3, "the start, the tempo change, the meter change");
     for bar in 1..=16 {
-        let want = project.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+        let want = project
+            .seconds_at_bar(BarPosition {
+                bar,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0;
         let got = song.seconds_at(show::Bars::bar(u32::try_from(bar).unwrap()));
         assert!((want - got).abs() < 1e-6, "bar {bar}: {want} s, the cue engine says {got} s");
     }
@@ -53,7 +59,10 @@ fn one_par() -> Stage {
         ..Stage::default()
     };
     stage.palettes = serde_json::from_str(r#"{"colors": [{"name": "Deep Blue", "red": 0.0, "green": 0.0, "blue": 1.0}]}"#).unwrap();
-    stage.beams = BTreeMap::from([("Flicker".to_string(), serde_json::from_str(r#"{"values": [["Strobe", 0.5]]}"#).unwrap())]);
+    stage.beams = BTreeMap::from([(
+        "Flicker".to_string(),
+        serde_json::from_str(r#"{"values": [["Strobe", 0.5]]}"#).unwrap(),
+    )]);
     stage
 }
 
@@ -102,8 +111,23 @@ fn a_colour_preset_clip_colours_its_fixtures_and_a_beam_preset_sets_its_values()
             palettes: Default::default(),
         }),
     );
-    assert!(at(&blue, Attribute::ColorAdd { channel: ColorChannel::Blue }) > 200, "{blue:?}");
-    assert!(at(&blue, Attribute::ColorAdd { channel: ColorChannel::Red }) < 20);
+    assert!(
+        at(
+            &blue,
+            Attribute::ColorAdd {
+                channel: ColorChannel::Blue
+            }
+        ) > 200,
+        "{blue:?}"
+    );
+    assert!(
+        at(
+            &blue,
+            Attribute::ColorAdd {
+                channel: ColorChannel::Red
+            }
+        ) < 20
+    );
     let flicker = bytes(
         &stage,
         &preset(ClipContent::Preset {
@@ -121,5 +145,9 @@ fn a_colour_preset_clip_colours_its_fixtures_and_a_beam_preset_sets_its_values()
             palettes: Default::default(),
         }),
     );
-    assert_eq!(at(&unknown, Attribute::Strobe), 0, "a preset the library hasn't contributes nothing");
+    assert_eq!(
+        at(&unknown, Attribute::Strobe),
+        0,
+        "a preset the library hasn't contributes nothing"
+    );
 }

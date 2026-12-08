@@ -32,17 +32,11 @@ fn viridis(t: f64) -> Color {
         (1.00, 253, 231, 37),
     ];
 
-    let i = stops
-        .partition_point(|&(stop_t, _, _, _)| stop_t < t)
-        .min(stops.len() - 1);
+    let i = stops.partition_point(|&(stop_t, _, _, _)| stop_t < t).min(stops.len() - 1);
     let (t0, r0, g0, b0) = stops[i.saturating_sub(1)];
     let (t1, r1, g1, b1) = stops[i];
 
-    let seg = if (t1 - t0).abs() < 1e-9 {
-        0.0
-    } else {
-        (t - t0) / (t1 - t0)
-    };
+    let seg = if (t1 - t0).abs() < 1e-9 { 0.0 } else { (t - t0) / (t1 - t0) };
     let r = lerp(r0 as f64, r1 as f64, seg) as u8;
     let g = lerp(g0 as f64, g1 as f64, seg) as u8;
     let b = lerp(b0 as f64, b1 as f64, seg) as u8;
@@ -123,14 +117,7 @@ impl SpectrographPainter {
 }
 
 impl SceneOverlay for SpectrographPainter {
-    fn paint(
-        &mut self,
-        scene: &mut Scene,
-        transform: Affine,
-        width: u32,
-        height: u32,
-        _scale: f64,
-    ) {
+    fn paint(&mut self, scene: &mut Scene, transform: Affine, width: u32, height: u32, _scale: f64) {
         let w = width as f64;
         let h = height as f64;
         if w < 2.0 || h < 2.0 {
@@ -161,14 +148,8 @@ impl SceneOverlay for SpectrographPainter {
             return;
         }
 
-        let fs = self
-            .state
-            .sample_rate
-            .load(std::sync::atomic::Ordering::Relaxed) as f64;
-        let fft_sz = self
-            .state
-            .fft_size
-            .load(std::sync::atomic::Ordering::Relaxed);
+        let fs = self.state.sample_rate.load(std::sync::atomic::Ordering::Relaxed) as f64;
+        let fft_sz = self.state.fft_size.load(std::sync::atomic::Ordering::Relaxed);
         let n_bins = fft_sz / 2 + 1;
         let cfg = &self.config;
         let db_range = cfg.max_db - cfg.min_db;

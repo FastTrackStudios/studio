@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -58,7 +58,10 @@ impl Engine {
                     return item.clone();
                 };
                 video.info = self.video.decoder.probe(&video.source).ok();
-                item::Item { data: video.to_data(), ..item.clone() }
+                item::Item {
+                    data: video.to_data(),
+                    ..item.clone()
+                }
             })
             .collect();
         let tracks: Vec<TrackId> = state.tracks.all().iter().map(|track| track.id).collect();
@@ -73,7 +76,10 @@ impl Engine {
     /// A video capture action: arming opens the source, disarming closes it;
     /// starting opens the file (the system's writer); stopping finishes it
     /// and puts its video item on its track, one step, and says which.
-    pub(crate) fn capture_video(&self, action: &video_item::RecordAction) -> Result<Option<serde_json::Value>, video_decoder::writer::CaptureError> {
+    pub(crate) fn capture_video(
+        &self,
+        action: &video_item::RecordAction,
+    ) -> Result<Option<serde_json::Value>, video_decoder::writer::CaptureError> {
         use video_decoder::writer::CaptureError;
         use video_item::RecordAction as Asked;
         let mut capture = self.capture.lock().unwrap_or_else(PoisonError::into_inner);
@@ -106,9 +112,12 @@ impl Engine {
                 if actions.is_empty() {
                     return Ok(Some(serde_json::json!({ "written": 0 })));
                 }
-                self.project
-                    .execute_all(actions)
-                    .map_err(|why| CaptureError::Encode { error: video_decoder::writer::EncodeError::Failed { file: ran.file.clone(), why: why.to_string() } })?;
+                self.project.execute_all(actions).map_err(|why| CaptureError::Encode {
+                    error: video_decoder::writer::EncodeError::Failed {
+                        file: ran.file.clone(),
+                        why: why.to_string(),
+                    },
+                })?;
                 Ok(Some(serde_json::json!({
                     "item": id.0,
                     "file": ran.file.0,
@@ -135,7 +144,12 @@ impl Engine {
     pub fn picture_at(&self, heard: u64) -> Option<video::FrameHandle> {
         let pictures = self.pictures.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let black = self.video.black;
-        self.project.state().tracks.all().iter().find_map(|track| pictures.get(&track.id)?.at(heard).filter(|frame| Some(*frame) != black))
+        self.project
+            .state()
+            .tracks
+            .all()
+            .iter()
+            .find_map(|track| pictures.get(&track.id)?.at(heard).filter(|frame| Some(*frame) != black))
     }
 
     /// The frames pictures are decoded into.

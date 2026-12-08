@@ -7,8 +7,8 @@ use std::{path::Path, sync::Arc};
 
 use marker::{MarkId, MarkerAction, Marks, Region};
 use render::{
-    Answered, Bands, Channels, FileType, Format, Listen, ListenError, Listening, Naming, Normalize, Point, Range, RenderRequest, Sample, Source,
-    Span,
+    Answered, Bands, Channels, FileType, Format, Listen, ListenError, Listening, Naming, Normalize, Point, Range, RenderRequest, Sample,
+    Source, Span,
 };
 use render_engine::RenderEngine;
 use support::{RATE, Tones, tone};
@@ -42,7 +42,12 @@ fn read(path: &Path) -> (hound::WavSpec, Vec<f32>) {
     let samples = match spec.sample_format {
         hound::SampleFormat::Float => reader.samples::<f32>().map(Result::unwrap).collect(),
         hound::SampleFormat::Int => {
-            let full = f32::from(1_u16 << (spec.bits_per_sample.min(16) - 1)) * if spec.bits_per_sample > 16 { (1 << (spec.bits_per_sample - 16)) as f32 } else { 1.0 };
+            let full = f32::from(1_u16 << (spec.bits_per_sample.min(16) - 1))
+                * if spec.bits_per_sample > 16 {
+                    (1 << (spec.bits_per_sample - 16)) as f32
+                } else {
+                    1.0
+                };
             reader.samples::<i32>().map(|s| s.unwrap() as f32 / full).collect()
         }
     };
@@ -66,16 +71,24 @@ fn stems_of_each_region_are_named_as_asked_and_sum_to_the_master() {
             folder: "Renders".into(),
             pattern: "$region $tracknumber $track".into(),
         },
-        ..request(Source::Stems { tracks: [TrackId(1), TrackId(2)].into() }, Range::EachRegion)
+        ..request(
+            Source::Stems {
+                tracks: [TrackId(1), TrackId(2)].into(),
+            },
+            Range::EachRegion,
+        )
     };
     let files = engine.render(&stems).unwrap();
     let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-    assert_eq!(names, [
-        "Renders/Verse 01 Bass.wav",
-        "Renders/Verse 02 Keys.wav",
-        "Renders/Chorus 01 Bass.wav",
-        "Renders/Chorus 02 Keys.wav"
-    ]);
+    assert_eq!(
+        names,
+        [
+            "Renders/Verse 01 Bass.wav",
+            "Renders/Verse 02 Keys.wav",
+            "Renders/Chorus 01 Bass.wav",
+            "Renders/Chorus 02 Keys.wav"
+        ]
+    );
     for file in &files {
         let (spec, samples) = read(&dir.path().join(&file.path));
         assert_eq!((spec.sample_rate, spec.channels, file.frames), (48_000, 2, 48_000), "{}", file.path);
@@ -94,8 +107,15 @@ fn stems_of_each_region_are_named_as_asked_and_sum_to_the_master() {
         let (_, whole) = read(&dir.path().join(&master.path));
         let (_, bass) = read(&dir.path().join(format!("Renders/{region} 01 Bass.wav")));
         let (_, keys) = read(&dir.path().join(format!("Renders/{region} 02 Keys.wav")));
-        let worst = whole.iter().zip(bass.iter().zip(&keys)).map(|(m, (b, k))| (m - (b + k)).abs()).fold(0.0_f32, f32::max);
-        assert_eq!(worst, 0.0, "{region}: the stems sum to the master exactly (nothing nonlinear on it)");
+        let worst = whole
+            .iter()
+            .zip(bass.iter().zip(&keys))
+            .map(|(m, (b, k))| (m - (b + k)).abs())
+            .fold(0.0_f32, f32::max);
+        assert_eq!(
+            worst, 0.0,
+            "{region}: the stems sum to the master exactly (nothing nonlinear on it)"
+        );
     }
 }
 
@@ -157,14 +177,20 @@ fn a_loudness_target_is_measured_on_the_file_and_a_tail_can_end_at_silence() {
     let engine = RenderEngine::new(song(dir.path()));
     let loud = engine
         .render(&RenderRequest {
-            normalize: Normalize::Loudness { lufs: -23.0, ceiling: None },
+            normalize: Normalize::Loudness {
+                lufs: -23.0,
+                ceiling: None,
+            },
             ..request(Source::Master, Range::WholeSong)
         })
         .unwrap();
     assert!((loud[0].loudness.integrated_lufs + 23.0).abs() < 0.05, "{:?}", loud[0]);
     let (_, written) = read(&dir.path().join(&loud[0].path));
     let measured = render_engine::measure::loudness(&written, RATE);
-    assert!((measured.integrated_lufs + 23.0).abs() < 0.05, "measured again from the file: {measured:?}");
+    assert!(
+        (measured.integrated_lufs + 23.0).abs() < 0.05,
+        "measured again from the file: {measured:?}"
+    );
     // A tail to silence ends where the tones have died away, not at its most.
     let tail = |until| {
         engine
@@ -212,8 +238,15 @@ fn a_render_stopped_part_way_leaves_no_file_and_one_left_to_run_finishes_its_job
     let dir = tempfile::tempdir().unwrap();
     let stopping = Arc::new(StopAtOnce(jobs_fake::BoardJobs::new()));
     let engine = RenderEngine::new(song(dir.path())).with_jobs(stopping.clone());
-    assert_eq!(engine.render(&request(Source::Master, Range::WholeSong)), Err(ListenError::Cancelled));
-    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().flat_map(|e| std::fs::read_dir(e.path()).into_iter().flatten().flatten()).collect();
+    assert_eq!(
+        engine.render(&request(Source::Master, Range::WholeSong)),
+        Err(ListenError::Cancelled)
+    );
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .flat_map(|e| std::fs::read_dir(e.path()).into_iter().flatten().flatten())
+        .collect();
     assert!(left.is_empty(), "nothing written, nothing half written: {left:?}");
     assert!(jobs::Jobs::list(&*stopping).is_empty(), "the job is off the board");
     let board = Arc::new(jobs_fake::BoardJobs::new());
@@ -245,7 +278,11 @@ fn a_listen_is_kept_until_the_song_changes_and_the_same_render_twice_nulls() {
     assert_eq!(again.points, first.points, "the same answer");
     tones.edit();
     let edited = engine.listen(listen(Span::new(0.0, 2.0))).unwrap();
-    assert_eq!(edited.rendered.answered, Answered::Rendered, "an edit: what was kept can't be found");
+    assert_eq!(
+        edited.rendered.answered,
+        Answered::Rendered,
+        "an edit: what was kept can't be found"
+    );
     assert_eq!(engine.listen_cache().recordings, 4);
     assert_eq!(engine.forget_listen_cache().recordings, 0);
     // A null test: the same render twice, one minus the other, is silence.
@@ -283,7 +320,9 @@ fn piece(dir: &Path) -> (Arc<Tones>, Vec<f64>) {
             close[start + k] += ((state >> 40) as f32 / (1u64 << 23) as f32 - 1.0) * 0.5 * (1.0 - k as f32 / 96.0);
         }
     }
-    let far: Vec<f32> = (0..close.len()).map(|i| i.checked_sub(48).map_or(0.0, |j| -close[j] * 0.7)).collect();
+    let far: Vec<f32> = (0..close.len())
+        .map(|i| i.checked_sub(48).map_or(0.0, |j| -close[j] * 0.7))
+        .collect();
     let sum: Vec<f32> = close.iter().zip(&far).map(|(a, b)| a + b).collect();
     let mut folder = Track::new(TrackId(1), "Piece");
     folder.parent = None;
@@ -291,7 +330,14 @@ fn piece(dir: &Path) -> (Arc<Tones>, Vec<f64>) {
     near.parent = Some(TrackId(1));
     let mut away = Track::new(TrackId(3), "Far");
     away.parent = Some(TrackId(1));
-    (Tones::new(vec![(folder, sum), (near, close), (away, far)], Marks::default(), &dir.display().to_string()), hits)
+    (
+        Tones::new(
+            vec![(folder, sum), (near, close), (away, far)],
+            Marks::default(),
+            &dir.display().to_string(),
+        ),
+        hits,
+    )
 }
 
 #[test]
@@ -372,6 +418,9 @@ fn rendering_samples_reports_its_progress_out_of_its_size() {
     let frames = (files[0].1.len() / 2) as u64;
     let seen = board.1.lock().unwrap().clone();
     assert!(!seen.is_empty(), "it reported progress");
-    assert!(seen.iter().all(|(_, total)| *total == frames), "every report out of {frames}: {seen:?}");
+    assert!(
+        seen.iter().all(|(_, total)| *total == frames),
+        "every report out of {frames}: {seen:?}"
+    );
     assert_eq!(seen.last().map(|(done, _)| *done), Some(frames), "and it ends done");
 }

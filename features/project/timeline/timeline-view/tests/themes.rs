@@ -17,7 +17,10 @@ fn switching_the_look_redraws_it_in_the_new_one_each_part_once() {
     let pixels = before.len() / 4;
     assert!(changed * 5 > pixels, "a fifth of the pixels or more change: {changed} of {pixels}");
     assert!(!reads.is_empty(), "the view draws with the look");
-    assert!(reads.values().all(|n| *n == 1), "each part that reads the look renders once: {reads:?}");
+    assert!(
+        reads.values().all(|n| *n == 1),
+        "each part that reads the look renders once: {reads:?}"
+    );
     view.set_look(Look::fts());
     assert_eq!(view.pixels().2, before, "back in the default, drawn as it was");
 }
@@ -81,9 +84,18 @@ fn frame_times() {
         times.sort();
         let ms = |d: Duration| d.as_secs_f64() * 1_000.0;
         let at = |q: f64| ms(times[((times.len() - 1) as f64 * q).round() as usize]);
-        format!("{name:<9} median {:6.2} ms, p95 {:6.2} ms, max {:6.2} ms ({} frames)", at(0.5), at(0.95), at(1.0), times.len())
+        format!(
+            "{name:<9} median {:6.2} ms, p95 {:6.2} ms, max {:6.2} ms ({} frames)",
+            at(0.5),
+            at(0.95),
+            at(1.0),
+            times.len()
+        )
     }
-    for (name, fixture) in [("golden", view_fixtures::golden::golden()), ("100 tracks", view_fixtures::stress(100, 10))] {
+    for (name, fixture) in [
+        ("golden", view_fixtures::golden::golden()),
+        ("100 tracks", view_fixtures::stress(100, 10)),
+    ] {
         let tracks = fixture.project.tracks.len();
         let mut view = Mounted::sized(View::Arrangement, fixture, (1600, 900));
         let over = (900.0, 500.0);
@@ -99,7 +111,8 @@ fn frame_times() {
                 start.elapsed()
             })
             .collect();
-        view.run(timeline_view_model::Edit::Transport(transport::TransportAction::Play)).expect("it plays");
+        view.run(timeline_view_model::Edit::Transport(transport::TransportAction::Play))
+            .expect("it plays");
         let play: Vec<Duration> = (0..60)
             .map(|_| {
                 let start = Instant::now();
@@ -130,19 +143,32 @@ fn frame_times() {
 #[test]
 fn take_lanes_and_envelope_lanes_draw_as_before() {
     let mut view = view_test::Mounted::new(view_shell::View::Arrangement, view_fixtures::song());
-    let shown = timeline_view_model::envelope::show_envelopes(&view.project(), view_fixtures::song::BASS).expect("the bass's envelopes shown");
+    let shown =
+        timeline_view_model::envelope::show_envelopes(&view.project(), view_fixtures::song::BASS).expect("the bass's envelopes shown");
     view.run(shown).expect("shown");
     // A curve on the volume lane: down, up, half way.
-    let volume = view.project().automation.envelopes().iter().find(|envelope| envelope.visible && matches!(envelope.target, ref target if *target == automation::Target::Volume(view_fixtures::song::BASS).into())).map(|envelope| envelope.id).expect("the volume lane");
+    let volume = view
+        .project()
+        .automation
+        .envelopes()
+        .iter()
+        .find(|envelope| {
+            envelope.visible
+                && matches!(envelope.target, ref target if *target == automation::Target::Volume(view_fixtures::song::BASS).into())
+        })
+        .map(|envelope| envelope.id)
+        .expect("the volume lane");
     for (seconds, lane) in [(24.5, 0.2), (27.0, 0.8), (30.0, 0.5)] {
         let added = timeline_view_model::envelope::add_point(&view.project(), volume, seconds, lane).expect("a point");
         view.run(added).expect("added");
     }
     // Down to the bass, its envelope lanes and the vocal's take lanes.
     let top = view.timeline().view.top + 280.0;
-    view.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::ScrollTracks { top })).expect("scrolled");
+    view.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::ScrollTracks { top }))
+        .expect("scrolled");
     // Across to the vocal's comp (its areas from 30 s).
-    view.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::ScrollTo { at: 24.0 })).expect("scrolled across");
+    view.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::ScrollTo { at: 24.0 }))
+        .expect("scrolled across");
     let (width, height, pixels) = view.pixels();
     headless_window::assert_pixels("take-and-envelope-lanes", (width, height, pixels), 0.01);
 }

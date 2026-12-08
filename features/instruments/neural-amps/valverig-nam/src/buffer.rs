@@ -173,10 +173,7 @@ impl Buf {
         let sr = src.rows;
         debug_assert!(dr <= sr);
         for c in 0..n {
-            let (d, s) = (
-                &mut self.data[c * dr..c * dr + dr],
-                &src.data[c * sr..c * sr + dr],
-            );
+            let (d, s) = (&mut self.data[c * dr..c * dr + dr], &src.data[c * sr..c * sr + dr]);
             for (a, b) in d.iter_mut().zip(s) {
                 *a += *b;
             }

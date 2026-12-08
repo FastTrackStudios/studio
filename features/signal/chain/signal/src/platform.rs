@@ -159,7 +159,6 @@ impl<'de> Deserialize<'de> for Platforms {
     }
 }
 
-
 /// How [`Platforms`] is written: a name, or a list.
 #[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]

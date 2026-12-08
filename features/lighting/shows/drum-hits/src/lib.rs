@@ -24,7 +24,9 @@ use time::Seconds;
 
 /// The names a marker of a drum's onset starts with (lowercase, before a
 /// space).
-pub const DRUMS: &[&str] = &["kick", "snare", "crash", "tom", "hat", "hihat", "hi-hat", "ride", "cymbal", "china", "splash", "clap", "rim", "hit", "stab", "accent"];
+pub const DRUMS: &[&str] = &[
+    "kick", "snare", "crash", "tom", "hat", "hihat", "hi-hat", "ride", "cymbal", "china", "splash", "clap", "rim", "hit", "stab", "accent",
+];
 
 /// The drums of a kit, each with the General MIDI note its hits are on a
 /// hit item: of [`DRUMS`], those an instrument plays (not the band's
@@ -60,7 +62,12 @@ pub fn drum_of(pitch: u8) -> Option<&'static str> {
 /// A hit's velocity from its strength (0 to 1): at least 1.
 #[must_use]
 pub fn velocity_of(strength: f32) -> u8 {
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::as_conversions, reason = "0 to 127")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::as_conversions,
+        reason = "0 to 127"
+    )]
     let velocity = (f64::from(strength.clamp(0.0, 1.0)) * 127.0).round() as u8;
     velocity.max(1)
 }
@@ -149,7 +156,14 @@ pub fn hits_with(marks: &Marks, items: &[item::Item], tempo: &TempoMap) -> Hits 
     let mut found = hits(marks, tempo);
     for (seconds, kind, strength) in item_onsets(items, tempo) {
         let (bar, beat) = place(tempo, seconds);
-        let onset = Onset { kind, strength, seconds, bar, beat, beats: tempo.beats_at(Seconds(seconds)).0 };
+        let onset = Onset {
+            kind,
+            strength,
+            seconds,
+            bar,
+            beat,
+            beats: tempo.beats_at(Seconds(seconds)).0,
+        };
         *found.counts.entry(onset.kind.clone()).or_default() += 1;
         match found.sections.iter_mut().find(|s| s.from <= seconds && seconds < s.to) {
             Some(section) => {
@@ -171,7 +185,10 @@ pub fn hits_with(marks: &Marks, items: &[item::Item], tempo: &TempoMap) -> Hits 
 #[must_use]
 pub fn item_onsets(items: &[item::Item], tempo: &TempoMap) -> Vec<(f64, String, f32)> {
     let mut out = Vec::new();
-    for item in items.iter().filter(|item| !item.muted && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::DrumHits)) {
+    for item in items
+        .iter()
+        .filter(|item| !item.muted && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::DrumHits))
+    {
         let Some(content) = midi_item::MidiItem::of(item) else { continue };
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
         let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
@@ -195,7 +212,17 @@ pub fn item_onsets(items: &[item::Item], tempo: &TempoMap) -> Vec<(f64, String, 
 #[must_use]
 pub fn hits(marks: &Marks, tempo: &TempoMap) -> Hits {
     let mut out = Hits {
-        sections: marks.regions().iter().map(|r| Section { name: r.name.clone(), from: r.start, to: r.end, counts: BTreeMap::new(), onsets: Vec::new() }).collect(),
+        sections: marks
+            .regions()
+            .iter()
+            .map(|r| Section {
+                name: r.name.clone(),
+                from: r.start,
+                to: r.end,
+                counts: BTreeMap::new(),
+                onsets: Vec::new(),
+            })
+            .collect(),
         ..Hits::default()
     };
     let mut markers: Vec<&marker::Marker> = marks.markers().iter().collect();
@@ -203,11 +230,23 @@ pub fn hits(marks: &Marks, tempo: &TempoMap) -> Hits {
     for marker in markers {
         let (bar, beat) = place(tempo, marker.at);
         let Some((kind, strength)) = onset_of(&marker.name) else {
-            out.notes.push(Note { name: marker.name.clone(), seconds: marker.at, bar, beat });
+            out.notes.push(Note {
+                name: marker.name.clone(),
+                seconds: marker.at,
+                bar,
+                beat,
+            });
             continue;
         };
         *out.counts.entry(kind.clone()).or_default() += 1;
-        let onset = Onset { kind, strength, seconds: marker.at, bar, beat, beats: tempo.beats_at(Seconds(marker.at)).0 };
+        let onset = Onset {
+            kind,
+            strength,
+            seconds: marker.at,
+            bar,
+            beat,
+            beats: tempo.beats_at(Seconds(marker.at)).0,
+        };
         match out.sections.iter_mut().find(|s| s.from <= marker.at && marker.at < s.to) {
             Some(section) => {
                 *section.counts.entry(onset.kind.clone()).or_default() += 1;
@@ -239,13 +278,25 @@ mod tests {
     fn onsets_come_per_section_with_bar_and_beat() {
         let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
         let marks = Marks::from_parts(
-            vec![Marker::new(MarkId(10), 0.0, "kick"), Marker::new(MarkId(11), 1.25, "snare 40%"), Marker::new(MarkId(12), 4.0, "crash"), Marker::new(MarkId(13), 4.0, "band in"), Marker::new(MarkId(14), 9.0, "kick")],
-            vec![Region::new(MarkId(1), 0.0, 4.0, "Verse"), Region::new(MarkId(2), 4.0, 8.0, "Chorus")],
+            vec![
+                Marker::new(MarkId(10), 0.0, "kick"),
+                Marker::new(MarkId(11), 1.25, "snare 40%"),
+                Marker::new(MarkId(12), 4.0, "crash"),
+                Marker::new(MarkId(13), 4.0, "band in"),
+                Marker::new(MarkId(14), 9.0, "kick"),
+            ],
+            vec![
+                Region::new(MarkId(1), 0.0, 4.0, "Verse"),
+                Region::new(MarkId(2), 4.0, 8.0, "Chorus"),
+            ],
             [],
         );
         let hits = hits(&marks, &tempo);
         let verse = &hits.sections[0];
-        assert_eq!(verse.onsets.iter().map(|o| (o.kind.as_str(), o.bar, o.beat)).collect::<Vec<_>>(), vec![("kick", 1, 1.0), ("snare", 1, 3.5)]);
+        assert_eq!(
+            verse.onsets.iter().map(|o| (o.kind.as_str(), o.bar, o.beat)).collect::<Vec<_>>(),
+            vec![("kick", 1, 1.0), ("snare", 1, 3.5)]
+        );
         assert_eq!(verse.onsets[1].strength, 0.4);
         assert_eq!(hits.sections[1].onsets[0].beats, 8.0, "quarter notes from the start");
         assert_eq!(hits.notes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), vec!["band in"]);
@@ -261,7 +312,10 @@ mod tests {
         assert_eq!(kit_hit("Hit"), None);
         assert_eq!(kit_hit("stab"), None);
         assert_eq!(kit_hit("drums out"), None);
-        assert_eq!((pitch_of("kick"), pitch_of("snare"), drum_of(38)), (Some(36), Some(38), Some("snare")));
+        assert_eq!(
+            (pitch_of("kick"), pitch_of("snare"), drum_of(38)),
+            (Some(36), Some(38), Some("snare"))
+        );
         assert_eq!((velocity_of(0.53), velocity_of(1.0), velocity_of(0.0)), (67, 127, 1));
     }
 
@@ -270,15 +324,25 @@ mod tests {
     #[test]
     fn a_hit_items_notes_are_onsets_beside_the_markers() {
         let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
-        let marks = Marks::from_parts(vec![Marker::new(MarkId(10), 1.0, "Hit")], vec![Region::new(MarkId(1), 0.0, 4.0, "Verse")], []);
+        let marks = Marks::from_parts(
+            vec![Marker::new(MarkId(10), 1.0, "Hit")],
+            vec![Region::new(MarkId(1), 0.0, 4.0, "Verse")],
+            [],
+        );
         let mut content = midi_item::MidiItem::new();
-        content.notes.insert(midi_item::NoteId(1), midi_item::Note::new(midi_item::TICKS_PER_QUARTER, 240, 38, 67));
+        content.notes.insert(
+            midi_item::NoteId(1),
+            midi_item::Note::new(midi_item::TICKS_PER_QUARTER, 240, 38, 67),
+        );
         content.notes.insert(midi_item::NoteId(2), midi_item::Note::new(0, 240, 36, 127));
         let mut item = content.item(item::ItemId(1), track::TrackId(1), 0.0, 4.0);
         midi_conventions::Role::DrumHits.write_into(&mut item.data);
         let hits = hits_with(&marks, &[item], &tempo);
         let verse = &hits.sections[0];
-        assert_eq!(verse.onsets.iter().map(|o| (o.kind.as_str(), o.seconds)).collect::<Vec<_>>(), vec![("kick", 0.0), ("snare", 0.5), ("hit", 1.0)]);
+        assert_eq!(
+            verse.onsets.iter().map(|o| (o.kind.as_str(), o.seconds)).collect::<Vec<_>>(),
+            vec![("kick", 0.0), ("snare", 0.5), ("hit", 1.0)]
+        );
         assert!((verse.onsets[1].strength - 67.0 / 127.0).abs() < 1e-6);
         assert_eq!(hits.counts.get("snare"), Some(&1));
     }

@@ -32,11 +32,11 @@ use bevy::prelude::{Handle, On};
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::Extent3d;
 
+use crate::DmxUniverses;
 use crate::app::{Headless, VizConfig};
 use crate::camera::ActiveCamera;
 use crate::controls::{CameraInput, CameraInputs, DOUBLE_CLICK_SECS};
 use crate::gdtf_geometry::GdtfLibrary;
-use crate::DmxUniverses;
 
 /// Frames in the ring: one shown, one in flight, one being drawn.
 const SLOTS: u8 = 3;
@@ -53,7 +53,8 @@ const ROW_ALIGN: usize = 256;
 /// No socket in `ARCHITECT_VIEW_FD`, no hello, the loopback port taken,
 /// or the ring couldn't be made.
 pub fn serve(config: VizConfig, gdtf: Option<GdtfLibrary>, sacn_port: u16, max_universe: u16) -> anyhow::Result<()> {
-    let socket = Socket::from_env().map_err(|why| anyhow::anyhow!("the pane's socket ({}): {why}", architect_process_view::sock::FD_ENV))?;
+    let socket =
+        Socket::from_env().map_err(|why| anyhow::anyhow!("the pane's socket ({}): {why}", architect_process_view::sock::FD_ENV))?;
     let hello = guest::wait_for_hello(&socket)?;
     let udp = std::net::UdpSocket::bind(("127.0.0.1", sacn_port))?;
     let dmx = DmxUniverses::new();
@@ -77,7 +78,15 @@ struct Pane {
 
 impl Pane {
     fn start(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, size: (u32, u32)) -> Pane {
-        let mut headless = Headless::build(VizConfig { width: size.0, height: size.1, ..config }, dmx, gdtf);
+        let mut headless = Headless::build(
+            VizConfig {
+                width: size.0,
+                height: size.1,
+                ..config
+            },
+            dmx,
+            gdtf,
+        );
         let target = headless.target_image();
         // The pane owns the keyboard: Studio sends the keys.
         if let Some(mut active) = headless.world_mut().get_resource_mut::<ActiveCamera>() {
@@ -85,16 +94,30 @@ impl Pane {
         }
         let picture: Arc<Mutex<Option<Vec<u8>>>> = Arc::default();
         let into = picture.clone();
-        headless.world_mut().spawn(Readback::texture(target.clone())).observe(move |read: On<ReadbackComplete>| {
-            *into.lock().unwrap_or_else(PoisonError::into_inner) = Some(read.data.clone());
-        });
-        Pane { headless, target, picture, size, pointer: PanePointer::default(), packed: Vec::new() }
+        headless
+            .world_mut()
+            .spawn(Readback::texture(target.clone()))
+            .observe(move |read: On<ReadbackComplete>| {
+                *into.lock().unwrap_or_else(PoisonError::into_inner) = Some(read.data.clone());
+            });
+        Pane {
+            headless,
+            target,
+            picture,
+            size,
+            pointer: PanePointer::default(),
+            packed: Vec::new(),
+        }
     }
 
     fn run(&mut self, ring: &mut Ring) -> anyhow::Result<()> {
         let mut last = Instant::now();
         loop {
-            let wait = if ring.ready() { FRAME.saturating_sub(last.elapsed()) } else { Duration::from_millis(50) };
+            let wait = if ring.ready() {
+                FRAME.saturating_sub(last.elapsed())
+            } else {
+                Duration::from_millis(50)
+            };
             let mut event = ring.wait(Some(wait))?;
             while let Some(happened) = event.take() {
                 match happened {
@@ -116,7 +139,9 @@ impl Pane {
 
     /// The newest picture, its rows packed, as the next frame.
     fn present(&mut self, ring: &mut Ring, began: Instant) -> anyhow::Result<()> {
-        let Some(pixels) = self.picture.lock().unwrap_or_else(PoisonError::into_inner).take() else { return Ok(()) };
+        let Some(pixels) = self.picture.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+            return Ok(());
+        };
         let (width, height) = (self.size.0 as usize, self.size.1 as usize);
         let row = width * 4;
         let stride = row.div_ceil(ROW_ALIGN) * ROW_ALIGN;
@@ -137,7 +162,11 @@ impl Pane {
             return;
         }
         if let Some(mut image) = self.headless.world_mut().resource_mut::<Assets<Image>>().get_mut(&self.target) {
-            image.resize(Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 });
+            image.resize(Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            });
         }
         self.size = size;
         *self.picture.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -185,7 +214,11 @@ impl PanePointer {
                 let (dx, dy) = (x - px, y - py);
                 self.drag = Some((button, *x, *y));
                 let pan = button != Button::Primary || mods.contains(&"Shift");
-                vec![if pan { CameraInput::Pan { dx, dy } } else { CameraInput::Orbit { dx, dy } }]
+                vec![if pan {
+                    CameraInput::Pan { dx, dy }
+                } else {
+                    CameraInput::Orbit { dx, dy }
+                }]
             }
             ViewInput::PointerUp { .. } => {
                 self.drag = None;
@@ -196,9 +229,17 @@ impl PanePointer {
                 // as whole notches straight up or down; a trackpad's two
                 // fingers as anything else, which pans.
                 let notch = *dx == 0.0 && dy.abs() >= 30.0 && dy.fract() == 0.0;
-                vec![if mods.contains(&"Ctrl") || notch { CameraInput::Dolly { dy: *dy } } else { CameraInput::Pan { dx: -dx, dy: -dy } }]
+                vec![if mods.contains(&"Ctrl") || notch {
+                    CameraInput::Dolly { dy: *dy }
+                } else {
+                    CameraInput::Pan { dx: -dx, dy: -dy }
+                }]
             }
-            ViewInput::Key { key, down: true, modifiers } => {
+            ViewInput::Key {
+                key,
+                down: true,
+                modifiers,
+            } => {
                 let command = modifiers.iter().any(|m| matches!(*m, "Mod" | "Ctrl" | "Alt"));
                 let digit = key.len() == 1 && key.chars().all(|c| c.is_ascii_digit());
                 match key.as_str() {
@@ -207,7 +248,11 @@ impl PanePointer {
                     "f" | "F" if !command => vec![CameraInput::FollowCuts(None)],
                     _ if digit => {
                         let slot = key.parse::<u8>().unwrap_or(0);
-                        vec![if command { CameraInput::Save { slot: Some(slot) } } else { CameraInput::Preset { slot } }]
+                        vec![if command {
+                            CameraInput::Save { slot: Some(slot) }
+                        } else {
+                            CameraInput::Preset { slot }
+                        }]
                     }
                     _ => Vec::new(),
                 }

@@ -112,12 +112,23 @@ impl Editor {
         let host = Host::new(desk.clone(), View::MidiEditor, now_ms, view_shell::never);
         let bench_slot = host.bench.clone();
         let slot = Slot::default();
-        let vdom = VirtualDom::new(Clip).with_root_context(host).with_root_context(look).with_root_context(slot.clone());
+        let vdom = VirtualDom::new(Clip)
+            .with_root_context(host)
+            .with_root_context(look)
+            .with_root_context(slot.clone());
         let screen = Headless::new(vdom, SIZE, 0.0);
         let bench = bench_slot.borrow().clone().expect("the shell made its bench");
         let caption = (*slot.0.borrow()).expect("the clip made its caption");
         let words = Vocabulary::new().with_pairs("midi editor", midi_editor_view::POINTING);
-        Editor { screen, bench, desk, caption, look, words, refused: None }
+        Editor {
+            screen,
+            bench,
+            desk,
+            caption,
+            look,
+            words,
+            refused: None,
+        }
     }
 
     /// What the gestures left: every note and controller point, and which
@@ -130,13 +141,21 @@ impl Editor {
         for (id, note) in &content.notes {
             let spelt = note.spelling.map(|s| format!(" spelt {s}")).unwrap_or_default();
             let muted = if note.muted { " muted" } else { "" };
-            out.push_str(&format!("note {}: {} +{} pitch {} velocity {}{spelt}{muted}\n", id.0, note.start, note.length, note.pitch, note.velocity));
+            out.push_str(&format!(
+                "note {}: {} +{} pitch {} velocity {}{spelt}{muted}\n",
+                id.0, note.start, note.length, note.pitch, note.velocity
+            ));
         }
         for (id, event) in &content.events {
             out.push_str(&format!("event {}: {}\n", id.0, event.encode()));
         }
         let tree = self.shown();
-        let selected: Vec<&str> = tree.elements.iter().filter(|e| e.attr("data-note").is_some() && e.attr("data-selected") == Some("true")).filter_map(|e| e.attr("data-note")).collect();
+        let selected: Vec<&str> = tree
+            .elements
+            .iter()
+            .filter(|e| e.attr("data-note").is_some() && e.attr("data-selected") == Some("true"))
+            .filter_map(|e| e.attr("data-note"))
+            .collect();
         out.push_str(&format!("selected: {selected:?}\n"));
         out
     }
@@ -196,7 +215,11 @@ impl Window for Editor {
     /// state is its own: the camera, the selection, the grid).
     fn state(&self) -> [String; 3] {
         let desk = self.desk.borrow();
-        [format!("{:?}", desk.project()), format!("{:?}", desk.timeline().presence), self.shown().snapshot()]
+        [
+            format!("{:?}", desk.project()),
+            format!("{:?}", desk.timeline().presence),
+            self.shown().snapshot(),
+        ]
     }
 
     fn take_refusal(&mut self) -> Option<String> {
@@ -232,7 +255,10 @@ fn film_one(clips: &Clips, interaction: &Interaction, theme: &str, filming: &Fil
             _ => (None, want.as_str()),
         };
         let met = match count {
-            Some(n) => room.words.count(phrase, &tree, SIZE).map(|have| (have == n, format!("{have} on screen"))),
+            Some(n) => room
+                .words
+                .count(phrase, &tree, SIZE)
+                .map(|have| (have == n, format!("{have} on screen"))),
             None => room.words.element(phrase, &tree, SIZE).map(|_| (true, String::new())),
         };
         match met {
@@ -259,7 +285,10 @@ fn done(run: &Run, unmet: &[String]) -> Result<(), String> {
 fn every_clip_leaves_what_its_snapshot_says() {
     let clips = clips();
     assert_eq!(clips.view, View::MidiEditor.name());
-    let filming = Filming { frames: false, ..Filming::default() };
+    let filming = Filming {
+        frames: false,
+        ..Filming::default()
+    };
     let mut not_yet = Vec::new();
     for interaction in &clips.interactions {
         let (run, outcome, unmet) = film_one(&clips, interaction, "studio", &filming);
@@ -269,13 +298,20 @@ fn every_clip_leaves_what_its_snapshot_says() {
             not_yet.push(interaction.name.as_str());
         }
     }
-    assert_eq!(not_yet, NOT_YET, "the gestures not done yet changed: update NOT_YET (and the report)");
+    assert_eq!(
+        not_yet, NOT_YET,
+        "the gestures not done yet changed: update NOT_YET (and the report)"
+    );
 }
 
 #[test]
 fn every_gesture_the_editor_has_has_a_clip() {
     let clips = clips();
-    let missing: Vec<&str> = midi_editor_view::GESTURES.iter().map(|(name, _)| *name).filter(|name| !clips.interactions.iter().any(|clip| clip.name == *name)).collect();
+    let missing: Vec<&str> = midi_editor_view::GESTURES
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| !clips.interactions.iter().any(|clip| clip.name == *name))
+        .collect();
     assert!(missing.is_empty(), "gestures with no clip: {missing:?}");
 }
 
@@ -288,7 +324,10 @@ fn the_clips_and_their_page_are_made_on_request() {
     }
     let clips = clips();
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/showcase/interactions/midi-editor");
-    let filming = Filming { shrink: 2, ..Filming::default() };
+    let filming = Filming {
+        shrink: 2,
+        ..Filming::default()
+    };
     let theme = "studio";
     let mut rows = Vec::new();
     for interaction in &clips.interactions {
@@ -304,9 +343,10 @@ fn the_clips_and_their_page_are_made_on_request() {
     );
     for (name, binding, state) in &rows {
         let file = file_name(name);
-        let state = state.as_ref().map_or_else(|why| format!("**not yet**: {}", why.replace('|', "\\|")), |()| "done".to_owned());
+        let state = state
+            .as_ref()
+            .map_or_else(|why| format!("**not yet**: {}", why.replace('|', "\\|")), |()| "done".to_owned());
         page.push_str(&format!("| ![{name}]({theme}/{file}.gif) | {name} | {binding} | {state} |\n"));
     }
     film::write(&out.join("README.md"), page.as_bytes()).expect("written");
 }
-

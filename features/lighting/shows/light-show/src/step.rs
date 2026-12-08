@@ -17,7 +17,6 @@ use crate::tricks::{Curve, FanShape};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-
 /// Shaping a transition by an [`Ease`]. A trait since `Ease` moved up into
 /// the `show` contract, which has no `cos` or `mul_add`; the maths is the
 /// old `Ease::apply`, unchanged.

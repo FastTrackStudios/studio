@@ -18,8 +18,22 @@ use crate::param::{ParamSpec, Unit};
 /// its. Saved as `input` and `output` before (`crate::legacy` reads those).
 #[allow(clippy::cast_possible_truncation)]
 const PARAMS: &[ParamSpec] = &[
-    ParamSpec::new(nam::id::INPUT, "Input Gain", Unit::Db, nam::MIN_TRIM_DB as f32, nam::MAX_TRIM_DB as f32, 0.0),
-    ParamSpec::new(nam::id::OUTPUT, "Output Gain", Unit::Db, nam::MIN_TRIM_DB as f32, nam::MAX_TRIM_DB as f32, 0.0),
+    ParamSpec::new(
+        nam::id::INPUT,
+        "Input Gain",
+        Unit::Db,
+        nam::MIN_TRIM_DB as f32,
+        nam::MAX_TRIM_DB as f32,
+        0.0,
+    ),
+    ParamSpec::new(
+        nam::id::OUTPUT,
+        "Output Gain",
+        Unit::Db,
+        nam::MIN_TRIM_DB as f32,
+        nam::MAX_TRIM_DB as f32,
+        0.0,
+    ),
 ];
 
 pub struct Nam {
@@ -105,7 +119,10 @@ mod tests {
         assert_eq!(PARAMS.len(), contract.len());
         for (at, (spec, parameter)) in PARAMS.iter().zip(&contract).enumerate() {
             assert_eq!(nam::position(spec.id), Some(at), "{}", spec.id);
-            assert_eq!((f64::from(spec.min), f64::from(spec.max), f64::from(spec.default)), (parameter.min, parameter.max, parameter.default));
+            assert_eq!(
+                (f64::from(spec.min), f64::from(spec.max), f64::from(spec.default)),
+                (parameter.min, parameter.max, parameter.default)
+            );
         }
     }
 }

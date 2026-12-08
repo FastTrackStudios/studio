@@ -30,8 +30,8 @@ use routing::RoutingAction;
 use timeline::{Pick, Timeline, TimelineAction};
 use track::TrackId;
 
-pub mod fader;
 pub mod entry;
+pub mod fader;
 pub mod gesture;
 pub mod hit;
 pub mod input;
@@ -290,7 +290,12 @@ pub fn master(project: &ProjectState) -> Strip {
 /// on parents rather than REAPER's deltas.)
 pub fn visible(strips: &[Strip], folded: &[TrackId]) -> (Vec<Strip>, Vec<u32>) {
     let shut: Vec<String> = folded.iter().map(|track| guid_of((*track).into())).collect();
-    let parent = |guid: &str| strips.iter().find(|strip| strip.guid == guid).and_then(|strip| strip.parent_guid.clone());
+    let parent = |guid: &str| {
+        strips
+            .iter()
+            .find(|strip| strip.guid == guid)
+            .and_then(|strip| strip.parent_guid.clone())
+    };
     let hidden = |strip: &Strip| {
         let mut at = strip.parent_guid.clone();
         for _ in 0..strips.len() {
@@ -382,7 +387,9 @@ pub struct FxRow {
 /// The effects on `chain`: every block of its signal chain, layer by
 /// layer, in order.
 pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow> {
-    let Some(chain) = project.effects.chain(chain) else { return Vec::new() };
+    let Some(chain) = project.effects.chain(chain) else {
+        return Vec::new();
+    };
     chain
         .lanes
         .iter()
@@ -393,7 +400,11 @@ pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow
                 guid: block.id.clone(),
                 // A project's block ids are numbers (effect-chains' rule).
                 slot: effect_chains::BlockId(block.id.parse().unwrap_or_default()),
-                name: if block.name.is_empty() { plugin_name.clone() } else { block.name.clone() },
+                name: if block.name.is_empty() {
+                    plugin_name.clone()
+                } else {
+                    block.name.clone()
+                },
                 plugin_name,
                 enabled: !block.bypass,
             }
@@ -403,7 +414,10 @@ pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow
 
 /// How many effects `chain` holds, in every layer.
 fn block_count(project: &ProjectState, chain: effect_chains::Owner) -> usize {
-    project.effects.chain(chain).map_or(0, |chain| chain.lanes.iter().map(|layer| layer.blocks.len()).sum())
+    project
+        .effects
+        .chain(chain)
+        .map_or(0, |chain| chain.lanes.iter().map(|layer| layer.blocks.len()).sum())
 }
 
 impl From<mixer::MixerAction> for Edit {

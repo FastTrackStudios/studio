@@ -80,7 +80,9 @@ pub fn join_counted(addr: SocketAddr, peer: u64, traffic: Traffic) -> io::Result
 /// joins one at an invite's address (127.0.0.1 only). What a session host
 /// (the engine's, a window's) shares and connects over.
 pub fn network() -> Arc<dyn carrier::Network> {
-    Arc::new(loopback_carrier::LoopbackNetwork::new(|carrier| -> CarrierRef { Arc::new(Traced(carrier)) }))
+    Arc::new(loopback_carrier::LoopbackNetwork::new(|carrier| -> CarrierRef {
+        Arc::new(Traced(carrier))
+    }))
 }
 
 // ── between the app's processes ─────────────────────────────────────────
@@ -224,7 +226,8 @@ pub fn claim_folder(folder: &Path, socket: &Path) -> io::Result<FolderClaim> {
 
 /// Item `item`'s picture in the arrangement, from the show it's drawn from
 /// and (the show's key, the item's key); none for an item that has none.
-pub type PictureMaker = dyn Fn(Arc<project::ProjectState>, item::ItemId, (u64, u64)) -> Option<Arc<dyn arrangement_canvas::Tiles>> + Send + Sync;
+pub type PictureMaker =
+    dyn Fn(Arc<project::ProjectState>, item::ItemId, (u64, u64)) -> Option<Arc<dyn arrangement_canvas::Tiles>> + Send + Sync;
 
 /// What draws lighting items in the arrangement as what they do (#1144):
 /// each one's colour strip, worked out by the engine's evaluator on
@@ -233,7 +236,11 @@ pub type PictureMaker = dyn Fn(Arc<project::ProjectState>, item::ItemId, (u64, u
 #[must_use]
 pub fn item_pictures() -> Arc<PictureMaker> {
     let pictures = lighting_pictures::Pictures::new();
-    Arc::new(move |show, item, keys| pictures.picture(show, item, keys).map(|picture| Arc::new(Strip(picture)) as Arc<dyn arrangement_canvas::Tiles>))
+    Arc::new(move |show, item, keys| {
+        pictures
+            .picture(show, item, keys)
+            .map(|picture| Arc::new(Strip(picture)) as Arc<dyn arrangement_canvas::Tiles>)
+    })
 }
 
 /// A lighting item's colour strip, as the canvas asks for its tiles.

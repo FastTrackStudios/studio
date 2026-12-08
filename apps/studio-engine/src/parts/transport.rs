@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -36,7 +36,9 @@ impl Engine {
                 let moved = match action {
                     TransportAction::Play => Some(automation_writing::Transport::Play),
                     TransportAction::Stop => Some(automation_writing::Transport::Stop),
-                    TransportAction::Seek { .. } | TransportAction::SeekNow { .. } | TransportAction::LocateOnBlock { .. } => Some(automation_writing::Transport::Locate),
+                    TransportAction::Seek { .. } | TransportAction::SeekNow { .. } | TransportAction::LocateOnBlock { .. } => {
+                        Some(automation_writing::Transport::Locate)
+                    }
                     _ => None,
                 };
                 if let Some(moved) = moved {
@@ -71,7 +73,14 @@ impl Engine {
     /// playhead runs this far ahead of the place heard, so the two are
     /// heard together.
     fn heard_later(&self, link: &transport_link::Link, hz: f64) -> f64 {
-        let device = self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status().latency.output_frames;
+        let device = self
+            .device
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_device()
+            .status()
+            .latency
+            .output_frames;
         let graph = self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.latency();
         f64::from(device.saturating_add(graph)) / hz - link.follow_offset_ms / 1_000.0
     }
@@ -88,8 +97,9 @@ impl Engine {
             // A follow offset is saved with the setlist's follow table.
             if matches!(change, transport_link::LinkAction::SetFollowOffset { .. })
                 && let (Some(file), Some(table)) = (&host.table_file, &host.link.arrangement)
-                && let Err(why) =
-                    serde_json::to_string_pretty(table).map_err(std::io::Error::other).and_then(|json| std::fs::write(file, json))
+                && let Err(why) = serde_json::to_string_pretty(table)
+                    .map_err(std::io::Error::other)
+                    .and_then(|json| std::fs::write(file, json))
             {
                 tracing::warn!(file = %file.display(), %why, "the follow offset wasn't saved with the follow table");
             }
@@ -122,7 +132,9 @@ impl Engine {
         let ports = self.midi_ports();
         let link = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.clone();
         let follow = match &link.mode {
-            Mode::Follow { source: Source::MidiClock { port } | Source::Mtc { port } } => Some(midi_device::PortId(port.clone())),
+            Mode::Follow {
+                source: Source::MidiClock { port } | Source::Mtc { port },
+            } => Some(midi_device::PortId(port.clone())),
             _ => None,
         };
         {
@@ -144,7 +156,9 @@ impl Engine {
             }
         }
         self.listen_osc(match &link.mode {
-            Mode::Follow { source: Source::Osc { port } } => Some(*port),
+            Mode::Follow {
+                source: Source::Osc { port },
+            } => Some(*port),
             _ => None,
         });
         let mut leading = midi_ports::lead::Leading {
@@ -155,7 +169,10 @@ impl Engine {
         if let (Mode::Lead { outputs }, Some(ports)) = (&link.mode, &ports) {
             let slot_of = |port: &str| {
                 let port = midi_device::PortId(port.to_string());
-                let _ = ports.execute(midi_device::MidiDeviceAction::EnableOutput { port: port.clone(), enabled: true });
+                let _ = ports.execute(midi_device::MidiDeviceAction::EnableOutput {
+                    port: port.clone(),
+                    enabled: true,
+                });
                 ports.output_slot(&port).and_then(|slot| u16::try_from(slot).ok())
             };
             for output in outputs {
@@ -186,7 +203,10 @@ impl Engine {
         self.roll_on();
         let (heard, link) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
-            let Mode::Follow { source: source @ (Source::MidiClock { .. } | Source::Mtc { .. } | Source::Osc { .. }) } = host.link.mode.clone() else {
+            let Mode::Follow {
+                source: source @ (Source::MidiClock { .. } | Source::Mtc { .. } | Source::Osc { .. }),
+            } = host.link.mode.clone()
+            else {
                 host.following = Following::default();
                 // Following over: the rate it pulled to goes with it.
                 if host.by_rate.seeks() > 0 || host.by_rate.rate() != 1.0 {
@@ -211,16 +231,32 @@ impl Engine {
             };
             (heard, host.link.clone())
         };
-        let mtc = matches!(link.mode, Mode::Follow { source: Source::Mtc { .. } });
-        let osc = matches!(link.mode, Mode::Follow { source: Source::Osc { .. } });
+        let mtc = matches!(
+            link.mode,
+            Mode::Follow {
+                source: Source::Mtc { .. }
+            }
+        );
+        let osc = matches!(
+            link.mode,
+            Mode::Follow {
+                source: Source::Osc { .. }
+            }
+        );
         // Where the heard position is: a place of the outside arrangement,
         // or with none, the song's own time (timecode less the offset, or
         // beats through the song's tempo map).
         let place = heard.position.map(|position| match (&link.arrangement, mtc) {
             (Some(arrangement), true) => arrangement.place_seconds(link.song_seconds(position), heard.note),
             (Some(arrangement), false) => arrangement.place_beats(position, heard.note, heard.wrapped),
-            (None, true) => Place::Song { entry: 0, seconds: link.song_seconds(position) },
-            (None, false) => Place::Song { entry: 0, seconds: self.project.state().tempo.seconds_at(time::Beats(position)).0 },
+            (None, true) => Place::Song {
+                entry: 0,
+                seconds: link.song_seconds(position),
+            },
+            (None, false) => Place::Song {
+                entry: 0,
+                seconds: self.project.state().tempo.seconds_at(time::Beats(position)).0,
+            },
         });
         // Detached: heard (so attaching again is at once), never followed.
         let follows = link.follows();
@@ -242,7 +278,12 @@ impl Engine {
                 match asked.heard_done(&heard) {
                     Some(done) => {
                         host.unheard = done == "unheard";
-                        tracing::info!(command.verb = asked.command.verb(), command.ms = asked.sent.elapsed().as_secs_f64() * 1e3, command.outcome = done, "remote command heard");
+                        tracing::info!(
+                            command.verb = asked.command.verb(),
+                            command.ms = asked.sent.elapsed().as_secs_f64() * 1e3,
+                            command.outcome = done,
+                            "remote command heard"
+                        );
                     }
                     None => host.asked = Some(asked),
                 }
@@ -274,18 +315,34 @@ impl Engine {
         // clock are a frame or a tick off before they move it, more than a
         // block, and an offline engine's clock moves only as it renders.
         let sent = self.transport.sent();
-        let since = self.link.lock().unwrap_or_else(PoisonError::into_inner).block_clock.since_block(now_us, self.transport.now(), f64::from(sent.rate.hz()));
+        let since = self.link.lock().unwrap_or_else(PoisonError::into_inner).block_clock.since_block(
+            now_us,
+            self.transport.now(),
+            f64::from(sent.rate.hz()),
+        );
         let moved = if sent.playing && osc { since * sent.play_rate } else { 0.0 };
-        let ours = midi_sync::Ours { playing: sent.playing, seconds: self.heading() + moved };
+        let ours = midi_sync::Ours {
+            playing: sent.playing,
+            seconds: self.heading() + moved,
+        };
         // Playing, the place followed is where Studio's playhead must be
         // for both to be heard together (output latencies lined up);
         // stopped, the place itself.
-        let target = if heard.playing { target.map(|to| to + self.heard_later(&link, f64::from(sent.rate.hz()))) } else { target };
+        let target = if heard.playing {
+            target.map(|to| to + self.heard_later(&link, f64::from(sent.rate.hz())))
+        } else {
+            target
+        };
         // OSC (its place exact, its clock mapped onto ours): kept with by
         // rate, a seek only on a jump (old Studio's daw-sync). Timecode
         // and clock, a frame or a tick at 120 bpm off is a locate.
         let actions = if osc {
-            let actions = self.link.lock().unwrap_or_else(PoisonError::into_inner).by_rate.follow(&heard, target, ours, now_us as f64);
+            let actions = self
+                .link
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .by_rate
+                .follow(&heard, target, ours, now_us as f64);
             // A seek with the source playing lands at the next block's
             // start, the engine's clock, `since` before now: met where the
             // source was then, so the two run together from that block.
@@ -298,7 +355,11 @@ impl Engine {
                 })
                 .collect()
         } else {
-            let tolerance = if mtc { 1.0 / link.frame_rate.fps() } else { 60.0 / 120.0 / f64::from(midi_sync::PPQN) };
+            let tolerance = if mtc {
+                1.0 / link.frame_rate.fps()
+            } else {
+                60.0 / 120.0 / f64::from(midi_sync::PPQN)
+            };
             midi_sync::follow(&heard, target, ours, tolerance)
         };
         // Between two songs while the outside player plays on (the gaps of
@@ -367,7 +428,9 @@ impl Engine {
         }
         let Some(set) = self.set() else { return };
         let state = self.transport.sent();
-        let Some((next, end)) = set.performer.rolls_into().filter(|_| state.playing) else { return };
+        let Some((next, end)) = set.performer.rolls_into().filter(|_| state.playing) else {
+            return;
+        };
         let left = end - self.heading();
         if !(end > 0.0 && left <= ROLL_ON_AHEAD_SECONDS) {
             return;
@@ -399,7 +462,9 @@ impl Engine {
         }
         host.osc = midi_sync::osc::OscFollower::new();
         let Some(port) = port else { return };
-        let clock = self.midi_ports().map_or_else(|| self.midi_clock.clone(), |ports| ports.clock().clone());
+        let clock = self
+            .midi_ports()
+            .map_or_else(|| self.midi_clock.clone(), |ports| ports.clock().clone());
         let stop = Arc::new(AtomicBool::new(false));
         let (to, heard) = std::sync::mpsc::channel();
         let stopping = stop.clone();
@@ -481,7 +546,13 @@ impl Engine {
     /// follow table names it (the mode selector's).
     pub fn link_song(&self, entry: u64) -> Option<String> {
         let host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
-        host.link.arrangement.as_ref()?.songs.iter().find(|song| song.entry == entry).map(|song| song.title.clone())
+        host.link
+            .arrangement
+            .as_ref()?
+            .songs
+            .iter()
+            .find(|song| song.entry == entry)
+            .map(|song| song.title.clone())
     }
 
     /// What following an outside clock reads now (locked, riding, lost;
@@ -654,14 +725,22 @@ fn send(host: &mut LinkHost, command: midi_sync::osc::Command) -> Result<(), tra
         .send_to(&midi_sync::osc::encode_command(command), (remote.host.as_str(), remote.port));
     span.record("outcome", if sent.is_ok() { "sent" } else { "unsent" });
     sent.map_err(|_| transport::TransportError::Busy)?;
-    host.asked = Some(Pending { command, sent: std::time::Instant::now() });
+    host.asked = Some(Pending {
+        command,
+        sent: std::time::Instant::now(),
+    });
     Ok(())
 }
 
 /// A play, stop or seek of a person's, Studio a remote: sent to the outside
 /// player (play from Studio's place, so it starts where Studio shows) and
 /// not done here; `None` when not a remote (or another action).
-pub(crate) fn route(link: &Mutex<LinkHost>, project: &ProjectRef, local: &TransportRef, action: &TransportAction) -> Option<Result<(), transport::TransportError>> {
+pub(crate) fn route(
+    link: &Mutex<LinkHost>,
+    project: &ProjectRef,
+    local: &TransportRef,
+    action: &TransportAction,
+) -> Option<Result<(), transport::TransportError>> {
     use midi_sync::osc::Command;
     use transport::Transport as _;
     let mut host = link.lock().unwrap_or_else(PoisonError::into_inner);
@@ -727,7 +806,12 @@ pub(crate) struct Heard<T> {
 /// What the event tells of the mix: players sounding (lighting's aside),
 /// the tracks they're on, and the songs parked ready.
 fn sounding(mix: &Mix) -> (usize, usize, usize) {
-    let players: Vec<TrackId> = mix.players.keys().filter(|(_, kind)| *kind != lighting_item::KIND).map(|(track, _)| *track).collect();
+    let players: Vec<TrackId> = mix
+        .players
+        .keys()
+        .filter(|(_, kind)| *kind != lighting_item::KIND)
+        .map(|(track, _)| *track)
+        .collect();
     let tracks = players.iter().collect::<std::collections::BTreeSet<_>>().len();
     (players.len(), tracks, mix.ready.len())
 }

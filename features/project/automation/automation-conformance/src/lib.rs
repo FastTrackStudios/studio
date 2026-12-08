@@ -6,7 +6,9 @@
 //! runs them with `automation_conformance::suite!(<a way to make an empty
 //! one>)`, beside `project_conformance::suite!`.
 
-use automation::{AutomationAction as A, Convert, Envelope, EnvelopeId, EnvelopeTime, Mode, ModeOwner, Pivot, Placement, PointId, PointSet, Span, Target};
+use automation::{
+    AutomationAction as A, Convert, Envelope, EnvelopeId, EnvelopeTime, Mode, ModeOwner, Pivot, Placement, PointId, PointSet, Span, Target,
+};
 use curve::{Point, Shape};
 use project::{HistoryAction, Project, ProjectAction, ProjectError, ProjectRefusal, ProjectState};
 use tempo_map::{TempoMap, TimeSignature};
@@ -17,8 +19,14 @@ use track::{Track, TrackAction, TrackId};
 fn build<P: Project>(project: &P) {
     project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Vox") }.into(),
-            TrackAction::AddTrack { track: Track::new(TrackId(2), "Bass") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Vox"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(2), "Bass"),
+            }
+            .into(),
             A::AddEnvelope {
                 envelope: Envelope {
                     points: vec![Point::new(0.0, 1.0), Point::new(4.0, 0.5)],
@@ -26,7 +34,10 @@ fn build<P: Project>(project: &P) {
                 },
             }
             .into(),
-            A::AddEnvelope { envelope: Envelope::new(EnvelopeId(2), Target::Pan(TrackId(2))) }.into(),
+            A::AddEnvelope {
+                envelope: Envelope::new(EnvelopeId(2), Target::Pan(TrackId(2))),
+            }
+            .into(),
         ])
         .expect("a valid project builds");
 }
@@ -46,24 +57,88 @@ pub fn every_envelope_action_lands_and_is_one_undo_step<P: Project>(new: impl Fn
     let project = new();
     build(&project);
     let actions = [
-        A::SetTrackMode { owner: ModeOwner::Track(TrackId(1)), mode: Mode::Latch },
-        A::SetTrackMode { owner: ModeOwner::Master, mode: Mode::Read },
-        A::SetEnvelopeBypassed { id: EnvelopeId(1), bypassed: true },
-        A::SetEnvelopePlacement { id: EnvelopeId(1), placement: Placement::OverMedia },
-        A::SetDefaultShape { id: EnvelopeId(1), shape: Shape::Square },
-        A::SetEnvelopeColour { id: EnvelopeId(1), colour: Some(0x3388ff) },
-        A::SetEnvelopeOrder { id: EnvelopeId(2), order: 4 },
-        A::SetEnvelopeTime { id: EnvelopeId(1), time: EnvelopeTime::Beats, tempo: TempoMap::constant(90.0, TimeSignature::COMMON) },
-        A::AddPoint { id: EnvelopeId(2), point: Point::new(1.0, -0.5) },
-        A::PlacePoint { id: EnvelopeId(2), point_id: PointId(9), point: Point::new(2.0, 0.5) },
-        A::MovePoint { id: EnvelopeId(1), point: PointId(1), to: Point::new(5.0, 0.25) },
-        A::DeletePoint { id: EnvelopeId(1), point: PointId(2) },
-        A::SetEnvelopeMode { id: EnvelopeId(2), mode: Mode::Off },
+        A::SetTrackMode {
+            owner: ModeOwner::Track(TrackId(1)),
+            mode: Mode::Latch,
+        },
+        A::SetTrackMode {
+            owner: ModeOwner::Master,
+            mode: Mode::Read,
+        },
+        A::SetEnvelopeBypassed {
+            id: EnvelopeId(1),
+            bypassed: true,
+        },
+        A::SetEnvelopePlacement {
+            id: EnvelopeId(1),
+            placement: Placement::OverMedia,
+        },
+        A::SetDefaultShape {
+            id: EnvelopeId(1),
+            shape: Shape::Square,
+        },
+        A::SetEnvelopeColour {
+            id: EnvelopeId(1),
+            colour: Some(0x3388ff),
+        },
+        A::SetEnvelopeOrder {
+            id: EnvelopeId(2),
+            order: 4,
+        },
+        A::SetEnvelopeTime {
+            id: EnvelopeId(1),
+            time: EnvelopeTime::Beats,
+            tempo: TempoMap::constant(90.0, TimeSignature::COMMON),
+        },
+        A::AddPoint {
+            id: EnvelopeId(2),
+            point: Point::new(1.0, -0.5),
+        },
+        A::PlacePoint {
+            id: EnvelopeId(2),
+            point_id: PointId(9),
+            point: Point::new(2.0, 0.5),
+        },
+        A::MovePoint {
+            id: EnvelopeId(1),
+            point: PointId(1),
+            to: Point::new(5.0, 0.25),
+        },
+        A::DeletePoint {
+            id: EnvelopeId(1),
+            point: PointId(2),
+        },
+        A::SetEnvelopeMode {
+            id: EnvelopeId(2),
+            mode: Mode::Off,
+        },
         // The edits (automation 03).
-        A::MovePoints { set: PointSet { envelope: EnvelopeId(2), ids: vec![PointId(1)] }, by_time: 0.5, by_value: 0.1 },
-        A::ScalePoints { set: PointSet { envelope: EnvelopeId(2), ids: vec![PointId(1), PointId(9)] }, factor: 0.5, pivot: Pivot::Centre },
-        A::ShiftSpan { id: EnvelopeId(2), from: 1.0, by: 0.5 },
-        A::CutSpan { id: EnvelopeId(2), span: Span { from: 1.2, to: 1.8 }, close: true },
+        A::MovePoints {
+            set: PointSet {
+                envelope: EnvelopeId(2),
+                ids: vec![PointId(1)],
+            },
+            by_time: 0.5,
+            by_value: 0.1,
+        },
+        A::ScalePoints {
+            set: PointSet {
+                envelope: EnvelopeId(2),
+                ids: vec![PointId(1), PointId(9)],
+            },
+            factor: 0.5,
+            pivot: Pivot::Centre,
+        },
+        A::ShiftSpan {
+            id: EnvelopeId(2),
+            from: 1.0,
+            by: 0.5,
+        },
+        A::CutSpan {
+            id: EnvelopeId(2),
+            span: Span { from: 1.2, to: 1.8 },
+            close: true,
+        },
         A::CopySpan {
             from: EnvelopeId(2),
             span: Span { from: 0.0, to: 3.0 },
@@ -72,14 +147,27 @@ pub fn every_envelope_action_lands_and_is_one_undo_step<P: Project>(new: impl Fn
             convert: Convert::Plain,
             new_id: EnvelopeId(3),
         },
-        A::ThinPoints { id: EnvelopeId(3), ids: None, span: None, tolerance: 0.01 },
+        A::ThinPoints {
+            id: EnvelopeId(3),
+            ids: None,
+            span: None,
+            tolerance: 0.01,
+        },
         A::ClearEnvelope { id: EnvelopeId(3) },
     ];
     for action in actions {
         let before = project.state();
-        let expected = before.apply(&action.clone().into()).unwrap_or_else(|why| panic!("{action:?} fits: {why}"));
-        project.execute(action.clone().into()).unwrap_or_else(|why| panic!("{action:?}: {why}"));
-        assert_eq!(project.state().automation, expected.automation, "{action:?} does what the rule says");
+        let expected = before
+            .apply(&action.clone().into())
+            .unwrap_or_else(|why| panic!("{action:?} fits: {why}"));
+        project
+            .execute(action.clone().into())
+            .unwrap_or_else(|why| panic!("{action:?}: {why}"));
+        assert_eq!(
+            project.state().automation,
+            expected.automation,
+            "{action:?} does what the rule says"
+        );
         assert_eq!(undo(&project), Ok(()));
         assert_eq!(project.state().automation, before.automation, "{action:?} is one step");
         assert_eq!(redo(&project), Ok(()));
@@ -93,16 +181,40 @@ pub fn a_point_keeps_its_id_through_moves_and_undo<P: Project>(new: impl Fn() ->
     let project = new();
     build(&project);
     let ids = |state: &ProjectState| -> Vec<u64> {
-        state.automation.get(EnvelopeId(1)).expect("envelope 1").point_ids.iter().map(|id| id.0).collect()
+        state
+            .automation
+            .get(EnvelopeId(1))
+            .expect("envelope 1")
+            .point_ids
+            .iter()
+            .map(|id| id.0)
+            .collect()
     };
     assert_eq!(ids(&project.state()), [1, 2], "numbered from 1 when added");
-    project.execute(A::MovePoint { id: EnvelopeId(1), point: PointId(1), to: Point::new(6.0, 0.2) }.into()).expect("a move");
+    project
+        .execute(
+            A::MovePoint {
+                id: EnvelopeId(1),
+                point: PointId(1),
+                to: Point::new(6.0, 0.2),
+            }
+            .into(),
+        )
+        .expect("a move");
     assert_eq!(ids(&project.state()), [2, 1], "it passed its neighbour and kept its id");
     assert_eq!(undo(&project), Ok(()));
     assert_eq!(ids(&project.state()), [1, 2]);
     assert_eq!(redo(&project), Ok(()));
     assert_eq!(ids(&project.state()), [2, 1]);
-    project.execute(A::AddPoint { id: EnvelopeId(1), point: Point::new(1.0, 0.9) }.into()).expect("an add");
+    project
+        .execute(
+            A::AddPoint {
+                id: EnvelopeId(1),
+                point: Point::new(1.0, 0.9),
+            }
+            .into(),
+        )
+        .expect("an add");
     assert_eq!(ids(&project.state()), [3, 2, 1]);
 }
 
@@ -126,8 +238,13 @@ pub fn a_copy_makes_an_envelope_only_where_the_parameter_is<P: Project>(new: imp
         Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere }))
     );
     assert_eq!(project.state(), before);
-    project.execute(copy(Target::Volume(TrackId(2)).address()).into()).expect("track 2 is there");
-    assert_eq!(project.state().automation.on(&Target::Volume(TrackId(2)).address()).map(|e| e.id), Some(EnvelopeId(5)));
+    project
+        .execute(copy(Target::Volume(TrackId(2)).address()).into())
+        .expect("track 2 is there");
+    assert_eq!(
+        project.state().automation.on(&Target::Volume(TrackId(2)).address()).map(|e| e.id),
+        Some(EnvelopeId(5))
+    );
 }
 
 /// A track's mode is refused for a track that isn't there (nothing
@@ -137,17 +254,45 @@ pub fn a_track_mode_is_the_tracks<P: Project>(new: impl Fn() -> P) {
     build(&project);
     let before = project.state();
     assert_eq!(
-        project.execute(A::SetTrackMode { owner: ModeOwner::Track(TrackId(9)), mode: Mode::Write }.into()),
+        project.execute(
+            A::SetTrackMode {
+                owner: ModeOwner::Track(TrackId(9)),
+                mode: Mode::Write
+            }
+            .into()
+        ),
         Err(ProjectError::Project(ProjectRefusal::NoTrackForMode { track: TrackId(9) }))
     );
     assert_eq!(project.state(), before, "a refusal changes nothing");
-    project.execute(A::SetTrackMode { owner: ModeOwner::Track(TrackId(2)), mode: Mode::Touch }.into()).expect("track 2 is there");
+    project
+        .execute(
+            A::SetTrackMode {
+                owner: ModeOwner::Track(TrackId(2)),
+                mode: Mode::Touch,
+            }
+            .into(),
+        )
+        .expect("track 2 is there");
     let state = project.state();
     assert_eq!(state.automation.mode_of(ModeOwner::Track(TrackId(2))), Mode::Touch);
-    assert_eq!(state.mode_for(&Target::Pan(TrackId(2)).address()), Mode::Touch, "its envelopes read it");
-    assert_eq!(state.mode_for(&Target::Volume(TrackId(1)).address()), Mode::TrimRead, "another track's don't");
-    project.execute(TrackAction::RemoveTrack { id: TrackId(2) }.into()).expect("a removal");
-    assert_eq!(project.state().automation.mode_of(ModeOwner::Track(TrackId(2))), Mode::TrimRead, "gone with its track");
+    assert_eq!(
+        state.mode_for(&Target::Pan(TrackId(2)).address()),
+        Mode::Touch,
+        "its envelopes read it"
+    );
+    assert_eq!(
+        state.mode_for(&Target::Volume(TrackId(1)).address()),
+        Mode::TrimRead,
+        "another track's don't"
+    );
+    project
+        .execute(TrackAction::RemoveTrack { id: TrackId(2) }.into())
+        .expect("a removal");
+    assert_eq!(
+        project.state().automation.mode_of(ModeOwner::Track(TrackId(2))),
+        Mode::TrimRead,
+        "gone with its track"
+    );
 }
 
 /// Every promise above as a `#[test]` of its own, in a module called

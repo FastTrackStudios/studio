@@ -4,14 +4,18 @@
 
 use audio::Audio;
 use processor::{Format, Rig};
-use signal::{Patches, PatchesError};
 use signal::HEARD_FRAMES;
+use signal::{Patches, PatchesError};
 use signal_engine::patches::{PatchesControl, PatchesProcessor, build};
 use time::Block;
 
 use super::blocks::{chain, make, making};
 
-const FORMAT: Format = Format { max_frames: 128, channels: 2, events: 256 };
+const FORMAT: Format = Format {
+    max_frames: 128,
+    channels: 2,
+    events: 256,
+};
 
 fn rig(patches: Vec<(&str, signal::Chain)>, playing: &str) -> (std::sync::Arc<PatchesControl>, PatchesProcessor) {
     let patches = Patches {
@@ -104,7 +108,10 @@ fn the_playing_patch_rebuilt_is_swapped_in_with_no_step() {
         }
     });
     assert!(largest_step(&heard) < 0.01, "a step of {}", largest_step(&heard));
-    assert_eq!(control.replace_patch("z/9", &at(1.0)), Err(PatchesError::NoPatch { id: "z/9".into() }));
+    assert_eq!(
+        control.replace_patch("z/9", &at(1.0)),
+        Err(PatchesError::NoPatch { id: "z/9".into() })
+    );
     assert!(!rig.retired_ringing(), "the old patch rang out and went back");
 }
 
@@ -124,7 +131,16 @@ fn bypass_and_values_reach_the_named_block_only() {
 
 #[test]
 fn a_rig_that_cant_be_built_says_which_block() {
-    let build_one = |chain| build(&Patches { patches: vec![("a/1".into(), chain)], playing: "a/1".into() }, making(), make());
+    let build_one = |chain| {
+        build(
+            &Patches {
+                patches: vec![("a/1".into(), chain)],
+                playing: "a/1".into(),
+            },
+            making(),
+            make(),
+        )
+    };
     assert_eq!(build(&Patches::default(), making(), make()).err(), Some(PatchesError::NoPatches));
     assert!(matches!(build_one(chain(&[("x", "nothing")])).err(), Some(PatchesError::Unbuilt { block, .. }) if block == "x"));
     assert!(matches!(build_one(chain(&[("m", "meter")])).err(), Some(PatchesError::TakesNoSound { block, .. }) if block == "m"));
@@ -168,7 +184,10 @@ fn a_patch_value_switches_at_the_frame_it_lands_on() {
         heard.extend_from_slice(&buffers.output::<Audio>(0).expect("an output").channel(0)[..128]);
     }
     assert_eq!(control.playing(), "b/1", "the value picked the second patch");
-    assert!(heard[..549].iter().all(|s| (*s - 0.5).abs() < 1e-6), "the first patch to the frame before");
+    assert!(
+        heard[..549].iter().all(|s| (*s - 0.5).abs() < 1e-6),
+        "the first patch to the frame before"
+    );
     assert!((heard[549] - 0.5).abs() < 1e-6, "the fade starts at the frame: all of the old one");
     assert!(heard[550] < 0.5, "and moves from the next: {}", heard[550]);
     assert!(heard[heard.len() - 1].abs() < 1e-6, "the second patch (silent) after the fade");

@@ -43,12 +43,7 @@ pub(crate) enum Nonlinearity {
 impl Nonlinearity {
     /// Build for `mode`. `channels` is the layer's bottleneck: the width of
     /// the result, and half the block for the gated modes.
-    pub(crate) fn new(
-        mode: GatingMode,
-        primary: Activation,
-        secondary: Activation,
-        channels: usize,
-    ) -> Self {
+    pub(crate) fn new(mode: GatingMode, primary: Activation, secondary: Activation, channels: usize) -> Self {
         match mode {
             GatingMode::None => Nonlinearity::Plain(primary),
             GatingMode::Gated => Nonlinearity::Gated(Gate::new(primary, secondary, channels)),
@@ -68,9 +63,7 @@ impl Nonlinearity {
         match self {
             Nonlinearity::Plain(a) => a.apply(z.left_mut(n)),
             Nonlinearity::Gated(g) => g.run(z, n, |a, b, _pre| a * b),
-            Nonlinearity::Blended(g) => {
-                g.run(z, n, |a, alpha, pre| alpha * a + (1.0 - alpha) * pre)
-            }
+            Nonlinearity::Blended(g) => g.run(z, n, |a, alpha, pre| alpha * a + (1.0 - alpha) * pre),
         }
     }
 }
@@ -133,11 +126,7 @@ mod tests {
     use std::hint::black_box;
 
     fn mode(blended: bool) -> GatingMode {
-        if blended {
-            GatingMode::Blended
-        } else {
-            GatingMode::Gated
-        }
+        if blended { GatingMode::Blended } else { GatingMode::Gated }
     }
 
     fn filled(rows: usize, n: usize) -> Buf {
@@ -154,14 +143,7 @@ mod tests {
     /// block, activation over the first `n` columns, then the *whole* block
     /// compared, so the untouched bottom half and the untouched tail are
     /// checked too.
-    fn gating_case(
-        primary: Activation,
-        secondary: Activation,
-        c: usize,
-        n: usize,
-        max_cols: usize,
-        blended: bool,
-    ) -> Vec<f32> {
+    fn gating_case(primary: Activation, secondary: Activation, c: usize, n: usize, max_cols: usize, blended: bool) -> Vec<f32> {
         let mut g = Lcg::new(777);
         let mut z = fill(&mut g, 2 * c, max_cols);
         Nonlinearity::new(mode(blended), primary, secondary, c).apply(&mut z, n);
@@ -476,8 +458,7 @@ mod tests {
         let mut g = Lcg::new(777);
         let src = fill(&mut g, 2 * c, max_cols);
         let mut z = src.clone();
-        Nonlinearity::new(GatingMode::Gated, Activation::Tanh, Activation::Sigmoid, c)
-            .apply(&mut z, n);
+        Nonlinearity::new(GatingMode::Gated, Activation::Tanh, Activation::Sigmoid, c).apply(&mut z, n);
         for t in 0..max_cols {
             for r in 0..2 * c {
                 if t < n && r < c {
@@ -505,8 +486,7 @@ mod tests {
         g.apply(&mut z, 5);
         for t in 0..5 {
             for i in 0..c {
-                let want = crate::activations::tanh(black_box(src.at(i, t)))
-                    * crate::activations::sigmoid(black_box(src.at(i + c, t)));
+                let want = crate::activations::tanh(black_box(src.at(i, t))) * crate::activations::sigmoid(black_box(src.at(i + c, t)));
                 assert_eq!(z.at(i, t).to_bits(), want.to_bits());
             }
         }
@@ -515,12 +495,7 @@ mod tests {
     #[test]
     fn blending_interpolates_towards_the_unactivated_signal() {
         let c = 2usize;
-        let mut b = Nonlinearity::new(
-            GatingMode::Blended,
-            Activation::ReLU,
-            Activation::Sigmoid,
-            c,
-        );
+        let mut b = Nonlinearity::new(GatingMode::Blended, Activation::ReLU, Activation::Sigmoid, c);
         let src = filled(2 * c, 4);
         let mut z = src.clone();
         b.apply(&mut z, 4);
@@ -539,12 +514,7 @@ mod tests {
     #[test]
     fn blending_endpoints_are_the_activation_and_the_identity() {
         let c = 2usize;
-        let mut b = Nonlinearity::new(
-            GatingMode::Blended,
-            Activation::ReLU,
-            Activation::Identity,
-            c,
-        );
+        let mut b = Nonlinearity::new(GatingMode::Blended, Activation::ReLU, Activation::Identity, c);
         let mut z = Buf::zeros(2 * c, 2);
         z.set(0, 0, -3.0);
         z.set(1, 0, 2.5);

@@ -14,9 +14,15 @@ fn switching_the_look_redraws(view: View, size: (u32, u32)) {
     let (_, _, after) = mounted.pixels();
     let changed = before.chunks(4).zip(after.chunks(4)).filter(|(a, b)| a != b).count();
     let pixels = before.len() / 4;
-    assert!(changed * 5 > pixels, "{view:?}: a fifth of the pixels or more change: {changed} of {pixels}");
+    assert!(
+        changed * 5 > pixels,
+        "{view:?}: a fifth of the pixels or more change: {changed} of {pixels}"
+    );
     assert!(!reads.is_empty(), "{view:?} draws with the look");
-    assert!(reads.values().all(|n| *n == 1), "{view:?}: each part that reads the look renders once: {reads:?}");
+    assert!(
+        reads.values().all(|n| *n == 1),
+        "{view:?}: each part that reads the look renders once: {reads:?}"
+    );
     mounted.set_look(Look::fts());
     assert_eq!(mounted.pixels().2, before, "{view:?}: back in the default, drawn as it was");
 }

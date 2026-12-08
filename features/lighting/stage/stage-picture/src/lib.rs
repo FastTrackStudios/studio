@@ -66,7 +66,13 @@ impl StageFixture {
 /// no placement isn't on the plan), read from `universe` (each universe's
 /// levels as the engine sent them; none: nothing has been sent, so dark).
 pub fn picture<'u>(patch: &Patch, library: &FixtureLibrary, universe: impl Fn(u16) -> Option<&'u [u8; CHANNELS]>) -> StagePicture {
-    StagePicture { fixtures: readings(patch, library, universe).into_iter().filter(|reading| reading.placed).map(|reading| reading.fixture).collect() }
+    StagePicture {
+        fixtures: readings(patch, library, universe)
+            .into_iter()
+            .filter(|reading| reading.placed)
+            .map(|reading| reading.fixture)
+            .collect(),
+    }
 }
 
 /// One patched fixture read from the bytes ([`readings`]).
@@ -130,27 +136,49 @@ pub fn readings<'u>(patch: &Patch, library: &FixtureLibrary, universe: impl Fn(u
                         .collect()
                 })
                 .unwrap_or_default();
-            let wheel = read(&Attribute::ColorWheel { slot: 0 }).and_then(|level| fixture_type.and_then(|t| wheel_colour(&t.colour.wheel, level)));
+            let wheel =
+                read(&Attribute::ColorWheel { slot: 0 }).and_then(|level| fixture_type.and_then(|t| wheel_colour(&t.colour.wheel, level)));
             let brightest = emitters.iter().map(|(_, level)| *level).fold(0.0_f32, f32::max);
             own_dark.push(!emitters.is_empty() && brightest <= 0.0);
-            let colour = if emitters.is_empty() { wheel.unwrap_or([1.0, 1.0, 1.0]) } else { seen(&emitters) };
+            let colour = if emitters.is_empty() {
+                wheel.unwrap_or([1.0, 1.0, 1.0])
+            } else {
+                seen(&emitters)
+            };
             // What it gives out: its level, times its brightest emitter when
             // it mixes its colour (a level over dark emitters lights nothing).
             let intensity = read(&Attribute::Dimmer).map_or(brightest, |level| if emitters.is_empty() { level } else { level * brightest });
             let fixture = StageFixture {
                 chan: patched.fixture.chan,
-                name: if patched.fixture.name.is_empty() { format!("{}", patched.fixture.chan) } else { patched.fixture.name.clone() },
+                name: if patched.fixture.name.is_empty() {
+                    format!("{}", patched.fixture.chan)
+                } else {
+                    patched.fixture.name.clone()
+                },
                 x: placement.map_or(0.0, |p| p.position.x),
                 y: placement.map_or(0.0, |p| p.position.y),
                 kind: if mover { Kind::Mover } else { Kind::Wash },
                 intensity: if bytes.is_some() { intensity } else { 0.0 },
                 colour: colour.map(|c| (c * 255.0).round() as u8),
-                pan: if mover { wide(&Attribute::Pan, &Attribute::PanFine, 540.0) } else { None },
-                tilt: if mover { wide(&Attribute::Tilt, &Attribute::TiltFine, 270.0) } else { None },
+                pan: if mover {
+                    wide(&Attribute::Pan, &Attribute::PanFine, 540.0)
+                } else {
+                    None
+                },
+                tilt: if mover {
+                    wide(&Attribute::Tilt, &Attribute::TiltFine, 270.0)
+                } else {
+                    None
+                },
                 patched: address.is_some(),
                 cell: patched.cell,
             };
-            Reading { fixture, placed: placement.is_some(), address: address.map(|a| (a.universe, a.start_channel)), strobe: read(&Attribute::Strobe) }
+            Reading {
+                fixture,
+                placed: placement.is_some(),
+                address: address.map(|a| (a.universe, a.start_channel)),
+                strobe: read(&Attribute::Strobe),
+            }
         })
         .collect();
     follow_cells(&mut read, &own_dark);
@@ -166,7 +194,9 @@ pub fn readings<'u>(patch: &Patch, library: &FixtureLibrary, universe: impl Fn(u
 /// `own_dark`: each reading's own emitters all at 0, by index.
 fn follow_cells(read: &mut [Reading], own_dark: &[bool]) {
     for at in 0..read.len() {
-        let (Some(0), Some(address), true) = (read[at].fixture.cell, read[at].address, own_dark.get(at).copied().unwrap_or(false)) else { continue };
+        let (Some(0), Some(address), true) = (read[at].fixture.cell, read[at].address, own_dark.get(at).copied().unwrap_or(false)) else {
+            continue;
+        };
         let lamps: Vec<(f32, [u8; 3])> = read
             .iter()
             .filter(|lamp| lamp.address == Some(address) && lamp.fixture.cell.is_some_and(|cell| cell > 0))
@@ -180,7 +210,12 @@ fn follow_cells(read: &mut [Reading], own_dark: &[bool]) {
         let master = &mut read[at].fixture;
         master.intensity = brightest;
         if weight > 0.0 {
-            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::as_conversions, reason = "a colour byte")]
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                clippy::as_conversions,
+                reason = "a colour byte"
+            )]
             let mix = |c: usize| (lamps.iter().map(|(level, colour)| level * f32::from(colour[c])).sum::<f32>() / weight).round() as u8;
             master.colour = [mix(0), mix(1), mix(2)];
         }
@@ -195,12 +230,24 @@ fn follow_cells(read: &mut [Reading], own_dark: &[bool]) {
 /// emitters' bytes (Room 138's bars put red under a green: their green LED
 /// is bluer than the palette's). White, dark: nothing lit.
 fn seen(emitters: &[(ColorChannel, f32)]) -> [f32; 3] {
-    let led: Vec<(light_colour::color::Emitter, f32)> = emitters.iter().map(|(channel, level)| (dmx_encode::profile::typical_emitter(*channel), *level)).collect();
+    let led: Vec<(light_colour::color::Emitter, f32)> = emitters
+        .iter()
+        .map(|(channel, level)| (dmx_encode::profile::typical_emitter(*channel), *level))
+        .collect();
     let peak = led.iter().map(|(e, _)| e.max_lumens).fold(0.0_f32, f32::max).max(1e-6);
     let mut xyz = light_colour::color::Xyz::default();
     for (emitter, level) in &led {
-        let one = light_colour::color::Xyy { x: emitter.x, y: emitter.y, luminance: emitter.max_lumens / peak * level }.to_xyz();
-        xyz = light_colour::color::Xyz { x: xyz.x + one.x, y: xyz.y + one.y, z: xyz.z + one.z };
+        let one = light_colour::color::Xyy {
+            x: emitter.x,
+            y: emitter.y,
+            luminance: emitter.max_lumens / peak * level,
+        }
+        .to_xyz();
+        xyz = light_colour::color::Xyz {
+            x: xyz.x + one.x,
+            y: xyz.y + one.y,
+            z: xyz.z + one.z,
+        };
     }
     if xyz.y <= 1e-6 {
         return [1.0, 1.0, 1.0];
@@ -214,9 +261,18 @@ fn seen(emitters: &[(ColorChannel, f32)]) -> [f32; 3] {
 /// in: the slot whose value is nearest at or below it, by its colour's name
 /// (or its own). `None` for a wheel the type doesn't chart.
 fn wheel_colour(slots: &[fixture::WheelSlot], level: f32) -> Option<[f32; 3]> {
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::as_conversions, reason = "a DMX byte")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::as_conversions,
+        reason = "a DMX byte"
+    )]
     let byte = (level * 255.0).round() as u8;
-    let slot = slots.iter().filter(|s| s.value <= byte.saturating_add(8)).max_by_key(|s| s.value).or_else(|| slots.first())?;
+    let slot = slots
+        .iter()
+        .filter(|s| s.value <= byte.saturating_add(8))
+        .max_by_key(|s| s.value)
+        .or_else(|| slots.first())?;
     let name = if slot.colour.is_empty() { &slot.name } else { &slot.colour };
     Some(named(name))
 }
@@ -259,7 +315,11 @@ pub fn bounds(picture: &StagePicture) -> ((f64, f64), (f64, f64)) {
     let ys = picture.fixtures.iter().map(|f| f.y);
     let (x0, x1) = xs.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
     let (y0, y1) = ys.fold((f64::MAX, f64::MIN), |(a, b), y| (a.min(y), b.max(y)));
-    if picture.fixtures.is_empty() { ((-1.0, 1.0), (-1.0, 1.0)) } else { ((x0 - 1.0, x1 + 1.0), (y0 - 1.0, y1 + 1.0)) }
+    if picture.fixtures.is_empty() {
+        ((-1.0, 1.0), (-1.0, 1.0))
+    } else {
+        ((x0 - 1.0, x1 + 1.0), (y0 - 1.0, y1 + 1.0))
+    }
 }
 
 /// `picture` drawn from above, `width` by `height` pixels, RGBA row by row:
@@ -286,13 +346,21 @@ pub fn draw(picture: &StagePicture, (width, height): (u32, u32)) -> Vec<u8> {
     // its own record and the mover on it are, and were drawn under them),
     // each a smaller disc on a ring round its fixture's place, in order.
     let lamp = |fixture: &StageFixture| fixture.cell.filter(|cell| *cell > 0);
-    let order = picture.fixtures.iter().filter(|f| lamp(f).is_none()).chain(picture.fixtures.iter().filter(|f| lamp(f).is_some()));
+    let order = picture
+        .fixtures
+        .iter()
+        .filter(|f| lamp(f).is_none())
+        .chain(picture.fixtures.iter().filter(|f| lamp(f).is_some()));
     for fixture in order {
         let (cx, cy) = at(fixture.x, fixture.y);
         let (cx, cy, radius) = match lamp(fixture) {
             Some(cell) => {
                 let angle = f64::from(cell - 1) * std::f64::consts::TAU / 6.0;
-                (cx + radius * 1.8 * angle.sin(), cy - radius * 1.8 * angle.cos(), (radius * 0.6).max(2.0))
+                (
+                    cx + radius * 1.8 * angle.sin(),
+                    cy - radius * 1.8 * angle.cos(),
+                    (radius * 0.6).max(2.0),
+                )
             }
             None => (cx, cy, radius),
         };

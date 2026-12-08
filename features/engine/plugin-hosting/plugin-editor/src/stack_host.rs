@@ -74,13 +74,7 @@ pub fn add_target_lane(host: &dyn StackHost, focused: usize, new_lane: bool) -> 
 /// Add a stage of style `index` to the stack: the first free pool slot, on
 /// `lane`, focused (`fx.stack.add`). Returns the slot, or `None` when the
 /// pool is full.
-pub fn add_stage(
-    host: &dyn StackHost,
-    ctx: &ParamContext,
-    mut focus: Signal<FocusedStage>,
-    index: usize,
-    lane: usize,
-) -> Option<usize> {
+pub fn add_stage(host: &dyn StackHost, ctx: &ParamContext, mut focus: Signal<FocusedStage>, index: usize, lane: usize) -> Option<usize> {
     let slot = host.first_free_stage()?;
     set_int(ctx, host.style_param(slot), index as i32);
     host.store_style_id(slot, index);
@@ -95,12 +89,7 @@ pub fn add_stage(
 
 /// Remove stage `idx` from the stack; focus moves to the first remaining
 /// stage. The last stage cannot be removed (`fx.stack.strip`).
-pub fn remove_stage(
-    host: &dyn StackHost,
-    ctx: &ParamContext,
-    mut focus: Signal<FocusedStage>,
-    idx: usize,
-) {
+pub fn remove_stage(host: &dyn StackHost, ctx: &ParamContext, mut focus: Signal<FocusedStage>, idx: usize) {
     if host.stages_in_use().len() <= 1 {
         return;
     }
@@ -284,11 +273,7 @@ fn lane_dot_style(on: bool, colour: &str) -> String {
     format!(
         "font-size:8px; font-weight:800; cursor:pointer; \
          padding:0 3px; border-radius:3px; color:{}; background:{};",
-        if on {
-            "#0b0b0d"
-        } else {
-            "var(--muted-foreground)"
-        },
+        if on { "#0b0b0d" } else { "var(--muted-foreground)" },
         if on { colour } else { "transparent" },
     )
 }
@@ -300,11 +285,7 @@ fn chip_style(focused: bool, enabled: bool) -> String {
          font-weight:{}; letter-spacing:0.02em; \
          color:{}; background:{}; border:1px solid {}; opacity:{};",
         if focused { 800 } else { 600 },
-        if focused {
-            "#0b0b0d"
-        } else {
-            "var(--foreground)"
-        },
+        if focused { "#0b0b0d" } else { "var(--foreground)" },
         if focused {
             "var(--primary, #c8a86e)"
         } else {

@@ -41,10 +41,8 @@ impl Snapper<'_> {
     /// The step in beats in force at `t`.
     #[must_use]
     pub fn step_beats_at(&self, t: f64) -> f64 {
-        self.regions.map_or_else(
-            || self.grid.step_beats(),
-            |regions| 4.0 / f64::from(regions.at(t).max(1)),
-        )
+        self.regions
+            .map_or_else(|| self.grid.step_beats(), |regions| 4.0 / f64::from(regions.at(t).max(1)))
     }
 
     /// `t` on the nearest line in force there, or `t` with snapping off.
@@ -77,9 +75,7 @@ impl Snapper<'_> {
                 }
                 let from = self.map.beats_at(start);
                 let moved = self.map.beats_at(start + raw_dt) - from;
-                self.map
-                    .time_at_beats((moved / step).round().mul_add(step, from))
-                    - start
+                self.map.time_at_beats((moved / step).round().mul_add(step, from)) - start
             }
         }
     }

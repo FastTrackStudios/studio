@@ -72,37 +72,12 @@ fn chorus_params() -> Vec<ParamInfo> {
     let n = MOD;
     vec![
         ui::param(&a(n, "rate"), "Rate", Range::log(0.05, 10.0, Unit::Hz), 1.0),
-        ui::param(
-            &a(n, "depth"),
-            "Depth",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.4,
-        ),
-        ui::param(
-            &a(n, "mix"),
-            "Mix",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.4,
-        ),
+        ui::param(&a(n, "depth"), "Depth", Range::linear(0.0, 1.0, Unit::None), 0.4),
+        ui::param(&a(n, "mix"), "Mix", Range::linear(0.0, 1.0, Unit::None), 0.4),
         indexed(&a(n, "engine"), "Engine", &MOD_ENGINES, 0),
-        ui::param(
-            &a(n, "color"),
-            "Color",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        ),
-        ui::param(
-            &a(n, "feedback"),
-            "Feedback",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.0,
-        ),
-        ui::param(
-            &a(n, "width"),
-            "Width",
-            Range::linear(0.0, 1.0, Unit::None),
-            1.0,
-        ),
+        ui::param(&a(n, "color"), "Color", Range::linear(0.0, 1.0, Unit::None), 0.5),
+        ui::param(&a(n, "feedback"), "Feedback", Range::linear(0.0, 1.0, Unit::None), 0.0),
+        ui::param(&a(n, "width"), "Width", Range::linear(0.0, 1.0, Unit::None), 1.0),
         ui::toggle(&a(n, "on"), "Bypass", true),
     ]
 }
@@ -111,18 +86,8 @@ fn trem_params() -> Vec<ParamInfo> {
     let n = MOTION;
     vec![
         ui::param(&a(n, "rate"), "Rate", Range::log(0.05, 12.0, Unit::Hz), 4.0),
-        ui::param(
-            &a(n, "depth"),
-            "Depth",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        ),
-        ui::param(
-            &a(n, "mix"),
-            "Mix",
-            Range::linear(0.0, 1.0, Unit::None),
-            1.0,
-        ),
+        ui::param(&a(n, "depth"), "Depth", Range::linear(0.0, 1.0, Unit::None), 0.5),
+        ui::param(&a(n, "mix"), "Mix", Range::linear(0.0, 1.0, Unit::None), 1.0),
         indexed(&a(n, "mode"), "Mode", &TREM_MODES, 1),
         ui::toggle(&a(n, "on"), "Bypass", true),
     ]
@@ -132,18 +97,8 @@ fn vibrato_params() -> Vec<ParamInfo> {
     let n = MOTION;
     vec![
         ui::param(&a(n, "rate"), "Rate", Range::log(0.05, 10.0, Unit::Hz), 5.0),
-        ui::param(
-            &a(n, "depth"),
-            "Depth",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.4,
-        ),
-        ui::param(
-            &a(n, "mix"),
-            "Mix",
-            Range::linear(0.0, 1.0, Unit::None),
-            1.0,
-        ),
+        ui::param(&a(n, "depth"), "Depth", Range::linear(0.0, 1.0, Unit::None), 0.4),
+        ui::param(&a(n, "mix"), "Mix", Range::linear(0.0, 1.0, Unit::None), 1.0),
         indexed(&a(n, "engine"), "Engine", &MOD_ENGINES, 0),
         ui::toggle(&a(n, "on"), "Bypass", true),
     ]
@@ -166,11 +121,7 @@ struct Theme {
 
 /// A face's canvas: `build` draws into the panel, already `W` × `H`. The
 /// top-right corner ([`CORNER`]) is left for Signal's switcher pill.
-fn panel(
-    name: &str,
-    t: &Theme,
-    build: impl FnOnce(&mut Builder<'_>, NodeId),
-) -> frame::document::proto::Scene {
+fn panel(name: &str, t: &Theme, build: impl FnOnce(&mut Builder<'_>, NodeId)) -> frame::document::proto::Scene {
     let (fill, edge) = (t.panel, t.edge);
     canvas(name, move |b, root| {
         ui::fit_root(b, root, W, H);
@@ -179,10 +130,7 @@ fn panel(
         p.corner_radii = frame::document::proto::CornerRadii::uniform(8.0);
         let p = b.add(
             root,
-            draw::with_effects(
-                draw::stroked(p, edge, 1.0),
-                vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)],
-            ),
+            draw::with_effects(draw::stroked(p, edge, 1.0), vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)]),
         );
         build(b, p);
         ui::flush(b, root, W, H);
@@ -237,16 +185,7 @@ fn view(b: &mut Builder<'_>, parent: NodeId, t: &Theme, l: Lay) -> (NodeId, f64,
 /// The face's frame of controls: its On key and name, light, across the
 /// top (the top-right corner is the host's, for the unit's preset), its
 /// line of description, and the knobs spread along the bottom.
-fn column(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    t: &Theme,
-    ns: &str,
-    name: &str,
-    l: Lay,
-    back: Option<bool>,
-    list: &[(&str, &str)],
-) {
+fn column(b: &mut Builder<'_>, p: NodeId, t: &Theme, ns: &str, name: &str, l: Lay, back: Option<bool>, list: &[(&str, &str)]) {
     header(b, p, t, ns, name, l, back);
     let pointer = format!("pointer={}", t.accent);
     let color = format!("color={}", t.knob);
@@ -261,14 +200,7 @@ fn column(
     ];
     let step = (W - 20.0) / list.len() as f64;
     for (i, item) in list.iter().enumerate() {
-        row_item(
-            b,
-            p,
-            (t, ns),
-            *item,
-            (10.0 + step * (i as f64 + 0.5), l.knob_y, l.knob_d),
-            &opts,
-        );
+        row_item(b, p, (t, ns), *item, (10.0 + step * (i as f64 + 0.5), l.knob_y, l.knob_d), &opts);
     }
 }
 
@@ -289,24 +221,11 @@ fn row_item(
         return;
     }
     let (sw, sh) = (d * 2.0, (d * 0.62).round());
-    let pill = b.add(
-        p,
-        draw::frame("speed switch", cx - sw / 2.0, cy - sh / 2.0, sw, sh),
-    );
+    let pill = b.add(p, draw::frame("speed switch", cx - sw / 2.0, cy - sh / 2.0, sw, sh));
     b.add(
         pill,
         draw::with_effects(
-            draw::rounded(
-                draw::rect(
-                    "well",
-                    0.0,
-                    0.0,
-                    sw,
-                    sh,
-                    draw::solid(&ui::alpha(t.dim, 0.22)),
-                ),
-                sh / 2.0,
-            ),
+            draw::rounded(draw::rect("well", 0.0, 0.0, sw, sh, draw::solid(&ui::alpha(t.dim, 0.22))), sh / 2.0),
             vec![draw::inner_shadow("#00000066", 0.0, 1.0, 2.0)],
         ),
     );
@@ -317,14 +236,7 @@ fn row_item(
         let lit = b.add(
             half,
             draw::rounded(
-                draw::rect(
-                    "lit",
-                    2.0,
-                    2.0,
-                    sw / 2.0 - 4.0,
-                    sh - 4.0,
-                    draw::solid(&ui::alpha(t.accent, 0.55)),
-                ),
+                draw::rect("lit", 2.0, 2.0, sw / 2.0 - 4.0, sh - 4.0, draw::solid(&ui::alpha(t.accent, 0.55))),
                 (sh - 4.0) / 2.0,
             ),
         );
@@ -348,22 +260,10 @@ fn row_item(
         };
         b.controls.insert(
             half,
-            frame::surface::proto::Control::new(frame::surface::proto::ControlKind::Button {
-                mode,
-            })
-            .bound(ui::bind(&a(ns, "fast"))),
+            frame::surface::proto::Control::new(frame::surface::proto::ControlKind::Button { mode }).bound(ui::bind(&a(ns, "fast"))),
         );
     }
-    ui::silk(
-        b,
-        p,
-        legend,
-        cx,
-        cy + d / 2.0 + 20.0,
-        (d * 0.19).clamp(7.0, 10.0),
-        t.ink,
-        800.0,
-    );
+    ui::silk(b, p, legend, cx, cy + d / 2.0 + 20.0, (d * 0.19).clamp(7.0, 10.0), t.ink, 800.0);
 }
 
 /// A face's row of controls: (id, legend) each.
@@ -384,25 +284,9 @@ struct Spec {
 /// `s`'s face at `tier`, its row `desk` on a wide panel (`phone` on a
 /// phone's lane, after the Time knob); with a back (`flips`), the arrow
 /// that turns it over.
-fn front(
-    s: &Spec,
-    (desk, phone): Rows,
-    flips: bool,
-    tier: kit::Tier,
-    params: Vec<ParamInfo>,
-) -> Face {
+fn front(s: &Spec, (desk, phone): Rows, flips: bool, tier: kit::Tier, params: Vec<ParamInfo>) -> Face {
     if matches!(tier, kit::Tier::Phone | kit::Tier::Strip | kit::Tier::Ipad) {
-        return lane(
-            tier,
-            s.name,
-            s.t,
-            s.ns,
-            s.picture,
-            phone,
-            flips,
-            file_at(s.base, tier),
-            params,
-        );
+        return lane(tier, s.name, s.t, s.ns, s.picture, phone, flips, file_at(s.base, tier), params);
     }
     let (t, l) = (s.t, Lay::at(tier));
     let scene = panel(s.name, t, |b, p| {
@@ -465,37 +349,17 @@ fn back(s: &Spec, (desk, phone): Rows, tier: kit::Tier, params: Vec<ParamInfo>) 
 /// (`back`: on the back, `Some(true)`); the nameplate at the top right —
 /// the preset, stepped ‹ ›, then the effect's name in the face's hand, a
 /// press opening its engines (or modes).
-fn header(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    t: &Theme,
-    ns: &str,
-    name: &str,
-    l: Lay,
-    back: Option<bool>,
-) {
+fn header(b: &mut Builder<'_>, p: NodeId, t: &Theme, ns: &str, name: &str, l: Lay, back: Option<bool>) {
     let key = if l.small { 30.0 } else { 22.0 };
     kit::head(b, p, ns, back == Some(true), |b, head| {
-        kit::bypass(
-            b,
-            head,
-            ns,
-            12.0 + key / 2.0,
-            8.0 + key / 2.0,
-            key,
-            t.bypass,
-            "On",
-        );
+        kit::bypass(b, head, ns, 12.0 + key / 2.0, 8.0 + key / 2.0, key, t.bypass, "On");
     });
     if let Some(on_back) = back {
         let (x, w, h) = (12.0 + key + 6.0, if l.small { 50.0 } else { 44.0 }, key);
         let g = b.add(p, draw::frame("flip", x, 8.0, w, h));
         b.add(
             g,
-            draw::rounded(
-                draw::rect("well", 0.0, 0.0, w, h, draw::solid(&ui::alpha(t.dim, 0.25))),
-                h / 2.0,
-            ),
+            draw::rounded(draw::rect("well", 0.0, 0.0, w, h, draw::solid(&ui::alpha(t.dim, 0.25))), h / 2.0),
         );
         ui::silk(
             b,
@@ -532,29 +396,9 @@ fn header(
     let x = W - 10.0 - preset_w - 6.0 - title_w;
     let fs = if l.small { 21.0 } else { 18.0 };
     kit::head(b, p, ns, back == Some(true), |b, head| {
-        kit::nameplate(
-            b,
-            head,
-            ns,
-            (x, 8.0, h),
-            title_w,
-            preset_w,
-            size,
-            (t.accent, t.dim),
-            |b, tb| {
-                crate::suite_studio_blues::parts::set(
-                    b,
-                    tb,
-                    name,
-                    (title_w - 14.0) / 2.0,
-                    h / 2.0,
-                    fs,
-                    t.ink,
-                    &sans,
-                    0.02,
-                );
-            },
-        );
+        kit::nameplate(b, head, ns, (x, 8.0, h), title_w, preset_w, size, (t.accent, t.dim), |b, tb| {
+            crate::suite_studio_blues::parts::set(b, tb, name, (title_w - 14.0) / 2.0, h / 2.0, fs, t.ink, &sans, 0.02);
+        });
     });
 }
 
@@ -620,12 +464,7 @@ fn chorus_at(tier: kit::Tier) -> Face {
         let knobs: &[(&str, &str)] = if l.small {
             &[("rate", "Rate"), ("depth", "Depth"), ("mix", "Mix")]
         } else {
-            &[
-                ("rate", "Rate"),
-                ("depth", "Depth"),
-                ("width", "Width"),
-                ("mix", "Mix"),
-            ]
+            &[("rate", "Rate"), ("depth", "Depth"), ("width", "Width"), ("mix", "Mix")]
         };
         column(b, p, t, MOD, "Chorus", l, Some(false), knobs);
         // Responsive: the picture takes the width; the column pins left.
@@ -651,11 +490,7 @@ fn chorus_back(tier: kit::Tier) -> Face {
             "Chorus",
             &CHORUS,
             MOD,
-            &[
-                ("color", "Color"),
-                ("feedback", "Feedback"),
-                ("width", "Width"),
-            ],
+            &[("color", "Color"), ("feedback", "Feedback"), ("width", "Width")],
             file_at("100-mod-chorus-back", tier),
             chorus_params(),
         );
@@ -686,11 +521,7 @@ fn chorus_back(tier: kit::Tier) -> Face {
             "Chorus",
             back,
             Some(true),
-            &[
-                ("width", "Width"),
-                ("color", "Color"),
-                ("feedback", "Feedback"),
-            ],
+            &[("width", "Width"), ("color", "Color"), ("feedback", "Feedback")],
         );
     });
     let mut params = chorus_params();
@@ -877,18 +708,13 @@ fn chorus_picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
     ];
     for (i, (spread, phase, color)) in voices.iter().enumerate() {
         let g = b.add(v, draw::frame(&format!("voice {i}"), 0.0, 0.0, vw, vh));
-        b.add(
-            g,
-            ui::strokes("voice", &[wave(30.0)], 2.2, draw::solid(color)),
-        );
+        b.add(g, ui::strokes("voice", &[wave(30.0)], 2.2, draw::solid(color)));
         let drift = format!("0.5 + 0.5 * sin(6.2832 * time * param({MOD}/rate) + {phase})");
         motion::add(
             b,
             g,
             Motion::new(Target::X)
-                .input(format!(
-                    "{drift} * norm({MOD}/depth) + 0.5 * (1 - norm({MOD}/depth))"
-                ))
+                .input(format!("{drift} * norm({MOD}/depth) + 0.5 * (1 - norm({MOD}/depth))"))
                 .range(-16.0, 16.0),
         );
         motion::add(
@@ -903,17 +729,12 @@ fn chorus_picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
             b,
             g,
             Motion::new(Target::Opacity)
-                .input(format!(
-                    "(0.25 + 0.75 * param({MOD}/mix)) * (0.2 + 0.8 * param({MOD}/on))"
-                ))
+                .input(format!("(0.25 + 0.75 * param({MOD}/mix)) * (0.2 + 0.8 * param({MOD}/on))"))
                 .range(0.0, 0.75),
         );
     }
     // The note, in front.
-    b.add(
-        v,
-        ui::strokes("dry", &[wave(30.0)], 2.0, draw::solid(t.ink)),
-    );
+    b.add(v, ui::strokes("dry", &[wave(30.0)], 2.0, draw::solid(t.ink)));
     ui::silk_left(b, v, "Dry", 10.0, 12.0, 5.5, t.ink, 800.0);
     ui::silk_left(b, v, "Voices", 30.0, 12.0, 5.5, t.accent, 800.0);
 }
@@ -930,10 +751,7 @@ fn tremolo_picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) 
             rows.push(vec![(x, f64::from(r) * 19.0), (x, f64::from(r + 1) * 19.0)]);
         }
     }
-    b.add(
-        v,
-        ui::strokes("brick", &rows, 1.0, draw::solid("#ffffff0a")),
-    );
+    b.add(v, ui::strokes("brick", &rows, 1.0, draw::solid("#ffffff0a")));
     // Full volume sits under the corner pill's height, clear of it.
     // The tube swings about the window's middle, as deep as the depth.
     let (lamp_x, top, bottom) = (0.0, vh * 0.14, vh * 0.86);
@@ -959,28 +777,18 @@ fn tremolo_picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) 
         b.add(
             roll,
             draw::emissive(
-                ui::strokes(
-                    "glow",
-                    &[curve(phase)],
-                    5.0,
-                    draw::solid(&ui::alpha(color, 0.35)),
-                ),
+                ui::strokes("glow", &[curve(phase)], 5.0, draw::solid(&ui::alpha(color, 0.35))),
                 draw::hex(color),
                 0.9,
                 10.0,
             ),
         );
-        b.add(
-            roll,
-            ui::strokes("core", &[curve(phase)], 1.6, draw::solid("#ecfdf5")),
-        );
+        b.add(roll, ui::strokes("core", &[curve(phase)], 1.6, draw::solid("#ecfdf5")));
         motion::add(
             b,
             roll,
             Motion::new(Target::X)
-                .input(format!(
-                    "fract(time * param({MOTION}/rate) * param({MOTION}/on))"
-                ))
+                .input(format!("fract(time * param({MOTION}/rate) * param({MOTION}/on))"))
                 .range(0.0, -period),
         );
         motion::add(
@@ -1012,95 +820,48 @@ fn vibrato_picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) 
     let arc: Vec<(f64, f64)> = (0..=48)
         .map(|i| draw::polar(cx, cy, r, -40.0 + 80.0 * f64::from(i) / 48.0))
         .collect();
-    b.add(
-        v,
-        ui::strokes("scale", &[arc], 1.0, draw::solid("#ffffff33")),
-    );
+    b.add(v, ui::strokes("scale", &[arc], 1.0, draw::solid("#ffffff33")));
     for i in -4..=4 {
         let ang = 10.0 * f64::from(i);
-        let (len, col) = if i == 0 {
-            (14.0, GREEN)
-        } else {
-            (7.0, "#ffffff4d")
-        };
+        let (len, col) = if i == 0 { (14.0, GREEN) } else { (7.0, "#ffffff4d") };
         b.add(
             v,
             ui::strokes(
                 "tick",
-                &[vec![
-                    draw::polar(cx, cy, r, ang),
-                    draw::polar(cx, cy, r - len, ang),
-                ]],
+                &[vec![draw::polar(cx, cy, r, ang), draw::polar(cx, cy, r - len, ang)]],
                 1.2,
                 draw::solid(col),
             ),
         );
     }
     ui::silk(b, v, "Flat", cx - r * 0.72, cy - r * 0.6, 6.0, t.dim, 800.0);
-    ui::silk(
-        b,
-        v,
-        "Sharp",
-        cx + r * 0.72,
-        cy - r * 0.6,
-        6.0,
-        t.dim,
-        800.0,
-    );
+    ui::silk(b, v, "Sharp", cx + r * 0.72, cy - r * 0.6, 6.0, t.dim, 800.0);
     let side = 2.0 * (r + 6.0);
-    let needle = b.add(
-        v,
-        draw::frame("needle", cx - side / 2.0, cy - side / 2.0, side, side),
-    );
+    let needle = b.add(v, draw::frame("needle", cx - side / 2.0, cy - side / 2.0, side, side));
     b.add(
         needle,
         ui::glowing(
-            draw::rect(
-                "blade",
-                side / 2.0 - 1.0,
-                side / 2.0 - r + 2.0,
-                2.0,
-                r - 48.0,
-                draw::solid(GREEN),
-            ),
+            draw::rect("blade", side / 2.0 - 1.0, side / 2.0 - r + 2.0, 2.0, r - 48.0, draw::solid(GREEN)),
             GREEN,
             0.8,
             5.0,
         ),
     );
-    let swing = format!(
-        "0.5 + 0.5 * sin(6.2832 * time * param({MOTION}/rate)) * norm({MOTION}/depth) * param({MOTION}/on)"
-    );
+    let swing = format!("0.5 + 0.5 * sin(6.2832 * time * param({MOTION}/rate)) * norm({MOTION}/depth) * param({MOTION}/on)");
     motion::add(
         b,
         needle,
-        Motion::new(Target::Rotate)
-            .input(swing.clone())
-            .range(-38.0, 38.0)
-            .pivot(0.5, 0.5),
+        Motion::new(Target::Rotate).input(swing.clone()).range(-38.0, 38.0).pivot(0.5, 0.5),
     );
     let wave: Vec<(f64, f64)> = (0..=160)
         .map(|k| {
             let x = vw * f64::from(k) / 160.0;
-            (
-                x,
-                vh - 22.0 - 9.0 * (x / 18.0 * std::f64::consts::TAU).sin(),
-            )
+            (x, vh - 22.0 - 9.0 * (x / 18.0 * std::f64::consts::TAU).sin())
         })
         .collect();
     let w = b.add(v, draw::frame("wave", 0.0, 0.0, vw, vh));
-    b.add(
-        w,
-        ui::strokes("wave", &[wave], 1.4, draw::solid(&ui::alpha(t.ink, 0.7))),
-    );
-    motion::add(
-        b,
-        w,
-        Motion::new(Target::StretchX)
-            .input(swing)
-            .range(1.12, 0.88)
-            .pivot(0.0, 0.5),
-    );
+    b.add(w, ui::strokes("wave", &[wave], 1.4, draw::solid(&ui::alpha(t.ink, 0.7))));
+    motion::add(b, w, Motion::new(Target::StretchX).input(swing).range(1.12, 0.88).pivot(0.0, 0.5));
 }
 
 /// A modulation face's knob look, in its theme.
@@ -1183,26 +944,14 @@ fn lane_panel(b: &mut Builder<'_>, root: NodeId, t: &Theme, w: f64) -> NodeId {
     p.corner_radii = frame::document::proto::CornerRadii::uniform(8.0);
     b.add(
         root,
-        draw::with_effects(
-            draw::stroked(p, t.edge, 1.0),
-            vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)],
-        ),
+        draw::with_effects(draw::stroked(p, t.edge, 1.0), vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)]),
     )
 }
 
 /// A phone lane's nameplate, bypass and (`flips`) arrow, where every Time
 /// face has them.
 #[allow(clippy::too_many_arguments)]
-fn lane_head(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    tier: kit::Tier,
-    t: &Theme,
-    ns: &str,
-    name: &str,
-    flips: bool,
-    back: bool,
-) {
+fn lane_head(b: &mut Builder<'_>, p: NodeId, tier: kit::Tier, t: &Theme, ns: &str, name: &str, flips: bool, back: bool) {
     let sans = draw::Lettering::family(draw::family::INTER).weight(300.0);
     // On a pane: the nameplate smaller, as the knobs are closer.
     let (np_h, per_char, preset_w, size, title) = if tier == kit::Tier::Ipad {
@@ -1223,17 +972,7 @@ fn lane_head(
             size,
             (t.accent, t.dim),
             |b, tb| {
-                crate::suite_studio_blues::parts::set(
-                    b,
-                    tb,
-                    name,
-                    (title_w - 14.0) / 2.0,
-                    np_h / 2.0,
-                    title,
-                    t.ink,
-                    &sans,
-                    0.02,
-                );
+                crate::suite_studio_blues::parts::set(b, tb, name, (title_w - 14.0) / 2.0, np_h / 2.0, title, t.ink, &sans, 0.02);
             },
         );
         kit::face_bypass(b, head, ns, tier, t.bypass, "On");
@@ -1359,26 +1098,8 @@ pub(crate) fn blocks() -> Vec<Face> {
         }
     };
     vec![
-        cell(
-            "Chorus",
-            &CHORUS,
-            chorus_picture,
-            "100-mod-chorus-block",
-            chorus_params(),
-        ),
-        cell(
-            "Tremolo",
-            &TREMOLO,
-            tremolo_picture,
-            "101-motion-tremolo-block",
-            trem_params(),
-        ),
-        cell(
-            "Vibrato",
-            &VIBRATO,
-            vibrato_picture,
-            "102-motion-vibrato-block",
-            vibrato_params(),
-        ),
+        cell("Chorus", &CHORUS, chorus_picture, "100-mod-chorus-block", chorus_params()),
+        cell("Tremolo", &TREMOLO, tremolo_picture, "101-motion-tremolo-block", trem_params()),
+        cell("Vibrato", &VIBRATO, vibrato_picture, "102-motion-vibrato-block", vibrato_params()),
     ]
 }

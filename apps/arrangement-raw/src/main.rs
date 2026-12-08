@@ -50,13 +50,21 @@ fn zoomed(camera: &Camera, factor: f64) -> Camera {
     // About the middle of the view, as a zoom about the pointer there.
     let middle = camera.scroll + camera.width / 2.0 / camera.zoom;
     let zoom = (camera.zoom * factor).clamp(0.5, 20_000.0);
-    Camera { zoom, scroll: (middle - camera.width / 2.0 / zoom).max(0.0), ..*camera }
+    Camera {
+        zoom,
+        scroll: (middle - camera.width / 2.0 / zoom).max(0.0),
+        ..*camera
+    }
 }
 
 fn panned(n: u32) -> f64 {
     let (turn, px) = (8u32, 300.0);
     let into = f64::from(n % turn + 1);
-    if (n / turn).is_multiple_of(2) { into * px } else { (f64::from(turn) - into) * px }
+    if (n / turn).is_multiple_of(2) {
+        into * px
+    } else {
+        (f64::from(turn) - into) * px
+    }
 }
 
 /// The furthest the rows scroll down.
@@ -85,29 +93,142 @@ fn swept(n: u32, frames: u32, s: &Camera, l: &Lanes, zoom: f64) -> Camera {
     let (band, into) = (n / each, n % each);
     let top = (f64::from(band) * (s.height - l.top)).min(deepest(s, l));
     let across = (song_end(l) - s.width / zoom).max(0.0);
-    Camera { zoom, top, scroll: across * f64::from(into) / f64::from(each.max(2) - 1), rows: 1.0, ..*s }
+    Camera {
+        zoom,
+        top,
+        scroll: across * f64::from(into) / f64::from(each.max(2) - 1),
+        rows: 1.0,
+        ..*s
+    }
 }
 
 fn phases() -> Vec<Phase> {
     vec![
-        Phase { name: "playing", frames: 240, step: |_, s, _| *s },
-        Phase { name: "scroll down", frames: 120, step: |n, s, l| Camera { top: (s.top + 40.0 * f64::from(n + 1)).min(deepest(s, l)), ..*s } },
-        Phase { name: "scroll up", frames: 120, step: |n, s, _| Camera { top: (s.top - 40.0 * f64::from(n + 1)).max(0.0), ..*s } },
-        Phase { name: "scroll across", frames: 120, step: |n, s, _| Camera { scroll: s.scroll + 30.0 * f64::from(n + 1) / s.zoom, ..*s } },
-        Phase { name: "zoom in", frames: 60, step: |n, s, _| zoomed(s, 1.06f64.powi(n as i32 + 1)) },
-        Phase { name: "zoom out", frames: 60, step: |n, s, _| zoomed(s, 1.06f64.powi(-(n as i32 + 1))) },
-        Phase { name: "rows zoom", frames: 80, step: |n, s, _| Camera { rows: (s.rows * if n < 40 { 1.02f64.powi(n as i32 + 1) } else { 1.02f64.powi(80 - n as i32 - 1) }).clamp(0.25, 8.0), ..*s } },
-        Phase { name: "zoom out to the song", frames: 40, step: |n, s, _| zoomed(s, 0.9f64.powi(n as i32 + 1)) },
-        Phase { name: "zoom in deep", frames: 90, step: |n, s, _| zoomed(s, 1.1f64.powi(n as i32 + 1)) },
-        Phase { name: "scroll across deep", frames: 120, step: |n, s, _| Camera { scroll: s.scroll + 30.0 * f64::from(n + 1) / s.zoom, ..*s } },
-        Phase { name: "zoom out from deep", frames: 70, step: |n, s, _| zoomed(s, 1.1f64.powi(-(n as i32 + 1))) },
-        Phase { name: "pan fast", frames: 240, step: |n, s, _| Camera { scroll: (s.scroll + panned(n) / s.zoom).max(0.0), ..*s } },
-        Phase { name: "zoom in further", frames: 20, step: |n, s, _| zoomed(s, 1.15f64.powi(n as i32 + 1)) },
-        Phase { name: "pan fast deep", frames: 240, step: |n, s, _| Camera { scroll: (s.scroll + panned(n) / s.zoom).max(0.0), ..*s } },
+        Phase {
+            name: "playing",
+            frames: 240,
+            step: |_, s, _| *s,
+        },
+        Phase {
+            name: "scroll down",
+            frames: 120,
+            step: |n, s, l| Camera {
+                top: (s.top + 40.0 * f64::from(n + 1)).min(deepest(s, l)),
+                ..*s
+            },
+        },
+        Phase {
+            name: "scroll up",
+            frames: 120,
+            step: |n, s, _| Camera {
+                top: (s.top - 40.0 * f64::from(n + 1)).max(0.0),
+                ..*s
+            },
+        },
+        Phase {
+            name: "scroll across",
+            frames: 120,
+            step: |n, s, _| Camera {
+                scroll: s.scroll + 30.0 * f64::from(n + 1) / s.zoom,
+                ..*s
+            },
+        },
+        Phase {
+            name: "zoom in",
+            frames: 60,
+            step: |n, s, _| zoomed(s, 1.06f64.powi(n as i32 + 1)),
+        },
+        Phase {
+            name: "zoom out",
+            frames: 60,
+            step: |n, s, _| zoomed(s, 1.06f64.powi(-(n as i32 + 1))),
+        },
+        Phase {
+            name: "rows zoom",
+            frames: 80,
+            step: |n, s, _| Camera {
+                rows: (s.rows
+                    * if n < 40 {
+                        1.02f64.powi(n as i32 + 1)
+                    } else {
+                        1.02f64.powi(80 - n as i32 - 1)
+                    })
+                .clamp(0.25, 8.0),
+                ..*s
+            },
+        },
+        Phase {
+            name: "zoom out to the song",
+            frames: 40,
+            step: |n, s, _| zoomed(s, 0.9f64.powi(n as i32 + 1)),
+        },
+        Phase {
+            name: "zoom in deep",
+            frames: 90,
+            step: |n, s, _| zoomed(s, 1.1f64.powi(n as i32 + 1)),
+        },
+        Phase {
+            name: "scroll across deep",
+            frames: 120,
+            step: |n, s, _| Camera {
+                scroll: s.scroll + 30.0 * f64::from(n + 1) / s.zoom,
+                ..*s
+            },
+        },
+        Phase {
+            name: "zoom out from deep",
+            frames: 70,
+            step: |n, s, _| zoomed(s, 1.1f64.powi(-(n as i32 + 1))),
+        },
+        Phase {
+            name: "pan fast",
+            frames: 240,
+            step: |n, s, _| Camera {
+                scroll: (s.scroll + panned(n) / s.zoom).max(0.0),
+                ..*s
+            },
+        },
+        Phase {
+            name: "zoom in further",
+            frames: 20,
+            step: |n, s, _| zoomed(s, 1.15f64.powi(n as i32 + 1)),
+        },
+        Phase {
+            name: "pan fast deep",
+            frames: 240,
+            step: |n, s, _| Camera {
+                scroll: (s.scroll + panned(n) / s.zoom).max(0.0),
+                ..*s
+            },
+        },
         // The whole session: every row and every item drawn at least once.
-        Phase { name: "whole height down", frames: 300, step: |n, s, l| Camera { zoom: 40.0, scroll: 0.0, rows: 1.0, top: deepest(&Camera { rows: 1.0, ..*s }, l) * f64::from(n) / 299.0, ..*s } },
-        Phase { name: "whole height up", frames: 150, step: |n, s, l| Camera { zoom: 40.0, scroll: 0.0, rows: 1.0, top: deepest(&Camera { rows: 1.0, ..*s }, l) * (1.0 - f64::from(n) / 149.0), ..*s } },
-        Phase { name: "sweep every row band", frames: 540, step: |n, s, l| swept(n, 540, s, l, 40.0) },
+        Phase {
+            name: "whole height down",
+            frames: 300,
+            step: |n, s, l| Camera {
+                zoom: 40.0,
+                scroll: 0.0,
+                rows: 1.0,
+                top: deepest(&Camera { rows: 1.0, ..*s }, l) * f64::from(n) / 299.0,
+                ..*s
+            },
+        },
+        Phase {
+            name: "whole height up",
+            frames: 150,
+            step: |n, s, l| Camera {
+                zoom: 40.0,
+                scroll: 0.0,
+                rows: 1.0,
+                top: deepest(&Camera { rows: 1.0, ..*s }, l) * (1.0 - f64::from(n) / 149.0),
+                ..*s
+            },
+        },
+        Phase {
+            name: "sweep every row band",
+            frames: 540,
+            step: |n, s, l| swept(n, 540, s, l, 40.0),
+        },
         // At ten times the zoom, a jump a frame to another place in the
         // song and the rows: nothing there drawn yet.
         Phase {
@@ -117,12 +238,50 @@ fn phases() -> Vec<Phase> {
                 let (across, down) = (12u32, bands(s, l, 400.0).0.max(1));
                 let (a, d) = ((n * 7) % across, (n * 5) % down);
                 let top = (f64::from(d) * (s.height - l.top)).min(deepest(&Camera { rows: 1.0, ..*s }, l));
-                Camera { zoom: 400.0, rows: 1.0, top, scroll: (song_end(l) - s.width / 400.0).max(0.0) * f64::from(a) / f64::from(across - 1), ..*s }
+                Camera {
+                    zoom: 400.0,
+                    rows: 1.0,
+                    top,
+                    scroll: (song_end(l) - s.width / 400.0).max(0.0) * f64::from(a) / f64::from(across - 1),
+                    ..*s
+                }
             },
         },
-        Phase { name: "zoom in at the bottom", frames: 60, step: |n, s, l| zoomed(&Camera { zoom: 40.0, rows: 1.0, top: deepest(&Camera { rows: 1.0, ..*s }, l), scroll: song_end(l) / 2.0, ..*s }, 1.06f64.powi(n as i32 + 1)) },
-        Phase { name: "zoom out at the bottom", frames: 60, step: |n, s, _| zoomed(s, 1.06f64.powi(-(n as i32 + 1))) },
-        Phase { name: "rows zoom at the bottom", frames: 80, step: |n, s, l| Camera { rows: (if n < 40 { 1.02f64.powi(n as i32 + 1) } else { 1.02f64.powi(80 - n as i32 - 1) }).clamp(0.25, 8.0), top: deepest(&Camera { rows: 1.0, ..*s }, l), ..*s } },
+        Phase {
+            name: "zoom in at the bottom",
+            frames: 60,
+            step: |n, s, l| {
+                zoomed(
+                    &Camera {
+                        zoom: 40.0,
+                        rows: 1.0,
+                        top: deepest(&Camera { rows: 1.0, ..*s }, l),
+                        scroll: song_end(l) / 2.0,
+                        ..*s
+                    },
+                    1.06f64.powi(n as i32 + 1),
+                )
+            },
+        },
+        Phase {
+            name: "zoom out at the bottom",
+            frames: 60,
+            step: |n, s, _| zoomed(s, 1.06f64.powi(-(n as i32 + 1))),
+        },
+        Phase {
+            name: "rows zoom at the bottom",
+            frames: 80,
+            step: |n, s, l| Camera {
+                rows: (if n < 40 {
+                    1.02f64.powi(n as i32 + 1)
+                } else {
+                    1.02f64.powi(80 - n as i32 - 1)
+                })
+                .clamp(0.25, 8.0),
+                top: deepest(&Camera { rows: 1.0, ..*s }, l),
+                ..*s
+            },
+        },
     ]
 }
 
@@ -177,15 +336,19 @@ impl App {
         let size = window.inner_size();
         let scale = window.scale_factor();
         let Some(mut renderer) = self.renderer.take() else { return };
-        self.frame_into((f64::from(size.width) / scale, f64::from(size.height) / scale), scale, &mut |scene| {
-            let mut encoded = 0.0;
-            renderer.render(|painter| {
-                let encoding = Instant::now();
-                painter.append_scene(scene, Affine::IDENTITY);
-                encoded = encoding.elapsed().as_secs_f64() * 1e3;
-            });
-            encoded
-        });
+        self.frame_into(
+            (f64::from(size.width) / scale, f64::from(size.height) / scale),
+            scale,
+            &mut |scene| {
+                let mut encoded = 0.0;
+                renderer.render(|painter| {
+                    let encoding = Instant::now();
+                    painter.append_scene(scene, Affine::IDENTITY);
+                    encoded = encoding.elapsed().as_secs_f64() * 1e3;
+                });
+                encoded
+            },
+        );
         self.renderer = Some(renderer);
         // By hand: the frames a second in the title, twice a second.
         if let Some(free) = &mut self.free {
@@ -194,7 +357,11 @@ impl App {
             let since = *free.frames.1.get_or_insert(now);
             if now.duration_since(since).as_secs_f64() >= 0.5 {
                 let fps = f64::from(free.frames.0) / now.duration_since(since).as_secs_f64();
-                window.set_title(&format!("Arrangement (raw): {fps:.0} fps, {:.1} px/s, {} rows", self.camera.zoom, self.lanes.rows.len()));
+                window.set_title(&format!(
+                    "Arrangement (raw): {fps:.0} fps, {:.1} px/s, {} rows",
+                    self.camera.zoom,
+                    self.lanes.rows.len()
+                ));
                 free.frames = (0, Some(now));
             }
         }
@@ -207,7 +374,11 @@ impl App {
         let now = Instant::now();
         let since = self.last.replace(now).map(|last| now.duration_since(last).as_secs_f64() * 1e3);
         // The script's step.
-        let base = Camera { width: (width - self.lanes.panel).max(0.0), height, ..self.camera };
+        let base = Camera {
+            width: (width - self.lanes.panel).max(0.0),
+            height,
+            ..self.camera
+        };
         // `--free` or ARRANGEMENT_RAW_HOLD=1: the view as it's moved (or held).
         if self.free.is_some() || std::env::var_os("ARRANGEMENT_RAW_HOLD").is_some() {
             self.camera = base;
@@ -219,7 +390,11 @@ impl App {
                 self.start = base;
                 self.done.push((phase.name, Vec::new()));
             }
-            self.camera = Camera { width: base.width, height: base.height, ..(phase.step)(self.frame, &self.start, &self.lanes) };
+            self.camera = Camera {
+                width: base.width,
+                height: base.height,
+                ..(phase.step)(self.frame, &self.start, &self.lanes)
+            };
             self.frame += 1;
             if self.frame > phase.frames {
                 (self.phase, self.frame) = (self.phase + 1, 0);
@@ -230,21 +405,33 @@ impl App {
         // The playhead, a second a second from the song's start (by hand:
         // where it was stopped, or moving while it plays).
         let play = match &self.free {
-            Some(free) => Some((free.playing.map_or(free.at, |(from, at)| at + now.duration_since(from).as_secs_f64()), if free.playing.is_some() { 90.0 } else { 0.0 })),
+            Some(free) => Some((
+                free.playing
+                    .map_or(free.at, |(from, at)| at + now.duration_since(from).as_secs_f64()),
+                if free.playing.is_some() { 90.0 } else { 0.0 },
+            )),
             None => Some((now.duration_since(self.began).as_secs_f64(), 90.0)),
         };
         let painting = Instant::now();
         let mut scene = anyrender::Scene::new();
         // Moving since the last frame: the painter keeps to its time and
         // finishes on later frames (as the window's canvas does).
-        let moved = self.drawn.is_none_or(|drawn| (drawn.scroll, drawn.zoom, drawn.top, drawn.rows) != (self.camera.scroll, self.camera.zoom, self.camera.top, self.camera.rows));
+        let moved = self.drawn.is_none_or(|drawn| {
+            (drawn.scroll, drawn.zoom, drawn.top, drawn.rows) != (self.camera.scroll, self.camera.zoom, self.camera.top, self.camera.rows)
+        });
         self.drawn = Some(self.camera);
         self.painter.set_hurry(moved);
         // ARRANGEMENT_RAW_EMPTY=1: a frame of one rectangle (what vello costs
         // with next to nothing to draw).
         let drawn = if std::env::var_os("ARRANGEMENT_RAW_EMPTY").is_some() {
             use anyrender::PaintScene as _;
-            scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, peniko::Color::from_rgb8(30, 30, 34), None, &kurbo::Rect::new(0.0, 0.0, 100.0, 100.0));
+            scene.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                peniko::Color::from_rgb8(30, 30, 34),
+                None,
+                &kurbo::Rect::new(0.0, 0.0, 100.0, 100.0),
+            );
             arrangement_canvas::Painted::default()
         } else {
             self.painter.paint(&self.lanes, &self.camera, play, scale, &mut scene)
@@ -256,7 +443,17 @@ impl App {
         if self.frame > 1
             && let (Some(since), Some((_, times))) = (since, self.done.last_mut())
         {
-            times.push((since, painted, rendered, drawn.sections, drawn.placed, drawn.pending, self.camera.zoom, encoded, (drawn.fitted, drawn.recorded, drawn.instanced.0, drawn.instanced.1)));
+            times.push((
+                since,
+                painted,
+                rendered,
+                drawn.sections,
+                drawn.placed,
+                drawn.pending,
+                self.camera.zoom,
+                encoded,
+                (drawn.fitted, drawn.recorded, drawn.instanced.0, drawn.instanced.1),
+            ));
         }
     }
 
@@ -269,16 +466,32 @@ impl App {
             let lines: Vec<String> = self
                 .done
                 .iter()
-                .flat_map(|(name, times)| times.iter().enumerate().map(move |(n, t)| format!("{name}\t{n}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}", t.0, t.1, t.2, t.4, t.5, t.6, t.7, t.8.0, t.8.1, t.8.2, t.8.3)))
+                .flat_map(|(name, times)| {
+                    times.iter().enumerate().map(move |(n, t)| {
+                        format!(
+                            "{name}\t{n}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}",
+                            t.0, t.1, t.2, t.4, t.5, t.6, t.7, t.8.0, t.8.1, t.8.2, t.8.3
+                        )
+                    })
+                })
                 .collect();
             if let Err(why) = std::fs::write(&path, lines.join("\n")) {
                 eprintln!("arrangement-raw: {path}: {why}");
             }
         }
         let mut out = String::new();
-        let _ = writeln!(out, "arrangement-raw: the golden session's arrangement alone on this screen (240 fps: 4.17 ms)\n");
-        let _ = writeln!(out, "| phase | frames | fps | mean ms | p99 ms | worst ms | over 4.17 ms | painter mean ms | painter p99 ms | vello mean ms | vello p99 ms | grounds+grid | take lanes | items | heads | ruler+bands |");
-        let _ = writeln!(out, "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        let _ = writeln!(
+            out,
+            "arrangement-raw: the golden session's arrangement alone on this screen (240 fps: 4.17 ms)\n"
+        );
+        let _ = writeln!(
+            out,
+            "| phase | frames | fps | mean ms | p99 ms | worst ms | over 4.17 ms | painter mean ms | painter p99 ms | vello mean ms | vello p99 ms | grounds+grid | take lanes | items | heads | ruler+bands |"
+        );
+        let _ = writeln!(
+            out,
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+        );
         let p99 = |mut v: Vec<f64>| {
             v.sort_by(f64::total_cmp);
             v.get(((v.len() as f64 - 1.0) * 0.99).round() as usize).copied().unwrap_or(0.0)
@@ -337,7 +550,10 @@ impl ApplicationHandler for App {
             }
         };
         let size = window.inner_size();
-        self.renderer.as_mut().expect("the window's renderer").resume(window.clone(), size.width, size.height, || {});
+        self.renderer
+            .as_mut()
+            .expect("the window's renderer")
+            .resume(window.clone(), size.width, size.height, || {});
         self.renderer.as_mut().expect("the window's renderer").complete_resume();
         window.request_redraw();
         self.window = Some(window);
@@ -357,7 +573,11 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => self.moved((position.x, position.y)),
-            WindowEvent::MouseInput { state, button: winit::event::MouseButton::Middle, .. } => {
+            WindowEvent::MouseInput {
+                state,
+                button: winit::event::MouseButton::Middle,
+                ..
+            } => {
                 if let Some(free) = &mut self.free {
                     free.panning = (state == winit::event::ElementState::Pressed).then_some(free.pointer);
                 }
@@ -369,7 +589,16 @@ impl ApplicationHandler for App {
                 };
                 self.wheel((x, y));
             }
-            WindowEvent::KeyboardInput { event: winit::event::KeyEvent { logical_key, state: winit::event::ElementState::Pressed, repeat: false, .. }, .. } => self.key(&logical_key),
+            WindowEvent::KeyboardInput {
+                event:
+                    winit::event::KeyEvent {
+                        logical_key,
+                        state: winit::event::ElementState::Pressed,
+                        repeat: false,
+                        ..
+                    },
+                ..
+            } => self.key(&logical_key),
             WindowEvent::RedrawRequested => {
                 self.frame();
                 if self.finished && self.once {
@@ -525,26 +754,61 @@ fn main() {
     // ARRANGEMENT_RAW_SHUT=Drums,Bass: those folders shut (their items drawn as folder items).
     // ARRANGEMENT_RAW_LANES=In,Out: those tracks' take lanes shown (every track by those names).
     let named = |var: &str| -> Vec<track::TrackId> {
-        std::env::var(var).map(|names| names.split(',').flat_map(|name| project.tracks.all().iter().filter(|track| track.name == name.trim()).map(|track| track.id).collect::<Vec<_>>()).collect()).unwrap_or_default()
+        std::env::var(var)
+            .map(|names| {
+                names
+                    .split(',')
+                    .flat_map(|name| {
+                        project
+                            .tracks
+                            .all()
+                            .iter()
+                            .filter(|track| track.name == name.trim())
+                            .map(|track| track.id)
+                            .collect::<Vec<_>>()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     };
     let (shut, with_lanes) = (named("ARRANGEMENT_RAW_SHUT"), named("ARRANGEMENT_RAW_LANES"));
     // ARRANGEMENT_RAW_FAKE_HITS=1: an edit group over the kit's drum tracks
     // with a kick on beats 1 and 3, a snare on 2 and 4 and a ghost between,
     // through the song (the golden session has none detected).
-    let project = if std::env::var_os("ARRANGEMENT_RAW_FAKE_HITS").is_some() { Arc::new(with_fake_hits(&project)) } else { project };
+    let project = if std::env::var_os("ARRANGEMENT_RAW_FAKE_HITS").is_some() {
+        Arc::new(with_fake_hits(&project))
+    } else {
+        project
+    };
     let lanes = Rc::new(timeline_view::lanes_for(&project, &look, &peaks, true, (&shut, &with_lanes)));
     let tall = arrangement_canvas::Plan::of(&lanes, 1.0).height();
     let song = lanes.runs.iter().map(|run| run.shown.start + run.shown.length).fold(0.0, f64::max);
-    eprintln!("arrangement-raw: {} rows ({tall:.0} px tall), {} items, {} runs, {song:.0} s long; built in {:.0} ms", lanes.rows.len(), lanes.items.len(), lanes.runs.len(), building.elapsed().as_secs_f64() * 1e3);
-    let camera = Camera { scroll: 0.0, zoom: 40.0, top: 0.0, width: 1.0, height: 1.0, rows: 1.0 };
+    eprintln!(
+        "arrangement-raw: {} rows ({tall:.0} px tall), {} items, {} runs, {song:.0} s long; built in {:.0} ms",
+        lanes.rows.len(),
+        lanes.items.len(),
+        lanes.runs.len(),
+        building.elapsed().as_secs_f64() * 1e3
+    );
+    let camera = Camera {
+        scroll: 0.0,
+        zoom: 40.0,
+        top: 0.0,
+        width: 1.0,
+        height: 1.0,
+        rows: 1.0,
+    };
     let instanced = Rc::new(std::cell::RefCell::new(arrangement_canvas::Instanced::new()));
     // Under the lanes, the theme's arrangement ground (as Studio paints it).
     let ground = ::theme::pages::paint_of(look.arrange.ground);
-    let mut renderer = anyrender_vello::VelloWindowRenderer::with_options(anyrender_vello::VelloRendererOptions::default().base_color(ground));
+    let mut renderer =
+        anyrender_vello::VelloWindowRenderer::with_options(anyrender_vello::VelloRendererOptions::default().base_color(ground));
     {
         // The items over vello's drawing, each frame.
         let instanced = instanced.clone();
-        renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))));
+        renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| {
+            instanced.borrow_mut().render(device, queue, target, format, size)
+        })));
     }
     let mut app = App {
         window: None,
@@ -586,13 +850,18 @@ fn main() {
     // screen shows, at ARRANGEMENT_RAW_SIZE (5120x1440).
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|arg| arg == "--offscreen") {
-        let (width, height) = std::env::var("ARRANGEMENT_RAW_SIZE").ok().and_then(|size| size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((5120u32, 1440u32));
+        let (width, height) = std::env::var("ARRANGEMENT_RAW_SIZE")
+            .ok()
+            .and_then(|size| size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+            .unwrap_or((5120u32, 1440u32));
         let mut renderer = <anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(width, height);
         // From the arrangement's ground, as Studio paints it under the lanes.
         renderer.set_base_color(ground);
         {
             let instanced = instanced.clone();
-            renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))));
+            renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| {
+                instanced.borrow_mut().render(device, queue, target, format, size)
+            })));
         }
         while !app.finished {
             app.frame_into((f64::from(width), f64::from(height)), 1.0, &mut |scene| {
@@ -611,8 +880,13 @@ fn main() {
     // on the screen), at ARRANGEMENT_RAW_SIZE (5120x1440) and
     // ARRANGEMENT_RAW_AT ("scroll,zoom,top,rows"), written as raw RGBA.
     if let Some(to) = args.iter().position(|arg| arg == "--shot").and_then(|i| args.get(i + 1)) {
-        let (width, height) = std::env::var("ARRANGEMENT_RAW_SIZE").ok().and_then(|size| size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((5120u32, 1440u32));
-        let at: Vec<f64> = std::env::var("ARRANGEMENT_RAW_AT").map(|at| at.split(',').filter_map(|n| n.trim().parse().ok()).collect()).unwrap_or_default();
+        let (width, height) = std::env::var("ARRANGEMENT_RAW_SIZE")
+            .ok()
+            .and_then(|size| size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+            .unwrap_or((5120u32, 1440u32));
+        let at: Vec<f64> = std::env::var("ARRANGEMENT_RAW_AT")
+            .map(|at| at.split(',').filter_map(|n| n.trim().parse().ok()).collect())
+            .unwrap_or_default();
         let camera = Camera {
             scroll: at.first().copied().unwrap_or(0.0),
             zoom: at.get(1).copied().unwrap_or(40.0),
@@ -626,7 +900,9 @@ fn main() {
         renderer.set_base_color(ground);
         {
             let instanced = instanced.clone();
-            renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| instanced.borrow_mut().render(device, queue, target, format, size))));
+            renderer.set_post_pass(Some(Box::new(move |device, queue, target, format, size| {
+                instanced.borrow_mut().render(device, queue, target, format, size)
+            })));
         }
         let mut pixels = Vec::new();
         // Drawn until nothing's left for a later frame (fits, waveforms).

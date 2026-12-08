@@ -43,10 +43,25 @@ impl Scale {
     #[must_use]
     pub fn of(address: &Address) -> Scale {
         let (low, high) = automation::range(address);
-        let (low, high) = if !(low.is_finite() && high.is_finite()) || low >= high { (0.0, 1.0) } else { (low, high) };
+        let (low, high) = if !(low.is_finite() && high.is_finite()) || low >= high {
+            (0.0, 1.0)
+        } else {
+            (low, high)
+        };
         let space = |value: f64| edits::to_space(address, value);
-        let (low, high) = (space(low).max(if space(high) - space(low) > 100.0 { FLOOR_DB } else { f64::NEG_INFINITY }), space(high));
-        Scale { address: address.clone(), low, high }
+        let (low, high) = (
+            space(low).max(if space(high) - space(low) > 100.0 {
+                FLOOR_DB
+            } else {
+                f64::NEG_INFINITY
+            }),
+            space(high),
+        );
+        Scale {
+            address: address.clone(),
+            low,
+            high,
+        }
     }
 
     /// `value`'s height, 0 to 1 (held in).

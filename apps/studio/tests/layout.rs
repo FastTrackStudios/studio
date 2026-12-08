@@ -53,7 +53,10 @@ fn the_signal_screenset_shows_the_chain_editor() {
     let (room, cody) = person();
     let window = Window::open_on(cody, Some(room.hub.clone()), "Signal");
     let html = window.html();
-    assert!(html.contains("data-browser") && html.contains("data-chain"), "the chain editor, its browser");
+    assert!(
+        html.contains("data-browser") && html.contains("data-chain"),
+        "the chain editor, its browser"
+    );
 }
 
 /// Signal Live: the rig started on this window's engine the first time its
@@ -66,7 +69,12 @@ fn the_signal_live_screenset_starts_the_rig_as_a_tracks_signal_fx_and_shows_its_
     let home = tempfile::tempdir().expect("a made-up Signal home");
     // The starter's scenes without its captures (files only his machine has).
     let mut profile = signal_performance::worship_bass("/made/up/captures");
-    for lane in profile.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()).flat_map(|patch| patch.chain.lanes.iter_mut()) {
+    for lane in profile
+        .stacks
+        .iter_mut()
+        .flat_map(|stack| stack.patches.iter_mut())
+        .flat_map(|patch| patch.chain.lanes.iter_mut())
+    {
         lane.blocks.retain(|block| block.kind != signal::BlockKind::Signal("nam".into()));
     }
     let saved = home.path().join("profiles/Worship Bass.json");
@@ -81,12 +89,21 @@ fn the_signal_live_screenset_starts_the_rig_as_a_tracks_signal_fx_and_shows_its_
     let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
     let html = window.html();
     let body = html.rsplit("</style>").next().unwrap_or_default();
-    assert!(html.contains(r#"data-signal-live="screen""#), "Signal Live's screen, not why it didn't start: {}", body.chars().take(3000).collect::<String>());
+    assert!(
+        html.contains(r#"data-signal-live="screen""#),
+        "Signal Live's screen, not why it didn't start: {}",
+        body.chars().take(3000).collect::<String>()
+    );
     for stack in ["Clean", "Moog", "Crunch", "Drive", "FLAME"] {
         assert!(html.contains(stack), "the profile's {stack}");
     }
     let state = project::Project::state(&*room.engine.project);
-    let track = state.tracks.all().iter().find(|track| track.name == "Worship Bass").expect("a track named after the profile");
+    let track = state
+        .tracks
+        .all()
+        .iter()
+        .find(|track| track.name == "Worship Bass")
+        .expect("a track named after the profile");
     let fx = state.effects.chain(effect_chains::Owner::Track(track.id)).expect("its fx");
     assert_eq!(fx.lanes[0].blocks.len(), 1, "one block: its Signal fx");
     assert_eq!(fx.lanes[0].blocks[0].kind, signal::BlockKind::Signal("signal".into()));
@@ -119,7 +136,10 @@ fn signal_live_without_an_engine_here_says_why() {
     let (_room, cody) = person();
     let window = Window::open_on(cody, None, studio::studio::SIGNAL_LIVE);
     let html = window.html();
-    assert!(html.contains(r#"data-signal-live="unavailable""#) && html.contains("this window has none"), "why, said");
+    assert!(
+        html.contains(r#"data-signal-live="unavailable""#) && html.contains("this window has none"),
+        "why, said"
+    );
 }
 
 #[test]
@@ -148,7 +168,10 @@ fn each_screenset_holds_its_panels_and_leaves_no_empty_place() {
         assert_eq!(found, wanted, "{name} holds its panels, each once");
         assert!(space.center.is_some(), "{name} has something in the centre");
         let stacks: Vec<_> = space.areas().flat_map(|(_, root)| root.stacks()).collect();
-        assert!(stacks.iter().all(|stack| stack.tabs.len() == 1), "{name}: one panel in each place, none empty, none behind another");
+        assert!(
+            stacks.iter().all(|stack| stack.tabs.len() == 1),
+            "{name}: one panel in each place, none empty, none behind another"
+        );
         assert_eq!(stacks.len(), wanted.len(), "{name}: a place for each panel");
     }
 }
@@ -164,18 +187,34 @@ fn ignition_shows_the_3d_stage_with_the_cue_list_beside_it_and_no_arrangement() 
     let html = window.html();
     assert!(html.contains("data-stage-3d"), "the 3D stage");
     assert!(html.contains("data-cue-editor"), "the cue list");
-    assert!(html.find("data-stage-3d") < html.find("data-cue-editor"), "the stage left, the cue list right");
+    assert!(
+        html.find("data-stage-3d") < html.find("data-cue-editor"),
+        "the stage left, the cue list right"
+    );
     assert!(!html.contains("data-lanes"), "no arrangement");
-    assert!(html.contains("data-stage-3d=\"unpaired\""), "no venue: it says so, and starts no viewer");
+    assert!(
+        html.contains("data-stage-3d=\"unpaired\""),
+        "no venue: it says so, and starts no viewer"
+    );
     let holds = screen::holds(studio::studio::IGNITION).expect("Ignition");
-    assert_eq!((holds.centre, holds.under, holds.beside.map(|(kind, _)| kind)), ("3d stage", None, Some("cue editor")));
+    assert_eq!(
+        (holds.centre, holds.under, holds.beside.map(|(kind, _)| kind)),
+        ("3d stage", None, Some("cue editor"))
+    );
 }
 
 #[test]
 fn the_session_is_old_studios_main_window() {
     let session = screen::layout(screen::holds("Session").expect("this window shows the Session"));
-    assert!(matches!(session.center, Some(Node::Split { share: Share::Ratio(share), .. }) if (share - 0.62).abs() < 1e-6), "the arrangement over the mixer at 0.62");
-    assert_eq!(session.of_kind("transport").count(), 1, "the progress bar and the transport along the top");
+    assert!(
+        matches!(session.center, Some(Node::Split { share: Share::Ratio(share), .. }) if (share - 0.62).abs() < 1e-6),
+        "the arrangement over the mixer at 0.62"
+    );
+    assert_eq!(
+        session.of_kind("transport").count(),
+        1,
+        "the progress bar and the transport along the top"
+    );
 }
 
 #[test]
@@ -183,12 +222,19 @@ fn a_screenset_is_switched_by_the_workspace_action_and_its_number() {
     let (_room, cody) = person();
     let mut window = Window::open_on(cody.clone(), None, "Session");
     assert_eq!(shown(&mut window).as_deref(), Some("Session"));
-    assert!(window.html().contains("data-transport-panel"), "the Session has the transport (its progress bar; its buttons hidden for now)");
+    assert!(
+        window.html().contains("data-transport-panel"),
+        "the Session has the transport (its progress bar; its buttons hidden for now)"
+    );
 
     window.does(|screen| screen.run_action(recall(ScreensetRef::Name("mix".into()))));
     window.settle();
     assert_eq!(shown(&mut window).as_deref(), Some("Mix"));
-    assert_eq!(cody.borrow().workspace().active().map(|set| set.name.as_str()), Some("Mix"), "the workspace says what's shown");
+    assert_eq!(
+        cody.borrow().workspace().active().map(|set| set.name.as_str()),
+        Some("Mix"),
+        "the workspace says what's shown"
+    );
 
     window.does(|screen| screen.run_action(recall(ScreensetRef::Slot(5))));
     window.settle();
@@ -223,7 +269,10 @@ fn a_shipped_screenset_this_window_has_no_panels_for_is_refused_and_nothing_chan
     assert_eq!(shown(&mut window).as_deref(), Some("Session"));
     assert_eq!(cody.borrow().workspace().active().map(|set| set.name.as_str()), Some("Session"));
     window.does(|screen| screen.run_action(recall(ScreensetRef::Name("Nowhere".into()))));
-    assert!(refused(&mut window).is_some_and(|why| why.contains("Nowhere")), "no such screenset: the workspace's refusal");
+    assert!(
+        refused(&mut window).is_some_and(|why| why.contains("Nowhere")),
+        "no such screenset: the workspace's refusal"
+    );
 }
 
 #[test]
@@ -236,7 +285,12 @@ fn a_dragged_divider_stays_dragged_in_its_screenset() {
         Some(Node::Split { id, .. }) => id,
         other => panic!("the Session's centre is a split: {other:?}"),
     });
-    window.dom.in_runtime(|| dock.ask(dock_model::intent::DockIntent::Share { split, share: Share::Ratio(0.4) }));
+    window.dom.in_runtime(|| {
+        dock.ask(dock_model::intent::DockIntent::Share {
+            split,
+            share: Share::Ratio(0.4),
+        })
+    });
     let share = |window: &mut Window| {
         window.dom.in_runtime(|| match dock.space().center {
             Some(Node::Split { share, .. }) => share,
@@ -246,7 +300,11 @@ fn a_dragged_divider_stays_dragged_in_its_screenset() {
     assert_eq!(share(&mut window), Share::Ratio(0.4));
     window.does(|screen| screen.run_action(recall(ScreensetRef::Name("Mix".into()))));
     window.does(|screen| screen.run_action(recall(ScreensetRef::Name("Session".into()))));
-    assert_eq!(share(&mut window), Share::Ratio(0.4), "back to the Session, the divider where it was left");
+    assert_eq!(
+        share(&mut window),
+        Share::Ratio(0.4),
+        "back to the Session, the divider where it was left"
+    );
 }
 
 #[test]
@@ -259,7 +317,10 @@ fn panels_cant_be_arranged_or_given_tabs() {
         dock.set_arranging(true);
         assert!(!dock.arranging(), "holding the arrange key does nothing");
         let stack = before.areas().flat_map(|(_, root)| root.stacks()).next().expect("a stack").id;
-        dock.ask(dock_model::intent::DockIntent::Chrome { stack, chrome: dock_model::dockspace::Chrome::Tabs });
+        dock.ask(dock_model::intent::DockIntent::Chrome {
+            stack,
+            chrome: dock_model::dockspace::Chrome::Tabs,
+        });
     });
     assert_eq!(window.dom.in_runtime(|| dock.space()), before, "no tab strip comes back");
 }
@@ -270,11 +331,23 @@ fn the_window_is_drawn_in_the_theme_the_workspace_names_and_one_it_cant_find_is_
     let mut window = Window::open(cody, None);
     let look = |window: &mut Window| window.does(|screen| (screen.look.peek().pack.clone(), screen.look.peek().name.clone()));
     assert_eq!(look(&mut window), ("fts".to_owned(), "console".to_owned()), "the default");
-    let set = |pack: &str| -> actions::Action { WorkspaceAction::SetTheme { theme: Some(workspace::ThemeChoice { pack: pack.into(), theme: None }) }.into() };
+    let set = |pack: &str| -> actions::Action {
+        WorkspaceAction::SetTheme {
+            theme: Some(workspace::ThemeChoice {
+                pack: pack.into(),
+                theme: None,
+            }),
+        }
+        .into()
+    };
     // No pack by that name (this window has no themes folder): refused,
     // drawn as it was.
     window.does(|screen| screen.run_action(set("nowhere")));
-    assert!(refused(&mut window).is_some_and(|why| why.contains("nowhere")), "{:?}", refused(&mut window));
+    assert!(
+        refused(&mut window).is_some_and(|why| why.contains("nowhere")),
+        "{:?}",
+        refused(&mut window)
+    );
     assert_eq!(look(&mut window).0, "fts");
     window.does(|screen| screen.run_action(set("fts")));
     assert_eq!(look(&mut window), ("fts".to_owned(), "console".to_owned()));
@@ -290,20 +363,49 @@ const ARRANGEMENT_OVER_THE_MIXER: [&str; 3] = ["Session", "Edit", "Collaborate"]
 fn on_an_ultrawide_the_mixer_is_beside_the_arrangement_at_its_width() {
     for name in ARRANGEMENT_OVER_THE_MIXER {
         let space = screen::wide_layout(screen::holds(name).expect("this window shows it"));
-        let Some(Node::Split { axis, share, first, second, .. }) = &space.center else {
+        let Some(Node::Split {
+            axis,
+            share,
+            first,
+            second,
+            ..
+        }) = &space.center
+        else {
             panic!("{name}: a split in the centre");
         };
-        assert_eq!(*axis, dock_model::dockspace::Axis::Row, "{name}: side by side, the arrangement the full height");
-        assert_eq!(*share, Share::Second(screen::MIXER_BESIDE), "{name}: the mixer {} px wide", screen::MIXER_BESIDE);
+        assert_eq!(
+            *axis,
+            dock_model::dockspace::Axis::Row,
+            "{name}: side by side, the arrangement the full height"
+        );
+        assert_eq!(
+            *share,
+            Share::Second(screen::MIXER_BESIDE),
+            "{name}: the mixer {} px wide",
+            screen::MIXER_BESIDE
+        );
         let kind = |node: &Node| {
             let stacks = node.stacks();
             assert_eq!(stacks.len(), 1, "{name}: one panel each side");
             let panel = stacks[0].tabs[0];
-            space.panels.iter().find(|each| each.id == panel).map(|each| each.kind.clone()).expect("a panel of the space")
+            space
+                .panels
+                .iter()
+                .find(|each| each.id == panel)
+                .map(|each| each.kind.clone())
+                .expect("a panel of the space")
         };
-        assert_eq!((kind(first).as_str(), kind(second).as_str()), ("arrangement", "mixer"), "{name}: the arrangement left, the mixer right");
+        assert_eq!(
+            (kind(first).as_str(), kind(second).as_str()),
+            ("arrangement", "mixer"),
+            "{name}: the arrangement left, the mixer right"
+        );
         let desk = screen::layout(screen::holds(name).unwrap());
-        assert_eq!(space.of_kind("transport").count(), desk.of_kind("transport").count(), "{name}: the top as on a desk");
+        assert_eq!(
+            space.of_kind("transport").count(),
+            desk.of_kind("transport").count(),
+            "{name}: the top as on a desk"
+        );
     }
 }
 
@@ -374,7 +476,11 @@ fn an_ultrawide_switching_screensets_keeps_the_mixer_beside() {
     assert_eq!(class_and_mixer(&mut window).0, FormClass::Wide);
     window.does(|screen| screen.run_action(recall(ScreensetRef::Name("Edit".into()))));
     window.settle();
-    assert_eq!(class_and_mixer(&mut window), (FormClass::Wide, Some(Axis::Row)), "Edit: the mixer beside");
+    assert_eq!(
+        class_and_mixer(&mut window),
+        (FormClass::Wide, Some(Axis::Row)),
+        "Edit: the mixer beside"
+    );
 }
 
 /// Drawn: where the mixer and the lanes really are, in a window Blitz lays
@@ -408,7 +514,9 @@ mod drawn {
             themes: None,
             control: None,
         };
-        let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(size.0, size.1));
+        let vdom = VirtualDom::new(App)
+            .with_root_context(platform)
+            .with_root_context(WindowSize(size.0, size.1));
         let mut window = headless_window::Headless::new(vdom, size, 0.0);
         window.settle(16.0);
         let lanes = window.find("[data-lanes]").expect("the lanes are drawn");
@@ -423,8 +531,15 @@ mod drawn {
     fn at_5120_by_1440_the_mixer_is_right_of_the_lanes_and_the_full_height() {
         let ((lx, ly, lw, _), (mx, my, mw, mh)) = boxes((5120, 1440));
         assert!(mx >= lx + lw - 1.0, "the mixer ({mx}) right of the lanes (ending {})", lx + lw);
-        assert!(my <= ly, "side by side: the mixer from the arrangement's top ({my}), the lanes under its ruler ({ly})");
-        assert!(mw <= screen::MIXER_BESIDE + 1.0 && mw > screen::MIXER_BESIDE - 40.0, "the mixer about {} wide: {mw}", screen::MIXER_BESIDE);
+        assert!(
+            my <= ly,
+            "side by side: the mixer from the arrangement's top ({my}), the lanes under its ruler ({ly})"
+        );
+        assert!(
+            mw <= screen::MIXER_BESIDE + 1.0 && mw > screen::MIXER_BESIDE - 40.0,
+            "the mixer about {} wide: {mw}",
+            screen::MIXER_BESIDE
+        );
         assert!(mh > 1300.0, "the mixer the height under the progress bar: {mh}");
     }
 
@@ -433,7 +548,10 @@ mod drawn {
         let ((lx, ly, lw, _), (mx, my, mw, mh)) = boxes((1920, 1080));
         assert!(my > ly + 400.0, "the mixer ({my}) under the lanes (from {ly})");
         assert!(mx < lx + lw && lx < mx + mw, "in the same columns");
-        assert!(mw > 1800.0 && mh < 500.0, "the width of the window, under the arrangement: {mw} x {mh}");
+        assert!(
+            mw > 1800.0 && mh < 500.0,
+            "the width of the window, under the arrangement: {mw} x {mh}"
+        );
     }
 }
 
@@ -443,7 +561,12 @@ fn made_up_profile(name: &str) -> signal_performance::Profile {
     let mut profile = signal_performance::worship_bass("/made/up/captures");
     profile.name = name.into();
     profile.stacks[0].name = "Session Stack".into();
-    for lane in profile.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()).flat_map(|patch| patch.chain.lanes.iter_mut()) {
+    for lane in profile
+        .stacks
+        .iter_mut()
+        .flat_map(|stack| stack.patches.iter_mut())
+        .flat_map(|patch| patch.chain.lanes.iter_mut())
+    {
         lane.blocks.retain(|block| block.kind != signal::BlockKind::Signal("nam".into()));
     }
     profile
@@ -455,12 +578,26 @@ fn made_up_profile(name: &str) -> signal_performance::Profile {
 #[test]
 fn signal_live_opens_on_the_selected_track_whose_fx_holds_a_profile() {
     let (mut room, cody) = person();
-    let (track, _) = room.engine.load_profile(&made_up_profile("Made Up Bass"), None, 0).expect("loaded on a track");
+    let (track, _) = room
+        .engine
+        .load_profile(&made_up_profile("Made Up Bass"), None, 0)
+        .expect("loaded on a track");
     // What the engine was told directly reaches the windows by the next heartbeat.
     room.heartbeat();
-    common::run(&cody, timeline::TimelineAction::SelectTracks { tracks: vec![track], how: timeline::Pick::Only }).expect("selected");
+    common::run(
+        &cody,
+        timeline::TimelineAction::SelectTracks {
+            tracks: vec![track],
+            how: timeline::Pick::Only,
+        },
+    )
+    .expect("selected");
     let empty = tempfile::tempdir().expect("a library with nothing in it");
-    room.hub.borrow_mut().plan_signal_live(studio::signal_live::Plan { home: Some(empty.path().to_owned()), foot_controller: false, ..studio::signal_live::Plan::default() });
+    room.hub.borrow_mut().plan_signal_live(studio::signal_live::Plan {
+        home: Some(empty.path().to_owned()),
+        foot_controller: false,
+        ..studio::signal_live::Plan::default()
+    });
     let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
     let html = window.html();
     assert!(html.contains(r#"data-signal-live="screen""#), "the track's rig, shown");
@@ -504,7 +641,9 @@ signal_performance_conformance::suite!(document, sessions_profile);
 /// brought up to date.
 fn pair(room: &mut Room, window: &mut Window, venue: &str) {
     room.engine
-        .execute(studio_engine::EngineAction::Project(show::ShowAction::SetShowVenue { venue: venue.into() }.into()))
+        .execute(studio_engine::EngineAction::Project(
+            show::ShowAction::SetShowVenue { venue: venue.into() }.into(),
+        ))
         .expect("pairing is the engine's to do");
     for _ in 0..4 {
         room.pump();
@@ -537,7 +676,10 @@ fn a_song_switch_keeps_the_3d_stages_viewer_and_its_view() {
         pair(&mut room, &mut window, "");
         assert!(synced(&mut window, ""));
         let html = window.html();
-        assert!(html.contains("data-stage-3d") && !html.contains("data-stage-3d=\"unpaired\""), "the live view stays while the copy syncs");
+        assert!(
+            html.contains("data-stage-3d") && !html.contains("data-stage-3d=\"unpaired\""),
+            "the live view stays while the copy syncs"
+        );
         pair(&mut room, &mut window, "room138-cbu");
         let after = host::find(studio::stage_pane::KEY).expect("the viewer");
         assert!(std::sync::Arc::ptr_eq(&viewer, &after), "the same viewer");
@@ -574,7 +716,11 @@ fn song_switches_keep_new_frames_coming_to_the_pane() {
         let importer = studio::stage_pane::shared_importer(&viewer);
         let until = Instant::now() + Duration::from_secs(180);
         let seq = loop {
-            assert!(Instant::now() < until, "no new frame after switch {switch}: {:?}", viewer.snapshot());
+            assert!(
+                Instant::now() < until,
+                "no new frame after switch {switch}: {:?}",
+                viewer.snapshot()
+            );
             if let Some(frame) = importer.borrow_mut().paint(&device, &queue, &adapter, (320, 200, 1.0))
                 && frame.seq > last
             {
@@ -630,11 +776,18 @@ fn x_hides_the_mixer_beside_the_arrangement_and_brings_it_back() {
     use dock_model::dockspace::Axis;
     let (_room, cody) = person();
     let mut window = Window::open_sized(cody, None, "Session", Some((5120, 1440)));
-    let beside = (vec!["arrangement".to_owned(), "mixer".to_owned()], Some((Axis::Row, Share::Second(screen::MIXER_BESIDE))));
+    let beside = (
+        vec!["arrangement".to_owned(), "mixer".to_owned()],
+        Some((Axis::Row, Share::Second(screen::MIXER_BESIDE))),
+    );
     assert_eq!(centre(&mut window), beside, "the stage window opens with the mixer beside");
     assert!(x(&mut window), "X is the profile's");
     assert_eq!(refused(&mut window), None, "served");
-    assert_eq!(centre(&mut window), (vec!["arrangement".to_owned()], None), "the arrangement takes the width");
+    assert_eq!(
+        centre(&mut window),
+        (vec!["arrangement".to_owned()], None),
+        "the arrangement takes the width"
+    );
     assert!(x(&mut window));
     assert_eq!(centre(&mut window), beside, "back where it was, as wide as it was");
     assert_eq!(shown(&mut window).as_deref(), Some("Session"), "still the Session screenset");

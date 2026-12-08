@@ -84,9 +84,7 @@ pub trait Collection {
     /// Look up the designated default variant.
     fn default_variant(&self) -> Option<&Self::Variant> {
         let default_id = self.default_variant_id();
-        self.variants()
-            .iter()
-            .find(|v| v.variant_id() == default_id)
+        self.variants().iter().find(|v| v.variant_id() == default_id)
     }
 
     /// Mutable access to the designated default variant.
@@ -95,9 +93,7 @@ pub trait Collection {
         <Self::Variant as Variant>::Id: Clone,
     {
         let default_id = self.default_variant_id().clone();
-        self.variants_mut()
-            .iter_mut()
-            .find(|v| v.variant_id() == &default_id)
+        self.variants_mut().iter_mut().find(|v| v.variant_id() == &default_id)
     }
 
     /// Look up a variant by name (first match).

@@ -22,9 +22,9 @@
 
 use std::collections::BTreeMap;
 
-use midi_conventions::Role;
-use midi_item::{Body, Event, EventId, MidiItem, Note, NoteId, Notation, NotationKind};
 use item::ItemAction;
+use midi_conventions::Role;
+use midi_item::{Body, Event, EventId, MidiItem, Notation, NotationKind, Note, NoteId};
 use project::{ProjectAction, ProjectState};
 use track::TrackId;
 
@@ -45,7 +45,12 @@ pub struct Part {
 /// instrument with cues, by name; `bass_at` says whether the chart writes
 /// in the bass clef at a tick. A part with nothing in it isn't made.
 pub fn parts(chart: &MidiItem, bass_at: &dyn Fn(i64) -> bool) -> Vec<Part> {
-    let keys: Vec<Event> = chart.events.values().filter(|event| matches!(event.body, Body::Key { .. })).cloned().collect();
+    let keys: Vec<Event> = chart
+        .events
+        .values()
+        .filter(|event| matches!(event.body, Body::Key { .. }))
+        .cloned()
+        .collect();
     let with_keys = |mut content: MidiItem| {
         for event in &keys {
             content.events.insert(EventId(content.events.len() as u64), event.clone());
@@ -62,7 +67,9 @@ pub fn parts(chart: &MidiItem, bass_at: &dyn Fn(i64) -> bool) -> Vec<Part> {
     }
     let mut hits = MidiItem::new();
     for notes in chords.values() {
-        let Some((_, lowest)) = notes.iter().min_by_key(|(_, note)| note.pitch) else { continue };
+        let Some((_, lowest)) = notes.iter().min_by_key(|(_, note)| note.pitch) else {
+            continue;
+        };
         let length = notes.iter().map(|(_, note)| note.length).min().unwrap_or(lowest.length).max(1);
         let marks: Vec<Notation> = notes
             .iter()
@@ -73,7 +80,17 @@ pub fn parts(chart: &MidiItem, bass_at: &dyn Fn(i64) -> bool) -> Vec<Part> {
             .collect();
         if !marks.is_empty() {
             let id = NoteId(hits.notes.len() as u64);
-            hits.notes.insert(id, Note { start: lowest.start, length, pitch: HIT_PITCH, spelling: None, channel: 0, ..**lowest });
+            hits.notes.insert(
+                id,
+                Note {
+                    start: lowest.start,
+                    length,
+                    pitch: HIT_PITCH,
+                    spelling: None,
+                    channel: 0,
+                    ..**lowest
+                },
+            );
             hits.notation.insert(id, marks);
         }
     }
@@ -93,11 +110,20 @@ pub fn parts(chart: &MidiItem, bass_at: &dyn Fn(i64) -> bool) -> Vec<Part> {
         if let Body::Notation { notation } = &event.body
             && notation.kind == NotationKind::Text
             && notation.values.first().map(String::as_str) == Some("cue")
-            && let Some(group) = notation.values.get(1).filter(|group| !matches!(group.as_str(), "" | "all" | "band"))
+            && let Some(group) = notation
+                .values
+                .get(1)
+                .filter(|group| !matches!(group.as_str(), "" | "all" | "band"))
         {
             let content = cues.entry(title_case(group)).or_default();
             let words = Notation::new(NotationKind::Text, notation.name.clone());
-            content.events.insert(EventId(content.events.len() as u64), Event { at: event.at, body: Body::Notation { notation: words } });
+            content.events.insert(
+                EventId(content.events.len() as u64),
+                Event {
+                    at: event.at,
+                    body: Body::Notation { notation: words },
+                },
+            );
         }
     }
     // The bass's cues on its own part.
@@ -109,17 +135,25 @@ pub fn parts(chart: &MidiItem, bass_at: &dyn Fn(i64) -> bool) -> Vec<Part> {
     let mut out = Vec::new();
     for (name, content) in [("Hits", hits), ("Melodies", melodies), ("Bass", bass)] {
         if !content.notes.is_empty() || !content.events.is_empty() {
-            out.push(Part { name: name.to_owned(), content: with_keys(content) });
+            out.push(Part {
+                name: name.to_owned(),
+                content: with_keys(content),
+            });
         }
     }
-    out.extend(cues.into_iter().map(|(name, content)| Part { name, content: with_keys(content) }));
+    out.extend(cues.into_iter().map(|(name, content)| Part {
+        name,
+        content: with_keys(content),
+    }));
     out
 }
 
 /// `guitar` as a track names it: `Guitar`.
 fn title_case(name: &str) -> String {
     let mut chars = name.chars();
-    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+    chars
+        .next()
+        .map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
 /// `content` in pieces: each run of bars (`bars`, each bar's start in
@@ -128,9 +162,19 @@ fn title_case(name: &str) -> String {
 /// starts. A bar with nothing between ends a run.
 pub fn pieces(content: &MidiItem, bars: &[i64]) -> Vec<(i64, i64, MidiItem)> {
     let bar_of = |tick: i64| bars.partition_point(|start| *start <= tick).saturating_sub(1);
-    let end_of = |bar: usize| bars.get(bar + 1).copied().unwrap_or_else(|| content.end().max(bars.last().copied().unwrap_or(0) + 1));
+    let end_of = |bar: usize| {
+        bars.get(bar + 1)
+            .copied()
+            .unwrap_or_else(|| content.end().max(bars.last().copied().unwrap_or(0) + 1))
+    };
     let mut used: Vec<usize> = content.notes.values().map(|note| bar_of(note.start)).collect();
-    used.extend(content.events.values().filter(|event| !matches!(event.body, Body::Key { .. })).map(|event| bar_of(event.at)));
+    used.extend(
+        content
+            .events
+            .values()
+            .filter(|event| !matches!(event.body, Body::Key { .. }))
+            .map(|event| bar_of(event.at)),
+    );
     used.sort_unstable();
     used.dedup();
     let mut runs: Vec<(usize, usize)> = Vec::new();
@@ -145,7 +189,14 @@ pub fn pieces(content: &MidiItem, bars: &[i64]) -> Vec<(i64, i64, MidiItem)> {
             let (start, end) = (bars.get(first).copied().unwrap_or(0), end_of(last));
             let mut piece = MidiItem::new();
             for (id, note) in content.notes.iter().filter(|(_, note)| note.start >= start && note.start < end) {
-                piece.notes.insert(*id, Note { start: note.start - start, length: note.length.min(end - note.start).max(1), ..note.clone() });
+                piece.notes.insert(
+                    *id,
+                    Note {
+                        start: note.start - start,
+                        length: note.length.min(end - note.start).max(1),
+                        ..note.clone()
+                    },
+                );
                 if let Some(notation) = content.notation.get(id) {
                     piece.notation.insert(*id, notation.clone());
                 }
@@ -153,10 +204,26 @@ pub fn pieces(content: &MidiItem, bars: &[i64]) -> Vec<(i64, i64, MidiItem)> {
             // The key in force where it starts, then its changes in it.
             let keys = content.events.values().filter(|event| matches!(event.body, Body::Key { .. }));
             if let Some(key) = keys.clone().filter(|event| event.at <= start).max_by_key(|event| event.at) {
-                piece.events.insert(EventId(piece.events.len() as u64), Event { at: 0, body: key.body.clone() });
+                piece.events.insert(
+                    EventId(piece.events.len() as u64),
+                    Event {
+                        at: 0,
+                        body: key.body.clone(),
+                    },
+                );
             }
-            for event in content.events.values().filter(|event| event.at > start && event.at < end || (event.at == start && !matches!(event.body, Body::Key { .. }))) {
-                piece.events.insert(EventId(piece.events.len() as u64), Event { at: event.at - start, body: event.body.clone() });
+            for event in content
+                .events
+                .values()
+                .filter(|event| event.at > start && event.at < end || (event.at == start && !matches!(event.body, Body::Key { .. })))
+            {
+                piece.events.insert(
+                    EventId(piece.events.len() as u64),
+                    Event {
+                        at: event.at - start,
+                        body: event.body.clone(),
+                    },
+                );
             }
             piece.length = end - start;
             (start, end, piece)
@@ -178,7 +245,12 @@ pub fn items(
     let parts = parts(chart, bass_at);
     let mut actions = Vec::new();
     // Parts gone from the chart: their items off their tracks.
-    for track in state.tracks.all().iter().filter(|track| track.parent == Some(folder) && !parts.iter().any(|part| part.name == track.name)) {
+    for track in state
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| track.parent == Some(folder) && !parts.iter().any(|part| part.name == track.name))
+    {
         actions.extend(
             state
                 .items

@@ -29,13 +29,13 @@
 //! arithmetic and allocation only — no clock, no threads — so it is as
 //! wasm-portable as the DSP it reads.
 
-use saturation_dsp::digital::DigitalStage;
-use saturation_dsp::preamp::{ClassAPreamp, analysis};
-use saturation::profiles::{Controls, Profile};
 use anyrender::{PaintScene, Scene};
 use dsp_core::num;
 use kurbo::{Affine, BezPath, Circle, Line, Point, Rect, RoundedRect, Stroke};
 use peniko::{Color, ColorStop, Fill, Gradient};
+use saturation::profiles::{Controls, Profile};
+use saturation_dsp::digital::DigitalStage;
+use saturation_dsp::preamp::{ClassAPreamp, analysis};
 
 /// What kind of machine a stage reads as — the engine's own classification,
 /// decided from its shapers rather than its preset name, so a stage edited
@@ -80,8 +80,7 @@ impl SatView {
     /// A view of the profile `id` with every knob at noon.
     #[must_use]
     pub fn new(id: &str) -> Option<Self> {
-        saturation::profiles::profile_by_id(id)
-            .map(|profile| Self::of(*profile, Controls::default()))
+        saturation::profiles::profile_by_id(id).map(|profile| Self::of(*profile, Controls::default()))
     }
 
     /// A view of `profile` at `controls`.
@@ -123,9 +122,8 @@ impl SatView {
 
     /// The level the probes play at, dBFS.
     fn probe_dbfs(&self) -> f32 {
-        self.level.map_or(DEFAULT_PROBE_DBFS, |peak| {
-            (20.0 * peak.max(1.0e-4).log10()).clamp(-48.0, 0.0)
-        })
+        self.level
+            .map_or(DEFAULT_PROBE_DBFS, |peak| (20.0 * peak.max(1.0e-4).log10()).clamp(-48.0, 0.0))
     }
 }
 
@@ -266,22 +264,16 @@ fn polyline(points: impl IntoIterator<Item = Point>) -> BezPath {
 /// The ground: a wash in the circuit's hue, so even a picture with nothing
 /// driven says which machine it is.
 fn ground(scene: &mut Scene, rect: Rect, pal: Palette) {
-    let wash = Gradient::new_linear(Point::new(rect.x0, rect.y0), Point::new(rect.x0, rect.y1))
-        .with_stops([
-            ColorStop::from((0.0, fade(pal.base, 0.12))),
-            ColorStop::from((1.0, fade(pal.base, 0.02))),
-        ]);
+    let wash = Gradient::new_linear(Point::new(rect.x0, rect.y0), Point::new(rect.x0, rect.y1)).with_stops([
+        ColorStop::from((0.0, fade(pal.base, 0.12))),
+        ColorStop::from((1.0, fade(pal.base, 0.02))),
+    ]);
     scene.fill(Fill::NonZero, Affine::IDENTITY, &wash, None, &rect);
 }
 
 /// A thin frame, so a pane reads as an instrument rather than a smear.
 fn frame(scene: &mut Scene, rect: Rect, pal: Palette) {
-    stroke(
-        scene,
-        1.0,
-        fade(pal.ink, 0.16),
-        &RoundedRect::from_rect(rect, 3.0),
-    );
+    stroke(scene, 1.0, fade(pal.ink, 0.16), &RoundedRect::from_rect(rect, 3.0));
 }
 
 /// Linear position of `v` across `lo..=hi`, clamped.
@@ -351,12 +343,7 @@ fn split(w: f64, h: f64) -> (Rect, Rect) {
     let pad = (h * 0.07).clamp(1.0, 14.0);
     let side = 2.0f64.mul_add(-pad, h).min(w * 0.42).max(0.0);
     let curve = Rect::new(pad, pad, pad + side, pad + side);
-    let right = Rect::new(
-        (pad * 2.0 + side).min(w),
-        pad,
-        (w - pad).max(0.0),
-        (h - pad).max(pad),
-    );
+    let right = Rect::new((pad * 2.0 + side).min(w), pad, (w - pad).max(0.0), (h - pad).max(pad));
     (curve, right)
 }
 
@@ -373,9 +360,7 @@ pub fn paint_sat(scene: &mut Scene, view: &SatView, w: f64, h: f64) {
     let stage = view.stage();
     let curve = stage.heard_curve(CURVE_POINTS);
     let (left, right) = split(w, h);
-    let plot = Plot {
-        rect: inset(left, 4.0),
-    };
+    let plot = Plot { rect: inset(left, 4.0) };
     frame(scene, left, pal);
     frame(scene, right, pal);
     plot.axes(scene, pal);
@@ -396,16 +381,8 @@ pub fn paint_sat(scene: &mut Scene, view: &SatView, w: f64, h: f64) {
 /// the mix is holding some of it back.
 fn transfer(scene: &mut Scene, stage: &Stage, curve: &[(f32, f32)], plot: Plot, pal: Palette) {
     if stage.mix < 0.999 {
-        let wet_only = Stage {
-            mix: 1.0,
-            ..stage.clone()
-        };
-        plot.curve(
-            scene,
-            1.0,
-            fade(pal.base, 0.35),
-            &wet_only.heard_curve(CURVE_POINTS),
-        );
+        let wet_only = Stage { mix: 1.0, ..stage.clone() };
+        plot.curve(scene, 1.0, fade(pal.base, 0.35), &wet_only.heard_curve(CURVE_POINTS));
     }
     plot.curve(scene, 2.2, fade(pal.bright, 0.95), curve);
 }
@@ -433,25 +410,14 @@ fn mix_bar(scene: &mut Scene, view: &SatView, left: Rect, pal: Palette) {
     fill(scene, fade(pal.ink, 0.10), &track);
     let mix = f64::from(view.controls.mix.clamp(0.0, 1.0));
     if mix > 0.0 {
-        let lit = Rect::new(
-            track.x0,
-            track.y0,
-            track.width().mul_add(mix, track.x0),
-            track.y1,
-        );
+        let lit = Rect::new(track.x0, track.y0, track.width().mul_add(mix, track.x0), track.y1);
         fill(scene, fade(pal.base, 0.8), &lit);
     }
 }
 
 /// Bars for H2..H(n+1), on a dB scale; `lit` says which ones this circuit is
 /// about.
-fn harmonic_bars(
-    scene: &mut Scene,
-    rect: Rect,
-    pal: Palette,
-    ladder: &[f32],
-    lit: impl Fn(usize) -> bool,
-) {
+fn harmonic_bars(scene: &mut Scene, rect: Rect, pal: Palette, ladder: &[f32], lit: impl Fn(usize) -> bool) {
     // H1 is the note; the picture is what was added to it.
     let added = ladder.get(1..).unwrap_or(&[]);
     let n = num::count_to_f64(added.len().max(1));
@@ -463,15 +429,7 @@ fn harmonic_bars(
         let x = slot.mul_add(num::count_to_f64(k), rect.x0);
         let bar = Rect::new(x + slot * 0.18, rect.y1 - height, x + slot * 0.82, rect.y1);
         let on = lit(order);
-        fill(
-            scene,
-            if on {
-                fade(pal.bright, 0.9)
-            } else {
-                fade(pal.base, 0.35)
-            },
-            &bar,
-        );
+        fill(scene, if on { fade(pal.bright, 0.9) } else { fade(pal.base, 0.35) }, &bar);
         // A tick at the floor, so a buried harmonic is visibly *there and
         // buried* rather than missing.
         stroke(
@@ -485,23 +443,10 @@ fn harmonic_bars(
 
 /// Valve: the curve leaning, the lean shaded, and the ladder with its evens
 /// lit — plus the balance between them, which is the warmth in one number.
-fn valve(
-    scene: &mut Scene,
-    view: &SatView,
-    stage: &Stage,
-    curve: &[(f32, f32)],
-    plot: Plot,
-    right: Rect,
-    pal: Palette,
-) {
+fn valve(scene: &mut Scene, view: &SatView, stage: &Stage, curve: &[(f32, f32)], plot: Plot, right: Rect, pal: Palette) {
     // The negative half turned over onto the positive one: where they part
     // is the asymmetry, and the asymmetry is the even harmonics.
-    let mirrored: Vec<(f32, f32)> = curve
-        .iter()
-        .rev()
-        .filter(|&&(x, _)| x <= 0.0)
-        .map(|&(x, y)| (-x, -y))
-        .collect();
+    let mirrored: Vec<(f32, f32)> = curve.iter().rev().filter(|&&(x, _)| x <= 0.0).map(|&(x, y)| (-x, -y)).collect();
     let positive: Vec<(f32, f32)> = curve.iter().copied().filter(|&(x, _)| x >= 0.0).collect();
     let mut lean = polyline(positive.iter().map(|&(x, y)| plot.point(x, y)));
     for &(x, y) in mirrored.iter().rev() {
@@ -519,27 +464,13 @@ fn valve(
 
     let mut ladder = [0.0f32; 9];
     stage.harmonics(view.probe_dbfs(), &mut ladder);
-    let (even, odd) =
-        ladder
-            .iter()
-            .enumerate()
-            .skip(1)
-            .fold((0.0f32, 0.0f32), |(e, o), (k, &m)| {
-                if k % 2 == 1 {
-                    (m.mul_add(m, e), o)
-                } else {
-                    (e, m.mul_add(m, o))
-                }
-            });
+    let (even, odd) = ladder.iter().enumerate().skip(1).fold((0.0f32, 0.0f32), |(e, o), (k, &m)| {
+        if k % 2 == 1 { (m.mul_add(m, e), o) } else { (e, m.mul_add(m, o)) }
+    });
 
     let pad = 6.0;
     let balance_h = 6.0;
-    let bars = Rect::new(
-        right.x0 + pad,
-        right.y0 + pad * 2.0 + balance_h,
-        right.x1 - pad,
-        right.y1 - pad,
-    );
+    let bars = Rect::new(right.x0 + pad, right.y0 + pad * 2.0 + balance_h, right.x1 - pad, right.y1 - pad);
     harmonic_bars(scene, bars, pal, &ladder, |order| order % 2 == 0);
 
     // Even against odd, as a bar: the warmer the stage, the further right.
@@ -548,42 +479,16 @@ fn valve(
     } else {
         0.0
     };
-    let track = Rect::new(
-        right.x0 + pad,
-        right.y0 + pad,
-        right.x1 - pad,
-        right.y0 + pad + balance_h,
-    );
-    fill(
-        scene,
-        fade(pal.ink, 0.10),
-        &RoundedRect::from_rect(track, 3.0),
-    );
-    let lit = Rect::new(
-        track.x0,
-        track.y0,
-        track.width().mul_add(share, track.x0),
-        track.y1,
-    );
-    fill(
-        scene,
-        fade(pal.bright, 0.85),
-        &RoundedRect::from_rect(lit, 3.0),
-    );
+    let track = Rect::new(right.x0 + pad, right.y0 + pad, right.x1 - pad, right.y0 + pad + balance_h);
+    fill(scene, fade(pal.ink, 0.10), &RoundedRect::from_rect(track, 3.0));
+    let lit = Rect::new(track.x0, track.y0, track.width().mul_add(share, track.x0), track.y1);
+    fill(scene, fade(pal.bright, 0.85), &RoundedRect::from_rect(lit, 3.0));
 }
 
 /// Tape: the curve with the loop a real low note traces round it, the knee
 /// in the level domain, and the shelf that decides which frequencies are
 /// printed hotter.
-fn tape(
-    scene: &mut Scene,
-    view: &SatView,
-    stage: &Stage,
-    curve: &[(f32, f32)],
-    plot: Plot,
-    right: Rect,
-    pal: Palette,
-) {
+fn tape(scene: &mut Scene, view: &SatView, stage: &Stage, curve: &[(f32, f32)], plot: Plot, right: Rect, pal: Palette) {
     // The loop: one cycle of a 60 Hz note at the probe level, run through
     // the whole stage after it has settled. Where it opens away from the
     // static curve is everything the curve cannot hold — the sag, the
@@ -598,18 +503,8 @@ fn tape(
     let pad = 6.0;
     let gap = 6.0;
     let knee_h = 2.0f64.mul_add(-pad, right.height() - gap) * 0.62;
-    let knee = Rect::new(
-        right.x0 + pad,
-        right.y0 + pad,
-        right.x1 - pad,
-        right.y0 + pad + knee_h,
-    );
-    let shelf = Rect::new(
-        right.x0 + pad,
-        knee.y1 + gap,
-        right.x1 - pad,
-        right.y1 - pad,
-    );
+    let knee = Rect::new(right.x0 + pad, right.y0 + pad, right.x1 - pad, right.y0 + pad + knee_h);
+    let shelf = Rect::new(right.x0 + pad, knee.y1 + gap, right.x1 - pad, right.y1 - pad);
     level_knee(scene, stage, knee, pal);
     emphasis_strip(scene, stage, shelf, pal);
 }
@@ -645,35 +540,21 @@ fn level_knee(scene: &mut Scene, stage: &Stage, rect: Rect, pal: Palette) {
     const STEPS: u16 = 16;
     let to_point = |input_db: f32, output_db: f32| {
         Point::new(
-            rect.width().mul_add(
-                unit(f64::from(input_db), f64::from(LO), f64::from(HI)),
-                rect.x0,
-            ),
-            rect.height().mul_add(
-                -unit(f64::from(output_db), f64::from(LO), f64::from(HI)),
-                rect.y1,
-            ),
+            rect.width()
+                .mul_add(unit(f64::from(input_db), f64::from(LO), f64::from(HI)), rect.x0),
+            rect.height()
+                .mul_add(-unit(f64::from(output_db), f64::from(LO), f64::from(HI)), rect.y1),
         )
     };
     // Unity, for something to bend away from.
-    dashed(
-        scene,
-        0.8,
-        fade(pal.ink, 0.25),
-        &Line::new(to_point(LO, LO), to_point(HI, HI)),
-    );
+    dashed(scene, 0.8, fade(pal.ink, 0.25), &Line::new(to_point(LO, LO), to_point(HI, HI)));
     let points: Vec<Point> = (0..STEPS)
         .map(|i| {
             let input_db = (HI - LO).mul_add(f32::from(i) / f32::from(STEPS - 1), LO);
             to_point(input_db, rms_db_through(stage, input_db))
         })
         .collect();
-    stroke(
-        scene,
-        1.8,
-        fade(pal.bright, 0.9),
-        &polyline(points.iter().copied()),
-    );
+    stroke(scene, 1.8, fade(pal.bright, 0.9), &polyline(points.iter().copied()));
     for p in points {
         fill(scene, fade(pal.base, 0.8), &Circle::new(p, 1.6));
     }
@@ -701,19 +582,12 @@ fn rms_db_through(stage: &Stage, input_dbfs: f32) -> f32 {
         phase = (phase + step) % core::f32::consts::TAU;
     }
     // Reported against the input's peak scale, so unity is the diagonal.
-    10.0f32.mul_add(
-        (sum_out.max(1.0e-12) / sum_in.max(1.0e-12)).log10(),
-        input_dbfs,
-    )
+    10.0f32.mul_add((sum_out.max(1.0e-12) / sum_in.max(1.0e-12)).log10(), input_dbfs)
 }
 
 /// Log-frequency position, 20 Hz–20 kHz, as 0..=1.
 fn freq_unit(freq_hz: f64) -> f64 {
-    unit(
-        freq_hz.max(1.0).log10(),
-        20.0_f64.log10(),
-        20_000.0_f64.log10(),
-    )
+    unit(freq_hz.max(1.0).log10(), 20.0_f64.log10(), 20_000.0_f64.log10())
 }
 
 /// The frequency at log position `u`.
@@ -723,13 +597,9 @@ fn freq_at(u: f64) -> f64 {
 
 /// Faint gridlines at the decades a mix engineer navigates by.
 fn freq_grid(scene: &mut Scene, rect: Rect, pal: Palette) {
-    for f in [
-        50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0,
-    ] {
+    for f in [50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0] {
         let x = rect.width().mul_add(freq_unit(f), rect.x0);
-        let strong = (f - 100.0_f64).abs() < 1.0
-            || (f - 1_000.0_f64).abs() < 1.0
-            || (f - 10_000.0_f64).abs() < 1.0;
+        let strong = (f - 100.0_f64).abs() < 1.0 || (f - 1_000.0_f64).abs() < 1.0 || (f - 10_000.0_f64).abs() < 1.0;
         stroke(
             scene,
             1.0,
@@ -754,10 +624,7 @@ fn emphasis_strip(scene: &mut Scene, stage: &Stage, rect: Rect, pal: Palette) {
     let points: Vec<Point> = (0..=96_u16)
         .map(|i| {
             let u = f64::from(i) / 96.0;
-            let gain = f64::from(analysis::emphasis_db(
-                &stage.pre,
-                num::f64_to_f32(freq_at(u)),
-            ));
+            let gain = f64::from(analysis::emphasis_db(&stage.pre, num::f64_to_f32(freq_at(u))));
             Point::new(
                 rect.width().mul_add(u, rect.x0),
                 (rect.height() * 0.5).mul_add(-(gain / span).clamp(-1.0, 1.0), mid),
@@ -774,9 +641,7 @@ fn emphasis_strip(scene: &mut Scene, stage: &Stage, rect: Rect, pal: Palette) {
 
 /// Probe frequencies for the bloom: low strings to presence. Capped at
 /// 4 kHz so the fifth harmonic the measure reads stays under Nyquist.
-const BLOOM_FREQS: [f32; 11] = [
-    30.0, 50.0, 80.0, 130.0, 200.0, 320.0, 500.0, 800.0, 1_300.0, 2_200.0, 4_000.0,
-];
+const BLOOM_FREQS: [f32; 11] = [30.0, 50.0, 80.0, 130.0, 200.0, 320.0, 500.0, 800.0, 1_300.0, 2_200.0, 4_000.0];
 
 /// How far under the probe level the bloom is measured. A core driven flat
 /// out saturates every frequency alike and the bloom disappears into the
@@ -786,15 +651,7 @@ const BLOOM_UNDER_PEAK_DB: f32 = 12.0;
 
 /// Transformer: the curve, and distortion measured across frequency — the
 /// core saturating on the lows, which is the bloom.
-fn core(
-    scene: &mut Scene,
-    view: &SatView,
-    stage: &Stage,
-    curve: &[(f32, f32)],
-    plot: Plot,
-    right: Rect,
-    pal: Palette,
-) {
+fn core(scene: &mut Scene, view: &SatView, stage: &Stage, curve: &[(f32, f32)], plot: Plot, right: Rect, pal: Palette) {
     transfer(scene, stage, curve, plot, pal);
 
     let pad = 6.0;
@@ -812,12 +669,7 @@ fn core(
             (freq_unit(f64::from(f)), height)
         })
         .collect();
-    let to_point = |(u, v): (f64, f64)| {
-        Point::new(
-            rect.width().mul_add(u, rect.x0),
-            rect.height().mul_add(-v, rect.y1),
-        )
-    };
+    let to_point = |(u, v): (f64, f64)| Point::new(rect.width().mul_add(u, rect.x0), rect.height().mul_add(-v, rect.y1));
     // The bloom: filled, so its weight sits where the core is working.
     let mut area = BezPath::new();
     if let Some(&(u0, _)) = thd.first() {
@@ -830,18 +682,12 @@ fn core(
         area.line_to(to_point((u1, 0.0)));
     }
     area.close_path();
-    let bloom = Gradient::new_linear(Point::new(rect.x0, rect.y0), Point::new(rect.x0, rect.y1))
-        .with_stops([
-            ColorStop::from((0.0, fade(pal.bright, 0.55))),
-            ColorStop::from((1.0, fade(pal.base, 0.08))),
-        ]);
+    let bloom = Gradient::new_linear(Point::new(rect.x0, rect.y0), Point::new(rect.x0, rect.y1)).with_stops([
+        ColorStop::from((0.0, fade(pal.bright, 0.55))),
+        ColorStop::from((1.0, fade(pal.base, 0.08))),
+    ]);
     scene.fill(Fill::NonZero, Affine::IDENTITY, &bloom, None, &area);
-    stroke(
-        scene,
-        1.8,
-        fade(pal.bright, 0.95),
-        &polyline(thd.iter().map(|&p| to_point(p))),
-    );
+    stroke(scene, 1.8, fade(pal.bright, 0.95), &polyline(thd.iter().map(|&p| to_point(p))));
     for &p in &thd {
         fill(scene, pal.bright, &Circle::new(to_point(p), 2.0));
     }
@@ -851,10 +697,7 @@ fn core(
     let mid = rect.height().mul_add(0.5, rect.y0);
     let shelf = polyline((0..=64_u16).map(|i| {
         let u = f64::from(i) / 64.0;
-        let gain = f64::from(analysis::emphasis_db(
-            &stage.pre,
-            num::f64_to_f32(freq_at(u)),
-        ));
+        let gain = f64::from(analysis::emphasis_db(&stage.pre, num::f64_to_f32(freq_at(u))));
         Point::new(
             rect.width().mul_add(u, rect.x0),
             (rect.height() * 0.5).mul_add(-(gain / span).clamp(-1.0, 1.0), mid),
@@ -865,15 +708,7 @@ fn core(
 
 /// Transistor: the curve with its corners and its crossover deadband marked,
 /// a sine squared off by it, and the odd comb that squaring makes.
-fn solid(
-    scene: &mut Scene,
-    view: &SatView,
-    stage: &Stage,
-    curve: &[(f32, f32)],
-    plot: Plot,
-    right: Rect,
-    pal: Palette,
-) {
+fn solid(scene: &mut Scene, view: &SatView, stage: &Stage, curve: &[(f32, f32)], plot: Plot, right: Rect, pal: Palette) {
     // The deadband: the run around zero where nothing comes out.
     let dead = curve
         .iter()
@@ -896,17 +731,11 @@ fn solid(
             _ => None,
         })
         .collect();
-    let steepest = slopes
-        .iter()
-        .map(|&(_, _, s)| s.abs())
-        .fold(0.0f32, f32::max);
+    let steepest = slopes.iter().map(|&(_, _, s)| s.abs()).fold(0.0f32, f32::max);
     if steepest > 1.0e-6 {
         let flat = steepest / 3.0;
         let pos = slopes.iter().find(|&&(x, _, s)| x > dead && s.abs() < flat);
-        let neg = slopes
-            .iter()
-            .rev()
-            .find(|&&(x, _, s)| x < -dead && s.abs() < flat);
+        let neg = slopes.iter().rev().find(|&&(x, _, s)| x < -dead && s.abs() < flat);
         for &(x, y, _) in pos.into_iter().chain(neg) {
             let p = plot.point(x, y);
             stroke(scene, 1.4, fade(pal.bright, 0.9), &Circle::new(p, 5.0));
@@ -916,18 +745,8 @@ fn solid(
     let pad = 6.0;
     let gap = 6.0;
     let wave_h = 2.0f64.mul_add(-pad, right.height() - gap) * 0.55;
-    let wave = Rect::new(
-        right.x0 + pad,
-        right.y0 + pad,
-        right.x1 - pad,
-        right.y0 + pad + wave_h,
-    );
-    let comb = Rect::new(
-        right.x0 + pad,
-        wave.y1 + gap,
-        right.x1 - pad,
-        right.y1 - pad,
-    );
+    let wave = Rect::new(right.x0 + pad, right.y0 + pad, right.x1 - pad, right.y0 + pad + wave_h);
+    let comb = Rect::new(right.x0 + pad, wave.y1 + gap, right.x1 - pad, right.y1 - pad);
 
     // Two cycles of a sine at the probe level through the heard curve.
     let amplitude = 10.0_f32.powf(view.probe_dbfs() / 20.0);
@@ -945,10 +764,7 @@ fn solid(
         let y = stage.heard(x, quantiser.process(0, stage.pre.transfer(x) * makeup));
         let px = wave.width().mul_add(u, wave.x0);
         ghost.push(Point::new(px, half.mul_add(-f64::from(x), mid)));
-        clipped.push(Point::new(
-            px,
-            half.mul_add(-f64::from(y.clamp(-1.2, 1.2)), mid),
-        ));
+        clipped.push(Point::new(px, half.mul_add(-f64::from(y.clamp(-1.2, 1.2)), mid)));
     }
     dashed(scene, 0.8, fade(pal.ink, 0.3), &polyline(ghost));
     stroke(scene, 1.8, fade(pal.bright, 0.95), &polyline(clipped));
@@ -960,15 +776,7 @@ fn solid(
 
 /// Digital: the staircase, and a sine through the converter — held, stepped
 /// and stopped at the ceiling.
-fn steps(
-    scene: &mut Scene,
-    view: &SatView,
-    stage: &Stage,
-    curve: &[(f32, f32)],
-    plot: Plot,
-    right: Rect,
-    pal: Palette,
-) {
+fn steps(scene: &mut Scene, view: &SatView, stage: &Stage, curve: &[(f32, f32)], plot: Plot, right: Rect, pal: Palette) {
     // The ceiling the clipper stops at, as a pair of rails.
     let peak = curve.iter().map(|&(_, y)| y.abs()).fold(0.0f32, f32::max);
     for rail in [peak, -peak] {
@@ -1052,57 +860,24 @@ fn glyph(scene: &mut Scene, circuit: Circuit, c: Point, size: f64, color: Color)
         Circuit::Valve => {
             let envelope = RoundedRect::from_points(at(-0.55, -0.95), at(0.55, 0.75), s * 0.5);
             stroke(scene, line_w, color, &envelope);
-            stroke(
-                scene,
-                line_w,
-                color,
-                &polyline([at(-0.3, 0.5), at(0.0, -0.4), at(0.3, 0.5)]),
-            );
-            fill(
-                scene,
-                color,
-                &Rect::from_points(at(-0.6, 0.78), at(0.6, 0.98)),
-            );
+            stroke(scene, line_w, color, &polyline([at(-0.3, 0.5), at(0.0, -0.4), at(0.3, 0.5)]));
+            fill(scene, color, &Rect::from_points(at(-0.6, 0.78), at(0.6, 0.98)));
         }
         Circuit::Tape => {
-            stroke(
-                scene,
-                line_w,
-                color,
-                &Circle::new(at(-0.5, -0.25), s * 0.38),
-            );
+            stroke(scene, line_w, color, &Circle::new(at(-0.5, -0.25), s * 0.38));
             stroke(scene, line_w, color, &Circle::new(at(0.5, -0.25), s * 0.38));
             stroke(
                 scene,
                 line_w,
                 color,
-                &polyline([
-                    at(-0.88, -0.2),
-                    at(-0.6, 0.75),
-                    at(0.6, 0.75),
-                    at(0.88, -0.2),
-                ]),
+                &polyline([at(-0.88, -0.2), at(-0.6, 0.75), at(0.6, 0.75), at(0.88, -0.2)]),
             );
-            fill(
-                scene,
-                color,
-                &Rect::from_points(at(-0.14, 0.6), at(0.14, 0.95)),
-            );
+            fill(scene, color, &Rect::from_points(at(-0.14, 0.6), at(0.14, 0.95)));
         }
         Circuit::Core => {
-            stroke(
-                scene,
-                line_w,
-                color,
-                &Rect::from_points(at(-0.8, -0.8), at(0.8, 0.8)),
-            );
+            stroke(scene, line_w, color, &Rect::from_points(at(-0.8, -0.8), at(0.8, 0.8)));
             for k in [-0.4, 0.0, 0.4] {
-                stroke(
-                    scene,
-                    line_w,
-                    color,
-                    &polyline([at(-0.95, k - 0.15), at(0.95, k + 0.15)]),
-                );
+                stroke(scene, line_w, color, &polyline([at(-0.95, k - 0.15), at(0.95, k + 0.15)]));
             }
         }
         Circuit::Solid => {
@@ -1110,12 +885,7 @@ fn glyph(scene: &mut Scene, circuit: Circuit, c: Point, size: f64, color: Color)
                 scene,
                 line_w * 1.3,
                 color,
-                &polyline([
-                    at(-0.95, 0.75),
-                    at(-0.4, 0.75),
-                    at(0.4, -0.75),
-                    at(0.95, -0.75),
-                ]),
+                &polyline([at(-0.95, 0.75), at(-0.4, 0.75), at(0.4, -0.75), at(0.95, -0.75)]),
             );
         }
         Circuit::Steps => {
@@ -1203,28 +973,16 @@ pub fn lr4_band_gain(freq_hz: f64, below: Option<f64>, above: Option<f64>) -> f6
 
 /// The bands a view actually draws, with their edges: `(band, below, above)`.
 fn band_edges(view: &MultibandSatView) -> Vec<(&BandView, Option<f64>, Option<f64>)> {
-    let mut cuts: Vec<f64> = view
-        .crossovers
-        .iter()
-        .map(|&f| f64::from(f).clamp(20.0, 20_000.0))
-        .collect();
+    let mut cuts: Vec<f64> = view.crossovers.iter().map(|&f| f64::from(f).clamp(20.0, 20_000.0)).collect();
     cuts.sort_by(f64::total_cmp);
-    let count = view
-        .bands
-        .len()
-        .min(cuts.len().saturating_add(1))
-        .min(multiband::MAX_BANDS);
+    let count = view.bands.len().min(cuts.len().saturating_add(1)).min(multiband::MAX_BANDS);
     view.bands
         .iter()
         .take(count)
         .enumerate()
         .map(|(i, band)| {
             let below = i.checked_sub(1).and_then(|j| cuts.get(j)).copied();
-            let above = if i.saturating_add(1) < count {
-                cuts.get(i).copied()
-            } else {
-                None
-            };
+            let above = if i.saturating_add(1) < count { cuts.get(i).copied() } else { None };
             (band, below, above)
         })
         .collect()
@@ -1271,11 +1029,7 @@ pub fn paint_multiband_sat(scene: &mut Scene, view: &MultibandSatView, w: f64, h
             &Line::new(Point::new(x, field.y0), Point::new(x, field.y1)),
         );
         let handle = Point::new(x, field.height().mul_add(-0.12, field.y1));
-        fill(
-            scene,
-            Color::from_rgba8(14, 16, 21, 255),
-            &Circle::new(handle, 6.0),
-        );
+        fill(scene, Color::from_rgba8(14, 16, 21, 255), &Circle::new(handle, 6.0));
         stroke(scene, 1.6, fade(ink, 0.9), &Circle::new(handle, 6.0));
         fill(scene, fade(ink, 0.9), &Circle::new(handle, 2.0));
     }
@@ -1314,11 +1068,7 @@ fn paint_band(scene: &mut Scene, field: Rect, slot: BandSlot<'_>) {
     let region = Rect::new(x0, field.y0, x1, field.y1);
 
     // The region, washed in its circuit's hue.
-    fill(
-        scene,
-        fade(pal.base, if audible { 0.10 } else { 0.04 }),
-        &region,
-    );
+    fill(scene, fade(pal.base, if audible { 0.10 } else { 0.04 }), &region);
     if band.mute {
         hatch(scene, region, fade(pal.ink, 0.10));
     }
@@ -1326,11 +1076,10 @@ fn paint_band(scene: &mut Scene, field: Rect, slot: BandSlot<'_>) {
     // Drive, as a fill rising from the floor.
     let drive = f64::from(band.controls.drive.clamp(0.0, 1.0));
     let fill_top = field.height().mul_add(-drive * 0.85, field.y1);
-    let drive_fill = Gradient::new_linear(Point::new(x0, fill_top), Point::new(x0, field.y1))
-        .with_stops([
-            ColorStop::from((0.0, fade(pal.base, if audible { 0.42 } else { 0.14 }))),
-            ColorStop::from((1.0, fade(pal.base, 0.04))),
-        ]);
+    let drive_fill = Gradient::new_linear(Point::new(x0, fill_top), Point::new(x0, field.y1)).with_stops([
+        ColorStop::from((0.0, fade(pal.base, if audible { 0.42 } else { 0.14 }))),
+        ColorStop::from((1.0, fade(pal.base, 0.04))),
+    ]);
     scene.fill(
         Fill::NonZero,
         Affine::IDENTITY,
@@ -1347,12 +1096,7 @@ fn paint_band(scene: &mut Scene, field: Rect, slot: BandSlot<'_>) {
 
     // The band's recent spectrum, behind its response.
     if !band.spectrum.is_empty() {
-        spectrum_line(
-            scene,
-            field,
-            &band.spectrum,
-            fade(pal.bright, if audible { 0.5 } else { 0.18 }),
-        );
+        spectrum_line(scene, field, &band.spectrum, fade(pal.bright, if audible { 0.5 } else { 0.18 }));
     }
 
     // Its LR4 response across the whole axis, lifted by its level.
@@ -1364,20 +1108,13 @@ fn paint_band(scene: &mut Scene, field: Rect, slot: BandSlot<'_>) {
         Point::new(
             field.width().mul_add(u, field.x0),
             // +12 dB at the top of the field, −36 at the floor.
-            field
-                .height()
-                .mul_add(-unit(gain_db, -36.0, 12.0), field.y1),
+            field.height().mul_add(-unit(gain_db, -36.0, 12.0), field.y1),
         )
     }));
     if band.mute {
         dashed(scene, 1.2, fade(pal.base, 0.5), &response);
     } else {
-        stroke(
-            scene,
-            1.6,
-            fade(pal.bright, if audible { 0.9 } else { 0.35 }),
-            &response,
-        );
+        stroke(scene, 1.6, fade(pal.bright, if audible { 0.9 } else { 0.35 }), &response);
     }
 
     // Label and thumbnail, where there is room for them.
@@ -1401,12 +1138,7 @@ fn paint_band(scene: &mut Scene, field: Rect, slot: BandSlot<'_>) {
     }
 
     if selected {
-        stroke(
-            scene,
-            1.6,
-            fade(pal.bright, 0.9),
-            &RoundedRect::from_rect(inset(region, 1.0), 3.0),
-        );
+        stroke(scene, 1.6, fade(pal.bright, 0.9), &RoundedRect::from_rect(inset(region, 1.0), 3.0));
     }
 }
 
@@ -1439,9 +1171,7 @@ fn spectrum_line(scene: &mut Scene, field: Rect, bins: &[f32], color: Color) {
             let u = num::count_to_f64(i) / last;
             Point::new(
                 field.width().mul_add(u, field.x0),
-                field
-                    .height()
-                    .mul_add(-unit(f64::from(mag), -90.0, 0.0), field.y1),
+                field.height().mul_add(-unit(f64::from(mag), -90.0, 0.0), field.y1),
             )
         })
         .collect();
@@ -1455,21 +1185,10 @@ fn spectrum_line(scene: &mut Scene, field: Rect, bins: &[f32], color: Color) {
 
 /// A band's transfer curve, small.
 fn thumbnail(scene: &mut Scene, sat: &SatView, rect: Rect, pal: Palette, audible: bool) {
-    fill(
-        scene,
-        Color::from_rgba8(10, 12, 16, 200),
-        &RoundedRect::from_rect(rect, 3.0),
-    );
+    fill(scene, Color::from_rgba8(10, 12, 16, 200), &RoundedRect::from_rect(rect, 3.0));
     frame(scene, rect, pal);
-    let plot = Plot {
-        rect: inset(rect, 3.0),
-    };
+    let plot = Plot { rect: inset(rect, 3.0) };
     plot.axes(scene, pal);
     let curve = sat.stage().heard_curve(96);
-    plot.curve(
-        scene,
-        1.5,
-        fade(pal.bright, if audible { 0.95 } else { 0.45 }),
-        &curve,
-    );
+    plot.curve(scene, 1.5, fade(pal.bright, if audible { 0.95 } else { 0.45 }), &curve);
 }

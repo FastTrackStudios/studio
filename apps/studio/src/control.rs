@@ -57,7 +57,11 @@ enum Ask {
     Describe,
     /// The window drawn again from its state at `size` points: its
     /// elements, and its pixels when `picture`.
-    Draw { size: (u32, u32), picture: bool, anchor: Option<String> },
+    Draw {
+        size: (u32, u32),
+        picture: bool,
+        anchor: Option<String>,
+    },
 }
 
 enum Answer {
@@ -97,7 +101,10 @@ pub struct Inbox(Arc<Mutex<VecDeque<Job>>>);
 impl Inbox {
     fn put(&self, window: usize, ask: Ask) -> mpsc::Receiver<Answer> {
         let (reply, answer) = mpsc::channel();
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).push_back(Job { window, ask, reply });
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Job { window, ask, reply });
         answer
     }
 
@@ -153,7 +160,11 @@ fn describe(window: usize, screen: &Screen) -> Value {
 /// Window `window`'s id: app-shell's `main`, or the pop-out `person-<n>`
 /// (`native.rs`).
 fn window_id(window: usize) -> String {
-    if window == 0 { "main".to_owned() } else { format!("person-{window}") }
+    if window == 0 {
+        "main".to_owned()
+    } else {
+        format!("person-{window}")
+    }
 }
 
 /// How long a window may take to answer before it's said not to.
@@ -230,7 +241,13 @@ impl agent_socket::Host for Host {
             _ => None,
         };
         let (scale, size) = match &live {
-            Some(Shot { picture, scale, .. }) => (*scale, ((f64::from(picture.width) / scale).round() as u32, (f64::from(picture.height) / scale).round() as u32)),
+            Some(Shot { picture, scale, .. }) => (
+                *scale,
+                (
+                    (f64::from(picture.width) / scale).round() as u32,
+                    (f64::from(picture.height) / scale).round() as u32,
+                ),
+            ),
             None => (1.0, (look.width.unwrap_or(HEADLESS_SIZE.0), look.height.unwrap_or(HEADLESS_SIZE.1))),
         };
         let shot_took = began.elapsed();
@@ -245,7 +262,9 @@ impl agent_socket::Host for Host {
         if let (Some(anchor), Some(drawn)) = (&look.anchor, &drawn)
             && drawn.anchor.is_none()
         {
-            return Err(format!("nothing on screen matches {anchor} (studio.look with elements: true lists what is)"));
+            return Err(format!(
+                "nothing on screen matches {anchor} (studio.look with elements: true lists what is)"
+            ));
         }
         // Where the pixels came from, as app-shell says.
         let (source, why) = match &live {
@@ -256,7 +275,9 @@ impl agent_socket::Host for Host {
             Some(Answer::Described(described)) => described,
             _ => Value::Null,
         };
-        let picture = live.map(|shot| shot.picture).or_else(|| drawn.as_ref().and_then(|drawn| drawn.picture.clone()));
+        let picture = live
+            .map(|shot| shot.picture)
+            .or_else(|| drawn.as_ref().and_then(|drawn| drawn.picture.clone()));
         let crop = look.crop.or_else(|| drawn.as_ref().and_then(|drawn| drawn.anchor));
         let mut seen = json!({
             "window": window,
@@ -316,11 +337,16 @@ struct Shot {
 fn shot(socket: &std::path::Path, id: &str) -> Result<Shot, String> {
     use std::io::{BufRead, BufReader, Write};
     let file = std::env::temp_dir().join(format!("studio-look-{}-{}.png", std::process::id(), nanos()));
-    let mut stream = std::os::unix::net::UnixStream::connect(socket).map_err(|why| format!("the window's shot socket {}: {why}", socket.display()))?;
-    stream.set_read_timeout(Some(Duration::from_secs(30))).map_err(|why| why.to_string())?;
+    let mut stream =
+        std::os::unix::net::UnixStream::connect(socket).map_err(|why| format!("the window's shot socket {}: {why}", socket.display()))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .map_err(|why| why.to_string())?;
     writeln!(stream, "shot {} window {id}", file.display()).map_err(|why| why.to_string())?;
     let mut line = String::new();
-    BufReader::new(&stream).read_line(&mut line).map_err(|why| format!("the window's shot: {why}"))?;
+    BufReader::new(&stream)
+        .read_line(&mut line)
+        .map_err(|why| format!("the window's shot: {why}"))?;
     let answer: Value = serde_json::from_str(&line).map_err(|why| format!("the window's shot answered {line:?}: {why}"))?;
     if let Some(error) = answer["error"].as_str() {
         return Err(format!("the window's shot: {error}"));
@@ -339,7 +365,9 @@ fn shot(socket: &std::path::Path, id: &str) -> Result<Shot, String> {
 }
 
 fn nanos() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos())
 }
 
 fn decode(bytes: &[u8]) -> Result<Picture, String> {
@@ -347,12 +375,18 @@ fn decode(bytes: &[u8]) -> Result<Picture, String> {
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().map_err(|why| format!("the shot isn't a PNG: {why}"))?;
     let mut rgba = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut rgba).map_err(|why| format!("the shot doesn't read: {why}"))?;
+    let info = reader
+        .next_frame(&mut rgba)
+        .map_err(|why| format!("the shot doesn't read: {why}"))?;
     rgba.truncate(info.buffer_size());
     if info.color_type != png::ColorType::Rgba {
         return Err(format!("the shot is {:?}, not RGBA", info.color_type));
     }
-    Ok(Picture { width: info.width, height: info.height, rgba })
+    Ok(Picture {
+        width: info.width,
+        height: info.height,
+        rgba,
+    })
 }
 
 /// The window drawn again from its state, at `size` points: its elements
@@ -376,13 +410,22 @@ fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, a
     // As the window is: inside the shell (its title bar, the setlist in it),
     // laid out at the window's size (an ultrawide's own layout).
     #[cfg(feature = "window")]
-    let vdom = VirtualDom::new_with_props(Shelled, ShelledProps { platform: shown.clone(), title, size: (f64::from(width), f64::from(height)) });
+    let vdom = VirtualDom::new_with_props(
+        Shelled,
+        ShelledProps {
+            platform: shown.clone(),
+            title,
+            size: (f64::from(width), f64::from(height)),
+        },
+    );
     #[cfg(not(feature = "window"))]
     let vdom = {
         let _ = title;
         VirtualDom::new(crate::screen::App)
     };
-    let vdom = vdom.with_root_context(shown).with_root_context(crate::screen::WindowSize(width, height));
+    let vdom = vdom
+        .with_root_context(shown)
+        .with_root_context(crate::screen::WindowSize(width, height));
     let mut drawn = headless_window::Headless::new(vdom, (width, height), 0.0);
     drawn.frame_cost(0.0);
     drawn.settle(0.0);
@@ -393,10 +436,16 @@ fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, a
     drawn.settle(0.0);
     drawn.in_runtime(|| handles.redraw());
     drawn.settle(0.0);
-    let tree = [handles.geometry.borrow().clone(), handles.mixer_geometry.borrow().clone(), handles.midi_geometry.borrow().clone()]
-        .into_iter()
-        .flatten()
-        .fold(drawn.tree(), |tree, geometry| headless_window::with_anchors(tree, &geometry, (width, height)));
+    let tree = [
+        handles.geometry.borrow().clone(),
+        handles.mixer_geometry.borrow().clone(),
+        handles.midi_geometry.borrow().clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .fold(drawn.tree(), |tree, geometry| {
+        headless_window::with_anchors(tree, &geometry, (width, height))
+    });
     let anchor = anchor
         .and_then(|selector| headless_window::find_matching(&tree, selector, Some((width, height))))
         .map(|at| {
@@ -415,7 +464,11 @@ fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, a
         .collect();
     let picture = picture.then(|| {
         let pixels = drawn.pixels();
-        Picture { width: pixels.width, height: pixels.height, rgba: pixels.rgba }
+        Picture {
+            width: pixels.width,
+            height: pixels.height,
+            rgba: pixels.rgba,
+        }
     });
     Ok(Drawn {
         elements,
@@ -482,9 +535,15 @@ pub fn scaled(picture: &Picture, factor: f64) -> Picture {
     let height = ((f64::from(picture.height) * factor).round() as u32).max(1);
     let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
     for row in 0..height {
-        let (y0, y1) = (row * picture.height / height, ((row + 1) * picture.height / height).max(row * picture.height / height + 1));
+        let (y0, y1) = (
+            row * picture.height / height,
+            ((row + 1) * picture.height / height).max(row * picture.height / height + 1),
+        );
         for column in 0..width {
-            let (x0, x1) = (column * picture.width / width, ((column + 1) * picture.width / width).max(column * picture.width / width + 1));
+            let (x0, x1) = (
+                column * picture.width / width,
+                ((column + 1) * picture.width / width).max(column * picture.width / width + 1),
+            );
             let mut sum = [0u64; 4];
             for y in y0..y1.min(picture.height) {
                 for x in x0..x1.min(picture.width) {

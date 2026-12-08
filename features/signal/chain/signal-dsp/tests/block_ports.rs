@@ -6,16 +6,16 @@
 
 use plugin_processors::BlockProcessor;
 use plugin_processors::param::ParamSpec;
+use signal::Block as BlockSpec;
+use signal::BlockKind;
+use signal::Chain as Preset;
+use signal::Layer as LaneSpec;
+use signal::LayerSend as SendSpec;
+use signal::platform::Platforms;
 use signal_dsp::block::{BuildContext, Built, Unavailable};
 use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::NoHost;
-use signal::Block as BlockSpec;
-use signal::Layer as LaneSpec;
-use signal::Chain as Preset;
-use signal::LayerSend as SendSpec;
 use signal_dsp::{Backend, BlockFactory, BuiltinFactory, Processor};
-use signal::BlockKind;
-use signal::platform::Platforms;
 
 const SR: f32 = 48_000.0;
 const MAX: usize = 512;

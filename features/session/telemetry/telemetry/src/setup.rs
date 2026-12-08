@@ -71,7 +71,10 @@ pub const DEFAULT_FILTER: &str = "info,loro_internal=warn,loro=warn";
 /// `level`, with the dependencies that instrument their insides at it
 /// (Loro) held at warn: what's exported.
 fn quiet_dependencies(level: LevelFilter) -> tracing_subscriber::filter::Targets {
-    tracing_subscriber::filter::Targets::new().with_default(level).with_target("loro_internal", LevelFilter::WARN).with_target("loro", LevelFilter::WARN)
+    tracing_subscriber::filter::Targets::new()
+        .with_default(level)
+        .with_target("loro_internal", LevelFilter::WARN)
+        .with_target("loro", LevelFilter::WARN)
 }
 
 /// OpenTelemetry's own switch: export unless `OTEL_SDK_DISABLED` is `true`.
@@ -101,7 +104,9 @@ mod tests {
         let filter = tracing_subscriber::EnvFilter::new(super::DEFAULT_FILTER);
         assert!(filter.to_string().contains("loro_internal=warn"), "{filter}");
         let exported = super::quiet_dependencies(super::LevelFilter::INFO);
-        assert!(!exported.would_enable("loro_internal::oplog", &tracing::Level::INFO) && exported.would_enable("studio", &tracing::Level::INFO));
+        assert!(
+            !exported.would_enable("loro_internal::oplog", &tracing::Level::INFO) && exported.would_enable("studio", &tracing::Level::INFO)
+        );
         assert!(exporting(Some("false")) && exporting(Some("")));
         assert!(!exporting(Some("true")) && !exporting(Some("TRUE")) && !exporting(Some(" true ")));
     }

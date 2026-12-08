@@ -20,8 +20,7 @@ use crate::PopupHost;
 pub const HOLD_MS: u64 = 500;
 
 /// The ring around a lit switch.
-pub const LIT_RING: &str =
-    "box-shadow: 0 0 0 2px rgba(255,255,255,0.8), 0 10px 24px rgba(0,0,0,0.5);";
+pub const LIT_RING: &str = "box-shadow: 0 0 0 2px rgba(255,255,255,0.8), 0 10px 24px rgba(0,0,0,0.5);";
 
 /// `hex` (`#rrggbb`) darkened toward the grid's background — `amount` of
 /// the colour left — for a switch that is not lit. A plain colour, so the
@@ -29,16 +28,10 @@ pub const LIT_RING: &str =
 #[must_use]
 pub fn dim(hex: &str, amount: f32) -> String {
     let h = hex.trim_start_matches('#');
-    let ch =
-        |i: usize| f32::from(u8::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0));
+    let ch = |i: usize| f32::from(u8::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0));
     let base = [10.0, 10.0, 12.0];
     let mix = |c: f32, b: f32| (b + (c - b) * amount).round().clamp(0.0, 255.0) as u8;
-    format!(
-        "#{:02x}{:02x}{:02x}",
-        mix(ch(0), base[0]),
-        mix(ch(2), base[1]),
-        mix(ch(4), base[2])
-    )
+    format!("#{:02x}{:02x}{:02x}", mix(ch(0), base[0]), mix(ch(2), base[1]), mix(ch(4), base[2]))
 }
 
 /// The physical switch number, pinned to a tile corner.
@@ -78,12 +71,7 @@ pub fn HoldButton(
     // release a tap. A finger dragging a knob and let go over a switch
     // never pressed it.
     let mut pressed = use_signal(|| false);
-    let secondary = |e: &PointerEvent| {
-        matches!(
-            e.trigger_button(),
-            Some(dioxus::html::input_data::MouseButton::Secondary)
-        )
-    };
+    let secondary = |e: &PointerEvent| matches!(e.trigger_button(), Some(dioxus::html::input_data::MouseButton::Secondary));
     rsx! {
         button {
             class: "{class}",
@@ -409,11 +397,7 @@ pub fn SwitchTile(
     } else {
         (dim(&bg, 0.3), dim(&fg, 0.45), "")
     };
-    let learn_ring = if learning {
-        "box-shadow: 0 0 0 2px #f59e0b;"
-    } else {
-        ""
-    };
+    let learn_ring = if learning { "box-shadow: 0 0 0 2px #f59e0b;" } else { "" };
     let layout = if compact {
         "flex-direction: row; gap: 8px; border-radius: 8px;"
     } else {

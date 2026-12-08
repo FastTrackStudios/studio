@@ -9,8 +9,14 @@ use media::MediaId;
 use track::TrackId;
 use video::FrameRate;
 use video_decoder::writer::{CaptureError, EncodeError, VideoEncoder, VideoFileWriter};
-use video_device::{VideoDevice, fake::{FakeVideoDevice, camera}};
-use video_item::{RecordAction, RecordError, recording::{ClockAlignment, RecordState}};
+use video_device::{
+    VideoDevice,
+    fake::{FakeVideoDevice, camera},
+};
+use video_item::{
+    RecordAction, RecordError,
+    recording::{ClockAlignment, RecordState},
+};
 use video_recorder::VideoRecorder;
 
 /// Each file written: (its name, each frame's first byte and repeat, finished).
@@ -26,7 +32,10 @@ impl VideoEncoder for Memory {
     fn create(&self, file: &MediaId, _: u32, _: u32, _: FrameRate) -> Result<Box<dyn VideoFileWriter>, EncodeError> {
         let mut files = self.0.lock().unwrap();
         files.push((file.0.clone(), Vec::new(), false));
-        Ok(Box::new(File { files: self.clone(), at: files.len() - 1 }))
+        Ok(Box::new(File {
+            files: self.clone(),
+            at: files.len() - 1,
+        }))
     }
     fn set_folder(&self, _: &str) {}
 }
@@ -49,8 +58,18 @@ fn frames_go_in_their_slots_and_a_stop_finishes_the_file() {
     let recorder = VideoRecorder::new(Arc::new(files.clone())).unwrap();
     let format = camera("camera").formats[0];
     let refused = recorder.apply(&RecordAction::StopVideoCapture);
-    assert_eq!(refused, Err(CaptureError::Record { error: RecordError::NotRecording }));
-    recorder.apply(&RecordAction::ArmVideoCapture { source: "camera".into(), format }).unwrap();
+    assert_eq!(
+        refused,
+        Err(CaptureError::Record {
+            error: RecordError::NotRecording
+        })
+    );
+    recorder
+        .apply(&RecordAction::ArmVideoCapture {
+            source: "camera".into(),
+            format,
+        })
+        .unwrap();
     let mut device = FakeVideoDevice::new();
     device.open(&"camera".into(), format, recorder.callback()).unwrap();
     // Frames before the start are dropped.
@@ -67,10 +86,15 @@ fn frames_go_in_their_slots_and_a_stop_finishes_the_file() {
     device.capture(4).unwrap();
     device.drop_frame();
     device.capture(2).unwrap();
-    let ran = recorder.apply(&RecordAction::StopVideoCapture).unwrap().expect("the recording that ran");
+    let ran = recorder
+        .apply(&RecordAction::StopVideoCapture)
+        .unwrap()
+        .expect("the recording that ran");
     assert!(matches!(recorder.state(), RecordState::Armed { .. }), "ready again");
     let files = files.0.lock().unwrap();
-    let [(name, frames, finished)] = &files[..] else { panic!("{files:?}") };
+    let [(name, frames, finished)] = &files[..] else {
+        panic!("{files:?}")
+    };
     assert_eq!((name.as_str(), *finished), ("Media/Camera-01.mov", true));
     // The camera's clock and the audio clock start together, the recording
     // 0.12 s in: frames from 3 (0.12 s at 25 fps) on; frame 7 was dropped,

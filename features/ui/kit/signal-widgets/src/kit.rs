@@ -21,8 +21,8 @@ use dioxus::prelude::*;
 
 use crate::PopupHost;
 use crate::theme::{
-    DANGER, DANGER_INK, DANGER_LINE, DIM, EYEBROW, FAINT, FIELD, FOCUS_BG, FOCUS_FG, LINE,
-    LINE_STRONG, LIVE, MENU, MODIFIED, MUTED, PRIMARY, R_MD, R_SM, T_BODY, T_META, T_SMALL, TEXT,
+    DANGER, DANGER_INK, DANGER_LINE, DIM, EYEBROW, FAINT, FIELD, FOCUS_BG, FOCUS_FG, LINE, LINE_STRONG, LIVE, MENU, MODIFIED, MUTED,
+    PRIMARY, R_MD, R_SM, T_BODY, T_META, T_SMALL, TEXT,
 };
 
 // ── Small pieces ───────────────────────────────────────────────────────────
@@ -54,11 +54,7 @@ pub fn Dot(
 
 /// The label over a group, with an optional count and actions at its right.
 #[component]
-pub fn SectionHeader(
-    label: String,
-    #[props(default)] count: String,
-    #[props(default)] children: Element,
-) -> Element {
+pub fn SectionHeader(label: String, #[props(default)] count: String, #[props(default)] children: Element) -> Element {
     rsx! {
         div { style: "display: flex; align-items: center; gap: 6px; min-height: 22px; min-width: 0;",
             span { style: "{EYEBROW}", "{label}" }
@@ -86,22 +82,14 @@ pub fn Button(
     #[props(default)] title: String,
     onclick: EventHandler<()>,
 ) -> Element {
-    let (pad, font) = if small {
-        ("3px 8px", T_SMALL)
-    } else {
-        ("6px 12px", T_BODY)
-    };
+    let (pad, font) = if small { ("3px 8px", T_SMALL) } else { ("6px 12px", T_BODY) };
     let (bg, fg, border) = match (primary, disabled) {
         (_, true) => ("transparent", FAINT, LINE),
         (true, false) => (PRIMARY, "#ffffff", PRIMARY),
         (false, false) => ("transparent", TEXT, LINE_STRONG),
     };
     let cursor = if disabled { "default" } else { "pointer" };
-    let flex = if grow {
-        "flex: 1 1 0; min-width: 0;"
-    } else {
-        "flex-shrink: 0;"
-    };
+    let flex = if grow { "flex: 1 1 0; min-width: 0;" } else { "flex-shrink: 0;" };
     rsx! {
         button {
             class: if disabled || primary { "" } else { "sg-hover" },
@@ -188,11 +176,7 @@ pub fn NamePrompt(
     on_done: EventHandler<Option<String>>,
 ) -> Element {
     let mut text = use_signal(|| initial.clone());
-    let problem = if allow_blank {
-        None
-    } else {
-        name_problem(&text(), &taken)
-    };
+    let problem = if allow_blank { None } else { name_problem(&text(), &taken) };
     let ok = problem.is_none();
     let commit = move || {
         if ok {
@@ -236,11 +220,7 @@ pub fn NamePrompt(
 
 /// A choice among a few names, as chips.
 #[component]
-pub fn Chips(
-    options: Vec<String>,
-    #[props(default)] selected: String,
-    on_pick: EventHandler<String>,
-) -> Element {
+pub fn Chips(options: Vec<String>, #[props(default)] selected: String, on_pick: EventHandler<String>) -> Element {
     rsx! {
         div { style: "display: flex; flex-wrap: wrap; gap: 5px;",
             for opt in options {
@@ -381,14 +361,7 @@ pub struct Picked {
 const MENU_W: f64 = 236.0;
 
 /// Show `items` at client `(x, y)` through the host.
-fn open_action_menu(
-    host: PopupHost,
-    x: f64,
-    y: f64,
-    items: Vec<MenuItem>,
-    on_pick: EventHandler<Picked>,
-    on_closed: impl Fn() + 'static,
-) {
+fn open_action_menu(host: PopupHost, x: f64, y: f64, items: Vec<MenuItem>, on_pick: EventHandler<Picked>, on_closed: impl Fn() + 'static) {
     host.open(
         x,
         y,
@@ -417,13 +390,7 @@ pub fn origin_of(e: &MouseEvent) -> (f64, f64) {
 
 /// Open `items` as a menu at client point `(x, y)` — for an opener that
 /// has a point but no mouse event.
-pub fn context_menu_at(
-    host: Option<PopupHost>,
-    x: f64,
-    y: f64,
-    items: Vec<MenuItem>,
-    on_pick: EventHandler<Picked>,
-) {
+pub fn context_menu_at(host: Option<PopupHost>, x: f64, y: f64, items: Vec<MenuItem>, on_pick: EventHandler<Picked>) {
     if items.is_empty() {
         return;
     }
@@ -435,12 +402,7 @@ pub fn context_menu_at(
 /// Open `items` as a context menu at the pointer (a right-click on a row).
 /// `host` is captured at render — looking it up here would be a hook
 /// called from an event.
-pub fn context_menu(
-    host: Option<PopupHost>,
-    e: &MouseEvent,
-    items: Vec<MenuItem>,
-    on_pick: EventHandler<Picked>,
-) {
+pub fn context_menu(host: Option<PopupHost>, e: &MouseEvent, items: Vec<MenuItem>, on_pick: EventHandler<Picked>) {
     if items.is_empty() {
         return;
     }
@@ -484,11 +446,7 @@ pub fn ActionMenu(
     let host = PopupHost::try_use();
     let mut open = use_signal(|| false);
     let border = if bare { "transparent" } else { LINE };
-    let (fg, bg) = if open() {
-        (FOCUS_FG, FOCUS_BG)
-    } else {
-        (MUTED, "transparent")
-    };
+    let (fg, bg) = if open() { (FOCUS_FG, FOCUS_BG) } else { (MUTED, "transparent") };
     let glyph = (size * 3 / 5).max(10);
     rsx! {
         div { style: "position: relative; display: flex; flex-shrink: 0;",
@@ -540,11 +498,7 @@ pub fn ActionMenu(
 /// The menu's contents: its items, or — once a naming item is chosen — the
 /// name field in their place.
 #[component]
-pub fn MenuPanel(
-    items: Vec<MenuItem>,
-    on_pick: EventHandler<Picked>,
-    on_close: EventHandler<()>,
-) -> Element {
+pub fn MenuPanel(items: Vec<MenuItem>, on_pick: EventHandler<Picked>, on_close: EventHandler<()>) -> Element {
     let mut naming = use_signal(|| None::<usize>);
     let mut armed = use_signal(|| None::<usize>);
     let row = format!(
@@ -562,12 +516,7 @@ pub fn MenuPanel(
         if let Some(MenuItem {
             id,
             label,
-            kind:
-                ItemKind::Name {
-                    initial,
-                    confirm,
-                    taken,
-                },
+            kind: ItemKind::Name { initial, confirm, taken },
             ..
         }) = items.get(i).cloned()
         {

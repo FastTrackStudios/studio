@@ -11,14 +11,20 @@ fn table() -> String {
     let registry = signal_view::builtin::registry();
     let catalog = signal_view::builtin::catalog(vec![signal_view::builtin::example_hosted()]);
     let forms: Vec<FormFactor> = FormFactor::ALL.into_iter().chain([FormFactor::Panel]).collect();
-    let mut out = format!("| processor | {} |\n|---|{}\n", forms.iter().map(|form| form.id()).collect::<Vec<_>>().join(" | "), "---|".repeat(forms.len()));
+    let mut out = format!(
+        "| processor | {} |\n|---|{}\n",
+        forms.iter().map(|form| form.id()).collect::<Vec<_>>().join(" | "),
+        "---|".repeat(forms.len())
+    );
     for processor in &catalog.processors {
         let declared = registry.declared_all().find(|set| set.processor == processor.id);
         let cells: Vec<String> = forms
             .iter()
             .map(|form| {
                 let own = declared.is_some_and(|set| set.face(*form).is_some());
-                let named: Vec<&str> = declared.map(|set| set.named.iter().filter(|(_, at, _)| at == form).map(|(key, _, _)| *key).collect()).unwrap_or_default();
+                let named: Vec<&str> = declared
+                    .map(|set| set.named.iter().filter(|(_, at, _)| at == form).map(|(key, _, _)| *key).collect())
+                    .unwrap_or_default();
                 match (own, named.is_empty()) {
                     (true, _) => "own".to_owned(),
                     (false, false) => format!("by name: {}", named.join(", ")),
@@ -48,5 +54,8 @@ fn the_readmes_faces_table_is_the_registrys() {
         std::fs::write(path, written).unwrap();
         return;
     }
-    assert_eq!(now, made, "README.md's faces table is stale: UPDATE_README=1 cargo test -p signal-view --test readme");
+    assert_eq!(
+        now, made,
+        "README.md's faces table is stale: UPDATE_README=1 cargo test -p signal-view --test readme"
+    );
 }

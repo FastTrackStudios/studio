@@ -68,11 +68,7 @@ mod old {
                     self.pos = 0;
                 }
             }
-            self.hot = if silent {
-                self.hot.saturating_sub(frames)
-            } else {
-                delay
-            };
+            self.hot = if silent { self.hot.saturating_sub(frames) } else { delay };
         }
 
         /// The block the delay changes in, from `was` frames to `delay`.
@@ -151,7 +147,6 @@ mod old {
             }
         }
     }
-
 }
 
 const FORMAT: Format = Format {
@@ -182,7 +177,9 @@ fn both(delays: &[u32], frames: u32) -> (Vec<f32>, Vec<f32>) {
             }
         }
         // The old engine's, interleaved.
-        let src: Vec<f32> = (0..frames as usize).flat_map(|k| [signal(start + k, 0), signal(start + k, 1)]).collect();
+        let src: Vec<f32> = (0..frames as usize)
+            .flat_map(|k| [signal(start + k, 0), signal(start + k, 1)])
+            .collect();
         let mut out = vec![0.0; frames as usize * 2];
         reference.run(*delay as usize, &src, &mut out, frames as usize);
         was_heard.extend(out);
@@ -218,7 +215,11 @@ fn it_plays_what_the_old_engines_line_plays_through_every_kind_of_change() {
         for frames in [64, 128, 256, 300, 512] {
             let (new, old) = both(delays, frames);
             for (k, (new, old)) in new.iter().zip(&old).enumerate() {
-                assert_eq!(new.to_bits(), old.to_bits(), "{delays:?} at {frames} a block: sample {k}: {new} against {old}");
+                assert_eq!(
+                    new.to_bits(),
+                    old.to_bits(),
+                    "{delays:?} at {frames} a block: sample {k}: {new} against {old}"
+                );
             }
         }
     }

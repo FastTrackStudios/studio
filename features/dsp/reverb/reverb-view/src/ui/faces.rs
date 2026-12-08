@@ -75,13 +75,7 @@ pub struct SpaceDesign {
 /// Five knobs under the centrepiece, one row, evenly spaced. Families differ
 /// in which two they make big — a hall is chosen by decay and size, a plate by
 /// tone, a spring by how hard you hit it.
-const fn knob(
-    param: &'static str,
-    legend: &'static str,
-    x: f64,
-    d: f64,
-    style: KnobStyle,
-) -> KnobSpec {
+const fn knob(param: &'static str, legend: &'static str, x: f64, d: f64, style: KnobStyle) -> KnobSpec {
     // The row sits high enough that the biggest knob's box *and* its legend
     // clear the bottom edge: a knob's box is ~1.8x its diameter, so a 66px
     // knob reaches 60px below this line and its legend another 20 after that.
@@ -401,9 +395,7 @@ pub fn character_legends(profile_id: &str) -> (&'static str, &'static str) {
 /// tell at a glance which one you are on.
 #[must_use]
 pub fn design_for(profile_id: &str) -> &'static SpaceDesign {
-    match reverb::profiles::category_of(profile_id)
-        .map(|(c, _)| reverb::profiles::CATEGORIES[c].id)
-    {
+    match reverb::profiles::category_of(profile_id).map(|(c, _)| reverb::profiles::CATEGORIES[c].id) {
         Some("ir") => &IR,
         Some("hall") => &HALL,
         Some("plate") => &PLATE,
@@ -448,8 +440,7 @@ pub fn SpaceFace(
 ) -> Element {
     let _ = frame;
     let design = design_for(&profile_id);
-    let profile = reverb::profiles::profile_by_id(&profile_id)
-        .unwrap_or(&reverb::profiles::PROFILES[0]);
+    let profile = reverb::profiles::profile_by_id(&profile_id).unwrap_or(&reverb::profiles::PROFILES[0]);
     let scale = fts_audio_ui::hardware::panel::panel_scale(W, H, fts_audio_ui::shell::RAIL_W);
 
     // The picture is drawn from the controls, so it moves with them.
@@ -462,9 +453,7 @@ pub fn SpaceFace(
     // folded in because a profile's extra knobs sit on this row too.
     // Whether the pre-delay is locked to the tempo — its knob and readout
     // both change meaning when it is.
-    let synced = handles
-        .get("predelay_sync")
-        .is_some_and(|h| h.normalized() >= 0.5);
+    let synced = handles.get("predelay_sync").is_some_and(|h| h.normalized() >= 0.5);
 
     let value_row_y = design
         .knobs
@@ -668,16 +657,9 @@ fn IrBrowser(ink: String, accent: String) -> Element {
         let mut scanned = use_signal(|| false);
         if !*scanned.read() {
             scanned.set(true);
-            let mut library =
-                crate::ui::ir_library::IrLibrary::new(crate::ui::params::ir_library_root());
+            let mut library = crate::ui::ir_library::IrLibrary::new(crate::ui::params::ir_library_root());
             let _ = library.rescan();
-            entries.set(
-                library
-                    .entries()
-                    .iter()
-                    .map(|e| (e.name.clone(), e.path.clone()))
-                    .collect(),
-            );
+            entries.set(library.entries().iter().map(|e| (e.name.clone(), e.path.clone())).collect());
         }
 
         let state = ui.state.clone();
@@ -908,17 +890,8 @@ fn CentreView(
             while i < turns {
                 let x = x0 + step * (f64::from(i) + 1.0);
                 let dir = if i % 2 == 0 { -1.0 } else { 1.0 };
-                let mid = h / 2.0
-                    + -(sag * (f64::from(i) / f64::from(turns)).mul_add(2.0, -1.0).abs())
-                    + sag;
-                let _ = write!(
-                    d,
-                    " Q {:.1} {:.1} {:.1} {:.1}",
-                    x - step / 2.0,
-                    mid + dir * amp,
-                    x,
-                    mid,
-                );
+                let mid = h / 2.0 + -(sag * (f64::from(i) / f64::from(turns)).mul_add(2.0, -1.0).abs()) + sag;
+                let _ = write!(d, " Q {:.1} {:.1} {:.1} {:.1}", x - step / 2.0, mid + dir * amp, x, mid,);
                 i += 1;
             }
             rsx! {

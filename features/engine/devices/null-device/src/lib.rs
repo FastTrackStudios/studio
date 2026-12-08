@@ -154,7 +154,9 @@ impl AudioDevice for NullDevice {
                     let late_ns = u64::try_from(late.as_nanos()).unwrap_or(u64::MAX);
                     callback.block(&Block::new(frames, config.block_frames, config.rate), late_ns, &input, &mut out);
                     let took = u64::try_from(woke.elapsed().as_nanos()).unwrap_or(u64::MAX);
-                    counts.times.record(late_ns, took, u64::try_from(block.as_nanos()).unwrap_or(u64::MAX));
+                    counts
+                        .times
+                        .record(late_ns, took, u64::try_from(block.as_nanos()).unwrap_or(u64::MAX));
                     let mut loudest = 0.0f32;
                     for channel in 0..out.channels() {
                         for sample in out.channel(channel).iter().take(config.block_frames as usize) {

@@ -72,27 +72,13 @@ impl LearnState {
     /// # Errors
     ///
     /// Returns an error if no parameter has been touched yet.
-    pub fn set_point(
-        &mut self,
-        macro_value: f64,
-        param_value: f64,
-        param_name: &str,
-        fx_name: &str,
-    ) -> Result<(), &'static str> {
-        let target = self
-            .last_touched
-            .as_ref()
-            .ok_or("No FX parameter touched yet")?
-            .clone();
+    pub fn set_point(&mut self, macro_value: f64, param_value: f64, param_name: &str, fx_name: &str) -> Result<(), &'static str> {
+        let target = self.last_touched.as_ref().ok_or("No FX parameter touched yet")?.clone();
 
         let point = CurvePoint::new(macro_value, param_value);
 
         // Find or create pending binding for this target
-        if let Some(binding) = self
-            .pending_bindings
-            .iter_mut()
-            .find(|b| b.target == target)
-        {
+        if let Some(binding) = self.pending_bindings.iter_mut().find(|b| b.target == target) {
             binding.curve.set_point(point);
         } else {
             let mut curve = MultiPointCurve::from_points(vec![]);
@@ -114,16 +100,9 @@ impl LearnState {
     ///
     /// Returns an error if no parameter has been touched yet.
     pub fn remove_last_point(&mut self) -> Result<(), &'static str> {
-        let target = self
-            .last_touched
-            .as_ref()
-            .ok_or("No FX parameter touched yet")?;
+        let target = self.last_touched.as_ref().ok_or("No FX parameter touched yet")?;
 
-        if let Some(binding) = self
-            .pending_bindings
-            .iter_mut()
-            .find(|b| &b.target == target)
-        {
+        if let Some(binding) = self.pending_bindings.iter_mut().find(|b| &b.target == target) {
             if let Some(last) = binding.curve.points.last() {
                 let mv = last.macro_value;
                 binding.curve.remove_nearest(mv);

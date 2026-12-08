@@ -46,10 +46,7 @@ pub struct Cut {
 
 impl Default for Cut {
     fn default() -> Self {
-        Self {
-            lead: 0.005,
-            guard: 0.015,
-        }
+        Self { lead: 0.005, guard: 0.015 }
     }
 }
 

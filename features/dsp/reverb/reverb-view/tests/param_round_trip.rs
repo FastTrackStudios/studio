@@ -131,11 +131,7 @@ fn stage1_ids() -> Vec<String> {
 }
 
 fn ids(params: &ReverbParams) -> Vec<String> {
-    params
-        .param_map()
-        .into_iter()
-        .map(|(id, _, _)| id)
-        .collect()
+    params.param_map().into_iter().map(|(id, _, _)| id).collect()
 }
 
 #[test]
@@ -145,11 +141,7 @@ fn stage_one_keeps_the_pre_stack_ids() {
     let stage1 = stage1_ids();
     assert_eq!(all[..stage1.len()], stage1[..], "stage 1's ids moved");
     for id in pre_stack_ids() {
-        assert_eq!(
-            all.iter().filter(|x| **x == id).count(),
-            1,
-            "{id} appears more than once"
-        );
+        assert_eq!(all.iter().filter(|x| **x == id).count(), 1, "{id} appears more than once");
     }
 }
 
@@ -195,18 +187,12 @@ fn persist_keys_keep_their_names() {
     let keys: Vec<String> = params.serialize_fields().into_keys().collect();
     // Stage 1's are the pre-stack keys, unprefixed.
     for key in ["profile_id", "ir_path", "editor_form", "focused_stage"] {
-        assert!(
-            keys.iter().any(|k| k == key),
-            "missing persist key {key}: {keys:?}"
-        );
+        assert!(keys.iter().any(|k| k == key), "missing persist key {key}: {keys:?}");
     }
     for n in 2..=MAX_STAGES {
         for key in ["profile_id", "ir_path"] {
             let key = format!("s{n}_{key}");
-            assert!(
-                keys.iter().any(|k| *k == key),
-                "missing persist key {key}: {keys:?}"
-            );
+            assert!(keys.iter().any(|k| *k == key), "missing persist key {key}: {keys:?}");
         }
     }
 }
@@ -216,9 +202,9 @@ fn persist_keys_keep_their_names() {
 #[test]
 fn a_pre_stack_session_loads_into_stage_one() {
     let saved = ReverbParams::default();
-    saved.stage(0).store_profile_id(
-        reverb::profiles::profile_index("plate_classic").expect("plate_classic exists"),
-    );
+    saved
+        .stage(0)
+        .store_profile_id(reverb::profiles::profile_index("plate_classic").expect("plate_classic exists"));
     *saved.stage(0).ir_path.write() = "/irs/hall.wav".to_string();
     let state: std::collections::BTreeMap<String, String> = saved
         .serialize_fields()
@@ -232,11 +218,7 @@ fn a_pre_stack_session_loads_into_stage_one() {
     assert_eq!(loaded.stage(0).resolved_profile().id, "plate_classic");
     assert_eq!(*loaded.stage(0).ir_path.read(), "/irs/hall.wav");
     for i in 1..MAX_STAGES {
-        assert!(
-            loaded.stage(i).profile_id.read().is_empty(),
-            "stage {}",
-            i + 1
-        );
+        assert!(loaded.stage(i).profile_id.read().is_empty(), "stage {}", i + 1);
         assert!(loaded.stage(i).ir_path.read().is_empty(), "stage {}", i + 1);
     }
 }

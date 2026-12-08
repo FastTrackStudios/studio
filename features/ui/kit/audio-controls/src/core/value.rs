@@ -42,11 +42,7 @@ impl ValueStepping {
     /// ```
     #[must_use]
     pub fn discrete(count: usize) -> Self {
-        let step = if count <= 1 {
-            1.0
-        } else {
-            1.0 / (count - 1) as f32
-        };
+        let step = if count <= 1 { 1.0 } else { 1.0 / (count - 1) as f32 };
         Self {
             step,
             snap: true,
@@ -268,9 +264,7 @@ impl ParseResult {
     pub fn error_message(&self) -> Option<String> {
         match self {
             Self::Invalid(msg) => Some(msg.clone()),
-            Self::OutOfRange { value, min, max } => {
-                Some(format!("{value} is out of range ({min} - {max})"))
-            }
+            Self::OutOfRange { value, min, max } => Some(format!("{value} is out of range ({min} - {max})")),
             _ => None,
         }
     }
@@ -356,10 +350,7 @@ impl ValueParser {
                         max: self.max,
                     }
                 } else {
-                    ParseResult::Invalid(format!(
-                        "Value must be between {} and {}",
-                        self.min, self.max
-                    ))
+                    ParseResult::Invalid(format!("Value must be between {} and {}", self.min, self.max))
                 }
             }
             Err(_) => ParseResult::Invalid(format!("'{trimmed}' is not a valid number")),

@@ -43,11 +43,7 @@ pub struct ScaleMark {
 /// `label` renders the number printed at each major mark from its normalized
 /// position, so a face can print 0–10 (LA-2A GAIN), -48…+12 (1176 INPUT) or
 /// nothing at all off the same geometry.
-pub fn scale_ring(
-    major_count: usize,
-    minor_per_major: usize,
-    label: impl Fn(f64) -> Option<String>,
-) -> Vec<ScaleMark> {
+pub fn scale_ring(major_count: usize, minor_per_major: usize, label: impl Fn(f64) -> Option<String>) -> Vec<ScaleMark> {
     if major_count < 2 {
         return Vec::new();
     }

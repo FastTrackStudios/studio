@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 
 use facet::Facet;
 
-use sample_stream::cache::{EvictStats, SampleCache};
 use sample_stream::SamplerError;
+use sample_stream::cache::{EvictStats, SampleCache};
 use sampler_dsp::{PlayerPatch, SampleEngine, VoiceConfig};
 
 // ── Persisted form ──────────────────────────────────────────────────────────
@@ -129,11 +129,7 @@ impl SamplerBlock {
     /// # Errors
     ///
     /// Returns `SamplerError` if the pack cannot be loaded or if initialization fails.
-    pub fn from_spec(
-        spec: BlockSpec,
-        spec_dir: &Path,
-        sample_rate: u32,
-    ) -> Result<Self, SamplerError> {
+    pub fn from_spec(spec: BlockSpec, spec_dir: &Path, sample_rate: u32) -> Result<Self, SamplerError> {
         let pack_buf = PathBuf::from(&spec.pack);
         let pack_path = if pack_buf.is_absolute() {
             pack_buf
@@ -192,20 +188,11 @@ impl SamplerBlock {
     ///
     /// Returns `SamplerError` if the pack cannot be loaded or if initialization fails.
     pub fn from_pack(pack_path: &Path, sample_rate: u32) -> Result<Self, SamplerError> {
-        let name = pack_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("block")
-            .to_string();
+        let name = pack_path.file_stem().and_then(|s| s.to_str()).unwrap_or("block").to_string();
         Self::build(name, pack_path, BlockParams::default(), sample_rate)
     }
 
-    fn build(
-        name: String,
-        pack_path: &Path,
-        params: BlockParams,
-        sample_rate: u32,
-    ) -> Result<Self, SamplerError> {
+    fn build(name: String, pack_path: &Path, params: BlockParams, sample_rate: u32) -> Result<Self, SamplerError> {
         // In-memory packs (see `sampler_dsp::pack_registry`) win over the
         // filesystem; on wasm they are the only source.
         let patch = match sampler_dsp::pack_registry::get(&pack_path.to_string_lossy()) {
@@ -224,18 +211,8 @@ impl SamplerBlock {
                 }
             }
         };
-        let section = patch
-            .spec
-            .sections
-            .first()
-            .map(|s| s.id.clone())
-            .unwrap_or_default();
-        let mic = patch
-            .spec
-            .mics
-            .first()
-            .map(|m| m.id.clone())
-            .unwrap_or_default();
+        let section = patch.spec.sections.first().map(|s| s.id.clone()).unwrap_or_default();
+        let mic = patch.spec.mics.first().map(|m| m.id.clone()).unwrap_or_default();
         let engine = SampleEngine::new(patch, sample_rate, section, mic);
         let gain_lin = db_to_lin(params.gain_db);
         let (pan_l, pan_r) = pan_gains(params.pan);
@@ -291,13 +268,7 @@ impl SamplerBlock {
 
     /// Line-addressed note-on with the document scheduler's pre-roll lead
     /// (per-zone arrival alignment) — see [`SampleEngine::note_on_line_lead`].
-    pub fn note_on_line_lead(
-        &mut self,
-        line: sampler_dsp::engine::LineId,
-        note: u8,
-        velocity: u8,
-        lead: u64,
-    ) {
+    pub fn note_on_line_lead(&mut self, line: sampler_dsp::engine::LineId, note: u8, velocity: u8, lead: u64) {
         let n = transposed(note, self.params.transpose);
         self.engine.note_on_line_lead(line, n, velocity, lead);
     }
@@ -332,16 +303,9 @@ impl SamplerBlock {
 
     /// Line-addressed legato prefire with the schedule's lead — see
     /// [`SampleEngine::legato_prefire_line_lead`].
-    pub fn legato_prefire_line_lead(
-        &mut self,
-        line: sampler_dsp::engine::LineId,
-        note: u8,
-        velocity: u8,
-        lead: u64,
-    ) {
+    pub fn legato_prefire_line_lead(&mut self, line: sampler_dsp::engine::LineId, note: u8, velocity: u8, lead: u64) {
         let n = transposed(note, self.params.transpose);
-        self.engine
-            .legato_prefire_line_lead(line, n, velocity, Some(lead));
+        self.engine.legato_prefire_line_lead(line, n, velocity, Some(lead));
     }
 
     /// Reactive legato-path trigger count — see
@@ -354,15 +318,8 @@ impl SamplerBlock {
     /// class — see [`SampleEngine::render_matrix`]. Like
     /// [`render_multi`](Self::render_multi), block gain/pan are NOT applied
     /// here (they live at the Layer level in the multi-mic runtime).
-    pub fn render_matrix(
-        &mut self,
-        outputs: &mut [Vec<f32>],
-        nmics: usize,
-        route_longs: usize,
-        route_shorts: usize,
-    ) {
-        self.engine
-            .render_matrix(outputs, nmics, route_longs, route_shorts);
+    pub fn render_matrix(&mut self, outputs: &mut [Vec<f32>], nmics: usize, route_longs: usize, route_shorts: usize) {
+        self.engine.render_matrix(outputs, nmics, route_longs, route_shorts);
     }
 
     /// Explicitly set the legato mode — see [`SampleEngine::set_legato_mode`].
@@ -614,15 +571,13 @@ impl SamplerBlock {
     /// Sustain attack envelope in milliseconds (CSS attack parameter).
     pub fn set_attack_ms(&mut self, ms: u32) {
         let sr = self.engine.sample_rate();
-        self.engine
-            .set_attack_frames(sampler_dsp::engine::ms_to_frames(ms, sr));
+        self.engine.set_attack_frames(sampler_dsp::engine::ms_to_frames(ms, sr));
     }
 
     /// Sustain release fade in milliseconds (CSS release parameter).
     pub fn set_release_ms(&mut self, ms: u32) {
         let sr = self.engine.sample_rate();
-        self.engine
-            .set_release_frames(sampler_dsp::engine::ms_to_frames(ms, sr));
+        self.engine.set_release_frames(sampler_dsp::engine::ms_to_frames(ms, sr));
     }
 
     /// Test/render override: pin RR-bearing triggers to a specific round-robin
@@ -774,11 +729,7 @@ fn transposed(note: u8, semitones: i8) -> u8 {
 }
 
 pub(crate) fn db_to_lin(db: f32) -> f32 {
-    if db == 0.0 {
-        1.0
-    } else {
-        10f32.powf(db / 20.0)
-    }
+    if db == 0.0 { 1.0 } else { 10f32.powf(db / 20.0) }
 }
 
 /// Stereo BALANCE law: unity at centre, only the far side attenuated as the

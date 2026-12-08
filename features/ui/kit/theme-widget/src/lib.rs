@@ -40,7 +40,10 @@ impl Slots {
     /// Slots left empty.
     #[must_use]
     pub fn none() -> Slots {
-        Slots { name: String::new(), paint: Rc::new(|_, _| {}) }
+        Slots {
+            name: String::new(),
+            paint: Rc::new(|_, _| {}),
+        }
     }
 }
 
@@ -67,8 +70,17 @@ struct PageWidget {
 }
 
 impl blitz_dom::Widget for PageWidget {
-    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
-        let Some(state) = self.state.borrow().clone() else { return anyrender::Scene::new() };
+    fn paint(
+        &mut self,
+        _ctx: &mut dyn anyrender::RenderContext,
+        _styles: &blitz_dom::node::ComputedStyles,
+        width: u32,
+        height: u32,
+        scale: f64,
+    ) -> anyrender::Scene {
+        let Some(state) = self.state.borrow().clone() else {
+            return anyrender::Scene::new();
+        };
         if let Some((drawn, size, scene)) = &self.kept
             && *drawn == state
             && *size == (width, height)
@@ -120,7 +132,13 @@ pub fn Page(
     // How many times what it draws has changed: the attribute that tells
     // Blitz to paint it again.
     let drawn = use_hook(|| Rc::new(Cell::new(0u64)));
-    let state = PageState { pages, role, values, ink, slots };
+    let state = PageState {
+        pages,
+        role,
+        values,
+        ink,
+        slots,
+    };
     if shared.borrow().as_ref() != Some(&state) {
         *shared.borrow_mut() = Some(state);
         drawn.set(drawn.get() + 1);
@@ -143,7 +161,14 @@ pub fn Page(
     }
     let widget = use_hook({
         let (shared, size, resized) = (shared.clone(), size.clone(), resized.clone());
-        move || CustomWidgetAttr::new(PageWidget { state: shared, size, resized, kept: None })
+        move || {
+            CustomWidgetAttr::new(PageWidget {
+                state: shared,
+                size,
+                resized,
+                kept: None,
+            })
+        }
     });
     rsx! {
         div {

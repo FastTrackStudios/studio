@@ -32,9 +32,18 @@ fn song() -> (Song, EditGroup) {
         edit: LaneId(2),
     });
     group.tracks = vec![track];
-    let editing = Editing::default().apply(&EditingAction::AddEditGroup { group: group.clone() }).unwrap();
+    let editing = Editing::default()
+        .apply(&EditingAction::AddEditGroup { group: group.clone() })
+        .unwrap();
     let items = Items::from_items([audio(1, 1, 0.0, 4.0, 0.0), audio(2, 2, 0.0, 1.0, 0.0), audio(3, 2, 1.0, 3.0, 0.99)]);
-    (Song { editing, items, ..Song::default() }, group)
+    (
+        Song {
+            editing,
+            items,
+            ..Song::default()
+        },
+        group,
+    )
 }
 
 fn hit(at: f64) -> Event {
@@ -75,12 +84,15 @@ fn slices_are_the_edit_lanes_items_and_the_change_list_says_where_each_plays() {
             event: hit(1.5),
         })
         .unwrap();
-    let Some(Ok(EditAnswer::Slices(slices))) = read_document(&song, &EditQuery::Slices {
-        group: group.id,
-        span: None,
-        track: None,
-        flagged: false,
-    }) else {
+    let Some(Ok(EditAnswer::Slices(slices))) = read_document(
+        &song,
+        &EditQuery::Slices {
+            group: group.id,
+            span: None,
+            track: None,
+            flagged: false,
+        },
+    ) else {
         panic!("slices")
     };
     assert_eq!(slices.iter().map(|s| s.item.0).collect::<Vec<_>>(), [2, 3]);

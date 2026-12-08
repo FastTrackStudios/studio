@@ -59,11 +59,7 @@ impl RowFold {
     }
 
     /// Hidden rows strictly below `row`.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "at most MAX_FOLD"
-    )]
+    #[expect(clippy::cast_possible_truncation, clippy::cast_possible_wrap, reason = "at most MAX_FOLD")]
     fn below(&self, row: i32) -> i32 {
         self.rows().partition_point(|&h| h < row) as i32
     }
@@ -175,9 +171,7 @@ impl RowLayout {
         let (lo, hi) = model.bounds();
         let mut layout = match orientation {
             Orientation::TopDown => Self::from_heights(lo, (lo..=hi).map(|r| model.height(r))),
-            Orientation::BottomUp => {
-                Self::from_heights(lo, (lo..=hi).rev().map(|r| model.height(r)))
-            }
+            Orientation::BottomUp => Self::from_heights(lo, (lo..=hi).rev().map(|r| model.height(r))),
         };
         layout.orientation = Some(orientation);
         layout
@@ -286,20 +280,14 @@ pub fn stack(weights: &[f64], height: f64, floor: f64) -> Vec<StackLane> {
     };
     if floor * n > height && floor <= height {
         let total = weights.iter().sum::<f64>().max(1e-6);
-        return weights
-            .iter()
-            .map(|w| lay((floor * n * (w / total)).max(floor)))
-            .collect();
+        return weights.iter().map(|w| lay((floor * n * (w / total)).max(floor))).collect();
     }
     if floor * n >= height {
         return weights.iter().map(|_| lay(height / n)).collect();
     }
     let spare = height - floor * n;
     let total: f64 = weights.iter().sum();
-    weights
-        .iter()
-        .map(|w| lay(floor + spare * (w / total)))
-        .collect()
+    weights.iter().map(|w| lay(floor + spare * (w / total))).collect()
 }
 
 /// Which lane `y` falls in.
@@ -338,20 +326,8 @@ mod tests {
     #[test]
     fn a_stack_shares_the_spare_by_weight_over_the_floor() {
         let lanes = stack(&[1.0, 3.0], 500.0, 100.0);
-        assert_eq!(
-            lanes[0],
-            StackLane {
-                y: 0.0,
-                height: 175.0
-            }
-        );
-        assert_eq!(
-            lanes[1],
-            StackLane {
-                y: 175.0,
-                height: 325.0
-            }
-        );
+        assert_eq!(lanes[0], StackLane { y: 0.0, height: 175.0 });
+        assert_eq!(lanes[1], StackLane { y: 175.0, height: 325.0 });
         assert_eq!(lane_at(&lanes, 200.0), Some(1));
         assert_eq!(lane_at(&lanes, 500.0), None);
     }

@@ -85,16 +85,9 @@ pub struct LaneParams {
 impl Default for LaneParams {
     fn default() -> Self {
         Self {
-            gain_db: FloatParam::new(
-                "Lane Gain",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            gain_db: FloatParam::new("Lane Gain", 0.0, FloatRange::Linear { min: -24.0, max: 24.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             mute: BoolParam::new("Lane Mute", false),
             solo: BoolParam::new("Lane Solo", false),
         }
@@ -140,16 +133,9 @@ pub fn sum_mode_param() -> IntParam {
 /// The `stktrim` param: the stack's output trim.
 #[must_use]
 pub fn output_trim_param() -> FloatParam {
-    FloatParam::new(
-        "Stack Trim",
-        0.0,
-        FloatRange::Linear {
-            min: -24.0,
-            max: 24.0,
-        },
-    )
-    .with_unit(" dB")
-    .with_value_to_string(formatters::v2s_f32_rounded(1))
+    FloatParam::new("Stack Trim", 0.0, FloatRange::Linear { min: -24.0, max: 24.0 })
+        .with_unit(" dB")
+        .with_value_to_string(formatters::v2s_f32_rounded(1))
 }
 
 /// A `summode` value as the pool's law.
@@ -194,9 +180,7 @@ pub trait StackHost: Send + Sync + 'static {
 
     /// Indices of the stages currently in the stack.
     fn stages_in_use(&self) -> Vec<usize> {
-        (0..self.max_stages())
-            .filter(|&i| self.placement(i).in_use.value())
-            .collect()
+        (0..self.max_stages()).filter(|&i| self.placement(i).in_use.value()).collect()
     }
 
     /// First pool slot not in the stack, if any (`fx.stack.add`).

@@ -33,7 +33,10 @@ impl Span {
     /// The stretch between `a` and `b`, whichever is first.
     #[must_use]
     pub fn between(a: f64, b: f64) -> Self {
-        Self { from: a.min(b), to: a.max(b) }
+        Self {
+            from: a.min(b),
+            to: a.max(b),
+        }
     }
 
     /// Whether `at` is in it (its end not).
@@ -158,7 +161,10 @@ pub fn group_of(tree: &[Node<'_>], groups: &[EditGroup], scope: &Scope) -> Resul
                 // A folder needn't be cut: what is under it decides.
                 continue;
             }
-            let name = tree.iter().find(|n| n.id == track).map_or_else(|| format!("track {}", track.0), |n| String::from(n.name));
+            let name = tree
+                .iter()
+                .find(|n| n.id == track)
+                .map_or_else(|| format!("track {}", track.0), |n| String::from(n.name));
             return Err(ScopeError::NotInAGroup { name });
         };
         match found {
@@ -174,6 +180,8 @@ pub fn group_of(tree: &[Node<'_>], groups: &[EditGroup], scope: &Scope) -> Resul
     match (found, groups) {
         (Some(group), _) => Ok(group.id),
         (None, [only]) => Ok(only.id),
-        (None, _) => Err(ScopeError::WhichGroup { count: groups.len() as u32 }),
+        (None, _) => Err(ScopeError::WhichGroup {
+            count: groups.len() as u32,
+        }),
     }
 }

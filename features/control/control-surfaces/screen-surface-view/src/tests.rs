@@ -12,7 +12,10 @@ use crate::{
 };
 
 fn record(fields: &[(&str, Reading)]) -> Record {
-    fields.iter().map(|(field, reading)| ((*field).to_owned(), reading.clone())).collect()
+    fields
+        .iter()
+        .map(|(field, reading)| ((*field).to_owned(), reading.clone()))
+        .collect()
 }
 
 /// A show's desk, a rig, a song and a set, as the window would read them.
@@ -31,31 +34,71 @@ fn readings() -> Readings {
     r.set(
         "lighting.columns",
         Reading::list(vec![
-            record(&[("column", Reading::Number(1.0)), ("name", Reading::Text("Wash colour".into())), ("family", Reading::Text("colour".into()))]),
-            record(&[("column", Reading::Number(2.0)), ("name", Reading::Text("Movers FX".into())), ("family", Reading::Text("fx".into()))]),
+            record(&[
+                ("column", Reading::Number(1.0)),
+                ("name", Reading::Text("Wash colour".into())),
+                ("family", Reading::Text("colour".into())),
+            ]),
+            record(&[
+                ("column", Reading::Number(2.0)),
+                ("name", Reading::Text("Movers FX".into())),
+                ("family", Reading::Text("fx".into())),
+            ]),
         ]),
     );
     r.set(
         "lighting.entries",
         Reading::list(vec![
-            record(&[("column", Reading::Number(1.0)), ("entry", Reading::Number(1.0)), ("name", Reading::Text("Red".into())), ("live", Reading::Bool(true))]),
-            record(&[("column", Reading::Number(1.0)), ("entry", Reading::Number(2.0)), ("name", Reading::Text("Blue".into()))]),
-            record(&[("column", Reading::Number(2.0)), ("entry", Reading::Number(1.0)), ("name", Reading::Text("Strobe".into())), ("flash", Reading::Bool(true))]),
+            record(&[
+                ("column", Reading::Number(1.0)),
+                ("entry", Reading::Number(1.0)),
+                ("name", Reading::Text("Red".into())),
+                ("live", Reading::Bool(true)),
+            ]),
+            record(&[
+                ("column", Reading::Number(1.0)),
+                ("entry", Reading::Number(2.0)),
+                ("name", Reading::Text("Blue".into())),
+            ]),
+            record(&[
+                ("column", Reading::Number(2.0)),
+                ("entry", Reading::Number(1.0)),
+                ("name", Reading::Text("Strobe".into())),
+                ("flash", Reading::Bool(true)),
+            ]),
         ]),
     );
     r.set(
         "lighting.groups",
-        Reading::list(vec![record(&[("name", Reading::Text("Wash".into())), ("colour", Reading::Colour("#cc2200".into())), ("level", Reading::Number(0.8))])]),
+        Reading::list(vec![record(&[
+            ("name", Reading::Text("Wash".into())),
+            ("colour", Reading::Colour("#cc2200".into())),
+            ("level", Reading::Number(0.8)),
+        ])]),
     );
-    r.set("setlist.songs", Reading::list(vec![record(&[("title", Reading::Text("Silent Night".into())), ("entry", Reading::Number(4.0)), ("current", Reading::Bool(true))])]));
+    r.set(
+        "setlist.songs",
+        Reading::list(vec![record(&[
+            ("title", Reading::Text("Silent Night".into())),
+            ("entry", Reading::Number(4.0)),
+            ("current", Reading::Bool(true)),
+        ])]),
+    );
     r
 }
 
 #[test]
 fn an_element_is_drawn_on_its_cells_less_the_gap() {
-    let cells = Cells { width: 2400.0, height: 1600.0, grid: Grid { columns: 24, rows: 16 } };
+    let cells = Cells {
+        width: 2400.0,
+        height: 1600.0,
+        grid: Grid { columns: 24, rows: 16 },
+    };
     let r = cells.rect(Place { x: 2, y: 3, w: 4, h: 2 });
-    assert_eq!((r.left, r.top, r.width, r.height), (200.0 + GAP / 2.0, 300.0 + GAP / 2.0, 400.0 - GAP, 200.0 - GAP));
+    assert_eq!(
+        (r.left, r.top, r.width, r.height),
+        (200.0 + GAP / 2.0, 300.0 + GAP / 2.0, 400.0 - GAP, 200.0 - GAP)
+    );
     assert_eq!(cells.cell_at(250.0, 399.0), (2, 3));
     assert_eq!(cells.cell_at(-5.0, 99_999.0), (0, 15), "a point off the pane is the nearest cell");
 }
@@ -86,20 +129,50 @@ fn a_desk_entry_latches_on_the_press_and_a_flash_is_held_to_the_letting_go() {
     let desk = columns(readings.list("lighting.columns"), readings.list("lighting.entries"), &[]);
     assert_eq!(desk.len(), 2);
     let red = &desk[0].entries[0];
-    assert_eq!(entry_press(red, true), Some(Call::new("playback.select_entry").with("column", Value::Uint(1)).with("entry", Value::Uint(1))));
+    assert_eq!(
+        entry_press(red, true),
+        Some(
+            Call::new("playback.select_entry")
+                .with("column", Value::Uint(1))
+                .with("entry", Value::Uint(1))
+        )
+    );
     assert_eq!(entry_press(red, false), None);
     let strobe = &desk[1].entries[0];
-    let flash = |down| Call::new("playback.flash_entry").with("column", Value::Uint(2)).with("entry", Value::Uint(1)).with("down", Value::Bool(down));
-    assert_eq!((entry_press(strobe, true), entry_press(strobe, false)), (Some(flash(true)), Some(flash(false))));
-    assert_eq!(columns(readings.list("lighting.columns"), readings.list("lighting.entries"), &["fx".to_owned()]).len(), 1, "a family filter keeps its columns");
+    let flash = |down| {
+        Call::new("playback.flash_entry")
+            .with("column", Value::Uint(2))
+            .with("entry", Value::Uint(1))
+            .with("down", Value::Bool(down))
+    };
+    assert_eq!(
+        (entry_press(strobe, true), entry_press(strobe, false)),
+        (Some(flash(true)), Some(flash(false)))
+    );
+    assert_eq!(
+        columns(
+            readings.list("lighting.columns"),
+            readings.list("lighting.entries"),
+            &["fx".to_owned()]
+        )
+        .len(),
+        1,
+        "a family filter keeps its columns"
+    );
 }
 
 #[test]
 fn a_song_press_loads_it_and_a_progress_press_goes_there() {
     let readings = readings();
     let song = &readings.list("setlist.songs")[0];
-    assert_eq!(song_press(song), Some(Call::new("perform.go_to_song").with("entry", Value::Uint(4))));
-    assert_eq!(seek_press(&readings, 0.5), Some(Call::new("transport.seek").with("seconds", Value::Float(110.0))));
+    assert_eq!(
+        song_press(song),
+        Some(Call::new("perform.go_to_song").with("entry", Value::Uint(4)))
+    );
+    assert_eq!(
+        seek_press(&readings, 0.5),
+        Some(Call::new("transport.seek").with("seconds", Value::Float(110.0)))
+    );
 }
 
 #[test]
@@ -147,7 +220,10 @@ fn the_lighting_surface_draws_its_desk_rig_cue_and_masters_from_the_readings() {
     ] {
         assert!(html.contains(want), "{want} not drawn in {html}");
     }
-    assert!(!html.contains("data-element=\"hand\""), "the hand panel shows only while something is held by hand");
+    assert!(
+        !html.contains("data-element=\"hand\""),
+        "the hand panel shows only while something is held by hand"
+    );
 }
 
 #[test]

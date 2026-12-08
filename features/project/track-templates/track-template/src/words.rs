@@ -18,7 +18,11 @@ pub fn contains_word(text: &str, pattern: &str) -> bool {
     let lower: Vec<char> = text.iter().flat_map(|c| c.to_lowercase()).collect();
     let pattern: Vec<char> = pattern.chars().flat_map(char::to_lowercase).collect();
     // Lowercasing can change the length (rare letters); then compare as is.
-    let (haystack, original) = if lower.len() == text.len() { (&lower, &text) } else { (&text, &text) };
+    let (haystack, original) = if lower.len() == text.len() {
+        (&lower, &text)
+    } else {
+        (&text, &text)
+    };
     if pattern.len() > haystack.len() {
         return false;
     }

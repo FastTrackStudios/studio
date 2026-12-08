@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -35,7 +35,11 @@ impl Engine {
     /// the one its chart item's MIDI holds, or failing that the one generated from its sections, tempo map and key, its bars
     /// holding the chords its MIDI sounds (`heard`).
     pub fn chart(&self) -> chart_reader::Read {
-        let span = tracing::debug_span!("engine.chart", chart.notes_heard = tracing::field::Empty, chart.from_item = tracing::field::Empty);
+        let span = tracing::debug_span!(
+            "engine.chart",
+            chart.notes_heard = tracing::field::Empty,
+            chart.from_item = tracing::field::Empty
+        );
         let _entered = span.enter();
         let state = self.project.state();
         let notes = heard::heard(&state);

@@ -46,7 +46,11 @@ impl Mode {
 /// The mode of Signal's block `name`.
 #[must_use]
 pub fn mode_of(name: &str) -> Mode {
-    if OFFLINE_BLOCKS.contains(&name) { Mode::Offline } else { Mode::Realtime }
+    if OFFLINE_BLOCKS.contains(&name) {
+        Mode::Offline
+    } else {
+        Mode::Realtime
+    }
 }
 
 /// A span of the song, project seconds: `[from, to)`.

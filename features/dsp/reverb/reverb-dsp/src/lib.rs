@@ -39,10 +39,8 @@ pub mod ir;
 pub mod primitives;
 
 pub use algorithm::{
-    AlgorithmParams, BloomParams, ChamberColor, ChamberParams, ChoirVoice, ChoraleParams, ChoraleResonance, ChoraleVowel,
-    CloudParams, ConvolutionModParams, HallParams, ImpulseDirection, ImpulseParams, ImpulseTail, IrSlot, MagnetoHeads, MagnetoParams,
-    MagnetoSpacing, NlShape, NonLinearParams, ReverbAlgorithm, ReverbVoice, ShimmerFeedbackMode, ShimmerParams, SpringDwell, SpringParams,
-    SwellType,
+    AlgorithmParams, BloomParams, ChamberColor, ChamberParams, ChoirVoice, ChoraleParams, ChoraleResonance, ChoraleVowel, CloudParams,
+    ConvolutionModParams, HallParams, ImpulseDirection, ImpulseParams, ImpulseTail, IrSlot, MagnetoHeads, MagnetoParams, MagnetoSpacing,
+    NlShape, NonLinearParams, ReverbAlgorithm, ReverbVoice, ShimmerFeedbackMode, ShimmerParams, SpringDwell, SpringParams, SwellType,
 };
 pub use chain::{InfiniteMode, ReverbChain};
-

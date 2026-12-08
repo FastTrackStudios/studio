@@ -38,7 +38,10 @@ pub fn clock(arrangement: &Arrangement, from: f64, until: f64) -> Vec<Timed> {
     let us = |beats: f64| ((arrangement.seconds_at(beats) - arrangement.seconds_at(from)) * 1e6).round() as u64;
     let mut out: Vec<Timed> = Vec::new();
     // Play starts: the song under the place chased, then where, then go.
-    if let Some(song) = arrangement.songs.iter().find(|song| from >= song.start_beats && from < song.end_beats)
+    if let Some(song) = arrangement
+        .songs
+        .iter()
+        .find(|song| from >= song.start_beats && from < song.end_beats)
         && let Some(note) = song.note
     {
         out.push((0, note_on(note)));
@@ -74,7 +77,12 @@ pub fn clock(arrangement: &Arrangement, from: f64, until: f64) -> Vec<Timed> {
     }
     let end = us(until);
     out.push((end, vec![0xfc]));
-    if let Some(note) = arrangement.songs.iter().find(|song| until > song.start_beats && until <= song.end_beats).and_then(|song| song.note) {
+    if let Some(note) = arrangement
+        .songs
+        .iter()
+        .find(|song| until > song.start_beats && until <= song.end_beats)
+        .and_then(|song| song.note)
+    {
         out.push((end, note_off(note)));
     }
     out
@@ -106,7 +114,18 @@ pub fn timecode(from: f64, until: f64, rate: FrameRate, offset: f64) -> Vec<Time
     let at = ((count - first) * 4) as f64 * quarter_us;
     out.push((
         at.round() as u64,
-        vec![0xf0, 0x7f, 0x7f, 0x01, 0x01, stopped.hours | (rate.code() << 5), stopped.minutes, stopped.seconds, stopped.frames, 0xf7],
+        vec![
+            0xf0,
+            0x7f,
+            0x7f,
+            0x01,
+            0x01,
+            stopped.hours | (rate.code() << 5),
+            stopped.minutes,
+            stopped.seconds,
+            stopped.frames,
+            0xf7,
+        ],
     ));
     out
 }

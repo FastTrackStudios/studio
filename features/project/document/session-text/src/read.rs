@@ -4,24 +4,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use automation::{Envelope, EnvelopeId, Target};
+use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
 use curve::{Point, Shape};
 use effect_chains::old::{ChainSlots, EffectId, Slot};
 use effect_chains::{BlockId, Owner as Chain, ParamValue};
-use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
-use item::{Fade, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker, TakeMarkerId};
-use timebase::{BeatPlace, Ruler};
-use marker::{MarkId, Marker, Region};
 use group::{Family, Group, GroupId, Groups, Member};
+use item::{Fade, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker, TakeMarkerId};
+use marker::{MarkId, Marker, Region};
 use mix_snapshot::{Category, FxMix, MixSnapshots, Snapshot, SnapshotId, StripMix};
 use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Record, Settings, Strip};
-use recording::{RecordMode, RecordingSettings};
 use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
 };
+use recording::{RecordMode, RecordingSettings};
 use routing::{Channels, Destination, MidiRoute, Send, SendId, Tap};
 use styx_tree::{Payload, ScalarKind, Span, Value};
 use tempo_map::{TempoAction, TempoMap, TempoPoint, TempoShape, TimeSignature};
+use timebase::{BeatPlace, Ruler};
 use track::{Track, TrackId};
 
 use crate::{Problem, TextError, VERSION, words::Word};
@@ -108,7 +108,11 @@ fn taken(project: &ProjectState) -> BTreeMap<Kind, u64> {
         (
             Kind::Effect,
             most(&mut project.effects.chains().iter().flat_map(|owned| {
-                owned.chain.lanes.iter().flat_map(|layer| layer.blocks.iter().filter_map(|block| block.id.parse::<u64>().ok()))
+                owned
+                    .chain
+                    .lanes
+                    .iter()
+                    .flat_map(|layer| layer.blocks.iter().filter_map(|block| block.id.parse::<u64>().ok()))
             })),
         ),
         (Kind::Envelope, most(&mut project.automation.envelopes().iter().map(|e| e.id.0))),
@@ -137,7 +141,10 @@ impl<'t> Reader<'t> {
         let line = self.lines.partition_point(|start| *start <= at);
         let start = line.checked_sub(1).map_or(0, |before| self.lines[before]);
         let column = self.text.get(start..at).map_or(0, |last| last.chars().count()) as u32 + 1;
-        Place { line: line as u32 + 1, column }
+        Place {
+            line: line as u32 + 1,
+            column,
+        }
     }
 
     fn error(&self, span: Option<Span>, problem: Problem) -> TextError {
@@ -151,10 +158,7 @@ impl<'t> Reader<'t> {
     }
 
     fn expected(&self, value: &Value, what: &'static str) -> TextError {
-        self.error(value.span, Problem::Expected {
-            what,
-            found: shown(value),
-        })
+        self.error(value.span, Problem::Expected { what, found: shown(value) })
     }
 
     // ── scalars ─────────────────────────────────────────────────────────
@@ -398,7 +402,10 @@ impl<'t> Reader<'t> {
             notes: fields.take("notes").map(|v| self.text(v)).transpose()?,
         };
         let timebase = fields.take("timebase").map(|v| self.word(v)).transpose()?;
-        let height = fields.take("height").map(|v| self.whole::<u32>(v, "a track's height in pixels")).transpose()?;
+        let height = fields
+            .take("height")
+            .map(|v| self.whole::<u32>(v, "a track's height in pixels"))
+            .transpose()?;
         self.finish(fields)?;
         parts.tracks.push(TrackEntry {
             track: Track { id, name, parent, height },
@@ -545,7 +552,12 @@ impl<'t> Reader<'t> {
 
     /// A line written by the mirror, read as `T`, without the keys in
     /// `besides` (the line's own, like `group`).
-    fn mirrored<T: serde::de::DeserializeOwned + serde::Serialize>(&self, value: &Value, what: &'static str, besides: &[&str]) -> Result<(T, Place)> {
+    fn mirrored<T: serde::de::DeserializeOwned + serde::Serialize>(
+        &self,
+        value: &Value,
+        what: &'static str,
+        besides: &[&str],
+    ) -> Result<(T, Place)> {
         let mut form = crate::mirror::to_json(value).map_err(|why| self.unread(value, what, why))?;
         if let Some(fields) = form.as_object_mut() {
             for key in besides {
@@ -556,7 +568,12 @@ impl<'t> Reader<'t> {
     }
 
     /// A serde form read as `T`, refusing a key `T` doesn't have.
-    fn mirrored_form<T: serde::de::DeserializeOwned + serde::Serialize>(&self, value: &Value, what: &'static str, form: serde_json::Value) -> Result<(T, Place)> {
+    fn mirrored_form<T: serde::de::DeserializeOwned + serde::Serialize>(
+        &self,
+        value: &Value,
+        what: &'static str,
+        form: serde_json::Value,
+    ) -> Result<(T, Place)> {
         let read: T = crate::mirror::read(form.clone()).map_err(|why| self.unread(value, what, why))?;
         if let Some(name) = crate::mirror::unknown_key(&form, &crate::mirror::form(&read)) {
             return Err(self.error(value.span, Problem::UnknownField { name }));
@@ -676,7 +693,10 @@ impl<'t> Reader<'t> {
                 lanes.push(lane);
             }
         }
-        let record = fields.take("record").map(|v| self.whole(v, "a lane's id").map(LaneId)).transpose()?;
+        let record = fields
+            .take("record")
+            .map(|v| self.whole(v, "a lane's id").map(LaneId))
+            .transpose()?;
         let mut comps = Vec::new();
         if let Some(v) = fields.take("comps") {
             for comp in self.sequence(v, "comps ({id 1, name C1, areas (…)} …)")? {
@@ -719,13 +739,19 @@ impl<'t> Reader<'t> {
         };
         self.finish(fields)?;
         let comping = Comping::from_parts(lanes.clone(), record, comps.clone(), play);
-        if comping.lanes() != lanes.as_slice() || comping.comps() != comps.as_slice() || comping.record_lane() != record || comping.active() != play
+        if comping.lanes() != lanes.as_slice()
+            || comping.comps() != comps.as_slice()
+            || comping.record_lane() != record
+            || comping.active() != play
         {
-            return Err(self.error(value.span, Problem::NotKept {
-                what: "comping",
-                why: "a lane or comp repeats, an area is empty, out of order, overlaps another or names a lane that isn't there, \
+            return Err(self.error(
+                value.span,
+                Problem::NotKept {
+                    what: "comping",
+                    why: "a lane or comp repeats, an area is empty, out of order, overlaps another or names a lane that isn't there, \
                       a fade doesn't fit, or what's recorded or played isn't there",
-            }));
+                },
+            ));
         }
         Ok((owner, comping, place))
     }
@@ -814,7 +840,10 @@ impl<'t> Reader<'t> {
     }
 
     fn word_set<W: Word + Ord>(&self, value: &Value) -> Result<BTreeSet<W>> {
-        self.sequence(value, "a list of words")?.iter().map(|word| self.word(word)).collect()
+        self.sequence(value, "a list of words")?
+            .iter()
+            .map(|word| self.word(word))
+            .collect()
     }
 
     /// One group slot.
@@ -825,7 +854,11 @@ impl<'t> Reader<'t> {
         let mut group = Group {
             name: fields.take("name").map(|v| self.text(v)).transpose()?.unwrap_or_default(),
             enabled: fields.take("on").map(|v| self.flag(v)).transpose()?.unwrap_or(true),
-            linked: fields.take("linked").map(|v| self.word_set(v)).transpose()?.unwrap_or_else(Family::gang),
+            linked: fields
+                .take("linked")
+                .map(|v| self.word_set(v))
+                .transpose()?
+                .unwrap_or_else(Family::gang),
             members: BTreeMap::new(),
         };
         if let Some(v) = fields.take("members") {
@@ -850,7 +883,13 @@ impl<'t> Reader<'t> {
                 let modifiers = entry.take("modifiers").map(|v| self.word_set(v)).transpose()?.unwrap_or_default();
                 self.finish(entry)?;
                 if group.members.insert(track, Member { role, except, modifiers }).is_some() {
-                    return Err(self.error(member.span, Problem::Repeated { what: "member", id: track.0 }));
+                    return Err(self.error(
+                        member.span,
+                        Problem::Repeated {
+                            what: "member",
+                            id: track.0,
+                        },
+                    ));
                 }
             }
         }
@@ -859,7 +898,10 @@ impl<'t> Reader<'t> {
     }
 
     fn strip_mix(&self, value: &Value) -> Result<StripMix> {
-        let mut fields = self.fields(value, "a strip's mix ({gain 0dB, pan 0, width 1, mute false, solo false, invert false})")?;
+        let mut fields = self.fields(
+            value,
+            "a strip's mix ({gain 0dB, pan 0, width 1, mute false, solo false, invert false})",
+        )?;
         let mix = StripMix {
             gain: self.gain(self.required(&mut fields, "gain")?)?,
             pan: self.number(self.required(&mut fields, "pan")?)?,
@@ -879,7 +921,10 @@ impl<'t> Reader<'t> {
         let id = SnapshotId(self.whole(self.required(&mut fields, "id")?, "a snapshot's id")?);
         let name = self.text(self.required(&mut fields, "name")?)?;
         let head = fields.take("head").map(|v| self.flag(v)).transpose()?.unwrap_or(false);
-        let parent = fields.take("parent").map(|v| self.whole(v, "a snapshot's id").map(SnapshotId)).transpose()?;
+        let parent = fields
+            .take("parent")
+            .map(|v| self.whole(v, "a snapshot's id").map(SnapshotId))
+            .transpose()?;
         let scope = fields
             .take("scope")
             .map(|v| {
@@ -889,7 +934,11 @@ impl<'t> Reader<'t> {
                     .collect::<Result<BTreeSet<_>>>()
             })
             .transpose()?;
-        let only = fields.take("only").map(|v| self.word_set(v)).transpose()?.unwrap_or_else(Category::all);
+        let only = fields
+            .take("only")
+            .map(|v| self.word_set(v))
+            .transpose()?
+            .unwrap_or_else(Category::all);
         let master = fields.take("master").map(|v| self.strip_mix(v)).transpose()?;
         let mut strips = BTreeMap::new();
         if let Some(v) = fields.take("strips") {
@@ -902,7 +951,11 @@ impl<'t> Reader<'t> {
             }
         }
         let sends = match fields.take("sends") {
-            Some(v) => self.sequence(v, "sends (…)")?.iter().map(|send| self.kept_send(send)).collect::<Result<_>>()?,
+            Some(v) => self
+                .sequence(v, "sends (…)")?
+                .iter()
+                .map(|send| self.kept_send(send))
+                .collect::<Result<_>>()?,
             None => Vec::new(),
         };
         let mut fx = BTreeMap::new();
@@ -916,13 +969,16 @@ impl<'t> Reader<'t> {
                 let params = self.keyed_params(self.required(&mut kept, "params")?)?;
                 let state = kept.take("state").map(|v| self.text(v)).transpose()?;
                 self.finish(kept)?;
-                fx.insert(slot, FxMix {
-                    chain,
-                    name,
-                    enabled,
-                    params,
-                    state,
-                });
+                fx.insert(
+                    slot,
+                    FxMix {
+                        chain,
+                        name,
+                        enabled,
+                        params,
+                        state,
+                    },
+                );
             }
         }
         self.finish(fields)?;
@@ -990,10 +1046,13 @@ impl<'t> Reader<'t> {
                 if made == want {
                     Ok(made)
                 } else {
-                    Err(self.error(value.span, Problem::NotKept {
-                        what: "recording",
-                        why: "the recording contract's actions don't make it as written",
-                    }))
+                    Err(self.error(
+                        value.span,
+                        Problem::NotKept {
+                            what: "recording",
+                            why: "the recording contract's actions don't make it as written",
+                        },
+                    ))
                 }
             })
     }
@@ -1004,7 +1063,11 @@ impl<'t> Reader<'t> {
         let signature = self.signature(self.required(&mut fields, "signature")?)?;
         self.finish(fields)?;
         let mut points = Vec::new();
-        for point in changes.map(|c| self.sequence(c, "a list of tempo changes")).transpose()?.unwrap_or(&[]) {
+        for point in changes
+            .map(|c| self.sequence(c, "a list of tempo changes"))
+            .transpose()?
+            .unwrap_or(&[])
+        {
             let mut fields = self.fields(point, "a tempo change ({at 8, bpm 140})")?;
             let at = self.number(self.required(&mut fields, "at")?)?;
             let bpm = self.number(self.required(&mut fields, "bpm")?)?;
@@ -1190,14 +1253,28 @@ impl<'t> Reader<'t> {
         let owner: Chain = crate::mirror::read(owner_form).map_err(|why| self.unread(line, "signal chain's owner", why))?;
         let (chain, place) = self.mirrored::<signal::Chain>(line, "signal chain", &["owner"])?;
         for block in chain.lanes.iter().flat_map(|layer| layer.blocks.iter()) {
-            let id = block.id.parse::<u64>().ok().filter(|id| id.to_string() == block.id).ok_or_else(|| {
-                self.error(line.span, Problem::NotKept {
-                    what: "signal chain",
-                    why: "a block's id isn't a number",
-                })
-            })?;
+            let id = block
+                .id
+                .parse::<u64>()
+                .ok()
+                .filter(|id| id.to_string() == block.id)
+                .ok_or_else(|| {
+                    self.error(
+                        line.span,
+                        Problem::NotKept {
+                            what: "signal chain",
+                            why: "a block's id isn't a number",
+                        },
+                    )
+                })?;
             if self.places.insert((Kind::Effect, id), place).is_some() {
-                return Err(self.error(line.span, Problem::Repeated { what: Kind::Effect.what(), id }));
+                return Err(self.error(
+                    line.span,
+                    Problem::Repeated {
+                        what: Kind::Effect.what(),
+                        id,
+                    },
+                ));
             }
         }
         Ok(effect_chains::OwnedChain { owner, chain })
@@ -1431,7 +1508,12 @@ fn shown(value: &Value) -> String {
 /// A place as a span, for an error about a whole entry already read.
 fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
     let line_start: usize = reader.text.split_inclusive('\n').take(place.line as usize - 1).map(str::len).sum();
-    let start = reader.text[line_start..].chars().take(place.column as usize - 1).map(char::len_utf8).sum::<usize>() + line_start;
+    let start = reader.text[line_start..]
+        .chars()
+        .take(place.column as usize - 1)
+        .map(char::len_utf8)
+        .sum::<usize>()
+        + line_start;
     Some(Span {
         start: start as u32,
         end: start as u32,
@@ -1495,12 +1577,21 @@ fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read,
     let mut types = Vec::new();
     for line in list(reader, root, "fixture-types")? {
         let (fixture_type, _) = reader.mirrored::<fixture::FixtureType>(&line, "fixture type", &[])?;
-        reader.place_lighting(out, &line, format!("type {}", fixture::normalize(&fixture_type.name)), "fixture type")?;
+        reader.place_lighting(
+            out,
+            &line,
+            format!("type {}", fixture::normalize(&fixture_type.name)),
+            "fixture type",
+        )?;
         types.push(fixture_type);
     }
     let (library, refused) = fixture::FixtureLibrary::from_types(types);
     if let Some((name, why)) = refused.into_iter().next() {
-        let place = out.lighting.get(&format!("type {}", fixture::normalize(&name))).copied().unwrap_or_default();
+        let place = out
+            .lighting
+            .get(&format!("type {}", fixture::normalize(&name)))
+            .copied()
+            .unwrap_or_default();
         return Err(reader.at(place, Problem::Refused { why: why.into() }));
     }
     out.parts.fixtures = library;
@@ -1578,10 +1669,15 @@ fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read,
                 },
             ));
         };
-        if out.lighting.keys().any(|key| key.starts_with("cue ") && key.ends_with(&format!("/{}", cue.id.0))) {
+        if out
+            .lighting
+            .keys()
+            .any(|key| key.starts_with("cue ") && key.ends_with(&format!("/{}", cue.id.0)))
+        {
             return Err(reader.error(line.span, Problem::Repeated { what: "cue", id: cue.id.0 }));
         }
-        out.lighting.insert(format!("cue {}/{}", list_id, cue.id.0), reader.place(line.span));
+        out.lighting
+            .insert(format!("cue {}/{}", list_id, cue.id.0), reader.place(line.span));
         into.cues.push(cue);
     }
     // A cue the show wouldn't take is refused, with the show's reason.
@@ -1589,9 +1685,16 @@ fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read,
     for list in &show.lists {
         for cue in &list.cues {
             if kept.cue(list.id, cue.id) != Some(cue) {
-                let place = out.lighting.get(&format!("cue {}/{}", list.id.0, cue.id.0)).copied().unwrap_or_default();
+                let place = out
+                    .lighting
+                    .get(&format!("cue {}/{}", list.id.0, cue.id.0))
+                    .copied()
+                    .unwrap_or_default();
                 let why = show::ShowDocument::default()
-                    .apply(&show::ShowAction::AddList { list: list.id, name: String::new() })
+                    .apply(&show::ShowAction::AddList {
+                        list: list.id,
+                        name: String::new(),
+                    })
                     .and_then(|alone| {
                         alone.apply(&show::ShowAction::AddCue {
                             list: list.id,
@@ -1641,15 +1744,21 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     let kept = marker::TrackMarks::from_parts(marks.clone());
     for (track, one) in &marks {
         let ids = one.regions.iter().map(|r| r.id).chain(one.markers.iter().map(|m| m.id));
-        let same = kept.of(*track).is_some_and(|k| {
-            one.regions.iter().all(|r| k.regions.contains(r)) && one.markers.iter().all(|m| k.markers.contains(m))
-        });
+        let same = kept
+            .of(*track)
+            .is_some_and(|k| one.regions.iter().all(|r| k.regions.contains(r)) && one.markers.iter().all(|m| k.markers.contains(m)));
         if !same {
-            let place = ids.map(|id| out.lighting.get(&format!("track mark {}", id.0)).copied().unwrap_or_default()).next().unwrap_or_default();
-            return Err(reader.at(place, Problem::NotKept {
-                what: "track mark",
-                why: "a time isn't a time, or a region doesn't end after it starts",
-            }));
+            let place = ids
+                .map(|id| out.lighting.get(&format!("track mark {}", id.0)).copied().unwrap_or_default())
+                .next()
+                .unwrap_or_default();
+            return Err(reader.at(
+                place,
+                Problem::NotKept {
+                    what: "track mark",
+                    why: "a time isn't a time, or a region doesn't end after it starts",
+                },
+            ));
         }
     }
     out.parts.track_marks = kept;
@@ -1662,10 +1771,13 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     let kept = marker::PointsOfInterest::from_parts(points.clone());
     if let Some(point) = points.iter().find(|p| kept.point(p.id) != Some(*p)) {
         let place = out.lighting.get(&format!("point {}", point.id.0)).copied().unwrap_or_default();
-        return Err(reader.at(place, Problem::NotKept {
-            what: "point of interest",
-            why: "its time isn't a time",
-        }));
+        return Err(reader.at(
+            place,
+            Problem::NotKept {
+                what: "point of interest",
+                why: "its time isn't a time",
+            },
+        ));
     }
     out.parts.points_of_interest = kept;
     let mut groups = Vec::new();
@@ -1673,11 +1785,19 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     for line in list(reader, root, "mix-variants")? {
         let id = hangs_on(reader, &line, "id", "a group of mix variants ({id 1, name …})")?;
         let mut form = crate::mirror::to_json(&line).map_err(|why| reader.unread(&line, "mix variant group", why))?;
-        let fields = form.as_object_mut().ok_or_else(|| reader.error(line.span, Problem::Missing { field: "id" }))?;
+        let fields = form
+            .as_object_mut()
+            .ok_or_else(|| reader.error(line.span, Problem::Missing { field: "id" }))?;
         fields.remove("id");
         if fields.remove("active") == Some(serde_json::Value::Bool(true)) {
             if active.is_some() {
-                return Err(reader.error(line.span, Problem::Repeated { what: "active mix variant group", id }));
+                return Err(reader.error(
+                    line.span,
+                    Problem::Repeated {
+                        what: "active mix variant group",
+                        id,
+                    },
+                ));
             }
             active = Some(mix_variants::VariantGroupId(id));
         }
@@ -1704,10 +1824,13 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     let kept = song_key::SongKey::from_changes(changes.clone());
     if let Some(change) = changes.iter().find(|c| !kept.changes().contains(c)) {
         let place = out.lighting.get(&format!("key change {}", change.at)).copied().unwrap_or_default();
-        return Err(reader.at(place, Problem::NotKept {
-            what: "key change",
-            why: "its time isn't a time, its root isn't 0 to 11, or another is at its time",
-        }));
+        return Err(reader.at(
+            place,
+            Problem::NotKept {
+                what: "key change",
+                why: "its time isn't a time, its root isn't 0 to 11, or another is at its time",
+            },
+        ));
     }
     out.parts.key = kept;
     if let Some(chart) = root.take("chart") {
@@ -1743,14 +1866,23 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
         items.push(item);
     }
     let kept = automation::AutomationItems::from_parts(pools.clone(), items.clone());
-    let lost_pool = pools.iter().find(|p| kept.pool(p.id) != Some(*p)).map(|p| format!("pool {}", p.id.0));
-    let lost_item = items.iter().find(|i| kept.item(i.id) != Some(*i)).map(|i| format!("automation item {}", i.id.0));
+    let lost_pool = pools
+        .iter()
+        .find(|p| kept.pool(p.id) != Some(*p))
+        .map(|p| format!("pool {}", p.id.0));
+    let lost_item = items
+        .iter()
+        .find(|i| kept.item(i.id) != Some(*i))
+        .map(|i| format!("automation item {}", i.id.0));
     if let Some(key) = lost_pool.or(lost_item) {
         let place = out.lighting.get(&key).copied().unwrap_or_default();
-        return Err(reader.at(place, Problem::NotKept {
-            what: "automation item or pool",
-            why: "a length isn't positive, or its pool isn't there",
-        }));
+        return Err(reader.at(
+            place,
+            Problem::NotKept {
+                what: "automation item or pool",
+                why: "a length isn't positive, or its pool isn't there",
+            },
+        ));
     }
     out.parts.automation_items = kept;
     if let Some(live) = root.take("live-tracks") {
@@ -1795,9 +1927,7 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     }
     let version = reader.required(&mut root, "version")?;
     if reader.text(version)? != VERSION.to_string() {
-        return Err(reader.error(version.span, Problem::Version {
-            found: shown(version),
-        }));
+        return Err(reader.error(version.span, Problem::Version { found: shown(version) }));
     }
     let mut out = Read::default();
     let list = |reader: &Reader<'_>, root: &mut Fields<'_>, name: &'static str| -> Result<Vec<Value>> {
@@ -1883,7 +2013,13 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     for group in list(&reader, &mut root, "groups")? {
         let (id, read, place) = reader.group(&group)?;
         if out.groups.iter().any(|(other, ..)| *other == id) {
-            return Err(reader.error(group.span, Problem::Repeated { what: "group", id: id.0.into() }));
+            return Err(reader.error(
+                group.span,
+                Problem::Repeated {
+                    what: "group",
+                    id: id.0.into(),
+                },
+            ));
         }
         out.groups.push((id, read, place));
     }
@@ -1891,24 +2027,42 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     for snapshot in list(&reader, &mut root, "mix-snapshots")? {
         let (id, read, is_head, place) = reader.snapshot(&snapshot)?;
         if out.snapshots.iter().any(|(other, ..)| *other == id) {
-            return Err(reader.error(snapshot.span, Problem::Repeated { what: "mix snapshot", id: id.0 }));
+            return Err(reader.error(
+                snapshot.span,
+                Problem::Repeated {
+                    what: "mix snapshot",
+                    id: id.0,
+                },
+            ));
         }
         if read.name.trim().is_empty() {
-            return Err(reader.error(snapshot.span, Problem::NotKept {
-                what: "mix snapshot",
-                why: "it has no name",
-            }));
+            return Err(reader.error(
+                snapshot.span,
+                Problem::NotKept {
+                    what: "mix snapshot",
+                    why: "it has no name",
+                },
+            ));
         }
         // Names are unique: the contract replaces a snapshot by name and refuses a name taken.
         if out.snapshots.iter().any(|(_, other, _)| other.name == read.name) {
-            return Err(reader.error(snapshot.span, Problem::NotKept {
-                what: "mix snapshot",
-                why: "another snapshot has its name",
-            }));
+            return Err(reader.error(
+                snapshot.span,
+                Problem::NotKept {
+                    what: "mix snapshot",
+                    why: "another snapshot has its name",
+                },
+            ));
         }
         if is_head {
             if head.is_some() {
-                return Err(reader.error(snapshot.span, Problem::Repeated { what: "head snapshot", id: id.0 }));
+                return Err(reader.error(
+                    snapshot.span,
+                    Problem::Repeated {
+                        what: "head snapshot",
+                        id: id.0,
+                    },
+                ));
             }
             head = Some(id);
         }

@@ -226,27 +226,19 @@ impl Region {
                 // framed the whole item, so "the notes in view" is the
                 // item's — and when a host pairs this differently the
                 // vertical still follows what is actually on screen.
-                vertical: Vertical::FitNotes {
-                    scope: Scope::InView,
-                },
+                vertical: Vertical::FitNotes { scope: Scope::InView },
             },
             Region::Ruler => Modes {
                 horizontal: Horizontal::Keep,
-                vertical: Vertical::Highest {
-                    scope: Scope::InView,
-                },
+                vertical: Vertical::Highest { scope: Scope::InView },
             },
             Region::CcLane => Modes {
                 horizontal: Horizontal::Keep,
-                vertical: Vertical::Lowest {
-                    scope: Scope::InView,
-                },
+                vertical: Vertical::Lowest { scope: Scope::InView },
             },
             Region::Elsewhere => Modes {
                 horizontal: Horizontal::Keep,
-                vertical: Vertical::FitNotes {
-                    scope: Scope::InItem,
-                },
+                vertical: Vertical::FitNotes { scope: Scope::InItem },
             },
         }
     }
@@ -446,9 +438,7 @@ pub fn horizontal_span(
 
     let restrict = matches!(
         mode,
-        Horizontal::Measures { restrict: true, .. }
-            | Horizontal::Smart { restrict: true }
-            | Horizontal::SmartSnapped { restrict: true }
+        Horizontal::Measures { restrict: true, .. } | Horizontal::Smart { restrict: true } | Horizontal::SmartSnapped { restrict: true }
     ) || matches!(mode, Horizontal::FitItem);
 
     Some(if restrict {
@@ -482,9 +472,7 @@ pub fn vertical_range(
 
     let (lo, hi) = match mode {
         Vertical::Keep => return None,
-        Vertical::FitNotes { scope } => {
-            pitch_range(spans, window(scope).0, window(scope).1).unwrap_or_else(fallback)
-        }
+        Vertical::FitNotes { scope } => pitch_range(spans, window(scope).0, window(scope).1).unwrap_or_else(fallback),
         Vertical::ScrollToAnchor { scope } => {
             // Keep the current height; just move it. The anchor row is
             // what the gesture is about, so a missing one means there is
@@ -509,20 +497,17 @@ pub fn vertical_range(
             (lo, hi)
         }
         Vertical::Center { scope } => {
-            let (nlo, nhi) =
-                pitch_range(spans, window(scope).0, window(scope).1).unwrap_or_else(fallback);
+            let (nlo, nhi) = pitch_range(spans, window(scope).0, window(scope).1).unwrap_or_else(fallback);
             let mid = (nlo + nhi) / 2.0;
             let half = cfg.min_rows.max(nhi - nlo + 1.0) / 2.0;
             (mid - half, mid + half)
         }
         Vertical::Lowest { scope } => {
-            let (nlo, _) =
-                pitch_range(spans, window(scope).0, window(scope).1).unwrap_or_else(fallback);
+            let (nlo, _) = pitch_range(spans, window(scope).0, window(scope).1).unwrap_or_else(fallback);
             (nlo, nlo + cfg.min_rows)
         }
         Vertical::Highest { scope } => {
-            let (_, nhi) =
-                pitch_range(spans, window(scope).0, window(scope).1).unwrap_or_else(fallback);
+            let (_, nhi) = pitch_range(spans, window(scope).0, window(scope).1).unwrap_or_else(fallback);
             (nhi - cfg.min_rows, nhi)
         }
     };
@@ -534,16 +519,12 @@ impl Modes {
     /// item), and the notes in that view fitted.
     pub const PASSAGE: Self = Self {
         horizontal: Horizontal::Smart { restrict: true },
-        vertical: Vertical::FitNotes {
-            scope: Scope::InView,
-        },
+        vertical: Vertical::FitNotes { scope: Scope::InView },
     };
     /// `Shift+f`: the whole item, and every note in it.
     pub const WHOLE: Self = Self {
         horizontal: Horizontal::FitItem,
-        vertical: Vertical::FitNotes {
-            scope: Scope::InItem,
-        },
+        vertical: Vertical::FitNotes { scope: Scope::InItem },
     };
     /// Time only: the passage around the anchor, the rows left alone.
     pub const TIME: Self = Self {

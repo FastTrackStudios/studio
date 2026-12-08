@@ -115,13 +115,18 @@ fn it_plays_sampler_dsp_voices_from_the_frame_the_note_was_sent() {
             },
         )
     };
-    assert!(left[..100].iter().chain(&right[..100]).all(|s| *s == 0.0), "silent before frame 100");
+    assert!(
+        left[..100].iter().chain(&right[..100]).all(|s| *s == 0.0),
+        "silent before frame 100"
+    );
     let first = |samples: &[f32]| samples.iter().position(|s| *s != 0.0);
     assert_eq!(first(&left), first(&engine_left), "it starts on the voice engine's first frame");
     // The bank adds one gain per channel (its block gain and pan law), and
     // nothing else: every frame is the voice engine's, times that.
     for (side, (ours, theirs)) in [(&left, &engine_left), (&right, &engine_right)].into_iter().enumerate() {
-        let loudest = (0..theirs.len()).max_by(|a, b| theirs[*a].abs().total_cmp(&theirs[*b].abs())).expect("frames");
+        let loudest = (0..theirs.len())
+            .max_by(|a, b| theirs[*a].abs().total_cmp(&theirs[*b].abs()))
+            .expect("frames");
         let gain = ours[loudest] / theirs[loudest];
         assert!(gain.is_finite() && gain > 0.0, "channel {side}: gain {gain}");
         for (n, (a, b)) in ours.iter().zip(theirs.iter()).enumerate() {

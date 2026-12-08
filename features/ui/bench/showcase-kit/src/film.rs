@@ -57,7 +57,11 @@ pub fn crop(picture: &Picture, (x, y, w, h): (f32, f32, f32, f32)) -> Picture {
         let start = ((row * picture.width + x0) * 4) as usize;
         rgba.extend_from_slice(&picture.rgba[start..start + (cw * 4) as usize]);
     }
-    Picture { width: cw, height: ch, rgba }
+    Picture {
+        width: cw,
+        height: ch,
+        rgba,
+    }
 }
 
 /// How several windows share one frame.
@@ -81,7 +85,11 @@ pub fn compose(pictures: &[Picture], arrange: Arrange) -> Picture {
             canvas.rgba[to..to + (p.width * 4) as usize].copy_from_slice(&p.rgba[from..from + (p.width * 4) as usize]);
         }
     };
-    let blank = |width: u32, height: u32| Picture { width, height, rgba: BACKDROP.repeat((width * height) as usize) };
+    let blank = |width: u32, height: u32| Picture {
+        width,
+        height,
+        rgba: BACKDROP.repeat((width * height) as usize),
+    };
     match (arrange, pictures) {
         (_, []) => blank(1, 1),
         (_, [one]) => one.clone(),
@@ -116,7 +124,13 @@ pub fn draw_pointer(picture: &mut Picture, at: (f32, f32), colour: [u8; 3], pres
         let span = (r * 2 / 3).min(8);
         for c in 0..=span {
             let edge = c == 0 || c == span || r == 13;
-            let rgb = if edge { [0, 0, 0] } else if pressed { [255, 255, 255] } else { colour };
+            let rgb = if edge {
+                [0, 0, 0]
+            } else if pressed {
+                [255, 255, 255]
+            } else {
+                colour
+            };
             let (x, y) = (at.0 as i32 + c, at.1 as i32 + r);
             if x >= 0 && y >= 0 && (x as u32) < picture.width && (y as u32) < picture.height {
                 let i = ((y as u32 * picture.width + x as u32) * 4) as usize;
@@ -148,7 +162,13 @@ pub fn png(picture: &Picture) -> Vec<u8> {
     let opaque = picture.rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255);
     let rgb: Vec<u8>;
     let (colour, data) = if opaque {
-        rgb = picture.rgba.as_chunks::<4>().0.iter().flat_map(|px| [px[0], px[1], px[2]]).collect();
+        rgb = picture
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|px| [px[0], px[1], px[2]])
+            .collect();
         (png::ColorType::Rgb, &rgb[..])
     } else {
         (png::ColorType::Rgba, &picture.rgba[..])
@@ -174,8 +194,16 @@ pub fn read_png(bytes: &[u8]) -> Option<Picture> {
     let info = reader.next_frame(&mut rgba).ok()?;
     rgba.truncate(info.buffer_size());
     match info.color_type {
-        png::ColorType::Rgba => Some(Picture { width: info.width, height: info.height, rgba }),
-        png::ColorType::Rgb => Some(Picture { width: info.width, height: info.height, rgba: rgba.as_chunks::<3>().0.iter().flat_map(|px| [px[0], px[1], px[2], 255]).collect() }),
+        png::ColorType::Rgba => Some(Picture {
+            width: info.width,
+            height: info.height,
+            rgba,
+        }),
+        png::ColorType::Rgb => Some(Picture {
+            width: info.width,
+            height: info.height,
+            rgba: rgba.as_chunks::<3>().0.iter().flat_map(|px| [px[0], px[1], px[2], 255]).collect(),
+        }),
         _ => None,
     }
 }
@@ -201,13 +229,20 @@ impl Palette {
         let quant = color_quant::NeuQuant::new(10, 255, &sample);
         let mut rgb = quant.color_map_rgb();
         rgb.resize(256 * 3, 0);
-        Palette { quant, rgb, cache: HashMap::new() }
+        Palette {
+            quant,
+            rgb,
+            cache: HashMap::new(),
+        }
     }
 
     fn index(&mut self, px: &[u8]) -> u8 {
         let key = [px[0], px[1], px[2]];
         let quant = &self.quant;
-        *self.cache.entry(key).or_insert_with(|| quant.index_of(&[key[0], key[1], key[2], 255]) as u8)
+        *self
+            .cache
+            .entry(key)
+            .or_insert_with(|| quant.index_of(&[key[0], key[1], key[2], 255]) as u8)
     }
 }
 
@@ -219,7 +254,8 @@ pub fn gif(frames: &[Picture], delay_cs: u16) -> Vec<u8> {
     let Some(first) = frames.first() else { return bytes };
     let mut palette = Palette::learn(frames);
     {
-        let mut encoder = gif::Encoder::new(&mut bytes, first.width as u16, first.height as u16, &palette.rgb.clone()).expect("a GIF header writes to memory");
+        let mut encoder = gif::Encoder::new(&mut bytes, first.width as u16, first.height as u16, &palette.rgb.clone())
+            .expect("a GIF header writes to memory");
         encoder.set_repeat(gif::Repeat::Infinite).expect("a loop writes to memory");
         let mut before: Option<&Picture> = None;
         let mut held = 0u16;
@@ -317,7 +353,11 @@ mod tests {
     use super::*;
 
     fn solid(width: u32, height: u32, rgb: [u8; 3]) -> Picture {
-        Picture { width, height, rgba: [rgb[0], rgb[1], rgb[2], 255].repeat((width * height) as usize) }
+        Picture {
+            width,
+            height,
+            rgba: [rgb[0], rgb[1], rgb[2], 255].repeat((width * height) as usize),
+        }
     }
 
     #[test]
@@ -357,7 +397,11 @@ mod tests {
         while let Some(frame) = decoder.read_next_frame().expect("frames") {
             delays.push((frame.delay, frame.width));
         }
-        assert_eq!(delays, [(20, 16), (10, 1)], "the still frame held twice as long, then only the changed pixel");
+        assert_eq!(
+            delays,
+            [(20, 16), (10, 1)],
+            "the still frame held twice as long, then only the changed pixel"
+        );
         assert_eq!(read_png(&png(&b)), Some(b.clone()));
         assert!(apng(&[a.clone(), a, b], 100).starts_with(b"\x89PNG"));
     }
@@ -369,10 +413,18 @@ mod png_tests {
 
     #[test]
     fn a_still_reads_back_as_it_was_opaque_or_not() {
-        let opaque = Picture { width: 3, height: 2, rgba: [10, 20, 30, 255].repeat(6) };
+        let opaque = Picture {
+            width: 3,
+            height: 2,
+            rgba: [10, 20, 30, 255].repeat(6),
+        };
         let bytes = png(&opaque);
         assert_eq!(read_png(&bytes), Some(opaque.clone()), "stored as RGB, read back as RGBA");
-        let clear = Picture { width: 3, height: 2, rgba: [10, 20, 30, 128].repeat(6) };
+        let clear = Picture {
+            width: 3,
+            height: 2,
+            rgba: [10, 20, 30, 128].repeat(6),
+        };
         assert_eq!(read_png(&png(&clear)), Some(clear));
     }
 }

@@ -39,7 +39,13 @@ fn target_text(target: &palette::Target) -> String {
             .iter()
             .map(|(kind, what)| match what {
                 Value::String(name) => format!("{kind}:{name}"),
-                Value::Array(list) => format!("{kind}:{}", list.iter().map(|v| v.to_string().trim_matches('"').to_owned()).collect::<Vec<_>>().join(",")),
+                Value::Array(list) => format!(
+                    "{kind}:{}",
+                    list.iter()
+                        .map(|v| v.to_string().trim_matches('"').to_owned())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ),
                 other => format!("{kind}:{other}"),
             })
             .collect::<Vec<_>>()
@@ -51,15 +57,28 @@ fn target_text(target: &palette::Target) -> String {
 
 /// The library scene `name`'s palettes, if the library has it.
 fn scene(project: &ProjectState, name: &str) -> Option<Palettes> {
-    project.show.library.scenes.get(name).and_then(|json| serde_json::from_str(&json.0).ok())
+    project
+        .show
+        .library
+        .scenes
+        .get(name)
+        .and_then(|json| serde_json::from_str(&json.0).ok())
 }
 
 /// What a clip's content plays, resolved: palettes (its own or its
 /// scene's), and where they came from.
 fn resolved(project: &ProjectState, content: &ClipContent) -> Option<(Palettes, &'static str)> {
     match content {
-        ClipContent::Preset { kind: PresetKind::Set, name, palettes } if palettes.is_empty() => scene(project, name).map(|p| (p, "scene")),
-        ClipContent::Preset { kind: PresetKind::Set, palettes, .. } => Some((palettes.clone(), "own")),
+        ClipContent::Preset {
+            kind: PresetKind::Set,
+            name,
+            palettes,
+        } if palettes.is_empty() => scene(project, name).map(|p| (p, "scene")),
+        ClipContent::Preset {
+            kind: PresetKind::Set,
+            palettes,
+            ..
+        } => Some((palettes.clone(), "own")),
         _ => None,
     }
 }
@@ -83,7 +102,11 @@ fn effects_text(effects: &[EffectRef]) -> Vec<Value> {
 /// What a clip plays, compactly: its kind, name and the look it comes to.
 fn plays(project: &ProjectState, content: &ClipContent) -> Value {
     let mut out = match content {
-        ClipContent::Preset { kind: PresetKind::Set, name, .. } => json!({ "kind": "scene", "name": name }),
+        ClipContent::Preset {
+            kind: PresetKind::Set,
+            name,
+            ..
+        } => json!({ "kind": "scene", "name": name }),
         ClipContent::Preset { kind, name, .. } => json!({ "kind": format!("{kind:?}").to_lowercase(), "name": name }),
         ClipContent::Look { look } => json!({ "kind": "look", "name": look }),
         ClipContent::Effect { effect, params, bars, .. } => {
@@ -104,7 +127,11 @@ fn plays(project: &ProjectState, content: &ClipContent) -> Value {
         if from == "own" {
             out["own"] = json!(true);
         }
-        for (key, value) in [("colour", &palettes.colour), ("position", &palettes.position), ("beam", &palettes.beam)] {
+        for (key, value) in [
+            ("colour", &palettes.colour),
+            ("position", &palettes.position),
+            ("beam", &palettes.beam),
+        ] {
             if let Some(value) = value {
                 out[key] = json!(value);
             }
@@ -138,16 +165,27 @@ fn placed(project: &ProjectState) -> Vec<Placed<'_>> {
     let tempo = &project.tempo;
     let mut out = Vec::new();
     for item in project.items.all().iter().filter(|item| item.kind == lighting_item::KIND) {
-        let Some(lighting) = LightingItem::from_data(&item.data) else { continue };
+        let Some(lighting) = LightingItem::from_data(&item.data) else {
+            continue;
+        };
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
         let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
         let seconds = |beats: f64| tempo.seconds_at(Beats(origin + beats / rate)).0;
         let item_end = item.position + item.length;
         for clip in lighting.clips.values() {
             // What sounds: the clip inside its item.
-            let (from, to) = (seconds(clip.start).max(item.position), seconds(clip.start + clip.length).min(item_end));
+            let (from, to) = (
+                seconds(clip.start).max(item.position),
+                seconds(clip.start + clip.length).min(item_end),
+            );
             if to > from {
-                out.push(Placed { item, lighting: lighting.clone(), clip: clip.id, from, to });
+                out.push(Placed {
+                    item,
+                    lighting: lighting.clone(),
+                    clip: clip.id,
+                    from,
+                    to,
+                });
             }
         }
     }
@@ -233,8 +271,20 @@ pub(super) fn show_of_song(project: &ProjectState, args: &Value) -> Result<Value
             }
             let lane_muted = lane.is_some_and(|l| l.muted);
             let target = clip.target.as_ref().or(lane.and_then(|l| l.target.as_ref())).map(target_text);
-            let key = json!([track, placed.item.id.0, clip.lane.0, what, clip.intensity, clip.muted, lane_muted, target]);
-            if let Some(last) = rows.last_mut().filter(|row| row["_key"] == key && (row["_to"].as_f64().unwrap_or(0.0) - placed.from).abs() < 0.05) {
+            let key = json!([
+                track,
+                placed.item.id.0,
+                clip.lane.0,
+                what,
+                clip.intensity,
+                clip.muted,
+                lane_muted,
+                target
+            ]);
+            if let Some(last) = rows
+                .last_mut()
+                .filter(|row| row["_key"] == key && (row["_to"].as_f64().unwrap_or(0.0) - placed.from).abs() < 0.05)
+            {
                 last["_to"] = json!(placed.to);
                 last["clips"].as_array_mut().map(|c| c.push(json!(placed.clip.0)));
                 continue;
@@ -330,10 +380,22 @@ impl Change {
             position: text("position"),
             beam: text("beam"),
             level: args["level"].as_f64(),
-            effects: if args["effects"].is_null() { None } else { Some(effects_from(&args["effects"], "effects")?) },
+            effects: if args["effects"].is_null() {
+                None
+            } else {
+                Some(effects_from(&args["effects"], "effects")?)
+            },
             remove_effects: remove,
-            add_effects: if args["add_effects"].is_null() { Vec::new() } else { effects_from(&args["add_effects"], "add_effects")? },
-            params: if args["params"].is_null() { BTreeMap::new() } else { serde_json::from_value(args["params"].clone()).map_err(|why| bad("params", why.to_string()))? },
+            add_effects: if args["add_effects"].is_null() {
+                Vec::new()
+            } else {
+                effects_from(&args["add_effects"], "add_effects")?
+            },
+            params: if args["params"].is_null() {
+                BTreeMap::new()
+            } else {
+                serde_json::from_value(args["params"].clone()).map_err(|why| bad("params", why.to_string()))?
+            },
             params_of: text("effect"),
             intensity: args["intensity"].as_f64(),
             muted: args["muted"].as_bool(),
@@ -348,16 +410,27 @@ impl Change {
     }
 
     fn touches_palettes(&self) -> bool {
-        self.colour.is_some() || self.position.is_some() || self.beam.is_some() || self.level.is_some() || self.effects.is_some() || !self.remove_effects.is_empty() || !self.add_effects.is_empty() || !self.params.is_empty()
+        self.colour.is_some()
+            || self.position.is_some()
+            || self.beam.is_some()
+            || self.level.is_some()
+            || self.effects.is_some()
+            || !self.remove_effects.is_empty()
+            || !self.add_effects.is_empty()
+            || !self.params.is_empty()
     }
 
     fn removes(&self, effect: &str) -> bool {
         let effect = effect.to_lowercase();
-        self.remove_effects.iter().any(|gone| gone == "all" || *gone == effect || effect.contains(gone.as_str()))
+        self.remove_effects
+            .iter()
+            .any(|gone| gone == "all" || *gone == effect || effect.contains(gone.as_str()))
     }
 
     fn params_apply(&self, effect: &str) -> bool {
-        self.params_of.as_ref().is_none_or(|of| effect.to_lowercase().contains(&of.to_lowercase()))
+        self.params_of
+            .as_ref()
+            .is_none_or(|of| effect.to_lowercase().contains(&of.to_lowercase()))
     }
 
     fn lay(&self, mut palettes: Palettes) -> Palettes {
@@ -395,13 +468,22 @@ impl Lens {
         let change = Change::of(args)?;
         if change.effects.is_some() || !change.add_effects.is_empty() {
             let known = self.known(&project);
-            change.effects.iter().flatten().chain(&change.add_effects).try_for_each(|effect| known.effect_ref(effect))?;
+            change
+                .effects
+                .iter()
+                .flatten()
+                .chain(&change.add_effects)
+                .try_for_each(|effect| known.effect_ref(effect))?;
         }
         let at = match (&args["at"], args["section"].as_str()) {
             (Value::Null, Some(section)) => json!({ "section": section, "nth": args["nth"].as_u64().unwrap_or(1) }),
             (at, _) => at.clone(),
         };
-        let (from, to) = if at.is_null() { (f64::NEG_INFINITY, f64::INFINITY) } else { span(&project, &at)? };
+        let (from, to) = if at.is_null() {
+            (f64::NEG_INFINITY, f64::INFINITY)
+        } else {
+            span(&project, &at)?
+        };
         let track = args["track"].as_str().or_else(|| args["group"].as_str());
         let only_item = args["item"].as_u64();
         let only_lane = args["lane"].as_u64();
@@ -430,10 +512,14 @@ impl Lens {
             if only_kind.is_some_and(|k| what["kind"] != k) {
                 continue;
             }
-            let (lighting, _) = items.entry(placed.item.id.0).or_insert_with(|| (placed.lighting.clone(), placed.item));
+            let (lighting, _) = items
+                .entry(placed.item.id.0)
+                .or_insert_with(|| (placed.lighting.clone(), placed.item));
             let mut done: Vec<&str> = Vec::new();
             let edit = |lighting: &mut LightingItem, edit: lighting_item::Edit| -> Result<(), Fault> {
-                *lighting = lighting.apply(&edit).map_err(|why| Fault::new(Class::Refused, format!("item {} clip {}: {why}", placed.item.id.0, placed.clip.0)))?;
+                *lighting = lighting
+                    .apply(&edit)
+                    .map_err(|why| Fault::new(Class::Refused, format!("item {} clip {}: {why}", placed.item.id.0, placed.clip.0)))?;
                 Ok(())
             };
             if change.touches_palettes() {
@@ -459,7 +545,13 @@ impl Lens {
                 }
             }
             if let Some(intensity) = change.intensity {
-                edit(lighting, lighting_item::Edit::SetClipIntensity { clip: placed.clip, intensity })?;
+                edit(
+                    lighting,
+                    lighting_item::Edit::SetClipIntensity {
+                        clip: placed.clip,
+                        intensity,
+                    },
+                )?;
                 done.push("intensity");
             }
             if let Some(muted) = change.muted {
@@ -479,7 +571,10 @@ impl Lens {
         if changed.is_empty() {
             return Err(Fault::new(
                 Class::NotFound,
-                format!("nothing to change: no clip {}over {from:.2}-{to:.2} s takes this change", track.map(|t| format!("of {t} ")).unwrap_or_default()),
+                format!(
+                    "nothing to change: no clip {}over {from:.2}-{to:.2} s takes this change",
+                    track.map(|t| format!("of {t} ")).unwrap_or_default()
+                ),
             )
             .with_detail(json!({ "skipped": skipped }))
             .with_see(["lighting.show_of_song"])
@@ -488,10 +583,13 @@ impl Lens {
         let mut written = 0;
         for (id, (lighting, item)) in &items {
             if LightingItem::from_data(&item.data).as_ref() != Some(lighting) {
-                self.inner.call("item.set_item_data", json!({ "id": id, "data": lighting.to_data() }))?;
+                self.inner
+                    .call("item.set_item_data", json!({ "id": id, "data": lighting.to_data() }))?;
                 written += 1;
             }
         }
-        Ok(json!({ "changed": changed.len(), "items": written, "clips": changed, "skipped": skipped, "undo": "history.undo takes the whole change back" }))
+        Ok(
+            json!({ "changed": changed.len(), "items": written, "clips": changed, "skipped": skipped, "undo": "history.undo takes the whole change back" }),
+        )
     }
 }

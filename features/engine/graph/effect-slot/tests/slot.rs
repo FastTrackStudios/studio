@@ -36,7 +36,10 @@ struct Inverting {
 
 impl Inverting {
     fn new() -> Inverting {
-        Inverting { line: vec![[0.0; 2]; 64], at: 0 }
+        Inverting {
+            line: vec![[0.0; 2]; 64],
+            at: 0,
+        }
     }
 }
 
@@ -53,7 +56,9 @@ impl Processor for Inverting {
         64
     }
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         for k in 0..block.frames as usize {
             for c in 0..2 {
                 let old = self.line[self.at][c];
@@ -118,7 +123,10 @@ fn a_slot_is_its_effect_by_name_ports_and_latency_and_at_full_share_exactly_it()
     assert_eq!((slot.name(), slot.latency()), ("inverting", 64));
     // Its effect's ports, then the `timeline` its automation plays by.
     assert_eq!(&slot.ports()[..THROUGH.len()], THROUGH);
-    assert_eq!(slot.ports()[THROUGH.len()], processor::Port::input::<transport::Timeline>("timeline"));
+    assert_eq!(
+        slot.ports()[THROUGH.len()],
+        processor::Port::input::<transport::Timeline>("timeline")
+    );
     let left = run(&mut slot, 4, |_| {});
     for (n, sample) in left.iter().enumerate() {
         let expected = if n < 64 { 0.0 } else { -input(n - 64, 0) };
@@ -147,11 +155,25 @@ fn bypassing_fades_to_the_delayed_dry_sound_over_ten_milliseconds_with_no_step()
     for (k, sample) in left.iter().enumerate().skip(64) {
         let (wet, dry) = (-input(k - 64, 0), input(k - 64, 0));
         // The share on frame `k`: 1 until the bypass, then down a step a frame.
-        let share = if k < from { 1.0 } else { (1.0 - (k - from + 1) as f32 / FADE as f32).max(0.0) };
-        let expected = if share == 1.0 { wet } else if share == 0.0 { dry } else { wet * share + dry * (1.0 - share) };
+        let share = if k < from {
+            1.0
+        } else {
+            (1.0 - (k - from + 1) as f32 / FADE as f32).max(0.0)
+        };
+        let expected = if share == 1.0 {
+            wet
+        } else if share == 0.0 {
+            dry
+        } else {
+            wet * share + dry * (1.0 - share)
+        };
         assert!((sample - expected).abs() < 1e-4, "frame {k}: {sample} against {expected}");
     }
-    assert_eq!(left[from + FADE..], (from + FADE..12 * 256).map(|k| input(k - 64, 0)).collect::<Vec<_>>()[..], "then exactly dry");
+    assert_eq!(
+        left[from + FADE..],
+        (from + FADE..12 * 256).map(|k| input(k - 64, 0)).collect::<Vec<_>>()[..],
+        "then exactly dry"
+    );
     // No click: every frame above is the mix at a share that moved 1/480
     // from the frame before, never a jump from effect to dry.
 }
@@ -193,7 +215,10 @@ fn an_unavailable_effect_passes_its_sound_through_exactly() {
     }
     rig.run(&mut node, &Block::new(0, 256, RATE));
     assert_eq!(node.name(), "unavailable");
-    assert_eq!(rig.output::<Audio>(0).unwrap().channel(0), (0..256).map(|n| input(n, 0)).collect::<Vec<_>>());
+    assert_eq!(
+        rig.output::<Audio>(0).unwrap().channel(0),
+        (0..256).map(|n| input(n, 0)).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -331,20 +356,37 @@ mod automation {
         let told = told(Lanes::new([(3, ramp())]).stepped(HOSTED_STEP), 40);
         // 4,800 frames of ramp in steps of 32: 150 events, and its end.
         assert!(told.len() <= 4_800 / HOSTED_STEP as usize + 2, "{} events", told.len());
-        assert!(told.windows(2).all(|pair| pair[1].0 >= pair[0].0 + u64::from(HOSTED_STEP) || pair[1].0 >= 4_800), "a step apart");
+        assert!(
+            told.windows(2)
+                .all(|pair| pair[1].0 >= pair[0].0 + u64::from(HOSTED_STEP) || pair[1].0 >= 4_800),
+            "a step apart"
+        );
         assert!(told.iter().all(|(frame, _, _)| *frame <= 4_800), "nothing on the flat stretch");
         // Each told value is the step's middle: within half a step's travel of the curve on its frame.
         let travel = f64::from(HOSTED_STEP) / 4_800.0;
         for (frame, _, value) in &told {
             let exact = curve::value_at(&ramp(), *frame as f64 / 48_000.0).unwrap();
-            assert!((value - exact).abs() <= travel / 2.0 + 1e-12, "frame {frame}: {value} against {exact}");
+            assert!(
+                (value - exact).abs() <= travel / 2.0 + 1e-12,
+                "frame {frame}: {value} against {exact}"
+            );
         }
-        assert_eq!(told.last().map(|(_, _, value)| *value), Some(1.0), "it ends on the last point's value");
+        assert_eq!(
+            told.last().map(|(_, _, value)| *value),
+            Some(1.0),
+            "it ends on the last point's value"
+        );
     }
 
     #[test]
     fn a_jump_lands_on_its_frame_when_stepped() {
-        let step = vec![Point { shape: Shape::Square, ..Point::new(0.0, 0.2) }, Point::new(0.01, 0.9)];
+        let step = vec![
+            Point {
+                shape: Shape::Square,
+                ..Point::new(0.0, 0.2)
+            },
+            Point::new(0.01, 0.9),
+        ];
         let told = told(Lanes::new([(1, step)]).stepped(HOSTED_STEP), 4);
         assert_eq!(told, [(0, 1, 0.2), (480, 1, 0.9)], "the first value, then the jump on frame 480");
     }

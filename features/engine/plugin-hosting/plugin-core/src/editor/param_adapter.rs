@@ -30,12 +30,7 @@ pub fn param_handle(ptr: ParamPtr, ctx: ParamContext) -> ParamHandle {
 
 /// Builder variant that lets the caller pin the default + bipolar flag
 /// explicitly when the heuristic doesn't fit.
-pub fn param_handle_with_options(
-    ptr: ParamPtr,
-    ctx: ParamContext,
-    default_normalized: f32,
-    bipolar: bool,
-) -> ParamHandle {
+pub fn param_handle_with_options(ptr: ParamPtr, ctx: ParamContext, default_normalized: f32, bipolar: bool) -> ParamHandle {
     let ctx_begin = ctx.clone();
     let ctx_set = ctx.clone();
     let ctx_end = ctx.clone();

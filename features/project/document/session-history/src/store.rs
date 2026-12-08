@@ -200,7 +200,10 @@ impl Store {
         run(async {
             let mut rows = self
                 .conn
-                .query("SELECT COALESCE((SELECT SUM(LENGTH(data)) FROM updates), 0), COALESCE((SELECT SUM(LENGTH(data)) FROM snapshots), 0)", ())
+                .query(
+                    "SELECT COALESCE((SELECT SUM(LENGTH(data)) FROM updates), 0), COALESCE((SELECT SUM(LENGTH(data)) FROM snapshots), 0)",
+                    (),
+                )
                 .await?;
             let (updates, snapshots): (i64, i64) = match rows.next().await? {
                 Some(row) => (row.get(0)?, row.get(1)?),
@@ -294,7 +297,10 @@ impl Store {
     /// Every step kept: revision, version, step as JSON, in revision order.
     pub fn steps(&self) -> StoreResult<Vec<(i64, Vec<u8>, String)>> {
         run(async {
-            let mut rows = self.conn.query("SELECT revision, version, step FROM steps ORDER BY revision", ()).await?;
+            let mut rows = self
+                .conn
+                .query("SELECT revision, version, step FROM steps ORDER BY revision", ())
+                .await?;
             let mut out = Vec::new();
             while let Some(row) = rows.next().await? {
                 out.push((row.get(0)?, bytes(&row, 1)?, row.get(2)?));
@@ -306,7 +312,10 @@ impl Store {
     pub fn put_mark(&self, name: &str, at: i64, when: i64) -> StoreResult<()> {
         run(async {
             self.conn
-                .execute("INSERT INTO marks (name, at, at_when) VALUES (?1, ?2, ?3)", (name.to_string(), at, when))
+                .execute(
+                    "INSERT INTO marks (name, at, at_when) VALUES (?1, ?2, ?3)",
+                    (name.to_string(), at, when),
+                )
                 .await?;
             Ok(())
         })
@@ -352,7 +361,9 @@ impl Store {
 
     pub fn delete_checkpoint(&self, name: &str) -> StoreResult<()> {
         run(async {
-            self.conn.execute("DELETE FROM checkpoints WHERE name = ?1", (name.to_string(),)).await?;
+            self.conn
+                .execute("DELETE FROM checkpoints WHERE name = ?1", (name.to_string(),))
+                .await?;
             Ok(())
         })
     }
@@ -403,7 +414,10 @@ impl Store {
             self.conn.execute("DELETE FROM updates WHERE seq <= ?1", (upto,)).await?;
             self.conn.execute("DELETE FROM snapshots", ()).await?;
             self.conn
-                .execute("INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3)", (upto, now(), shallow.to_vec()))
+                .execute(
+                    "INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3)",
+                    (upto, now(), shallow.to_vec()),
+                )
                 .await?;
             Ok(u64::try_from(before).unwrap_or(0).saturating_sub(shallow.len() as u64))
         })

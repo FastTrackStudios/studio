@@ -34,7 +34,11 @@ pub fn venue_actions(project: &ProjectState, venue: &VenueProject) -> Result<Ven
     let mut palettes = Vec::new();
     for palette in typed.palettes {
         match project.show.palettes.get(palette.kind(), &palette.name) {
-            Some(kept) if *kept != palette => notes.push(format!("the show's own {} palette {} kept", format!("{:?}", palette.kind()).to_lowercase(), palette.name)),
+            Some(kept) if *kept != palette => notes.push(format!(
+                "the show's own {} palette {} kept",
+                format!("{:?}", palette.kind()).to_lowercase(),
+                palette.name
+            )),
             Some(_) => {}
             None => {
                 palettes.push(palette.name.clone());
@@ -48,5 +52,10 @@ pub fn venue_actions(project: &ProjectState, venue: &VenueProject) -> Result<Ven
     } else if !rest.is_empty() {
         notes.push("the show's own library kept (the profile's effects and looks not brought in)".into());
     }
-    Ok(VenueActions { actions, notes, palettes, library })
+    Ok(VenueActions {
+        actions,
+        notes,
+        palettes,
+        library,
+    })
 }

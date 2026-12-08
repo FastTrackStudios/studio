@@ -22,15 +22,7 @@ fn step(by: By, label: &str, when: i64) -> NewStep {
 /// Three steps (revisions 1 to 3) and a mark "Rough" at 2.
 fn song() -> History {
     let history = History::default().record(step(ME, "Volume", 100)).record(step(ME, "Pan", 110));
-    let history = history
-        .apply(
-            &MarkHistory {
-                name: "Rough".to_string(),
-            },
-            ME,
-            When(115),
-        )
-        .unwrap();
+    let history = history.apply(&MarkHistory { name: "Rough".to_string() }, ME, When(115)).unwrap();
     history.record(step(AGENT, "Mute", 120))
 }
 
@@ -69,7 +61,11 @@ fn begin_history_step_gathers_every_step_until_it_ends() {
             When(133),
         )
         .unwrap();
-    assert_eq!(ended.steps_named("Agent: tighten snare").count(), 2, "the person's step meanwhile joins it too");
+    assert_eq!(
+        ended.steps_named("Agent: tighten snare").count(),
+        2,
+        "the person's step meanwhile joins it too"
+    );
     assert_eq!(ended.open_step(), None);
     assert_eq!(ended.record(step(ME, "After", 140)).steps().last().unwrap().named, None);
 }
@@ -82,7 +78,10 @@ fn begin_history_step_again_changes_nothing_and_another_is_refused() {
     };
     let open = song().apply(&begin("A"), ME, When(0)).unwrap();
     assert_eq!(open.apply(&begin("A"), ME, When(5)), Ok(open.clone()));
-    assert_eq!(open.apply(&begin("B"), ME, When(5)), Err(HistoryError::StepOpen { name: "A".to_string() }));
+    assert_eq!(
+        open.apply(&begin("B"), ME, When(5)),
+        Err(HistoryError::StepOpen { name: "A".to_string() })
+    );
     assert_eq!(song().apply(&begin("  "), ME, When(0)), Err(HistoryError::NoName));
     assert!(matches!(
         song().apply(
@@ -149,42 +148,21 @@ fn end_history_step_is_refused_with_none_of_that_name_open() {
 
 #[test]
 fn mark_history_names_where_the_document_is_and_refuses_a_taken_name() {
-    let marked = song()
-        .apply(
-            &MarkHistory {
-                name: "Mix A".to_string(),
-            },
-            ME,
-            When(200),
-        )
-        .unwrap();
+    let marked = song().apply(&MarkHistory { name: "Mix A".to_string() }, ME, When(200)).unwrap();
     assert_eq!(marked.mark("Mix A").unwrap().at, Revision(3));
     assert_eq!(
-        song().apply(
-            &MarkHistory {
-                name: "Rough".to_string()
-            },
-            ME,
-            When(0)
-        ),
-        Err(HistoryError::MarkExists {
-            name: "Rough".to_string()
-        })
+        song().apply(&MarkHistory { name: "Rough".to_string() }, ME, When(0)),
+        Err(HistoryError::MarkExists { name: "Rough".to_string() })
     );
-    assert_eq!(song().apply(&MarkHistory { name: String::new() }, ME, When(0)), Err(HistoryError::NoName));
+    assert_eq!(
+        song().apply(&MarkHistory { name: String::new() }, ME, When(0)),
+        Err(HistoryError::NoName)
+    );
 }
 
 #[test]
 fn remove_history_mark() {
-    let removed = song()
-        .apply(
-            &RemoveHistoryMark {
-                name: "Rough".to_string(),
-            },
-            ME,
-            When(0),
-        )
-        .unwrap();
+    let removed = song().apply(&RemoveHistoryMark { name: "Rough".to_string() }, ME, When(0)).unwrap();
     assert!(removed.marks().is_empty());
     assert_eq!(removed.steps(), song().steps());
     assert_eq!(
@@ -199,13 +177,14 @@ fn restore_history_is_a_new_step_and_rewrites_nothing() {
     let restored = song().apply(&RestoreHistory { to: to.clone() }, ME, When(200)).unwrap();
     assert_eq!(revisions(restored.steps()), [1, 2, 3, 4]);
     let last = restored.steps().last().unwrap();
-    assert_eq!((last.kind, last.restored.clone(), last.label.as_str()), (ChangeKind::Undo, Some(to), "Back to step 1: Volume"));
+    assert_eq!(
+        (last.kind, last.restored.clone(), last.label.as_str()),
+        (ChangeKind::Undo, Some(to), "Back to step 1: Volume")
+    );
     let by_mark = song()
         .apply(
             &RestoreHistory {
-                to: RestoreTo::Mark {
-                    name: "Rough".to_string(),
-                },
+                to: RestoreTo::Mark { name: "Rough".to_string() },
             },
             ME,
             When(200),
@@ -252,7 +231,13 @@ fn a_call_runs_only_at_the_revision_it_read() {
             edits: 2
         })
     );
-    assert_eq!(history.check_revision(Revision(8)), Err(HistoryError::Ahead { want: Revision(8), now: Revision(3) }));
+    assert_eq!(
+        history.check_revision(Revision(8)),
+        Err(HistoryError::Ahead {
+            want: Revision(8),
+            now: Revision(3)
+        })
+    );
 }
 
 #[test]
@@ -294,7 +279,10 @@ fn list_history_is_newest_first_with_a_mark_before_the_step_it_names() {
             Moment::Mark { name, .. } => name.clone(),
         })
         .collect();
-    assert_eq!((order, page.total), (vec!["3".to_string(), "Rough".to_string(), "2".to_string(), "1".to_string()], 4));
+    assert_eq!(
+        (order, page.total),
+        (vec!["3".to_string(), "Rough".to_string(), "2".to_string(), "1".to_string()], 4)
+    );
     let HistoryAnswer::History(paged) = song().answer(&HistoryQuery::ListHistory { offset: 3, limit: Some(5) }) else {
         panic!("a history page")
     };
@@ -308,9 +296,17 @@ fn list_changes_pages_the_steps_since_a_revision() {
         offset: 0,
         limit: Some(1),
     });
-    let HistoryAnswer::Changes(changes) = answer else { panic!("a page of changes") };
+    let HistoryAnswer::Changes(changes) = answer else {
+        panic!("a page of changes")
+    };
     assert_eq!(
-        (revisions(&changes.changes), changes.total, changes.next, changes.complete, changes.revision),
+        (
+            revisions(&changes.changes),
+            changes.total,
+            changes.next,
+            changes.complete,
+            changes.revision
+        ),
         (vec![2], 2, Some(1), true, Revision(3))
     );
 }
@@ -368,7 +364,10 @@ fn automatic_marks_are_the_ones_set_before_a_rewrite() {
 #[test]
 fn unique_mark_name_counts_up_past_taken_names() {
     assert_eq!(unique_mark_name("Before bar 40", &[]), "Before bar 40");
-    assert_eq!(unique_mark_name("Before bar 40", &["Before bar 40", "Before bar 40 2"]), "Before bar 40 3");
+    assert_eq!(
+        unique_mark_name("Before bar 40", &["Before bar 40", "Before bar 40 2"]),
+        "Before bar 40 3"
+    );
 }
 
 #[test]

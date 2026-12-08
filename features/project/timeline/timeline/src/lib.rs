@@ -40,8 +40,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
-pub use self::gesture::{Gesture, Reshape, Spot, Tool};
 pub use self::arrangement::{Arrangement, ArrangementAction, ArrangementError, ItemStyle, Page, PageAt, PageFrame, SpanAsk};
+pub use self::gesture::{Gesture, Reshape, Spot, Tool};
 
 /// A stretch of the song in seconds, from `start` up to `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -62,12 +62,23 @@ impl Range {
     fn check(&self) -> Result<(), TimelineError> {
         check_time(self.start)?;
         check_time(self.end)?;
-        if self.end > self.start { Ok(()) } else { Err(TimelineError::EmptyRange { start: self.start, end: self.end }) }
+        if self.end > self.start {
+            Ok(())
+        } else {
+            Err(TimelineError::EmptyRange {
+                start: self.start,
+                end: self.end,
+            })
+        }
     }
 }
 
 fn check_time(at: f64) -> Result<(), TimelineError> {
-    if at.is_finite() { Ok(()) } else { Err(TimelineError::NotATime { at }) }
+    if at.is_finite() {
+        Ok(())
+    } else {
+        Err(TimelineError::NotATime { at })
+    }
 }
 
 /// What one person is doing in the arrangement.
@@ -111,7 +122,10 @@ fn add_razor(areas: &mut Vec<RazorArea>, area: RazorArea) {
     areas.retain(|other| {
         let touches = other.track == merged.track && other.range.start <= merged.range.end && merged.range.start <= other.range.end;
         if touches {
-            merged.range = Range { start: merged.range.start.min(other.range.start), end: merged.range.end.max(other.range.end) };
+            merged.range = Range {
+                start: merged.range.start.min(other.range.start),
+                end: merged.range.end.max(other.range.end),
+            };
         }
         !touches
     });
@@ -386,7 +400,11 @@ impl Timeline {
 }
 
 fn check_zoom(zoom: f64) -> Result<(), TimelineError> {
-    if (MIN_ZOOM..=MAX_ZOOM).contains(&zoom) { Ok(()) } else { Err(TimelineError::ZoomOutOfRange { zoom }) }
+    if (MIN_ZOOM..=MAX_ZOOM).contains(&zoom) {
+        Ok(())
+    } else {
+        Err(TimelineError::ZoomOutOfRange { zoom })
+    }
 }
 
 /// Everything anyone can do to their presence and their window's view.
@@ -400,7 +418,9 @@ fn check_zoom(zoom: f64) -> Result<(), TimelineError> {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum TimelineAction {
     /// Put the edit cursor at `at` seconds.
-    SetEditCursor { at: f64 },
+    SetEditCursor {
+        at: f64,
+    },
     /// Select a stretch of time, the edit cursor at its start; none clears it.
     SetTimeSelection {
         #[serde(default)]
@@ -439,17 +459,31 @@ pub enum TimelineAction {
     /// Select nothing: no tracks, items or marks.
     ClearSelection,
     /// Set the zoom, in pixels a second.
-    SetZoom { zoom: f64 },
+    SetZoom {
+        zoom: f64,
+    },
     /// Zoom by `factor`, keeping `at` seconds under the same pixel.
-    ZoomAround { factor: f64, at: f64 },
+    ZoomAround {
+        factor: f64,
+        at: f64,
+    },
     /// Put `at` seconds at the window's left edge.
-    ScrollTo { at: f64 },
+    ScrollTo {
+        at: f64,
+    },
     /// Scroll the tracks down to `top` pixels.
-    ScrollTracks { top: f64 },
+    ScrollTracks {
+        top: f64,
+    },
     /// Draw the tracks `rows` times the look's track height.
-    SetRows { rows: f64 },
+    SetRows {
+        rows: f64,
+    },
     /// Shut a folder, or open it.
-    FoldTrack { track: TrackId, folded: bool },
+    FoldTrack {
+        track: TrackId,
+        folded: bool,
+    },
     /// Draw a track at a height of its own, or the default.
     SetTrackHeight {
         track: TrackId,
@@ -457,11 +491,20 @@ pub enum TimelineAction {
         height: Option<u32>,
     },
     /// Show a track's lanes, or only what sounds.
-    ShowLanes { track: TrackId, shown: bool },
-    SetSnap { on: bool },
-    SetFollow { on: bool },
+    ShowLanes {
+        track: TrackId,
+        shown: bool,
+    },
+    SetSnap {
+        on: bool,
+    },
+    SetFollow {
+        on: bool,
+    },
     /// Show transposing parts at concert pitch, or as their players read them.
-    SetConcertPitch { on: bool },
+    SetConcertPitch {
+        on: bool,
+    },
 }
 
 impl TimelineAction {

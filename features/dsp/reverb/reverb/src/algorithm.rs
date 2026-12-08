@@ -2,7 +2,6 @@
 //! selects and what a face colours by. Moved from `reverb-dsp`
 //! (`algorithm.rs`), as it was.
 
-
 /// All available reverb algorithm types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlgorithmType {

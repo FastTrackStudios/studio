@@ -18,7 +18,10 @@ fn opened() -> (Room, Window) {
     let engine = engine();
     let song = ProjectState::from_parts(
         [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
-        [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0), Item::new(ItemId(11), TrackId(2), "audio", 2.0, 2.0)],
+        [
+            Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0),
+            Item::new(ItemId(11), TrackId(2), "audio", 2.0, 2.0),
+        ],
     );
     engine.project.execute_all(song.building_actions()).expect("the song builds");
     let mut room = Room::new(engine, 0);
@@ -78,23 +81,50 @@ fn space_plays_and_stops() {
 #[test]
 fn ctrl_z_undoes_and_ctrl_shift_z_redoes_this_persons_step() {
     let (_room, mut window) = opened();
-    window.does(|screen| screen.run_action(TrackAction::RenameTrack { id: TrackId(2), name: "Bass DI".into() }.into()));
+    window.does(|screen| {
+        screen.run_action(
+            TrackAction::RenameTrack {
+                id: TrackId(2),
+                name: "Bass DI".into(),
+            }
+            .into(),
+        )
+    });
     assert_eq!(project(&window).tracks.get(TrackId(2)).expect("bass").name, "Bass DI");
 
     press(&mut window, "z", true, false, false);
-    assert_eq!(project(&window).tracks.get(TrackId(2)).expect("bass").name, "Bass", "Ctrl+Z undid the rename");
+    assert_eq!(
+        project(&window).tracks.get(TrackId(2)).expect("bass").name,
+        "Bass",
+        "Ctrl+Z undid the rename"
+    );
     press(&mut window, "Z", true, false, true);
-    assert_eq!(project(&window).tracks.get(TrackId(2)).expect("bass").name, "Bass DI", "Ctrl+Shift+Z redid it");
+    assert_eq!(
+        project(&window).tracks.get(TrackId(2)).expect("bass").name,
+        "Bass DI",
+        "Ctrl+Shift+Z redid it"
+    );
     assert_eq!(refused(&mut window), None);
 }
 
 #[test]
 fn delete_removes_the_selected_items_as_one_step() {
     let (_room, mut window) = opened();
-    window.does(|screen| screen.run_action(TimelineAction::SelectItems { items: vec![ItemId(10), ItemId(11)], how: Pick::Only }.into()));
+    window.does(|screen| {
+        screen.run_action(
+            TimelineAction::SelectItems {
+                items: vec![ItemId(10), ItemId(11)],
+                how: Pick::Only,
+            }
+            .into(),
+        )
+    });
     press(&mut window, "Delete", false, false, false);
     assert!(project(&window).items.all().is_empty(), "both selected items are gone");
-    assert!(window.screen.studio().borrow().timeline().presence.items.is_empty(), "and not selected any more");
+    assert!(
+        window.screen.studio().borrow().timeline().presence.items.is_empty(),
+        "and not selected any more"
+    );
 
     press(&mut window, "z", true, false, false);
     assert_eq!(project(&window).items.all().len(), 2, "one undo brings both back: one step");
@@ -134,7 +164,10 @@ fn a_prefix_shows_which_key_until_its_next_key_and_a_stray_key_does_nothing() {
     let shown = which_key(&mut window).expect("which-key shows what follows z");
     assert_eq!((shown.typed.as_str(), shown.title.as_str()), ("z", "Zoom"));
     assert!(shown.entries.iter().any(|entry| entry.key == "x"), "z x among them: {shown:?}");
-    assert!(!press(&mut window, "§", false, false, false), "a key no binding has is the window's, not the profile's");
+    assert!(
+        !press(&mut window, "§", false, false, false),
+        "a key no binding has is the window's, not the profile's"
+    );
     assert_eq!(which_key(&mut window), None, "and the sequence is gone");
     assert_eq!(refused(&mut window), None);
 }
@@ -162,12 +195,19 @@ fn a_held_first_key_keeps_its_group_open() {
 fn a_key_a_panel_used_is_not_the_profiles_and_a_panel_names_its_context() {
     let (_room, mut window) = opened();
     let chord = studio::keys::chord("j", false, false, false, false).expect("a key");
-    assert!(!window.does(|screen| screen.key(chord.clone(), false, true)), "the arrangement's tool took it");
+    assert!(
+        !window.does(|screen| screen.key(chord.clone(), false, true)),
+        "the arrangement's tool took it"
+    );
     assert!(selected_tracks(&window).is_empty(), "so no track was stepped to");
     // In the MIDI editor, j is its own binding (a MIDI section id not served yet).
     window.does(|screen| screen.key_in(Context::Midi));
     assert!(window.does(|screen| screen.key(chord.clone(), false, false)), "the MIDI editor's j");
-    assert!(refused(&mut window).is_some_and(|why| why.contains("isn't served here yet")), "{:?}", refused(&mut window));
+    assert!(
+        refused(&mut window).is_some_and(|why| why.contains("isn't served here yet")),
+        "{:?}",
+        refused(&mut window)
+    );
     assert!(selected_tracks(&window).is_empty(), "not the arrangement's");
 }
 
@@ -194,8 +234,17 @@ fn z_lists_the_zoom_group_as_studios_own_commands() {
     for key in ["f", "h", "r", "s", "t", "u", "v", "x", "z"] {
         assert!(keys.contains(&key), "z {key} listed: {keys:?}");
     }
-    assert!(shown.entries.iter().all(|entry| entry.available), "every zoom key does something here: {shown:?}");
-    assert!(shown.entries.iter().all(|entry| !entry.label.starts_with('_') && entry.label.parse::<u32>().is_err()), "no REAPER ids: {shown:?}");
+    assert!(
+        shown.entries.iter().all(|entry| entry.available),
+        "every zoom key does something here: {shown:?}"
+    );
+    assert!(
+        shown
+            .entries
+            .iter()
+            .all(|entry| !entry.label.starts_with('_') && entry.label.parse::<u32>().is_err()),
+        "no REAPER ids: {shown:?}"
+    );
 }
 
 #[test]
@@ -208,12 +257,23 @@ fn z_z_fits_the_whole_song_and_z_z_again_goes_back() {
     assert_eq!(refused(&mut window), None);
     assert_eq!(which_key(&mut window), None, "the sequence ran: which-key goes");
     let all = view_after(&mut window);
-    assert_eq!((all.zoom, all.scroll), ((width / 4.0).clamp(2.0, 4000.0), 0.0), "the song (0 to 4 s) across the lanes");
-    assert_eq!(line(&mut window).as_deref(), Some("z z → The whole song, every track (again: back)"));
+    assert_eq!(
+        (all.zoom, all.scroll),
+        ((width / 4.0).clamp(2.0, 4000.0), 0.0),
+        "the song (0 to 4 s) across the lanes"
+    );
+    assert_eq!(
+        line(&mut window).as_deref(),
+        Some("z z → The whole song, every track (again: back)")
+    );
     press(&mut window, "z", false, false, false);
     press(&mut window, "z", false, false, false);
     let back = view_after(&mut window);
-    assert_eq!((back.zoom, back.scroll, back.rows), (before.zoom, before.scroll, before.rows), "again: back");
+    assert_eq!(
+        (back.zoom, back.scroll, back.rows),
+        (before.zoom, before.scroll, before.rows),
+        "again: back"
+    );
 }
 
 #[test]
@@ -236,7 +296,10 @@ fn z_then_a_key_not_in_its_group_cancels_and_does_nothing() {
     let (_room, mut window) = opened();
     let before = view_after(&mut window);
     press(&mut window, "z", false, false, false);
-    assert!(!press(&mut window, "y", false, false, false), "z y is no binding: the key is the window's");
+    assert!(
+        !press(&mut window, "y", false, false, false),
+        "z y is no binding: the key is the window's"
+    );
     assert_eq!(which_key(&mut window), None, "the sequence is gone");
     assert_eq!(view_after(&mut window), before, "nothing zoomed");
     assert_eq!(refused(&mut window), None);
@@ -274,7 +337,10 @@ mod drawn {
         let engine = engine();
         let song = ProjectState::from_parts(
             [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
-            [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0), Item::new(ItemId(11), TrackId(2), "audio", 2.0, 2.0)],
+            [
+                Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0),
+                Item::new(ItemId(11), TrackId(2), "audio", 2.0, 2.0),
+            ],
         );
         engine.project.execute_all(song.building_actions()).expect("the song builds");
         let mut room = Room::new(engine, 0);
@@ -293,7 +359,9 @@ mod drawn {
             themes: None,
             control: None,
         };
-        let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(size.0, size.1));
+        let vdom = VirtualDom::new(App)
+            .with_root_context(platform)
+            .with_root_context(WindowSize(size.0, size.1));
         let mut window = headless_window::Headless::new(vdom, size, 0.0);
         window.settle(16.0);
         // Painted once: what the panels measure of themselves on their
@@ -328,8 +396,17 @@ mod drawn {
         let (half_w, half_h) = (size.0 as f32 / 2.0, size.1 as f32 / 2.0);
         assert!(w > 200.0 && h > 40.0, "a card, not a line: {w} x {h}");
         assert!(x >= half_w && y >= half_h, "in the bottom-right quarter: at {x}, {y}");
-        assert!(x + w <= size.0 as f32 && y + h <= size.1 as f32, "inside the window: to {}, {}", x + w, y + h);
-        assert_eq!(window.find("[data-lanes]"), Some(lanes), "the arrangement's lanes didn't move or shrink");
+        assert!(
+            x + w <= size.0 as f32 && y + h <= size.1 as f32,
+            "inside the window: to {}, {}",
+            x + w,
+            y + h
+        );
+        assert_eq!(
+            window.find("[data-lanes]"),
+            Some(lanes),
+            "the arrangement's lanes didn't move or shrink"
+        );
 
         let picture = window.pixels();
         assert_eq!(window.find("[data-lanes]"), Some(lanes), "nor once painted");
@@ -340,10 +417,17 @@ mod drawn {
         // selects a track): the key line says what it did, and still
         // nothing moves.
         tap(&mut window, &screen, "Escape", 48.0);
-        assert!(window.in_runtime(|| screen.which_key.peek().is_none()), "Escape cancelled the sequence");
+        assert!(
+            window.in_runtime(|| screen.which_key.peek().is_none()),
+            "Escape cancelled the sequence"
+        );
         tap(&mut window, &screen, "j", 64.0);
         assert!(window.in_runtime(|| screen.key_line.peek().is_some()), "the key line says what ran");
         assert_eq!(window.find("[data-lanes]"), Some(lanes), "the key line showing moved nothing");
-        assert_eq!(window.find("[data-testid=key-line]"), Some(key_line), "the key line where it was, as tall");
+        assert_eq!(
+            window.find("[data-testid=key-line]"),
+            Some(key_line),
+            "the key line where it was, as tall"
+        );
     }
 }

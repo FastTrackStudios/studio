@@ -5,13 +5,12 @@
 //! catalog entries these faces declare.
 
 use frame::document::proto::{
-    Color, Emission, Node, NodeId, NodeKind, Paint, ShaderFx, Size, Stroke, StrokeCap, StrokeJoin,
-    TextAlign, TextCase, Transform,
+    Color, Emission, Node, NodeId, NodeKind, Paint, ShaderFx, Size, Stroke, StrokeCap, StrokeJoin, TextAlign, TextCase, Transform,
 };
 use frame::surface::kit::{Ink, Place, TOUCH_MIN, draw};
 use frame::surface::proto::{
-    Binding, Control, ControlKind, Curve, CurvePoint, EntryId, ParamInfo, ParamKind, Range,
-    SlotRole, Source, StreamInfo, StreamKind, Unit, ValueFormat,
+    Binding, Control, ControlKind, Curve, CurvePoint, EntryId, ParamInfo, ParamKind, Range, SlotRole, Source, StreamInfo, StreamKind, Unit,
+    ValueFormat,
 };
 use frame::surface::widgets::Builder;
 
@@ -36,10 +35,7 @@ fn anchor(b: &Builder<'_>, root: NodeId, names: &[&str]) -> (f64, f64) {
         if let Some(k) = b.scene.node(*c)
             && names.contains(&k.name.as_str())
         {
-            return (
-                k.transform.tx + k.size.width / 2.0,
-                k.transform.ty + k.size.height / 2.0,
-            );
+            return (k.transform.tx + k.size.width / 2.0, k.transform.ty + k.size.height / 2.0);
         }
     }
     (n.size.width / 2.0, n.size.height / 2.0)
@@ -60,15 +56,7 @@ pub fn put(b: &mut Builder<'_>, parent: NodeId, id: &str, p: &Place, cx: f64, cy
 /// # Panics
 /// On an unknown component id or variant.
 #[allow(clippy::too_many_arguments)]
-pub fn put_by(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    id: &str,
-    p: &Place,
-    names: &[&str],
-    cx: f64,
-    cy: f64,
-) -> NodeId {
+pub fn put_by(b: &mut Builder<'_>, parent: NodeId, id: &str, p: &Place, names: &[&str], cx: f64, cy: f64) -> NodeId {
     let root = frame::surface::kit::place(b, parent, id, p).unwrap_or_else(|e| panic!("{e}"));
     let (ax, ay) = anchor(b, root, names);
     move_to(b, root, cx - ax, cy - ay);
@@ -89,15 +77,7 @@ pub fn put_at(b: &mut Builder<'_>, parent: NodeId, id: &str, p: &Place, x: f64, 
 ///
 /// # Panics
 /// On an unknown panel id or variant.
-pub fn panel(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    id: &str,
-    variant: &str,
-    w: f64,
-    h: f64,
-    ends: &str,
-) -> NodeId {
+pub fn panel(b: &mut Builder<'_>, parent: NodeId, id: &str, variant: &str, w: f64, h: f64, ends: &str) -> NodeId {
     let opts = [format!("w={w}"), format!("h={h}"), format!("ends={ends}")];
     let p = Place {
         options: Some(opts.to_vec()),
@@ -110,10 +90,7 @@ pub fn panel(
 /// panel's size.
 pub fn fit_root(b: &mut Builder<'_>, root: NodeId, w: f64, h: f64) {
     if let Some(n) = b.scene.node_mut(root) {
-        n.size = Size {
-            width: w,
-            height: h,
-        };
+        n.size = Size { width: w, height: h };
     }
 }
 
@@ -168,22 +145,8 @@ pub fn printed(values: &[f64], unit: Unit) -> Range {
 /// Add a live value readout (`Value` slot) under a placed control's box,
 /// growing the box to hold it.
 pub fn add_value(b: &mut Builder<'_>, control: NodeId, size: f64, color: &str) -> NodeId {
-    let (w, h) = b
-        .scene
-        .node(control)
-        .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
-    let mut t = text(
-        "value",
-        "",
-        0.0,
-        h + size * 0.72,
-        w,
-        size,
-        color,
-        TextAlign::Center,
-        500.0,
-        false,
-    );
+    let (w, h) = b.scene.node(control).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+    let mut t = text("value", "", 0.0, h + size * 0.72, w, size, color, TextAlign::Center, 500.0, false);
     if let NodeKind::Text(d) = &mut t.kind {
         d.letter_spacing = size * 0.02;
     }
@@ -205,18 +168,7 @@ pub fn add_value(b: &mut Builder<'_>, control: NodeId, size: f64, color: &str) -
 /// A text node whose box is `w` wide from `x`, vertically centred on `cy`.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
-pub fn text(
-    name: &str,
-    s: &str,
-    x: f64,
-    cy: f64,
-    w: f64,
-    size: f64,
-    color: &str,
-    align: TextAlign,
-    weight: f64,
-    upper: bool,
-) -> Node {
+pub fn text(name: &str, s: &str, x: f64, cy: f64, w: f64, size: f64, color: &str, align: TextAlign, weight: f64, upper: bool) -> Node {
     let mut n = draw::text(name, s, x, cy - size * 0.68, w, size, color, align);
     if let NodeKind::Text(t) = &mut n.kind {
         t.font_weight = Some(weight);
@@ -235,187 +187,60 @@ fn text_w(s: &str, size: f64) -> f64 {
 
 /// Silkscreen: uppercase, tracked, centred on (`cx`, `cy`).
 #[allow(clippy::too_many_arguments)]
-pub fn silk(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-) -> NodeId {
+pub fn silk(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, size: f64, color: &str, weight: f64) -> NodeId {
     let w = text_w(s, size) + size * 2.0;
     b.add(
         parent,
-        text(
-            "silk",
-            s,
-            cx - w / 2.0,
-            cy,
-            w,
-            size,
-            color,
-            TextAlign::Center,
-            weight,
-            true,
-        ),
+        text("silk", s, cx - w / 2.0, cy, w, size, color, TextAlign::Center, weight, true),
     )
 }
 
 /// Silkscreen set from its left edge.
 #[allow(clippy::too_many_arguments)]
-pub fn silk_left(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    x: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-) -> NodeId {
+pub fn silk_left(b: &mut Builder<'_>, parent: NodeId, s: &str, x: f64, cy: f64, size: f64, color: &str, weight: f64) -> NodeId {
     let w = text_w(s, size) + size * 2.0;
-    b.add(
-        parent,
-        text(
-            "silk",
-            s,
-            x,
-            cy,
-            w,
-            size,
-            color,
-            TextAlign::Left,
-            weight,
-            true,
-        ),
-    )
+    b.add(parent, text("silk", s, x, cy, w, size, color, TextAlign::Left, weight, true))
 }
 
 /// Silkscreen set to end at `x`.
 #[allow(clippy::too_many_arguments)]
-pub fn silk_right(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    x: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-) -> NodeId {
+pub fn silk_right(b: &mut Builder<'_>, parent: NodeId, s: &str, x: f64, cy: f64, size: f64, color: &str, weight: f64) -> NodeId {
     let w = text_w(s, size) + size * 2.0;
-    b.add(
-        parent,
-        text(
-            "silk",
-            s,
-            x - w,
-            cy,
-            w,
-            size,
-            color,
-            TextAlign::Right,
-            weight,
-            true,
-        ),
-    )
+    b.add(parent, text("silk", s, x - w, cy, w, size, color, TextAlign::Right, weight, true))
 }
 
 /// Mixed-case text (a model line in script-less caps is too loud).
 #[allow(clippy::too_many_arguments)]
-pub fn plain(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-) -> NodeId {
+pub fn plain(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, size: f64, color: &str, weight: f64) -> NodeId {
     let w = text_w(s, size) + size * 2.0;
     b.add(
         parent,
-        text(
-            "print",
-            s,
-            cx - w / 2.0,
-            cy,
-            w,
-            size,
-            color,
-            TextAlign::Center,
-            weight,
-            false,
-        ),
+        text("print", s, cx - w / 2.0, cy, w, size, color, TextAlign::Center, weight, false),
     )
 }
 
 /// A hairline rule.
-pub fn rule(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    color: &str,
-) -> NodeId {
+pub fn rule(b: &mut Builder<'_>, parent: NodeId, x: f64, y: f64, w: f64, h: f64, color: &str) -> NodeId {
     b.add(parent, draw::rect("rule", x, y, w, h, draw::solid(color)))
 }
 
 /// A rounded outline box (a section frame).
 #[allow(clippy::too_many_arguments)]
-pub fn section(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    color: &str,
-    weight: f64,
-) -> NodeId {
+pub fn section(b: &mut Builder<'_>, parent: NodeId, x: f64, y: f64, w: f64, h: f64, color: &str, weight: f64) -> NodeId {
     b.add(
         parent,
-        draw::stroked(
-            draw::rounded(draw::frame("section", x, y, w, h), 6.0),
-            color,
-            weight,
-        ),
+        draw::stroked(draw::rounded(draw::frame("section", x, y, w, h), 6.0), color, weight),
     )
 }
 
 /// Print `labels` under a placed bank's keys (evenly across its box), at
 /// `cy`: the bank's own caps then carry numerals.
 #[allow(clippy::too_many_arguments)]
-pub fn bank_labels(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    bank: NodeId,
-    labels: &[&str],
-    cy: f64,
-    size: f64,
-    color: &str,
-) {
-    let (bx, bw) = b
-        .scene
-        .node(bank)
-        .map_or((0.0, 0.0), |n| (n.transform.tx, n.size.width));
+pub fn bank_labels(b: &mut Builder<'_>, parent: NodeId, bank: NodeId, labels: &[&str], cy: f64, size: f64, color: &str) {
+    let (bx, bw) = b.scene.node(bank).map_or((0.0, 0.0), |n| (n.transform.tx, n.size.width));
     let n = labels.len() as f64;
     for (i, l) in labels.iter().enumerate() {
-        silk(
-            b,
-            parent,
-            l,
-            bx + bw * (i as f64 + 0.5) / n,
-            cy,
-            size,
-            color,
-            800.0,
-        );
+        silk(b, parent, l, bx + bw * (i as f64 + 0.5) / n, cy, size, color, 800.0);
     }
 }
 
@@ -534,17 +359,7 @@ pub fn lamp(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, d: f64, color
 /// A recessed readout window with a live `Value` slot — the number behind
 /// a printed scale.
 #[allow(clippy::too_many_arguments)]
-pub fn readout(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    binding: Binding,
-    cx: f64,
-    cy: f64,
-    w: f64,
-    h: f64,
-    ink: &str,
-) -> NodeId {
+pub fn readout(b: &mut Builder<'_>, parent: NodeId, name: &str, binding: Binding, cx: f64, cy: f64, w: f64, h: f64, ink: &str) -> NodeId {
     let mut win = draw::frame(name, cx - w / 2.0, cy - h / 2.0, w, h);
     win.fills = vec![draw::linear(180.0, &[(0.0, "#07080a"), (1.0, "#121418")])];
     let win = draw::with_effects(
@@ -559,18 +374,7 @@ pub fn readout(
     let value = b.add(
         root,
         glowing(
-            text(
-                "value",
-                "",
-                0.0,
-                h / 2.0,
-                w,
-                size,
-                ink,
-                TextAlign::Center,
-                600.0,
-                false,
-            ),
+            text("value", "", 0.0, h / 2.0, w, size, ink, TextAlign::Center, 600.0, false),
             ink,
             0.5,
             size * 0.3,
@@ -592,22 +396,13 @@ pub fn strokes(name: &str, lines: &[Vec<(f64, f64)>], weight: f64, paint: Paint)
     let pts = lines.iter().flatten();
     let (x0, y0) = pts
         .clone()
-        .fold((f64::INFINITY, f64::INFINITY), |(a, b), (x, y)| {
-            (a.min(*x), b.min(*y))
-        });
-    let (x1, y1) = pts.fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |(a, b), (x, y)| {
-        (a.max(*x), b.max(*y))
-    });
+        .fold((f64::INFINITY, f64::INFINITY), |(a, b), (x, y)| (a.min(*x), b.min(*y)));
+    let (x1, y1) = pts.fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |(a, b), (x, y)| (a.max(*x), b.max(*y)));
     let (x0, y0) = if x0.is_finite() { (x0, y0) } else { (0.0, 0.0) };
     let mut d = String::new();
     for line in lines {
         for (i, (x, y)) in line.iter().enumerate() {
-            d.push_str(&format!(
-                "{} {:.3} {:.3} ",
-                if i == 0 { "M" } else { "L" },
-                x - x0,
-                y - y0
-            ));
+            d.push_str(&format!("{} {:.3} {:.3} ", if i == 0 { "M" } else { "L" }, x - x0, y - y0));
         }
     }
     let mut n = Node::new(NodeKind::Vector, name);
@@ -643,14 +438,7 @@ pub fn line_node(name: &str, pts: &[(f64, f64)], weight: f64, color: &str) -> No
 }
 
 /// A stroked polyline in `parent`.
-pub fn line(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    pts: &[(f64, f64)],
-    weight: f64,
-    color: &str,
-) -> NodeId {
+pub fn line(b: &mut Builder<'_>, parent: NodeId, name: &str, pts: &[(f64, f64)], weight: f64, color: &str) -> NodeId {
     b.add(parent, line_node(name, pts, weight, color))
 }
 
@@ -692,17 +480,7 @@ fn shader(id: &str, strength: f64) -> Option<ShaderFx> {
 /// `fx` names the optional shader over it (`crt` for a phosphor tube,
 /// `glass` for a lens) — the display reads the same without it.
 #[allow(clippy::too_many_arguments)]
-pub fn display(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    tint: &str,
-    fx: &str,
-) -> NodeId {
+pub fn display(b: &mut Builder<'_>, parent: NodeId, name: &str, x: f64, y: f64, w: f64, h: f64, tint: &str, fx: &str) -> NodeId {
     let bez = 5.0;
     let bezel = draw::rounded(
         draw::rect(
@@ -745,18 +523,10 @@ pub fn display(
 
 /// The glass over a [`display`], added last so it lies over what's drawn.
 pub fn glass(b: &mut Builder<'_>, face: NodeId) {
-    let (w, h) = b
-        .scene
-        .node(face)
-        .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+    let (w, h) = b.scene.node(face).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
     let sheen = draw::linear(
         160.0,
-        &[
-            (0.0, "#ffffff1a"),
-            (0.34, "#ffffff08"),
-            (0.35, "#ffffff00"),
-            (1.0, "#ffffff00"),
-        ],
+        &[(0.0, "#ffffff1a"), (0.34, "#ffffff08"), (0.35, "#ffffff00"), (1.0, "#ffffff00")],
     );
     b.add(face, draw::rect("glass", 0.0, 0.0, w, h, sheen));
 }
@@ -799,18 +569,7 @@ pub fn lit_readout(
 ) -> NodeId {
     let h = (size * 1.5).ceil();
     let root = b.add(parent, draw::frame(name, x, cy - h / 2.0, w, h));
-    let mut t = text(
-        "value",
-        "",
-        0.0,
-        h / 2.0,
-        w,
-        size,
-        color,
-        align,
-        600.0,
-        false,
-    );
+    let mut t = text("value", "", 0.0, h / 2.0, w, size, color, align, 600.0, false);
     if let NodeKind::Text(d) = &mut t.kind {
         d.letter_spacing = size * 0.04;
     }
@@ -864,10 +623,7 @@ pub fn led_column(
 
 /// The kit option lighting lamp `i` of `n` in `colors(i)`.
 fn lamp_colors(n: usize, colors: &dyn Fn(usize) -> String) -> String {
-    format!(
-        "colors={}",
-        (0..n).map(colors).collect::<Vec<_>>().join(",")
-    )
+    format!("colors={}", (0..n).map(colors).collect::<Vec<_>>().join(","))
 }
 
 /// A `meter.led_bar` of `n` lamps lit left to right over `floor..ceiling`
@@ -934,20 +690,8 @@ pub fn stream_lamp(
 /// A `switch.footswitch` on toggle param `addr` (`d` across the actuator,
 /// centred at (`cx`, `cy`)), its status LED lit in `led`.
 #[allow(clippy::too_many_arguments)]
-pub fn stomp(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    addr: &str,
-    cx: f64,
-    cy: f64,
-    d: f64,
-    led: &str,
-) -> NodeId {
-    let p = Place::new(name)
-        .size(d)
-        .bind(bind(addr))
-        .options(&[&format!("color={led}")]);
+pub fn stomp(b: &mut Builder<'_>, parent: NodeId, name: &str, addr: &str, cx: f64, cy: f64, d: f64, led: &str) -> NodeId {
+    let p = Place::new(name).size(d).bind(bind(addr)).options(&[&format!("color={led}")]);
     put_by(b, parent, "switch.footswitch", &p, &["cap"], cx, cy)
 }
 
@@ -975,12 +719,7 @@ pub fn param(addr: &str, name: &str, range: Range, default: f64) -> ParamInfo {
 /// 0–100 %.
 #[must_use]
 pub fn percent(addr: &str, name: &str, default: f64) -> ParamInfo {
-    param(
-        addr,
-        name,
-        Range::linear(0.0, 100.0, Unit::Percent),
-        default,
-    )
+    param(addr, name, Range::linear(0.0, 100.0, Unit::Percent), default)
 }
 
 /// A stepped selector over named positions; `default` is an index.
@@ -1060,22 +799,12 @@ pub const EDGE: f64 = 9.0;
 /// A die-cast stompbox enclosure `w × h` filling `root`, painted `paint`
 /// (top, mid, bottom): a dark cast edge, the painted lid with a satin
 /// sheen, four screws. Returns the lid (its origin is inset by the edge).
-pub fn enclosure(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    w: f64,
-    h: f64,
-    paint: [&str; 3],
-    screws: &str,
-) -> NodeId {
+pub fn enclosure(b: &mut Builder<'_>, root: NodeId, w: f64, h: f64, paint: [&str; 3], screws: &str) -> NodeId {
     fit_root(b, root, w, h);
     let mut body = draw::frame("Enclosure", 0.0, 0.0, w, h);
     body.fills = vec![draw::linear(
         180.0,
-        &[
-            (0.0, &blend(paint[1], "#000000", 0.35)),
-            (1.0, &blend(paint[2], "#000000", 0.6)),
-        ],
+        &[(0.0, &blend(paint[1], "#000000", 0.35)), (1.0, &blend(paint[2], "#000000", 0.6))],
     )];
     body.corner_radii = frame::document::proto::CornerRadii::uniform(22.0);
     let body = b.add(root, body);
@@ -1102,12 +831,7 @@ pub fn enclosure(
     ];
     let lid = b.add(body, lid);
     let (lw, lh) = (w - 2.0 * e, h - 2.0 * e);
-    for (sx, sy) in [
-        (13.0, 13.0),
-        (lw - 13.0, 13.0),
-        (13.0, lh - 13.0),
-        (lw - 13.0, lh - 13.0),
-    ] {
+    for (sx, sy) in [(13.0, 13.0), (lw - 13.0, 13.0), (13.0, lh - 13.0), (lw - 13.0, lh - 13.0)] {
         let head = draw::circle(
             "screw",
             sx,
@@ -1115,23 +839,10 @@ pub fn enclosure(
             4.2,
             draw::radial_at(0.35, 0.3, 0.8, &[(0.0, "#f4f4f0"), (1.0, screws)]),
         );
+        b.add(lid, draw::with_effects(head, vec![draw::inner_shadow("#00000080", 0.0, 0.0, 1.5)]));
         b.add(
             lid,
-            draw::with_effects(head, vec![draw::inner_shadow("#00000080", 0.0, 0.0, 1.5)]),
-        );
-        b.add(
-            lid,
-            draw::rotated(
-                draw::rect(
-                    "slot",
-                    sx - 2.6,
-                    sy - 0.5,
-                    5.2,
-                    1.0,
-                    draw::solid("#0000008c"),
-                ),
-                40.0,
-            ),
+            draw::rotated(draw::rect("slot", sx - 2.6, sy - 0.5, 5.2, 1.0, draw::solid("#0000008c")), 40.0),
         );
     }
     lid
@@ -1211,15 +922,7 @@ impl<'a> Dial<'a> {
 /// Place a kit knob (or rotary switch) with its shaft at (`cx`, `cy`),
 /// printed in the face's ink, its box tight round the moving part; the
 /// live value just under it and the legend below that, in the face's inks.
-pub fn dial(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    legend: &str,
-    cx: f64,
-    cy: f64,
-    s: &Dial<'_>,
-) -> NodeId {
+pub fn dial(b: &mut Builder<'_>, parent: NodeId, addr: &str, legend: &str, cx: f64, cy: f64, s: &Dial<'_>) -> NodeId {
     let mut p = Place::new(legend)
         .size(s.d)
         .variant(s.variant)
@@ -1241,11 +944,7 @@ pub fn dial(
         add_value(b, k, (s.d * 0.14).clamp(7.5, 9.0), s.dim);
     }
     if s.legend > 0.0 {
-        let below = if s.value {
-            s.d / 2.0 + 24.0
-        } else {
-            s.d / 2.0 + 14.0
-        };
+        let below = if s.value { s.d / 2.0 + 24.0 } else { s.d / 2.0 + 14.0 };
         let y = if s.legend_y > 0.0 {
             s.legend_y
         } else {
@@ -1262,11 +961,7 @@ pub fn dial(
 /// the face already draws the edge; a second, rounded one inside it reads
 /// as a card in a card.
 pub fn flush(b: &mut Builder<'_>, root: NodeId, w: f64, h: f64) {
-    let kids = b
-        .scene
-        .node(root)
-        .map(|n| n.children.clone())
-        .unwrap_or_default();
+    let kids = b.scene.node(root).map(|n| n.children.clone()).unwrap_or_default();
     for id in kids {
         if let Some(n) = b.scene.node_mut(id) {
             let whole = n.transform.tx.abs() < 1.0

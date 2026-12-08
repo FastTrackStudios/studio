@@ -31,7 +31,10 @@ pub fn class_of_name<'a>(preset: &'a Preset, name: &str) -> Option<&'a ClassSpec
         return Some(class);
     }
     let lower = name.to_ascii_lowercase();
-    preset.classes.iter().find(|c| c.contains.iter().any(|w| lower.contains(w.as_str())))
+    preset
+        .classes
+        .iter()
+        .find(|c| c.contains.iter().any(|w| lower.contains(w.as_str())))
 }
 
 /// The class whose token appears **anywhere** in a name: which member a

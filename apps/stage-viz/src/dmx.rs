@@ -95,10 +95,7 @@ impl DmxUniverses {
     )]
     pub fn write_universe(&self, universe: u16, values: &[u8]) {
         let n = values.len().min(UNIVERSE_LEN);
-        let mut map = self
-            .inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = self.inner.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         let frame = map.entry(universe).or_insert([0u8; UNIVERSE_LEN]);
         // `n` is capped to both slices' lengths above, so this can never
         // come up short — `get`/`get_mut` over indexing anyway, because a
@@ -146,10 +143,7 @@ impl DmxUniverses {
         reason = "the write guard is held for exactly the loop that needs it; nothing follows"
     )]
     pub fn set_channels(&self, values: impl IntoIterator<Item = (u16, u16, u8)>) {
-        let mut map = self
-            .inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = self.inner.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         for (universe, channel0, value) in values {
             let frame = map.entry(universe).or_insert([0u8; UNIVERSE_LEN]);
             if let Some(slot) = frame.get_mut(usize::from(channel0)) {
@@ -164,10 +158,7 @@ impl DmxUniverses {
     // r[impl dmx.one-frame] - the transmitter's frame is this snapshot, nothing else
     #[must_use]
     pub fn snapshot(&self) -> HashMap<u16, [u8; UNIVERSE_LEN]> {
-        self.inner
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.inner.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// Resolve one fixture's live attributes given where it's patched and
@@ -199,10 +190,7 @@ impl DmxUniverses {
         // out, so the rest of the resolve (which runs the same per-byte
         // work every fixture, every frame) never contends with a writer.
         let frame: [u8; UNIVERSE_LEN] = {
-            let universes = self
-                .inner
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let universes = self.inner.read().unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(frame) = universes.get(&dmx.universe) else {
                 return ResolvedAttributes::default();
             };
@@ -264,10 +252,7 @@ impl DmxUniverses {
                 // GDTF names the rest of a wheel mover's beam channels
                 // as custom attributes; the two the renderer draws.
                 Attribute::Custom(name) if name.starts_with("Prism") => resolved.prism = Some(v),
-                Attribute::Custom(name)
-                    if name.starts_with("Gobo")
-                        && (name.contains("Pos") || name.contains("Rotate")) =>
-                {
+                Attribute::Custom(name) if name.starts_with("Gobo") && (name.contains("Pos") || name.contains("Rotate")) => {
                     resolved.gobo_rotation = Some(f32::from(v) / 255.0);
                 }
                 // Everything else, including PanFine/TiltFine (consumed
@@ -289,13 +274,7 @@ impl DmxUniverses {
         // off, anything else is on). Only fixtures with a real Dimmer
         // channel get `resolved.dimmer` from that channel above.
         let color_is_lit = resolved.color.iter().any(|c| *c > 0.001);
-        if resolved.has_color
-            && color_is_lit
-            && !map
-                .channels
-                .iter()
-                .any(|(_, a)| matches!(a, Attribute::Dimmer))
-        {
+        if resolved.has_color && color_is_lit && !map.channels.iter().any(|(_, a)| matches!(a, Attribute::Dimmer)) {
             resolved.dimmer = 1.0;
         }
         resolved
@@ -328,10 +307,7 @@ impl DmxUniverses {
                 resolved.has_color = true;
             }
         }
-        if let Some(gel) = resolved
-            .color_wheel
-            .and_then(|byte| patch.profile.wheel_colour(byte))
-        {
+        if let Some(gel) = resolved.color_wheel.and_then(|byte| patch.profile.wheel_colour(byte)) {
             if resolved.has_color {
                 for (c, g) in resolved.color.iter_mut().zip(gel) {
                     *c *= g;
@@ -470,8 +446,7 @@ fn listen_sacn_standard(universes: &DmxUniverses, max_universe: u16) {
                 }
             }
             Err(sacn::error::errors::SacnError::Io(e))
-                if e.kind() == std::io::ErrorKind::WouldBlock
-                    || e.kind() == std::io::ErrorKind::TimedOut =>
+                if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut =>
             {
                 // No data this tick — expected between cues/blackouts.
             }
@@ -573,9 +548,7 @@ pub fn spawn_artnet_listener(universes: DmxUniverses, by_port: HashMap<u16, u16>
             // Poll/PollReply/other control traffic, or non-Art-Net traffic
             // on the port, is silently ignored — only an `Output` moves a
             // frame into shared state.
-            if let Ok(artnet_protocol::ArtCommand::Output(output)) =
-                artnet_protocol::ArtCommand::from_buffer(received)
-            {
+            if let Ok(artnet_protocol::ArtCommand::Output(output)) = artnet_protocol::ArtCommand::from_buffer(received) {
                 let port: u16 = output.port_address.into();
                 // The venue's universe on this port address; a port the
                 // venue does not name is taken as the universe itself, as
@@ -587,7 +560,6 @@ pub fn spawn_artnet_listener(universes: DmxUniverses, by_port: HashMap<u16, u16>
         }
     });
 }
-
 
 /// Art-Net port address → the venue's universe, from the manifest's `dmx`
 /// block (`universes.<n>.artnet.{net, subnet, universe}`), the way the

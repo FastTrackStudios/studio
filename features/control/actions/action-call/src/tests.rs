@@ -22,7 +22,10 @@ fn a_call_is_the_action_every_front_end_sends() {
             action: "set_volume"
         }
     );
-    assert_eq!(serde_json::to_value(&call).unwrap(), serde_json::json!({"action": "mixer.set_volume", "id": 2, "gain": 0.5}));
+    assert_eq!(
+        serde_json::to_value(&call).unwrap(),
+        serde_json::json!({"action": "mixer.set_volume", "id": 2, "gain": 0.5})
+    );
 }
 
 #[test]
@@ -31,7 +34,13 @@ fn the_contract_may_travel_beside_the_name() {
     assert_eq!(call.name, "mixer.set_volume");
     assert!(!call.args.contains_key("contract"));
     let bare = Call::from_value(json(r#"{"action": "play"}"#)).unwrap();
-    assert_eq!(bare.parsed_name(), Name { contract: None, action: "play" });
+    assert_eq!(
+        bare.parsed_name(),
+        Name {
+            contract: None,
+            action: "play"
+        }
+    );
 }
 
 #[test]
@@ -95,7 +104,10 @@ fn a_value_builds_any_type_as_json_would() {
     );
     assert_eq!(
         read(r#"{"action": "pick", "ids": [1, 2], "how": "add"}"#),
-        Ok(Action::Pick { ids: vec![1, 2], how: How::Add })
+        Ok(Action::Pick {
+            ids: vec![1, 2],
+            how: How::Add
+        })
     );
     assert_eq!(read(r#"{"action": "stop"}"#), Ok(Action::Stop));
     let wrong = read(r#"{"action": "set_volume", "id": 3}"#).unwrap_err();

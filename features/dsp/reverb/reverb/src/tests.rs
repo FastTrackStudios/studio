@@ -46,7 +46,10 @@ fn bands_start_spread_in_pitch_from_80_hz_to_10_khz() {
 
 #[test]
 fn a_skewed_knob_travels_as_nice_plugs_does() {
-    let predelay = parameters().into_iter().find(|p| p.id == ParameterId::name(id::PREDELAY)).expect("pre-delay");
+    let predelay = parameters()
+        .into_iter()
+        .find(|p| p.id == ParameterId::name(id::PREDELAY))
+        .expect("pre-delay");
     // nice-plug: normalized = proportion ^ factor.
     let n = predelay.normalize(375.0).get();
     assert!((n - libm_free_pow(0.25, 0.25)).abs() < 1e-9, "{n}");

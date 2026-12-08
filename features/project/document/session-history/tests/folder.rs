@@ -45,7 +45,11 @@ fn every_step_is_kept_as_it_happens() {
     session.execute_all(&[volume(1, 0.5)]).unwrap();
     session.execute_all(&[undo()]).unwrap();
     session.execute_all(&[volume(2, 0.25)]).unwrap();
-    assert_eq!(session.update_count().unwrap(), before + 3, "an edit, an undo and an edit, each appended");
+    assert_eq!(
+        session.update_count().unwrap(),
+        before + 3,
+        "an edit, an undo and an edit, each appended"
+    );
     // Never saved: the history alone has it.
     let reopened = SessionHistory::new(1);
     assert_eq!(reopened.open(&folder).unwrap(), Opened::History);
@@ -196,8 +200,15 @@ fn a_song_old_studio_saved_is_never_opened_over() {
     for folder in [&store, &pair] {
         let before = files_in(folder);
         let session = SessionHistory::new(1);
-        assert!(matches!(session.open(folder), Err(SessionError::OldStudio { .. })), "{}", folder.display());
-        assert!(matches!(session.create(folder), Err(SessionError::OldStudio { .. } | SessionError::AlreadyASession { .. })));
+        assert!(
+            matches!(session.open(folder), Err(SessionError::OldStudio { .. })),
+            "{}",
+            folder.display()
+        );
+        assert!(matches!(
+            session.create(folder),
+            Err(SessionError::OldStudio { .. } | SessionError::AlreadyASession { .. })
+        ));
         assert_eq!(files_in(folder), before, "nothing written in {}", folder.display());
         assert!(!folder.join(HISTORY).exists());
     }
@@ -213,7 +224,14 @@ fn saving_after_every_edit_keeps_the_history_the_size_of_the_edits() {
     let folder = dir.path().join("Song");
     let session = made(&folder);
     // A song of some size: 300 tracks.
-    let tracks: Vec<ProjectAction> = (100..400).map(|n| track::TrackAction::AddTrack { track: Track::new(TrackId(n), format!("Track {n}")) }.into()).collect();
+    let tracks: Vec<ProjectAction> = (100..400)
+        .map(|n| {
+            track::TrackAction::AddTrack {
+                track: Track::new(TrackId(n), format!("Track {n}")),
+            }
+            .into()
+        })
+        .collect();
     session.execute_all(&tracks).unwrap();
     session.save().unwrap();
     let (updates_before, _) = session.history_bytes().unwrap();
@@ -225,9 +243,21 @@ fn saving_after_every_edit_keeps_the_history_the_size_of_the_edits() {
     let (updates, snapshots) = session.history_bytes().unwrap();
     let per_edit = (updates - updates_before) / edits as u64;
     assert!(per_edit < 2_000, "an edit's update is the size of the edit: {per_edit} bytes");
-    assert!(snapshots > 0 && snapshots < 2 * updates, "one snapshot, the size of the document, not one a save: {snapshots} bytes of snapshots against {updates} of updates");
-    let on_disk: u64 = fs::read_dir(&folder).unwrap().map(|e| e.unwrap()).filter(|e| e.file_name().to_string_lossy().starts_with(HISTORY)).map(|e| e.metadata().unwrap().len()).sum();
-    assert!(on_disk < 3 * (updates + snapshots) + 512 * 1024, "the file holds what's kept: {on_disk} bytes on disk for {} kept", updates + snapshots);
+    assert!(
+        snapshots > 0 && snapshots < 2 * updates,
+        "one snapshot, the size of the document, not one a save: {snapshots} bytes of snapshots against {updates} of updates"
+    );
+    let on_disk: u64 = fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| e.file_name().to_string_lossy().starts_with(HISTORY))
+        .map(|e| e.metadata().unwrap().len())
+        .sum();
+    assert!(
+        on_disk < 3 * (updates + snapshots) + 512 * 1024,
+        "the file holds what's kept: {on_disk} bytes on disk for {} kept",
+        updates + snapshots
+    );
     // Reopened, as it was: from the history (the text unchanged), and its
     // text the same written again.
     let text = fs::read_to_string(folder.join("Song.session")).unwrap();
@@ -264,7 +294,11 @@ fn a_group_tells_its_followers_once_when_it_closes() {
     assert_eq!(count(), 1, "held while the group is open");
     session.end_group();
     assert_eq!(count(), 2, "told once when it closes");
-    assert_eq!(last.lock().unwrap().as_ref(), Some(&session.state()), "what's told is the project after the last edit");
+    assert_eq!(
+        last.lock().unwrap().as_ref(),
+        Some(&session.state()),
+        "what's told is the project after the last edit"
+    );
     // An empty group tells nothing.
     session.begin_group();
     session.end_group();

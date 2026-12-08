@@ -40,12 +40,7 @@ fn curve(b: &mut Builder<'_>, win: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
     unity.stroke.cap = StrokeCap::None;
     unity.stroke.dash_pattern = vec![w.hypot(h) / 48.0; 2];
     b.add(win, unity);
-    let mut axes = parts::lines_node(
-        "axes",
-        &[vec![(x, cy), (x + w, cy)], vec![(cx, y), (cx, y + h)]],
-        0.7,
-        LCD_DIM,
-    );
+    let mut axes = parts::lines_node("axes", &[vec![(x, cy), (x + w, cy)], vec![(cx, y), (cx, y + h)]], 0.7, LCD_DIM);
     axes.stroke.cap = StrokeCap::None;
     b.add(win, axes);
     // Drive 2×, a soft ceiling at 0.7, quantised to 4 bits (±7 steps).
@@ -90,10 +85,7 @@ fn lcd(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), c
     );
     curve(b, win, (12.0, 10.0, cw, h - 20.0));
     let step = (h - 22.0) / 3.0;
-    for (i, (tag, addr)) in [("Bits", "bits"), ("Rate", "rate"), ("Ceiling", "ceiling")]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, (tag, addr)) in [("Bits", "bits"), ("Rate", "rate"), ("Ceiling", "ceiling")].into_iter().enumerate() {
         let ry = 24.0 + step * i as f64;
         art::tag(b, win, tag, (cw + 32.0, ry), 7.0, LCD_DIM);
         let r = parts::readout(
@@ -118,25 +110,11 @@ pub fn face() -> Face {
     let scene = canvas("Digital Saturation", |b, root| {
         parts::fit_root(b, root, W, H);
         let panel = parts::panel(b, root, "panel.painted", "black", W, H, "ears");
-        parts::repaint(
-            b,
-            panel,
-            &[(0.0, "#1e2129"), (0.5, "#171a20"), (1.0, "#0f1116")],
-        );
+        parts::repaint(b, panel, &[(0.0, "#1e2129"), (0.5, "#171a20"), (1.0, "#0f1116")]);
 
         // ── Nameplate, mode ────────────────────────────────────────────
-        parts::silk_left(
-            b,
-            panel,
-            "Digital",
-            50.0,
-            34.0,
-            Ink::new(15.0, INK).weight(800.0).track(0.1),
-        );
-        b.add(
-            panel,
-            draw::rect("accent", 50.0, 46.0, 30.0, 3.0, draw::solid(LCD)),
-        );
+        parts::silk_left(b, panel, "Digital", 50.0, 34.0, Ink::new(15.0, INK).weight(800.0).track(0.1));
+        b.add(panel, draw::rect("accent", 50.0, 46.0, 30.0, 3.0, draw::solid(LCD)));
         parts::silk_left(
             b,
             panel,
@@ -145,20 +123,9 @@ pub fn face() -> Face {
             62.0,
             Ink::new(6.8, DIM).weight(700.0).track(0.18),
         );
-        let modes = Place::new("Mode")
-            .size(46.0)
-            .variant("red")
-            .bind(bind(&a("mode")))
-            .options(MODES);
+        let modes = Place::new("Mode").size(46.0).variant("red").bind(bind(&a("mode"))).options(MODES);
         parts::put(b, panel, "button.square_bank", &modes, 124.0, 108.0);
-        parts::silk(
-            b,
-            panel,
-            "Stage",
-            124.0,
-            141.0,
-            Ink::new(6.5, DIM).weight(800.0).track(0.22),
-        );
+        parts::silk(b, panel, "Stage", 124.0, 141.0, Ink::new(6.5, DIM).weight(800.0).track(0.22));
 
         // ── LCD ────────────────────────────────────────────────────────
         let pic = super::picture(b, panel, "digital_sat", (W, H));
@@ -178,12 +145,7 @@ pub fn face() -> Face {
                 (-36.0, 3.0),
             );
         }
-        for (db, frac) in [
-            ("0", 3.0 / 39.0),
-            ("-12", 15.0 / 39.0),
-            ("-24", 27.0 / 39.0),
-            ("-36", 1.0),
-        ] {
+        for (db, frac) in [("0", 3.0 / 39.0), ("-12", 15.0 / 39.0), ("-24", 27.0 / 39.0), ("-36", 1.0)] {
             parts::silk_left(
                 b,
                 pic,
@@ -193,14 +155,7 @@ pub fn face() -> Face {
                 Ink::new(6.0, DIM).weight(700.0).track(0.0),
             );
         }
-        parts::silk(
-            b,
-            pic,
-            "Output",
-            mx + 16.0,
-            154.0,
-            Ink::new(6.5, DIM).weight(800.0).track(0.2),
-        );
+        parts::silk(b, pic, "Output", mx + 16.0, 154.0, Ink::new(6.5, DIM).weight(800.0).track(0.2));
         super::emphasis_eq(b, panel, "digital_sat", (246.0, 18.0, 562.0, 144.0), LCD);
         super::emphasis_key(b, panel, "digital_sat", (866.0, 134.0), 60.0, "black", LCD);
         let clip = Place::new("Hard knee")
@@ -209,14 +164,7 @@ pub fn face() -> Face {
             .legend("Hard")
             .bind(bind(&a("hard")));
         parts::put(b, panel, "button.square", &clip, 866.0, 74.0);
-        parts::silk(
-            b,
-            panel,
-            "Knee",
-            866.0,
-            102.0,
-            Ink::new(6.5, DIM).weight(800.0).track(0.2),
-        );
+        parts::silk(b, panel, "Knee", 866.0, 102.0, Ink::new(6.5, DIM).weight(800.0).track(0.2));
 
         // ── Knob row ───────────────────────────────────────────────────
         parts::groove(b, panel, 40.0, W - 40.0, 170.0);
@@ -224,11 +172,7 @@ pub fn face() -> Face {
         let legend = Ink::new(8.0, INK).weight(800.0).track(0.14);
         let value = Ink::new(7.5, DIM).weight(600.0).track(0.02).plain();
         let scale = Ink::new(6.5, DIM).weight(700.0).track(0.0).plain();
-        let rate_marks = [
-            (0.0, "1k"),
-            (parts::log_pos(8000.0, 1000.0, 48000.0), "8k"),
-            (1.0, "48k"),
-        ];
+        let rate_marks = [(0.0, "1k"), (parts::log_pos(8000.0, 1000.0, 48000.0), "8k"), (1.0, "48k")];
         let knobs: [(&str, &str, &str, f64, f64, &[(f64, &str)]); 8] = [
             ("drive", "Drive", "red", 96.0, 54.0, parts::PCT_MARKS),
             (
@@ -245,12 +189,7 @@ pub fn face() -> Face {
                 "blue",
                 316.0,
                 50.0,
-                &[
-                    (0.0, "1"),
-                    (7.0 / 23.0, "8"),
-                    (15.0 / 23.0, "16"),
-                    (1.0, "24"),
-                ],
+                &[(0.0, "1"), (7.0 / 23.0, "8"), (15.0 / 23.0, "16"), (1.0, "24")],
             ),
             ("rate", "Rate", "blue", 426.0, 50.0, &rate_marks),
             ("tone", "Tone", "grey", 536.0, 44.0, super::TRIM_MARKS),
@@ -259,16 +198,7 @@ pub fn face() -> Face {
             ("output", "Output", "red", 858.0, 50.0, super::OUT_MARKS),
         ];
         for (addr, name, variant, x, d, marks) in knobs {
-            let k = parts::knob(
-                b,
-                panel,
-                "knob.collet",
-                variant,
-                &a(addr),
-                name,
-                (x, row),
-                d,
-            );
+            let k = parts::knob(b, panel, "knob.collet", variant, &a(addr), name, (x, row), d);
             let sweep = parts::sweep_of(b, k);
             parts::marks(b, panel, (x, row), d / 2.0 + 6.0, sweep, marks, 11, scale);
             parts::legend_at(b, k, name, 274.0, legend);
@@ -305,23 +235,12 @@ fn params() -> Vec<frame::surface::proto::ParamInfo> {
             "Bits",
             Range {
                 steps: Some(24),
-                ..Range::linear(
-                    1.0,
-                    24.0,
-                    Unit::Custom {
-                        suffix: "bit".into(),
-                    },
-                )
+                ..Range::linear(1.0, 24.0, Unit::Custom { suffix: "bit".into() })
             },
             12.0,
         )
         .featured(),
-        parts::param(
-            &a("rate"),
-            "Rate",
-            Range::log(1000.0, 48000.0, Unit::Hz),
-            48000.0,
-        ),
+        parts::param(&a("rate"), "Rate", Range::log(1000.0, 48000.0, Unit::Hz), 48000.0),
         parts::trim(&a("tone"), "Tone"),
         parts::percent(&a("dither"), "Dither", 0.0),
         parts::percent(&a("mix"), "Mix", 100.0),
@@ -346,33 +265,14 @@ pub fn tall_face() -> Face {
     let scene = canvas("Digital Saturation (tall)", |b, root| {
         parts::fit_root(b, root, w, h);
         let panel = parts::panel(b, root, "panel.painted", "black", w, h, "none");
-        parts::repaint(
-            b,
-            panel,
-            &[(0.0, "#1e2129"), (0.5, "#171a20"), (1.0, "#0f1116")],
-        );
-        for (x, y) in [
-            (12.0, 12.0),
-            (12.0, h - 12.0),
-            (w - 12.0, 12.0),
-            (w - 12.0, h - 12.0),
-        ] {
+        parts::repaint(b, panel, &[(0.0, "#1e2129"), (0.5, "#171a20"), (1.0, "#0f1116")]);
+        for (x, y) in [(12.0, 12.0), (12.0, h - 12.0), (w - 12.0, 12.0), (w - 12.0, h - 12.0)] {
             art::screw(b, panel, (x, y), 4.0, 30.0);
         }
 
         // ── Nameplate, mode ────────────────────────────────────────────
-        parts::silk_left(
-            b,
-            panel,
-            "Digital",
-            30.0,
-            34.0,
-            Ink::new(15.0, INK).weight(800.0).track(0.1),
-        );
-        b.add(
-            panel,
-            draw::rect("accent", 30.0, 46.0, 30.0, 3.0, draw::solid(LCD)),
-        );
+        parts::silk_left(b, panel, "Digital", 30.0, 34.0, Ink::new(15.0, INK).weight(800.0).track(0.1));
+        b.add(panel, draw::rect("accent", 30.0, 46.0, 30.0, 3.0, draw::solid(LCD)));
         parts::silk_left(
             b,
             panel,
@@ -381,20 +281,9 @@ pub fn tall_face() -> Face {
             62.0,
             Ink::new(6.8, DIM).weight(700.0).track(0.18),
         );
-        let modes = Place::new("Mode")
-            .size(46.0)
-            .variant("red")
-            .bind(bind(&a("mode")))
-            .options(MODES);
+        let modes = Place::new("Mode").size(46.0).variant("red").bind(bind(&a("mode"))).options(MODES);
         parts::put(b, panel, "button.square_bank", &modes, 96.0, 112.0);
-        parts::silk(
-            b,
-            panel,
-            "Stage",
-            96.0,
-            145.0,
-            Ink::new(6.5, DIM).weight(800.0).track(0.22),
-        );
+        parts::silk(b, panel, "Stage", 96.0, 145.0, Ink::new(6.5, DIM).weight(800.0).track(0.22));
 
         // ── LCD ────────────────────────────────────────────────────────
         let pic = super::picture(b, panel, "digital_sat", (w, h));
@@ -414,12 +303,7 @@ pub fn tall_face() -> Face {
                 (-36.0, 3.0),
             );
         }
-        for (db, frac) in [
-            ("0", 3.0 / 39.0),
-            ("-12", 15.0 / 39.0),
-            ("-24", 27.0 / 39.0),
-            ("-36", 1.0),
-        ] {
+        for (db, frac) in [("0", 3.0 / 39.0), ("-12", 15.0 / 39.0), ("-24", 27.0 / 39.0), ("-36", 1.0)] {
             parts::silk_left(
                 b,
                 pic,
@@ -429,14 +313,7 @@ pub fn tall_face() -> Face {
                 Ink::new(6.0, DIM).weight(700.0).track(0.0),
             );
         }
-        parts::silk(
-            b,
-            pic,
-            "Output",
-            mx + 16.0,
-            162.0,
-            Ink::new(6.5, DIM).weight(800.0).track(0.2),
-        );
+        parts::silk(b, pic, "Output", mx + 16.0, 162.0, Ink::new(6.5, DIM).weight(800.0).track(0.2));
         super::emphasis_eq(b, panel, "digital_sat", (180.0, 18.0, 500.0, 152.0), LCD);
         super::emphasis_key(b, panel, "digital_sat", (718.0, 136.0), 56.0, "black", LCD);
         let clip = Place::new("Hard knee")
@@ -445,14 +322,7 @@ pub fn tall_face() -> Face {
             .legend("Hard")
             .bind(bind(&a("hard")));
         parts::put(b, panel, "button.square", &clip, 718.0, 74.0);
-        parts::silk(
-            b,
-            panel,
-            "Knee",
-            718.0,
-            102.0,
-            Ink::new(6.5, DIM).weight(800.0).track(0.2),
-        );
+        parts::silk(b, panel, "Knee", 718.0, 102.0, Ink::new(6.5, DIM).weight(800.0).track(0.2));
 
         // ── Knob row ───────────────────────────────────────────────────
         parts::groove(b, panel, 24.0, w - 24.0, 182.0);
@@ -460,11 +330,7 @@ pub fn tall_face() -> Face {
         let legend = Ink::new(8.0, INK).weight(800.0).track(0.14);
         let value = Ink::new(7.5, DIM).weight(600.0).track(0.02).plain();
         let scale = Ink::new(6.5, DIM).weight(700.0).track(0.0).plain();
-        let rate_marks = [
-            (0.0, "1k"),
-            (parts::log_pos(8000.0, 1000.0, 48000.0), "8k"),
-            (1.0, "48k"),
-        ];
+        let rate_marks = [(0.0, "1k"), (parts::log_pos(8000.0, 1000.0, 48000.0), "8k"), (1.0, "48k")];
         let knobs: [(&str, &str, &str, f64, f64, &[(f64, &str)]); 8] = [
             ("drive", "Drive", "red", 64.0, 58.0, parts::PCT_MARKS),
             (
@@ -481,12 +347,7 @@ pub fn tall_face() -> Face {
                 "blue",
                 244.0,
                 54.0,
-                &[
-                    (0.0, "1"),
-                    (7.0 / 23.0, "8"),
-                    (15.0 / 23.0, "16"),
-                    (1.0, "24"),
-                ],
+                &[(0.0, "1"), (7.0 / 23.0, "8"), (15.0 / 23.0, "16"), (1.0, "24")],
             ),
             ("rate", "Rate", "blue", 334.0, 54.0, &rate_marks),
             ("tone", "Tone", "grey", 424.0, 50.0, super::TRIM_MARKS),
@@ -495,16 +356,7 @@ pub fn tall_face() -> Face {
             ("output", "Output", "red", 694.0, 54.0, super::OUT_MARKS),
         ];
         for (addr, name, variant, x, d, marks) in knobs {
-            let k = parts::knob(
-                b,
-                panel,
-                "knob.collet",
-                variant,
-                &a(addr),
-                name,
-                (x, row),
-                d,
-            );
+            let k = parts::knob(b, panel, "knob.collet", variant, &a(addr), name, (x, row), d);
             let sweep = parts::sweep_of(b, k);
             parts::marks(b, panel, (x, row), d / 2.0 + 6.0, sweep, marks, 11, scale);
             parts::legend_at(b, k, name, 298.0, legend);

@@ -33,7 +33,11 @@ fn tracks() -> Tracks {
 /// kick to hardware outs 3/4 (12); the mix bus's parent send is off.
 fn routing() -> Routing {
     Routing::from_parts(
-        [Send::to_track(s(10), t(3), t(4)), Send::to_track(s(11), t(4), t(5)), Send::to_hardware(s(12), t(2))],
+        [
+            Send::to_track(s(10), t(3), t(4)),
+            Send::to_track(s(11), t(4), t(5)),
+            Send::to_hardware(s(12), t(2)),
+        ],
         [t(5)],
         &tracks(),
     )
@@ -97,7 +101,12 @@ fn add_send_is_refused_when_it_would_feed_back() {
     // Muted sends still count: unmuting must never close a loop.
     let muted = apply(SetSendMute { id: s(11), muted: true }).unwrap();
     assert_eq!(
-        muted.apply(&tracks(), &AddSend { send: Send::to_track(s(13), t(5), t(4)) }),
+        muted.apply(
+            &tracks(),
+            &AddSend {
+                send: Send::to_track(s(13), t(5), t(4))
+            }
+        ),
         Err(RoutingError::Feedback { from: t(5), to: t(4) })
     );
 }
@@ -143,26 +152,72 @@ fn add_send_is_refused_for_a_taken_id_a_missing_track_or_bad_values() {
 fn a_send_is_rerouted_with_its_settings_or_refused_where_it_would_feed_back() {
     let louder = apply(SetSendLevel { id: s(10), gain: 0.5 }).unwrap();
     let rerouted = louder
-        .apply(&tracks(), &SetSendRoute {
-            id: s(10),
-            from: t(2),
-            to: Destination::Track { track: t(5), channels: Channels::STEREO },
-        })
+        .apply(
+            &tracks(),
+            &SetSendRoute {
+                id: s(10),
+                from: t(2),
+                to: Destination::Track {
+                    track: t(5),
+                    channels: Channels::STEREO,
+                },
+            },
+        )
         .unwrap();
     let send = rerouted.send(s(10)).unwrap();
-    assert_eq!((send.from, send.to_track_id(), send.gain), (t(2), Some(t(5)), 0.5), "the level kept");
+    assert_eq!(
+        (send.from, send.to_track_id(), send.gain),
+        (t(2), Some(t(5)), 0.5),
+        "the level kept"
+    );
     assert_eq!(ids(&rerouted), [10, 11, 12]);
-    let to_hardware = apply(SetSendRoute { id: s(11), from: t(4), to: Destination::Hardware { outputs: Channels::STEREO } }).unwrap();
+    let to_hardware = apply(SetSendRoute {
+        id: s(11),
+        from: t(4),
+        to: Destination::Hardware { outputs: Channels::STEREO },
+    })
+    .unwrap();
     assert_eq!(to_hardware.send(s(11)).unwrap().to_track_id(), None);
     // The mix bus back into the snare's verb chain: a loop.
     assert_eq!(
-        apply(SetSendRoute { id: s(12), from: t(5), to: Destination::Track { track: t(3), channels: Channels::STEREO } }),
+        apply(SetSendRoute {
+            id: s(12),
+            from: t(5),
+            to: Destination::Track {
+                track: t(3),
+                channels: Channels::STEREO
+            }
+        }),
         Err(RoutingError::Feedback { from: t(5), to: t(3) })
     );
     // Rerouting a send never trips over itself.
-    assert!(apply(SetSendRoute { id: s(11), from: t(4), to: Destination::Track { track: t(5), channels: Channels::STEREO } }).is_ok());
-    assert_eq!(apply(SetSendRoute { id: s(99), from: t(1), to: Destination::Hardware { outputs: Channels::STEREO } }), Err(RoutingError::NoSuchSend { id: s(99) }));
-    assert_eq!(apply(SetSendRoute { id: s(10), from: t(9), to: Destination::Hardware { outputs: Channels::STEREO } }), Err(RoutingError::NoSuchTrack { id: t(9) }));
+    assert!(
+        apply(SetSendRoute {
+            id: s(11),
+            from: t(4),
+            to: Destination::Track {
+                track: t(5),
+                channels: Channels::STEREO
+            }
+        })
+        .is_ok()
+    );
+    assert_eq!(
+        apply(SetSendRoute {
+            id: s(99),
+            from: t(1),
+            to: Destination::Hardware { outputs: Channels::STEREO }
+        }),
+        Err(RoutingError::NoSuchSend { id: s(99) })
+    );
+    assert_eq!(
+        apply(SetSendRoute {
+            id: s(10),
+            from: t(9),
+            to: Destination::Hardware { outputs: Channels::STEREO }
+        }),
+        Err(RoutingError::NoSuchTrack { id: t(9) })
+    );
 }
 
 #[test]
@@ -174,11 +229,23 @@ fn remove_send() {
 #[test]
 fn set_level_and_pan() {
     assert_eq!(apply(SetSendLevel { id: s(10), gain: 0.5 }).unwrap().send(s(10)).unwrap().gain, 0.5);
-    assert_eq!(apply(SetSendLevel { id: s(10), gain: -1.0 }), Err(RoutingError::GainOutOfRange { gain: -1.0 }));
-    assert_eq!(apply(SetSendLevel { id: s(99), gain: 1.0 }), Err(RoutingError::NoSuchSend { id: s(99) }));
+    assert_eq!(
+        apply(SetSendLevel { id: s(10), gain: -1.0 }),
+        Err(RoutingError::GainOutOfRange { gain: -1.0 })
+    );
+    assert_eq!(
+        apply(SetSendLevel { id: s(99), gain: 1.0 }),
+        Err(RoutingError::NoSuchSend { id: s(99) })
+    );
     assert_eq!(apply(SetSendPan { id: s(10), pan: -0.5 }).unwrap().send(s(10)).unwrap().pan, -0.5);
-    assert_eq!(apply(SetSendPan { id: s(10), pan: 1.5 }), Err(RoutingError::PanOutOfRange { pan: 1.5 }));
-    assert_eq!(apply(SetSendPan { id: s(99), pan: 0.0 }), Err(RoutingError::NoSuchSend { id: s(99) }));
+    assert_eq!(
+        apply(SetSendPan { id: s(10), pan: 1.5 }),
+        Err(RoutingError::PanOutOfRange { pan: 1.5 })
+    );
+    assert_eq!(
+        apply(SetSendPan { id: s(99), pan: 0.0 }),
+        Err(RoutingError::NoSuchSend { id: s(99) })
+    );
 }
 
 #[test]
@@ -187,12 +254,22 @@ fn set_mute_mono_polarity_and_tap() {
     assert!(send(SetSendMute { id: s(10), muted: true }).muted);
     assert!(send(SetSendMono { id: s(10), mono: true }).mono);
     assert!(send(SetSendPolarity { id: s(10), inverted: true }).inverted);
-    assert_eq!(send(SetSendTap { id: s(10), tap: Tap::PreFx }).tap, Tap::PreFx);
+    assert_eq!(
+        send(SetSendTap {
+            id: s(10),
+            tap: Tap::PreFx
+        })
+        .tap,
+        Tap::PreFx
+    );
     for action in [
         SetSendMute { id: s(99), muted: true },
         SetSendMono { id: s(99), mono: true },
         SetSendPolarity { id: s(99), inverted: true },
-        SetSendTap { id: s(99), tap: Tap::PreFader },
+        SetSendTap {
+            id: s(99),
+            tap: Tap::PreFader,
+        },
     ] {
         assert_eq!(apply(action.clone()), Err(RoutingError::NoSuchSend { id: s(99) }), "{action:?}");
     }
@@ -256,17 +333,28 @@ fn set_midi_carries_and_remaps_a_channel() {
         to_channel: None,
     };
     assert_eq!(
-        apply(SetSendMidi { id: s(10), midi: Some(bad) }),
+        apply(SetSendMidi {
+            id: s(10),
+            midi: Some(bad)
+        }),
         Err(RoutingError::BadMidiChannel { midi: bad })
     );
-    assert_eq!(apply(SetSendMidi { id: s(99), midi: None }), Err(RoutingError::NoSuchSend { id: s(99) }));
+    assert_eq!(
+        apply(SetSendMidi { id: s(99), midi: None }),
+        Err(RoutingError::NoSuchSend { id: s(99) })
+    );
 }
 
 #[test]
 fn a_folder_may_send_to_a_child_whose_parent_send_is_off_and_that_child_stays_off() {
     let off = apply(SetParentSend { track: t(2), on: false }).unwrap();
     let into_kick = off
-        .apply(&tracks(), &AddSend { send: Send::to_track(s(13), t(1), t(2)) })
+        .apply(
+            &tracks(),
+            &AddSend {
+                send: Send::to_track(s(13), t(1), t(2)),
+            },
+        )
         .expect("the kick doesn't feed its folder: no loop");
     assert_eq!(
         into_kick.apply(&tracks(), &SetParentSend { track: t(2), on: true }),
@@ -279,7 +367,10 @@ fn set_parent_send_on_and_off() {
     assert!(apply(SetParentSend { track: t(5), on: true }).unwrap().parent_send(t(5)));
     let off = apply(SetParentSend { track: t(2), on: false }).unwrap();
     assert_eq!(off.parent_send_off(), [t(2), t(5)], "by id");
-    assert_eq!(apply(SetParentSend { track: t(9), on: false }), Err(RoutingError::NoSuchTrack { id: t(9) }));
+    assert_eq!(
+        apply(SetParentSend { track: t(9), on: false }),
+        Err(RoutingError::NoSuchTrack { id: t(9) })
+    );
 }
 
 #[test]
@@ -301,7 +392,11 @@ fn check_refuses_a_folder_move_that_closes_a_loop() {
             parent: Some(t(4)),
         })
         .unwrap();
-    assert_eq!(routing().check(&looped), Ok(()), "the bus's parent send is off: it doesn't feed the verb");
+    assert_eq!(
+        routing().check(&looped),
+        Ok(()),
+        "the bus's parent send is off: it doesn't feed the verb"
+    );
     let on = apply(SetParentSend { track: t(5), on: true }).unwrap();
     assert_eq!(on.check(&looped), Err(RoutingError::Feedback { from: t(4), to: t(5) }));
 }
@@ -344,7 +439,12 @@ fn the_graph_stays_acyclic_whatever_is_added() {
         for n in 0..12 {
             let (from, to) = (t(next() % 5 + 1), t(next() % 5 + 1));
             let _refused_or_not = routing
-                .apply(&tracks, &AddSend { send: Send::to_track(s(n), from, to) })
+                .apply(
+                    &tracks,
+                    &AddSend {
+                        send: Send::to_track(s(n), from, to),
+                    },
+                )
                 .map(|kept| routing = kept);
         }
         // No track reaches itself through one step out and back.
@@ -371,5 +471,11 @@ fn json_round_trips_and_reads_defaults() {
     assert_eq!(send, Send::to_track(s(1), t(2), t(4)));
     let action: RoutingAction = serde_json::from_str(r#"{"action": "set_send_level", "id": 3, "gain": 0.5}"#).unwrap();
     assert_eq!(action, SetSendLevel { id: s(3), gain: 0.5 });
-    assert_eq!(vec![Tap::PostFader, Tap::PreFx, Tap::PreFader].iter().map(|tap| Tap::from_reaper(tap.to_reaper())).collect::<Vec<_>>(), [Tap::PostFader, Tap::PreFx, Tap::PreFader]);
+    assert_eq!(
+        vec![Tap::PostFader, Tap::PreFx, Tap::PreFader]
+            .iter()
+            .map(|tap| Tap::from_reaper(tap.to_reaper()))
+            .collect::<Vec<_>>(),
+        [Tap::PostFader, Tap::PreFx, Tap::PreFader]
+    );
 }

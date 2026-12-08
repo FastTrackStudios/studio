@@ -21,11 +21,10 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
-use dock_model::dockspace::{
-    AreaRef, Axis, Chrome, Corners, Dockspace, FloatId, InstanceId, Node, Panel, Place, Rect,
-    Share, Shown, Side, SplitId, Stack, StackId,
-};
 use crate::hit;
+use dock_model::dockspace::{
+    AreaRef, Axis, Chrome, Corners, Dockspace, FloatId, InstanceId, Node, Panel, Place, Rect, Share, Shown, Side, SplitId, Stack, StackId,
+};
 use dock_model::intent::DockIntent;
 use dock_model::screenset::{FormClass, ScreensetId, Screensets};
 
@@ -143,12 +142,7 @@ enum Drag {
     /// An edge dock's divider, in a host at `host`.
     Edge { side: Side, host: Rect },
     /// A floating window's title bar, grabbed `dx, dy` from its corner.
-    Float {
-        id: FloatId,
-        host: Rect,
-        dx: f32,
-        dy: f32,
-    },
+    Float { id: FloatId, host: Rect, dx: f32, dy: f32 },
     /// A floating window's resize corner.
     FloatSize { id: FloatId, host: Rect },
 }
@@ -206,11 +200,7 @@ impl Default for ArrangeKey {
 }
 
 /// Puts a [`Dock`] over `sets` in context for the [`DockHost`] below.
-pub fn use_dock_provider(
-    sets: Signal<Screensets>,
-    class: Signal<FormClass>,
-    catalog: Catalog,
-) -> Dock {
+pub fn use_dock_provider(sets: Signal<Screensets>, class: Signal<FormClass>, catalog: Catalog) -> Dock {
     use_context_provider(move || Dock {
         sets,
         class,
@@ -270,10 +260,7 @@ impl Dock {
                     return;
                 };
                 // On a phone, one opened in a dock shows as a sheet.
-                let docked = self
-                    .space()
-                    .locate(id)
-                    .is_some_and(|(a, _)| a != AreaRef::Center);
+                let docked = self.space().locate(id).is_some_and(|(a, _)| a != AreaRef::Center);
                 if (self.class)().is_phone() && docked {
                     let mut sheet = self.sheet;
                     sheet.set(Some(id));
@@ -386,10 +373,7 @@ impl Dock {
     /// [`Dock::toggle_docks`] brings back: it is back already.
     pub fn toggle_kind(&self, kind: &str) -> bool {
         let space = self.space();
-        let (shown, hidden): (Vec<InstanceId>, Vec<InstanceId>) = space
-            .of_kind(kind)
-            .map(|p| p.id)
-            .partition(|id| space.on_screen(*id));
+        let (shown, hidden): (Vec<InstanceId>, Vec<InstanceId>) = space.of_kind(kind).map(|p| p.id).partition(|id| space.on_screen(*id));
         if !shown.is_empty() {
             self.edit(|d| {
                 for id in shown {
@@ -522,10 +506,10 @@ impl Dock {
     }
 
     fn short(&self, panel: &Panel) -> String {
-        self.catalog.read().get(panel.kind.as_str()).map_or_else(
-            || panel.kind.as_str().chars().take(3).collect(),
-            |k| k.short.to_owned(),
-        )
+        self.catalog
+            .read()
+            .get(panel.kind.as_str())
+            .map_or_else(|| panel.kind.as_str().chars().take(3).collect(), |k| k.short.to_owned())
     }
 
     fn mount(&self, at: Mount, data: Rc<MountedData>) {
@@ -780,11 +764,7 @@ fn Rail(side: Side, root: Node) -> Element {
 #[component]
 fn EdgeDivider(side: Side) -> Element {
     let mut dock = use_dock();
-    let cursor = if side.axis() == Axis::Row {
-        "ew-resize"
-    } else {
-        "ns-resize"
-    };
+    let cursor = if side.axis() == Axis::Row { "ew-resize" } else { "ns-resize" };
     let shape = if side.axis() == Axis::Row {
         format!("width:{DIVIDER}px;")
     } else {
@@ -831,11 +811,7 @@ fn SplitView(id: SplitId, axis: Axis, share: Share, first: Node, second: Node) -
         Share::First(px) => (fixed(axis, px), "flex:1 1 0;".to_owned()),
         Share::Second(px) => ("flex:1 1 0;".to_owned(), fixed(axis, px)),
     };
-    let cursor = if axis == Axis::Row {
-        "ew-resize"
-    } else {
-        "ns-resize"
-    };
+    let cursor = if axis == Axis::Row { "ew-resize" } else { "ns-resize" };
     let bar = if axis == Axis::Row {
         format!("width:{DIVIDER}px;")
     } else {
@@ -1033,9 +1009,7 @@ fn PanelSlot(id: InstanceId) -> Element {
     let dock = use_dock();
     use_context_provider(|| ThisPanel(id));
     let kind = dock.space().panel(id).map(|p| p.kind.clone());
-    let found = kind
-        .as_ref()
-        .and_then(|k| dock.catalog.read().get(k.as_str()).map(|k| k.render));
+    let found = kind.as_ref().and_then(|k| dock.catalog.read().get(k.as_str()).map(|k| k.render));
     match found {
         Some(render) => render(id),
         None => {
@@ -1057,10 +1031,7 @@ fn FloatView(float: dock_model::dockspace::Float) -> Element {
     let id = float.id;
     let first = float.root.stacks().first().and_then(|s| s.active_tab());
     let space = dock.space();
-    let title = first
-        .and_then(|p| space.panel(p))
-        .map(|p| dock.title(p))
-        .unwrap_or_default();
+    let title = first.and_then(|p| space.panel(p)).map(|p| dock.title(p)).unwrap_or_default();
     rsx! {
         div {
             style: "position:absolute; left:{b.x}px; top:{b.y}px; width:{b.w}px; height:{b.h}px; \
@@ -1139,18 +1110,9 @@ fn PhoneBody(space: Dockspace, portrait: bool) -> Element {
     let docked: Vec<InstanceId> = space
         .areas()
         .filter(|(area, _)| *area != AreaRef::Center)
-        .flat_map(|(_, root)| {
-            root.stacks()
-                .into_iter()
-                .flat_map(|s| s.tabs.clone())
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|(_, root)| root.stacks().into_iter().flat_map(|s| s.tabs.clone()).collect::<Vec<_>>())
         .collect();
-    let arrange_bg = if (dock.latched)() {
-        tokens::PRIMARY
-    } else {
-        "transparent"
-    };
+    let arrange_bg = if (dock.latched)() { tokens::PRIMARY } else { "transparent" };
     let center = rsx! {
         div { style: "flex:1 1 0; min-width:0; min-height:0; display:flex; position:relative;",
             match space.center.clone() {
@@ -1162,10 +1124,7 @@ fn PhoneBody(space: Dockspace, portrait: bool) -> Element {
     let (dir, bar) = if portrait {
         (
             "column",
-            format!(
-                "flex:0 0 {PHONE_BAR}px; flex-direction:row; border-top:1px solid {};",
-                tokens::RULE
-            ),
+            format!("flex:0 0 {PHONE_BAR}px; flex-direction:row; border-top:1px solid {};", tokens::RULE),
         )
     } else {
         (
@@ -1354,11 +1313,7 @@ fn on_move(mut dock: Dock, (x, y): (f32, f32)) {
                 Side::Top => y - host.y,
                 Side::Bottom => host.y + host.h - y,
             };
-            let limit = if side.axis() == Axis::Row {
-                host.w
-            } else {
-                host.h
-            } * 0.8;
+            let limit = if side.axis() == Axis::Row { host.w } else { host.h } * 0.8;
             dock.edit(|d| d.set_edge_size(side, size.clamp(RAIL, limit)));
         }
         Drag::Float { id, host, dx, dy } => {
@@ -1405,13 +1360,7 @@ async fn measure_for_drop(mut dock: Dock, id: InstanceId) {
         .space()
         .floats
         .iter()
-        .flat_map(|f| {
-            f.root
-                .stacks()
-                .into_iter()
-                .map(|s| s.id)
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|f| f.root.stacks().into_iter().map(|s| s.id).collect::<Vec<_>>())
         .collect();
     stacks.sort_by_key(|(s, _)| !floating.contains(s));
     if matches!(dock.drag.peek().as_ref(), Some(Drag::Panel { id: d, .. }) if *d == id) {
@@ -1431,27 +1380,18 @@ fn on_up(mut dock: Dock) {
     dock.drag.set(None);
     let space = dock.space();
     let ended = match drag {
-        Some(Drag::Panel {
-            id, at: Some(t), ..
-        }) => Some(DockIntent::Move {
-            panel: id,
-            place: t.place,
-        }),
-        Some(Drag::Split { id, .. }) => space
-            .share_of(id)
-            .map(|share| DockIntent::Share { split: id, share }),
+        Some(Drag::Panel { id, at: Some(t), .. }) => Some(DockIntent::Move { panel: id, place: t.place }),
+        Some(Drag::Split { id, .. }) => space.share_of(id).map(|share| DockIntent::Share { split: id, share }),
         Some(Drag::Edge { side, .. }) => Some(DockIntent::EdgeSize {
             side,
             size: space.edges.get(side).size,
         }),
-        Some(Drag::Float { id, .. } | Drag::FloatSize { id, .. }) => space
-            .floats
-            .iter()
-            .find(|f| f.id == id)
-            .map(|f| DockIntent::FloatBounds {
+        Some(Drag::Float { id, .. } | Drag::FloatSize { id, .. }) => {
+            space.floats.iter().find(|f| f.id == id).map(|f| DockIntent::FloatBounds {
                 float: id,
                 bounds: f.bounds,
-            }),
+            })
+        }
         _ => None,
     };
     if let Some(intent) = ended {
@@ -1533,12 +1473,7 @@ fn MenuRow(item: Item) -> Element {
 fn run(dock: Dock, action: Action) {
     let intent = match action {
         Action::Move(panel, place) => DockIntent::Move { panel, place },
-        Action::Attach(panel, beside, side, px) => DockIntent::Attach {
-            panel,
-            beside,
-            side,
-            px,
-        },
+        Action::Attach(panel, beside, side, px) => DockIntent::Attach { panel, beside, side, px },
         Action::Duplicate(panel) => DockIntent::Duplicate {
             panel,
             copy: InstanceId::new(),
@@ -1552,9 +1487,7 @@ fn run(dock: Dock, action: Action) {
         Action::Show(panel) => DockIntent::Show { panel },
         Action::Chrome(stack, chrome) => DockIntent::Chrome { stack, chrome },
         Action::Close(panel) => DockIntent::Close { panel },
-        Action::Open(kind) => DockIntent::Open {
-            kind: kind.to_owned(),
-        },
+        Action::Open(kind) => DockIntent::Open { kind: kind.to_owned() },
     };
     dock.ask(intent);
 }
@@ -1576,12 +1509,7 @@ fn panel_items(dock: Dock, id: InstanceId) -> Vec<Item> {
     ] {
         items.push(Item::Act(label.into(), Action::Move(id, place)));
     }
-    if let Some((host_kind, side, px)) = dock
-        .catalog
-        .read()
-        .get(panel.kind.as_str())
-        .and_then(|k| k.attach)
-    {
+    if let Some((host_kind, side, px)) = dock.catalog.read().get(panel.kind.as_str()).and_then(|k| k.attach) {
         for host in space.of_kind(host_kind) {
             let label = format!("Attach to {}", dock.title(host));
             items.push(Item::Act(label, Action::Attach(id, host.id, side, px)));
@@ -1591,10 +1519,7 @@ fn panel_items(dock: Dock, id: InstanceId) -> Vec<Item> {
         if stack.chrome == Chrome::Bare {
             for other in stack.tabs.iter().filter(|t| **t != id) {
                 if let Some(p) = space.panel(*other) {
-                    items.push(Item::Act(
-                        format!("Show {}", dock.title(p)),
-                        Action::Show(*other),
-                    ));
+                    items.push(Item::Act(format!("Show {}", dock.title(p)), Action::Show(*other)));
                 }
             }
         }
@@ -1605,17 +1530,10 @@ fn panel_items(dock: Dock, id: InstanceId) -> Vec<Item> {
         items.push(Item::Act(label.into(), Action::Chrome(stack.id, next)));
     }
     items.push(Item::Act("Open another".into(), Action::Duplicate(id)));
-    let max = if space.maximized == Some(id) {
-        "Restore"
-    } else {
-        "Maximise"
-    };
+    let max = if space.maximized == Some(id) { "Restore" } else { "Maximise" };
     items.push(Item::Act(max.into(), Action::Maximize(id)));
     if let Some((AreaRef::Edge(side), _)) = space.locate(id) {
-        items.push(Item::Act(
-            "Collapse this dock".into(),
-            Action::Collapse(side),
-        ));
+        items.push(Item::Act("Collapse this dock".into(), Action::Collapse(side)));
     }
     items.push(Item::Act("Close".into(), Action::Close(id)));
     items
@@ -1631,12 +1549,7 @@ fn add_items(dock: Dock) -> Vec<Item> {
         Item::Act(label, Action::Recall(set.id))
     }));
     items.push(Item::Heading("Open a panel".into()));
-    items.extend(
-        dock.catalog
-            .read()
-            .kinds()
-            .map(|k| Item::Act(k.title.into(), Action::Open(k.kind))),
-    );
+    items.extend(dock.catalog.read().kinds().map(|k| Item::Act(k.title.into(), Action::Open(k.kind))));
     items
 }
 

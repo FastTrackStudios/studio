@@ -78,10 +78,8 @@ impl Space {
     ///
     /// Panics if the file headers cannot be parsed as little-endian u32 values.
     pub fn load(dir: &Path) -> Result<(Self, Vec<f32>), String> {
-        let space: Self = serde_json::from_slice(
-            &std::fs::read(dir.join("space.json")).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
+        let space: Self =
+            serde_json::from_slice(&std::fs::read(dir.join("space.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         let raw = std::fs::read(dir.join("features.bin")).map_err(|e| e.to_string())?;
         if raw.len() < 16 || &raw[..8] != FEATURES_MAGIC {
             return Err("bad features.bin header".into());
@@ -119,11 +117,7 @@ impl Space {
     pub fn save(&self, dir: &Path, features: &[f32]) -> Result<(), String> {
         assert_eq!(features.len(), self.dim * self.items.len());
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        std::fs::write(
-            dir.join("space.json"),
-            serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("space.json"), serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         let mut raw = Vec::with_capacity(16 + features.len() * 4);
         raw.extend_from_slice(FEATURES_MAGIC);
         raw.extend_from_slice(&(self.dim as u32).to_le_bytes());
@@ -236,11 +230,7 @@ mod tests {
             classes.push(classify::classify(&a, "unnamed"));
             feats.extend_from_slice(&a.features);
         }
-        assert_eq!(
-            classes,
-            ["kick", "kick", "hat-closed", "hat-closed"],
-            "{classes:?}"
-        );
+        assert_eq!(classes, ["kick", "kick", "hat-closed", "hat-closed"], "{classes:?}");
         let nn = |i: usize| knn::similar(&feats, analyze::DIM, i, 1, |_| true)[0].0;
         assert_eq!(nn(0), 1);
         assert_eq!(nn(1), 0);

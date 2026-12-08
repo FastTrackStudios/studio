@@ -35,7 +35,10 @@ fn an_audio_items_media_has_its_peaks_built_and_cached() {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Tone") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Tone"),
+            }
+            .into(),
             ItemAction::AddItem {
                 item: AudioItem::new("Media/Tone.wav").item(ItemId(1), TrackId(1), 0.0, 1.0),
             }
@@ -53,5 +56,8 @@ fn an_audio_items_media_has_its_peaks_built_and_cached() {
     assert_eq!((peaks.rate, peaks.levels.len()), (48_000, 3));
     let loudest = peaks.levels[0].pairs.iter().map(|(max, _)| *max).fold(0.0, f32::max);
     assert!((loudest - 16_000.0 / 32_768.0).abs() < 0.01, "{loudest}");
-    assert!(folder.path().join("Media/Peaks/Tone.wav.sessionpeaks").is_file(), "cached beside the media");
+    assert!(
+        folder.path().join("Media/Peaks/Tone.wav.sessionpeaks").is_file(),
+        "cached beside the media"
+    );
 }

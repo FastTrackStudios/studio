@@ -17,8 +17,8 @@
 //! it; fed an impulse-like hit, each repeat is separately visible in the
 //! output, so a reference vector that changes tells you *which* repeat moved.
 
-use delay_dsp::chain::{DelayChain, StereoMode};
 use delay::DelayStyle;
+use delay_dsp::chain::{DelayChain, StereoMode};
 use delay_dsp::engine::DelayEngine;
 use dsp_core::golden;
 use dsp_core::golden::{Golden, signal};
@@ -427,5 +427,8 @@ fn processing_allocates_nothing() {
 fn the_contracts_note_values_are_dsp_cores() {
     use dsp_core::time::{Flavour, MusicalTime, NoteValue};
     assert_eq!(delay::NOTE_VALUES as usize, MusicalTime::COUNT);
-    assert_eq!(delay::DEFAULT_NOTE as usize, MusicalTime::new(NoteValue::Eighth, Flavour::Dotted).index());
+    assert_eq!(
+        delay::DEFAULT_NOTE as usize,
+        MusicalTime::new(NoteValue::Eighth, Flavour::Dotted).index()
+    );
 }

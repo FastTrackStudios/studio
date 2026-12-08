@@ -142,9 +142,7 @@ fn padded(v: &[f32], width: usize) -> Vec<f32> {
 
 /// A column-major `(rows, _)` matrix with every column padded to `width`.
 fn padded_columns(m: &[f32], rows: usize, width: usize) -> Vec<f32> {
-    m.chunks_exact(rows)
-        .flat_map(|c| padded(c, width))
-        .collect()
+    m.chunks_exact(rows).flat_map(|c| padded(c, width)).collect()
 }
 
 /// A flat run of padded frames, as frames of `V` registers.
@@ -156,10 +154,7 @@ fn frames<const V: usize>(flat: &[f32]) -> &[[[f32; 4]; V]] {
 /// One padded frame, as `V` registers.
 #[inline(always)]
 fn frame<const V: usize>(flat: &[f32]) -> &[[f32; 4]; V] {
-    flat.as_chunks::<4>()
-        .0
-        .try_into()
-        .expect("a frame is V registers")
+    flat.as_chunks::<4>().0.try_into().expect("a frame is V registers")
 }
 
 impl Layer {
@@ -167,11 +162,7 @@ impl Layer {
         Self {
             kernel_size: p.kernel_size,
             dilation: p.dilation,
-            conv_w: p
-                .conv_w
-                .iter()
-                .flat_map(|tap| padded_columns(tap, channels, width))
-                .collect(),
+            conv_w: p.conv_w.iter().flat_map(|tap| padded_columns(tap, channels, width)).collect(),
             conv_b: padded(&p.conv_b, width),
             mixin_w: padded(&p.mixin_w, width),
             l1x1_w: padded_columns(&p.l1x1_w, channels, width),
@@ -258,13 +249,7 @@ impl Layer {
     /// The third pass over `n` frames: the 1x1, its bias and the residual,
     /// into `to`, a segment at a time.
     #[inline(always)]
-    fn mix<const V: usize, const T: usize, const FUSE: bool>(
-        &self,
-        channels: usize,
-        z: &[f32],
-        to: Sink<'_>,
-        n: usize,
-    ) {
+    fn mix<const V: usize, const T: usize, const FUSE: bool>(&self, channels: usize, z: &[f32], to: Sink<'_>, n: usize) {
         let ring = frames::<V>(&self.ring);
         let one = OneByOne::<V> {
             w: frames(&self.l1x1_w),
@@ -332,11 +317,7 @@ struct Sink<'a> {
 /// are taken four at a time, one load per frame, each then multiplying as a
 /// lane of it; the last one to three are lanes of one more load.
 #[inline(always)]
-fn chain<const V: usize, const T: usize, const FUSE: bool>(
-    acc: &mut [[F4; V]; T],
-    w: &[[[f32; 4]; V]],
-    x: [&[[f32; 4]; V]; T],
-) {
+fn chain<const V: usize, const T: usize, const FUSE: bool>(acc: &mut [[F4; V]; T], w: &[[[f32; 4]; V]], x: [&[[f32; 4]; V]; T]) {
     // One input: its column against one lane of each frame's register.
     macro_rules! input {
         ($column:expr, $x:expr, $lane:literal) => {{
@@ -395,9 +376,7 @@ fn conv_tiles<const V: usize, const T: usize, const FUSE: bool>(
         let mut sum = [[zero; V]; T];
         for (w, &start) in taps.w.chunks_exact(channels).zip(starts) {
             // The tile's frames for this tap, checked once here.
-            let x: &[[[f32; 4]; V]; T] = taps.ring[start + at..start + at + T]
-                .try_into()
-                .expect("a tile of frames");
+            let x: &[[[f32; 4]; V]; T] = taps.ring[start + at..start + at + T].try_into().expect("a tile of frames");
             let mut acc = [[zero; V]; T];
             chain::<V, T, FUSE>(&mut acc, w, x.each_ref());
             for (s, a) in sum.iter_mut().zip(&acc) {
@@ -498,20 +477,13 @@ impl FusedLayers {
     /// `wants_output` says whether another array follows and reads the last
     /// layer's output; when none does, that layer's 1x1 and residual are
     /// never computed, since nothing can see them.
-    pub(crate) fn new(
-        channels: usize,
-        layers: Vec<PlainLayer>,
-        wants_output: bool,
-    ) -> Option<Self> {
+    pub(crate) fn new(channels: usize, layers: Vec<PlainLayer>, wants_output: bool) -> Option<Self> {
         let lanes = channels.div_ceil(4);
         if channels < 2 || lanes > MAX_LANES || layers.is_empty() {
             return None;
         }
         let width = 4 * lanes;
-        let layers: Vec<Layer> = layers
-            .into_iter()
-            .map(|l| Layer::new(l, channels, width))
-            .collect();
+        let layers: Vec<Layer> = layers.into_iter().map(|l| Layer::new(l, channels, width)).collect();
         // The file's histories were counted at `channels` floats a frame
         // when the model was built; these are `width`, and have their room.
         let history = layers.iter().try_fold(0usize, |sum, l| {
@@ -582,8 +554,7 @@ impl FusedLayers {
                 continue;
             }
             let last = (l.write + l.cols - 1) % l.cols;
-            l.cached
-                .copy_from_slice(&l.ring[last * width..(last + 1) * width]);
+            l.cached.copy_from_slice(&l.ring[last * width..(last + 1) * width]);
             l.has_cached = true;
         }
     }
@@ -631,13 +602,7 @@ impl FusedLayers {
     /// The pass for this array's width. The tile is the frames whose sums
     /// stay in registers: four, and eight where a frame is one register.
     #[inline(always)]
-    fn process_lanes<const FUSE: bool>(
-        &mut self,
-        input: &Buf,
-        condition: &Buf,
-        head: &mut Buf,
-        n: usize,
-    ) {
+    fn process_lanes<const FUSE: bool>(&mut self, input: &Buf, condition: &Buf, head: &mut Buf, n: usize) {
         match self.lanes {
             1 => self.run::<1, 8, FUSE>(input, condition, head, n),
             2 => self.run::<2, 4, FUSE>(input, condition, head, n),
@@ -647,13 +612,7 @@ impl FusedLayers {
     }
 
     #[inline(always)]
-    fn run<const V: usize, const T: usize, const FUSE: bool>(
-        &mut self,
-        input: &Buf,
-        condition: &Buf,
-        head: &mut Buf,
-        n: usize,
-    ) {
+    fn run<const V: usize, const T: usize, const FUSE: bool>(&mut self, input: &Buf, condition: &Buf, head: &mut Buf, n: usize) {
         let Self {
             channels,
             layers,
@@ -829,14 +788,7 @@ mod tests {
             paths.push(("four lanes", Some(None)));
             for p in [super::WidePath::Avx2, super::WidePath::Avx512] {
                 if super::wide::available(p) {
-                    paths.push((
-                        if p == super::WidePath::Avx2 {
-                            "avx2"
-                        } else {
-                            "avx512"
-                        },
-                        Some(Some(p)),
-                    ));
+                    paths.push((if p == super::WidePath::Avx2 { "avx2" } else { "avx512" }, Some(Some(p))));
                 }
             }
         }
@@ -849,10 +801,7 @@ mod tests {
             let name = format!("{name} [{label}]");
             let got = run(&mut fused, steps);
             assert_eq!(want.len(), got.len(), "{name}");
-            let first = want
-                .iter()
-                .zip(&got)
-                .position(|(a, b)| a.to_bits() != b.to_bits());
+            let first = want.iter().zip(&got).position(|(a, b)| a.to_bits() != b.to_bits());
             if let Some(i) = first {
                 panic!(
                     "{name}: first difference at frame {i}: {} ({:#010x}) vs {} ({:#010x})",
@@ -863,10 +812,7 @@ mod tests {
                 );
             }
         }
-        assert!(
-            want.iter().any(|v| v.abs() > 1e-6),
-            "{name}: the model made no sound"
-        );
+        assert!(want.iter().any(|v| v.abs() > 1e-6), "{name}: the model made no sound");
     }
 
     #[test]
@@ -904,11 +850,7 @@ mod tests {
             ("wavenet_condition_dsp", 0),
             ("wavenet_a2_feature_test", 0),
         ] {
-            assert_eq!(
-                generic(&bundled(name)).fused().fused_arrays(),
-                want,
-                "{name}"
-            );
+            assert_eq!(generic(&bundled(name)).fused().fused_arrays(), want, "{name}");
         }
         for child in bundled("a2")["config"]["submodels"].as_array().unwrap() {
             assert_eq!(generic(&child["model"]).fused().fused_arrays(), 1);
@@ -953,8 +895,7 @@ mod tests {
         assert!(fused(fits).is_some());
         assert!(fused(fits + 1).is_none());
         // Every layer has its own.
-        let two =
-            |dilation: usize| FusedLayers::new(2, vec![silent(2, dilation), silent(1, 1)], false);
+        let two = |dilation: usize| FusedLayers::new(2, vec![silent(2, dilation), silent(1, 1)], false);
         assert!(two(fits - ROOM).is_some());
         assert!(two(fits - ROOM + 1).is_none());
     }
@@ -971,10 +912,7 @@ mod tests {
             let scale = 0.5 / (c as f32).sqrt();
             let shapes = [
                 (format!("a1 {c}/{half}"), a1(c, half, 3, json!("Tanh"))),
-                (
-                    format!("a2 {c}"),
-                    a2(c, &[6, 1, 15, 2], &[1, 9, 2, 40], leaky.clone()),
-                ),
+                (format!("a2 {c}"), a2(c, &[6, 1, 15, 2], &[1, 9, 2, 40], leaky.clone())),
             ];
             for (name, doc) in shapes {
                 let doc = with_weights(doc, c as u64, scale);
@@ -1027,10 +965,7 @@ mod tests {
     fn the_bundled_captures_come_out_the_same() {
         let input: Vec<f32> = splitmix_stream(5, 2600).iter().map(|u| u * 0.4).collect();
         let mut docs = vec![
-            (
-                "wavenet_a1_standard".to_string(),
-                bundled("wavenet_a1_standard"),
-            ),
+            ("wavenet_a1_standard".to_string(), bundled("wavenet_a1_standard")),
             ("wavenet".to_string(), bundled("wavenet")),
         ];
         for child in bundled("a2")["config"]["submodels"].as_array().unwrap() {
@@ -1068,46 +1003,25 @@ mod tests {
         // Weights and a signal small enough that products underflow, and
         // stretches of exact silence: where a negative zero can arise, and
         // where the additions of zero the kernels keep are not no-ops.
-        let mut input: Vec<f32> = splitmix_stream(31, 600)
-            .iter()
-            .map(|u| u * 1.0e-30)
-            .collect();
+        let mut input: Vec<f32> = splitmix_stream(31, 600).iter().map(|u| u * 1.0e-30).collect();
         input[100..250].fill(0.0);
         input[300..320].fill(-0.0);
         for c in [2usize, 4, 7, 16] {
-            for activation in [
-                json!("ReLU"),
-                json!({"type": "LeakyReLU", "negative_slope": 0.5}),
-            ] {
+            for activation in [json!("ReLU"), json!({"type": "LeakyReLU", "negative_slope": 0.5})] {
                 let mut doc = with_weights(a1(c, 4, 3, activation), 13, 1.0e-12);
                 // Half the weights exactly zero, of either sign, so some
                 // sums are zero outright rather than by underflow.
-                for (i, w) in doc["weights"]
-                    .as_array_mut()
-                    .unwrap()
-                    .iter_mut()
-                    .enumerate()
-                {
+                for (i, w) in doc["weights"].as_array_mut().unwrap().iter_mut().enumerate() {
                     match i % 4 {
                         0 => *w = json!(0.0),
                         1 => *w = json!(-0.0),
                         _ => {}
                     }
                 }
-                let want = run(
-                    &mut generic(&doc),
-                    &[Step::Size(64), Step::Run(&input, &[64, 5])],
-                );
-                let got = run(
-                    &mut generic(&doc).fused(),
-                    &[Step::Size(64), Step::Run(&input, &[64, 5])],
-                );
+                let want = run(&mut generic(&doc), &[Step::Size(64), Step::Run(&input, &[64, 5])]);
+                let got = run(&mut generic(&doc).fused(), &[Step::Size(64), Step::Run(&input, &[64, 5])]);
                 for (i, (a, b)) in want.iter().zip(&got).enumerate() {
-                    assert_eq!(
-                        a.to_bits(),
-                        b.to_bits(),
-                        "{c} channels, frame {i}: {a} vs {b}"
-                    );
+                    assert_eq!(a.to_bits(), b.to_bits(), "{c} channels, frame {i}: {a} vs {b}");
                 }
             }
         }

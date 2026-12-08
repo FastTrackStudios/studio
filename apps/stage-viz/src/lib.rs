@@ -42,8 +42,8 @@ pub mod haze_texture;
 pub(crate) mod num;
 pub mod obj_mesh;
 pub mod orbit;
-pub mod process_view;
 pub mod paths;
+pub mod process_view;
 pub mod props;
 pub mod spawn;
 pub mod venue;
@@ -52,9 +52,7 @@ pub mod venue_watch;
 pub mod view;
 
 pub use app::{Grade, Headless, Input, RenderQuality, VizConfig, run};
-pub use camera::{
-    ActiveCamera, CameraCommand, CameraPreset, CameraSetup, CameraState, CameraTarget, Cameras,
-};
+pub use camera::{ActiveCamera, CameraCommand, CameraPreset, CameraSetup, CameraState, CameraTarget, Cameras};
 pub use dmx::{DmxUniverses, ResolvedAttributes};
 pub use venue::Venue;
 pub use view::ViewPreset;

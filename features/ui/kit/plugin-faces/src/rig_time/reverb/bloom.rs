@@ -145,12 +145,7 @@ fn petals(r: f64, n: u32, len: f64, width: f64, turn: f64) -> String {
 /// The flower round (`cx`, `cy`), `big` its outer petals' reach.
 fn flower(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), big: f64) {
     // Its rings, outermost first: more petals, paler, opening last.
-    let rings: [(u32, f64, f64, f64); 4] = [
-        (12, 1.0, 0.0, 0.3),
-        (9, 0.8, 0.0, 0.48),
-        (7, 0.6, 0.0, 0.7),
-        (5, 0.4, 0.0, 0.9),
-    ];
+    let rings: [(u32, f64, f64, f64); 4] = [(12, 1.0, 0.0, 0.3), (9, 0.8, 0.0, 0.48), (7, 0.6, 0.0, 0.7), (5, 0.4, 0.0, 0.9)];
     for (i, (n, reach, width, strength)) in rings.iter().enumerate() {
         let k = rings.len() - 1 - i;
         let len = big * reach;
@@ -171,39 +166,18 @@ fn flower(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), big: f64) {
         );
         // In a frame its own size: the motions turn and grow it about the
         // heart, not about its petals' extent.
-        let holder = b.add(
-            parent,
-            draw::frame(&format!("ring {k}"), cx - r, cy - r, 2.0 * r, 2.0 * r),
-        );
-        let mut ring = draw::path(
-            "petals",
-            0.0,
-            0.0,
-            2.0 * r,
-            2.0 * r,
-            petals(r, *n, len, width, turn),
-            fill,
-        );
+        let holder = b.add(parent, draw::frame(&format!("ring {k}"), cx - r, cy - r, 2.0 * r, 2.0 * r));
+        let mut ring = draw::path("petals", 0.0, 0.0, 2.0 * r, 2.0 * r, petals(r, *n, len, width, turn), fill);
         ring.stroke = frame::document::proto::Stroke {
             paints: vec![draw::solid(&ui::alpha("#e9dcff", 0.35 + 0.45 * strength))],
             weight: 0.9,
             ..frame::document::proto::Stroke::default()
         };
-        b.add(
-            holder,
-            ui::glowing(ring, PETAL, 0.25 + 0.4 * strength, kit::GLOW),
-        );
+        b.add(holder, ui::glowing(ring, PETAL, 0.25 + 0.4 * strength, kit::GLOW));
         let ring = holder;
         let o = open(k);
         let grow = format!("(0.16 + 0.84 * {o}) * (0.7 + 0.3 * norm({VERB}/size))");
-        motion::add(
-            b,
-            ring,
-            Motion::new(Target::Scale)
-                .input(grow)
-                .range(0.0, 1.0)
-                .pivot(0.5, 0.5),
-        );
+        motion::add(b, ring, Motion::new(Target::Scale).input(grow).range(0.0, 1.0).pivot(0.5, 0.5));
         // Each ring unfurls with a turn, alternate rings the other way.
         let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
         motion::add(
@@ -218,9 +192,7 @@ fn flower(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), big: f64) {
             b,
             ring,
             Motion::new(Target::Opacity)
-                .input(format!(
-                    "(0.3 + 0.7 * {o}) * (0.45 + 0.55 * param({VERB}/on))"
-                ))
+                .input(format!("(0.3 + 0.7 * {o}) * (0.45 + 0.55 * param({VERB}/on))"))
                 .range(0.0, 1.0),
         );
     }
@@ -239,10 +211,7 @@ fn flower(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), big: f64) {
             ]
         })
         .collect();
-    b.add(
-        parent,
-        ui::strokes("stamens", &stamens, 0.7, draw::solid("#f3e6ffcc")),
-    );
+    b.add(parent, ui::strokes("stamens", &stamens, 0.7, draw::solid("#f3e6ffcc")));
     let mut tips = String::new();
     for p in &stamens {
         tips.push_str(&draw::regular(p[1].0, p[1].1, 1.3, 6, 0.0));
@@ -274,10 +243,7 @@ fn flower(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), big: f64) {
         b,
         heart,
         Motion::new(Target::Opacity)
-            .input(format!(
-                "(0.5 + 0.5 * {}) * (0.4 + 0.6 * param({VERB}/on))",
-                open(0)
-            ))
+            .input(format!("(0.5 + 0.5 * {}) * (0.4 + 0.6 * param({VERB}/on))", open(0)))
             .range(0.0, 1.0),
     );
 }
@@ -286,43 +252,14 @@ fn flower(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), big: f64) {
 /// `ph`): the bloom's energy over time, stretched by the decay, its
 /// playhead in step with the flower and its tail end a handle on the
 /// decay.
-fn envelope(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    ph: f64,
-    l: &Look,
-) {
+fn envelope(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), ph: f64, l: &Look) {
     let line = "#cdbde6";
-    ui::silk_left(
-        b,
-        parent,
-        "The bloom · energy over time",
-        x,
-        y - 8.0,
-        5.5,
-        line,
-        800.0,
-    );
+    ui::silk_left(b, parent, "The bloom · energy over time", x, y - 8.0, 5.5, line, 800.0);
     let base = y + h;
-    ui::line(
-        b,
-        parent,
-        "axis",
-        &[(x, base), (x + w, base)],
-        0.8,
-        &ui::alpha(line, 0.6),
-    );
+    ui::line(b, parent, "axis", &[(x, base), (x + w, base)], 0.8, &ui::alpha(line, 0.6));
     for k in 0..=6 {
         let tx = x + w * f64::from(k) / 6.0;
-        ui::line(
-            b,
-            parent,
-            "tick",
-            &[(tx, base), (tx, base + 3.0)],
-            0.8,
-            &ui::alpha(line, 0.6),
-        );
+        ui::line(b, parent, "tick", &[(tx, base), (tx, base + 3.0)], 0.8, &ui::alpha(line, 0.6));
     }
     // The hit, then the swell: quiet at first, a late peak, a long fall.
     let peak = 0.32;
@@ -353,23 +290,12 @@ fn envelope(
             w,
             h,
             d,
-            draw::linear(
-                180.0,
-                &[
-                    (0.0, &ui::alpha(PETAL, 0.5)),
-                    (1.0, &ui::alpha(PETAL, 0.04)),
-                ],
-            ),
+            draw::linear(180.0, &[(0.0, &ui::alpha(PETAL, 0.5)), (1.0, &ui::alpha(PETAL, 0.04))]),
         ),
     );
     b.add(
         g,
-        ui::glowing(
-            ui::strokes("edge", &[pts], 1.5, draw::solid(PETAL)),
-            PETAL,
-            1.0,
-            kit::GLOW,
-        ),
+        ui::glowing(ui::strokes("edge", &[pts], 1.5, draw::solid(PETAL)), PETAL, 1.0, kit::GLOW),
     );
     let stretch = |b: &mut Builder<'_>, id: NodeId| {
         motion::add(
@@ -383,23 +309,11 @@ fn envelope(
         );
     };
     stretch(b, g);
-    ui::line(
-        b,
-        parent,
-        "hit",
-        &[(x + 1.0, base), (x + 1.0, y + 6.0)],
-        1.6,
-        HEART,
-    );
+    ui::line(b, parent, "hit", &[(x + 1.0, base), (x + 1.0, y + 6.0)], 1.6, HEART);
     // The playhead, where the flower is in its swell.
     let head = b.add(
         parent,
-        ui::glowing(
-            draw::rect("playhead", x, y, 1.6, h, draw::solid(HEART)),
-            PETAL,
-            1.1,
-            kit::GLOW,
-        ),
+        ui::glowing(draw::rect("playhead", x, y, 1.6, h, draw::solid(HEART)), PETAL, 1.1, kit::GLOW),
     );
     let at = format!("{w:.1} * {} * (0.45 + 0.55 * norm({VERB}/decay))", cycle());
     motion::add(b, head, Motion::new(Target::X).input(at).range(0.0, 1.0));
@@ -416,10 +330,7 @@ fn envelope(
     let (x0, x1) = (x + w * 0.45, x + w);
     let area = b.add(parent, draw::frame("tail travel", x0, 0.0, x1 - x0, ph));
     let hw = 30.0;
-    let grip = b.add(
-        area,
-        draw::frame("Tail", 0.4 * (x1 - x0) - hw / 2.0, 0.0, hw, ph),
-    );
+    let grip = b.add(area, draw::frame("Tail", 0.4 * (x1 - x0) - hw / 2.0, 0.0, hw, ph));
     let c = hw / 2.0;
     b.add(
         grip,
@@ -430,10 +341,7 @@ fn envelope(
             draw::solid(&ui::alpha(line, 0.45)),
         ),
     );
-    let tab = draw::rounded(
-        draw::rect("tab", c - 13.0, base - 6.0, 26.0, 12.0, draw::solid(PETAL)),
-        3.0,
-    );
+    let tab = draw::rounded(draw::rect("tab", c - 13.0, base - 6.0, 26.0, 12.0, draw::solid(PETAL)), 3.0);
     b.add(grip, ui::glowing(tab, PETAL, 0.6, kit::GLOW));
     ui::plain(b, grip, "Decay", c, base, 5.2, "#140a24", 800.0);
     let kind = ControlKind::Handle {
@@ -443,21 +351,14 @@ fn envelope(
         x_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
         y_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
     };
-    b.controls
-        .insert(grip, Control::new(kind).bound(ui::bind(&a("decay"))));
+    b.controls.insert(grip, Control::new(kind).bound(ui::bind(&a("decay"))));
     let _ = l;
 }
 
 /// The picture in (`x`, `y`, `w`, `h`) on `panel`: the flower and, where
 /// it is wide, its envelope from `top` down (below a nameplate over the
 /// picture). Returns its well.
-fn picture(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    top: f64,
-    l: &Look,
-) -> NodeId {
+fn picture(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), top: f64, l: &Look) -> NodeId {
     let mut well = draw::frame("Night", x, y, w, h);
     well.fills = vec![draw::linear(180.0, &l.well)];
     well.clips_content = true;
@@ -476,15 +377,7 @@ fn picture(
             cx,
             cy,
             big * 1.25,
-            draw::radial_at(
-                0.5,
-                0.5,
-                0.5,
-                &[
-                    (0.0, &ui::alpha(PETAL, 0.16)),
-                    (1.0, &ui::alpha(PETAL, 0.0)),
-                ],
-            ),
+            draw::radial_at(0.5, 0.5, 0.5, &[(0.0, &ui::alpha(PETAL, 0.16)), (1.0, &ui::alpha(PETAL, 0.0))]),
         ),
     );
     flower(b, well, (cx, cy), big);
@@ -524,10 +417,7 @@ fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), l: &Look, foot:
             (x, y0 + 2.2 * (x / 23.0).sin())
         })
         .collect();
-    b.add(
-        panel,
-        ui::strokes("vine", &[stem], 0.8, draw::solid(l.vine)),
-    );
+    b.add(panel, ui::strokes("vine", &[stem], 0.8, draw::solid(l.vine)));
     let mut leaves = String::new();
     let mut x = 12.0;
     let mut up = true;
@@ -571,86 +461,31 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let panel = ground(b, root, (w, kit::H), l, !small_room);
-        let sw = if small_room {
-            kit::PHONE_PICTURE_R - 10.0
-        } else {
-            560.0
-        };
+        let sw = if small_room { kit::PHONE_PICTURE_R - 10.0 } else { 560.0 };
         let well = picture(b, panel, (10.0, 10.0, sw, kit::H - 20.0), 0.0, l);
         let lit = ui::alpha(kit::PURPLE_LAMP, 0.55);
         if small_room {
-            kit::nameplate_top_right(
-                b,
-                panel,
-                VERB,
-                tier,
-                (6.0, 30.0),
-                84.0,
-                220.0,
-                12.0,
-                (l.accent, l.dim),
-                |b, t| title(b, t, 30.0, 24.0, l.ink),
-            );
+            kit::nameplate_top_right(b, panel, VERB, tier, (6.0, 30.0), 84.0, 220.0, 12.0, (l.accent, l.dim), |b, t| {
+                title(b, t, 30.0, 24.0, l.ink)
+            });
             let (tx, ty, td) = kit::PHONE_TIME;
-            kit::time_knob(
-                b,
-                panel,
-                VERB,
-                (tx, ty, td),
-                11.0,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, panel, VERB, (tx, ty, td), 11.0, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             let (xs, ky, kd) = kit::PHONE_KNOBS;
             for (i, (id, legend)) in [("size", "Size"), ("level", "Level")].iter().enumerate() {
-                kit::knob3d(
-                    b,
-                    panel,
-                    &a(id),
-                    legend,
-                    kd,
-                    (xs[i], ky),
-                    &l.knob,
-                    l.ink,
-                    l.dim,
-                );
+                kit::knob3d(b, panel, &a(id), legend, kd, (xs[i], ky), &l.knob, l.ink, l.dim);
             }
         } else {
-            kit::nameplate_top_right(
-                b,
-                panel,
-                VERB,
-                tier,
-                (10.0, 28.0),
-                84.0,
-                200.0,
-                10.0,
-                (l.accent, l.dim),
-                |b, t| title(b, t, 28.0, 22.0, l.ink),
-            );
+            kit::nameplate_top_right(b, panel, VERB, tier, (10.0, 28.0), 84.0, 200.0, 10.0, (l.accent, l.dim), |b, t| {
+                title(b, t, 28.0, 22.0, l.ink)
+            });
             let x0 = 10.0 + sw + 20.0;
             let (tx, ty, td) = (x0 + 40.0, 78.0, 52.0);
-            kit::time_knob(
-                b,
-                panel,
-                VERB,
-                (tx, ty, td),
-                8.5,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
-            for (i, (id, legend)) in [
-                ("size", "Size"),
-                ("predelay", "Pre-Delay"),
-                ("level", "Level"),
-            ]
-            .iter()
-            .enumerate()
-            {
+            kit::time_knob(b, panel, VERB, (tx, ty, td), 8.5, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
+            for (i, (id, legend)) in [("size", "Size"), ("predelay", "Pre-Delay"), ("level", "Level")].iter().enumerate() {
                 kit::knob3d(
                     b,
                     panel,
@@ -685,34 +520,18 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let panel = ground(b, root, (w, kit::H), l, !small_room);
-        kit::back_knobs(
-            b,
-            panel,
-            tier,
-            &kit::VERB_MORE,
-            l.ink,
-            |b, p, id, legend, d, at| {
-                kit::knob3d(b, p, &a(id), legend, d, at, &l.knob, l.ink, l.dim);
-            },
-        );
+        kit::back_knobs(b, panel, tier, &kit::VERB_MORE, l.ink, |b, p, id, legend, d, at| {
+            kit::knob3d(b, p, &a(id), legend, d, at, &l.knob, l.ink, l.dim);
+        });
         let (np, preset_w, size, ts) = if small_room {
             ((6.0, 30.0), 220.0, 12.0, 24.0)
         } else {
             ((10.0, 28.0), 200.0, 10.0, 22.0)
         };
         kit::head(b, panel, VERB, true, |b, head| {
-            kit::nameplate_top_right(
-                b,
-                head,
-                VERB,
-                tier,
-                np,
-                84.0,
-                preset_w,
-                size,
-                (l.accent, l.dim),
-                |b, t| title(b, t, np.1, ts, l.ink),
-            );
+            kit::nameplate_top_right(b, head, VERB, tier, np, 84.0, preset_w, size, (l.accent, l.dim), |b, t| {
+                title(b, t, np.1, ts, l.ink)
+            });
             kit::face_bypass(b, head, VERB, tier, "purple", "On");
         });
         kit::flip_arrow(b, panel, VERB, tier, true, (l.ink, &ui::alpha(l.dim, 0.3)));
@@ -730,13 +549,7 @@ pub fn tall(dark: bool) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
     let scene = kit::tall_lane(NAME, |b, root| {
         let panel = ground(b, root, (kit::TALL_W, kit::TALL_H), l, true);
-        picture(
-            b,
-            panel,
-            (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0),
-            48.0,
-            l,
-        );
+        picture(b, panel, (10.0, 10.0, kit::TALL_W - 20.0, ROWS.split - 16.0), 48.0, l);
         let t = kit::Tall {
             ns: VERB,
             main: &[

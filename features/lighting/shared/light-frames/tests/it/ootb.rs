@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use light_frames::{Golden, inflate};
-use show_import::{AudioPlan, audio_start, bar_starts, song_clock};
 use light_show::library::{Library, Pools};
 use show_cook::Stage;
+use show_import::{AudioPlan, audio_start, bar_starts, song_clock};
 use song_map::{Section, SongMap};
 use tempo_map::TempoMap;
 
@@ -71,7 +71,12 @@ pub fn song_map(document: &serde_json::Value, tempo: &TempoMap) -> SongMap {
 pub fn stage(document: &serde_json::Value) -> Arc<Stage> {
     let mut docs = light_fixture::Library::load_dir(data().join("fixtures"));
     docs.load_aliases(data().join("gdtf/aliases.json"));
-    let mut stage = Stage::from_venue(&data().join("venues/room138-cbu"), &data().join("profiles/ignition.ig-profile"), &docs).unwrap();
+    let mut stage = Stage::from_venue(
+        &data().join("venues/room138-cbu"),
+        &data().join("profiles/ignition.ig-profile"),
+        &docs,
+    )
+    .unwrap();
     let set: Library = serde_json::from_str(&std::fs::read_to_string(data().join("library/jt-recital.json")).unwrap()).unwrap();
     let own: Library = serde_json::from_value(document["library"].clone()).unwrap();
     let Stage { palettes, profile, .. } = &mut stage;

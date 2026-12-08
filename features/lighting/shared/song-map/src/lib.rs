@@ -26,10 +26,6 @@ use serde::{Deserialize, Serialize};
 pub type Bars = show::Bars;
 pub type Position = show::Position;
 
-
-
-
-
 /// Beats per bar and what a beat is worth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimeSignature {
@@ -279,8 +275,6 @@ impl SongMap {
         })
     }
 }
-
-
 
 /// What a position means against a song map. A trait since `Position`
 /// moved up into the `show` contract; the bodies are the old methods.

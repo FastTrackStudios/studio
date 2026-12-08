@@ -19,17 +19,28 @@ fn counts(golden: &Golden) -> [(&'static str, usize); 12] {
             "patterns",
             groups
                 .iter()
-                .map(|g| g.patterns.len() + g.fields.iter().map(|f| f.patterns.len()).sum::<usize>() + g.collection.as_ref().map_or(0, |c| c.patterns.len()))
+                .map(|g| {
+                    g.patterns.len()
+                        + g.fields.iter().map(|f| f.patterns.len()).sum::<usize>()
+                        + g.collection.as_ref().map_or(0, |c| c.patterns.len())
+                })
                 .sum(),
         ),
         (
             "excludes",
             groups
                 .iter()
-                .map(|g| g.exclude.len() + g.fields.iter().map(|f| f.exclude.len()).sum::<usize>() + g.collection.as_ref().map_or(0, |c| c.exclude.len()))
+                .map(|g| {
+                    g.exclude.len()
+                        + g.fields.iter().map(|f| f.exclude.len()).sum::<usize>()
+                        + g.collection.as_ref().map_or(0, |c| c.exclude.len())
+                })
                 .sum(),
         ),
-        ("descriptors", groups.iter().flat_map(|g| g.descriptors.values()).map(Vec::len).sum()),
+        (
+            "descriptors",
+            groups.iter().flat_map(|g| g.descriptors.values()).map(Vec::len).sum(),
+        ),
         ("collections", groups.iter().filter(|g| g.collection.is_some()).count()),
         ("colours", groups.iter().filter(|g| g.color.is_some()).count()),
         ("icons", groups.iter().filter(|g| g.icon.is_some()).count()),
@@ -49,29 +60,36 @@ fn the_file_reads() {
 #[test]
 fn its_counts_are_old_studios() {
     let golden = golden();
-    assert_eq!(counts(&golden), [
-        // 116 structural groups (19 at the top), 30 field groups, 937
-        // patterns on them (with the two tagged collections'), 164
-        // exclusions, 70 field values; colour on all, an icon on 111, a bus
-        // on 23 (`is_attachment_point`).
-        ("groups", 116),
-        ("fields", 30),
-        ("patterns", 937),
-        ("excludes", 164),
-        ("descriptors", 70),
-        ("collections", 2),
-        ("colours", 116),
-        ("icons", 111),
-        ("attachment points", 23),
-        // BUS_TREE: 18 buses, 27 other names.
-        ("buses", 18),
-        ("bus aliases", 27),
-        // mix_chains.rs: Tone 3, Mic 1, Bus 2, COMPRESS 5, ROOMS 7,
-        // drum_return 6, return_fx 15, gate_settings 2, the one-note's 4.
-        ("effect slots", 45),
-    ]);
+    assert_eq!(
+        counts(&golden),
+        [
+            // 116 structural groups (19 at the top), 30 field groups, 937
+            // patterns on them (with the two tagged collections'), 164
+            // exclusions, 70 field values; colour on all, an icon on 111, a bus
+            // on 23 (`is_attachment_point`).
+            ("groups", 116),
+            ("fields", 30),
+            ("patterns", 937),
+            ("excludes", 164),
+            ("descriptors", 70),
+            ("collections", 2),
+            ("colours", 116),
+            ("icons", 111),
+            ("attachment points", 23),
+            // BUS_TREE: 18 buses, 27 other names.
+            ("buses", 18),
+            ("bus aliases", 27),
+            // mix_chains.rs: Tone 3, Mic 1, Bus 2, COMPRESS 5, ROOMS 7,
+            // drum_return 6, return_fx 15, gate_settings 2, the one-note's 4.
+            ("effect slots", 45),
+        ]
+    );
     assert_eq!(golden.groups.len(), 19);
-    assert_eq!(golden.metadata.len(), 9, "Section, Arrangement, Layers, Channel, Playlist, MultiMic, Performer, RecTag, Effect");
+    assert_eq!(
+        golden.metadata.len(),
+        9,
+        "Section, Arrangement, Layers, Channel, Playlist, MultiMic, Performer, RecTag, Effect"
+    );
     assert_eq!(golden.metadata.iter().map(|f| f.patterns.len()).sum::<usize>(), 302);
 }
 
@@ -100,7 +118,10 @@ fn its_template_has_every_group_and_bus_routed() {
     assert_eq!(template.tracks.len(), 116 + 18);
     let named = |name: &str| template.tracks.iter().position(|t| t.name == name).expect(name);
     let bass = &template.tracks[named("Bass")];
-    assert_eq!(bass.routes_to.map(|k| template.tracks[k.0 as usize].name.as_str()), Some("BASS BUS"));
+    assert_eq!(
+        bass.routes_to.map(|k| template.tracks[k.0 as usize].name.as_str()),
+        Some("BASS BUS")
+    );
     let inst = &template.tracks[named("BASS BUS")];
     assert_eq!(inst.parent.map(|k| template.tracks[k.0 as usize].name.as_str()), Some("INST BUS"));
     // Each bus's sources are the groups that feed it.
@@ -115,7 +136,14 @@ fn its_template_has_every_group_and_bus_routed() {
         assert_eq!(fed, bus.sources.iter().cloned().collect(), "{}", bus.name);
     }
     // Where names land, as old Studio's tests have them.
-    let land = |name: &str| template.find(name).map(|path| path.iter().map(|k| template.tracks[k.0 as usize].name.clone()).collect::<Vec<_>>().join("/"));
+    let land = |name: &str| {
+        template.find(name).map(|path| {
+            path.iter()
+                .map(|k| template.tracks[k.0 as usize].name.clone())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+    };
     assert_eq!(land("Kick In").as_deref(), Some("Drums/Drum Kit/Kick"));
     assert_eq!(land("808 Kick").as_deref(), Some("Drums/Electronic Kit/Kick"));
     assert_eq!(land("Bass DI").as_deref(), Some("Bass"));
@@ -127,7 +155,11 @@ fn its_template_has_every_group_and_bus_routed() {
 }
 
 fn paths<'g>(group: &'g crate::file::Group, above: &str) -> Vec<(String, &'g crate::file::Group)> {
-    let path = if above.is_empty() { group.name.clone() } else { format!("{above}/{}", group.name) };
+    let path = if above.is_empty() {
+        group.name.clone()
+    } else {
+        format!("{above}/{}", group.name)
+    };
     let mut out = vec![(path.clone(), group)];
     for child in &group.groups {
         out.extend(paths(child, &path));
@@ -136,7 +168,10 @@ fn paths<'g>(group: &'g crate::file::Group, above: &str) -> Vec<(String, &'g cra
 }
 
 fn filled(text: &str) -> String {
-    text.replace("{hz}", "60.0").replace("{q}", "2.00").replace("{threshold}", "-30.0").replace("{release}", "150.0 ms")
+    text.replace("{hz}", "60.0")
+        .replace("{q}", "2.00")
+        .replace("{threshold}", "-30.0")
+        .replace("{release}", "150.0 ms")
 }
 
 #[test]
@@ -147,15 +182,27 @@ fn every_effect_maps_or_says_why_not() {
     for (at, fx) in golden.all_fx() {
         match effects::map(fx, &filled) {
             Ok(mapped) => {
-                assert_eq!(mapped.slot.params.len() + mapped.dropped.len() >= fx.set.len(), true, "{at}: every setting set or reported");
-                dropped.extend(mapped.dropped.into_iter().map(|d| format!("{at}: {} {}={}: {}", d.effect, d.setting, d.value, d.why)));
+                assert_eq!(
+                    mapped.slot.params.len() + mapped.dropped.len() >= fx.set.len(),
+                    true,
+                    "{at}: every setting set or reported"
+                );
+                dropped.extend(
+                    mapped
+                        .dropped
+                        .into_iter()
+                        .map(|d| format!("{at}: {} {}={}: {}", d.effect, d.setting, d.value, d.why)),
+                );
             }
             Err(Unmapped::Unavailable { effect, why }) => unavailable.push(format!("{at}: {effect}: {why}")),
             Err(Unmapped::Unknown { effect }) => panic!("{at}: {effect} has no line in effects::TABLE"),
         }
     }
     std::println!("unavailable:\n{}\nnot carried:\n{}", unavailable.join("\n"), dropped.join("\n"));
-    assert!(unavailable.is_empty(), "every effect the template sets up is the rewrite's: {unavailable:?}");
+    assert!(
+        unavailable.is_empty(),
+        "every effect the template sets up is the rewrite's: {unavailable:?}"
+    );
     // Every setting has its parameter: nothing is dropped.
     assert!(dropped.is_empty(), "{dropped:#?}");
 }
@@ -184,7 +231,10 @@ fn settings_land_on_the_rewrites_parameters() {
     };
     assert_eq!(all[effects::index_of(&all, "Space").expect("Space")].text(value("Space")), "Plate");
     assert_eq!(value("Decay Div"), 3.0, "1/2 is the fourth note value");
-    assert_eq!(all[effects::index_of(&all, "Decay Mode").expect("mode")].text(value("Decay Mode")), "Sync");
+    assert_eq!(
+        all[effects::index_of(&all, "Decay Mode").expect("mode")].text(value("Decay Mode")),
+        "Sync"
+    );
     assert!((value("Post Freq 6") - 7000.0).abs() < 1.0);
     assert_eq!(value("Mix"), 1.0);
     // A note value and a sync switch, on the delay.
@@ -205,7 +255,10 @@ fn settings_land_on_the_rewrites_parameters() {
     let mapped = effects::map(&eq, &filled).expect("mapped");
     let all = eq::parameters();
     let shape = effects::index_of(&all, "B1 Type").expect("type");
-    assert_eq!(all[shape].text(all[shape].plain(parameters::Normalized::new(mapped.slot.param(shape as u32).expect("set")))), "Band Pass");
+    assert_eq!(
+        all[shape].text(all[shape].plain(parameters::Normalized::new(mapped.slot.param(shape as u32).expect("set")))),
+        "Band Pass"
+    );
     let slope = effects::index_of(&all, "B1 Slope").expect("slope");
     assert!((all[slope].plain(parameters::Normalized::new(mapped.slot.param(slope as u32).expect("set"))) - 2.0).abs() < 1e-9);
     let b2 = effects::index_of(&all, "B2 On").expect("b2");
@@ -228,7 +281,12 @@ fn the_unison_is_the_rewrites_and_its_settings_land() {
         all[at].plain(parameters::Normalized::new(mapped.slot.param(at as u32).expect("set")))
     };
     assert_eq!(
-        (plain(unison::id::VOICES), plain(unison::id::SPREAD), plain(unison::id::DRY), plain(unison::id::WET)),
+        (
+            plain(unison::id::VOICES),
+            plain(unison::id::SPREAD),
+            plain(unison::id::DRY),
+            plain(unison::id::WET)
+        ),
         (2.0, 1.0, 0.0, 1.0)
     );
 }

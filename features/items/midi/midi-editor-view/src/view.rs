@@ -66,16 +66,30 @@ impl Read {
     /// `item` read, or what was kept of it while its fields are the same.
     /// None when it isn't a MIDI item.
     fn of(item: &Item, kept: &RefCell<Option<Read>>) -> Option<Read> {
-        if let Some(read) = kept.borrow().as_ref().filter(|read| read.item == item.id && read.data.shares(&item.data)) {
+        if let Some(read) = kept
+            .borrow()
+            .as_ref()
+            .filter(|read| read.item == item.id && read.data.shares(&item.data))
+        {
             return Some(read.clone());
         }
         // The same item, changed: only its changed fields read again.
-        let was = kept.borrow().clone().filter(|read| read.item == item.id && item.kind == midi_item::KIND);
+        let was = kept
+            .borrow()
+            .clone()
+            .filter(|read| read.item == item.id && item.kind == midi_item::KIND);
         let content = match was {
             Some(was) => was.content.reread(&was.data, &item.data)?.0,
             None => MidiItem::of(item)?,
         };
-        let read = Read { item: item.id, data: item.data.clone(), spelt: Rc::new(roll::spellings(&content)), index: Rc::new(NoteIndex::of(&content)), end: content.end(), content: Rc::new(content) };
+        let read = Read {
+            item: item.id,
+            data: item.data.clone(),
+            spelt: Rc::new(roll::spellings(&content)),
+            index: Rc::new(NoteIndex::of(&content)),
+            end: content.end(),
+            content: Rc::new(content),
+        };
         *kept.borrow_mut() = Some(read.clone());
         Some(read)
     }
@@ -90,7 +104,11 @@ fn far_from(fitted: (f64, f64), now: (f64, f64)) -> bool {
 
 /// Pointer events' modifiers, as the gestures read them.
 fn mods_of(held: Modifiers) -> Mods {
-    Mods { shift: held.shift(), ctrl: held.ctrl() || held.meta(), alt: held.alt() }
+    Mods {
+        shift: held.shift(),
+        ctrl: held.ctrl() || held.meta(),
+        alt: held.alt(),
+    }
 }
 
 /// The item the camera was last set for, its camera, and where the
@@ -147,8 +165,17 @@ pub fn MidiEditor(
     let Some(read) = Read::of(&item, &read_cache) else {
         // Not a MIDI item: the look's `editor.empty` page says so.
         let says = "Select a MIDI item to edit it here.";
-        shown_sheet.set(std::rc::Rc::new(midi_editor_canvas::Sheet::saying(look.pages.clone(), ::theme::pages::paint_of(look.chrome.text), says)));
-        aim.set(midi_editor_canvas::Camera { zoom: 1.0, row: 1.0, left: 0.0, top: 0.0 });
+        shown_sheet.set(std::rc::Rc::new(midi_editor_canvas::Sheet::saying(
+            look.pages.clone(),
+            ::theme::pages::paint_of(look.chrome.text),
+            says,
+        )));
+        aim.set(midi_editor_canvas::Camera {
+            zoom: 1.0,
+            row: 1.0,
+            left: 0.0,
+            top: 0.0,
+        });
         return rsx! {
             div { "data-midi-editor": "none", "data-says": says, style: "position:relative; flex:1 1 0; align-self:stretch; min-width:0; min-height:0; overflow:hidden;",
                 midi_editor_canvas::Canvas { sheet: shown_sheet.clone(), aim: aim.clone(), style: "position:absolute; left:0; top:0; right:0; bottom:0;" }
@@ -161,23 +188,45 @@ pub fn MidiEditor(
     let lane = all_lanes.get(lane_choice() % all_lanes.len().max(1)).copied();
     let guess = window.map_or(UNMEASURED, |(w, h)| (f64::from(w), f64::from(h)));
     let (width, height) = size().unwrap_or(guess);
-    let body = Layout { width, height: (height - BAR_H).max(0.0), lane: lane.is_some() };
+    let body = Layout {
+        width,
+        height: (height - BAR_H).max(0.0),
+        lane: lane.is_some(),
+    };
     let (_, _, roll_w, roll_h) = body.roll();
     let cam = match camera() {
         // Fitted to a size far from this one (measured at last), and
         // nobody has moved it since: fitted again.
         Some((id, cam, fitted)) if id == item.id && !fitted.is_some_and(|fitted| far_from(fitted, (width, height))) => cam.held(roll_h),
         _ => {
-            let (start, end) = content.notes.values().fold((i64::MAX, 0i64), |(s, e), note| (s.min(note.start), e.max(note.end())));
-            let (low, high) = content.notes.values().fold((127u8, 0u8), |(l, h), note| (l.min(note.pitch), h.max(note.pitch)));
-            let (start, end, low, high) = if content.notes.is_empty() { (0, content.end().max(4 * 3840), 48, 72) } else { (start, end.max(content.end()), low, high) };
+            let (start, end) = content
+                .notes
+                .values()
+                .fold((i64::MAX, 0i64), |(s, e), note| (s.min(note.start), e.max(note.end())));
+            let (low, high) = content
+                .notes
+                .values()
+                .fold((127u8, 0u8), |(l, h), note| (l.min(note.pitch), h.max(note.pitch)));
+            let (start, end, low, high) = if content.notes.is_empty() {
+                (0, content.end().max(4 * 3840), 48, 72)
+            } else {
+                (start, end.max(content.end()), low, high)
+            };
             let fitted = Camera::fitting(start, end, low, high, roll_w, roll_h);
             camera.set(Some((item.id, fitted, Some((width, height)))));
             fitted
         }
     };
     let chosen = roll::kept(&selection.read(), &content);
-    let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids, index: Some(&read.index) };
+    let ed = Editing {
+        item: item.id,
+        content: &content,
+        selection: &chosen,
+        grid: grid_ticks(),
+        snap: snap(),
+        ids,
+        index: Some(&read.index),
+    };
 
     // While a drag moves: what letting go would leave, drawn instead.
     let grab_now = grabbed();
@@ -205,7 +254,9 @@ pub fn MidiEditor(
         index.within((left, right), (low, high)).0
     };
     let shown_selection: BTreeSet<NoteId> = match (&grab_now, &drag_now) {
-        (Some((grab, _, _)), Some((at, value, mods))) => gesture::release(&ed, grab, *at, *value, *mods).selection.unwrap_or_else(|| chosen.clone()),
+        (Some((grab, _, _)), Some((at, value, mods))) => gesture::release(&ed, grab, *at, *value, *mods)
+            .selection
+            .unwrap_or_else(|| chosen.clone()),
         _ => chosen.clone(),
     };
     let key = roll::key_at(drawn, cam.ticks_at(0.0).round() as i64);
@@ -233,7 +284,11 @@ pub fn MidiEditor(
     let bar = toolbar(grid_ticks(), snap(), &key_text, (count, picked), refused().as_deref());
     // The ruler's marks near the screen (a screen either side), not every
     // bar of a long item.
-    let all_marks = measure.marks(cam.ticks_at(-roll_w).max(0.0), cam.ticks_at(2.0 * roll_w).min((drawn_end.max(read.end) as f64) + 8.0 * crate::model::TPQ * 4.0));
+    let all_marks = measure.marks(
+        cam.ticks_at(-roll_w).max(0.0),
+        cam.ticks_at(2.0 * roll_w)
+            .min((drawn_end.max(read.end) as f64) + 8.0 * crate::model::TPQ * 4.0),
+    );
     let named = roll::named_among(drawn, &near, &spelt, &shown_selection, |at| measure.bar_at(at as f64).bar);
     let sheet = {
         let hues = look.hues.pitch;
@@ -260,7 +315,10 @@ pub fn MidiEditor(
         let keys = (0u8..=127)
             .map(|pitch| {
                 let name = roll::key_name(pitch, key);
-                let values = ::theme::pages::Values::new().flag("key.black", roll::is_black(pitch)).flag("key.piano", true).text("key.label", &name);
+                let values = ::theme::pages::Values::new()
+                    .flag("key.black", roll::is_black(pitch))
+                    .flag("key.piano", true)
+                    .text("key.label", &name);
                 (values, hash_of((pitch, &name, look_id(&look))))
             })
             .collect();
@@ -282,18 +340,41 @@ pub fn MidiEditor(
             pages: look.pages.clone(),
             ink: ::theme::pages::paint_of(look.chrome.text),
             tpq: crate::model::TPQ,
-            sizes: midi_editor_canvas::Sizes { keys: KEYS_W, bar: BAR_H, ruler: RULER_H, velocity: VELOCITY_H, lane: lane_h },
+            sizes: midi_editor_canvas::Sizes {
+                keys: KEYS_W,
+                bar: BAR_H,
+                ruler: RULER_H,
+                velocity: VELOCITY_H,
+                lane: lane_h,
+            },
             bar: bar.iter().map(|(_, button)| button.clone()).collect(),
             keys,
             notes,
-            marks: all_marks.iter().map(|mark| midi_editor_canvas::Mark { ticks: mark.ticks, bar: mark.beat == 1, label: mark.bar.to_string() }).collect(),
+            marks: all_marks
+                .iter()
+                .map(|mark| midi_editor_canvas::Mark {
+                    ticks: mark.ticks,
+                    bar: mark.beat == 1,
+                    label: mark.bar.to_string(),
+                })
+                .collect(),
             grid: grid_ticks() as f64,
             end: drawn_end as f64,
             lane: lane.map(|(_, which)| midi_editor_canvas::Lane {
                 label: lane_label.clone(),
-                points: lane_points.iter().map(|(_, at, value)| (*at as f64, lanes::y_of(Some(which), *value, LANE_H) / LANE_H)).collect(),
+                points: lane_points
+                    .iter()
+                    .map(|(_, at, value)| (*at as f64, lanes::y_of(Some(which), *value, LANE_H) / LANE_H))
+                    .collect(),
             }),
-            marquee: marquee.map(|(from, to)| (from.ticks as f64, to.ticks as f64, from.pitch.max(to.pitch), from.pitch.min(to.pitch))),
+            marquee: marquee.map(|(from, to)| {
+                (
+                    from.ticks as f64,
+                    to.ticks as f64,
+                    from.pitch.max(to.pitch),
+                    from.pitch.min(to.pitch),
+                )
+            }),
             pointers,
             empty: None,
         })
@@ -303,10 +384,25 @@ pub fn MidiEditor(
     // What it draws, published: what a script's words and the tests find
     // (`headless_window::with_anchors`), the editor's own `data-` names.
     if let Some(on_geometry) = on_geometry {
-        let shown_notes = roll::shown_among(drawn, &near, &spelt, &cam, (roll_w, roll_h), &shown_selection, |at| measure.bar_at(at as f64).bar);
+        let shown_notes = roll::shown_among(drawn, &near, &spelt, &cam, (roll_w, roll_h), &shown_selection, |at| {
+            measure.bar_at(at as f64).bar
+        });
         let marks_on = measure.marks(cam.ticks_at(0.0), cam.ticks_at(roll_w));
-        let at = Placing { cam, roll: (roll_w, roll_h), lane: lane_h, sizes, edges: edges.clone() };
-        on_geometry.call(std::sync::Arc::new(geometry(&at, (&shown_notes, &marks_on, &lane_points), (item.id, key, &lane_label, lane.map(|(_, lane)| lane)), (&bar, grid_ticks(), snap()), marquee, &others)));
+        let at = Placing {
+            cam,
+            roll: (roll_w, roll_h),
+            lane: lane_h,
+            sizes,
+            edges: edges.clone(),
+        };
+        on_geometry.call(std::sync::Arc::new(geometry(
+            &at,
+            (&shown_notes, &marks_on, &lane_points),
+            (item.id, key, &lane_label, lane.map(|(_, lane)| lane)),
+            (&bar, grid_ticks(), snap()),
+            marquee,
+            &others,
+        )));
     }
 
     // ── what each event does ────────────────────────────────────────────
@@ -337,7 +433,10 @@ pub fn MidiEditor(
     // is its end), and as a value in the lane a grab is in.
     let roll_at = move |(x, y): (f64, f64)| -> At {
         let pitch = cam.pitch_at(y).unwrap_or(if y < 0.0 { 127 } else { 0 });
-        At { ticks: cam.ticks_at(x).round() as i64, pitch }
+        At {
+            ticks: cam.ticks_at(x).round() as i64,
+            pitch,
+        }
     };
     let value_in = move |grab: &Grab, y: f64| -> i32 {
         match grab {
@@ -391,9 +490,27 @@ pub fn MidiEditor(
                 return;
             }
             let (spot, origin) = spot_of(&evt);
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids, index: Some(&found) };
+            let ed = Editing {
+                item: item.id,
+                content: &content,
+                selection: &chosen,
+                grid: grid_ticks(),
+                snap: snap(),
+                ids,
+                index: Some(&found),
+            };
             match spot {
-                Some(Spot::Roll { x, y }) => begin(gesture::press(&ed, gesture::hit_with(&content, &cam, x, y, &|w, h| edges.at(w, h)), roll_at((x, y)), mods), mods, origin, (x, y)),
+                Some(Spot::Roll { x, y }) => begin(
+                    gesture::press(
+                        &ed,
+                        gesture::hit_with(&content, &cam, x, y, &|w, h| edges.at(w, h)),
+                        roll_at((x, y)),
+                        mods,
+                    ),
+                    mods,
+                    origin,
+                    (x, y),
+                ),
                 Some(Spot::Velocity { x, y }) => {
                     let grab = lanes::stem_at(&content, &cam, x, &chosen).and_then(|note| lanes::press_stem(&content, note, &chosen));
                     begin(grab, mods, origin, (x, y));
@@ -428,8 +545,14 @@ pub fn MidiEditor(
         }
         if let Some(handler) = on_pointer {
             match spot_of(&evt).0 {
-                Some(Spot::Roll { x, y }) => handler.call(Some(Pointing { ticks: cam.ticks_at(x), pitch: cam.pitch_at(y) })),
-                Some(Spot::Velocity { x, .. } | Spot::Lane { x, .. }) => handler.call(Some(Pointing { ticks: cam.ticks_at(x), pitch: None })),
+                Some(Spot::Roll { x, y }) => handler.call(Some(Pointing {
+                    ticks: cam.ticks_at(x),
+                    pitch: cam.pitch_at(y),
+                })),
+                Some(Spot::Velocity { x, .. } | Spot::Lane { x, .. }) => handler.call(Some(Pointing {
+                    ticks: cam.ticks_at(x),
+                    pitch: None,
+                })),
                 _ => {}
             }
         }
@@ -443,7 +566,15 @@ pub fn MidiEditor(
             let client = evt.client_coordinates();
             let at = (client.x - left, client.y - top);
             let mods = mods_of(evt.modifiers());
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids, index: Some(&found) };
+            let ed = Editing {
+                item: item.id,
+                content: &content,
+                selection: &chosen,
+                grid: grid_ticks(),
+                snap: snap(),
+                ids,
+                index: Some(&found),
+            };
             run(gesture::release(&ed, &grab, roll_at(at), value_in(&grab, at.1), mods));
         }
     };
@@ -452,14 +583,30 @@ pub fn MidiEditor(
         let found = read.index.clone();
         move |evt: MouseEvent| {
             let mods = mods_of(evt.modifiers());
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids, index: Some(&found) };
+            let ed = Editing {
+                item: item.id,
+                content: &content,
+                selection: &chosen,
+                grid: grid_ticks(),
+                snap: snap(),
+                ids,
+                index: Some(&found),
+            };
             match spot_of(&evt).0 {
-                Some(Spot::Roll { x, y }) => run(gesture::double_click(&ed, gesture::hit_with(&content, &cam, x, y, &|w, h| edges.at(w, h)), roll_at((x, y)), mods)),
+                Some(Spot::Roll { x, y }) => run(gesture::double_click(
+                    &ed,
+                    gesture::hit_with(&content, &cam, x, y, &|w, h| edges.at(w, h)),
+                    roll_at((x, y)),
+                    mods,
+                )),
                 Some(Spot::Lane { x, y }) => {
                     if let Some((channel, lane)) = lane
                         && let Some(event) = lanes::point_at(&content, channel, lane, &cam, x, y, LANE_H)
                     {
-                        run(Done { action: Some(gesture::remove_point(item.id, event)), selection: None });
+                        run(Done {
+                            action: Some(gesture::remove_point(item.id, event)),
+                            selection: None,
+                        });
                     }
                 }
                 _ => {}
@@ -471,7 +618,15 @@ pub fn MidiEditor(
         let found = read.index.clone();
         move |evt: KeyboardEvent| {
             let mods = mods_of(evt.modifiers());
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids, index: Some(&found) };
+            let ed = Editing {
+                item: item.id,
+                content: &content,
+                selection: &chosen,
+                grid: grid_ticks(),
+                snap: snap(),
+                ids,
+                index: Some(&found),
+            };
             let done = gesture::key(&ed, &evt.key().to_string(), mods);
             if done != Done::default() {
                 // The editor's key: the window's keys don't take it too (a
@@ -551,7 +706,12 @@ pub fn MidiEditor(
 
 /// The editor's camera as its canvas takes it.
 fn canvas_camera(cam: &Camera) -> midi_editor_canvas::Camera {
-    midi_editor_canvas::Camera { zoom: cam.zoom, row: cam.row, left: cam.left, top: cam.top }
+    midi_editor_canvas::Camera {
+        zoom: cam.zoom,
+        row: cam.row,
+        left: cam.left,
+        top: cam.top,
+    }
 }
 
 fn hash_of(parts: impl std::hash::Hash) -> u64 {
@@ -578,7 +738,13 @@ enum Tool {
 /// The tool bar, laid out: the grid's divisions, snap, the key, what's
 /// selected, a refusal; each a button page (`editor.button`), a readout a
 /// button that only says.
-fn toolbar(grid: i64, snap: bool, key: &str, (count, picked): (usize, usize), refused: Option<&str>) -> Vec<(Tool, midi_editor_canvas::Button)> {
+fn toolbar(
+    grid: i64,
+    snap: bool,
+    key: &str,
+    (count, picked): (usize, usize),
+    refused: Option<&str>,
+) -> Vec<(Tool, midi_editor_canvas::Button)> {
     let mut x = 8.0;
     let mut out = Vec::new();
     let mut put = |what: Tool, label: &str, on: bool, gap: f64| {
@@ -591,7 +757,15 @@ fn toolbar(grid: i64, snap: bool, key: &str, (count, picked): (usize, usize), re
             .flag("button.readout", readout)
             .flag("button.enabled", true)
             .flag("button.hover", false);
-        out.push((what, midi_editor_canvas::Button { x, width, key: hash_of((label, on, readout)), values }));
+        out.push((
+            what,
+            midi_editor_canvas::Button {
+                x,
+                width,
+                key: hash_of((label, on, readout)),
+                values,
+            },
+        ));
         x += width + 4.0;
     };
     for (division, ticks) in grid::DIVISIONS {
@@ -609,7 +783,11 @@ fn toolbar(grid: i64, snap: bool, key: &str, (count, picked): (usize, usize), re
 
 /// What the editor draws that it publishes: the notes on screen, the
 /// ruler's marks, the lane's points (`(event, ticks, value)`).
-type Drawn<'a> = (&'a [roll::Shown], &'a [crate::model::measure::Mark], &'a [(midi_item::EventId, i64, i32)]);
+type Drawn<'a> = (
+    &'a [roll::Shown],
+    &'a [crate::model::measure::Mark],
+    &'a [(midi_item::EventId, i64, i32)],
+);
 
 /// Where the editor's parts are at a camera: what the geometry is laid
 /// out at.
@@ -650,7 +828,10 @@ struct Edges {
 
 impl Edges {
     fn of(pages: &::theme::pages::Pages) -> Edges {
-        Edges { pages: pages.clone(), known: std::rc::Rc::default() }
+        Edges {
+            pages: pages.clone(),
+            known: std::rc::Rc::default(),
+        }
     }
 
     /// The start's and the end's widths for a note `w` by `h` as the roll
@@ -660,7 +841,10 @@ impl Edges {
         let key = (drawn.0 as u32, (drawn.1 * 4.0) as u32);
         *self.known.borrow_mut().entry(key).or_insert_with(|| {
             let places = self.pages.places("editor.note", drawn, &::theme::pages::Values::new());
-            (places.target("start").map_or(0.0, |at| at.x1), places.target("end").map_or(0.0, |at| drawn.0 - at.x0))
+            (
+                places.target("start").map_or(0.0, |at| at.x1),
+                places.target("end").map_or(0.0, |at| drawn.0 - at.x0),
+            )
         })
     }
 }
@@ -693,12 +877,20 @@ fn geometry(
         let button_h = at.sizes.button_h;
         let place = rect(button.x, (BAR_H - button_h) / 2.0, button.width, button_h);
         let anchor = match what {
-            Tool::Grid(ticks) => Anchor::new(format!("grid:{ticks}"), "grid", place).with("grid", text(&grid::name(*ticks))).with("selected", Value::Flag(*ticks == chosen_grid)),
-            Tool::Snap => Anchor::new("control:snap", "control", place).with("control", text("snap")).with("on", Value::Flag(snapping)),
+            Tool::Grid(ticks) => Anchor::new(format!("grid:{ticks}"), "grid", place)
+                .with("grid", text(&grid::name(*ticks)))
+                .with("selected", Value::Flag(*ticks == chosen_grid)),
+            Tool::Snap => Anchor::new("control:snap", "control", place)
+                .with("control", text("snap"))
+                .with("on", Value::Flag(snapping)),
             Tool::Readout(says) => {
                 // What it says, as text a test or a script can read.
                 let anchor = Anchor::new(format!("readout:{n}"), "readout", place).with("says", text(says));
-                if says.starts_with("Refused: ") { anchor.with("refused", text("true")) } else { anchor }
+                if says.starts_with("Refused: ") {
+                    anchor.with("refused", text("true"))
+                } else {
+                    anchor
+                }
             }
         };
         anchors.push(anchor);
@@ -707,7 +899,9 @@ fn geometry(
     anchors.push(Anchor::new("ruler", "ruler", rect(roll_x, BAR_H, roll_w, RULER_H)).with("roll_ruler", text("true")));
     for mark in marks {
         let x = roll_x + cam.x_of(mark.ticks);
-        let mut anchor = Anchor::new(format!("beat:{}.{}", mark.bar, mark.beat), "beat", rect(x, BAR_H, 1.0, RULER_H)).inside("ruler").with("roll_beat", text(&format!("{}.{}", mark.bar, mark.beat)));
+        let mut anchor = Anchor::new(format!("beat:{}.{}", mark.bar, mark.beat), "beat", rect(x, BAR_H, 1.0, RULER_H))
+            .inside("ruler")
+            .with("roll_beat", text(&format!("{}.{}", mark.bar, mark.beat)));
         if mark.beat == 1 {
             anchor = anchor.with("roll_bar", text(&mark.bar.to_string()));
         }
@@ -722,38 +916,71 @@ fn geometry(
             continue;
         }
         let name = roll::key_name(pitch, key);
-        anchors.push(Anchor::new(format!("key:{pitch}"), "key", rect(0.0, roll_y + y, KEYS_W, cam.row)).inside("keys").with("key", num(f64::from(pitch))).with("key_name", text(&name)));
-        anchors.push(Anchor::new(format!("row:{pitch}"), "roll-row", rect(roll_x, roll_y + y, roll_w, cam.row)).inside("roll").with("roll_row", num(f64::from(pitch))).with("key_name", text(&name)));
+        anchors.push(
+            Anchor::new(format!("key:{pitch}"), "key", rect(0.0, roll_y + y, KEYS_W, cam.row))
+                .inside("keys")
+                .with("key", num(f64::from(pitch)))
+                .with("key_name", text(&name)),
+        );
+        anchors.push(
+            Anchor::new(format!("row:{pitch}"), "roll-row", rect(roll_x, roll_y + y, roll_w, cam.row))
+                .inside("roll")
+                .with("roll_row", num(f64::from(pitch)))
+                .with("key_name", text(&name)),
+        );
     }
     // The notes on screen, and their stems.
-    anchors.push(Anchor::new("velocity", "velocity-lane", rect(roll_x, velocity_y, roll_w, VELOCITY_H)).with("velocity_lane", text("true")));
+    anchors
+        .push(Anchor::new("velocity", "velocity-lane", rect(roll_x, velocity_y, roll_w, VELOCITY_H)).with("velocity_lane", text("true")));
     for note in notes {
         anchors.push(
-            Anchor::new(format!("note:{}", note.id.0), "note", rect(roll_x + note.x, roll_y + note.y, note.w, note.h))
-                .with("note", num(note.id.0 as f64))
-                .with("note_name", text(&note.name))
-                .with("note_bar", num(f64::from(note.bar)))
-                .with("selected", Value::Flag(note.selected))
-                .with("velocity", num(f64::from(note.velocity)))
-                .with("spelt", Value::Flag(note.spelt)),
+            Anchor::new(
+                format!("note:{}", note.id.0),
+                "note",
+                rect(roll_x + note.x, roll_y + note.y, note.w, note.h),
+            )
+            .with("note", num(note.id.0 as f64))
+            .with("note_name", text(&note.name))
+            .with("note_bar", num(f64::from(note.bar)))
+            .with("selected", Value::Flag(note.selected))
+            .with("velocity", num(f64::from(note.velocity)))
+            .with("spelt", Value::Flag(note.spelt)),
         );
         // Its start and end, where the look takes hold of them.
         let (start, end) = at.edges.at(note.w, cam.row);
         let inside = format!("note:{}", note.id.0);
         if start > 0.0 {
-            anchors.push(Anchor::new(format!("{inside}@start"), "note@start", rect(roll_x + note.x, roll_y + note.y, start, note.h)).inside(inside.clone()));
+            anchors.push(
+                Anchor::new(
+                    format!("{inside}@start"),
+                    "note@start",
+                    rect(roll_x + note.x, roll_y + note.y, start, note.h),
+                )
+                .inside(inside.clone()),
+            );
         }
         if end > 0.0 {
-            anchors.push(Anchor::new(format!("{inside}@end"), "note@end", rect(roll_x + note.x + note.w - end, roll_y + note.y, end, note.h)).inside(inside.clone()));
+            anchors.push(
+                Anchor::new(
+                    format!("{inside}@end"),
+                    "note@end",
+                    rect(roll_x + note.x + note.w - end, roll_y + note.y, end, note.h),
+                )
+                .inside(inside.clone()),
+            );
         }
         let top = lanes::y_of(None, i32::from(note.velocity), VELOCITY_H);
         let stem_w = at.sizes.stem_w;
         anchors.push(
-            Anchor::new(format!("stem:{}", note.id.0), "stem", rect(roll_x + note.x - (stem_w / 2.0).floor(), velocity_y + top, stem_w, VELOCITY_H - top))
-                .inside("velocity")
-                .with("stem", num(note.id.0 as f64))
-                .with("note_name", text(&note.name))
-                .with("note_bar", num(f64::from(note.bar))),
+            Anchor::new(
+                format!("stem:{}", note.id.0),
+                "stem",
+                rect(roll_x + note.x - (stem_w / 2.0).floor(), velocity_y + top, stem_w, VELOCITY_H - top),
+            )
+            .inside("velocity")
+            .with("stem", num(note.id.0 as f64))
+            .with("note_name", text(&note.name))
+            .with("note_bar", num(f64::from(note.bar))),
         );
     }
     // The controller lane, its points, and its name (the next lane).
@@ -763,11 +990,20 @@ fn geometry(
         for (n, (id, ticks, value)) in points.iter().enumerate() {
             let (x, y) = (roll_x + cam.x_of(*ticks as f64), lane_y + lanes::y_of(lane, *value, LANE_H));
             anchors.push(
-                Anchor::new(format!("point:{}", id.0), "point", rect(x - (at.sizes.point.0 / 2.0).floor(), y - (at.sizes.point.1 / 2.0).floor(), at.sizes.point.0, at.sizes.point.1))
-                    .inside("cc")
-                    .with("point", num(id.0 as f64))
-                    .with("point_index", num((n + 1) as f64))
-                    .with("value", num(f64::from(*value))),
+                Anchor::new(
+                    format!("point:{}", id.0),
+                    "point",
+                    rect(
+                        x - (at.sizes.point.0 / 2.0).floor(),
+                        y - (at.sizes.point.1 / 2.0).floor(),
+                        at.sizes.point.0,
+                        at.sizes.point.1,
+                    ),
+                )
+                .inside("cc")
+                .with("point", num(id.0 as f64))
+                .with("point_index", num((n + 1) as f64))
+                .with("value", num(f64::from(*value))),
             );
         }
     }
@@ -778,8 +1014,20 @@ fn geometry(
     }
     for other in others {
         let x = roll_x + cam.x_of(other.ticks);
-        anchors.push(Anchor::new(format!("pointer:{}", other.name), "pointer", rect(x, roll_y, 1.0, roll_h)).with("pointer", text(&other.name)).with("presence", text("pointer")).with("person", text(&other.name)));
+        anchors.push(
+            Anchor::new(format!("pointer:{}", other.name), "pointer", rect(x, roll_y, 1.0, roll_h))
+                .with("pointer", text(&other.name))
+                .with("presence", text("pointer"))
+                .with("person", text(&other.name)),
+        );
     }
     let width = roll_x + roll_w;
-    tool::Geometry { view: "midi-editor".into(), revision: 0, size: (width, lane_y + at.lane), visible: rect(0.0, 0.0, width, lane_y + at.lane), anchors, axes: Vec::new() }
+    tool::Geometry {
+        view: "midi-editor".into(),
+        revision: 0,
+        size: (width, lane_y + at.lane),
+        visible: rect(0.0, 0.0, width, lane_y + at.lane),
+        anchors,
+        axes: Vec::new(),
+    }
 }

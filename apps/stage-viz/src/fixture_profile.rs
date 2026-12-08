@@ -21,9 +21,7 @@ macro_rules! qlc_mesh {
     ($name:ident, $file:literal) => {
         fn $name() -> &'static ObjMesh {
             static CELL: OnceLock<ObjMesh> = OnceLock::new();
-            CELL.get_or_init(|| {
-                ObjMesh::parse(include_str!(concat!("../assets/qlc-meshes/", $file)))
-            })
+            CELL.get_or_init(|| ObjMesh::parse(include_str!(concat!("../assets/qlc-meshes/", $file))))
         }
     };
 }
@@ -104,11 +102,7 @@ pub enum Shape {
     },
     /// An LED bar/batten: one elongated box, no beam (washes along its
     /// length rather than from a point) — no QLC+ mesh fits this shape.
-    Bar {
-        length: f32,
-        width: f32,
-        height: f32,
-    },
+    Bar { length: f32, width: f32, height: f32 },
     /// No dedicated profile — falls back to the generic marker.
     Generic,
 }
@@ -340,11 +334,7 @@ pub enum BodyVisual {
     },
     /// An LED bar/batten: one elongated box, no beam (it washes along its
     /// length rather than from a point).
-    Bar {
-        length: f32,
-        width: f32,
-        height: f32,
-    },
+    Bar { length: f32, width: f32, height: f32 },
     /// No dedicated profile — the generic marker.
     Generic,
 }
@@ -439,16 +429,8 @@ pub fn resolve_fixture(
                 beam: emit.map(|e| beam_visual(anchored_pos, head_full_rot, &e, throw)),
             }
         }
-        Shape::Bar {
-            length,
-            width,
-            height,
-        } => FixtureVisual {
-            body: BodyVisual::Bar {
-                length,
-                width,
-                height,
-            },
+        Shape::Bar { length, width, height } => FixtureVisual {
+            body: BodyVisual::Bar { length, width, height },
             position: pos,
             body_rot: rot,
             head_tilt: None,
@@ -566,11 +548,7 @@ impl BeamThrow {
             if d.abs() < 1e-3 {
                 continue;
             }
-            let plane = if d < 0.0 {
-                self.min[axis]
-            } else {
-                self.max[axis]
-            };
+            let plane = if d < 0.0 { self.min[axis] } else { self.max[axis] };
             let t = (plane - origin[axis]) / d;
             if t > 0.0 && t < nearest {
                 nearest = t;
@@ -582,7 +560,6 @@ impl BeamThrow {
         nearest.max(0.3)
     }
 }
-
 
 /// A moving head/par's beam travels along its local -Z (this project's own
 /// hang/aim convention — see `venue.rs`). Cone length is `throw`'s real
@@ -640,7 +617,6 @@ pub(crate) fn beam_half_angle_deg(full_angle_deg: Option<f32>) -> f32 {
     (full * 0.5).min(MAX_HALF_ANGLE_DEG)
 }
 
-
 /// Assumed luminous efficacy for these fixtures' LEDs, in lumens per watt.
 ///
 /// An assumption, stated as one: manufacturers of gear at this price point
@@ -654,8 +630,7 @@ pub const LUMENS_PER_WATT: f32 = 38.0;
 
 /// How much of its nominal output this room's rig delivers, as bits of an
 /// `f32`: 1.0 unless the room says otherwise.
-static OUTPUT_SCALE: std::sync::atomic::AtomicU32 =
-    std::sync::atomic::AtomicU32::new(1.0_f32.to_bits());
+static OUTPUT_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1.0_f32.to_bits());
 
 /// Sets the rig's output against nominal (`look.output` in a venue's
 /// manifest; `IGNITION_ENV_LOOK`).
@@ -668,11 +643,7 @@ static OUTPUT_SCALE: std::sync::atomic::AtomicU32 =
 /// one par at full white, a lux meter on its axis at 1 m; nominal is its
 /// peak candela (`peak_candela`), the scale is the reading over that.
 pub fn set_output_scale(scale: f32) {
-    let scale = if scale.is_finite() {
-        scale.clamp(0.0, 4.0)
-    } else {
-        1.0
-    };
+    let scale = if scale.is_finite() { scale.clamp(0.0, 4.0) } else { 1.0 };
     OUTPUT_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -866,8 +837,8 @@ pub struct FixtureEmitters {
 /// output relative to the white.
 #[must_use]
 pub fn typical_emitter(channel: fixture::ColorChannel) -> light_colour::color::Emitter {
-    use light_colour::color::emitter;
     use fixture::ColorChannel::{Amber, Blue, Green, Lime, Red, Uv, White};
+    use light_colour::color::emitter;
     match channel {
         Red => emitter("Red", 0.690, 0.310, 0.25),
         Green => emitter("Green", 0.200, 0.700, 0.60),
@@ -889,9 +860,7 @@ impl FixtureEmitters {
             .channels
             .iter()
             .filter_map(|(_, attr)| match attr {
-                fixture::Attribute::ColorAdd { channel } => {
-                    Some((*channel, typical_emitter(*channel)))
-                }
+                fixture::Attribute::ColorAdd { channel } => Some((*channel, typical_emitter(*channel))),
                 _ => None,
             })
             .collect();
@@ -903,9 +872,7 @@ impl FixtureEmitters {
     #[must_use]
     pub fn beyond_rgb(&self) -> bool {
         use fixture::ColorChannel::{Blue, Green, Red};
-        self.channels
-            .iter()
-            .any(|(c, _)| !matches!(c, Red | Green | Blue))
+        self.channels.iter().any(|(c, _)| !matches!(c, Red | Green | Blue))
     }
 
     #[must_use]
@@ -916,20 +883,11 @@ impl FixtureEmitters {
     /// Levels per channel for `intent`, in `channels` order.
     // r[impl color.emitter-solve]
     #[must_use]
-    pub fn solve(
-        &self,
-        intent: &light_colour::color::Intent,
-        quality: f32,
-    ) -> Vec<(fixture::ColorChannel, f32)> {
+    pub fn solve(&self, intent: &light_colour::color::Intent, quality: f32) -> Vec<(fixture::ColorChannel, f32)> {
         let levels = light_colour::color::solve(intent, &self.emitters(), quality);
-        self.channels
-            .iter()
-            .zip(levels)
-            .map(|((c, _), v)| (*c, v))
-            .collect()
+        self.channels.iter().zip(levels).map(|((c, _), v)| (*c, v)).collect()
     }
 }
-
 
 // --- Fixture profile: everything output needs to know about a type ------
 
@@ -954,11 +912,7 @@ impl ColorWheelSlot {
         Self {
             name: name.to_string(),
             byte,
-            color: light_colour::color::Intent::Xy {
-                x,
-                y,
-                luminance: 1.0,
-            },
+            color: light_colour::color::Intent::Xy { x, y, luminance: 1.0 },
         }
     }
 }
@@ -1001,12 +955,7 @@ impl DeclaredColorSpace {
         match self {
             Self::Known(ColorSpace::Srgb) => intent.clone(),
             Self::Known(space) => Intent::from_space(*space, triple),
-            Self::Primaries {
-                red,
-                green,
-                blue,
-                white,
-            } => {
+            Self::Primaries { red, green, blue, white } => {
                 // Standard RGB->XYZ from primaries: columns are the
                 // primaries' XYZ (at Y-free scale) scaled so the white
                 // point comes out at Y = 1.
@@ -1022,18 +971,9 @@ impl DeclaredColorSpace {
                 let s = solve3(m, white_xyz).unwrap_or([1.0, 1.0, 1.0]);
                 let [rr, gg, bb] = triple;
                 let xyz = Xyz {
-                    x: (blue_xyz[0] * s[2]).mul_add(
-                        bb,
-                        (red_xyz[0] * s[0]).mul_add(rr, green_xyz[0] * s[1] * gg),
-                    ),
-                    y: (blue_xyz[1] * s[2]).mul_add(
-                        bb,
-                        (red_xyz[1] * s[0]).mul_add(rr, green_xyz[1] * s[1] * gg),
-                    ),
-                    z: (blue_xyz[2] * s[2]).mul_add(
-                        bb,
-                        (red_xyz[2] * s[0]).mul_add(rr, green_xyz[2] * s[1] * gg),
-                    ),
+                    x: (blue_xyz[0] * s[2]).mul_add(bb, (red_xyz[0] * s[0]).mul_add(rr, green_xyz[0] * s[1] * gg)),
+                    y: (blue_xyz[1] * s[2]).mul_add(bb, (red_xyz[1] * s[0]).mul_add(rr, green_xyz[1] * s[1] * gg)),
+                    z: (blue_xyz[2] * s[2]).mul_add(bb, (red_xyz[2] * s[0]).mul_add(rr, green_xyz[2] * s[1] * gg)),
                 };
                 let xyy = xyz.to_xyy();
                 Intent::Xy {
@@ -1157,10 +1097,7 @@ impl FixtureProfile {
     /// The wheel as `nearest_wheel_slot` wants it.
     #[must_use]
     pub fn wheel_slots(&self) -> Vec<(u8, light_colour::color::Intent)> {
-        self.wheel
-            .iter()
-            .map(|s| (s.byte, s.color.clone()))
-            .collect()
+        self.wheel.iter().map(|s| (s.byte, s.color.clone())).collect()
     }
 
     /// Whether this type can take a colour at all, one way or the other.
@@ -1191,25 +1128,13 @@ pub const fn preference_for(mixes: bool, has_wheel: bool) -> light_colour::color
 /// default.
 // r[impl playback.defaults] - a sensible rest where the fixture type says nothing
 #[must_use]
-pub fn rest_defaults(
-    map: &fixture::ChannelMap,
-) -> std::collections::HashMap<fixture::Attribute, f32> {
-    use fixture::Attribute::{
-        ColorAdd, ColorWheel, Custom, Dimmer, Focus, GoboWheel, Iris, Pan, PanFine, Strobe, Tilt,
-        TiltFine, Zoom,
-    };
+pub fn rest_defaults(map: &fixture::ChannelMap) -> std::collections::HashMap<fixture::Attribute, f32> {
+    use fixture::Attribute::{ColorAdd, ColorWheel, Custom, Dimmer, Focus, GoboWheel, Iris, Pan, PanFine, Strobe, Tilt, TiltFine, Zoom};
     map.channels
         .iter()
         .filter_map(|(_, attr)| {
             let value = match attr {
-                Dimmer
-                | Strobe
-                | ColorAdd { .. }
-                | ColorWheel { .. }
-                | GoboWheel { .. }
-                | Pan
-                | Tilt
-                | Custom(_) => 0.0,
+                Dimmer | Strobe | ColorAdd { .. } | ColorWheel { .. } | GoboWheel { .. } | Pan | Tilt | Custom(_) => 0.0,
                 Zoom | Focus => 0.5,
                 Iris => 1.0,
                 PanFine | TiltFine => return None,
@@ -1218,4 +1143,3 @@ pub fn rest_defaults(
         })
         .collect()
 }
-

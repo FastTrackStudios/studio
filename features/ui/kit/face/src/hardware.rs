@@ -118,7 +118,14 @@ pub fn room(form: FormFactor) -> Room {
         FormFactor::AmpHead => room(Some(380.0), 150.0, 38.0, 8, true, true),
         FormFactor::Rack { units } => {
             let units = f64::from(units.clamp(1, 3));
-            room(Some(780.0), 44.0 * units, if units < 2.0 { 22.0 } else { 30.0 }, 8, units >= 2.0, units >= 2.0)
+            room(
+                Some(780.0),
+                44.0 * units,
+                if units < 2.0 { 22.0 } else { 30.0 },
+                8,
+                units >= 2.0,
+                units >= 2.0,
+            )
         }
         FormFactor::Lane => room(None, 84.0, 30.0, 8, true, true),
         FormFactor::LaneTall => room(None, 164.0, 42.0, 8, true, true),
@@ -144,7 +151,11 @@ fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
     let room = room(face.form);
     let mut grab = use_signal(|| None::<Grab>);
     let knobs: Vec<(Parameter, f64)> = design.knobs.iter().filter_map(|id| value_of(&face, id)).take(room.knobs).collect();
-    let switches: Vec<(Parameter, f64)> = if room.switches { design.switches.iter().filter_map(|id| value_of(&face, id)).collect() } else { Vec::new() };
+    let switches: Vec<(Parameter, f64)> = if room.switches {
+        design.switches.iter().filter_map(|id| value_of(&face, id)).collect()
+    } else {
+        Vec::new()
+    };
     let on_change = face.on_change;
     let parameters = face.parameters.clone();
     let lit = !face.bypassed;
@@ -193,7 +204,9 @@ fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
     let release = move |_| grab.set(None);
     let drag = move |event: MouseEvent| {
         let Some(held) = grab.peek().clone() else { return };
-        let Some(parameter) = parameters.iter().find(|parameter| parameter.id == held.id) else { return };
+        let Some(parameter) = parameters.iter().find(|parameter| parameter.id == held.id) else {
+            return;
+        };
         let up = held.y - event.client_coordinates().y;
         on_change.call((held.id.clone(), turned(parameter, held.from, up)));
     };
@@ -240,9 +253,16 @@ fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
             div { style: "display:flex; gap:4px; justify-content:center;", {knob_row} }
         },
     };
-    let column = matches!(face.form, FormFactor::Pedal | FormFactor::Series500 { .. } | FormFactor::AmpHead | FormFactor::Block);
+    let column = matches!(
+        face.form,
+        FormFactor::Pedal | FormFactor::Series500 { .. } | FormFactor::AmpHead | FormFactor::Block
+    );
     let direction = if column { "column" } else { "row" };
-    let height = if matches!(face.form, FormFactor::Mini) { "auto".to_owned() } else { format!("{}px", room.height) };
+    let height = if matches!(face.form, FormFactor::Mini) {
+        "auto".to_owned()
+    } else {
+        format!("{}px", room.height)
+    };
     let corner = if matches!(face.form, FormFactor::Pedal) { 10 } else { 4 };
     let padding = if column { 8 } else { 0 };
     rsx! {
@@ -285,7 +305,15 @@ fn id_text(id: &ParameterId) -> String {
 }
 
 #[component]
-fn Knob(parameter: Parameter, plain: f64, size: f64, accent: &'static str, ink: &'static str, grab: Signal<Option<Grab>>, on_change: EventHandler<(ParameterId, f64)>) -> Element {
+fn Knob(
+    parameter: Parameter,
+    plain: f64,
+    size: f64,
+    accent: &'static str,
+    ink: &'static str,
+    grab: Signal<Option<Grab>>,
+    on_change: EventHandler<(ParameterId, f64)>,
+) -> Element {
     crate::generic::count(|renders| &renders.controls);
     let position = parameter.normalize(plain);
     let angle = SWEEP.0 + position.get() * (SWEEP.1 - SWEEP.0);
@@ -329,7 +357,10 @@ fn Switch(parameter: Parameter, plain: f64, ink: &'static str, on_change: EventH
             let chosen = (plain.round().max(0.0) as usize).min(count - 1);
             (names.get(chosen).cloned().unwrap_or_default(), ((chosen + 1) % count) as f64)
         }
-        Unit::Toggle => (if plain >= 0.5 { "On".to_owned() } else { "Off".to_owned() }, if plain >= 0.5 { 0.0 } else { 1.0 }),
+        Unit::Toggle => (
+            if plain >= 0.5 { "On".to_owned() } else { "Off".to_owned() },
+            if plain >= 0.5 { 0.0 } else { 1.0 },
+        ),
         _ => (parameter.text(plain), parameter.default),
     };
     rsx! {

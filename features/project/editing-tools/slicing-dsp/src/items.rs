@@ -147,7 +147,11 @@ fn draw_out_tail(length: f64, offset: f64, to: f64, least: f64) -> Option<(f64, 
     let body = STRETCH_BODY.min(decay / 2.0);
     let tail = decay - body;
     let body_played = body / STRETCH_LEAST_RATE;
-    let farthest = if least > 0.0 { keep + body_played + tail / least } else { f64::INFINITY };
+    let farthest = if least > 0.0 {
+        keep + body_played + tail / least
+    } else {
+        f64::INFINITY
+    };
     let longer = to.min(farthest);
     if tail <= 0.0 || longer <= keep + body_played + tail {
         return None;

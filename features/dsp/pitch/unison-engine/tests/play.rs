@@ -33,7 +33,8 @@ const FORMAT: Format = Format {
 /// A voice-like line, different per side.
 fn input(n: usize, channel: usize) -> f32 {
     let t = n as f32 / 48_000.0;
-    ((t * 220.0 * std::f32::consts::TAU).sin() * 0.3 + (t * 331.0 * std::f32::consts::TAU).sin() * 0.1) * if channel == 0 { 1.0 } else { 0.8 }
+    ((t * 220.0 * std::f32::consts::TAU).sin() * 0.3 + (t * 331.0 * std::f32::consts::TAU).sin() * 0.1)
+        * if channel == 0 { 1.0 } else { 0.8 }
 }
 
 const CHANGES: [(usize, &str, f64); 8] = [
@@ -110,8 +111,15 @@ fn it_plays_what_pitch_dsp_plays_called_directly_through_every_parameter() {
     let (engine, direct) = (through_the_engine(200), by_hand(200));
     assert!(engine[0].iter().any(|s| s.abs() > 0.1), "it sounds");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
 }
@@ -165,7 +173,10 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters() {
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_and_a_slots_values_are_the_whole_truth() {
     let (controller, _) = Unison::new(RATE, FRAMES);
-    assert!(matches!(controller.set(&ParameterId::name("formant"), Normalized::new(0.5)), Err(UnisonError::NoSuchParameter { .. })));
+    assert!(matches!(
+        controller.set(&ParameterId::name("formant"), Normalized::new(0.5)),
+        Err(UnisonError::NoSuchParameter { .. })
+    ));
     assert!(controller.set_index(unison::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
     let dry = unison::position(id::DRY).unwrap() as u32;
     controller.set_all([(dry, Normalized::new(0.0))]);

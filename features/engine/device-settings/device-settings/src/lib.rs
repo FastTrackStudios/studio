@@ -106,15 +106,40 @@ mod tests {
         let none = |_: &str| false;
         let start = DeviceSettings::default();
         let stay = start
-            .apply(&DeviceAction::Transport(TransportPreferenceAction::SetStopBehaviour { behaviour: StopBehaviour::Stay }), &none)
+            .apply(
+                &DeviceAction::Transport(TransportPreferenceAction::SetStopBehaviour {
+                    behaviour: StopBehaviour::Stay,
+                }),
+                &none,
+            )
             .unwrap();
         assert_eq!(stay.transport.stop, StopBehaviour::Stay);
-        assert_eq!(DeviceSettings { transport: start.transport, ..stay.clone() }, start);
+        assert_eq!(
+            DeviceSettings {
+                transport: start.transport,
+                ..stay.clone()
+            },
+            start
+        );
         let deep = stay
-            .apply(&DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: None, depth_ms: Some(u32::MAX), block_frames: None }), &none)
+            .apply(
+                &DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead {
+                    on: None,
+                    depth_ms: Some(u32::MAX),
+                    block_frames: None,
+                }),
+                &none,
+            )
             .unwrap();
         assert_eq!(deep.render_ahead.depth_ms, MOST_MS, "held to the group's own bound");
-        assert!(DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead { on: None, depth_ms: None, block_frames: None }).reopens());
+        assert!(
+            DeviceAction::RenderAhead(RenderAheadAction::SetRenderAhead {
+                on: None,
+                depth_ms: None,
+                block_frames: None
+            })
+            .reopens()
+        );
     }
 
     #[test]
@@ -135,6 +160,9 @@ mod tests {
             })
         };
         assert!(with.apply(&bind("transport.play"), &action).is_ok());
-        assert_eq!(with.apply(&bind("nothing"), &action), Err(KeyError::UnknownAction { name: "nothing".into() }));
+        assert_eq!(
+            with.apply(&bind("nothing"), &action),
+            Err(KeyError::UnknownAction { name: "nothing".into() })
+        );
     }
 }

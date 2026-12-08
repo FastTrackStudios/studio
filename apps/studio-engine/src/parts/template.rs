@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -55,7 +55,12 @@ impl Engine {
         if let Err(why) = &prepared {
             span.record("error.reason", why.reason());
         }
-        tracing::info!({ telemetry::metric::SONG_PREPARES } = 1_u64, { telemetry::metric::SONG_PREPARE_MS } = ms, outcome, "song prepared");
+        tracing::info!(
+            { telemetry::metric::SONG_PREPARES } = 1_u64,
+            { telemetry::metric::SONG_PREPARE_MS } = ms,
+            outcome,
+            "song prepared"
+        );
         prepared
     }
 
@@ -65,7 +70,8 @@ impl Engine {
         span.record("song.tracks", state.tracks.all().len());
         let prepared = prepare::actions(&state, &self.golden, &self.media, &options, &self.song_title())?;
         let actions = prepared.actions.len();
-        span.record("prepare.actions", actions).record("prepare.notes", prepared.notes.len());
+        span.record("prepare.actions", actions)
+            .record("prepare.notes", prepared.notes.len());
         if actions > 0 {
             self.project.execute_all(prepared.actions)?;
         }

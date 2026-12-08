@@ -20,8 +20,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use editor_state::{DecoratedRange, Decoration, EditorState, HoverTooltip};
 use chord_chart::syntax::highlighting::{Highlighter, Renderer, Theme};
+use editor_state::{DecoratedRange, Decoration, EditorState, HoverTooltip};
 use keyflow_lang::text::ide::{self, Severity};
 
 /// Re-export so callers can pick a palette for [`highlight_css`] without taking
@@ -179,10 +179,7 @@ fn analyze_decorations(text: &str, len: usize, overlays: bool) -> Vec<DecoratedR
             let at = span.end().min(len);
             out.push(Decoration::widget(
                 at,
-                format!(
-                    "<span class=\"kf-inlay kf-section-inlay\">{}</span>",
-                    escape_html(&label)
-                ),
+                format!("<span class=\"kf-inlay kf-section-inlay\">{}</span>", escape_html(&label)),
             ));
         }
     }
@@ -332,10 +329,7 @@ pub fn keyflow_hover(state: &EditorState, pos: usize) -> Option<HoverTooltip> {
     }
 
     if let Some(info) = ide::hover(&text, pos, &analysis.chart) {
-        html.push_str(&format!(
-            "<div class=\"kf-hover-info\">{}</div>",
-            md_to_html(&info.markdown)
-        ));
+        html.push_str(&format!("<div class=\"kf-hover-info\">{}</div>", md_to_html(&info.markdown)));
         if !covered {
             from = info.range.start;
             to = info.range.end();
@@ -641,18 +635,15 @@ mod tests {
         );
         // The `5` should resolve to a G-rooted badge.
         assert!(
-            widgets
-                .iter()
-                .any(|h| h.contains("kf-inlay") && h.contains('G')),
+            widgets.iter().any(|h| h.contains("kf-inlay") && h.contains('G')),
             "expected a 'G' inlay badge for degree 5 in C; widgets = {widgets:?}"
         );
         // Doc-absolute placement: the badge sits right after the source `5`
         // (offset 15 in this chart), NOT at a line-relative offset near 0.
         let five_at = "4/4 120bpm #C\n\n5 | 1\n".find('5').unwrap();
         assert!(
-            on.iter().any(|d| {
-                matches!(d.kind, editor_state::DecorationKind::Widget { .. }) && d.from >= five_at
-            }),
+            on.iter()
+                .any(|d| { matches!(d.kind, editor_state::DecorationKind::Widget { .. }) && d.from >= five_at }),
             "overlay widgets must use doc-absolute offsets (≥{five_at}); got {:?}",
             on.iter()
                 .filter(|d| matches!(d.kind, editor_state::DecorationKind::Widget { .. }))
@@ -704,11 +695,7 @@ mod tests {
         let badges: Vec<String> = keyflow_decorations(&EditorState::new(src.to_string()))
             .iter()
             .filter_map(|d| match &d.kind {
-                editor_state::DecorationKind::Widget { html }
-                    if html.contains("kf-section-inlay") =>
-                {
-                    Some(html.clone())
-                }
+                editor_state::DecorationKind::Widget { html } if html.contains("kf-section-inlay") => Some(html.clone()),
                 _ => None,
             })
             .collect();

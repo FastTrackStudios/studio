@@ -99,13 +99,7 @@ pub enum Press {
 // r[impl fx.control.reset]
 // r[impl fx.control.context-menu]
 // r[impl fx.control.capture]
-pub fn press(
-    evt: &MouseEvent,
-    drag: &mut Signal<DragState>,
-    handle: &ParamHandle,
-    axis: DragAxis,
-    sensitivity: f64,
-) -> Press {
+pub fn press(evt: &MouseEvent, drag: &mut Signal<DragState>, handle: &ParamHandle, axis: DragAxis, sensitivity: f64) -> Press {
     if evt.trigger_button() == Some(MouseButton::Secondary) {
         evt.prevent_default();
         return Press::Menu;
@@ -128,12 +122,7 @@ pub fn press(
 }
 
 /// Vertical-axis shorthand for [`press`] (knobs, levers drawn vertically).
-pub fn press_vertical(
-    evt: &MouseEvent,
-    drag: &mut Signal<DragState>,
-    handle: &ParamHandle,
-    sensitivity: f64,
-) -> Press {
+pub fn press_vertical(evt: &MouseEvent, drag: &mut Signal<DragState>, handle: &ParamHandle, sensitivity: f64) -> Press {
     press(evt, drag, handle, DragAxis::Vertical, sensitivity)
 }
 
@@ -314,9 +303,7 @@ pub fn parse_typed(handle: &ParamHandle, text: &str) -> Option<f32> {
         candidates.push(numeric.replace(',', "."));
     }
 
-    candidates
-        .iter()
-        .find_map(|c| handle.string_to_normalized(c))
+    candidates.iter().find_map(|c| handle.string_to_normalized(c))
 }
 
 /// `1k`, `2.5k`, `1khz`, `1 khz` → Hz.
@@ -361,21 +348,13 @@ pub fn note_name_to_hz(text: &str) -> Option<f32> {
         return None;
     }
     // Octave, then optional +/- cents.
-    let split = rest
-        .char_indices()
-        .skip(1)
-        .find(|(_, c)| *c == '+' || *c == '-')
-        .map(|(i, _)| i);
+    let split = rest.char_indices().skip(1).find(|(_, c)| *c == '+' || *c == '-').map(|(i, _)| i);
     let (oct_s, cents_s) = match split {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest.as_str(), ""),
     };
     let octave: i32 = oct_s.trim().parse().ok()?;
-    let cents: f32 = if cents_s.is_empty() {
-        0.0
-    } else {
-        cents_s.trim().parse().ok()?
-    };
+    let cents: f32 = if cents_s.is_empty() { 0.0 } else { cents_s.trim().parse().ok()? };
     let midi = (octave + 1) * 12 + semis;
     let hz = 440.0 * 2f32.powf((midi as f32 - 69.0 + cents / 100.0) / 12.0);
     Some(hz)

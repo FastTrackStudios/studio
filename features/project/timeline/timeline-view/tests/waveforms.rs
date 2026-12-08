@@ -37,7 +37,13 @@ fn peaks() -> MediaPeaks {
 /// A peak store holding `held` for the fixture's media, at `version`.
 fn store(held: Arc<Mutex<Option<Arc<MediaPeaks>>>>, version: Arc<AtomicU64>) -> PeakStoreRef {
     let fake = FakePeakStore::new();
-    fake.on_peaks(move |id| if id.0 == "media/Guitar DI.wav" { held.lock().unwrap().clone() } else { None });
+    fake.on_peaks(move |id| {
+        if id.0 == "media/Guitar DI.wav" {
+            held.lock().unwrap().clone()
+        } else {
+            None
+        }
+    });
     fake.on_version(move || version.load(Ordering::Relaxed));
     Arc::new(fake)
 }
@@ -48,7 +54,12 @@ type Held = Arc<Mutex<Option<Arc<MediaPeaks>>>>;
 fn mounted(held: Option<MediaPeaks>) -> (Mounted, Held, Arc<AtomicU64>) {
     let version = Arc::new(AtomicU64::new(u64::from(held.is_some())));
     let held = Arc::new(Mutex::new(held.map(Arc::new)));
-    let view = Mounted::with_peaks(View::Arrangement, view_fixtures::one_track(), SIZE, store(held.clone(), version.clone()));
+    let view = Mounted::with_peaks(
+        View::Arrangement,
+        view_fixtures::one_track(),
+        SIZE,
+        store(held.clone(), version.clone()),
+    );
     (view, held, version)
 }
 
@@ -86,13 +97,18 @@ fn the_drawn_waveform_follows_the_signals_loudness() {
         }
         // The waveform stands apart from the body (the item's full colour
         // over its muted body): count its pixels.
-        let marked = (wy as u32..(wy + wh) as u32).filter(|y| *y < height && (luma(&pixels, width, (x, *y)) - body).abs() > 10.0).count();
+        let marked = (wy as u32..(wy + wh) as u32)
+            .filter(|y| *y < height && (luma(&pixels, width, (x, *y)) - body).abs() > 10.0)
+            .count();
         let drawn = marked as f32 / 2.0 * pixel;
         // Each point is its slice's loudest: the loudness at the slice's end.
         let fraction = f64::from(column) / f64::from(ww);
         let slice = (fraction * points as f64).floor() + 1.0;
         let wanted = loudness((slice / points as f64).min(1.0)) as f32;
-        assert!((drawn - wanted).abs() <= 3.0 * pixel + 0.02, "column {column}: drawn {drawn}, wanted {wanted}");
+        assert!(
+            (drawn - wanted).abs() <= 3.0 * pixel + 0.02,
+            "column {column}: drawn {drawn}, wanted {wanted}"
+        );
         measured.push(drawn);
     }
     assert!(measured.len() > 20);
@@ -124,7 +140,11 @@ fn peaks_arriving_draw_that_items_waveform_once() {
         view.tick(16.0);
         view.tick(16.0);
     });
-    assert_eq!(rendered, [("waveform", 1), ("arrangement", 1)], "only the waveform, once (the arrangement once, to hand the canvas its lanes)");
+    assert_eq!(
+        rendered,
+        [("waveform", 1), ("arrangement", 1)],
+        "only the waveform, once (the arrangement once, to hand the canvas its lanes)"
+    );
 }
 
 #[test]
@@ -134,12 +154,24 @@ fn an_item_whose_media_is_offline_is_drawn_offline_until_relinked() {
     let peaks_store = {
         let fake = FakePeakStore::new();
         let held = held.clone();
-        fake.on_peaks(move |id| if id.0 == "media/Guitar DI.wav" { None } else { held.lock().unwrap().clone() });
+        fake.on_peaks(move |id| {
+            if id.0 == "media/Guitar DI.wav" {
+                None
+            } else {
+                held.lock().unwrap().clone()
+            }
+        });
         fake.on_version(|| 1);
         Arc::new(fake)
     };
     let media = media::FakeMediaStore::new();
-    media.on_availability(|id| if id.0 == "media/Guitar DI.wav" { media::Availability::Offline } else { media::Availability::Here });
+    media.on_availability(|id| {
+        if id.0 == "media/Guitar DI.wav" {
+            media::Availability::Offline
+        } else {
+            media::Availability::Here
+        }
+    });
     let mut view = Mounted::with_media(View::Arrangement, view_fixtures::one_track(), SIZE, peaks_store, Arc::new(media));
     assert!(view.anchor_of("item", "offline", "media/Guitar DI.wav").is_some(), "drawn offline");
     assert!(waveform_box(&view).is_none(), "with no waveform");
@@ -147,7 +179,14 @@ fn an_item_whose_media_is_offline_is_drawn_offline_until_relinked() {
     let item = view.project().items.get(item::ItemId(1)).cloned().unwrap();
     let mut audio = audio_item::AudioItem::from_data(&item.data).unwrap();
     audio.source = "Found/Guitar DI.wav".into();
-    view.run(Edit::Project(item::ItemAction::SetItemData { id: item.id, data: audio.to_data() }.into())).unwrap();
+    view.run(Edit::Project(
+        item::ItemAction::SetItemData {
+            id: item.id,
+            data: audio.to_data(),
+        }
+        .into(),
+    ))
+    .unwrap();
     assert!(view.anchor_of("item", "offline", "media/Guitar DI.wav").is_none());
     assert!(waveform_box(&view).is_some(), "its waveform back");
 }
@@ -165,6 +204,9 @@ fn an_item_whose_media_is_offline_draws_the_peaks_its_session_carries() {
     let media = media::FakeMediaStore::new();
     media.on_availability(|_| media::Availability::Offline);
     let view = Mounted::with_media(View::Arrangement, view_fixtures::one_track(), SIZE, peaks_store, Arc::new(media));
-    assert!(view.anchor_of("item", "offline", "media/Guitar DI.wav").is_some(), "its media is offline, as tools read it");
+    assert!(
+        view.anchor_of("item", "offline", "media/Guitar DI.wav").is_some(),
+        "its media is offline, as tools read it"
+    );
     assert!(waveform_box(&view).is_some(), "and its waveform is drawn");
 }

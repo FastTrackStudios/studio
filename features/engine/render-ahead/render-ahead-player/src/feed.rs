@@ -11,7 +11,9 @@ pub const PEAK_GRAIN: usize = 64;
 /// The peaks of interleaved stereo `samples`, left and right.
 #[must_use]
 pub fn peak(samples: &[f32]) -> (f32, f32) {
-    samples.chunks_exact(2).fold((0.0, 0.0), |(l, r), frame| (f32::max(l, frame[0].abs()), f32::max(r, frame[1].abs())))
+    samples.chunks_exact(2).fold((0.0, 0.0), |(l, r), frame| {
+        (f32::max(l, frame[0].abs()), f32::max(r, frame[1].abs()))
+    })
 }
 
 /// One live track's share of a [`Feed`].
@@ -69,7 +71,9 @@ impl Feed {
             *slot = Some(peak(post));
         }
         let grains = self.grains;
-        let Some(cells) = self.grain_peaks.get_mut(track * grains..(track + 1) * grains) else { return };
+        let Some(cells) = self.grain_peaks.get_mut(track * grains..(track + 1) * grains) else {
+            return;
+        };
         for (g, cell) in cells.iter_mut().enumerate() {
             let span = g * PEAK_GRAIN * 2..((g + 1) * PEAK_GRAIN * 2).min(post.len());
             *cell = post.get(span).map_or((0.0, 0.0), peak);
@@ -112,7 +116,11 @@ impl Feed {
         lane.track = track;
         lane.samples.clear();
         lane.samples.extend_from_slice(samples);
-        if sidechain { self.sidechains.push(lane) } else { self.buses.push(lane) }
+        if sidechain {
+            self.sidechains.push(lane)
+        } else {
+            self.buses.push(lane)
+        }
     }
 
     /// Track `track`'s bus lane (`sidechain`: its sidechain's), if it has one.
@@ -249,7 +257,10 @@ impl Feed {
             if at == 0 {
                 fallback
             } else {
-                [samples.get((at - 1) * 2).copied().unwrap_or(0.0), samples.get((at - 1) * 2 + 1).copied().unwrap_or(0.0)]
+                [
+                    samples.get((at - 1) * 2).copied().unwrap_or(0.0),
+                    samples.get((at - 1) * 2 + 1).copied().unwrap_or(0.0),
+                ]
             }
         };
         let frames = self.frames;
@@ -327,7 +338,16 @@ fn fade_samples(new: &mut [f32], at: usize, old: &[f32], from: usize, frames: us
 /// [`fade_samples`] lane by lane, matched by track: a lane `old` has and
 /// `new` hasn't is added (`new` silent there), `len` frames long.
 #[allow(clippy::too_many_arguments)]
-fn fade_lanes(new: &mut Vec<Lane>, spare: &mut Vec<Lane>, at: usize, old: &[Lane], from: usize, frames: usize, len: usize, gain: &impl Fn(usize) -> f32) {
+fn fade_lanes(
+    new: &mut Vec<Lane>,
+    spare: &mut Vec<Lane>,
+    at: usize,
+    old: &[Lane],
+    from: usize,
+    frames: usize,
+    len: usize,
+    gain: &impl Fn(usize) -> f32,
+) {
     for lane in new.iter_mut() {
         let theirs = old.iter().find(|o| o.track == lane.track).map_or(&[][..], |o| o.samples.as_slice());
         fade_samples(&mut lane.samples, at, theirs, from, frames, gain);

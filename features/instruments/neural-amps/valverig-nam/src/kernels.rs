@@ -144,20 +144,14 @@ pub(crate) fn fused() -> bool {
 /// different order: it is the scalar loop bit for bit.
 #[inline(always)]
 fn lane4<const FUSE: bool>(acc: &mut [f32; 4], w: &[f32; 4], x: f32) {
-    F4::load(acc)
-        .macc::<FUSE>(F4::load(w), F4::splat(x))
-        .store(acc);
+    F4::load(acc).macc::<FUSE>(F4::load(w), F4::splat(x)).store(acc);
 }
 
 /// One input's contribution to every output channel of one frame:
 /// `acc[o] = acc[o] + w[o] * x` for each `o`, fused by `FUSE`, four lanes at
 /// a time with the odd lanes one at a time.
 #[inline(always)]
-pub(crate) fn macc_row<const OUT: usize, const FUSE: bool>(
-    acc: &mut [f32; OUT],
-    w: &[f32; OUT],
-    x: f32,
-) {
+pub(crate) fn macc_row<const OUT: usize, const FUSE: bool>(acc: &mut [f32; OUT], w: &[f32; OUT], x: f32) {
     let (a4, ar) = acc.as_chunks_mut::<4>();
     let (w4, wr) = w.as_chunks::<4>();
     for (a, w) in a4.iter_mut().zip(w4) {
@@ -173,13 +167,7 @@ pub(crate) fn macc_row<const OUT: usize, const FUSE: bool>(
 /// whole vectors of `acc` multiply by that lane directly; the odd lanes
 /// take `xs`, the same input as a scalar.
 #[inline(always)]
-fn macc_row_lane<const OUT: usize, const FUSE: bool>(
-    acc: &mut [f32; OUT],
-    w: &[f32; OUT],
-    x: F4,
-    lane: usize,
-    xs: f32,
-) {
+fn macc_row_lane<const OUT: usize, const FUSE: bool>(acc: &mut [f32; OUT], w: &[f32; OUT], x: F4, lane: usize, xs: f32) {
     let (a4, ar) = acc.as_chunks_mut::<4>();
     let (w4, wr) = w.as_chunks::<4>();
     for (a, w) in a4.iter_mut().zip(w4) {
@@ -263,11 +251,7 @@ macro_rules! for_each_width {
 /// four, one load per frame, and each of the four then multiplies as a lane
 /// of it; the last one to three are read one by one.
 #[inline(always)]
-fn tile<const OUT: usize, const T: usize, const FUSE: bool>(
-    cols: &[[f32; OUT]],
-    xt: [&[f32]; T],
-    out: &mut [f32],
-) {
+fn tile<const OUT: usize, const T: usize, const FUSE: bool>(cols: &[[f32; OUT]], xt: [&[f32]; T], out: &mut [f32]) {
     // One accumulator per frame in the tile, each indexed by output channel,
     // the dimension the lanes run over: distinct output channels are
     // independent sums.
@@ -312,13 +296,7 @@ fn tile<const OUT: usize, const T: usize, const FUSE: bool>(
 const DYN_ACC: usize = 64;
 
 #[inline(always)]
-fn matvec_dyn_body<const FUSE: bool>(
-    w: &[f32],
-    x: &[f32],
-    out: &mut [f32],
-    out_ch: usize,
-    in_ch: usize,
-) {
+fn matvec_dyn_body<const FUSE: bool>(w: &[f32], x: &[f32], out: &mut [f32], out_ch: usize, in_ch: usize) {
     debug_assert!(w.len() >= out_ch * in_ch && x.len() >= in_ch && out.len() >= out_ch);
     if out_ch <= DYN_ACC {
         let mut acc = [0.0f32; DYN_ACC];
@@ -390,14 +368,7 @@ fused_dispatch! {
 
 /// The safe face of `matmul_fma`, for the dispatch table.
 #[cfg(target_arch = "x86_64")]
-fn matmul_x86_fma<const OUT: usize, const TILE: usize>(
-    w: &[f32],
-    x: &[f32],
-    x_stride: usize,
-    in_ch: usize,
-    out: &mut [f32],
-    n: usize,
-) {
+fn matmul_x86_fma<const OUT: usize, const TILE: usize>(w: &[f32], x: &[f32], x_stride: usize, in_ch: usize, out: &mut [f32], n: usize) {
     // SAFETY: `select_matmul` returns this only after `fused()` reported the
     // CPU has FMA and AVX, and nothing else names it.
     unsafe { matmul_fma::<OUT, TILE>(w, x, x_stride, in_ch, out, n) }
@@ -444,15 +415,7 @@ fused_dispatch! {
 }
 
 #[inline(always)]
-fn matmul_dyn_body<const FUSE: bool>(
-    w: &[f32],
-    x: &[f32],
-    x_stride: usize,
-    out: &mut [f32],
-    out_ch: usize,
-    in_ch: usize,
-    n: usize,
-) {
+fn matmul_dyn_body<const FUSE: bool>(w: &[f32], x: &[f32], x_stride: usize, out: &mut [f32], out_ch: usize, in_ch: usize, n: usize) {
     debug_assert!(w.len() >= out_ch * in_ch);
     debug_assert!(out.len() >= n * out_ch);
 
@@ -556,14 +519,7 @@ fused_dispatch! {
 }
 
 #[inline(always)]
-fn depthwise_accum_body<const FUSE: bool>(
-    w: &[f32],
-    x: &[f32],
-    x_stride: usize,
-    out: &mut [f32],
-    channels: usize,
-    n: usize,
-) {
+fn depthwise_accum_body<const FUSE: bool>(w: &[f32], x: &[f32], x_stride: usize, out: &mut [f32], channels: usize, n: usize) {
     for f in 0..n {
         let x = &x[f * x_stride..f * x_stride + channels];
         let o = &mut out[f * channels..(f + 1) * channels];
@@ -638,11 +594,7 @@ fused_dispatch! {
 /// [`frames`] with the fusing given, for a caller that is already inside
 /// its own choice of it.
 #[inline(always)]
-pub(crate) fn frames_body<const O: usize, const FUSE: bool>(
-    p: &Planar<'_>,
-    out: &mut [&mut [[f32; 4]]],
-    groups: usize,
-) {
+pub(crate) fn frames_body<const O: usize, const FUSE: bool>(p: &Planar<'_>, out: &mut [&mut [[f32; 4]]], groups: usize) {
     debug_assert!(!p.rows.is_empty());
     let mut g = 0;
     while g + FRAME_TILE <= groups {
@@ -659,11 +611,7 @@ pub(crate) fn frames_body<const O: usize, const FUSE: bool>(
 /// block: the sums stay in registers across the taps and are written to
 /// `out` once.
 #[inline(always)]
-fn frame_tile<const O: usize, const G: usize, const FUSE: bool>(
-    p: &Planar<'_>,
-    out: &mut [&mut [[f32; 4]]],
-    g: usize,
-) {
+fn frame_tile<const O: usize, const G: usize, const FUSE: bool>(p: &Planar<'_>, out: &mut [&mut [[f32; 4]]], g: usize) {
     // Registers of weights per output and tap; the inputs before the last
     // of them, four to a register; and the inputs the last holds, one to
     // four.
@@ -744,12 +692,7 @@ mod tests {
     // a tile of one frame, which is what the batched kernels finish their
     // tails with, and the dynamic one.
     #[inline(always)]
-    fn matvec_body<const OUT: usize, const FUSE: bool>(
-        w: &[f32],
-        x: &[f32],
-        in_ch: usize,
-        out: &mut [f32],
-    ) {
+    fn matvec_body<const OUT: usize, const FUSE: bool>(w: &[f32], x: &[f32], in_ch: usize, out: &mut [f32]) {
         let (cols, _) = w.as_chunks::<OUT>();
         tile::<OUT, 1, FUSE>(&cols[..in_ch], [&x[..in_ch]], &mut out[..OUT]);
     }
@@ -780,11 +723,7 @@ mod tests {
 
     /// One step the way this machine does it, for the scalar oracles below.
     fn step_here(acc: f32, a: f32, b: f32) -> f32 {
-        if fused() {
-            macc(acc, a, b)
-        } else {
-            acc + a * b
-        }
+        if fused() { macc(acc, a, b) } else { acc + a * b }
     }
 
     /// Input counts either side of every group of four, so the inputs read
@@ -828,13 +767,7 @@ mod tests {
 
                         let mut want = seed.clone();
                         for f in 0..n {
-                            matvec_dyn(
-                                &w,
-                                &x[f * stride..],
-                                &mut want[f * out_ch..],
-                                out_ch,
-                                in_ch,
-                            );
+                            matvec_dyn(&w, &x[f * stride..], &mut want[f * out_ch..], out_ch, in_ch);
                         }
 
                         let mut got = seed.clone();
@@ -848,11 +781,7 @@ mod tests {
                         };
                         matmul_auto(select_matmul(out_ch), p, &mut got);
                         for (i, (a, b)) in want.iter().zip(&got).enumerate() {
-                            assert_eq!(
-                                a.to_bits(),
-                                b.to_bits(),
-                                "{out_ch}x{in_ch}, n={n}, stride={stride}, element {i}"
-                            );
+                            assert_eq!(a.to_bits(), b.to_bits(), "{out_ch}x{in_ch}, n={n}, stride={stride}, element {i}");
                         }
 
                         // And the dynamic path must match the specialised one too,
@@ -905,11 +834,7 @@ mod tests {
 
                     for k in 0..o {
                         assert_eq!(a[k].to_bits(), b[k].to_bits(), "shape {o}x{i} lane {k}");
-                        assert_eq!(
-                            a[k].to_bits(),
-                            expected[k].to_bits(),
-                            "shape {o}x{i} lane {k}"
-                        );
+                        assert_eq!(a[k].to_bits(), expected[k].to_bits(), "shape {o}x{i} lane {k}");
                     }
                 }
             }};
@@ -977,8 +902,7 @@ mod tests {
                             let rows = rng_stream(0xF00D ^ tag, inputs * stride);
                             let per = inputs.div_ceil(4);
                             let flat = rng_stream(0xFEED ^ tag, taps * outputs * inputs);
-                            let weight =
-                                |k: usize, o: usize, i: usize| flat[(k * outputs + o) * inputs + i];
+                            let weight = |k: usize, o: usize, i: usize| flat[(k * outputs + o) * inputs + i];
                             let mut w = vec![[0.0f32; 4]; taps * outputs * per];
                             for k in 0..taps {
                                 for o in 0..outputs {
@@ -996,8 +920,7 @@ mod tests {
                             };
                             let mut got = vec![vec![[9.0f32; 4]; groups]; outputs];
                             {
-                                let mut out: Vec<&mut [[f32; 4]]> =
-                                    got.iter_mut().map(|r| r.as_mut_slice()).collect();
+                                let mut out: Vec<&mut [[f32; 4]]> = got.iter_mut().map(|r| r.as_mut_slice()).collect();
                                 frames::<$o>(&p, &mut out, groups);
                             }
                             for o in 0..outputs {
@@ -1007,11 +930,7 @@ mod tests {
                                         let at = pos + t - (taps - 1 - k) * dilation;
                                         let mut acc = 0.0f32;
                                         for i in 0..inputs {
-                                            acc = step_here(
-                                                acc,
-                                                rows[i * stride + at],
-                                                weight(k, o, i),
-                                            );
+                                            acc = step_here(acc, rows[i * stride + at], weight(k, o, i));
                                         }
                                         want += acc;
                                     }
@@ -1057,11 +976,7 @@ mod tests {
         for f in 0..n {
             for c in 0..channels {
                 let want = step_here(seed[f * channels + c], w[c], x[f * stride + c]);
-                assert_eq!(
-                    got[f * channels + c].to_bits(),
-                    want.to_bits(),
-                    "f={f} c={c}"
-                );
+                assert_eq!(got[f * channels + c].to_bits(), want.to_bits(), "f={f} c={c}");
             }
         }
     }
@@ -1084,10 +999,7 @@ mod tests {
     #[test]
     fn the_bundled_captures_stay_on_the_table() {
         for o in [16usize, 12, 8, 6, 4, 3, 2, 1] {
-            assert!(
-                select_matmul(o).is_some(),
-                "{o} channels run on the dynamic kernel"
-            );
+            assert!(select_matmul(o).is_some(), "{o} channels run on the dynamic kernel");
         }
     }
 

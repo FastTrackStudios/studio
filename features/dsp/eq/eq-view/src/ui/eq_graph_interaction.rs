@@ -15,14 +15,7 @@ pub struct GraphMapper {
 
 impl GraphMapper {
     #[must_use]
-    pub const fn new(
-        min_freq: f64,
-        max_freq: f64,
-        db_range: f64,
-        width: f64,
-        height: f64,
-        padding: f64,
-    ) -> Self {
+    pub const fn new(min_freq: f64, max_freq: f64, db_range: f64, width: f64, height: f64, padding: f64) -> Self {
         Self {
             min_freq,
             max_freq,
@@ -35,20 +28,12 @@ impl GraphMapper {
 
     #[must_use]
     pub fn freq_to_x(&self, freq: f64) -> f64 {
-        FreqAxis::new(self.min_freq, self.max_freq).freq_to_x(
-            freq,
-            self.padding,
-            self.padding + self.width,
-        )
+        FreqAxis::new(self.min_freq, self.max_freq).freq_to_x(freq, self.padding, self.padding + self.width)
     }
 
     #[must_use]
     pub fn x_to_freq(&self, x: f64) -> f64 {
-        FreqAxis::new(self.min_freq, self.max_freq).x_to_freq(
-            x,
-            self.padding,
-            self.padding + self.width,
-        )
+        FreqAxis::new(self.min_freq, self.max_freq).x_to_freq(x, self.padding, self.padding + self.width)
     }
 
     #[must_use]
@@ -63,10 +48,7 @@ impl GraphMapper {
 
     #[must_use]
     pub fn is_inside(&self, x: f64, y: f64) -> bool {
-        x >= self.padding
-            && x <= self.padding + self.width
-            && y >= self.padding
-            && y <= self.padding + self.height
+        x >= self.padding && x <= self.padding + self.width && y >= self.padding && y <= self.padding + self.height
     }
 }
 
@@ -95,21 +77,14 @@ pub fn drag_gain_for_shape(shape: EqBandShape, current_gain: f32, pointer_gain: 
     if shape.uses_gain() {
         let max_gain = if matches!(
             shape,
-            EqBandShape::LowShelf
-                | EqBandShape::HighShelf
-                | EqBandShape::TiltShelf
-                | EqBandShape::FlatTilt
+            EqBandShape::LowShelf | EqBandShape::HighShelf | EqBandShape::TiltShelf | EqBandShape::FlatTilt
         ) {
             15.0
         } else {
             30.0
         };
         let next = pointer_gain.clamp(-max_gain, max_gain) as f32;
-        if shape == EqBandShape::BandPass {
-            current_gain
-        } else {
-            next
-        }
+        if shape == EqBandShape::BandPass { current_gain } else { next }
     } else {
         0.0
     }
@@ -139,13 +114,7 @@ pub fn wheel_band(band: &mut EqBand, delta_y: f64, slope_mode: bool, fine: f64) 
 }
 
 #[must_use]
-pub fn nearest_band(
-    bands: &[EqBand],
-    mapper: GraphMapper,
-    x: f64,
-    y: f64,
-    radius: f64,
-) -> Option<(usize, f64)> {
+pub fn nearest_band(bands: &[EqBand], mapper: GraphMapper, x: f64, y: f64, radius: f64) -> Option<(usize, f64)> {
     let mut best: Option<(usize, f64)> = None;
     for (idx, band) in bands.iter().enumerate() {
         if !band.used {
@@ -162,14 +131,7 @@ pub fn nearest_band(
 }
 
 #[must_use]
-pub fn bands_in_rect(
-    bands: &[EqBand],
-    mapper: GraphMapper,
-    sx: f64,
-    sy: f64,
-    x: f64,
-    y: f64,
-) -> Vec<usize> {
+pub fn bands_in_rect(bands: &[EqBand], mapper: GraphMapper, sx: f64, sy: f64, x: f64, y: f64) -> Vec<usize> {
     let (mnx, mxx) = (sx.min(x), sx.max(x));
     let (mny, mxy) = (sy.min(y), sy.max(y));
     bands

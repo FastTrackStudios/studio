@@ -40,7 +40,11 @@ fn the_heads_are_the_palettes_sky_and_the_chase_moves_the_pars() {
     // Sky (0.45, 0.72, 1.0) as the engine solves it onto the heads' red,
     // green and blue: not the cue's white (255, 255, 230), and bluer than red.
     assert_ne!(head.colour, [255, 255, 230], "the palette's colour, over the cue's white");
-    assert!(i32::from(head.colour[2]) - i32::from(head.colour[0]) > 40, "Sky is blue, not red: {:?}", head.colour);
+    assert!(
+        i32::from(head.colour[2]) - i32::from(head.colour[0]) > 40,
+        "Sky is blue, not red: {:?}",
+        head.colour
+    );
     // The amber cue's chase (from beat 16 = 8 s): the pars' level moves
     // within a bar; the red before it holds still.
     let level = |picture: &stage_picture::StagePicture| picture.fixtures.iter().find(|f| f.name == "Par 1").map(|f| f.intensity).unwrap();
@@ -51,7 +55,6 @@ fn the_heads_are_the_palettes_sky_and_the_chase_moves_the_pars() {
     assert!(high - low > 0.2, "the chase moves the level: {chased:?}");
 }
 
-
 /// The cue editor's palette swatch, through the engine: Sky made red, the
 /// heads go red; and its chase-faster button: the amber cue's chase twice
 /// as fast, the pars on a different step at the same moments.
@@ -61,7 +64,12 @@ fn a_palette_entry_and_a_chases_rate_change_what_the_engine_sends() {
     let item = |project: &project::ProjectState| view_fixtures::lighting::lights_item(project).expect("golden's lights");
     let actions_of = |project: &project::ProjectState, change: Change| -> Vec<project::ProjectAction> {
         match change {
-            Change::Item(action) => action.to_item_actions(&project.items).unwrap().into_iter().map(Into::into).collect(),
+            Change::Item(action) => action
+                .to_item_actions(&project.items)
+                .unwrap()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             Change::Show(actions) => actions.into_iter().map(Into::into).collect(),
             Change::Palette(actions) => actions.into_iter().map(Into::into).collect(),
             Change::Hand(_) => panic!("the engine's, not the document's"),
@@ -79,7 +87,11 @@ fn a_palette_entry_and_a_chases_rate_change_what_the_engine_sends() {
     let faster = |project: &project::ProjectState| {
         let editor = editor(project, item(project), 0.0).unwrap();
         let amber = editor.clips.iter().find(|c| c.name == "Amber").unwrap().clone();
-        assert_eq!(amber.effects.iter().map(|(_, name, _)| name.as_str()).collect::<Vec<_>>(), ["chase"], "its cue chases");
+        assert_eq!(
+            amber.effects.iter().map(|(_, name, _)| name.as_str()).collect::<Vec<_>>(),
+            ["chase"],
+            "its cue chases"
+        );
         actions_of(project, chase_rate(&amber, 2.0).expect("a chase"))
     };
     let moments = [9.0, 9.125, 9.25, 9.375];
@@ -111,18 +123,32 @@ fn a_cue_taken_by_hand_plays_over_the_lighting_items_until_released() {
         let project = engine.project.state();
         stage_picture::picture(&project.patch, &project.fixtures, |n| lights.universe(n))
     };
-    let colour = |picture: &stage_picture::StagePicture, name: &str| picture.fixtures.iter().find(|f| f.name == name).map(|f| f.colour).unwrap();
-    let hand = |action: show::HandAction| engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::Hand(action) });
+    let colour =
+        |picture: &stage_picture::StagePicture, name: &str| picture.fixtures.iter().find(|f| f.name == name).map(|f| f.colour).unwrap();
+    let hand = |action: show::HandAction| {
+        engine.run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::Hand(action),
+        })
+    };
     render(5.0);
     let red = colour(&stage(), "Par 1");
     assert!(red[0] > 200 && red[2] < 60, "the timeline's red: {red:?}");
     let heads = colour(&stage(), "Spot 1");
-    hand(show::HandAction::GoTo { list: view_fixtures::lighting::LIST, cue: show::CueId(1) }).expect("the Blue wash is in the list");
+    hand(show::HandAction::GoTo {
+        list: view_fixtures::lighting::LIST,
+        cue: show::CueId(1),
+    })
+    .expect("the Blue wash is in the list");
     assert_eq!(engine.hand(), Some((view_fixtures::lighting::LIST, show::CueId(1))));
     render(0.3);
     let blue = colour(&stage(), "Par 1");
     assert!(blue[2] > 200 && blue[0] < 100, "taken by hand: blue over the red: {blue:?}");
-    assert_eq!(colour(&stage(), "Spot 1"), heads, "the heads, which the cue doesn't set, stay the timeline's");
+    assert_eq!(
+        colour(&stage(), "Spot 1"),
+        heads,
+        "the heads, which the cue doesn't set, stay the timeline's"
+    );
     hand(show::HandAction::Release).unwrap();
     render(0.3);
     let back = colour(&stage(), "Par 1");
@@ -138,7 +164,14 @@ fn a_lighting_item_moved_in_the_arrangement_plays_from_where_it_went() {
     let moved_later = |project: &project::ProjectState| {
         let id = view_fixtures::lighting::lights_item(project).expect("golden's lights");
         let item = project.items.get(id).unwrap();
-        vec![item::ItemAction::MoveItem { id, track: item.track, position: item.position + 8.0 }.into()]
+        vec![
+            item::ItemAction::MoveItem {
+                id,
+                track: item.track,
+                position: item.position + 8.0,
+            }
+            .into(),
+        ]
     };
     let spot = |picture: &stage_picture::StagePicture| {
         let head = picture.fixtures.iter().find(|f| f.name == "Spot 1").expect("a head");
@@ -148,5 +181,8 @@ fn a_lighting_item_moved_in_the_arrangement_plays_from_where_it_went() {
     assert_eq!(before.0, after.0, "the same colour 8 s later");
     assert!((before.1 - after.1).abs() < 0.02, "the same level 8 s later: {before:?} {after:?}");
     let not_yet = spot(&at_after(3.0, moved_later));
-    assert!(not_yet.1 < before.1 || not_yet.0 != before.0, "at 3 s the moved item isn't playing: {not_yet:?} against {before:?}");
+    assert!(
+        not_yet.1 < before.1 || not_yet.0 != before.0,
+        "at 3 s the moved item isn't playing: {not_yet:?} against {before:?}"
+    );
 }

@@ -14,7 +14,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset};
 use dioxus::prelude::*;
 use fts_audio_ui::prelude::*;
 use fts_audio_ui::shell::{PluginShell, RailButton, ShellItem};
@@ -22,11 +21,15 @@ use nice_plug::editor::ResizeHint;
 use nice_plug::editor::dpi::LogicalSize;
 use nice_plug::prelude::Param;
 use nice_plug_dioxus::prelude::use_param_context;
+use theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset};
 
 use crate::ui::faces::EchoFace;
 use crate::ui::param_adapter::param_handle;
 use crate::ui::params::{DelayParams, DelayUiState, EditorFormParams};
-use {plugin_editor::stack_host::{FocusedStage, StackHandle, StackStrip}, plugin_core::fx::stack_host::{StackHost}};
+use {
+    plugin_core::fx::stack_host::StackHost,
+    plugin_editor::stack_host::{FocusedStage, StackHandle, StackStrip},
+};
 
 pub(crate) use fts_audio_ui::shell::RAIL_W;
 
@@ -58,10 +61,7 @@ pub fn max_editor_size() -> (f32, f32) {
 pub fn resize_hint() -> ResizeHint {
     let (min_w, min_h) = min_editor_size();
     let (max_w, max_h) = max_editor_size();
-    ResizeHint::RESIZABLE.with_min_max_logical_size(
-        Some(LogicalSize::new(min_w, min_h)),
-        Some(LogicalSize::new(max_w, max_h)),
-    )
+    ResizeHint::RESIZABLE.with_min_max_logical_size(Some(LogicalSize::new(min_w, min_h)), Some(LogicalSize::new(max_w, max_h)))
 }
 
 /// Everything the editor needs from the plugin.
@@ -86,9 +86,7 @@ pub fn App() -> Element {
     // type-erased `SharedState`, so this is where it comes back out. The
     // headless harness provides the same thing, so one mount serves both.
     let shared = use_context::<nice_plug_dioxus::SharedState>();
-    let ui = shared
-        .get::<DelayUi>()
-        .expect("the editor was mounted without its DelayUi");
+    let ui = shared.get::<DelayUi>().expect("the editor was mounted without its DelayUi");
     let params = ui.params.clone();
     let ctx = use_param_context();
     let theme = use_signal(|| ThemeState::new(default_theme_preset(), ThemeMode::Dark));
@@ -147,10 +145,7 @@ pub fn App() -> Element {
     // Zero is how the audio thread says "this host has no transport"; a note
     // value means nothing then, so it becomes `None` rather than 0 BPM.
     let tempo = {
-        let bpm = ui
-            .state
-            .tempo_bpm
-            .load(std::sync::atomic::Ordering::Relaxed);
+        let bpm = ui.state.tempo_bpm.load(std::sync::atomic::Ordering::Relaxed);
         (bpm > 0.0).then(|| f64::from(bpm))
     };
 

@@ -67,8 +67,8 @@ use std::{
 
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{
-    Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, ParameterChange, PluginError,
-    PluginHost, PluginId, ReloadError, ReloadReport, Reloading, ScanFailure, ScanReport, State,
+    Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, ParameterChange, PluginError, PluginHost,
+    PluginId, ReloadError, ReloadReport, Reloading, ScanFailure, ScanReport, State,
 };
 use processor::Processor;
 
@@ -134,12 +134,17 @@ impl ClapHost {
     }
 
     fn link(&self, instance: InstanceId) -> Result<Arc<Link>, PluginError> {
-        lock(&self.links).get(&instance).cloned().ok_or(PluginError::NoSuchInstance { id: instance })
+        lock(&self.links)
+            .get(&instance)
+            .cloned()
+            .ok_or(PluginError::NoSuchInstance { id: instance })
     }
 
     fn parameter(&self, instance: InstanceId, parameter: &ParameterId) -> Result<(Arc<Link>, u32, Parameter), PluginError> {
         let link = self.link(instance)?;
-        let (id, described) = link.find(parameter).ok_or_else(|| PluginError::NoSuchParameter { id: parameter.clone() })?;
+        let (id, described) = link
+            .find(parameter)
+            .ok_or_else(|| PluginError::NoSuchParameter { id: parameter.clone() })?;
         Ok((link, id, described))
     }
 
@@ -221,7 +226,10 @@ impl ClapHost {
         let is_blocked = |id: &PluginId| health.get(id).is_some_and(Health::is_blocked);
         let results = match &self.setup.helper {
             Some(program) => scan::scan(&Helper { program: program.clone() }, bundles, &is_blocked),
-            None => bundles.iter().map(|bundle| (bundle.clone(), scan_here(bundle, &is_blocked))).collect(),
+            None => bundles
+                .iter()
+                .map(|bundle| (bundle.clone(), scan_here(bundle, &is_blocked)))
+                .collect(),
         };
         let mut report = ScanReport::default();
         let mut crashed = Vec::new();
@@ -271,7 +279,10 @@ impl ClapHost {
         if !self.scanned.load(Ordering::Acquire) {
             self.scan_clap();
         }
-        lock(&self.found).get(id).cloned().ok_or_else(|| PluginError::NoSuchPlugin { id: id.to_string() })
+        lock(&self.found)
+            .get(id)
+            .cloned()
+            .ok_or_else(|| PluginError::NoSuchPlugin { id: id.to_string() })
     }
 }
 
@@ -299,7 +310,11 @@ fn scan_here(bundle: &Path, blocked: &dyn Fn(&PluginId) -> bool) -> scan::Found 
 
 impl PluginHost for ClapHost {
     fn scan(&self, formats: Vec<Format>) -> ScanReport {
-        if formats.contains(&Format::Clap) { self.scan_clap() } else { ScanReport::default() }
+        if formats.contains(&Format::Clap) {
+            self.scan_clap()
+        } else {
+            ScanReport::default()
+        }
     }
 
     fn plugins(&self) -> Vec<Descriptor> {
@@ -389,7 +404,9 @@ impl PluginHost for ClapHost {
         let (_, id, described) = self.parameter(instance, &parameter)?;
         let read = text.clone();
         let plain = self.main.call(move |state| state.text_value(instance, id, &read))?;
-        let plain = plain.or_else(|| described.parse(&text).ok()).ok_or(PluginError::UnreadableValue { text })?;
+        let plain = plain
+            .or_else(|| described.parse(&text).ok())
+            .ok_or(PluginError::UnreadableValue { text })?;
         Ok(described.normalize(plain))
     }
 
@@ -452,7 +469,9 @@ impl PluginHost for ClapHost {
 impl Reloading for ClapHost {
     fn reload(&self, path: String) -> Result<ReloadReport, ReloadError> {
         let bundle = PathBuf::from(&path);
-        let known = lock(&self.found).values().any(|descriptor| descriptor.path.as_deref() == Some(path.as_str()));
+        let known = lock(&self.found)
+            .values()
+            .any(|descriptor| descriptor.path.as_deref() == Some(path.as_str()));
         if !known {
             return Err(ReloadError::NotABundle { path });
         }
@@ -532,9 +551,10 @@ fn reload_one(state: &mut main_thread::State, instance: InstanceId, copy: &Path,
 /// `bundle` copied to a fresh path in the temporary folder, as a bundle.
 fn copy_bundle(bundle: &Path) -> std::io::Result<PathBuf> {
     static COPIES: AtomicU64 = AtomicU64::new(0);
-    let folder = std::env::temp_dir()
-        .join("studio-clap-reload")
-        .join(format!("{}-{}", std::process::id(), COPIES.fetch_add(1, Ordering::Relaxed)));
+    let folder =
+        std::env::temp_dir()
+            .join("studio-clap-reload")
+            .join(format!("{}-{}", std::process::id(), COPIES.fetch_add(1, Ordering::Relaxed)));
     std::fs::create_dir_all(&folder)?;
     let name = bundle.file_name().ok_or_else(|| std::io::Error::other("a bundle with no name"))?;
     let copy = folder.join(name);

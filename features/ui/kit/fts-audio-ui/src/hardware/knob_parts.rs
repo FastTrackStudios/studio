@@ -5,9 +5,7 @@
 //! knob — see [`knob_kit`](crate::hardware::knob_kit) for how to add one, and
 //! the `knob_sheet` test for how to look at it.
 
-use super::knob_kit::{
-    dome, matte_light, Finish, Flutes, Index, KnobSpec, Paint, Specular, Tier, Turns,
-};
+use super::knob_kit::{dome, matte_light, Finish, Flutes, Index, KnobSpec, Paint, Specular, Tier, Turns};
 
 // ── Inks ─────────────────────────────────────────────────────────────────
 /// Turned aluminium, in four layers from the light down to the metal.
@@ -44,15 +42,7 @@ const HUB: Option<&str> = Some("rgba(0,0,0,0.35)");
 
 /// A knob that is one surface all the way out — no skirt, no collar.
 const fn solid(css: &'static str, finish: Finish) -> Tier {
-    Tier::new(
-        1.0,
-        Paint::Surface {
-            css,
-            finish,
-            tint: true,
-        },
-        Turns::Cap,
-    )
+    Tier::new(1.0, Paint::Surface { css, finish, tint: true }, Turns::Cap)
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -352,10 +342,7 @@ static MARCONI_TIERS: &[Tier] = &[
 
 pub static MARCONI: KnobSpec = KnobSpec {
     tiers: MARCONI_TIERS,
-    index: Index::Wing {
-        color: LIGHT,
-        body: 0.72,
-    },
+    index: Index::Wing { color: LIGHT, body: 0.72 },
     collar_index: None,
     flutes: None,
     specular: Some(dome(0.72)),

@@ -472,7 +472,9 @@ impl Library {
     /// ignoring case.
     pub fn titled(&self, title: &str) -> Option<&Placed> {
         let title = title.trim();
-        self.songs.values().find(|placed| placed.song.title.trim().eq_ignore_ascii_case(title))
+        self.songs
+            .values()
+            .find(|placed| placed.song.title.trim().eq_ignore_ascii_case(title))
     }
 
     /// Songs whose title or artist has `query` in it, ignoring ASCII case
@@ -505,7 +507,13 @@ impl Library {
                         song: other.song.id.clone(),
                     });
                 }
-                next.songs.insert(song.id.clone(), Placed { folder, song: song.clone() });
+                next.songs.insert(
+                    song.id.clone(),
+                    Placed {
+                        folder,
+                        song: song.clone(),
+                    },
+                );
             }
             LibraryAction::RemoveSong { id } => {
                 next.songs.remove(id).ok_or_else(|| SongError::NoSuchSong { id: id.clone() })?;

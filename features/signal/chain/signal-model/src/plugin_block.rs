@@ -55,12 +55,7 @@ impl ParamMapping {
     }
 
     /// Create a param mapping targeting a specific FX slot within a multi-FX block.
-    pub fn new_multi_fx(
-        name: impl Into<String>,
-        plugin_param_index: u32,
-        default_value: f32,
-        fx_slot: u32,
-    ) -> Self {
+    pub fn new_multi_fx(name: impl Into<String>, plugin_param_index: u32, default_value: f32, fx_slot: u32) -> Self {
         Self {
             name: name.into(),
             plugin_param_index,
@@ -292,28 +287,14 @@ impl PluginBlockDef {
                         let block = Block::from_parameters(
                             vb.params
                                 .iter()
-                                .map(|p| {
-                                    BlockParameter::new(
-                                        format!("p{}", p.plugin_param_index),
-                                        &p.name,
-                                        p.default_value,
-                                    )
-                                })
+                                .map(|p| BlockParameter::new(format!("p{}", p.plugin_param_index), &p.name, p.default_value))
                                 .collect(),
                         );
-                        ModuleBlock::new(
-                            &vb.id,
-                            &vb.label,
-                            vb.block_type,
-                            ModuleBlockSource::Inline { block },
-                        )
+                        ModuleBlock::new(&vb.id, &vb.label, vb.block_type, ModuleBlockSource::Inline { block })
                     })
                     .collect();
 
-                let nodes: Vec<SignalNode> = blocks
-                    .into_iter()
-                    .map(|b| SignalNode::Block(Box::new(b)))
-                    .collect();
+                let nodes: Vec<SignalNode> = blocks.into_iter().map(|b| SignalNode::Block(Box::new(b))).collect();
                 let chain = SignalChain::new(nodes);
                 (vm.label.clone(), vm.module_type, chain)
             })
@@ -346,16 +327,10 @@ impl std::fmt::Display for PluginBlockDefError {
                 index,
                 max,
             } => {
-                write!(
-                    f,
-                    "param '{param_name}' in block '{block_id}' has index {index} >= max {max}"
-                )
+                write!(f, "param '{param_name}' in block '{block_id}' has index {index} >= max {max}")
             }
             Self::DuplicateIndex { index, block_id } => {
-                write!(
-                    f,
-                    "param index {index} mapped multiple times (found in block '{block_id}')"
-                )
+                write!(f, "param index {index} mapped multiple times (found in block '{block_id}')")
             }
         }
     }
@@ -468,10 +443,7 @@ impl FxNameParts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FxRole {
     /// A module container: `"<TYPE> Module: <name>"`.
-    Module {
-        module_type: ModuleType,
-        name: String,
-    },
+    Module { module_type: ModuleType, name: String },
     /// A block (either container or leaf FX): `"<Type> Block: <name>"`.
     Block { block_type: BlockType, name: String },
     /// A standalone module with no "Module"/"Block" keyword: `"Module: <name>"`.
@@ -594,8 +566,7 @@ impl FxRole {
     pub fn format(&self, opts: &FxDisplayOptions) -> String {
         match self {
             Self::Module { module_type, name } => {
-                let base =
-                    Self::format_parts(opts, &module_type.as_str().to_uppercase(), "Module", name);
+                let base = Self::format_parts(opts, &module_type.as_str().to_uppercase(), "Module", name);
                 format!("[M] {base}")
             }
             Self::Block { block_type, name } => {
@@ -634,12 +605,7 @@ impl FxRole {
     }
 
     /// Assemble the display string from type, collection keyword, and name parts.
-    fn format_parts(
-        opts: &FxDisplayOptions,
-        type_name: &str,
-        collection_kw: &str,
-        combined_name: &str,
-    ) -> String {
+    fn format_parts(opts: &FxDisplayOptions, type_name: &str, collection_kw: &str, combined_name: &str) -> String {
         let parts = FxNameParts::split(combined_name);
         let mut result = String::new();
 
@@ -679,11 +645,7 @@ impl FxRole {
                 }
             }
             (true, false) => parts.preset.clone(),
-            (false, true) => parts
-                .variation
-                .as_deref()
-                .unwrap_or(&parts.preset)
-                .to_string(),
+            (false, true) => parts.variation.as_deref().unwrap_or(&parts.preset).to_string(),
             (false, false) => String::new(),
         }
     }
@@ -770,17 +732,11 @@ impl TrackRole {
     #[must_use]
     pub fn parse(display_name: &str) -> Option<Self> {
         if let Some(rest) = display_name.strip_prefix("[R] ") {
-            Some(Self::Rig {
-                name: rest.to_string(),
-            })
+            Some(Self::Rig { name: rest.to_string() })
         } else if let Some(rest) = display_name.strip_prefix("[E] ") {
-            Some(Self::Engine {
-                name: rest.to_string(),
-            })
+            Some(Self::Engine { name: rest.to_string() })
         } else {
-            display_name.strip_prefix("[L] ").map(|rest| Self::Layer {
-                name: rest.to_string(),
-            })
+            display_name.strip_prefix("[L] ").map(|rest| Self::Layer { name: rest.to_string() })
         }
     }
 }
@@ -980,12 +936,7 @@ mod tests {
     #[test]
     fn parse_generic_module() {
         let role = FxRole::parse("Module: Room");
-        assert_eq!(
-            role,
-            FxRole::GenericModule {
-                name: "Room".to_string(),
-            }
-        );
+        assert_eq!(role, FxRole::GenericModule { name: "Room".to_string() });
     }
 
     #[test]
@@ -1027,11 +978,7 @@ mod tests {
         for (name, expected_type) in &names {
             match FxRole::parse(name) {
                 FxRole::Module { module_type, .. } => {
-                    assert_eq!(
-                        module_type.display_name(),
-                        *expected_type,
-                        "wrong type for '{name}'"
-                    );
+                    assert_eq!(module_type.display_name(), *expected_type, "wrong type for '{name}'");
                 }
                 other => panic!("expected Module for '{name}', got {other:?}"),
             }
@@ -1043,55 +990,22 @@ mod tests {
         // Every block FX from the Guitar Rig
         let names = [
             ("EQ Block: Reagate - Relaxed", BlockType::Eq),
-            (
-                "Drive Block: Eric Distortion - Light (Eris Distortion)",
-                BlockType::Drive,
-            ),
-            (
-                "Verb Block: Spring-Box - Boing (Spring-Box Delay-Reverb)",
-                BlockType::Reverb,
-            ),
+            ("Drive Block: Eric Distortion - Light (Eris Distortion)", BlockType::Drive),
+            ("Verb Block: Spring-Box - Boing (Spring-Box Delay-Reverb)", BlockType::Reverb),
             ("Amp Block: JS Amp - Clean", BlockType::Amp),
             ("Amp Block: Tukan - Crunch", BlockType::Amp),
-            (
-                "Reverb Block: ReaVerbate - Ambient Room (Reaverbate)",
-                BlockType::Reverb,
-            ),
-            (
-                "Chorus Block: Tukan S2 - Heavy (Chorus S2)",
-                BlockType::Chorus,
-            ),
-            (
-                "Flanger Block: Kawa XY - Crazy (kawa_XY_Flanger)",
-                BlockType::Flanger,
-            ),
-            (
-                "Delay Block: ReaDelay - Filtered 1/8 (ReaDelay)",
-                BlockType::Delay,
-            ),
-            (
-                "Delay Block: Delay Machine 2 - Simple Taps (Delay Machine 2)",
-                BlockType::Delay,
-            ),
+            ("Reverb Block: ReaVerbate - Ambient Room (Reaverbate)", BlockType::Reverb),
+            ("Chorus Block: Tukan S2 - Heavy (Chorus S2)", BlockType::Chorus),
+            ("Flanger Block: Kawa XY - Crazy (kawa_XY_Flanger)", BlockType::Flanger),
+            ("Delay Block: ReaDelay - Filtered 1/8 (ReaDelay)", BlockType::Delay),
+            ("Delay Block: Delay Machine 2 - Simple Taps (Delay Machine 2)", BlockType::Delay),
             ("Reverb Block: ReaVerb - Empty (Reaverb)", BlockType::Reverb),
-            (
-                "Reverb Block: Abyss (Saike) - Blackhole (Abyss Reverb)",
-                BlockType::Reverb,
-            ),
+            ("Reverb Block: Abyss (Saike) - Blackhole (Abyss Reverb)", BlockType::Reverb),
             ("Trem Block: Tukan AC - Light (AC Trem)", BlockType::Trem),
-            (
-                "Vibrato Block: Garaint Luff - Fast (Vibrarto by Geraint Luff)",
-                BlockType::Vibrato,
-            ),
-            (
-                "Rotary Block: Tukan - Leslie (Rotary (Tukan))",
-                BlockType::Rotary,
-            ),
+            ("Vibrato Block: Garaint Luff - Fast (Vibrarto by Geraint Luff)", BlockType::Vibrato),
+            ("Rotary Block: Tukan - Leslie (Rotary (Tukan))", BlockType::Rotary),
             ("EQ Block: ReaEQ - Mud Removal (ReaEQ)", BlockType::Eq),
-            (
-                "Limiter Block: ReaLimit - No Latency -6db (ReaLimit)",
-                BlockType::Limiter,
-            ),
+            ("Limiter Block: ReaLimit - No Latency -6db (ReaLimit)", BlockType::Limiter),
             ("Utility Block: Trim", BlockType::Volume),
         ];
         for (name, expected_type) in &names {
@@ -1117,18 +1031,10 @@ mod tests {
             (1, "EQ Block: Reagate - Relaxed", 14),
             // DRIVE Module
             (2, "DRIVE Module: Simple Drive - Low", 1),
-            (
-                3,
-                "Drive Block: Eric Distortion - Light (Eris Distortion)",
-                8,
-            ),
+            (3, "Drive Block: Eric Distortion - Light (Eris Distortion)", 8),
             // PRE-FX Module
             (4, "PRE-FX Module: Spring Box - Boing", 1),
-            (
-                5,
-                "Verb Block: Spring-Box - Boing (Spring-Box Delay-Reverb)",
-                12,
-            ),
+            (5, "Verb Block: Spring-Box - Boing (Spring-Box Delay-Reverb)", 12),
             // AMP Module (nested containers)
             (6, "AMP Module: JS / Tukan Combo - Clean", 1),
             (7, "Amp Block: JS Amp - Clean", 1),  // sub-container
@@ -1138,11 +1044,7 @@ mod tests {
             (11, "Guitar Amp (Tukan)", 15),       // leaf FX
             (12, "amp-model", 8),                 // leaf FX
             (13, "Module: Room", 1),              // sub-container
-            (
-                14,
-                "Reverb Block: ReaVerbate - Ambient Room (Reaverbate)",
-                16,
-            ),
+            (14, "Reverb Block: ReaVerbate - Ambient Room (Reaverbate)", 16),
             // MODULATION Module
             (15, "MODULATION Module: Stock - Heavy", 1),
             (16, "Chorus Block: Tukan S2 - Heavy (Chorus S2)", 10),
@@ -1150,36 +1052,20 @@ mod tests {
             // TIME Module
             (18, "TIME Module: StockJS - Heavy", 1),
             (19, "Delay Block: ReaDelay - Filtered 1/8 (ReaDelay)", 20),
-            (
-                20,
-                "Delay Block: Delay Machine 2 - Simple Taps (Delay Machine 2)",
-                14,
-            ),
+            (20, "Delay Block: Delay Machine 2 - Simple Taps (Delay Machine 2)", 14),
             (21, "Passthrough", 2),
             (22, "Reverb Block: ReaVerb - Empty (Reaverb)", 24),
-            (
-                23,
-                "Reverb Block: Abyss (Saike) - Blackhole (Abyss Reverb)",
-                16,
-            ),
+            (23, "Reverb Block: Abyss (Saike) - Blackhole (Abyss Reverb)", 16),
             (24, "Passhrough", 2),
             // MOTION Module
             (25, "MOTION Module: StockJS - Wonky", 1),
             (26, "Trem Block: Tukan AC - Light (AC Trem)", 8),
-            (
-                27,
-                "Vibrato Block: Garaint Luff - Fast (Vibrarto by Geraint Luff)",
-                6,
-            ),
+            (27, "Vibrato Block: Garaint Luff - Fast (Vibrarto by Geraint Luff)", 6),
             (28, "Rotary Block: Tukan - Leslie (Rotary (Tukan))", 10),
             // MASTER Module
             (29, "MASTER Module: Polish - Light Mud Removal", 1),
             (30, "EQ Block: ReaEQ - Mud Removal (ReaEQ)", 36),
-            (
-                31,
-                "Limiter Block: ReaLimit - No Latency -6db (ReaLimit)",
-                8,
-            ),
+            (31, "Limiter Block: ReaLimit - No Latency -6db (ReaLimit)", 8),
             (32, "Utility Block: Trim", 4),
         ];
 
@@ -1281,22 +1167,13 @@ mod tests {
         assert_eq!(modules[2].2[0].0, BlockType::Reverb);
 
         // AMP has 3 entries: JS Amp (multi-FX), Tukan (multi-FX), Room Reverb
-        assert_eq!(
-            modules[3].2.len(),
-            3,
-            "AMP module blocks: {:?}",
-            modules[3].2
-        );
+        assert_eq!(modules[3].2.len(), 3, "AMP module blocks: {:?}", modules[3].2);
         // JS Amp is multi-FX with indices [8, 9]
         assert_eq!(modules[3].2[0].0, BlockType::Amp);
         assert_eq!(modules[3].2[0].2, vec![8, 9], "JS Amp should link FX 8+9");
         // Tukan is multi-FX with indices [11, 12]
         assert_eq!(modules[3].2[1].0, BlockType::Amp);
-        assert_eq!(
-            modules[3].2[1].2,
-            vec![11, 12],
-            "Tukan should link FX 11+12"
-        );
+        assert_eq!(modules[3].2[1].2, vec![11, 12], "Tukan should link FX 11+12");
         // Room Reverb is single-FX
         assert_eq!(modules[3].2[2].0, BlockType::Reverb);
         assert_eq!(modules[3].2[2].2, vec![14]);
@@ -1307,12 +1184,7 @@ mod tests {
         assert_eq!(modules[4].2[1].0, BlockType::Flanger);
 
         // TIME has 4 blocks (2 delays, 2 reverbs — passthrough FX are skipped as Unknown)
-        assert_eq!(
-            modules[5].2.len(),
-            4,
-            "TIME module blocks: {:?}",
-            modules[5].2
-        );
+        assert_eq!(modules[5].2.len(), 4, "TIME module blocks: {:?}", modules[5].2);
 
         // MOTION has 3 blocks
         assert_eq!(modules[6].2.len(), 3);
@@ -1384,10 +1256,7 @@ mod tests {
     fn name_parts_parenthetical() {
         let parts = FxNameParts::split("ReaVerbate - Ambient Room (Reaverbate)");
         assert_eq!(parts.preset, "ReaVerbate");
-        assert_eq!(
-            parts.variation.as_deref(),
-            Some("Ambient Room (Reaverbate)")
-        );
+        assert_eq!(parts.variation.as_deref(), Some("Ambient Room (Reaverbate)"));
     }
 
     // ─── FxRole formatting tests ───────────────────────────────
@@ -1401,19 +1270,13 @@ mod tests {
     #[test]
     fn format_module_full() {
         let role = FxRole::parse("DRIVE Module: Simple Drive - Low");
-        assert_eq!(
-            role.format(&FxDisplayOptions::full()),
-            "[M] DRIVE Module: Simple Drive - Low"
-        );
+        assert_eq!(role.format(&FxDisplayOptions::full()), "[M] DRIVE Module: Simple Drive - Low");
     }
 
     #[test]
     fn format_module_name_only() {
         let role = FxRole::parse("DRIVE Module: Simple Drive - Low");
-        assert_eq!(
-            role.format(&FxDisplayOptions::name_only()),
-            "[M] Simple Drive - Low"
-        );
+        assert_eq!(role.format(&FxDisplayOptions::name_only()), "[M] Simple Drive - Low");
     }
 
     #[test]
@@ -1461,10 +1324,7 @@ mod tests {
     #[test]
     fn format_block_full() {
         let role = FxRole::parse("EQ Block: ReaEQ - Mud Removal (ReaEQ)");
-        assert_eq!(
-            role.format(&FxDisplayOptions::full()),
-            "[B] EQ Block: ReaEQ - Mud Removal (ReaEQ)"
-        );
+        assert_eq!(role.format(&FxDisplayOptions::full()), "[B] EQ Block: ReaEQ - Mud Removal (ReaEQ)");
     }
 
     #[test]
@@ -1484,27 +1344,12 @@ mod tests {
     fn format_all_guitar_rig_modules_default() {
         // Verify the default format for every module in the guitar rig
         let cases = [
-            (
-                "INPUT Module: Guitar Input - Relaxed",
-                "[M] INPUT: Guitar Input - Relaxed",
-            ),
-            (
-                "DRIVE Module: Simple Drive - Low",
-                "[M] DRIVE: Simple Drive - Low",
-            ),
-            (
-                "AMP Module: JS / Tukan Combo - Clean",
-                "[M] AMP: JS / Tukan Combo - Clean",
-            ),
-            (
-                "MODULATION Module: Stock - Heavy",
-                "[M] MODULATION: Stock - Heavy",
-            ),
+            ("INPUT Module: Guitar Input - Relaxed", "[M] INPUT: Guitar Input - Relaxed"),
+            ("DRIVE Module: Simple Drive - Low", "[M] DRIVE: Simple Drive - Low"),
+            ("AMP Module: JS / Tukan Combo - Clean", "[M] AMP: JS / Tukan Combo - Clean"),
+            ("MODULATION Module: Stock - Heavy", "[M] MODULATION: Stock - Heavy"),
             ("TIME Module: StockJS - Heavy", "[M] TIME: StockJS - Heavy"),
-            (
-                "MOTION Module: StockJS - Wonky",
-                "[M] MOTION: StockJS - Wonky",
-            ),
+            ("MOTION Module: StockJS - Wonky", "[M] MOTION: StockJS - Wonky"),
             (
                 "MASTER Module: Polish - Light Mud Removal",
                 "[M] MASTER: Polish - Light Mud Removal",
@@ -1565,8 +1410,7 @@ mod tests {
             ),
         ];
         for (input, expected) in &cases {
-            let parsed =
-                TrackRole::parse(input).unwrap_or_else(|| panic!("should parse '{input}'"));
+            let parsed = TrackRole::parse(input).unwrap_or_else(|| panic!("should parse '{input}'"));
             assert_eq!(&parsed, expected);
             assert_eq!(parsed.display_name(), *input);
         }

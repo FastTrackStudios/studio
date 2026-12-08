@@ -71,7 +71,9 @@ fn processing_allocates_nothing_while_captures_are_swapped_in_and_trims_set() {
             let mut n = 0_u32;
             while !done.load(Ordering::Relaxed) {
                 let value = Normalized::new(f64::from(n % 100) / 100.0);
-                controller.set_index(n % nam::PARAMETER_COUNT as u32, value).expect("a NAM parameter");
+                controller
+                    .set_index(n % nam::PARAMETER_COUNT as u32, value)
+                    .expect("a NAM parameter");
                 n += 1;
                 thread::yield_now();
             }
@@ -85,7 +87,9 @@ fn processing_allocates_nothing_while_captures_are_swapped_in_and_trims_set() {
         for n in 0..4_000 {
             fill(&mut rig, n);
             rig.run(&mut nam, &block);
-            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            peak = rig
+                .output::<Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
             block = block.next();
         }
         peak

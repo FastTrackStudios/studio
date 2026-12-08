@@ -55,9 +55,9 @@
 extern crate alloc;
 
 mod declared;
-mod import_step;
 mod document;
 mod hand;
+mod import_step;
 pub mod store;
 mod time;
 mod timing;
@@ -71,10 +71,10 @@ use fixture::Attribute;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use import_step::ShowImportStep;
 pub use declared::{Declarations, Declared, DeclaredAction, DeclaredError};
 pub use document::{Cue, CueId, CueList, CueListId, EffectPart, Finding, Json, Library, ListRestart, Part, Severity, ShowDocument};
 pub use hand::{HandAction, HandError, hand_schema};
+pub use import_step::ShowImportStep;
 pub use store::StoreMode;
 pub use time::{Bars, Position};
 pub use timing::{
@@ -107,27 +107,59 @@ pub enum Layer {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ShowAction {
     /// Name the show.
-    RenameShow { name: String },
+    RenameShow {
+        name: String,
+    },
     /// The `.ig-profile` it uses.
-    SetProfile { profile: String },
+    SetProfile {
+        profile: String,
+    },
     /// The venue it's patched for.
-    SetShowVenue { venue: String },
+    SetShowVenue {
+        venue: String,
+    },
     /// Add an empty cue list.
-    AddList { list: CueListId, name: String },
-    RemoveList { list: CueListId },
-    RenameList { list: CueListId, name: String },
+    AddList {
+        list: CueListId,
+        name: String,
+    },
+    RemoveList {
+        list: CueListId,
+    },
+    RenameList {
+        list: CueListId,
+        name: String,
+    },
     /// Whether GO after the last cue goes to the first, and where a
     /// re-enabled list restarts.
-    SetListPlayback { list: CueListId, wrap: bool, restart: ListRestart },
+    SetListPlayback {
+        list: CueListId,
+        wrap: bool,
+        restart: ListRestart,
+    },
     /// Replace a list's triggers (positions or sound that fire it), as the
     /// file holds them.
-    SetTriggers { list: CueListId, triggers: Vec<Json> },
+    SetTriggers {
+        list: CueListId,
+        triggers: Vec<Json>,
+    },
     /// Put a cue at `index` (the end if past it). With no number it gets
     /// one halfway between its neighbours.
-    AddCue { list: CueListId, index: usize, cue: Cue },
+    AddCue {
+        list: CueListId,
+        index: usize,
+        cue: Cue,
+    },
     /// Move a cue to `index`, keeping its number.
-    MoveCue { list: CueListId, cue: CueId, index: usize },
-    DeleteCue { list: CueListId, cue: CueId },
+    MoveCue {
+        list: CueListId,
+        cue: CueId,
+        index: usize,
+    },
+    DeleteCue {
+        list: CueListId,
+        cue: CueId,
+    },
     /// Copy a cue to `index` under a new id, numbered for its new place.
     CopyCue {
         list: CueListId,
@@ -136,10 +168,24 @@ pub enum ShowAction {
         new_id: CueId,
     },
     /// Number every cue by its place: 1, 2, 3.
-    RenumberCues { list: CueListId },
-    SetCueName { list: CueListId, cue: CueId, name: String },
-    SetCueNumber { list: CueListId, cue: CueId, number: Option<f32> },
-    SetCueNote { list: CueListId, cue: CueId, note: String },
+    RenumberCues {
+        list: CueListId,
+    },
+    SetCueName {
+        list: CueListId,
+        cue: CueId,
+        name: String,
+    },
+    SetCueNumber {
+        list: CueListId,
+        cue: CueId,
+        number: Option<f32>,
+    },
+    SetCueNote {
+        list: CueListId,
+        cue: CueId,
+        note: String,
+    },
     SetCueAppearance {
         list: CueListId,
         cue: CueId,
@@ -154,14 +200,22 @@ pub enum ShowAction {
     },
     /// What takes the cue: GO, a bar, a follow after the previous one, or
     /// a sound band.
-    SetTrigger { list: CueListId, cue: CueId, trig: Trig },
+    SetTrigger {
+        list: CueListId,
+        cue: CueId,
+        trig: Trig,
+    },
     /// Where the cue sits in the song, or nowhere.
     SetPosition {
         list: CueListId,
         cue: CueId,
         at: Option<Position>,
     },
-    SetMoveInBlack { list: CueListId, cue: CueId, mib: Mib },
+    SetMoveInBlack {
+        list: CueListId,
+        cue: CueId,
+        mib: Mib,
+    },
     /// The tracking switches: block, assert, cue-only.
     SetTracking {
         list: CueListId,
@@ -198,14 +252,22 @@ pub enum ShowAction {
         mode: StoreMode,
     },
     /// Add a part (an effect, a bundle, a look) at the end of a cue's.
-    AddPart { list: CueListId, cue: CueId, part: Part },
+    AddPart {
+        list: CueListId,
+        cue: CueId,
+        part: Part,
+    },
     ReplacePart {
         list: CueListId,
         cue: CueId,
         index: usize,
         part: Part,
     },
-    RemovePart { list: CueListId, cue: CueId, index: usize },
+    RemovePart {
+        list: CueListId,
+        cue: CueId,
+        index: usize,
+    },
     /// Set one of an effect part's parameters (`depth`, `bars`, `duty`).
     SetEffectParam {
         list: CueListId,
@@ -216,11 +278,16 @@ pub enum ShowAction {
     },
     /// Replace a list's cues with generated ones (from the song map,
     /// `light-show-authoring`'s `generate`), keeping the list.
-    ReplaceCues { list: CueListId, cues: Vec<Cue> },
+    ReplaceCues {
+        list: CueListId,
+        cues: Vec<Cue>,
+    },
     /// Carry the profile's playable part (and the venue's palettes) in the
     /// show: what it names, from now on, wherever it's opened. Refused when
     /// an entry has no name.
-    SetLibrary { library: Library },
+    SetLibrary {
+        library: Library,
+    },
 }
 
 /// Why a show action was refused.
@@ -307,7 +374,12 @@ impl ShowDocument {
     /// on, or why it's refused: an entry with no name. The rule of the
     /// `SetLibrary` action `features/lighting/WIRING.md` asks for.
     pub fn set_library(&self, library: &Library) -> Result<ShowDocument, ShowError> {
-        let names = library.effects.keys().chain(library.bundles.keys()).chain(library.looks.keys()).chain(library.tricks.keys());
+        let names = library
+            .effects
+            .keys()
+            .chain(library.bundles.keys())
+            .chain(library.looks.keys())
+            .chain(library.tricks.keys());
         if names.into_iter().any(|name| name.trim().is_empty()) {
             return Err(ShowError::UnnamedInLibrary);
         }
@@ -502,13 +574,20 @@ impl ShowDocument {
                     Some(Part::Effect(effect)) => {
                         effect.params.insert(name.clone(), *value);
                     }
-                    Some(Part::Bundle { .. } | Part::Look { .. } | Part::Recipe { .. }) => return Err(ShowError::NotAnEffect { index: *index }),
+                    Some(Part::Bundle { .. } | Part::Look { .. } | Part::Recipe { .. }) => {
+                        return Err(ShowError::NotAnEffect { index: *index });
+                    }
                 }
             }
             ShowAction::ReplaceCues { list, cues } => {
                 for (i, cue) in cues.iter().enumerate() {
                     check_cue(cue)?;
-                    let elsewhere = self.lists.iter().filter(|l| l.id != *list).flat_map(|l| &l.cues).any(|c| c.id == cue.id);
+                    let elsewhere = self
+                        .lists
+                        .iter()
+                        .filter(|l| l.id != *list)
+                        .flat_map(|l| &l.cues)
+                        .any(|c| c.id == cue.id);
                     if elsewhere || cues.iter().take(i).any(|c| c.id == cue.id) {
                         return Err(ShowError::CueTaken { cue: cue.id });
                     }
@@ -520,7 +599,14 @@ impl ShowDocument {
     }
 
     /// `Record`: the old store rule (`CueList::store`), through [`store`].
-    fn record(&self, list: CueListId, cue: Option<CueId>, new_id: Option<CueId>, values: &[CueValue], mode: StoreMode) -> Result<ShowDocument, ShowError> {
+    fn record(
+        &self,
+        list: CueListId,
+        cue: Option<CueId>,
+        new_id: Option<CueId>,
+        values: &[CueValue],
+        mode: StoreMode,
+    ) -> Result<ShowDocument, ShowError> {
         let mut next = self.clone();
         let l = next.list_mut(list)?;
         let Some(cue) = cue else {
@@ -573,7 +659,11 @@ fn check_number_free(list: &CueList, number: f32, except: Option<CueId>) -> Resu
 }
 
 fn check_time(value: f32) -> Result<(), ShowError> {
-    if value.is_finite() && value >= 0.0 { Ok(()) } else { Err(ShowError::BadTime { value }) }
+    if value.is_finite() && value >= 0.0 {
+        Ok(())
+    } else {
+        Err(ShowError::BadTime { value })
+    }
 }
 
 fn check_bars(bars: Bars) -> Result<(), ShowError> {
@@ -587,7 +677,12 @@ fn check_bars(bars: Bars) -> Result<(), ShowError> {
 }
 
 fn check_timing(timing: &CueTiming) -> Result<(), ShowError> {
-    let delays = [timing.delay.intensity, timing.delay.colour, timing.delay.position, timing.delay.beam];
+    let delays = [
+        timing.delay.intensity,
+        timing.delay.colour,
+        timing.delay.position,
+        timing.delay.beam,
+    ];
     let fades = [timing.dimmer_in, timing.dimmer_out, timing.color, timing.position, timing.beam];
     delays.into_iter().chain(fades.into_iter().flatten()).try_for_each(check_time)
 }

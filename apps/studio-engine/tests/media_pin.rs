@@ -18,7 +18,11 @@ fn write(path: &Path, rate: u32, channels: u16, frames: usize, bits: u16) {
         channels,
         sample_rate: rate,
         bits_per_sample: bits,
-        sample_format: if bits == 32 { hound::SampleFormat::Float } else { hound::SampleFormat::Int },
+        sample_format: if bits == 32 {
+            hound::SampleFormat::Float
+        } else {
+            hound::SampleFormat::Int
+        },
     };
     let mut writer = hound::WavWriter::create(path, spec).unwrap();
     for n in 0..frames {
@@ -36,7 +40,11 @@ fn write(path: &Path, rate: u32, channels: u16, frames: usize, bits: u16) {
 
 fn fnv(samples: &[f32]) -> u64 {
     samples.iter().fold(0xcbf2_9ce4_8422_2325, |hash, sample| {
-        sample.to_bits().to_le_bytes().iter().fold(hash, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3))
+        sample
+            .to_bits()
+            .to_le_bytes()
+            .iter()
+            .fold(hash, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3))
     })
 }
 
@@ -63,8 +71,14 @@ fn render(resampled: bool) -> Vec<f32> {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "A") }.into(),
-            TrackAction::AddTrack { track: Track::new(TrackId(2), "B") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "A"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(2), "B"),
+            }
+            .into(),
             item(1, 1, "a.wav", 0.0, 0.5, 0.0),
             item(2, 1, "a.wav", 0.4, 0.2, 0.1),
         ])
@@ -134,7 +148,10 @@ fn clips_of_one_file_share_a_window_and_a_locate_lands_on_audio_already_read() {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "A") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "A"),
+            }
+            .into(),
             item(1, 0.0, 10.0),
             item(2, 10.0, 20.0),
         ])
@@ -146,10 +163,14 @@ fn clips_of_one_file_share_a_window_and_a_locate_lands_on_audio_already_read() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     };
-    engine.execute(studio_engine::EngineAction::Transport(TransportAction::Play)).unwrap();
+    engine
+        .execute(studio_engine::EngineAction::Transport(TransportAction::Play))
+        .unwrap();
     wait(0.3);
     assert_eq!(engine.media_streamed().0, 1, "one window for the file both clips play");
-    engine.execute(studio_engine::EngineAction::Transport(TransportAction::Seek { seconds: 21.0 })).unwrap();
+    engine
+        .execute(studio_engine::EngineAction::Transport(TransportAction::Seek { seconds: 21.0 }))
+        .unwrap();
     wait(0.3);
     assert_eq!(engine.media_underruns(), 0, "nothing short, before or after the locate");
     assert!(heard.loudest() > 0.1, "the clips sound");

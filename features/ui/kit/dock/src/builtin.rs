@@ -104,15 +104,7 @@ const TRANSPORT_TOUCH_H: f32 = 64.0;
 /// Session is active.
 #[must_use]
 pub fn screensets() -> Screensets {
-    let mut sets = Screensets::new(vec![
-        performance(),
-        overview(),
-        session(),
-        mix(),
-        edit(),
-        charts(),
-        signal(),
-    ]);
+    let mut sets = Screensets::new(vec![performance(), overview(), session(), mix(), edit(), charts(), signal()]);
     sets.active = Some(id::SESSION);
     sets
 }
@@ -165,11 +157,7 @@ impl Lay {
 
     /// `top` over the transport band.
     fn over_transport(&mut self, top: Node, touch: bool) -> Node {
-        let h = if touch {
-            TRANSPORT_TOUCH_H
-        } else {
-            TRANSPORT_H
-        };
+        let h = if touch { TRANSPORT_TOUCH_H } else { TRANSPORT_H };
         let transport = self.bare(kind::TRANSPORT);
         Node::column(top, transport, Share::Second(h))
     }
@@ -329,10 +317,7 @@ fn overview() -> Screenset {
         let main = under_progress(&mut l, main, 56.0);
         let main = l.over_transport(main, true);
         let ed = l.one(CHART_EDITOR);
-        l.center(main)
-            .edge(Side::Left, 360.0, ed)
-            .collapsed(Side::Left)
-            .done()
+        l.center(main).edge(Side::Left, 360.0, ed).collapsed(Side::Left).done()
     };
     let phone = |portrait: bool| {
         let mut l = Lay::new();
@@ -347,10 +332,7 @@ fn overview() -> Screenset {
         let main = l.over_transport(main, true);
         let lyrics = l.one(LYRICS);
         let ed = l.one(CHART_EDITOR);
-        l.center(main)
-            .edge(Side::Right, 0.0, lyrics)
-            .edge(Side::Left, 0.0, ed)
-            .done()
+        l.center(main).edge(Side::Right, 0.0, lyrics).edge(Side::Left, 0.0, ed).done()
     };
     set(
         id::OVERVIEW,
@@ -400,10 +382,7 @@ fn session() -> Screenset {
         let main = Node::column(tracks, below, Share::Ratio(0.58));
         let main = l.over_transport(main, true);
         let browser = l.tabs(&[BROWSER, SET, SETLIST]);
-        l.center(main)
-            .edge(Side::Left, 300.0, browser)
-            .collapsed(Side::Left)
-            .done()
+        l.center(main).edge(Side::Left, 300.0, browser).collapsed(Side::Left).done()
     };
     let phone_wide = {
         let mut l = Lay::new();
@@ -456,11 +435,7 @@ fn signal() -> Screenset {
         let now = l.one(NOW);
         let chart = l.one(GIG_CHART);
         let switches = l.one(SWITCHES);
-        let stage = Node::column(
-            chart,
-            switches,
-            Share::Second(if touch { 180.0 } else { 160.0 }),
-        );
+        let stage = Node::column(chart, switches, Share::Second(if touch { 180.0 } else { 160.0 }));
         let main = Node::column(now, stage, Share::First(96.0));
         let main = l.over_transport(main, touch);
         let left = l.tabs(&[NAVIGATOR, TONES]);

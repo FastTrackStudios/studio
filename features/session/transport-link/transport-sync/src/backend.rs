@@ -56,20 +56,12 @@ impl Follower {
     /// One step: read the backend, compare with `leader` (shared clock),
     /// act. `now_local_micros` is the backend's clock now. Returns what
     /// was done, for diagnostics.
-    pub fn tick(
-        &mut self,
-        backend: &dyn TransportBackend,
-        leader: &Position,
-        offset_micros: f64,
-        now_local_micros: f64,
-    ) -> Correction {
+    pub fn tick(&mut self, backend: &dyn TransportBackend, leader: &Position, offset_micros: f64, now_local_micros: f64) -> Correction {
         let Some(mut local) = backend.snapshot() else {
             return Correction::Hold;
         };
         local.host_micros += offset_micros;
-        let correction = self
-            .controller
-            .step(&local, leader, now_local_micros + offset_micros);
+        let correction = self.controller.step(&local, leader, now_local_micros + offset_micros);
         match correction {
             Correction::Hold => {}
             Correction::Rate(rate) => backend.set_rate(rate),

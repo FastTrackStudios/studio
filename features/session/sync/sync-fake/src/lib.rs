@@ -44,7 +44,13 @@ impl FakeDocument {
     /// Make an edit here holding `value`. Gives the update to send.
     pub fn edit(&self, value: u64) -> Update {
         let mut edits = self.edits();
-        let number = edits.iter().filter(|(peer, ..)| *peer == self.peer).map(|(_, number, _)| *number).max().unwrap_or(0) + 1;
+        let number = edits
+            .iter()
+            .filter(|(peer, ..)| *peer == self.peer)
+            .map(|(_, number, _)| *number)
+            .max()
+            .unwrap_or(0)
+            + 1;
         let edit = (self.peer, number, value);
         edits.insert(edit);
         encode_update(&[edit])

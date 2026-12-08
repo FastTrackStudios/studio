@@ -41,8 +41,8 @@ use std::sync::Arc;
 use ::theme::look::Look;
 use ::theme::pages::Values;
 use chart::{ChartAction, ChartPage};
-use keyflow_lang::edit::Mode;
 use dioxus::prelude::*;
+use keyflow_lang::edit::Mode;
 use tool::{Anchor, Geometry, Point, Profile, Rect};
 use tool_host::host::{Host, Raw};
 
@@ -61,7 +61,10 @@ pub const POINTING: &[(&str, &str)] = &[
     ("bar {bar} of the chart", "[data-kind=bar][data-bar={bar}]"),
     ("the number of bar {bar}", "[data-kind=measure-number][data-bar={bar}]"),
     ("beat {beat} of bar {bar}", "[data-kind=beat][data-bar={bar}][data-beat={beat}]"),
-    ("the chord on beat {beat} of bar {bar}", "[data-kind=chord][data-bar={bar}][data-beat={beat}]"),
+    (
+        "the chord on beat {beat} of bar {bar}",
+        "[data-kind=chord][data-bar={bar}][data-beat={beat}]",
+    ),
     ("the heading of section {section}", "[data-kind=section][data-section={section}]"),
     ("the {name} heading", "[data-kind=section][data-name={name}]"),
     ("the bar playing", "[data-overlay=notation-playing]"),
@@ -76,8 +79,21 @@ const MARGIN: f64 = 16.0;
 /// The tool profile: a press on anything the chart publishes takes up the
 /// chart's tool, whatever keys are held. A theme's profile goes over it.
 pub fn profile() -> Profile {
-    let picks = PRESSABLE.iter().copied().chain(["page"]).map(|over| tool::Pick { over: over.into(), held: None, on: tool::Trigger::default(), tool: tools::ID.into() }).collect();
-    Profile { name: "keyflow".into(), picks }
+    let picks = PRESSABLE
+        .iter()
+        .copied()
+        .chain(["page"])
+        .map(|over| tool::Pick {
+            over: over.into(),
+            held: None,
+            on: tool::Trigger::default(),
+            tool: tools::ID.into(),
+        })
+        .collect();
+    Profile {
+        name: "keyflow".into(),
+        picks,
+    }
 }
 
 /// The chart view's tools and what they work over, made once.
@@ -98,7 +114,10 @@ impl Tools {
     fn new() -> Tools {
         let context: Shared = Rc::new(RefCell::new(Context::default()));
         let host = Host::new(vec![Box::new(ChartTool::new(context.clone()))], profile());
-        Tools { host: Rc::new(RefCell::new(host)), context }
+        Tools {
+            host: Rc::new(RefCell::new(host)),
+            context,
+        }
     }
 
     /// The chart's tool armed: it has the keys while no gesture holds them.
@@ -180,10 +199,16 @@ pub fn EngravedPage(
     // The view's own size, as laid out (a stand fits its page to it).
     let mut pane = use_signal(|| None::<(f64, f64)>);
     let fit = match (stand, pane()) {
-        (true, Some((width, height))) => Some(Fit::Stand { width, height, margin: MARGIN }),
+        (true, Some((width, height))) => Some(Fit::Stand {
+            width,
+            height,
+            margin: MARGIN,
+        }),
         // A stand waits to be measured (a page engraved for no room is thrown away).
         (true, None) => None,
-        (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)))),
+        (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| {
+            engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)
+        }))),
     };
     if let Some(fit) = fit.filter(|_| !text.trim().is_empty()) {
         asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
@@ -201,7 +226,11 @@ pub fn EngravedPage(
     }
     let problem = match ready.read().as_deref().filter(|drawn| *drawn.song == *song) {
         _ if text.trim().is_empty() => Some("No chart for this song.".to_owned()),
-        Some(pictures::Drawn { engraved: Ok(engraved), pictures, .. }) => {
+        Some(pictures::Drawn {
+            engraved: Ok(engraved),
+            pictures,
+            ..
+        }) => {
             let mut last = last.borrow_mut();
             if last.as_ref().is_none_or(|shown| !Arc::ptr_eq(&shown.engraved, engraved)) {
                 *last = Some(Shown::of(&song, engraved, pictures, &page));
@@ -215,7 +244,9 @@ pub fn EngravedPage(
         *last.borrow_mut() = None;
     }
     let shown = last.borrow().clone();
-    let geometry = shown.as_ref().map_or_else(|| Rc::new(Geometry::default()), |shown| shown.geometry.clone());
+    let geometry = shown
+        .as_ref()
+        .map_or_else(|| Rc::new(Geometry::default()), |shown| shown.geometry.clone());
     let size = geometry.size;
     let _ = moved();
     let status = match (refused.read().clone(), &problem) {
@@ -254,13 +285,20 @@ pub fn EngravedPage(
     let releasing = (tools.clone(), geometry.clone());
     let doubling = (tools.clone(), geometry.clone());
     // The bar playing, lit, and where the page scrolls to keep it in view.
-    let playing = page.playing(playhead).and_then(|bar| geometry.get(&format!("bar:{}", bar.number))).map(|a| a.rect);
+    let playing = page
+        .playing(playhead)
+        .and_then(|bar| geometry.get(&format!("bar:{}", bar.number)))
+        .map(|a| a.rect);
     let follow = playing.map(|rect| (rect.y - 120.0).max(0.0) as i64);
     use_effect(use_reactive!(|follow| {
-        let (Some(y), Some(data)) = (follow, scroller.peek().clone()) else { return };
+        let (Some(y), Some(data)) = (follow, scroller.peek().clone()) else {
+            return;
+        };
         spawn(async move {
             // A view that can't scroll stays where it is.
-            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), ScrollBehavior::Instant).await;
+            let _ = data
+                .scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), ScrollBehavior::Instant)
+                .await;
         });
     }));
     rsx! {
@@ -410,8 +448,12 @@ const SIDEBAR_LEAST: f64 = 140.0;
 
 /// The input modes, in the sidebar's order: what scripts find each button
 /// by, and what it says.
-const MODES: [(Mode, &str, &str); 4] =
-    [(Mode::Normal, "normal", "Normal · Esc"), (Mode::NoteName, "note-name", "Note name · N"), (Mode::Duration, "duration", "Duration · Shift+N"), (Mode::Syntax, "syntax", "Syntax · Ctrl+T")];
+const MODES: [(Mode, &str, &str); 4] = [
+    (Mode::Normal, "normal", "Normal · Esc"),
+    (Mode::NoteName, "note-name", "Note name · N"),
+    (Mode::Duration, "duration", "Duration · Shift+N"),
+    (Mode::Syntax, "syntax", "Syntax · Ctrl+T"),
+];
 
 /// The key that takes the chart from mode `now` to `wanted`: each input
 /// mode's own key, which toggles it (so back to Normal is the key of the
@@ -436,7 +478,13 @@ fn mode_key(now: Mode, wanted: Mode) -> Option<(&'static str, tool::Held)> {
 #[component]
 fn InputSidebar(width: f64, mode: Mode, status: String, press: EventHandler<Mode>) -> Element {
     let look = ::theme::current::use_look();
-    let (ground, rule, ink, faint, accent) = (look.chrome.surface_sunken.css(), look.chrome.border.css(), look.chrome.text_bright.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
+    let (ground, rule, ink, faint, accent) = (
+        look.chrome.surface_sunken.css(),
+        look.chrome.border.css(),
+        look.chrome.text_bright.css(),
+        look.chrome.text_faint.css(),
+        look.chrome.accent.css(),
+    );
     rsx! {
         div {
             "data-input-sidebar": "{mode.name()}",
@@ -498,7 +546,13 @@ impl Asking {
         {
             return;
         }
-        let ask = Ask { song: Arc::from(song), text: Arc::from(text), revision, fit, look: look.clone() };
+        let ask = Ask {
+            song: Arc::from(song),
+            text: Arc::from(text),
+            revision,
+            fit,
+            look: look.clone(),
+        };
         self.asked += 1;
         self.last = Some(ask.clone());
         drawer.ask(self.asked, ask);
@@ -519,8 +573,19 @@ struct Shown {
 
 impl Shown {
     fn of(song: &str, engraved: &Arc<Engraved>, pictures: &Arc<[Picture]>, page: &ChartPage) -> Shown {
-        let anchors = Same(pressable(&engraved.geometry).into_iter().map(|anchor| Found::of(anchor, page)).collect());
-        Shown { song: song.to_owned(), engraved: engraved.clone(), pictures: pictures.clone(), geometry: Rc::new(engraved.geometry.clone()), anchors }
+        let anchors = Same(
+            pressable(&engraved.geometry)
+                .into_iter()
+                .map(|anchor| Found::of(anchor, page))
+                .collect(),
+        );
+        Shown {
+            song: song.to_owned(),
+            engraved: engraved.clone(),
+            pictures: pictures.clone(),
+            geometry: Rc::new(engraved.geometry.clone()),
+            anchors,
+        }
     }
 }
 
@@ -552,7 +617,13 @@ struct Found {
 
 impl Found {
     fn of(anchor: Anchor, page: &ChartPage) -> Found {
-        let name = if anchor.kind == "section" { page.sections.get((anchor.num("section") as usize).wrapping_sub(1)).map_or(String::new(), |s| s.name.clone()) } else { String::new() };
+        let name = if anchor.kind == "section" {
+            page.sections
+                .get((anchor.num("section") as usize).wrapping_sub(1))
+                .map_or(String::new(), |s| s.name.clone())
+        } else {
+            String::new()
+        };
         Found {
             bar: named_number(&anchor, if anchor.kind == "bar" { "number" } else { "bar" }),
             beat: named_number(&anchor, "beat"),
@@ -585,7 +656,14 @@ fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>) -> Element {
 struct Page(Picture);
 
 impl blitz_dom::Widget for Page {
-    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, _width: u32, _height: u32, _scale: f64) -> anyrender::Scene {
+    fn paint(
+        &mut self,
+        _ctx: &mut dyn anyrender::RenderContext,
+        _styles: &blitz_dom::node::ComputedStyles,
+        _width: u32,
+        _height: u32,
+        _scale: f64,
+    ) -> anyrender::Scene {
         use anyrender::PaintScene as _;
         // Drawn in CSS pixels against the page's box; the renderer scales.
         let mut scene = anyrender::Scene::new();
@@ -642,7 +720,12 @@ fn button_of(event: &MouseEvent) -> tool::Button {
 
 /// The keys held, as the tool interface has them.
 fn held_of(modifiers: &Modifiers) -> tool::Held {
-    tool::Held { shift: modifiers.shift(), ctrl: modifiers.ctrl(), alt: modifiers.alt(), meta: modifiers.meta() }
+    tool::Held {
+        shift: modifiers.shift(),
+        ctrl: modifiers.ctrl(),
+        alt: modifiers.alt(),
+        meta: modifiers.meta(),
+    }
 }
 
 /// An anchor's number field as a data attribute: `3`, `2.5`, or nothing.
@@ -657,7 +740,10 @@ fn named_number(anchor: &Anchor, name: &str) -> String {
 
 /// A page of the look over `rect` (the pointer passing through).
 fn overlay(look: &Look, role: &str, rect: Rect, values: &Values, key: &str) -> Element {
-    let Some(drawn) = look.pages.draw(role, (rect.w, rect.h), values, key, look.chrome.text, &mut |_, _| {}) else {
+    let Some(drawn) = look
+        .pages
+        .draw(role, (rect.w, rect.h), values, key, look.chrome.text, &mut |_, _| {})
+    else {
         return rsx! {};
     };
     rsx! {
@@ -673,7 +759,14 @@ fn overlay(look: &Look, role: &str, rect: Rect, values: &Values, key: &str) -> E
 /// The status line (`notation.status`): where the selection is, what is
 /// being typed, or why an edit was refused.
 fn status_line(look: &Look, text: &str) -> Element {
-    let drawn = look.pages.draw("notation.status", (1600.0, STATUS_H), &Values::new().text("status.text", text), "status", look.chrome.text, &mut |_, _| {});
+    let drawn = look.pages.draw(
+        "notation.status",
+        (1600.0, STATUS_H),
+        &Values::new().text("status.text", text),
+        "status",
+        look.chrome.text,
+        &mut |_, _| {},
+    );
     rsx! {
         div {
             "data-notation-status": "{text}",

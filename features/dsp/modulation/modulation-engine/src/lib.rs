@@ -483,13 +483,18 @@ impl Processor for ModulationProcessor {
         for k in 0..self.runs.len() {
             let run = self.runs[k];
             let from = (run.offset as usize).max(at).min(frames);
-            let end = if k + 1 == self.runs.len() { frames } else { (run.offset + run.frames) as usize };
+            let end = if k + 1 == self.runs.len() {
+                frames
+            } else {
+                (run.offset + run.frames) as usize
+            };
             let end = end.max(from).min(frames);
             if from > at {
                 self.chains.play(&mut self.left[at..from], &mut self.right[at..from]);
             }
             let transport = self.beats.start(&run, rate);
-            self.chains.play_at(transport, &mut self.left[from..end], &mut self.right[from..end]);
+            self.chains
+                .play_at(transport, &mut self.left[from..end], &mut self.right[from..end]);
             self.beats.played(&run, end - from, rate);
             at = end;
         }

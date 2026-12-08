@@ -121,21 +121,14 @@ fn open_floating_window(window: DockWindow) {
     }
 
     spawn(async move {
-        let dom = VirtualDom::new_with_props(
-            FloatingWindowRoot,
-            FloatingWindowRootProps {
-                window_id: window.id,
-            },
-        );
+        let dom = VirtualDom::new_with_props(FloatingWindowRoot, FloatingWindowRootProps { window_id: window.id });
 
         let builder = WindowBuilder::new()
             .with_title(window.title)
             .with_inner_size(LogicalSize::new(window.bounds.width, window.bounds.height))
             .with_position(LogicalPosition::new(window.bounds.x, window.bounds.y));
 
-        let config = Config::new()
-            .with_window(builder)
-            .with_exits_when_last_window_closes(false);
+        let config = Config::new().with_window(builder).with_exits_when_last_window_closes(false);
 
         let _ = dioxus::desktop::window().new_window(dom, config).await;
     });
@@ -147,12 +140,7 @@ fn open_floating_window(_window: DockWindow) {}
 fn ensure_floating_windows_open() {
     let floating_windows = {
         let workspace = DOCK_WORKSPACE.read();
-        workspace
-            .windows
-            .values()
-            .filter(|w| !w.is_main)
-            .cloned()
-            .collect::<Vec<_>>()
+        workspace.windows.values().filter(|w| !w.is_main).cloned().collect::<Vec<_>>()
     };
 
     for window in floating_windows {
@@ -161,46 +149,31 @@ fn ensure_floating_windows_open() {
 
     let alive = {
         let workspace = DOCK_WORKSPACE.read();
-        workspace
-            .windows
-            .keys()
-            .copied()
-            .collect::<std::collections::HashSet<_>>()
+        workspace.windows.keys().copied().collect::<std::collections::HashSet<_>>()
     };
-    DOCK_OPENED_FLOATING_WINDOWS
-        .write()
-        .retain(|window_id| alive.contains(window_id));
+    DOCK_OPENED_FLOATING_WINDOWS.write().retain(|window_id| alive.contains(window_id));
 }
 
 /// Hook providing dock layout action callbacks.
 pub fn use_dock_actions() -> DockActions {
     DockActions {
-        split_tile: Callback::new(
-            move |(node_id, direction, panel): (NodeId, SplitDirection, PanelId)| {
-                let mut workspace = DOCK_WORKSPACE.write();
-                let window_id = window_for_node(&workspace, node_id)
-                    .unwrap_or_else(|| current_window_hint(&workspace));
-                if let Some(window) = workspace.windows.get_mut(&window_id) {
-                    window.layout.split_tile(node_id, direction, panel, 50.0);
-                }
-                sync_main_layout_signal(&workspace);
-            },
-        ),
+        split_tile: Callback::new(move |(node_id, direction, panel): (NodeId, SplitDirection, PanelId)| {
+            let mut workspace = DOCK_WORKSPACE.write();
+            let window_id = window_for_node(&workspace, node_id).unwrap_or_else(|| current_window_hint(&workspace));
+            if let Some(window) = workspace.windows.get_mut(&window_id) {
+                window.layout.split_tile(node_id, direction, panel, 50.0);
+            }
+            sync_main_layout_signal(&workspace);
+        }),
         close_tile: Callback::new(move |node_id: NodeId| {
             let mut workspace = DOCK_WORKSPACE.write();
-            let window_id = window_for_node(&workspace, node_id)
-                .unwrap_or_else(|| current_window_hint(&workspace));
+            let window_id = window_for_node(&workspace, node_id).unwrap_or_else(|| current_window_hint(&workspace));
 
             if let Some(window) = workspace.windows.get_mut(&window_id) {
                 window.layout.close_tile(node_id);
             }
 
-            if window_id != workspace.main_window
-                && workspace
-                    .windows
-                    .get(&window_id)
-                    .is_some_and(|w| w.layout.is_empty())
-            {
+            if window_id != workspace.main_window && workspace.windows.get(&window_id).is_some_and(|w| w.layout.is_empty()) {
                 workspace.close_window(window_id);
                 DOCK_OPENED_FLOATING_WINDOWS.write().remove(&window_id);
             }
@@ -209,8 +182,7 @@ pub fn use_dock_actions() -> DockActions {
         }),
         update_split_ratio: Callback::new(move |(node_id, ratio): (NodeId, f64)| {
             let mut workspace = DOCK_WORKSPACE.write();
-            let window_id = window_for_node(&workspace, node_id)
-                .unwrap_or_else(|| current_window_hint(&workspace));
+            let window_id = window_for_node(&workspace, node_id).unwrap_or_else(|| current_window_hint(&workspace));
             if let Some(window) = workspace.windows.get_mut(&window_id) {
                 window.layout.update_split_ratio(node_id, ratio);
             }
@@ -218,8 +190,7 @@ pub fn use_dock_actions() -> DockActions {
         }),
         switch_tab: Callback::new(move |(node_id, index): (NodeId, usize)| {
             let mut workspace = DOCK_WORKSPACE.write();
-            let window_id = window_for_node(&workspace, node_id)
-                .unwrap_or_else(|| current_window_hint(&workspace));
+            let window_id = window_for_node(&workspace, node_id).unwrap_or_else(|| current_window_hint(&workspace));
             if let Some(window) = workspace.windows.get_mut(&window_id) {
                 if let Some(FlatNode::Tile { tabs, .. }) = window.layout.get_node_mut(node_id) {
                     tabs.set_active(index);
@@ -229,8 +200,7 @@ pub fn use_dock_actions() -> DockActions {
         }),
         add_tab: Callback::new(move |(node_id, panel): (NodeId, PanelId)| {
             let mut workspace = DOCK_WORKSPACE.write();
-            let window_id = window_for_node(&workspace, node_id)
-                .unwrap_or_else(|| current_window_hint(&workspace));
+            let window_id = window_for_node(&workspace, node_id).unwrap_or_else(|| current_window_hint(&workspace));
             if let Some(window) = workspace.windows.get_mut(&window_id) {
                 if let Some(FlatNode::Tile { tabs, .. }) = window.layout.get_node_mut(node_id) {
                     tabs.add_panel(panel);
@@ -240,20 +210,14 @@ pub fn use_dock_actions() -> DockActions {
         }),
         remove_tab: Callback::new(move |(node_id, panel): (NodeId, PanelId)| {
             let mut workspace = DOCK_WORKSPACE.write();
-            let window_id = window_for_node(&workspace, node_id)
-                .unwrap_or_else(|| current_window_hint(&workspace));
+            let window_id = window_for_node(&workspace, node_id).unwrap_or_else(|| current_window_hint(&workspace));
             if let Some(window) = workspace.windows.get_mut(&window_id) {
                 if let Some(FlatNode::Tile { tabs, .. }) = window.layout.get_node_mut(node_id) {
                     tabs.remove_panel(panel);
                 }
             }
 
-            if window_id != workspace.main_window
-                && workspace
-                    .windows
-                    .get(&window_id)
-                    .is_some_and(|w| w.layout.is_empty())
-            {
+            if window_id != workspace.main_window && workspace.windows.get(&window_id).is_some_and(|w| w.layout.is_empty()) {
                 workspace.close_window(window_id);
                 DOCK_OPENED_FLOATING_WINDOWS.write().remove(&window_id);
             }
@@ -274,19 +238,12 @@ pub fn use_dock_actions() -> DockActions {
 
             let target_layout = {
                 let presets = DOCK_PRESETS.read();
-                presets
-                    .presets
-                    .get(index)
-                    .map(|preset| preset.layout.clone())
+                presets.presets.get(index).map(|preset| preset.layout.clone())
             };
 
             if let Some(target_layout) = target_layout {
                 let duration_ms = *DOCK_TRANSITION_DURATION_MS.read();
-                let transition = crate::ui::transition::compute_transition(
-                    &current_layout,
-                    &target_layout,
-                    duration_ms,
-                );
+                let transition = crate::ui::transition::compute_transition(&current_layout, &target_layout, duration_ms);
 
                 if transition.is_empty() {
                     let main_window = DOCK_WORKSPACE.read().main_window;
@@ -354,14 +311,11 @@ pub fn use_dock_actions() -> DockActions {
                     .and_then(|node| window_for_node(&workspace, node))
                     .or_else(|| workspace.find_panel(panel).map(|(window, _)| window))
                     .unwrap_or(workspace.main_window);
-                let target_window = window_for_node(&workspace, target_node)
-                    .unwrap_or_else(|| current_window_hint(&workspace));
+                let target_window = window_for_node(&workspace, target_node).unwrap_or_else(|| current_window_hint(&workspace));
 
                 let _ = workspace.dock_back(panel, source_window, target_window, target_node, zone);
 
-                if source_window != workspace.main_window
-                    && !workspace.windows.contains_key(&source_window)
-                {
+                if source_window != workspace.main_window && !workspace.windows.contains_key(&source_window) {
                     DOCK_OPENED_FLOATING_WINDOWS.write().remove(&source_window);
                 }
 
@@ -389,8 +343,7 @@ pub fn use_dock_actions() -> DockActions {
         }),
         toggle_auto_hide: Callback::new(move |node_id: NodeId| {
             let mut workspace = DOCK_WORKSPACE.write();
-            let window_id = window_for_node(&workspace, node_id)
-                .unwrap_or_else(|| current_window_hint(&workspace));
+            let window_id = window_for_node(&workspace, node_id).unwrap_or_else(|| current_window_hint(&workspace));
             if let Some(window) = workspace.windows.get_mut(&window_id) {
                 window.layout.toggle_auto_hide(node_id);
             }
@@ -403,11 +356,7 @@ pub fn use_dock_actions() -> DockActions {
                 return;
             };
 
-            let Some(source_bounds) = workspace
-                .windows
-                .get(&source_window)
-                .map(|w| w.bounds.clone())
-            else {
+            let Some(source_bounds) = workspace.windows.get(&source_window).map(|w| w.bounds.clone()) else {
                 return;
             };
 
@@ -423,12 +372,7 @@ pub fn use_dock_actions() -> DockActions {
 
             let mut newly_created = workspace.windows.get(&new_window_id).cloned();
 
-            if source_window != workspace.main_window
-                && workspace
-                    .windows
-                    .get(&source_window)
-                    .is_some_and(|w| w.layout.is_empty())
-            {
+            if source_window != workspace.main_window && workspace.windows.get(&source_window).is_some_and(|w| w.layout.is_empty()) {
                 workspace.windows.remove(&source_window);
                 DOCK_OPENED_FLOATING_WINDOWS.write().remove(&source_window);
                 if new_window_id == source_window {
@@ -470,18 +414,10 @@ pub fn init_rig_dock(presets: PresetCollection) {
         .map(|p| p.layout.clone())
         .unwrap_or_else(|| DockLayout::single(PanelId::RigGrid));
 
-    let rig_window = DockWindow::new(
-        "Rig",
-        first_layout,
-        WindowBounds::new(0.0, 0.0, 1400.0, 900.0, "rig"),
-        false,
-    );
+    let rig_window = DockWindow::new("Rig", first_layout, WindowBounds::new(0.0, 0.0, 1400.0, 900.0, "rig"), false);
     let rig_window_id = rig_window.id;
 
-    DOCK_WORKSPACE
-        .write()
-        .windows
-        .insert(rig_window_id, rig_window);
+    DOCK_WORKSPACE.write().windows.insert(rig_window_id, rig_window);
     *RIG_DOCK_WINDOW_ID.write() = Some(rig_window_id);
     *RIG_DOCK_PRESETS.write() = presets;
     *RIG_DOCK_ACTIVE_PRESET_INDEX.write() = 0;

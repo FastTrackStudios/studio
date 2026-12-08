@@ -393,10 +393,10 @@ pub struct FadeSettings {
     /// item's overlap with its neighbour to the last digit (vienna_couch),
     /// while `time` keeps the manual length. Not a curve.
     pub auto_time: f64,
-    pub unknown_field_4: i32,      // field 4 - unknown
-    pub unknown_field_5: i32,      // field 5 - unknown
-    pub unknown_field_6: i32,      // field 6 - unknown
-    pub unknown_field_7: i32,      // field 7 - unknown
+    pub unknown_field_4: i32, // field 4 - unknown
+    pub unknown_field_5: i32, // field 5 - unknown
+    pub unknown_field_6: i32, // field 6 - unknown
+    pub unknown_field_7: i32, // field 7 - unknown
 }
 
 /// Mute and solo settings for an item
@@ -541,7 +541,12 @@ pub struct MidiEvent {
 impl MidiEvent {
     /// An event `delta_ticks` after the one before, neither selected nor muted.
     pub fn new(delta_ticks: u32, bytes: Vec<u8>) -> MidiEvent {
-        MidiEvent { delta_ticks, bytes, selected: false, muted: false }
+        MidiEvent {
+            delta_ticks,
+            bytes,
+            selected: false,
+            muted: false,
+        }
     }
 
     /// Its line's tag: `E`, `e` when selected, with `m` when muted.

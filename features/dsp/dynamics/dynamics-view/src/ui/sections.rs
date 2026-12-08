@@ -166,13 +166,7 @@ pub fn SyncableTimeKnob(
 /// A segmented selector under a small caption — used where the choices are
 /// few enough to show at once (Style's four detector models).
 #[component]
-pub fn ParamSelector(
-    handle: ParamHandle,
-    testid: String,
-    label: String,
-    options: Vec<String>,
-    skin: ProfileSkin,
-) -> Element {
+pub fn ParamSelector(handle: ParamHandle, testid: String, label: String, options: Vec<String>, skin: ProfileSkin) -> Element {
     rsx! {
         div {
             "data-testid": "select-{testid}",

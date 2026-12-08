@@ -176,12 +176,7 @@ impl RealtimeScheduler {
     /// # Panics
     ///
     /// Panics if the scheduler is marked active but no schedule is present.
-    pub fn process_block(
-        &mut self,
-        bank: &mut SamplerBank,
-        t: &BlockTransport,
-        out: &mut [f32],
-    ) -> bool {
+    pub fn process_block(&mut self, bank: &mut SamplerBank, t: &BlockTransport, out: &mut [f32]) -> bool {
         out.fill(0.0);
         let frames = out.len() / 2;
 
@@ -285,13 +280,7 @@ impl RealtimeScheduler {
     /// as a relocate, over `now − done.at` frames only — and the walk goes
     /// on contiguously from `now`. Returns `false` (nothing changed) when
     /// `done` is for another schedule or lies ahead of `now`.
-    pub fn adopt(
-        &mut self,
-        bank: &mut SamplerBank,
-        done: &Reconstructed,
-        schedule: &Arc<Schedule>,
-        now: i64,
-    ) -> bool {
+    pub fn adopt(&mut self, bank: &mut SamplerBank, done: &Reconstructed, schedule: &Arc<Schedule>, now: i64) -> bool {
         let Some(sched) = self.schedule.clone() else {
             return false;
         };
@@ -368,13 +357,7 @@ pub struct Reconstructed {
 /// on a worker's bank and that bank be swapped in
 /// ([`RealtimeScheduler::adopt`]). `scratch` is at least
 /// [`WARM_CHUNK`] × 2 samples.
-pub fn reconstruct_at(
-    bank: &mut SamplerBank,
-    id: &str,
-    sched: &Schedule,
-    pos_frame: i64,
-    scratch: &mut [f32],
-) -> Reconstructed {
+pub fn reconstruct_at(bank: &mut SamplerBank, id: &str, sched: &Schedule, pos_frame: i64, scratch: &mut [f32]) -> Reconstructed {
     bank.panic(id);
     // Document playback always runs the full expressive legato — that is
     // the whole point of lookahead. This also flips the engine into
@@ -455,10 +438,7 @@ mod tests {
     #[test]
     fn bpm_at_sec_follows_the_map() {
         let map = vec![
-            TempoPoint {
-                qn: 0.0,
-                bpm: 120.0,
-            },
+            TempoPoint { qn: 0.0, bpm: 120.0 },
             TempoPoint { qn: 4.0, bpm: 60.0 }, // switch at 2.0 s
         ];
         assert_eq!(bpm_at_sec(&map, 0.0), 120.0);

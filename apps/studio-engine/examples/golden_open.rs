@@ -10,8 +10,16 @@ fn main() {
     let folder = std::path::PathBuf::from(std::env::args().nth(1).expect("an empty scratch folder"));
     let folder = folder.join("unbreakable");
     std::fs::create_dir_all(&folder).expect("the folder");
-    assert!(std::fs::read_dir(&folder).expect("reads").next().is_none(), "{} must be empty", folder.display());
-    std::fs::copy(golden_session::fixture_folder().join(golden_session::SESSION_FILE), folder.join("unbreakable.session")).expect("the text");
+    assert!(
+        std::fs::read_dir(&folder).expect("reads").next().is_none(),
+        "{} must be empty",
+        folder.display()
+    );
+    std::fs::copy(
+        golden_session::fixture_folder().join(golden_session::SESSION_FILE),
+        folder.join("unbreakable.session"),
+    )
+    .expect("the text");
     let history = session_history::SessionHistory::new(1);
     let started = Instant::now();
     let opened = history.open(&folder).expect("it opens");

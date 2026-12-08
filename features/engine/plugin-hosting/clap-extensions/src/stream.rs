@@ -10,11 +10,7 @@ pub struct VecOstream {
     buf: Box<Vec<u8>>,
 }
 
-unsafe extern "C" fn vec_write(
-    stream: *const clap_ostream,
-    buffer: *const c_void,
-    size: u64,
-) -> i64 {
+unsafe extern "C" fn vec_write(stream: *const clap_ostream, buffer: *const c_void, size: u64) -> i64 {
     if stream.is_null() || (buffer.is_null() && size > 0) {
         return -1;
     }
@@ -127,10 +123,7 @@ pub fn copy_to_buf(s: &str, out: &mut [c_char]) {
     while !s.is_char_boundary(end) {
         end -= 1;
     }
-    for (dst, src) in out
-        .iter_mut()
-        .zip(s.as_bytes().get(..end).unwrap_or_default())
-    {
+    for (dst, src) in out.iter_mut().zip(s.as_bytes().get(..end).unwrap_or_default()) {
         *dst = *src as c_char;
     }
     if let Some(nul) = out.get_mut(end) {
@@ -141,10 +134,6 @@ pub fn copy_to_buf(s: &str, out: &mut [c_char]) {
 /// A fixed C buffer as a `String` (up to its NUL).
 #[must_use]
 pub fn from_buf(buf: &[c_char]) -> String {
-    let bytes: Vec<u8> = buf
-        .iter()
-        .take_while(|c| **c != 0)
-        .map(|c| *c as u8)
-        .collect();
+    let bytes: Vec<u8> = buf.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }

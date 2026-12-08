@@ -164,14 +164,21 @@ mod tests {
     use super::*;
 
     fn pins(list: &[(f64, f64, f64)]) -> Vec<Pin> {
-        list.iter().map(|&(played, content, slope)| Pin { played, content, slope }).collect()
+        list.iter()
+            .map(|&(played, content, slope)| Pin { played, content, slope })
+            .collect()
     }
 
     #[test]
     fn old_studio_s_marker_map_with_no_slope() {
         // Old `source_position_follows_the_marker_map`: 1 s of take time
         // plays 2 s of source between the markers, unstretched either side.
-        let warp = Warp { offset: 0.0, rate: 1.0, pins: pins(&[(1.0, 1.0, 0.0), (2.0, 3.0, 0.0)]), reversed: None };
+        let warp = Warp {
+            offset: 0.0,
+            rate: 1.0,
+            pins: pins(&[(1.0, 1.0, 0.0), (2.0, 3.0, 0.0)]),
+            reversed: None,
+        };
         let got: Vec<f64> = [0.5, 1.0, 1.5, 2.0, 3.0].iter().map(|&k| warp.forward(k)).collect();
         assert_eq!(got, [0.5, 1.0, 2.0, 3.0, 4.0]);
     }
@@ -180,7 +187,12 @@ mod tests {
     fn a_slope_bends_the_span_and_keeps_its_ends() {
         // Span 0..10 played onto 0..20 content: average rate 2; slope 0.5
         // runs from 1 to 3.
-        let warp = Warp { offset: 0.0, rate: 1.0, pins: pins(&[(0.0, 0.0, 0.5), (10.0, 20.0, 0.0)]), reversed: None };
+        let warp = Warp {
+            offset: 0.0,
+            rate: 1.0,
+            pins: pins(&[(0.0, 0.0, 0.5), (10.0, 20.0, 0.0)]),
+            reversed: None,
+        };
         assert_eq!(warp.forward(0.0), 0.0);
         assert!((warp.forward(10.0) - 20.0).abs() < 1e-12);
         assert!((warp.speed(0.0) - 1.0).abs() < 1e-12 && (warp.speed(9.999_999) - 3.0).abs() < 1e-5);
@@ -189,7 +201,12 @@ mod tests {
 
     #[test]
     fn reversed_plays_the_last_frame_first() {
-        let warp = Warp { offset: 100.0, rate: 1.0, pins: Vec::new(), reversed: Some(10.0) };
+        let warp = Warp {
+            offset: 100.0,
+            rate: 1.0,
+            pins: Vec::new(),
+            reversed: Some(10.0),
+        };
         let got: Vec<f64> = (0..10).map(|k| warp.at(f64::from(k))).collect();
         assert_eq!(got, [109.0, 108.0, 107.0, 106.0, 105.0, 104.0, 103.0, 102.0, 101.0, 100.0]);
         assert_eq!(warp.speed(3.0), -1.0);

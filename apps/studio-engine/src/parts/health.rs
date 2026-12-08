@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -23,8 +23,11 @@ impl Engine {
             // The engine's own readings, from its meters.
             Action::Read(ReadAction::GetPerformance { sort, limit }) => {
                 let mut meter = self.performance();
-                let order: Vec<performance_meter::TrackLoad> =
-                    meter.tracks_by(*sort, limit.map(|limit| limit as usize)).into_iter().cloned().collect();
+                let order: Vec<performance_meter::TrackLoad> = meter
+                    .tracks_by(*sort, limit.map(|limit| limit as usize))
+                    .into_iter()
+                    .cloned()
+                    .collect();
                 meter.tracks = order;
                 Ok(answer(serde_json::to_value(meter)))
             }
@@ -52,10 +55,12 @@ impl Engine {
                         Effect::Block(id) => state.effects.block(*id).map(|(owner, ..)| owner),
                         Effect::Chain(owner) => Some(*owner),
                     } {
-                        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => Part::Effect { track: of_track(track) },
-                        Some(effect_chains::Owner::Item(item)) => {
-                            state.items.get(item).map_or(Part::Other, |item| Part::Effect { track: of_track(item.track) })
+                        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
+                            Part::Effect { track: of_track(track) }
                         }
+                        Some(effect_chains::Owner::Item(item)) => state.items.get(item).map_or(Part::Other, |item| Part::Effect {
+                            track: of_track(item.track),
+                        }),
                         _ => Part::Other,
                     },
                     Some(
@@ -67,9 +72,7 @@ impl Engine {
                         | Role::Click(track)
                         | Role::MidiOutlet(track)
                         | Role::VideoOutlet(track),
-                    ) => {
-                        Part::Media { track: of_track(*track) }
-                    }
+                    ) => Part::Media { track: of_track(*track) },
                     _ => Part::Other,
                 };
                 engine_readings::Reading {
@@ -120,7 +123,9 @@ impl Engine {
         let reading = self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.workers().reading();
         let mut groups: Vec<(String, usize)> = Vec::new();
         for granted in &reading.granted {
-            let said = granted.as_ref().map_or_else(|| "normal (not asked)".to_string(), ToString::to_string);
+            let said = granted
+                .as_ref()
+                .map_or_else(|| "normal (not asked)".to_string(), ToString::to_string);
             match groups.iter_mut().find(|(group, _)| *group == said) {
                 Some((_, count)) => *count += 1,
                 None => groups.push((said, 1)),
@@ -128,7 +133,11 @@ impl Engine {
         }
         engine_readings::Workers {
             count: u32::try_from(reading.workers).unwrap_or(u32::MAX),
-            priority: groups.iter().map(|(said, count)| format!("{said} ×{count}")).collect::<Vec<_>>().join(", "),
+            priority: groups
+                .iter()
+                .map(|(said, count)| format!("{said} ×{count}"))
+                .collect::<Vec<_>>()
+                .join(", "),
             audio_priority: self.audio_priority.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             waits: reading.waits,
             longest_wait_ns: reading.longest_wait_ns,
@@ -181,7 +190,11 @@ impl Engine {
         health.ahead_rewinds = c.rewinds.load(Relaxed);
         health.ahead_stale_ms = ms(c.stale_frames.load(Relaxed));
         let rendered = ms(c.frames.load(Relaxed)) * 1e6;
-        health.ahead_load = if rendered > 0.0 { c.render_ns.load(Relaxed) as f64 / rendered } else { 0.0 };
+        health.ahead_load = if rendered > 0.0 {
+            c.render_ns.load(Relaxed) as f64 / rendered
+        } else {
+            0.0
+        };
         health
     }
 

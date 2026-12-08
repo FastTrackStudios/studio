@@ -83,7 +83,12 @@ pub fn named_at_within(strokes: &[Stroke], t: f64, class: Option<&str>, merge: f
             )
         })?;
     let at = strokes.get(near).map_or(t, |s| s.now);
-    let with: Vec<usize> = strokes.iter().enumerate().filter(|(_, s)| (s.now - at).abs() <= merge).map(|(k, _)| k).collect();
+    let with: Vec<usize> = strokes
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| (s.now - at).abs() <= merge)
+        .map(|(k, _)| k)
+        .collect();
     Ok((near, with))
 }
 

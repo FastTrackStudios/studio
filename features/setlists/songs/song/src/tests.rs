@@ -49,7 +49,12 @@ fn ids_and_slugs() {
 
 #[test]
 fn putting_a_song_in_places_it_in_a_folder_named_for_its_title() {
-    let library = Library::default().apply(&LibraryAction::PutSong { song: know_me(), folder: None }).unwrap();
+    let library = Library::default()
+        .apply(&LibraryAction::PutSong {
+            song: know_me(),
+            folder: None,
+        })
+        .unwrap();
     let placed = library.get(&SongId("know-me".into())).unwrap();
     assert_eq!(placed.folder.as_str(), "Know Me");
     assert_eq!(placed.session_folder(None).unwrap(), Some(path("Know Me")));
@@ -63,8 +68,17 @@ fn putting_a_song_again_changes_it_where_it_is() {
             folder: Some(path("Songs/know-me")),
         })
         .unwrap();
-    let changed = Song { tempo: Some(80.0), title: "Know Me (Live)".into(), ..know_me() };
-    let library = library.apply(&LibraryAction::PutSong { song: changed.clone(), folder: None }).unwrap();
+    let changed = Song {
+        tempo: Some(80.0),
+        title: "Know Me (Live)".into(),
+        ..know_me()
+    };
+    let library = library
+        .apply(&LibraryAction::PutSong {
+            song: changed.clone(),
+            folder: None,
+        })
+        .unwrap();
     assert_eq!(library.len(), 1);
     let placed = library.get(&changed.id).unwrap();
     assert_eq!(placed.folder.as_str(), "Songs/know-me");
@@ -73,64 +87,170 @@ fn putting_a_song_again_changes_it_where_it_is() {
 
 #[test]
 fn a_song_that_isnt_one_is_refused() {
-    let refused = |song: Song| Library::default().apply(&LibraryAction::PutSong { song, folder: None }).unwrap_err();
-    assert_eq!(refused(Song { id: SongId("a b".into()), ..know_me() }), SongError::NotAnId { id: "a b".into() });
-    assert_eq!(refused(Song { title: "  ".into(), ..know_me() }), SongError::NoTitle);
-    assert_eq!(refused(Song { tempo: Some(0.0), ..know_me() }), SongError::NotATempo { bpm: 0.0 });
-    assert_eq!(refused(Song { tempo: Some(f64::NAN), ..know_me() }).to_string(), "NaN isn't a tempo (above 0, at most 999 BPM)");
-    assert_eq!(refused(Song { length: Some(-1.0), ..know_me() }), SongError::NotALength { seconds: -1.0 });
-    assert_eq!(refused(Song { energy: 6, ..know_me() }), SongError::NotAnEnergy { energy: 6 });
-    assert_eq!(refused(Song { key: Some(Key::major(12)), ..know_me() }), SongError::NoSuchRoot { root: 12 });
-    assert_eq!(refused(Song { colour: Some(0x100_0000), ..know_me() }), SongError::NotAColour { colour: 0x100_0000 });
-    let live = |name: &str| Arrangement { name: name.into(), session: path("Live") };
-    assert_eq!(refused(Song { arrangements: vec![live(" ")], ..know_me() }), SongError::UnnamedArrangement);
+    let refused = |song: Song| {
+        Library::default()
+            .apply(&LibraryAction::PutSong { song, folder: None })
+            .unwrap_err()
+    };
     assert_eq!(
-        refused(Song { arrangements: vec![live("Live"), live("Live")], ..know_me() }),
+        refused(Song {
+            id: SongId("a b".into()),
+            ..know_me()
+        }),
+        SongError::NotAnId { id: "a b".into() }
+    );
+    assert_eq!(
+        refused(Song {
+            title: "  ".into(),
+            ..know_me()
+        }),
+        SongError::NoTitle
+    );
+    assert_eq!(
+        refused(Song {
+            tempo: Some(0.0),
+            ..know_me()
+        }),
+        SongError::NotATempo { bpm: 0.0 }
+    );
+    assert_eq!(
+        refused(Song {
+            tempo: Some(f64::NAN),
+            ..know_me()
+        })
+        .to_string(),
+        "NaN isn't a tempo (above 0, at most 999 BPM)"
+    );
+    assert_eq!(
+        refused(Song {
+            length: Some(-1.0),
+            ..know_me()
+        }),
+        SongError::NotALength { seconds: -1.0 }
+    );
+    assert_eq!(refused(Song { energy: 6, ..know_me() }), SongError::NotAnEnergy { energy: 6 });
+    assert_eq!(
+        refused(Song {
+            key: Some(Key::major(12)),
+            ..know_me()
+        }),
+        SongError::NoSuchRoot { root: 12 }
+    );
+    assert_eq!(
+        refused(Song {
+            colour: Some(0x100_0000),
+            ..know_me()
+        }),
+        SongError::NotAColour { colour: 0x100_0000 }
+    );
+    let live = |name: &str| Arrangement {
+        name: name.into(),
+        session: path("Live"),
+    };
+    assert_eq!(
+        refused(Song {
+            arrangements: vec![live(" ")],
+            ..know_me()
+        }),
+        SongError::UnnamedArrangement
+    );
+    assert_eq!(
+        refused(Song {
+            arrangements: vec![live("Live"), live("Live")],
+            ..know_me()
+        }),
         SongError::RepeatedArrangement { name: "Live".into() }
     );
-    assert_eq!(refused(Song { title: "...".into(), id: SongId("x".into()), ..know_me() }), SongError::NoFolder);
+    assert_eq!(
+        refused(Song {
+            title: "...".into(),
+            id: SongId("x".into()),
+            ..know_me()
+        }),
+        SongError::NoFolder
+    );
 }
 
 #[test]
 fn a_folder_holds_one_song() {
-    let library = Library::default().apply(&LibraryAction::PutSong { song: know_me(), folder: None }).unwrap();
+    let library = Library::default()
+        .apply(&LibraryAction::PutSong {
+            song: know_me(),
+            folder: None,
+        })
+        .unwrap();
     let other = Song::titled("Other");
     assert_eq!(
-        library.apply(&LibraryAction::PutSong { song: other, folder: Some(path("Know Me")) }),
-        Err(SongError::FolderTaken { folder: path("Know Me"), song: SongId("know-me".into()) })
+        library.apply(&LibraryAction::PutSong {
+            song: other,
+            folder: Some(path("Know Me"))
+        }),
+        Err(SongError::FolderTaken {
+            folder: path("Know Me"),
+            song: SongId("know-me".into())
+        })
     );
 }
 
 #[test]
 fn removing_a_song_takes_it_out_and_a_missing_one_is_refused() {
-    let library = Library::default().apply(&LibraryAction::PutSong { song: know_me(), folder: None }).unwrap();
+    let library = Library::default()
+        .apply(&LibraryAction::PutSong {
+            song: know_me(),
+            folder: None,
+        })
+        .unwrap();
     let id = SongId("know-me".into());
     let emptied = library.apply(&LibraryAction::RemoveSong { id: id.clone() }).unwrap();
     assert!(emptied.is_empty());
-    assert_eq!(emptied.apply(&LibraryAction::RemoveSong { id: id.clone() }), Err(SongError::NoSuchSong { id }));
+    assert_eq!(
+        emptied.apply(&LibraryAction::RemoveSong { id: id.clone() }),
+        Err(SongError::NoSuchSong { id })
+    );
 }
 
 #[test]
 fn an_arrangement_plays_from_its_own_session() {
     let song = Song {
-        arrangements: vec![Arrangement { name: "Live".into(), session: path("Live") }],
+        arrangements: vec![Arrangement {
+            name: "Live".into(),
+            session: path("Live"),
+        }],
         ..know_me()
     };
-    let placed = Placed { folder: path("Songs/Know Me"), song };
+    let placed = Placed {
+        folder: path("Songs/Know Me"),
+        song,
+    };
     assert_eq!(placed.session_folder(Some("Live")).unwrap(), Some(path("Songs/Know Me/Live")));
     assert_eq!(
         placed.session_folder(Some("Acoustic")),
-        Err(SongError::NoSuchArrangement { song: SongId("know-me".into()), name: "Acoustic".into() })
+        Err(SongError::NoSuchArrangement {
+            song: SongId("know-me".into()),
+            name: "Acoustic".into()
+        })
     );
-    let unrecorded = Placed { song: Song { session: None, ..know_me() }, ..placed };
+    let unrecorded = Placed {
+        song: Song {
+            session: None,
+            ..know_me()
+        },
+        ..placed
+    };
     assert_eq!(unrecorded.session_folder(None).unwrap(), None);
 }
 
 #[test]
 fn finding_songs_by_title_and_search() {
     let library = Library::from_songs([
-        Placed { folder: path("a"), song: know_me() },
-        Placed { folder: path("b"), song: Song::titled("Drive To LA") },
+        Placed {
+            folder: path("a"),
+            song: know_me(),
+        },
+        Placed {
+            folder: path("b"),
+            song: Song::titled("Drive To LA"),
+        },
     ]);
     assert_eq!(library.titled("know me").unwrap().song.id, SongId("know-me".into()));
     let found: Vec<&str> = library.search("jt").map(|p| p.song.title.as_str()).collect();
@@ -141,8 +261,14 @@ fn finding_songs_by_title_and_search() {
 #[test]
 fn two_songs_with_one_id_keep_the_first() {
     let library = Library::from_songs([
-        Placed { folder: path("a"), song: know_me() },
-        Placed { folder: path("b"), song: know_me() },
+        Placed {
+            folder: path("a"),
+            song: know_me(),
+        },
+        Placed {
+            folder: path("b"),
+            song: know_me(),
+        },
     ]);
     assert_eq!(library.len(), 1);
     assert_eq!(library.get(&SongId("know-me".into())).unwrap().folder.as_str(), "a");

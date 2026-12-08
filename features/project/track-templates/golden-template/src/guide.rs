@@ -9,9 +9,9 @@
 //! that hasn't changed, it does nothing; on one whose sections or tempo
 //! changed, it writes the items again ([`regenerate`]): never by itself.
 
-use effect_chains::{EffectsAction, Owner};
 use effect_chains::BlockId;
 use effect_chains::old::{EffectId, Slot};
+use effect_chains::{EffectsAction, Owner};
 use guide::{Options, Written};
 use item::{Item, ItemAction, ItemId};
 use midi_conventions::Role;
@@ -55,7 +55,13 @@ fn is_audio(item: &Item) -> bool {
 /// Click, Shaker, Count or Guide, holding no audio. What
 /// [`crate::prepare::mute_guide`] mutes.
 pub fn generated(state: &ProjectState) -> Vec<TrackId> {
-    let Some(folder) = state.tracks.all().iter().find(|t| t.parent.is_none() && t.name.trim().eq_ignore_ascii_case(FOLDER)).map(|t| t.id) else {
+    let Some(folder) = state
+        .tracks
+        .all()
+        .iter()
+        .find(|t| t.parent.is_none() && t.name.trim().eq_ignore_ascii_case(FOLDER))
+        .map(|t| t.id)
+    else {
         return Vec::new();
     };
     state
@@ -99,7 +105,13 @@ fn generated_track(work: &mut Work, folder: TrackId, name: &str) -> Result<Track
 /// The guide's instrument on `id`, unless its chain has one.
 fn instrument(work: &mut Work, id: TrackId) -> Result<(), PrepareError> {
     let owner = Owner::Track(id);
-    let has = work.state.effects.chain(owner).is_some_and(|chain| chain.lanes.iter().flat_map(|l| &l.blocks).any(|b| effect_chains::slots::slot_of(b).is_ok_and(|s| s.effect.0 == INSTRUMENT)));
+    let has = work.state.effects.chain(owner).is_some_and(|chain| {
+        chain
+            .lanes
+            .iter()
+            .flat_map(|l| &l.blocks)
+            .any(|b| effect_chains::slots::slot_of(b).is_ok_and(|s| s.effect.0 == INSTRUMENT))
+    });
     if has {
         return Ok(());
     }
@@ -110,7 +122,11 @@ fn instrument(work: &mut Work, id: TrackId) -> Result<(), PrepareError> {
             chain: Chain::serial(effect_chains::owner_name(owner), vec![block]),
         },
         Some(chain) => {
-            let layer = if chain.layer(MAIN).is_some() { MAIN.to_string() } else { chain.lanes[0].name.clone() };
+            let layer = if chain.layer(MAIN).is_some() {
+                MAIN.to_string()
+            } else {
+                chain.lanes[0].name.clone()
+            };
             ChainAction::AddBlock { layer, block, at: Some(0) }
         }
     };
@@ -120,9 +136,17 @@ fn instrument(work: &mut Work, id: TrackId) -> Result<(), PrepareError> {
 /// `written` on `track`: nothing if an item of its role there is it
 /// already, else every item of its role there replaced by it.
 fn write(work: &mut Work, track: TrackId, written: &Written) -> Result<(), PrepareError> {
-    let mine: Vec<Item> = work.state.items.on(track).filter(|item| Role::of(&item.data) == Some(written.role)).cloned().collect();
+    let mine: Vec<Item> = work
+        .state
+        .items
+        .on(track)
+        .filter(|item| Role::of(&item.data) == Some(written.role))
+        .cloned()
+        .collect();
     let same = |item: &Item| {
-        (item.position - written.start).abs() < 1e-9 && (item.length - (written.end - written.start)).abs() < 1e-9 && MidiItem::of(item).as_ref() == Some(&written.content)
+        (item.position - written.start).abs() < 1e-9
+            && (item.length - (written.end - written.start)).abs() < 1e-9
+            && MidiItem::of(item).as_ref() == Some(&written.content)
     };
     if mine.len() == 1 && same(&mine[0]) {
         return Ok(());
@@ -146,7 +170,10 @@ fn adopt_stems(work: &mut Work, folder: TrackId) -> Result<(), PrepareError> {
             && work.state.items.on(id).any(is_audio)
         {
             work.set_muted(id, true)?;
-            work.run(ProjectAction::Track(TrackAction::RenameTrack { id, name: format!("{stem} Audio") }))?;
+            work.run(ProjectAction::Track(TrackAction::RenameTrack {
+                id,
+                name: format!("{stem} Audio"),
+            }))?;
         }
     }
     Ok(())
@@ -155,13 +182,23 @@ fn adopt_stems(work: &mut Work, folder: TrackId) -> Result<(), PrepareError> {
 /// The folder's tracks in the guide's order, everything else after them in
 /// its own (`guide/mod.rs:282` `order_click_guide_folder`).
 fn order(work: &mut Work, folder: TrackId) -> Result<(), PrepareError> {
-    let rank = |work: &Work, id: TrackId| ORDER.iter().position(|n| work.track(id).name.trim().eq_ignore_ascii_case(n)).unwrap_or(ORDER.len());
+    let rank = |work: &Work, id: TrackId| {
+        ORDER
+            .iter()
+            .position(|n| work.track(id).name.trim().eq_ignore_ascii_case(n))
+            .unwrap_or(ORDER.len())
+    };
     let mut inside = work.children(Some(folder));
     inside.sort_by_key(|id| rank(work, *id));
     let mut wanted: Vec<(TrackId, Option<TrackId>)> = Vec::new();
     for top in work.children(None) {
         wanted.push((top, None));
-        let within = |work: &Work, id: TrackId| -> Vec<track::Track> { work.tracks().into_iter().filter(|t| t.id != id && work.state.tracks.is_within(t.id, id)).collect() };
+        let within = |work: &Work, id: TrackId| -> Vec<track::Track> {
+            work.tracks()
+                .into_iter()
+                .filter(|t| t.id != id && work.state.tracks.is_within(t.id, id))
+                .collect()
+        };
         if top == folder {
             for child in &inside {
                 wanted.push((*child, Some(folder)));
@@ -204,7 +241,12 @@ pub(crate) fn add(work: &mut Work) -> Result<(), PrepareError> {
 /// The guide's items written again for the song as it is now (after its
 /// sections or tempo changed): the actions, as one step. Tracks, folder and
 /// instruments as [`add`] makes them if they're missing.
-pub fn regenerate(state: &ProjectState, fresh: &mut dyn FnMut() -> u64, golden: &crate::Golden, heard: &dyn crate::Heard) -> Result<Vec<ProjectAction>, PrepareError> {
+pub fn regenerate(
+    state: &ProjectState,
+    fresh: &mut dyn FnMut() -> u64,
+    golden: &crate::Golden,
+    heard: &dyn crate::Heard,
+) -> Result<Vec<ProjectAction>, PrepareError> {
     let mut work = Work {
         state: state.clone(),
         actions: Vec::new(),

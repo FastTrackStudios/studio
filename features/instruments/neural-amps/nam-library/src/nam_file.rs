@@ -140,38 +140,17 @@ pub fn parse_nam_metadata(contents: &str) -> Result<NamMetadata, serde_json::Err
             serde_json::Value::Number(n) => Some(n.to_string()),
             _ => None,
         });
-        meta.architecture = obj
-            .get("architecture")
-            .and_then(|v| v.as_str())
-            .map(String::from);
-        meta.sample_rate = obj
-            .get("sample_rate")
-            .and_then(serde_json::Value::as_u64)
-            .map(|n| n as u32);
+        meta.architecture = obj.get("architecture").and_then(|v| v.as_str()).map(String::from);
+        meta.sample_rate = obj.get("sample_rate").and_then(serde_json::Value::as_u64).map(|n| n as u32);
 
         if let Some(md) = obj.get("metadata").and_then(|v| v.as_object()) {
             meta.gain = md.get("gain").and_then(serde_json::Value::as_f64);
             meta.loudness = md.get("loudness").and_then(serde_json::Value::as_f64);
-            meta.gear_type = md
-                .get("gear_type")
-                .and_then(|v| v.as_str())
-                .map(String::from);
-            meta.gear_make = md
-                .get("gear_make")
-                .and_then(|v| v.as_str())
-                .map(String::from);
-            meta.gear_model = md
-                .get("gear_model")
-                .and_then(|v| v.as_str())
-                .map(String::from);
-            meta.tone_type = md
-                .get("tone_type")
-                .and_then(|v| v.as_str())
-                .map(String::from);
-            meta.modeled_by = md
-                .get("modeled_by")
-                .and_then(|v| v.as_str())
-                .map(String::from);
+            meta.gear_type = md.get("gear_type").and_then(|v| v.as_str()).map(String::from);
+            meta.gear_make = md.get("gear_make").and_then(|v| v.as_str()).map(String::from);
+            meta.gear_model = md.get("gear_model").and_then(|v| v.as_str()).map(String::from);
+            meta.tone_type = md.get("tone_type").and_then(|v| v.as_str()).map(String::from);
+            meta.modeled_by = md.get("modeled_by").and_then(|v| v.as_str()).map(String::from);
         }
     }
 
@@ -185,24 +164,15 @@ pub fn infer_tags_from_metadata(meta: &NamMetadata, filename: &str) -> TagSet {
 
     // Vendor from gear_make or modeled_by
     if let Some(ref make) = meta.gear_make {
-        tags.insert(
-            StructuredTag::new(TagCategory::Vendor, make.to_lowercase())
-                .with_source(TagSource::InferredStructure),
-        );
+        tags.insert(StructuredTag::new(TagCategory::Vendor, make.to_lowercase()).with_source(TagSource::InferredStructure));
     }
     if let Some(ref modeler) = meta.modeled_by {
-        tags.insert(
-            StructuredTag::new(TagCategory::Vendor, modeler.to_lowercase())
-                .with_source(TagSource::InferredStructure),
-        );
+        tags.insert(StructuredTag::new(TagCategory::Vendor, modeler.to_lowercase()).with_source(TagSource::InferredStructure));
     }
 
     // Tone from tone_type
     if let Some(ref tone) = meta.tone_type {
-        tags.insert(
-            StructuredTag::new(TagCategory::Tone, tone.to_lowercase())
-                .with_source(TagSource::InferredStructure),
-        );
+        tags.insert(StructuredTag::new(TagCategory::Tone, tone.to_lowercase()).with_source(TagSource::InferredStructure));
     }
 
     // Block type from gear_type
@@ -213,10 +183,7 @@ pub fn infer_tags_from_metadata(meta: &NamMetadata, filename: &str) -> TagSet {
             "drive" | "pedal" | "overdrive" | "distortion" => "drive",
             _ => gear.as_str(),
         };
-        tags.insert(
-            StructuredTag::new(TagCategory::Block, block_value.to_lowercase())
-                .with_source(TagSource::InferredStructure),
-        );
+        tags.insert(StructuredTag::new(TagCategory::Block, block_value.to_lowercase()).with_source(TagSource::InferredStructure));
     }
 
     // Character keywords from filename
@@ -237,10 +204,7 @@ pub fn infer_tags_from_metadata(meta: &NamMetadata, filename: &str) -> TagSet {
     ];
     for keyword in &character_keywords {
         if lower.contains(keyword) {
-            tags.insert(
-                StructuredTag::new(TagCategory::Character, (*keyword).to_string())
-                    .with_source(TagSource::InferredName),
-            );
+            tags.insert(StructuredTag::new(TagCategory::Character, (*keyword).to_string()).with_source(TagSource::InferredName));
         }
     }
 
@@ -310,14 +274,8 @@ mod tests {
 
     #[test]
     fn kind_from_extension() {
-        assert_eq!(
-            kind_from_path(Path::new("foo.nam")),
-            Some(NamFileKind::AmpModel)
-        );
-        assert_eq!(
-            kind_from_path(Path::new("bar.wav")),
-            Some(NamFileKind::ImpulseResponse)
-        );
+        assert_eq!(kind_from_path(Path::new("foo.nam")), Some(NamFileKind::AmpModel));
+        assert_eq!(kind_from_path(Path::new("bar.wav")), Some(NamFileKind::ImpulseResponse));
         assert_eq!(kind_from_path(Path::new("baz.txt")), None);
     }
 

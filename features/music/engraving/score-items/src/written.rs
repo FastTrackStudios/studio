@@ -10,7 +10,8 @@
 use std::collections::BTreeMap;
 
 use finale_import::score::model::{
-    AttrChange, BarStyle, Chord, Direction, DirectionKind, Event, Measure, Note, NoteTypeValue, Part, Rest, Score, Step, WrittenDuration, WrittenPitch,
+    AttrChange, BarStyle, Chord, Direction, DirectionKind, Event, Measure, Note, NoteTypeValue, Part, Rest, Score, Step, WrittenDuration,
+    WrittenPitch,
 };
 use midi_item::{Notation, NotationKind, TICKS_PER_QUARTER};
 use spelling::{KeySignature, Letter, Spelling};
@@ -46,7 +47,12 @@ pub fn values_of(ticks: i64, at: i64) -> Vec<(i64, NoteTypeValue, u8)> {
     let mut out = Vec::new();
     let (mut left, mut at) = (ticks, at);
     while left >= GRID {
-        let Some(value) = VALUES.iter().find(|(len, _, dots)| *len <= left && (*dots == 0 || at % (len * 2 / 3) == 0)) else { break };
+        let Some(value) = VALUES
+            .iter()
+            .find(|(len, _, dots)| *len <= left && (*dots == 0 || at % (len * 2 / 3) == 0))
+        else {
+            break;
+        };
         out.push(*value);
         left -= value.0;
         at += value.0;
@@ -68,7 +74,10 @@ struct Marks {
 }
 
 fn marks_of(notation: &[Notation]) -> Marks {
-    let mut marks = Marks { voice: 1, ..Marks::default() };
+    let mut marks = Marks {
+        voice: 1,
+        ..Marks::default()
+    };
     let number = |n: &Notation, i: usize| n.values.get(i).and_then(|v| v.parse::<u32>().ok());
     for n in notation {
         match (n.kind, n.name.as_str()) {
@@ -106,7 +115,13 @@ fn marks_of(notation: &[Notation]) -> Marks {
 
 /// The concert key in force at `tick`.
 fn key_at(staff: &Staff, tick: i64) -> KeySignature {
-    let (sharps, minor) = staff.keys.iter().take_while(|(at, _, _)| *at <= tick).last().or(staff.keys.first()).map_or((0, false), |(_, sharps, minor)| (*sharps, *minor));
+    let (sharps, minor) = staff
+        .keys
+        .iter()
+        .take_while(|(at, _, _)| *at <= tick)
+        .last()
+        .or(staff.keys.first())
+        .map_or((0, false), |(_, sharps, minor)| (*sharps, *minor));
     KeySignature::from_sharps(i32::from(sharps), minor)
 }
 
@@ -128,7 +143,11 @@ fn written_pitch(staff: &Staff, note: &StaffNote) -> WrittenPitch {
         Some(given) if given.names(note.pitch) => given.transposed(interval),
         _ => written_key_at(staff, note.start).spell(midi as u8),
     };
-    let spelling = if spelling.names(midi as u8) { spelling } else { Spelling::plain(midi as u8, true) };
+    let spelling = if spelling.names(midi as u8) {
+        spelling
+    } else {
+        Spelling::plain(midi as u8, true)
+    };
     let octave = (midi - spelling.letter.natural() - i32::from(spelling.accidental)).div_euclid(12) - 1;
     let step = match spelling.letter {
         Letter::C => Step::C,
@@ -139,7 +158,11 @@ fn written_pitch(staff: &Staff, note: &StaffNote) -> WrittenPitch {
         Letter::A => Step::A,
         Letter::B => Step::B,
     };
-    WrittenPitch { step, alter: spelling.accidental, octave: octave as i8 }
+    WrittenPitch {
+        step,
+        alter: spelling.accidental,
+        octave: octave as i8,
+    }
 }
 
 /// Notes that sound together in one voice: one stem.
@@ -178,7 +201,18 @@ fn groups(staff: &Staff) -> Vec<Group<'_>> {
         let on = marks.staff.filter(|_| two).unwrap_or(if two && note.pitch < 60 { 2 } else { 1 });
         let start = snap_in(note.start, marks.tuplet);
         let end = snap_in(note.start + note.length, marks.tuplet).max(start + GRID);
-        let group = by.entry((on, marks.voice, start)).or_insert_with(|| Group { start, end, staff: on, voice: marks.voice, tuplet: marks.tuplet, notes: Vec::new(), marks: Marks { voice: marks.voice, ..Marks::default() } });
+        let group = by.entry((on, marks.voice, start)).or_insert_with(|| Group {
+            start,
+            end,
+            staff: on,
+            voice: marks.voice,
+            tuplet: marks.tuplet,
+            notes: Vec::new(),
+            marks: Marks {
+                voice: marks.voice,
+                ..Marks::default()
+            },
+        });
         group.end = group.end.min(end);
         group.notes.push(note);
         let into = &mut group.marks;
@@ -231,10 +265,20 @@ pub fn score(staff: &Staff) -> Score {
     let mut last_meter = None;
     for (i, bar) in staff.bars.iter().enumerate() {
         let key = written_key_at(staff, bar.start.max(0)).sharps() as i8;
-        let mut change = AttrChange { tick: 0, divisions: Some(TICKS_PER_QUARTER as u32), ..AttrChange::default() };
+        let mut change = AttrChange {
+            tick: 0,
+            divisions: Some(TICKS_PER_QUARTER as u32),
+            ..AttrChange::default()
+        };
         if i == 0 {
             change.staves = Some(staves);
-            change.clefs = staff.instrument.clefs.iter().enumerate().filter_map(|(n, clef)| Some((n as u8 + 1, (*clef)?.model()))).collect();
+            change.clefs = staff
+                .instrument
+                .clefs
+                .iter()
+                .enumerate()
+                .filter_map(|(n, clef)| Some((n as u8 + 1, (*clef)?.model())))
+                .collect();
         }
         if last_key != Some(key) {
             change.key_fifths = Some(key);
@@ -269,7 +313,13 @@ pub fn score(staff: &Staff) -> Score {
                     cursor = cursor.max(to);
                 }
                 any = true;
-                chord_pieces(staff, measure, group, (from - bar_start, to - from), (group.start < bar_start, group.end > bar_end));
+                chord_pieces(
+                    staff,
+                    measure,
+                    group,
+                    (from - bar_start, to - from),
+                    (group.start < bar_start, group.end > bar_end),
+                );
             }
             if !any {
                 measure.events.push(Event::Rest(Rest {
@@ -277,7 +327,11 @@ pub fn score(staff: &Staff) -> Score {
                     duration: bar.length.max(1) as u32,
                     voice: voice_one,
                     staff: on,
-                    written: WrittenDuration { note_type: Some(NoteTypeValue::Whole), dots: 0, tuplet: None },
+                    written: WrittenDuration {
+                        note_type: Some(NoteTypeValue::Whole),
+                        dots: 0,
+                        tuplet: None,
+                    },
                     measure_rest: true,
                 }));
             } else if cursor < bar_end {
@@ -306,7 +360,14 @@ pub fn score(staff: &Staff) -> Score {
         measure.directions.sort_by_key(|direction| direction.tick);
     }
     Score {
-        parts: vec![Part { id: "P1".into(), name: staff.name.clone(), abbreviation: None, staves, transpose: None, measures: building.measures }],
+        parts: vec![Part {
+            id: "P1".into(),
+            name: staff.name.clone(),
+            abbreviation: None,
+            staves,
+            transpose: None,
+            measures: building.measures,
+        }],
         ..Score::default()
     }
 }
@@ -315,7 +376,18 @@ pub fn score(staff: &Staff) -> Score {
 fn rests(measure: &mut Measure, (at, length): (i64, i64), (staff, voice): (u8, u32)) {
     let mut tick = at;
     for (len, note_type, dots) in values_of(length, at) {
-        measure.events.push(Event::Rest(Rest { tick: tick as u32, duration: len as u32, voice, staff, written: WrittenDuration { note_type: Some(note_type), dots, tuplet: None }, measure_rest: false }));
+        measure.events.push(Event::Rest(Rest {
+            tick: tick as u32,
+            duration: len as u32,
+            voice,
+            staff,
+            written: WrittenDuration {
+                note_type: Some(note_type),
+                dots,
+                tuplet: None,
+            },
+            measure_rest: false,
+        }));
         tick += len;
     }
 }
@@ -345,9 +417,21 @@ fn chord_pieces(staff: &Staff, measure: &mut Measure, group: &Group<'_>, (at, le
             duration: sounding.max(1) as u32,
             voice: group.voice,
             staff: group.staff,
-            written: WrittenDuration { note_type: Some(note_type), dots, tuplet: group.tuplet.filter(|(a, n)| a != n) },
+            written: WrittenDuration {
+                note_type: Some(note_type),
+                dots,
+                tuplet: group.tuplet.filter(|(a, n)| a != n),
+            },
             grace: false,
-            notes: pitches.iter().map(|pitch| Note { pitch: *pitch, tie_start, tie_stop, accidental: None }).collect(),
+            notes: pitches
+                .iter()
+                .map(|pitch| Note {
+                    pitch: *pitch,
+                    tie_start,
+                    tie_stop,
+                    accidental: None,
+                })
+                .collect(),
             slur_start: first && !tied_in && group.marks.slur_start,
             slur_stop: last && !tied_on && group.marks.slur_stop,
             articulations: Default::default(),
@@ -356,10 +440,16 @@ fn chord_pieces(staff: &Staff, measure: &mut Measure, group: &Group<'_>, (at, le
         if first && !tied_in {
             chord.articulations = group.marks.articulations.iter().cloned().collect();
             for dynamic in &group.marks.dynamics {
-                measure.directions.push(Direction { tick: tick as u32, kind: DirectionKind::Dynamic(dynamic.clone()) });
+                measure.directions.push(Direction {
+                    tick: tick as u32,
+                    kind: DirectionKind::Dynamic(dynamic.clone()),
+                });
             }
             for words in &group.marks.words {
-                measure.directions.push(Direction { tick: tick as u32, kind: DirectionKind::Words(words.clone()) });
+                measure.directions.push(Direction {
+                    tick: tick as u32,
+                    kind: DirectionKind::Words(words.clone()),
+                });
             }
         }
         measure.events.push(Event::Chord(chord));

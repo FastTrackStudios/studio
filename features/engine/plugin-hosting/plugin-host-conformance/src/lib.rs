@@ -51,8 +51,15 @@ pub fn it_runs_an_instance_by_the_lifecycle_rule<H: PluginHost>(new: impl Fn() -
         assert_eq!(host.instance(instance).unwrap().lifecycle, expected);
     }
     assert_eq!(host.execute(InstanceAction::Deactivate { instance }), Err(PluginError::NotActive));
-    assert_eq!(host.execute(InstanceAction::StartProcessing { instance }), Err(PluginError::NotActive));
-    assert_eq!(host.instance(instance).unwrap().lifecycle, Lifecycle::Inactive, "a refusal changes nothing");
+    assert_eq!(
+        host.execute(InstanceAction::StartProcessing { instance }),
+        Err(PluginError::NotActive)
+    );
+    assert_eq!(
+        host.instance(instance).unwrap().lifecycle,
+        Lifecycle::Inactive,
+        "a refusal changes nothing"
+    );
 
     host.release(instance).unwrap();
     assert_eq!(host.instance(instance), Err(PluginError::NoSuchInstance { id: instance }));
@@ -68,7 +75,11 @@ pub fn it_reports_only_changes_the_plugin_made<H: PluginHost>(new: impl Fn() -> 
     let instance = host.instantiate(plugin).unwrap();
     let first = host.parameters(instance).unwrap()[0].id.clone();
     host.set_value(instance, first, Normalized::new(0.25)).unwrap();
-    assert_eq!(host.changes(instance), Ok(Vec::new()), "a value the host set isn't the plug-in's change");
+    assert_eq!(
+        host.changes(instance),
+        Ok(Vec::new()),
+        "a value the host set isn't the plug-in's change"
+    );
     host.release(instance).unwrap();
     assert_eq!(host.changes(instance), Err(PluginError::NoSuchInstance { id: instance }));
 }
@@ -83,13 +94,22 @@ pub fn it_keeps_its_parameters<H: PluginHost>(new: impl Fn() -> H, plugin: Plugi
     for parameter in &parameters {
         assert_eq!(parameter.check(), Ok(()), "{}", parameter.name);
         let id = parameter.id.clone();
-        assert_eq!(host.value(instance, id.clone()), Ok(parameter.default_position()), "it starts at its default");
+        assert_eq!(
+            host.value(instance, id.clone()),
+            Ok(parameter.default_position()),
+            "it starts at its default"
+        );
         let wanted = parameter.normalize(parameter.plain(Normalized::new(0.75)));
         host.set_value(instance, id.clone(), Normalized::new(0.75)).unwrap();
         assert_eq!(host.value(instance, id.clone()), Ok(wanted), "{}: held on a step", parameter.name);
         let text = host.value_text(instance, id.clone(), wanted).unwrap();
         let back = host.text_value(instance, id.clone(), text.clone()).unwrap();
-        assert_eq!(host.value_text(instance, id, back), Ok(text), "{}: its text reads back", parameter.name);
+        assert_eq!(
+            host.value_text(instance, id, back),
+            Ok(text),
+            "{}: its text reads back",
+            parameter.name
+        );
     }
     let missing = ParameterId::name("no such parameter");
     assert_eq!(

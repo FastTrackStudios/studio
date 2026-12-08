@@ -16,9 +16,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::block::{BlockSpec, ParamOverride, SamplerBlock};
-use sample_stream::cache::{EvictStats, PreloadStats, SampleCache};
 use crate::engine_spec::{EngineLayerSpec, EngineSpec, PortSpec};
 use crate::runtime::{EngineInstance, PresetRuntime};
+use sample_stream::cache::{EvictStats, PreloadStats, SampleCache};
 
 use sampler_dsp::InstrumentId;
 use std::path::PathBuf;
@@ -61,9 +61,7 @@ impl PreloadProfile {
             "full" | "full-preload" | "full_preload" => Some(Self::Full),
             "drum-kit" | "drum_kit" | "drum" | "drums" => Some(Self::DrumKit),
             "piano-center-out" | "piano_center_out" | "piano" => Some(Self::PianoCenterOut),
-            "orchestral-articulation" | "orchestral_articulation" | "orchestral" => {
-                Some(Self::OrchestralArticulation)
-            }
+            "orchestral-articulation" | "orchestral_articulation" | "orchestral" => Some(Self::OrchestralArticulation),
             _ => None,
         }
     }
@@ -267,9 +265,7 @@ impl SamplerBank {
 
     #[must_use]
     pub fn cache_handle_for(&self, id: &str) -> Option<sample_stream::cache::SampleCache> {
-        self.instruments
-            .get(id)
-            .map(|s| s.engine.block.cache_handle())
+        self.instruments.get(id).map(|s| s.engine.block.cache_handle())
     }
 
     pub fn set_preload_profile(&mut self, profile: PreloadProfile) {
@@ -332,11 +328,7 @@ impl SamplerBank {
             let spec = sampler_dsp::LibrarySpec::from_file(spec_path)?;
             sampler_dsp::PlayerPatch::from_spec(spec)
         };
-        let name = spec_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("block")
-            .to_string();
+        let name = spec_path.file_stem().and_then(|s| s.to_str()).unwrap_or("block").to_string();
         self.install_patch(id, patch, name, section, mic);
         Ok(())
     }
@@ -363,11 +355,7 @@ impl SamplerBank {
     ) -> eyre::Result<()> {
         let id = id.into();
         let patch = sampler_dsp::PlayerPatch::load_merged(config_path, zones_path, samples_root)?;
-        let name = zones_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("block")
-            .to_string();
+        let name = zones_path.file_stem().and_then(|s| s.to_str()).unwrap_or("block").to_string();
         self.install_patch(id, patch, name, section, mic);
         Ok(())
     }
@@ -441,10 +429,11 @@ impl SamplerBank {
                     paths = cache.paths.len(),
                     "background preload starting",
                 );
-                let stats = cache.cache.preload_cancelable(
-                    cache.paths.iter().map(std::path::PathBuf::as_path),
-                    || cancel.load(Ordering::Relaxed) != generation,
-                );
+                let stats = cache
+                    .cache
+                    .preload_cancelable(cache.paths.iter().map(std::path::PathBuf::as_path), || {
+                        cancel.load(Ordering::Relaxed) != generation
+                    });
                 tracing::info!(
                     pack = %pack_label,
                     loaded = stats.loaded,
@@ -465,11 +454,7 @@ impl SamplerBank {
         Ok(())
     }
 
-    fn register_pack(
-        &mut self,
-        id: InstrumentId,
-        pack_path: &Path,
-    ) -> eyre::Result<PendingPreload> {
+    fn register_pack(&mut self, id: InstrumentId, pack_path: &Path) -> eyre::Result<PendingPreload> {
         let block = SamplerBlock::from_pack(pack_path, self.sample_rate)?;
         let cache = block.cache_handle();
         // Streaming packs warm every zone's head; see `rig::build_sample_source`.
@@ -496,31 +481,25 @@ impl SamplerBank {
     /// # Errors
     ///
     /// Returns an error if the block file cannot be read or parsed.
-    pub fn load_block(
-        &mut self,
-        id: impl Into<InstrumentId>,
-        block_path: &Path,
-    ) -> eyre::Result<()> {
+    pub fn load_block(&mut self, id: impl Into<InstrumentId>, block_path: &Path) -> eyre::Result<()> {
         let id = id.into();
         let pending = self.register_block(id.clone(), block_path)?;
         let label = block_path.display().to_string();
         let generation = self.next_preload_generation();
         let cancel = self.preload_cancel_token();
-        if let Err(err) = std::thread::Builder::new()
-            .name(format!("signal-preload:{label}"))
-            .spawn(move || {
-                let stats = pending.cache.preload_cancelable(
-                    pending.paths.iter().map(std::path::PathBuf::as_path),
-                    || cancel.load(Ordering::Relaxed) != generation,
-                );
-                tracing::info!(
-                    block = %label,
-                    loaded = stats.loaded,
-                    failed = stats.failed,
-                    "block preload complete",
-                );
-            })
-        {
+        if let Err(err) = std::thread::Builder::new().name(format!("signal-preload:{label}")).spawn(move || {
+            let stats = pending
+                .cache
+                .preload_cancelable(pending.paths.iter().map(std::path::PathBuf::as_path), || {
+                    cancel.load(Ordering::Relaxed) != generation
+                });
+            tracing::info!(
+                block = %label,
+                loaded = stats.loaded,
+                failed = stats.failed,
+                "block preload complete",
+            );
+        }) {
             tracing::warn!(err = %err, "failed to spawn signal-preload thread");
         }
         tracing::info!(id = ?id, block = %block_path.display(), "loaded block");
@@ -537,9 +516,7 @@ impl SamplerBank {
         if self.presets.remove(id).is_some() {
             let prefix = format!("{id}:");
             self.instrument_to_preset
-                .retain(|instrument_id, (preset_prefix, _)| {
-                    preset_prefix != id && !instrument_id.starts_with(&prefix)
-                });
+                .retain(|instrument_id, (preset_prefix, _)| preset_prefix != id && !instrument_id.starts_with(&prefix));
         }
     }
 
@@ -693,11 +670,7 @@ impl SamplerBank {
 
     /// Read an instrument's block for inspection (spec, fire log, …),
     /// resolving both the direct-slot and the `preset:engine` cases.
-    fn read_block<T>(
-        &self,
-        id: &str,
-        f: impl FnOnce(&crate::block::SamplerBlock) -> T,
-    ) -> Option<T> {
+    fn read_block<T>(&self, id: &str, f: impl FnOnce(&crate::block::SamplerBlock) -> T) -> Option<T> {
         if let Some(slot) = self.instruments.get(id) {
             return Some(f(&slot.engine.block));
         }
@@ -726,27 +699,14 @@ impl SamplerBank {
 
     /// Line-addressed legato prefire — see
     /// [`SampleEngine::legato_prefire_line`](sampler_dsp::engine::SampleEngine::legato_prefire_line).
-    pub fn legato_prefire_line(
-        &mut self,
-        id: &str,
-        line: sampler_dsp::engine::LineId,
-        note: u8,
-        velocity: u8,
-    ) {
+    pub fn legato_prefire_line(&mut self, id: &str, line: sampler_dsp::engine::LineId, note: u8, velocity: u8) {
         self.with_block(id, |b| b.legato_prefire_line(line, note, velocity));
     }
 
     /// Line-addressed legato prefire carrying the schedule's lead (frames to
     /// the destination tick) — see
     /// [`SampleEngine::legato_prefire_line_lead`](sampler_dsp::engine::SampleEngine::legato_prefire_line_lead).
-    pub fn legato_prefire_line_lead(
-        &mut self,
-        id: &str,
-        line: sampler_dsp::engine::LineId,
-        note: u8,
-        velocity: u8,
-        lead: u64,
-    ) {
+    pub fn legato_prefire_line_lead(&mut self, id: &str, line: sampler_dsp::engine::LineId, note: u8, velocity: u8, lead: u64) {
         self.with_block(id, |b| {
             b.legato_prefire_line_lead(line, note, velocity, lead);
         });
@@ -759,13 +719,7 @@ impl SamplerBank {
     }
 
     /// Line-addressed per-instrument note-on (document scheduler).
-    pub fn note_on_instrument_line(
-        &mut self,
-        id: &str,
-        line: sampler_dsp::engine::LineId,
-        note: u8,
-        velocity: u8,
-    ) {
+    pub fn note_on_instrument_line(&mut self, id: &str, line: sampler_dsp::engine::LineId, note: u8, velocity: u8) {
         self.with_block(id, |b| b.note_on_line(line, note, velocity));
     }
 
@@ -773,14 +727,7 @@ impl SamplerBank {
     /// the document scheduler's pre-roll lead (wall frames to the note's
     /// grid tick) for per-zone arrival alignment — see
     /// [`SampleEngine::note_on_line_lead`](sampler_dsp::engine::SampleEngine::note_on_line_lead).
-    pub fn note_on_instrument_line_lead(
-        &mut self,
-        id: &str,
-        line: sampler_dsp::engine::LineId,
-        note: u8,
-        velocity: u8,
-        lead: u64,
-    ) {
+    pub fn note_on_instrument_line_lead(&mut self, id: &str, line: sampler_dsp::engine::LineId, note: u8, velocity: u8, lead: u64) {
         self.with_block(id, |b| b.note_on_line_lead(line, note, velocity, lead));
     }
 
@@ -814,13 +761,7 @@ impl SamplerBank {
 
     /// Line-addressed per-instrument CC (document scheduler — CC1/CC2 are
     /// per-line dynamics, other controllers engine-global).
-    pub fn cc_instrument_line(
-        &mut self,
-        id: &str,
-        line: sampler_dsp::engine::LineId,
-        controller: u8,
-        value: u8,
-    ) {
+    pub fn cc_instrument_line(&mut self, id: &str, line: sampler_dsp::engine::LineId, controller: u8, value: u8) {
         self.with_block(id, |b| b.cc_line(line, controller, value));
     }
 
@@ -828,8 +769,7 @@ impl SamplerBank {
     /// [`SampleEngine::reactive_legato_fires`](sampler_dsp::engine::SampleEngine::reactive_legato_fires).
     #[must_use]
     pub fn reactive_legato_fires(&self, id: &str) -> u64 {
-        self.read_block(id, super::block::SamplerBlock::reactive_legato_fires)
-            .unwrap_or(0)
+        self.read_block(id, super::block::SamplerBlock::reactive_legato_fires).unwrap_or(0)
     }
 
     /// Render ONE instrument into per-bus buffers routed by articulation
@@ -839,30 +779,18 @@ impl SamplerBank {
     /// with a single loaded instrument and every class routed to one bus the
     /// output is bit-identical to `render`. `outputs` must arrive zeroed.
     /// Returns false if `id` isn't loaded.
-    pub fn render_instrument_routed_buses(
-        &mut self,
-        id: &str,
-        outputs: &mut [Vec<f32>],
-        route_longs: usize,
-        route_shorts: usize,
-    ) -> bool {
+    pub fn render_instrument_routed_buses(&mut self, id: &str, outputs: &mut [Vec<f32>], route_longs: usize, route_shorts: usize) -> bool {
         let block_frames = outputs.first().map_or(0, |b| b.len() / 2);
         if let Some(slot) = self.instruments.get_mut(id) {
             if !slot.muted {
-                slot.engine
-                    .render_routed_buses(outputs, route_longs, route_shorts, block_frames);
+                slot.engine.render_routed_buses(outputs, route_longs, route_shorts, block_frames);
             }
             return true;
         }
         if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
             if let Some(preset) = self.presets.get_mut(&prefix) {
                 if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
-                    preset.engines[idx].render_routed_buses(
-                        outputs,
-                        route_longs,
-                        route_shorts,
-                        block_frames,
-                    );
+                    preset.engines[idx].render_routed_buses(outputs, route_longs, route_shorts, block_frames);
                     return true;
                 }
             }
@@ -896,8 +824,7 @@ impl SamplerBank {
     /// Recorded legato transition firings for an instrument.
     #[must_use]
     pub fn legato_fire_log(&self, id: &str) -> Vec<sampler_dsp::engine::LegatoFireEvent> {
-        self.read_block(id, |b| b.legato_fire_log().to_vec())
-            .unwrap_or_default()
+        self.read_block(id, |b| b.legato_fire_log().to_vec()).unwrap_or_default()
     }
 
     /// Enable/disable an instrument's playback-emitted marker log.
@@ -909,8 +836,7 @@ impl SamplerBank {
     /// enabled (see [`sampler_dsp::engine::EmittedMarker`]).
     #[must_use]
     pub fn emitted_markers(&self, id: &str) -> Vec<sampler_dsp::engine::EmittedMarker> {
-        self.read_block(id, |b| b.emitted_markers().to_vec())
-            .unwrap_or_default()
+        self.read_block(id, |b| b.emitted_markers().to_vec()).unwrap_or_default()
     }
 
     /// Enable/disable an instrument's structured render trace.
@@ -973,8 +899,7 @@ impl SamplerBank {
     /// The structured render trace for an instrument.
     #[must_use]
     pub fn render_trace(&self, id: &str) -> sampler_dsp::engine::RenderTrace {
-        self.read_block(id, super::block::SamplerBlock::render_trace)
-            .unwrap_or_default()
+        self.read_block(id, super::block::SamplerBlock::render_trace).unwrap_or_default()
     }
 
     /// An instrument engine's running render position in frames.
@@ -1010,24 +935,14 @@ impl SamplerBank {
     /// Read a port buffer from a preset's engine. Used by tests to verify
     /// per-bus separation.
     #[must_use]
-    pub fn preset_engine_port_buffer(
-        &self,
-        preset_prefix: &str,
-        engine_id: &str,
-        port_id: &str,
-    ) -> Option<Vec<f32>> {
+    pub fn preset_engine_port_buffer(&self, preset_prefix: &str, engine_id: &str, port_id: &str) -> Option<Vec<f32>> {
         let preset = self.presets.get(preset_prefix)?;
         let &idx = preset.engine_id_to_idx.get(engine_id)?;
         let buf = preset.engines[idx].port_buffer(port_id)?;
         Some(buf.to_vec())
     }
 
-    fn register_engine(
-        &mut self,
-        id: InstrumentId,
-        spec: &EngineSpec,
-        spec_dir: &Path,
-    ) -> eyre::Result<PendingPreload> {
+    fn register_engine(&mut self, id: InstrumentId, spec: &EngineSpec, spec_dir: &Path) -> eyre::Result<PendingPreload> {
         let pack_path = resolve_relative(&spec.block.pack, spec_dir);
         let mut block = SamplerBlock::from_pack(&pack_path, self.sample_rate)?;
         block.apply_overrides(&spec.block.overrides);
@@ -1050,12 +965,7 @@ impl SamplerBank {
     /// # Errors
     ///
     /// Returns an error if the engine cannot be registered or loaded.
-    pub fn load_engine_spec(
-        &mut self,
-        id: impl Into<InstrumentId>,
-        spec: &EngineSpec,
-        spec_dir: &Path,
-    ) -> eyre::Result<()> {
+    pub fn load_engine_spec(&mut self, id: impl Into<InstrumentId>, spec: &EngineSpec, spec_dir: &Path) -> eyre::Result<()> {
         let id = id.into();
         let pending = self.register_engine(id.clone(), spec, spec_dir)?;
         let label = spec.name.clone();
@@ -1064,10 +974,11 @@ impl SamplerBank {
         if let Err(err) = std::thread::Builder::new()
             .name(format!("signal-preload-engine:{label}"))
             .spawn(move || {
-                let stats = pending.cache.preload_cancelable(
-                    pending.paths.iter().map(std::path::PathBuf::as_path),
-                    || cancel.load(Ordering::Relaxed) != generation,
-                );
+                let stats = pending
+                    .cache
+                    .preload_cancelable(pending.paths.iter().map(std::path::PathBuf::as_path), || {
+                        cancel.load(Ordering::Relaxed) != generation
+                    });
                 tracing::info!(
                     engine = %label,
                     loaded = stats.loaded,
@@ -1120,9 +1031,7 @@ impl SamplerBank {
             block.apply_overrides(&engine_ref.overrides);
             let cache = block.cache_handle();
             let paths = self.preload_profile.ordered_paths(&block);
-            let prio = self
-                .preload_profile
-                .engine_priority(&engine_spec.engine_type);
+            let prio = self.preload_profile.engine_priority(&engine_spec.engine_type);
 
             let id: InstrumentId = format!("{id_prefix}:{}", engine_ref.id);
             slot_ids.push(id.clone());
@@ -1132,14 +1041,8 @@ impl SamplerBank {
             engine_triples.push((engine_ref.id.clone(), engine_spec, block));
         }
 
-        let runtime = PresetRuntime::build(
-            preset,
-            preset_dir,
-            self.block_frames,
-            self.sample_rate,
-            engine_triples,
-        )
-        .map_err(|e| eyre::eyre!("preset runtime build failed: {e}"))?;
+        let runtime = PresetRuntime::build(preset, preset_dir, self.block_frames, self.sample_rate, engine_triples)
+            .map_err(|e| eyre::eyre!("preset runtime build failed: {e}"))?;
 
         // Replace any prior preset registered under the same prefix.
         self.presets.insert(id_prefix.to_string(), runtime);
@@ -1168,10 +1071,9 @@ impl SamplerBank {
                         break;
                     }
                     let s = std::time::Instant::now();
-                    let stats = cache
-                        .preload_cancelable(paths.iter().map(std::path::PathBuf::as_path), || {
-                            cancel.load(Ordering::Relaxed) != generation
-                        });
+                    let stats = cache.preload_cancelable(paths.iter().map(std::path::PathBuf::as_path), || {
+                        cancel.load(Ordering::Relaxed) != generation
+                    });
                     total_loaded += stats.loaded;
                     tracing::info!(
                         preset = %preset_label,
@@ -1204,11 +1106,7 @@ impl SamplerBank {
         Ok(slot_ids)
     }
 
-    fn register_block(
-        &mut self,
-        id: InstrumentId,
-        block_path: &Path,
-    ) -> eyre::Result<PendingPreload> {
+    fn register_block(&mut self, id: InstrumentId, block_path: &Path) -> eyre::Result<PendingPreload> {
         let spec = BlockSpec::from_file(block_path)?;
         let dir = block_path.parent().unwrap_or(Path::new(""));
         let block = SamplerBlock::from_spec(spec, dir, self.sample_rate)?;
@@ -1233,10 +1131,7 @@ impl SamplerBank {
             if let Some(total) = slot.preload_target {
                 return (slot.engine.block.loaded_sample_count().min(total), total);
             }
-            return (
-                slot.engine.block.loaded_sample_count(),
-                slot.engine.block.total_sample_count(),
-            );
+            return (slot.engine.block.loaded_sample_count(), slot.engine.block.total_sample_count());
         }
         if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id) {
             if let Some(preset) = self.presets.get(prefix) {
@@ -1247,15 +1142,12 @@ impl SamplerBank {
             }
         }
         if let Some(preset) = self.presets.get(id) {
-            return preset
-                .engines
-                .iter()
-                .fold((0, 0), |(loaded, total), engine| {
-                    (
-                        loaded + engine.block.loaded_sample_count(),
-                        total + engine.block.total_sample_count(),
-                    )
-                });
+            return preset.engines.iter().fold((0, 0), |(loaded, total), engine| {
+                (
+                    loaded + engine.block.loaded_sample_count(),
+                    total + engine.block.total_sample_count(),
+                )
+            });
         }
         (0, 0)
     }
@@ -1297,50 +1189,25 @@ impl SamplerBank {
     }
 
     pub fn total_stolen_voices(&self) -> usize {
-        self.instruments
-            .values()
-            .map(|slot| slot.engine.stolen_voices())
-            .sum::<usize>()
-            + self
-                .presets
-                .values()
-                .map(PresetRuntime::stolen_voices)
-                .sum::<usize>()
+        self.instruments.values().map(|slot| slot.engine.stolen_voices()).sum::<usize>()
+            + self.presets.values().map(PresetRuntime::stolen_voices).sum::<usize>()
     }
 
     pub fn total_cache_misses(&self) -> usize {
-        self.instruments
-            .values()
-            .map(|slot| slot.engine.cache_misses())
-            .sum::<usize>()
-            + self
-                .presets
-                .values()
-                .map(PresetRuntime::cache_misses)
-                .sum::<usize>()
+        self.instruments.values().map(|slot| slot.engine.cache_misses()).sum::<usize>()
+            + self.presets.values().map(PresetRuntime::cache_misses).sum::<usize>()
     }
 
     pub fn total_sample_misses(&self) -> usize {
-        self.instruments
-            .values()
-            .map(|slot| slot.engine.sample_misses())
-            .sum::<usize>()
-            + self
-                .presets
-                .values()
-                .map(PresetRuntime::sample_misses)
-                .sum::<usize>()
+        self.instruments.values().map(|slot| slot.engine.sample_misses()).sum::<usize>()
+            + self.presets.values().map(PresetRuntime::sample_misses).sum::<usize>()
     }
 
     pub fn recent_cache_misses(&self) -> Vec<String> {
         self.instruments
             .values()
             .flat_map(|slot| slot.engine.recent_cache_misses())
-            .chain(
-                self.presets
-                    .values()
-                    .flat_map(PresetRuntime::recent_cache_misses),
-            )
+            .chain(self.presets.values().flat_map(PresetRuntime::recent_cache_misses))
             .take(8)
             .collect()
     }
@@ -1349,25 +1216,14 @@ impl SamplerBank {
         self.instruments
             .values()
             .flat_map(|slot| slot.engine.recent_sample_misses())
-            .chain(
-                self.presets
-                    .values()
-                    .flat_map(PresetRuntime::recent_sample_misses),
-            )
+            .chain(self.presets.values().flat_map(PresetRuntime::recent_sample_misses))
             .take(8)
             .collect()
     }
 
     pub fn resize_events(&self) -> u64 {
-        self.instruments
-            .values()
-            .map(|slot| slot.engine.resize_events())
-            .sum::<u64>()
-            + self
-                .presets
-                .values()
-                .map(PresetRuntime::resize_events)
-                .sum::<u64>()
+        self.instruments.values().map(|slot| slot.engine.resize_events()).sum::<u64>()
+            + self.presets.values().map(PresetRuntime::resize_events).sum::<u64>()
     }
 
     pub fn total_loaded_sample_bytes(&self) -> usize {
@@ -1375,11 +1231,7 @@ impl SamplerBank {
             .values()
             .map(|slot| slot.engine.loaded_sample_bytes())
             .sum::<usize>()
-            + self
-                .presets
-                .values()
-                .map(PresetRuntime::loaded_sample_bytes)
-                .sum::<usize>()
+            + self.presets.values().map(PresetRuntime::loaded_sample_bytes).sum::<usize>()
     }
 
     #[must_use]
@@ -1413,12 +1265,7 @@ impl SamplerBank {
             };
         }
 
-        let cache_count = self.instruments.len()
-            + self
-                .presets
-                .values()
-                .map(|preset| preset.engines.len())
-                .sum::<usize>();
+        let cache_count = self.instruments.len() + self.presets.values().map(|preset| preset.engines.len()).sum::<usize>();
         if cache_count == 0 {
             return EvictStats {
                 bytes_before,
@@ -1494,13 +1341,7 @@ impl SamplerBank {
         PreloadStats::default()
     }
 
-    pub fn warm_midi_message_samples(
-        &mut self,
-        channel: u8,
-        status: u8,
-        data1: u8,
-        data2: u8,
-    ) -> PreloadStats {
+    pub fn warm_midi_message_samples(&mut self, channel: u8, status: u8, data1: u8, data2: u8) -> PreloadStats {
         if (status & 0xF0) != 0x90 || data2 == 0 {
             return PreloadStats::default();
         }
@@ -1539,9 +1380,7 @@ impl SamplerBank {
         if let Some(preset) = self.presets.get_mut(id) {
             if let Some(targets) = preset.note_routing.get(&note).cloned() {
                 for (ti, artic) in targets {
-                    preset.engines[ti]
-                        .block
-                        .note_on_articulated(note, velocity, artic.as_deref());
+                    preset.engines[ti].block.note_on_articulated(note, velocity, artic.as_deref());
                 }
                 return;
             }
@@ -1590,9 +1429,7 @@ impl SamplerBank {
         if let Some(preset) = self.presets.get_mut(id) {
             if let Some(targets) = preset.note_routing.get(&note).cloned() {
                 for (ti, _artic) in targets {
-                    preset.engines[ti]
-                        .block
-                        .note_off_with_velocity(note, velocity);
+                    preset.engines[ti].block.note_off_with_velocity(note, velocity);
                 }
                 return;
             }
@@ -1600,9 +1437,7 @@ impl SamplerBank {
         if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
             if let Some(preset) = self.presets.get_mut(&prefix) {
                 if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
-                    preset.engines[idx]
-                        .block
-                        .note_off_with_velocity(note, velocity);
+                    preset.engines[idx].block.note_off_with_velocity(note, velocity);
                 }
             }
         }
@@ -1685,7 +1520,10 @@ impl SamplerBank {
     /// clone the id as `midi_message` does.
     #[must_use]
     pub fn channel_instrument(&self, channel: u8) -> Option<&str> {
-        self.midi_channels.get(&channel).or(self.default_instrument.as_ref()).map(String::as_str)
+        self.midi_channels
+            .get(&channel)
+            .or(self.default_instrument.as_ref())
+            .map(String::as_str)
     }
 
     /// [`midi_message`](Self::midi_message)'s dispatch for an instrument
@@ -1711,13 +1549,7 @@ impl SamplerBank {
     pub fn port_names(&self, id: &str) -> Vec<String> {
         self.instruments
             .get(id)
-            .map(|slot| {
-                slot.engine
-                    .ports
-                    .iter()
-                    .map(|p| p.spec.id.clone())
-                    .collect()
-            })
+            .map(|slot| slot.engine.ports.iter().map(|p| p.spec.id.clone()).collect())
             .unwrap_or_default()
     }
 
@@ -1725,24 +1557,14 @@ impl SamplerBank {
     /// as it just rendered, handed to `each` (its index and its interleaved
     /// stereo, as long as `output`): a multi-mic piece's `oh` and `room`
     /// beside the close mic it mixes. Audio thread: no allocation.
-    pub fn render_with_ports(
-        &mut self,
-        output: &mut [f32],
-        id: &str,
-        mut each: impl FnMut(usize, &[f32]),
-    ) {
+    pub fn render_with_ports(&mut self, output: &mut [f32], id: &str, mut each: impl FnMut(usize, &[f32])) {
         self.render(output);
         let Some(slot) = self.instruments.get(id) else {
             return;
         };
         let n = output.len();
         for (i, port) in slot.engine.ports.iter().enumerate() {
-            if let Some(buf) = slot
-                .engine
-                .layers
-                .get(port.layer_index)
-                .and_then(|l| l.out_buffer.get(..n))
-            {
+            if let Some(buf) = slot.engine.layers.get(port.layer_index).and_then(|l| l.out_buffer.get(..n)) {
                 each(i, buf);
             }
         }
@@ -1760,7 +1582,10 @@ impl SamplerBank {
             let block = &mut slot.engine.block;
             let (attack_ms, release_ms) = playback.envelope.unwrap_or_else(|| {
                 let own = &block.patch().spec.performance;
-                (own.attack_ms.unwrap_or(0), own.release_ms.unwrap_or(own.voice_timing.noteoff_fade_ms))
+                (
+                    own.attack_ms.unwrap_or(0),
+                    own.release_ms.unwrap_or(own.voice_timing.noteoff_fade_ms),
+                )
             });
             block.set_tune(playback.tune_semitones, playback.tune_cents);
             block.set_attack_ms(attack_ms);
@@ -1836,9 +1661,10 @@ impl SamplerBank {
         prefix: &str,
         plugin: plugin_instance::HostedPlugin,
     ) -> Result<usize, plugin_instance::PluginError> {
-        let preset = self.presets.get_mut(prefix).ok_or_else(|| {
-            plugin_instance::PluginError::LoadFailed(format!("no preset {prefix:?}"))
-        })?;
+        let preset = self
+            .presets
+            .get_mut(prefix)
+            .ok_or_else(|| plugin_instance::PluginError::LoadFailed(format!("no preset {prefix:?}")))?;
         preset.install_master_plugin(plugin)
     }
 
@@ -1856,38 +1682,20 @@ impl SamplerBank {
     /// Returns an error if the preset cannot be found, or if the NAM model cannot be
     /// loaded or installed.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn install_preset_master_nam(
-        &mut self,
-        prefix: &str,
-        model_path: impl AsRef<std::path::Path>,
-    ) -> Result<usize, String> {
-        let preset = self
-            .presets
-            .get_mut(prefix)
-            .ok_or_else(|| format!("no preset {prefix:?}"))?;
+    pub fn install_preset_master_nam(&mut self, prefix: &str, model_path: impl AsRef<std::path::Path>) -> Result<usize, String> {
+        let preset = self.presets.get_mut(prefix).ok_or_else(|| format!("no preset {prefix:?}"))?;
         preset.install_master_nam(model_path)
     }
 
     /// Render a loaded preset into per-mic buses (keyed by mic id). See
     /// [`PresetRuntime::render_buses`]. `None` if no preset under `prefix`.
-    pub fn render_preset_buses(
-        &mut self,
-        prefix: &str,
-        block_frames: usize,
-    ) -> Option<std::collections::BTreeMap<String, Vec<f32>>> {
-        self.presets
-            .get_mut(prefix)
-            .map(|p| p.render_buses(block_frames))
+    pub fn render_preset_buses(&mut self, prefix: &str, block_frames: usize) -> Option<std::collections::BTreeMap<String, Vec<f32>>> {
+        self.presets.get_mut(prefix).map(|p| p.render_buses(block_frames))
     }
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.instruments.len()
-            + self
-                .presets
-                .values()
-                .map(|p| p.engines.len())
-                .sum::<usize>()
+        self.instruments.len() + self.presets.values().map(|p| p.engines.len()).sum::<usize>()
     }
 
     #[must_use]
@@ -1897,16 +1705,8 @@ impl SamplerBank {
 
     #[must_use]
     pub fn instrument_ids(&self) -> Vec<&str> {
-        let mut ids: Vec<&str> = self
-            .instruments
-            .keys()
-            .map(std::string::String::as_str)
-            .collect();
-        ids.extend(
-            self.instrument_to_preset
-                .keys()
-                .map(std::string::String::as_str),
-        );
+        let mut ids: Vec<&str> = self.instruments.keys().map(std::string::String::as_str).collect();
+        ids.extend(self.instrument_to_preset.keys().map(std::string::String::as_str));
         ids
     }
 }
@@ -1917,14 +1717,8 @@ mod tests {
 
     #[test]
     fn preload_profile_names_parse() {
-        assert_eq!(
-            PreloadProfile::from_name("fast-audition"),
-            Some(PreloadProfile::FastAudition)
-        );
-        assert_eq!(
-            PreloadProfile::from_name("full_preload"),
-            Some(PreloadProfile::Full)
-        );
+        assert_eq!(PreloadProfile::from_name("fast-audition"), Some(PreloadProfile::FastAudition));
+        assert_eq!(PreloadProfile::from_name("full_preload"), Some(PreloadProfile::Full));
         assert_eq!(
             PreloadProfile::from_name("orchestral"),
             Some(PreloadProfile::OrchestralArticulation)

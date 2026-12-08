@@ -40,17 +40,30 @@ fn a_saved_preset_is_a_readable_file_that_reads_back_the_same() {
     let dir = tempfile::tempdir().unwrap();
     let library = PresetFiles::open(Some(dir.path()), None);
     library
-        .apply(chain(), PresetAction::SaveChainPreset {
-            id: PresetId::new("mine.kick"),
-            name: "Kick: tight".into(),
-            owner: Owner::Master,
-        })
+        .apply(
+            chain(),
+            PresetAction::SaveChainPreset {
+                id: PresetId::new("mine.kick"),
+                name: "Kick: tight".into(),
+                owner: Owner::Master,
+            },
+        )
         .unwrap();
     let written = files(dir.path());
-    assert_eq!(written, [dir.path().join("Chains/Kick- tight.styx")], "named after the preset, made safe");
+    assert_eq!(
+        written,
+        [dir.path().join("Chains/Kick- tight.styx")],
+        "named after the preset, made safe"
+    );
     let text = std::fs::read_to_string(&written[0]).unwrap();
-    assert!(text.starts_with("version 1\nid \"mine.kick\"\nname \"Kick: tight\"\nlevel chain\n"), "{text}");
-    assert!(text.contains(&session_text::value_text(&chain())), "the chain as a session writes it");
+    assert!(
+        text.starts_with("version 1\nid \"mine.kick\"\nname \"Kick: tight\"\nlevel chain\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&session_text::value_text(&chain())),
+        "the chain as a session writes it"
+    );
     let again = PresetFiles::open(Some(dir.path()), None);
     assert_eq!(again.presets(), library.presets());
     assert!(again.unread().is_empty());
@@ -69,13 +82,23 @@ fn rename_and_delete_touch_the_user_s_files_only() {
     };
     library.apply(chain(), save).unwrap();
     library
-        .apply(chain(), PresetAction::RenamePreset {
-            id: PresetId::new("mine.eq"),
-            name: "Brighter".into(),
-        })
+        .apply(
+            chain(),
+            PresetAction::RenamePreset {
+                id: PresetId::new("mine.eq"),
+                name: "Brighter".into(),
+            },
+        )
         .unwrap();
     assert_eq!(files(dir.path()), [dir.path().join("Blocks/Brighter.styx")]);
-    library.apply(chain(), PresetAction::DeletePreset { id: PresetId::new("mine.eq") }).unwrap();
+    library
+        .apply(
+            chain(),
+            PresetAction::DeletePreset {
+                id: PresetId::new("mine.eq"),
+            },
+        )
+        .unwrap();
     assert!(files(dir.path()).is_empty());
 }
 

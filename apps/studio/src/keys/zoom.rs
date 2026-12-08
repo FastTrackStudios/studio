@@ -31,7 +31,12 @@ pub struct Framed {
 impl Framed {
     #[must_use]
     pub fn of(view: &View) -> Framed {
-        Framed { zoom: view.zoom, scroll: view.scroll, top: view.top, rows: view.rows }
+        Framed {
+            zoom: view.zoom,
+            scroll: view.scroll,
+            top: view.top,
+            rows: view.rows,
+        }
     }
 
     /// The same view, near enough, for a toggle's "am I showing it" (old
@@ -39,7 +44,10 @@ impl Framed {
     #[must_use]
     pub fn near(&self, other: &Framed) -> bool {
         let close = |a: f64, b: f64| (a - b).abs() <= 1e-6_f64.max(a.abs().max(b.abs()) * 1e-3);
-        close(self.zoom, other.zoom) && close(self.rows, other.rows) && (self.scroll - other.scroll).abs() * self.zoom < 1.0 && (self.top - other.top).abs() < 1.0
+        close(self.zoom, other.zoom)
+            && close(self.rows, other.rows)
+            && (self.scroll - other.scroll).abs() * self.zoom < 1.0
+            && (self.top - other.top).abs() < 1.0
     }
 
     /// The actions that put the view here from `now`, the rows' zoom before
@@ -89,18 +97,29 @@ impl Lanes {
             .anchors
             .iter()
             .filter_map(|anchor| match anchor.kind.as_str() {
-                "lane" => Some((Some(TrackId(anchor.num("track") as u64)), anchor.rect.y / rows, anchor.rect.h / rows)),
+                "lane" => Some((
+                    Some(TrackId(anchor.num("track") as u64)),
+                    anchor.rect.y / rows,
+                    anchor.rect.h / rows,
+                )),
                 "envelope-lane" => Some((None, anchor.rect.y / rows, anchor.rect.h / rows)),
                 _ => None,
             })
             .collect();
-        (width > 0.0 && height > 0.0).then_some(Lanes { width, height, rows: lanes })
+        (width > 0.0 && height > 0.0).then_some(Lanes {
+            width,
+            height,
+            rows: lanes,
+        })
     }
 
     /// From the top of the first of `tracks`' lanes to the bottom of the
     /// last, at the rows' zoom of one (every lane when `tracks` is none).
     fn span(&self, tracks: Option<&[TrackId]>) -> Option<(f64, f64)> {
-        let kept = self.rows.iter().filter(|(track, _, _)| tracks.is_none_or(|tracks| track.is_some_and(|track| tracks.contains(&track))));
+        let kept = self
+            .rows
+            .iter()
+            .filter(|(track, _, _)| tracks.is_none_or(|tracks| track.is_some_and(|track| tracks.contains(&track))));
         span(kept.map(|(_, top, height)| (*top, top + height)))
     }
 }
@@ -108,11 +127,20 @@ impl Lanes {
 /// The view a frame key asks for from `timeline`'s now, in `lanes`; the
 /// view actions that get there (none when it's there, or `z u` has
 /// nowhere to go). `Err` says why there's nothing to frame.
-pub fn frame(zoom: Zoom, project: &project::ProjectState, timeline: &Timeline, lanes: &Lanes, history: &mut History) -> Result<Vec<TimelineAction>, String> {
+pub fn frame(
+    zoom: Zoom,
+    project: &project::ProjectState,
+    timeline: &Timeline,
+    lanes: &Lanes,
+    history: &mut History,
+) -> Result<Vec<TimelineAction>, String> {
     let now = Framed::of(&timeline.view);
     let presence = &timeline.presence;
     let song = (0.0, song_end(project));
-    let time_selection = presence.time_selection.filter(|range| range.end > range.start).map(|range| (range.start, range.end));
+    let time_selection = presence
+        .time_selection
+        .filter(|range| range.end > range.start)
+        .map(|range| (range.start, range.end));
     let selected: Vec<&item::Item> = presence.items.iter().filter_map(|id| project.items.get(*id)).collect();
     let items_time = span(selected.iter().map(|item| (item.position, item.end())));
     let items_tracks: Vec<TrackId> = selected.iter().map(|item| item.track).collect();
@@ -134,7 +162,9 @@ pub fn frame(zoom: Zoom, project: &project::ProjectState, timeline: &Timeline, l
             _ => "nothing selected to zoom to".to_owned(),
         });
     }
-    let to = history.frame(now, toggle, |framed| framed.near(&now), || fit(now, lanes, time, rows)).unwrap_or(now);
+    let to = history
+        .frame(now, toggle, |framed| framed.near(&now), || fit(now, lanes, time, rows))
+        .unwrap_or(now);
     Ok(to.actions(&now))
 }
 
@@ -148,7 +178,9 @@ pub fn fit(now: Framed, lanes: &Lanes, time: Option<(f64, f64)>, rows: Option<(f
     if let Some((t0, t1)) = time
         && t1 > t0
     {
-        to.zoom = (lanes.width / (t1 - t0)).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1).clamp(MIN_ZOOM, MAX_ZOOM);
+        to.zoom = (lanes.width / (t1 - t0))
+            .clamp(ZOOM_RANGE.0, ZOOM_RANGE.1)
+            .clamp(MIN_ZOOM, MAX_ZOOM);
         to.scroll = t0.max(0.0);
     }
     if let Some((y0, y1)) = rows
@@ -184,18 +216,31 @@ mod tests {
     fn song() -> (ProjectState, Lanes) {
         let project = ProjectState::from_parts(
             [Track::new(DRUMS, "Drums"), Track::new(BASS, "Bass")],
-            [Item::new(ItemId(10), DRUMS, "audio", 0.0, 4.0), Item::new(ItemId(11), BASS, "audio", 6.0, 4.0)],
+            [
+                Item::new(ItemId(10), DRUMS, "audio", 0.0, 4.0),
+                Item::new(ItemId(11), BASS, "audio", 6.0, 4.0),
+            ],
         );
-        let lanes = Lanes { width: 1000.0, height: 400.0, rows: vec![(Some(DRUMS), 0.0, 50.0), (Some(BASS), 50.0, 50.0)] };
+        let lanes = Lanes {
+            width: 1000.0,
+            height: 400.0,
+            rows: vec![(Some(DRUMS), 0.0, 50.0), (Some(BASS), 50.0, 50.0)],
+        };
         (project, lanes)
     }
 
     fn with(actions: &[TimelineAction]) -> Timeline {
-        actions.iter().try_fold(Timeline::default(), |timeline, action| timeline.apply(action)).expect("applies")
+        actions
+            .iter()
+            .try_fold(Timeline::default(), |timeline, action| timeline.apply(action))
+            .expect("applies")
     }
 
     fn applied(timeline: &Timeline, actions: &[TimelineAction]) -> Timeline {
-        actions.iter().try_fold(timeline.clone(), |timeline, action| timeline.apply(action)).expect("applies")
+        actions
+            .iter()
+            .try_fold(timeline.clone(), |timeline, action| timeline.apply(action))
+            .expect("applies")
     }
 
     #[test]
@@ -205,9 +250,17 @@ mod tests {
         let asked = frame(Zoom::All, &project, &start, &lanes, &mut history).expect("frames");
         let all = applied(&start, &asked);
         assert_eq!((all.view.zoom, all.view.scroll), (100.0, 0.0), "10 s in 1000 px");
-        assert_eq!((all.view.rows, all.view.top), (MAX_ROWS, 0.0), "two short tracks: as tall as rows go");
+        assert_eq!(
+            (all.view.rows, all.view.top),
+            (MAX_ROWS, 0.0),
+            "two short tracks: as tall as rows go"
+        );
         let back = frame(Zoom::All, &project, &all, &lanes, &mut history).expect("frames");
-        assert_eq!(Framed::of(&applied(&all, &back).view), Framed::of(&start.view), "again: back where it was");
+        assert_eq!(
+            Framed::of(&applied(&all, &back).view),
+            Framed::of(&start.view),
+            "again: back where it was"
+        );
     }
 
     #[test]
@@ -216,12 +269,29 @@ mod tests {
         let mut history = History::default();
         let start = with(&[TimelineAction::ScrollTracks { top: 20.0 }]);
         let across = applied(&start, &frame(Zoom::Song, &project, &start, &lanes, &mut history).expect("frames"));
-        assert_eq!((across.view.zoom, across.view.top, across.view.rows), (100.0, 20.0, 1.0), "down left as it was");
-        let down = applied(&start, &frame(Zoom::FitTracks, &project, &start, &lanes, &mut history).expect("frames"));
-        assert_eq!((down.view.zoom, down.view.scroll), (start.view.zoom, start.view.scroll), "across left as it was");
+        assert_eq!(
+            (across.view.zoom, across.view.top, across.view.rows),
+            (100.0, 20.0, 1.0),
+            "down left as it was"
+        );
+        let down = applied(
+            &start,
+            &frame(Zoom::FitTracks, &project, &start, &lanes, &mut history).expect("frames"),
+        );
+        assert_eq!(
+            (down.view.zoom, down.view.scroll),
+            (start.view.zoom, start.view.scroll),
+            "across left as it was"
+        );
         assert_eq!((down.view.rows, down.view.top), (MAX_ROWS, 0.0));
-        let many = Lanes { rows: (0..20).map(|n| (Some(TrackId(n)), f64::from(n as u32) * 50.0, 50.0)).collect(), ..lanes.clone() };
-        let fitted = applied(&start, &frame(Zoom::FitTracks, &project, &start, &many, &mut history).expect("frames"));
+        let many = Lanes {
+            rows: (0..20).map(|n| (Some(TrackId(n)), f64::from(n as u32) * 50.0, 50.0)).collect(),
+            ..lanes.clone()
+        };
+        let fitted = applied(
+            &start,
+            &frame(Zoom::FitTracks, &project, &start, &many, &mut history).expect("frames"),
+        );
         assert_eq!(fitted.view.rows, 0.4, "1000 px of tracks in 400");
     }
 
@@ -229,17 +299,41 @@ mod tests {
     fn z_s_and_z_f_frame_the_selection_and_z_t_the_selected_tracks() {
         let (project, lanes) = song();
         let mut history = History::default();
-        let picked = with(&[TimelineAction::SelectItems { items: vec![ItemId(11)], how: Pick::Only }]);
-        let s = applied(&picked, &frame(Zoom::Selection, &project, &picked, &lanes, &mut history).expect("frames"));
+        let picked = with(&[TimelineAction::SelectItems {
+            items: vec![ItemId(11)],
+            how: Pick::Only,
+        }]);
+        let s = applied(
+            &picked,
+            &frame(Zoom::Selection, &project, &picked, &lanes, &mut history).expect("frames"),
+        );
         assert_eq!((s.view.zoom, s.view.scroll), (250.0, 6.0), "the bass item's 4 s in 1000 px");
-        let timed = with(&[TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 4.0 }) }]);
-        let s = applied(&timed, &frame(Zoom::Selection, &project, &timed, &lanes, &mut history).expect("frames"));
+        let timed = with(&[TimelineAction::SetTimeSelection {
+            range: Some(Range { start: 2.0, end: 4.0 }),
+        }]);
+        let s = applied(
+            &timed,
+            &frame(Zoom::Selection, &project, &timed, &lanes, &mut history).expect("frames"),
+        );
         assert_eq!((s.view.zoom, s.view.scroll), (500.0, 2.0), "the time selection first");
-        let f = applied(&picked, &frame(Zoom::Items, &project, &picked, &lanes, &mut history).expect("frames"));
+        let f = applied(
+            &picked,
+            &frame(Zoom::Items, &project, &picked, &lanes, &mut history).expect("frames"),
+        );
         assert_eq!((f.view.top, f.view.rows), (50.0 * MAX_ROWS, MAX_ROWS), "down to the bass's row");
-        let tracks = with(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }]);
-        let t = applied(&tracks, &frame(Zoom::ToggleTracks, &project, &tracks, &lanes, &mut history).expect("frames"));
-        assert_eq!((t.view.top, t.view.zoom), (0.0, tracks.view.zoom), "the drums' row; no time selection, across as it was");
+        let tracks = with(&[TimelineAction::SelectTracks {
+            tracks: vec![DRUMS],
+            how: Pick::Only,
+        }]);
+        let t = applied(
+            &tracks,
+            &frame(Zoom::ToggleTracks, &project, &tracks, &lanes, &mut history).expect("frames"),
+        );
+        assert_eq!(
+            (t.view.top, t.view.zoom),
+            (0.0, tracks.view.zoom),
+            "the drums' row; no time selection, across as it was"
+        );
     }
 
     #[test]
@@ -248,8 +342,14 @@ mod tests {
         let (mut history, none) = (History::default(), Timeline::default());
         assert!(frame(Zoom::Selection, &project, &none, &lanes, &mut history).is_err());
         assert!(frame(Zoom::Items, &project, &none, &lanes, &mut history).is_err());
-        assert_eq!(frame(Zoom::ToggleTracks, &project, &none, &lanes, &mut history), Err("select a track to zoom to".into()));
-        let h = applied(&none, &frame(Zoom::ToggleHorizontal, &project, &none, &lanes, &mut history).expect("frames"));
+        assert_eq!(
+            frame(Zoom::ToggleTracks, &project, &none, &lanes, &mut history),
+            Err("select a track to zoom to".into())
+        );
+        let h = applied(
+            &none,
+            &frame(Zoom::ToggleHorizontal, &project, &none, &lanes, &mut history).expect("frames"),
+        );
         assert_eq!(h.view.zoom, 100.0, "nothing selected: the whole song");
     }
 
@@ -257,11 +357,18 @@ mod tests {
     fn z_u_and_z_r_walk_back_and_forward_through_the_zooms() {
         let (project, lanes) = song();
         let (mut history, start) = (History::default(), Timeline::default());
-        assert_eq!(frame(Zoom::Back, &project, &start, &lanes, &mut history), Ok(Vec::new()), "nowhere to go yet");
+        assert_eq!(
+            frame(Zoom::Back, &project, &start, &lanes, &mut history),
+            Ok(Vec::new()),
+            "nowhere to go yet"
+        );
         let across = applied(&start, &frame(Zoom::Song, &project, &start, &lanes, &mut history).expect("frames"));
         let back = applied(&across, &frame(Zoom::Back, &project, &across, &lanes, &mut history).expect("back"));
         assert_eq!(back.view.zoom, start.view.zoom);
-        let forward = applied(&back, &frame(Zoom::Forward, &project, &back, &lanes, &mut history).expect("forward"));
+        let forward = applied(
+            &back,
+            &frame(Zoom::Forward, &project, &back, &lanes, &mut history).expect("forward"),
+        );
         assert_eq!(forward.view.zoom, across.view.zoom);
     }
 
@@ -279,7 +386,15 @@ mod tests {
             ..tool::Geometry::default()
         };
         let lanes = Lanes::of(&geometry, 2.0).expect("lanes");
-        assert_eq!((lanes.width, lanes.height), (800.0, 600.0 - 30.0 - 66.0), "under the header, the ruler and its bands");
-        assert_eq!(lanes.rows, [(Some(DRUMS), 0.0, 60.0), (None, 60.0, 30.0)], "at the rows' zoom of one");
+        assert_eq!(
+            (lanes.width, lanes.height),
+            (800.0, 600.0 - 30.0 - 66.0),
+            "under the header, the ruler and its bands"
+        );
+        assert_eq!(
+            lanes.rows,
+            [(Some(DRUMS), 0.0, 60.0), (None, 60.0, 30.0)],
+            "at the rows' zoom of one"
+        );
     }
 }

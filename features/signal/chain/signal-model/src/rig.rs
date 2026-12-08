@@ -194,12 +194,7 @@ pub struct Rig {
 }
 
 impl Rig {
-    pub fn new(
-        id: impl Into<RigId>,
-        name: impl Into<String>,
-        engine_ids: Vec<EngineId>,
-        default_variant: RigScene,
-    ) -> Self {
+    pub fn new(id: impl Into<RigId>, name: impl Into<String>, engine_ids: Vec<EngineId>, default_variant: RigScene) -> Self {
         let default_variant_id = default_variant.id.clone();
         Self {
             id: id.into(),
@@ -231,9 +226,7 @@ impl Rig {
 
     #[must_use]
     pub fn default_variant(&self) -> Option<&RigScene> {
-        self.variants
-            .iter()
-            .find(|v| v.id == self.default_variant_id)
+        self.variants.iter().find(|v| v.id == self.default_variant_id)
     }
 
     #[must_use]
@@ -276,12 +269,10 @@ mod tests {
     #[test]
     fn test_rig_creation() {
         let engine_id = EngineId::new();
-        let variant = RigScene::new(RigSceneId::new(), "Default Scene").with_engine(
-            EngineSelection::new(engine_id.clone(), EngineSceneId::new()),
-        );
+        let variant =
+            RigScene::new(RigSceneId::new(), "Default Scene").with_engine(EngineSelection::new(engine_id.clone(), EngineSceneId::new()));
 
-        let rig =
-            Rig::new(RigId::new(), "Guitar Rig", vec![engine_id], variant).with_rig_type("guitar");
+        let rig = Rig::new(RigId::new(), "Guitar Rig", vec![engine_id], variant).with_rig_type("guitar");
 
         assert_eq!(rig.name, "Guitar Rig");
         assert_eq!(rig.rig_type.unwrap().as_str(), "guitar");

@@ -98,7 +98,13 @@ impl Kit {
     /// Every empty sound synthesized (`synthesize_defaults`: what's loaded
     /// is kept).
     fn fill(&mut self, rate: u32) {
-        let made = [(1_000.0, 30.0, 0.5), (1_000.0, 18.0, 0.35), (1_000.0, 12.0, 0.25), (1_200.0, 18.0, 0.35), (1_500.0, 35.0, 0.65)];
+        let made = [
+            (1_000.0, 30.0, 0.5),
+            (1_000.0, 18.0, 0.35),
+            (1_000.0, 12.0, 0.25),
+            (1_200.0, 18.0, 0.35),
+            (1_500.0, 35.0, 0.65),
+        ];
         for (slot, (freq, ms, gain)) in self.click.iter_mut().zip(made) {
             slot.get_or_insert_with(|| tick(freq, ms, gain, rate));
         }
@@ -150,10 +156,17 @@ pub fn read_wav(path: &Path, rate: u32) -> Option<Sound> {
         hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>().ok()?,
         hound::SampleFormat::Int => {
             let scale = 2f32.powi(i32::from(spec.bits_per_sample) - 1);
-            reader.samples::<i32>().map(|s| s.map(|s| s as f32 / scale)).collect::<Result<_, _>>().ok()?
+            reader
+                .samples::<i32>()
+                .map(|s| s.map(|s| s as f32 / scale))
+                .collect::<Result<_, _>>()
+                .ok()?
         }
     };
-    let mono: Vec<f32> = samples.chunks(channels).map(|frame| frame.iter().sum::<f32>() / channels as f32).collect();
+    let mono: Vec<f32> = samples
+        .chunks(channels)
+        .map(|frame| frame.iter().sum::<f32>() / channels as f32)
+        .collect();
     if spec.sample_rate == rate || mono.is_empty() {
         return Some(mono.into());
     }

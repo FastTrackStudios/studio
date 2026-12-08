@@ -174,12 +174,7 @@ pub fn transfer_curve_path(threshold_db: f32, ratio: f32, knee_db: f32, w: f64, 
     let mut d = String::new();
     for i in 0..=60 {
         let input = (f64::from(i) / 60.0).mul_add(f64::from(RANGE_DB), -f64::from(RANGE_DB));
-        let output = f64::from(compress_transfer(
-            input as f32,
-            threshold_db,
-            ratio,
-            knee_db,
-        ));
+        let output = f64::from(compress_transfer(input as f32, threshold_db, ratio, knee_db));
         let x = db_to_x(input, w);
         let y = db_to_y(output, h);
         d.push_str(if i == 0 { "M " } else { "L " });
@@ -190,14 +185,7 @@ pub fn transfer_curve_path(threshold_db: f32, ratio: f32, knee_db: f32, w: f64, 
 
 /// Graph position of the live input "ball" riding the transfer curve.
 #[must_use]
-pub fn transfer_ball(
-    in_db: f32,
-    threshold_db: f32,
-    ratio: f32,
-    knee_db: f32,
-    w: f64,
-    h: f64,
-) -> (f64, f64) {
+pub fn transfer_ball(in_db: f32, threshold_db: f32, ratio: f32, knee_db: f32, w: f64, h: f64) -> (f64, f64) {
     let level = in_db.clamp(-RANGE_DB, 0.0);
     let out = f64::from(compress_transfer(level, threshold_db, ratio, knee_db));
     (db_to_x(f64::from(level), w), db_to_y(out, h))

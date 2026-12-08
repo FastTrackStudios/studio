@@ -181,7 +181,11 @@ impl Values {
     #[must_use]
     pub fn settings(&self, second: bool) -> Settings {
         let v = &self.0;
-        let (pattern, filter, axis) = if second && !self.linked() { (PATTERN_2, FILTER_2, AXIS_2) } else { (PATTERN_1, FILTER_1, AXIS_1) };
+        let (pattern, filter, axis) = if second && !self.linked() {
+            (PATTERN_2, FILTER_2, AXIS_2)
+        } else {
+            (PATTERN_1, FILTER_1, AXIS_1)
+        };
         Settings {
             pattern: index(v[pattern]),
             axis_deg: v[axis],
@@ -232,7 +236,9 @@ impl Mics {
                 rate: rate.hz(),
                 backward,
             };
-            models(wanted(mic)).or_else(|| models(wanted(DEFAULT_MIC))).ok_or(MicError::NoModel { mic, rate: rate.hz() })
+            models(wanted(mic))
+                .or_else(|| models(wanted(DEFAULT_MIC)))
+                .ok_or(MicError::NoModel { mic, rate: rate.hz() })
         };
         let first = MicChain::new(model(want.mic1, false)?);
         Ok(if want.stereo {
@@ -321,7 +327,12 @@ pub fn models_folder(fts_mic_models: Option<OsString>, xdg_data_home: Option<OsS
 #[must_use]
 pub fn model_path(folder: &Path, wanted: Wanted) -> Option<PathBuf> {
     let name = mic_modeling::MICS.get(wanted.mic)?.replace(' ', "_");
-    let set = format!("{}{}{}", wanted.rate, if wanted.source == 1 { "-LX" } else { "" }, if wanted.backward { "-180" } else { "" });
+    let set = format!(
+        "{}{}{}",
+        wanted.rate,
+        if wanted.source == 1 { "-LX" } else { "" },
+        if wanted.backward { "-180" } else { "" }
+    );
     Some(folder.join(set).join(format!("{name}.micm")))
 }
 
@@ -427,7 +438,11 @@ impl MicController {
     pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), MicError> {
         let (mut values, at) = {
             let held = self.held.lock();
-            let at = held.1.iter().position(|p| p.id == *id).ok_or_else(|| MicError::NoSuchParameter { id: id.clone() })?;
+            let at = held
+                .1
+                .iter()
+                .position(|p| p.id == *id)
+                .ok_or_else(|| MicError::NoSuchParameter { id: id.clone() })?;
             (held.0, at)
         };
         values.0[at] = self.held.lock().1[at].plain(value);
@@ -442,7 +457,12 @@ impl MicController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), MicError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(MicError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(MicError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -528,7 +548,9 @@ impl Processor for MicProcessor {
                 self.playing = values;
             }
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         if input.channels() == 0 {
             return;
         }

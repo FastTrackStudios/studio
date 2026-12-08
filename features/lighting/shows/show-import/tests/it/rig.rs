@@ -13,7 +13,12 @@ fn documents() -> light_fixture::Library {
 
 fn venue(name: &str) -> show_cook::stage::VenueProject {
     let data = lighting_data::root().join("data");
-    venue_project(&data.join("venues").join(name), &data.join("profiles/ignition.ig-profile"), &documents()).unwrap()
+    venue_project(
+        &data.join("venues").join(name),
+        &data.join("profiles/ignition.ig-profile"),
+        &documents(),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -21,19 +26,32 @@ fn a_venue_becomes_the_sessions_rig_and_another_replaces_it() {
     let room = venue("room138-cbu");
     assert!(room.patch.fixtures().count() > 10, "Room 138 patches its rig");
     assert!(!room.patch.focus_points().is_empty(), "its focus points come with it");
-    assert!(!room.patch.groups().is_empty() && !room.patch.bindings().is_empty(), "its groups and role bindings");
+    assert!(
+        !room.patch.groups().is_empty() && !room.patch.bindings().is_empty(),
+        "its groups and role bindings"
+    );
     let (room_patch, notes) = room.patch.buildable();
     assert!(notes.is_empty(), "Room 138's files are consistent: {notes:?}");
     let empty = project::ProjectState::default();
-    let lit = empty.apply_all(&empty.rig_actions(&room.fixtures, &room_patch)).expect("the rig applies");
+    let lit = empty
+        .apply_all(&empty.rig_actions(&room.fixtures, &room_patch))
+        .expect("the rig applies");
     assert_eq!(lit.patch, room.patch, "the patch exactly as the venue's files have it");
     assert_eq!(lit.fixtures.types().count(), room.fixtures.types().count());
     let norco = venue("norco");
     let (norco_patch, notes) = norco.patch.buildable();
-    assert!(notes.iter().any(|n| n.contains("second group Pars Odd")) && notes.iter().any(|n| n.contains("not patched")), "Norco's files name a group twice and fixtures not patched, said: {notes:?}");
-    let moved = lit.apply_all(&lit.rig_actions(&norco.fixtures, &norco_patch)).expect("another rig replaces it");
+    assert!(
+        notes.iter().any(|n| n.contains("second group Pars Odd")) && notes.iter().any(|n| n.contains("not patched")),
+        "Norco's files name a group twice and fixtures not patched, said: {notes:?}"
+    );
+    let moved = lit
+        .apply_all(&lit.rig_actions(&norco.fixtures, &norco_patch))
+        .expect("another rig replaces it");
     assert_eq!(moved.patch, norco_patch, "Norco's, none of Room 138's left");
-    assert_eq!(moved.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>(), norco.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>());
+    assert_eq!(
+        moved.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>(),
+        norco.fixtures.types().map(|t| t.name.clone()).collect::<Vec<_>>()
+    );
 }
 
 /// A set lit as one (#1149, `setlist_lighting.copy_to_set`): one song's rig,
@@ -46,18 +64,44 @@ fn a_songs_lighting_is_given_to_another_and_kept_through_its_text() {
     let (patch, _) = room.patch.buildable();
     let empty = project::ProjectState::default();
     let mut source = empty.apply_all(&empty.rig_actions(&room.fixtures, &patch)).unwrap();
-    source.show.palettes = palette::Palettes { palettes: vec![palette::Palette::new("Red", palette::Body::Colour(palette::Colour::rgb(1.0, 0.0, 0.0)))], ..palette::Palettes::default() };
-    let column = playback::Column::new(playback::ColumnId(1), "Front colour", Some(palette::Target::Group(patch.groups()[0].name.clone())), playback::Family::Colour);
-    source.show.desk = playback::Desk::default().apply(&playback::DeskAction::AddColumn { column, index: 0 }).unwrap();
-    let other = project::ProjectState { show: show::ShowDocument { name: "The other song".into(), ..show::ShowDocument::default() }, ..project::ProjectState::default() };
+    source.show.palettes = palette::Palettes {
+        palettes: vec![palette::Palette::new(
+            "Red",
+            palette::Body::Colour(palette::Colour::rgb(1.0, 0.0, 0.0)),
+        )],
+        ..palette::Palettes::default()
+    };
+    let column = playback::Column::new(
+        playback::ColumnId(1),
+        "Front colour",
+        Some(palette::Target::Group(patch.groups()[0].name.clone())),
+        playback::Family::Colour,
+    );
+    source.show.desk = playback::Desk::default()
+        .apply(&playback::DeskAction::AddColumn { column, index: 0 })
+        .unwrap();
+    let other = project::ProjectState {
+        show: show::ShowDocument {
+            name: "The other song".into(),
+            ..show::ShowDocument::default()
+        },
+        ..project::ProjectState::default()
+    };
     let actions = other.lighting_actions_from(&source);
     assert!(!actions.is_empty());
     let lit = other.apply_all(&actions).expect("the lighting applies");
-    assert_eq!((&lit.patch, &lit.fixtures, &lit.show.palettes, &lit.show.desk), (&source.patch, &source.fixtures, &source.show.palettes, &source.show.desk));
+    assert_eq!(
+        (&lit.patch, &lit.fixtures, &lit.show.palettes, &lit.show.desk),
+        (&source.patch, &source.fixtures, &source.show.palettes, &source.show.desk)
+    );
     assert_eq!(lit.show.name, "The other song", "its own show stays");
     assert!(lit.lighting_actions_from(&source).is_empty(), "the same: nothing to do");
     let read = session_text::from_text(&session_text::to_text(&lit)).expect("its text reads");
-    assert_eq!((&read.patch, &read.show.palettes, &read.show.desk), (&lit.patch, &lit.show.palettes, &lit.show.desk), "what's written is what the song opens with");
+    assert_eq!(
+        (&read.patch, &read.show.palettes, &read.show.desk),
+        (&lit.patch, &lit.show.palettes, &lit.show.desk),
+        "what's written is what the song opens with"
+    );
 }
 
 /// The venue's palettes and library come with its rig: a fresh song has
@@ -71,9 +115,22 @@ fn a_venue_brings_its_palettes_and_library_with_its_rig() {
     let made = show_import::venue::venue_actions(&fresh, &room).unwrap();
     assert!(made.library, "a fresh song takes the profile's library");
     let lit = fresh.apply_all(&made.actions).expect("it applies");
-    let colours = lit.show.palettes.palettes.iter().filter(|p| p.kind() == palette::PaletteKind::Colour).count();
+    let colours = lit
+        .show
+        .palettes
+        .palettes
+        .iter()
+        .filter(|p| p.kind() == palette::PaletteKind::Colour)
+        .count();
     assert!(colours >= 5, "colours to press: {:?}", made.palettes);
-    assert!(lit.show.palettes.palettes.iter().any(|p| p.kind() == palette::PaletteKind::Position), "focus points as palettes");
+    assert!(
+        lit.show
+            .palettes
+            .palettes
+            .iter()
+            .any(|p| p.kind() == palette::PaletteKind::Position),
+        "focus points as palettes"
+    );
     assert!(!lit.show.library.is_empty());
     // Again over itself: nothing new, the library kept.
     let again = show_import::venue::venue_actions(&lit, &room).unwrap();
@@ -89,24 +146,59 @@ fn a_venue_brings_its_palettes_and_library_with_its_rig() {
 fn a_starting_desk_is_made_from_the_rig_and_its_palettes() {
     let room = venue("room138-cbu");
     let fresh = project::ProjectState::default();
-    let lit = fresh.apply_all(&show_import::venue::venue_actions(&fresh, &room).unwrap().actions).unwrap();
-    let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library).unwrap().0.effects.iter().map(|(n, r)| (n.clone(), r.timing.once)).collect();
-    let made = desk_items::starting_desk(&lit.patch, &lit.fixtures, &lit.show.palettes, &effects, &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>());
+    let lit = fresh
+        .apply_all(&show_import::venue::venue_actions(&fresh, &room).unwrap().actions)
+        .unwrap();
+    let effects: Vec<(String, bool)> = light_show::contract::library_from_contract(&lit.show.library)
+        .unwrap()
+        .0
+        .effects
+        .iter()
+        .map(|(n, r)| (n.clone(), r.timing.once))
+        .collect();
+    let made = desk_items::starting_desk(
+        &lit.patch,
+        &lit.fixtures,
+        &lit.show.palettes,
+        &effects,
+        &lit.show.library.scenes.keys().cloned().collect::<Vec<_>>(),
+    );
     let names: Vec<&str> = made.desk.columns.iter().map(|c| c.name.as_str()).collect();
     println!("{} columns: {names:?}", names.len());
-    let groups: Vec<&str> = lit.patch.groups().iter().filter(|g| !g.chans.is_empty()).map(|g| g.name.as_str()).collect();
+    let groups: Vec<&str> = lit
+        .patch
+        .groups()
+        .iter()
+        .filter(|g| !g.chans.is_empty())
+        .map(|g| g.name.as_str())
+        .collect();
     for group in &groups {
-        assert!(names.contains(&format!("{group} level").as_str()) && names.contains(&format!("{group} hits").as_str()), "{group}: {names:?}");
+        assert!(
+            names.contains(&format!("{group} level").as_str()) && names.contains(&format!("{group} hits").as_str()),
+            "{group}: {names:?}"
+        );
     }
     assert!(names.iter().any(|n| n.ends_with(" colour")), "{names:?}");
     let movers: Vec<&str> = names.iter().filter(|n| n.ends_with(" position")).copied().collect();
-    assert!(!movers.is_empty() && movers.len() < groups.len(), "position only where things move: {movers:?}");
+    assert!(
+        !movers.is_empty() && movers.len() < groups.len(),
+        "position only where things move: {movers:?}"
+    );
     assert!(made.palettes.iter().any(|p| p.name == "Full") && made.palettes.iter().any(|p| p.name == "Half"));
     let mut book = lit.show.palettes.clone();
     book.palettes.extend(made.palettes.iter().cloned());
     for column in &made.desk.columns {
-        for entry in column.entries.iter().filter(|e| matches!(e.content, playback::Content::Palette { .. })) {
-            assert!(desk_items::content(entry, column.family, &book).is_some(), "{} / {} plays nothing", column.name, entry.name);
+        for entry in column
+            .entries
+            .iter()
+            .filter(|e| matches!(e.content, playback::Content::Palette { .. }))
+        {
+            assert!(
+                desk_items::content(entry, column.family, &book).is_some(),
+                "{} / {} plays nothing",
+                column.name,
+                entry.name
+            );
         }
     }
 }
@@ -152,8 +244,14 @@ fn a_venue_folder_by_path_reads_with_the_types_studio_carries() {
     std::fs::remove_dir_all(&elsewhere).ok();
     let checkout = venue("room138-cbu");
     assert!(read.unknown.is_empty(), "{:?}", read.unknown);
-    assert_eq!(read.patch.fixtures().collect::<Vec<_>>(), checkout.patch.fixtures().collect::<Vec<_>>());
-    assert_eq!((read.patch.groups(), read.patch.focus_points(), read.patch.bindings()), (checkout.patch.groups(), checkout.patch.focus_points(), checkout.patch.bindings()));
+    assert_eq!(
+        read.patch.fixtures().collect::<Vec<_>>(),
+        checkout.patch.fixtures().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        (read.patch.groups(), read.patch.focus_points(), read.patch.bindings()),
+        (checkout.patch.groups(), checkout.patch.focus_points(), checkout.patch.bindings())
+    );
     assert_eq!(read.fixtures, checkout.fixtures);
     assert_eq!(read.library, checkout.library);
 }

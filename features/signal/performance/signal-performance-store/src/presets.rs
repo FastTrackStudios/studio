@@ -101,7 +101,10 @@ mod tests {
     use super::*;
 
     fn preset(gain: f64) -> BlockPreset {
-        BlockPreset { params: BTreeMap::from([("gain".to_owned(), gain)]), bypass: false }
+        BlockPreset {
+            params: BTreeMap::from([("gain".to_owned(), gain)]),
+            bypass: false,
+        }
     }
 
     #[test]

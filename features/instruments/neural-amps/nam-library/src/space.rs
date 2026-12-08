@@ -198,11 +198,7 @@ pub fn build(root: &Path) -> Result<(PathBuf, usize, usize), String> {
                 continue;
             }
         };
-        let rel = path
-            .strip_prefix(root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .into_owned();
+        let rel = path.strip_prefix(root).unwrap_or(path).to_string_lossy().into_owned();
         items.push(SpaceItem {
             path: rel,
             class: archetype(&p).to_string(),
@@ -277,18 +273,10 @@ fn voicing_centroid(p: &NamProbe) -> f32 {
 /// # Errors
 ///
 /// Returns an error if the space cannot be loaded or the model is not found.
-pub fn similar_to(
-    root: &Path,
-    model_path: &Path,
-    limit: usize,
-) -> Result<Vec<(String, f32)>, String> {
+pub fn similar_to(root: &Path, model_path: &Path, limit: usize) -> Result<Vec<(String, f32)>, String> {
     let dir = Space::space_dir(root, NAM_SPACE);
     let (space, features) = Space::load(&dir)?;
-    let rel = model_path
-        .strip_prefix(root)
-        .unwrap_or(model_path)
-        .to_string_lossy()
-        .into_owned();
+    let rel = model_path.strip_prefix(root).unwrap_or(model_path).to_string_lossy().into_owned();
     let idx = space
         .items
         .iter()
@@ -306,18 +294,10 @@ pub fn similar_to(
 /// # Errors
 ///
 /// Returns an error if the space cannot be loaded or the model is not found.
-pub fn partner_for(
-    root: &Path,
-    model_path: &Path,
-    limit: usize,
-) -> Result<Vec<(String, f32)>, String> {
+pub fn partner_for(root: &Path, model_path: &Path, limit: usize) -> Result<Vec<(String, f32)>, String> {
     let dir = Space::space_dir(root, NAM_SPACE);
     let (space, features) = Space::load(&dir)?;
-    let rel = model_path
-        .strip_prefix(root)
-        .unwrap_or(model_path)
-        .to_string_lossy()
-        .into_owned();
+    let rel = model_path.strip_prefix(root).unwrap_or(model_path).to_string_lossy().into_owned();
     let idx = space
         .items
         .iter()
@@ -330,24 +310,12 @@ pub fn partner_for(
         .map(|i| {
             let r = &features[i * dim..(i + 1) * dim];
             // Gain behaviour (IO curve + knee) should MATCH…
-            let gain_d: f32 = q[EQ_BANDS..]
-                .iter()
-                .zip(&r[EQ_BANDS..])
-                .map(|(a, b)| (a - b).abs())
-                .sum();
+            let gain_d: f32 = q[EQ_BANDS..].iter().zip(&r[EQ_BANDS..]).map(|(a, b)| (a - b).abs()).sum();
             // …while the voicing should differ, but not wildly (a partner is
             // a complement, not a stranger).
-            let voice_d: f32 = q[..EQ_BANDS]
-                .iter()
-                .zip(&r[..EQ_BANDS])
-                .map(|(a, b)| (a - b).abs())
-                .sum::<f32>()
-                / EQ_BANDS as f32;
+            let voice_d: f32 = q[..EQ_BANDS].iter().zip(&r[..EQ_BANDS]).map(|(a, b)| (a - b).abs()).sum::<f32>() / EQ_BANDS as f32;
             let sweet = 1.0 - (voice_d - 0.35).abs() / 0.35; // peak at ~0.35
-            (
-                space.items[i].path.clone(),
-                gain_d.mul_add(-0.1, sweet.clamp(0.0, 1.0)),
-            )
+            (space.items[i].path.clone(), gain_d.mul_add(-0.1, sweet.clamp(0.0, 1.0)))
         })
         .collect();
     scored.sort_by(|a, b| b.1.total_cmp(&a.1));

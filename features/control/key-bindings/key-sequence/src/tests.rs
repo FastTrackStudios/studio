@@ -102,7 +102,11 @@ fn a_held_first_key_let_go_with_nothing_run_keeps_guiding() {
     down(&mut sequence, &keys, "z", false);
     assert!(!sequence.release("z"), "only looking: which-key stays");
     assert_eq!(sequence.pending().to_string(), "z");
-    assert_eq!(tap(&mut sequence, &keys, "t"), "toggle_tracks", "and the sequence finishes as typed");
+    assert_eq!(
+        tap(&mut sequence, &keys, "t"),
+        "toggle_tracks",
+        "and the sequence finishes as typed"
+    );
     assert!(sequence.pending().0.is_empty(), "z was let go before t: no going back to it");
 }
 
@@ -112,12 +116,20 @@ fn auto_repeat_is_ignored_inside_a_sequence_and_runs_outside_one() {
     let mut sequence = Sequence::new();
     down(&mut sequence, &keys, "z", false);
     assert_eq!(down(&mut sequence, &keys, "z", true), "Ignored", "a held z repeating");
-    assert_eq!(down(&mut sequence, &keys, "z", false), "Ignored", "a second press with no key-up between is a repeat too");
+    assert_eq!(
+        down(&mut sequence, &keys, "z", false),
+        "Ignored",
+        "a second press with no key-up between is a repeat too"
+    );
     assert_eq!(sequence.pending().to_string(), "z");
     sequence.release("z");
     sequence.cancel();
     assert_eq!(down(&mut sequence, &keys, "<space>", false), "play");
-    assert_eq!(down(&mut sequence, &keys, "<space>", true), "play", "outside a sequence a held key repeats");
+    assert_eq!(
+        down(&mut sequence, &keys, "<space>", true),
+        "play",
+        "outside a sequence a held key repeats"
+    );
 }
 
 #[test]
@@ -128,7 +140,11 @@ fn escape_cancels_a_sequence_and_is_a_key_like_any_other_otherwise() {
     assert_eq!(tap(&mut sequence, &keys, "<escape>"), "Cancelled");
     assert!(sequence.pending().0.is_empty());
     assert!(!sequence.release("z"), "z up after a cancel: nothing to hide");
-    assert_eq!(tap(&mut sequence, &keys, "<escape>"), "clear_selection", "nothing pending: the profile's escape");
+    assert_eq!(
+        tap(&mut sequence, &keys, "<escape>"),
+        "clear_selection",
+        "nothing pending: the profile's escape"
+    );
 }
 
 #[test]
@@ -139,6 +155,10 @@ fn the_context_decides_and_losing_focus_forgets_held_keys() {
     assert_eq!(outcome(sequence.press(chord("z"), false, &keys, &Context::Main)), "Pending");
     sequence.lost_focus();
     assert!(sequence.pending().0.is_empty());
-    assert_eq!(down(&mut sequence, &keys, "x", false), "Unhandled", "no key-up came for x, and it isn't held any more");
+    assert_eq!(
+        down(&mut sequence, &keys, "x", false),
+        "Unhandled",
+        "no key-up came for x, and it isn't held any more"
+    );
     assert_eq!(down(&mut sequence, &keys, "z", false), "Pending", "nor z");
 }

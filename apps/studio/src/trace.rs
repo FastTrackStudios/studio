@@ -5,11 +5,11 @@
 use std::sync::Mutex;
 use std::time::Instant;
 
-use tracing::span::{Attributes, Id, Record};
 use tracing::Subscriber;
+use tracing::span::{Attributes, Id, Record};
+use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
-use tracing_subscriber::Layer;
 
 /// One span closed: its name, fields, start and length (microseconds since
 /// the trace began) and the thread it ran on.
@@ -55,7 +55,13 @@ impl tracing::field::Visit for Fields<'_> {
 #[must_use]
 pub fn trace(to: std::path::PathBuf) -> (Trace, Written) {
     let closed = std::sync::Arc::new(Mutex::new(Vec::new()));
-    (Trace { began: Instant::now(), closed: closed.clone() }, Written { closed, to })
+    (
+        Trace {
+            began: Instant::now(),
+            closed: closed.clone(),
+        },
+        Written { closed, to },
+    )
 }
 
 fn thread() -> u64 {

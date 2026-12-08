@@ -90,16 +90,27 @@ mod tests {
         let stay = TransportPreferences::default().apply(&TransportPreferenceAction::SetStopBehaviour {
             behaviour: StopBehaviour::Stay,
         });
-        assert_eq!((TransportPreferences::default().stop, stay.stop), (StopBehaviour::Return, StopBehaviour::Stay));
+        assert_eq!(
+            (TransportPreferences::default().stop, stay.stop),
+            (StopBehaviour::Return, StopBehaviour::Stay)
+        );
         let json: TransportPreferenceAction = serde_json::from_str(r#"{"action": "set_stop_behaviour", "behaviour": "stay"}"#).unwrap();
-        assert_eq!(json, TransportPreferenceAction::SetStopBehaviour { behaviour: StopBehaviour::Stay });
+        assert_eq!(
+            json,
+            TransportPreferenceAction::SetStopBehaviour {
+                behaviour: StopBehaviour::Stay
+            }
+        );
         assert!(preference_action_schema().as_object().is_some());
     }
 
     #[test]
     fn play_and_a_seek_while_playing_say_where_play_started() {
         assert_eq!(play_started(None, &TransportAction::Play, 8.0, false), Some(8.0));
-        assert_eq!(play_started(Some(8.0), &TransportAction::Seek { seconds: 20.0 }, 12.0, true), Some(20.0));
+        assert_eq!(
+            play_started(Some(8.0), &TransportAction::Seek { seconds: 20.0 }, 12.0, true),
+            Some(20.0)
+        );
         assert_eq!(
             play_started(Some(8.0), &TransportAction::Seek { seconds: 20.0 }, 12.0, false),
             Some(8.0),
@@ -110,7 +121,10 @@ mod tests {
 
     #[test]
     fn stop_returns_or_stays() {
-        assert_eq!(after_stop(StopBehaviour::Return, Some(8.0)), Some(TransportAction::Seek { seconds: 8.0 }));
+        assert_eq!(
+            after_stop(StopBehaviour::Return, Some(8.0)),
+            Some(TransportAction::Seek { seconds: 8.0 })
+        );
         assert_eq!(after_stop(StopBehaviour::Stay, Some(8.0)), None);
         assert_eq!(after_stop(StopBehaviour::Return, None), None);
     }

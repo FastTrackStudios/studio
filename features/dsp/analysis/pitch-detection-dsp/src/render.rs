@@ -192,10 +192,7 @@ mod tests {
         // where a resampler would move it (900·1.19 ≈ 1071).
         let e_h3 = tone(late, 261.6 * 3.0);
         let e_h5 = tone(late, 261.6 * 5.0);
-        assert!(
-            e_h3 > e_h5,
-            "envelope still peaks near 900 Hz: h3={e_h3:.5} h5={e_h5:.5}"
-        );
+        assert!(e_h3 > e_h5, "envelope still peaks near 900 Hz: h3={e_h3:.5} h5={e_h5:.5}");
     }
 }
 
@@ -260,10 +257,7 @@ mod warp_tests {
         let y = render_world_warped(&doc, &x, SR);
         // Length ≈ 3 s.
         let secs = y.len() as f64 / SR as f64;
-        assert!(
-            (2.7..=3.3).contains(&secs),
-            "warped render is ~1.5x longer: {secs:.2} s"
-        );
+        assert!((2.7..=3.3).contains(&secs), "warped render is ~1.5x longer: {secs:.2} s");
         // Pitch unchanged: 220 Hz fundamental dominates 330 (which a
         // naive 1.5x resample would have produced).
         let late = &y[y.len() / 3..2 * y.len() / 3];

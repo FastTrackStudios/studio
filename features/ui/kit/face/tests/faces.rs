@@ -48,7 +48,10 @@ fn the_generic_face_renders_every_parameter_of_a_made_up_list() {
     assert!(html.contains("Made Up") && html.contains("face-bypass"));
     assert!(html.contains("-6.0 dB"), "the gain's value as text: {html}");
     assert!(html.contains("Lead"), "the mode's choices: {html}");
-    assert!(html.contains("1.00 kHz") || html.contains("1.0 kHz") || html.contains("1 kHz"), "the default frequency, as text: {html}");
+    assert!(
+        html.contains("1.00 kHz") || html.contains("1.0 kHz") || html.contains("1 kHz"),
+        "the default frequency, as text: {html}"
+    );
 }
 
 #[test]
@@ -57,12 +60,19 @@ fn a_small_form_shows_only_what_it_has_room_for() {
     assert_eq!(generic_face(&made_up(), &values, FormFactor::Block).len(), 2);
     assert_eq!(generic_face(&made_up(), &values, FormFactor::Panel).len(), 4);
     let shown = generic_face(&made_up(), &values, FormFactor::Panel);
-    assert_eq!((shown[0].1, shown[1].1, shown[2].1), (-6.0, 2.0, 1.0), "values given, then defaults");
+    assert_eq!(
+        (shown[0].1, shown[1].1, shown[2].1),
+        (-6.0, 2.0, 1.0),
+        "values given, then defaults"
+    );
     fn mini() -> Element {
         rsx! { GenericFace { ..props(FormFactor::Mini) } }
     }
     let html = render(mini);
-    assert!(!html.contains("face-bypass") && !html.contains("Made Up"), "a mini is the controls alone");
+    assert!(
+        !html.contains("face-bypass") && !html.contains("Made Up"),
+        "a mini is the controls alone"
+    );
 }
 
 #[allow(non_snake_case)]
@@ -80,7 +90,10 @@ static DRIVE: ProcessorFaces = ProcessorFaces {
 fn a_registry_gives_a_processors_own_face_and_the_generic_one_otherwise() {
     let registry = Registry::new().with(&DRIVE);
     assert!(matches!(registry.face("fts:drive", FormFactor::Pedal), Resolved::Own(_)));
-    assert!(matches!(registry.face("fts:drive", FormFactor::Rack { units: 2 }), Resolved::Generic));
+    assert!(matches!(
+        registry.face("fts:drive", FormFactor::Rack { units: 2 }),
+        Resolved::Generic
+    ));
     assert!(matches!(registry.face("clap:com.x.verb", FormFactor::Pedal), Resolved::Generic));
     assert_eq!(registry.forms("fts:drive"), [FormFactor::Pedal]);
     assert!(registry.forms("clap:com.x.verb").is_empty());
@@ -104,7 +117,13 @@ fn a_processor_face_draws_its_own_or_the_generic() {
 #[test]
 fn each_form_factor_has_its_size_rule() {
     let face = Size::new(960.0, 300.0);
-    assert_eq!(FormFactor::Block.size(), SizeRule::Fixed { size: Size::new(184.0, 184.0), bleed: 16.0 });
+    assert_eq!(
+        FormFactor::Block.size(),
+        SizeRule::Fixed {
+            size: Size::new(184.0, 184.0),
+            bleed: 16.0
+        }
+    );
     assert_eq!(FormFactor::Rack { units: 1 }.size_for(face), Size::new(960.0, 150.0));
     assert_eq!(FormFactor::Rack { units: 3 }.size_for(face), Size::new(960.0, 450.0));
     assert_eq!(FormFactor::Lane.size_for(face), Size::new(760.0, 164.0));

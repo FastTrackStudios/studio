@@ -93,7 +93,6 @@ fn hash(samples: &[f32]) -> u64 {
 /// Whether this is where the old engine's hashes were taken.
 const HASHES_HOLD: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
 
-
 fn nam(input: (&str, f32), output: (&str, f32)) -> BlockSpec {
     BlockSpec::signal("amp", "nam")
         .asset(AssetRef::path("amp.nam"))

@@ -731,12 +731,10 @@ impl RppSerialize for Track {
         ] {
             // Written as read, trailing zeros too (REAPER writes all 25
             // fields: vienna_couch, the golden template).
-            let Some(fields) = fields.filter(|fields| !fields.is_empty()) else { continue };
-            let joined = fields
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(" ");
+            let Some(fields) = fields.filter(|fields| !fields.is_empty()) else {
+                continue;
+            };
+            let joined = fields.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
             out.push_str(&format!("{inner}{key} {joined}\n"));
         }
         if let Some(fl) = &self.fixed_lanes {
@@ -1031,7 +1029,6 @@ impl RppSerialize for TempoTimeEnvelope {
     }
 }
 
-
 /// One property line: `KEY a b c`.
 fn line(out: &mut String, indent: &str, key: &str, parts: &[String]) {
     out.push_str(indent);
@@ -1071,7 +1068,12 @@ fn write_envelope_block(
             line(out, &inner, "VIS", &parts![env.visible.0, env.visible.1, env.visible.2]);
             line(out, &inner, "LANEHEIGHT", &parts![env.lane_height.0, env.lane_height.1]);
             line(out, &inner, "ARM", &parts![env.armed]);
-            line(out, &inner, "DEFSHAPE", &parts![env.default_shape.0.to_value(), env.default_shape.1, env.default_shape.2]);
+            line(
+                out,
+                &inner,
+                "DEFSHAPE",
+                &parts![env.default_shape.0.to_value(), env.default_shape.1, env.default_shape.2],
+            );
         }
         None => {
             line(out, &inner, "ACT", &parts![1, -1]);
@@ -1119,70 +1121,190 @@ fn write_properties(p: &super::project::ProjectProperties, out: &mut String, inn
         Some((a, c)) => l(out, "RIPPLE", parts![a, c]),
         None => l(out, "RIPPLE", parts![0]),
     }
-    if let Some((a, c, d)) = p.group_override { l(out, "GROUPOVERRIDE", parts![a, c, d]); }
-    if let Some(v) = p.auto_xfade { l(out, "AUTOXFADE", parts![v]); }
-    if let Some(v) = p.env_attach { l(out, "ENVATTACH", parts![v]); }
-    if let Some(v) = p.pooled_env_attach { l(out, "POOLEDENVATTACH", parts![v]); }
-    if let Some((a, c)) = p.mixer_ui_flags { l(out, "MIXERUIFLAGS", parts![a, c]); }
-    if let Some(v) = p.env_fade_sz10 { l(out, "ENVFADESZ10", parts![v]); }
-    if let Some(v) = p.peak_gain { l(out, "PEAKGAIN", parts![v]); }
-    if let Some(v) = p.feedback { l(out, "FEEDBACK", parts![v]); }
-    if let Some(v) = p.pan_law { l(out, "PANLAW", parts![v]); }
-    if let Some((a, c, d)) = p.proj_offs { l(out, "PROJOFFS", parts![a, c, d]); }
-    if let Some((a, c)) = p.max_proj_len { l(out, "MAXPROJLEN", parts![a, c]); }
-    if let Some((a, c, d, e, f, g, h, i)) = p.grid { l(out, "GRID", parts![a, c, d, e, f, g, h, i]); }
-    if let Some((a, c, d, e, f, g, h)) = p.time_mode { l(out, "TIMEMODE", parts![a, c, d, e, f, g, h]); }
-    if let Some((a, c, d)) = p.video_config { l(out, "VIDEO_CONFIG", parts![a, c, d]); }
-    if let Some(v) = p.pan_mode { l(out, "PANMODE", parts![v]); }
-    if let Some(v) = p.pan_law_flags { l(out, "PANLAWFLAGS", parts![v]); }
-    if let Some(v) = p.cursor { l(out, "CURSOR", parts![v]); }
-    if let Some((a, c, d)) = p.zoom { l(out, "ZOOM", parts![a, c, d]); }
-    if let Some((a, c)) = p.v_zoom_ex { l(out, "VZOOMEX", parts![a, c]); }
-    if let Some(v) = p.use_rec_cfg { l(out, "USE_REC_CFG", parts![v]); }
-    if let Some(v) = p.rec_mode { l(out, "RECMODE", parts![v]); }
-    if let Some((a, c, d, e, f, g, h, i, j, k, m)) = p.smpte_sync { l(out, "SMPTESYNC", parts![a, c, d, e, f, g, h, i, j, k, m]); }
-    if let Some(v) = p.r#loop { l(out, "LOOP", parts![v]); }
-    if let Some((a, c)) = p.loop_gran { l(out, "LOOPGRAN", parts![a, c]); }
-    if let Some((a, c)) = &p.record_path { l(out, "RECORD_PATH", vec![quoted(a), quoted(c)]); }
-    if let Some(v) = &p.render_file { l(out, "RENDER_FILE", vec![quoted(v)]); }
-    if let Some(v) = &p.render_pattern { l(out, "RENDER_PATTERN", vec![quoted(v)]); }
-    if let Some((a, c, d)) = p.render_fmt { l(out, "RENDER_FMT", parts![a, c, d]); }
-    if let Some(v) = p.render_1x { l(out, "RENDER_1X", parts![v]); }
-    if let Some((a, c, d, e, f)) = p.render_range { l(out, "RENDER_RANGE", parts![a, c, d, e, f]); }
-    if let Some((a, c, d)) = p.render_resample { l(out, "RENDER_RESAMPLE", parts![a, c, d]); }
-    if let Some(v) = p.render_add_to_proj { l(out, "RENDER_ADDTOPROJ", parts![v]); }
-    if let Some(v) = p.render_stems { l(out, "RENDER_STEMS", parts![v]); }
-    if let Some(v) = p.render_dither { l(out, "RENDER_DITHER", parts![v]); }
-    if let Some((a, c, d, e)) = p.render_trim { l(out, "RENDER_TRIM", parts![a, c, d, e]); }
-    if let Some(v) = p.time_lock_mode { l(out, "TIMELOCKMODE", parts![v]); }
-    if let Some(v) = p.tempo_env_lock_mode { l(out, "TEMPOENVLOCKMODE", parts![v]); }
-    if let Some(v) = p.item_mix { l(out, "ITEMMIX", parts![v]); }
-    if let Some((a, c)) = p.def_pitch_mode { l(out, "DEFPITCHMODE", parts![a, c]); }
-    if let Some(v) = p.take_lane { l(out, "TAKELANE", parts![v]); }
-    if let Some((a, c, d)) = p.sample_rate { l(out, "SAMPLERATE", parts![a, c, d]); }
-    if let Some(v) = p.lock { l(out, "LOCK", parts![v]); }
-    if let Some((a, c, d, e)) = p.tempo { l(out, "TEMPO", parts![a, c, d, e]); }
-    if let Some((a, c, d, e)) = p.play_rate { l(out, "PLAYRATE", parts![a, c, d, e]); }
-    if let Some((a, c)) = p.selection { l(out, "SELECTION", parts![a, c]); }
-    if let Some((a, c)) = p.selection2 { l(out, "SELECTION2", parts![a, c]); }
-    if let Some(v) = p.master_auto_mode { l(out, "MASTERAUTOMODE", parts![v]); }
-    if let Some((a, c)) = p.master_track_height { l(out, "MASTERTRACKHEIGHT", parts![a, c]); }
-    if let Some(v) = p.master_peak_col { l(out, "MASTERPEAKCOL", parts![v]); }
-    if let Some(v) = p.master_mute_solo { l(out, "MASTERMUTESOLO", parts![v]); }
-    if let Some(v) = &p.master_track_view {
-        l(out, "MASTERTRACKVIEW", parts![
-            v.field1, v.field2, v.field3, v.field4, v.field5, v.field6, v.field7, v.field8, v.field9, v.field10, v.field11, v.field12, v.field13,
-            v.field14
-        ]);
+    if let Some((a, c, d)) = p.group_override {
+        l(out, "GROUPOVERRIDE", parts![a, c, d]);
     }
-    if let Some((a, c, d, e, f, g, h, i)) = p.master_hw_out { l(out, "MASTERHWOUT", parts![a, c, d, e, f, g, h, i]); }
-    if let Some((a, c)) = p.master_nch { l(out, "MASTER_NCH", parts![a, c]); }
-    if let Some((a, c, d, e, f)) = p.master_volume { l(out, "MASTER_VOLUME", parts![a, c, d, e, f]); }
-    if let Some(v) = p.master_pan_mode { l(out, "MASTER_PANMODE", parts![v]); }
-    if let Some(v) = p.master_pan_law_flags { l(out, "MASTER_PANLAWFLAGS", parts![v]); }
-    if let Some(v) = p.master_fx { l(out, "MASTER_FX", parts![v]); }
-    if let Some(v) = p.master_sel { l(out, "MASTER_SEL", parts![v]); }
-    if let Some(v) = p.global_auto { l(out, "GLOBAL_AUTO", parts![v]); }
+    if let Some(v) = p.auto_xfade {
+        l(out, "AUTOXFADE", parts![v]);
+    }
+    if let Some(v) = p.env_attach {
+        l(out, "ENVATTACH", parts![v]);
+    }
+    if let Some(v) = p.pooled_env_attach {
+        l(out, "POOLEDENVATTACH", parts![v]);
+    }
+    if let Some((a, c)) = p.mixer_ui_flags {
+        l(out, "MIXERUIFLAGS", parts![a, c]);
+    }
+    if let Some(v) = p.env_fade_sz10 {
+        l(out, "ENVFADESZ10", parts![v]);
+    }
+    if let Some(v) = p.peak_gain {
+        l(out, "PEAKGAIN", parts![v]);
+    }
+    if let Some(v) = p.feedback {
+        l(out, "FEEDBACK", parts![v]);
+    }
+    if let Some(v) = p.pan_law {
+        l(out, "PANLAW", parts![v]);
+    }
+    if let Some((a, c, d)) = p.proj_offs {
+        l(out, "PROJOFFS", parts![a, c, d]);
+    }
+    if let Some((a, c)) = p.max_proj_len {
+        l(out, "MAXPROJLEN", parts![a, c]);
+    }
+    if let Some((a, c, d, e, f, g, h, i)) = p.grid {
+        l(out, "GRID", parts![a, c, d, e, f, g, h, i]);
+    }
+    if let Some((a, c, d, e, f, g, h)) = p.time_mode {
+        l(out, "TIMEMODE", parts![a, c, d, e, f, g, h]);
+    }
+    if let Some((a, c, d)) = p.video_config {
+        l(out, "VIDEO_CONFIG", parts![a, c, d]);
+    }
+    if let Some(v) = p.pan_mode {
+        l(out, "PANMODE", parts![v]);
+    }
+    if let Some(v) = p.pan_law_flags {
+        l(out, "PANLAWFLAGS", parts![v]);
+    }
+    if let Some(v) = p.cursor {
+        l(out, "CURSOR", parts![v]);
+    }
+    if let Some((a, c, d)) = p.zoom {
+        l(out, "ZOOM", parts![a, c, d]);
+    }
+    if let Some((a, c)) = p.v_zoom_ex {
+        l(out, "VZOOMEX", parts![a, c]);
+    }
+    if let Some(v) = p.use_rec_cfg {
+        l(out, "USE_REC_CFG", parts![v]);
+    }
+    if let Some(v) = p.rec_mode {
+        l(out, "RECMODE", parts![v]);
+    }
+    if let Some((a, c, d, e, f, g, h, i, j, k, m)) = p.smpte_sync {
+        l(out, "SMPTESYNC", parts![a, c, d, e, f, g, h, i, j, k, m]);
+    }
+    if let Some(v) = p.r#loop {
+        l(out, "LOOP", parts![v]);
+    }
+    if let Some((a, c)) = p.loop_gran {
+        l(out, "LOOPGRAN", parts![a, c]);
+    }
+    if let Some((a, c)) = &p.record_path {
+        l(out, "RECORD_PATH", vec![quoted(a), quoted(c)]);
+    }
+    if let Some(v) = &p.render_file {
+        l(out, "RENDER_FILE", vec![quoted(v)]);
+    }
+    if let Some(v) = &p.render_pattern {
+        l(out, "RENDER_PATTERN", vec![quoted(v)]);
+    }
+    if let Some((a, c, d)) = p.render_fmt {
+        l(out, "RENDER_FMT", parts![a, c, d]);
+    }
+    if let Some(v) = p.render_1x {
+        l(out, "RENDER_1X", parts![v]);
+    }
+    if let Some((a, c, d, e, f)) = p.render_range {
+        l(out, "RENDER_RANGE", parts![a, c, d, e, f]);
+    }
+    if let Some((a, c, d)) = p.render_resample {
+        l(out, "RENDER_RESAMPLE", parts![a, c, d]);
+    }
+    if let Some(v) = p.render_add_to_proj {
+        l(out, "RENDER_ADDTOPROJ", parts![v]);
+    }
+    if let Some(v) = p.render_stems {
+        l(out, "RENDER_STEMS", parts![v]);
+    }
+    if let Some(v) = p.render_dither {
+        l(out, "RENDER_DITHER", parts![v]);
+    }
+    if let Some((a, c, d, e)) = p.render_trim {
+        l(out, "RENDER_TRIM", parts![a, c, d, e]);
+    }
+    if let Some(v) = p.time_lock_mode {
+        l(out, "TIMELOCKMODE", parts![v]);
+    }
+    if let Some(v) = p.tempo_env_lock_mode {
+        l(out, "TEMPOENVLOCKMODE", parts![v]);
+    }
+    if let Some(v) = p.item_mix {
+        l(out, "ITEMMIX", parts![v]);
+    }
+    if let Some((a, c)) = p.def_pitch_mode {
+        l(out, "DEFPITCHMODE", parts![a, c]);
+    }
+    if let Some(v) = p.take_lane {
+        l(out, "TAKELANE", parts![v]);
+    }
+    if let Some((a, c, d)) = p.sample_rate {
+        l(out, "SAMPLERATE", parts![a, c, d]);
+    }
+    if let Some(v) = p.lock {
+        l(out, "LOCK", parts![v]);
+    }
+    if let Some((a, c, d, e)) = p.tempo {
+        l(out, "TEMPO", parts![a, c, d, e]);
+    }
+    if let Some((a, c, d, e)) = p.play_rate {
+        l(out, "PLAYRATE", parts![a, c, d, e]);
+    }
+    if let Some((a, c)) = p.selection {
+        l(out, "SELECTION", parts![a, c]);
+    }
+    if let Some((a, c)) = p.selection2 {
+        l(out, "SELECTION2", parts![a, c]);
+    }
+    if let Some(v) = p.master_auto_mode {
+        l(out, "MASTERAUTOMODE", parts![v]);
+    }
+    if let Some((a, c)) = p.master_track_height {
+        l(out, "MASTERTRACKHEIGHT", parts![a, c]);
+    }
+    if let Some(v) = p.master_peak_col {
+        l(out, "MASTERPEAKCOL", parts![v]);
+    }
+    if let Some(v) = p.master_mute_solo {
+        l(out, "MASTERMUTESOLO", parts![v]);
+    }
+    if let Some(v) = &p.master_track_view {
+        l(
+            out,
+            "MASTERTRACKVIEW",
+            parts![
+                v.field1, v.field2, v.field3, v.field4, v.field5, v.field6, v.field7, v.field8, v.field9, v.field10, v.field11, v.field12,
+                v.field13, v.field14
+            ],
+        );
+    }
+    if let Some((a, c, d, e, f, g, h, i)) = p.master_hw_out {
+        l(out, "MASTERHWOUT", parts![a, c, d, e, f, g, h, i]);
+    }
+    if let Some((a, c)) = p.master_nch {
+        l(out, "MASTER_NCH", parts![a, c]);
+    }
+    if let Some((a, c, d, e, f)) = p.master_volume {
+        l(out, "MASTER_VOLUME", parts![a, c, d, e, f]);
+    }
+    if let Some(v) = p.master_pan_mode {
+        l(out, "MASTER_PANMODE", parts![v]);
+    }
+    if let Some(v) = p.master_pan_law_flags {
+        l(out, "MASTER_PANLAWFLAGS", parts![v]);
+    }
+    if let Some(v) = p.master_fx {
+        l(out, "MASTER_FX", parts![v]);
+    }
+    if let Some(v) = p.master_sel {
+        l(out, "MASTER_SEL", parts![v]);
+    }
+    if let Some(v) = p.global_auto {
+        l(out, "GLOBAL_AUTO", parts![v]);
+    }
     if let Some(m) = &p.metronome {
         let inner2 = format!("{}  ", inner);
         // Every REAPER-saved file here writes the header `6 2`; the reader keeps none of it.
@@ -1190,10 +1312,31 @@ fn write_properties(p: &super::project::ProjectProperties, out: &mut String, inn
         line(out, &inner2, "VOL", &parts![m.volume.0, m.volume.1]);
         line(out, &inner2, "BEATLEN", &parts![m.beat_length]);
         line(out, &inner2, "FREQ", &parts![m.frequency.0, m.frequency.1, m.frequency.2]);
-        line(out, &inner2, "SAMPLES", &[quoted(&m.samples.0), quoted(&m.samples.1), quoted(&m.samples.2), quoted(&m.samples.3)]);
+        line(
+            out,
+            &inner2,
+            "SAMPLES",
+            &[
+                quoted(&m.samples.0),
+                quoted(&m.samples.1),
+                quoted(&m.samples.2),
+                quoted(&m.samples.3),
+            ],
+        );
         line(out, &inner2, "SPLIGNORE", &parts![m.split_ignore.0, m.split_ignore.1]);
         for d in &m.split_def {
-            line(out, &inner2, "SPLDEF", &[d.index.to_string(), d.frequency.to_string(), quoted(&d.sample_path), d.flags.to_string(), quoted(&d.name)]);
+            line(
+                out,
+                &inner2,
+                "SPLDEF",
+                &[
+                    d.index.to_string(),
+                    d.frequency.to_string(),
+                    quoted(&d.sample_path),
+                    d.flags.to_string(),
+                    quoted(&d.name),
+                ],
+            );
         }
         line(out, &inner2, "PATTERN", &parts![m.pattern.0, m.pattern.1]);
         line(out, &inner2, "PATTERNSTR", &[rpp_token(&m.pattern_string)]);

@@ -59,7 +59,11 @@ struct Line {
 
 impl Line {
     fn new(bpm: f64, from_us: f64) -> Line {
-        Line { bpm, from_us, ..Line::default() }
+        Line {
+            bpm,
+            from_us,
+            ..Line::default()
+        }
     }
 
     /// The line's beats at `stamp_us`, before its offset.
@@ -314,7 +318,9 @@ impl OscFollower {
         // it starts again from this message (stopped, none).
         let on = self.line.as_ref().is_some_and(|line| {
             line.bpm == transport.bpm
-                && line.at(stamp_us).is_some_and(|at| (transport.beats - at).abs() * 60.0 / transport.bpm <= OFF_THE_LINE_SECONDS)
+                && line
+                    .at(stamp_us)
+                    .is_some_and(|at| (transport.beats - at).abs() * 60.0 / transport.bpm <= OFF_THE_LINE_SECONDS)
         });
         if !transport.playing {
             self.line = None;
@@ -347,7 +353,10 @@ impl OscFollower {
         let position = self.last.map(|(transport, stamp_us)| match (playing, self.offset_us()) {
             (true, Some(offset)) => {
                 let stamp_now = (now_us as f64 - offset).max(stamp_us);
-                self.line.as_ref().and_then(|line| line.at(stamp_now)).unwrap_or(transport.beats + (stamp_now - stamp_us) / 1e6 * transport.bpm / 60.0)
+                self.line
+                    .as_ref()
+                    .and_then(|line| line.at(stamp_now))
+                    .unwrap_or(transport.beats + (stamp_now - stamp_us) / 1e6 * transport.bpm / 60.0)
             }
             _ => transport.beats,
         });

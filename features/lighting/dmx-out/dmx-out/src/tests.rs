@@ -36,7 +36,12 @@ fn outputs_come_and_go() {
         })
         .unwrap();
     assert_eq!(replaced.get(2).unwrap().max_hz, 30.0);
-    let off = replaced.apply(&SetUniverseEnabled { universe: 2, enabled: false }).unwrap();
+    let off = replaced
+        .apply(&SetUniverseEnabled {
+            universe: 2,
+            enabled: false,
+        })
+        .unwrap();
     assert!(!off.get(2).unwrap().enabled);
     let desk_off = off.apply(&SetEnabled { enabled: false }).unwrap();
     assert!(!desk_off.enabled);
@@ -51,8 +56,17 @@ fn each_refusal_says_why() {
     assert_eq!(refused(sacn(64_000)), OutputError::BadUniverse { universe: 64_000 });
     assert_eq!(refused(sacn(1)), OutputError::UniverseTaken { universe: 1 });
     assert_eq!(refused(Output { max_hz: 60.0, ..sacn(3) }), OutputError::BadRate { hz: 60.0 });
-    assert_eq!(refused(Output { keepalive_hz: 0.0, ..sacn(3) }), OutputError::BadRate { hz: 0.0 });
-    assert_eq!(refused(Output { kinds: vec![], ..sacn(3) }), OutputError::NoProtocol { universe: 3 });
+    assert_eq!(
+        refused(Output {
+            keepalive_hz: 0.0,
+            ..sacn(3)
+        }),
+        OutputError::BadRate { hz: 0.0 }
+    );
+    assert_eq!(
+        refused(Output { kinds: vec![], ..sacn(3) }),
+        OutputError::NoProtocol { universe: 3 }
+    );
     assert_eq!(
         refused(Output {
             kinds: vec![artnet(0, 0, 0), artnet(0, 0, 1)],
@@ -78,7 +92,10 @@ fn each_refusal_says_why() {
             universe: 0
         }
     );
-    assert_eq!(outputs().apply(&RemoveOutput { universe: 9 }), Err(OutputError::NoSuchUniverse { universe: 9 }));
+    assert_eq!(
+        outputs().apply(&RemoveOutput { universe: 9 }),
+        Err(OutputError::NoSuchUniverse { universe: 9 })
+    );
     assert_eq!(
         outputs().apply(&ReplaceOutput { output: sacn(9) }),
         Err(OutputError::NoSuchUniverse { universe: 9 })
@@ -128,7 +145,13 @@ fn the_summary_line_reads_as_before() {
 #[test]
 fn every_action_is_in_the_schema() {
     let schema = serde_json::to_string(&action_schema()).unwrap();
-    for name in ["add_output", "replace_output", "remove_output", "set_universe_enabled", "set_enabled"] {
+    for name in [
+        "add_output",
+        "replace_output",
+        "remove_output",
+        "set_universe_enabled",
+        "set_enabled",
+    ] {
         assert!(schema.contains(name), "{name}");
     }
 }

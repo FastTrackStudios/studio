@@ -1670,7 +1670,9 @@ struct Tint<'p> {
 impl Tint<'_> {
     /// `ColorPreset::intent`: the stored intent, else `Rgb` of the triple.
     fn intent(&self) -> crate::color::Intent {
-        self.intent.cloned().unwrap_or_else(|| crate::color::Intent::Rgb(crate::color::Rgb::new(self.red, self.green, self.blue)))
+        self.intent
+            .cloned()
+            .unwrap_or_else(|| crate::color::Intent::Rgb(crate::color::Rgb::new(self.red, self.green, self.blue)))
     }
 }
 
@@ -1735,7 +1737,10 @@ fn distribute_color<'p>(colors: &[Tint<'p>], distribute: Distribute, slot: Slot)
             let lo = usize_of(pos.floor()).min(n - 1);
             let hi = lo.saturating_add(1).min(n.saturating_sub(1));
             let blend = pos - float_of(lo);
-            let (from, to) = (colors.get(lo).copied().unwrap_or_default(), colors.get(hi).copied().unwrap_or_default());
+            let (from, to) = (
+                colors.get(lo).copied().unwrap_or_default(),
+                colors.get(hi).copied().unwrap_or_default(),
+            );
             Tint {
                 red: (to.red - from.red).mul_add(blend, from.red),
                 green: (to.green - from.green).mul_add(blend, from.green),
@@ -1801,7 +1806,10 @@ impl<'a> Resolved<'a> {
     }
 
     fn point(point: Option<Vec3>, alloc: light_arena::Alloc<'a>) -> Self {
-        Self { point, ..Self::none(alloc) }
+        Self {
+            point,
+            ..Self::none(alloc)
+        }
     }
 }
 
@@ -1909,9 +1917,10 @@ fn apply_values<'a>(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock,
         // r[impl focus.pattern.order-is-the-selection] - the slot is the selection's order after Tricks
         // r[impl focus.resolve-at-output]
         // r[impl tricks.spread.blocks-are-units]
-        RecipeApply::FocusFan { from, to } => {
-            Resolved::point(show.focus(from).zip(show.focus(to)).map(|(p, q)| lerp_vec3(p, q, slot.fraction())), a)
-        }
+        RecipeApply::FocusFan { from, to } => Resolved::point(
+            show.focus(from).zip(show.focus(to)).map(|(p, q)| lerp_vec3(p, q, slot.fraction())),
+            a,
+        ),
         // r[impl focus.magic]
         // r[impl tricks.keyframes]
         // r[impl focus.pattern.order-is-the-selection]
@@ -1926,18 +1935,21 @@ fn apply_values<'a>(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock,
                 }
             }
             let resolved = resolved.map(|()| found);
-            Resolved::point(resolved.and_then(|list| {
-                Keyframes::segment(FanShape::Linear, Curve::Linear, list.len(), slot.index, slot.count).map(|(lo, hi, f)| {
-                    // `Keyframes::segment` hands back indices into the
-                    // same `list` it was given `list.len()` for, so
-                    // these are always in range; the fallback to the
-                    // origin only satisfies the lint.
-                    let origin = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
-                    let a = list.get(lo).copied().unwrap_or(origin);
-                    let b = list.get(hi).copied().unwrap_or(origin);
-                    lerp_vec3(a, b, f)
-                })
-            }), a)
+            Resolved::point(
+                resolved.and_then(|list| {
+                    Keyframes::segment(FanShape::Linear, Curve::Linear, list.len(), slot.index, slot.count).map(|(lo, hi, f)| {
+                        // `Keyframes::segment` hands back indices into the
+                        // same `list` it was given `list.len()` for, so
+                        // these are always in range; the fallback to the
+                        // origin only satisfies the lint.
+                        let origin = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+                        let a = list.get(lo).copied().unwrap_or(origin);
+                        let b = list.get(hi).copied().unwrap_or(origin);
+                        lerp_vec3(a, b, f)
+                    })
+                }),
+                a,
+            )
         }
         // r[impl focus.delta]
         RecipeApply::FocusDelta(delta) => Resolved {
@@ -1974,21 +1986,25 @@ fn apply_values<'a>(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock,
         // r[impl focus.partial-axes]
         // r[impl focus.relative-origin]
         RecipeApply::FocusAxes { x, y, z, origin } => match (show.rig.placement(chan), show.origin(origin.as_deref())) {
-            (Some(p), Some(o)) => Resolved::point(Some(Vec3 {
-                x: x.map_or(p.position.x, |v| v + o.x),
-                y: y.map_or(p.position.y, |v| v + o.y),
-                z: z.map_or(p.position.z, |v| v + o.z),
-            }), a),
+            (Some(p), Some(o)) => Resolved::point(
+                Some(Vec3 {
+                    x: x.map_or(p.position.x, |v| v + o.x),
+                    y: y.map_or(p.position.y, |v| v + o.y),
+                    z: z.map_or(p.position.z, |v| v + o.z),
+                }),
+                a,
+            ),
             _ => Resolved::none(a),
         },
         // r[impl focus.relative-origin] - metres from a marker, read live
-        RecipeApply::FocusRelative { origin, offset } => {
-            Resolved::point(show.focus_named(origin).map(|o| v_add(o, *offset)), a)
-        }
+        RecipeApply::FocusRelative { origin, offset } => Resolved::point(show.focus_named(origin).map(|o| v_add(o, *offset)), a),
         // r[impl effects.random]
         RecipeApply::Random(random) => {
             let random = random.heard(&show.sound);
-            Resolved::values(a.collect([(random.attr.clone(), random.at(slot.index, clock.cycles))]), !random.absolute)
+            Resolved::values(
+                a.collect([(random.attr.clone(), random.at(slot.index, clock.cycles))]),
+                !random.absolute,
+            )
         }
         // r[impl playback.sound-as-value] - the band's smoothed level, as a value
         RecipeApply::Sound {
@@ -2240,7 +2256,10 @@ impl<'a> ExpansionIn<'a> {
 /// nothing time-free is worked out again. Allocates nothing on an arena.
 // r[impl effects.sync.pure-function]
 #[must_use]
-#[expect(clippy::too_many_lines, reason = "one pipeline over one unit grid built at its own top; see expand_recipe_full")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pipeline over one unit grid built at its own top; see expand_recipe_full"
+)]
 pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &Show<'a>, secs: f32) -> ExpansionIn<'a> {
     let mut out = ExpansionIn::new(show.alloc);
     if recipe.steps.is_empty() || !recipe.enabled {
@@ -2355,10 +2374,10 @@ pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &S
             let to = step_values(to_step, chan, slot, clock, show);
             // Resolving the outgoing step is only worth it mid-transition.
             let from = if blend < 1.0 && prev != cur {
-                recipe
-                    .steps
-                    .get(prev)
-                    .map_or_else(|| StepValues::none(show.alloc), |prev_step| step_values(prev_step, chan, slot, clock, show))
+                recipe.steps.get(prev).map_or_else(
+                    || StepValues::none(show.alloc),
+                    |prev_step| step_values(prev_step, chan, slot, clock, show),
+                )
             } else {
                 StepValues::none(show.alloc)
             };

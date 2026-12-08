@@ -309,7 +309,11 @@ impl Marks {
 pub const MAX_LANES: usize = 64;
 
 fn check_place(at: f64) -> Result<(), MarkerError> {
-    if at.is_finite() { Ok(()) } else { Err(MarkerError::NotATime { at }) }
+    if at.is_finite() {
+        Ok(())
+    } else {
+        Err(MarkerError::NotATime { at })
+    }
 }
 
 /// A region must have length: an end at or before its start is refused
@@ -317,7 +321,11 @@ fn check_place(at: f64) -> Result<(), MarkerError> {
 fn check_span(start: f64, end: f64) -> Result<(), MarkerError> {
     check_place(start)?;
     check_place(end)?;
-    if end > start { Ok(()) } else { Err(MarkerError::EmptyRegion { start, end }) }
+    if end > start {
+        Ok(())
+    } else {
+        Err(MarkerError::EmptyRegion { start, end })
+    }
 }
 
 /// Everything anyone can do to markers and regions. As JSON an action is

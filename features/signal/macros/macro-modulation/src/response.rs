@@ -69,10 +69,7 @@ impl Serialize for ResponseCurve {
 
         match self {
             Self::Easing(curve) => Wire::Easing { curve: *curve }.serialize(serializer),
-            Self::Power { exponent } => Wire::Power {
-                exponent: *exponent,
-            }
-            .serialize(serializer),
+            Self::Power { exponent } => Wire::Power { exponent: *exponent }.serialize(serializer),
         }
     }
 }
@@ -97,27 +94,20 @@ impl<'de> Deserialize<'de> for ResponseCurve {
                     let curve: EasingCurve = value
                         .get("curve")
                         .ok_or_else(|| de::Error::missing_field("curve"))
-                        .and_then(|v| {
-                            serde_json::from_value::<EasingCurve>(v.clone())
-                                .map_err(de::Error::custom)
-                        })?;
+                        .and_then(|v| serde_json::from_value::<EasingCurve>(v.clone()).map_err(de::Error::custom))?;
                     Ok(Self::Easing(curve))
                 }
                 "Power" => {
                     let exponent: f32 = value
                         .get("exponent")
                         .ok_or_else(|| de::Error::missing_field("exponent"))
-                        .and_then(|v| {
-                            serde_json::from_value::<f32>(v.clone()).map_err(de::Error::custom)
-                        })?;
+                        .and_then(|v| serde_json::from_value::<f32>(v.clone()).map_err(de::Error::custom))?;
                     Ok(Self::Power { exponent })
                 }
                 other => Err(de::Error::unknown_variant(other, &["Easing", "Power"])),
             }
         } else {
-            Err(de::Error::custom(
-                "expected a string (EasingCurve) or object with 'type' field",
-            ))
+            Err(de::Error::custom("expected a string (EasingCurve) or object with 'type' field"))
         }
     }
 }

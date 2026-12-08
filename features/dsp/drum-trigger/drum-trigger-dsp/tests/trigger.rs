@@ -13,8 +13,8 @@
     reason = "pending the DSP algorithm rewrite"
 )]
 
-use drum_trigger_dsp::chain::TriggerChain;
 use drum_trigger::{DetectAlgorithm, VelocityCurve};
+use drum_trigger_dsp::chain::TriggerChain;
 use drum_trigger_dsp::detector::{DetectMode, TriggerDetector};
 use drum_trigger_dsp::sampler::{MixMode, Sample, Sampler, VelocityLayer};
 use drum_trigger_dsp::velocity::VelocityMapper;

@@ -2,9 +2,7 @@
 //! what was written, refused with the line and column of what's wrong.
 
 use proptest::prelude::*;
-use setlist::{
-    Date, Details, Entry, EntryId, ItemKind, Kind, Piece, SeriesId, Series, Setlist, SetlistId, TimeOfDay, Transition,
-};
+use setlist::{Date, Details, Entry, EntryId, ItemKind, Kind, Piece, Series, SeriesId, Setlist, SetlistId, TimeOfDay, Transition};
 use setlist_files::text::{
     Problem, TextError, VERSION, series_from_text, series_to_text, setlist_from_text, setlist_to_text, song_from_text, song_to_text,
 };
@@ -20,7 +18,10 @@ fn know_me() -> Song {
         artist: Some("JT".into()),
         writers: vec!["JT".into(), "Cody Wright".into()],
         ccli: Some("7012345".into()),
-        arrangements: vec![Arrangement { name: "Live".into(), session: path("Live") }],
+        arrangements: vec![Arrangement {
+            name: "Live".into(),
+            session: path("Live"),
+        }],
         key: Some(Key::minor(4)),
         tempo: Some(72.0),
         length: Some(245.5),
@@ -67,7 +68,11 @@ fn sunday() -> Setlist {
         name: "Sunday Morning".into(),
         details: Details {
             kind: Kind::Service,
-            date: Some(Date { year: 2026, month: 12, day: 6 }),
+            date: Some(Date {
+                year: 2026,
+                month: 12,
+                day: 6,
+            }),
             starts: Some(TimeOfDay { hour: 10, minute: 30 }),
             call: Some(TimeOfDay { hour: 8, minute: 0 }),
             venue: "Main Hall".into(),
@@ -83,23 +88,42 @@ fn sunday() -> Setlist {
                 notes: "Pad in from the welcome".into(),
                 transition: Transition::Segue,
                 colour: Some(0xff0000),
-                ..entry(2, Piece::Song {
-                    song: SongId("know-me".into()),
-                    title: "Know Me".into(),
-                    arrangement: Some("Live".into()),
-                    key: Some(Key::major(2)),
-                    tempo: None, part: None,
-                })
+                ..entry(
+                    2,
+                    Piece::Song {
+                        song: SongId("know-me".into()),
+                        title: "Know Me".into(),
+                        arrangement: Some("Live".into()),
+                        key: Some(Key::major(2)),
+                        tempo: None,
+                        part: None,
+                    },
+                )
             },
             entry(3, Piece::song(SongId("drive-to-la".into()), "Drive To LA")),
-            entry(4, Piece::Item { item: ItemKind::Break, title: "Offering".into(), length: Some(300.0) }),
-            entry(5, Piece::Song {
-                song: SongId("sleeptalker".into()),
-                title: "Sleeptalker".into(),
-                arrangement: None,
-                key: Some(Key { root: 6, minor: true, sharps: true }),
-                tempo: Some(128.5), part: None,
-            }),
+            entry(
+                4,
+                Piece::Item {
+                    item: ItemKind::Break,
+                    title: "Offering".into(),
+                    length: Some(300.0),
+                },
+            ),
+            entry(
+                5,
+                Piece::Song {
+                    song: SongId("sleeptalker".into()),
+                    title: "Sleeptalker".into(),
+                    arrangement: None,
+                    key: Some(Key {
+                        root: 6,
+                        minor: true,
+                        sharps: true,
+                    }),
+                    tempo: Some(128.5),
+                    part: None,
+                },
+            ),
         ],
     }
 }
@@ -156,7 +180,10 @@ fn a_series_round_trips() {
 
 #[test]
 fn a_song_with_no_session_yet() {
-    let song = Song { session: None, ..Song::titled("Amazing Grace") };
+    let song = Song {
+        session: None,
+        ..Song::titled("Amazing Grace")
+    };
     let text = song_to_text(&song);
     assert!(text.contains("session @none\n"), "{text}");
     assert_eq!(song_from_text(&text).unwrap(), song);
@@ -164,7 +191,14 @@ fn a_song_with_no_session_yet() {
 
 #[test]
 fn a_natural_key_spelled_with_sharps_keeps_its_spelling() {
-    let song = Song { key: Some(Key { root: 7, minor: false, sharps: true }), ..Song::titled("x") };
+    let song = Song {
+        key: Some(Key {
+            root: 7,
+            minor: false,
+            sharps: true,
+        }),
+        ..Song::titled("x")
+    };
     let text = song_to_text(&song);
     assert!(text.contains("key \"G sharps\"\n"), "{text}");
     assert_eq!(song_from_text(&text).unwrap(), song);
@@ -184,10 +218,7 @@ fn at(text: &str) -> (u32, u32, Problem) {
 
 #[test]
 fn what_is_wrong_is_refused_where_it_is() {
-    assert_eq!(
-        at("version 2\nid x\nname x\n"),
-        (1, 9, Problem::Version { found: "2".into() })
-    );
+    assert_eq!(at("version 2\nid x\nname x\n"), (1, 9, Problem::Version { found: "2".into() }));
     assert_eq!(at("id x\nname x\n").2, Problem::Missing { field: "version" });
     assert_eq!(
         at("version 1\nid x\nname x\nplace y\n"),
@@ -195,7 +226,14 @@ fn what_is_wrong_is_refused_where_it_is() {
     );
     assert_eq!(
         at("version 1\nid x\nname x\ndate 2026-02-30\n"),
-        (4, 6, Problem::Expected { what: "a date (2026-12-06)", found: "2026-02-30".into() })
+        (
+            4,
+            6,
+            Problem::Expected {
+                what: "a date (2026-12-06)",
+                found: "2026-02-30".into()
+            }
+        )
     );
     assert_eq!(
         at("version 1\nid x\nname x\nentries (\n    {id 1, section A}\n    {id 1, section B}\n)\n"),
@@ -203,7 +241,13 @@ fn what_is_wrong_is_refused_where_it_is() {
     );
     let (line, column, problem) = at("version 1\nid x\nname x\nentries ({id 1, song a, key H})\n");
     assert_eq!((line, column), (4, 29));
-    assert!(matches!(problem, Problem::Expected { what: "a key (E, F#m, Bb)", .. }));
+    assert!(matches!(
+        problem,
+        Problem::Expected {
+            what: "a key (E, F#m, Bb)",
+            ..
+        }
+    ));
     let (line, _, problem) = at("version 1\nid \"a b\"\nname x\n");
     assert_eq!(line, 2);
     assert!(matches!(problem, Problem::Refused { .. }), "{problem:?}");
@@ -217,7 +261,12 @@ fn what_is_wrong_is_refused_where_it_is() {
 
 fn words() -> impl Strategy<Value = String> {
     // Any text a person might type: quotes, escapes, unicode, numbers.
-    prop_oneof!["[a-zA-Z0-9 ]{1,12}", "[a-z\"\\\\é♯\\n\\t ]{1,8}x", Just("1999".to_string()), Just("true".to_string())]
+    prop_oneof![
+        "[a-zA-Z0-9 ]{1,12}",
+        "[a-z\"\\\\é♯\\n\\t ]{1,8}x",
+        Just("1999".to_string()),
+        Just("true".to_string())
+    ]
 }
 
 fn ids() -> impl Strategy<Value = String> {
@@ -225,8 +274,13 @@ fn ids() -> impl Strategy<Value = String> {
 }
 
 fn paths() -> impl Strategy<Value = RelativePath> {
-    prop_oneof![Just(RelativePath::here()), "[a-zA-Z0-9 ]{1,8}(/[a-zA-Z0-9 ]{1,8}){0,2}".prop_filter_map("a path", |p| RelativePath::new(&p).ok())]
-        .prop_filter("a name that isn't only spaces", |p| p.parts().all(|part| !part.trim().is_empty() && part.trim() == part))
+    prop_oneof![
+        Just(RelativePath::here()),
+        "[a-zA-Z0-9 ]{1,8}(/[a-zA-Z0-9 ]{1,8}){0,2}".prop_filter_map("a path", |p| RelativePath::new(&p).ok())
+    ]
+    .prop_filter("a name that isn't only spaces", |p| {
+        p.parts().all(|part| !part.trim().is_empty() && part.trim() == part)
+    })
 }
 
 fn keys() -> impl Strategy<Value = Key> {
@@ -239,28 +293,54 @@ fn seconds() -> impl Strategy<Value = f64> {
 
 fn songs() -> impl Strategy<Value = Song> {
     (
-        (ids(), words(), proptest::option::of(words()), proptest::collection::vec(words(), 0..3), proptest::option::of(words())),
-        (proptest::option::of(paths()), proptest::collection::btree_map("[A-Za-z]{1,6}", paths(), 0..3)),
-        (proptest::option::of(keys()), proptest::option::of(0.5..999.0f64), proptest::option::of(seconds())),
-        (proptest::collection::vec(words(), 0..3), 0u8..=5, proptest::option::of(0u32..=0xff_ffff), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(paths())),
+        (
+            ids(),
+            words(),
+            proptest::option::of(words()),
+            proptest::collection::vec(words(), 0..3),
+            proptest::option::of(words()),
+        ),
+        (
+            proptest::option::of(paths()),
+            proptest::collection::btree_map("[A-Za-z]{1,6}", paths(), 0..3),
+        ),
+        (
+            proptest::option::of(keys()),
+            proptest::option::of(0.5..999.0f64),
+            proptest::option::of(seconds()),
+        ),
+        (
+            proptest::collection::vec(words(), 0..3),
+            0u8..=5,
+            proptest::option::of(0u32..=0xff_ffff),
+            proptest::option::of(words()).prop_map(Option::unwrap_or_default),
+            proptest::option::of(paths()),
+        ),
     )
-        .prop_map(|((id, title, artist, writers, ccli), (session, arrangements), (key, tempo, length), (tags, energy, colour, notes, chart))| Song {
-            id: SongId(id),
-            title,
-            artist,
-            writers,
-            ccli,
-            session,
-            arrangements: arrangements.into_iter().map(|(name, session)| Arrangement { name, session }).collect(),
-            key,
-            tempo,
-            length,
-            tags,
-            energy,
-            colour,
-            notes,
-            chart,
-        })
+        .prop_map(
+            |((id, title, artist, writers, ccli), (session, arrangements), (key, tempo, length), (tags, energy, colour, notes, chart))| {
+                Song {
+                    id: SongId(id),
+                    title,
+                    artist,
+                    writers,
+                    ccli,
+                    session,
+                    arrangements: arrangements
+                        .into_iter()
+                        .map(|(name, session)| Arrangement { name, session })
+                        .collect(),
+                    key,
+                    tempo,
+                    length,
+                    tags,
+                    energy,
+                    colour,
+                    notes,
+                    chart,
+                }
+            },
+        )
         .prop_filter("a song that's one", |song| song.check().is_ok())
 }
 
@@ -270,11 +350,31 @@ fn times() -> impl Strategy<Value = TimeOfDay> {
 
 fn pieces() -> impl Strategy<Value = Piece> {
     prop_oneof![
-        (ids(), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of("[A-Za-z]{1,6}"), proptest::option::of(keys()), proptest::option::of(1.0..999.0f64))
-            .prop_map(|(song, title, arrangement, key, tempo)| Piece::Song { song: SongId(song), title, arrangement, key, tempo, part: None }),
+        (
+            ids(),
+            proptest::option::of(words()).prop_map(Option::unwrap_or_default),
+            proptest::option::of("[A-Za-z]{1,6}"),
+            proptest::option::of(keys()),
+            proptest::option::of(1.0..999.0f64)
+        )
+            .prop_map(|(song, title, arrangement, key, tempo)| Piece::Song {
+                song: SongId(song),
+                title,
+                arrangement,
+                key,
+                tempo,
+                part: None
+            }),
         words().prop_map(|name| Piece::Section { name }),
         (
-            prop_oneof![Just(ItemKind::Break), Just(ItemKind::Reading), Just(ItemKind::Announcement), Just(ItemKind::Prayer), Just(ItemKind::Video), Just(ItemKind::Other)],
+            prop_oneof![
+                Just(ItemKind::Break),
+                Just(ItemKind::Reading),
+                Just(ItemKind::Announcement),
+                Just(ItemKind::Prayer),
+                Just(ItemKind::Video),
+                Just(ItemKind::Other)
+            ],
             words(),
             proptest::option::of(seconds())
         )
@@ -284,26 +384,47 @@ fn pieces() -> impl Strategy<Value = Piece> {
 
 fn setlists() -> impl Strategy<Value = Setlist> {
     let details = (
-        prop_oneof![Just(Kind::Service), Just(Kind::Rehearsal), Just(Kind::Show), Just(Kind::Record), Just(Kind::Template)],
+        prop_oneof![
+            Just(Kind::Service),
+            Just(Kind::Rehearsal),
+            Just(Kind::Show),
+            Just(Kind::Record),
+            Just(Kind::Template)
+        ],
         proptest::option::of((2000u16..2100, 1u8..13, 1u8..29).prop_map(|(year, month, day)| Date { year, month, day })),
         (proptest::option::of(times()), proptest::option::of(times())),
-        (proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(words()).prop_map(Option::unwrap_or_default), 0u32..20),
-        (proptest::option::of(0u32..=0xff_ffff), proptest::option::of(ids()), proptest::option::of(ids())),
+        (
+            proptest::option::of(words()).prop_map(Option::unwrap_or_default),
+            proptest::option::of(words()).prop_map(Option::unwrap_or_default),
+            0u32..20,
+        ),
+        (
+            proptest::option::of(0u32..=0xff_ffff),
+            proptest::option::of(ids()),
+            proptest::option::of(ids()),
+        ),
     )
-        .prop_map(|(kind, date, (starts, call), (venue, notes, size), (colour, series, from))| Details {
-            kind,
-            date,
-            starts,
-            call,
-            venue,
-            notes,
-            size,
-            colour,
-            series: series.map(SeriesId),
-            from: from.map(SetlistId),
-        });
+        .prop_map(
+            |(kind, date, (starts, call), (venue, notes, size), (colour, series, from))| Details {
+                kind,
+                date,
+                starts,
+                call,
+                venue,
+                notes,
+                size,
+                colour,
+                series: series.map(SeriesId),
+                from: from.map(SetlistId),
+            },
+        );
     let entries = proptest::collection::vec(
-        (pieces(), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(0u32..=0xff_ffff), any::<bool>()),
+        (
+            pieces(),
+            proptest::option::of(words()).prop_map(Option::unwrap_or_default),
+            proptest::option::of(0u32..=0xff_ffff),
+            any::<bool>(),
+        ),
         0..8,
     )
     .prop_map(|entries| {
@@ -320,7 +441,12 @@ fn setlists() -> impl Strategy<Value = Setlist> {
             .collect()
     });
     (ids(), words(), details, entries)
-        .prop_map(|(id, name, details, entries)| Setlist { id: SetlistId(id), name, details, entries })
+        .prop_map(|(id, name, details, entries)| Setlist {
+            id: SetlistId(id),
+            name,
+            details,
+            entries,
+        })
         .prop_filter("a setlist that's one", |setlist| setlist.check().is_ok())
 }
 

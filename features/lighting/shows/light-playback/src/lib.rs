@@ -26,6 +26,8 @@ pub use playbacks::{Class, Playback, Playbacks};
 // reached them through each layer's re-exports; the layout forbids those
 // facades, so each layer is named here instead.
 #[allow(unused_imports)]
+use fixture::{Attribute, ChanId, ColorChannel};
+#[allow(unused_imports)]
 use light_colour::{ColorPreset, ColorSplit, Distribute, FocusPointPreset, Palettes, Ref, SplitProblem, color, preset};
 #[allow(unused_imports)]
 use light_patch::{
@@ -34,8 +36,6 @@ use light_patch::{
 };
 #[allow(unused_imports)]
 use light_show::*;
-#[allow(unused_imports)]
-use fixture::{Attribute, ChanId, ColorChannel};
 #[allow(unused_imports)]
 use patch::{PatchEntry, Placement, Quat, Vec3};
 #[allow(unused_imports)]

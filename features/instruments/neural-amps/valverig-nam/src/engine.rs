@@ -203,11 +203,7 @@ pub(crate) fn prewarm_with_silence(engine: &mut dyn Engine, max_buffer: usize) {
 /// together or exceeds the crate's limits, and
 /// [`Error::UnsupportedArchitecture`] for a file whose architecture is
 /// recognised but not run.
-pub(crate) fn build(
-    config: ArchConfig,
-    weights: &[f32],
-    sample_rate: Option<f64>,
-) -> Result<Box<dyn Engine>> {
+pub(crate) fn build(config: ArchConfig, weights: &[f32], sample_rate: Option<f64>) -> Result<Box<dyn Engine>> {
     Ok(match config {
         // A slimmable WaveNet is still `architecture: "WaveNet"`, read and
         // run at its full width.

@@ -278,7 +278,11 @@ fn CardMark(card: Card, height: String, meter_line: String, ink: Ink) -> Element
     let (colours, line) = (ink.card.clone(), ink.line(0.7));
     let at = card.at * 100.0;
     // The first card, at the very start, hangs right of its place.
-    let (transform, align) = if card.at < 0.005 { ("", "left") } else { ("transform: translateX(-50%);", "center") };
+    let (transform, align) = if card.at < 0.005 {
+        ("", "left")
+    } else {
+        ("transform: translateX(-50%);", "center")
+    };
     match card.kind {
         CardKind::Tempo => rsx! {
             div {
@@ -359,14 +363,23 @@ fn SectionHeading(heading: ReadSignal<Heading>) -> Element {
 /// line after every four, and its fill (its own leaf). A tap on a bar
 /// seeks to it.
 #[component]
-fn SectionBar(song: ReadSignal<Song>, section: ReadSignal<Option<usize>>, strip: ReadSignal<Strip>, fill: ReadSignal<f64>, on_seek: Callback<f64>) -> Element {
+fn SectionBar(
+    song: ReadSignal<Song>,
+    section: ReadSignal<Option<usize>>,
+    strip: ReadSignal<Strip>,
+    fill: ReadSignal<f64>,
+    on_seek: Callback<f64>,
+) -> Element {
     count(|renders| &renders.strip);
     let ink = use_ink();
     let Strip { colour, bars, phrases } = strip();
     let colour = ink.of(&colour);
     let percent = |fraction: f64| fraction * 100.0;
-    let cells: Vec<(usize, f64, f64)> =
-        bars.iter().enumerate().map(|(index, from)| (index, *from, bars.get(index + 1).copied().unwrap_or(1.0) - from)).collect();
+    let cells: Vec<(usize, f64, f64)> = bars
+        .iter()
+        .enumerate()
+        .map(|(index, from)| (index, *from, bars.get(index + 1).copied().unwrap_or(1.0) - from))
+        .collect();
     rsx! {
         div {
             style: "position: relative; width: 100%; height: {STRIP_HEIGHT}; border-radius: 0.5rem; overflow: hidden; \

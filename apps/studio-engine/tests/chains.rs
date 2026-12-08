@@ -23,14 +23,19 @@ fn engine() -> Engine {
 fn click_track(engine: &Engine) {
     let mut content = MidiItem::new();
     for beat in 0..4 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 2.0);
     MidiRole::Click.write_into(&mut item.data);
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Click") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Click"),
+            }
+            .into(),
             ItemAction::AddItem { item }.into(),
         ])
         .unwrap();
@@ -66,11 +71,25 @@ fn a_reverb_added_and_bypassed_as_a_chain_is_heard_and_then_not() {
         &engine,
         serde_json::json!({"action": "add_block", "owner": {"track": 1}, "layer": "Main", "block": {"id": "10", "kind": {"signal": "reverb"}}}),
     );
-    assert_eq!(engine.project.state().effects.chain(Owner::Track(TrackId(1))).map(|chain| chain.lanes[0].blocks.len()), Some(1));
+    assert_eq!(
+        engine
+            .project
+            .state()
+            .effects
+            .chain(Owner::Track(TrackId(1)))
+            .map(|chain| chain.lanes[0].blocks.len()),
+        Some(1)
+    );
     assert!(matches!(engine.effects().as_slice(), [report] if matches!(report.status, EffectStatus::Ready { name: "reverb", .. })));
     let wet = from_the_start(&engine, 24_000);
     assert!(wet[2_000..24_000].iter().any(|sample| sample.abs() > 1e-4), "its tail");
-    run(&engine, serde_json::json!({"action": "bypass_block", "owner": {"track": 1}, "layer": "Main", "block": "10", "bypass": true}));
+    run(
+        &engine,
+        serde_json::json!({"action": "bypass_block", "owner": {"track": 1}, "layer": "Main", "block": "10", "bypass": true}),
+    );
     let bypassed = from_the_start(&engine, 48_000);
-    assert!(bypassed[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3), "bypassed, dry again");
+    assert!(
+        bypassed[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3),
+        "bypassed, dry again"
+    );
 }

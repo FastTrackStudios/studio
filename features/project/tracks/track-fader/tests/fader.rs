@@ -2,9 +2,9 @@
 //! the control side changes the mix; latency by impulse.
 
 use audio::Audio;
+use mixer::Mix;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
-use mixer::Mix;
 use track_fader::TrackFader;
 
 architect::rt::count_allocations!();

@@ -32,7 +32,12 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
     if shut.is_empty() {
         return Vec::new();
     }
-    let parent: std::collections::HashMap<TrackId, TrackId> = project.tracks.all().iter().filter_map(|track| Some((track.id, track.parent?))).collect();
+    let parent: std::collections::HashMap<TrackId, TrackId> = project
+        .tracks
+        .all()
+        .iter()
+        .filter_map(|track| Some((track.id, track.parent?)))
+        .collect();
     // Each track's shut folders, at any depth above it.
     let folders_of: std::collections::HashMap<TrackId, Vec<TrackId>> = project
         .tracks
@@ -54,13 +59,20 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
     let mut each: std::collections::HashMap<TrackId, Vec<(f64, f64, ItemId)>> = std::collections::HashMap::new();
     for item in project.items.all() {
         for folder in folders_of.get(&item.track).into_iter().flatten() {
-            each.entry(*folder).or_default().push((item.position, item.position + item.length, item.id));
+            each.entry(*folder)
+                .or_default()
+                .push((item.position, item.position + item.length, item.id));
         }
     }
     let mut out = Vec::new();
     // A folder holding the whole of a chart shows the chart, shut: its
     // tracks are the chart's parts, already in it (#1139).
-    let holds_chart = |folder: TrackId| project.items.on(folder).any(|item| item.data.contains_key(midi_conventions::chart::SOURCE));
+    let holds_chart = |folder: TrackId| {
+        project
+            .items
+            .on(folder)
+            .any(|item| item.data.contains_key(midi_conventions::chart::SOURCE))
+    };
     for folder in shut.iter().copied().filter(|folder| !holds_chart(*folder)) {
         let mut items = each.remove(&folder).unwrap_or_default();
         items.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
@@ -73,7 +85,12 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
                 }
                 _ => {
                     out.extend(current.take());
-                    current = Some(Span { folder, start, end, items: vec![id] });
+                    current = Some(Span {
+                        folder,
+                        start,
+                        end,
+                        items: vec![id],
+                    });
                 }
             }
         }
@@ -106,7 +123,10 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                     1
                 }
             };
-            let name = project.tracks.get(span.folder).map_or_else(|| "Folder".to_owned(), |track| track.name.clone());
+            let name = project
+                .tracks
+                .get(span.folder)
+                .map_or_else(|| "Folder".to_owned(), |track| track.name.clone());
             let label: std::sync::Arc<str> = format!("{name} {n}").into();
             ItemRow {
                 id: ItemId(0),
@@ -147,13 +167,33 @@ mod tests {
     /// Drums (Kick, Snare) and Bass: the kick plays 0–4 and 8–12, the snare
     /// 2–6 and 20–24, the bass 0–30.
     fn project() -> ProjectState {
-        let child = |id, name| Track { parent: Some(DRUMS), ..Track::new(id, name) };
-        let item = |id, track, start: f64, end: f64| -> ProjectAction { ItemAction::AddItem { item: Item::new(ItemId(id), track, "audio", start, end - start) }.into() };
+        let child = |id, name| Track {
+            parent: Some(DRUMS),
+            ..Track::new(id, name)
+        };
+        let item = |id, track, start: f64, end: f64| -> ProjectAction {
+            ItemAction::AddItem {
+                item: Item::new(ItemId(id), track, "audio", start, end - start),
+            }
+            .into()
+        };
         let actions: Vec<ProjectAction> = vec![
-            TrackAction::AddTrack { track: Track::new(DRUMS, "Drums") }.into(),
-            TrackAction::AddTrack { track: child(KICK, "Kick") }.into(),
-            TrackAction::AddTrack { track: child(SNARE, "Snare") }.into(),
-            TrackAction::AddTrack { track: Track::new(BASS, "Bass") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(DRUMS, "Drums"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: child(KICK, "Kick"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: child(SNARE, "Snare"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track::new(BASS, "Bass"),
+            }
+            .into(),
             item(10, KICK, 0.0, 4.0),
             item(11, KICK, 8.0, 12.0),
             item(20, SNARE, 2.0, 6.0),
@@ -167,7 +207,11 @@ mod tests {
     fn a_shut_folders_lane_is_its_childrens_items_merged_where_they_meet() {
         let spans = spans(&project(), &[DRUMS]);
         let stretches: Vec<(f64, f64)> = spans.iter().map(|span| (span.start, span.end)).collect();
-        assert_eq!(stretches, [(0.0, 6.0), (8.0, 12.0), (20.0, 24.0)], "kick and snare overlap at 2–4: one span");
+        assert_eq!(
+            stretches,
+            [(0.0, 6.0), (8.0, 12.0), (20.0, 24.0)],
+            "kick and snare overlap at 2–4: one span"
+        );
         assert_eq!(spans[0].items, [ItemId(10), ItemId(20)]);
         assert!(spans.iter().all(|span| span.folder == DRUMS), "the bass isn't in it");
     }
@@ -176,7 +220,10 @@ mod tests {
     fn a_span_is_named_for_its_folder_and_picked_when_all_it_holds_is() {
         let project = project();
         let rows = rows(&project, &spans(&project, &[DRUMS]), &[ItemId(10), ItemId(20), ItemId(11)]);
-        let named: Vec<(&str, bool)> = rows.iter().map(|row| (row.label.as_deref().unwrap_or_default(), row.selected)).collect();
+        let named: Vec<(&str, bool)> = rows
+            .iter()
+            .map(|row| (row.label.as_deref().unwrap_or_default(), row.selected))
+            .collect();
         assert_eq!(named, [("Drums 1", true), ("Drums 2", true), ("Drums 3", false)]);
         assert_eq!(&*rows[0].track_guid, mixer_view_model::guid_of(DRUMS.into()));
     }

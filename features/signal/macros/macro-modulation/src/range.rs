@@ -240,10 +240,7 @@ mod tests {
     fn a_log_range_puts_the_music_in_the_middle_of_the_knob() {
         let freq = ParameterRange::logarithmic(20.0, 20_000.0, Unit::Hz);
         let middle = freq.denormalize(0.5);
-        assert!(
-            (middle - 632.0).abs() < 1.0,
-            "midpoint should be the geometric mean, got {middle}"
-        );
+        assert!((middle - 632.0).abs() < 1.0, "midpoint should be the geometric mean, got {middle}");
         assert!(close(freq.denormalize(0.0), 20.0));
         assert!(close(freq.denormalize(1.0), 20_000.0));
     }
@@ -259,10 +256,7 @@ mod tests {
             for step in 0..=10 {
                 let norm = step as f32 / 10.0;
                 let back = range.normalize(range.denormalize(norm));
-                assert!(
-                    (back - norm).abs() < 0.001,
-                    "{range:?} lost {norm} (got {back})"
-                );
+                assert!((back - norm).abs() < 0.001, "{range:?} lost {norm} (got {back})");
             }
         }
     }

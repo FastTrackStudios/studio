@@ -54,10 +54,7 @@ impl ObjMesh {
             // malformed mesh data — skip the whole triangle rather than
             // indexing into it and panicking, and rather than pushing a
             // partial triangle that would corrupt the index buffer.
-            if tri
-                .iter()
-                .any(|&i| self.positions.get(usize_of_u32(i)).is_none())
-            {
+            if tri.iter().any(|&i| self.positions.get(usize_of_u32(i)).is_none()) {
                 continue;
             }
             for &i in tri {
@@ -75,13 +72,10 @@ impl ObjMesh {
             }
         }
 
-        Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::default(),
-        )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_indices(Indices::U32(indices))
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+            .with_inserted_indices(Indices::U32(indices))
     }
 }
 

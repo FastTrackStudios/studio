@@ -460,7 +460,9 @@ impl Batch {
     /// The batch in a value as a front end sends it.
     pub fn from_value(value: Value) -> Result<Batch, BatchError> {
         let not_an_action = |why: ActionError| BatchError::NotAnAction { step: 0, why };
-        let Value::Map(mut fields) = value else { return Err(not_an_action(ActionError::NotAnObject)) };
+        let Value::Map(mut fields) = value else {
+            return Err(not_an_action(ActionError::NotAnObject));
+        };
         let by = match fields.remove(BY) {
             None => Author::LOCAL,
             Some(by) => Author::deserialize(by).map_err(|why| {
@@ -478,13 +480,20 @@ impl Batch {
             Some(Value::Uint(revision)) => Some(revision),
             _ => None,
         };
-        let Some(Value::List(steps)) = fields.remove("actions") else { return Err(BatchError::Empty) };
+        let Some(Value::List(steps)) = fields.remove("actions") else {
+            return Err(BatchError::Empty);
+        };
         let actions = steps
             .into_iter()
             .enumerate()
             .map(|(step, value)| Action::from_value(value).map_err(|why| BatchError::NotAnAction { step, why }))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Batch { by, actions, label, if_revision })
+        Ok(Batch {
+            by,
+            actions,
+            label,
+            if_revision,
+        })
     }
 
     /// What the batch alone refuses: none, too many, a step that isn't a
@@ -924,7 +933,13 @@ const fn needs_const(contract: &str) -> Option<Permission> {
     }
     // Playing a set is what everyone hears, as the transport is.
     // The cue list by hand is what everyone sees, as the transport is what everyone hears.
-    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") || is(contract, "perform") || is(contract, "video_capture") || is(contract, "hand") {
+    if is(contract, "transport")
+        || is(contract, "transport_link")
+        || is(contract, "set_playback")
+        || is(contract, "perform")
+        || is(contract, "video_capture")
+        || is(contract, "hand")
+    {
         return Some(Permission::Transport);
     }
     // Opening or making a song replaces what everyone has open.

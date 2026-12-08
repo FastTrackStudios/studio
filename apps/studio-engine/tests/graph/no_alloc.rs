@@ -119,7 +119,11 @@ impl graph_engine::LaneSource for Silence {
 #[test]
 fn buffer_guards_live_and_ahead_paths_never_allocate_or_free() {
     let Demo {
-        mut graph, mut processor, master, outlets, ..
+        mut graph,
+        mut processor,
+        master,
+        outlets,
+        ..
     } = demo();
     let nodes: Vec<_> = graph::Graph::description(&graph).nodes().to_vec();
     for node in nodes {

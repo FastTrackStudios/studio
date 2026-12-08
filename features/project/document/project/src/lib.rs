@@ -42,47 +42,51 @@
 
 extern crate alloc;
 
-use alloc::{collections::BTreeMap, string::{String, ToString}, vec::Vec};
+use alloc::{
+    collections::BTreeMap,
+    string::{String, ToString},
+    vec::Vec,
+};
 
-pub mod lanes;
 mod apply;
 mod building;
+pub mod lanes;
 mod parts;
 mod undo;
 
-pub use parts::{Parts};
-pub use building::{strip_actions, list_building_actions};
+pub use building::{list_building_actions, strip_actions};
+pub use parts::Parts;
 
 use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope};
 use comping::{CompHoldAction, CompHoldError, CompHolds};
-use marker::{PointOfInterestAction, PointOfInterestError, PointsOfInterest, TrackMarkAction, TrackMarkError, TrackMarks};
-use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
-use render_ahead::{LiveTrackAction, LiveTracks};
-use song_chart::{SongChart, SongChartAction, SongChartError};
-use light_safety::{SafetyAction, SafetyError, SafetyRules};
-use palette::{PaletteAction, PaletteError};
-use playback::{DeskAction, PlaybackError};
-use song_key::{SongKey, SongKeyAction, SongKeyError};
-use vocal_leveling::{LevelerAction, LevelerError, VocalLevelers};
 use editing::{Editing, EditingAction, EditingError};
-use fixture::{FixtureAction, FixtureError, FixtureLibrary};
-use effect_chains::{EffectChains, EffectsAction, EffectsError, EffectsMove, OwnedChain};
 use effect_chains::old::{ChainSlots, FxAction};
+use effect_chains::{EffectChains, EffectsAction, EffectsError, EffectsMove, OwnedChain};
+use fixture::{FixtureAction, FixtureError, FixtureLibrary};
 use group::{GroupAction, GroupError, Groups};
 use item::{Item, ItemAction, ItemError, Items};
+use light_safety::{SafetyAction, SafetyError, SafetyRules};
 use marker::{MarkerAction, MarkerError, Marks};
+use marker::{PointOfInterestAction, PointOfInterestError, PointsOfInterest, TrackMarkAction, TrackMarkError, TrackMarks};
 use mix_snapshot::{Change, Mix, MixSnapshots, SnapshotAction, SnapshotError};
+use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
 use mixer::{Look, Mixer, MixerAction, MixerError, Strip, StripId};
+use palette::{PaletteAction, PaletteError};
 use patch::{Patch, PatchAction, PatchError};
+use playback::{DeskAction, PlaybackError};
 use recording::{RecordingAction, RecordingError, RecordingSettings};
+use render_ahead::{LiveTrackAction, LiveTracks};
 use routing::{Routing, RoutingAction, RoutingError, Send};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use show::{CueList, Declarations, DeclaredAction, DeclaredError, ShowAction, ShowDocument, ShowError};
+use song_chart::{SongChart, SongChartAction, SongChartError};
+use song_key::{SongKey, SongKeyAction, SongKeyError};
 use tempo_map::{TempoAction, TempoError, TempoMap};
 use timebase::Placed;
 use timebase::{Timebase, TimebaseAction, TimebaseError, Timebases};
 use track::{Track, TrackAction, TrackError, TrackId, Tracks};
+use vocal_leveling::{LevelerAction, LevelerError, VocalLevelers};
 
 use self::lanes::{Compings, LaneAction, OwnedComping, Owner, TakesAction};
 
@@ -178,7 +182,36 @@ impl ProjectState {
     /// never wrongly keeps it.
     #[must_use]
     pub fn same_as(&self, other: &ProjectState) -> bool {
-        let ProjectState { tracks, items, tempo, marks, routing, mixer, effects, automation, compings, recording, groups, snapshots, timebases, editing, fixtures, patch, show, track_marks, points_of_interest, mix_variants, comp_holds, key, chart, levelers, automation_items, live_tracks, safety, declared } = self;
+        let ProjectState {
+            tracks,
+            items,
+            tempo,
+            marks,
+            routing,
+            mixer,
+            effects,
+            automation,
+            compings,
+            recording,
+            groups,
+            snapshots,
+            timebases,
+            editing,
+            fixtures,
+            patch,
+            show,
+            track_marks,
+            points_of_interest,
+            mix_variants,
+            comp_holds,
+            key,
+            chart,
+            levelers,
+            automation_items,
+            live_tracks,
+            safety,
+            declared,
+        } = self;
         items.shares(&other.items)
             && *tracks == other.tracks
             && *tempo == other.tempo
@@ -282,17 +315,20 @@ impl ProjectState {
     /// Whether `track` has a pre-FX volume or pan envelope that plays: it
     /// then has a node of its own before its effects.
     pub fn pre_fx_automated(&self, track: TrackId) -> bool {
-        [parameters::strip::VOLUME_PRE_FX, parameters::strip::PAN_PRE_FX].iter().any(|name| {
-            self.automation
-                .on(&parameters::Address::new(parameters::Holder::Track(track.0), *name))
-                .is_some_and(|envelope| self.plays(envelope))
-        })
+        [parameters::strip::VOLUME_PRE_FX, parameters::strip::PAN_PRE_FX]
+            .iter()
+            .any(|name| {
+                self.automation
+                    .on(&parameters::Address::new(parameters::Holder::Track(track.0), *name))
+                    .is_some_and(|envelope| self.plays(envelope))
+            })
     }
 
     /// The mode the envelope on `address` plays by (trim-read where no
     /// track owns it).
     pub fn mode_for(&self, address: &parameters::Address) -> automation::Mode {
-        self.mode_owner(address).map_or(automation::Mode::TrimRead, |owner| self.automation.mode_of(owner))
+        self.mode_owner(address)
+            .map_or(automation::Mode::TrimRead, |owner| self.automation.mode_of(owner))
     }
 
     /// Whether both lanes an edit works between are `track`'s.
@@ -300,7 +336,6 @@ impl ProjectState {
         let owner = Owner::Track(track);
         self.compings.has_lane(owner, lanes.source) && self.compings.has_lane(owner, lanes.edit)
     }
-
 }
 
 impl ProjectState {
@@ -695,4 +730,3 @@ fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
         _ => "Edit effects",
     }
 }
-

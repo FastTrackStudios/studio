@@ -79,14 +79,7 @@ fn a(id: &str) -> String {
 }
 
 /// Open strokes in `color`.
-fn lines(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    segs: &[Vec<(f64, f64)>],
-    weight: f64,
-    color: &str,
-) -> NodeId {
+fn lines(b: &mut Builder<'_>, parent: NodeId, name: &str, segs: &[Vec<(f64, f64)>], weight: f64, color: &str) -> NodeId {
     b.add(parent, ui::strokes(name, segs, weight, draw::solid(color)))
 }
 
@@ -98,9 +91,7 @@ fn hall(b: &mut Builder<'_>, plan: NodeId, w: f64, h: f64, line: &str) {
     let mut grid: Vec<Vec<(f64, f64)>> = (1..(w / 14.0) as i32)
         .map(|i| vec![(f64::from(i) * 14.0, 0.0), (f64::from(i) * 14.0, h)])
         .collect();
-    grid.extend(
-        (1..(h / 14.0) as i32).map(|i| vec![(0.0, f64::from(i) * 14.0), (w, f64::from(i) * 14.0)]),
-    );
+    grid.extend((1..(h / 14.0) as i32).map(|i| vec![(0.0, f64::from(i) * 14.0), (w, f64::from(i) * 14.0)]));
     lines(b, plan, "grid", &grid, 0.5, &ui::alpha(line, 0.08));
 
     // The building: grows with the size, the stage end fixed.
@@ -128,14 +119,7 @@ fn hall(b: &mut Builder<'_>, plan: NodeId, w: f64, h: f64, line: &str) {
     // Walls (double line: masonry), the stage end squared off.
     let wall = |b: &mut Builder<'_>, inset: f64, weight: f64, alpha: f64| {
         let r = draw::stroked(
-            draw::rect(
-                "wall",
-                inset,
-                inset,
-                len - 2.0 * inset,
-                hh - 2.0 * inset,
-                draw::solid("#00000000"),
-            ),
+            draw::rect("wall", inset, inset, len - 2.0 * inset, hh - 2.0 * inset, draw::solid("#00000000")),
             &ui::alpha(line, alpha),
             weight,
         );
@@ -147,14 +131,7 @@ fn hall(b: &mut Builder<'_>, plan: NodeId, w: f64, h: f64, line: &str) {
     wall(b, 4.0, 0.8, 0.55);
     // The stage and its curved apron.
     let stage_w = len * 0.16;
-    let mut stage = draw::rect(
-        "stage",
-        4.0,
-        4.0,
-        stage_w,
-        hh - 8.0,
-        draw::solid(&ui::alpha(line, 0.1)),
-    );
+    let mut stage = draw::rect("stage", 4.0, 4.0, stage_w, hh - 8.0, draw::solid(&ui::alpha(line, 0.1)));
     stage.stroke = frame::document::proto::Stroke {
         paints: vec![draw::solid(&ui::alpha(line, 0.7))],
         weight: 1.0,
@@ -164,23 +141,11 @@ fn hall(b: &mut Builder<'_>, plan: NodeId, w: f64, h: f64, line: &str) {
     let apron: Vec<(f64, f64)> = (0..=24)
         .map(|i| {
             let t = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * f64::from(i) / 24.0;
-            (
-                4.0 + stage_w + t.cos() * hh * 0.12,
-                hh / 2.0 + t.sin() * (hh / 2.0 - 12.0),
-            )
+            (4.0 + stage_w + t.cos() * hh * 0.12, hh / 2.0 + t.sin() * (hh / 2.0 - 12.0))
         })
         .collect();
     ui::line(b, g, "apron", &apron, 1.0, &ui::alpha(line, 0.7));
-    ui::silk(
-        b,
-        g,
-        "Stage",
-        4.0 + stage_w / 2.0,
-        16.0,
-        6.0,
-        &ui::alpha(line, 0.8),
-        800.0,
-    );
+    ui::silk(b, g, "Stage", 4.0 + stage_w / 2.0, 16.0, 6.0, &ui::alpha(line, 0.8), 800.0);
     // The stalls: rows either side of the centre aisle, gently curved to
     // face the stage.
     let (sx0, sx1) = (stage_w + hh * 0.16 + 14.0, len - 34.0);
@@ -269,13 +234,7 @@ fn hall(b: &mut Builder<'_>, plan: NodeId, w: f64, h: f64, line: &str) {
     for i in 0..5 {
         let ring = b.add(
             room,
-            draw::frame(
-                &format!("wavefront {i}"),
-                lx - r_max,
-                ly - r_max,
-                2.0 * r_max,
-                2.0 * r_max,
-            ),
+            draw::frame(&format!("wavefront {i}"), lx - r_max, ly - r_max, 2.0 * r_max, 2.0 * r_max),
         );
         let mut c = draw::stroked(
             draw::circle("front", r_max, r_max, r_max - 3.0, draw::solid("#00000000")),
@@ -286,32 +245,19 @@ fn hall(b: &mut Builder<'_>, plan: NodeId, w: f64, h: f64, line: &str) {
         b.add(ring, ui::glowing(c, line, 0.6, kit::GLOW));
         // Each front spreads from the source and fades; they come slower
         // and ring longer as the decay grows.
-        let phase = format!(
-            "fract(time * lerp(0.55, 0.16, norm({VERB}/decay)) + {})",
-            f64::from(i) / 5.0
+        let phase = format!("fract(time * lerp(0.55, 0.16, norm({VERB}/decay)) + {})", f64::from(i) / 5.0);
+        motion::add(
+            b,
+            ring,
+            Motion::new(Target::StretchX).input(phase.clone()).range(0.02, 1.0).pivot(0.5, 0.5),
         );
         motion::add(
             b,
             ring,
-            Motion::new(Target::StretchX)
-                .input(phase.clone())
-                .range(0.02, 1.0)
-                .pivot(0.5, 0.5),
-        );
-        motion::add(
-            b,
-            ring,
-            Motion::new(Target::StretchY)
-                .input(phase.clone())
-                .range(0.02, 1.0)
-                .pivot(0.5, 0.5),
+            Motion::new(Target::StretchY).input(phase.clone()).range(0.02, 1.0).pivot(0.5, 0.5),
         );
         let fade = format!("(1 - {phase}) * param({VERB}/on)");
-        motion::add(
-            b,
-            ring,
-            Motion::new(Target::Opacity).input(fade).range(0.0, 1.0),
-        );
+        motion::add(b, ring, Motion::new(Target::Opacity).input(fade).range(0.0, 1.0));
     }
     // The sound field: a pool of the stage's light in the air, filling
     // the hall as the decay grows (the air's clip keeps it inside the
@@ -341,9 +287,7 @@ fn hall(b: &mut Builder<'_>, plan: NodeId, w: f64, h: f64, line: &str) {
         b,
         field,
         Motion::new(Target::Opacity)
-            .input(format!(
-                "(0.25 + 0.75 * norm({VERB}/decay)) * param({VERB}/on)"
-            ))
+            .input(format!("(0.25 + 0.75 * norm({VERB}/decay)) * param({VERB}/on)"))
             .range(0.0, 1.0)
             .dynamics(Dynamics::spring(200.0, 26.0)),
     );
@@ -387,26 +331,8 @@ fn hall(b: &mut Builder<'_>, plan: NodeId, w: f64, h: f64, line: &str) {
     };
     tb.fills.clear();
     b.add(plan, tb);
-    ui::silk_left(
-        b,
-        plan,
-        "Concert Hall · Plan",
-        tx + 6.0,
-        ty + 10.0,
-        6.5,
-        line,
-        800.0,
-    );
-    ui::silk_left(
-        b,
-        plan,
-        "1 : 200 · A-2",
-        tx + 128.0,
-        ty + 10.0,
-        5.5,
-        &ui::alpha(line, 0.7),
-        700.0,
-    );
+    ui::silk_left(b, plan, "Concert Hall · Plan", tx + 6.0, ty + 10.0, 6.5, line, 800.0);
+    ui::silk_left(b, plan, "1 : 200 · A-2", tx + 128.0, ty + 10.0, 5.5, &ui::alpha(line, 0.7), 700.0);
 }
 
 /// The house, `w` × `h`: velvet (or ivory) in a gilt edge, its pile from
@@ -434,12 +360,7 @@ fn house(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), pile_x: f64, l: 
 
 /// The drawing in (`px`, `py`, `pw`, `ph`) on `panel`, in its gilt frame.
 /// Returns the sheet.
-fn drawing(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (px, py, pw, ph): (f64, f64, f64, f64),
-    l: &Look,
-) -> NodeId {
+fn drawing(b: &mut Builder<'_>, panel: NodeId, (px, py, pw, ph): (f64, f64, f64, f64), l: &Look) -> NodeId {
     let mut sheet = draw::frame("Blueprint", px, py, pw, ph);
     sheet.fills = vec![draw::linear(160.0, &[(0.0, l.paper.0), (1.0, l.paper.1)])];
     sheet.clips_content = true;
@@ -449,20 +370,10 @@ fn drawing(
     hall(b, sheet, pw, ph, l.line);
     kit::scale_children(b, sheet);
     kit::glass(b, sheet);
-    let mut rim = draw::rect(
-        "gilt",
-        px - 2.0,
-        py - 2.0,
-        pw + 4.0,
-        ph + 4.0,
-        draw::solid("#00000000"),
-    );
+    let mut rim = draw::rect("gilt", px - 2.0, py - 2.0, pw + 4.0, ph + 4.0, draw::solid("#00000000"));
     rim.fills.clear();
     rim.stroke = frame::document::proto::Stroke {
-        paints: vec![draw::linear(
-            90.0,
-            &[(0.0, GILT_DIM), (0.5, GILT), (1.0, GILT_DIM)],
-        )],
+        paints: vec![draw::linear(90.0, &[(0.0, GILT_DIM), (0.5, GILT), (1.0, GILT_DIM)])],
         weight: 2.0,
         ..frame::document::proto::Stroke::default()
     };
@@ -502,89 +413,36 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
     let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
     let w = tier.lane_w();
     let scene = kit::tier_lane("Hall", tier, |b, root| {
-        let pw = if small_room {
-            kit::PHONE_PICTURE_R - 12.0
-        } else {
-            552.0
-        };
+        let pw = if small_room { kit::PHONE_PICTURE_R - 12.0 } else { 552.0 };
         let panel = house(b, root, (w, kit::H), pw + 20.0, l);
         let sheet = drawing(b, panel, (10.0, 10.0, pw, kit::H - 20.0), l);
         let (ink, dim) = (l.ink, l.dim);
         let lit = ui::alpha(kit::PURPLE_LAMP, 0.55);
         let accent = if dark { GILT } else { "#4c2a85" };
         if small_room {
-            kit::nameplate_top_right(
-                b,
-                panel,
-                VERB,
-                tier,
-                (6.0, 30.0),
-                80.0,
-                220.0,
-                12.0,
-                (accent, dim),
-                |b, t| title(b, t, 30.0, 22.0, l.title),
-            );
+            kit::nameplate_top_right(b, panel, VERB, tier, (6.0, 30.0), 80.0, 220.0, 12.0, (accent, dim), |b, t| {
+                title(b, t, 30.0, 22.0, l.title)
+            });
             let (tx, ty, td) = kit::PHONE_TIME;
-            kit::time_knob(
-                b,
-                panel,
-                VERB,
-                (tx, ty, td),
-                11.0,
-                (ink, dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &BRASS);
-                },
-            );
+            kit::time_knob(b, panel, VERB, (tx, ty, td), 11.0, (ink, dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &BRASS);
+            });
             let (xs, ky, kd) = kit::PHONE_KNOBS;
             for (i, (id, legend)) in [("size", "Size"), ("level", "Level")].iter().enumerate() {
-                kit::knob3d(
-                    b,
-                    panel,
-                    &a(id),
-                    legend,
-                    kd,
-                    (xs[i], ky),
-                    &l.small,
-                    ink,
-                    dim,
-                );
+                kit::knob3d(b, panel, &a(id), legend, kd, (xs[i], ky), &l.small, ink, dim);
             }
         } else {
-            kit::nameplate_top_right(
-                b,
-                panel,
-                VERB,
-                tier,
-                (10.0, 28.0),
-                80.0,
-                200.0,
-                10.0,
-                (accent, dim),
-                |b, t| title(b, t, 28.0, 22.0, l.title),
-            );
+            kit::nameplate_top_right(b, panel, VERB, tier, (10.0, 28.0), 80.0, 200.0, 10.0, (accent, dim), |b, t| {
+                title(b, t, 28.0, 22.0, l.title)
+            });
             let x0 = pw + 30.0;
             let (tx, ty, td) = (x0 + 40.0, 78.0, 50.0);
-            kit::time_knob(
-                b,
-                panel,
-                VERB,
-                (tx, ty, td),
-                8.5,
-                (ink, dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &BRASS);
-                },
-            );
-            for (i, (id, legend)) in [
-                ("size", "Size"),
-                ("predelay", "Pre-Delay"),
-                ("damping", "Damp"),
-                ("level", "Level"),
-            ]
-            .iter()
-            .enumerate()
+            kit::time_knob(b, panel, VERB, (tx, ty, td), 8.5, (ink, dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &BRASS);
+            });
+            for (i, (id, legend)) in [("size", "Size"), ("predelay", "Pre-Delay"), ("damping", "Damp"), ("level", "Level")]
+                .iter()
+                .enumerate()
             {
                 kit::knob3d(
                     b,
@@ -644,18 +502,9 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
             ((10.0, 28.0), 200.0, 10.0)
         };
         kit::head(b, panel, VERB, true, |b, head| {
-            kit::nameplate_top_right(
-                b,
-                head,
-                VERB,
-                tier,
-                np,
-                80.0,
-                preset_w,
-                size,
-                (accent, l.dim),
-                |b, t| title(b, t, np.1, 22.0, l.title),
-            );
+            kit::nameplate_top_right(b, head, VERB, tier, np, 80.0, preset_w, size, (accent, l.dim), |b, t| {
+                title(b, t, np.1, 22.0, l.title)
+            });
             kit::face_bypass(b, head, VERB, tier, "purple", "In");
         });
         kit::flip_arrow(b, panel, VERB, tier, true, (l.ink, &ui::alpha(l.dim, 0.3)));
@@ -677,12 +526,7 @@ pub fn tall(dark: bool) -> Face {
         let accent = if dark { GILT } else { "#4c2a85" };
         let t = kit::Tall {
             ns: VERB,
-            main: &[
-                ("size", "Size"),
-                ("predelay", "Pre-Delay"),
-                ("damping", "Damp"),
-                ("level", "Level"),
-            ],
+            main: &[("size", "Size"), ("predelay", "Pre-Delay"), ("damping", "Damp"), ("level", "Level")],
             inks: (l.ink, l.dim, &ui::alpha(kit::PURPLE_LAMP, 0.55), accent),
             scrim: if dark { "#281043e6" } else { "#efe6d6e6" },
             bypass: ("purple", "In"),
@@ -711,9 +555,8 @@ pub fn tall(dark: bool) -> Face {
 pub fn block() -> Face {
     use crate::rig_cells::S;
     let l = &DARK;
-    let scene =
-        crate::rig_cells::block("Hall", &[(0.0, l.paper.0), (1.0, l.paper.1)], |b, v, _| {
-            hall(b, v, S, S, l.line);
-        });
+    let scene = crate::rig_cells::block("Hall", &[(0.0, l.paper.0), (1.0, l.paper.1)], |b, v, _| {
+        hall(b, v, S, S, l.line);
+    });
     kit::reverb_face("81-verb-hall-block", scene)
 }

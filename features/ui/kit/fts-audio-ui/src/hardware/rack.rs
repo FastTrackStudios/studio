@@ -41,9 +41,7 @@ impl Ring {
     /// The printed marks this ring resolves to.
     pub fn marks(self) -> Vec<ScaleMark> {
         match self {
-            Ring::Linear { from, to, majors } => {
-                scale_ring(majors, 1, linear_scale_label(from, to))
-            }
+            Ring::Linear { from, to, majors } => scale_ring(majors, 1, linear_scale_label(from, to)),
             Ring::Detents(labels) => detent_ring(labels),
             Ring::Plain { majors } => scale_ring(majors, 1, |_| None),
             Ring::Numerals(labels) | Ring::Dots(labels) => detent_ring(labels),

@@ -41,16 +41,42 @@ pub fn response(value: &dyn Fn(&str, f64) -> f64, hz: &[f64]) -> Vec<f64> {
         if of(eq::id::BAND_ON, f64::from(u8::from(on))) < 0.5 {
             continue;
         }
-        let (frequency_hz, gain_db, q) = (of(eq::id::BAND_FREQ, freq).min(RATE * 0.49), of(eq::id::BAND_GAIN, 0.0), of(eq::id::BAND_Q, 1.0).max(0.01));
+        let (frequency_hz, gain_db, q) = (
+            of(eq::id::BAND_FREQ, freq).min(RATE * 0.49),
+            of(eq::id::BAND_GAIN, 0.0),
+            of(eq::id::BAND_Q, 1.0).max(0.01),
+        );
         let slope = CutSlope::DbPerOctave((of(eq::id::BAND_SLOPE, 2.0) * 6.0).clamp(6.0, 96.0));
         let steepness = Steepness::Order2;
-        let filter = match eq::SHAPES.get(of(eq::id::BAND_SHAPE, shape as f64).round().max(0.0) as usize).copied() {
-            Some("Bell") => Filter::Bell { frequency_hz, gain_db, q, steepness },
-            Some("Low Shelf") => Filter::LowShelf { frequency_hz, gain_db, q, steepness },
-            Some("High Shelf") => Filter::HighShelf { frequency_hz, gain_db, q, steepness },
+        let filter = match eq::SHAPES
+            .get(of(eq::id::BAND_SHAPE, shape as f64).round().max(0.0) as usize)
+            .copied()
+        {
+            Some("Bell") => Filter::Bell {
+                frequency_hz,
+                gain_db,
+                q,
+                steepness,
+            },
+            Some("Low Shelf") => Filter::LowShelf {
+                frequency_hz,
+                gain_db,
+                q,
+                steepness,
+            },
+            Some("High Shelf") => Filter::HighShelf {
+                frequency_hz,
+                gain_db,
+                q,
+                steepness,
+            },
             Some("Low Cut") => Filter::HighPass { frequency_hz, q, slope },
             Some("High Cut") => Filter::LowPass { frequency_hz, q, slope },
-            Some("Notch") => Filter::Notch { frequency_hz, q, steepness },
+            Some("Notch") => Filter::Notch {
+                frequency_hz,
+                q,
+                steepness,
+            },
             _ => continue,
         };
         let Ok(prepared) = filter.prepare(RATE) else { continue };

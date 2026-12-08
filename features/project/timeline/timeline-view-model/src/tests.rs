@@ -68,7 +68,11 @@ fn project() -> ProjectState {
         .into(),
         AutomationAction::AddEnvelope { envelope: volume }.into(),
         AutomationAction::AddEnvelope { envelope: hidden }.into(),
-        MixerAction::SetMute { id: BASS.into(), muted: true }.into(),
+        MixerAction::SetMute {
+            id: BASS.into(),
+            muted: true,
+        }
+        .into(),
     ];
     ProjectState::default().apply_all(&actions).expect("the project builds")
 }
@@ -194,7 +198,9 @@ fn clicking_an_item_selects_it_alone_and_an_empty_lane_selects_none() {
             how: Pick::Toggle
         })
     );
-    let Edit::Timeline(clear) = gesture::select_item(None, false) else { panic!("a selection is the timeline's") };
+    let Edit::Timeline(clear) = gesture::select_item(None, false) else {
+        panic!("a selection is the timeline's")
+    };
     let picked = Timeline::default()
         .apply(&TimelineAction::SelectItems {
             items: vec![LOOP],
@@ -208,24 +214,53 @@ fn clicking_an_item_selects_it_alone_and_an_empty_lane_selects_none() {
 fn dragging_a_lane_sets_its_height_and_never_below_the_floor() {
     assert_eq!(
         gesture::resize_lane(VOLUME, 80.4),
-        Edit::Project(AutomationAction::SetLaneHeight { id: VOLUME, height: Some(80) }.into())
+        Edit::Project(
+            AutomationAction::SetLaneHeight {
+                id: VOLUME,
+                height: Some(80)
+            }
+            .into()
+        )
     );
     assert_eq!(
         gesture::resize_lane(VOLUME, 3.0),
-        Edit::Project(AutomationAction::SetLaneHeight { id: VOLUME, height: Some(27) }.into())
+        Edit::Project(
+            AutomationAction::SetLaneHeight {
+                id: VOLUME,
+                height: Some(27)
+            }
+            .into()
+        )
     );
-    let Edit::Project(action) = gesture::resize_lane(VOLUME, 120.0) else { panic!("a height is the project's") };
+    let Edit::Project(action) = gesture::resize_lane(VOLUME, 120.0) else {
+        panic!("a height is the project's")
+    };
     let project = project().apply(&action).expect("the automation takes it");
     assert_eq!(project.automation.get(VOLUME).and_then(|envelope| envelope.height), Some(120));
 }
 
 #[test]
 fn zooming_multiplies_and_stays_in_range() {
-    let view = View { zoom: 40.0, ..View::default() };
-    assert_eq!(gesture::zoom_by(&view, 1.25), Edit::Timeline(TimelineAction::SetZoom { zoom: 50.0 }));
-    let close = View { zoom: 3900.0, ..View::default() };
-    assert_eq!(gesture::zoom_by(&close, 1.25), Edit::Timeline(TimelineAction::SetZoom { zoom: 4000.0 }));
-    let far = View { zoom: 2.1, ..View::default() };
+    let view = View {
+        zoom: 40.0,
+        ..View::default()
+    };
+    assert_eq!(
+        gesture::zoom_by(&view, 1.25),
+        Edit::Timeline(TimelineAction::SetZoom { zoom: 50.0 })
+    );
+    let close = View {
+        zoom: 3900.0,
+        ..View::default()
+    };
+    assert_eq!(
+        gesture::zoom_by(&close, 1.25),
+        Edit::Timeline(TimelineAction::SetZoom { zoom: 4000.0 })
+    );
+    let far = View {
+        zoom: 2.1,
+        ..View::default()
+    };
     assert_eq!(gesture::zoom_by(&far, 0.8), Edit::Timeline(TimelineAction::SetZoom { zoom: 2.0 }));
     assert_eq!(gesture::zoom_reset(), Edit::Timeline(TimelineAction::SetZoom { zoom: 40.0 }));
 }
@@ -248,8 +283,14 @@ fn j_and_k_step_the_track_selection_and_stop_at_the_ends() {
 
 #[test]
 fn transport_keys_are_the_transports_actions() {
-    assert_eq!(gesture::transport_command("40044", false, 0.0, 2.0), Some(Edit::Transport(TransportAction::Play)));
-    assert_eq!(gesture::transport_command("40044", true, 0.0, 2.0), Some(Edit::Transport(TransportAction::Stop)));
+    assert_eq!(
+        gesture::transport_command("40044", false, 0.0, 2.0),
+        Some(Edit::Transport(TransportAction::Play))
+    );
+    assert_eq!(
+        gesture::transport_command("40044", true, 0.0, 2.0),
+        Some(Edit::Transport(TransportAction::Stop))
+    );
     assert_eq!(
         gesture::transport_command("40161", true, 3.0, 2.0),
         Some(Edit::Transport(TransportAction::Seek { seconds: 0.0 }))
@@ -277,8 +318,22 @@ mod pointer {
 
     #[test]
     fn the_pointer_is_a_time_and_the_track_under_it() {
-        assert_eq!(pointer_at(80.0, 10.0, 40.0, &ROWS), PointerAt { seconds: 2.0, track: Some(TrackId(1)), across: 0.25 });
-        assert_eq!(pointer_at(20.0, 100.0, 40.0, &ROWS), PointerAt { seconds: 0.5, track: Some(TrackId(2)), across: 0.775 });
+        assert_eq!(
+            pointer_at(80.0, 10.0, 40.0, &ROWS),
+            PointerAt {
+                seconds: 2.0,
+                track: Some(TrackId(1)),
+                across: 0.25
+            }
+        );
+        assert_eq!(
+            pointer_at(20.0, 100.0, 40.0, &ROWS),
+            PointerAt {
+                seconds: 0.5,
+                track: Some(TrackId(2)),
+                across: 0.775
+            }
+        );
     }
 
     #[test]
@@ -301,12 +356,16 @@ fn a_double_click_on_empty_track_panel_space_adds_the_next_track() {
     let empty = ProjectState::default();
     assert_eq!(
         crate::gesture::add_track(&empty),
-        crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Track 1") }))
+        crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Track 1")
+        }))
     );
     let two = ProjectState::from_parts([Track::new(TrackId(1), "Drums"), Track::new(TrackId(7), "Bass")], []);
     assert_eq!(
         crate::gesture::add_track(&two),
-        crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(8), "Track 3") })),
+        crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(8), "Track 3")
+        })),
         "after the highest id, named by its place"
     );
 }
@@ -316,7 +375,10 @@ fn a_name_typed_and_entered_renames_the_track() {
     use crate::gesture::{Renaming, Typed, rename_key};
     use project::ProjectAction;
     use track::{TrackAction, TrackId};
-    let mut renaming = Renaming { track: TrackId(3), typed: String::new() };
+    let mut renaming = Renaming {
+        track: TrackId(3),
+        typed: String::new(),
+    };
     for key in ["D", "r", "x", "Backspace", "u", "m", "s", "ArrowLeft"] {
         renaming = match rename_key(&renaming, key, "Track 3") {
             Typed::Still(next) => next,
@@ -326,7 +388,10 @@ fn a_name_typed_and_entered_renames_the_track() {
     assert_eq!(renaming.typed, "Drums");
     assert_eq!(
         rename_key(&renaming, "Enter", "Track 3"),
-        Typed::Done(Some(crate::Edit::Project(ProjectAction::Track(TrackAction::RenameTrack { id: TrackId(3), name: "Drums".into() }))))
+        Typed::Done(Some(crate::Edit::Project(ProjectAction::Track(TrackAction::RenameTrack {
+            id: TrackId(3),
+            name: "Drums".into()
+        }))))
     );
 }
 
@@ -334,10 +399,17 @@ fn a_name_typed_and_entered_renames_the_track() {
 fn escape_or_nothing_new_leaves_the_name() {
     use crate::gesture::{Renaming, Typed, rename_key};
     use track::TrackId;
-    let typed = |typed: &str| Renaming { track: TrackId(1), typed: typed.into() };
+    let typed = |typed: &str| Renaming {
+        track: TrackId(1),
+        typed: typed.into(),
+    };
     assert_eq!(rename_key(&typed("Bass"), "Escape", "Track 1"), Typed::Done(None));
     assert_eq!(rename_key(&typed("  "), "Enter", "Track 1"), Typed::Done(None), "nothing typed");
-    assert_eq!(rename_key(&typed("Track 1"), "Enter", "Track 1"), Typed::Done(None), "the same name");
+    assert_eq!(
+        rename_key(&typed("Track 1"), "Enter", "Track 1"),
+        Typed::Done(None),
+        "the same name"
+    );
 }
 
 #[test]
@@ -347,15 +419,26 @@ fn a_track_panel_knob_dragged_up_is_the_mixers_drag() {
     use mixer_view_model::gesture::{Feel, drag_pan, drag_volume};
     use track::TrackId;
     let strip = StripId::Track(TrackId(2));
-    assert_eq!(knob_release(Knob::Volume, strip, 1.0, 100.0, 70.0, false), drag_volume(strip, 1.0, 100.0, 70.0, false, Feel::DEFAULT).into());
-    assert_eq!(knob_release(Knob::Pan, strip, 0.0, 100.0, 80.0, true), drag_pan(strip, 0.0, 100.0, 80.0, true, Feel::DEFAULT).into());
+    assert_eq!(
+        knob_release(Knob::Volume, strip, 1.0, 100.0, 70.0, false),
+        drag_volume(strip, 1.0, 100.0, 70.0, false, Feel::DEFAULT).into()
+    );
+    assert_eq!(
+        knob_release(Knob::Pan, strip, 0.0, 100.0, 80.0, true),
+        drag_pan(strip, 0.0, 100.0, 80.0, true, Feel::DEFAULT).into()
+    );
 }
 
 #[test]
 fn a_drag_across_the_ruler_selects_that_time_and_a_click_does_not() {
     use crate::gesture::ruler_drag;
     use timeline::{Range, TimelineAction};
-    assert_eq!(ruler_drag(240.0, 80.0, 40.0), Some(crate::Edit::Timeline(TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 6.0 }) })));
+    assert_eq!(
+        ruler_drag(240.0, 80.0, 40.0),
+        Some(crate::Edit::Timeline(TimelineAction::SetTimeSelection {
+            range: Some(Range { start: 2.0, end: 6.0 })
+        }))
+    );
     assert_eq!(ruler_drag(80.0, 81.0, 40.0), None, "a click seeks instead");
 }
 
@@ -363,11 +446,17 @@ fn a_drag_across_the_ruler_selects_that_time_and_a_click_does_not() {
 fn a_scrolled_surface_moves_the_view_and_a_still_one_does_not() {
     use crate::gesture::scrolled;
     use timeline::{TimelineAction, View};
-    let view = View { zoom: 100.0, ..View::default() };
+    let view = View {
+        zoom: 100.0,
+        ..View::default()
+    };
     assert_eq!(scrolled(&view, 0.0, 0.0), Vec::new(), "nothing moved");
     assert_eq!(
         scrolled(&view, 250.0, 80.0),
-        vec![crate::Edit::Timeline(TimelineAction::ScrollTo { at: 2.5 }), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 80.0 })]
+        vec![
+            crate::Edit::Timeline(TimelineAction::ScrollTo { at: 2.5 }),
+            crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 80.0 })
+        ]
     );
 }
 
@@ -375,13 +464,37 @@ fn a_scrolled_surface_moves_the_view_and_a_still_one_does_not() {
 fn the_wheel_scrolls_the_tracks_and_with_shift_the_time() {
     use crate::gesture::{WheelBy, wheel};
     use timeline::{TimelineAction, View};
-    let view = View { zoom: 48.0, top: 10.0, ..View::default() };
-    assert_eq!(wheel(&view, WheelBy::Notches(2.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 106.0 }));
-    assert_eq!(wheel(&view, WheelBy::Notches(12.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 586.0 }), "a dozen notches are notches");
-    assert_eq!(wheel(&view, WheelBy::Pixels(12.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 22.0 }));
-    assert_eq!(wheel(&view, WheelBy::Notches(-5.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 0.0 }), "never above the top");
-    assert_eq!(wheel(&view, WheelBy::Pages(1.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 610.0 }));
-    assert_eq!(wheel(&view, WheelBy::Notches(1.0), 600.0, true), crate::Edit::Timeline(TimelineAction::ScrollTo { at: 1.0 }));
+    let view = View {
+        zoom: 48.0,
+        top: 10.0,
+        ..View::default()
+    };
+    assert_eq!(
+        wheel(&view, WheelBy::Notches(2.0), 600.0, false),
+        crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 106.0 })
+    );
+    assert_eq!(
+        wheel(&view, WheelBy::Notches(12.0), 600.0, false),
+        crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 586.0 }),
+        "a dozen notches are notches"
+    );
+    assert_eq!(
+        wheel(&view, WheelBy::Pixels(12.0), 600.0, false),
+        crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 22.0 })
+    );
+    assert_eq!(
+        wheel(&view, WheelBy::Notches(-5.0), 600.0, false),
+        crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 0.0 }),
+        "never above the top"
+    );
+    assert_eq!(
+        wheel(&view, WheelBy::Pages(1.0), 600.0, false),
+        crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 610.0 })
+    );
+    assert_eq!(
+        wheel(&view, WheelBy::Notches(1.0), 600.0, true),
+        crate::Edit::Timeline(TimelineAction::ScrollTo { at: 1.0 })
+    );
 }
 
 #[test]
@@ -389,9 +502,23 @@ fn a_track_dragged_onto_another_takes_its_place() {
     use crate::gesture::reorder;
     use project::{ProjectAction, ProjectState};
     use track::{Track, TrackAction, TrackId};
-    let song = ProjectState::from_parts([Track::new(TrackId(1), "Kick"), Track::new(TrackId(2), "Snare"), Track::new(TrackId(3), "Bass")], []);
+    let song = ProjectState::from_parts(
+        [
+            Track::new(TrackId(1), "Kick"),
+            Track::new(TrackId(2), "Snare"),
+            Track::new(TrackId(3), "Bass"),
+        ],
+        [],
+    );
     let edit = reorder(&song, TrackId(3), Some(TrackId(1))).expect("a move");
-    assert_eq!(edit, crate::Edit::Project(ProjectAction::Track(TrackAction::MoveTrack { id: TrackId(3), to: 0, parent: None })));
+    assert_eq!(
+        edit,
+        crate::Edit::Project(ProjectAction::Track(TrackAction::MoveTrack {
+            id: TrackId(3),
+            to: 0,
+            parent: None
+        }))
+    );
     let crate::Edit::Project(action) = edit else { unreachable!() };
     let order: Vec<u64> = song.apply(&action).unwrap().tracks.all().iter().map(|t| t.id.0).collect();
     assert_eq!(order, [3, 1, 2], "Bass above Kick");
@@ -406,15 +533,27 @@ fn a_midi_items_box_shows_its_notes_in_seconds() {
     use project::{ProjectAction, ProjectState};
     use track::{Track, TrackId};
     let mut midi = MidiItem::new();
-    midi.notes.insert(NoteId(1), Note::new(TICKS_PER_QUARTER, TICKS_PER_QUARTER / 2, 60, 90));
+    midi.notes
+        .insert(NoteId(1), Note::new(TICKS_PER_QUARTER, TICKS_PER_QUARTER / 2, 60, 90));
     let song = ProjectState::from_parts([Track::new(TrackId(1), "Keys")], [])
-        .apply(&ProjectAction::Item(item::ItemAction::AddItem { item: midi.item(ItemId(5), TrackId(1), 0.0, 4.0) }))
+        .apply(&ProjectAction::Item(item::ItemAction::AddItem {
+            item: midi.item(ItemId(5), TrackId(1), 0.0, 4.0),
+        }))
         .unwrap();
     let previews = crate::note_previews(&song);
     // At 120 BPM a quarter is half a second; it can be engraved: its staff
     // is its notes, its bars the tempo map's (two of 4/4 in 4 s).
-    let Some(crate::ItemPreview::Score(score)) = previews.get(&crate::item_guid(ItemId(5))) else { panic!("a score preview") };
-    assert_eq!(score.notes, vec![crate::NotePreview { pitch: 60, start: 0.5, length: 0.25 }]);
+    let Some(crate::ItemPreview::Score(score)) = previews.get(&crate::item_guid(ItemId(5))) else {
+        panic!("a score preview")
+    };
+    assert_eq!(
+        score.notes,
+        vec![crate::NotePreview {
+            pitch: 60,
+            start: 0.5,
+            length: 0.25
+        }]
+    );
     assert_eq!(score.staff.notes.len(), 1);
     assert_eq!(score.staff.bars.len(), 2);
 }
@@ -423,8 +562,20 @@ fn a_midi_items_box_shows_its_notes_in_seconds() {
 fn a_click_on_a_track_panel_selects_that_track() {
     use timeline::{Pick, TimelineAction};
     use track::TrackId;
-    assert_eq!(crate::gesture::select_track(TrackId(3), false), crate::Edit::Timeline(TimelineAction::SelectTracks { tracks: vec![TrackId(3)], how: Pick::Only }));
-    assert_eq!(crate::gesture::select_track(TrackId(3), true), crate::Edit::Timeline(TimelineAction::SelectTracks { tracks: vec![TrackId(3)], how: Pick::Add }));
+    assert_eq!(
+        crate::gesture::select_track(TrackId(3), false),
+        crate::Edit::Timeline(TimelineAction::SelectTracks {
+            tracks: vec![TrackId(3)],
+            how: Pick::Only
+        })
+    );
+    assert_eq!(
+        crate::gesture::select_track(TrackId(3), true),
+        crate::Edit::Timeline(TimelineAction::SelectTracks {
+            tracks: vec![TrackId(3)],
+            how: Pick::Add
+        })
+    );
 }
 
 #[test]
@@ -433,19 +584,48 @@ fn a_file_dropped_on_a_lane_is_an_audio_item_there() {
     use project::ProjectState;
     use track::{Track, TrackId};
     let song = ProjectState::from_parts([Track::new(TrackId(2), "Bass")], []);
-    let Some(crate::Edit::Project(action)) = media_drop(&song, "media/Bass loop.wav", 16.0, PointerAt { seconds: 2.0, track: Some(TrackId(2)), across: 0.5 }) else { panic!("an item") };
+    let Some(crate::Edit::Project(action)) = media_drop(
+        &song,
+        "media/Bass loop.wav",
+        16.0,
+        PointerAt {
+            seconds: 2.0,
+            track: Some(TrackId(2)),
+            across: 0.5,
+        },
+    ) else {
+        panic!("an item")
+    };
     let after = song.apply(&action).unwrap();
     let item = &after.items.all()[0];
     assert_eq!((item.track, item.position, item.length), (TrackId(2), 2.0, 16.0));
-    assert_eq!(audio_item::AudioItem::from_data(&item.data).map(|audio| audio.source.0), Some("media/Bass loop.wav".into()));
-    assert_eq!(media_drop(&song, "media/Bass loop.wav", 16.0, PointerAt { seconds: 2.0, track: None, across: 0.5 }), None);
+    assert_eq!(
+        audio_item::AudioItem::from_data(&item.data).map(|audio| audio.source.0),
+        Some("media/Bass loop.wav".into())
+    );
+    assert_eq!(
+        media_drop(
+            &song,
+            "media/Bass loop.wav",
+            16.0,
+            PointerAt {
+                seconds: 2.0,
+                track: None,
+                across: 0.5
+            }
+        ),
+        None
+    );
 }
 
 /// A lighting item at 120 bpm (two beats a second) playing one clip, beats
 /// 0 to 4, from `position` with `offset` into its content.
 fn lighting(position: f64, offset: f64) -> ProjectState {
     use lighting_item::{Clip, ClipContent, ClipId, Lane, LaneId, LightingItem};
-    let mut lights = LightingItem { lanes: vec![Lane::new(LaneId(1), "Wash")], ..LightingItem::default() };
+    let mut lights = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Wash")],
+        ..LightingItem::default()
+    };
     let clip = Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "Chorus".into() });
     lights.clips.insert(clip.id, clip);
     let mut item = lights.item(ItemId(1), TrackId(1), position, 4.0);
@@ -471,7 +651,10 @@ fn a_lighting_items_face_follows_its_trim() {
     let whole = first_clip(&lighting(0.0, 0.0));
     assert_eq!((whole.start, whole.length), (0.0, 2.0), "4 beats at 120 bpm");
     let trimmed = first_clip(&lighting(1.0, 1.0));
-    assert!((trimmed.start + 1.0).abs() < 1e-6 && (trimmed.length - 2.0).abs() < 1e-6, "{trimmed:?}");
+    assert!(
+        (trimmed.start + 1.0).abs() < 1e-6 && (trimmed.length - 2.0).abs() < 1e-6,
+        "{trimmed:?}"
+    );
 }
 
 /// A lighting item is called by what it plays, not by its kind.
@@ -487,12 +670,20 @@ fn rig_with_a_patch_change(profile: &signal_performance::Profile, sound: &str) -
     let mut block = signal::Block::signal("40", "signal");
     block.state = Some(serde_json::to_string(profile).unwrap());
     let actions: Vec<ProjectAction> = vec![
-        TrackAction::AddTrack { track: Track::new(TrackId(1), "Bass") }.into(),
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Bass"),
+        }
+        .into(),
         ProjectAction::Effects(effect_chains::EffectsAction {
             owner: effect_chains::Owner::Track(TrackId(1)),
-            action: signal::ChainAction::ReplaceChain { chain: signal::Chain::serial("Bass", vec![block]) },
+            action: signal::ChainAction::ReplaceChain {
+                chain: signal::Chain::serial("Bass", vec![block]),
+            },
         }),
-        ItemAction::AddItem { item: patch_change::PatchChange::of(sound).item(ItemId(7), TrackId(1), 2.0, 4.0) }.into(),
+        ItemAction::AddItem {
+            item: patch_change::PatchChange::of(sound).item(ItemId(7), TrackId(1), 2.0, 4.0),
+        }
+        .into(),
     ];
     ProjectState::default().apply_all(&actions).expect("a rig and a patch change")
 }
@@ -521,22 +712,46 @@ fn a_patch_change_is_drawn_as_its_patch_and_follows_a_rename() {
 /// pooled, and its curve as it plays.
 #[test]
 fn an_automation_item_is_drawn_on_its_envelopes_lane() {
-    use automation::{AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, Pool, PoolId, Target};
+    use automation::{
+        AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, Pool, PoolId, Target,
+    };
     let project = project::ProjectState::default()
         .apply_all(&[
-            track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Vox") }.into(),
-            AutomationAction::AddEnvelope {
-                envelope: Envelope { points: vec![curve::Point::new(0.0, 0.0)], visible: true, ..Envelope::new(EnvelopeId(1), Target::Pan(track::TrackId(1))) },
+            track::TrackAction::AddTrack {
+                track: track::Track::new(track::TrackId(1), "Vox"),
             }
             .into(),
-            AutomationItemAction::AddPool { pool: Pool { id: PoolId(4), length: 1.0, points: vec![curve::Point::new(0.0, -1.0), curve::Point::new(1.0, 1.0)] } }.into(),
-            AutomationItemAction::AddAutomationItem { item: AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(4), 2.0, 2.0) }.into(),
+            AutomationAction::AddEnvelope {
+                envelope: Envelope {
+                    points: vec![curve::Point::new(0.0, 0.0)],
+                    visible: true,
+                    ..Envelope::new(EnvelopeId(1), Target::Pan(track::TrackId(1)))
+                },
+            }
+            .into(),
+            AutomationItemAction::AddPool {
+                pool: Pool {
+                    id: PoolId(4),
+                    length: 1.0,
+                    points: vec![curve::Point::new(0.0, -1.0), curve::Point::new(1.0, 1.0)],
+                },
+            }
+            .into(),
+            AutomationItemAction::AddAutomationItem {
+                item: AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(4), 2.0, 2.0),
+            }
+            .into(),
         ])
         .expect("a pan envelope with an item");
     let lanes = crate::envelope_lanes(&project);
     let lane = &lanes.values().next().expect("the track's lanes")[0];
-    let [item] = lane.automation_items.as_slice() else { panic!("one item: {:?}", lane.automation_items) };
-    assert_eq!((item.start, item.length, item.pooled, item.name.as_str()), (2.0, 2.0, false, "Pool 4"));
+    let [item] = lane.automation_items.as_slice() else {
+        panic!("one item: {:?}", lane.automation_items)
+    };
+    assert_eq!(
+        (item.start, item.length, item.pooled, item.name.as_str()),
+        (2.0, 2.0, false, "Pool 4")
+    );
     assert_eq!(item.points.first().map(|p| p.0), Some(2.0));
     assert_eq!(item.points.last().map(|p| p.0), Some(4.0));
     assert!(item.points.len() >= 4, "two loops of the ramp: {:?}", item.points);

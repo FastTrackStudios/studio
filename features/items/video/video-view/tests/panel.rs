@@ -27,7 +27,14 @@ fn frame_at(seconds: f64) -> Option<u64> {
 /// Pictures as the bench's host makes them: decoded into a pool, the last
 /// one kept until the next.
 fn pictures() -> view_shell::Pictures {
-    let info = VideoInfo { rate: FrameRate::PAL, width: 64, height: 36, pixel_aspect: 1.0, frames: 250, has_audio: false };
+    let info = VideoInfo {
+        rate: FrameRate::PAL,
+        width: 64,
+        height: 36,
+        pixel_aspect: 1.0,
+        frames: 250,
+        has_audio: false,
+    };
     let decoder = FakeDecoder::new().with("card.mov", info);
     let reader: Rc<RefCell<Box<dyn FrameReader>>> = Rc::new(RefCell::new(decoder.open(&"card.mov".into()).unwrap()));
     let pool = Arc::new(FramePool::new(2, 64, 36));
@@ -67,7 +74,9 @@ fn the_panel_draws_the_frame_showing_at_the_playhead() {
     for _ in 0..60 {
         view.tick(1_000.0 / 60.0);
     }
-    let frame: u64 = (42..80).find(|frame| view.find("data-video-frame", &frame.to_string()).is_some()).expect("a frame");
+    let frame: u64 = (42..80)
+        .find(|frame| view.find("data-video-frame", &frame.to_string()).is_some())
+        .expect("a frame");
     assert!((66..=68).contains(&frame), "about 25 frames on: {frame}");
     headless_window::assert_pixels("video-panel", view.pixels(), 0.01);
 }

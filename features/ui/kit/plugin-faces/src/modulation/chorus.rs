@@ -27,17 +27,11 @@ pub fn face() -> Face {
         pedal::knob_row(
             b,
             lid,
-            &[
-                ("chorus/rate", "Rate"),
-                ("chorus/depth", "Depth"),
-                ("chorus/mix", "Mix"),
-            ],
+            &[("chorus/rate", "Rate"), ("chorus/depth", "Depth"), ("chorus/mix", "Mix")],
             70.0,
             &big,
         );
-        let small = Dial::new("knob.soft_pointer", "black", 32.0, INK, DIM)
-            .legend(7.5)
-            .legend_at(214.0);
+        let small = Dial::new("knob.soft_pointer", "black", 32.0, INK, DIM).legend(7.5).legend_at(214.0);
         pedal::knob_row(
             b,
             lid,
@@ -69,15 +63,7 @@ pub fn face() -> Face {
                 &f64::sin,
             );
         }
-        pedal::title(
-            b,
-            lid,
-            "Stereo Chorus",
-            "Two bucket-brigade lines · stereo",
-            290.0,
-            INK,
-            DIM,
-        );
+        pedal::title(b, lid, "Stereo Chorus", "Two bucket-brigade lines · stereo", 290.0, INK, DIM);
         pedal::rule(b, lid, 340.0, &ui::alpha(INK, 0.35));
 
         // Circuit selector and the rate lamp.

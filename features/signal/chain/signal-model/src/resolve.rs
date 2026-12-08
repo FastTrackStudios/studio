@@ -28,27 +28,15 @@ pub enum ResolveError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Facet)]
 #[repr(C)]
 pub enum ResolveTarget {
-    RigScene {
-        rig_id: RigId,
-        scene_id: RigSceneId,
-    },
-    ProfilePatch {
-        profile_id: ProfileId,
-        patch_id: PatchId,
-    },
-    SongScene {
-        song_id: SongId,
-        scene_id: SceneId,
-    },
+    RigScene { rig_id: RigId, scene_id: RigSceneId },
+    ProfilePatch { profile_id: ProfileId, patch_id: PatchId },
+    SongScene { song_id: SongId, scene_id: SceneId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Facet)]
 #[repr(C)]
 pub enum LayerSource {
-    LayerPreset {
-        layer_id: LayerId,
-        variant_id: LayerSnapshotId,
-    },
+    LayerPreset { layer_id: LayerId, variant_id: LayerSnapshotId },
     InlinedInParent,
 }
 
@@ -131,10 +119,7 @@ impl ResolvedGraph {
                             refs.push(StaleReference {
                                 block_node_id: block.node_id.clone(),
                                 block_label: block.label.clone(),
-                                preset_id: block
-                                    .source_preset_id
-                                    .clone()
-                                    .unwrap_or_else(PresetId::new),
+                                preset_id: block.source_preset_id.clone().unwrap_or_else(PresetId::new),
                                 saved_version: 0, // not available from resolved form
                                 current_version: 0,
                             });
@@ -167,15 +152,11 @@ impl ResolvedGraph {
         for engine in &self.engines {
             for layer in &engine.layers {
                 for module in &layer.modules {
-                    if let Some(v) =
-                        find_param_in_block(&module.blocks, block_id_fragment, param_id)
-                    {
+                    if let Some(v) = find_param_in_block(&module.blocks, block_id_fragment, param_id) {
                         return Some(v);
                     }
                 }
-                if let Some(v) =
-                    find_param_in_block(&layer.standalone_blocks, block_id_fragment, param_id)
-                {
+                if let Some(v) = find_param_in_block(&layer.standalone_blocks, block_id_fragment, param_id) {
                     return Some(v);
                 }
             }
@@ -184,15 +165,9 @@ impl ResolvedGraph {
     }
 }
 
-fn find_param_in_block(
-    blocks: &[ResolvedBlock],
-    block_id_fragment: &str,
-    param_id: &str,
-) -> Option<f32> {
+fn find_param_in_block(blocks: &[ResolvedBlock], block_id_fragment: &str, param_id: &str) -> Option<f32> {
     for block in blocks {
-        if block.node_id.contains(block_id_fragment)
-            || block.label.to_lowercase().contains(block_id_fragment)
-        {
+        if block.node_id.contains(block_id_fragment) || block.label.to_lowercase().contains(block_id_fragment) {
             for param in block.block.parameters() {
                 if param.id() == param_id {
                     return Some(param.value().get());

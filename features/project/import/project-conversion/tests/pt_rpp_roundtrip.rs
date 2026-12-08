@@ -138,7 +138,12 @@ fn ptx_to_rpp_to_ptx_via_converter() {
     pro_tools::write::rpp_to_ptx_via_converter(&rpp_path, &ptx_path).expect("rpp→ptx via converter");
 
     let session = pro_tools::read_session(ptx_path.to_str().unwrap(), 0).unwrap();
-    let mut back: Vec<&str> = session.audio_tracks.iter().chain(&session.midi_tracks).map(|t| t.name.as_str()).collect();
+    let mut back: Vec<&str> = session
+        .audio_tracks
+        .iter()
+        .chain(&session.midi_tracks)
+        .map(|t| t.name.as_str())
+        .collect();
     let mut wrote: Vec<&str> = ours.tracks.iter().map(|t| t.name.as_str()).collect();
     back.sort_unstable();
     wrote.sort_unstable();

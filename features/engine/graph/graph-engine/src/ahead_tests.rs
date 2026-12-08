@@ -105,7 +105,9 @@ impl Processor for Smear {
         self.latency
     }
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         for k in 0..block.frames as usize {
             for c in 0..2 {
                 self.state[c] += 0.1 * (input.channel(c)[k] - self.state[c]);
@@ -132,7 +134,9 @@ impl Processor for Through {
         PORTS
     }
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         for c in 0..2 {
             out.channel_mut(c)[..block.frames as usize].copy_from_slice(&input.channel(c)[..block.frames as usize]);
         }
@@ -160,7 +164,17 @@ fn song(guard: u32, workers: usize) -> Made {
     let bus = g.add(Through).unwrap();
     let master = g.add(Smear::new(0)).unwrap();
     let outlet = g.add_outlet::<Audio>().unwrap();
-    for (from, to) in [(clock, follow), (follow, master), (a, a_fx), (a_fx, bus), (b, b_fx), (b_fx, bus), (live, bus), (bus, master), (master, outlet)] {
+    for (from, to) in [
+        (clock, follow),
+        (follow, master),
+        (a, a_fx),
+        (a_fx, bus),
+        (b, b_fx),
+        (b_fx, bus),
+        (live, bus),
+        (bus, master),
+        (master, outlet),
+    ] {
         g.connect(from, "out", to, "in").unwrap();
     }
     for node in [follow, a, a_fx, b, b_fx] {
@@ -217,7 +231,9 @@ fn render_ahead(pass: &mut AheadPass, start: u64, guard: u32) -> Rendered {
     let lanes = (0..pass.lanes())
         .map(|n| {
             let lane = pass.lane(n).unwrap();
-            (0..frames as usize).flat_map(|k| [lane.channel(0)[k], lane.channel(1)[k]]).collect()
+            (0..frames as usize)
+                .flat_map(|k| [lane.channel(0)[k], lane.channel(1)[k]])
+                .collect()
         })
         .collect();
     pass.end();
@@ -240,7 +256,9 @@ fn split(blocks: usize, guard: u32, workers: usize, whole_at: &[usize]) -> Vec<f
         if whole_at.contains(&group) {
             assert!(m.processor.take_back(), "nothing rendering: back at once");
             for _ in 0..guard {
-                m.processor.process(&Block::new(b as u64 * u64::from(FRAMES), FRAMES, RATE)).unwrap();
+                m.processor
+                    .process(&Block::new(b as u64 * u64::from(FRAMES), FRAMES, RATE))
+                    .unwrap();
                 take(&m, &mut out);
                 b += 1;
             }
@@ -249,7 +267,9 @@ fn split(blocks: usize, guard: u32, workers: usize, whole_at: &[usize]) -> Vec<f
             let mut rendered = render_ahead(&mut pass, start, guard);
             for k in 0..guard as usize {
                 rendered.from = k * FRAMES as usize;
-                m.processor.process_live(&Block::new(b as u64 * u64::from(FRAMES), FRAMES, RATE), &rendered).unwrap();
+                m.processor
+                    .process_live(&Block::new(b as u64 * u64::from(FRAMES), FRAMES, RATE), &rendered)
+                    .unwrap();
                 take(&m, &mut out);
                 b += 1;
             }
@@ -261,7 +281,10 @@ fn split(blocks: usize, guard: u32, workers: usize, whole_at: &[usize]) -> Vec<f
 }
 
 fn first_difference(a: &[f32], b: &[f32]) -> Option<(usize, f32, f32)> {
-    a.iter().zip(b).position(|(x, y)| x.to_bits() != y.to_bits()).map(|i| (i / 2, a[i], b[i]))
+    a.iter()
+        .zip(b)
+        .position(|(x, y)| x.to_bits() != y.to_bits())
+        .map(|i| (i / 2, a[i], b[i]))
 }
 
 #[test]

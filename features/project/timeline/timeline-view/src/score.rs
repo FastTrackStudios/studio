@@ -64,13 +64,19 @@ struct Piece {
 /// An item of `bars` bars in pieces.
 fn pieces(bars: usize) -> Vec<Piece> {
     if bars <= WHOLE {
-        return vec![Piece { engraved: (0, bars), drawn: (0, bars) }];
+        return vec![Piece {
+            engraved: (0, bars),
+            drawn: (0, bars),
+        }];
     }
     (0..bars)
         .step_by(PIECE)
         .map(|start| {
             let end = (start + PIECE).min(bars);
-            Piece { engraved: (start.saturating_sub(1), end), drawn: (start, end) }
+            Piece {
+                engraved: (start.saturating_sub(1), end),
+                drawn: (start, end),
+            }
         })
         .collect()
 }
@@ -107,7 +113,13 @@ struct Engravings {
 fn engravings() -> &'static Arc<Engravings> {
     // layout:allow(static) one cache and two engraver threads for every window of the process: an engraving is the same whichever window asks, and windows (and the builds of their lanes) come and go
     static ENGRAVINGS: OnceLock<Arc<Engravings>> = OnceLock::new();
-    ENGRAVINGS.get_or_init(|| Arc::new(Engravings { state: Mutex::new(State::default()), work: Condvar::new(), made: AtomicU64::new(0) }))
+    ENGRAVINGS.get_or_init(|| {
+        Arc::new(Engravings {
+            state: Mutex::new(State::default()),
+            work: Condvar::new(),
+            made: AtomicU64::new(0),
+        })
+    })
 }
 
 impl Engravings {
@@ -137,7 +149,9 @@ impl Engravings {
         if state.threads < 2 {
             state.threads += 1;
             let engravings = self.clone();
-            let _ = std::thread::Builder::new().name("score-engraver".into()).spawn(move || engravings.serve());
+            let _ = std::thread::Builder::new()
+                .name("score-engraver".into())
+                .spawn(move || engravings.serve());
         }
         drop(state);
         self.work.notify_one();
@@ -155,8 +169,17 @@ impl Engravings {
                     state = waited;
                 }
             };
-            let _span = tracing::info_span!("score.engrave", bars = job.geometry.widths.len(), width = job.geometry.width() as u64).entered();
-            let mut staff = if job.bars == (0, job.staff.bars.len()) { (*job.staff).clone() } else { job.staff.window(job.bars.0, job.bars.1) };
+            let _span = tracing::info_span!(
+                "score.engrave",
+                bars = job.geometry.widths.len(),
+                width = job.geometry.width() as u64
+            )
+            .entered();
+            let mut staff = if job.bars == (0, job.staff.bars.len()) {
+                (*job.staff).clone()
+            } else {
+                job.staff.window(job.bars.0, job.bars.1)
+            };
             if job.concert {
                 staff.instrument = staff.instrument.at_concert();
             }
@@ -217,7 +240,14 @@ impl ScoreDetail {
     pub(crate) fn new(preview: Arc<ScorePreview>, (inks, paper): (Inks, peniko::Color), (length, concert): (f64, bool)) -> ScoreDetail {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (preview.key, format!("{inks:?}"), concert).hash(&mut hasher);
-        ScoreDetail { content: hasher.finish(), preview, inks, paper, concert, length }
+        ScoreDetail {
+            content: hasher.finish(),
+            preview,
+            inks,
+            paper,
+            concert,
+            length,
+        }
     }
 
     fn staff(&self) -> &Staff {
@@ -250,7 +280,12 @@ impl ScoreDetail {
     }
 
     fn key(&self, pixels_per_second: f64, height: f64, piece: usize) -> Key {
-        (self.content, (pixels_per_second.max(1e-6).log2() * BUCKETS).round() as i32, (height / 2.0).round() as i32, piece)
+        (
+            self.content,
+            (pixels_per_second.max(1e-6).log2() * BUCKETS).round() as i32,
+            (height / 2.0).round() as i32,
+            piece,
+        )
     }
 
     fn pieces(&self) -> Vec<Piece> {
@@ -261,8 +296,16 @@ impl ScoreDetail {
     fn span_of(&self, (from, to): (usize, usize), whole: Rect, pixels_per_second: f64) -> Rect {
         let bars = &self.staff().bars;
         let start = bars.get(from).map_or(0.0, |bar| bar.seconds.0);
-        let end = to.checked_sub(1).and_then(|last| bars.get(last)).map_or(self.length, |bar| bar.seconds.1);
-        Rect::new(whole.x0 + start * pixels_per_second, whole.y0, whole.x0 + end * pixels_per_second, whole.y1)
+        let end = to
+            .checked_sub(1)
+            .and_then(|last| bars.get(last))
+            .map_or(self.length, |bar| bar.seconds.1);
+        Rect::new(
+            whole.x0 + start * pixels_per_second,
+            whole.y0,
+            whole.x0 + end * pixels_per_second,
+            whole.y1,
+        )
     }
 
     /// The pieces drawn within `x0` to `x1` of a whole drawn `whole`.
@@ -281,8 +324,16 @@ impl ScoreDetail {
     /// bar's start to the last's end.
     fn bars_span(&self, whole: Rect, pixels_per_second: f64) -> Rect {
         let bars = &self.staff().bars;
-        let (first, last) = (bars.first().map_or(0.0, |bar| bar.seconds.0), bars.last().map_or(self.length, |bar| bar.seconds.1));
-        Rect::new(whole.x0 + first * pixels_per_second, whole.y0, whole.x0 + last * pixels_per_second, whole.y1)
+        let (first, last) = (
+            bars.first().map_or(0.0, |bar| bar.seconds.0),
+            bars.last().map_or(self.length, |bar| bar.seconds.1),
+        );
+        Rect::new(
+            whole.x0 + first * pixels_per_second,
+            whole.y0,
+            whole.x0 + last * pixels_per_second,
+            whole.y1,
+        )
     }
 
     /// Piece `n` engraved for this zoom and height: made (or made a
@@ -319,7 +370,17 @@ impl ScoreDetail {
             staves: self.staff().instrument.staves(),
             chart: self.staff().is_chart(),
         };
-        engravings.ask(key, Job { staff: self.preview.staff.clone(), form, bars: piece.engraved, concert: self.concert, geometry, inks: self.inks });
+        engravings.ask(
+            key,
+            Job {
+                staff: self.preview.staff.clone(),
+                form,
+                bars: piece.engraved,
+                concert: self.concert,
+                geometry,
+                inks: self.inks,
+            },
+        );
         (None, false)
     }
 }
@@ -344,7 +405,10 @@ impl arrangement_canvas::Detail for ScoreDetail {
         let past = Rect::new(slot.rect.x0, slot.rect.y0 - height / 2.0, slot.rect.x1, slot.rect.y1 + height / 2.0);
         // Each piece in view: its engraving, or none yet.
         let shown: Vec<(Piece, Option<Arc<Engraved>>)> = if t > 0.0 {
-            self.pieces_within((slot.rect.x0, slot.rect.x1), whole, pixels_per_second).into_iter().map(|(n, piece)| (piece, self.engraving((n, piece), pixels_per_second, height).0)).collect()
+            self.pieces_within((slot.rect.x0, slot.rect.x1), whole, pixels_per_second)
+                .into_iter()
+                .map(|(n, piece)| (piece, self.engraving((n, piece), pixels_per_second, height).0))
+                .collect()
         } else {
             Vec::new()
         };
@@ -357,8 +421,11 @@ impl arrangement_canvas::Detail for ScoreDetail {
         // to read its bars (a whole song across the window), so its row is
         // never empty: its sections, its barlines, its chords where they fit.
         if self.staff().is_chart() && bars > 0.01 {
-            let form: Vec<(Piece, Option<Arc<Engraved>>)> =
-                self.pieces_within((slot.rect.x0, slot.rect.x1), whole, pixels_per_second).into_iter().map(|(n, piece)| (piece, self.form((n, piece), pixels_per_second, height).0)).collect();
+            let form: Vec<(Piece, Option<Arc<Engraved>>)> = self
+                .pieces_within((slot.rect.x0, slot.rect.x1), whole, pixels_per_second)
+                .into_iter()
+                .map(|(n, piece)| (piece, self.form((n, piece), pixels_per_second, height).0))
+                .collect();
             ready &= form.iter().all(|(_, made)| made.is_some());
             canvas.push_opacity(slot.at, bars as f32, &past.to_path(0.1));
             for (piece, made) in &form {
@@ -403,8 +470,12 @@ impl arrangement_canvas::Detail for ScoreDetail {
         }
         // The piece at the left edge: its clef, key and time are the ones in
         // force there.
-        let Some((n, piece)) = self.pieces_within((left, left + 1.0), whole, pixels_per_second).into_iter().next() else { return };
-        let Some(engraving) = self.engraving((n, piece), pixels_per_second, whole.height()).0 else { return };
+        let Some((n, piece)) = self.pieces_within((left, left + 1.0), whole, pixels_per_second).into_iter().next() else {
+            return;
+        };
+        let Some(engraving) = self.engraving((n, piece), pixels_per_second, whole.height()).0 else {
+            return;
+        };
         let span = self.span_of(piece.engraved, whole, pixels_per_second);
         let shown = Rect::new(left, whole.y0, whole.x1, whole.y1);
         canvas.push_opacity(at, t as f32, &shown.to_path(0.1));
@@ -419,15 +490,21 @@ impl arrangement_canvas::Detail for ScoreDetail {
         let bars = &self.staff().bars;
         let length = self.length.max(1e-9);
         for (n, piece) in self.pieces().into_iter().enumerate() {
-            let (Some(first), Some(last)) = (bars.get(piece.engraved.0), bars.get(piece.engraved.1.saturating_sub(1))) else { continue };
+            let (Some(first), Some(last)) = (bars.get(piece.engraved.0), bars.get(piece.engraved.1.saturating_sub(1))) else {
+                continue;
+            };
             let (own_from, own_to) = (bars.get(piece.drawn.0).map_or(0.0, |bar| bar.seconds.0), last.seconds.1);
             if at < own_from || at >= own_to {
                 continue;
             }
-            let Some(engraving) = self.engraving((n, piece), pixels_per_second, height).0 else { return };
+            let Some(engraving) = self.engraving((n, piece), pixels_per_second, height).0 else {
+                return;
+            };
             let (start, span) = (first.seconds.0, last.seconds.1 - first.seconds.0);
             for head in &engraving.heads {
-                let Some(bar) = bars.get(piece.engraved.0 + head.bar) else { continue };
+                let Some(bar) = bars.get(piece.engraved.0 + head.bar) else {
+                    continue;
+                };
                 let seconds = |tick: f64| bar.seconds.0 + tick / bar.length.max(1) as f64 * (bar.seconds.1 - bar.seconds.0);
                 let (from, to) = (seconds(f64::from(head.tick)), seconds(f64::from(head.tick + head.duration)));
                 if at < from || at >= to {
@@ -436,7 +513,12 @@ impl arrangement_canvas::Detail for ScoreDetail {
                 for b in &head.boxes {
                     // Engraved pixels to fractions of the item's whole span.
                     let x = |px: f64| (start + px / engraving.width.max(1e-9) * span) / length;
-                    out.push(Rect::new(x(b.x0), b.y0 / engraving.height.max(1e-9), x(b.x1), b.y1 / engraving.height.max(1e-9)));
+                    out.push(Rect::new(
+                        x(b.x0),
+                        b.y0 / engraving.height.max(1e-9),
+                        x(b.x1),
+                        b.y1 / engraving.height.max(1e-9),
+                    ));
                 }
             }
         }
@@ -458,11 +540,36 @@ mod tests {
 
     #[test]
     fn a_long_item_is_engraved_in_pieces_each_from_the_bar_before() {
-        assert_eq!(pieces(12), vec![Piece { engraved: (0, 12), drawn: (0, 12) }], "a dozen bars whole");
+        assert_eq!(
+            pieces(12),
+            vec![Piece {
+                engraved: (0, 12),
+                drawn: (0, 12)
+            }],
+            "a dozen bars whole"
+        );
         let long = pieces(20);
         assert_eq!(long.len(), 3);
-        assert_eq!(long[0], Piece { engraved: (0, 8), drawn: (0, 8) });
-        assert_eq!(long[1], Piece { engraved: (7, 16), drawn: (8, 16) });
-        assert_eq!(long[2], Piece { engraved: (15, 20), drawn: (16, 20) });
+        assert_eq!(
+            long[0],
+            Piece {
+                engraved: (0, 8),
+                drawn: (0, 8)
+            }
+        );
+        assert_eq!(
+            long[1],
+            Piece {
+                engraved: (7, 16),
+                drawn: (8, 16)
+            }
+        );
+        assert_eq!(
+            long[2],
+            Piece {
+                engraved: (15, 20),
+                drawn: (16, 20)
+            }
+        );
     }
 }

@@ -103,45 +103,40 @@ pub fn mel_db(y: &[f32], rate: u32, hop: usize) -> Vec<f32> {
         .collect();
     let mut out = vec![0.0_f32; frames * N_MELS];
     let half = N_FFT / 2;
-    out.par_chunks_mut(N_MELS * 512)
-        .enumerate()
-        .for_each(|(chunk, rows)| {
-            let mut planner = RealFftPlanner::<f32>::new();
-            let fft = planner.plan_fft_forward(N_FFT);
-            let mut input = fft.make_input_vec();
-            let mut spectrum = fft.make_output_vec();
-            let mut scratch = fft.make_scratch_vec();
-            let mut power = vec![0.0_f32; N_FFT / 2 + 1];
-            for (r, row) in rows.chunks_mut(N_MELS).enumerate() {
-                let frame = chunk * 512 + r;
-                // Sample index of the frame's first sample, before padding.
-                let start = (frame * hop) as isize - half as isize;
-                for (n, slot) in input.iter_mut().enumerate() {
-                    let idx = start + n as isize;
-                    *slot = if idx >= 0 && (idx as usize) < y.len() {
-                        y[idx as usize] * window[n]
-                    } else {
-                        0.0
-                    };
-                }
-                if fft
-                    .process_with_scratch(&mut input, &mut spectrum, &mut scratch)
-                    .is_err()
-                {
-                    continue;
-                }
-                for (p, c) in power.iter_mut().zip(&spectrum) {
-                    *p = c.re * c.re + c.im * c.im;
-                }
-                for (slot, band) in row.iter_mut().zip(&bank) {
-                    let mut acc = 0.0_f32;
-                    for (w, p) in band.weights.iter().zip(&power[band.first..]) {
-                        acc += w * p;
-                    }
-                    *slot = 10.0 * acc.max(1e-10).log10();
-                }
+    out.par_chunks_mut(N_MELS * 512).enumerate().for_each(|(chunk, rows)| {
+        let mut planner = RealFftPlanner::<f32>::new();
+        let fft = planner.plan_fft_forward(N_FFT);
+        let mut input = fft.make_input_vec();
+        let mut spectrum = fft.make_output_vec();
+        let mut scratch = fft.make_scratch_vec();
+        let mut power = vec![0.0_f32; N_FFT / 2 + 1];
+        for (r, row) in rows.chunks_mut(N_MELS).enumerate() {
+            let frame = chunk * 512 + r;
+            // Sample index of the frame's first sample, before padding.
+            let start = (frame * hop) as isize - half as isize;
+            for (n, slot) in input.iter_mut().enumerate() {
+                let idx = start + n as isize;
+                *slot = if idx >= 0 && (idx as usize) < y.len() {
+                    y[idx as usize] * window[n]
+                } else {
+                    0.0
+                };
             }
-        });
+            if fft.process_with_scratch(&mut input, &mut spectrum, &mut scratch).is_err() {
+                continue;
+            }
+            for (p, c) in power.iter_mut().zip(&spectrum) {
+                *p = c.re * c.re + c.im * c.im;
+            }
+            for (slot, band) in row.iter_mut().zip(&bank) {
+                let mut acc = 0.0_f32;
+                for (w, p) in band.weights.iter().zip(&power[band.first..]) {
+                    acc += w * p;
+                }
+                *slot = 10.0 * acc.max(1e-10).log10();
+            }
+        }
+    });
     let top = out.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let floor = top - 80.0;
     for v in &mut out {
@@ -162,11 +157,7 @@ pub fn strength(mel: &[f32], hop: usize, stride: usize) -> Vec<f32> {
     let stride = stride.max(1);
     let frames = mel.len() / N_MELS;
     // The frames this envelope sees: every `stride`th.
-    let seen = if frames == 0 {
-        0
-    } else {
-        1 + (frames - 1) / stride
-    };
+    let seen = if frames == 0 { 0 } else { 1 + (frames - 1) / stride };
     let shift = N_FFT / (2 * hop.max(1) * stride);
     let mut env = vec![0.0_f32; seen];
     env.par_iter_mut().enumerate().for_each(|(i, slot)| {
@@ -218,13 +209,7 @@ pub fn normalise(env: &mut [f32]) {
 /// the mean of `x[n - pre_avg .. n + post_avg]`; the next `wait` frames
 /// after a peak hold none.
 #[must_use]
-pub fn peak_pick(
-    x: &[f64],
-    max: (usize, usize),
-    avg: (usize, usize),
-    delta: f64,
-    wait: usize,
-) -> Vec<usize> {
+pub fn peak_pick(x: &[f64], max: (usize, usize), avg: (usize, usize), delta: f64, wait: usize) -> Vec<usize> {
     let len = x.len();
     let mut peaks = Vec::new();
     if len == 0 {

@@ -120,5 +120,4 @@ impl Position {
             last_bar: true,
         }
     }
-
 }

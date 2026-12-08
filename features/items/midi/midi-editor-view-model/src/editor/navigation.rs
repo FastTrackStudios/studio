@@ -56,11 +56,7 @@ impl Editor {
     /// The grid step, or a beat when the grid is free.
     pub fn grid_step(&self) -> f64 {
         let step = self.grid.step(self.units_per_beat());
-        if step > 0.0 {
-            step
-        } else {
-            self.units_per_beat()
-        }
+        if step > 0.0 { step } else { self.units_per_beat() }
     }
 
     pub fn clear_time_selection(&mut self) -> bool {
@@ -101,13 +97,7 @@ impl Editor {
 
     /// The Reset View camera for the current content.
     pub fn reset_camera(&self) -> Camera {
-        camera::reset_view(
-            self.content(),
-            self.viewport,
-            CUSHION,
-            PAD,
-            self.camera.fold,
-        )
+        camera::reset_view(self.content(), self.viewport, CUSHION, PAD, self.camera.fold)
     }
 
     /// `V` — snap directly to Reset View, no interpolation, no magnets.
@@ -133,12 +123,7 @@ impl Editor {
     }
 
     /// The same, with the mode pair and tuning spelled out.
-    pub fn memagic_with(
-        &mut self,
-        modes: memagic::Modes,
-        anchor: memagic::Anchor,
-        cfg: &memagic::Config,
-    ) -> bool {
+    pub fn memagic_with(&mut self, modes: memagic::Modes, anchor: memagic::Anchor, cfg: &memagic::Config) -> bool {
         let content = self.content();
         let upb = self.units_per_bar();
         let view = self.camera.time_span(self.viewport);
@@ -147,24 +132,19 @@ impl Editor {
         // Horizontal first: the vertical `InView` scope reads the time
         // window, so it has to see the one the gesture is producing
         // rather than the one it is replacing.
-        if let Some((t0, len)) =
-            memagic::horizontal_span(&self.doc, content, modes.horizontal, anchor, upb, view, cfg)
-        {
+        if let Some((t0, len)) = memagic::horizontal_span(&self.doc, content, modes.horizontal, anchor, upb, view, cfg) {
             self.camera.t0 = t0;
             self.camera.units_per_px = (len / self.viewport.w.max(1.0)).max(1e-9);
             moved = true;
         }
 
         let view = self.camera.time_span(self.viewport);
-        if let Some((lo, hi)) =
-            memagic::vertical_range(&self.doc, content, modes.vertical, anchor, view, cfg)
-        {
+        if let Some((lo, hi)) = memagic::vertical_range(&self.doc, content, modes.vertical, anchor, view, cfg) {
             let rows = (hi - lo + 1.0).max(1.0);
             self.camera.vertical.center = (lo + hi) / 2.0;
             // The row-height ceiling is what stops a two-note passage
             // filling the lane with two enormous rows.
-            self.camera.vertical.px_per_row =
-                (self.viewport.h / rows).min(cfg.max_px_per_row).max(1e-6);
+            self.camera.vertical.px_per_row = (self.viewport.h / rows).min(cfg.max_px_per_row).max(1e-6);
             moved = true;
         }
 
@@ -203,14 +183,7 @@ impl Editor {
         base.zoom_pitch_about(anchor_pitch, factor, self.viewport);
 
         let mut influences = Vec::new();
-        if let Some(edge) = camera::edge_magnet(
-            base,
-            anchor_t,
-            content,
-            self.viewport,
-            EDGE_DEAD_ZONE,
-            EDGE_WHITESPACE,
-        ) {
+        if let Some(edge) = camera::edge_magnet(base, anchor_t, content, self.viewport, EDGE_DEAD_ZONE, EDGE_WHITESPACE) {
             influences.push(edge);
         }
         influences.extend(camera::pitch_focus(
@@ -220,12 +193,7 @@ impl Editor {
             LOCAL_PITCH_WEIGHT,
             MOUSE_PITCH_WEIGHT,
         ));
-        if let Some(deep) = camera::deep_zoom_center(
-            base,
-            content,
-            DEEP_ZOOM_ONSET,
-            Bounds::default().max_px_per_semitone,
-        ) {
+        if let Some(deep) = camera::deep_zoom_center(base, content, DEEP_ZOOM_ONSET, Bounds::default().max_px_per_semitone) {
             influences.push(deep);
         }
 
@@ -278,8 +246,7 @@ impl Editor {
     /// [`zoom_time_at`](Self::zoom_time_at) for why the magnets are absent.
     pub fn zoom_pitch_at(&mut self, mouse_y: f64, factor: f64) {
         let anchor_pitch = self.camera.pitch_at(mouse_y, self.viewport);
-        self.camera
-            .zoom_pitch_about(anchor_pitch, factor, self.viewport);
+        self.camera.zoom_pitch_about(anchor_pitch, factor, self.viewport);
         self.settle_camera();
     }
 

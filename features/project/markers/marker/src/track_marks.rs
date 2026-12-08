@@ -57,7 +57,14 @@ impl Division {
         if let Ok(n) = text.parse::<u32>() {
             return Division::new(n);
         }
-        const WORDS: [(&str, u32); 6] = [("whole", 1), ("half", 2), ("quarter", 4), ("eighth", 8), ("sixteenth", 16), ("thirty-second", 32)];
+        const WORDS: [(&str, u32); 6] = [
+            ("whole", 1),
+            ("half", 2),
+            ("quarter", 4),
+            ("eighth", 8),
+            ("sixteenth", 16),
+            ("thirty-second", 32),
+        ];
         let (value, triplet) = if let Some(rest) = text.strip_prefix("1/") {
             (rest.trim_end_matches('t').trim().parse::<u32>().ok()?, rest.ends_with('t'))
         } else {
@@ -302,18 +309,30 @@ impl TrackMarks {
     }
 
     fn check_free(&self, id: MarkId) -> Result<(), TrackMarkError> {
-        if self.has(id) { Err(TrackMarkError::TrackMarkExists { id }) } else { Ok(()) }
+        if self.has(id) {
+            Err(TrackMarkError::TrackMarkExists { id })
+        } else {
+            Ok(())
+        }
     }
 }
 
 fn check_time(at: f64) -> Result<(), TrackMarkError> {
-    if at.is_finite() { Ok(()) } else { Err(TrackMarkError::NotATime { at }) }
+    if at.is_finite() {
+        Ok(())
+    } else {
+        Err(TrackMarkError::NotATime { at })
+    }
 }
 
 fn check_span(start: f64, end: f64) -> Result<(), TrackMarkError> {
     check_time(start)?;
     check_time(end)?;
-    if end > start { Ok(()) } else { Err(TrackMarkError::EmptyTrackRegion { start, end }) }
+    if end > start {
+        Ok(())
+    } else {
+        Err(TrackMarkError::EmptyTrackRegion { start, end })
+    }
 }
 
 /// Everything anyone can do to tracks' own marks. As JSON
@@ -418,7 +437,10 @@ mod tests {
     }
 
     fn ids(one: &OneTrack) -> (Vec<u64>, Vec<u64>) {
-        (one.regions.iter().map(|r| r.id.0).collect(), one.markers.iter().map(|m| m.id.0).collect())
+        (
+            one.regions.iter().map(|r| r.id.0).collect(),
+            one.markers.iter().map(|m| m.id.0).collect(),
+        )
     }
 
     #[test]
@@ -429,17 +451,23 @@ mod tests {
         assert_eq!(Division::parse("1/8T"), Division::new(12));
         assert_eq!(Division::parse("half triplet"), Division::new(3));
         assert_eq!(Division::parse("24"), Division::new(24));
-        assert_eq!((Division::parse("0"), Division::parse("1/0"), Division::parse("loud")), (None, None, None));
+        assert_eq!(
+            (Division::parse("0"), Division::parse("1/0"), Division::parse("loud")),
+            (None, None, None)
+        );
         assert!(serde_json::from_str::<Division>("0").is_err(), "a grid of 0 isn't read");
     }
 
     #[test]
     fn from_parts_orders_drops_repeats_and_swaps_backwards_regions() {
         let marks = TrackMarks::from_parts([
-            (KIT, OneTrack {
-                regions: vec![region(1, 12.0, 10.0, grid(3)), region(1, 0.0, 1.0, EditKind::Note)],
-                markers: vec![marker(4, f64::NAN, "x")],
-            }),
+            (
+                KIT,
+                OneTrack {
+                    regions: vec![region(1, 12.0, 10.0, grid(3)), region(1, 0.0, 1.0, EditKind::Note)],
+                    markers: vec![marker(4, f64::NAN, "x")],
+                },
+            ),
             (SNARE, OneTrack::default()),
         ]);
         let one = marks.of(KIT).unwrap();
@@ -449,15 +477,26 @@ mod tests {
 
     #[test]
     fn add_track_marker() {
-        let added = kit().apply(&AddTrackMarker { track: SNARE, marker: marker(9, 1.0, "x") }).unwrap();
+        let added = kit()
+            .apply(&AddTrackMarker {
+                track: SNARE,
+                marker: marker(9, 1.0, "x"),
+            })
+            .unwrap();
         assert_eq!(ids(added.of(SNARE).unwrap()), (vec![], vec![9]));
         assert_eq!(
-            kit().apply(&AddTrackMarker { track: SNARE, marker: marker(1, 1.0, "x") }),
+            kit().apply(&AddTrackMarker {
+                track: SNARE,
+                marker: marker(1, 1.0, "x")
+            }),
             Err(TrackMarkError::TrackMarkExists { id: MarkId(1) }),
             "ids are unique across every track's marks"
         );
         assert!(matches!(
-            kit().apply(&AddTrackMarker { track: KIT, marker: marker(9, f64::INFINITY, "x") }),
+            kit().apply(&AddTrackMarker {
+                track: KIT,
+                marker: marker(9, f64::INFINITY, "x")
+            }),
             Err(TrackMarkError::NotATime { .. })
         ));
     }
@@ -493,29 +532,60 @@ mod tests {
 
     #[test]
     fn add_track_region() {
-        let added = kit().apply(&AddTrackRegion { track: KIT, region: region(9, 0.0, 4.0, EditKind::Fill { division: None }) }).unwrap();
+        let added = kit()
+            .apply(&AddTrackRegion {
+                track: KIT,
+                region: region(9, 0.0, 4.0, EditKind::Fill { division: None }),
+            })
+            .unwrap();
         assert_eq!(ids(added.of(KIT).unwrap()).0, [9, 1, 2]);
         assert_eq!(
-            kit().apply(&AddTrackRegion { track: KIT, region: region(9, 4.0, 4.0, EditKind::Note) }),
+            kit().apply(&AddTrackRegion {
+                track: KIT,
+                region: region(9, 4.0, 4.0, EditKind::Note)
+            }),
             Err(TrackMarkError::EmptyTrackRegion { start: 4.0, end: 4.0 })
         );
         assert_eq!(
-            kit().apply(&AddTrackRegion { track: KIT, region: region(3, 0.0, 1.0, EditKind::Note) }),
+            kit().apply(&AddTrackRegion {
+                track: KIT,
+                region: region(3, 0.0, 1.0, EditKind::Note)
+            }),
             Err(TrackMarkError::TrackMarkExists { id: MarkId(3) })
         );
     }
 
     #[test]
     fn set_track_region_bounds() {
-        let moved = kit().apply(&SetTrackRegionBounds { track: KIT, id: MarkId(2), start: 1.0, end: 2.0 }).unwrap();
+        let moved = kit()
+            .apply(&SetTrackRegionBounds {
+                track: KIT,
+                id: MarkId(2),
+                start: 1.0,
+                end: 2.0,
+            })
+            .unwrap();
         assert_eq!(ids(moved.of(KIT).unwrap()).0, [2, 1]);
         assert!(matches!(
-            kit().apply(&SetTrackRegionBounds { track: KIT, id: MarkId(2), start: 3.0, end: 2.0 }),
+            kit().apply(&SetTrackRegionBounds {
+                track: KIT,
+                id: MarkId(2),
+                start: 3.0,
+                end: 2.0
+            }),
             Err(TrackMarkError::EmptyTrackRegion { .. })
         ));
         assert_eq!(
-            kit().apply(&SetTrackRegionBounds { track: SNARE, id: MarkId(2), start: 1.0, end: 2.0 }),
-            Err(TrackMarkError::NoSuchTrackMark { track: SNARE, id: MarkId(2) }),
+            kit().apply(&SetTrackRegionBounds {
+                track: SNARE,
+                id: MarkId(2),
+                start: 1.0,
+                end: 2.0
+            }),
+            Err(TrackMarkError::NoSuchTrackMark {
+                track: SNARE,
+                id: MarkId(2)
+            }),
             "a region is changed on its own track"
         );
     }
@@ -523,14 +593,37 @@ mod tests {
     #[test]
     fn set_track_region_kind_note_and_origin() {
         let marks = kit()
-            .apply(&SetTrackRegionKind { track: KIT, id: MarkId(1), kind: grid(12) })
-            .and_then(|m| m.apply(&SetTrackRegionNote { track: KIT, id: MarkId(1), note: "8th triplets".to_string() }))
-            .and_then(|m| m.apply(&SetTrackRegionOrigin { track: KIT, id: MarkId(1), origin: Origin::Rejected }))
+            .apply(&SetTrackRegionKind {
+                track: KIT,
+                id: MarkId(1),
+                kind: grid(12),
+            })
+            .and_then(|m| {
+                m.apply(&SetTrackRegionNote {
+                    track: KIT,
+                    id: MarkId(1),
+                    note: "8th triplets".to_string(),
+                })
+            })
+            .and_then(|m| {
+                m.apply(&SetTrackRegionOrigin {
+                    track: KIT,
+                    id: MarkId(1),
+                    origin: Origin::Rejected,
+                })
+            })
             .unwrap();
         let region = &marks.of(KIT).unwrap().regions[0];
-        assert_eq!((region.kind, region.note.as_str(), region.origin), (grid(12), "8th triplets", Origin::Rejected));
         assert_eq!(
-            kit().apply(&SetTrackRegionNote { track: KIT, id: MarkId(3), note: String::new() }),
+            (region.kind, region.note.as_str(), region.origin),
+            (grid(12), "8th triplets", Origin::Rejected)
+        );
+        assert_eq!(
+            kit().apply(&SetTrackRegionNote {
+                track: KIT,
+                id: MarkId(3),
+                note: String::new()
+            }),
             Err(TrackMarkError::NoSuchTrackMark { track: KIT, id: MarkId(3) }),
             "3 is a marker, not a region"
         );
@@ -538,12 +631,25 @@ mod tests {
 
     #[test]
     fn remove_track_marks() {
-        let removed = kit().apply(&RemoveTrackMarks { track: KIT, ids: vec![MarkId(1), MarkId(3)] }).unwrap();
+        let removed = kit()
+            .apply(&RemoveTrackMarks {
+                track: KIT,
+                ids: vec![MarkId(1), MarkId(3)],
+            })
+            .unwrap();
         assert_eq!(ids(removed.of(KIT).unwrap()), (vec![2], vec![]));
-        let emptied = removed.apply(&RemoveTrackMarks { track: KIT, ids: vec![MarkId(2)] }).unwrap();
+        let emptied = removed
+            .apply(&RemoveTrackMarks {
+                track: KIT,
+                ids: vec![MarkId(2)],
+            })
+            .unwrap();
         assert!(emptied.is_empty(), "a track left with none isn't listed");
         assert_eq!(
-            kit().apply(&RemoveTrackMarks { track: KIT, ids: vec![MarkId(1), MarkId(8)] }),
+            kit().apply(&RemoveTrackMarks {
+                track: KIT,
+                ids: vec![MarkId(1), MarkId(8)]
+            }),
             Err(TrackMarkError::NoSuchTrackMark { track: KIT, id: MarkId(8) }),
             "all or nothing"
         );
@@ -552,8 +658,17 @@ mod tests {
     #[test]
     fn a_folders_regions_count_under_it_and_rejected_ones_dont() {
         let marks = kit()
-            .apply(&AddTrackRegion { track: SNARE, region: region(5, 30.0, 31.0, EditKind::Note) })
-            .and_then(|m| m.apply(&SetTrackRegionOrigin { track: KIT, id: MarkId(2), origin: Origin::Rejected }))
+            .apply(&AddTrackRegion {
+                track: SNARE,
+                region: region(5, 30.0, 31.0, EditKind::Note),
+            })
+            .and_then(|m| {
+                m.apply(&SetTrackRegionOrigin {
+                    track: KIT,
+                    id: MarkId(2),
+                    origin: Origin::Rejected,
+                })
+            })
             .unwrap();
         let over: Vec<u64> = marks.regions_over([SNARE, KIT]).iter().map(|r| r.id.0).collect();
         assert_eq!(over, [5, 1]);
@@ -566,10 +681,20 @@ mod tests {
             r#"{"action": "add_track_region", "track": 1, "region": {"id": 9, "start": 1, "end": 2, "kind": "grid", "division": 12}}"#,
         )
         .unwrap();
-        assert_eq!(action, AddTrackRegion { track: KIT, region: region(9, 1.0, 2.0, grid(12)) });
+        assert_eq!(
+            action,
+            AddTrackRegion {
+                track: KIT,
+                region: region(9, 1.0, 2.0, grid(12))
+            }
+        );
         let back = serde_json::to_value(&kit()).unwrap();
         assert_eq!(serde_json::from_value::<TrackMarks>(back).unwrap(), kit());
-        assert!(TrackMarkError::NoSuchTrackMark { track: KIT, id: MarkId(4) }.to_string().contains('4'));
+        assert!(
+            TrackMarkError::NoSuchTrackMark { track: KIT, id: MarkId(4) }
+                .to_string()
+                .contains('4')
+        );
         assert!(track_mark_action_schema().as_object().is_some());
     }
 }

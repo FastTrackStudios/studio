@@ -106,7 +106,10 @@ impl VideoDevice for FakeVideoDevice {
             .find(|listed| &listed.id == source)
             .ok_or_else(|| VideoDeviceError::NoSuchSource { id: source.clone() })?;
         if !listed.formats.contains(&format) {
-            return Err(VideoDeviceError::Unsupported { id: source.clone(), format });
+            return Err(VideoDeviceError::Unsupported {
+                id: source.clone(),
+                format,
+            });
         }
         self.pixels = vec![0; format.frame_bytes()];
         self.open = Some(callback);

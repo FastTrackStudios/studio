@@ -78,8 +78,8 @@ pub use prepared::{EqProcessor, PreparedEq, StereoResponse};
 
 pub mod host;
 pub mod model;
+pub mod pultec_color;
 /// One stage of the FTS EQ played from the `eq` contract's values.
 pub mod stage;
-pub mod pultec_color;
 
 pub use math::zpk::Complex;

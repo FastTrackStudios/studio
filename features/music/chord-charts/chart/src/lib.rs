@@ -197,7 +197,11 @@ pub enum ChartRefusal {
 impl ChartRefusal {
     /// A text that doesn't read, for a reason with no one place.
     pub fn does_not_read(why: impl Into<String>) -> ChartRefusal {
-        ChartRefusal::DoesNotRead { line: 0, column: 0, why: why.into() }
+        ChartRefusal::DoesNotRead {
+            line: 0,
+            column: 0,
+            why: why.into(),
+        }
     }
 }
 
@@ -223,7 +227,10 @@ impl ChartPage {
 
     /// The section bar `number` is in (from 1).
     pub fn section_of(&self, number: u32) -> Option<u32> {
-        self.sections.iter().position(|section| section.bars.iter().any(|bar| bar.number == number)).map(|at| at as u32 + 1)
+        self.sections
+            .iter()
+            .position(|section| section.bars.iter().any(|bar| bar.number == number))
+            .map(|at| at as u32 + 1)
     }
 
     /// The bar playing at `at` seconds, and which section it's in.
@@ -253,7 +260,10 @@ impl ChartPage {
                 return Err(ChartRefusal::NoSuchBeat { bar: number, beat });
             }
             if let Some(why) = &found.locked {
-                return Err(ChartRefusal::CannotEdit { bar: number, why: why.clone() });
+                return Err(ChartRefusal::CannotEdit {
+                    bar: number,
+                    why: why.clone(),
+                });
             }
             Ok(found)
         };
@@ -275,7 +285,11 @@ impl ChartPage {
             ChartAction::SetPush { bar, beat: on, .. } => {
                 let found = beat(*bar, *on)?;
                 let at = (on - 1) * found.beat_ticks();
-                if found.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. })) {
+                if found
+                    .slots
+                    .iter()
+                    .any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. }))
+                {
                     Ok(())
                 } else {
                     Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on })
@@ -326,7 +340,9 @@ pub fn is_chord(chord: &str) -> bool {
     let chord = chord.trim();
     let mut chars = chord.chars();
     let root = matches!(chars.next(), Some('A'..='G' | '1'..='7'));
-    let rest_ok = chord.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '(' | ')' | '+' | '-' | ',' | '°' | 'ø' | 'Δ'));
+    let rest_ok = chord
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '(' | ')' | '+' | '-' | ',' | '°' | 'ø' | 'Δ'));
     let one_bass = chord.matches('/').count() <= 1 && !chord.ends_with('/');
     root && rest_ok && one_bass && !chord.is_empty()
 }

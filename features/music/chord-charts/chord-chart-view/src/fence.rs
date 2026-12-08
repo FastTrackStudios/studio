@@ -102,11 +102,7 @@ pub fn highlight_html(source: &str) -> String {
         let content = line.strip_suffix('\n').unwrap_or(line);
         let content = content.strip_suffix('\r').unwrap_or(content);
         for span in Highlighter::highlight_line(content) {
-            spans.push(HighlightSpan::from_range(
-                line_start + span.span.start,
-                span.span.len,
-                span.kind,
-            ));
+            spans.push(HighlightSpan::from_range(line_start + span.span.start, span.span.len, span.kind));
         }
         line_start += line.len();
     }
@@ -147,11 +143,8 @@ fn render_inner(source: &str, embed_fonts: bool) -> Result<String, RenderError> 
         return Ok(String::new());
     }
 
-    let mode = LayoutMode::ContinuousScroll {
-        width: LAYOUT_WIDTH,
-    };
-    let chart = keyflow_lang::text::chart::parse_chart(source)
-        .map_err(|e| RenderError::Render(e.to_string()))?;
+    let mode = LayoutMode::ContinuousScroll { width: LAYOUT_WIDTH };
+    let chart = keyflow_lang::text::chart::parse_chart(source).map_err(|e| RenderError::Render(e.to_string()))?;
     let pipeline = pipeline()?;
     let result = pipeline.layout(&chart, &mode);
 
@@ -230,10 +223,7 @@ mod tests {
         };
         let at = times("kf-bar");
         // 60 bpm in 4/4: four seconds a bar; bars 1–2 twice, then 3 and 4.
-        assert_eq!(
-            at,
-            ["0.500", "4.500", "8.500", "12.500", "16.500", "20.500"]
-        );
+        assert_eq!(at, ["0.500", "4.500", "8.500", "12.500", "16.500", "20.500"]);
         // The cursor: a step per symbol drawn. The repeated bars are a
         // whole-bar slash each, both passes; bars 3 and 4 four slashes.
         let steps = times("kf-step");
@@ -262,10 +252,7 @@ mod tests {
         let live = render_svg_live(SIMPLE).expect("render ok");
         let full = render_svg(SIMPLE).expect("render ok");
         assert!(live.contains("<svg"), "live render should be an svg");
-        assert!(
-            !live.contains("@font-face"),
-            "live render must not embed fonts"
-        );
+        assert!(!live.contains("@font-face"), "live render must not embed fonts");
         assert!(
             live.len() * 10 < full.len(),
             "live render should be far smaller than the embedded one (live={}KB full={}KB)",
@@ -303,10 +290,7 @@ mod tests {
         let css = font_face_css().expect("font css");
         assert!(css.contains("@font-face"), "expected @font-face rules");
         for family in ["Leland", "MuseJazz Text", "Chicago"] {
-            assert!(
-                css.contains(&format!("font-family: '{family}'")),
-                "missing @font-face for {family}"
-            );
+            assert!(css.contains(&format!("font-family: '{family}'")), "missing @font-face for {family}");
         }
     }
 
@@ -328,10 +312,7 @@ mod tests {
         // Four bars of single-line chord/staff content crop to well under 80pt;
         // the un-cropped page box was ~178pt. A regression (reverting to the
         // page box) would blow past this.
-        assert!(
-            h < 80.0,
-            "snippet height should crop to content (~33pt), got {h}"
-        );
+        assert!(h < 80.0, "snippet height should crop to content (~33pt), got {h}");
     }
 
     #[test]
@@ -339,15 +320,9 @@ mod tests {
         let html = highlight_html("Cmaj7 | F#m7b5 | Bbmaj9 | G7b9");
         // Roots/qualities/extensions each get their own kf-* span
         // (a chord is split per token, not wrapped whole).
-        assert!(
-            html.contains("class=\"kf-root\""),
-            "root token span: {html}"
-        );
+        assert!(html.contains("class=\"kf-root\""), "root token span: {html}");
         assert!(html.contains("class=\"kf-quality\""), "quality token span");
-        assert!(
-            html.contains("class=\"kf-extension\""),
-            "extension token span"
-        );
+        assert!(html.contains("class=\"kf-extension\""), "extension token span");
         // Every character of the source survives (nothing dropped):
         // stripping tags leaves the original text.
         let stripped = strip_tags(&html);

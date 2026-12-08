@@ -6,22 +6,27 @@ use std::{path::Path, ptr::NonNull, time::Duration};
 use media::MediaId;
 use objc2::{rc::Retained, runtime::AnyObject};
 use objc2_av_foundation::{
-    AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVFileTypeQuickTimeMovie, AVMediaTypeVideo, AVVideoCodecKey, AVVideoCodecTypeH264,
-    AVVideoColorPrimariesKey, AVVideoColorPrimaries_ITU_R_709_2, AVVideoColorPropertiesKey, AVVideoHeightKey, AVVideoTransferFunctionKey,
-    AVVideoTransferFunction_ITU_R_709_2, AVVideoWidthKey, AVVideoYCbCrMatrixKey, AVVideoYCbCrMatrix_ITU_R_709_2,
+    AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVFileTypeQuickTimeMovie, AVMediaTypeVideo, AVVideoCodecKey,
+    AVVideoCodecTypeH264, AVVideoColorPrimaries_ITU_R_709_2, AVVideoColorPrimariesKey, AVVideoColorPropertiesKey, AVVideoHeightKey,
+    AVVideoTransferFunction_ITU_R_709_2, AVVideoTransferFunctionKey, AVVideoWidthKey, AVVideoYCbCrMatrix_ITU_R_709_2,
+    AVVideoYCbCrMatrixKey,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_media::CMTime;
 use objc2_core_video::{
-    CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool,
-    CVPixelBufferUnlockBaseAddress, kCVPixelBufferHeightKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey, kCVPixelFormatType_32BGRA,
+    CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
+    CVPixelBufferPool, CVPixelBufferUnlockBaseAddress, kCVPixelBufferHeightKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
+    kCVPixelFormatType_32BGRA,
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 use video::FrameRate;
 use video_decoder::writer::{EncodeError, VideoFileWriter};
 
 fn failed(file: &MediaId, why: impl Into<String>) -> EncodeError {
-    EncodeError::Failed { file: file.clone(), why: why.into() }
+    EncodeError::Failed {
+        file: file.clone(),
+        why: why.into(),
+    }
 }
 
 /// A file being written.
@@ -58,7 +63,8 @@ pub(crate) fn create(file: &MediaId, path: &Path, width: u32, height: u32, rate:
     unsafe {
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
         let kind = AVFileTypeQuickTimeMovie.ok_or_else(|| failed(file, "no QuickTime file type"))?;
-        let writer = AVAssetWriter::assetWriterWithURL_fileType_error(&url, kind).map_err(|why| failed(file, why.localizedDescription().to_string()))?;
+        let writer = AVAssetWriter::assetWriterWithURL_fileType_error(&url, kind)
+            .map_err(|why| failed(file, why.localizedDescription().to_string()))?;
         let (codec_key, codec, width_key, height_key) = match (AVVideoCodecKey, AVVideoCodecTypeH264, AVVideoWidthKey, AVVideoHeightKey) {
             (Some(a), Some(b), Some(c), Some(d)) => (a, b, c, d),
             _ => return Err(failed(file, "AVFoundation's video settings keys are missing")),
@@ -78,7 +84,10 @@ pub(crate) fn create(file: &MediaId, path: &Path, width: u32, height: u32, rate:
         ) {
             (Some(key), Some(primaries), Some(bt709), Some(transfer), Some(transfer_709), Some(matrix), Some(matrix_709)) => Some((
                 key,
-                NSDictionary::<NSString, AnyObject>::from_slices(&[primaries, transfer, matrix], &[bt709.as_ref(), transfer_709.as_ref(), matrix_709.as_ref()]),
+                NSDictionary::<NSString, AnyObject>::from_slices(
+                    &[primaries, transfer, matrix],
+                    &[bt709.as_ref(), transfer_709.as_ref(), matrix_709.as_ref()],
+                ),
             )),
             _ => None,
         };
@@ -87,17 +96,28 @@ pub(crate) fn create(file: &MediaId, path: &Path, width: u32, height: u32, rate:
                 &[codec_key, width_key, height_key, key],
                 &[codec.as_ref(), wide.as_ref(), high.as_ref(), properties.as_ref()],
             ),
-            None => NSDictionary::<NSString, AnyObject>::from_slices(&[codec_key, width_key, height_key], &[codec.as_ref(), wide.as_ref(), high.as_ref()]),
+            None => NSDictionary::<NSString, AnyObject>::from_slices(
+                &[codec_key, width_key, height_key],
+                &[codec.as_ref(), wide.as_ref(), high.as_ref()],
+            ),
         };
         let video = AVMediaTypeVideo.ok_or_else(|| failed(file, "no video media type"))?;
         let input = AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(video, Some(&settings));
         input.setExpectsMediaDataInRealTime(false);
         let format = NSNumber::new_u32(kCVPixelFormatType_32BGRA);
         let attributes = NSDictionary::<NSString, AnyObject>::from_slices(
-            &[ns(kCVPixelBufferPixelFormatTypeKey), ns(kCVPixelBufferWidthKey), ns(kCVPixelBufferHeightKey)],
+            &[
+                ns(kCVPixelBufferPixelFormatTypeKey),
+                ns(kCVPixelBufferWidthKey),
+                ns(kCVPixelBufferHeightKey),
+            ],
             &[format.as_ref(), wide.as_ref(), high.as_ref()],
         );
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor::assetWriterInputPixelBufferAdaptorWithAssetWriterInput_sourcePixelBufferAttributes(&input, Some(&attributes));
+        let adaptor =
+            AVAssetWriterInputPixelBufferAdaptor::assetWriterInputPixelBufferAdaptorWithAssetWriterInput_sourcePixelBufferAttributes(
+                &input,
+                Some(&attributes),
+            );
         if !writer.canAddInput(&input) {
             return Err(failed(file, "the writer won't take an H.264 input"));
         }
@@ -137,7 +157,10 @@ impl AvWriter {
                 }
                 std::thread::sleep(Duration::from_millis(1));
             }
-            let pool = self.adaptor.pixelBufferPool().ok_or_else(|| failed(&self.file, "the writer has no pixel buffer pool"))?;
+            let pool = self
+                .adaptor
+                .pixelBufferPool()
+                .ok_or_else(|| failed(&self.file, "the writer has no pixel buffer pool"))?;
             let mut made: *mut CVPixelBuffer = std::ptr::null_mut();
             if CVPixelBufferPool::create_pixel_buffer(None, &pool, NonNull::from(&mut made)) != 0 || made.is_null() {
                 return Err(failed(&self.file, "no pixel buffer"));
@@ -156,9 +179,16 @@ impl AvWriter {
                 }
             }
             CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags(0));
-            let time = CMTime::new(i64::try_from(slot).unwrap_or(i64::MAX) * i64::from(self.rate.per), self.rate.frames as i32);
+            let time = CMTime::new(
+                i64::try_from(slot).unwrap_or(i64::MAX) * i64::from(self.rate.per),
+                self.rate.frames as i32,
+            );
             if !self.adaptor.appendPixelBuffer_withPresentationTime(&buffer, time) {
-                let why = self.writer.error().map(|why| why.localizedDescription().to_string()).unwrap_or_default();
+                let why = self
+                    .writer
+                    .error()
+                    .map(|why| why.localizedDescription().to_string())
+                    .unwrap_or_default();
                 return Err(failed(&self.file, format!("a frame wasn't taken: {why}")));
             }
         }
@@ -181,7 +211,11 @@ impl VideoFileWriter for AvWriter {
             self.input.markAsFinished();
             #[allow(deprecated)]
             if !self.writer.finishWriting() {
-                let why = self.writer.error().map(|why| why.localizedDescription().to_string()).unwrap_or_default();
+                let why = self
+                    .writer
+                    .error()
+                    .map(|why| why.localizedDescription().to_string())
+                    .unwrap_or_default();
                 return Err(failed(&self.file, format!("it couldn't be finished: {why}")));
             }
         }

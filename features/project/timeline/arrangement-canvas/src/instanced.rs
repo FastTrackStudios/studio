@@ -82,9 +82,20 @@ pub(crate) struct Instance {
 pub(crate) enum Paint {
     Solid([f32; 4]),
     /// From `c0` at `p0` to `c1` at `p1`, in the call's space.
-    Linear { p0: Point, p1: Point, c0: [f32; 4], c1: [f32; 4] },
+    Linear {
+        p0: Point,
+        p1: Point,
+        c0: [f32; 4],
+        c1: [f32; 4],
+    },
     /// From `c0` at radius `r0` about `centre` to `c1` at `r1`.
-    Radial { centre: Point, r0: f64, r1: f64, c0: [f32; 4], c1: [f32; 4] },
+    Radial {
+        centre: Point,
+        r0: f64,
+        r1: f64,
+        c0: [f32; 4],
+        c1: [f32; 4],
+    },
 }
 
 impl Paint {
@@ -101,11 +112,22 @@ impl Paint {
                     // The stops' offsets moved into where it runs.
                     peniko::GradientKind::Linear(line) => {
                         let (a, b) = (line.start, line.end);
-                        Some(Paint::Linear { p0: a.lerp(b, o0), p1: a.lerp(b, o1), c0, c1 })
+                        Some(Paint::Linear {
+                            p0: a.lerp(b, o0),
+                            p1: a.lerp(b, o1),
+                            c0,
+                            c1,
+                        })
                     }
                     peniko::GradientKind::Radial(radial) if radial.start_center == radial.end_center => {
                         let (r0, r1) = (f64::from(radial.start_radius), f64::from(radial.end_radius));
-                        Some(Paint::Radial { centre: radial.end_center, r0: r0 + (r1 - r0) * o0, r1: r0 + (r1 - r0) * o1, c0, c1 })
+                        Some(Paint::Radial {
+                            centre: radial.end_center,
+                            r0: r0 + (r1 - r0) * o0,
+                            r1: r0 + (r1 - r0) * o1,
+                            c0,
+                            c1,
+                        })
                     }
                     _ => None,
                 }
@@ -129,7 +151,12 @@ impl Paint {
             }
             Paint::Radial { centre, r0, r1, c0, c1 } => {
                 let (c, s) = (t * centre, t.as_coeffs()[0].abs());
-                (fade(c0), RADIAL, fade(c1), [c.x as f32, c.y as f32, (r0 * s) as f32, (r1 * s) as f32])
+                (
+                    fade(c0),
+                    RADIAL,
+                    fade(c1),
+                    [c.x as f32, c.y as f32, (r0 * s) as f32, (r1 * s) as f32],
+                )
             }
         }
     }
@@ -162,19 +189,47 @@ pub(crate) struct Placed {
 
 /// A page's calls as primitives, their numbers still functions of the inputs.
 #[derive(Debug)]
-#[allow(clippy::large_enum_variant, reason = "compiled once a page and read in order: boxing a variant only adds a hop for every item drawn")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "compiled once a page and read in order: boxing a variant only adds a hop for every item drawn"
+)]
 pub(crate) enum Prim {
     /// `brush`: where its paint is placed, from the call's space.
-    Rect { transform: [LinN; 6], rect: [LinN; 8], paint: Paint, brush: Option<[LinN; 6]>, stroke: Option<LinN> },
+    Rect {
+        transform: [LinN; 6],
+        rect: [LinN; 8],
+        paint: Paint,
+        brush: Option<[LinN; 6]>,
+        stroke: Option<LinN>,
+    },
     /// Closed outlines filled (each a fan of triangles).
-    Fill { transform: [LinN; 6], outlines: Vec<Vec<[LinN; 2]>>, paint: Paint, brush: Option<[LinN; 6]> },
+    Fill {
+        transform: [LinN; 6],
+        outlines: Vec<Vec<[LinN; 2]>>,
+        paint: Paint,
+        brush: Option<[LinN; 6]>,
+    },
     /// Lines stroked, a segment an instance.
-    Stroke { transform: [LinN; 6], lines: Vec<Vec<[LinN; 2]>>, width: LinN, paint: Paint },
-    ClipRect { transform: [LinN; 6], rect: [LinN; 4] },
+    Stroke {
+        transform: [LinN; 6],
+        lines: Vec<Vec<[LinN; 2]>>,
+        width: LinN,
+        paint: Paint,
+    },
+    ClipRect {
+        transform: [LinN; 6],
+        rect: [LinN; 4],
+    },
     Opacity(f32),
     Pop,
     Slot(usize),
-    Text { transform: [LinN; 6], left: LinN, top: LinN, width: LinN, line: Line },
+    Text {
+        transform: [LinN; 6],
+        left: LinN,
+        top: LinN,
+        width: LinN,
+        line: Line,
+    },
 }
 
 /// A line of text's look.
@@ -199,11 +254,61 @@ fn compile(page: &frame::render::canvas::Scaled) -> Option<Vec<Prim>> {
     let mut slots = 0;
     for call in page.lowered() {
         out.push(match call {
-            Lowered::FillRect { transform, brush, brush_transform, rect } => Prim::Rect { transform, rect, paint: Paint::of(brush)?, brush: brush_transform, stroke: None },
-            Lowered::StrokeRect { transform, width, brush, rect, .. } => Prim::Rect { transform, rect, paint: Paint::of(brush)?, brush: None, stroke: Some(width) },
-            Lowered::Fill { transform, brush, brush_transform, shape, points, .. } => Prim::Fill { transform, outlines: flatten(shape, &points, true), paint: Paint::of(brush)?, brush: brush_transform },
-            Lowered::Stroke { transform, width, brush, shape, points, .. } => Prim::Stroke { transform, lines: flatten(shape, &points, false), width, paint: Paint::of(brush)? },
-            Lowered::PushClipRect { transform, rect } => Prim::ClipRect { transform, rect: [rect[0], rect[1], rect[2], rect[3]] },
+            Lowered::FillRect {
+                transform,
+                brush,
+                brush_transform,
+                rect,
+            } => Prim::Rect {
+                transform,
+                rect,
+                paint: Paint::of(brush)?,
+                brush: brush_transform,
+                stroke: None,
+            },
+            Lowered::StrokeRect {
+                transform,
+                width,
+                brush,
+                rect,
+                ..
+            } => Prim::Rect {
+                transform,
+                rect,
+                paint: Paint::of(brush)?,
+                brush: None,
+                stroke: Some(width),
+            },
+            Lowered::Fill {
+                transform,
+                brush,
+                brush_transform,
+                shape,
+                points,
+                ..
+            } => Prim::Fill {
+                transform,
+                outlines: flatten(shape, &points, true),
+                paint: Paint::of(brush)?,
+                brush: brush_transform,
+            },
+            Lowered::Stroke {
+                transform,
+                width,
+                brush,
+                shape,
+                points,
+                ..
+            } => Prim::Stroke {
+                transform,
+                lines: flatten(shape, &points, false),
+                width,
+                paint: Paint::of(brush)?,
+            },
+            Lowered::PushClipRect { transform, rect } => Prim::ClipRect {
+                transform,
+                rect: [rect[0], rect[1], rect[2], rect[3]],
+            },
             Lowered::PushClip { transform, shape, points } => {
                 // A rect drawn as a path: its corners.
                 let rect = rect_of(shape, &points)?;
@@ -215,8 +320,21 @@ fn compile(page: &frame::render::canvas::Scaled) -> Option<Vec<Prim>> {
             }
             Lowered::PushOpacity { alpha, .. } => Prim::Opacity(alpha),
             Lowered::Pop => Prim::Pop,
-            Lowered::Text { transform, run, left, top, width } => {
-                let spec = run.cut.as_ref().map_or_else(|| FontSpec { family: run.family.clone(), weight: run.weight, ..FontSpec::default() }, |cut| cut.spec.clone());
+            Lowered::Text {
+                transform,
+                run,
+                left,
+                top,
+                width,
+            } => {
+                let spec = run.cut.as_ref().map_or_else(
+                    || FontSpec {
+                        family: run.family.clone(),
+                        weight: run.weight,
+                        ..FontSpec::default()
+                    },
+                    |cut| cut.spec.clone(),
+                );
                 let color = run.color.components;
                 let face = {
                     use std::hash::{Hash as _, Hasher as _};
@@ -225,7 +343,22 @@ fn compile(page: &frame::render::canvas::Scaled) -> Option<Vec<Prim>> {
                     h.finish()
                 };
                 let cut = run.cut.as_ref().map(|cut| (cut.whole.clone(), cut.how));
-                Prim::Text { transform, left, top, width, line: Line { text: run.text.clone(), cut, spec, face, size: run.size, spacing: run.letter_spacing, align: run.align, color } }
+                Prim::Text {
+                    transform,
+                    left,
+                    top,
+                    width,
+                    line: Line {
+                        text: run.text.clone(),
+                        cut,
+                        spec,
+                        face,
+                        size: run.size,
+                        spacing: run.letter_spacing,
+                        align: run.align,
+                        color,
+                    },
+                }
             }
             _ => return None,
         });
@@ -270,7 +403,9 @@ fn flatten(shape: &BezPath, points: &[[LinN; 2]], closed: bool) -> Vec<Vec<[LinN
             }
             PathEl::LineTo(_) => current.extend(next.next()),
             PathEl::QuadTo(..) => {
-                let (Some(p0), Some(p1), Some(p2)) = (current.last().copied(), next.next(), next.next()) else { continue };
+                let (Some(p0), Some(p1), Some(p2)) = (current.last().copied(), next.next(), next.next()) else {
+                    continue;
+                };
                 for i in 1..=QUAD_STEPS {
                     let t = i as f64 / QUAD_STEPS as f64;
                     let u = 1.0 - t;
@@ -278,11 +413,18 @@ fn flatten(shape: &BezPath, points: &[[LinN; 2]], closed: bool) -> Vec<Vec<[LinN
                 }
             }
             PathEl::CurveTo(..) => {
-                let (Some(p0), Some(p1), Some(p2), Some(p3)) = (current.last().copied(), next.next(), next.next(), next.next()) else { continue };
+                let (Some(p0), Some(p1), Some(p2), Some(p3)) = (current.last().copied(), next.next(), next.next(), next.next()) else {
+                    continue;
+                };
                 for i in 1..=CUBIC_STEPS {
                     let t = i as f64 / CUBIC_STEPS as f64;
                     let u = 1.0 - t;
-                    current.push(blend(&[(u * u * u, p0), (3.0 * u * u * t, p1), (3.0 * u * t * t, p2), (t * t * t, p3)]));
+                    current.push(blend(&[
+                        (u * u * u, p0),
+                        (3.0 * u * u * t, p1),
+                        (3.0 * u * t * t, p2),
+                        (t * t * t, p3),
+                    ]));
                 }
             }
             PathEl::ClosePath => {
@@ -319,8 +461,16 @@ fn rect_of(shape: &BezPath, points: &[[LinN; 2]]) -> Option<[LinN; 4]> {
     if !ps.iter().all(|p| (p.x == p0.x || p.x == p2.x) && (p.y == p0.y || p.y == p2.y)) {
         return None;
     }
-    let (x0, x1) = if p0.x <= p2.x { (points[0][0], points[far][0]) } else { (points[far][0], points[0][0]) };
-    let (y0, y1) = if p0.y <= p2.y { (points[0][1], points[far][1]) } else { (points[far][1], points[0][1]) };
+    let (x0, x1) = if p0.x <= p2.x {
+        (points[0][0], points[far][0])
+    } else {
+        (points[far][0], points[0][0])
+    };
+    let (y0, y1) = if p0.y <= p2.y {
+        (points[0][1], points[far][1])
+    } else {
+        (points[far][1], points[0][1])
+    };
     Some([x0, y0, x1, y1])
 }
 
@@ -329,7 +479,14 @@ fn at(n: &LinN, inputs: &[f64; 4]) -> f64 {
 }
 
 fn affine(t: &[LinN; 6], inputs: &[f64; 4]) -> Affine {
-    Affine::new([at(&t[0], inputs), at(&t[1], inputs), at(&t[2], inputs), at(&t[3], inputs), at(&t[4], inputs), at(&t[5], inputs)])
+    Affine::new([
+        at(&t[0], inputs),
+        at(&t[1], inputs),
+        at(&t[2], inputs),
+        at(&t[3], inputs),
+        at(&t[4], inputs),
+        at(&t[5], inputs),
+    ])
 }
 
 fn f4(r: Rect) -> [f32; 4] {
@@ -357,7 +514,12 @@ struct Atlas {
 
 impl Atlas {
     fn new() -> Atlas {
-        Atlas { pixels: vec![0; (SIDE * SIDE) as usize], shelf: (0, 0, 0), dirty: None, full: false }
+        Atlas {
+            pixels: vec![0; (SIDE * SIDE) as usize],
+            shelf: (0, 0, 0),
+            dirty: None,
+            full: false,
+        }
     }
 
     fn place(&mut self, size: (u32, u32)) -> Option<(u32, u32)> {
@@ -399,7 +561,13 @@ struct Pictures {
 
 impl Pictures {
     fn new() -> Pictures {
-        Pictures { texels: vec![0; (SIDE * SIDE * 4) as usize], shelf: (0, 0, 0), dirty: None, kept: HashMap::new(), full: false }
+        Pictures {
+            texels: vec![0; (SIDE * SIDE * 4) as usize],
+            shelf: (0, 0, 0),
+            dirty: None,
+            kept: HashMap::new(),
+            full: false,
+        }
     }
 
     /// `image`'s top left texel: kept, or placed and copied now; none for
@@ -536,11 +704,19 @@ pub(crate) struct Instancing<'a> {
 
 impl<'a> Instancing<'a> {
     fn new(to: &'a mut Instanced, clip: Rect, alpha: f32) -> Instancing<'a> {
-        Instancing { to, clips: vec![clip], alphas: vec![alpha], opened: Vec::new() }
+        Instancing {
+            to,
+            clips: vec![clip],
+            alphas: vec![alpha],
+            opened: Vec::new(),
+        }
     }
 
     fn now(&self) -> (Rect, f32) {
-        (*self.clips.last().expect("the slot's own"), *self.alphas.last().expect("the slot's own"))
+        (
+            *self.clips.last().expect("the slot's own"),
+            *self.alphas.last().expect("the slot's own"),
+        )
     }
 
     fn rect(&mut self, t: Affine, paint: Paint, rect: &kurbo::RoundedRect, stroke: Option<f64>) {
@@ -553,7 +729,18 @@ impl<'a> Instancing<'a> {
             None => (RECT_FILL, [0.0; 4]),
         };
         let radii = [r.top_left, r.top_right, r.bottom_right, r.bottom_left].map(|r| (r * s) as f32);
-        self.to.push(Instance { kind, paint, a: f4(t.transform_rect_bbox(rect.rect())), b: radii, color, c, clip: f4(clip), color2, g, ..Instance::default() });
+        self.to.push(Instance {
+            kind,
+            paint,
+            a: f4(t.transform_rect_bbox(rect.rect())),
+            b: radii,
+            color,
+            c,
+            clip: f4(clip),
+            color2,
+            g,
+            ..Instance::default()
+        });
     }
 }
 
@@ -626,7 +813,10 @@ fn as_rect(shape: &BezPath) -> Option<Rect> {
         return None;
     }
     let bounds = points.iter().fold(Rect::from_points(points[0], points[0]), |r, p| r.union_pt(*p));
-    points.iter().all(|p| (p.x == bounds.x0 || p.x == bounds.x1) && (p.y == bounds.y0 || p.y == bounds.y1)).then_some(bounds)
+    points
+        .iter()
+        .all(|p| (p.x == bounds.x0 || p.x == bounds.x1) && (p.y == bounds.y0 || p.y == bounds.y1))
+        .then_some(bounds)
 }
 
 impl Instancing<'_> {
@@ -658,9 +848,21 @@ impl Instancing<'_> {
             h.finish()
         };
         let Some(glyph) = self.to.glyph(key, &moved) else { return true };
-        let at = Rect::new(fx + glyph.offset.0, fy + glyph.offset.1, fx + glyph.offset.0 + f64::from(glyph.size.0), fy + glyph.offset.1 + f64::from(glyph.size.1));
+        let at = Rect::new(
+            fx + glyph.offset.0,
+            fy + glyph.offset.1,
+            fx + glyph.offset.0 + f64::from(glyph.size.0),
+            fy + glyph.offset.1 + f64::from(glyph.size.1),
+        );
         let color = [color[0], color[1], color[2], color[3] * alpha];
-        self.to.push(Instance { kind: GLYPH, a: f4(at), b: [glyph.texel.0 as f32, glyph.texel.1 as f32, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
+        self.to.push(Instance {
+            kind: GLYPH,
+            a: f4(at),
+            b: [glyph.texel.0 as f32, glyph.texel.1 as f32, 0.0, 0.0],
+            color,
+            clip: f4(clip),
+            ..Instance::default()
+        });
         true
     }
 }
@@ -725,7 +927,18 @@ impl frame::render::canvas::Canvas for Instancing<'_> {
             for i in 1..n.saturating_sub(1) {
                 let (p0, p1, p2) = (ps[0], ps[i], ps[i + 1]);
                 let edges = (if i == 1 { 1 } else { 0 }) | 2 | (if i + 2 == n { 4 } else { 0 });
-                self.to.push(Instance { kind: TRIANGLE, paint, edges, a: [p0.x as f32, p0.y as f32, p1.x as f32, p1.y as f32], b: [p2.x as f32, p2.y as f32, 0.0, 0.0], color, clip: f4(clip), color2, g, ..Instance::default() });
+                self.to.push(Instance {
+                    kind: TRIANGLE,
+                    paint,
+                    edges,
+                    a: [p0.x as f32, p0.y as f32, p1.x as f32, p1.y as f32],
+                    b: [p2.x as f32, p2.y as f32, 0.0, 0.0],
+                    color,
+                    clip: f4(clip),
+                    color2,
+                    g,
+                    ..Instance::default()
+                });
             }
         }
     }
@@ -737,7 +950,17 @@ impl frame::render::canvas::Canvas for Instancing<'_> {
         let w = (style.width * transform.as_coeffs()[0].abs()) as f32;
         for ps in outlines(shape, transform) {
             for pair in ps.windows(2) {
-                self.to.push(Instance { kind: LINE, paint, a: [pair[0].x as f32, pair[0].y as f32, pair[1].x as f32, pair[1].y as f32], color, c: [w, 0.0, 0.0, 0.0], clip: f4(clip), color2, g, ..Instance::default() });
+                self.to.push(Instance {
+                    kind: LINE,
+                    paint,
+                    a: [pair[0].x as f32, pair[0].y as f32, pair[1].x as f32, pair[1].y as f32],
+                    color,
+                    c: [w, 0.0, 0.0, 0.0],
+                    clip: f4(clip),
+                    color2,
+                    g,
+                    ..Instance::default()
+                });
             }
         }
     }
@@ -805,7 +1028,12 @@ struct Columns {
 
 impl Columns {
     fn new() -> Columns {
-        Columns { texels: vec![0; (SIDE * SIDE) as usize], next: 0, dirty: None, kept: HashMap::new() }
+        Columns {
+            texels: vec![0; (SIDE * SIDE) as usize],
+            next: 0,
+            dirty: None,
+            kept: HashMap::new(),
+        }
     }
 
     /// Chunk `n` of `wave` at `level`: kept, or read now and kept.
@@ -901,7 +1129,23 @@ impl Default for Instanced {
 impl Instanced {
     #[must_use]
     pub fn new() -> Instanced {
-        Instanced { instances: Vec::new(), overlay: Vec::new(), panel: Vec::new(), panel_changed: true, to_panel: false, to_overlay: false, changed: true, names: HashMap::new(), glyphs: HashMap::new(), atlas: Atlas::new(), columns: Columns::new(), pictures: Pictures::new(), pending: 0, reading: 0.0, gpu: None }
+        Instanced {
+            instances: Vec::new(),
+            overlay: Vec::new(),
+            panel: Vec::new(),
+            panel_changed: true,
+            to_panel: false,
+            to_overlay: false,
+            changed: true,
+            names: HashMap::new(),
+            glyphs: HashMap::new(),
+            atlas: Atlas::new(),
+            columns: Columns::new(),
+            pictures: Pictures::new(),
+            pending: 0,
+            reading: 0.0,
+            gpu: None,
+        }
     }
 
     /// A page's primitives, compiled the first time it's asked for (kept
@@ -960,22 +1204,50 @@ impl Instanced {
 
     /// A rect (target pixels), to the list being placed: a hit's line.
     pub(crate) fn fill_rect(&mut self, rect: Rect, color: [f32; 4], clip: Rect) {
-        self.push(Instance { kind: RECT_FILL, a: f4(rect), color, clip: f4(clip), ..Instance::default() });
+        self.push(Instance {
+            kind: RECT_FILL,
+            a: f4(rect),
+            color,
+            clip: f4(clip),
+            ..Instance::default()
+        });
     }
 
     /// A triangle (target pixels): a hit's flag.
     pub(crate) fn triangle(&mut self, p: [Point; 3], color: [f32; 4], clip: Rect) {
-        self.push(Instance { kind: TRIANGLE, edges: 7, a: [p[0].x as f32, p[0].y as f32, p[1].x as f32, p[1].y as f32], b: [p[2].x as f32, p[2].y as f32, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
+        self.push(Instance {
+            kind: TRIANGLE,
+            edges: 7,
+            a: [p[0].x as f32, p[0].y as f32, p[1].x as f32, p[1].y as f32],
+            b: [p[2].x as f32, p[2].y as f32, 0.0, 0.0],
+            color,
+            clip: f4(clip),
+            ..Instance::default()
+        });
     }
 
     /// A segment `width` wide (target pixels): a flag's outline.
     pub(crate) fn segment(&mut self, (p0, p1): (Point, Point), width: f64, color: [f32; 4], clip: Rect) {
-        self.push(Instance { kind: LINE, a: [p0.x as f32, p0.y as f32, p1.x as f32, p1.y as f32], c: [width as f32, 0.0, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
+        self.push(Instance {
+            kind: LINE,
+            a: [p0.x as f32, p0.y as f32, p1.x as f32, p1.y as f32],
+            c: [width as f32, 0.0, 0.0, 0.0],
+            color,
+            clip: f4(clip),
+            ..Instance::default()
+        });
     }
 
     /// Page `page` at `size` with `values` placed at `at` (target pixels)
     /// over everything this frame: a playing note's light.
-    pub(crate) fn page_over(&mut self, pages: &theme::pages::Pages, (page, size, values): (&str, (f64, f64), &theme::pages::Values), at: Affine, ink: peniko::Color, clip: Rect) {
+    pub(crate) fn page_over(
+        &mut self,
+        pages: &theme::pages::Pages,
+        (page, size, values): (&str, (f64, f64), &theme::pages::Values),
+        at: Affine,
+        ink: peniko::Color,
+        clip: Rect,
+    ) {
         self.to_overlay = true;
         pages.paint(page, size, values, &mut Instancing::new(self, clip, 1.0), at, ink, &mut |_, _| {});
         self.to_overlay = false;
@@ -1003,13 +1275,26 @@ impl Instanced {
         let mut ramp = |length: f64, peak: f32| {
             let to = x - length * scale;
             if length > 0.0 && peak > 0.0 {
-                self.overlay.push(Instance { kind: RAMP, a: f4(Rect::new(to, top, x, bottom)), color, c: [x as f32, to as f32, peak, 0.0], clip: f4(clip), ..Instance::default() });
+                self.overlay.push(Instance {
+                    kind: RAMP,
+                    a: f4(Rect::new(to, top, x, bottom)),
+                    color,
+                    c: [x as f32, to as f32, peak, 0.0],
+                    clip: f4(clip),
+                    ..Instance::default()
+                });
             }
         };
         ramp(trail, look.trail_strength);
         ramp(look.glow, look.glow_strength);
         let half = look.width * scale / 2.0;
-        self.overlay.push(Instance { kind: RECT_FILL, a: f4(Rect::new(x - half, top, x + half, bottom)), color, clip: f4(clip), ..Instance::default() });
+        self.overlay.push(Instance {
+            kind: RECT_FILL,
+            a: f4(Rect::new(x - half, top, x + half, bottom)),
+            color,
+            clip: f4(clip),
+            ..Instance::default()
+        });
     }
 
     /// `placed`'s primitives, in its page's order.
@@ -1025,20 +1310,53 @@ impl Instanced {
             let clip = *clips.last().expect("the item's own");
             let alpha = *alphas.last().expect("the item's own");
             match prim {
-                Prim::Rect { transform, rect, paint, brush, stroke } => {
+                Prim::Rect {
+                    transform,
+                    rect,
+                    paint,
+                    brush,
+                    stroke,
+                } => {
                     let t = placed.at * affine(transform, inputs);
                     let bt = brush.as_ref().map_or(t, |b| t * affine(b, inputs));
-                    let r = t.transform_rect_bbox(Rect::new(at(&rect[0], inputs), at(&rect[1], inputs), at(&rect[2], inputs), at(&rect[3], inputs)));
+                    let r = t.transform_rect_bbox(Rect::new(
+                        at(&rect[0], inputs),
+                        at(&rect[1], inputs),
+                        at(&rect[2], inputs),
+                        at(&rect[3], inputs),
+                    ));
                     let s = t.as_coeffs()[0].abs();
-                    let radii = [at(&rect[4], inputs), at(&rect[5], inputs), at(&rect[6], inputs), at(&rect[7], inputs)].map(|r| (r * s) as f32);
+                    let radii = [
+                        at(&rect[4], inputs),
+                        at(&rect[5], inputs),
+                        at(&rect[6], inputs),
+                        at(&rect[7], inputs),
+                    ]
+                    .map(|r| (r * s) as f32);
                     let (color, paint, color2, g) = paint.placed(bt, alpha);
                     let (kind, c) = match stroke {
                         Some(width) => (RECT_STROKE, [(at(width, inputs) * s) as f32, 0.0, 0.0, 0.0]),
                         None => (RECT_FILL, [0.0; 4]),
                     };
-                    self.push(Instance { kind, paint, a: f4(r), b: radii, color, c, clip: f4(clip), color2, g, ..Instance::default() });
+                    self.push(Instance {
+                        kind,
+                        paint,
+                        a: f4(r),
+                        b: radii,
+                        color,
+                        c,
+                        clip: f4(clip),
+                        color2,
+                        g,
+                        ..Instance::default()
+                    });
                 }
-                Prim::Fill { transform, outlines, paint, brush } => {
+                Prim::Fill {
+                    transform,
+                    outlines,
+                    paint,
+                    brush,
+                } => {
                     let t = placed.at * affine(transform, inputs);
                     let bt = brush.as_ref().map_or(t, |b| t * affine(b, inputs));
                     let (color, paint, color2, g) = paint.placed(bt, alpha);
@@ -1065,7 +1383,12 @@ impl Instanced {
                         }
                     }
                 }
-                Prim::Stroke { transform, lines, width, paint } => {
+                Prim::Stroke {
+                    transform,
+                    lines,
+                    width,
+                    paint,
+                } => {
                     let t = placed.at * affine(transform, inputs);
                     let w = (at(width, inputs) * t.as_coeffs()[0].abs()) as f32;
                     let (color, paint, color2, g) = paint.placed(t, alpha);
@@ -1088,7 +1411,12 @@ impl Instanced {
                 }
                 Prim::ClipRect { transform, rect } => {
                     let t = placed.at * affine(transform, inputs);
-                    let r = t.transform_rect_bbox(Rect::new(at(&rect[0], inputs), at(&rect[1], inputs), at(&rect[2], inputs), at(&rect[3], inputs)));
+                    let r = t.transform_rect_bbox(Rect::new(
+                        at(&rect[0], inputs),
+                        at(&rect[1], inputs),
+                        at(&rect[2], inputs),
+                        at(&rect[3], inputs),
+                    ));
                     clips.push(clip.intersect(r));
                     opened.push(true);
                 }
@@ -1111,9 +1439,22 @@ impl Instanced {
                     opened.push(false);
                     self.slot(placed, *n, (clip, alpha), scale);
                 }
-                Prim::Text { transform, left, top, width, line } => {
+                Prim::Text {
+                    transform,
+                    left,
+                    top,
+                    width,
+                    line,
+                } => {
                     let t = placed.at * affine(transform, inputs);
-                    self.text(placed, t, (at(left, inputs), at(top, inputs), at(width, inputs)), line, (clip, alpha), scale);
+                    self.text(
+                        placed,
+                        t,
+                        (at(left, inputs), at(top, inputs), at(width, inputs)),
+                        line,
+                        (clip, alpha),
+                        scale,
+                    );
                 }
             }
         }
@@ -1122,11 +1463,23 @@ impl Instanced {
     /// Slot `n` of `placed`'s page: its waveform, a chunk an instance, and
     /// its centre line at half the ink.
     fn slot(&mut self, placed: &Placed, n: usize, (clip, alpha): (Rect, f32), scale: f64) {
-        let Some((name, edges, ink)) = placed.page.slots.get(n) else { return };
+        let Some((name, edges, ink)) = placed.page.slots.get(n) else {
+            return;
+        };
         let inputs = &placed.inputs;
-        let local = Rect::new(crate::paint::value_at(&edges[0], inputs), crate::paint::value_at(&edges[1], inputs), crate::paint::value_at(&edges[2], inputs), crate::paint::value_at(&edges[3], inputs));
+        let local = Rect::new(
+            crate::paint::value_at(&edges[0], inputs),
+            crate::paint::value_at(&edges[1], inputs),
+            crate::paint::value_at(&edges[2], inputs),
+            crate::paint::value_at(&edges[3], inputs),
+        );
         if let Some((detail, length)) = placed.detail.as_ref().filter(|(detail, _)| detail.slot() == name) {
-            let slot = theme::pages::SlotAt { name, rect: local, at: placed.at, ink: *ink };
+            let slot = theme::pages::SlotAt {
+                name,
+                rect: local,
+                at: placed.at,
+                ink: *ink,
+            };
             let x0 = local.x0 - placed.cut * placed.zoom;
             let whole = Rect::new(x0, local.y0, x0 + length * placed.zoom - 2.0 * local.x0.max(0.0), local.y1);
             if !detail.paint(&mut Instancing::new(self, clip, alpha), &slot, whole, placed.zoom) {
@@ -1138,7 +1491,12 @@ impl Instanced {
         if wave.is_none() {
             // Its own fill draws it, into instances.
             if let Some(fill) = &placed.fill {
-                let slot = theme::pages::SlotAt { name, rect: local, at: placed.at, ink: *ink };
+                let slot = theme::pages::SlotAt {
+                    name,
+                    rect: local,
+                    at: placed.at,
+                    ink: *ink,
+                };
                 fill(&mut Instancing::new(self, clip, alpha), &slot);
             }
             return;
@@ -1170,7 +1528,13 @@ impl Instanced {
             None => self.wave(&**wave, (slot, clip), color, (pps, step, level), placed.cut),
         }
         let line = Rect::new(slot.x0, mid - 0.015 * half, slot.x1, mid + 0.015 * half);
-        self.push(Instance { kind: RECT_FILL, a: f4(line), color: [ink[0], ink[1], ink[2], ink[3] * alpha * 0.5], clip: f4(clip), ..Instance::default() });
+        self.push(Instance {
+            kind: RECT_FILL,
+            a: f4(line),
+            color: [ink[0], ink[1], ink[2], ink[3] * alpha * 0.5],
+            clip: f4(clip),
+            ..Instance::default()
+        });
     }
 
     /// `wave` in `slot` (target pixels), cut to `clip`, in `color`: a chunk
@@ -1180,7 +1544,10 @@ impl Instanced {
         let (mid, half) = (slot.y0 + slot.height() / 2.0, slot.height() / 2.0);
         // The item's seconds in view (its slot cut to the clip), from where
         // the piece drawn starts.
-        let (first, last) = ((cut + (clip.x0 - slot.x0) / pps).max(0.0), (cut + (clip.x1 - slot.x0) / pps).min(wave.length()));
+        let (first, last) = (
+            (cut + (clip.x0 - slot.x0) / pps).max(0.0),
+            (cut + (clip.x1 - slot.x0) / pps).min(wave.length()),
+        );
         if last <= first {
             return;
         }
@@ -1214,7 +1581,15 @@ impl Instanced {
 
     /// A line of text in its box (`left`, `top`, `width` in the page's
     /// space under `t`), a glyph an instance.
-    fn text(&mut self, placed: &Placed, t: Affine, (left, top, width): (f64, f64, f64), line: &Line, (clip, alpha): (Rect, f32), scale: f64) {
+    fn text(
+        &mut self,
+        placed: &Placed,
+        t: Affine,
+        (left, top, width): (f64, f64, f64),
+        line: &Line,
+        (clip, alpha): (Rect, f32),
+        scale: f64,
+    ) {
         let whole: &str = match (&placed.rename, &line.cut) {
             (Some((from, to)), Some((whole, _))) if whole == from => to,
             (_, Some((whole, _))) => whole,
@@ -1225,7 +1600,9 @@ impl Instanced {
         let cut: Arc<str>;
         let text: &str = match &line.cut {
             Some((_, how)) => {
-                cut = placed.font.fit_cached(&line.spec, whole, line.size, line.spacing, width - 2.0, *how);
+                cut = placed
+                    .font
+                    .fit_cached(&line.spec, whole, line.size, line.spacing, width - 2.0, *how);
                 &cut
             }
             None => whole,
@@ -1267,11 +1644,23 @@ impl Instanced {
                 break;
             }
             let Some(glyph) = self.glyph(*glyph_key, outline) else { continue };
-            let at = Rect::new(gx + glyph.offset.0, pen.y + glyph.offset.1, gx + glyph.offset.0 + f64::from(glyph.size.0), pen.y + glyph.offset.1 + f64::from(glyph.size.1));
+            let at = Rect::new(
+                gx + glyph.offset.0,
+                pen.y + glyph.offset.1,
+                gx + glyph.offset.0 + f64::from(glyph.size.0),
+                pen.y + glyph.offset.1 + f64::from(glyph.size.1),
+            );
             if at.x1 < clip.x0 {
                 continue;
             }
-            self.push(Instance { kind: GLYPH, a: f4(at), b: [glyph.texel.0 as f32, glyph.texel.1 as f32, 0.0, 0.0], color, clip: f4(clip), ..Instance::default() });
+            self.push(Instance {
+                kind: GLYPH,
+                a: f4(at),
+                b: [glyph.texel.0 as f32, glyph.texel.1 as f32, 0.0, 0.0],
+                color,
+                clip: f4(clip),
+                ..Instance::default()
+            });
         }
     }
 
@@ -1295,7 +1684,11 @@ impl Instanced {
                     self.atlas.pixels[to..to + w as usize].copy_from_slice(&coverage[(row * w) as usize..((row + 1) * w) as usize]);
                 }
                 self.atlas.mark(texel.1, texel.1 + h);
-                Glyph { texel, size: (w, h), offset: (x0, y0) }
+                Glyph {
+                    texel,
+                    size: (w, h),
+                    offset: (x0, y0),
+                }
             })
         };
         if self.atlas.full {
@@ -1337,7 +1730,14 @@ impl Instanced {
 
     /// Draw this frame's primitives over what `target` holds (its `format`
     /// and `size`).
-    pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, format: wgpu::TextureFormat, size: (u32, u32)) {
+    pub fn render(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+        size: (u32, u32),
+    ) {
         let _span = tracing::info_span!("arrangement.gpu", instances = self.instances.len(), panel = self.panel.len()).entered();
         if self.gpu.as_ref().is_none_or(|gpu| gpu.format != format) {
             self.gpu = Some(Gpu::new(device, format));
@@ -1353,10 +1753,23 @@ impl Instanced {
                 return;
             }
             queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: from, z: 0 }, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: 0, y: from, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
                 &texels[(from * SIDE) as usize..(to * SIDE) as usize],
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIDE), rows_per_image: Some(to - from) },
-                wgpu::Extent3d { width: SIDE, height: to - from, depth_or_array_layers: 1 },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(SIDE),
+                    rows_per_image: Some(to - from),
+                },
+                wgpu::Extent3d {
+                    width: SIDE,
+                    height: to - from,
+                    depth_or_array_layers: 1,
+                },
             );
         };
         if let Some(rows) = self.atlas.dirty.take() {
@@ -1369,10 +1782,23 @@ impl Instanced {
             let (from, to) = (from.min(SIDE), to.min(SIDE));
             if to > from {
                 queue.write_texture(
-                    wgpu::TexelCopyTextureInfo { texture: &gpu.pictures, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: from, z: 0 }, aspect: wgpu::TextureAspect::All },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &gpu.pictures,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d { x: 0, y: from, z: 0 },
+                        aspect: wgpu::TextureAspect::All,
+                    },
                     &self.pictures.texels[(from * SIDE * 4) as usize..(to * SIDE * 4) as usize],
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIDE * 4), rows_per_image: Some(to - from) },
-                    wgpu::Extent3d { width: SIDE, height: to - from, depth_or_array_layers: 1 },
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(SIDE * 4),
+                        rows_per_image: Some(to - from),
+                    },
+                    wgpu::Extent3d {
+                        width: SIDE,
+                        height: to - from,
+                        depth_or_array_layers: 1,
+                    },
                 );
             }
         }
@@ -1380,7 +1806,12 @@ impl Instanced {
         let bytes = std::mem::size_of_val(self.instances.as_slice()) as u64;
         if bytes > gpu.capacity {
             gpu.capacity = bytes.next_power_of_two();
-            gpu.instances = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement instances"), size: gpu.capacity, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            gpu.instances = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("arrangement instances"),
+                size: gpu.capacity,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
             self.changed = true;
         }
         if self.changed && bytes > 0 {
@@ -1390,7 +1821,12 @@ impl Instanced {
         let heads = std::mem::size_of_val(self.panel.as_slice()) as u64;
         if heads > gpu.panel_capacity {
             gpu.panel_capacity = heads.next_power_of_two();
-            gpu.panel = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement panel"), size: gpu.panel_capacity, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            gpu.panel = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("arrangement panel"),
+                size: gpu.panel_capacity,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
             self.panel_changed = true;
         }
         if self.panel_changed && heads > 0 {
@@ -1400,16 +1836,31 @@ impl Instanced {
         let over = std::mem::size_of_val(self.overlay.as_slice()) as u64;
         if over > gpu.overlay_capacity {
             gpu.overlay_capacity = over.next_power_of_two();
-            gpu.overlay = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement overlay"), size: gpu.overlay_capacity, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            gpu.overlay = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("arrangement overlay"),
+                size: gpu.overlay_capacity,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
         }
         if over > 0 {
             queue.write_buffer(&gpu.overlay, 0, bytemuck::cast_slice(&self.overlay));
         }
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("arrangement items") });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("arrangement items"),
+        });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("arrangement items"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -1436,11 +1887,18 @@ impl Instanced {
 
 impl Gpu {
     fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Gpu {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("arrangement items"), source: wgpu::ShaderSource::Wgsl(include_str!("instanced.wgsl").into()) });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("arrangement items"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("instanced.wgsl").into()),
+        });
         let texture = |label, format| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
-                size: wgpu::Extent3d { width: SIDE, height: SIDE, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: SIDE,
+                    height: SIDE,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -1449,19 +1907,40 @@ impl Gpu {
                 view_formats: &[],
             })
         };
-        let (glyphs, columns) = (texture("arrangement glyphs", wgpu::TextureFormat::R8Unorm), texture("arrangement columns", wgpu::TextureFormat::R8Unorm));
+        let (glyphs, columns) = (
+            texture("arrangement glyphs", wgpu::TextureFormat::R8Unorm),
+            texture("arrangement columns", wgpu::TextureFormat::R8Unorm),
+        );
         let pictures = texture("arrangement pictures", wgpu::TextureFormat::Rgba8Unorm);
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement frame"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("arrangement frame"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
             count: None,
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("arrangement items"),
             entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::VERTEX, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
                 texture_entry(1),
                 texture_entry(2),
                 texture_entry(3),
@@ -1471,15 +1950,35 @@ impl Gpu {
             label: Some("arrangement items"),
             layout: &layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&glyphs.create_view(&wgpu::TextureViewDescriptor::default())) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&columns.create_view(&wgpu::TextureViewDescriptor::default())) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&pictures.create_view(&wgpu::TextureViewDescriptor::default())) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&glyphs.create_view(&wgpu::TextureViewDescriptor::default())),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&columns.create_view(&wgpu::TextureViewDescriptor::default())),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&pictures.create_view(&wgpu::TextureViewDescriptor::default())),
+                },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("arrangement items"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("arrangement items"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
         let attributes = wgpu::vertex_attr_array![0 => Uint32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4];
-        let blend = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add };
+        let blend = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        };
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("arrangement items"),
             layout: Some(&pipeline_layout),
@@ -1487,24 +1986,67 @@ impl Gpu {
                 module: &shader,
                 entry_point: Some("vertex"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Instance>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attributes })],
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Instance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &attributes,
+                })],
             },
-            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..wgpu::PrimitiveState::default() },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..wgpu::PrimitiveState::default()
+            },
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fragment"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState { color: blend, alpha: blend }), write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState {
+                        color: blend,
+                        alpha: blend,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
             }),
             multiview_mask: None,
             cache: None,
         });
-        let instances = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement instances"), size: 1 << 16, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let overlay = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement overlay"), size: 1 << 12, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let panel = device.create_buffer(&wgpu::BufferDescriptor { label: Some("arrangement panel"), size: 1 << 16, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        Gpu { format, pipeline, bind_group, uniform, glyphs, columns, pictures, instances, capacity: 1 << 16, overlay, overlay_capacity: 1 << 12, panel, panel_capacity: 1 << 16 }
+        let instances = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("arrangement instances"),
+            size: 1 << 16,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let overlay = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("arrangement overlay"),
+            size: 1 << 12,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let panel = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("arrangement panel"),
+            size: 1 << 16,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Gpu {
+            format,
+            pipeline,
+            bind_group,
+            uniform,
+            glyphs,
+            columns,
+            pictures,
+            instances,
+            capacity: 1 << 16,
+            overlay,
+            overlay_capacity: 1 << 12,
+            panel,
+            panel_capacity: 1 << 16,
+        }
     }
 }
 
@@ -1531,8 +2073,11 @@ mod tests {
 
     #[test]
     fn the_shader_parses_and_validates() {
-        let module = naga::front::wgsl::parse_str(include_str!("instanced.wgsl")).unwrap_or_else(|why| panic!("{}", why.emit_to_string(include_str!("instanced.wgsl"))));
-        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).expect("a valid module");
+        let module = naga::front::wgsl::parse_str(include_str!("instanced.wgsl"))
+            .unwrap_or_else(|why| panic!("{}", why.emit_to_string(include_str!("instanced.wgsl"))));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+            .validate(&module)
+            .expect("a valid module");
     }
 
     /// An image filling a rect is one instance: where it's drawn, where its
@@ -1542,12 +2087,24 @@ mod tests {
     fn an_image_is_one_picture_instance_from_the_atlas() {
         use frame::render::canvas::Canvas as _;
         let pixels: Vec<u8> = (0..4 * 2 * 4).map(|n| n as u8).collect();
-        let image = peniko::ImageData { data: peniko::Blob::new(Arc::new(pixels.clone())), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: 4, height: 2 };
+        let image = peniko::ImageData {
+            data: peniko::Blob::new(Arc::new(pixels.clone())),
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::Alpha,
+            width: 4,
+            height: 2,
+        };
         let brush = peniko::Brush::Image(peniko::ImageBrush::new(image));
         let mut instanced = Instanced::new();
         let rect = kurbo::Shape::to_path(&Rect::new(0.0, 0.0, 8.0, 4.0), 0.1);
         for _ in 0..2 {
-            Instancing::new(&mut instanced, Rect::new(0.0, 0.0, 100.0, 100.0), 0.5).fill(Affine::translate((10.0, 20.0)), peniko::Fill::NonZero, &brush, Some(Affine::scale(2.0)), &rect);
+            Instancing::new(&mut instanced, Rect::new(0.0, 0.0, 100.0, 100.0), 0.5).fill(
+                Affine::translate((10.0, 20.0)),
+                peniko::Fill::NonZero,
+                &brush,
+                Some(Affine::scale(2.0)),
+                &rect,
+            );
         }
         assert_eq!(instanced.instances.len(), 2);
         let i = instanced.instances[0];
@@ -1557,7 +2114,10 @@ mod tests {
         assert_eq!((i.c, i.color[3]), ([0.0, 0.0, 4.0, 2.0], 0.5));
         assert_eq!(instanced.instances[1].c, i.c, "placed once");
         assert_eq!(&instanced.pictures.texels[..16], &pixels[..16]);
-        assert_eq!(&instanced.pictures.texels[(SIDE * 4) as usize..(SIDE * 4) as usize + 16], &pixels[16..]);
+        assert_eq!(
+            &instanced.pictures.texels[(SIDE * 4) as usize..(SIDE * 4) as usize + 16],
+            &pixels[16..]
+        );
         assert_eq!(instanced.pictures.dirty, Some((0, 2)));
     }
 

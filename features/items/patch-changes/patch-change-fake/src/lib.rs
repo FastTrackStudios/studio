@@ -19,7 +19,17 @@ impl FakeTarget {
         let sounds = names
             .iter()
             .enumerate()
-            .map(|(place, name)| ((*name).to_owned(), Resolved { address: address.clone(), value: patch_change::place_value(place), name: (*name).to_owned(), colour: "#888888".into() }))
+            .map(|(place, name)| {
+                (
+                    (*name).to_owned(),
+                    Resolved {
+                        address: address.clone(),
+                        value: patch_change::place_value(place),
+                        name: (*name).to_owned(),
+                        colour: "#888888".into(),
+                    },
+                )
+            })
             .collect();
         FakeTarget { sounds }
     }
@@ -31,7 +41,11 @@ impl SoundTarget for FakeTarget {
     }
 
     fn sounds(&self) -> Vec<(String, Resolved)> {
-        let mut sounds: Vec<(String, Resolved)> = self.sounds.iter().map(|(name, resolved)| (name.clone(), resolved.clone())).collect();
+        let mut sounds: Vec<(String, Resolved)> = self
+            .sounds
+            .iter()
+            .map(|(name, resolved)| (name.clone(), resolved.clone()))
+            .collect();
         sounds.sort_by(|a, b| a.1.value.total_cmp(&b.1.value));
         sounds
     }

@@ -17,7 +17,9 @@ fn recorder() -> (Seen, impl FnMut(&CapturedFrame<'_>) + Send + 'static) {
     let seen: Seen = Arc::default();
     let into = seen.clone();
     let callback = move |frame: &CapturedFrame<'_>| {
-        into.lock().expect("one writer").push((frame.index, frame.captured_nanos, frame.pixels.len()));
+        into.lock()
+            .expect("one writer")
+            .push((frame.index, frame.captured_nanos, frame.pixels.len()));
     };
     (seen, callback)
 }
@@ -37,11 +39,18 @@ pub fn it_lists_sources_each_with_formats<D: VideoDevice>(new: impl Fn() -> D) {
     for (n, source) in sources.iter().enumerate() {
         assert!(!source.formats.is_empty(), "{} lists no format", source.id.0);
         assert!(
-            source.formats.iter().all(|format| format.rate.is_valid() && format.width > 0 && format.height > 0),
+            source
+                .formats
+                .iter()
+                .all(|format| format.rate.is_valid() && format.width > 0 && format.height > 0),
             "{} lists a format it can't capture in",
             source.id.0
         );
-        assert!(sources[..n].iter().all(|other| other.id != source.id), "{} is listed twice", source.id.0);
+        assert!(
+            sources[..n].iter().all(|other| other.id != source.id),
+            "{} is listed twice",
+            source.id.0
+        );
     }
     assert_eq!(device.status(), Status::default(), "nothing is open until asked");
 }
@@ -63,10 +72,15 @@ pub fn it_opens_a_listed_source_once_and_refuses_the_rest<D: VideoDevice>(new: i
     };
     assert_eq!(
         device.open(&id, unlisted, Box::new(|_: &CapturedFrame<'_>| {})),
-        Err(VideoDeviceError::Unsupported { id: id.clone(), format: unlisted })
+        Err(VideoDeviceError::Unsupported {
+            id: id.clone(),
+            format: unlisted
+        })
     );
     assert_eq!(device.status().open, None, "a refused open opens nothing");
-    device.open(&id, format, Box::new(|_: &CapturedFrame<'_>| {})).expect("a listed source opens");
+    device
+        .open(&id, format, Box::new(|_: &CapturedFrame<'_>| {}))
+        .expect("a listed source opens");
     assert_eq!(
         device.open(&id, format, Box::new(|_: &CapturedFrame<'_>| {})),
         Err(VideoDeviceError::AlreadyOpen)
@@ -85,7 +99,10 @@ pub fn it_delivers_whole_frames_in_order_until_closed<D: VideoDevice>(new: impl 
     capture(&mut device, 10);
     let frames = seen.lock().expect("one writer").clone();
     assert!(frames.len() >= 10, "it captured the frames asked for");
-    assert!(frames.windows(2).all(|pair| pair[1].0 > pair[0].0 && pair[1].1 >= pair[0].1), "in order");
+    assert!(
+        frames.windows(2).all(|pair| pair[1].0 > pair[0].0 && pair[1].1 >= pair[0].1),
+        "in order"
+    );
     assert!(frames.iter().all(|frame| frame.2 == format.frame_bytes()), "whole frames");
     assert_eq!(device.status().frames, frames.len() as u64, "the status counts them");
     device.close();
@@ -97,10 +114,15 @@ pub fn it_delivers_whole_frames_in_order_until_closed<D: VideoDevice>(new: impl 
 
 /// A source that goes away while open closes it and is counted lost; it's
 /// no longer listed, and opening it is refused.
-pub fn a_source_that_goes_away_closes_and_is_counted<D: VideoDevice>(new: impl Fn() -> D, mut unplug: impl FnMut(&mut D, &CaptureSourceId)) {
+pub fn a_source_that_goes_away_closes_and_is_counted<D: VideoDevice>(
+    new: impl Fn() -> D,
+    mut unplug: impl FnMut(&mut D, &CaptureSourceId),
+) {
     let mut device = new();
     let (id, format) = first(&device);
-    device.open(&id, format, Box::new(|_: &CapturedFrame<'_>| {})).expect("a listed source opens");
+    device
+        .open(&id, format, Box::new(|_: &CapturedFrame<'_>| {}))
+        .expect("a listed source opens");
     unplug(&mut device, &id);
     let status = device.status();
     assert_eq!((status.open, status.lost), (None, 1));

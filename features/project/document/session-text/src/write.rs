@@ -5,23 +5,23 @@
 use std::fmt::Write as _;
 
 use automation::{Envelope, EnvelopeTime, Placement, Target};
-use curve::{Point, Shape};
 use comping::{Area, Choice, Comp, Lane};
+use curve::{Point, Shape};
 use effect_chains::old::Slot;
 use effect_chains::{Owner as Chain, ParamValue};
-use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker};
-use timebase::{BeatPlace, Ruler};
-use marker::{Marker, Region};
-use recording::{LanePolicy, PreRoll, RecordMode, RecordingSettings};
 use group::{Family, Group, GroupId, Member};
+use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker};
+use marker::{Marker, Region};
 use mix_snapshot::{Category, FxMix, Snapshot, SnapshotId, StripMix};
 use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Record, Settings, Strip};
 use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
 };
+use recording::{LanePolicy, PreRoll, RecordMode, RecordingSettings};
 use routing::{Channels, Destination, MidiRoute, Send, Tap};
 use tempo_map::{TempoPoint, TempoShape, TimeSignature};
+use timebase::{BeatPlace, Ruler};
 use track::Track;
 
 use crate::{VERSION, mirror, words::Word};
@@ -209,23 +209,31 @@ fn strip(line: &mut Line, strip: &Strip) {
             Some(Input::Midi { device, channel }) => {
                 let mut midi = Line::new();
                 midi.unless("device", device, None, |device| device.map_or_else(String::new, |d| d.to_string()));
-                midi.unless("channel", channel, None, |channel| channel.map_or_else(String::new, |c| c.to_string()));
+                midi.unless("channel", channel, None, |channel| {
+                    channel.map_or_else(String::new, |c| c.to_string())
+                });
                 format!("@midi{}", midi.done())
             }
             None => unreachable!("only written when it isn't the default"),
         })
         .unless("trim", trim, 0.0, number)
         .unless("width", width, 1.0, number)
-        .unless("pan-mode", pan_mode, None, |mode| mode.map_or_else(String::new, |mode| mode.word().into()))
+        .unless("pan-mode", pan_mode, None, |mode| {
+            mode.map_or_else(String::new, |mode| mode.word().into())
+        })
         .unless("pan-law", pan_law, None, |law| law.map_or_else(String::new, number))
-        .unless("dual-pan", dual, DualPan::default(), |DualPan { left, right }| format!("({} {})", number(left), number(right)))
+        .unless("dual-pan", dual, DualPan::default(), |DualPan { left, right }| {
+            format!("({} {})", number(left), number(right))
+        })
         .unless("solo-safe", solo_safe, false, flag)
         .unless("parent-offset", parent_offset, 0, |offset| offset.to_string())
         .unless("midi-out", midi_output, None, |output| {
             let MidiOutput { device, channel } = output.expect("only written when it isn't the default");
             let mut out = Line::new();
             out.field("device", device.to_string());
-            out.unless("channel", channel, None, |channel| channel.map_or_else(String::new, |c| c.to_string()));
+            out.unless("channel", channel, None, |channel| {
+                channel.map_or_else(String::new, |c| c.to_string())
+            });
             out.done()
         });
 }
@@ -243,13 +251,17 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
     } = entry;
     let mut line = Line::new();
     line.field("id", id.0.to_string()).field("name", text(name));
-    line.unless("parent", *parent, None, |parent| parent.map_or_else(String::new, |p| p.0.to_string()));
+    line.unless("parent", *parent, None, |parent| {
+        parent.map_or_else(String::new, |p| p.0.to_string())
+    });
     strip(&mut line, track_strip);
     line.unless("parent-send", parent_send, true, flag)
         .unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
         .unless("icon", icon.as_deref(), None, |icon| icon.map_or_else(String::new, quoted))
         .unless("notes", notes.as_deref(), None, |notes| notes.map_or_else(String::new, quoted))
-        .unless("timebase", *timebase, None, |timebase| timebase.map_or_else(String::new, |timebase| timebase.word().into()))
+        .unless("timebase", *timebase, None, |timebase| {
+            timebase.map_or_else(String::new, |timebase| timebase.word().into())
+        })
         .unless("height", *height, None, |height| height.map_or_else(String::new, |h| h.to_string()));
     line.done()
 }
@@ -282,7 +294,10 @@ fn mixing_line(settings: &Settings, ganging: bool) -> String {
         .unless("solo-mode", *solo_mode, default.solo_mode, |mode| mode.word().into())
         .unless("exclusive-solo", *exclusive_solo, default.exclusive_solo, flag);
     if *master_outputs != default.master_outputs {
-        line.field("outputs", format!("({})", master_outputs.iter().map(output).collect::<Vec<_>>().join(" ")));
+        line.field(
+            "outputs",
+            format!("({})", master_outputs.iter().map(output).collect::<Vec<_>>().join(" ")),
+        );
     }
     line.unless("ganging", ganging, true, flag);
     line.done()
@@ -367,10 +382,14 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
     } = snapshot;
     let mut line = Line::new();
     line.field("id", id.0.to_string()).field("name", text(name));
-    line.unless("head", head, false, flag)
-        .unless("parent", *parent, None, |parent| parent.map_or_else(String::new, |p| p.0.to_string()));
+    line.unless("head", head, false, flag).unless("parent", *parent, None, |parent| {
+        parent.map_or_else(String::new, |p| p.0.to_string())
+    });
     if let Some(scope) = scope {
-        line.field("scope", format!("({})", scope.iter().map(|track| track.0.to_string()).collect::<Vec<_>>().join(" ")));
+        line.field(
+            "scope",
+            format!("({})", scope.iter().map(|track| track.0.to_string()).collect::<Vec<_>>().join(" ")),
+        );
     }
     if *only != Category::all() {
         line.field("only", words(only.iter().copied()));
@@ -403,7 +422,17 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
                     .field("chain", chain(*on))
                     .field("name", quoted(name))
                     .field("on", flag(*enabled))
-                    .field("params", format!("({})", params.iter().map(|(key, value)| keyed_param(key, *value)).collect::<Vec<_>>().join(" ")));
+                    .field(
+                        "params",
+                        format!(
+                            "({})",
+                            params
+                                .iter()
+                                .map(|(key, value)| keyed_param(key, *value))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        ),
+                    );
                 entry.unless("state", state.as_deref(), None, |state| state.map_or_else(String::new, quoted));
                 entry.done()
             })
@@ -429,11 +458,14 @@ fn param(param: &ParamValue) -> String {
 fn data(values: &KindData) -> String {
     let mut data = Line::new();
     for (name, value) in values {
-        data.field(&text(name), match value {
-            KindValue::Flag(value) => flag(*value),
-            KindValue::Number(value) => number(*value),
-            KindValue::Text(value) => quoted(value),
-        });
+        data.field(
+            &text(name),
+            match value {
+                KindValue::Flag(value) => flag(*value),
+                KindValue::Number(value) => number(*value),
+                KindValue::Text(value) => quoted(value),
+            },
+        );
     }
     data.done()
 }
@@ -507,20 +539,29 @@ fn item(item: &Item) -> String {
     fade(&mut line, "fade-out", *fade_out);
     line.unless("mute", *muted, false, flag)
         .unless("lane", *lane, None, |lane| lane.map_or_else(String::new, |lane| lane.0.to_string()))
-        .unless("timebase", *timebase, None, |timebase| timebase.map_or_else(String::new, |timebase| timebase.word().into()))
+        .unless("timebase", *timebase, None, |timebase| {
+            timebase.map_or_else(String::new, |timebase| timebase.word().into())
+        })
         .unless("beats", *beats, None, |beats| {
-            beats.map_or_else(String::new, |BeatPlace { position, length }| format!("{{at {}, length {}}}", number(position), number(length)))
+            beats.map_or_else(String::new, |BeatPlace { position, length }| {
+                format!("{{at {}, length {}}}", number(position), number(length))
+            })
         })
         .unless("ruler", *measured, Ruler::Time, ruler)
         .unless("snap", *snap_offset, 0.0, number)
         .unless("lock", *locked, false, flag)
-        .unless("group", *group, None, |group| group.map_or_else(String::new, |group| group.to_string()))
+        .unless("group", *group, None, |group| {
+            group.map_or_else(String::new, |group| group.to_string())
+        })
         .unless("loop", *loop_source, false, flag)
         .unless("reverse", *reversed, false, flag)
         .unless("pitch", *pitch, 0.0, number)
         .unless("preserve-pitch", *preserve_pitch, true, flag);
     if !stretch_markers.is_empty() {
-        line.field("stretch", format!("({})", stretch_markers.iter().map(stretch_marker).collect::<Vec<_>>().join(" ")));
+        line.field(
+            "stretch",
+            format!("({})", stretch_markers.iter().map(stretch_marker).collect::<Vec<_>>().join(" ")),
+        );
     }
     line.unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
         .unless("notes", notes.as_str(), "", quoted);
@@ -559,7 +600,12 @@ fn take(of: ItemId, take: &Take) -> String {
         let marks: Vec<String> = markers
             .iter()
             .map(|marker| {
-                let TakeMarker { id, at, name, color: shade } = marker;
+                let TakeMarker {
+                    id,
+                    at,
+                    name,
+                    color: shade,
+                } = marker;
                 let mut mark = Line::new();
                 mark.field("id", id.0.to_string())
                     .field("at", number(*at))
@@ -609,11 +655,17 @@ fn comping(owned: &OwnedComping) -> String {
         .iter()
         .map(|lane| {
             let Lane { id, name } = lane;
-            if name.is_empty() { format!("({})", id.0) } else { format!("({} {})", id.0, quoted(name)) }
+            if name.is_empty() {
+                format!("({})", id.0)
+            } else {
+                format!("({} {})", id.0, quoted(name))
+            }
         })
         .collect();
     line.field("lanes", format!("({})", lanes.join(" ")));
-    line.unless("record", comping.record_lane(), None, |lane| lane.map_or_else(String::new, |lane| lane.0.to_string()));
+    line.unless("record", comping.record_lane(), None, |lane| {
+        lane.map_or_else(String::new, |lane| lane.0.to_string())
+    });
     if !comping.comps().is_empty() {
         let comps: Vec<String> = comping
             .comps()
@@ -705,7 +757,9 @@ fn region(region: &Region) -> String {
         number: numbered,
     } = region;
     let mut line = Line::new();
-    line.field("id", id.0.to_string()).field("start", number(*start)).field("end", number(*end));
+    line.field("id", id.0.to_string())
+        .field("start", number(*start))
+        .field("end", number(*end));
     marks(&mut line, name, *shade, *lane, *numbered);
     line.done()
 }
@@ -733,18 +787,23 @@ fn send(send: &Send) -> String {
     } = send;
     let mut line = Line::new();
     line.field("id", id.0.to_string()).field("from", from.0.to_string());
-    line.field("to", match *to {
-        Destination::Track { track, channels: to } if to == Channels::STEREO => format!("@track({})", track.0),
-        Destination::Track { track, channels: to } => format!("@track{{id {}, channels {}}}", track.0, channels(to)),
-        Destination::Hardware { outputs } => format!("@hardware{}", channels(outputs)),
-    });
+    line.field(
+        "to",
+        match *to {
+            Destination::Track { track, channels: to } if to == Channels::STEREO => format!("@track({})", track.0),
+            Destination::Track { track, channels: to } => format!("@track{{id {}, channels {}}}", track.0, channels(to)),
+            Destination::Hardware { outputs } => format!("@hardware{}", channels(outputs)),
+        },
+    );
     line.unless("gain", *level, 1.0, gain)
         .unless("pan", *pan, 0.0, number)
         .unless("mute", *muted, false, flag)
         .unless("mono", *mono, false, flag)
         .unless("invert", *inverted, false, flag)
         .unless("tap", *tap, Tap::PostFader, |tap| tap.word().into())
-        .unless("audio", *audio, Some(Channels::STEREO), |audio| audio.map_or_else(|| "@none".into(), channels))
+        .unless("audio", *audio, Some(Channels::STEREO), |audio| {
+            audio.map_or_else(|| "@none".into(), channels)
+        })
         .unless("midi", *midi, None, |midi| {
             let MidiRoute { from_channel, to_channel } = midi.unwrap_or_default();
             let mut route = Line::new();
@@ -905,7 +964,9 @@ fn mirrored_without(value: &impl serde::Serialize, drop: &[&str]) -> String {
 /// A cue's line: its serde form, with its list's id.
 fn cue(list: show::CueListId, cue: &show::Cue) -> String {
     let mut form = mirror::form(cue);
-    form.as_object_mut().expect("a cue is an object").insert("list".into(), list.0.into());
+    form.as_object_mut()
+        .expect("a cue is an object")
+        .insert("list".into(), list.0.into());
     mirror::json(&form)
 }
 
@@ -963,7 +1024,10 @@ pub fn to_text(project: &ProjectState) -> String {
         declared,
     } = Parts::from(project.clone());
     let mut out = String::new();
-    let _ = writeln!(out, "// A Studio session. Edit it and import it: what changed is applied as one undo step.");
+    let _ = writeln!(
+        out,
+        "// A Studio session. Edit it and import it: what changed is applied as one undo step."
+    );
     let _ = writeln!(out, "version {VERSION}");
     let _ = writeln!(out, "tempo {{bpm {}, signature {}}}", number(tempo.bpm), signature(tempo.signature));
     list(&mut out, "tempo-changes", tempo.points().iter().map(tempo_point));
@@ -1023,29 +1087,61 @@ pub fn to_text(project: &ProjectState) -> String {
     list(&mut out, "fixture-types", fixtures.types().map(|t| mirror::json(&mirror::form(t))));
     let _ = writeln!(out, "patch {}", mirrored_without(&patch, &["fixtures", "groups", "focus_points"]));
     list(&mut out, "fixtures", patch.fixtures().map(patched));
-    list(&mut out, "fixture-groups", patch.groups().iter().map(|g| mirror::json(&mirror::form(g))));
-    list(&mut out, "focus-points", patch.focus_points().iter().map(|p| mirror::json(&mirror::form(p))));
+    list(
+        &mut out,
+        "fixture-groups",
+        patch.groups().iter().map(|g| mirror::json(&mirror::form(g))),
+    );
+    list(
+        &mut out,
+        "focus-points",
+        patch.focus_points().iter().map(|p| mirror::json(&mirror::form(p))),
+    );
     let _ = writeln!(out, "show {}", mirrored_without(&show, &["lists"]));
     list(&mut out, "cue-lists", show.lists.iter().map(|l| mirrored_without(l, &["cues"])));
-    list(&mut out, "cues", show.lists.iter().flat_map(|l| l.cues.iter().map(|c| cue(l.id, c))));
+    list(
+        &mut out,
+        "cues",
+        show.lists.iter().flat_map(|l| l.cues.iter().map(|c| cue(l.id, c))),
+    );
     list(
         &mut out,
         "track-regions",
-        track_marks.tracks().flat_map(|(track, marks)| marks.regions.iter().map(move |r| on_track(track, r))),
+        track_marks
+            .tracks()
+            .flat_map(|(track, marks)| marks.regions.iter().map(move |r| on_track(track, r))),
     );
     list(
         &mut out,
         "track-markers",
-        track_marks.tracks().flat_map(|(track, marks)| marks.markers.iter().map(move |m| on_track(track, m))),
+        track_marks
+            .tracks()
+            .flat_map(|(track, marks)| marks.markers.iter().map(move |m| on_track(track, m))),
     );
-    list(&mut out, "points-of-interest", points_of_interest.points().iter().map(|p| mirror::json(&mirror::exact_form(p))));
+    list(
+        &mut out,
+        "points-of-interest",
+        points_of_interest.points().iter().map(|p| mirror::json(&mirror::exact_form(p))),
+    );
     list(
         &mut out,
         "mix-variants",
-        mix_variants.all().map(|(id, group)| variant_group(id, group, mix_variants.active == Some(id))),
+        mix_variants
+            .all()
+            .map(|(id, group)| variant_group(id, group, mix_variants.active == Some(id))),
     );
-    list(&mut out, "comp-holds", comp_holds.iter().map(|(group, holds)| with(mirror::exact_form(holds), "group", group.0)));
-    list(&mut out, "key-changes", key.changes().iter().map(|change| mirror::json(&mirror::exact_form(change))));
+    list(
+        &mut out,
+        "comp-holds",
+        comp_holds
+            .iter()
+            .map(|(group, holds)| with(mirror::exact_form(holds), "group", group.0)),
+    );
+    list(
+        &mut out,
+        "key-changes",
+        key.changes().iter().map(|change| mirror::json(&mirror::exact_form(change))),
+    );
     if let Some(text) = &chart.text {
         let _ = writeln!(out, "chart {}", chart_text(text));
     }
@@ -1057,9 +1153,21 @@ pub fn to_text(project: &ProjectState) -> String {
     if declared != show::Declarations::default() {
         let _ = writeln!(out, "lighting-declared {}", mirror::json(&mirror::exact_form(&declared)));
     }
-    list(&mut out, "levelers", levelers.tracks().map(|(track, leveler)| on_track(track, leveler)));
-    list(&mut out, "automation-pools", automation_items.pools().iter().map(|p| mirror::json(&mirror::exact_form(p))));
-    list(&mut out, "automation-items", automation_items.items().iter().map(|i| mirror::json(&mirror::exact_form(i))));
+    list(
+        &mut out,
+        "levelers",
+        levelers.tracks().map(|(track, leveler)| on_track(track, leveler)),
+    );
+    list(
+        &mut out,
+        "automation-pools",
+        automation_items.pools().iter().map(|p| mirror::json(&mirror::exact_form(p))),
+    );
+    list(
+        &mut out,
+        "automation-items",
+        automation_items.items().iter().map(|i| mirror::json(&mirror::exact_form(i))),
+    );
     let live: Vec<String> = live_tracks.tracks().map(|track| track.0.to_string()).collect();
     let _ = writeln!(out, "live-tracks ({})", live.join(" "));
     out
@@ -1097,8 +1205,12 @@ fn variant_group(id: mix_variants::VariantGroupId, group: &mix_variants::Variant
 fn chart_text(text: &str) -> String {
     let heredoc = format!("<<CHART\n{text}CHART");
     let reads_back = |written: &str| {
-        let Ok(root) = styx_tree::parse(&format!("chart {written}\n")) else { return false };
-        let Some(styx_tree::Payload::Object(object)) = &root.payload else { return false };
+        let Ok(root) = styx_tree::parse(&format!("chart {written}\n")) else {
+            return false;
+        };
+        let Some(styx_tree::Payload::Object(object)) = &root.payload else {
+            return false;
+        };
         object.entries.first().and_then(|entry| match &entry.value.payload {
             Some(styx_tree::Payload::Scalar(scalar)) => Some(scalar.text == text),
             _ => None,

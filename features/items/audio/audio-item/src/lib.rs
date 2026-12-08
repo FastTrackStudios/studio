@@ -256,7 +256,10 @@ mod tests {
             AudioItem::new("Media/Kick.wav").item(ItemId(3), TrackId(2), 2.0, 1.0),
             Item::new(ItemId(4), TrackId(1), "cue", 0.0, 1.0),
         ]);
-        let relink = Relink { from: "Media/Kick.wav".into(), to: "Found/Kick.wav".into() };
+        let relink = Relink {
+            from: "Media/Kick.wav".into(),
+            to: "Found/Kick.wav".into(),
+        };
         let actions = relink.to_item_actions(&items).unwrap();
         let moved: alloc::vec::Vec<(ItemId, MediaId)> = actions
             .iter()
@@ -266,8 +269,22 @@ mod tests {
             })
             .collect();
         assert_eq!(moved, [(ItemId(1), "Found/Kick.wav".into()), (ItemId(3), "Found/Kick.wav".into())]);
-        assert_eq!(Relink { from: "Media/Gone.wav".into(), to: "x.wav".into() }.to_item_actions(&items), Err(AudioItemError::NothingPlays));
-        assert_eq!(Relink { from: "Media/Kick.wav".into(), to: "".into() }.to_item_actions(&items), Err(AudioItemError::NoSource));
+        assert_eq!(
+            Relink {
+                from: "Media/Gone.wav".into(),
+                to: "x.wav".into()
+            }
+            .to_item_actions(&items),
+            Err(AudioItemError::NothingPlays)
+        );
+        assert_eq!(
+            Relink {
+                from: "Media/Kick.wav".into(),
+                to: "".into()
+            }
+            .to_item_actions(&items),
+            Err(AudioItemError::NoSource)
+        );
         assert_eq!(relink.to_item_action(&items), Err(AudioItemError::ManyItems));
         assert_eq!(SetItemGain { id: ItemId(2), gain: 0.5 }.to_item_actions(&items).unwrap().len(), 1);
     }

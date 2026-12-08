@@ -19,9 +19,23 @@ const EDGE: f64 = 1e-6;
 /// the source items under it, shifted, crossfaded into the one before; the
 /// span's ends keep the fades they had, so its seams with what is outside
 /// stay as they were. New items take their ids from `new_id`, in order.
-pub fn render(lanes: &TrackLanes, pieces: &[Piece], (start, end): (f64, f64), joins: Joins, new_id: &mut dyn FnMut() -> ItemId) -> Vec<ItemAction> {
-    let edge_fade_in = lanes.edit.iter().find(|s| (s.position - start).abs() < EDGE).map_or(0.0, |s| s.fade_in.seconds);
-    let edge_fade_out = lanes.edit.iter().find(|s| (s.end() - end).abs() < EDGE).map_or(0.0, |s| s.fade_out.seconds);
+pub fn render(
+    lanes: &TrackLanes,
+    pieces: &[Piece],
+    (start, end): (f64, f64),
+    joins: Joins,
+    new_id: &mut dyn FnMut() -> ItemId,
+) -> Vec<ItemAction> {
+    let edge_fade_in = lanes
+        .edit
+        .iter()
+        .find(|s| (s.position - start).abs() < EDGE)
+        .map_or(0.0, |s| s.fade_in.seconds);
+    let edge_fade_out = lanes
+        .edit
+        .iter()
+        .find(|s| (s.end() - end).abs() < EDGE)
+        .map_or(0.0, |s| s.fade_out.seconds);
     let mut out = Vec::new();
     // An item from before that only crossfades into the span, or one after
     // that crossfades in from its end, is left alone.

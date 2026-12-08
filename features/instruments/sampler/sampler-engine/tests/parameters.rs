@@ -56,7 +56,9 @@ fn through_the_engine(fixture: &Fixture, changes: &[(usize, &str, f64)]) -> [Vec
     let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
     for n in 0..BLOCKS {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a sampler parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a sampler parameter");
         }
         rig.clear_inputs(FRAMES);
         let input = rig.input::<Midi>(0).expect("a midi input");
@@ -122,8 +124,15 @@ fn it_plays_what_the_bank_plays_called_directly_through_parameter_changes() {
     let direct = by_hand(&fixture);
     assert!(engine[0].iter().any(|s| s.abs() > 1e-3), "it played");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
 }
@@ -135,8 +144,16 @@ fn each_change_is_heard_from_its_block() {
     let frame = |block: usize| block * FRAMES as usize;
     for (block, name, value) in CHANGES.iter().take(4) {
         let changed = through_the_engine(&fixture, &[(*block, name, *value)]);
-        assert_eq!(plain[0][..frame(*block)], changed[0][..frame(*block)], "{name}: nothing changes before its block");
-        assert_ne!(plain[0][frame(*block)..], changed[0][frame(*block)..], "{name}: heard from its block");
+        assert_eq!(
+            plain[0][..frame(*block)],
+            changed[0][..frame(*block)],
+            "{name}: nothing changes before its block"
+        );
+        assert_ne!(
+            plain[0][frame(*block)..],
+            changed[0][frame(*block)..],
+            "{name}: heard from its block"
+        );
     }
     // The envelope set: the C let go on block 40 fades over the release set,
     // not the library's.
@@ -161,7 +178,9 @@ fn its_declared_latency_is_what_a_note_measures() {
     for n in 0..3 {
         rig.clear_inputs(FRAMES);
         if n == 1 {
-            rig.input::<Midi>(0).expect("a midi input").push(MidiEvent::note_on(100, 0, 60, 127));
+            rig.input::<Midi>(0)
+                .expect("a midi input")
+                .push(MidiEvent::note_on(100, 0, 60, 127));
         }
         rig.run(&mut processor, &block);
         heard.extend_from_slice(rig.output::<Audio>(0).expect("out").channel(0));
@@ -182,9 +201,17 @@ fn its_declared_latency_is_what_a_note_measures() {
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Sampler::new(FRAMES);
-    assert!(matches!(controller.set(&ParameterId::name("library"), Normalized::new(0.5)), Err(SamplerError::NoSuchParameter { .. })));
-    assert!(matches!(controller.set_index(sampler::PARAMETER_COUNT as u32, Normalized::new(0.5)), Err(SamplerError::NoSuchParameter { .. })));
-    controller.set_index(sampler::number::PAN, Normalized::new(0.25)).expect("a sampler parameter");
+    assert!(matches!(
+        controller.set(&ParameterId::name("library"), Normalized::new(0.5)),
+        Err(SamplerError::NoSuchParameter { .. })
+    ));
+    assert!(matches!(
+        controller.set_index(sampler::PARAMETER_COUNT as u32, Normalized::new(0.5)),
+        Err(SamplerError::NoSuchParameter { .. })
+    ));
+    controller
+        .set_index(sampler::number::PAN, Normalized::new(0.25))
+        .expect("a sampler parameter");
     assert_eq!(controller.values().get(id::PAN), -0.5);
 }
 
@@ -192,8 +219,15 @@ fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = Sampler::new(FRAMES);
     let (gain, tune) = (sampler::number::GAIN, sampler::number::TUNE);
-    controller.set_all([(gain, Normalized::new(0.0)), (tune, Normalized::new(1.0)), (9_999, Normalized::new(0.1))]);
-    assert_eq!((controller.values().get(id::GAIN), controller.values().get(id::TUNE)), (-60.0, 24.0));
+    controller.set_all([
+        (gain, Normalized::new(0.0)),
+        (tune, Normalized::new(1.0)),
+        (9_999, Normalized::new(0.1)),
+    ]);
+    assert_eq!(
+        (controller.values().get(id::GAIN), controller.values().get(id::TUNE)),
+        (-60.0, 24.0)
+    );
     controller.set_all([(tune, Normalized::new(1.0))]);
     assert_eq!(controller.values().get(id::GAIN), 0.0, "the contract's default gain");
 }
@@ -216,7 +250,9 @@ fn no_parameter_allocates_on_the_audio_thread() {
             rig.run(&mut processor, &block);
             block = block.next();
             // The envelope set, so attack and release are in force.
-            controller.set_index(sampler::number::ENVELOPE, Normalized::new(1.0)).expect("a sampler parameter");
+            controller
+                .set_index(sampler::number::ENVELOPE, Normalized::new(1.0))
+                .expect("a sampler parameter");
             controller.set_index(index, Normalized::new(value)).expect("a sampler parameter");
             let ((), calls) = architect::rt::allocator_calls(|| {
                 for _ in 0..3 {

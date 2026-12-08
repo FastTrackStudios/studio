@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use sound_tags::{StructuredTag, TagSet};
 use facet::Facet;
+use sound_tags::{StructuredTag, TagSet};
 
 use crate::SamplerError;
 
@@ -2055,7 +2055,11 @@ pub fn default_amp_env(artic_id: &str, role: AmpEnvRole) -> Option<(&'static [En
 /// no copy.
 #[must_use]
 pub fn contains_ignore_ascii_case(text: &str, part: &str) -> bool {
-    part.is_empty() || text.as_bytes().windows(part.len()).any(|window| window.eq_ignore_ascii_case(part.as_bytes()))
+    part.is_empty()
+        || text
+            .as_bytes()
+            .windows(part.len())
+            .any(|window| window.eq_ignore_ascii_case(part.as_bytes()))
 }
 
 /// Read the `STINFO` sustain-loop tag from a FLAC's Vorbis comment:
@@ -4882,11 +4886,32 @@ mod tests {
     /// the lowercased copy did, for ids in any case, non-ASCII ones too.
     #[test]
     fn matching_ids_without_lowercasing_answers_as_lowercasing_did() {
-        let ids = ["Vibsus", "NVSus", "Nonvib Sus", "sord_nv", "SordVib", "Marcato Leg", "PORT", "Rel", "Kelvin\u{212a}", "nonv\u{130}b", "ÄnV", ""];
+        let ids = [
+            "Vibsus",
+            "NVSus",
+            "Nonvib Sus",
+            "sord_nv",
+            "SordVib",
+            "Marcato Leg",
+            "PORT",
+            "Rel",
+            "Kelvin\u{212a}",
+            "nonv\u{130}b",
+            "ÄnV",
+            "",
+        ];
         for id in ids {
             for part in ["nv", "nonvib", "rel", "port", "marc", "leg", "marcato", "mod", "legato"] {
-                assert_eq!(super::contains_ignore_ascii_case(id, part), id.to_lowercase().contains(part), "{id:?} {part:?}");
-                assert_eq!(super::contains_ignore_ascii_case(id, part), id.to_ascii_lowercase().contains(part), "{id:?} {part:?}");
+                assert_eq!(
+                    super::contains_ignore_ascii_case(id, part),
+                    id.to_lowercase().contains(part),
+                    "{id:?} {part:?}"
+                );
+                assert_eq!(
+                    super::contains_ignore_ascii_case(id, part),
+                    id.to_ascii_lowercase().contains(part),
+                    "{id:?} {part:?}"
+                );
             }
         }
     }

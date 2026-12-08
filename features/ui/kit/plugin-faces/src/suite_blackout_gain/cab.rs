@@ -11,9 +11,7 @@
 
 use frame::document::proto::{NodeId, TextAlign};
 use frame::surface::kit::{Place, TOUCH_MIN, draw};
-use frame::surface::proto::{
-    Axis, ButtonMode, Control, ControlKind, HandleAxis, SlotRole, ValueFormat,
-};
+use frame::surface::proto::{Axis, ButtonMode, Control, ControlKind, HandleAxis, SlotRole, ValueFormat};
 use frame::surface::widgets::Builder;
 
 use super::PLUGIN;
@@ -43,12 +41,7 @@ pub fn face() -> Face {
     let scene = canvas("4x12 Cabinet", |b, root| {
         parts::fit_root(b, root, S, S);
         cabinet(b, root);
-        let speakers = [
-            (264.0, 256.0),
-            (633.0, 256.0),
-            (264.0, 637.0),
-            (633.0, 637.0),
-        ];
+        let speakers = [(264.0, 256.0), (633.0, 256.0), (264.0, 637.0), (633.0, 637.0)];
         for (i, (cx, cy)) in speakers.iter().enumerate() {
             speaker(b, root, (*cx, *cy), 147.0, i);
         }
@@ -58,11 +51,7 @@ pub fn face() -> Face {
     });
     let mut params = Vec::new();
     for (m, on, model) in [("a", true, 0usize), ("b", true, 5)] {
-        params.push(rk::toggle(
-            &a(&format!("mic_{m}_on")),
-            &format!("Mic {} On", m.to_uppercase()),
-            on,
-        ));
+        params.push(rk::toggle(&a(&format!("mic_{m}_on")), &format!("Mic {} On", m.to_uppercase()), on));
         params.push(rk::choice(
             &a(&format!("mic_{m}_model")),
             &format!("Mic {} Model", m.to_uppercase()),
@@ -98,11 +87,7 @@ pub fn face() -> Face {
             crate::delay::parts::param(
                 &a(&format!("mic_{m}_pan")),
                 &format!("Mic {} Pan", m.to_uppercase()),
-                frame::surface::proto::Range::linear(
-                    -100.0,
-                    100.0,
-                    frame::surface::proto::Unit::Percent,
-                ),
+                frame::surface::proto::Range::linear(-100.0, 100.0, frame::surface::proto::Unit::Percent),
                 0.0,
             )
             .bipolar(),
@@ -131,33 +116,15 @@ fn cabinet(b: &mut Builder<'_>, root: NodeId) {
         root,
         draw::with_effects(
             draw::rounded(
-                draw::rect(
-                    "cab shadow",
-                    10.0,
-                    14.0,
-                    S - 20.0,
-                    S - 16.0,
-                    draw::solid("#000000"),
-                ),
+                draw::rect("cab shadow", 10.0, 14.0, S - 20.0, S - 16.0, draw::solid("#000000")),
                 16.0,
             ),
             vec![draw::drop_shadow("#000000c0", 0.0, 8.0, 16.0)],
         ),
     );
-    let body = art::tolex(
-        b,
-        root,
-        "Cabinet",
-        (12.0, 4.0, S - 24.0, S - 10.0),
-        14.0,
-        0x4c12_cab5,
-    );
+    let body = art::tolex(b, root, "Cabinet", (12.0, 4.0, S - 24.0, S - 10.0), 14.0, 0x4c12_cab5);
     let (bw, bh) = (S - 24.0, S - 10.0);
-    let edge = draw::stroked(
-        draw::rounded(draw::frame("edge", 0.0, 0.0, bw, bh), 14.0),
-        "#050505",
-        3.0,
-    );
+    let edge = draw::stroked(draw::rounded(draw::frame("edge", 0.0, 0.0, bw, bh), 14.0), "#050505", 3.0);
     b.add(
         body,
         draw::with_effects(
@@ -176,29 +143,16 @@ fn cabinet(b: &mut Builder<'_>, root: NodeId) {
         fy,
         fw,
         fh,
-        draw::linear(
-            90.0,
-            &[(0.0, "#2e2e2e"), (0.5, "#3a3a3a"), (1.0, "#2a2a2a")],
-        ),
+        draw::linear(90.0, &[(0.0, "#2e2e2e"), (0.5, "#3a3a3a"), (1.0, "#2a2a2a")]),
     );
-    b.add(
-        body,
-        draw::with_effects(frame, vec![draw::inner_shadow("#000000", 0.0, 2.0, 4.0)]),
-    );
+    b.add(body, draw::with_effects(frame, vec![draw::inner_shadow("#000000", 0.0, 2.0, 4.0)]));
     let half = (fh - 30.0) / 2.0;
-    for (i, (y, c0, c1)) in [
-        (fy + 10.0, "#383838", "#2c2c2c"),
-        (fy + 20.0 + half, "#1e1e1e", "#171717"),
-    ]
-    .iter()
-    .enumerate()
+    for (i, (y, c0, c1)) in [(fy + 10.0, "#383838", "#2c2c2c"), (fy + 20.0 + half, "#1e1e1e", "#171717")]
+        .iter()
+        .enumerate()
     {
         let panel = draw::rect(
-            if i == 0 {
-                "baffle top"
-            } else {
-                "baffle bottom"
-            },
+            if i == 0 { "baffle top" } else { "baffle bottom" },
             fx + 12.0,
             *y,
             fw - 24.0,
@@ -297,41 +251,19 @@ fn cabinet(b: &mut Builder<'_>, root: NodeId) {
 /// One twelve: the basket's rim with its bolts, the surround, the ribbed
 /// cone, the dust cap.
 fn speaker(b: &mut Builder<'_>, root: NodeId, (cx, cy): (f64, f64), r: f64, i: usize) {
+    b.add(root, draw::circle("speaker hole", cx, cy + 3.0, r + 4.0, draw::solid("#00000099")));
     b.add(
         root,
-        draw::circle(
-            "speaker hole",
-            cx,
-            cy + 3.0,
-            r + 4.0,
-            draw::solid("#00000099"),
-        ),
-    );
-    b.add(
-        root,
-        draw::circle(
-            "basket",
-            cx,
-            cy,
-            r,
-            draw::linear(170.0, &[(0.0, "#2c2c2c"), (1.0, "#121212")]),
-        ),
+        draw::circle("basket", cx, cy, r, draw::linear(170.0, &[(0.0, "#2c2c2c"), (1.0, "#121212")])),
     );
     for k in 0..4 {
         let (bx, by) = draw::polar(cx, cy, r * 0.93, 45.0 + 90.0 * f64::from(k));
         b.add(
             root,
-            draw::stroked(
-                draw::circle("basket bolt", bx, by, 3.0, draw::solid("#262626")),
-                "#555555",
-                0.8,
-            ),
+            draw::stroked(draw::circle("basket bolt", bx, by, 3.0, draw::solid("#262626")), "#555555", 0.8),
         );
     }
-    b.add(
-        root,
-        draw::circle("gasket", cx, cy, r * 0.87, draw::solid("#0d0d0d")),
-    );
+    b.add(root, draw::circle("gasket", cx, cy, r * 0.87, draw::solid("#0d0d0d")));
     b.add(
         root,
         draw::circle(
@@ -347,12 +279,7 @@ fn speaker(b: &mut Builder<'_>, root: NodeId, (cx, cy): (f64, f64), r: f64, i: u
         cx,
         cy,
         r * 0.74,
-        draw::radial_at(
-            0.45,
-            0.4,
-            0.75,
-            &[(0.0, "#3a3a3a"), (0.45, "#262626"), (1.0, "#141414")],
-        ),
+        draw::radial_at(0.45, 0.4, 0.75, &[(0.0, "#3a3a3a"), (0.45, "#262626"), (1.0, "#141414")]),
     );
     b.add(root, cone);
     // The cone's ribs: fine concentric rings.
@@ -394,23 +321,10 @@ fn speaker(b: &mut Builder<'_>, root: NodeId, (cx, cy): (f64, f64), r: f64, i: u
 /// A mic over a speaker: a handle in the area from the cap out to the
 /// rim (x = position) and down (y = distance), drawn as a dynamic's grille
 /// and body seen end-on.
-fn mic_handle(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    name: &str,
-    m: &str,
-    (cx, cy): (f64, f64),
-    r: f64,
-) {
+fn mic_handle(b: &mut Builder<'_>, root: NodeId, name: &str, m: &str, (cx, cy): (f64, f64), r: f64) {
     let area = b.add(
         root,
-        draw::frame(
-            &format!("{name} area"),
-            cx - r * 0.1,
-            cy - r * 0.55,
-            r * 0.85,
-            r * 1.1,
-        ),
+        draw::frame(&format!("{name} area"), cx - r * 0.1, cy - r * 0.55, r * 0.85, r * 1.1),
     );
     let h = b.add(area, draw::frame(name, 0.0, 0.0, 44.0, 44.0));
     let c = 22.0;
@@ -425,10 +339,7 @@ fn mic_handle(
                         c - 2.0,
                         10.0,
                         42.0,
-                        draw::linear(
-                            90.0,
-                            &[(0.0, "#1a1a1a"), (0.5, "#555555"), (1.0, "#101010")],
-                        ),
+                        draw::linear(90.0, &[(0.0, "#1a1a1a"), (0.5, "#555555"), (1.0, "#101010")]),
                     ),
                     3.0,
                 ),
@@ -445,12 +356,7 @@ fn mic_handle(
                 c,
                 c,
                 9.0,
-                draw::radial_at(
-                    0.4,
-                    0.35,
-                    0.8,
-                    &[(0.0, "#9a9a9a"), (0.6, "#4a4a4a"), (1.0, "#1a1a1a")],
-                ),
+                draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#9a9a9a"), (0.6, "#4a4a4a"), (1.0, "#1a1a1a")]),
             ),
             vec![draw::drop_shadow("#000000c0", 2.0, 4.0, 6.0)],
         ),
@@ -459,21 +365,9 @@ fn mic_handle(
     for k in -3..=3 {
         let y = c + f64::from(k) * 2.2;
         let half = (81.0 - (y - c).powi(2)).max(0.0).sqrt();
-        mesh.push_str(&format!(
-            "M {:.2} {y:.2} L {:.2} {y:.2} ",
-            c - half,
-            c + half
-        ));
+        mesh.push_str(&format!("M {:.2} {y:.2} L {:.2} {y:.2} ", c - half, c + half));
     }
-    let mut mn = draw::path(
-        "mic mesh",
-        0.0,
-        0.0,
-        44.0,
-        44.0,
-        mesh,
-        draw::solid("#000000"),
-    );
+    let mut mn = draw::path("mic mesh", 0.0, 0.0, 44.0, 44.0, mesh, draw::solid("#000000"));
     mn.fills = Vec::new();
     mn.stroke = frame::document::proto::Stroke {
         paints: vec![draw::solid("#2a2a2a")],
@@ -489,10 +383,8 @@ fn mic_handle(
         y_map: HandleAxis::new(Axis::Linear { min: 1.0, max: 0.0 }),
     };
     // The handle is named for its position axis (a readout host shows it).
-    b.controls.insert(
-        h,
-        Control::new(kind).bound(rk::bind(&a(&format!("mic_{m}_position")))),
-    );
+    b.controls
+        .insert(h, Control::new(kind).bound(rk::bind(&a(&format!("mic_{m}_position")))));
 }
 
 /// The featured-controls strip over the cab's foot.
@@ -505,13 +397,7 @@ fn strip(b: &mut Builder<'_>, root: NodeId) {
         vec![draw::drop_shadow("#000000a0", 0.0, 4.0, 12.0)],
     );
     let s = b.add(root, n);
-    let knob = KnobStyle::new(
-        super::knob_id("knob.pedal_grip"),
-        "knurled",
-        36.0,
-        "#8a8a88",
-    )
-    .opts(super::CAB_KNOB);
+    let knob = KnobStyle::new(super::knob_id("knob.pedal_grip"), "knurled", 36.0, "#8a8a88").opts(super::CAB_KNOB);
     let legend = Ink::new(8.0, TEXT).weight(600.0).track(0.06);
     let value = Ink::new(7.0, "#8a8a88").weight(500.0).track(0.02).plain();
     for (m, x0) in [("a", 14.0), ("b", w - 354.0)] {
@@ -557,16 +443,7 @@ fn strip(b: &mut Builder<'_>, root: NodeId) {
         .enumerate()
         {
             let kx = x0 + 42.0 + 84.0 * i as f64;
-            let k = rk::knob(
-                b,
-                s,
-                &knob,
-                &a(&format!("mic_{m}_{p}")),
-                name,
-                (kx, 78.0),
-                118.0,
-                legend,
-            );
+            let k = rk::knob(b, s, &knob, &a(&format!("mic_{m}_{p}")), name, (kx, 78.0), 118.0, legend);
             parts::value_at(b, k, 128.0, value);
             match *p {
                 "level" => parts::format(b, k, ValueFormat::decimals(1).signed()),
@@ -576,55 +453,22 @@ fn strip(b: &mut Builder<'_>, root: NodeId) {
         }
     }
     let cx = w / 2.0;
-    pill_toggle(
-        b,
-        s,
-        "Room send",
-        &a("room_on"),
-        (cx - 24.0, 13.0, 48.0, 30.0),
-        "ROOM",
-    );
-    let k = rk::knob(
-        b,
-        s,
-        &knob,
-        &a("room_level"),
-        "Room",
-        (cx, 78.0),
-        118.0,
-        legend,
-    );
+    pill_toggle(b, s, "Room send", &a("room_on"), (cx - 24.0, 13.0, 48.0, 30.0), "ROOM");
+    let k = rk::knob(b, s, &knob, &a("room_level"), "Room", (cx, 78.0), 118.0, legend);
     parts::value_at(b, k, 128.0, value);
     parts::format(b, k, ValueFormat::decimals(1).signed());
 }
 
 /// A dark pill that is a toggle: its text lights green while on.
-fn pill_toggle(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    addr: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    text: &str,
-) -> NodeId {
+fn pill_toggle(b: &mut Builder<'_>, parent: NodeId, name: &str, addr: &str, (x, y, w, h): (f64, f64, f64, f64), text: &str) -> NodeId {
     let hh = h.max(TOUCH_MIN);
-    let f = b.add(
-        parent,
-        draw::frame(name, x, y - (hh - h) / 2.0, w.max(TOUCH_MIN), hh),
-    );
+    let f = b.add(parent, draw::frame(name, x, y - (hh - h) / 2.0, w.max(TOUCH_MIN), hh));
     let (fw, _) = (w.max(TOUCH_MIN), hh);
     b.add(
         f,
         draw::stroked(
             draw::rounded(
-                draw::rect(
-                    "pill",
-                    (fw - w) / 2.0,
-                    (hh - h) / 2.0,
-                    w,
-                    h,
-                    draw::solid("#1c1c1c"),
-                ),
+                draw::rect("pill", (fw - w) / 2.0, (hh - h) / 2.0, w, h, draw::solid("#1c1c1c")),
                 h / 2.0,
             ),
             "#ffffff30",
@@ -632,16 +476,10 @@ fn pill_toggle(
         ),
     );
     let ink = Ink::new(9.0, "#777775").weight(700.0).track(0.06);
-    b.add(
-        f,
-        parts::text_node(text, 0.0, hh / 2.0, fw, &ink, TextAlign::Center),
-    );
+    b.add(f, parts::text_node(text, 0.0, hh / 2.0, fw, &ink, TextAlign::Center));
     let lit = parts::text_node(text, 0.0, hh / 2.0, fw, &ink.color(LIT), TextAlign::Center);
     let lit = b.add(f, parts::emit(lit, LIT, 0.5, 6.0));
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, lit.0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).slot(SlotRole::Led, lit.0);
     c.binding = Some(rk::bind(addr));
     b.controls.insert(f, c);
     f
@@ -649,22 +487,13 @@ fn pill_toggle(
 
 /// A dark pill reading a choice param (the mic model), with step arrows —
 /// a `Selector` whose `Value` is the name.
-fn pill_select(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    addr: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-) -> NodeId {
+fn pill_select(b: &mut Builder<'_>, parent: NodeId, name: &str, addr: &str, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
     let hh = h.max(TOUCH_MIN);
     let f = b.add(parent, draw::frame(name, x, y - (hh - h) / 2.0, w, hh));
     b.add(
         f,
         draw::stroked(
-            draw::rounded(
-                draw::rect("pill", 0.0, (hh - h) / 2.0, w, h, draw::solid("#000000")),
-                6.0,
-            ),
+            draw::rounded(draw::rect("pill", 0.0, (hh - h) / 2.0, w, h, draw::solid("#000000")), 6.0),
             "#ffffff30",
             1.0,
         ),

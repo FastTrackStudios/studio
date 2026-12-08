@@ -1,7 +1,7 @@
 use audio_item::{AudioItem, ChannelMode};
-use item::Fade;
 use automation::Target;
 use effect_chains::Owner as Chain;
+use item::Fade;
 use mixer::{Input, Monitoring};
 use project::{ProjectAction, ProjectState};
 use routing::{Channels, Destination, Tap};
@@ -42,11 +42,23 @@ fn a_multitrack_session_opens_as_three_tracks_of_one_audio_item_each() {
     let (state, notes) = opened(MULTITRACK);
     let names: Vec<&str> = state.tracks.all().iter().map(|track| track.name.as_str()).collect();
     assert_eq!(names, ["Click", "Bass", "Keys"]);
-    assert!(state.tracks.all().iter().all(|track| state.mixer.strip(track.id).gain == 1.0 && track.parent.is_none()));
+    assert!(
+        state
+            .tracks
+            .all()
+            .iter()
+            .all(|track| state.mixer.strip(track.id).gain == 1.0 && track.parent.is_none())
+    );
     let items = state.items.all();
     assert_eq!(items.len(), 3);
-    for (item, (track, file)) in items.iter().zip([(1, "Media/click.wav"), (2, "Media/bass.wav"), (3, "Media/keys.wav")]) {
-        assert_eq!((item.track, item.position, item.length, item.offset), (TrackId(track), 0.0, 16.0, 0.0));
+    for (item, (track, file)) in items
+        .iter()
+        .zip([(1, "Media/click.wav"), (2, "Media/bass.wav"), (3, "Media/keys.wav")])
+    {
+        assert_eq!(
+            (item.track, item.position, item.length, item.offset),
+            (TrackId(track), 0.0, 16.0, 0.0)
+        );
         assert_eq!(AudioItem::from_data(&item.data), Some(AudioItem::new(file)));
     }
     assert_eq!(notes, [], "the tempo and the regions are carried now");
@@ -141,10 +153,7 @@ fn empty_items_are_left_out_and_midi_ones_kept() {
     assert_eq!(state.items.all()[0].kind, midi_item::KIND);
     assert_eq!(
         whats(&notes),
-        [
-            &What::NoAudio { source: "Empty".into() },
-            &What::Unplayable { length: 0.0 }
-        ]
+        [&What::NoAudio { source: "Empty".into() }, &What::Unplayable { length: 0.0 }]
     );
 }
 
@@ -164,10 +173,22 @@ fn a_track_s_mix_and_routing_are_carried() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MASTER_VOLUME 0.5 0 -1 -1 1\n  MASTERMUTESOLO 1\n  <TRACK\n    NAME Bus\n    VOLPAN 0.5 -0.25 -1 -1 1\n    MUTESOLO 1 1 0\n    IPHASE 1\n    ISBUS 1 1\n    REC 1 2 2 0 0 0 0 0\n    MIDIOUT 74\n  >\n  <TRACK\n    NAME In\n    ISBUS 2 -1\n    MAINSEND 0 0\n    MIDIOUT -1 -1\n    AUXRECV 0 3 0.5 -1 1 0 1 2 0 -1:U 0 -1 ''\n    AUXRECV 7 0 1 0 0 0 0 0 0 -1:U 0 -1 ''\n    HWOUT 2 0 0.25 0 0 0 0 -1:U -1\n  >\n>\n";
     let (state, notes) = opened(file);
     let bus = state.mixer.strip(TrackId(1));
-    assert_eq!((bus.gain, bus.pan, bus.muted, bus.soloed, bus.inverted), (0.5, -0.25, true, true, true));
-    assert_eq!((bus.armed, bus.monitoring, bus.input), (true, Monitoring::Auto, Some(Input::Audio { channel: 2 })));
+    assert_eq!(
+        (bus.gain, bus.pan, bus.muted, bus.soloed, bus.inverted),
+        (0.5, -0.25, true, true, true)
+    );
+    assert_eq!(
+        (bus.armed, bus.monitoring, bus.input),
+        (true, Monitoring::Auto, Some(Input::Audio { channel: 2 }))
+    );
     // `MIDIOUT 74`: device 2 (74 / 32), channel 10 (74 & 31); `-1`, none.
-    assert_eq!(bus.midi_output, Some(mixer::MidiOutput { device: 2, channel: Some(10) }));
+    assert_eq!(
+        bus.midi_output,
+        Some(mixer::MidiOutput {
+            device: 2,
+            channel: Some(10)
+        })
+    );
     assert_eq!(state.mixer.strip(TrackId(2)).midi_output, None);
     assert_eq!((state.mixer.master.gain, state.mixer.master.muted), (0.5, true));
     assert_eq!(state.tracks.all()[1].parent, Some(TrackId(1)));
@@ -177,10 +198,18 @@ fn a_track_s_mix_and_routing_are_carried() {
     // output to outputs 3/4.
     let sends = state.routing.sends();
     assert_eq!(sends.len(), 2);
-    assert_eq!((sends[0].from, sends[0].to_track_id(), sends[0].gain, sends[0].pan), (TrackId(1), Some(TrackId(2)), 0.5, -1.0));
+    assert_eq!(
+        (sends[0].from, sends[0].to_track_id(), sends[0].gain, sends[0].pan),
+        (TrackId(1), Some(TrackId(2)), 0.5, -1.0)
+    );
     assert_eq!((sends[0].tap, sends[0].muted, sends[0].inverted), (Tap::PreFader, true, true));
     assert_eq!(sends[0].audio, Some(Channels { start: 2, count: 2 }));
-    assert_eq!(sends[1].to, Destination::Hardware { outputs: Channels { start: 2, count: 2 } });
+    assert_eq!(
+        sends[1].to,
+        Destination::Hardware {
+            outputs: Channels { start: 2, count: 2 }
+        }
+    );
     assert_eq!(sends[1].gain, 0.25);
     let said: Vec<String> = notes.iter().map(ToString::to_string).collect();
     assert_eq!(said, ["track 2 \"In\": 1 receives from no track in the file: left out"]);
@@ -192,18 +221,39 @@ fn effects_are_carried_as_their_id_and_raw_state_with_their_envelopes() {
     let (state, notes) = opened(file);
     assert_eq!(notes, []);
     let chain = state.effects.chain(Chain::Track(TrackId(1))).expect("the track's chain");
-    let [layer] = chain.lanes.as_slice() else { panic!("one layer: {chain:?}") };
-    let [eq] = layer.blocks.as_slice() else { panic!("one block: {layer:?}") };
+    let [layer] = chain.lanes.as_slice() else {
+        panic!("one layer: {chain:?}")
+    };
+    let [eq] = layer.blocks.as_slice() else {
+        panic!("one block: {layer:?}")
+    };
     assert_eq!(eq.kind.processor().to_string(), "vst3:Pro-Q 3.vst3");
     assert!(eq.bypass, "BYPASS 1");
-    assert!(eq.state.as_deref().is_some_and(|state| state.contains("c3RhdGU=")), "{:?}", eq.state);
+    assert!(
+        eq.state.as_deref().is_some_and(|state| state.contains("c3RhdGU=")),
+        "{:?}",
+        eq.state
+    );
     let id = effect_chains::BlockId(eq.id.parse().expect("a number"));
-    let gain = state.automation.on(&Target::Parameter { slot: id, index: 2 }.address()).expect("the parameter's envelope");
+    let gain = state
+        .automation
+        .on(&Target::Parameter { slot: id, index: 2 }.address())
+        .expect("the parameter's envelope");
     assert_eq!(gain.value_at(1.0), Some(0.5));
-    let volume = state.automation.on(&Target::Volume(TrackId(1)).address()).expect("the volume envelope");
-    assert_eq!((volume.value_at(2.0), state.mode_for(&volume.target)), (Some(0.75), automation::Mode::TrimRead));
+    let volume = state
+        .automation
+        .on(&Target::Volume(TrackId(1)).address())
+        .expect("the volume envelope");
+    assert_eq!(
+        (volume.value_at(2.0), state.mode_for(&volume.target)),
+        (Some(0.75), automation::Mode::TrimRead)
+    );
     let mute = state.automation.on(&Target::Mute(TrackId(1)).address()).expect("the mute envelope");
-    assert_eq!((mute.value_at(0.0), mute.value_at(3.0)), (Some(0.0), Some(1.0)), "REAPER's 1 plays: turned over");
+    assert_eq!(
+        (mute.value_at(0.0), mute.value_at(3.0)),
+        (Some(0.0), Some(1.0)),
+        "REAPER's 1 plays: turned over"
+    );
 }
 
 #[test]
@@ -213,7 +263,11 @@ fn a_video_effect_is_noted_and_left_out_and_the_rest_of_its_chain_kept() {
     let said: Vec<String> = notes.iter().map(ToString::to_string).collect();
     assert!(said.iter().any(|note| note.contains("no host loads its format")), "{said:?}");
     let chain = state.effects.chain(Chain::Track(TrackId(1))).expect("the track's chain");
-    let kinds: Vec<String> = chain.lanes[0].blocks.iter().map(|block| block.kind.processor().to_string()).collect();
+    let kinds: Vec<String> = chain.lanes[0]
+        .blocks
+        .iter()
+        .map(|block| block.kind.processor().to_string())
+        .collect();
     assert_eq!(kinds, ["js:utility/volume"]);
 }
 
@@ -222,7 +276,11 @@ fn a_video_effect_is_noted_and_left_out_and_the_rest_of_its_chain_kept() {
 fn the_reference_sessions_carry_everything_but_what_is_listed() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../reference/6985ad98f/sessions");
     let mut report = Vec::new();
-    let mut names: Vec<_> = std::fs::read_dir(dir).expect("the sessions").flatten().map(|entry| entry.path()).collect();
+    let mut names: Vec<_> = std::fs::read_dir(dir)
+        .expect("the sessions")
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
     names.sort();
     for session in names {
         let Some(rpp) = std::fs::read_dir(&session)
@@ -236,7 +294,12 @@ fn the_reference_sessions_carry_everything_but_what_is_listed() {
         let (state, notes) = opened(&std::fs::read_to_string(&rpp).expect("readable"));
         let kinds: std::collections::BTreeSet<String> = notes
             .iter()
-            .map(|note| serde_json::to_value(&note.what).expect("JSON")["what"].as_str().expect("a word").to_string())
+            .map(|note| {
+                serde_json::to_value(&note.what).expect("JSON")["what"]
+                    .as_str()
+                    .expect("a word")
+                    .to_string()
+            })
             .collect();
         report.push(format!(
             "{}: {} tracks, {} items, {} tempo changes, {} marks, {} sends, {} effects, {} envelopes; not carried: {kinds:?}",
@@ -246,7 +309,13 @@ fn the_reference_sessions_carry_everything_but_what_is_listed() {
             state.tempo.points().len(),
             state.marks.markers().len() + state.marks.regions().len(),
             state.routing.sends().len(),
-            state.effects.chains().iter().flat_map(|owned| &owned.chain.lanes).map(|layer| layer.blocks.len()).sum::<usize>(),
+            state
+                .effects
+                .chains()
+                .iter()
+                .flat_map(|owned| &owned.chain.lanes)
+                .map(|layer| layer.blocks.len())
+                .sum::<usize>(),
             state.automation.envelopes().len(),
         ));
     }
@@ -290,7 +359,10 @@ fn fixed_lanes_and_their_comps_are_carried_with_ids_for_indices() {
         .map(|comp| {
             (
                 comp.name.as_str(),
-                comp.areas.iter().map(|area| (area.start, area.end, area.lane, area.fade_in)).collect(),
+                comp.areas
+                    .iter()
+                    .map(|area| (area.start, area.end, area.lane, area.fade_in))
+                    .collect(),
             )
         })
         .collect();
@@ -298,7 +370,10 @@ fn fixed_lanes_and_their_comps_are_carried_with_ids_for_indices() {
     assert_eq!(comps, [("Custom Lane Name", area.clone()), ("C1", area)]);
     // Every item on In sits on one of its lanes, by id.
     let on_lanes: Vec<Option<comping::LaneId>> = state.items.on(input).map(|item| item.lane).collect();
-    assert!(on_lanes.iter().all(|lane| lane.is_some_and(|lane| lanes.lane(lane).is_some())), "{on_lanes:?}");
+    assert!(
+        on_lanes.iter().all(|lane| lane.is_some_and(|lane| lanes.lane(lane).is_some())),
+        "{on_lanes:?}"
+    );
     assert!(!whats(&notes).iter().any(|what| matches!(what, What::SeveralLanesPlay { .. })));
 }
 
@@ -315,11 +390,18 @@ fn an_item_s_takes_are_its_own_lanes_with_the_selected_one_chosen() {
         .expect("the three-take item");
     let takes = state.comping(Owner::Item(item.id));
     let names: Vec<&str> = takes.lanes().iter().map(|lane| lane.name.as_str()).collect();
-    assert_eq!(names, ["04-In-250919_0640.wav", "04-In-250919_0641.wav", "04-In-250919_0641-01.wav"]);
+    assert_eq!(
+        names,
+        ["04-In-250919_0640.wav", "04-In-250919_0641.wav", "04-In-250919_0641-01.wav"]
+    );
     let third = takes.lanes()[2].id;
     assert_eq!(takes.active(), Some(Choice::Lane(third)), "TAKE SEL");
     let source = |lane| AudioItem::from_data(item.content(lane).1).map(|audio| audio.source.0);
-    assert_eq!(source(third).as_deref(), Some("Media/04-In-250919_0641-01.wav"), "the item's own content");
+    assert_eq!(
+        source(third).as_deref(),
+        Some("Media/04-In-250919_0641-01.wav"),
+        "the item's own content"
+    );
     assert_eq!(source(takes.lanes()[0].id).as_deref(), Some("Media/04-In-250919_0640.wav"));
     // And it opens through the document's actions: built again, equal.
     let built = ProjectState::default().apply_all(&state.building_actions()).unwrap();
@@ -378,7 +460,10 @@ fn groups_vcas_and_the_mixers_settings_are_carried() {
     // Grouped as REAPER would: moving Kick's fader moves Snare's.
     let moved = state
         .apply(&ProjectAction::Grouped {
-            grouped: mixer::MixerAction::SetVolume { id: kick.into(), gain: 0.5 },
+            grouped: mixer::MixerAction::SetVolume {
+                id: kick.into(),
+                gain: 0.5,
+            },
         })
         .expect("allowed");
     assert_eq!(moved.mixer.strip(snare).gain, 0.5);
@@ -439,7 +524,10 @@ fn a_midi_item_carries_its_notes_events_length_and_own_tempo() {
     assert_eq!(
         notes_in,
         [
-            midi_item::Note { release: 32, ..midi_item::Note::new(0, 960, 60, 100) },
+            midi_item::Note {
+                release: 32,
+                ..midi_item::Note::new(0, 960, 60, 100)
+            },
             midi_item::Note::new(1440, 6240, 64, 80),
         ],
         "ticks at 960 a quarter; the open E lasts to the end"
@@ -452,8 +540,13 @@ fn a_midi_item_carries_its_notes_events_length_and_own_tempo() {
         message: midi_item::Message::PitchBend { value: 4096 },
         shape: midi_item::CurveShape::Square,
     }));
-    assert!(bodies.contains(&&midi_item::Body::Text { kind: midi_item::TextKind::Marker, text: "Am7".into() }));
-    assert!(bodies.contains(&&midi_item::Body::Sysex { bytes: vec![0xf0, 0x7e, 0x01, 0xf7] }));
+    assert!(bodies.contains(&&midi_item::Body::Text {
+        kind: midi_item::TextKind::Marker,
+        text: "Am7".into()
+    }));
+    assert!(bodies.contains(&&midi_item::Body::Sysex {
+        bytes: vec![0xf0, 0x7e, 0x01, 0xf7]
+    }));
     assert_eq!(item.ruler, timebase::Ruler::from_igntempo(true, 90.0, 3, 4));
     assert!(notes.is_empty(), "a MIDI item and its loop are carried and played: {notes:#?}");
 }
@@ -465,9 +558,16 @@ fn timebases_snap_offset_and_colour_are_carried() {
     assert_eq!(state.timebases.project, timebase::Timebase::Beats, "TIMELOCKMODE 1");
     assert_eq!(state.timebases.track(TrackId(1)), Some(timebase::Timebase::Time), "track BEAT 0");
     assert_eq!(item.timebase, Some(timebase::Timebase::BeatsPosition), "item BEAT 2");
-    assert_eq!(state.timebases.resolve(item.timebase, item.track), timebase::Timebase::BeatsPosition);
+    assert_eq!(
+        state.timebases.resolve(item.timebase, item.track),
+        timebase::Timebase::BeatsPosition
+    );
     assert!(item.beats.is_some());
-    assert_eq!((item.snap_offset, item.color, item.loop_source), (0.5, Some(0xff00ff), true), "COLOR with REAPER's chosen flag");
+    assert_eq!(
+        (item.snap_offset, item.color, item.loop_source),
+        (0.5, Some(0xff00ff), true),
+        "COLOR with REAPER's chosen flag"
+    );
 }
 
 #[test]
@@ -475,7 +575,16 @@ fn stretch_markers_are_carried() {
     let (state, notes) = opened(&one_item("      SM 0 0\n      SM 1 1.5 0.25"));
     let markers = &state.items.all()[0].stretch_markers;
     assert!(whats(&notes).is_empty(), "stretch markers are played now: {notes:?}");
-    assert_eq!(markers, &[item::StretchMarker::new(0.0, 0.0), item::StretchMarker { slope: 0.25, ..item::StretchMarker::new(1.0, 1.5) }]);
+    assert_eq!(
+        markers,
+        &[
+            item::StretchMarker::new(0.0, 0.0),
+            item::StretchMarker {
+                slope: 0.25,
+                ..item::StretchMarker::new(1.0, 1.5)
+            }
+        ]
+    );
 }
 
 /// REAPER's video items are carried as video items (picture only for now,
@@ -487,7 +596,10 @@ fn a_video_item_is_carried_as_a_video_item() {
     let (state, notes) = opened(text);
     let item = &state.items.all()[0];
     assert_eq!(item.kind, video_item::KIND);
-    assert_eq!((item.position, item.length, item.offset, item.fade_in.seconds), (1.0, 2.0, 3.0, 0.5));
+    assert_eq!(
+        (item.position, item.length, item.offset, item.fade_in.seconds),
+        (1.0, 2.0, 3.0, 0.5)
+    );
     let video = VideoItem::of(item).expect("a video item");
     assert_eq!((video.source.0.as_str(), video.info, video.audio), ("Media/clip.mp4", None, None));
     assert_eq!(whats(&notes), [&What::VideoSound]);
@@ -506,7 +618,12 @@ mod colours {
     }
 
     fn file(track: Option<u32>, item: Option<u32>, marker: Option<u32>, region: Option<u32>) -> String {
-        let (t, i, m, r) = (track.map_or(16576, native), item.map_or(0, native), marker.map_or(0, native), region.map_or(0, native));
+        let (t, i, m, r) = (
+            track.map_or(16576, native),
+            item.map_or(0, native),
+            marker.map_or(0, native),
+            region.map_or(0, native),
+        );
         format!(
             "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MARKER 1 1 Hit 0 {m} 1 B {{00000000-0000-0000-0000-000000000001}} 0\n  MARKER 2 2 Chorus 1 {r} 1 B {{00000000-0000-0000-0000-000000000002}} 0\n  MARKER 2 6 \"\" 1\n  <TRACK\n    NAME Lead\n    PEAKCOL {t}\n    <ITEM\n      POSITION 0\n      LENGTH 1\n      COLOR {i} B\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n        E 3840 b0 7b 00\n      >\n    >\n  >\n>\n"
         )
@@ -557,7 +674,6 @@ mod colours {
     }
 }
 
-
 /// `FADEIN`/`FADEOUT`'s third field is the automatic crossfade's length
 /// (in vienna_couch it's each item's overlap with its neighbour, exactly),
 /// and that's what plays; it isn't a curve.
@@ -566,7 +682,10 @@ fn an_automatic_crossfade_plays_for_its_own_length() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    <ITEM\n      POSITION 0\n      LENGTH 1\n      FADEIN 1 0.01 0.0231561445469 1 1 0 0\n      FADEOUT 1 0.01 0 1 0 0 0\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n        E 3840 b0 7b 00\n      >\n    >\n  >\n>\n";
     let (state, _) = opened(file);
     let item = &state.items.all()[0];
-    assert_eq!(item.fade_in.seconds, 0.0231561445469, "the crossfade's length, not the manual 10 ms");
+    assert_eq!(
+        item.fade_in.seconds, 0.0231561445469,
+        "the crossfade's length, not the manual 10 ms"
+    );
     assert_eq!(item.fade_in.curve, 0.0, "field 3 isn't a curve");
     assert_eq!(item.fade_out.seconds, 0.01, "no crossfade: the manual length");
 }
@@ -594,14 +713,37 @@ fn an_items_beats_position_only_is_named_and_carried() {
 fn a_muted_midi_note_keeps_its_place_and_whats_after_it_too() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    <ITEM\n      POSITION 0\n      LENGTH 4\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n        E 0 90 3c 60\n        Em 960 90 3e 60\n        E 960 80 3c 00\n        Em 0 80 3e 00\n        e 960 90 40 60\n        e 960 80 40 00\n        E 960 b0 7b 00\n      >\n    >\n  >\n>\n";
     let parsed = read(file);
-    let midi = parsed.tracks[0].items[0].takes[0].source.as_ref().and_then(|source| source.midi_data.as_ref()).expect("MIDI");
+    let midi = parsed.tracks[0].items[0].takes[0]
+        .source
+        .as_ref()
+        .and_then(|source| source.midi_data.as_ref())
+        .expect("MIDI");
     let flags: Vec<(bool, bool)> = midi.events.iter().map(|event| (event.selected, event.muted)).collect();
-    assert_eq!(flags, [(false, false), (false, true), (false, false), (false, true), (true, false), (true, false), (false, false)]);
+    assert_eq!(
+        flags,
+        [
+            (false, false),
+            (false, true),
+            (false, false),
+            (false, true),
+            (true, false),
+            (true, false),
+            (false, false)
+        ]
+    );
     let (state, _) = opened(file);
     let content = midi_item::MidiItem::of(&state.items.all()[0]).expect("a MIDI item");
-    let mut notes: Vec<(i64, i64, u8, bool)> = content.notes.values().map(|note| (note.start, note.length, note.pitch, note.muted)).collect();
+    let mut notes: Vec<(i64, i64, u8, bool)> = content
+        .notes
+        .values()
+        .map(|note| (note.start, note.length, note.pitch, note.muted))
+        .collect();
     notes.sort();
-    assert_eq!(notes, [(0, 1920, 60, false), (960, 960, 62, true), (2880, 960, 64, false)], "after the muted note, nothing moves");
+    assert_eq!(
+        notes,
+        [(0, 1920, 60, false), (960, 960, 62, true), (2880, 960, 64, false)],
+        "after the muted note, nothing moves"
+    );
 }
 
 /// One item of `length` s at 1 s, its take offset `soffs` into a SECTION
@@ -619,7 +761,11 @@ fn a_reversed_section_is_a_reversed_item_from_where_its_run_ends() {
     // The section: 3 s of the source from 0.5 s, reversed. The take starts
     // 0.25 s into it (from its end, 3.25 s of the source) and plays 2 s
     // backwards, to 1.25 s: the item's content, held forward, from 1.25 s.
-    let (state, notes) = opened(&sectioned(2.0, 0.25, "        LENGTH 3\n        MODE 2\n        STARTPOS 0.5\n        OVERLAP 0.01"));
+    let (state, notes) = opened(&sectioned(
+        2.0,
+        0.25,
+        "        LENGTH 3\n        MODE 2\n        STARTPOS 0.5\n        OVERLAP 0.01",
+    ));
     let item = &state.items.all()[0];
     assert!(item.reversed);
     assert!((item.offset - 1.25).abs() < 1e-12, "{}", item.offset);
@@ -637,7 +783,10 @@ fn a_forward_section_offsets_the_item_and_running_past_its_end_is_noted() {
     assert!(whats(&notes).is_empty());
     // 4 s from 0.25 s of a 3 s section: 1.25 s past its end.
     let (_, notes) = opened(&sectioned(4.0, 0.25, forward));
-    assert!(matches!(whats(&notes).as_slice(), [What::PastItsSection { seconds }] if (seconds - 1.25).abs() < 1e-12), "{notes:?}");
+    assert!(
+        matches!(whats(&notes).as_slice(), [What::PastItsSection { seconds }] if (seconds - 1.25).abs() < 1e-12),
+        "{notes:?}"
+    );
     // Reversed to the source's end (LENGTH 0): played forward, noted.
     let (state, notes) = opened(&sectioned(2.0, 0.0, "        LENGTH 0\n        MODE 2\n        STARTPOS 0.5"));
     assert!(!state.items.all()[0].reversed);
@@ -715,19 +864,36 @@ const KEPT: &str = "<REAPER_PROJECT 0.1 \"7.0\" 0
 fn a_send_envelope_lands_on_the_send_and_a_trim_on_the_trim() {
     let (state, _) = opened(KEPT);
     let send = state.routing.sends().first().expect("track 2's receive is a send").id;
-    let on_send = state.automation.on(&Target::SendVolume(send).address()).expect("the send's volume envelope");
-    assert_eq!(on_send.points.iter().map(|p| (p.at, p.value)).collect::<Vec<_>>(), [(0.0, 0.5), (4.0, 1.0)]);
+    let on_send = state
+        .automation
+        .on(&Target::SendVolume(send).address())
+        .expect("the send's volume envelope");
+    assert_eq!(
+        on_send.points.iter().map(|p| (p.at, p.value)).collect::<Vec<_>>(),
+        [(0.0, 0.5), (4.0, 1.0)]
+    );
     let trim = parameters::Address::new(parameters::Holder::Track(1), parameters::strip::TRIM_VOLUME);
-    assert_eq!(state.automation.on(&trim).map(|e| e.points.len()), Some(1), "TRIMVOLENV is the trim envelope");
-    let by_name = |e: &&automation::Envelope| matches!(&e.target.parameter, parameters::ParameterId::Name(name) if name.starts_with("other/"));
+    assert_eq!(
+        state.automation.on(&trim).map(|e| e.points.len()),
+        Some(1),
+        "TRIMVOLENV is the trim envelope"
+    );
+    let by_name =
+        |e: &&automation::Envelope| matches!(&e.target.parameter, parameters::ParameterId::Name(name) if name.starts_with("other/"));
     assert!(!state.automation.envelopes().iter().any(|e| by_name(&e)), "nothing left by name");
 }
 
 #[test]
 fn a_tracks_automode_is_its_mode() {
     let (state, _) = opened(KEPT);
-    assert_eq!(state.automation.mode_of(automation::ModeOwner::Track(TrackId(1))), automation::Mode::Latch);
-    assert_eq!(state.automation.mode_of(automation::ModeOwner::Track(TrackId(2))), automation::Mode::TrimRead);
+    assert_eq!(
+        state.automation.mode_of(automation::ModeOwner::Track(TrackId(1))),
+        automation::Mode::Latch
+    );
+    assert_eq!(
+        state.automation.mode_of(automation::ModeOwner::Track(TrackId(2))),
+        automation::Mode::TrimRead
+    );
 }
 
 #[test]
@@ -737,9 +903,19 @@ fn pooled_items_are_carried_on_their_pool() {
     assert_eq!((pool.length, pool.points.len()), (2.0, 2));
     let item = state.automation_items.items().first().expect("the instance");
     let volume = state.automation.on(&Target::Volume(TrackId(1)).address()).expect("the volume");
-    assert_eq!((item.envelope, item.pool, item.at, item.length, item.loops), (volume.id, automation::PoolId(3), 4.0, 4.0, true));
+    assert_eq!(
+        (item.envelope, item.pool, item.at, item.length, item.loops),
+        (volume.id, automation::PoolId(3), 4.0, 4.0, true)
+    );
     // REAPER's baseline 0.5 with amplitude 1 leaves the curve as it is.
     assert_eq!((item.baseline, item.amplitude), (0.0, 1.0));
-    assert_eq!(state.automation_items.value_at(volume, 5.0), Some(0.5), "half way up the pool's ramp, a second in");
-    assert!(!whats(&notes).iter().any(|what| matches!(what, What::AutomationItems { .. })), "no items left out: {notes:?}");
+    assert_eq!(
+        state.automation_items.value_at(volume, 5.0),
+        Some(0.5),
+        "half way up the pool's ramp, a second in"
+    );
+    assert!(
+        !whats(&notes).iter().any(|what| matches!(what, What::AutomationItems { .. })),
+        "no items left out: {notes:?}"
+    );
 }

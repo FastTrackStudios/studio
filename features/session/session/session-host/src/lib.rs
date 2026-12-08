@@ -108,7 +108,9 @@ impl Host {
             document: Document::Known(None),
         };
         inner.join_me(now_ms);
-        Host { inner: Arc::new(Mutex::new(inner)) }
+        Host {
+            inner: Arc::new(Mutex::new(inner)),
+        }
     }
 
     /// Where `share` and `connect` get their carriers: the assembly's.
@@ -291,10 +293,13 @@ impl Inner {
         let me = self.me.as_ref()?;
         Some(Frame::Session(Said {
             by: me.author,
-            actions: vec![join_of(me, now_ms), SessionAction::SetPresence {
-                presence: self.presence.clone(),
-                at_ms: now_ms,
-            }],
+            actions: vec![
+                join_of(me, now_ms),
+                SessionAction::SetPresence {
+                    presence: self.presence.clone(),
+                    at_ms: now_ms,
+                },
+            ],
         }))
     }
 
@@ -305,7 +310,9 @@ impl Inner {
         }
         // All of ours went out with this, and the rest came from the others.
         self.announced = now;
-        let Ok(Some(update)) = self.shared.updates_since(before) else { return };
+        let Ok(Some(update)) = self.shared.updates_since(before) else {
+            return;
+        };
         if let Some(update) = self.hold.made(update) {
             self.send(To::Everyone, &Frame::Update(update));
         }
@@ -317,7 +324,9 @@ impl Inner {
             return;
         }
         let before = std::mem::replace(&mut self.announced, now);
-        let Ok(Some(update)) = self.shared.updates_since(before) else { return };
+        let Ok(Some(update)) = self.shared.updates_since(before) else {
+            return;
+        };
         if let Some(update) = self.hold.made(update) {
             self.send(To::Everyone, &Frame::Update(update));
         }
@@ -329,7 +338,9 @@ impl Inner {
     fn receive(&mut self, now_ms: f64) -> Arrived {
         self.now_ms = now_ms;
         let mut arrived = Arrived::default();
-        let Some(carrier) = self.link.as_ref().map(|link| link.carrier.clone()) else { return arrived };
+        let Some(carrier) = self.link.as_ref().map(|link| link.carrier.clone()) else {
+            return arrived;
+        };
         self.tag();
         let events = carrier::Carrier::receive(&*carrier);
         let mut updates: Vec<Update> = Vec::new();
@@ -350,9 +361,13 @@ impl Inner {
                 }
             };
             // A frame too big for one message comes in parts.
-            let Some(bytes) = self.link.as_mut().and_then(|link| link.whole(from, bytes)) else { continue };
+            let Some(bytes) = self.link.as_mut().and_then(|link| link.whole(from, bytes)) else {
+                continue;
+            };
             // Another document's (a copy still on another song): dropped.
-            let Some(frame) = self.link.as_mut().and_then(|link| link.accept(&bytes)) else { continue };
+            let Some(frame) = self.link.as_mut().and_then(|link| link.accept(&bytes)) else {
+                continue;
+            };
             arrived.frames += 1;
             match frame {
                 Frame::Update(update) => {

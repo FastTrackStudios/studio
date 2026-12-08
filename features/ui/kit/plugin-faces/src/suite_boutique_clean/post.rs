@@ -26,23 +26,14 @@ const ORANGE: &str = "#ee8a1e";
 const INK: &str = "#1f2023";
 const DIVS: &[&str] = &["1/16", "1/8T", "1/8", "1/8D", "1/4T", "1/4", "1/4D", "1/2"];
 
-fn panel(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    fill: &[(f64, &str)],
-) -> NodeId {
+fn panel(b: &mut Builder<'_>, parent: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64), fill: &[(f64, &str)]) -> NodeId {
     let p = look::slab(
         name,
         (x, y, w, h),
         3.0,
         vec![
             draw::linear(180.0, fill),
-            draw::linear(
-                90.0,
-                &[(0.0, "#ffffff00"), (0.5, "#ffffff10"), (1.0, "#ffffff00")],
-            ),
+            draw::linear(90.0, &[(0.0, "#ffffff00"), (0.5, "#ffffff10"), (1.0, "#ffffff00")]),
         ],
     );
     b.add(
@@ -57,15 +48,7 @@ fn panel(
     )
 }
 
-fn tall_letters(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    word: &str,
-    cx: f64,
-    y0: f64,
-    step: f64,
-    t: Type<'_>,
-) {
+fn tall_letters(b: &mut Builder<'_>, parent: NodeId, word: &str, cx: f64, y0: f64, step: f64, t: Type<'_>) {
     for (i, ch) in word.chars().enumerate() {
         parts::centred(b, parent, &ch.to_string(), (cx, y0 + step * i as f64), t);
     }
@@ -120,16 +103,7 @@ fn vu(b: &mut Builder<'_>, parent: NodeId, (px, py): (f64, f64), r: f64) {
             ),
         );
         let (x, y) = draw::polar(c, c, r + 19.0, a);
-        parts::centred(
-            b,
-            root,
-            s,
-            (x, y),
-            Type {
-                color: col,
-                ..numeral
-            },
-        );
+        parts::centred(b, root, s, (x, y), Type { color: col, ..numeral });
     }
     // The inner percentage scale: 100 % = 0 VU, placed by the same law.
     for pc in [20.0_f64, 40.0, 60.0, 80.0, 100.0] {
@@ -139,20 +113,13 @@ fn vu(b: &mut Builder<'_>, parent: NodeId, (px, py): (f64, f64), r: f64) {
             root,
             ui::strokes(
                 "pc tick",
-                &[vec![
-                    draw::polar(c, c, r - 2.0, a),
-                    draw::polar(c, c, r - 6.0, a),
-                ]],
+                &[vec![draw::polar(c, c, r - 2.0, a), draw::polar(c, c, r - 6.0, a)]],
                 1.0,
                 draw::solid(INK),
             ),
         );
         let (x, y) = draw::polar(c, c, r - 13.0, a);
-        let label = if pc >= 100.0 {
-            "100%".to_string()
-        } else {
-            format!("{pc:.0}")
-        };
+        let label = if pc >= 100.0 { "100%".to_string() } else { format!("{pc:.0}") };
         parts::centred(b, root, &label, (x, y), Type::new(6.5, INK, 500.0));
     }
     parts::centred(
@@ -160,23 +127,14 @@ fn vu(b: &mut Builder<'_>, parent: NodeId, (px, py): (f64, f64), r: f64) {
         root,
         "VU",
         (c, c - r * 0.5),
-        Type::new(24.0, INK, 400.0)
-            .family(draw::family::SAIRA)
-            .width(85.0),
+        Type::new(24.0, INK, 400.0).family(draw::family::SAIRA).width(85.0),
     );
     // The needle, drawn up at mid travel, turning about the pivot.
     let needle = b.add(root, draw::frame("needle", 0.0, 0.0, side, side));
     b.add(
         needle,
         draw::with_effects(
-            draw::rect(
-                "blade",
-                c - 1.2,
-                c - r - 4.0,
-                2.4,
-                r + 4.0,
-                draw::solid("#1a1a1c"),
-            ),
+            draw::rect("blade", c - 1.2, c - r - 4.0, 2.4, r + 4.0, draw::solid("#1a1a1c")),
             vec![draw::drop_shadow("#00000040", 2.0, 3.0, 2.0)],
         ),
     );
@@ -187,17 +145,11 @@ fn vu(b: &mut Builder<'_>, parent: NodeId, (px, py): (f64, f64), r: f64) {
             c - 18.0,
             32.0,
             46.0,
-            draw::linear(
-                90.0,
-                &[(0.0, "#2a2a2c"), (0.5, "#3c3c40"), (1.0, "#141416")],
-            ),
+            draw::linear(90.0, &[(0.0, "#2a2a2c"), (0.5, "#3c3c40"), (1.0, "#141416")]),
         ),
         12.0,
     );
-    b.add(
-        root,
-        draw::with_effects(base, vec![draw::drop_shadow("#00000060", 0.0, 3.0, 4.0)]),
-    );
+    b.add(root, draw::with_effects(base, vec![draw::drop_shadow("#00000060", 0.0, 3.0, 4.0)]));
     let mut binding = Binding::stream("echo/in");
     binding.curve = card.curve();
     let mut ctl = Control::new(ControlKind::Gauge {
@@ -223,36 +175,19 @@ fn screws(b: &mut Builder<'_>, parent: NodeId, pts: &[(f64, f64)]) {
                 draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#f4f4f4"), (1.0, "#8a8b8d")]),
             ),
         );
-        b.add(
-            parent,
-            draw::rect("cross", x - 4.0, y - 0.6, 8.0, 1.2, draw::solid("#3a3a3c")),
-        );
-        b.add(
-            parent,
-            draw::rect("cross", x - 0.6, y - 4.0, 1.2, 8.0, draw::solid("#3a3a3c")),
-        );
+        b.add(parent, draw::rect("cross", x - 4.0, y - 0.6, 8.0, 1.2, draw::solid("#3a3a3c")));
+        b.add(parent, draw::rect("cross", x - 0.6, y - 4.0, 1.2, 8.0, draw::solid("#3a3a3c")));
     }
 }
 
-fn glow_key(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    d: f64,
-    at: (f64, f64),
-    color: &str,
-    momentary: bool,
-) -> NodeId {
+fn glow_key(b: &mut Builder<'_>, parent: NodeId, addr: &str, d: f64, at: (f64, f64), color: &str, momentary: bool) -> NodeId {
     let mut opts = vec![format!("color={color}")];
     if momentary {
         opts.push("momentary".into());
     }
     let p = Place {
         options: Some(opts),
-        ..Place::new(addr)
-            .size(d)
-            .bind(ui::bind(addr))
-            .touch(TOUCH_MIN)
+        ..Place::new(addr).size(d).bind(ui::bind(addr)).touch(TOUCH_MIN)
     };
     parts::part(b, parent, "button.glow_key", p, &["bezel"], at)
 }
@@ -263,13 +198,7 @@ pub(super) fn echo() -> Face {
     let scene = canvas("Echo", |b, root| {
         parts::page(b, root, w, h);
         // The top lip of the stand, and the unit.
-        let unit = panel(
-            b,
-            root,
-            "Unit",
-            (0.0, 0.0, w, h),
-            &[(0.0, "#bfc0c2"), (1.0, "#a9aaac")],
-        );
+        let unit = panel(b, root, "Unit", (0.0, 0.0, w, h), &[(0.0, "#bfc0c2"), (1.0, "#a9aaac")]);
         let lip = draw::path(
             "lip",
             0.0,
@@ -290,38 +219,12 @@ pub(super) fn echo() -> Face {
             42.0,
             58.0,
             70.0,
-            Type::new(62.0, INK, 300.0)
-                .family(draw::family::SAIRA)
-                .width(88.0),
+            Type::new(62.0, INK, 300.0).family(draw::family::SAIRA).width(88.0),
         );
         vu(b, bay1, (212.0, 147.0), 100.0);
-        let disp = ui::display(
-            b, bay1, "Display", 118.0, 234.0, 204.0, 50.0, "#9aa0a8", "glass",
-        );
-        ui::lit_text(
-            b,
-            disp,
-            "DELAY TIME",
-            10.0,
-            15.0,
-            100.0,
-            9.5,
-            "#c9ccd2",
-            TextAlign::Left,
-            500.0,
-        );
-        ui::lit_text(
-            b,
-            disp,
-            "TEMPO",
-            104.0,
-            15.0,
-            92.0,
-            9.5,
-            "#c9ccd2",
-            TextAlign::Right,
-            500.0,
-        );
+        let disp = ui::display(b, bay1, "Display", 118.0, 234.0, 204.0, 50.0, "#9aa0a8", "glass");
+        ui::lit_text(b, disp, "DELAY TIME", 10.0, 15.0, 100.0, 9.5, "#c9ccd2", TextAlign::Left, 500.0);
+        ui::lit_text(b, disp, "TEMPO", 104.0, 15.0, 92.0, 9.5, "#c9ccd2", TextAlign::Right, 500.0);
         ui::lit_readout(
             b,
             disp,
@@ -368,16 +271,7 @@ pub(super) fn echo() -> Face {
             INK,
         );
         for (i, x) in [54.0, 97.0, 140.0].iter().enumerate() {
-            parts::status_led(
-                b,
-                bay2,
-                &format!("echo/head{}", i + 1),
-                8.0,
-                (*x, 54.0),
-                "#fffbe8",
-                "light",
-                None,
-            );
+            parts::status_led(b, bay2, &format!("echo/head{}", i + 1), 8.0, (*x, 54.0), "#fffbe8", "light", None);
         }
         let dots: Vec<(f64, f64)> = (0..5)
             .map(|i| draw::polar(97.0, 150.0, 70.0, -110.0 + 55.0 * f64::from(i)))
@@ -408,28 +302,11 @@ pub(super) fn echo() -> Face {
                 "fallback=knurled",
             ],
         };
-        let s = look::place_knob(
-            b,
-            bay2,
-            &dial,
-            "echo/mode",
-            "Mode",
-            92.0,
-            (97.0, 150.0),
-            INK,
-        );
+        let s = look::place_knob(b, bay2, &dial, "echo/mode", "Mode", 92.0, (97.0, 150.0), INK);
         if let Some(c) = b.controls.get_mut(&s) {
-            c.kind = ControlKind::Knob {
-                sweep_degrees: 220.0,
-            };
+            c.kind = ControlKind::Knob { sweep_degrees: 220.0 };
         }
-        parts::centred(
-            b,
-            bay2,
-            "Mode",
-            (97.0, 143.0),
-            Type::new(8.5, "#3a3b3e", 600.0).track(0.08).upper(),
-        );
+        parts::centred(b, bay2, "Mode", (97.0, 143.0), Type::new(8.5, "#3a3b3e", 600.0).track(0.08).upper());
         parts::centred(
             b,
             bay2,
@@ -438,13 +315,7 @@ pub(super) fn echo() -> Face {
             Type::new(8.5, "#3a3b3e", 600.0).track(0.08).upper(),
         );
         for (x, s) in [(52.0, "Free"), (97.0, "Daw"), (142.0, "Tap")] {
-            parts::centred(
-                b,
-                bay2,
-                s,
-                (x, 236.0),
-                Type::new(8.5, INK, 500.0).track(0.06).upper(),
-            );
+            parts::centred(b, bay2, s, (x, 236.0), Type::new(8.5, INK, 500.0).track(0.06).upper());
         }
         parts::art(
             b,
@@ -463,14 +334,7 @@ pub(super) fn echo() -> Face {
             .sweep(90.0)
             .options(&["up", &format!("color={ORANGE}")])
             .touch(TOUCH_MIN);
-        parts::part(
-            b,
-            bay2,
-            "switch.brass_toggle3",
-            lever,
-            &["bushing"],
-            (97.0, 284.0),
-        );
+        parts::part(b, bay2, "switch.brass_toggle3", lever, &["bushing"], (97.0, 284.0));
         parts::centred(b, bay2, "Sync", (97.0, 304.0), t);
         // Bay 3: eight knobs and TAP.
         let bay3 = panel(b, unit, "Bay 3", (581.0, 30.0, 405.0, 314.0), &grey);
@@ -529,13 +393,7 @@ pub(super) fn echo() -> Face {
         for (addr, legend, v, x, y) in knobs {
             let look = if v == "orange" { &orange } else { &black };
             look::knob(b, bay3, look, addr, 42.0, (x, y), 11, INK, false);
-            parts::centred(
-                b,
-                bay3,
-                legend,
-                (x, y + 42.0),
-                Type::new(9.0, INK, 500.0).track(0.08).upper(),
-            );
+            parts::centred(b, bay3, legend, (x, y + 42.0), Type::new(9.0, INK, 500.0).track(0.08).upper());
         }
         glow_key(b, bay3, "echo/tap", 34.0, (74.0, 262.0), "#fff2c0", true);
         parts::centred(b, bay3, "Tap", (74.0, 304.0), t);
@@ -543,16 +401,7 @@ pub(super) fn echo() -> Face {
         let bay4 = panel(b, unit, "Bay 4", (988.0, 30.0, 124.0, 314.0), &grey);
         look::brush_mark(b, bay4, (62.0, 62.0), 26.0, "#8a8c90");
         look::emblem(b, bay4, (62.0, 176.0), 22.0, INK);
-        parts::status_led(
-            b,
-            bay4,
-            "echo/on",
-            7.0,
-            (62.0, 218.0),
-            "#fffbe8",
-            "light",
-            None,
-        );
+        parts::status_led(b, bay4, "echo/on", 7.0, (62.0, 218.0), "#fffbe8", "light", None);
         glow_key(b, bay4, "echo/on", 34.0, (62.0, 262.0), ORANGE, false);
         parts::centred(b, bay4, "Power", (62.0, 304.0), t);
         screws(b, bay4, &[(110.0, 14.0), (110.0, 300.0)]);
@@ -594,17 +443,10 @@ pub(super) fn echo() -> Face {
 /// the param.
 fn bar(b: &mut Builder<'_>, parent: NodeId, addr: &str, (x, cy): (f64, f64), w: f64) {
     let h = 8.0;
-    let root = b.add(
-        parent,
-        draw::frame(&format!("{addr} bar"), x, cy - h / 2.0, w, h),
-    );
+    let root = b.add(parent, draw::frame(&format!("{addr} bar"), x, cy - h / 2.0, w, h));
     b.add(
         root,
-        draw::stroked(
-            draw::rect("frame", 0.0, 0.0, w, h, draw::solid("#00000000")),
-            "#e8eaee",
-            1.0,
-        ),
+        draw::stroked(draw::rect("frame", 0.0, 0.0, w, h, draw::solid("#00000000")), "#e8eaee", 1.0),
     );
     let fill = b.add(
         root,
@@ -628,13 +470,7 @@ pub(super) fn reverb() -> Face {
     let dark = [(0.0, "#737476"), (1.0, "#5c5d60")];
     let scene = canvas("Reverb", |b, root| {
         parts::page(b, root, w, h);
-        let unit = panel(
-            b,
-            root,
-            "Unit",
-            (0.0, 0.0, w, h),
-            &[(0.0, "#58595c"), (1.0, "#46474a")],
-        );
+        let unit = panel(b, root, "Unit", (0.0, 0.0, w, h), &[(0.0, "#58595c"), (1.0, "#46474a")]);
         let pale = "#d9dadc";
         let t = Type::new(9.5, pale, 500.0).track(0.08).upper();
         let bay1 = panel(b, unit, "Bay 1", (28.0, 6.0, 551.0, 198.0), &dark);
@@ -645,106 +481,22 @@ pub(super) fn reverb() -> Face {
             42.0,
             38.0,
             26.0,
-            Type::new(21.0, pale, 400.0)
-                .family(draw::family::SAIRA)
-                .width(88.0),
+            Type::new(21.0, pale, 400.0).family(draw::family::SAIRA).width(88.0),
         );
-        let disp = ui::display(
-            b, bay1, "Display", 118.0, 26.0, 300.0, 80.0, "#9aa0a8", "glass",
-        );
+        let disp = ui::display(b, bay1, "Display", 118.0, 26.0, 300.0, 80.0, "#9aa0a8", "glass");
         let lit = "#e8eaee";
-        ui::lit_text(
-            b,
-            disp,
-            "MODE",
-            12.0,
-            12.0,
-            60.0,
-            8.0,
-            "#b9bcc2",
-            TextAlign::Left,
-            500.0,
-        );
-        ui::lit_readout(
-            b,
-            disp,
-            "Mode",
-            ui::bind("verb/mode"),
-            12.0,
-            32.0,
-            90.0,
-            13.0,
-            lit,
-            TextAlign::Left,
-        );
-        ui::lit_text(
-            b,
-            disp,
-            "MIX",
-            12.0,
-            62.0,
-            30.0,
-            8.0,
-            "#b9bcc2",
-            TextAlign::Left,
-            500.0,
-        );
+        ui::lit_text(b, disp, "MODE", 12.0, 12.0, 60.0, 8.0, "#b9bcc2", TextAlign::Left, 500.0);
+        ui::lit_readout(b, disp, "Mode", ui::bind("verb/mode"), 12.0, 32.0, 90.0, 13.0, lit, TextAlign::Left);
+        ui::lit_text(b, disp, "MIX", 12.0, 62.0, 30.0, 8.0, "#b9bcc2", TextAlign::Left, 500.0);
         bar(b, disp, "verb/mix", (38.0, 62.0), 40.0);
-        ui::lit_readout(
-            b,
-            disp,
-            "Mix",
-            ui::bind("verb/mix"),
-            80.0,
-            62.0,
-            34.0,
-            8.0,
-            lit,
-            TextAlign::Left,
-        );
-        let rows = [
-            ("PRE-DELAY", "verb/predelay", 14.0),
-            ("DECAY", "verb/decay", 38.0),
-        ];
+        ui::lit_readout(b, disp, "Mix", ui::bind("verb/mix"), 80.0, 62.0, 34.0, 8.0, lit, TextAlign::Left);
+        let rows = [("PRE-DELAY", "verb/predelay", 14.0), ("DECAY", "verb/decay", 38.0)];
         for (label, addr, y) in rows {
-            ui::lit_text(
-                b,
-                disp,
-                label,
-                124.0,
-                y,
-                80.0,
-                8.0,
-                "#b9bcc2",
-                TextAlign::Left,
-                500.0,
-            );
+            ui::lit_text(b, disp, label, 124.0, y, 80.0, 8.0, "#b9bcc2", TextAlign::Left, 500.0);
             bar(b, disp, addr, (206.0, y), 40.0);
-            ui::lit_readout(
-                b,
-                disp,
-                label,
-                ui::bind(addr),
-                250.0,
-                y,
-                46.0,
-                8.0,
-                lit,
-                TextAlign::Left,
-            );
+            ui::lit_readout(b, disp, label, ui::bind(addr), 250.0, y, 46.0, 8.0, lit, TextAlign::Left);
         }
-        ui::lit_text(
-            b,
-            disp,
-            "FILTER",
-            124.0,
-            62.0,
-            40.0,
-            8.0,
-            "#b9bcc2",
-            TextAlign::Left,
-            500.0,
-        );
+        ui::lit_text(b, disp, "FILTER", 124.0, 62.0, 40.0, 8.0, "#b9bcc2", TextAlign::Left, 500.0);
         let low = ui::lit_readout(
             b,
             disp,
@@ -783,23 +535,10 @@ pub(super) fn reverb() -> Face {
             .legend("")
             .options(&["legend_right"])
             .touch(TOUCH_MIN);
-        parts::part(
-            b,
-            bay1,
-            "switch.toggle_nut",
-            tg,
-            &["bushing"],
-            (476.0, 73.0),
-        );
+        parts::part(b, bay1, "switch.toggle_nut", tg, &["bushing"], (476.0, 73.0));
         // The tone pointer glyph.
-        b.add(
-            bay1,
-            draw::circle("dot", 520.0, 172.0, 7.0, draw::solid(pale)),
-        );
-        b.add(
-            bay1,
-            draw::circle("dot", 506.0, 172.0, 3.5, draw::solid(pale)),
-        );
+        b.add(bay1, draw::circle("dot", 520.0, 172.0, 7.0, draw::solid(pale)));
+        b.add(bay1, draw::circle("dot", 506.0, 172.0, 3.5, draw::solid(pale)));
         // Faders.
         let bay2 = panel(b, unit, "Bay 2", (581.0, 6.0, 405.0, 198.0), &dark);
         let faders = [
@@ -814,8 +553,7 @@ pub(super) fn reverb() -> Face {
                 options: Some(vec![format!("color={color}")]),
                 ..Place::new(addr).size(118.0).bind(ui::bind(addr))
             };
-            let f = frame::surface::kit::place(b, bay2, "lever.pill", &p)
-                .unwrap_or_else(|e| panic!("{e}"));
+            let f = frame::surface::kit::place(b, bay2, "lever.pill", &p).unwrap_or_else(|e| panic!("{e}"));
             parts::centre_on(b, f, (x, 88.0));
             if legend.is_empty() {
                 let lo = addr.ends_with("low");
@@ -831,16 +569,7 @@ pub(super) fn reverb() -> Face {
         }
         let bay3 = panel(b, unit, "Bay 3", (988.0, 6.0, 124.0, 198.0), &dark);
         look::signature(b, bay3, (62.0, 48.0), 17.0, "#aeb0b4");
-        parts::status_led(
-            b,
-            bay3,
-            "verb/on",
-            7.0,
-            (62.0, 98.0),
-            "#fffbe8",
-            "dark",
-            None,
-        );
+        parts::status_led(b, bay3, "verb/on", 7.0, (62.0, 98.0), "#fffbe8", "dark", None);
         glow_key(b, bay3, "verb/on", 32.0, (62.0, 136.0), ORANGE, false);
         parts::centred(b, bay3, "Power", (62.0, 178.0), t);
     });

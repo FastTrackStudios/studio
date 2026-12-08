@@ -10,11 +10,7 @@ use std::path::{Path, PathBuf};
 ///
 /// Returns an error if the hash is not found in the catalog or if the
 /// resolved file does not exist.
-pub fn resolve_path(
-    catalog: &NamCatalog,
-    hash: &str,
-    nam_root: &Path,
-) -> Result<PathBuf, NamError> {
+pub fn resolve_path(catalog: &NamCatalog, hash: &str, nam_root: &Path) -> Result<PathBuf, NamError> {
     let entry = catalog
         .get_entry(hash)
         .ok_or_else(|| NamError::ContentError(format!("no entry with hash {hash}")))?;
@@ -37,11 +33,7 @@ pub fn resolve_path(
 /// # Errors
 ///
 /// Returns an error if the hash is not found in the catalog.
-pub fn resolve_path_unchecked(
-    catalog: &NamCatalog,
-    hash: &str,
-    nam_root: &Path,
-) -> Result<PathBuf, NamError> {
+pub fn resolve_path_unchecked(catalog: &NamCatalog, hash: &str, nam_root: &Path) -> Result<PathBuf, NamError> {
     let entry = catalog
         .get_entry(hash)
         .ok_or_else(|| NamError::ContentError(format!("no entry with hash {hash}")))?;

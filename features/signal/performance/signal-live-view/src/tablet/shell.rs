@@ -22,7 +22,6 @@
 //! `app_shell::tokens`), so there is one shell look, not two. So is a text
 //! field's hold on the keyboard ([`keyboard`]).
 
-
 use dioxus::prelude::*;
 
 use super::tokens::*;
@@ -45,10 +44,7 @@ pub struct WindowSize(pub Signal<(f64, f64)>);
 /// The whole surface: a column — top bar, the middle, foot bar — on the
 /// desk, every button answering a press.
 #[component]
-pub fn Frame(
-    #[props(default)] onpointerdown: Option<EventHandler<PointerEvent>>,
-    children: Element,
-) -> Element {
+pub fn Frame(#[props(default)] onpointerdown: Option<EventHandler<PointerEvent>>, children: Element) -> Element {
     rsx! {
         div {
             style: "position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; background: {DESK}; color: {INK}; font-family: {FONT}; font-weight: 500; overflow: hidden;",
@@ -125,12 +121,7 @@ pub fn Dock(children: Element) -> Element {
 /// The top bar: over the sidebar its toggle and `side` (its tabs); then
 /// `children`, the rig's own and its status, left to right.
 #[component]
-pub fn TopBar(
-    sidebar: bool,
-    on_sidebar: EventHandler<()>,
-    side: Element,
-    children: Element,
-) -> Element {
+pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, side: Element, children: Element) -> Element {
     let ink = if sidebar { INK } else { INK_3 };
     let (width, buttons) = (sidebar_w(), window_buttons());
     rsx! {
@@ -193,11 +184,7 @@ pub const MODES: [&str; 3] = ["Preset", "Profile", "Setlist"];
 /// `aria` names what a tab does with its mode's name (`"Footswitches play
 /// the %"`); without it, the name.
 #[component]
-pub fn ModeTabs(
-    mode: u32,
-    on_pick: EventHandler<u32>,
-    #[props(default)] aria: Option<&'static str>,
-) -> Element {
+pub fn ModeTabs(mode: u32, on_pick: EventHandler<u32>, #[props(default)] aria: Option<&'static str>) -> Element {
     let on = mode.min(2);
     rsx! {
         for (m, label) in (0u32..).zip(MODES) {
@@ -232,8 +219,7 @@ pub mod marks {
     /// Layers: presets.
     pub const LAYERS: &str = "M9 2.5 15.5 6 9 9.5 2.5 6ZM2.5 9 9 12.5 15.5 9M2.5 12 9 15.5 15.5 12";
     /// Four squares: a profile's stacks, a library of kits.
-    pub const GRID: &str =
-        "M3 3.5h4.5v4.5H3ZM10.5 3.5H15v4.5h-4.5ZM3 10h4.5v4.5H3ZM10.5 10H15v4.5h-4.5Z";
+    pub const GRID: &str = "M3 3.5h4.5v4.5H3ZM10.5 3.5H15v4.5h-4.5ZM3 10h4.5v4.5H3ZM10.5 10H15v4.5h-4.5Z";
     /// Lines: a setlist, a list of pieces.
     pub const LIST: &str = "M6 4.5h9M6 9h9M6 13.5h9M3 4.5h.01M3 9h.01M3 13.5h.01";
 }
@@ -248,17 +234,9 @@ pub fn Rule() -> Element {
 /// up, amber struggling, red down, grey not there); a press opens Setup on
 /// its tab.
 #[component]
-pub fn Indicator(
-    kind: &'static str,
-    tone: &'static str,
-    onclick: EventHandler<MouseEvent>,
-) -> Element {
+pub fn Indicator(kind: &'static str, tone: &'static str, onclick: EventHandler<MouseEvent>) -> Element {
     let label = if kind == "midi" { "MIDI" } else { "Audio" };
-    let says = if tone == VOID || tone == INK_3 {
-        "down"
-    } else {
-        "connected"
-    };
+    let says = if tone == VOID || tone == INK_3 { "down" } else { "connected" };
     rsx! {
         button {
             "aria-label": "{label} {says} — open {label} in Setup",
@@ -341,11 +319,7 @@ pub fn MiniMeter(label: &'static str, level: f64, muted: bool, phones: bool) -> 
     let l = level.clamp(0.0, 1.0);
     // The gradient is the bar's full height, shown up to the level.
     let inner = 100.0 / l.max(0.01);
-    let ground = if muted {
-        "color-mix(in oklab, #f87171 55%, #000)"
-    } else {
-        WELL
-    };
+    let ground = if muted { "color-mix(in oklab, #f87171 55%, #000)" } else { WELL };
     let ink = if muted { VOID } else { INK_3 };
     rsx! {
         div { style: "display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 0; min-width: 10px;",
@@ -404,11 +378,7 @@ pub fn FootButton(
 ) -> Element {
     let colour = ink(on);
     let bg = if pin && on { FILL_ON } else { CLEAR };
-    let margin = if grouped {
-        "0"
-    } else {
-        pick(pin, PIN_MARGIN, TAB_MARGIN)
-    };
+    let margin = if grouped { "0" } else { pick(pin, PIN_MARGIN, TAB_MARGIN) };
     rsx! {
         button {
             title: "{label}",
@@ -450,8 +420,7 @@ pub fn Gear(colour: &'static str) -> Element {
     let teeth = 8;
     let points: String = (0..teeth * 4)
         .map(|i| {
-            let a = (f64::from(i) / f64::from(teeth * 4)) * std::f64::consts::TAU
-                - std::f64::consts::FRAC_PI_2;
+            let a = (f64::from(i) / f64::from(teeth * 4)) * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
             let r = if i % 4 == 1 || i % 4 == 2 { 7.6 } else { 5.9 };
             format!("{:.2},{:.2}", 9.0 + r * a.cos(), 9.0 + r * a.sin())
         })

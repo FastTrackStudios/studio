@@ -123,7 +123,11 @@ impl PointsOfInterest {
 }
 
 fn check_time(at: f64) -> Result<(), PointOfInterestError> {
-    if at.is_finite() { Ok(()) } else { Err(PointOfInterestError::NotATime { at }) }
+    if at.is_finite() {
+        Ok(())
+    } else {
+        Err(PointOfInterestError::NotATime { at })
+    }
 }
 
 /// Everything anyone can do to the points of interest. As JSON
@@ -186,7 +190,12 @@ mod tests {
 
     /// 1 at 10 (open), 2 at 20 (done), 3 at 30 (open).
     fn list() -> PointsOfInterest {
-        PointsOfInterest::from_parts([point(3, 30.0, false), point(1, 10.0, false), point(2, 20.0, true), point(1, 5.0, false)])
+        PointsOfInterest::from_parts([
+            point(3, 30.0, false),
+            point(1, 10.0, false),
+            point(2, 20.0, true),
+            point(1, 5.0, false),
+        ])
     }
 
     fn order(points: &PointsOfInterest) -> Vec<u64> {
@@ -201,26 +210,45 @@ mod tests {
 
     #[test]
     fn add_point_of_interest() {
-        assert_eq!(order(&list().apply(&AddPointOfInterest { point: point(4, 15.0, false) }).unwrap()), [1, 4, 2, 3]);
         assert_eq!(
-            list().apply(&AddPointOfInterest { point: point(2, 1.0, false) }),
+            order(
+                &list()
+                    .apply(&AddPointOfInterest {
+                        point: point(4, 15.0, false)
+                    })
+                    .unwrap()
+            ),
+            [1, 4, 2, 3]
+        );
+        assert_eq!(
+            list().apply(&AddPointOfInterest {
+                point: point(2, 1.0, false)
+            }),
             Err(PointOfInterestError::PointExists { id: MarkId(2) })
         );
         assert!(matches!(
-            list().apply(&AddPointOfInterest { point: point(4, f64::NAN, false) }),
+            list().apply(&AddPointOfInterest {
+                point: point(4, f64::NAN, false)
+            }),
             Err(PointOfInterestError::NotATime { .. })
         ));
     }
 
     #[test]
     fn move_point_of_interest() {
-        assert_eq!(order(&list().apply(&MovePointOfInterest { id: MarkId(1), at: 40.0 }).unwrap()), [2, 3, 1]);
+        assert_eq!(
+            order(&list().apply(&MovePointOfInterest { id: MarkId(1), at: 40.0 }).unwrap()),
+            [2, 3, 1]
+        );
         assert_eq!(
             list().apply(&MovePointOfInterest { id: MarkId(9), at: 1.0 }),
             Err(PointOfInterestError::NoSuchPoint { id: MarkId(9) })
         );
         assert!(matches!(
-            list().apply(&MovePointOfInterest { id: MarkId(1), at: f64::INFINITY }),
+            list().apply(&MovePointOfInterest {
+                id: MarkId(1),
+                at: f64::INFINITY
+            }),
             Err(PointOfInterestError::NotATime { .. })
         ));
     }
@@ -228,7 +256,10 @@ mod tests {
     #[test]
     fn set_note_and_done() {
         let changed = list()
-            .apply(&SetPointOfInterestNote { id: MarkId(1), note: "kick late".to_string() })
+            .apply(&SetPointOfInterestNote {
+                id: MarkId(1),
+                note: "kick late".to_string(),
+            })
             .and_then(|l| l.apply(&SetPointOfInterestDone { id: MarkId(1), done: true }))
             .unwrap();
         let one = changed.point(MarkId(1)).unwrap();
@@ -238,16 +269,30 @@ mod tests {
             Err(PointOfInterestError::NoSuchPoint { id: MarkId(9) })
         );
         assert_eq!(
-            list().apply(&SetPointOfInterestNote { id: MarkId(9), note: String::new() }),
+            list().apply(&SetPointOfInterestNote {
+                id: MarkId(9),
+                note: String::new()
+            }),
             Err(PointOfInterestError::NoSuchPoint { id: MarkId(9) })
         );
     }
 
     #[test]
     fn remove_points_of_interest() {
-        assert_eq!(order(&list().apply(&RemovePointsOfInterest { ids: vec![MarkId(1), MarkId(3)] }).unwrap()), [2]);
         assert_eq!(
-            list().apply(&RemovePointsOfInterest { ids: vec![MarkId(1), MarkId(7)] }),
+            order(
+                &list()
+                    .apply(&RemovePointsOfInterest {
+                        ids: vec![MarkId(1), MarkId(3)]
+                    })
+                    .unwrap()
+            ),
+            [2]
+        );
+        assert_eq!(
+            list().apply(&RemovePointsOfInterest {
+                ids: vec![MarkId(1), MarkId(7)]
+            }),
             Err(PointOfInterestError::NoSuchPoint { id: MarkId(7) }),
             "all or nothing"
         );
@@ -268,7 +313,10 @@ mod tests {
     fn as_json() {
         let action: PointOfInterestAction = serde_json::from_str(r#"{"action": "remove_done_points_of_interest"}"#).unwrap();
         assert_eq!(action, RemoveDonePointsOfInterest);
-        assert_eq!(serde_json::from_value::<PointsOfInterest>(serde_json::to_value(list()).unwrap()).unwrap(), list());
+        assert_eq!(
+            serde_json::from_value::<PointsOfInterest>(serde_json::to_value(list()).unwrap()).unwrap(),
+            list()
+        );
         assert!(PointOfInterestError::NoSuchPoint { id: MarkId(4) }.to_string().contains('4'));
         assert!(point_of_interest_action_schema().as_object().is_some());
     }

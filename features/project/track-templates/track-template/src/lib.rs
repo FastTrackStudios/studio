@@ -57,14 +57,14 @@ use alloc::{
     vec::Vec,
 };
 
-use effect_chains::{EffectChains, EffectsAction, Owner};
 use effect_chains::old::Slot;
-use signal::{Chain, ChainAction, MAIN};
+use effect_chains::{EffectChains, EffectsAction, Owner};
+use item::ItemAction;
 use mixer::{Look, Mixer, MixerAction, Strip, StripId};
 use routing::{Routing, RoutingAction, Send, SendId, Tap};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use item::ItemAction;
+use signal::{Chain, ChainAction, MAIN};
 use track::{Track, TrackAction, TrackId, Tracks};
 
 pub use words::contains_word;
@@ -350,7 +350,11 @@ impl TrackTemplate {
             if track.parent.is_some_and(|parent| parent.0 as usize >= n) {
                 return Err(TemplateError::FolderAfter { key });
             }
-            if let Some(send) = track.sends.iter().find(|send| send.to.0 as usize >= self.tracks.len() || send.to == key) {
+            if let Some(send) = track
+                .sends
+                .iter()
+                .find(|send| send.to.0 as usize >= self.tracks.len() || send.to == key)
+            {
                 return Err(TemplateError::NoSuchSend { key, to: send.to });
             }
             if let Some(to) = track.routes_to.filter(|to| to.0 as usize >= self.tracks.len() || *to == key) {
@@ -371,7 +375,9 @@ impl TrackTemplate {
         for root in roots {
             if let Some(path) = self.deepest(root, name, Vec::new()) {
                 let count = self.matching(&path, name);
-                let better = best.as_ref().is_none_or(|(depth, most, _)| path.len() > *depth || (path.len() == *depth && count > *most));
+                let better = best
+                    .as_ref()
+                    .is_none_or(|(depth, most, _)| path.len() > *depth || (path.len() == *depth && count > *most));
                 if better {
                     best = Some((path.len(), count, path));
                 }
@@ -425,7 +431,9 @@ impl TrackTemplate {
             .iter()
             .filter_map(|key| {
                 let bus = self.track(*key).routes_to?;
-                let covered = self.ancestors(*key).any(|above| placed.contains(&above) && self.track(above).routes_to.is_some());
+                let covered = self
+                    .ancestors(*key)
+                    .any(|above| placed.contains(&above) && self.track(above).routes_to.is_some());
                 (!covered).then_some((*key, bus))
             })
             .collect()
@@ -531,19 +539,64 @@ fn settings(track: &TemplateTrack, id: TrackId, parent_send: bool, song: Song, f
             out.push(Change::Mixer(action));
         }
     };
-    set(want.gain != default.gain && want.gain != is.gain, MixerAction::SetVolume { id: strip, gain: want.gain });
-    set(want.pan != default.pan && want.pan != is.pan, MixerAction::SetPan { id: strip, pan: want.pan });
-    set(want.width != default.width && want.width != is.width, MixerAction::SetWidth { id: strip, width: want.width });
+    set(
+        want.gain != default.gain && want.gain != is.gain,
+        MixerAction::SetVolume {
+            id: strip,
+            gain: want.gain,
+        },
+    );
+    set(
+        want.pan != default.pan && want.pan != is.pan,
+        MixerAction::SetPan { id: strip, pan: want.pan },
+    );
+    set(
+        want.width != default.width && want.width != is.width,
+        MixerAction::SetWidth {
+            id: strip,
+            width: want.width,
+        },
+    );
     set(want.muted && !is.muted, MixerAction::SetMute { id: strip, muted: true });
-    set(want.inverted && !is.inverted, MixerAction::SetPolarity { id: strip, inverted: true });
-    set(want.pan_mode.is_some() && want.pan_mode != is.pan_mode, MixerAction::SetPanMode { id: strip, mode: want.pan_mode });
-    set(want.pan_law.is_some() && want.pan_law != is.pan_law, MixerAction::SetPanLaw { id: strip, law: want.pan_law });
+    set(
+        want.inverted && !is.inverted,
+        MixerAction::SetPolarity { id: strip, inverted: true },
+    );
+    set(
+        want.pan_mode.is_some() && want.pan_mode != is.pan_mode,
+        MixerAction::SetPanMode {
+            id: strip,
+            mode: want.pan_mode,
+        },
+    );
+    set(
+        want.pan_law.is_some() && want.pan_law != is.pan_law,
+        MixerAction::SetPanLaw {
+            id: strip,
+            law: want.pan_law,
+        },
+    );
     set(want.solo_safe && !is.solo_safe, MixerAction::SetSoloSafe { id, safe: true });
     let look = song.mixer.look(id);
-    set(track.look.color.is_some() && track.look.color != look.color, MixerAction::SetColor { id, color: track.look.color });
-    set(track.look.icon.is_some() && track.look.icon != look.icon, MixerAction::SetIcon { id, icon: track.look.icon.clone() });
+    set(
+        track.look.color.is_some() && track.look.color != look.color,
+        MixerAction::SetColor {
+            id,
+            color: track.look.color,
+        },
+    );
+    set(
+        track.look.icon.is_some() && track.look.icon != look.icon,
+        MixerAction::SetIcon {
+            id,
+            icon: track.look.icon.clone(),
+        },
+    );
     if parent_send != song.routing.parent_send(id) {
-        out.push(Change::Routing(RoutingAction::SetParentSend { track: id, on: parent_send }));
+        out.push(Change::Routing(RoutingAction::SetParentSend {
+            track: id,
+            on: parent_send,
+        }));
     }
     if let Some(chain) = &track.effects {
         out.extend(effects(chain, Owner::Track(id), song.effects, fresh));
@@ -565,14 +618,28 @@ fn effects(template: &Chain, owner: Owner, chains: &EffectChains, fresh: Fresh) 
         }
         return vec![on(ChainAction::ReplaceChain { chain })];
     };
-    let had = |block: &signal::Block| there.lanes.iter().flat_map(|layer| &layer.blocks).any(|have| have.kind == block.kind && have.name == block.name);
+    let had = |block: &signal::Block| {
+        there
+            .lanes
+            .iter()
+            .flat_map(|layer| &layer.blocks)
+            .any(|have| have.kind == block.kind && have.name == block.name)
+    };
     let mut out = Vec::new();
     for layer in &template.lanes {
-        let into = if there.layer(&layer.name).is_some() { layer.name.clone() } else { String::from(MAIN) };
+        let into = if there.layer(&layer.name).is_some() {
+            layer.name.clone()
+        } else {
+            String::from(MAIN)
+        };
         for block in layer.blocks.iter().filter(|block| !had(block)) {
             let mut block = block.clone();
             block.id = fresh().to_string();
-            out.push(on(ChainAction::AddBlock { layer: into.clone(), block, at: None }));
+            out.push(on(ChainAction::AddBlock {
+                layer: into.clone(),
+                block,
+                at: None,
+            }));
         }
     }
     out
@@ -605,10 +672,18 @@ fn placed_settings(template: &TrackTemplate, placed: &BTreeMap<TemplateKey, Trac
     let mut out = Vec::new();
     for (key, id) in placed {
         let feeds_bus = routed.iter().any(|(from, _)| from == key);
-        out.extend(settings(template.track(*key), *id, template.track(*key).parent_send && !feeds_bus, song, fresh));
+        out.extend(settings(
+            template.track(*key),
+            *id,
+            template.track(*key).parent_send && !feeds_bus,
+            song,
+            fresh,
+        ));
     }
     for (key, bus) in routed {
-        let (Some(from), Some(to)) = (placed.get(&key), placed.get(&bus)) else { continue };
+        let (Some(from), Some(to)) = (placed.get(&key), placed.get(&bus)) else {
+            continue;
+        };
         if !song.routing.sends_from(*from).any(|had| had.to_track_id() == Some(*to)) {
             out.push(Change::Routing(RoutingAction::AddSend {
                 send: Send::to_track(SendId(fresh()), *from, *to),
@@ -653,7 +728,12 @@ pub fn insert(template: &TrackTemplate, song: Song, parent: Option<TrackId>, fre
     }
     for root in template.children(None) {
         let name = &template.track(root).name;
-        if song.tracks.all().iter().any(|track| track.parent == parent && track.name.eq_ignore_ascii_case(name)) {
+        if song
+            .tracks
+            .all()
+            .iter()
+            .any(|track| track.parent == parent && track.name.eq_ignore_ascii_case(name))
+        {
             return Err(TemplateError::NameTaken { name: name.clone() });
         }
     }
@@ -684,7 +764,10 @@ pub fn insert(template: &TrackTemplate, song: Song, parent: Option<TrackId>, fre
 /// else lands in); several matching one share it as a folder; none,
 /// unsorted.
 pub fn land<'n>(template: &TrackTemplate, names: impl IntoIterator<Item = (TrackId, &'n str)>) -> Vec<(TrackId, Landing)> {
-    let found: Vec<(TrackId, Option<TemplateKey>)> = names.into_iter().map(|(id, name)| (id, template.find(name).and_then(|path| path.last().copied()))).collect();
+    let found: Vec<(TrackId, Option<TemplateKey>)> = names
+        .into_iter()
+        .map(|(id, name)| (id, template.find(name).and_then(|path| path.last().copied())))
+        .collect();
     let mut count: BTreeMap<TemplateKey, usize> = BTreeMap::new();
     for key in found.iter().filter_map(|(_, key)| *key) {
         *count.entry(key).or_default() += 1;
@@ -744,14 +827,22 @@ pub fn organize(template: &TrackTemplate, song: Song, incoming: &[TrackId], fres
             None => None,
         };
         let bus = template.is_bus(key);
-        if let Some(track) = all.iter().find(|track| track.parent == parent && template.is_called(key, &track.name) && (has_children(track.id) || bus)) {
+        if let Some(track) = all
+            .iter()
+            .find(|track| track.parent == parent && template.is_called(key, &track.name) && (has_children(track.id) || bus))
+        {
             made.insert(key, track.id);
         }
     }
-    let unsorted_folder = all.iter().find(|track| track.parent.is_none() && track.name == UNSORTED).map(|track| track.id);
+    let unsorted_folder = all
+        .iter()
+        .find(|track| track.parent.is_none() && track.name == UNSORTED)
+        .map(|track| track.id);
     let structure: BTreeSet<TrackId> = made.values().copied().chain(unsorted_folder).collect();
     let incoming: Vec<TrackId> = incoming.iter().copied().filter(|id| !structure.contains(id)).collect();
-    let names = incoming.iter().map(|id| (*id, song.tracks.get(*id).expect("checked").name.as_str()));
+    let names = incoming
+        .iter()
+        .map(|id| (*id, song.tracks.get(*id).expect("checked").name.as_str()));
     let landings = land(template, names);
 
     // The template tracks needed: each landing's, and their folders.
@@ -766,13 +857,20 @@ pub fn organize(template: &TrackTemplate, song: Song, incoming: &[TrackId], fres
         }
     };
     for (_, landing) in &landings {
-        let (Landing::Fill(key) | Landing::Inside(key)) = landing else { continue };
+        let (Landing::Fill(key) | Landing::Inside(key)) = landing else {
+            continue;
+        };
         with_folders(&mut needed, *key);
     }
     // The buses what's placed feeds, and theirs: those made already count.
     let mut fed: BTreeSet<TemplateKey> = needed.iter().chain(made.keys()).copied().collect();
     loop {
-        let more: Vec<TemplateKey> = template.routed(&fed).into_iter().map(|(_, bus)| bus).filter(|bus| !fed.contains(bus)).collect();
+        let more: Vec<TemplateKey> = template
+            .routed(&fed)
+            .into_iter()
+            .map(|(_, bus)| bus)
+            .filter(|bus| !fed.contains(bus))
+            .collect();
         if more.is_empty() {
             break;
         }
@@ -789,7 +887,10 @@ pub fn organize(template: &TrackTemplate, song: Song, incoming: &[TrackId], fres
     for key in template.in_order().into_iter().filter(|key| needed.contains(key)) {
         let want = template.track(key);
         let parent = template.folder_of(key).and_then(|folder| placed.get(&folder).copied());
-        let filler = landings.iter().find(|(_, landing)| *landing == Landing::Fill(key)).map(|(id, _)| *id);
+        let filler = landings
+            .iter()
+            .find(|(_, landing)| *landing == Landing::Fill(key))
+            .map(|(id, _)| *id);
         let id = match (filler, made.get(&key)) {
             (Some(id), _) | (None, Some(&id)) => id,
             (None, None) => {
@@ -816,25 +917,45 @@ pub fn organize(template: &TrackTemplate, song: Song, incoming: &[TrackId], fres
             changes.push(Change::Mixer(MixerAction::SetColor { id: *id, color }));
         }
     }
-    let unsorted: Vec<TrackId> = landings.iter().filter(|(_, landing)| *landing == Landing::Unsorted).map(|(id, _)| *id).collect();
+    let unsorted: Vec<TrackId> = landings
+        .iter()
+        .filter(|(_, landing)| *landing == Landing::Unsorted)
+        .map(|(id, _)| *id)
+        .collect();
     let unsorted_folder = match (unsorted.is_empty(), unsorted_folder) {
         (true, folder) => folder,
         (false, Some(folder)) => Some(folder),
         (false, None) => {
             let id = TrackId(fresh());
-            changes.push(Change::Track(TrackAction::AddTrack { track: Track::new(id, UNSORTED) }));
+            changes.push(Change::Track(TrackAction::AddTrack {
+                track: Track::new(id, UNSORTED),
+            }));
             Some(id)
         }
     };
 
     // The order: (track, its folder), top to bottom.
-    let moved: BTreeSet<TrackId> = incoming.iter().copied().chain(placed.values().copied()).chain(unsorted_folder).collect();
+    let moved: BTreeSet<TrackId> = incoming
+        .iter()
+        .copied()
+        .chain(placed.values().copied())
+        .chain(unsorted_folder)
+        .collect();
     let mut order: Vec<(TrackId, Option<TrackId>)> = all
         .iter()
         .filter(|track| !moved.contains(&track.id) && !moved.iter().any(|folder| song.tracks.is_within(track.id, *folder)))
         .map(|track| (track.id, track.parent))
         .collect();
-    fn block(template: &TrackTemplate, parent: Option<TemplateKey>, placed: &BTreeMap<TemplateKey, TrackId>, landings: &[(TrackId, Landing)], song: Song, moved: &BTreeSet<TrackId>, folder: Option<TrackId>, order: &mut Vec<(TrackId, Option<TrackId>)>) {
+    fn block(
+        template: &TrackTemplate,
+        parent: Option<TemplateKey>,
+        placed: &BTreeMap<TemplateKey, TrackId>,
+        landings: &[(TrackId, Landing)],
+        song: Song,
+        moved: &BTreeSet<TrackId>,
+        folder: Option<TrackId>,
+        order: &mut Vec<(TrackId, Option<TrackId>)>,
+    ) {
         for key in template.children(parent) {
             if template.track(key).transparent {
                 block(template, Some(key), placed, landings, song, moved, folder, order);
@@ -852,7 +973,12 @@ pub fn organize(template: &TrackTemplate, song: Song, incoming: &[TrackId], fres
         }
     }
     fn kept_inside(song: Song, folder: TrackId, moved: &BTreeSet<TrackId>, order: &mut Vec<(TrackId, Option<TrackId>)>) {
-        for track in song.tracks.all().iter().filter(|track| track.parent == Some(folder) && !moved.contains(&track.id)) {
+        for track in song
+            .tracks
+            .all()
+            .iter()
+            .filter(|track| track.parent == Some(folder) && !moved.contains(&track.id))
+        {
             order.push((track.id, Some(folder)));
             kept_inside(song, track.id, moved, order);
         }
@@ -878,7 +1004,10 @@ pub fn organize(template: &TrackTemplate, song: Song, incoming: &[TrackId], fres
         if list.get(to) == Some(&(*id, *parent)) {
             continue;
         }
-        let from = list.iter().position(|(listed, _)| listed == id).expect("every track is in the order once");
+        let from = list
+            .iter()
+            .position(|(listed, _)| listed == id)
+            .expect("every track is in the order once");
         list.remove(from);
         list.insert(to, (*id, *parent));
         changes.push(Change::Track(TrackAction::MoveTrack {

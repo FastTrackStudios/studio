@@ -14,8 +14,15 @@ fn data() -> std::path::PathBuf {
 /// The recital show imported (show-import's tests do the same).
 fn ootb() -> Arc<ProjectState> {
     let mut song = String::new();
-    flate2::read::ZlibDecoder::new(std::fs::read(data().join("songs/jt-recital/out-of-the-black.json.zz")).unwrap().as_slice()).read_to_string(&mut song).unwrap();
-    let plan: show_import::AudioPlan = serde_json::from_str(&std::fs::read_to_string(data().join("songs/jt-recital/out-of-the-black.audio.json")).unwrap()).unwrap();
+    flate2::read::ZlibDecoder::new(
+        std::fs::read(data().join("songs/jt-recital/out-of-the-black.json.zz"))
+            .unwrap()
+            .as_slice(),
+    )
+    .read_to_string(&mut song)
+    .unwrap();
+    let plan: show_import::AudioPlan =
+        serde_json::from_str(&std::fs::read_to_string(data().join("songs/jt-recital/out-of-the-black.audio.json")).unwrap()).unwrap();
     let set = std::fs::read_to_string(data().join("library/jt-recital.json")).unwrap();
     let mut fixtures = light_fixture::Library::load_dir(data().join("fixtures"));
     fixtures.load_aliases(data().join("gdtf/aliases.json"));
@@ -34,13 +41,27 @@ fn ootb() -> Arc<ProjectState> {
 /// Every tile and frame `pictures` was asked for made, within half a
 /// minute (an evaluator's build and a few chunks take a second or two).
 fn settled(pictures: &Pictures) {
-    pictures.settle_within(std::time::Duration::from_secs(30)).unwrap_or_else(|waiting| panic!("{waiting}"));
+    pictures
+        .settle_within(std::time::Duration::from_secs(30))
+        .unwrap_or_else(|waiting| panic!("{waiting}"));
 }
 
 /// The item on the track named `track` playing at `seconds`.
 fn item_at(project: &ProjectState, track: &str, seconds: f64) -> item::ItemId {
-    let track = project.tracks.all().iter().find(|t| t.name == track).unwrap_or_else(|| panic!("a {track} track")).id;
-    project.items.all().iter().find(|i| i.track == track && i.position <= seconds && seconds < i.end()).unwrap_or_else(|| panic!("an item on it at {seconds}")).id
+    let track = project
+        .tracks
+        .all()
+        .iter()
+        .find(|t| t.name == track)
+        .unwrap_or_else(|| panic!("a {track} track"))
+        .id;
+    project
+        .items
+        .all()
+        .iter()
+        .find(|i| i.track == track && i.position <= seconds && seconds < i.end())
+        .unwrap_or_else(|| panic!("an item on it at {seconds}"))
+        .id
 }
 
 /// The trees' colour layer in the first chorus (audio ~50 s, project ~53 s):
@@ -79,7 +100,13 @@ fn a_tile_is_its_columns_row_by_row() {
     let global = ((item.position + 0.125) / 0.25 - 0.5).round() as usize;
     let mut column = Vec::new();
     show.column((global as f64 + 0.5) * 0.25, &mut column);
-    let pixel = |x: usize, y: usize| [made.rgba[(y * TILE + x) * 4], made.rgba[(y * TILE + x) * 4 + 1], made.rgba[(y * TILE + x) * 4 + 2]];
+    let pixel = |x: usize, y: usize| {
+        [
+            made.rgba[(y * TILE + x) * 4],
+            made.rgba[(y * TILE + x) * 4 + 1],
+            made.rgba[(y * TILE + x) * 4 + 2],
+        ]
+    };
     // Eight rows on sixteen pixel rows: row 0 is pixel rows 0 and 1.
     assert_eq!(pixel(0, 0), column[rows[0]]);
     assert_eq!(pixel(0, 15), column[rows[7]]);
@@ -105,7 +132,12 @@ fn a_picture_makes_its_tiles_off_the_callers_thread() {
     let mut show = Show::of(project);
     let rows = rows(&show, &item);
     let mut grid = Grid::default();
-    let want = tile(&mut |level, g| grid.chunk(&mut show, level, g), &item, &rows, (-2, 0, height_of(&rows)));
+    let want = tile(
+        &mut |level, g| grid.chunk(&mut show, level, g),
+        &item,
+        &rows,
+        (-2, 0, height_of(&rows)),
+    );
     assert_eq!((made.width, made.height), (want.width, 8), "a row per tree par");
     assert_eq!(made.data.data(), want.rgba.as_slice());
     assert!(pictures.version() > 0);
@@ -149,18 +181,33 @@ fn picture_cost() {
         let _ = grid.chunk(&mut show, level, 0);
         println!("level {level}: a chunk of {TILE} columns in {:?}", started.elapsed());
     }
-    let lighting: Vec<item::Item> = project.items.all().iter().filter(|i| i.kind == lighting_item::KIND).cloned().collect();
+    let lighting: Vec<item::Item> = project
+        .items
+        .all()
+        .iter()
+        .filter(|i| i.kind == lighting_item::KIND)
+        .cloned()
+        .collect();
     let started = std::time::Instant::now();
     let mut tiles = 0;
     for item in &lighting {
         let rows = rows(&show, item);
         let count = (item.length / 1.0 / TILE as f64).ceil().max(1.0) as usize;
         for n in 0..count {
-            let _ = tile(&mut |level, g| grid.chunk(&mut show, level, g), item, &rows, (0, n, height_of(&rows)));
+            let _ = tile(
+                &mut |level, g| grid.chunk(&mut show, level, g),
+                item,
+                &rows,
+                (0, n, height_of(&rows)),
+            );
             tiles += 1;
         }
     }
-    println!("every lighting item ({}) at 1 s a column: {tiles} tiles in {:?}", lighting.len(), started.elapsed());
+    println!(
+        "every lighting item ({}) at 1 s a column: {tiles} tiles in {:?}",
+        lighting.len(),
+        started.elapsed()
+    );
 }
 
 /// A stage frame is the stage from above at that moment: the item's
@@ -203,14 +250,24 @@ fn an_items_stage_frames_are_made_ahead_and_the_last_shown_meanwhile() {
     let item = project.items.get(id).unwrap().clone();
     let mut show = Show::of(project);
     let rows = rows(&show, &item);
-    assert_eq!(first.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 30).rgba.as_slice());
-    assert_eq!(next.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 31).rgba.as_slice());
+    assert_eq!(
+        first.data.data(),
+        lighting_pictures::stage_frame(&mut show, &item, &rows, 30).rgba.as_slice()
+    );
+    assert_eq!(
+        next.data.data(),
+        lighting_pictures::stage_frame(&mut show, &item, &rows, 31).rgba.as_slice()
+    );
     // 31 found made asked for 32: made before anything else is asked (a
     // worker may make it at once, or later), so the newest before 90 is 32.
     settled(&pictures);
     let (shown, current) = picture.frame(90).expect("the newest made, meanwhile");
     assert!(!current, "90 isn't made yet");
-    assert_eq!(shown.data.data(), lighting_pictures::stage_frame(&mut show, &item, &rows, 32).rgba.as_slice(), "the newest made before 90: 32");
+    assert_eq!(
+        shown.data.data(),
+        lighting_pictures::stage_frame(&mut show, &item, &rows, 32).rgba.as_slice(),
+        "the newest made before 90: 32"
+    );
 }
 
 /// Out of the Black as a session holds it now: paired with Room 138, its
@@ -248,6 +305,15 @@ fn a_paired_sessions_strips_are_lit_and_the_same_from_frame_to_frame() {
     assert!(made);
     let (second, _) = picture.tile(level, n).expect("still there the next frame");
     assert_eq!(first.data.id(), second.data.id(), "the same picture, frame after frame");
-    let lit = first.data.data().chunks_exact(4).filter(|px| px[..3].iter().any(|v| *v > 16)).count();
-    assert!(lit * 4 > first.data.data().len() / 4 / 4, "a quarter of it lit, not dark: {lit} of {} pixels", first.data.data().len() / 4);
+    let lit = first
+        .data
+        .data()
+        .chunks_exact(4)
+        .filter(|px| px[..3].iter().any(|v| *v > 16))
+        .count();
+    assert!(
+        lit * 4 > first.data.data().len() / 4 / 4,
+        "a quarter of it lit, not dark: {lit} of {} pixels",
+        first.data.data().len() / 4
+    );
 }

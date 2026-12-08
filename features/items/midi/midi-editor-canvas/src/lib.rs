@@ -133,7 +133,13 @@ impl Sheet {
             pages,
             ink,
             tpq: 960.0,
-            sizes: Sizes { keys: 0.0, bar: 0.0, ruler: 0.0, velocity: 0.0, lane: 0.0 },
+            sizes: Sizes {
+                keys: 0.0,
+                bar: 0.0,
+                ruler: 0.0,
+                velocity: 0.0,
+                lane: 0.0,
+            },
             bar: Vec::new(),
             keys: Vec::new(),
             notes: Vec::new(),
@@ -175,7 +181,10 @@ mod page {
 /// stem gets a fatter stem, and its hit areas follow (`model::layout`).
 #[must_use]
 pub fn authored(pages: &Pages, page: &str) -> (f64, f64) {
-    pages.theme_of(page).and_then(|theme| theme.authored_size(page)).unwrap_or((0.0, 0.0))
+    pages
+        .theme_of(page)
+        .and_then(|theme| theme.authored_size(page))
+        .unwrap_or((0.0, 0.0))
 }
 
 /// The rows the camera shows of a roll `height` tall, top to bottom.
@@ -250,7 +259,13 @@ impl Painter {
         let (roll_w, roll_h) = ((width - s.keys).max(0.0), (height - roll_y - lanes_h).max(0.0));
         let x_of = |ticks: f64| camera.x_of(ticks, sheet.tpq);
         let (from, to) = (camera.left, camera.left + roll_w * sheet.tpq / camera.zoom.max(f64::EPSILON));
-        let mut place = |this: &mut Painter, key: u64, role: &'static str, size: (f64, f64), values: &Values, at: (f64, f64), scene: &mut anyrender::Scene| {
+        let mut place = |this: &mut Painter,
+                         key: u64,
+                         role: &'static str,
+                         size: (f64, f64),
+                         values: &Values,
+                         at: (f64, f64),
+                         scene: &mut anyrender::Scene| {
             let recorded = this.recorded(sheet, key, role, size, values, &mut painted);
             scene.append_shared(&recorded, window * Affine::translate(at));
             painted.placed += 1;
@@ -259,34 +274,85 @@ impl Painter {
         // The tool bar, and its buttons and readouts.
         place(self, 0, page::BAR, (width, s.bar), &none, (0.0, 0.0), scene);
         for button in &sheet.bar {
-            place(self, button.key, page::BUTTON, (button.width, button_h), &button.values, (button.x, (s.bar - button_h) / 2.0), scene);
+            place(
+                self,
+                button.key,
+                page::BUTTON,
+                (button.width, button_h),
+                &button.values,
+                (button.x, (s.bar - button_h) / 2.0),
+                scene,
+            );
         }
 
         // The ruler: its ground, then a tick a beat (a bar's labelled).
         place(self, 0, page::RULER, (width, s.ruler), &none, (0.0, s.bar), scene);
         scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, s.bar, width, roll_y));
         for mark in sheet.marks.iter().filter(|mark| mark.ticks >= from - sheet.tpq && mark.ticks <= to) {
-            let values = Values::new().flag("tick.bar", mark.bar).text("tick.label", &mark.label).flag("tick.labelled", mark.bar);
-            place(self, key_of((mark.bar, &mark.label)), page::TICK, (tick_w, s.ruler), &values, (roll_x + x_of(mark.ticks).floor(), s.bar), scene);
+            let values = Values::new()
+                .flag("tick.bar", mark.bar)
+                .text("tick.label", &mark.label)
+                .flag("tick.labelled", mark.bar);
+            place(
+                self,
+                key_of((mark.bar, &mark.label)),
+                page::TICK,
+                (tick_w, s.ruler),
+                &values,
+                (roll_x + x_of(mark.ticks).floor(), s.bar),
+                scene,
+            );
         }
         scene.pop_layer();
 
         // The keys: their bed, then a key a row, named when there's room.
         scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, roll_y, roll_x, roll_y + roll_h));
-        place(self, 0, page::KEYS, (s.keys, roll_h), &Values::new().flag("key.piano", true), (0.0, roll_y), scene);
+        place(
+            self,
+            0,
+            page::KEYS,
+            (s.keys, roll_h),
+            &Values::new().flag("key.piano", true),
+            (0.0, roll_y),
+            scene,
+        );
         for pitch in rows(camera, roll_h) {
-            let Some((values, key)) = sheet.keys.get(usize::from(pitch)) else { continue };
+            let Some((values, key)) = sheet.keys.get(usize::from(pitch)) else {
+                continue;
+            };
             let labelled = pitch % 12 == 0 || camera.row >= 14.0;
-            place(self, key ^ u64::from(labelled), page::KEY, (s.keys, camera.row), &values.clone().flag("key.labelled", labelled), (0.0, roll_y + camera.y_of(pitch)), scene);
+            place(
+                self,
+                key ^ u64::from(labelled),
+                page::KEY,
+                (s.keys, camera.row),
+                &values.clone().flag("key.labelled", labelled),
+                (0.0, roll_y + camera.y_of(pitch)),
+                scene,
+            );
         }
         scene.pop_layer();
 
         // The roll: a row a key, the grid, what's past the end, the notes,
         // the marquee, everyone else's pointer.
-        scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, roll_y, roll_x + roll_w, roll_y + roll_h));
+        scene.push_clip_layer(
+            peniko::Fill::NonZero,
+            window,
+            &Rect::new(roll_x, roll_y, roll_x + roll_w, roll_y + roll_h),
+        );
         for pitch in rows(camera, roll_h) {
-            let values = Values::new().flag("roll.black", matches!(pitch % 12, 1 | 3 | 6 | 8 | 10)).flag("roll.octave", pitch % 12 == 0);
-            place(self, u64::from(pitch % 12), page::ROW, (roll_w, camera.row), &values, (roll_x, roll_y + camera.y_of(pitch)), scene);
+            let values = Values::new()
+                .flag("roll.black", matches!(pitch % 12, 1 | 3 | 6 | 8 | 10))
+                .flag("roll.octave", pitch % 12 == 0);
+            place(
+                self,
+                u64::from(pitch % 12),
+                page::ROW,
+                (roll_w, camera.row),
+                &values,
+                (roll_x, roll_y + camera.y_of(pitch)),
+                scene,
+            );
         }
         let grid_px = camera.zoom * sheet.grid / sheet.tpq;
         if grid_px >= 8.0 && sheet.grid > 0.0 {
@@ -294,19 +360,43 @@ impl Painter {
             let fine = Values::new().num("grid.kind", 0.0);
             while at <= to {
                 if at >= from {
-                    place(self, 0, page::GRID, (1.0, roll_h), &fine, (roll_x + x_of(at).floor(), roll_y), scene);
+                    place(
+                        self,
+                        0,
+                        page::GRID,
+                        (1.0, roll_h),
+                        &fine,
+                        (roll_x + x_of(at).floor(), roll_y),
+                        scene,
+                    );
                 }
                 at += sheet.grid;
             }
         }
         for mark in sheet.marks.iter().filter(|mark| mark.ticks >= from && mark.ticks <= to) {
             let kind = if mark.bar { 2.0 } else { 1.0 };
-            place(self, kind as u64, page::GRID, (1.0, roll_h), &Values::new().num("grid.kind", kind), (roll_x + x_of(mark.ticks).floor(), roll_y), scene);
+            place(
+                self,
+                kind as u64,
+                page::GRID,
+                (1.0, roll_h),
+                &Values::new().num("grid.kind", kind),
+                (roll_x + x_of(mark.ticks).floor(), roll_y),
+                scene,
+            );
         }
         let end = x_of(sheet.end);
         if end < roll_w {
             let left = end.max(0.0);
-            place(self, 0, page::PAST, ((roll_w - left).ceil(), roll_h), &none, (roll_x + left, roll_y), scene);
+            place(
+                self,
+                0,
+                page::PAST,
+                ((roll_w - left).ceil(), roll_h),
+                &none,
+                (roll_x + left, roll_y),
+                scene,
+            );
         }
         for note in sheet.notes.iter().filter(|note| note.end >= from && note.start <= to) {
             let y = camera.y_of(note.pitch);
@@ -318,27 +408,71 @@ impl Painter {
             let labelled = w >= 22.0 && camera.row >= 9.0;
             let values = note.values.clone().flag("note.labelled", labelled);
             // A pixel short of its row: rows apart.
-            place(self, note.key ^ u64::from(labelled), page::NOTE, (w, (camera.row - 1.0).max(1.0)), &values, (roll_x + x0.round(), roll_y + y), scene);
+            place(
+                self,
+                note.key ^ u64::from(labelled),
+                page::NOTE,
+                (w, (camera.row - 1.0).max(1.0)),
+                &values,
+                (roll_x + x0.round(), roll_y + y),
+                scene,
+            );
         }
         if let Some((t0, t1, top, bottom)) = sheet.marquee {
             let (x0, x1) = (x_of(t0.min(t1)), x_of(t0.max(t1)));
             let (y0, y1) = (camera.y_of(top), camera.y_of(bottom) + camera.row);
-            place(self, 0, page::MARQUEE, ((x1 - x0).max(1.0).round(), (y1 - y0).max(1.0).round()), &none, (roll_x + x0, roll_y + y0), scene);
+            place(
+                self,
+                0,
+                page::MARQUEE,
+                ((x1 - x0).max(1.0).round(), (y1 - y0).max(1.0).round()),
+                &none,
+                (roll_x + x0, roll_y + y0),
+                scene,
+            );
         }
         for (at, values) in &sheet.pointers {
             let x = x_of(*at);
             let w = authored(&sheet.pages, page::POINTER).0;
-            place(self, key_of(values.key()), page::POINTER, (w, roll_h), values, (roll_x + x, roll_y), scene);
+            place(
+                self,
+                key_of(values.key()),
+                page::POINTER,
+                (w, roll_h),
+                values,
+                (roll_x + x, roll_y),
+                scene,
+            );
         }
         scene.pop_layer();
 
         // The velocity lane: a stem a note on screen.
         let velocity_y = roll_y + roll_h;
-        place(self, 1, page::STRIP, (width, s.velocity), &Values::new().text("strip.label", "Velocity"), (0.0, velocity_y), scene);
-        scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, velocity_y, roll_x + roll_w, velocity_y + s.velocity));
+        place(
+            self,
+            1,
+            page::STRIP,
+            (width, s.velocity),
+            &Values::new().text("strip.label", "Velocity"),
+            (0.0, velocity_y),
+            scene,
+        );
+        scene.push_clip_layer(
+            peniko::Fill::NonZero,
+            window,
+            &Rect::new(roll_x, velocity_y, roll_x + roll_w, velocity_y + s.velocity),
+        );
         for note in sheet.notes.iter().filter(|note| note.start >= from - sheet.tpq && note.start <= to) {
             let top = (note.stem * s.velocity).round();
-            place(self, note.key, page::STEM, (stem_w, (s.velocity - top).max(1.0)), &note.values, (roll_x + x_of(note.start).round() - (stem_w / 2.0).floor(), velocity_y + top), scene);
+            place(
+                self,
+                note.key,
+                page::STEM,
+                (stem_w, (s.velocity - top).max(1.0)),
+                &note.values,
+                (roll_x + x_of(note.start).round() - (stem_w / 2.0).floor(), velocity_y + top),
+                scene,
+            );
         }
         scene.pop_layer();
 
@@ -346,8 +480,20 @@ impl Painter {
         // until the next.
         if let Some(lane) = &sheet.lane {
             let lane_y = velocity_y + s.velocity;
-            place(self, key_of(&lane.label), page::STRIP, (width, s.lane), &Values::new().text("strip.label", &lane.label), (0.0, lane_y), scene);
-            scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, lane_y, roll_x + roll_w, lane_y + s.lane));
+            place(
+                self,
+                key_of(&lane.label),
+                page::STRIP,
+                (width, s.lane),
+                &Values::new().text("strip.label", &lane.label),
+                (0.0, lane_y),
+                scene,
+            );
+            scene.push_clip_layer(
+                peniko::Fill::NonZero,
+                window,
+                &Rect::new(roll_x, lane_y, roll_x + roll_w, lane_y + s.lane),
+            );
             for (n, (at, down)) in lane.points.iter().enumerate() {
                 let x = x_of(*at);
                 let until = lane.points.get(n + 1).map_or(roll_w, |(next, _)| x_of(*next));
@@ -355,22 +501,54 @@ impl Painter {
                     continue;
                 }
                 let y = lane_y + down * s.lane;
-                place(self, 0, page::HOLD, ((until - x).max(1.0).round(), 1.0), &none, (roll_x + x, y), scene);
-                place(self, 0, page::POINT, point, &Values::new().flag("point.selected", false), (roll_x + x - (point.0 / 2.0).floor(), y - (point.1 / 2.0).floor()), scene);
+                place(
+                    self,
+                    0,
+                    page::HOLD,
+                    ((until - x).max(1.0).round(), 1.0),
+                    &none,
+                    (roll_x + x, y),
+                    scene,
+                );
+                place(
+                    self,
+                    0,
+                    page::POINT,
+                    point,
+                    &Values::new().flag("point.selected", false),
+                    (roll_x + x - (point.0 / 2.0).floor(), y - (point.1 / 2.0).floor()),
+                    scene,
+                );
             }
             scene.pop_layer();
         }
         painted
     }
 
-    fn recorded(&mut self, sheet: &Sheet, key: u64, page: &'static str, size: (f64, f64), values: &Values, painted: &mut Painted) -> Recorded {
+    fn recorded(
+        &mut self,
+        sheet: &Sheet,
+        key: u64,
+        page: &'static str,
+        size: (f64, f64),
+        values: &Values,
+        painted: &mut Painted,
+    ) -> Recorded {
         // `key` names what `values` hold: the caller's, worked out once.
         let at = (key, page, size.0.round() as u32, (size.1 * 4.0).round() as u32);
         if let Some(recorded) = self.kept.get(&at) {
             return recorded.clone();
         }
         let mut recording = anyrender::Scene::new();
-        sheet.pages.paint(page, size, values, &mut frame::theme::runtime::AnyRender(&mut recording), Affine::IDENTITY, sheet.ink, &mut |_, _| {});
+        sheet.pages.paint(
+            page,
+            size,
+            values,
+            &mut frame::theme::runtime::AnyRender(&mut recording),
+            Affine::IDENTITY,
+            sheet.ink,
+            &mut |_, _| {},
+        );
         painted.recorded += 1;
         let recorded = Arc::new(recording.flattened());
         self.kept.insert(at, recorded.clone());
@@ -499,15 +677,26 @@ struct Widget {
 }
 
 impl blitz_dom::Widget for Widget {
-    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+    fn paint(
+        &mut self,
+        _ctx: &mut dyn anyrender::RenderContext,
+        _styles: &blitz_dom::node::ComputedStyles,
+        width: u32,
+        height: u32,
+        scale: f64,
+    ) -> anyrender::Scene {
         let logical = (f64::from(width) / scale, f64::from(height) / scale);
         if self.size.replace(logical) != logical
             && let Some(told) = self.resized.borrow().clone()
         {
             told();
         }
-        let Some(sheet) = self.sheet.borrow().clone() else { return anyrender::Scene::new() };
-        let Some(camera) = self.aim.get() else { return anyrender::Scene::new() };
+        let Some(sheet) = self.sheet.borrow().clone() else {
+            return anyrender::Scene::new();
+        };
+        let Some(camera) = self.aim.get() else {
+            return anyrender::Scene::new();
+        };
         let drawn = (Rc::as_ptr(&sheet) as usize, camera);
         if let Some((from, size, scene)) = &self.kept
             && *from == drawn
@@ -536,7 +725,10 @@ impl blitz_dom::Widget for Widget {
     fn needs_redraw(&self) -> bool {
         let sheet = self.sheet.borrow().as_ref().map(|sheet| Rc::as_ptr(sheet) as usize);
         self.moved.is_some_and(|at| at.elapsed() < KEEP_MOVING)
-            || self.kept.as_ref().is_some_and(|((ptr, camera), _, _)| Some(*ptr) != sheet || self.aim.get().is_some_and(|aim| aim != *camera))
+            || self
+                .kept
+                .as_ref()
+                .is_some_and(|((ptr, camera), _, _)| Some(*ptr) != sheet || self.aim.get().is_some_and(|aim| aim != *camera))
     }
 }
 
@@ -568,7 +760,18 @@ pub fn Canvas(
     }
     let widget = use_hook({
         let (shared, aim, meter, size, resized) = (sheet.0.clone(), aim.clone(), meter.clone(), size.clone(), resized.clone());
-        move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { sheet: shared, aim, meter, painter: Painter::new(), kept: None, size, resized, moved: None }))
+        move || {
+            CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget {
+                sheet: shared,
+                aim,
+                meter,
+                painter: Painter::new(),
+                kept: None,
+                size,
+                resized,
+                moved: None,
+            }))
+        }
     });
     rsx! {
         object {
@@ -585,19 +788,53 @@ mod tests {
 
     fn sheet(notes: usize) -> Sheet {
         let note = |n: usize| {
-            let values = Values::new().color("note.color", theme::Color::rgb(200, 80, 80)).num("note.velocity", 0.8).flag("note.selected", false).flag("note.muted", false).text("note.label", "C4");
-            Note { start: n as f64 * 960.0, end: n as f64 * 960.0 + 480.0, pitch: 60 + (n % 12) as u8, key: key_of(values.key()), values, stem: 0.2 }
+            let values = Values::new()
+                .color("note.color", theme::Color::rgb(200, 80, 80))
+                .num("note.velocity", 0.8)
+                .flag("note.selected", false)
+                .flag("note.muted", false)
+                .text("note.label", "C4");
+            Note {
+                start: n as f64 * 960.0,
+                end: n as f64 * 960.0 + 480.0,
+                pitch: 60 + (n % 12) as u8,
+                key: key_of(values.key()),
+                values,
+                stem: 0.2,
+            }
         };
-        let keys = (0..=127u8).map(|pitch| (Values::new().flag("key.black", matches!(pitch % 12, 1 | 3 | 6 | 8 | 10)).flag("key.piano", true).text("key.label", "C"), u64::from(pitch) << 1)).collect();
+        let keys = (0..=127u8)
+            .map(|pitch| {
+                (
+                    Values::new()
+                        .flag("key.black", matches!(pitch % 12, 1 | 3 | 6 | 8 | 10))
+                        .flag("key.piano", true)
+                        .text("key.label", "C"),
+                    u64::from(pitch) << 1,
+                )
+            })
+            .collect();
         Sheet {
             pages: Pages::fts(),
             ink: peniko::Color::WHITE,
             tpq: 960.0,
-            sizes: Sizes { keys: 56.0, bar: 28.0, ruler: 24.0, velocity: 64.0, lane: 0.0 },
+            sizes: Sizes {
+                keys: 56.0,
+                bar: 28.0,
+                ruler: 24.0,
+                velocity: 64.0,
+                lane: 0.0,
+            },
             bar: Vec::new(),
             keys,
             notes: (0..notes).map(note).collect(),
-            marks: (0..100).map(|n| Mark { ticks: n as f64 * 960.0, bar: n % 4 == 0, label: format!("{}", n / 4 + 1) }).collect(),
+            marks: (0..100)
+                .map(|n| Mark {
+                    ticks: n as f64 * 960.0,
+                    bar: n % 4 == 0,
+                    label: format!("{}", n / 4 + 1),
+                })
+                .collect(),
             grid: 240.0,
             end: notes as f64 * 960.0,
             lane: None,
@@ -611,12 +848,26 @@ mod tests {
     fn a_scroll_draws_the_notes_it_shows_and_records_only_what_came_on_screen() {
         let sheet = sheet(400);
         let mut painter = Painter::new();
-        let camera = Camera { zoom: 80.0, row: 12.0, left: 0.0, top: 84.0 };
+        let camera = Camera {
+            zoom: 80.0,
+            row: 12.0,
+            left: 0.0,
+            top: 84.0,
+        };
         let first = painter.paint(&sheet, &camera, (1280.0, 760.0), 1.0, &mut anyrender::Scene::new());
         let again = painter.paint(&sheet, &camera, (1280.0, 760.0), 1.0, &mut anyrender::Scene::new());
         assert_eq!(again.recorded, 0, "the same view records nothing");
         assert!(first.placed < 400, "only what's on screen is placed: {first:?}");
-        let scrolled = painter.paint(&sheet, &Camera { left: 960.0 * 4.0, ..camera }, (1280.0, 760.0), 1.0, &mut anyrender::Scene::new());
+        let scrolled = painter.paint(
+            &sheet,
+            &Camera {
+                left: 960.0 * 4.0,
+                ..camera
+            },
+            (1280.0, 760.0),
+            1.0,
+            &mut anyrender::Scene::new(),
+        );
         assert!(scrolled.recorded <= 6, "a bar along, little is new: {scrolled:?}");
     }
 
@@ -627,14 +878,29 @@ mod tests {
         assert_eq!(authored(&pages, page::POINT), (7.0, 7.0));
         assert_eq!(authored(&pages, page::TICK).0, 60.0);
         assert_eq!(authored(&pages, page::BUTTON).1, 20.0);
-        assert_eq!(authored(&pages, "editor.nothing-like-it"), (0.0, 0.0), "a page no pack has: nothing drawn");
+        assert_eq!(
+            authored(&pages, "editor.nothing-like-it"),
+            (0.0, 0.0),
+            "a page no pack has: nothing drawn"
+        );
     }
 
     #[test]
     fn no_item_is_the_empty_page_alone() {
         let mut empty = sheet(10);
         empty.empty = Some("Select a MIDI item to edit it here.".into());
-        let painted = Painter::new().paint(&empty, &Camera { zoom: 80.0, row: 12.0, left: 0.0, top: 84.0 }, (800.0, 400.0), 1.0, &mut anyrender::Scene::new());
+        let painted = Painter::new().paint(
+            &empty,
+            &Camera {
+                zoom: 80.0,
+                row: 12.0,
+                left: 0.0,
+                top: 84.0,
+            },
+            (800.0, 400.0),
+            1.0,
+            &mut anyrender::Scene::new(),
+        );
         assert_eq!(painted, Painted { placed: 1, recorded: 1 });
     }
 }

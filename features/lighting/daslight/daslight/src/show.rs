@@ -172,7 +172,10 @@ impl Showfile {
             .descendants("SCENE")
             .into_iter()
             .filter_map(|scene| {
-                let rack = scene.find("RACKS")?.elements().find(|r| r.name == "RACK" && r.get("TYPE") == Some("1"))?;
+                let rack = scene
+                    .find("RACKS")?
+                    .elements()
+                    .find(|r| r.name == "RACK" && r.get("TYPE") == Some("1"))?;
                 Some((scene.get("NAME").unwrap_or_default().to_owned(), rack))
             })
             .collect()

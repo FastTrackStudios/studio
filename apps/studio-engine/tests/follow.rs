@@ -25,7 +25,10 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
     value["action"] = json!(name);
     let body: action_call::Value = serde_json::from_value(value.clone()).expect("an object");
     let action = Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}: {value}"));
-    engine.run(Request { by: session::Author::LOCAL, action })
+    engine.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    })
 }
 
 /// [`until`], for up to a minute (a measurement on a real-time output).
@@ -57,7 +60,12 @@ fn heading(engine: &Engine) -> f64 {
 }
 
 fn offline() -> Engine {
-    studio_engine::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline")
+    studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 480,
+        ..Config::default()
+    })
+    .expect("offline")
 }
 
 /// An engine with the lit song, following `source` on a virtual port of
@@ -84,11 +92,37 @@ impl Rig {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let name = format!("studio-follow-{}-{n} {what}", std::process::id());
-        let sender = midir::MidiOutput::new("studio follow sender").unwrap().create_virtual(&name).unwrap();
-        until("the port is listed", || ports.state().ports.iter().any(|p| p.name == name && p.direction == Direction::Input));
-        let id = ports.state().ports.into_iter().find(|p| p.name == name && p.direction == Direction::Input).unwrap().id.0;
-        run(&engine, "transport_link.follow_clock", json!({"source": {"kind": kind, "port": id}})).unwrap();
-        Rig { engine, ports, clock, sender }
+        let sender = midir::MidiOutput::new("studio follow sender")
+            .unwrap()
+            .create_virtual(&name)
+            .unwrap();
+        until("the port is listed", || {
+            ports
+                .state()
+                .ports
+                .iter()
+                .any(|p| p.name == name && p.direction == Direction::Input)
+        });
+        let id = ports
+            .state()
+            .ports
+            .into_iter()
+            .find(|p| p.name == name && p.direction == Direction::Input)
+            .unwrap()
+            .id
+            .0;
+        run(
+            &engine,
+            "transport_link.follow_clock",
+            json!({"source": {"kind": kind, "port": id}}),
+        )
+        .unwrap();
+        Rig {
+            engine,
+            ports,
+            clock,
+            sender,
+        }
     }
 
     /// `bytes` arriving at `at_us`.
@@ -129,12 +163,34 @@ impl Rig {
 fn arrangement(notes: bool) -> Arrangement {
     Arrangement {
         tempo: vec![
-            TempoPoint { beats: 0.0, seconds: 0.0, bpm: 120.0 },
-            TempoPoint { beats: 100.0, seconds: 50.0, bpm: 60.0 },
+            TempoPoint {
+                beats: 0.0,
+                seconds: 0.0,
+                bpm: 120.0,
+            },
+            TempoPoint {
+                beats: 100.0,
+                seconds: 50.0,
+                bpm: 60.0,
+            },
         ],
         songs: vec![
-            OutsideSong { entry: 1, title: "One".into(), start_beats: 0.0, end_beats: 40.0, session_start: 0.0, note: notes.then_some(60) },
-            OutsideSong { entry: 2, title: "Two".into(), start_beats: 4_100.0, end_beats: 4_140.0, session_start: 0.0, note: notes.then_some(61) },
+            OutsideSong {
+                entry: 1,
+                title: "One".into(),
+                start_beats: 0.0,
+                end_beats: 40.0,
+                session_start: 0.0,
+                note: notes.then_some(60),
+            },
+            OutsideSong {
+                entry: 2,
+                title: "Two".into(),
+                start_beats: 4_100.0,
+                end_beats: 4_140.0,
+                session_start: 0.0,
+                note: notes.then_some(61),
+            },
         ],
         ..Arrangement::default()
     }
@@ -166,7 +222,12 @@ fn ticks(rig: &mut Rig, bpm: f64, from: u32, to: u32, at_us: u64) -> u64 {
 #[test]
 fn clock_a_pointer_and_the_song_note_place_a_jump_past_the_pointer_s_reach() {
     let mut rig = Rig::new("midi_clock", "clock");
-    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": arrangement(true)})).unwrap();
+    run(
+        &rig.engine,
+        "transport_link.set_arrangement",
+        json!({"arrangement": arrangement(true)}),
+    )
+    .unwrap();
     // Beat 4,104 is 4 beats into song 2: at 60 bpm, 4 s into its session.
     rig.send(0, &[0x90, 61, 100]);
     rig.send(10, &pointer(4_104.0));
@@ -183,7 +244,12 @@ fn clock_a_pointer_and_the_song_note_place_a_jump_past_the_pointer_s_reach() {
     assert!((rig.at() - (4.0 + 2.0 / 24.0)).abs() < 1e-6, "two ticks on: {}", rig.at());
 
     // The same place played from the arrangement, by hand.
-    let by_hand = studio_engine::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).unwrap();
+    let by_hand = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 480,
+        ..Config::default()
+    })
+    .unwrap();
     by_hand.project.execute_all(follow_support::lit_song().building_actions()).unwrap();
     run(&by_hand, "transport.set_metronome", json!({"on": false})).unwrap();
     run(&by_hand, "transport.seek", json!({"seconds": rig.at()})).unwrap();
@@ -191,9 +257,16 @@ fn clock_a_pointer_and_the_song_note_place_a_jump_past_the_pointer_s_reach() {
     let mut heard = Vec::new();
     by_hand.render_into(9_600, &mut heard).unwrap();
     let followed = rig.render(9_600);
-    assert!(followed.iter().all(|s| *s == 0.0), "following, the audio is silent (the metronome too)");
+    assert!(
+        followed.iter().all(|s| *s == 0.0),
+        "following, the audio is silent (the metronome too)"
+    );
     let lights = |engine: &Engine| engine.lights().expect("lit").universe(1).expect("universe 1").to_vec();
-    assert_eq!(lights(&rig.engine), lights(&by_hand), "the frames followed are the frames played from the arrangement");
+    assert_eq!(
+        lights(&rig.engine),
+        lights(&by_hand),
+        "the frames followed are the frames played from the arrangement"
+    );
     assert!(lights(&rig.engine).iter().any(|level| *level > 0), "something is lit at 4 s");
 
     // A stop is followed at once (the next tick), and held there.
@@ -201,7 +274,10 @@ fn clock_a_pointer_and_the_song_note_place_a_jump_past_the_pointer_s_reach() {
     rig.tick(last + 1_000);
     assert!(!rig.playing(), "stopped within a tick of the stop");
     let held = rig.at();
-    assert!(held > 4.08, "stopped where the clock stopped, not back where play started (the device's stop behaviour): {held}");
+    assert!(
+        held > 4.08,
+        "stopped where the clock stopped, not back where play started (the device's stop behaviour): {held}"
+    );
 }
 
 /// Played along with the clock for a second (rendered as it goes, so the
@@ -211,7 +287,12 @@ fn clock_a_pointer_and_the_song_note_place_a_jump_past_the_pointer_s_reach() {
 #[test]
 fn a_followed_stop_stops_in_place() {
     let mut rig = Rig::new("midi_clock", "clock");
-    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": arrangement(true)})).unwrap();
+    run(
+        &rig.engine,
+        "transport_link.set_arrangement",
+        json!({"arrangement": arrangement(true)}),
+    )
+    .unwrap();
     rig.send(0, &[0x90, 61, 100]);
     rig.send(10, &pointer(4_104.0));
     rig.send(20, &[0xfb]);
@@ -242,15 +323,30 @@ fn a_followed_stop_stops_in_place() {
 #[test]
 fn clock_past_the_pointer_without_a_note_or_against_it_holds() {
     let mut rig = Rig::new("midi_clock", "clock");
-    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": arrangement(false)})).unwrap();
+    run(
+        &rig.engine,
+        "transport_link.set_arrangement",
+        json!({"arrangement": arrangement(false)}),
+    )
+    .unwrap();
     rig.send(10, &pointer(4_104.0));
     rig.send(20, &[0xfb]);
     let following = rig.tick(20);
-    assert_eq!(following.place, Some(Place::Unknown { why: NotKnown::PastThePointer }));
+    assert_eq!(
+        following.place,
+        Some(Place::Unknown {
+            why: NotKnown::PastThePointer
+        })
+    );
     assert!(!rig.playing(), "held");
 
     let mut rig = Rig::new("midi_clock", "clock");
-    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": arrangement(true)})).unwrap();
+    run(
+        &rig.engine,
+        "transport_link.set_arrangement",
+        json!({"arrangement": arrangement(true)}),
+    )
+    .unwrap();
     rig.send(0, &[0x90, 60, 100]);
     rig.send(10, &pointer(4_120.0));
     rig.send(20, &[0xfb]);
@@ -258,13 +354,19 @@ fn clock_past_the_pointer_without_a_note_or_against_it_holds() {
     // note: its beat 24, 12 s.
     assert_eq!(rig.tick(20).place, Some(Place::Song { entry: 1, seconds: 12.0 }));
     rig.send(30, &[0x90, 61, 100]);
-    assert_eq!(rig.tick(30).place, Some(Place::Song { entry: 2, seconds: 20.0 }), "song 2's note: its beat 4,120, 20 s in");
+    assert_eq!(
+        rig.tick(30).place,
+        Some(Place::Song { entry: 2, seconds: 20.0 }),
+        "song 2's note: its beat 4,120, 20 s in"
+    );
     rig.send(40, &[0xfc]);
     rig.send(50, &pointer(4_150.0));
     rig.send(60, &[0xfb]);
     assert_eq!(
         rig.tick(60).place,
-        Some(Place::Unknown { why: NotKnown::NoteAndPositionDisagree { note: 61 } }),
+        Some(Place::Unknown {
+            why: NotKnown::NoteAndPositionDisagree { note: 61 }
+        }),
         "song 2's note at beat 54 or 4,150: song 2 is neither"
     );
     assert!(!rig.playing(), "held");
@@ -276,7 +378,12 @@ fn clock_past_the_pointer_without_a_note_or_against_it_holds() {
 #[test]
 fn clock_rides_a_dropout_and_stops_when_lost() {
     let mut rig = Rig::new("midi_clock", "clock");
-    run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": arrangement(true)})).unwrap();
+    run(
+        &rig.engine,
+        "transport_link.set_arrangement",
+        json!({"arrangement": arrangement(true)}),
+    )
+    .unwrap();
     rig.send(0, &[0x90, 60, 100]);
     rig.send(0, &[0xfa]);
     let last = ticks(&mut rig, 120.0, 0, 24, 0);
@@ -400,8 +507,22 @@ fn mtc_locks_locates_rides_and_stops() {
 /// each a part of one session (from its own seconds, as the recital's are).
 fn recital_like(notes: bool) -> Arrangement {
     let at_4276 = 4_276.0 * 60.0 / 116.0;
-    let tempo = vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 116.0 }, TempoPoint { beats: 4_276.0, seconds: at_4276, bpm: 95.0 }];
-    let table = Arrangement { tempo, ..Arrangement::default() };
+    let tempo = vec![
+        TempoPoint {
+            beats: 0.0,
+            seconds: 0.0,
+            bpm: 116.0,
+        },
+        TempoPoint {
+            beats: 4_276.0,
+            seconds: at_4276,
+            bpm: 95.0,
+        },
+    ];
+    let table = Arrangement {
+        tempo,
+        ..Arrangement::default()
+    };
     let song = |entry, start_beats: f64, end_beats, note| OutsideSong {
         entry,
         title: format!("{entry}"),
@@ -410,7 +531,10 @@ fn recital_like(notes: bool) -> Arrangement {
         session_start: table.seconds_at(start_beats),
         note: notes.then_some(note),
     };
-    Arrangement { songs: vec![song(18, 3_762.0, 4_270.0, 70), song(17, 4_282.0, 4_694.0, 71)], ..table }
+    Arrangement {
+        songs: vec![song(18, 3_762.0, 4_270.0, 70), song(17, 4_282.0, 4_694.0, 71)],
+        ..table
+    }
 }
 
 /// Send `stream` through the rig's port as it would arrive, rendering the
@@ -435,9 +559,15 @@ fn rehearse(rig: &mut Rig, table: &Arrangement, stream: &[(u64, Vec<u8>)], start
         match following.place {
             Some(Place::Song { entry, seconds: place }) => {
                 let song = table.songs.iter().find(|s| s.entry == entry).unwrap();
-                assert!(beats > song.start_beats - 0.05 && beats < song.end_beats + 0.05, "beat {beats}: song {entry}");
+                assert!(
+                    beats > song.start_beats - 0.05 && beats < song.end_beats + 0.05,
+                    "beat {beats}: song {entry}"
+                );
                 // The session's seconds are the arrangement's here.
-                assert!((place - seconds).abs() < 0.05, "beat {beats}: placed at {place}, the stream is at {seconds}");
+                assert!(
+                    (place - seconds).abs() < 0.05,
+                    "beat {beats}: placed at {place}, the stream is at {seconds}"
+                );
                 if following.playing {
                     assert!(rig.playing());
                     assert!((rig.at() - place).abs() < 0.05, "the playhead at {} for {place}", rig.at());
@@ -445,8 +575,15 @@ fn rehearse(rig: &mut Rig, table: &Arrangement, stream: &[(u64, Vec<u8>)], start
                 seen.insert(Some(entry));
             }
             Some(Place::Between) => {
-                assert!(beats > 4_270.0 - 0.05 && beats < 4_282.0 + 0.05, "between only in the gap: beat {beats}");
-                assert_eq!(rig.playing(), following.playing, "between songs: playing on as the outside player does");
+                assert!(
+                    beats > 4_270.0 - 0.05 && beats < 4_282.0 + 0.05,
+                    "between only in the gap: beat {beats}"
+                );
+                assert_eq!(
+                    rig.playing(),
+                    following.playing,
+                    "between songs: playing on as the outside player does"
+                );
                 seen.insert(None);
             }
             // Nothing placed before a position is heard (the chased note first).
@@ -468,7 +605,11 @@ fn a_rehearsed_clock_and_song_notes_are_followed_across_beat_4096() {
     let from = 4_080.0;
     let stream = midi_sync::rehearsal::clock(&table, from, 4_290.0);
     let seen = rehearse(&mut rig, &table, &stream, table.seconds_at(from));
-    assert_eq!(seen.into_iter().collect::<Vec<_>>(), [None, Some(17), Some(18)], "both songs and the gap");
+    assert_eq!(
+        seen.into_iter().collect::<Vec<_>>(),
+        [None, Some(17), Some(18)],
+        "both songs and the gap"
+    );
     assert!(!rig.playing(), "the stop at the end");
 }
 
@@ -504,7 +645,10 @@ fn a_rehearsed_timecode_is_followed_across_beat_4096_without_notes() {
 fn two_sessions() -> (tempfile::TempDir, Engine, Arrangement) {
     use setlist::{Details, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
     let root = tempfile::tempdir().unwrap();
-    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let folders = setlist_files::Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
     let engine = offline();
     for (n, start) in [(1, 1.0), (2, 0.25)] {
         let folder = folders.songs.join(format!("Song {n}"));
@@ -518,15 +662,42 @@ fn two_sessions() -> (tempfile::TempDir, Engine, Arrangement) {
     engine.open_setlists(folders);
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("show".into());
-    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Show".into(),
+            details: Details::default(),
+        })
+        .unwrap();
     for n in 1..=2 {
         let piece = Piece::song(song::SongId(format!("song-{n}")), "");
-        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece, at: None }).unwrap();
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece,
+                at: None,
+            })
+            .unwrap();
     }
-    engine.performer().unwrap().perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
-    let song = |entry, start_beats, end_beats, note| OutsideSong { entry, title: format!("Song {entry}"), start_beats, end_beats, session_start: 0.0, note: Some(note) };
+    engine
+        .performer()
+        .unwrap()
+        .perform(PerformAction::OpenSetlist { setlist: id, from: None })
+        .unwrap();
+    let song = |entry, start_beats, end_beats, note| OutsideSong {
+        entry,
+        title: format!("Song {entry}"),
+        start_beats,
+        end_beats,
+        session_start: 0.0,
+        note: Some(note),
+    };
     let table = Arrangement {
-        tempo: vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 120.0 }],
+        tempo: vec![TempoPoint {
+            beats: 0.0,
+            seconds: 0.0,
+            bpm: 120.0,
+        }],
         songs: vec![song(1, 0.0, 40.0, 60), song(2, 4_100.0, 4_140.0, 61)],
         ..Arrangement::default()
     };
@@ -564,7 +735,11 @@ fn a_jump_between_songs_loads_the_song_s_session_at_its_place() {
     let following = rig.tick(100_040);
     let switch = began.elapsed();
     eprintln!("the switch to song 2's session took {switch:?} (this test's tiny session)");
-    assert_eq!(following.place, Some(Place::Song { entry: 2, seconds: 1.5 }), "beat 4,103: 3 beats into song 2");
+    assert_eq!(
+        following.place,
+        Some(Place::Song { entry: 2, seconds: 1.5 }),
+        "beat 4,103: 3 beats into song 2"
+    );
     assert_eq!(current(&rig.engine), 2, "the setlist went to song 2");
     assert!(rig.engine.session_folder().unwrap().ends_with("Song 2"), "its session is loaded");
     assert!(rig.playing());
@@ -584,7 +759,11 @@ fn a_jump_between_songs_loads_the_song_s_session_at_its_place() {
     run(&first, "transport.seek", json!({"seconds": 1.5})).unwrap();
     run(&first, "transport.play", json!({})).unwrap();
     first.render_into(4_800, &mut heard).unwrap();
-    assert_ne!(lights(&first), lights(&by_hand), "the two songs' frames there differ (so the check means something)");
+    assert_ne!(
+        lights(&first),
+        lights(&by_hand),
+        "the two songs' frames there differ (so the check means something)"
+    );
 }
 
 /// Between two songs (song 1's note ended, a place in no song) with the
@@ -623,7 +802,8 @@ fn a_place_between_two_songs_plays_on_with_the_outside_player() {
 fn recital_a_jump_from_song_to_song() {
     use setlist::{PerformAction, SetPerformer as _, SetlistId};
     let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
-    let mut table: Arrangement = serde_json::from_str(&std::fs::read_to_string(root.join("Setlists/recital.arrangement.json")).unwrap()).unwrap();
+    let mut table: Arrangement =
+        serde_json::from_str(&std::fs::read_to_string(root.join("Setlists/recital.arrangement.json")).unwrap()).unwrap();
     // The note track he'd add: a note a song.
     for (n, song) in table.songs.iter_mut().enumerate() {
         song.note = Some(40 + n as u8);
@@ -631,9 +811,19 @@ fn recital_a_jump_from_song_to_song() {
     let note = |entry: u64| table.songs.iter().find(|s| s.entry == entry).and_then(|s| s.note).unwrap();
     let start = |entry: u64| table.songs.iter().find(|s| s.entry == entry).map(|s| s.start_beats).unwrap();
     let engine = offline();
-    engine.open_setlists(setlist_files::Folders { songs: root.join("Songs"), setlists: root.join("Setlists") });
+    engine.open_setlists(setlist_files::Folders {
+        songs: root.join("Songs"),
+        setlists: root.join("Setlists"),
+    });
     let began = std::time::Instant::now();
-    engine.performer().unwrap().perform(PerformAction::OpenSetlist { setlist: SetlistId("recital".into()), from: Some(setlist::EntryId(12)) }).unwrap();
+    engine
+        .performer()
+        .unwrap()
+        .perform(PerformAction::OpenSetlist {
+            setlist: SetlistId("recital".into()),
+            from: Some(setlist::EntryId(12)),
+        })
+        .unwrap();
     eprintln!("Sad But True opened in {:?}", began.elapsed());
     let mut rig = Rig::on(engine, "midi_clock", "recital");
     run(&rig.engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
@@ -656,14 +846,26 @@ fn recital_a_jump_from_song_to_song() {
     let following = rig.tick(2_000_040);
     let switch = began.elapsed();
     let during = rig.engine.lights().map(|l| l.universe(1).map(|u| u.to_vec()));
-    eprintln!("the switch to Out Of The Black took {switch:?}; following: {following:?}; at {} s, playing {}", rig.at(), rig.playing());
-    eprintln!("the lights after the switch, before a block: the same as before it: {}", during == before);
+    eprintln!(
+        "the switch to Out Of The Black took {switch:?}; following: {following:?}; at {} s, playing {}",
+        rig.at(),
+        rig.playing()
+    );
+    eprintln!(
+        "the lights after the switch, before a block: the same as before it: {}",
+        during == before
+    );
     assert_eq!(current(&rig.engine), 13);
     assert!(matches!(following.place, Some(Place::Song { entry: 13, .. })));
     rig.render(4_800);
     let after = rig.engine.lights().map(|l| l.universe(1).map(|u| u.to_vec()));
     let lit = |l: &Option<Option<Vec<u8>>>| l.as_ref().map(|u| u.as_ref().map_or(0, |u| u.iter().filter(|v| **v > 0).count()));
-    eprintln!("lit channels: before {:?}, during {:?}, a block on {:?}", lit(&before), lit(&during), lit(&after));
+    eprintln!(
+        "lit channels: before {:?}, during {:?}, a block on {:?}",
+        lit(&before),
+        lit(&during),
+        lit(&after)
+    );
     for _ in 0..10 {
         rig.render(4_800);
     }
@@ -675,7 +877,12 @@ fn recital_a_jump_from_song_to_song() {
 fn rss_mib() -> f64 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
-        .and_then(|status| status.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<f64>().ok()))
+        .and_then(|status| {
+            status
+                .lines()
+                .find(|l| l.starts_with("VmRSS:"))
+                .and_then(|l| l.split_whitespace().nth(1)?.parse::<f64>().ok())
+        })
         .map_or(0.0, |kib| kib / 1024.0)
 }
 
@@ -687,7 +894,12 @@ fn rss_mib() -> f64 {
 #[ignore = "needs a copy of the recital's data named by RECITAL_COPY"]
 fn recital_what_opening_each_song_costs() {
     let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
-    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        block_frames: 480,
+        ..Config::default()
+    })
+    .expect("null output");
     let mut folders: Vec<_> = std::fs::read_dir(root.join("Songs")).unwrap().map(|e| e.unwrap().path()).collect();
     folders.sort();
     let base = rss_mib();
@@ -698,11 +910,20 @@ fn recital_what_opening_each_song_costs() {
         engine.open(folder).unwrap();
         let took = began.elapsed();
         total += took;
-        eprintln!("{:<28} {:>8.0?}  {:>6.0} MiB", folder.file_name().unwrap().to_string_lossy(), took, rss_mib());
+        eprintln!(
+            "{:<28} {:>8.0?}  {:>6.0} MiB",
+            folder.file_name().unwrap().to_string_lossy(),
+            took,
+            rss_mib()
+        );
     }
     let began = std::time::Instant::now();
     engine.open(&folders[0]).unwrap();
-    eprintln!("all 18: {total:.1?}; the first again: {:?}; memory {:.0} MiB", began.elapsed(), rss_mib());
+    eprintln!(
+        "all 18: {total:.1?}; the first again: {:?}; memory {:.0} MiB",
+        began.elapsed(),
+        rss_mib()
+    );
     // Warm opens, for a profile: `WARM_OPENS=n`.
     let n: usize = std::env::var("WARM_OPENS").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
     let began = std::time::Instant::now();
@@ -724,18 +945,35 @@ fn recital_what_opening_each_song_costs() {
 fn recital_the_setlist_made_ready() {
     use setlist::{EntryId, PerformAction, SetPerformer as _, SetlistId};
     let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
-    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
-    engine.open_setlists(setlist_files::Folders { songs: root.join("Songs"), setlists: root.join("Setlists") });
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        block_frames: 480,
+        ..Config::default()
+    })
+    .expect("null output");
+    engine.open_setlists(setlist_files::Folders {
+        songs: root.join("Songs"),
+        setlists: root.join("Setlists"),
+    });
     let base = rss_mib();
     let began = std::time::Instant::now();
     let performer = engine.performer().unwrap();
-    performer.perform(PerformAction::OpenSetlist { setlist: SetlistId("recital".into()), from: None }).unwrap();
+    performer
+        .perform(PerformAction::OpenSetlist {
+            setlist: SetlistId("recital".into()),
+            from: None,
+        })
+        .unwrap();
     eprintln!("the first song open in {:?} ({:.0} MiB)", began.elapsed(), rss_mib());
     while !engine.setlist_ready().unwrap().done {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let ready = engine.setlist_ready().unwrap();
-    eprintln!("every song ready in {:?}: {ready:?}; memory {:.0} MiB (the engine alone {base:.0})", began.elapsed(), rss_mib());
+    eprintln!(
+        "every song ready in {:?}: {ready:?}; memory {:.0} MiB (the engine alone {base:.0})",
+        began.elapsed(),
+        rss_mib()
+    );
     // The audio thread's load playing the song open, every song made ready.
     let _ = engine.audio_health();
     run(&engine, "transport.play", json!({})).unwrap();
@@ -746,11 +984,17 @@ fn recital_the_setlist_made_ready() {
     let from = at(&engine);
     until_long("four seconds played", || at(&engine) > from + 4.0);
     if let Some(health) = engine.audio_health() {
-        eprintln!("the audio thread playing, every song ready: a block's budget {:.2} ms, mean {:.3} ms, worst {:.3} ms, over budget {}", health.budget_ms, health.mean_ms, health.peak_ms, health.over_budget);
+        eprintln!(
+            "the audio thread playing, every song ready: a block's budget {:.2} ms, mean {:.3} ms, worst {:.3} ms, over budget {}",
+            health.budget_ms, health.mean_ms, health.peak_ms, health.over_budget
+        );
     }
     run(&engine, "transport.stop", json!({})).unwrap();
     let began = std::time::Instant::now();
-    let songs: Vec<_> = std::fs::read_dir(root.join("Songs")).unwrap().filter_map(|e| engine.prepared_song(&e.unwrap().path())).collect();
+    let songs: Vec<_> = std::fs::read_dir(root.join("Songs"))
+        .unwrap()
+        .filter_map(|e| engine.prepared_song(&e.unwrap().path()))
+        .collect();
     eprintln!("prepared_song for every song: {} of them in {:?}", songs.len(), began.elapsed());
     for entry in [13, 17, 2, 13] {
         let began = std::time::Instant::now();
@@ -764,13 +1008,23 @@ fn recital_the_setlist_made_ready() {
         let mut took: Vec<std::time::Duration> = Vec::with_capacity(n);
         for k in 0..n {
             let began = std::time::Instant::now();
-            performer.perform(PerformAction::GoToSong { entry: EntryId(if k % 2 == 0 { 2 } else { other }) }).unwrap();
+            performer
+                .perform(PerformAction::GoToSong {
+                    entry: EntryId(if k % 2 == 0 { 2 } else { other }),
+                })
+                .unwrap();
             took.push(began.elapsed());
         }
         took.sort();
-        eprintln!("{n} switches between entries 2 and {other}: least {:?}, median {:?}, most {:?}", took[0], took[n / 2], took[n - 1]);
+        eprintln!(
+            "{n} switches between entries 2 and {other}: least {:?}, median {:?}, most {:?}",
+            took[0],
+            took[n / 2],
+            took[n - 1]
+        );
     }
-    let mut table: Arrangement = serde_json::from_str(&std::fs::read_to_string(root.join("Setlists/recital.arrangement.json")).unwrap()).unwrap();
+    let mut table: Arrangement =
+        serde_json::from_str(&std::fs::read_to_string(root.join("Setlists/recital.arrangement.json")).unwrap()).unwrap();
     for (n, song) in table.songs.iter_mut().enumerate() {
         song.note = Some(40 + n as u8);
     }
@@ -813,8 +1067,13 @@ fn recital_lights_per_song_against_one_session() {
         }
         serde_json::from_value(value).unwrap()
     };
-    let song = unlit_audio(std::path::PathBuf::from(std::env::var("RECITAL_COPY").unwrap()).join("Songs/Out Of The Black/Out Of The Black.session"));
-    let show = unlit_audio(std::path::PathBuf::from(std::env::var("RECITAL_ONE_SESSION").unwrap()).join("Songs/Sr. Recital Showcase/Sr. Recital Showcase.session"));
+    let song = unlit_audio(
+        std::path::PathBuf::from(std::env::var("RECITAL_COPY").unwrap()).join("Songs/Out Of The Black/Out Of The Black.session"),
+    );
+    let show = unlit_audio(
+        std::path::PathBuf::from(std::env::var("RECITAL_ONE_SESSION").unwrap())
+            .join("Songs/Sr. Recital Showcase/Sr. Recital Showcase.session"),
+    );
     let lights_at = |project: &project::ProjectState, seconds: f64| -> Vec<u8> {
         let engine = offline();
         engine.project.execute_all(project.building_actions()).unwrap();
@@ -824,14 +1083,24 @@ fn recital_lights_per_song_against_one_session() {
         engine.render_into(4_800, &mut samples).unwrap();
         engine
             .lights()
-            .map(|l| l.numbers.iter().filter(|n| **n > 0).flat_map(|n| l.universe(*n).map_or_else(Vec::new, |u| u.to_vec())).collect())
+            .map(|l| {
+                l.numbers
+                    .iter()
+                    .filter(|n| **n > 0)
+                    .flat_map(|n| l.universe(*n).map_or_else(Vec::new, |u| u.to_vec()))
+                    .collect()
+            })
             .unwrap_or_default()
     };
     for at in [5.0, 12.0, 20.0, 45.0, 60.0, 120.0, 200.0, 250.0, 269.0, 320.0] {
         let (a, b) = (lights_at(&song, at), lights_at(&show, 3_846.60921077994 + at));
         let differ = a.iter().zip(&b).filter(|(x, y)| x != y).count();
         let most = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0);
-        eprintln!("{at:>6} s: {} lit / {} lit, {differ} channels differ, by up to {most}", a.iter().filter(|v| **v > 0).count(), b.iter().filter(|v| **v > 0).count());
+        eprintln!(
+            "{at:>6} s: {} lit / {} lit, {differ} channels differ, by up to {most}",
+            a.iter().filter(|v| **v > 0).count(),
+            b.iter().filter(|v| **v > 0).count()
+        );
     }
 }
 
@@ -843,7 +1112,9 @@ fn threads_named(name: &str) -> std::collections::BTreeSet<String> {
                 .filter_map(|task| {
                     let path = task.ok()?.path();
                     let comm = std::fs::read_to_string(path.join("comm")).ok()?;
-                    (comm.trim() == name).then(|| path.file_name().map(|id| id.to_string_lossy().into_owned())).flatten()
+                    (comm.trim() == name)
+                        .then(|| path.file_name().map(|id| id.to_string_lossy().into_owned()))
+                        .flatten()
                 })
                 .collect()
         })
@@ -859,9 +1130,20 @@ fn threads_named(name: &str) -> std::collections::BTreeSet<String> {
 fn going_back_and_forth_starts_no_lighting_thread() {
     use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
     let root = tempfile::tempdir().unwrap();
-    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
-    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
-    let unlit = project::ProjectState::from(project::Parts { tracks: vec![track::Track::new(track::TrackId(1), "Lights").into()], ..project::Parts::default() });
+    let folders = setlist_files::Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        block_frames: 480,
+        ..Config::default()
+    })
+    .expect("null output");
+    let unlit = project::ProjectState::from(project::Parts {
+        tracks: vec![track::Track::new(track::TrackId(1), "Lights").into()],
+        ..project::Parts::default()
+    });
     for (n, project) in [(1, follow_support::lit_song()), (2, unlit)] {
         let folder = folders.songs.join(format!("Song {n}"));
         engine.new_session(&folder).unwrap();
@@ -874,9 +1156,21 @@ fn going_back_and_forth_starts_no_lighting_thread() {
     engine.open_setlists(folders);
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("show".into());
-    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Show".into(),
+            details: Details::default(),
+        })
+        .unwrap();
     for n in 1..=2 {
-        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None }).unwrap();
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(song::SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
     }
     let performer = engine.performer().unwrap();
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
@@ -936,8 +1230,16 @@ fn which(sample: f32) -> Option<(u32, f64)> {
 fn a_switch_lands_whole_on_one_block() {
     use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
     let root = tempfile::tempdir().unwrap();
-    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
-    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let folders = setlist_files::Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        block_frames: 480,
+        ..Config::default()
+    })
+    .expect("null output");
     for (n, base) in [(1, 0.1_f32), (2, 0.6)] {
         let folder = folders.songs.join(format!("Song {n}"));
         engine.new_session(&folder).unwrap();
@@ -955,9 +1257,21 @@ fn a_switch_lands_whole_on_one_block() {
     engine.open_setlists(folders);
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("show".into());
-    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Show".into(),
+            details: Details::default(),
+        })
+        .unwrap();
     for n in 1..=2 {
-        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None }).unwrap();
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(song::SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
     }
     let performer = engine.performer().unwrap();
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
@@ -982,11 +1296,19 @@ fn a_switch_lands_whole_on_one_block() {
     for (k, r) in read.iter().enumerate().skip(first_one) {
         match (k < first_two, r) {
             (true, Some((1, _))) | (false, Some((2, _))) => {}
-            other => panic!("frame {k} of what the tap kept ({} before song 2): {other:?}, sample {}", first_two, left[k]),
+            other => panic!(
+                "frame {k} of what the tap kept ({} before song 2): {other:?}, sample {}",
+                first_two, left[k]
+            ),
         }
         if k > first_one && k != first_two {
-            let (Some((_, before)), Some((_, now))) = (read[k - 1], *r) else { unreachable!() };
-            assert!((now - before - 1.0).abs() < 2.0, "frame {k}: from frame {before} to {now} of its song");
+            let (Some((_, before)), Some((_, now))) = (read[k - 1], *r) else {
+                unreachable!()
+            };
+            assert!(
+                (now - before - 1.0).abs() < 2.0,
+                "frame {k}: from frame {before} to {now} of its song"
+            );
         }
     }
     let (_, landed) = read[first_two].unwrap();
@@ -1002,10 +1324,21 @@ fn a_switch_lands_whole_on_one_block() {
 fn recital_what_an_edit_costs_on_a_lit_song() {
     use project::Project as _;
     let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
-    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        block_frames: 480,
+        ..Config::default()
+    })
+    .expect("null output");
     engine.open(&root.join("Songs/Out Of The Black")).unwrap();
     let state = engine.project.state();
-    let mut lit: Vec<item::Item> = state.items.all().iter().filter(|item| item.kind == lighting_item::KIND).cloned().collect();
+    let mut lit: Vec<item::Item> = state
+        .items
+        .all()
+        .iter()
+        .filter(|item| item.kind == lighting_item::KIND)
+        .cloned()
+        .collect();
     lit.sort_by(|a, b| a.position.total_cmp(&b.position));
     assert!(!lit.is_empty(), "a lighting item");
     let track = state.tracks.all()[0].id;
@@ -1027,10 +1360,19 @@ fn recital_what_an_edit_costs_on_a_lit_song() {
     for (which, lit) in [("first", &lit[0]), ("middle", &lit[count / 2]), ("last", &lit[count - 1])] {
         eprintln!("the {which} of {count} lighting items, at {:.1} s", lit.position);
         time(&format!("the {which} lighting item moved"), &|k| {
-            project::ProjectAction::Item(item::ItemAction::MoveItem { id: lit.id, track: lit.track, position: lit.position + k as f64 * 0.001 })
+            project::ProjectAction::Item(item::ItemAction::MoveItem {
+                id: lit.id,
+                track: lit.track,
+                position: lit.position + k as f64 * 0.001,
+            })
         });
     }
-    time("a strip's volume", &|k| project::ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(track), gain: 0.5 + k as f64 * 0.01 }));
+    time("a strip's volume", &|k| {
+        project::ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+            id: mixer::StripId::Track(track),
+            gain: 0.5 + k as f64 * 0.01,
+        })
+    });
 }
 
 // ── OSC: Ableton Live's own transport (Studio Follow) ────────────────────
@@ -1085,7 +1427,10 @@ fn live_at(stream: &[Recorded], stamps_us: &[f64], at_us: u64) -> Option<f64> {
     let along = |k: usize| sent.beats + (stamps_us[k] - stamps_us[n]) / 1e6 * sent.bpm / 60.0;
     let on = |k: &usize| {
         let r = stream[*k].sent;
-        r.playing && r.bpm == sent.bpm && (stamps_us[*k] - logical).abs() <= 250_000.0 && ((r.beats - along(*k)) * 60.0 / sent.bpm).abs() <= 0.002
+        r.playing
+            && r.bpm == sent.bpm
+            && (stamps_us[*k] - logical).abs() <= 250_000.0
+            && ((r.beats - along(*k)) * 60.0 / sent.bpm).abs() <= 0.002
     };
     let before = (0..n).rev().take_while(|k| on(k));
     let after = (n..stream.len()).take_while(|k| on(k));
@@ -1127,7 +1472,12 @@ fn ableton_over_osc_is_followed_within_23_ms() {
     engine.open_midi(Arc::new(MidiPorts::new("studio follow osc", clock.clone()).unwrap()));
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
-    run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
+    run(
+        &engine,
+        "transport_link.follow_clock",
+        json!({"source": {"kind": "osc", "port": port}}),
+    )
+    .unwrap();
     // The listener binds its port on a thread of its own: the first burst
     // sent before that would be lost.
     until("the OSC port bound", || std::net::UdpSocket::bind(("0.0.0.0", port)).is_err());
@@ -1194,12 +1544,18 @@ fn ableton_over_osc_is_followed_within_23_ms() {
         if entry.is_none() || at < settled_from {
             continue;
         }
-        assert!(engine.transport.sent().playing, "playing with Live at {seconds} s of song {entry:?}");
+        assert!(
+            engine.transport.sent().playing,
+            "playing with Live at {seconds} s of song {entry:?}"
+        );
         // Both at the engine's own time (it renders a block at a time, so
         // it may be up to a block on from the last burst): its playhead,
         // and where Live was then.
         let engine_us = engine.transport.now() * 1_000 / 48;
-        if let Some(Place::Song { entry: there, seconds: live }) = live_at(&stream, &stamps_us, engine_us).map(|beats| table.place_beats(beats, None, false))
+        if let Some(Place::Song {
+            entry: there,
+            seconds: live,
+        }) = live_at(&stream, &stamps_us, engine_us).map(|beats| table.place_beats(beats, None, false))
             && Some(there) == entry
         {
             errors_ms.push((heading(&engine) - live) * 1_000.0);
@@ -1225,13 +1581,26 @@ fn ableton_over_osc_is_followed_within_23_ms() {
     // Heard together, nearly to the sample: a quarter of a ms (12 samples
     // at 48 kHz) 99 times in 100, and a ms at worst (the clock map still
     // finding the least delay just after a dropout).
-    assert!(at(0.5) <= 0.1 && at(0.99) <= 0.25, "within 0.25 ms settled: median {:.3}, p95 {:.3}, p99 {:.3} ms", at(0.5), at(0.95), at(0.99));
+    assert!(
+        at(0.5) <= 0.1 && at(0.99) <= 0.25,
+        "within 0.25 ms settled: median {:.3}, p95 {:.3}, p99 {:.3} ms",
+        at(0.5),
+        at(0.95),
+        at(0.99)
+    );
     assert!(at(1.0) <= 1.0, "within a ms at worst: {:.2} ms", at(1.0));
     // Starts, the song change, the jump back and the dropout, a few
     // corrections: not a seek a burst.
     assert!(relocations < 40, "{relocations} relocations");
-    let sleeptalker = table.songs.iter().find(|s| s.title == "Sleeptalker").expect("Sleeptalker in the table");
-    assert!(measured.contains(&sleeptalker.entry) && sleeptalker.start_beats > transport_link::POINTER_BEATS, "measured past MIDI's reach: {measured:?}");
+    let sleeptalker = table
+        .songs
+        .iter()
+        .find(|s| s.title == "Sleeptalker")
+        .expect("Sleeptalker in the table");
+    assert!(
+        measured.contains(&sleeptalker.entry) && sleeptalker.start_beats > transport_link::POINTER_BEATS,
+        "measured past MIDI's reach: {measured:?}"
+    );
 }
 
 // ── Remote: Studio controls Ableton, and follows it ──────────────────────
@@ -1250,7 +1619,13 @@ impl Live {
     fn new(port: u16) -> Live {
         let commands = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         commands.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
-        Live { commands, to: std::net::UdpSocket::bind("127.0.0.1:0").unwrap(), port, beats: 0.0, playing: false }
+        Live {
+            commands,
+            to: std::net::UdpSocket::bind("127.0.0.1:0").unwrap(),
+            port,
+            beats: 0.0,
+            playing: false,
+        }
     }
 
     fn command_port(&self) -> u16 {
@@ -1283,7 +1658,13 @@ impl Live {
     /// What it sends at `at_us`, as the wire carries it (32-bit floats).
     fn message(&self, at_us: u64) -> midi_sync::osc::Transport {
         let wire = |x: f64| f64::from(x as f32);
-        midi_sync::osc::Transport { stamp_ms: wire((at_us as f64 / 1_000.0) % midi_sync::osc::STAMP_WRAP_MS), beats: wire(self.beats), playing: self.playing, bpm: 120.0, signature: (4, 4) }
+        midi_sync::osc::Transport {
+            stamp_ms: wire((at_us as f64 / 1_000.0) % midi_sync::osc::STAMP_WRAP_MS),
+            beats: wire(self.beats),
+            playing: self.playing,
+            bpm: 120.0,
+            signature: (4, 4),
+        }
     }
 }
 
@@ -1312,7 +1693,10 @@ impl Remote {
             }
             self.clock.set(self.at);
             let sent = self.live.message(self.at);
-            self.live.to.send_to(&midi_sync::osc::encode(&sent), ("127.0.0.1", self.live.port)).unwrap();
+            self.live
+                .to
+                .send_to(&midi_sync::osc::encode(&sent), ("127.0.0.1", self.live.port))
+                .unwrap();
             self.expected.message(self.at, sent);
             let want = self.expected.heard(self.at);
             let at = self.at;
@@ -1321,7 +1705,10 @@ impl Remote {
             loop {
                 // The listener may not have its port yet: sent again till heard.
                 if resent.elapsed() > std::time::Duration::from_millis(50) {
-                    self.live.to.send_to(&midi_sync::osc::encode(&sent), ("127.0.0.1", self.live.port)).unwrap();
+                    self.live
+                        .to
+                        .send_to(&midi_sync::osc::encode(&sent), ("127.0.0.1", self.live.port))
+                        .unwrap();
                     resent = std::time::Instant::now();
                 }
                 self.engine.link_tick(at);
@@ -1329,7 +1716,10 @@ impl Remote {
                 if following.position == want.position && following.playing == want.playing {
                     break;
                 }
-                assert!(std::time::Instant::now() < deadline, "Live heard at {at} us: {following:?}, want {want:?}");
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "Live heard at {at} us: {following:?}, want {want:?}"
+                );
                 std::thread::yield_now();
             }
             let frames = self.at * 48 / 1_000 - before * 48 / 1_000;
@@ -1364,24 +1754,56 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
-    run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
-    run(&engine, "transport_link.control_remote", json!({"remote": {"host": "127.0.0.1", "port": live.command_port()}})).unwrap();
-    let mut rig = Remote { engine, clock, live, expected: midi_sync::osc::OscFollower::new(), at: 0 };
+    run(
+        &engine,
+        "transport_link.follow_clock",
+        json!({"source": {"kind": "osc", "port": port}}),
+    )
+    .unwrap();
+    run(
+        &engine,
+        "transport_link.control_remote",
+        json!({"remote": {"host": "127.0.0.1", "port": live.command_port()}}),
+    )
+    .unwrap();
+    let mut rig = Remote {
+        engine,
+        clock,
+        live,
+        expected: midi_sync::osc::OscFollower::new(),
+        at: 0,
+    };
     rig.live.beats = 10.0;
     rig.run(200);
     assert_eq!(rig.engine.following().place, Some(Place::Song { entry: 1, seconds: 5.0 }));
     assert_eq!(rig.engine.following().role, transport_link::Role::Remote);
 
     // Song 2, then bar 3 of it (beat 8 at 120 bpm: 4 s), as a window does.
-    rig.engine.run(Request { by: session::Author::LOCAL, action: Action::Perform(PerformAction::GoToSong { entry: EntryId(2) }) }).unwrap();
+    rig.engine
+        .run(Request {
+            by: session::Author::LOCAL,
+            action: Action::Perform(PerformAction::GoToSong { entry: EntryId(2) }),
+        })
+        .unwrap();
     assert_eq!(current(&rig.engine), 1, "Studio stays until Live is heard there");
     assert_eq!(rig.live.take(), Command::Seek { beats: 4_100.0 });
     rig.run(50);
     assert_eq!(current(&rig.engine), 2, "Live heard at song 2: Studio follows it there");
-    rig.engine.played.execute(transport::TransportAction::Seek { seconds: 4.0 }).unwrap();
-    assert!((heading(&rig.engine) - 0.0).abs() < 1e-6, "not moved before Live is heard: {}", heading(&rig.engine));
+    rig.engine
+        .played
+        .execute(transport::TransportAction::Seek { seconds: 4.0 })
+        .unwrap();
+    assert!(
+        (heading(&rig.engine) - 0.0).abs() < 1e-6,
+        "not moved before Live is heard: {}",
+        heading(&rig.engine)
+    );
     let asked_at = rig.at;
-    assert_eq!(rig.live.take(), Command::Seek { beats: 4_108.0 }, "bar 3 of song 2 is the set's beat 4,108");
+    assert_eq!(
+        rig.live.take(),
+        Command::Seek { beats: 4_108.0 },
+        "bar 3 of song 2 is the set's beat 4,108"
+    );
     let seeked = rig.run(50).expect("followed to bar 3");
     assert!(!rig.engine.following().asked, "Live heard there: confirmed");
     assert!(!rig.engine.transport.sent().playing);
@@ -1408,13 +1830,25 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
 
     // Detached: Studio's own; nothing sent, Live not followed.
     run(&rig.engine, "transport_link.detach", json!({})).unwrap();
-    assert!(rig.engine.following().detached || { rig.run(10); rig.engine.following().detached });
+    assert!(
+        rig.engine.following().detached || {
+            rig.run(10);
+            rig.engine.following().detached
+        }
+    );
     rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
-    rig.engine.played.execute(transport::TransportAction::Seek { seconds: 1.0 }).unwrap();
+    rig.engine
+        .played
+        .execute(transport::TransportAction::Seek { seconds: 1.0 })
+        .unwrap();
     rig.run(200);
     assert!(rig.live.nothing_sent(), "detached, nothing goes to Live");
     assert!(rig.live.playing, "Live plays on");
-    assert!(!rig.engine.transport.sent().playing && (heading(&rig.engine) - 1.0).abs() < 1e-6, "Studio where it was put: {}", heading(&rig.engine));
+    assert!(
+        !rig.engine.transport.sent().playing && (heading(&rig.engine) - 1.0).abs() < 1e-6,
+        "Studio where it was put: {}",
+        heading(&rig.engine)
+    );
     assert_eq!(rig.engine.following().health(), transport_link::Health::Off);
 
     // Attached again: where Live is, nothing pushed.
@@ -1423,7 +1857,12 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     rig.run(50);
     assert!(rig.live.nothing_sent(), "attaching pushes nothing");
     assert!(rig.engine.transport.sent().playing);
-    assert!((heading(&rig.engine) - live_seconds(&rig.live)).abs() < 0.003, "with Live again: {} for {}", heading(&rig.engine), live_seconds(&rig.live));
+    assert!(
+        (heading(&rig.engine) - live_seconds(&rig.live)).abs() < 0.003,
+        "with Live again: {} for {}",
+        heading(&rig.engine),
+        live_seconds(&rig.live)
+    );
     assert_eq!(rig.engine.following().health(), transport_link::Health::Good);
 }
 
@@ -1445,9 +1884,25 @@ fn live_playing_from_one_song_into_the_next_is_followed_and_nothing_is_sent() {
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
-    run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
-    run(&engine, "transport_link.control_remote", json!({"remote": {"host": "127.0.0.1", "port": live.command_port()}})).unwrap();
-    let mut rig = Remote { engine, clock, live, expected: midi_sync::osc::OscFollower::new(), at: 0 };
+    run(
+        &engine,
+        "transport_link.follow_clock",
+        json!({"source": {"kind": "osc", "port": port}}),
+    )
+    .unwrap();
+    run(
+        &engine,
+        "transport_link.control_remote",
+        json!({"remote": {"host": "127.0.0.1", "port": live.command_port()}}),
+    )
+    .unwrap();
+    let mut rig = Remote {
+        engine,
+        clock,
+        live,
+        expected: midi_sync::osc::OscFollower::new(),
+        at: 0,
+    };
     // Live playing in song 1, two seconds before its end.
     (rig.live.beats, rig.live.playing) = (12.0, true);
     rig.run(500);
@@ -1468,7 +1923,10 @@ fn live_playing_from_one_song_into_the_next_is_followed_and_nothing_is_sent() {
     assert!(rig.engine.session_folder().unwrap().ends_with("Song 2"));
     let live_seconds = (rig.live.beats - 16.0) / 2.0;
     let error_ms = (heading(&rig.engine) - live_seconds) * 1_000.0;
-    assert!(error_ms.abs() < 1_000.0 * transport_link_tolerance(), "at Live's place in song 2: {error_ms:.2} ms");
+    assert!(
+        error_ms.abs() < 1_000.0 * transport_link_tolerance(),
+        "at Live's place in song 2: {error_ms:.2} ms"
+    );
 }
 
 /// Following OSC, the playhead is put right past this (the engine's 30 ms).
@@ -1496,11 +1954,22 @@ fn the_follow_lines_up_what_is_heard_from_both() {
     let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let live = Live::new(port);
     run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
-    run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "osc", "port": port}})).unwrap();
+    run(
+        &engine,
+        "transport_link.follow_clock",
+        json!({"source": {"kind": "osc", "port": port}}),
+    )
+    .unwrap();
     run(&engine, "transport_link.set_follow_offset", json!({"ms": 6.0})).unwrap();
     let saved: Arrangement = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(saved.follow_offset_ms, 6.0, "saved with the follow table");
-    let mut rig = Remote { engine, clock, live, expected: midi_sync::osc::OscFollower::new(), at: 0 };
+    let mut rig = Remote {
+        engine,
+        clock,
+        live,
+        expected: midi_sync::osc::OscFollower::new(),
+        at: 0,
+    };
     (rig.live.beats, rig.live.playing) = (4.0, true);
     rig.run(1_000);
     assert!(rig.engine.transport.sent().playing);

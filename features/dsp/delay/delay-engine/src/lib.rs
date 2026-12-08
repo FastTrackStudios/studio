@@ -156,7 +156,11 @@ pub fn sync_at(chain: &mut DelayChain, values: &Values, config: AudioConfig, tem
     let sync = v[TIME_SYNC] >= 0.5;
     let left = time_ms(sync, v[TIME_LEFT], v[NOTE_LEFT], tempo);
     // Link mirrors the left time onto the right, note value included.
-    let right = if v[LINK] >= 0.5 { left } else { time_ms(sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo) };
+    let right = if v[LINK] >= 0.5 {
+        left
+    } else {
+        time_ms(sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo)
+    };
     for (engine, time) in [(&mut chain.delay_l, left), (&mut chain.delay_r, right)] {
         engine.time_ms = time;
         engine.feedback = v[FEEDBACK];
@@ -262,7 +266,11 @@ pub struct Delay {
 /// going round over and over in one block) play at the last one's tempo.
 const RUNS: usize = 64;
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Timeline>("timeline"), Port::output::<Audio>("out")];
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Timeline>("timeline"),
+    Port::output::<Audio>("out"),
+];
 
 impl Delay {
     /// A delay at `rate`, for blocks of up to `max_frames`, its parameters
@@ -330,7 +338,12 @@ impl DelayController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), DelayError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(DelayError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(DelayError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -426,7 +439,9 @@ impl Processor for DelayProcessor {
                 self.playing = values;
             }
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
@@ -447,7 +462,11 @@ impl Processor for DelayProcessor {
         let mut at = 0;
         for k in 0..self.runs.len() {
             let run = self.runs[k];
-            let end = if k + 1 == self.runs.len() { frames } else { (run.offset + run.frames) as usize };
+            let end = if k + 1 == self.runs.len() {
+                frames
+            } else {
+                (run.offset + run.frames) as usize
+            };
             if self.tempo != Some(run.bpm) {
                 let first = self.tempo.is_none();
                 self.tempo = Some(run.bpm);

@@ -61,7 +61,11 @@ pub fn follow(automation: &Automation, moved: &ItemMove) -> Followed {
             continue;
         };
         if !moved.copy {
-            out.actions.push(AutomationAction::CutSpan { id: envelope.id, span, close: false });
+            out.actions.push(AutomationAction::CutSpan {
+                id: envelope.id,
+                span,
+                close: false,
+            });
         }
         out.actions.push(AutomationAction::CopySpan {
             from: envelope.id,
@@ -73,7 +77,10 @@ pub fn follow(automation: &Automation, moved: &ItemMove) -> Followed {
         });
     }
     // A copy reads its source as it was: the cuts go after every copy.
-    let (cuts, copies): (Vec<_>, Vec<_>) = out.actions.drain(..).partition(|action| matches!(action, AutomationAction::CutSpan { .. }));
+    let (cuts, copies): (Vec<_>, Vec<_>) = out
+        .actions
+        .drain(..)
+        .partition(|action| matches!(action, AutomationAction::CutSpan { .. }));
     out.actions = copies.into_iter().chain(cuts).collect();
     // A move along its own track: the cut must not take what the paste laid.
     if !moved.copy && moved.from_track == moved.to_track {
@@ -91,13 +98,30 @@ fn reorder_same_track(actions: Vec<AutomationAction>) -> Vec<AutomationAction> {
     for action in actions {
         match action {
             AutomationAction::CopySpan { from, span, at, .. } => {
-                let dest = Span { from: at, to: at + (span.to - span.from) };
+                let dest = Span {
+                    from: at,
+                    to: at + (span.to - span.from),
+                };
                 out.push(action);
                 if dest.from > span.from {
-                    cuts.push(AutomationAction::CutSpan { id: from, span: Span { from: span.from, to: dest.from.min(span.to) }, close: false });
+                    cuts.push(AutomationAction::CutSpan {
+                        id: from,
+                        span: Span {
+                            from: span.from,
+                            to: dest.from.min(span.to),
+                        },
+                        close: false,
+                    });
                 }
                 if dest.to < span.to {
-                    cuts.push(AutomationAction::CutSpan { id: from, span: Span { from: dest.to.max(span.from), to: span.to }, close: false });
+                    cuts.push(AutomationAction::CutSpan {
+                        id: from,
+                        span: Span {
+                            from: dest.to.max(span.from),
+                            to: span.to,
+                        },
+                        close: false,
+                    });
                 }
             }
             AutomationAction::CutSpan { .. } => {}
@@ -133,8 +157,16 @@ pub fn ripple(automation: &Automation, tracks: Option<&[u64]>, ripple: Ripple) -
         .iter()
         .filter(on)
         .map(|envelope| match ripple {
-            Ripple::Delete(span) => AutomationAction::CutSpan { id: envelope.id, span, close: true },
-            Ripple::Insert { at, length } => AutomationAction::ShiftSpan { id: envelope.id, from: at, by: length },
+            Ripple::Delete(span) => AutomationAction::CutSpan {
+                id: envelope.id,
+                span,
+                close: true,
+            },
+            Ripple::Insert { at, length } => AutomationAction::ShiftSpan {
+                id: envelope.id,
+                from: at,
+                by: length,
+            },
         })
         .collect()
 }

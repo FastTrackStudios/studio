@@ -70,13 +70,7 @@ impl Color {
         if self.a == 255 {
             format!("rgb({},{},{})", self.r, self.g, self.b)
         } else {
-            format!(
-                "rgba({},{},{},{:.3})",
-                self.r,
-                self.g,
-                self.b,
-                self.a as f32 / 255.0
-            )
+            format!("rgba({},{},{},{:.3})", self.r, self.g, self.b, self.a as f32 / 255.0)
         }
     }
 

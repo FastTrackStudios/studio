@@ -6,12 +6,12 @@ use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::{Arc, Mutex};
 
-use clap_sys::host::clap_host;
 use clap_extensions::automation::{
-    AutomationPoint, By, Caller, HostAutomation, HostAutomationClient, HostAutomationLookup,
-    HostAutomationVtable, LaneInfo, LaneMode, TimeRange, WriteFlags, WriteReport, merge_points,
+    AutomationPoint, By, Caller, HostAutomation, HostAutomationClient, HostAutomationLookup, HostAutomationVtable, LaneInfo, LaneMode,
+    TimeRange, WriteFlags, WriteReport, merge_points,
 };
 use clap_extensions::{ExtError, sys};
+use clap_sys::host::clap_host;
 
 /// A host keeping lanes per (plugin, param), with an undo list.
 #[derive(Default)]
@@ -55,30 +55,18 @@ impl HostAutomation for Host {
                 mode: LaneMode::Read,
                 shown: true,
                 points: u32::try_from(pts.len()).unwrap(),
-                user_points: u32::try_from(pts.iter().filter(|p| p.by == By::User).count())
-                    .unwrap(),
+                user_points: u32::try_from(pts.iter().filter(|p| p.by == By::User).count()).unwrap(),
             })
             .collect();
         out.sort_by_key(|l| l.param_id);
         Ok(out)
     }
 
-    fn read(
-        &self,
-        caller: Caller,
-        param: u32,
-        range: TimeRange,
-    ) -> Result<Vec<AutomationPoint>, ExtError> {
+    fn read(&self, caller: Caller, param: u32, range: TimeRange) -> Result<Vec<AutomationPoint>, ExtError> {
         self.owned(caller, param)?;
         let lanes = self.lanes.lock().unwrap();
-        let lane = lanes
-            .get(&(caller, param))
-            .ok_or_else(|| ExtError::NotFound("no lane".into()))?;
-        Ok(lane
-            .iter()
-            .filter(|p| range.contains(p.t))
-            .copied()
-            .collect())
+        let lane = lanes.get(&(caller, param)).ok_or_else(|| ExtError::NotFound("no lane".into()))?;
+        Ok(lane.iter().filter(|p| range.contains(p.t)).copied().collect())
     }
 
     fn write(
@@ -96,13 +84,9 @@ impl HostAutomation for Host {
             return Err(ExtError::NotFound("no lane".into()));
         }
         let lane = lanes.entry((caller, param)).or_default();
-        let (merged, kept) =
-            merge_points(lane, range, points, flags.has(WriteFlags::KEEP_USER_EDITS));
+        let (merged, kept) = merge_points(lane, range, points, flags.has(WriteFlags::KEEP_USER_EDITS));
         *lane = merged;
-        let written = lane
-            .iter()
-            .filter(|p| p.by == By::Plugin && range.contains(p.t))
-            .count();
+        let written = lane.iter().filter(|p| p.by == By::Plugin && range.contains(p.t)).count();
         drop(lanes);
         self.changed("Write automation");
         Ok(WriteReport {
@@ -184,9 +168,7 @@ fn a_plugin_writes_reads_and_clears_its_own_lanes() {
     let raw = clap_host_for(host.clone(), signal);
     let client = unsafe { HostAutomationClient::query(&raw const raw) }.expect("offered");
 
-    let curve: Vec<_> = (0..10)
-        .map(|i| AutomationPoint::new(f64::from(i), f64::from(i) / 10.0))
-        .collect();
+    let curve: Vec<_> = (0..10).map(|i| AutomationPoint::new(f64::from(i), f64::from(i) / 10.0)).collect();
     // No lane, no CREATE_LANE: refused, with the host's words.
     match client.write(1407, TimeRange::ALL, &curve, WriteFlags::default()) {
         Err(ExtError::Failed(why)) => assert!(why.contains("no lane"), "{why}"),
@@ -195,21 +177,11 @@ fn a_plugin_writes_reads_and_clears_its_own_lanes() {
     assert!(client.begin_edit("Analyse the vocal"));
     assert!(!client.begin_edit("again"), "not nested");
     let r = client
-        .write(
-            1407,
-            TimeRange::ALL,
-            &curve,
-            WriteFlags::CREATE_LANE.with(WriteFlags::SHOW_LANE),
-        )
+        .write(1407, TimeRange::ALL, &curve, WriteFlags::CREATE_LANE.with(WriteFlags::SHOW_LANE))
         .unwrap();
     assert_eq!((r.written, r.created), (10, true));
     let r = client
-        .write(
-            1408,
-            TimeRange::new(0.0, 5.0),
-            &curve,
-            WriteFlags::CREATE_LANE,
-        )
+        .write(1408, TimeRange::new(0.0, 5.0), &curve, WriteFlags::CREATE_LANE)
         .unwrap();
     assert_eq!(r.written, 5, "only the points inside [0, 5)");
     assert!(client.end_edit());
@@ -222,10 +194,7 @@ fn a_plugin_writes_reads_and_clears_its_own_lanes() {
 
     let lanes = client.lanes().unwrap();
     assert_eq!(
-        lanes
-            .iter()
-            .map(|l| (l.param_id, l.points))
-            .collect::<Vec<_>>(),
+        lanes.iter().map(|l| (l.param_id, l.points)).collect::<Vec<_>>(),
         [(1407, 10), (1408, 5)]
     );
     let read = client.read(1407, TimeRange::new(2.0, 4.0)).unwrap();
@@ -237,11 +206,7 @@ fn a_plugin_writes_reads_and_clears_its_own_lanes() {
 
     // Another plugin's parameter is not this one's to touch.
     assert!(client.read(9, TimeRange::ALL).is_err());
-    assert!(
-        client
-            .write(9, TimeRange::ALL, &curve, WriteFlags::CREATE_LANE)
-            .is_err()
-    );
+    assert!(client.write(9, TimeRange::ALL, &curve, WriteFlags::CREATE_LANE).is_err());
     assert!(!client.clear(9, TimeRange::ALL));
     free(&raw);
 
@@ -260,36 +225,20 @@ fn keep_user_edits_keeps_a_redrawn_point_and_says_so() {
     });
     let raw = clap_host_for(host.clone(), signal);
     let client = unsafe { HostAutomationClient::query(&raw const raw) }.unwrap();
-    let first: Vec<_> = (0..5)
-        .map(|i| AutomationPoint::new(f64::from(i), 0.5))
-        .collect();
-    client
-        .write(7, TimeRange::ALL, &first, WriteFlags::CREATE_LANE)
-        .unwrap();
+    let first: Vec<_> = (0..5).map(|i| AutomationPoint::new(f64::from(i), 0.5)).collect();
+    client.write(7, TimeRange::ALL, &first, WriteFlags::CREATE_LANE).unwrap();
     // The user drags the point at 2 s.
-    host.lanes.lock().unwrap().get_mut(&(signal, 7)).unwrap()[2] =
-        AutomationPoint::new(2.0, 0.9).by(By::User);
+    host.lanes.lock().unwrap().get_mut(&(signal, 7)).unwrap()[2] = AutomationPoint::new(2.0, 0.9).by(By::User);
     let read = client.read(7, TimeRange::ALL).unwrap();
     assert_eq!(read[2].by, By::User, "the host says who wrote it");
 
-    let again: Vec<_> = (0..9)
-        .map(|i| AutomationPoint::new(f64::from(i) * 0.5, 0.2))
-        .collect();
-    let r = client
-        .write(7, TimeRange::ALL, &again, WriteFlags::KEEP_USER_EDITS)
-        .unwrap();
+    let again: Vec<_> = (0..9).map(|i| AutomationPoint::new(f64::from(i) * 0.5, 0.2)).collect();
+    let r = client.write(7, TimeRange::ALL, &again, WriteFlags::KEEP_USER_EDITS).unwrap();
     assert_eq!(r.kept, [AutomationPoint::new(2.0, 0.9).by(By::User)]);
     let now = client.read(7, TimeRange::ALL).unwrap();
     let at = |t: f64| now.iter().find(|p| p.t == t).copied();
     assert_eq!(at(2.0).map(|p| (p.value, p.by)), Some((0.9, By::User)));
-    assert!(
-        at(1.5).is_none() && at(2.5).is_none(),
-        "its stretch is the user's"
-    );
-    assert_eq!(
-        at(1.0).map(|p| p.value),
-        Some(0.2),
-        "outside it the plugin rewrote"
-    );
+    assert!(at(1.5).is_none() && at(2.5).is_none(), "its stretch is the user's");
+    assert_eq!(at(1.0).map(|p| p.value), Some(0.2), "outside it the plugin rewrote");
     free(&raw);
 }

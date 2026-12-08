@@ -57,8 +57,7 @@ impl Convolver {
         let path = crate::assets::on_disk(path.as_ref()).map_err(|e| format!("open IR {e}"))?;
         let path = path.as_path();
         let loaded =
-            sample_stream::load_planar_f32(path, None, sample_stream::ResampleQuality::default())
-                .map_err(|e| format!("open IR {e}"))?;
+            sample_stream::load_planar_f32(path, None, sample_stream::ResampleQuality::default()).map_err(|e| format!("open IR {e}"))?;
 
         // Channel 0 only (guitar cabs are captured mono per mic).
         let ir: Vec<f32> = loaded.channels.into_iter().next().unwrap_or_default();
@@ -66,11 +65,7 @@ impl Convolver {
             return Err(format!("IR {} has no samples", path.display()));
         }
 
-        let display_name = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("Cab IR")
-            .to_string();
+        let display_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Cab IR").to_string();
         let mut conv = Self::from_ir(ir, display_name);
         conv.ir_path = path.to_string_lossy().to_string();
         Ok(conv)
@@ -84,8 +79,7 @@ impl Convolver {
     /// Returns an error if the bytes do not decode or hold no samples.
     pub fn from_bytes(bytes: &[u8], name: &str) -> Result<Self, String> {
         let ext = name.rsplit_once('.').map(|(_, e)| e);
-        let loaded =
-            sample_stream::decode_bytes(bytes, ext).map_err(|e| format!("decode IR {name}: {e}"))?;
+        let loaded = sample_stream::decode_bytes(bytes, ext).map_err(|e| format!("decode IR {name}: {e}"))?;
         let ir: Vec<f32> = loaded.channels.into_iter().next().unwrap_or_default();
         if ir.is_empty() {
             return Err(format!("IR {name} has no samples"));
@@ -212,9 +206,7 @@ impl std::fmt::Debug for Convolver {
 // L+R, convolves, and broadcasts to both output channels — the same conversion
 // `process_interleaved` does, on planar buffers.
 
-use plugin_instance::{
-    PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo,
-};
+use plugin_instance::{PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo};
 
 impl PluginInstance for Convolver {
     fn descriptor(&self) -> PluginDescriptor {
@@ -304,11 +296,7 @@ mod tests {
             out.push(frame[0]);
         }
         for (k, &expected) in ir.iter().enumerate() {
-            assert!(
-                (out[k] - expected).abs() < 1e-6,
-                "tap {k}: {} != {expected}",
-                out[k]
-            );
+            assert!((out[k] - expected).abs() < 1e-6, "tap {k}: {} != {expected}", out[k]);
         }
     }
 
@@ -334,20 +322,12 @@ mod tests {
             let x = if n == 0 { 1.0 } else { 0.0 };
             let (il, ir_in) = ([x], [x]);
             let (mut ol, mut or_) = ([0.0f32], [0.0f32]);
-            c.process_block(&il, &ir_in, &mut ol, &mut or_, &ev)
-                .unwrap();
-            assert!(
-                (ol[0] - or_[0]).abs() < 1e-9,
-                "L and R must match (mono broadcast)"
-            );
+            c.process_block(&il, &ir_in, &mut ol, &mut or_, &ev).unwrap();
+            assert!((ol[0] - or_[0]).abs() < 1e-9, "L and R must match (mono broadcast)");
             out.push(ol[0]);
         }
         for (k, &expected) in ir.iter().enumerate() {
-            assert!(
-                (out[k] - expected).abs() < 1e-6,
-                "tap {k}: {} != {expected}",
-                out[k]
-            );
+            assert!((out[k] - expected).abs() < 1e-6, "tap {k}: {} != {expected}", out[k]);
         }
         assert!(c.is_prepared());
     }
@@ -361,9 +341,7 @@ mod tests {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
         };
-        let ir: Vec<f32> = (0..1000)
-            .map(|i| rnd() * (-(i as f32) / 200.0).exp())
-            .collect();
+        let ir: Vec<f32> = (0..1000).map(|i| rnd() * (-(i as f32) / 200.0).exp()).collect();
         let x: Vec<f32> = (0..3000).map(|_| rnd()).collect();
         let mut c = Convolver::from_ir(ir.clone(), "t");
         let taps = c.taps();

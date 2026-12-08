@@ -9,8 +9,7 @@
 //! - **Time**: 3-lane split (Delay 1 → Reverb 1 ∥ Dry ∥ Delay 2 → Reverb 2)
 
 use crate::template::{
-    BlockTemplate, EngineTemplate, LayerTemplate, ModuleTemplate, RigTemplate, SignalChainTemplate,
-    SignalNodeTemplate, TemplateMetadata,
+    BlockTemplate, EngineTemplate, LayerTemplate, ModuleTemplate, RigTemplate, SignalChainTemplate, SignalNodeTemplate, TemplateMetadata,
 };
 use crate::{BlockType, ModuleType};
 
@@ -50,10 +49,7 @@ pub fn guitar_rig_template() -> RigTemplate {
 
 fn source() -> ModuleTemplate {
     ModuleTemplate::new("Source", ModuleType::Input)
-        .with_metadata(
-            TemplateMetadata::new()
-                .with_description("Input conditioning — gate and initial volume"),
-        )
+        .with_metadata(TemplateMetadata::new().with_description("Input conditioning — gate and initial volume"))
         .with_block(BlockTemplate::new("Input Gate", BlockType::Gate))
         .with_block(BlockTemplate::new("Input Volume", BlockType::Volume))
 }
@@ -66,10 +62,7 @@ fn dynamics() -> ModuleTemplate {
 
 fn special() -> ModuleTemplate {
     ModuleTemplate::new("Special", ModuleType::Special)
-        .with_metadata(
-            TemplateMetadata::new()
-                .with_description("Special effects — wah, filter, pitch, doubler"),
-        )
+        .with_metadata(TemplateMetadata::new().with_description("Special effects — wah, filter, pitch, doubler"))
         .with_block(BlockTemplate::new("Envelope Filter", BlockType::Filter))
         .with_block(BlockTemplate::new("Wah Pedal", BlockType::Wah))
         .with_block(BlockTemplate::new("Pitch Octave FX", BlockType::Pitch))
@@ -78,10 +71,7 @@ fn special() -> ModuleTemplate {
 
 fn drive() -> ModuleTemplate {
     ModuleTemplate::new("Drive", ModuleType::Drive)
-        .with_metadata(
-            TemplateMetadata::new()
-                .with_description("Overdrive and distortion — boost into three drive stages"),
-        )
+        .with_metadata(TemplateMetadata::new().with_description("Overdrive and distortion — boost into three drive stages"))
         .with_block(BlockTemplate::new("Boost", BlockType::Boost))
         .with_block(BlockTemplate::new("Drive 1", BlockType::Drive))
         .with_block(BlockTemplate::new("Drive 2", BlockType::Drive))
@@ -90,27 +80,20 @@ fn drive() -> ModuleTemplate {
 
 fn volume() -> ModuleTemplate {
     ModuleTemplate::new("Volume", ModuleType::Volume)
-        .with_metadata(
-            TemplateMetadata::new().with_description("Volume pedal — expression-controlled level"),
-        )
+        .with_metadata(TemplateMetadata::new().with_description("Volume pedal — expression-controlled level"))
         .with_block(BlockTemplate::new("Volume Pedal", BlockType::Volume))
 }
 
 fn prefx() -> ModuleTemplate {
     ModuleTemplate::new("Pre-FX", ModuleType::PreFx)
-        .with_metadata(
-            TemplateMetadata::new().with_description("Effects before the amp — EQ and color"),
-        )
+        .with_metadata(TemplateMetadata::new().with_description("Effects before the amp — EQ and color"))
         .with_block(BlockTemplate::new("Pre EQ", BlockType::Eq))
 }
 
 /// Dual-amp parallel split: input fans to two independent amps.
 fn amp() -> ModuleTemplate {
     ModuleTemplate::new("Amp", ModuleType::Amp)
-        .with_metadata(
-            TemplateMetadata::new()
-                .with_description("Amplifier block — parallel amp pair into gate and amp EQ"),
-        )
+        .with_metadata(TemplateMetadata::new().with_description("Amplifier block — parallel amp pair into gate and amp EQ"))
         .with_node(SignalNodeTemplate::Split {
             lanes: vec![
                 SignalChainTemplate::serial(vec![BlockTemplate::new("Amp L", BlockType::Amp)]),
@@ -133,10 +116,7 @@ fn utility() -> ModuleTemplate {
 
 fn modulation() -> ModuleTemplate {
     ModuleTemplate::new("Modulation", ModuleType::Modulation)
-        .with_metadata(
-            TemplateMetadata::new()
-                .with_description("Modulation effects — chorus, flanger, phaser"),
-        )
+        .with_metadata(TemplateMetadata::new().with_description("Modulation effects — chorus, flanger, phaser"))
         .with_block(BlockTemplate::new("Chorus", BlockType::Chorus))
         .with_block(BlockTemplate::new("Flanger", BlockType::Flanger))
         .with_block(BlockTemplate::new("Phaser", BlockType::Phaser))
@@ -151,10 +131,7 @@ fn modulation() -> ModuleTemplate {
 /// ```
 fn time() -> ModuleTemplate {
     ModuleTemplate::new("Time", ModuleType::Time)
-        .with_metadata(
-            TemplateMetadata::new()
-                .with_description("Parallel time FX — delays then reverbs, each with dry path"),
-        )
+        .with_metadata(TemplateMetadata::new().with_description("Parallel time FX — delays then reverbs, each with dry path"))
         // Split 1: two delays in parallel with dry
         .with_node(SignalNodeTemplate::Split {
             lanes: vec![
@@ -175,10 +152,7 @@ fn time() -> ModuleTemplate {
 
 fn motion() -> ModuleTemplate {
     ModuleTemplate::new("Motion", ModuleType::Motion)
-        .with_metadata(
-            TemplateMetadata::new()
-                .with_description("Rhythmic motion effects — tremolo, vibrato, rotary"),
-        )
+        .with_metadata(TemplateMetadata::new().with_description("Rhythmic motion effects — tremolo, vibrato, rotary"))
         .with_block(BlockTemplate::new("Tremolo", BlockType::Trem))
         .with_block(BlockTemplate::new("Vibrato", BlockType::Vibrato))
         .with_block(BlockTemplate::new("Rotary", BlockType::Rotary))
@@ -186,15 +160,9 @@ fn motion() -> ModuleTemplate {
 
 fn mastering() -> ModuleTemplate {
     ModuleTemplate::new("Mastering", ModuleType::Master)
-        .with_metadata(
-            TemplateMetadata::new()
-                .with_description("Output processing — EQ, multiband comp, limiter, volume"),
-        )
+        .with_metadata(TemplateMetadata::new().with_description("Output processing — EQ, multiband comp, limiter, volume"))
         .with_block(BlockTemplate::new("Mastering EQ", BlockType::Eq))
-        .with_block(BlockTemplate::new(
-            "Multiband Compressor",
-            BlockType::Compressor,
-        ))
+        .with_block(BlockTemplate::new("Multiband Compressor", BlockType::Compressor))
         .with_block(BlockTemplate::new("Limiter", BlockType::Limiter))
         .with_block(BlockTemplate::new("Output Volume", BlockType::Volume))
 }
@@ -238,10 +206,7 @@ mod tests {
         let t = guitar_rig_template();
         let modules = &t.engines[0].layers[0].modules;
 
-        let counts: Vec<usize> = modules
-            .iter()
-            .map(|m| m.chain.missing_assignments().len())
-            .collect();
+        let counts: Vec<usize> = modules.iter().map(|m| m.chain.missing_assignments().len()).collect();
         // Source(2), Dynamics(1), Special(4), Drive(4), Volume(1), Pre-FX(1),
         // Amp(4), Utility(1), Modulation(3), Time(4), Motion(3), Mastering(4)
         assert_eq!(counts, [2, 1, 4, 4, 1, 1, 4, 1, 3, 4, 3, 4]);
@@ -251,10 +216,7 @@ mod tests {
     fn guitar_template_total_31_blocks() {
         let t = guitar_rig_template();
         let modules = &t.engines[0].layers[0].modules;
-        let total: usize = modules
-            .iter()
-            .map(|m| m.chain.missing_assignments().len())
-            .sum();
+        let total: usize = modules.iter().map(|m| m.chain.missing_assignments().len()).sum();
         assert_eq!(total, 32);
     }
 
@@ -263,10 +225,7 @@ mod tests {
         let t = guitar_rig_template();
         let missing = t.missing_assignments();
         // rig_id + engine_id + layer_id + 32 blocks = 35
-        let block_missing: Vec<_> = missing
-            .iter()
-            .filter(|m| m.level == AssignmentLevel::Block)
-            .collect();
+        let block_missing: Vec<_> = missing.iter().filter(|m| m.level == AssignmentLevel::Block).collect();
         assert_eq!(block_missing.len(), 32);
     }
 

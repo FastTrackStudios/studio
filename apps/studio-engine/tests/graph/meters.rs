@@ -61,7 +61,10 @@ fn wake_up_lateness_is_recorded_against_the_block_s_length() {
 /// when it's longer, by any amount.
 #[test]
 fn a_block_is_over_budget_only_when_it_takes_longer_than_it_lasts() {
-    assert_eq!(time::Block::new(0, 256, time::SampleRate::constant(48_000)).budget_nanos(), 5_333_333);
+    assert_eq!(
+        time::Block::new(0, 256, time::SampleRate::constant(48_000)).budget_nanos(),
+        5_333_333
+    );
     let demo = demo();
     let budget = FIRST.budget_nanos();
     demo.processor.woke_late(budget, budget); // exactly the block: on time

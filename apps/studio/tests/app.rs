@@ -25,7 +25,11 @@ fn play_and_check_meters(room: &mut Room, window: &mut Window, frames: u64) {
     // took the Play is the engine's: about 1 action in 20 sent to a fresh
     // offline engine is never applied; reported.)
     let engine_playing = room.engine.transport.state().playing;
-    assert_eq!(window.does(|screen| screen.transport.peek().playing), engine_playing, "the transport bar shows the engine's transport");
+    assert_eq!(
+        window.does(|screen| screen.transport.peek().playing),
+        engine_playing,
+        "the transport bar shows the engine's transport"
+    );
     let meters = room.engine.meters();
     let graph = meters.iter().find(|meter| meter.name == "graph").expect("the graph's meter");
     assert!(graph.stats.blocks > 0, "blocks ran: {:?}", graph.stats);
@@ -45,7 +49,12 @@ fn the_app_opens_a_session_folder_made_by_actions_and_plays_it() {
         maker.new_session(folder.path()).expect("a new session");
         for (id, name) in [(1, "Drums"), (2, "Bass")] {
             maker
-                .execute(EngineAction::Project(TrackAction::AddTrack { track: Track::new(TrackId(id), name) }.into()))
+                .execute(EngineAction::Project(
+                    TrackAction::AddTrack {
+                        track: Track::new(TrackId(id), name),
+                    }
+                    .into(),
+                ))
                 .expect("a track");
         }
         maker
@@ -74,11 +83,21 @@ fn the_app_opens_a_session_folder_made_by_actions_and_plays_it() {
         assert!(lanes.iter().any(|lane| lane == name), "{name} is on screen: {lanes:?}");
     }
     assert!(items.iter().any(|item| item == "kick"), "kick is on screen: {items:?}");
-    assert!(window.html().contains("measuring"), "the performance line is there from the first frame");
+    assert!(
+        window.html().contains("measuring"),
+        "the performance line is there from the first frame"
+    );
     play_and_check_meters(&mut room, &mut window, 48_000);
 
     // An edit in the window is in the engine's session, and saved with it.
-    run(&cody, TrackAction::RenameTrack { id: TrackId(2), name: "Bass DI".into() }).expect("a rename");
+    run(
+        &cody,
+        TrackAction::RenameTrack {
+            id: TrackId(2),
+            name: "Bass DI".into(),
+        },
+    )
+    .expect("a rename");
     room.network.settle();
     window.tick();
     let saved = room.engine.save().expect("saved");
@@ -104,7 +123,10 @@ fn the_app_opens_a_reaper_project_and_plays_it() {
         assert!(lanes.contains(&track.name), "{} is on screen: {lanes:?}", track.name);
     }
     for section in ["Intro", "Verse 1", "Chorus 1"] {
-        assert!(regions.iter().any(|region| region == section), "the {section} region is on the ruler: {regions:?}");
+        assert!(
+            regions.iter().any(|region| region == section),
+            "the {section} region is on the ruler: {regions:?}"
+        );
     }
     play_and_check_meters(&mut room, &mut window, 96_000);
 }

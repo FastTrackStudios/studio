@@ -46,12 +46,7 @@ pub(crate) fn fill(g: &mut Lcg, rows: usize, cols: usize) -> Buf {
 pub(crate) fn assert_bits(got: &[f32], want: &[u32]) {
     assert_eq!(got.len(), want.len(), "length");
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
-        assert_eq!(
-            g.to_bits(),
-            *w,
-            "element {i}: {g} vs {}",
-            f32::from_bits(*w)
-        );
+        assert_eq!(g.to_bits(), *w, "element {i}: {g} vs {}", f32::from_bits(*w));
     }
 }
 

@@ -88,13 +88,41 @@ pub struct Swatch {
 
 /// The colours a cue can be set to with one press.
 pub const SWATCHES: [Swatch; 7] = [
-    Swatch { name: "Red", rgb: (1.0, 0.05, 0.05), css: "#ff3030" },
-    Swatch { name: "Amber", rgb: (1.0, 0.55, 0.0), css: "#ffb030" },
-    Swatch { name: "Green", rgb: (0.1, 1.0, 0.2), css: "#30e050" },
-    Swatch { name: "Cyan", rgb: (0.0, 0.9, 1.0), css: "#20d8ff" },
-    Swatch { name: "Blue", rgb: (0.1, 0.3, 1.0), css: "#2f6fff" },
-    Swatch { name: "Magenta", rgb: (1.0, 0.1, 0.8), css: "#ff30d0" },
-    Swatch { name: "White", rgb: (1.0, 1.0, 1.0), css: "#ffffff" },
+    Swatch {
+        name: "Red",
+        rgb: (1.0, 0.05, 0.05),
+        css: "#ff3030",
+    },
+    Swatch {
+        name: "Amber",
+        rgb: (1.0, 0.55, 0.0),
+        css: "#ffb030",
+    },
+    Swatch {
+        name: "Green",
+        rgb: (0.1, 1.0, 0.2),
+        css: "#30e050",
+    },
+    Swatch {
+        name: "Cyan",
+        rgb: (0.0, 0.9, 1.0),
+        css: "#20d8ff",
+    },
+    Swatch {
+        name: "Blue",
+        rgb: (0.1, 0.3, 1.0),
+        css: "#2f6fff",
+    },
+    Swatch {
+        name: "Magenta",
+        rgb: (1.0, 0.1, 0.8),
+        css: "#ff30d0",
+    },
+    Swatch {
+        name: "White",
+        rgb: (1.0, 1.0, 1.0),
+        css: "#ffffff",
+    },
 ];
 
 /// The editor for lighting item `item` of `project`, the playhead at `now`
@@ -111,7 +139,11 @@ pub fn editor(project: &ProjectState, item: ItemId, now: f64) -> Option<Editor> 
         .map(|clip| {
             let (name, colour, cue) = named(project, &clip.content);
             let palette = match &clip.content {
-                ClipContent::Preset { kind: lighting_item::PresetKind::Colour, name, .. } => Some(name.clone()),
+                ClipContent::Preset {
+                    kind: lighting_item::PresetKind::Colour,
+                    name,
+                    ..
+                } => Some(name.clone()),
                 _ => None,
             };
             let effects = match &clip.content {
@@ -135,7 +167,11 @@ pub fn editor(project: &ProjectState, item: ItemId, now: f64) -> Option<Editor> 
             ClipRow {
                 id: clip.id,
                 lane: clip.lane,
-                lane_name: lanes.iter().find(|(id, _)| *id == clip.lane).map(|(_, name)| name.clone()).unwrap_or_default(),
+                lane_name: lanes
+                    .iter()
+                    .find(|(id, _)| *id == clip.lane)
+                    .map(|(_, name)| name.clone())
+                    .unwrap_or_default(),
                 name,
                 colour,
                 start: clip.start,
@@ -167,14 +203,27 @@ pub fn editor(project: &ProjectState, item: ItemId, now: f64) -> Option<Editor> 
             })
         })
         .collect();
-    Some(Editor { item, lanes, clips, cues, at, library: project.show.library.clone(), palettes: project.show.palettes.clone(), hand: None })
+    Some(Editor {
+        item,
+        lanes,
+        clips,
+        cues,
+        at,
+        library: project.show.library.clone(),
+        palettes: project.show.palettes.clone(),
+        hand: None,
+    })
 }
 
 /// What a clip plays, by name, in its cue's colour, and the cue.
 fn named(project: &ProjectState, content: &ClipContent) -> (String, Option<String>, Option<(CueListId, CueId)>) {
     match content {
         ClipContent::Cue { list, cue } => match project.show.cue(*list, *cue) {
-            Some(found) => (found.name.clone(), found.appearance.as_ref().map(|a| a.color.clone()), Some((*list, *cue))),
+            Some(found) => (
+                found.name.clone(),
+                found.appearance.as_ref().map(|a| a.color.clone()),
+                Some((*list, *cue)),
+            ),
             None => (format!("cue {} (gone)", cue.0), None, Some((*list, *cue))),
         },
         ClipContent::Look { look } => (look.clone(), None, None),
@@ -193,7 +242,13 @@ pub const FADE_STEP: f64 = 0.5;
 /// `row`'s level moved by `by`, kept within 0 to 1.
 pub fn level(editor: &Editor, row: &ClipRow, by: f64) -> Change {
     let intensity = ((row.intensity + by) * 100.0).round() / 100.0;
-    item_edit(editor, Edit::SetClipIntensity { clip: row.id, intensity: intensity.clamp(0.0, 1.0) })
+    item_edit(
+        editor,
+        Edit::SetClipIntensity {
+            clip: row.id,
+            intensity: intensity.clamp(0.0, 1.0),
+        },
+    )
 }
 
 /// `row`'s fades moved by `fade_in` and `fade_out` beats, kept at 0 or more
@@ -201,13 +256,27 @@ pub fn level(editor: &Editor, row: &ClipRow, by: f64) -> Change {
 pub fn fades(editor: &Editor, row: &ClipRow, fade_in: f64, fade_out: f64) -> Change {
     let fade_in = (row.fade_in + fade_in).clamp(0.0, row.length);
     let fade_out = (row.fade_out + fade_out).clamp(0.0, row.length - fade_in);
-    item_edit(editor, Edit::SetClipFades { clip: row.id, fade_in, fade_out })
+    item_edit(
+        editor,
+        Edit::SetClipFades {
+            clip: row.id,
+            fade_in,
+            fade_out,
+        },
+    )
 }
 
 /// `row` played `factor` times as fast (a chase's rate), kept within the
 /// item's range.
 pub fn speed(editor: &Editor, row: &ClipRow, factor: f64) -> Change {
-    item_edit(editor, Edit::SetClipSpeed { clip: row.id, speed: (row.speed * factor).clamp(0.125, 8.0), phase: row.phase })
+    item_edit(
+        editor,
+        Edit::SetClipSpeed {
+            clip: row.id,
+            speed: (row.speed * factor).clamp(0.125, 8.0),
+            phase: row.phase,
+        },
+    )
 }
 
 /// The cue `row` plays made `swatch`'s colour: each fixture the cue sets a
@@ -219,19 +288,39 @@ pub fn colour(editor: &Editor, row: &ClipRow, swatch: &Swatch) -> Option<Change>
     let (list, cue) = row.cue?;
     let found = editor.cues.iter().find(|chip| chip.list == list && chip.cue == cue)?;
     let lit: Vec<u32> = {
-        let mut chans: Vec<u32> = found.values.iter().filter(|v| matches!(v.attr, Attribute::ColorAdd { .. })).map(|v| v.chan).collect();
+        let mut chans: Vec<u32> = found
+            .values
+            .iter()
+            .filter(|v| matches!(v.attr, Attribute::ColorAdd { .. }))
+            .map(|v| v.chan)
+            .collect();
         chans.dedup();
         chans
     };
-    let mut values: Vec<CueValue> = found.values.iter().filter(|v| !matches!(v.attr, Attribute::ColorAdd { .. })).cloned().collect();
+    let mut values: Vec<CueValue> = found
+        .values
+        .iter()
+        .filter(|v| !matches!(v.attr, Attribute::ColorAdd { .. }))
+        .cloned()
+        .collect();
     let (r, g, b) = swatch.rgb;
     for chan in lit {
         for (channel, value) in [(ColorChannel::Red, r), (ColorChannel::Green, g), (ColorChannel::Blue, b)] {
-            values.push(CueValue { chan, attr: Attribute::ColorAdd { channel }, value });
+            values.push(CueValue {
+                chan,
+                attr: Attribute::ColorAdd { channel },
+                value,
+            });
         }
     }
-    let appearance = Some(Appearance { color: swatch.css.into(), label: found.label.clone() });
-    Some(Change::Show(vec![ShowAction::SetValues { list, cue, values }, ShowAction::SetCueAppearance { list, cue, appearance }]))
+    let appearance = Some(Appearance {
+        color: swatch.css.into(),
+        label: found.label.clone(),
+    });
+    Some(Change::Show(vec![
+        ShowAction::SetValues { list, cue, values },
+        ShowAction::SetCueAppearance { list, cue, appearance },
+    ]))
 }
 
 /// An effect part's loop length in bars: its own `bars` param, else the
@@ -253,7 +342,13 @@ pub fn chase_rate(row: &ClipRow, factor: f32) -> Option<Change> {
     let (list, cue) = row.cue?;
     let (index, _, bars) = row.effects.first()?;
     let value = ((bars / factor) * 1000.0).round() / 1000.0;
-    Some(Change::Show(vec![ShowAction::SetEffectParam { list, cue, index: *index, name: "bars".into(), value: value.clamp(0.125, 64.0) }]))
+    Some(Change::Show(vec![ShowAction::SetEffectParam {
+        list,
+        cue,
+        index: *index,
+        name: "bars".into(),
+        value: value.clamp(0.125, 64.0),
+    }]))
 }
 
 /// The palette colour `row` plays made `swatch`'s: the entry itself, so
@@ -268,10 +363,17 @@ pub fn palette(editor: &Editor, row: &ClipRow, swatch: &Swatch) -> Option<Change
         if let palette::Body::Colour(colour) = &mut palette.body {
             (colour.red, colour.green, colour.blue) = swatch.rgb;
         }
-        return Some(Change::Palette(vec![palette::PaletteAction::ReplacePalette { kind: palette::PaletteKind::Colour, name: found.name.clone(), palette }]));
+        return Some(Change::Palette(vec![palette::PaletteAction::ReplacePalette {
+            kind: palette::PaletteKind::Colour,
+            name: found.name.clone(),
+            palette,
+        }]));
     }
     let mut library = editor.library.clone();
-    let entry = library.colours.iter_mut().find(|json| serde_json::from_str::<serde_json::Value>(&json.0).is_ok_and(|v| v["name"].as_str() == Some(name)))?;
+    let entry = library
+        .colours
+        .iter_mut()
+        .find(|json| serde_json::from_str::<serde_json::Value>(&json.0).is_ok_and(|v| v["name"].as_str() == Some(name)))?;
     let mut colour: serde_json::Value = serde_json::from_str(&entry.0).ok()?;
     let (red, green, blue) = swatch.rgb;
     colour["red"] = serde_json::json!(red);
@@ -288,7 +390,12 @@ pub fn palette_css(editor: &Editor, name: &str) -> Option<String> {
         let level = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         return Some(format!("#{:02x}{:02x}{:02x}", level(c.red), level(c.green), level(c.blue)));
     }
-    let colour = editor.library.colours.iter().filter_map(|json| serde_json::from_str::<serde_json::Value>(&json.0).ok()).find(|v| v["name"].as_str() == Some(name))?;
+    let colour = editor
+        .library
+        .colours
+        .iter()
+        .filter_map(|json| serde_json::from_str::<serde_json::Value>(&json.0).ok())
+        .find(|v| v["name"].as_str() == Some(name))?;
     let level = |key: &str| (colour[key].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round() as u8;
     Some(format!("#{:02x}{:02x}{:02x}", level("red"), level("green"), level("blue")))
 }
@@ -296,7 +403,11 @@ pub fn palette_css(editor: &Editor, name: &str) -> Option<String> {
 /// The typed colour palette `name` is (one colour, not a split): its own,
 /// else the one the scheme in use's slot of that name names.
 fn typed_colour<'a>(palettes: &'a palette::Palettes, name: &str) -> Option<&'a palette::Palette> {
-    let colour = |name: &str| palettes.get(palette::PaletteKind::Colour, name).filter(|p| matches!(p.body, palette::Body::Colour(_)));
+    let colour = |name: &str| {
+        palettes
+            .get(palette::PaletteKind::Colour, name)
+            .filter(|p| matches!(p.body, palette::Body::Colour(_)))
+    };
     colour(name).or_else(|| {
         let scheme = palettes.scheme_named(palettes.scheme.as_deref()?)?;
         colour(scheme.slots.get(name)?)
@@ -312,10 +423,24 @@ pub const PLACED_BEATS: f64 = 4.0;
 pub fn place(editor: &Editor, chip: &CueChip) -> Option<Change> {
     let at = editor.at.max(0.0).floor();
     let end = at + PLACED_BEATS;
-    let free = |lane: LaneId| !editor.clips.iter().any(|c| c.lane == lane && c.start < end && at < c.start + c.length);
+    let free = |lane: LaneId| {
+        !editor
+            .clips
+            .iter()
+            .any(|c| c.lane == lane && c.start < end && at < c.start + c.length)
+    };
     let (lane, _) = editor.lanes.iter().find(|(lane, _)| free(*lane))?;
     let id = ClipId(editor.clips.iter().map(|c| c.id.0).max().unwrap_or(0) + 1);
-    let clip = Clip::new(id, *lane, at, PLACED_BEATS, ClipContent::Cue { list: chip.list, cue: chip.cue });
+    let clip = Clip::new(
+        id,
+        *lane,
+        at,
+        PLACED_BEATS,
+        ClipContent::Cue {
+            list: chip.list,
+            cue: chip.cue,
+        },
+    );
     Some(item_edit(editor, Edit::AddClip { clip }))
 }
 

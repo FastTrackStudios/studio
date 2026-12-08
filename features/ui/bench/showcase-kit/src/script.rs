@@ -40,7 +40,13 @@ pub struct Client {
 impl Client {
     /// `name` in `theme` on `screenset`, in a window of the room's size.
     pub fn new(name: &str, theme: &str, screenset: &str) -> Client {
-        Client { name: name.into(), theme: theme.into(), screenset: screenset.into(), width: None, height: None }
+        Client {
+            name: name.into(),
+            theme: theme.into(),
+            screenset: screenset.into(),
+            width: None,
+            height: None,
+        }
     }
 }
 
@@ -96,20 +102,44 @@ pub struct Script {
 /// What a step does, checked.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Does {
-    Click { on: String, double: bool },
-    Drag { on: String, to: Target },
-    Wheel { on: String, lines: f64 },
-    Key { chord: String },
-    Type { text: String },
-    Screenset { name: String },
-    Panel { name: String, open: bool },
+    Click {
+        on: String,
+        double: bool,
+    },
+    Drag {
+        on: String,
+        to: Target,
+    },
+    Wheel {
+        on: String,
+        lines: f64,
+    },
+    Key {
+        chord: String,
+    },
+    Type {
+        text: String,
+    },
+    Screenset {
+        name: String,
+    },
+    Panel {
+        name: String,
+        open: bool,
+    },
     /// The named action, not through the UI: badged and counted.
-    Action { name: String, args: String },
+    Action {
+        name: String,
+        args: String,
+    },
     /// A theme pack's file written while the windows run (`name`: its path
     /// in the themes folder; `text`: what it holds, empty to take it
     /// away): live reload, filmed. Every file a run writes is taken away
     /// when it ends.
-    Edit { file: String, text: String },
+    Edit {
+        file: String,
+        text: String,
+    },
     Wait,
 }
 
@@ -162,14 +192,24 @@ impl Script {
     pub fn plan(&self) -> Result<Vec<Planned>, ScriptError> {
         let mut planned = Vec::with_capacity(self.steps.len());
         for (index, step) in self.steps.iter().enumerate() {
-            let bad = |why: &str| ScriptError::Step { step: index + 1, why: why.to_owned() };
+            let bad = |why: &str| ScriptError::Step {
+                step: index + 1,
+                why: why.to_owned(),
+            };
             let need = |field: &Option<String>, what: &str| field.clone().ok_or_else(|| bad(&format!("`{}` needs `{what}`", step.does)));
             let client = match &step.who {
                 None => 0,
-                Some(who) => self.clients.iter().position(|c| c.name.eq_ignore_ascii_case(who)).ok_or_else(|| bad(&format!("no client named {who}")))?,
+                Some(who) => self
+                    .clients
+                    .iter()
+                    .position(|c| c.name.eq_ignore_ascii_case(who))
+                    .ok_or_else(|| bad(&format!("no client named {who}")))?,
             };
             let does = match step.does.as_str() {
-                "click" | "double_click" => Does::Click { on: need(&step.on, "on")?, double: step.does == "double_click" },
+                "click" | "double_click" => Does::Click {
+                    on: need(&step.on, "on")?,
+                    double: step.does == "double_click",
+                },
                 "drag" => {
                     let to = match (&step.to, &step.by) {
                         (Some(to), _) => Target::Named(to.clone()),
@@ -182,19 +222,37 @@ impl Script {
                         }
                         (None, None) => return Err(bad("a drag needs `to` or `by`")),
                     };
-                    Does::Drag { on: need(&step.on, "on")?, to }
+                    Does::Drag {
+                        on: need(&step.on, "on")?,
+                        to,
+                    }
                 }
                 "wheel" => Does::Wheel {
                     on: need(&step.on, "on")?,
                     lines: need(&step.by, "by")?.trim().parse().map_err(|_| bad("`by` is a number of lines"))?,
                 },
-                "key" => Does::Key { chord: need(&step.key, "key")? },
-                "type" => Does::Type { text: need(&step.text, "text")? },
-                "screenset" => Does::Screenset { name: need(&step.name, "name")? },
-                "open" | "close" => Does::Panel { name: need(&step.name, "name")?, open: step.does == "open" },
-                "action" => Does::Action { name: need(&step.name, "name")?, args: step.args.clone().unwrap_or_else(|| "{}".into()) },
+                "key" => Does::Key {
+                    chord: need(&step.key, "key")?,
+                },
+                "type" => Does::Type {
+                    text: need(&step.text, "text")?,
+                },
+                "screenset" => Does::Screenset {
+                    name: need(&step.name, "name")?,
+                },
+                "open" | "close" => Does::Panel {
+                    name: need(&step.name, "name")?,
+                    open: step.does == "open",
+                },
+                "action" => Does::Action {
+                    name: need(&step.name, "name")?,
+                    args: step.args.clone().unwrap_or_else(|| "{}".into()),
+                },
                 "wait" => Does::Wait,
-                "edit" => Does::Edit { file: need(&step.name, "name")?, text: step.text.clone().unwrap_or_default() },
+                "edit" => Does::Edit {
+                    file: need(&step.name, "name")?,
+                    text: step.text.clone().unwrap_or_default(),
+                },
                 other => return Err(bad(&format!("`does {other}` isn't something a person does here"))),
             };
             let lasts = step.lasts.unwrap_or(match does {
@@ -206,7 +264,10 @@ impl Script {
             // An edit changes the look, not the document, the presence or the view.
             let must_change = !matches!(does, Does::Wait | Does::Action { .. } | Does::Edit { .. }) && step.quiet != Some(true);
             planned.push(Planned {
-                fallback: step.or_action.clone().map(|name| (name, step.or_args.clone().unwrap_or_else(|| "{}".into()))),
+                fallback: step
+                    .or_action
+                    .clone()
+                    .map(|name| (name, step.or_args.clone().unwrap_or_else(|| "{}".into()))),
                 hold: step.hold.clone().unwrap_or_default(),
                 then_hold: step.then_hold.clone(),
                 must_change,
@@ -230,7 +291,10 @@ pub fn describe(does: &Does) -> String {
         Does::Click { on, double: false } => format!("click {on}"),
         Does::Click { on, double: true } => format!("double-click {on}"),
         Does::Drag { on, to: Target::Named(to) } => format!("drag {on} to {to}"),
-        Does::Drag { on, to: Target::By(dx, dy) } => format!("drag {on} by {dx},{dy}"),
+        Does::Drag {
+            on,
+            to: Target::By(dx, dy),
+        } => format!("drag {on} by {dx},{dy}"),
         Does::Wheel { on, lines } => format!("wheel {lines} on {on}"),
         Does::Key { chord } => format!("key {chord}"),
         Does::Type { text } => format!("type \"{text}\""),
@@ -268,7 +332,13 @@ steps (
         let plan = script.plan().expect("it plans");
         assert_eq!(plan.iter().map(|p| p.index).collect::<Vec<_>>(), [2, 3, 1]);
         assert_eq!(plan[2].client, 1);
-        assert_eq!(plan[2].does, Does::Drag { on: "the fader of track Drums".into(), to: Target::By(0.0, -40.0) });
+        assert_eq!(
+            plan[2].does,
+            Does::Drag {
+                on: "the fader of track Drums".into(),
+                to: Target::By(0.0, -40.0)
+            }
+        );
         assert_eq!(plan[2].lasts, 0.4);
         assert!(plan[1].via_action());
         assert_eq!(plan[0].group, "everything");
@@ -276,9 +346,19 @@ steps (
 
     #[test]
     fn a_step_missing_what_it_needs_is_refused_by_number() {
-        let script = Script::parse("name x\nseconds 1\nclients ({name A, theme studio, screenset Edit})\nsteps ({at 0, does drag, on \"x\"})").unwrap();
-        assert_eq!(script.plan(), Err(ScriptError::Step { step: 1, why: "a drag needs `to` or `by`".into() }));
-        let script = Script::parse("name x\nseconds 1\nclients ({name A, theme studio, screenset Edit})\nsteps ({at 0, who Bo, does wait})").unwrap();
+        let script =
+            Script::parse("name x\nseconds 1\nclients ({name A, theme studio, screenset Edit})\nsteps ({at 0, does drag, on \"x\"})")
+                .unwrap();
+        assert_eq!(
+            script.plan(),
+            Err(ScriptError::Step {
+                step: 1,
+                why: "a drag needs `to` or `by`".into()
+            })
+        );
+        let script =
+            Script::parse("name x\nseconds 1\nclients ({name A, theme studio, screenset Edit})\nsteps ({at 0, who Bo, does wait})")
+                .unwrap();
         assert!(matches!(script.plan(), Err(ScriptError::Step { step: 1, .. })));
     }
 }

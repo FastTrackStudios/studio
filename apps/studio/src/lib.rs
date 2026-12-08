@@ -16,23 +16,20 @@
 //! - [`screen`]: the window, drawn from signals that each change only when
 //!   their value does, and [`meter`]: how it's performing.
 
+pub mod agent;
 #[cfg(feature = "showcase")]
 pub mod bench;
-#[cfg(feature = "showcase")]
-pub mod counts;
-#[cfg(feature = "showcase")]
-pub mod harness;
-#[cfg(feature = "showcase")]
-pub mod trace;
-pub mod agent;
-pub mod scripting;
 pub mod benchrun;
 pub mod control;
+#[cfg(feature = "showcase")]
+pub mod counts;
 pub mod crowd;
+pub mod devices;
 pub mod fakes;
 pub mod follow_table;
 pub mod freezes;
-pub mod devices;
+#[cfg(feature = "showcase")]
+pub mod harness;
 #[cfg(feature = "window")]
 pub mod hosted;
 pub mod hub;
@@ -44,15 +41,18 @@ pub mod meter;
 pub mod presses;
 pub mod rehearse;
 pub mod screen;
+pub mod scripting;
 pub mod setlist_import;
 pub mod sets;
-pub mod sync_check;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;
 pub mod song_views;
 pub mod stage;
 pub mod stage_pane;
-pub mod surface_pane;
 pub mod studio;
+pub mod surface_pane;
+pub mod sync_check;
+#[cfg(feature = "showcase")]
+pub mod trace;
 pub mod venue_read;

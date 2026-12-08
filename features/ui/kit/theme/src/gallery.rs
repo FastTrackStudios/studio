@@ -69,22 +69,13 @@ pub struct Size {
 }
 
 /// A desktop window.
-pub const DESKTOP: Size = Size {
-    width: 1600,
-    height: 900,
-};
+pub const DESKTOP: Size = Size { width: 1600, height: 900 };
 
 /// A phone held upright.
-pub const PHONE: Size = Size {
-    width: 390,
-    height: 844,
-};
+pub const PHONE: Size = Size { width: 390, height: 844 };
 
 /// A close look at a few tracks or strips.
-pub const CLOSEUP: Size = Size {
-    width: 900,
-    height: 600,
-};
+pub const CLOSEUP: Size = Size { width: 900, height: 600 };
 
 /// A stretch of the timeline, in seconds: `from` at the lanes' left edge,
 /// `to` at their right.
@@ -303,7 +294,14 @@ const TRANSPORT: &[&str] = &[
 /// The MIDI editor's runs of hues: controller lanes, strings, bands and
 /// the rows behind a kit's pieces.
 const CC_HUES: &[&str] = &[
-    "editor.cc_0", "editor.cc_1", "editor.cc_2", "editor.cc_3", "editor.cc_4", "editor.cc_5", "editor.cc_6", "editor.cc_7",
+    "editor.cc_0",
+    "editor.cc_1",
+    "editor.cc_2",
+    "editor.cc_3",
+    "editor.cc_4",
+    "editor.cc_5",
+    "editor.cc_6",
+    "editor.cc_7",
 ];
 const STRING_HUES: &[&str] = &[
     "editor.string_0",
@@ -315,7 +313,13 @@ const STRING_HUES: &[&str] = &[
     "editor.string_6",
     "editor.string_7",
 ];
-const BAND_HUES: &[&str] = &["editor.band_0", "editor.band_1", "editor.band_2", "editor.band_3", "editor.microtonal"];
+const BAND_HUES: &[&str] = &[
+    "editor.band_0",
+    "editor.band_1",
+    "editor.band_2",
+    "editor.band_3",
+    "editor.microtonal",
+];
 const FAMILY_HUES: &[&str] = &[
     "editor.family_kick",
     "editor.family_snare",
@@ -344,13 +348,7 @@ const PANEL: &[&str] = &[
 /// The tokens a pack's own pages read as `$name` (a strip's label, its
 /// corners, its type). The views never read them natively; a shot of a
 /// pack's pages shows them when the pack uses them.
-const PAGE_TYPE: &[&str] = &[
-    "text.bright",
-    "radius.control",
-    "size.label",
-    "size.small",
-    "font.ui",
-];
+const PAGE_TYPE: &[&str] = &["text.bright", "radius.control", "size.label", "size.small", "font.ui"];
 
 /// The shared controls a track panel row and a mixer strip both place.
 /// The arrangement's own pages (spec 2), in the overview.
@@ -390,14 +388,12 @@ const RULER_PAGES: &[&str] = &[
     "band.chord",
 ];
 
-const CONTROLS: &[&str] = &[
-    "mute", "solo", "arm", "monitor", "phase", "pan", "volume", "fx", "routing",
-];
+const CONTROLS: &[&str] = &["mute", "solo", "arm", "monitor", "phase", "pan", "volume", "fx", "routing"];
 
 /// The clip palette, every entry.
 const CLIPS: &[&str] = &[
-    "clip.0", "clip.1", "clip.2", "clip.3", "clip.4", "clip.5", "clip.6", "clip.7", "clip.8",
-    "clip.9", "clip.10", "clip.11", "clip.12", "clip.13", "clip.14", "clip.15",
+    "clip.0", "clip.1", "clip.2", "clip.3", "clip.4", "clip.5", "clip.6", "clip.7", "clip.8", "clip.9", "clip.10", "clip.11", "clip.12",
+    "clip.13", "clip.14", "clip.15",
 ];
 
 /// A mixer strip's states and its meters.
@@ -492,10 +488,7 @@ const EDITOR_PAGES: &[&str] = &[
 ];
 
 /// The golden session's song runs this long: the overview frames it all.
-const SONG: Span = Span {
-    from: 0.0,
-    to: 96.0,
-};
+const SONG: Span = Span { from: 0.0, to: 96.0 };
 
 /// Every shot, in the order a gallery shows them.
 pub const SHOTS: &[Shot] = &[
@@ -509,16 +502,7 @@ pub const SHOTS: &[Shot] = &[
             time: Some(SONG),
             ..Frame::OPENING
         },
-        tokens: &[
-            INK,
-            CHROME,
-            LANES,
-            ITEMS,
-            PANEL,
-            PAGE_TYPE,
-            CLIPS,
-            &["mute", "solo", "rec", "pan"],
-        ],
+        tokens: &[INK, CHROME, LANES, ITEMS, PANEL, PAGE_TYPE, CLIPS, &["mute", "solo", "rec", "pan"]],
         parts: &[&["tcp.row", "controls"], CONTROLS, ARRANGEMENT_PAGES],
     },
     Shot {
@@ -528,10 +512,7 @@ pub const SHOTS: &[Shot] = &[
         view: View::Arrangement,
         size: DESKTOP,
         frame: Frame {
-            time: Some(Span {
-                from: 0.0,
-                to: 32.0,
-            }),
+            time: Some(Span { from: 0.0, to: 32.0 }),
             first: Some("States"),
             zoom_y: 1.0,
             ..Frame::OPENING
@@ -546,10 +527,7 @@ pub const SHOTS: &[Shot] = &[
         view: View::Arrangement,
         size: DESKTOP,
         frame: Frame {
-            time: Some(Span {
-                from: 4.0,
-                to: 36.0,
-            }),
+            time: Some(Span { from: 4.0, to: 36.0 }),
             first: Some("Clips"),
             zoom_y: 1.4,
             ..Frame::OPENING
@@ -564,10 +542,7 @@ pub const SHOTS: &[Shot] = &[
         view: View::Arrangement,
         size: DESKTOP,
         frame: Frame {
-            time: Some(Span {
-                from: 28.0,
-                to: 60.0,
-            }),
+            time: Some(Span { from: 28.0, to: 60.0 }),
             ..Frame::OPENING
         },
         tokens: &[INK, LANES],
@@ -580,10 +555,7 @@ pub const SHOTS: &[Shot] = &[
         view: View::Arrangement,
         size: DESKTOP,
         frame: Frame {
-            time: Some(Span {
-                from: 0.0,
-                to: 32.0,
-            }),
+            time: Some(Span { from: 0.0, to: 32.0 }),
             first: Some("Automation"),
             zoom_y: 1.0,
             ..Frame::OPENING
@@ -598,10 +570,7 @@ pub const SHOTS: &[Shot] = &[
         view: View::Arrangement,
         size: DESKTOP,
         frame: Frame {
-            time: Some(Span {
-                from: 0.0,
-                to: 32.0,
-            }),
+            time: Some(Span { from: 0.0, to: 32.0 }),
             first: Some("Vocal"),
             zoom_y: 1.5,
             ..Frame::OPENING
@@ -616,10 +585,7 @@ pub const SHOTS: &[Shot] = &[
         view: View::Arrangement,
         size: CLOSEUP,
         frame: Frame {
-            time: Some(Span {
-                from: 0.0,
-                to: 16.0,
-            }),
+            time: Some(Span { from: 0.0, to: 16.0 }),
             first: Some("States"),
             zoom_y: 2.5,
             ..Frame::OPENING
@@ -654,14 +620,7 @@ pub const SHOTS: &[Shot] = &[
             ],
         ],
         parts: &[
-            &[
-                "mcp.strip",
-                "mcp.step",
-                "mcp.rackback",
-                "rails",
-                "rail.button",
-                "controls",
-            ],
+            &["mcp.strip", "mcp.step", "mcp.rackback", "rails", "rail.button", "controls"],
             CONTROLS,
         ],
     },
@@ -689,13 +648,7 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, RACK, &["meter.safe", "meter.warn", "hardware"]],
-        parts: &[&[
-            "mcp.strip",
-            "mcp.rackback",
-            "rack.unit",
-            "rack.rail",
-            "rack.phase",
-        ]],
+        parts: &[&["mcp.strip", "mcp.rackback", "rack.unit", "rack.rail", "rack.phase"]],
     },
     Shot {
         name: "mixer.meters",
@@ -707,10 +660,7 @@ pub const SHOTS: &[Shot] = &[
             first: Some("Meters"),
             ..Frame::OPENING
         },
-        tokens: &[
-            INK,
-            &["meter.safe", "meter.warn", "meter.danger", "meter.well"],
-        ],
+        tokens: &[INK, &["meter.safe", "meter.warn", "meter.danger", "meter.well"]],
         parts: &[&["mcp.strip", "volume"]],
     },
     Shot {
@@ -736,11 +686,7 @@ pub const SHOTS: &[Shot] = &[
             first: Some("Drum MIDI"),
             ..Frame::OPENING
         },
-        tokens: &[
-            EDITOR,
-            KIT,
-            &["editor.row_a", "editor.row_b", "editor.gold"],
-        ],
+        tokens: &[EDITOR, KIT, &["editor.row_a", "editor.row_b", "editor.gold"]],
         parts: &[EDITOR_PAGES, &["editor.keygroup"]],
     },
     Shot {
@@ -796,10 +742,7 @@ pub const SHOTS: &[Shot] = &[
         view: View::Vocal,
         size: DESKTOP,
         frame: Frame::OPENING,
-        tokens: &[
-            EDITOR,
-            &["editor.reference", "editor.handle", "editor.zone"],
-        ],
+        tokens: &[EDITOR, &["editor.reference", "editor.handle", "editor.zone"]],
         parts: &[&["editor.bar", "editor.ruler", "editor.strip"]],
     },
     Shot {
@@ -823,12 +766,7 @@ pub const SHOTS: &[Shot] = &[
             overlay: Overlay::Menu,
             ..Frame::OPENING
         },
-        tokens: &[&[
-            "editor.panel",
-            "editor.text",
-            "editor.text_dim",
-            "editor.control_hover",
-        ]],
+        tokens: &[&["editor.panel", "editor.text", "editor.text_dim", "editor.control_hover"]],
         parts: &[&["editor.menu", "editor.menuitem"]],
     },
     Shot {
@@ -841,10 +779,7 @@ pub const SHOTS: &[Shot] = &[
             strips: Strips::Live,
             ..Frame::OPENING
         },
-        tokens: &[
-            INK,
-            &["strip.live", "mute", "solo", "meter.safe", "meter.warn"],
-        ],
+        tokens: &[INK, &["strip.live", "mute", "solo", "meter.safe", "meter.warn"]],
         parts: &[&["mcp.strip"]],
     },
     Shot {
@@ -854,10 +789,7 @@ pub const SHOTS: &[Shot] = &[
         view: View::Arrangement,
         size: PHONE,
         frame: Frame {
-            time: Some(Span {
-                from: 0.0,
-                to: 16.0,
-            }),
+            time: Some(Span { from: 0.0, to: 16.0 }),
             ..Frame::OPENING
         },
         tokens: &[INK, LANES, PANEL],
@@ -917,10 +849,7 @@ pub const SHOTS: &[Shot] = &[
         title: "Transport and progress",
         about: "The transport bar playing, with record armed, and under it the song's progress bar: its sections, what has played and the playhead.",
         view: View::Transport,
-        size: Size {
-            width: 1280,
-            height: 160,
-        },
+        size: Size { width: 1280, height: 160 },
         frame: Frame::OPENING,
         tokens: &[INK, TRANSPORT],
         parts: &[],
@@ -936,22 +865,43 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, LANES],
-        parts: &[&["selection.time", "razor", "cursor.edit", "cursor.other", "selection.item", "selection.track", "drag.ghost", "drag.tracks"]],
+        parts: &[&[
+            "selection.time",
+            "razor",
+            "cursor.edit",
+            "cursor.other",
+            "selection.item",
+            "selection.track",
+            "drag.ghost",
+            "drag.tracks",
+        ]],
     },
 ];
 
 /// The spec's names no shot can show, each with the reason.
 pub const UNSHOWN: &[(&str, &str)] = &[
     ("arrange.kick", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
-    ("arrange.snare", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
+    (
+        "arrange.snare",
+        "a shut drum folder's item: no gallery fixture has a kit folder yet",
+    ),
     ("arrange.toms", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
-    ("editor.pointer", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
-    ("editor.empty", "the editor with no MIDI item to edit: every gallery shot has one open; drawn and checked by midi-editor-view's `no_midi_item_is_a_page_too` (#834)"),
+    (
+        "editor.pointer",
+        "another person's: the gallery's shots have one person in them, until its people shot (#1137)",
+    ),
+    (
+        "editor.empty",
+        "the editor with no MIDI item to edit: every gallery shot has one open; drawn and checked by midi-editor-view's `no_midi_item_is_a_page_too` (#834)",
+    ),
     (
         "strip.touch",
         "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
     ),
-    ("item.score", "a MIDI item engraved once zoomed in: the gallery's arrangement shots are zoomed out; the showcase's orchestra shot shows it (#1139)"),
+    (
+        "item.score",
+        "a MIDI item engraved once zoomed in: the gallery's arrangement shots are zoomed out; the showcase's orchestra shot shows it (#1139)",
+    ),
     ("notation.paper", ENGRAVED),
     ("notation.selection", ENGRAVED),
     ("notation.caret", ENGRAVED),
@@ -1051,10 +1001,7 @@ mod tests {
     /// every editor page is in a shot, none of them explained away.
     #[test]
     fn the_editor_is_covered_in_full() {
-        let tokens = spec::TOKENS
-            .iter()
-            .map(|t| t.name)
-            .filter(|n| n.starts_with("editor."));
+        let tokens = spec::TOKENS.iter().map(|t| t.name).filter(|n| n.starts_with("editor."));
         // Presence pages (they bind the person) are shown by the people
         // shot, not the editor's (#1137).
         // The editor with nothing open (`editor.empty`) is no shot's: it
@@ -1067,10 +1014,7 @@ mod tests {
         assert_eq!(all.len(), 21, "the spec's editor pages");
         let pages: Vec<&str> = all.into_iter().filter(|name| *name != "editor.empty").collect();
         for name in tokens.chain(pages) {
-            assert!(
-                SHOTS.iter().any(|s| s.shows(name)),
-                "`{name}` is in no shot"
-            );
+            assert!(SHOTS.iter().any(|s| s.shows(name)), "`{name}` is in no shot");
         }
     }
 
@@ -1106,11 +1050,7 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for shot in SHOTS {
             assert!(seen.insert(shot.name), "{} twice", shot.name);
-            assert!(
-                shot.name.split('.').count() >= 2,
-                "{}: `<view>.<subject>`",
-                shot.name
-            );
+            assert!(shot.name.split('.').count() >= 2, "{}: `<view>.<subject>`", shot.name);
             if shot.name.rsplit('.').next() == Some("phone") {
                 assert_eq!(shot.size, PHONE, "{}", shot.name);
             }
@@ -1127,10 +1067,7 @@ mod tests {
             "editor.cc",
         ] {
             assert!(Shot::named(main).is_some(), "{main}");
-            assert!(
-                Shot::named(&format!("{main}.phone")).is_some(),
-                "{main}.phone"
-            );
+            assert!(Shot::named(&format!("{main}.phone")).is_some(), "{main}.phone");
         }
     }
 
@@ -1160,18 +1097,9 @@ mod tests {
         let page = readme("Test", &themes, &shots);
         for t in &themes {
             for s in &shots {
-                assert!(
-                    page.contains(&image_path(t.name, s.name)),
-                    "{} {}",
-                    t.name,
-                    s.name
-                );
+                assert!(page.contains(&image_path(t.name, s.name)), "{} {}", t.name, s.name);
             }
         }
-        assert_eq!(
-            page,
-            readme("Test", &themes, &shots),
-            "the page is the same twice"
-        );
+        assert_eq!(page, readme("Test", &themes, &shots), "the page is the same twice");
     }
 }

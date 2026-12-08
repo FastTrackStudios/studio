@@ -60,7 +60,12 @@ fn processing_allocates_nothing_while_the_chain_is_changed() {
             // real-time side, so an unbounded stream only slows the test.
             while !done.load(Ordering::Relaxed) && sent < 2_000 {
                 let value = (sent % 12) as f32 - 6.0;
-                let change = Command::Param { lane: 0, block: 0, param: 2, change: ParamChange::Set(value) };
+                let change = Command::Param {
+                    lane: 0,
+                    block: 0,
+                    param: 2,
+                    change: ParamChange::Set(value),
+                };
                 if controller.send(change).is_ok() {
                     sent += 1;
                 }
@@ -89,7 +94,10 @@ fn processing_allocates_nothing_while_the_chain_is_changed() {
             if n % 3 == 0
                 && let Some(midi) = rig.input::<Midi>(1)
             {
-                midi.push(MidiEvent { offset: 40, bytes: [0xB0, 1, (n % 128) as u8] });
+                midi.push(MidiEvent {
+                    offset: 40,
+                    bytes: [0xB0, 1, (n % 128) as u8],
+                });
             }
             rig.run(&mut processor, &block);
             peak = rig

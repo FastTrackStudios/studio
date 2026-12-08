@@ -23,13 +23,7 @@ fn a(id: &str) -> String {
 }
 
 /// A recessed dark window (`x, y, w, h`) with smoked glass; returns it.
-fn window(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    glass: (&str, &str),
-) -> NodeId {
+fn window(b: &mut Builder<'_>, parent: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64), glass: (&str, &str)) -> NodeId {
     let bezel = draw::rounded(
         draw::rect(
             "bezel",
@@ -56,14 +50,7 @@ fn window(
 fn ear(b: &mut Builder<'_>, parent: NodeId, x0: f64, w: f64) {
     for cy in [30.0, kit::H - 30.0] {
         let slot = draw::rounded(
-            draw::rect(
-                "rack slot",
-                x0 + w / 2.0 - 6.0,
-                cy - 3.5,
-                12.0,
-                7.0,
-                draw::solid("#050505"),
-            ),
+            draw::rect("rack slot", x0 + w / 2.0 - 6.0, cy - 3.5, 12.0, 7.0, draw::solid("#050505")),
             3.5,
         );
         b.add(
@@ -121,10 +108,7 @@ pub fn face(dark: bool) -> Face {
                 vec![(0.0, y), (kit::W, y)]
             })
             .collect();
-        b.add(
-            plate,
-            ui::strokes("brush", &brush, 0.5, draw::solid(brush_ink)),
-        );
+        b.add(plate, ui::strokes("brush", &brush, 0.5, draw::solid(brush_ink)));
         let ear_w = 26.0;
         ear(b, plate, 0.0, ear_w);
         ear(b, plate, kit::W - ear_w, ear_w);
@@ -136,111 +120,29 @@ pub fn face(dark: bool) -> Face {
         // ── The display: the time in milliseconds ──────────────────────
         let x0 = ear_w + 18.0;
         ui::silk_left(b, plate, "Digital Delay", x0, 16.0, 8.0, ink, 800.0);
-        ui::silk_left(
-            b,
-            plate,
-            "24-bit · 96 kHz",
-            x0 + 94.0,
-            16.0,
-            6.0,
-            dim,
-            700.0,
-        );
-        let disp = window(
-            b,
-            plate,
-            "Display",
-            (x0, 28.0, 250.0, 78.0),
-            ("#030a1c", "#01050e"),
-        );
+        ui::silk_left(b, plate, "24-bit · 96 kHz", x0 + 94.0, 16.0, 6.0, dim, 700.0);
+        let disp = window(b, plate, "Display", (x0, 28.0, 250.0, 78.0), ("#030a1c", "#01050e"));
         kit::seg_readout(b, disp, &a("time"), (8.0, 42.0, 190.0), 40.0, 4, 0, LED);
         ui::silk_left(b, disp, "ms", 204.0, 58.0, 9.0, LED, 800.0);
-        ui::silk_left(
-            b,
-            disp,
-            "Delay",
-            8.0,
-            10.0,
-            6.0,
-            &ui::alpha(LED, 0.6),
-            800.0,
-        );
+        ui::silk_left(b, disp, "Delay", 8.0, 10.0, 6.0, &ui::alpha(LED, 0.6), 800.0);
         // Feedback and level as smaller LED readouts under it.
-        let sub = window(
-            b,
-            plate,
-            "Sub display",
-            (x0, 118.0, 250.0, 30.0),
-            ("#030a1c", "#01050e"),
-        );
+        let sub = window(b, plate, "Sub display", (x0, 118.0, 250.0, 30.0), ("#030a1c", "#01050e"));
         ui::silk_left(b, sub, "Fdbk", 8.0, 15.0, 6.0, &ui::alpha(LED, 0.6), 800.0);
         kit::seg_readout(b, sub, &a("feedback"), (34.0, 15.0, 70.0), 15.0, 3, 2, LED);
-        ui::silk_left(
-            b,
-            sub,
-            "Lvl dB",
-            126.0,
-            15.0,
-            6.0,
-            &ui::alpha(LED, 0.6),
-            800.0,
-        );
+        ui::silk_left(b, sub, "Lvl dB", 126.0, 15.0, 6.0, &ui::alpha(LED, 0.6), 800.0);
         kit::seg_readout(b, sub, &a("level"), (160.0, 15.0, 80.0), 15.0, 3, 0, LED);
 
         // ── The scope: the echoes as they fall ─────────────────────────
         let (sx, sy, sw, sh) = (x0 + 268.0, 28.0, 250.0, 120.0);
         let scope = window(b, plate, "Scope", (sx, sy, sw, sh), ("#03101f", "#010710"));
         let grid: Vec<Vec<(f64, f64)>> = (1..10)
-            .map(|i| {
-                vec![
-                    (sw * f64::from(i) / 10.0, 0.0),
-                    (sw * f64::from(i) / 10.0, sh),
-                ]
-            })
-            .chain((1..4).map(|i| {
-                vec![
-                    (0.0, sh * f64::from(i) / 4.0),
-                    (sw, sh * f64::from(i) / 4.0),
-                ]
-            }))
+            .map(|i| vec![(sw * f64::from(i) / 10.0, 0.0), (sw * f64::from(i) / 10.0, sh)])
+            .chain((1..4).map(|i| vec![(0.0, sh * f64::from(i) / 4.0), (sw, sh * f64::from(i) / 4.0)]))
             .collect();
-        b.add(
-            scope,
-            ui::strokes(
-                "graticule",
-                &grid,
-                0.5,
-                draw::solid(&ui::alpha(PHOSPHOR, 0.12)),
-            ),
-        );
-        kit::echo_train(
-            b,
-            scope,
-            (8.0, 14.0, sw - 16.0, sh - 26.0),
-            10,
-            2500.0,
-            PHOSPHOR,
-        );
-        ui::silk_left(
-            b,
-            scope,
-            "0",
-            6.0,
-            sh - 6.0,
-            5.5,
-            &ui::alpha(PHOSPHOR, 0.5),
-            700.0,
-        );
-        ui::silk(
-            b,
-            scope,
-            "2.5 s",
-            sw - 16.0,
-            sh - 6.0,
-            5.5,
-            &ui::alpha(PHOSPHOR, 0.5),
-            700.0,
-        );
+        b.add(scope, ui::strokes("graticule", &grid, 0.5, draw::solid(&ui::alpha(PHOSPHOR, 0.12))));
+        kit::echo_train(b, scope, (8.0, 14.0, sw - 16.0, sh - 26.0), 10, 2500.0, PHOSPHOR);
+        ui::silk_left(b, scope, "0", 6.0, sh - 6.0, 5.5, &ui::alpha(PHOSPHOR, 0.5), 700.0);
+        ui::silk(b, scope, "2.5 s", sw - 16.0, sh - 6.0, 5.5, &ui::alpha(PHOSPHOR, 0.5), 700.0);
         b.add(
             scope,
             draw::rect(
@@ -262,17 +164,7 @@ pub fn face(dark: bool) -> Face {
             "skirt=plain",
             "skirt_color=#3a3e44",
         ];
-        kit::knob3d(
-            b,
-            plate,
-            &a("time"),
-            "Delay Time",
-            62.0,
-            (wx, 66.0),
-            &wheel,
-            ink,
-            dim,
-        );
+        kit::knob3d(b, plate, &a("time"), "Delay Time", 62.0, (wx, 66.0), &wheel, ink, dim);
         let cap = [
             "color=#c4c8cd",
             "pointer=#101113",
@@ -303,16 +195,7 @@ pub fn face(dark: bool) -> Face {
                 dim,
             );
         }
-        kit::bypass(
-            b,
-            plate,
-            DLY,
-            kit::W - ear_w - 24.0,
-            118.0,
-            24.0,
-            "blue",
-            "On",
-        );
+        kit::bypass(b, plate, DLY, kit::W - ear_w - 24.0, 118.0, 24.0, "blue", "On");
         kit::scale_children(b, scope);
         // Responsive: the scope (and its bezel) takes the width.
         let stretch = kit::with_sibling(b, plate, scope, -1);
@@ -384,61 +267,23 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 vec![(0.0, y), (w, y)]
             })
             .collect();
-        b.add(
-            plate,
-            ui::strokes("brush", &brush, 0.5, draw::solid(brush_ink)),
-        );
+        b.add(plate, ui::strokes("brush", &brush, 0.5, draw::solid(brush_ink)));
 
         // ── The picture: the time on the LEDs, the echoes under it ──────
         let px = 12.0;
         let pw = kit::picture_r(tier) - px - 10.0;
         let (dh, digits) = if pane { (54.0, 26.0) } else { (58.0, 32.0) };
-        let disp = window(
-            b,
-            plate,
-            "Display",
-            (px, 14.0, pw, dh),
-            ("#030a1c", "#01050e"),
-        );
-        kit::seg_readout(
-            b,
-            disp,
-            &a("time"),
-            (4.0, dh / 2.0 + 4.0, pw - 22.0),
-            digits,
-            4,
-            0,
-            LED,
-        );
+        let disp = window(b, plate, "Display", (px, 14.0, pw, dh), ("#030a1c", "#01050e"));
+        kit::seg_readout(b, disp, &a("time"), (4.0, dh / 2.0 + 4.0, pw - 22.0), digits, 4, 0, LED);
         ui::silk_left(b, disp, "ms", pw - 16.0, dh - 10.0, 7.0, LED, 800.0);
         ui::silk_left(b, disp, "Delay", 5.0, 8.0, 5.5, &ui::alpha(LED, 0.6), 800.0);
         let (sy, sh) = (14.0 + dh + 10.0, kit::H - 14.0 - (14.0 + dh + 10.0));
         let scope = window(b, plate, "Scope", (px, sy, pw, sh), ("#03101f", "#010710"));
         let grid: Vec<Vec<(f64, f64)>> = (1..6)
-            .map(|i| {
-                vec![
-                    (pw * f64::from(i) / 6.0, 0.0),
-                    (pw * f64::from(i) / 6.0, sh),
-                ]
-            })
+            .map(|i| vec![(pw * f64::from(i) / 6.0, 0.0), (pw * f64::from(i) / 6.0, sh)])
             .collect();
-        b.add(
-            scope,
-            ui::strokes(
-                "graticule",
-                &grid,
-                0.5,
-                draw::solid(&ui::alpha(PHOSPHOR, 0.12)),
-            ),
-        );
-        kit::echo_train(
-            b,
-            scope,
-            (4.0, 6.0, pw - 8.0, sh - 10.0),
-            8,
-            2500.0,
-            PHOSPHOR,
-        );
+        b.add(scope, ui::strokes("graticule", &grid, 0.5, draw::solid(&ui::alpha(PHOSPHOR, 0.12))));
+        kit::echo_train(b, scope, (4.0, 6.0, pw - 8.0, sh - 10.0), 8, 2500.0, PHOSPHOR);
         b.add(
             scope,
             draw::rect(
@@ -467,13 +312,9 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             },
         );
         let (xs, ky, kd) = kit::knob_row(tier);
-        for (i, (id, legend)) in [
-            ("feedback", "Feedback"),
-            ("high_cut", "Hi Cut"),
-            ("level", "Level"),
-        ]
-        .iter()
-        .enumerate()
+        for (i, (id, legend)) in [("feedback", "Feedback"), ("high_cut", "Hi Cut"), ("level", "Level")]
+            .iter()
+            .enumerate()
         {
             kit::knob3d(b, plate, &a(id), legend, kd, (xs[i], ky), &knob, ink, dim);
         }
@@ -493,14 +334,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             title_w,
             preset_w,
             size,
-            (
-                if dark {
-                    kit::BLUE_LIGHT
-                } else {
-                    kit::BLUE_DEEP
-                },
-                dim,
-            ),
+            (if dark { kit::BLUE_LIGHT } else { kit::BLUE_DEEP }, dim),
             |b, t| {
                 crate::suite_studio_blues::parts::set(
                     b,
@@ -607,14 +441,7 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
             title_w,
             preset_w,
             size,
-            (
-                if dark {
-                    kit::BLUE_LIGHT
-                } else {
-                    kit::BLUE_DEEP
-                },
-                dim,
-            ),
+            (if dark { kit::BLUE_LIGHT } else { kit::BLUE_DEEP }, dim),
             |b, t| {
                 crate::suite_studio_blues::parts::set(
                     b,
@@ -642,28 +469,13 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
 #[must_use]
 pub fn block() -> Face {
     use crate::rig_cells::S;
-    let scene = crate::rig_cells::block(
-        "Digital",
-        &[(0.0, "#03101f"), (1.0, "#010710")],
-        |b, v, _| {
-            let grid: Vec<Vec<(f64, f64)>> = (1..6)
-                .map(|i| vec![(S * f64::from(i) / 6.0, 0.0), (S * f64::from(i) / 6.0, S)])
-                .chain(
-                    (1..6)
-                        .map(|i| vec![(0.0, S * f64::from(i) / 6.0), (S, S * f64::from(i) / 6.0)]),
-                )
-                .collect();
-            b.add(
-                v,
-                ui::strokes(
-                    "graticule",
-                    &grid,
-                    0.6,
-                    draw::solid(&ui::alpha(PHOSPHOR, 0.12)),
-                ),
-            );
-            kit::echo_train(b, v, (12.0, 28.0, S - 24.0, S - 76.0), 8, 2500.0, PHOSPHOR);
-        },
-    );
+    let scene = crate::rig_cells::block("Digital", &[(0.0, "#03101f"), (1.0, "#010710")], |b, v, _| {
+        let grid: Vec<Vec<(f64, f64)>> = (1..6)
+            .map(|i| vec![(S * f64::from(i) / 6.0, 0.0), (S * f64::from(i) / 6.0, S)])
+            .chain((1..6).map(|i| vec![(0.0, S * f64::from(i) / 6.0), (S, S * f64::from(i) / 6.0)]))
+            .collect();
+        b.add(v, ui::strokes("graticule", &grid, 0.6, draw::solid(&ui::alpha(PHOSPHOR, 0.12))));
+        kit::echo_train(b, v, (12.0, 28.0, S - 24.0, S - 76.0), 8, 2500.0, PHOSPHOR);
+    });
     kit::delay_face("61-dly-digital-block", scene)
 }

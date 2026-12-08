@@ -15,29 +15,47 @@ fn song_id(text: &str) -> SongId {
 fn library() -> Library {
     let path = |text: &str| RelativePath::new(text).unwrap();
     let live = Song {
-        arrangements: vec![Arrangement { name: "Live".into(), session: path("Live") }],
+        arrangements: vec![Arrangement {
+            name: "Live".into(),
+            session: path("Live"),
+        }],
         ..Song::titled("Know Me")
     };
     Library::from_songs([
-        Placed { folder: path("Know Me"), song: live },
-        Placed { folder: path("Drive To LA"), song: Song::titled("Drive To LA") },
-        Placed { folder: path("Sleeptalker"), song: Song::titled("Sleeptalker") },
+        Placed {
+            folder: path("Know Me"),
+            song: live,
+        },
+        Placed {
+            folder: path("Drive To LA"),
+            song: Song::titled("Drive To LA"),
+        },
+        Placed {
+            folder: path("Sleeptalker"),
+            song: Song::titled("Sleeptalker"),
+        },
     ])
 }
 
 fn sunday() -> Setlists {
     let run = |state: Setlists, action: SetlistAction| state.apply(&action, &library()).unwrap();
-    let state = run(Setlists::default(), SetlistAction::CreateSetlist {
-        id: id("sunday"),
-        name: "Sunday".into(),
-        details: Details::default(),
-    });
+    let state = run(
+        Setlists::default(),
+        SetlistAction::CreateSetlist {
+            id: id("sunday"),
+            name: "Sunday".into(),
+            details: Details::default(),
+        },
+    );
     let add = |state, song: &str| {
-        run(state, SetlistAction::AddEntry {
-            setlist: id("sunday"),
-            piece: Piece::song(song_id(song), ""),
-            at: None,
-        })
+        run(
+            state,
+            SetlistAction::AddEntry {
+                setlist: id("sunday"),
+                piece: Piece::song(song_id(song), ""),
+                at: None,
+            },
+        )
     };
     let state = add(state, "know-me");
     let state = add(state, "drive-to-la");
@@ -63,7 +81,11 @@ fn creating_a_setlist_makes_it_empty() {
                 name: "JT's Senior Recital".into(),
                 details: Details {
                     kind: Kind::Show,
-                    date: Some(Date { year: 2026, month: 12, day: 6 }),
+                    date: Some(Date {
+                        year: 2026,
+                        month: 12,
+                        day: 6,
+                    }),
                     venue: "Recital Hall".into(),
                     ..Details::default()
                 },
@@ -85,34 +107,117 @@ fn creating_is_refused_for_a_taken_id_a_bad_id_no_name_or_bad_details() {
         name: name.into(),
         details,
     };
-    assert_eq!(refused(&state, create("sunday", "x", Details::default())), SetlistError::SetlistTaken { setlist: id("sunday") });
-    assert_eq!(refused(&state, create("a b", "x", Details::default())), SetlistError::NotAnId { id: "a b".into() });
-    assert_eq!(refused(&state, create("x", " ", Details::default())), SetlistError::NoName);
-    let feb_30 = Date { year: 2026, month: 2, day: 30 };
     assert_eq!(
-        refused(&state, create("x", "x", Details { date: Some(feb_30), ..Details::default() })),
+        refused(&state, create("sunday", "x", Details::default())),
+        SetlistError::SetlistTaken { setlist: id("sunday") }
+    );
+    assert_eq!(
+        refused(&state, create("a b", "x", Details::default())),
+        SetlistError::NotAnId { id: "a b".into() }
+    );
+    assert_eq!(refused(&state, create("x", " ", Details::default())), SetlistError::NoName);
+    let feb_30 = Date {
+        year: 2026,
+        month: 2,
+        day: 30,
+    };
+    assert_eq!(
+        refused(
+            &state,
+            create(
+                "x",
+                "x",
+                Details {
+                    date: Some(feb_30),
+                    ..Details::default()
+                }
+            )
+        ),
         SetlistError::NotADate { date: feb_30 }
     );
     let late = TimeOfDay { hour: 24, minute: 0 };
     assert_eq!(
-        refused(&state, create("x", "x", Details { call: Some(late), ..Details::default() })),
+        refused(
+            &state,
+            create(
+                "x",
+                "x",
+                Details {
+                    call: Some(late),
+                    ..Details::default()
+                }
+            )
+        ),
         SetlistError::NotATime { time: late }
     );
     assert_eq!(
-        refused(&state, create("x", "x", Details { colour: Some(0x1_000_000), ..Details::default() })),
+        refused(
+            &state,
+            create(
+                "x",
+                "x",
+                Details {
+                    colour: Some(0x1_000_000),
+                    ..Details::default()
+                }
+            )
+        ),
         SetlistError::NotAColour { colour: 0x1_000_000 }
     );
-    let of_series = Details { series: Some(SeriesId("main".into())), ..Details::default() };
-    assert_eq!(refused(&state, create("x", "x", of_series)), SetlistError::NoSuchSeries { series: SeriesId("main".into()) });
+    let of_series = Details {
+        series: Some(SeriesId("main".into())),
+        ..Details::default()
+    };
+    assert_eq!(
+        refused(&state, create("x", "x", of_series)),
+        SetlistError::NoSuchSeries {
+            series: SeriesId("main".into())
+        }
+    );
 }
 
 #[test]
 fn a_leap_day_is_a_day() {
-    assert!(Date { year: 2028, month: 2, day: 29 }.is_valid());
-    assert!(!Date { year: 2026, month: 2, day: 29 }.is_valid());
-    assert!(!Date { year: 2100, month: 2, day: 29 }.is_valid());
-    assert!(Date { year: 2000, month: 2, day: 29 }.is_valid());
-    assert!(!Date { year: 2026, month: 13, day: 1 }.is_valid());
+    assert!(
+        Date {
+            year: 2028,
+            month: 2,
+            day: 29
+        }
+        .is_valid()
+    );
+    assert!(
+        !Date {
+            year: 2026,
+            month: 2,
+            day: 29
+        }
+        .is_valid()
+    );
+    assert!(
+        !Date {
+            year: 2100,
+            month: 2,
+            day: 29
+        }
+        .is_valid()
+    );
+    assert!(
+        Date {
+            year: 2000,
+            month: 2,
+            day: 29
+        }
+        .is_valid()
+    );
+    assert!(
+        !Date {
+            year: 2026,
+            month: 13,
+            day: 1
+        }
+        .is_valid()
+    );
 }
 
 #[test]
@@ -127,8 +232,14 @@ fn a_series_meeting_takes_its_id_and_what_isnt_given_from_the_series() {
         call: Some(TimeOfDay { hour: 8, minute: 0 }),
         colour: Some(0x3366ff),
     };
-    let state = Setlists::default().apply(&SetlistAction::PutSeries { series: series.clone() }, &library()).unwrap();
-    let date = Date { year: 2026, month: 12, day: 6 };
+    let state = Setlists::default()
+        .apply(&SetlistAction::PutSeries { series: series.clone() }, &library())
+        .unwrap();
+    let date = Date {
+        year: 2026,
+        month: 12,
+        day: 6,
+    };
     let create = SetlistAction::CreateSetlist {
         id: id("ignored"),
         name: String::new(),
@@ -146,11 +257,19 @@ fn a_series_meeting_takes_its_id_and_what_isnt_given_from_the_series() {
     assert_eq!(made.details.starts, series.starts);
     assert_eq!(made.details.size, 4, "what's given stays");
     // The same meeting again is the same setlist.
-    assert_eq!(refused(&state, create), SetlistError::SetlistTaken { setlist: id("main_2026-12-06") });
+    assert_eq!(
+        refused(&state, create),
+        SetlistError::SetlistTaken {
+            setlist: id("main_2026-12-06")
+        }
+    );
     let undated = SetlistAction::CreateSetlist {
         id: id("x"),
         name: "x".into(),
-        details: Details { series: Some(series.id), ..Details::default() },
+        details: Details {
+            series: Some(series.id),
+            ..Details::default()
+        },
     };
     assert_eq!(refused(&state, undated), SetlistError::MeetingWithoutADate);
 }
@@ -158,34 +277,72 @@ fn a_series_meeting_takes_its_id_and_what_isnt_given_from_the_series() {
 #[test]
 fn renaming_and_setting_details() {
     let state = sunday()
-        .apply(&SetlistAction::RenameSetlist { setlist: id("sunday"), name: "Sunday AM".into() }, &library())
+        .apply(
+            &SetlistAction::RenameSetlist {
+                setlist: id("sunday"),
+                name: "Sunday AM".into(),
+            },
+            &library(),
+        )
         .unwrap();
     assert_eq!(state.get(&id("sunday")).unwrap().name, "Sunday AM");
-    let details = Details { notes: "Communion".into(), size: 4, ..Details::default() };
+    let details = Details {
+        notes: "Communion".into(),
+        size: 4,
+        ..Details::default()
+    };
     let state = state
-        .apply(&SetlistAction::SetDetails { setlist: id("sunday"), details: details.clone() }, &library())
+        .apply(
+            &SetlistAction::SetDetails {
+                setlist: id("sunday"),
+                details: details.clone(),
+            },
+            &library(),
+        )
         .unwrap();
     assert_eq!(state.get(&id("sunday")).unwrap().details, details);
     assert_eq!(
-        refused(&state, SetlistAction::RenameSetlist { setlist: id("sunday"), name: "".into() }),
+        refused(
+            &state,
+            SetlistAction::RenameSetlist {
+                setlist: id("sunday"),
+                name: "".into()
+            }
+        ),
         SetlistError::NoName
     );
     assert_eq!(
-        refused(&state, SetlistAction::RenameSetlist { setlist: id("nope"), name: "x".into() }),
+        refused(
+            &state,
+            SetlistAction::RenameSetlist {
+                setlist: id("nope"),
+                name: "x".into()
+            }
+        ),
         SetlistError::NoSuchSetlist { setlist: id("nope") }
     );
     assert_eq!(
-        refused(&state, SetlistAction::SetDetails {
-            setlist: id("sunday"),
-            details: Details { series: Some(SeriesId("gone".into())), ..Details::default() }
-        }),
-        SetlistError::NoSuchSeries { series: SeriesId("gone".into()) }
+        refused(
+            &state,
+            SetlistAction::SetDetails {
+                setlist: id("sunday"),
+                details: Details {
+                    series: Some(SeriesId("gone".into())),
+                    ..Details::default()
+                }
+            }
+        ),
+        SetlistError::NoSuchSeries {
+            series: SeriesId("gone".into())
+        }
     );
 }
 
 #[test]
 fn deleting_a_setlist_takes_it_out() {
-    let state = sunday().apply(&SetlistAction::DeleteSetlist { setlist: id("sunday") }, &library()).unwrap();
+    let state = sunday()
+        .apply(&SetlistAction::DeleteSetlist { setlist: id("sunday") }, &library())
+        .unwrap();
     assert_eq!(state.setlists().count(), 0);
     assert_eq!(
         refused(&state, SetlistAction::DeleteSetlist { setlist: id("sunday") }),
@@ -209,11 +366,27 @@ fn duplicating_copies_the_running_order_under_a_new_id() {
     assert_eq!(copy.entries, state.get(&id("sunday")).unwrap().entries);
     assert_eq!(copy.details.from, Some(id("sunday")));
     assert_eq!(
-        refused(&state, SetlistAction::DuplicateSetlist { setlist: id("sunday"), id: id("next-sunday"), name: "x".into() }),
-        SetlistError::SetlistTaken { setlist: id("next-sunday") }
+        refused(
+            &state,
+            SetlistAction::DuplicateSetlist {
+                setlist: id("sunday"),
+                id: id("next-sunday"),
+                name: "x".into()
+            }
+        ),
+        SetlistError::SetlistTaken {
+            setlist: id("next-sunday")
+        }
     );
     assert_eq!(
-        refused(&state, SetlistAction::DuplicateSetlist { setlist: id("gone"), id: id("y"), name: "x".into() }),
+        refused(
+            &state,
+            SetlistAction::DuplicateSetlist {
+                setlist: id("gone"),
+                id: id("y"),
+                name: "x".into()
+            }
+        ),
         SetlistError::NoSuchSetlist { setlist: id("gone") }
     );
 }
@@ -242,7 +415,11 @@ fn adding_a_song_fills_its_title_from_the_library_and_numbers_it() {
 #[test]
 fn adding_is_refused_for_a_song_not_in_the_library_a_bad_arrangement_or_past_the_end() {
     let state = sunday();
-    let add = |piece, at| SetlistAction::AddEntry { setlist: id("sunday"), piece, at };
+    let add = |piece, at| SetlistAction::AddEntry {
+        setlist: id("sunday"),
+        piece,
+        at,
+    };
     assert_eq!(
         refused(&state, add(Piece::song(song_id("nope"), ""), None)),
         SetlistError::NoSuchSong { song: song_id("nope") }
@@ -252,7 +429,8 @@ fn adding_is_refused_for_a_song_not_in_the_library_a_bad_arrangement_or_past_the
         title: String::new(),
         arrangement: Some("Acoustic".into()),
         key: None,
-        tempo: None, part: None,
+        tempo: None,
+        part: None,
     };
     assert!(matches!(
         refused(&state, add(acoustic, None)),
@@ -262,38 +440,73 @@ fn adding_is_refused_for_a_song_not_in_the_library_a_bad_arrangement_or_past_the
         refused(&state, add(Piece::Section { name: "x".into() }, Some(4))),
         SetlistError::PastTheEnd { at: 4, len: 3 }
     );
-    assert_eq!(refused(&state, add(Piece::Section { name: " ".into() }, None)), SetlistError::NoName);
-    let long = Piece::Item { item: ItemKind::Break, title: "Break".into(), length: Some(-1.0) };
+    assert_eq!(
+        refused(&state, add(Piece::Section { name: " ".into() }, None)),
+        SetlistError::NoName
+    );
+    let long = Piece::Item {
+        item: ItemKind::Break,
+        title: "Break".into(),
+        length: Some(-1.0),
+    };
     assert_eq!(refused(&state, add(long, None)), SetlistError::NotALength { seconds: -1.0 });
     let fast = Piece::Song {
         song: song_id("know-me"),
         title: String::new(),
         arrangement: None,
         key: None,
-        tempo: Some(1000.0), part: None,
+        tempo: Some(1000.0),
+        part: None,
     };
     assert_eq!(refused(&state, add(fast, None)), SetlistError::NotATempo { bpm: 1000.0 });
 }
 
 #[test]
 fn removing_an_entry() {
-    let state = sunday().apply(&SetlistAction::RemoveEntry { setlist: id("sunday"), entry: EntryId(2) }, &library()).unwrap();
+    let state = sunday()
+        .apply(
+            &SetlistAction::RemoveEntry {
+                setlist: id("sunday"),
+                entry: EntryId(2),
+            },
+            &library(),
+        )
+        .unwrap();
     assert_eq!(entries(&state), vec![1, 3]);
     assert_eq!(
-        refused(&state, SetlistAction::RemoveEntry { setlist: id("sunday"), entry: EntryId(2) }),
-        SetlistError::NoSuchEntry { setlist: id("sunday"), entry: EntryId(2) }
+        refused(
+            &state,
+            SetlistAction::RemoveEntry {
+                setlist: id("sunday"),
+                entry: EntryId(2)
+            }
+        ),
+        SetlistError::NoSuchEntry {
+            setlist: id("sunday"),
+            entry: EntryId(2)
+        }
     );
 }
 
 #[test]
 fn moving_an_entry() {
-    let move_to = |entry, to| SetlistAction::MoveEntry { setlist: id("sunday"), entry: EntryId(entry), to };
+    let move_to = |entry, to| SetlistAction::MoveEntry {
+        setlist: id("sunday"),
+        entry: EntryId(entry),
+        to,
+    };
     let state = sunday().apply(&move_to(3, 0), &library()).unwrap();
     assert_eq!(entries(&state), vec![3, 1, 2]);
     let state = state.apply(&move_to(3, 2), &library()).unwrap();
     assert_eq!(entries(&state), vec![1, 2, 3]);
     assert_eq!(refused(&state, move_to(1, 3)), SetlistError::PastTheEnd { at: 3, len: 3 });
-    assert_eq!(refused(&state, move_to(9, 0)), SetlistError::NoSuchEntry { setlist: id("sunday"), entry: EntryId(9) });
+    assert_eq!(
+        refused(&state, move_to(9, 0)),
+        SetlistError::NoSuchEntry {
+            setlist: id("sunday"),
+            entry: EntryId(9)
+        }
+    );
 }
 
 #[test]
@@ -302,27 +515,64 @@ fn an_entry_s_key_arrangement_notes_colour_and_transition() {
     let setlist = || id("sunday");
     let entry = EntryId(1);
     let e = Key::minor(4);
-    let state = run(sunday(), SetlistAction::SetEntryKey { setlist: setlist(), entry, key: Some(e) });
-    let state = run(state, SetlistAction::SetEntryArrangement {
-        setlist: setlist(),
-        entry,
-        arrangement: Some("Live".into()),
-    });
-    let state = run(state, SetlistAction::SetEntryNotes { setlist: setlist(), entry, notes: "Capo 2".into() });
-    let state = run(state, SetlistAction::SetEntryColour { setlist: setlist(), entry, colour: Some(0xff0000) });
-    let state = run(state, SetlistAction::SetEntryTransition {
-        setlist: setlist(),
-        entry,
-        transition: Transition::Segue,
-    });
+    let state = run(
+        sunday(),
+        SetlistAction::SetEntryKey {
+            setlist: setlist(),
+            entry,
+            key: Some(e),
+        },
+    );
+    let state = run(
+        state,
+        SetlistAction::SetEntryArrangement {
+            setlist: setlist(),
+            entry,
+            arrangement: Some("Live".into()),
+        },
+    );
+    let state = run(
+        state,
+        SetlistAction::SetEntryNotes {
+            setlist: setlist(),
+            entry,
+            notes: "Capo 2".into(),
+        },
+    );
+    let state = run(
+        state,
+        SetlistAction::SetEntryColour {
+            setlist: setlist(),
+            entry,
+            colour: Some(0xff0000),
+        },
+    );
+    let state = run(
+        state,
+        SetlistAction::SetEntryTransition {
+            setlist: setlist(),
+            entry,
+            transition: Transition::Segue,
+        },
+    );
     let first = &state.get(&setlist()).unwrap().entries[0];
     assert!(matches!(&first.piece, Piece::Song { key: Some(k), arrangement: Some(a), .. } if *k == e && a == "Live"));
     assert_eq!(first.notes, "Capo 2");
     assert_eq!(first.colour, Some(0xff0000));
     assert_eq!(first.transition, Transition::Segue);
     // None goes back to the song's own.
-    let state = run(state, SetlistAction::SetEntryKey { setlist: setlist(), entry, key: None });
-    assert!(matches!(&state.get(&setlist()).unwrap().entries[0].piece, Piece::Song { key: None, .. }));
+    let state = run(
+        state,
+        SetlistAction::SetEntryKey {
+            setlist: setlist(),
+            entry,
+            key: None,
+        },
+    );
+    assert!(matches!(
+        &state.get(&setlist()).unwrap().entries[0].piece,
+        Piece::Song { key: None, .. }
+    ));
 }
 
 #[test]
@@ -339,28 +589,62 @@ fn an_entry_change_is_refused_where_it_cant_be() {
         .unwrap();
     let section = EntryId(4);
     assert_eq!(
-        refused(&state, SetlistAction::SetEntryKey { setlist: id("sunday"), entry: section, key: Some(Key::major(0)) }),
+        refused(
+            &state,
+            SetlistAction::SetEntryKey {
+                setlist: id("sunday"),
+                entry: section,
+                key: Some(Key::major(0))
+            }
+        ),
         SetlistError::NotASong { entry: section }
     );
     assert_eq!(
-        refused(&state, SetlistAction::SetEntryKey { setlist: id("sunday"), entry: EntryId(1), key: Some(Key::major(12)) }),
+        refused(
+            &state,
+            SetlistAction::SetEntryKey {
+                setlist: id("sunday"),
+                entry: EntryId(1),
+                key: Some(Key::major(12))
+            }
+        ),
         SetlistError::NoSuchRoot { root: 12 }
     );
     assert!(matches!(
-        refused(&state, SetlistAction::SetEntryArrangement {
-            setlist: id("sunday"),
-            entry: EntryId(2),
-            arrangement: Some("Live".into())
-        }),
+        refused(
+            &state,
+            SetlistAction::SetEntryArrangement {
+                setlist: id("sunday"),
+                entry: EntryId(2),
+                arrangement: Some("Live".into())
+            }
+        ),
         SetlistError::Song(SongError::NoSuchArrangement { .. })
     ));
     assert_eq!(
-        refused(&state, SetlistAction::SetEntryColour { setlist: id("sunday"), entry: EntryId(1), colour: Some(u32::MAX) }),
+        refused(
+            &state,
+            SetlistAction::SetEntryColour {
+                setlist: id("sunday"),
+                entry: EntryId(1),
+                colour: Some(u32::MAX)
+            }
+        ),
         SetlistError::NotAColour { colour: u32::MAX }
     );
     assert_eq!(
-        refused(&state, SetlistAction::SetEntryNotes { setlist: id("sunday"), entry: EntryId(9), notes: "x".into() }),
-        SetlistError::NoSuchEntry { setlist: id("sunday"), entry: EntryId(9) }
+        refused(
+            &state,
+            SetlistAction::SetEntryNotes {
+                setlist: id("sunday"),
+                entry: EntryId(9),
+                notes: "x".into()
+            }
+        ),
+        SetlistError::NoSuchEntry {
+            setlist: id("sunday"),
+            entry: EntryId(9)
+        }
     );
 }
 
@@ -376,11 +660,21 @@ fn putting_and_removing_a_series() {
         call: None,
         colour: None,
     };
-    let state = Setlists::default().apply(&SetlistAction::PutSeries { series: series.clone() }, &library()).unwrap();
+    let state = Setlists::default()
+        .apply(&SetlistAction::PutSeries { series: series.clone() }, &library())
+        .unwrap();
     assert_eq!(state.series_of(&series.id), Some(&series));
-    let bad_day = Series { days: vec![7], ..series.clone() };
-    assert_eq!(refused(&state, SetlistAction::PutSeries { series: bad_day }), SetlistError::NotAWeekday { day: 7 });
-    let state = state.apply(&SetlistAction::RemoveSeries { series: series.id.clone() }, &library()).unwrap();
+    let bad_day = Series {
+        days: vec![7],
+        ..series.clone()
+    };
+    assert_eq!(
+        refused(&state, SetlistAction::PutSeries { series: bad_day }),
+        SetlistError::NotAWeekday { day: 7 }
+    );
+    let state = state
+        .apply(&SetlistAction::RemoveSeries { series: series.id.clone() }, &library())
+        .unwrap();
     assert_eq!(state.series().count(), 0);
     assert_eq!(
         refused(&state, SetlistAction::RemoveSeries { series: series.id.clone() }),
@@ -413,7 +707,9 @@ fn resolved() -> Resolved {
         availability: vec![
             Availability::NotASong,
             here("/songs/Know Me"),
-            Availability::NotHere(NotHere::Missing { folder: "/songs/Drive To LA".into() }),
+            Availability::NotHere(NotHere::Missing {
+                folder: "/songs/Drive To LA".into(),
+            }),
             here("/songs/Sleeptalker"),
         ],
     }
@@ -421,7 +717,13 @@ fn resolved() -> Resolved {
 
 fn open() -> Stage {
     Stage::default()
-        .apply(&PerformAction::OpenSetlist { setlist: id("sunday"), from: None }, Some(&resolved()))
+        .apply(
+            &PerformAction::OpenSetlist {
+                setlist: id("sunday"),
+                from: None,
+            },
+            Some(&resolved()),
+        )
         .unwrap()
 }
 
@@ -440,19 +742,47 @@ fn opening_a_setlist_starts_at_its_first_song_that_is_here() {
 
 #[test]
 fn opening_is_refused_for_another_setlist_an_entry_that_cant_play_or_nothing_to_play() {
-    let open_at = |from| Stage::default().apply(&PerformAction::OpenSetlist { setlist: id("sunday"), from }, Some(&resolved()));
+    let open_at = |from| {
+        Stage::default().apply(
+            &PerformAction::OpenSetlist {
+                setlist: id("sunday"),
+                from,
+            },
+            Some(&resolved()),
+        )
+    };
     assert_eq!(current(&open_at(Some(EntryId(3))).unwrap()), 3);
     assert_eq!(open_at(Some(EntryId(4))), Err(PerformError::NotASong { entry: EntryId(4) }));
-    assert!(matches!(open_at(Some(EntryId(2))), Err(PerformError::NotHere { entry: EntryId(2), .. })));
+    assert!(matches!(
+        open_at(Some(EntryId(2))),
+        Err(PerformError::NotHere { entry: EntryId(2), .. })
+    ));
     assert_eq!(open_at(Some(EntryId(9))), Err(PerformError::NoSuchEntry { entry: EntryId(9) }));
     assert_eq!(
-        Stage::default().apply(&PerformAction::OpenSetlist { setlist: id("other"), from: None }, Some(&resolved())),
+        Stage::default().apply(
+            &PerformAction::OpenSetlist {
+                setlist: id("other"),
+                from: None
+            },
+            Some(&resolved())
+        ),
         Err(PerformError::Setlist(SetlistError::NoSuchSetlist { setlist: id("other") }))
     );
     let mut nothing = resolved();
-    nothing.availability = vec![Availability::NotASong, Availability::NotHere(NotHere::NoSession), Availability::NotHere(NotHere::NotInLibrary), Availability::NotHere(NotHere::NoSession)];
+    nothing.availability = vec![
+        Availability::NotASong,
+        Availability::NotHere(NotHere::NoSession),
+        Availability::NotHere(NotHere::NotInLibrary),
+        Availability::NotHere(NotHere::NoSession),
+    ];
     assert_eq!(
-        Stage::default().apply(&PerformAction::OpenSetlist { setlist: id("sunday"), from: None }, Some(&nothing)),
+        Stage::default().apply(
+            &PerformAction::OpenSetlist {
+                setlist: id("sunday"),
+                from: None
+            },
+            Some(&nothing)
+        ),
         Err(PerformError::NothingToPlay { setlist: id("sunday") })
     );
 }
@@ -470,11 +800,19 @@ fn next_and_previous_step_through_what_can_play_and_stop_at_the_ends() {
 
 #[test]
 fn going_to_a_song() {
-    let stage = open().apply(&PerformAction::GoToSong { entry: EntryId(3) }, Some(&resolved())).unwrap();
+    let stage = open()
+        .apply(&PerformAction::GoToSong { entry: EntryId(3) }, Some(&resolved()))
+        .unwrap();
     assert_eq!(current(&stage), 3);
     let go = |entry| stage.apply(&PerformAction::GoToSong { entry: EntryId(entry) }, Some(&resolved()));
     assert_eq!(go(4), Err(PerformError::NotASong { entry: EntryId(4) }));
-    assert!(matches!(go(2), Err(PerformError::NotHere { entry: EntryId(2), why: NotHere::Missing { .. } })));
+    assert!(matches!(
+        go(2),
+        Err(PerformError::NotHere {
+            entry: EntryId(2),
+            why: NotHere::Missing { .. }
+        })
+    ));
     assert_eq!(go(9), Err(PerformError::NoSuchEntry { entry: EntryId(9) }));
 }
 
@@ -485,7 +823,15 @@ fn roll_on_and_hearing_are_kept_across_reopening() {
     let performance = stage.performance.as_ref().unwrap();
     assert!(performance.live);
     assert_eq!(performance.hearing, Hearing::Reference);
-    let again = stage.apply(&PerformAction::OpenSetlist { setlist: id("sunday"), from: None }, Some(&resolved())).unwrap();
+    let again = stage
+        .apply(
+            &PerformAction::OpenSetlist {
+                setlist: id("sunday"),
+                from: None,
+            },
+            Some(&resolved()),
+        )
+        .unwrap();
     assert!(again.performance.as_ref().unwrap().live);
 }
 
@@ -545,7 +891,17 @@ fn every_action_is_in_the_schemas() {
         assert!(schema.contains(name), "{name}");
     }
     let schema = serde_json::to_string(&perform_schema()).unwrap();
-    for name in ["open_setlist", "close_setlist", "play_setlist", "stop_setlist", "next_song", "previous_song", "go_to_song", "set_live", "hear"] {
+    for name in [
+        "open_setlist",
+        "close_setlist",
+        "play_setlist",
+        "stop_setlist",
+        "next_song",
+        "previous_song",
+        "go_to_song",
+        "set_live",
+        "hear",
+    ] {
         assert!(schema.contains(name), "{name}");
     }
 }
@@ -553,6 +909,13 @@ fn every_action_is_in_the_schemas() {
 #[test]
 fn an_action_as_json() {
     let action: SetlistAction = serde_json::from_str(r#"{"action": "move_entry", "setlist": "sunday", "entry": 3, "to": 0}"#).unwrap();
-    assert_eq!(action, SetlistAction::MoveEntry { setlist: id("sunday"), entry: EntryId(3), to: 0 });
+    assert_eq!(
+        action,
+        SetlistAction::MoveEntry {
+            setlist: id("sunday"),
+            entry: EntryId(3),
+            to: 0
+        }
+    );
     assert_eq!(SetlistError::NoName.to_string(), "it needs a name");
 }

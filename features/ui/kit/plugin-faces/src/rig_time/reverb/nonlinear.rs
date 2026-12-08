@@ -141,11 +141,7 @@ impl Scope {
 
     /// The gate's x now, px (an expression): where the handle's centre is.
     fn gate_x(&self) -> String {
-        format!(
-            "({:.1} + {:.1} * norm({VERB}/decay))",
-            self.gate.0,
-            self.gate.1 - self.gate.0
-        )
+        format!("({:.1} + {:.1} * norm({VERB}/decay))", self.gate.0, self.gate.1 - self.gate.0)
     }
 }
 
@@ -166,38 +162,13 @@ fn faceplate(b: &mut Builder<'_>, root: NodeId, w: f64, l: &Look) -> NodeId {
         ),
     );
     let brush: Vec<Vec<(f64, f64)>> = (0..80)
-        .map(|i| {
-            vec![
-                (0.0, 1.0 + f64::from(i) * 2.05),
-                (w, 1.0 + f64::from(i) * 2.05),
-            ]
-        })
+        .map(|i| vec![(0.0, 1.0 + f64::from(i) * 2.05), (w, 1.0 + f64::from(i) * 2.05)])
         .collect();
+    b.add(plate, ui::strokes("brush", &brush, 0.5, draw::solid(l.brush)));
+    b.add(plate, draw::rect("stripe", 0.0, kit::H - 6.0, w, 2.0, draw::solid(kit::PURPLE)));
     b.add(
         plate,
-        ui::strokes("brush", &brush, 0.5, draw::solid(l.brush)),
-    );
-    b.add(
-        plate,
-        draw::rect(
-            "stripe",
-            0.0,
-            kit::H - 6.0,
-            w,
-            2.0,
-            draw::solid(kit::PURPLE),
-        ),
-    );
-    b.add(
-        plate,
-        draw::rect(
-            "stripe",
-            0.0,
-            kit::H - 3.0,
-            w,
-            1.0,
-            draw::solid(kit::PURPLE_DEEP),
-        ),
+        draw::rect("stripe", 0.0, kit::H - 3.0, w, 1.0, draw::solid(kit::PURPLE_DEEP)),
     );
     plate
 }
@@ -216,55 +187,12 @@ fn graticule(b: &mut Builder<'_>, win: NodeId, s: &Scope) {
         grid.push(vec![(x, 6.0), (x, s.base)]);
         x += 36.0;
     }
-    b.add(
-        win,
-        ui::strokes("graticule", &grid, 0.6, draw::solid(&faint)),
-    );
-    ui::line(
-        b,
-        win,
-        "axis",
-        &[(4.0, s.base), (s.w - 4.0, s.base)],
-        0.8,
-        &ui::alpha(LED, 0.35),
-    );
+    b.add(win, ui::strokes("graticule", &grid, 0.6, draw::solid(&faint)));
+    ui::line(b, win, "axis", &[(4.0, s.base), (s.w - 4.0, s.base)], 0.8, &ui::alpha(LED, 0.35));
     let label = ui::alpha(LED, 0.6);
-    ui::lit_text(
-        b,
-        win,
-        "Envelope",
-        s.hit + 8.0,
-        10.0,
-        80.0,
-        5.5,
-        &label,
-        TextAlign::Left,
-        700.0,
-    );
-    ui::lit_text(
-        b,
-        win,
-        "Hit",
-        s.hit - 8.0,
-        s.base + 8.0,
-        30.0,
-        5.0,
-        &label,
-        TextAlign::Left,
-        700.0,
-    );
-    ui::lit_text(
-        b,
-        win,
-        "Time",
-        s.w - 44.0,
-        s.base + 8.0,
-        40.0,
-        5.0,
-        &label,
-        TextAlign::Right,
-        700.0,
-    );
+    ui::lit_text(b, win, "Envelope", s.hit + 8.0, 10.0, 80.0, 5.5, &label, TextAlign::Left, 700.0);
+    ui::lit_text(b, win, "Hit", s.hit - 8.0, s.base + 8.0, 30.0, 5.0, &label, TextAlign::Left, 700.0);
+    ui::lit_text(b, win, "Time", s.w - 44.0, s.base + 8.0, 40.0, 5.0, &label, TextAlign::Right, 700.0);
 }
 
 /// The hit: a white spike at the left, flashing as each hit lands.
@@ -278,13 +206,8 @@ fn hit(b: &mut Builder<'_>, win: NodeId, s: &Scope) {
         draw::linear(180.0, &[(0.0, HIT), (1.0, &ui::alpha(HIT, 0.6))]),
     );
     let spike = b.add(win, ui::glowing(spike, LED, 1.2, kit::GLOW));
-    let flash =
-        format!("(0.55 + 0.45 * pow(1 - fract(time * 0.8), 6)) * (0.3 + 0.7 * param({VERB}/on))");
-    motion::add(
-        b,
-        spike,
-        Motion::new(Target::Opacity).input(flash).range(0.0, 1.0),
-    );
+    let flash = format!("(0.55 + 0.45 * pow(1 - fract(time * 0.8), 6)) * (0.3 + 0.7 * param({VERB}/on))");
+    motion::add(b, spike, Motion::new(Target::Opacity).input(flash).range(0.0, 1.0));
 }
 
 /// The burst: a wall of reflections from the hit, one bar a `pitch` apart,
@@ -304,10 +227,7 @@ fn burst(b: &mut Builder<'_>, win: NodeId, s: &Scope) {
     let tall = s.base - s.top;
     // The wall's light, behind it: as long as the gate lets it be.
     let span = s.w - s.start();
-    let glow = b.add(
-        wall,
-        draw::frame("light", s.start(), s.top - 6.0, span, tall + 6.0),
-    );
+    let glow = b.add(wall, draw::frame("light", s.start(), s.top - 6.0, span, tall + 6.0));
     // It gives off light too, as far as the gate lets it: the wall glows
     // (one emitter for the whole wall, not one per reflection).
     b.add(
@@ -319,30 +239,15 @@ fn burst(b: &mut Builder<'_>, win: NodeId, s: &Scope) {
                 0.0,
                 span,
                 tall + 6.0,
-                draw::linear(
-                    180.0,
-                    &[(0.0, &ui::alpha(LED, 0.0)), (1.0, &ui::alpha(LED, 0.26))],
-                ),
+                draw::linear(180.0, &[(0.0, &ui::alpha(LED, 0.0)), (1.0, &ui::alpha(LED, 0.26))]),
             ),
             LED,
             0.22,
             kit::BLOOM,
         ),
     );
-    let open = format!(
-        "clamp(({} - {:.1} - {}) / {span:.1}, 0, 1)",
-        s.gate_x(),
-        s.start(),
-        s.pre_x()
-    );
-    motion::add(
-        b,
-        glow,
-        Motion::new(Target::StretchX)
-            .input(open)
-            .range(0.0, 1.0)
-            .pivot(0.0, 0.5),
-    );
+    let open = format!("clamp(({} - {:.1} - {}) / {span:.1}, 0, 1)", s.gate_x(), s.start(), s.pre_x());
+    motion::add(b, glow, Motion::new(Target::StretchX).input(open).range(0.0, 1.0).pivot(0.0, 0.5));
     motion::add(
         b,
         glow,
@@ -385,11 +290,7 @@ fn burst(b: &mut Builder<'_>, win: NodeId, s: &Scope) {
             5.0 + 3.0 * j.abs(),
             i * 0.7
         );
-        motion::add(
-            b,
-            bar,
-            Motion::new(Target::Opacity).input(live).range(0.0, 1.0),
-        );
+        motion::add(b, bar, Motion::new(Target::Opacity).input(live).range(0.0, 1.0));
         i += 1.0;
     }
 }
@@ -427,10 +328,7 @@ fn ghost(b: &mut Builder<'_>, win: NodeId, s: &Scope) {
             s.w,
             s.h,
             fill,
-            draw::linear(
-                180.0,
-                &[(0.0, &ui::alpha(LED, 0.12)), (1.0, &ui::alpha(LED, 0.02))],
-            ),
+            draw::linear(180.0, &[(0.0, &ui::alpha(LED, 0.12)), (1.0, &ui::alpha(LED, 0.02))]),
         ),
     );
     let edge = ui::line(b, g, "would have rung", &pts, 1.0, &ui::alpha(LED, 0.45));
@@ -445,18 +343,13 @@ fn trace(b: &mut Builder<'_>, win: NodeId, s: &Scope) {
     let dot = draw::circle("trace", 0.0, s.top - 1.0, 2.6, draw::solid(HIT));
     let dot = b.add(win, ui::glowing(dot, LED, 1.3, kit::GLOW));
     let from = format!("({:.1} + {})", s.start(), s.pre_x());
-    let run = format!(
-        "{from} + fract(time * 0.8) * max({} - {from}, 0)",
-        s.gate_x()
-    );
+    let run = format!("{from} + fract(time * 0.8) * max({} - {from}, 0)", s.gate_x());
     motion::add(b, dot, Motion::new(Target::X).input(run).range(0.0, 1.0));
     motion::add(
         b,
         dot,
         Motion::new(Target::Opacity)
-            .input(format!(
-                "param({VERB}/on) * (1 - pow(fract(time * 0.8), 8))"
-            ))
+            .input(format!("param({VERB}/on) * (1 - pow(fract(time * 0.8), 8))"))
             .range(0.0, 1.0),
     );
 }
@@ -464,40 +357,19 @@ fn trace(b: &mut Builder<'_>, win: NodeId, s: &Scope) {
 /// The gate: the bright edge with its tab, a handle over the decay — drag
 /// it to lengthen or cut the wall.
 fn gate(b: &mut Builder<'_>, win: NodeId, s: &Scope) {
-    let area = b.add(
-        win,
-        draw::frame("gate travel", s.gate.0, 0.0, s.gate.1 - s.gate.0, s.h),
-    );
+    let area = b.add(win, draw::frame("gate travel", s.gate.0, 0.0, s.gate.1 - s.gate.0, s.h));
     let hw = 24.0;
     let g = b.add(area, draw::frame("Gate", 0.0, 0.0, hw, s.h));
     let c = hw / 2.0;
     // The cliff, top to baseline, and its glow.
-    let cliff = draw::rect(
-        "edge",
-        c - 1.0,
-        s.top - 4.0,
-        2.0,
-        s.base - s.top + 4.0,
-        draw::solid(HIT),
-    );
+    let cliff = draw::rect("edge", c - 1.0, s.top - 4.0, 2.0, s.base - s.top + 4.0, draw::solid(HIT));
     b.add(g, ui::glowing(cliff, LED, 1.1, kit::BLOOM));
     // The tab: a flag over the wall that says what it is.
-    let tab = draw::rounded(
-        draw::rect("tab", c - 11.0, 4.0, 22.0, 12.0, draw::solid(LED)),
-        2.5,
-    );
+    let tab = draw::rounded(draw::rect("tab", c - 11.0, 4.0, 22.0, 12.0, draw::solid(LED)), 2.5);
     b.add(g, ui::glowing(tab, LED, 0.7, kit::GLOW));
     b.add(
         g,
-        draw::path(
-            "point",
-            c - 4.0,
-            16.0,
-            8.0,
-            4.0,
-            "M 0 0 L 8 0 L 4 4 Z".into(),
-            draw::solid(LED),
-        ),
+        draw::path("point", c - 4.0, 16.0, 8.0, 4.0, "M 0 0 L 8 0 L 4 4 Z".into(), draw::solid(LED)),
     );
     ui::plain(b, g, "Gate", c, 10.0, 5.5, "#140a24", 800.0);
     let kind = ControlKind::Handle {
@@ -507,8 +379,7 @@ fn gate(b: &mut Builder<'_>, win: NodeId, s: &Scope) {
         x_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
         y_map: HandleAxis::new(Axis::Linear { min: 0.0, max: 1.0 }),
     };
-    b.controls
-        .insert(g, Control::new(kind).bound(ui::bind(&a("decay"))));
+    b.controls.insert(g, Control::new(kind).bound(ui::bind(&a("decay"))));
 }
 
 /// The scope's contents, `s.w` × `s.h`.
@@ -526,17 +397,7 @@ fn title(b: &mut Builder<'_>, t: NodeId, (w, h): (f64, f64), size: f64, ink: &st
     let l = draw::Lettering::family(draw::family::ORBITRON).weight(700.0);
     b.add(
         t,
-        draw::styled_text(
-            "title",
-            NAME,
-            0.0,
-            h / 2.0 - size * 0.68,
-            w - 12.0,
-            size,
-            ink,
-            TextAlign::Left,
-            &l,
-        ),
+        draw::styled_text("title", NAME, 0.0, h / 2.0 - size * 0.68, w - 12.0, size, ink, TextAlign::Left, &l),
     );
 }
 
@@ -561,21 +422,13 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
 
         // ── The scope ──────────────────────────────────────────────────
         let (dx, dy) = (16.0, 30.0);
-        let dw = if small_room {
-            kit::PHONE_PICTURE_R - dx - 4.0
-        } else {
-            436.0
-        };
+        let dw = if small_room { kit::PHONE_PICTURE_R - dx - 4.0 } else { 436.0 };
         let dh = kit::H - dy - 16.0;
         b.add(
             plate,
             draw::styled_text(
                 "maker",
-                if small_room {
-                    "Gated Reverb"
-                } else {
-                    "Non-Linear Reverberation"
-                },
+                if small_room { "Gated Reverb" } else { "Non-Linear Reverberation" },
                 dx,
                 11.0,
                 240.0,
@@ -586,86 +439,33 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             ),
         );
         if !small_room {
-            ui::silk_left(
-                b,
-                plate,
-                "Gate · Burst · Program 10",
-                dx + 214.0,
-                16.0,
-                5.5,
-                l.dim,
-                700.0,
-            );
+            ui::silk_left(b, plate, "Gate · Burst · Program 10", dx + 214.0, 16.0, 5.5, l.dim, 700.0);
         }
         let win = ui::display(b, plate, "Scope", dx, dy, dw, dh, LED, "crt");
         scope(b, win, &Scope::new(dw, dh, small_room));
         ui::glass(b, win);
 
         if small_room {
-            kit::nameplate_top_right(
-                b,
-                plate,
-                VERB,
-                tier,
-                (6.0, 30.0),
-                112.0,
-                210.0,
-                12.0,
-                (l.accent, l.dim),
-                |b, t| title(b, t, (112.0, 30.0), 12.0, l.ink),
-            );
+            kit::nameplate_top_right(b, plate, VERB, tier, (6.0, 30.0), 112.0, 210.0, 12.0, (l.accent, l.dim), |b, t| {
+                title(b, t, (112.0, 30.0), 12.0, l.ink)
+            });
             let (tx, ty, td) = kit::PHONE_TIME;
-            kit::time_knob(
-                b,
-                plate,
-                VERB,
-                (tx, ty, td),
-                11.0,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, plate, VERB, (tx, ty, td), 11.0, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             let (xs, ky, kd) = kit::PHONE_KNOBS;
             for (i, (id, legend)) in [("size", "Size"), ("level", "Level")].iter().enumerate() {
-                kit::knob3d(
-                    b,
-                    plate,
-                    &a(id),
-                    legend,
-                    kd,
-                    (xs[i], ky),
-                    &l.cap,
-                    l.ink,
-                    l.dim,
-                );
+                kit::knob3d(b, plate, &a(id), legend, kd, (xs[i], ky), &l.cap, l.ink, l.dim);
             }
         } else {
-            kit::nameplate_top_right(
-                b,
-                plate,
-                VERB,
-                tier,
-                (12.0, 26.0),
-                108.0,
-                200.0,
-                10.0,
-                (l.accent, l.dim),
-                |b, t| title(b, t, (108.0, 26.0), 11.0, l.ink),
-            );
+            kit::nameplate_top_right(b, plate, VERB, tier, (12.0, 26.0), 108.0, 200.0, 10.0, (l.accent, l.dim), |b, t| {
+                title(b, t, (108.0, 26.0), 11.0, l.ink)
+            });
             // The data wheel: the Time knob.
             let (tx, ty, td) = (dx + dw + 64.0, 70.0, 52.0);
-            kit::time_knob(
-                b,
-                plate,
-                VERB,
-                (tx, ty, td),
-                8.5,
-                (l.ink, l.dim, &lit),
-                |b, p, addr| {
-                    kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
-                },
-            );
+            kit::time_knob(b, plate, VERB, (tx, ty, td), 8.5, (l.ink, l.dim, &lit), |b, p, addr| {
+                kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
+            });
             // The room and the program's knobs.
             let kx = tx + 76.0;
             ui::rule(b, plate, kx - 26.0, 44.0, 1.0, kit::H - 60.0, l.rules.0);
@@ -680,28 +480,11 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
             .iter()
             .enumerate()
             {
-                kit::knob3d(
-                    b,
-                    plate,
-                    &a(id),
-                    legend,
-                    32.0,
-                    (kx + 60.0 * i as f64, 88.0),
-                    &l.cap,
-                    l.ink,
-                    l.dim,
-                );
+                kit::knob3d(b, plate, &a(id), legend, 32.0, (kx + 60.0 * i as f64, 88.0), &l.cap, l.ink, l.dim);
             }
         }
         kit::face_bypass(b, plate, VERB, tier, "purple", "In");
-        kit::flip_arrow(
-            b,
-            plate,
-            VERB,
-            tier,
-            false,
-            (l.ink, &ui::alpha(l.dim, 0.25)),
-        );
+        kit::flip_arrow(b, plate, VERB, tier, false, (l.ink, &ui::alpha(l.dim, 0.25)));
         // Responsive: the scope (and its bezel) takes the width.
         let stretch = kit::with_sibling(b, plate, win, -1);
         kit::responsive(b, plate, &stretch);
@@ -780,17 +563,9 @@ pub fn tall(dark: bool) -> Face {
             draw::with_effects(plate, vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)]),
         );
         let brush: Vec<Vec<(f64, f64)>> = (0..160)
-            .map(|i| {
-                vec![
-                    (0.0, 1.0 + f64::from(i) * 2.05),
-                    (kit::TALL_W, 1.0 + f64::from(i) * 2.05),
-                ]
-            })
+            .map(|i| vec![(0.0, 1.0 + f64::from(i) * 2.05), (kit::TALL_W, 1.0 + f64::from(i) * 2.05)])
             .collect();
-        b.add(
-            plate,
-            ui::strokes("brush", &brush, 0.5, draw::solid(l.brush)),
-        );
+        b.add(plate, ui::strokes("brush", &brush, 0.5, draw::solid(l.brush)));
         let (dx, dy, dw, dh) = kit::TALL_PICTURE;
         let (dx, dy, dw, dh) = (dx + 4.0, dy + 4.0, dw - 8.0, dh - 8.0);
         let win = ui::display(b, plate, "Scope", dx, dy, dw, dh, LED, "crt");

@@ -39,8 +39,18 @@ fn cue(name: &str, at: Option<u32>, fade: f32, level: f32, red: f32, blue: f32) 
         fade_secs: fade,
         values: vec![
             value(Attribute::Dimmer, level),
-            value(Attribute::ColorAdd { channel: ColorChannel::Red }, red),
-            value(Attribute::ColorAdd { channel: ColorChannel::Blue }, blue),
+            value(
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Red,
+                },
+                red,
+            ),
+            value(
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Blue,
+                },
+                blue,
+            ),
         ],
         at: at.map(|bar| Position::Absolute(Bars::bar(bar))),
         ..Cue::default()
@@ -71,15 +81,21 @@ fn wire(desk: &Desk, stage: &Stage) -> (u8, u8, u8) {
     let at = |attr: Attribute| now.byte(1, 1 + fixture.map.offset_of(&attr).unwrap());
     (
         at(Attribute::Dimmer),
-        at(Attribute::ColorAdd { channel: ColorChannel::Red }),
-        at(Attribute::ColorAdd { channel: ColorChannel::Blue }),
+        at(Attribute::ColorAdd {
+            channel: ColorChannel::Red,
+        }),
+        at(Attribute::ColorAdd {
+            channel: ColorChannel::Blue,
+        }),
     )
 }
 
 fn setup(playing: bool) -> (ShowControl, Desk) {
     let (controller, mut desk) = Desk::with(256, 64, Ticking::AfterEachBlock);
     let mut control = ShowControl::new(controller, RATE);
-    control.follow(one_par(), &[list()], &TempoMap::constant(120.0, TimeSignature::COMMON), &[]).unwrap();
+    control
+        .follow(one_par(), &[list()], &TempoMap::constant(120.0, TimeSignature::COMMON), &[])
+        .unwrap();
     control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
     // A second in, playing; then, for a stopped desk, stopped there.
     desk.play_to(48_000);
@@ -103,7 +119,11 @@ fn a_go_over_a_running_timeline_show_then_released() {
     // GO: the cue after the timeline's (blue at full) over it.
     control.command(PlayerCommand::Go).unwrap();
     run(&mut desk, 0.1);
-    assert_eq!(wire(&desk, &stage), (255, 0, 255), "the hand takes the colour; the higher dimmer wins");
+    assert_eq!(
+        wire(&desk, &stage),
+        (255, 0, 255),
+        "the hand takes the colour; the higher dimmer wins"
+    );
     // GO again: blue at 20 %. The colour is the hand's; the dimmer the timeline's, higher.
     control.command(PlayerCommand::Go).unwrap();
     run(&mut desk, 0.3);
@@ -129,7 +149,10 @@ fn a_hand_fade_runs_on_wall_time_with_the_transport_stopped_and_pauses() {
     control.command(PlayerCommand::GoTo { cue: CueId(4) }).unwrap();
     run(&mut desk, 0.5);
     let half = wire(&desk, &stage).0;
-    assert!((120..180).contains(&half), "half way up a one-second fade, the transport stopped: {half}");
+    assert!(
+        (120..180).contains(&half),
+        "half way up a one-second fade, the transport stopped: {half}"
+    );
     run(&mut desk, 1.0);
     assert_eq!(wire(&desk, &stage).0, 255, "and up");
     assert_eq!(desk.at, parked, "the timeline never moved");
@@ -157,9 +180,14 @@ fn hand_commands_need_a_list_and_a_take() {
     let (controller, _desk) = Desk::new(256, 64);
     let mut control = ShowControl::new(controller, RATE);
     assert_eq!(control.command(PlayerCommand::Go), Err(CommandError::NothingLoaded));
-    control.follow(one_par(), &[list()], &TempoMap::constant(120.0, TimeSignature::COMMON), &[]).unwrap();
+    control
+        .follow(one_par(), &[list()], &TempoMap::constant(120.0, TimeSignature::COMMON), &[])
+        .unwrap();
     control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
     assert_eq!(control.command(PlayerCommand::Back), Err(CommandError::NoHandTake("back")));
     assert_eq!(control.command(PlayerCommand::Pause), Err(CommandError::NoHandTake("pause")));
-    assert_eq!(control.command(PlayerCommand::GoTo { cue: CueId(9) }), Err(CommandError::NoSuchCue { cue: CueId(9) }));
+    assert_eq!(
+        control.command(PlayerCommand::GoTo { cue: CueId(9) }),
+        Err(CommandError::NoSuchCue { cue: CueId(9) })
+    );
 }

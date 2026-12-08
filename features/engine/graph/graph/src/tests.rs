@@ -80,7 +80,10 @@ fn a_port_that_isnt_there_is_refused() {
 fn sound_into_a_picture_is_refused() {
     assert_eq!(
         chain(&[0, 10]).check(ports),
-        Err(GraphError::Connect(ConnectError::KindMismatch { from: "sound", to: "picture" }))
+        Err(GraphError::Connect(ConnectError::KindMismatch {
+            from: "sound",
+            to: "picture"
+        }))
     );
 }
 
@@ -129,7 +132,10 @@ fn changes_add_and_remove_only_what_differs() {
     assert_eq!(changes.add, [3]);
     // 0→1 and 1→2 go with node 1.
     assert!(changes.disconnect.is_empty());
-    assert_eq!(changes.connect, [Connection::new(0, "out", 3, "in"), Connection::new(3, "out", 2, "in")]);
+    assert_eq!(
+        changes.connect,
+        [Connection::new(0, "out", 3, "in"), Connection::new(3, "out", 2, "in")]
+    );
 }
 
 #[test]
@@ -189,9 +195,17 @@ fn a_node_id_reads_as_slot_and_generation() {
 #[test]
 fn diff_is_changes_to() {
     let mut before: Description<u32> = Description::new();
-    before.connect(1, "out", 2, "in").connect(2, "out", 3, "in").connect(4, "out", 3, "in").connect(1, "out", 5, "in");
+    before
+        .connect(1, "out", 2, "in")
+        .connect(2, "out", 3, "in")
+        .connect(4, "out", 3, "in")
+        .connect(1, "out", 5, "in");
     let mut after: Description<u32> = Description::new();
-    after.connect(1, "out", 2, "in").connect(6, "out", 3, "in").connect(2, "out", 5, "in").node(7);
+    after
+        .connect(1, "out", 2, "in")
+        .connect(6, "out", 3, "in")
+        .connect(2, "out", 5, "in")
+        .node(7);
     after.connect(1, "out", 5, "in");
     for (a, b) in [(&before, &after), (&after, &before), (&before, &before)] {
         assert_eq!(a.diff(b), a.changes_to(b));

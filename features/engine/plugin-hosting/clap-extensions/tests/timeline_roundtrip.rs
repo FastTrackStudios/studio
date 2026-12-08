@@ -8,12 +8,12 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use clap_sys::host::clap_host;
-use clap_sys::version::CLAP_VERSION;
 use clap_extensions::host::{HostTimeline, HostTimelineLookup, HostTimelineVtable};
 use clap_extensions::plugin::HostTimelineClient;
 use clap_extensions::sys;
 use clap_extensions::timeline::{Control, Ctrl, Note, Tempo, TempoShape, Timeline};
+use clap_sys::host::clap_host;
+use clap_sys::version::CLAP_VERSION;
 
 /// One instance's track, as Studio would answer it.
 struct Track {
@@ -98,10 +98,7 @@ fn song() -> Timeline {
             Ctrl {
                 qn: 0.0,
                 channel: 0,
-                control: Control::Cc {
-                    controller: 58,
-                    value: 2,
-                },
+                control: Control::Cc { controller: 58, value: 2 },
             },
             Ctrl {
                 qn: 3.0,

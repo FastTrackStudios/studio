@@ -49,45 +49,113 @@ pub struct Clipped {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum NotationAction {
     /// Put `element` at `at` (an attached element: use [`Attach`](Self::Attach)).
-    Insert { id: ElementId, element: Element, at: Address },
+    Insert {
+        id: ElementId,
+        element: Element,
+        at: Address,
+    },
     /// Take elements away, and what's attached to them (ties and slurs into them too).
-    Remove { ids: Vec<ElementId> },
+    Remove {
+        ids: Vec<ElementId>,
+    },
     /// A note's sounding pitch, and how it's spelt (none: the key's way).
-    SetPitch { id: ElementId, pitch: u8, spelling: Option<Spelling> },
+    SetPitch {
+        id: ElementId,
+        pitch: u8,
+        spelling: Option<Spelling>,
+    },
     /// A note's, a rest's or a slash's value.
-    SetDuration { id: ElementId, duration: Duration },
+    SetDuration {
+        id: ElementId,
+        duration: Duration,
+    },
     /// Elements, later by `ticks` (earlier when negative), over barlines.
-    Move { ids: Vec<ElementId>, ticks: i64 },
+    Move {
+        ids: Vec<ElementId>,
+        ticks: i64,
+    },
     /// Elements into voice `voice` of their staff.
-    SetVoice { ids: Vec<ElementId>, voice: u8 },
+    SetVoice {
+        ids: Vec<ElementId>,
+        voice: u8,
+    },
     /// Note `from` tied into note `to`: the same pitch, `to` straight after.
-    Tie { id: ElementId, from: ElementId, to: ElementId },
+    Tie {
+        id: ElementId,
+        from: ElementId,
+        to: ElementId,
+    },
     /// Notes `from` to `to` slurred.
-    Slur { id: ElementId, from: ElementId, to: ElementId },
+    Slur {
+        id: ElementId,
+        from: ElementId,
+        to: ElementId,
+    },
     /// The notes `ids` (one after another in a voice) as `actual` in the
     /// time of `normal`.
-    MakeTuplet { id: ElementId, ids: Vec<ElementId>, actual: u8, normal: u8 },
+    MakeTuplet {
+        id: ElementId,
+        ids: Vec<ElementId>,
+        actual: u8,
+        normal: u8,
+    },
     /// Whether note `on`'s beam starts again at it.
-    SetBeam { id: ElementId, on: ElementId, breaks: bool },
+    SetBeam {
+        id: ElementId,
+        on: ElementId,
+        breaks: bool,
+    },
     /// `mark` (an articulation, a dynamic, a hairpin, a text, a lyric)
     /// attached to `to`.
-    Attach { id: ElementId, mark: Element, to: ElementId },
+    Attach {
+        id: ElementId,
+        mark: Element,
+        to: ElementId,
+    },
     /// How a note is spelt, its pitch kept.
-    Respell { id: ElementId, spelling: Spelling },
+    Respell {
+        id: ElementId,
+        spelling: Spelling,
+    },
     /// The notes in `range` moved by `interval`.
-    Transpose { range: Range, interval: Interval, mode: Transposing },
+    Transpose {
+        range: Range,
+        interval: Interval,
+        mode: Transposing,
+    },
     /// `clip` laid in at `at`, its elements' ids counting up from `first`.
-    Paste { at: Address, clip: Clip, first: ElementId },
+    Paste {
+        at: Address,
+        clip: Clip,
+        first: ElementId,
+    },
     /// A layout break after bar `bar` (none: taken away).
-    SetBreak { id: ElementId, bar: u32, kind: Option<BreakKind> },
+    SetBreak {
+        id: ElementId,
+        bar: u32,
+        kind: Option<BreakKind>,
+    },
     /// `count` empty bars after bar `after` (0: at the start).
-    InsertBars { after: u32, count: u32 },
+    InsertBars {
+        after: u32,
+        count: u32,
+    },
     /// `count` bars from bar `from` taken away, with what's in them.
-    DeleteBars { from: u32, count: u32 },
-    AddPart { part: Part },
-    RemovePart { part: PartId },
+    DeleteBars {
+        from: u32,
+        count: u32,
+    },
+    AddPart {
+        part: Part,
+    },
+    RemovePart {
+        part: PartId,
+    },
     /// How part `part` is written: semitones from sounding.
-    SetTransposition { part: PartId, semitones: i8 },
+    SetTransposition {
+        part: PartId,
+        semitones: i8,
+    },
 }
 
 /// Why an edit can't be done. Nothing is changed.

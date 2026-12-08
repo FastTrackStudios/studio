@@ -9,8 +9,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use render::{
     AlignMics, Alignment, Bands, Figures, Gains, Heard, HitsHeard, HowRendered, Listen, ListenAction, ListenCache, ListenError, ListenHits,
-    Listening, LiveTaps, MeasureMix, Measured, Peaks, Point, PointFile, PointHeard, ReadTaps, RenderMix, RenderPoints, RenderedFile, Samples,
-    SectionContent, Span, TapReading, TapState, TrackMeasured, TrackPeaks, TrackSamples, cache_limit_bytes,
+    Listening, LiveTaps, MeasureMix, Measured, Peaks, Point, PointFile, PointHeard, ReadTaps, RenderMix, RenderPoints, RenderedFile,
+    Samples, SectionContent, Span, TapReading, TapState, TrackMeasured, TrackPeaks, TrackSamples, cache_limit_bytes,
 };
 use track::TrackId;
 
@@ -95,7 +95,9 @@ impl Listening for FakeListening {
 
     fn listen_hits(&self, request: ListenHits) -> Result<HitsHeard, ListenError> {
         self.check(ListenAction::ListenHits(request.clone()), [request.sum])?;
-        Err(ListenError::Failed { why: "the fake has no hits to hear".into() })
+        Err(ListenError::Failed {
+            why: "the fake has no hits to hear".into(),
+        })
     }
 
     fn align_mics(&self, request: AlignMics) -> Result<Alignment, ListenError> {
@@ -121,7 +123,10 @@ impl Listening for FakeListening {
             span: request.span,
             post_fader: request.post_fader,
             bands_hz: request.bands.centres(),
-            rows: master.into_iter().chain(request.tracks.iter().map(|track| row(Some(*track)))).collect(),
+            rows: master
+                .into_iter()
+                .chain(request.tracks.iter().map(|track| row(Some(*track))))
+                .collect(),
             latency: 0,
             rendered: HowRendered::default(),
         })
@@ -138,17 +143,23 @@ impl Listening for FakeListening {
 
     fn analyze_song(&self, request: render::AnalyzeSong) -> Result<render::SongAnalysis, ListenError> {
         request.check()?;
-        Err(ListenError::Failed { why: "the fake reads no files".into() })
+        Err(ListenError::Failed {
+            why: "the fake reads no files".into(),
+        })
     }
 
     fn render_points(&self, request: RenderPoints) -> Result<Vec<PointFile>, ListenError> {
         self.check(ListenAction::RenderPoints(request.clone()), points_tracks(&request.points))?;
-        Err(ListenError::Failed { why: "the fake writes no files".into() })
+        Err(ListenError::Failed {
+            why: "the fake writes no files".into(),
+        })
     }
 
     fn render_mix(&self, request: RenderMix) -> Result<Vec<RenderedFile>, ListenError> {
         self.check(ListenAction::RenderMix(request), [])?;
-        Err(ListenError::Failed { why: "the fake writes no files".into() })
+        Err(ListenError::Failed {
+            why: "the fake writes no files".into(),
+        })
     }
 
     fn open_live_tap(&self, point: Point, keep_s: Option<f64>) -> Result<TapState, ListenError> {

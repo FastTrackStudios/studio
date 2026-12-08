@@ -13,7 +13,9 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use setlist::{Availability, FileProblem, NotHere, Piece, Resolved, SeriesId, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists};
+use setlist::{
+    Availability, FileProblem, NotHere, Piece, Resolved, SeriesId, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists,
+};
 use song::{Library, LibraryAction, Placed, RelativePath, Song, SongId, folder_for, slug};
 
 use crate::{
@@ -233,7 +235,9 @@ impl FolderStore {
         let place = relative(&self.folders.songs, folder);
         if let (Some(file), Some(place)) = (song_files.first(), place.clone()) {
             for extra in &song_files[1..] {
-                loaded.problems.push(problem(extra, "a folder holds one song: this file isn't read"));
+                loaded
+                    .problems
+                    .push(problem(extra, "a folder holds one song: this file isn't read"));
             }
             match fs::read_to_string(file) {
                 Ok(text) => match text::song_from_text(&text) {
@@ -262,7 +266,14 @@ impl FolderStore {
         }
     }
 
-    fn setlists_in(&self, folder: &Path, depth: usize, setlists: &mut Vec<Setlist>, series: &mut Vec<setlist::Series>, loaded: &mut Loaded) {
+    fn setlists_in(
+        &self,
+        folder: &Path,
+        depth: usize,
+        setlists: &mut Vec<Setlist>,
+        series: &mut Vec<setlist::Series>,
+        loaded: &mut Loaded,
+    ) {
         if depth > DEPTH {
             return;
         }
@@ -285,7 +296,9 @@ impl FolderStore {
             if !is_setlist {
                 match text::series_from_text(&text) {
                     Ok(one) if loaded.series_files.contains_key(&one.id) => {
-                        loaded.problems.push(problem(&path, format!("another series already has the id `{}`", one.id)));
+                        loaded
+                            .problems
+                            .push(problem(&path, format!("another series already has the id `{}`", one.id)));
                     }
                     Ok(one) => {
                         loaded.series_files.insert(one.id.clone(), path);
@@ -303,7 +316,9 @@ impl FolderStore {
             };
             match read {
                 Ok(one) if loaded.setlist_files.contains_key(&one.id) => {
-                    loaded.problems.push(problem(&path, format!("another setlist already has the id `{}`", one.id)));
+                    loaded
+                        .problems
+                        .push(problem(&path, format!("another setlist already has the id `{}`", one.id)));
                 }
                 Ok(one) => {
                     loaded.setlist_files.insert(one.id.clone(), SetlistFile { path, old });
@@ -342,7 +357,11 @@ impl FolderStore {
             .get(id)
             .ok_or_else(|| SetlistError::NoSuchSetlist { setlist: id.clone() })?
             .clone();
-        let availability = setlist.entries.iter().map(|entry| self.availability(&loaded.library, &entry.piece)).collect();
+        let availability = setlist
+            .entries
+            .iter()
+            .map(|entry| self.availability(&loaded.library, &entry.piece))
+            .collect();
         Ok(Resolved { setlist, availability })
     }
 
@@ -446,15 +465,18 @@ impl FolderStore {
                 None => {
                     return Err(SetlistError::Files {
                         path: shown(&on_disk(&self.folders.songs, &gone.folder)),
-                        why: "this song is its session folder (it has no song file): move the folder out of the songs' folder to take it out"
-                            .into(),
+                        why:
+                            "this song is its session folder (it has no song file): move the folder out of the songs' folder to take it out"
+                                .into(),
                     });
                 }
             }
         }
         for placed in after.songs().filter(|p| before.get(&p.song.id) != Some(*p)) {
             let folder = on_disk(&self.folders.songs, &placed.folder);
-            let name = folder.file_name().map_or_else(|| "song".into(), |n| n.to_string_lossy().into_owned());
+            let name = folder
+                .file_name()
+                .map_or_else(|| "song".into(), |n| n.to_string_lossy().into_owned());
             let file = match loaded.song_files.get(&placed.song.id) {
                 Some(file) if file.parent() == Some(folder.as_path()) => file.clone(),
                 Some(moved_from) => {

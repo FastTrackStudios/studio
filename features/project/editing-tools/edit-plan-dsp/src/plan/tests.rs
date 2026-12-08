@@ -3,9 +3,7 @@
 //! planner with [`PlanPreset::drums`] plans a kit as the drum planner did.
 
 use editing::PlanRequest;
-use editing::plan::{
-    BarLine, Heard, Note, Plan, PlayedEvent, Reason, Section, Settings, Zone, ZoneKind,
-};
+use editing::plan::{BarLine, Heard, Note, Plan, PlayedEvent, Reason, Section, Settings, Zone, ZoneKind};
 
 use crate::preset::PlanPreset;
 
@@ -70,19 +68,11 @@ fn request(hits: Vec<PlayedEvent>, notes: Vec<Note>) -> PlanRequest {
 }
 
 fn target(plan: &Plan, id: &str) -> f64 {
-    plan.hits
-        .iter()
-        .find(|p| p.id == id)
-        .map(|p| p.target)
-        .expect(id)
+    plan.hits.iter().find(|p| p.id == id).map(|p| p.target).expect(id)
 }
 
 fn reason(plan: &Plan, id: &str) -> Reason {
-    plan.hits
-        .iter()
-        .find(|p| p.id == id)
-        .map(|p| p.reason.clone())
-        .expect(id)
+    plan.hits.iter().find(|p| p.id == id).map(|p| p.reason.clone()).expect(id)
 }
 
 fn close(a: f64, b: f64) -> bool {
@@ -106,10 +96,7 @@ fn a_late_bar_is_corrected_before_its_lines_are_chosen() {
         groove(bar, 0.055, &mut hits);
     }
     let p = plan(&request(hits, Vec::new()));
-    assert!(
-        close(target(&p, "s2.2"), at(2, 2.0)),
-        "snare on 2, not the 16th after"
-    );
+    assert!(close(target(&p, "s2.2"), at(2, 2.0)), "snare on 2, not the 16th after");
     assert!(close(target(&p, "k3.1"), at(3, 1.5)));
     let lean = p.leans.iter().find(|l| l.bar == 2 && l.half == 0).unwrap();
     assert!((lean.lean - 0.055).abs() < 0.006, "lean {}", lean.lean);
@@ -124,14 +111,8 @@ fn the_lean_changes_bar_to_bar() {
     groove(4, 0.060, &mut hits);
     let p = plan(&request(hits, Vec::new()));
     for bar in 1..=4 {
-        assert!(
-            close(target(&p, &format!("s{bar}.4")), at(bar, 4.0)),
-            "bar {bar}"
-        );
-        assert!(
-            close(target(&p, &format!("k{bar}.5")), at(bar, 4.5)),
-            "bar {bar}"
-        );
+        assert!(close(target(&p, &format!("s{bar}.4")), at(bar, 4.0)), "bar {bar}");
+        assert!(close(target(&p, &format!("k{bar}.5")), at(bar, 4.5)), "bar {bar}");
     }
 }
 
@@ -210,10 +191,7 @@ fn unisons_ride_their_lead() {
     assert_eq!(p.rides.get("s2").map(String::as_str), Some("k2"));
     assert!(close(target(&p, "s3"), at(3, 2.0)));
     assert!(close(target(&p, "k3"), at(3, 2.0) - 0.035));
-    assert!(
-        !p.targets.contains_key("k3"),
-        "a rider has no cut of its own"
-    );
+    assert!(!p.targets.contains_key("k3"), "a rider has no cut of its own");
 }
 
 #[test]
@@ -272,34 +250,19 @@ fn a_double_kick_run_takes_consecutive_sixteenths_in_order() {
             target(&p, &format!("r{i}"))
         );
     }
-    assert!(
-        close(target(&p, "s4"), at(4, 4.0)),
-        "the bar's snares stay exact"
-    );
+    assert!(close(target(&p, "s4"), at(4, 4.0)), "the bar's snares stay exact");
 }
 
 #[test]
 fn sixteenth_triplets_are_chosen_from_the_spacing() {
     // Six strokes a sixth of a beat apart (about 0.17 beat) on beat 3.
     let mut hits: Vec<PlayedEvent> = (0..6)
-        .map(|i| {
-            hit(
-                &format!("t{i}"),
-                "Tom 1",
-                at(5, 3.0 + f64::from(i) / 6.0) + 0.006,
-            )
-        })
+        .map(|i| hit(&format!("t{i}"), "Tom 1", at(5, 3.0 + f64::from(i) / 6.0) + 0.006))
         .collect();
     hits.push(hit("s2", "Snare", at(5, 2.0)));
     let p = plan(&request(hits, Vec::new()));
     for i in 0..6 {
-        assert!(
-            close(
-                target(&p, &format!("t{i}")),
-                at(5, 3.0 + f64::from(i) / 6.0)
-            ),
-            "stroke {i}"
-        );
+        assert!(close(target(&p, &format!("t{i}")), at(5, 3.0 + f64::from(i) / 6.0)), "stroke {i}");
     }
 }
 
@@ -330,10 +293,7 @@ fn a_triplet_figure_in_the_chart_is_kept() {
         hit("b", "Kick", at(2, 4.28)),
         hit("s", "Snare", at(2, 2.0)),
     ];
-    let notes = vec![
-        note("Kick", at(2, 3.0 + 2.0 / 3.0)),
-        note("Kick", at(2, 4.0 + 1.0 / 3.0)),
-    ];
+    let notes = vec![note("Kick", at(2, 3.0 + 2.0 / 3.0)), note("Kick", at(2, 4.0 + 1.0 / 3.0))];
     let p = plan(&request(hits, notes));
     assert!(close(target(&p, "a"), at(2, 3.0 + 2.0 / 3.0)));
     assert!(close(target(&p, "b"), at(2, 4.0 + 1.0 / 3.0)));
@@ -352,11 +312,7 @@ fn a_stroke_at_a_bar_line_leans_as_the_bar_it_lands_in() {
     hits.push(hit("s4", "Snare", at(2, 4.0) - 0.020));
     hits.push(hit("down", "Kick", at(2, 1.0) - 0.022));
     let p = plan(&request(hits, Vec::new()));
-    assert!(
-        close(target(&p, "down"), at(2, 1.0)),
-        "{}",
-        target(&p, "down")
-    );
+    assert!(close(target(&p, "down"), at(2, 1.0)), "{}", target(&p, "down"));
 }
 
 #[test]
@@ -375,10 +331,7 @@ fn a_fill_is_left_as_played_unless_asked() {
     req.settings.plan_fills = true;
     let p = plan(&req);
     assert!(close(target(&p, "t"), at(2, 3.0)));
-    assert!(
-        p.doubts.iter().any(|d| d.id == "t"),
-        "the fill is one question"
-    );
+    assert!(p.doubts.iter().any(|d| d.id == "t"), "the fill is one question");
     req.zones[0].grid = Some(24);
     let p = plan(&req);
     assert_eq!(reason(&p, "t"), Reason::FillGrid(24));
@@ -445,12 +398,7 @@ fn the_answer_is_in_an_applys_shape() {
     let leaders = p
         .hits
         .iter()
-        .filter(|h| {
-            !matches!(
-                h.reason,
-                Reason::Rides(_) | Reason::FalseDouble | Reason::Kept
-            )
-        })
+        .filter(|h| !matches!(h.reason, Reason::Rides(_) | Reason::FalseDouble | Reason::Kept))
         .count();
     assert_eq!(p.targets.len(), leaders);
     let text = serde_json::to_string(&p).unwrap();

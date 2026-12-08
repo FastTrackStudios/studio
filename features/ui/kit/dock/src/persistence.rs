@@ -71,9 +71,7 @@ pub fn presets_from_json(json: &str) -> Result<PresetCollection, Box<dyn std::er
             .map(|p| crate::preset::DockPreset {
                 id: p.id,
                 name: p.name,
-                layout: p
-                    .layout
-                    .map_or_else(DockLayout::empty, DockLayout::from_tree),
+                layout: p.layout.map_or_else(DockLayout::empty, DockLayout::from_tree),
                 hotkey_hint: p.hotkey_hint,
                 is_builtin: p.is_builtin,
                 panel_states: p.panel_states.unwrap_or_default(),
@@ -95,9 +93,7 @@ pub fn layout_from_json(json: &str) -> Result<DockLayout, Box<dyn std::error::Er
 }
 
 /// Serialize workspace state (all windows) to JSON.
-pub fn workspace_to_json(
-    workspace: &DockWorkspaceState,
-) -> Result<String, Box<dyn std::error::Error>> {
+pub fn workspace_to_json(workspace: &DockWorkspaceState) -> Result<String, Box<dyn std::error::Error>> {
     let persisted = PersistedWorkspaceState {
         windows: workspace
             .windows
@@ -126,9 +122,7 @@ pub fn workspace_from_json(json: &str) -> Result<DockWorkspaceState, Box<dyn std
                 w.id,
                 DockWindow {
                     id: w.id,
-                    layout: w
-                        .layout
-                        .map_or_else(DockLayout::empty, DockLayout::from_tree),
+                    layout: w.layout.map_or_else(DockLayout::empty, DockLayout::from_tree),
                     title: w.title,
                     bounds: w.bounds,
                     is_main: w.is_main,
@@ -144,10 +138,7 @@ pub fn workspace_from_json(json: &str) -> Result<DockWorkspaceState, Box<dyn std
 }
 
 /// Save presets to a file. Creates parent directories if needed.
-pub fn save_presets_to_file(
-    presets: &PresetCollection,
-    path: &std::path::Path,
-) -> Result<(), Box<dyn std::error::Error>> {
+pub fn save_presets_to_file(presets: &PresetCollection, path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     let json = presets_to_json(presets)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -157,9 +148,7 @@ pub fn save_presets_to_file(
 }
 
 /// Load presets from a file. Returns None if the file doesn't exist.
-pub fn load_presets_from_file(
-    path: &std::path::Path,
-) -> Result<Option<PresetCollection>, Box<dyn std::error::Error>> {
+pub fn load_presets_from_file(path: &std::path::Path) -> Result<Option<PresetCollection>, Box<dyn std::error::Error>> {
     if !path.exists() {
         return Ok(None);
     }
@@ -182,11 +171,7 @@ fn dirs_or_home() -> Option<std::path::PathBuf> {
         return Some(std::path::PathBuf::from(config).join("fts-control"));
     }
     if let Ok(home) = std::env::var("HOME") {
-        return Some(
-            std::path::PathBuf::from(home)
-                .join(".config")
-                .join("fts-control"),
-        );
+        return Some(std::path::PathBuf::from(home).join(".config").join("fts-control"));
     }
     #[cfg(target_os = "windows")]
     if let Some(appdata) = std::env::var_os("APPDATA") {

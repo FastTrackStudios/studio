@@ -38,8 +38,8 @@ use item::{ItemId, KindData, KindValue};
 use show::{CueId, CueListId};
 
 use crate::{
-    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Invert, InvertScope, Lane, LaneId, LightingItem, Palettes, Side, Target, TimingOverride, Trick,
-    preset_name, preset_named,
+    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Invert, InvertScope, Lane, LaneId, LightingItem, Palettes,
+    Side, Target, TimingOverride, Trick, preset_name, preset_named,
 };
 
 fn target_text(target: &Target) -> String {
@@ -92,7 +92,11 @@ fn split_top(text: &str, sep: char) -> Vec<&str> {
 
 fn target_of(text: &str) -> Option<Target> {
     if let Some(inner) = text.strip_prefix("union(").and_then(|t| t.strip_suffix(')')) {
-        return split_top(inner, '|').into_iter().map(target_of).collect::<Option<Vec<_>>>().map(Target::Union);
+        return split_top(inner, '|')
+            .into_iter()
+            .map(target_of)
+            .collect::<Option<Vec<_>>>()
+            .map(Target::Union);
     }
     if let Some(inner) = text.strip_prefix("half(").and_then(|t| t.strip_suffix(')')) {
         let (plane, of) = inner.split_once(';')?;
@@ -126,7 +130,11 @@ fn target_of(text: &str) -> Option<Target> {
         "role" => Some(Target::Role(rest.to_string())),
         "tag" => Some(Target::Tag(rest.to_string())),
         "fixtures" if rest.is_empty() => Some(Target::Fixtures(Vec::new())),
-        "fixtures" => rest.split(',').map(|n| n.parse().ok()).collect::<Option<Vec<_>>>().map(Target::Fixtures),
+        "fixtures" => rest
+            .split(',')
+            .map(|n| n.parse().ok())
+            .collect::<Option<Vec<_>>>()
+            .map(Target::Fixtures),
         _ => None,
     }
 }
@@ -149,7 +157,12 @@ fn number(n: u64) -> KindValue {
 }
 
 /// A whole, non-negative number stored as a float.
-#[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked whole and in range first")]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "checked whole and in range first"
+)]
 fn whole(value: &KindValue) -> Option<u64> {
     match value {
         KindValue::Number(n) if n.is_finite() && *n >= 0.0 && *n <= 9.0e15 && (*n as u64) as f64 == *n => Some(*n as u64),
@@ -187,7 +200,9 @@ fn axis_name(axis: patch::Axis) -> &'static str {
 }
 
 fn axis_named(name: &str) -> Option<patch::Axis> {
-    [patch::Axis::X, patch::Axis::Y, patch::Axis::Z].into_iter().find(|a| axis_name(*a) == name)
+    [patch::Axis::X, patch::Axis::Y, patch::Axis::Z]
+        .into_iter()
+        .find(|a| axis_name(*a) == name)
 }
 
 fn invert_name(invert: Invert) -> &'static str {
@@ -215,7 +230,9 @@ fn scope_name(scope: InvertScope) -> &'static str {
 }
 
 fn invert_named(name: &str) -> Option<Invert> {
-    [Invert::Pan, Invert::Tilt, Invert::PanTilt, Invert::All].into_iter().find(|i| invert_name(*i) == name)
+    [Invert::Pan, Invert::Tilt, Invert::PanTilt, Invert::All]
+        .into_iter()
+        .find(|i| invert_name(*i) == name)
 }
 
 fn trick_text(trick: &Trick) -> String {
@@ -261,7 +278,10 @@ fn trick_of(text: &str) -> Option<Trick> {
                 index: index.trim().parse().ok()?,
                 of: Some(of.trim().parse().ok()?),
             },
-            None => Trick::Pick { index: arg.parse().ok()?, of: None },
+            None => Trick::Pick {
+                index: arg.parse().ok()?,
+                of: None,
+            },
         },
         "shuffle_lines" => Trick::ShuffleLines(arg.parse().ok()?),
         "width" => Trick::Width(arg.parse().ok()?),
@@ -304,9 +324,15 @@ fn direction_name(direction: Direction) -> &'static str {
 }
 
 fn direction_named(name: &str) -> Option<Direction> {
-    [Direction::Forward, Direction::Reverse, Direction::Bounce, Direction::Build, Direction::Negative]
-        .into_iter()
-        .find(|d| direction_name(*d) == name)
+    [
+        Direction::Forward,
+        Direction::Reverse,
+        Direction::Bounce,
+        Direction::Build,
+        Direction::Negative,
+    ]
+    .into_iter()
+    .find(|d| direction_name(*d) == name)
 }
 
 /// An effect's MAtricks: its tricks, its trick preset, its timing.
@@ -336,7 +362,10 @@ fn matricks_fields(tricks: Option<&Vec<Trick>>, trick_preset: Option<&String>, t
         }
     }
     if let Some(direction) = direction {
-        out.push(("timing.direction".to_string(), KindValue::Text(direction_name(*direction).to_string())));
+        out.push((
+            "timing.direction".to_string(),
+            KindValue::Text(direction_name(*direction).to_string()),
+        ));
     }
     out
 }
@@ -360,7 +389,10 @@ fn matricks_of<'v>(get: &dyn Fn(&str) -> Option<&'v KindValue>) -> Option<Matric
     let from_to = |name: &str| -> Option<Option<FromTo>> {
         match (get(&format!("timing.{name}.from")), get(&format!("timing.{name}.to"))) {
             (None, None) => Some(None),
-            (Some(from), Some(to)) => Some(Some(FromTo { from: real(from)?, to: real(to)? })),
+            (Some(from), Some(to)) => Some(Some(FromTo {
+                from: real(from)?,
+                to: real(to)?,
+            })),
             _ => None,
         }
     };
@@ -682,7 +714,11 @@ fn vec3_text(v: &patch::Vec3) -> String {
 
 fn vec3_of(text: &str) -> Option<patch::Vec3> {
     let mut parts = text.split_whitespace().map(|p| p.parse::<f64>().ok());
-    let v = patch::Vec3 { x: parts.next()??, y: parts.next()??, z: parts.next()?? };
+    let v = patch::Vec3 {
+        x: parts.next()??,
+        y: parts.next()??,
+        z: parts.next()??,
+    };
     parts.next().is_none().then_some(v)
 }
 

@@ -47,14 +47,21 @@ pub fn traits(sections: &[SectionFacts]) -> Vec<SectionTraits> {
     let middle = (low + high) / 2.0;
     sections
         .iter()
-        .map(|s| SectionTraits { loud: s.level_db >= middle, vocal: s.sung >= 0.25 })
+        .map(|s| SectionTraits {
+            loud: s.level_db >= middle,
+            vocal: s.sung >= 0.25,
+        })
         .collect()
 }
 
 /// A section's kind: its name up to its number (`CH 2` → `CH`, `VS 1B` →
 /// `VS`).
 pub fn kind_of(name: &str) -> String {
-    name.split(|c: char| c.is_ascii_digit()).next().unwrap_or(name).trim().to_ascii_uppercase()
+    name.split(|c: char| c.is_ascii_digit())
+        .next()
+        .unwrap_or(name)
+        .trim()
+        .to_ascii_uppercase()
 }
 
 /// Whether `pick` picks the section named `name`: its name, its kind, or
@@ -124,7 +131,10 @@ pub fn ramps(plan: &[SectionSet], ramp_beats: f64, stepped: bool, beat_at: impl 
         let ramp = (ramp_beats * beat_at(set.start)).min((set.end - set.start) / 2.0);
         match was {
             Some(before) if (before - set.value).abs() > 1e-9 => {
-                points.push(Point { shape: Shape::SlowStartEnd, ..Point::new(set.start - ramp, before) });
+                points.push(Point {
+                    shape: Shape::SlowStartEnd,
+                    ..Point::new(set.start - ramp, before)
+                });
                 points.push(Point::new(set.start, set.value));
             }
             Some(_) => {}
@@ -153,7 +163,11 @@ pub struct Pooled {
 pub fn pooled(plan: &[SectionSet], envelope: EnvelopeId, rest: f64, mut new_id: impl FnMut() -> u64) -> Pooled {
     let first = plan.first().map_or(0.0, |set| set.start);
     let last = plan.last().map_or(0.0, |set| set.end);
-    let mut out = Pooled { points: alloc::vec![Point::new(first, rest), Point::new(last, rest)], pools: Vec::new(), items: Vec::new() };
+    let mut out = Pooled {
+        points: alloc::vec![Point::new(first, rest), Point::new(last, rest)],
+        pools: Vec::new(),
+        items: Vec::new(),
+    };
     let mut made: Vec<(&str, PoolId)> = Vec::new();
     for set in plan.iter().filter(|set| !set.picked_by.is_empty()) {
         let length = set.end - set.start;
@@ -161,12 +175,17 @@ pub fn pooled(plan: &[SectionSet], envelope: EnvelopeId, rest: f64, mut new_id: 
             Some((_, pool)) => *pool,
             None => {
                 let pool = PoolId(new_id());
-                out.pools.push(Pool { id: pool, length, points: alloc::vec![Point::new(0.0, set.value), Point::new(length, set.value)] });
+                out.pools.push(Pool {
+                    id: pool,
+                    length,
+                    points: alloc::vec![Point::new(0.0, set.value), Point::new(length, set.value)],
+                });
                 made.push((&set.picked_by, pool));
                 pool
             }
         };
-        out.items.push(AutomationItem::new(AutomationItemId(new_id()), envelope, pool, set.start, length));
+        out.items
+            .push(AutomationItem::new(AutomationItemId(new_id()), envelope, pool, set.start, length));
     }
     out
 }

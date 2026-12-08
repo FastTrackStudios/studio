@@ -101,10 +101,7 @@ fn dress(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64), l: &Look) {
             (x + dx, y + s),
             (x + dx - s * 0.48, y),
         ]);
-        b.add(
-            panel,
-            draw::path("chevron", 0.0, 0.0, w, h, d, draw::solid(&tint)),
-        );
+        b.add(panel, draw::path("chevron", 0.0, 0.0, w, h, d, draw::solid(&tint)));
     }
 }
 
@@ -142,47 +139,18 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     let fwd = envelope(bw, hh, false);
     let mut d = shell::poly(&fwd);
     d.push_str(&format!("L {bw:.1} {hh:.1} L 0 {hh:.1} Z"));
+    b.add(v, draw::path("note", lead, top, bw, hh, d, draw::solid(&ui::alpha(l.faint, 0.16))));
     b.add(
         v,
-        draw::path(
-            "note",
-            lead,
-            top,
-            bw,
-            hh,
-            d,
-            draw::solid(&ui::alpha(l.faint, 0.16)),
-        ),
+        shell::trace("note edge", (lead, top, bw, hh), shell::poly(&fwd), &ui::alpha(l.faint, 0.6), 1.2),
     );
-    b.add(
-        v,
-        shell::trace(
-            "note edge",
-            (lead, top, bw, hh),
-            shell::poly(&fwd),
-            &ui::alpha(l.faint, 0.6),
-            1.2,
-        ),
-    );
-    ui::silk_left(
-        b,
-        v,
-        "Played",
-        lead + 2.0,
-        base + 8.0,
-        5.0,
-        &ui::alpha(l.faint, 0.6),
-        700.0,
-    );
+    ui::silk_left(b, v, "Played", lead + 2.0, base + 8.0, 5.0, &ui::alpha(l.faint, 0.6), 700.0);
     // The repeats: each the slice back to front, ending where it lands.
     let rev = envelope(bw, hh, true);
     let mut fill = shell::poly(&rev);
     fill.push_str(&format!("L {bw:.1} {hh:.1} L 0 {hh:.1} Z"));
     for i in 1..=8_u32 {
-        let g = b.add(
-            v,
-            draw::frame(&format!("repeat {i}"), lead - bw, top, bw, hh),
-        );
+        let g = b.add(v, draw::frame(&format!("repeat {i}"), lead - bw, top, bw, hh));
         b.add(
             g,
             ui::glowing(
@@ -193,13 +161,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
                     bw,
                     hh,
                     fill.clone(),
-                    draw::linear(
-                        90.0,
-                        &[
-                            (0.0, &ui::alpha(SWELL, 0.0)),
-                            (1.0, &ui::alpha(SWELL, 0.55)),
-                        ],
-                    ),
+                    draw::linear(90.0, &[(0.0, &ui::alpha(SWELL, 0.0)), (1.0, &ui::alpha(SWELL, 0.55))]),
                 ),
                 SWELL,
                 0.5,
@@ -209,13 +171,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
         b.add(
             g,
             ui::glowing(
-                shell::trace(
-                    "edge",
-                    (0.0, 0.0, bw, hh),
-                    shell::poly(&rev),
-                    "#dbe8ff",
-                    1.5,
-                ),
+                shell::trace("edge", (0.0, 0.0, bw, hh), shell::poly(&rev), "#dbe8ff", 1.5),
                 SWELL,
                 1.2,
                 kit::GLOW,
@@ -224,36 +180,13 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
         shell::slide(b, g, i, window, span);
         shell::fall(b, g, i, 1.0);
         // The slice's mark under the line: where it ends.
-        let m = b.add(
-            v,
-            draw::frame(&format!("slice {i}"), lead - 1.0, base, 2.0, 8.0),
-        );
-        b.add(
-            m,
-            draw::rect(
-                "cut",
-                0.0,
-                0.0,
-                2.0,
-                7.0,
-                draw::solid(&ui::alpha(l.faint, 0.55)),
-            ),
-        );
+        let m = b.add(v, draw::frame(&format!("slice {i}"), lead - 1.0, base, 2.0, 8.0));
+        b.add(m, draw::rect("cut", 0.0, 0.0, 2.0, 7.0, draw::solid(&ui::alpha(l.faint, 0.55))));
         shell::slide(b, m, i, window, span);
     }
     // The slices' bracket: the first one, a delay time wide.
     let br = b.add(v, draw::frame("slice", lead, base + 3.0, span, 6.0));
-    b.add(
-        br,
-        draw::rect(
-            "bracket",
-            0.0,
-            2.0,
-            span,
-            1.0,
-            draw::solid(&ui::alpha(SWELL, 0.6)),
-        ),
-    );
+    b.add(br, draw::rect("bracket", 0.0, 2.0, span, 1.0, draw::solid(&ui::alpha(SWELL, 0.6))));
     motion::add(
         b,
         br,
@@ -265,10 +198,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     );
     // The read head: running backwards across the first slice, once a
     // delay time.
-    let head = b.add(
-        v,
-        draw::frame("read head", lead - 1.0, top - 6.0, 2.0, hh + 10.0),
-    );
+    let head = b.add(v, draw::frame("read head", lead - 1.0, top - 6.0, 2.0, hh + 10.0));
     b.add(
         head,
         ui::glowing(
@@ -278,19 +208,15 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
                 0.0,
                 2.0,
                 hh + 10.0,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#ffffff00"), (0.3, "#ffffffcc"), (1.0, "#ffffff")],
-                ),
+                draw::linear(180.0, &[(0.0, "#ffffff00"), (0.3, "#ffffffcc"), (1.0, "#ffffff")]),
             ),
             kit::BLUE_LIGHT,
             1.0,
             kit::GLOW,
         ),
     );
-    let back = format!(
-        "(1 - fract(time * 1000 / max(param({DLY}/time), 20))) * clamp(param({DLY}/time) / {window}, 0, 1.2) * param({DLY}/on)"
-    );
+    let back =
+        format!("(1 - fract(time * 1000 / max(param({DLY}/time), 20))) * clamp(param({DLY}/time) / {window}, 0, 1.2) * param({DLY}/on)");
     motion::add(b, head, Motion::new(Target::X).input(back).range(0.0, span));
     ui::silk_right(
         b,
@@ -316,11 +242,7 @@ const DEVICE: Device = Device {
         ("high_cut", "High Cut"),
         ("level", "Level"),
     ],
-    phone: [
-        ("feedback", "Repeats"),
-        ("high_cut", "High Cut"),
-        ("level", "Level"),
-    ],
+    phone: [("feedback", "Repeats"), ("high_cut", "High Cut"), ("level", "Level")],
     look,
     dress,
     picture,

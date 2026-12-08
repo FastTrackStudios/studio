@@ -20,9 +20,9 @@
     reason = "pending the DSP algorithm rewrite"
 )]
 
+use drum_trigger::VelocityCurve;
 use drum_trigger_dsp::chain::TriggerChain;
 use drum_trigger_dsp::detector::TriggerDetector;
-use drum_trigger::VelocityCurve;
 use drum_trigger_dsp::velocity::VelocityMapper;
 use dsp_core::audio::{AudioConfig, Processor};
 

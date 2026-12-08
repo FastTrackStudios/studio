@@ -58,8 +58,16 @@ pub struct Choice {
 fn named(part: &str, input: bool) -> Option<cpal::Device> {
     let part = part.trim().to_lowercase();
     let host = cpal::default_host();
-    let devices = if input { host.input_devices().ok()?.collect::<Vec<_>>() } else { host.output_devices().ok()?.collect() };
-    devices.into_iter().find(|device| device.description().is_ok_and(|about| about.to_string().to_lowercase().contains(&part)))
+    let devices = if input {
+        host.input_devices().ok()?.collect::<Vec<_>>()
+    } else {
+        host.output_devices().ok()?.collect()
+    };
+    devices.into_iter().find(|device| {
+        device
+            .description()
+            .is_ok_and(|about| about.to_string().to_lowercase().contains(&part))
+    })
 }
 
 /// The output device `choice` names (the default when it names none).
@@ -112,9 +120,16 @@ impl SoundCard {
 pub fn device_names() -> (Vec<String>, Vec<String>) {
     let host = cpal::default_host();
     let names = |devices: Option<Vec<cpal::Device>>| {
-        devices.unwrap_or_default().iter().filter_map(|device| device.description().ok().map(|about| about.to_string())).collect()
+        devices
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|device| device.description().ok().map(|about| about.to_string()))
+            .collect()
     };
-    (names(host.output_devices().ok().map(Iterator::collect)), names(host.input_devices().ok().map(Iterator::collect)))
+    (
+        names(host.output_devices().ok().map(Iterator::collect)),
+        names(host.input_devices().ok().map(Iterator::collect)),
+    )
 }
 
 impl AudioDevice for SoundCard {
@@ -157,7 +172,9 @@ impl AudioDevice for SoundCard {
                     let output_latency = measured.clone();
                     let data = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
                         let stamp = info.timestamp();
-                        output_latency.output.store(frames_in(stamp.playback.duration_since(stamp.callback), rate), Relaxed);
+                        output_latency
+                            .output
+                            .store(frames_in(stamp.playback.duration_since(stamp.callback), rate), Relaxed);
                         interleaver.fill(out, output_at, started.elapsed().as_nanos() as u64);
                     };
                     let error = move |_: cpal::Error| {
@@ -255,7 +272,10 @@ fn open_input(
 ) -> Result<(cpal::Stream, String, u16), DeviceError> {
     let device = input_device(choice).ok_or(DeviceError::NoInput)?;
     let name = device.description().map_or_else(|_| "input".into(), |about| about.to_string());
-    let channels = device.default_input_config().map_err(|why| DeviceError::Driver(why.to_string()))?.channels();
+    let channels = device
+        .default_input_config()
+        .map_err(|why| DeviceError::Driver(why.to_string()))?
+        .channels();
     let from = usize::from(choice.input_from);
     let wanted = |buffer_size| cpal::StreamConfig {
         channels,
@@ -266,7 +286,9 @@ fn open_input(
     let (inputs, device_channels) = (usize::from(config.inputs), usize::from(channels.max(1)));
     let data = move |heard: &[f32], info: &cpal::InputCallbackInfo| {
         let stamp = info.timestamp();
-        measured.input.store(frames_in(stamp.callback.duration_since(stamp.capture), rate), Relaxed);
+        measured
+            .input
+            .store(frames_in(stamp.callback.duration_since(stamp.capture), rate), Relaxed);
         // The ring holds frames of the engine's input channels, interleaved.
         for frame in heard.chunks_exact(device_channels) {
             if ring.slots() < inputs {
@@ -289,7 +311,11 @@ fn open_input(
             cpal::SupportedBufferSize::Unknown => false,
         })
     });
-    let buffer = if fits { cpal::BufferSize::Fixed(config.block_frames) } else { cpal::BufferSize::Default };
+    let buffer = if fits {
+        cpal::BufferSize::Fixed(config.block_frames)
+    } else {
+        cpal::BufferSize::Default
+    };
     let stream = device
         .build_input_stream(wanted(buffer), data, error, None)
         .map_err(|why| match why.kind() {
@@ -370,7 +396,10 @@ impl Interleaver {
 
     /// Each block's input taken from `inlet`.
     pub fn with_inlet(self, inlet: Inlet) -> Self {
-        Self { inlet: Some(inlet), ..self }
+        Self {
+            inlet: Some(inlet),
+            ..self
+        }
     }
 
     /// Fill `out` (interleaved, every channel), woken `now_nanos` after the
@@ -390,7 +419,11 @@ impl Interleaver {
                 .block(&Block::new(clock, frames, self.config.rate), late, &self.input, &mut self.block);
             for (n, frame) in chunk.chunks_exact_mut(channels).enumerate() {
                 for (channel, sample) in frame.iter_mut().enumerate() {
-                    *sample = channel.checked_sub(output_at).and_then(|channel| self.block.channel(channel).get(n)).copied().unwrap_or(0.0);
+                    *sample = channel
+                        .checked_sub(output_at)
+                        .and_then(|channel| self.block.channel(channel).get(n))
+                        .copied()
+                        .unwrap_or(0.0);
                 }
             }
             clock += u64::from(frames);

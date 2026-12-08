@@ -30,7 +30,10 @@ impl Default for Orbit {
     }
 }
 
-#[expect(clippy::arithmetic_side_effects, reason = "Vec3 and f32 arithmetic is float and cannot panic or overflow")]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "Vec3 and f32 arithmetic is float and cannot panic or overflow"
+)]
 impl Orbit {
     /// Radians per logical pixel of drag.
     const TURN: f32 = 0.006;

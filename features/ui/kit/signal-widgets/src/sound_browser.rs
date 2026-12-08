@@ -34,8 +34,7 @@ use dioxus::prelude::*;
 use crate::PopupHost;
 use crate::kit::{ActionMenu, Dot, MenuItem, MenuPanel, Picked, context_menu};
 use crate::theme::{
-    EYEBROW, FAINT, FIELD, FOCUS_BG, FOCUS_FG, LINE, LINE_STRONG, MUTED, PANE, R_MD, R_SM, SIDEBAR,
-    T_BODY, T_META, T_SMALL, TEXT,
+    EYEBROW, FAINT, FIELD, FOCUS_BG, FOCUS_FG, LINE, LINE_STRONG, MUTED, PANE, R_MD, R_SM, SIDEBAR, T_BODY, T_META, T_SMALL, TEXT,
 };
 
 /// One level the browser can list at: its label, and where a load lands.
@@ -586,15 +585,7 @@ fn List(model: Signal<Model>, h: Handlers, ui: Ui) -> Element {
 
 /// One row: status dot, name over its sub-line, a note, its picture, ⋯.
 #[component]
-fn Row(
-    entry: BrowseEntry,
-    indent: bool,
-    lit: bool,
-    accent: String,
-    audition: bool,
-    h: Handlers,
-    ui: Ui,
-) -> Element {
+fn Row(entry: BrowseEntry, indent: bool, lit: bool, accent: String, audition: bool, h: Handlers, ui: Ui) -> Element {
     let host = PopupHost::try_use();
     let touch = crate::touch::use_touch();
     let (bg, fg) = if lit {
@@ -610,11 +601,7 @@ fn Row(
         (true, true) => "10px 8px 10px 22px",
         (false, true) => "11px 8px",
     };
-    let edge = if lit {
-        accent.clone()
-    } else {
-        "transparent".to_string()
-    };
+    let edge = if lit { accent.clone() } else { "transparent".to_string() };
     let size = if indent { T_SMALL } else { T_BODY };
     let id = entry.id.clone();
     let menu = entry.menu.clone();
@@ -780,11 +767,7 @@ fn AuditionBar(accent: String, h: Handlers, ui: Ui) -> Element {
 
 #[component]
 fn Chip(chip: BrowseChip, on_chip: EventHandler<String>) -> Element {
-    let pad = if crate::touch::use_touch() {
-        "9px 14px"
-    } else {
-        "2px 9px"
-    };
+    let pad = if crate::touch::use_touch() { "9px 14px" } else { "2px 9px" };
     let (border, bg, fg) = if chip.on {
         ("#1f2b3a", FOCUS_BG, FOCUS_FG)
     } else {
@@ -857,9 +840,6 @@ impl PartialEq for Handlers {
 
 impl PartialEq for Ui {
     fn eq(&self, other: &Self) -> bool {
-        self.cursor == other.cursor
-            && self.auditioning == other.auditioning
-            && self.previewed == other.previewed
-            && self.tick == other.tick
+        self.cursor == other.cursor && self.auditioning == other.auditioning && self.previewed == other.previewed && self.tick == other.tick
     }
 }

@@ -26,12 +26,7 @@ impl Editor {
         let bar = self.units_per_bar();
         let i = ((t - self.doc.start) / bar).floor();
         let (lo, hi) = (self.doc.start + i * bar, self.doc.start + (i + 1.0) * bar);
-        self.doc
-            .notes
-            .iter()
-            .filter(|n| n.start < hi && n.end > lo)
-            .map(|n| n.id)
-            .collect()
+        self.doc.notes.iter().filter(|n| n.start < hi && n.end > lo).map(|n| n.id).collect()
     }
 
     /// Run a context-menu command.
@@ -100,12 +95,7 @@ impl Editor {
             C::SelectMeasure => {
                 let t = self
                     .playhead
-                    .or_else(|| {
-                        targets
-                            .first()
-                            .and_then(|id| self.doc.note(*id))
-                            .map(|n| n.start)
-                    })
+                    .or_else(|| targets.first().and_then(|id| self.doc.note(*id)).map(|n| n.start))
                     .unwrap_or(self.doc.start);
                 self.selection.notes = self.notes_in_measure(t);
                 !self.selection.notes.is_empty()
@@ -113,12 +103,7 @@ impl Editor {
             C::CopyMeasure => {
                 let t = self
                     .playhead
-                    .or_else(|| {
-                        targets
-                            .first()
-                            .and_then(|id| self.doc.note(*id))
-                            .map(|n| n.start)
-                    })
+                    .or_else(|| targets.first().and_then(|id| self.doc.note(*id)).map(|n| n.start))
                     .unwrap_or(self.doc.start);
                 let ids = self.notes_in_measure(t);
                 self.clipboard.copy_from(&self.doc, &ids)
@@ -141,10 +126,7 @@ impl Editor {
                 any
             }
             C::ToggleMute => self.apply(&Edit::ToggleMuted { notes: targets }),
-            C::AssignChannels => self.apply(&Edit::AssignChannels {
-                notes: targets,
-                seed: 0,
-            }),
+            C::AssignChannels => self.apply(&Edit::AssignChannels { notes: targets, seed: 0 }),
             C::CycleString(id) => {
                 let Some(n) = self.doc.note(*id) else {
                     return false;
@@ -193,10 +175,7 @@ impl Editor {
                     return false;
                 };
                 let gap = if n.legato { 0.0 } else { 1.0 };
-                self.apply(&Edit::Legato {
-                    notes: vec![*id],
-                    gap,
-                })
+                self.apply(&Edit::Legato { notes: vec![*id], gap })
             }
             C::SplitNote(id, t) => self.apply(&Edit::SplitNote { note: *id, t: *t }),
             C::MergeNotes(id) => self.merge_with_next(*id),

@@ -16,10 +16,10 @@ use parameters::Normalized;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::SEPARATOR;
 use crate::block::{AssetRef, Block, BlockKind};
 use crate::chain::{Chain, Layer, LayerSend, Macro, MacroMode, MacroTarget, Module, Phase, PhaseTrim, Trigger};
 use crate::offline::{Analysis, Range};
-use crate::SEPARATOR;
 
 /// Everything anyone can do to a chain. As JSON an action is
 /// `{"action": "bypass_block", "layer": "Main", "block": "rescue.gate", "bypass": true}`.
@@ -36,7 +36,10 @@ pub enum ChainAction {
         at: Option<u32>,
     },
     /// Take a block out; the macro targets on it go too. Old `SIGNAL_BLOCK_REMOVE`.
-    RemoveBlock { layer: String, block: String },
+    RemoveBlock {
+        layer: String,
+        block: String,
+    },
     /// Move a block to place `to`, in its layer or into `to_layer` (where
     /// it leaves its module). Old `SIGNAL_BLOCK_MOVE`.
     MoveBlock {
@@ -59,14 +62,30 @@ pub enum ChainAction {
         state: Option<String>,
     },
     /// The name shown on a block (empty: its kind's).
-    RenameBlock { layer: String, block: String, name: String },
+    RenameBlock {
+        layer: String,
+        block: String,
+        name: String,
+    },
     /// Switch a block off, or on. Old `SIGNAL_SET {block, bypass}`,
     /// `SIGNAL_BLOCK_SET`'s `bypass`.
-    BypassBlock { layer: String, block: String, bypass: bool },
+    BypassBlock {
+        layer: String,
+        block: String,
+        bypass: bool,
+    },
     /// Unload a block, or load it again (a track effect's "offline").
-    SetBlockUnloaded { layer: String, block: String, unloaded: bool },
+    SetBlockUnloaded {
+        layer: String,
+        block: String,
+        unloaded: bool,
+    },
     /// How much of a block is heard: 0 dry to 1 all of it.
-    SetBlockWet { layer: String, block: String, wet: f64 },
+    SetBlockWet {
+        layer: String,
+        block: String,
+        wet: f64,
+    },
     /// Run another of the block's family's algorithms (`None`: the
     /// default). Old `SIGNAL_SET {block, algorithm}`.
     SetBlockAlgorithm {
@@ -84,7 +103,11 @@ pub enum ChainAction {
         value: f64,
     },
     /// Let go of the value set on a parameter: its default applies again.
-    ResetBlockParameter { layer: String, block: String, parameter: String },
+    ResetBlockParameter {
+        layer: String,
+        block: String,
+        parameter: String,
+    },
     /// Load a state into a block (a hosted plug-in's own): the values set
     /// over the old one go.
     SetBlockState {
@@ -148,15 +171,33 @@ pub enum ChainAction {
         module: Option<String>,
     },
     /// Undo a module: its blocks stay where they are, in no module.
-    UngroupModule { layer: String, module: String },
+    UngroupModule {
+        layer: String,
+        module: String,
+    },
     /// Take a module out with its blocks.
-    RemoveModule { layer: String, module: String },
-    RenameModule { layer: String, module: String, name: String },
+    RemoveModule {
+        layer: String,
+        module: String,
+    },
+    RenameModule {
+        layer: String,
+        module: String,
+        name: String,
+    },
     /// Switch every block of a module off, or on.
-    BypassModule { layer: String, module: String, bypass: bool },
+    BypassModule {
+        layer: String,
+        module: String,
+        bypass: bool,
+    },
     /// Move a module's blocks, together and in their order, to place `to`
     /// among the layer's other blocks.
-    MoveModule { layer: String, module: String, to: u32 },
+    MoveModule {
+        layer: String,
+        module: String,
+        to: u32,
+    },
 
     // ── Layers ──
     /// Put a layer in the chain at place `at` (the end when not given).
@@ -167,13 +208,27 @@ pub enum ChainAction {
     },
     /// Take a layer out, with its blocks and the macro targets on them.
     /// Refused while another layer feeds into it or sends to it.
-    RemoveLayer { layer: String },
+    RemoveLayer {
+        layer: String,
+    },
     /// Rename a layer, and every reference to it (routing, sends, keys,
     /// pieces, macro targets).
-    RenameLayer { layer: String, name: String },
-    MoveLayer { layer: String, to: u32 },
-    SetLayerGain { layer: String, gain_db: f32 },
-    MuteLayer { layer: String, mute: bool },
+    RenameLayer {
+        layer: String,
+        name: String,
+    },
+    MoveLayer {
+        layer: String,
+        to: u32,
+    },
+    SetLayerGain {
+        layer: String,
+        gain_db: f32,
+    },
+    MuteLayer {
+        layer: String,
+        mute: bool,
+    },
     /// Show a layer's blocks in another form (a pedalboard, a rack, a
     /// strip: a form factor's id), or the view's own choice (`None`).
     /// Changes nothing heard.
@@ -192,9 +247,15 @@ pub enum ChainAction {
         output: u16,
     },
     /// Copy a layer into another, beside where it goes.
-    AddLayerSend { layer: String, send: LayerSend },
+    AddLayerSend {
+        layer: String,
+        send: LayerSend,
+    },
     /// Stop a layer's send to `to`.
-    RemoveLayerSend { layer: String, to: String },
+    RemoveLayerSend {
+        layer: String,
+        to: String,
+    },
     /// Detect hits on a layer's input, or stop (`None`).
     SetLayerTrigger {
         layer: String,
@@ -205,26 +266,50 @@ pub enum ChainAction {
     // ── Mix phases ──
     /// Switch a phase of a layer off, all its blocks and its make-up. Old
     /// `SIGNAL_SET {phase, bypass}`.
-    BypassPhase { layer: String, phase: Phase, bypass: bool },
+    BypassPhase {
+        layer: String,
+        phase: Phase,
+        bypass: bool,
+    },
     /// A phase's gain-neutral make-up. Old `SIGNAL_SET {phase, makeup_db}`.
-    SetPhaseMakeup { layer: String, phase: Phase, gain_db: f32 },
+    SetPhaseMakeup {
+        layer: String,
+        phase: Phase,
+        gain_db: f32,
+    },
 
     // ── The whole chain ──
     /// Switch the whole chain off, or on. Old `SIGNAL_BYPASS` (which did it
     /// to every instance on the song: one action per chain).
-    BypassChain { bypass: bool },
-    RenameChain { name: String },
+    BypassChain {
+        bypass: bool,
+    },
+    RenameChain {
+        name: String,
+    },
     /// Put another chain in its place, whole. Old `SIGNAL_KIT` (a kit's
     /// chain onto its tracks).
-    ReplaceChain { chain: Chain },
+    ReplaceChain {
+        chain: Chain,
+    },
 
     // ── Macros ──
     /// A new macro knob, at 0, moving nothing yet.
-    AddMacro { name: String },
-    RemoveMacro { name: String },
-    RenameMacro { name: String, to: String },
+    AddMacro {
+        name: String,
+    },
+    RemoveMacro {
+        name: String,
+    },
+    RenameMacro {
+        name: String,
+        to: String,
+    },
     /// Let a macro move a block's parameter.
-    AssignMacro { name: String, target: MacroTarget },
+    AssignMacro {
+        name: String,
+        target: MacroTarget,
+    },
     /// Stop a macro moving a parameter.
     UnassignMacro {
         name: String,
@@ -233,7 +318,10 @@ pub enum ChainAction {
         param: String,
     },
     /// Turn a macro: each target it sets follows.
-    SetMacro { name: String, value: Normalized },
+    SetMacro {
+        name: String,
+        value: Normalized,
+    },
 }
 
 /// Why an action on a chain or a preset was refused.
@@ -328,11 +416,19 @@ pub(crate) fn check_name(name: &str) -> Result<(), SignalError> {
 }
 
 fn check_finite(value: f64) -> Result<(), SignalError> {
-    if value.is_finite() { Ok(()) } else { Err(SignalError::NotFinite { value }) }
+    if value.is_finite() {
+        Ok(())
+    } else {
+        Err(SignalError::NotFinite { value })
+    }
 }
 
 fn check_wet(wet: f64) -> Result<(), SignalError> {
-    if (0.0..=1.0).contains(&wet) { Ok(()) } else { Err(SignalError::WetOutOfRange { wet }) }
+    if (0.0..=1.0).contains(&wet) {
+        Ok(())
+    } else {
+        Err(SignalError::WetOutOfRange { wet })
+    }
 }
 
 fn place(at: Option<u32>, count: usize) -> Result<usize, SignalError> {
@@ -539,13 +635,26 @@ impl Chain {
             }
             ChainAction::RemoveBlock { layer, block } => {
                 let target = next.layer_mut(layer)?;
-                let at = target.blocks.iter().position(|b| b.id == *block).ok_or_else(|| no_block(layer, block))?;
+                let at = target
+                    .blocks
+                    .iter()
+                    .position(|b| b.id == *block)
+                    .ok_or_else(|| no_block(layer, block))?;
                 target.blocks.remove(at);
                 next.drop_targets(layer, Some(block));
             }
-            ChainAction::MoveBlock { layer, block, to, to_layer } => {
+            ChainAction::MoveBlock {
+                layer,
+                block,
+                to,
+                to_layer,
+            } => {
                 let from = next.layer_mut(layer)?;
-                let at = from.blocks.iter().position(|b| b.id == *block).ok_or_else(|| no_block(layer, block))?;
+                let at = from
+                    .blocks
+                    .iter()
+                    .position(|b| b.id == *block)
+                    .ok_or_else(|| no_block(layer, block))?;
                 let mut moving = from.blocks.remove(at);
                 let into = to_layer.as_deref().unwrap_or(layer);
                 if into != layer {
@@ -670,12 +779,20 @@ impl Chain {
                 {
                     return Err(no_module(layer, module));
                 }
-                let b = target.blocks.iter_mut().find(|b| b.id == *block).ok_or_else(|| no_block(layer, block))?;
+                let b = target
+                    .blocks
+                    .iter_mut()
+                    .find(|b| b.id == *block)
+                    .ok_or_else(|| no_block(layer, block))?;
                 b.module.clone_from(module);
             }
             ChainAction::UngroupModule { layer, module } => {
                 let target = next.layer_mut(layer)?;
-                let at = target.modules.iter().position(|m| m.id == *module).ok_or_else(|| no_module(layer, module))?;
+                let at = target
+                    .modules
+                    .iter()
+                    .position(|m| m.id == *module)
+                    .ok_or_else(|| no_module(layer, module))?;
                 target.modules.remove(at);
                 for b in target.blocks.iter_mut().filter(|b| b.module.as_deref() == Some(module.as_str())) {
                     b.module = None;
@@ -683,7 +800,11 @@ impl Chain {
             }
             ChainAction::RemoveModule { layer, module } => {
                 let target = next.layer_mut(layer)?;
-                let at = target.modules.iter().position(|m| m.id == *module).ok_or_else(|| no_module(layer, module))?;
+                let at = target
+                    .modules
+                    .iter()
+                    .position(|m| m.id == *module)
+                    .ok_or_else(|| no_module(layer, module))?;
                 target.modules.remove(at);
                 let gone: Vec<String> = target.module_blocks(module).map(|b| b.id.clone()).collect();
                 target.blocks.retain(|b| b.module.as_deref() != Some(module.as_str()));
@@ -693,19 +814,28 @@ impl Chain {
             }
             ChainAction::RenameModule { layer, module, name } => {
                 let target = next.layer_mut(layer)?;
-                let m = target.modules.iter_mut().find(|m| m.id == *module).ok_or_else(|| no_module(layer, module))?;
+                let m = target
+                    .modules
+                    .iter_mut()
+                    .find(|m| m.id == *module)
+                    .ok_or_else(|| no_module(layer, module))?;
                 m.name.clone_from(name);
             }
             ChainAction::BypassModule { layer, module, bypass } => {
                 let target = next.layer_mut(layer)?;
-                let m = target.modules.iter_mut().find(|m| m.id == *module).ok_or_else(|| no_module(layer, module))?;
+                let m = target
+                    .modules
+                    .iter_mut()
+                    .find(|m| m.id == *module)
+                    .ok_or_else(|| no_module(layer, module))?;
                 m.bypass = *bypass;
             }
             ChainAction::MoveModule { layer, module, to } => {
                 let target = next.layer_mut(layer)?;
                 target.module(module).ok_or_else(|| no_module(layer, module))?;
-                let (moving, mut rest): (Vec<Block>, Vec<Block>) =
-                    core::mem::take(&mut target.blocks).into_iter().partition(|b| b.module.as_deref() == Some(module.as_str()));
+                let (moving, mut rest): (Vec<Block>, Vec<Block>) = core::mem::take(&mut target.blocks)
+                    .into_iter()
+                    .partition(|b| b.module.as_deref() == Some(module.as_str()));
                 let at = place(Some(*to), rest.len())?;
                 rest.splice(at..at, moving);
                 target.blocks = rest;
@@ -782,10 +912,14 @@ impl Chain {
             }
             ChainAction::RemoveLayerSend { layer, to } => {
                 let target = next.layer_mut(layer)?;
-                let at = target.sends.iter().position(|s| s.to == *to).ok_or_else(|| SignalError::NoSuchSend {
-                    layer: layer.clone(),
-                    to: to.clone(),
-                })?;
+                let at = target
+                    .sends
+                    .iter()
+                    .position(|s| s.to == *to)
+                    .ok_or_else(|| SignalError::NoSuchSend {
+                        layer: layer.clone(),
+                        to: to.clone(),
+                    })?;
                 target.sends.remove(at);
             }
             ChainAction::SetLayerTrigger { layer, trigger } => {
@@ -847,7 +981,10 @@ impl Chain {
             ChainAction::AssignMacro { name, target } => {
                 next.check_target(target)?;
                 let m = next.macro_mut(name)?;
-                if m.targets.iter().any(|t| t.lane == target.lane && t.block == target.block && t.param == target.param) {
+                if m.targets
+                    .iter()
+                    .any(|t| t.lane == target.lane && t.block == target.block && t.param == target.param)
+                {
                     return Err(SignalError::TargetExists { name: name.clone() });
                 }
                 m.targets.push(target.clone());

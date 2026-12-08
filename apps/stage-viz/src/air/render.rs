@@ -6,10 +6,7 @@
 //! `Rgba16Float` air target, then that target added to the view's own
 //! (`shaders/beams.wesl`, `shaders/composite.wesl`).
 
-#![expect(
-    clippy::needless_pass_by_value,
-    reason = "Bevy hands a system its parameters by value"
-)]
+#![expect(clippy::needless_pass_by_value, reason = "Bevy hands a system its parameters by value")]
 
 use bevy::{
     asset::{AssetId, Handle},
@@ -30,17 +27,13 @@ use bevy::{
         diagnostic::RecordDiagnostics,
         render_asset::RenderAssets,
         render_resource::{
-            BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
-            BlendFactor, BlendOperation, BlendState, CachedRenderPipelineId, ColorTargetState,
-            ColorWrites, DynamicUniformBuffer, Extent3d, Face, FragmentState, LoadOp, Operations,
-            PipelineCache, PrimitiveState, RenderPassColorAttachment, RenderPassDescriptor,
-            RenderPipelineDescriptor, SamplerBindingType, ShaderStages, ShaderType,
-            SpecializedRenderPipeline, SpecializedRenderPipelines, StorageBuffer, StoreOp,
-            TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
-            VertexState,
+            BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent, BlendFactor, BlendOperation, BlendState,
+            CachedRenderPipelineId, ColorTargetState, ColorWrites, DynamicUniformBuffer, Extent3d, Face, FragmentState, LoadOp, Operations,
+            PipelineCache, PrimitiveState, RenderPassColorAttachment, RenderPassDescriptor, RenderPipelineDescriptor, SamplerBindingType,
+            ShaderStages, ShaderType, SpecializedRenderPipeline, SpecializedRenderPipelines, StorageBuffer, StoreOp, TextureDescriptor,
+            TextureDimension, TextureFormat, TextureSampleType, TextureUsages, VertexState,
             binding_types::{
-                sampler, storage_buffer_read_only, texture_2d, texture_2d_array, texture_3d,
-                texture_depth_2d, uniform_buffer,
+                sampler, storage_buffer_read_only, texture_2d, texture_2d_array, texture_3d, texture_depth_2d, uniform_buffer,
             },
         },
         renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery},
@@ -51,12 +44,12 @@ use bevy::{
     transform::components::GlobalTransform,
 };
 
-use light_beams::{MAX_OCCLUDERS, Sphere, sphere_meets_cone};
 use crate::air::{
     BeamCamera, BeamGobos, BeamHazeBanks, BeamOccluder,
     beam::{Beam, GpuBeam},
     quality::{AirResolution, BeamTier, GoboInAir},
 };
+use light_beams::{MAX_OCCLUDERS, Sphere, sphere_meets_cone};
 
 /// The name of the pass in Bevy's render diagnostics: its GPU time is the
 /// diagnostic `render/ignition_beams/elapsed_gpu`, in milliseconds.
@@ -105,11 +98,7 @@ fn world_spheres(occluder: &BeamOccluder, transform: &GlobalTransform) -> Vec<Sp
 /// lens first, no more than the shader takes.
 fn occluders_of(beam: &GpuBeam, spheres: &[Sphere]) -> Vec<Sphere> {
     let cone = beam.cone();
-    let mut inside: Vec<Sphere> = spheres
-        .iter()
-        .copied()
-        .filter(|sphere| sphere_meets_cone(&cone, *sphere))
-        .collect();
+    let mut inside: Vec<Sphere> = spheres.iter().copied().filter(|sphere| sphere_meets_cone(&cone, *sphere)).collect();
     inside.sort_by(|a, b| {
         a.centre
             .distance_squared(cone.apex)
@@ -124,16 +113,11 @@ fn assign_occluders(beams: &mut [GpuBeam], spheres: &[Sphere]) -> Vec<Vec4> {
     let mut buffer = Vec::new();
     for beam in beams {
         let cut_by = occluders_of(beam, spheres);
-        let (Ok(first), Ok(count)) = (u16::try_from(buffer.len()), u16::try_from(cut_by.len()))
-        else {
+        let (Ok(first), Ok(count)) = (u16::try_from(buffer.len()), u16::try_from(cut_by.len())) else {
             break;
         };
         beam.occluders = Vec4::new(f32::from(first), f32::from(count), 0.0, 0.0);
-        buffer.extend(
-            cut_by
-                .iter()
-                .map(|sphere| sphere.centre.extend(sphere.radius)),
-        );
+        buffer.extend(cut_by.iter().map(|sphere| sphere.centre.extend(sphere.radius)));
     }
     buffer
 }
@@ -218,12 +202,10 @@ pub fn init_beam_pipeline(mut commands: Commands, shaders: Res<BeamShaders>) {
                 uniform_buffer::<BeamViewUniform>(true),
                 storage_buffer_read_only::<Vec<GpuBeam>>(false),
                 texture_depth_2d().visibility(ShaderStages::FRAGMENT),
-                texture_2d_array(TextureSampleType::Float { filterable: true })
-                    .visibility(ShaderStages::FRAGMENT),
+                texture_2d_array(TextureSampleType::Float { filterable: true }).visibility(ShaderStages::FRAGMENT),
                 sampler(SamplerBindingType::Filtering).visibility(ShaderStages::FRAGMENT),
                 storage_buffer_read_only::<Vec<Vec4>>(false).visibility(ShaderStages::FRAGMENT),
-                texture_3d(TextureSampleType::Float { filterable: true })
-                    .visibility(ShaderStages::FRAGMENT),
+                texture_3d(TextureSampleType::Float { filterable: true }).visibility(ShaderStages::FRAGMENT),
                 sampler(SamplerBindingType::Filtering).visibility(ShaderStages::FRAGMENT),
             ),
         ),
@@ -281,10 +263,7 @@ fn air_shader_defs(tier: BeamTier) -> Vec<ShaderDefVal> {
     vec![
         ShaderDefVal::UInt("PIECES".into(), u32::from(tier.pieces())),
         ShaderDefVal::Bool("GOBO_SOFT".into(), tier.gobo() == GoboInAir::Soft),
-        ShaderDefVal::Bool(
-            "GOBO_STEPS".into(),
-            matches!(tier.gobo(), GoboInAir::Steps(_)),
-        ),
+        ShaderDefVal::Bool("GOBO_STEPS".into(), matches!(tier.gobo(), GoboInAir::Steps(_))),
         ShaderDefVal::UInt("GOBO_SAMPLES".into(), u32::from(samples)),
         ShaderDefVal::Bool("OCCLUDERS".into(), tier.occluders()),
     ]
@@ -392,11 +371,7 @@ pub fn prepare_beam_pipelines(
     views: Query<(Entity, &ExtractedView, &BeamCamera)>,
 ) {
     for (entity, view, camera) in &views {
-        let air = pipelines.specialize(
-            &pipeline_cache,
-            &pipeline,
-            BeamPipelineKey::Air(camera.quality.tier),
-        );
+        let air = pipelines.specialize(&pipeline_cache, &pipeline, BeamPipelineKey::Air(camera.quality.tier));
         let composite = pipelines.specialize(
             &pipeline_cache,
             &pipeline,
@@ -406,9 +381,7 @@ pub fn prepare_beam_pipelines(
                 compress: camera.highlights.compress,
             },
         );
-        commands
-            .entity(entity)
-            .insert(ViewBeamPipelines { air, composite });
+        commands.entity(entity).insert(ViewBeamPipelines { air, composite });
     }
 }
 
@@ -425,13 +398,7 @@ fn air_size(view: UVec2, resolution: AirResolution) -> UVec2 {
     clippy::arithmetic_side_effects,
     reason = "a matrix product, which the lint cannot tell from integer arithmetic"
 )]
-fn view_uniform(
-    view: &ExtractedView,
-    exposure: f32,
-    camera: &BeamCamera,
-    size: UVec2,
-    haze: Option<ExtractedHaze>,
-) -> BeamViewUniform {
+fn view_uniform(view: &ExtractedView, exposure: f32, camera: &BeamCamera, size: UVec2, haze: Option<ExtractedHaze>) -> BeamViewUniform {
     let clip_from_world = view
         .clip_from_world
         .unwrap_or_else(|| view.clip_from_view * view.world_from_view.to_matrix().inverse());
@@ -441,12 +408,7 @@ fn view_uniform(
         clip_from_world,
         world_from_clip: clip_from_world.inverse(),
         size: Vec4::new(air.x, air.y, full.x, full.y),
-        medium: Vec4::new(
-            camera.haze.scattering(),
-            camera.haze.extinction(),
-            camera.haze.anisotropy,
-            exposure,
-        ),
+        medium: Vec4::new(camera.haze.scattering(), camera.haze.extinction(), camera.haze.anisotropy, exposure),
         look: Vec4::new(
             camera.gobo_jitter.clamp(0.0, 1.0),
             camera.highlights.white_rate,
@@ -485,13 +447,9 @@ pub fn prepare_beam_buffers(
         let Some(size) = extracted_camera.physical_viewport_size else {
             continue;
         };
-        let uniform_offset = buffers.views.push(&view_uniform(
-            view,
-            extracted_camera.exposure,
-            camera,
-            size,
-            extracted.haze,
-        ));
+        let uniform_offset = buffers
+            .views
+            .push(&view_uniform(view, extracted_camera.exposure, camera, size, extracted.haze));
         let air = air_size(size, camera.quality.resolution);
         let air = texture_cache.get(
             &device,
@@ -510,27 +468,15 @@ pub fn prepare_beam_buffers(
                 view_formats: &[],
             },
         );
-        commands.entity(entity).insert(ViewBeamTarget {
-            air,
-            uniform_offset,
-        });
+        commands.entity(entity).insert(ViewBeamTarget { air, uniform_offset });
     }
     buffers.views.write_buffer(&device, &queue);
 }
 
 /// Draws a view's beams into its air target, then adds that to the view.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a Bevy system names each resource it reads as a parameter"
-)]
+#[expect(clippy::too_many_arguments, reason = "a Bevy system names each resource it reads as a parameter")]
 pub fn draw_beams(
-    view: ViewQuery<(
-        &ViewTarget,
-        &ViewDepthStencilTexture,
-        &ViewBeamPipelines,
-        &ViewBeamTarget,
-        &Msaa,
-    )>,
+    view: ViewQuery<(&ViewTarget, &ViewDepthStencilTexture, &ViewBeamPipelines, &ViewBeamTarget, &Msaa)>,
     pipeline_cache: Res<PipelineCache>,
     pipeline: Res<BeamPipeline>,
     buffers: Res<BeamBuffers>,
@@ -595,51 +541,46 @@ pub fn draw_beams(
     let diagnostics = diagnostics.as_deref();
     let time_span = diagnostics.time_span(ctx.command_encoder(), PASS_NAME);
     {
-        let mut air_pass = ctx
-            .command_encoder()
-            .begin_render_pass(&RenderPassDescriptor {
-                label: Some("ignition_beams_air_pass"),
-                color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &target.air.default_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: Operations {
-                        load: LoadOp::Clear(LinearRgba::NONE.into()),
-                        store: StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+        let mut air_pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
+            label: Some("ignition_beams_air_pass"),
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: &target.air.default_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Clear(LinearRgba::NONE.into()),
+                    store: StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
         air_pass.set_pipeline(air_pipeline);
         air_pass.set_bind_group(0, &air_bind_group, &[target.uniform_offset]);
         air_pass.draw(0..HULL_VERTICES, 0..buffers.count);
     }
     {
-        let mut composite_pass = ctx
-            .command_encoder()
-            .begin_render_pass(&RenderPassDescriptor {
-                label: Some("ignition_beams_composite_pass"),
-                color_attachments: &[Some(RenderPassColorAttachment {
-                    view: view_target.main_texture_view(),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: Operations {
-                        load: LoadOp::Load,
-                        store: StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+        let mut composite_pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
+            label: Some("ignition_beams_composite_pass"),
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: view_target.main_texture_view(),
+                depth_slice: None,
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Load,
+                    store: StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
         composite_pass.set_pipeline(composite_pipeline);
         composite_pass.set_bind_group(0, &composite_bind_group, &[target.uniform_offset]);
         composite_pass.draw(0..3, 0..1);
     }
     time_span.end(ctx.command_encoder());
 }
-

@@ -282,9 +282,7 @@ pub fn miscounted(beats: &[f64]) -> Vec<Slip> {
             k += 1;
         }
         i = last + 1;
-        let steady = |range: std::ops::Range<usize>| -> Vec<f64> {
-            range.filter(|k| !off[*k]).map(|k| gaps[k]).collect()
-        };
+        let steady = |range: std::ops::Range<usize>| -> Vec<f64> { range.filter(|k| !off[*k]).map(|k| gaps[k]).collect() };
         let before = steady(first.saturating_sub(16)..first);
         let after = steady(last + 1..(last + 17).min(n));
         // Steady beats both sides, at one tempo: without them a run is a
@@ -313,8 +311,7 @@ pub fn miscounted(beats: &[f64]) -> Vec<Slip> {
         // Half a beat out: joined with the runs after it (within sixteen
         // bars) until the count is whole.
         let mut next = r + 1;
-        while (over - over.round()).abs() > 0.3 && runs.get(next).is_some_and(|n| n.from <= to + 64)
-        {
+        while (over - over.round()).abs() > 0.3 && runs.get(next).is_some_and(|n| n.from <= to + 64) {
             period = (period + runs[next].period) / 2.0;
             to = runs[next].to;
             over = excess(beats, run.from, to, period);
@@ -377,10 +374,7 @@ fn side(bars: &[(usize, bool)]) -> Option<bool> {
 /// other.
 #[must_use]
 pub fn turns(beats: &[f64], phases: &[(usize, Phase)]) -> Vec<Slip> {
-    let said: Vec<(usize, bool)> = phases
-        .iter()
-        .filter_map(|(start, p)| decided(*p).map(|d| (*start, d)))
-        .collect();
+    let said: Vec<(usize, bool)> = phases.iter().filter_map(|(start, p)| decided(*p).map(|d| (*start, d))).collect();
     let mut out: Vec<Slip> = Vec::new();
     let mut k = 2;
     while k + 2 <= said.len() {
@@ -410,13 +404,7 @@ pub fn turns(beats: &[f64], phases: &[(usize, Phase)]) -> Vec<Slip> {
 /// spaced ones (the hand fix: one beat more or fewer between two good
 /// beats). The new beats are `manual` until snapped again.
 #[must_use]
-pub fn respace(
-    beats: &[f64],
-    sources: &[String],
-    from: usize,
-    to: usize,
-    intervals: usize,
-) -> (Vec<f64>, Vec<String>) {
+pub fn respace(beats: &[f64], sources: &[String], from: usize, to: usize, intervals: usize) -> (Vec<f64>, Vec<String>) {
     if from >= to || to >= beats.len() || intervals == 0 {
         return (beats.to_vec(), sources.to_vec());
     }
@@ -445,12 +433,7 @@ pub struct Repair {
 
 /// Which way the backbeat reads in the bars before `time` and from
 /// `time` on (six bars that say, each side).
-fn sides(
-    beats: &[f64],
-    read: &[(usize, Phase)],
-    before: f64,
-    after: f64,
-) -> (Option<bool>, Option<bool>) {
+fn sides(beats: &[f64], read: &[(usize, Phase)], before: f64, after: f64) -> (Option<bool>, Option<bool>) {
     let said: Vec<(f64, bool)> = read
         .iter()
         .filter_map(|(start, p)| Some((*beats.get(*start)?, decided(*p)?)))
@@ -462,12 +445,7 @@ fn sides(
         .take(6)
         .map(|(_, d)| (0, *d))
         .collect();
-    let later: Vec<(usize, bool)> = said
-        .iter()
-        .filter(|(t, _)| *t >= after)
-        .take(6)
-        .map(|(_, d)| (0, *d))
-        .collect();
+    let later: Vec<(usize, bool)> = said.iter().filter(|(t, _)| *t >= after).take(6).map(|(_, d)| (0, *d)).collect();
     (side(&earlier), side(&later))
 }
 
@@ -488,13 +466,9 @@ pub fn repair(
     let mut sources = sources.to_vec();
     let mut report = Repair::default();
     // The snap of a repaired song must not drop its first beats again.
-    let params = TrackParams {
-        from: 0.0,
-        ..*params
-    };
+    let params = TrackParams { from: 0.0, ..*params };
     let stem = backbeat_stem(features, &beats);
-    let read_of =
-        |list: &[f64]| stem.map_or_else(Vec::new, |s| phases(&beat_peaks(s, list), layout, 0));
+    let read_of = |list: &[f64]| stem.map_or_else(Vec::new, |s| phases(&beat_peaks(s, list), layout, 0));
     for _ in 0..24 {
         let refused = |s: &Slip| report.left.iter().any(|l| (l.time - s.time).abs() < 1.0);
         let Some(slip) = miscounted(&beats).into_iter().find(|s| !refused(s)) else {
@@ -547,10 +521,7 @@ mod tests {
     fn a_bar_reads_by_its_backbeat() {
         let four = Meter::COMMON;
         assert_eq!(bar_phase(&[0.1, 0.9, 0.1, 0.8], four, 0.2), Phase::On);
-        assert_eq!(
-            bar_phase(&[0.9, 0.1, 0.8, 0.1], four, 0.2),
-            Phase::Turned(1)
-        );
+        assert_eq!(bar_phase(&[0.9, 0.1, 0.8, 0.1], four, 0.2), Phase::Turned(1));
         assert_eq!(bar_phase(&[0.05, 0.1, 0.0, 0.1], four, 0.2), Phase::Silent);
         // The snare on 2 only: no 4, so not a plain backbeat.
         assert_eq!(bar_phase(&[0.0, 0.9, 0.0, 0.0], four, 0.2), Phase::Unclear);
@@ -583,9 +554,7 @@ mod tests {
 
     /// The backbeat peaks of steady 4/4 beats: quiet, loud, quiet, loud.
     fn backbeat(count: usize, offset: usize) -> Vec<f32> {
-        (0..count)
-            .map(|i| if (i + offset) % 2 == 1 { 0.9 } else { 0.05 })
-            .collect()
+        (0..count).map(|i| if (i + offset) % 2 == 1 { 0.9 } else { 0.05 }).collect()
     }
 
     /// 96 true beats at 0.5 s with nine squeezed into the time of eight
@@ -675,13 +644,7 @@ mod tests {
         assert_eq!(found[0].kind, SlipKind::Added);
         assert_eq!((found[0].actual, found[0].expected), (24, 23));
         let sources = vec!["Kick".to_owned(); beats.len()];
-        let (mended, _) = respace(
-            &beats,
-            &sources,
-            found[0].from,
-            found[0].to,
-            found[0].expected,
-        );
+        let (mended, _) = respace(&beats, &sources, found[0].from, found[0].to, found[0].expected);
         for (got, want) in mended.iter().zip(&truth) {
             assert!((got - want).abs() < 1e-9, "{got} for {want}");
         }
@@ -719,11 +682,7 @@ mod tests {
             .map(|t| {
                 let nearest = (t / 0.5).round();
                 let on_beat = (t - nearest * 0.5).abs() < 0.08;
-                if on_beat && (nearest as usize) % 2 == 1 {
-                    0.9
-                } else {
-                    0.05
-                }
+                if on_beat && (nearest as usize) % 2 == 1 { 0.9 } else { 0.05 }
             })
             .collect();
         let read = phases(&peaks, &Layout::default(), 0);

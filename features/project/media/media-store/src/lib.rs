@@ -151,7 +151,11 @@ impl FileStore {
 
     /// The windows its reader fills, and the memory they hold, bytes.
     pub fn streamed(&self) -> (usize, usize) {
-        self.reader.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or((0, 0), stream::Reader::held)
+        self.reader
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map_or((0, 0), stream::Reader::held)
     }
 }
 
@@ -174,7 +178,10 @@ impl media::MediaStore for FileStore {
         };
         let decoded = Arc::new(Decoded::new(source_rate, self.rate, channels));
         let info = decoded.info;
-        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).insert(self.path(&id), decoded);
+        self.loaded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(self.path(&id), decoded);
         Ok(info)
     }
 
@@ -189,7 +196,8 @@ impl media::MediaStore for FileStore {
 
     fn stream(&self, id: MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
         // Made ready from its start: that window.
-        if from == 0 && way == media::Way::FORWARD
+        if from == 0
+            && way == media::Way::FORWARD
             && let Some(window) = self.ready.lock().unwrap_or_else(PoisonError::into_inner).get(&self.path(&id))
         {
             return Some(window.clone());
@@ -198,7 +206,11 @@ impl media::MediaStore for FileStore {
     }
 
     fn underruns(&self) -> u64 {
-        self.reader.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or(0, stream::Reader::underruns)
+        self.reader
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map_or(0, stream::Reader::underruns)
     }
 
     fn availability(&self, id: MediaId) -> Availability {
@@ -274,7 +286,11 @@ fn read_other(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
         .format(&hint, stream, &options, &MetadataOptions::default())
         .map_err(|why| why.to_string())?;
     let mut format = probed.format;
-    let track = format.tracks().iter().find(|track| track.codec_params.codec != CODEC_TYPE_NULL).ok_or("no audio in it")?;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|track| track.codec_params.codec != CODEC_TYPE_NULL)
+        .ok_or("no audio in it")?;
     let (track_id, mut rate) = (track.id, track.codec_params.sample_rate.unwrap_or(0));
     // With gapless on, the frames the file says it holds, delay and
     // padding off (an Ogg stream's last granule, an MP3's LAME header).

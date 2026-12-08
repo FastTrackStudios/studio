@@ -28,11 +28,17 @@ fn an_old_state_reads_as_the_chain_it_was() {
     let (_, state) = load("every-field");
     let main = &state.chain.lanes[0];
     let gate = main.block("rescue.gate").expect("the gate");
-    assert_eq!((gate.phase, gate.key.as_deref(), gate.params["threshold"]), (Some(Phase::Rescue), Some("Trig"), -32.0));
+    assert_eq!(
+        (gate.phase, gate.key.as_deref(), gate.params["threshold"]),
+        (Some(Phase::Rescue), Some("Trig"), -32.0)
+    );
     let verb = main.block("depth.verb").expect("the plug-in");
     assert_eq!(verb.kind.processor().to_string(), "clap:com.valhalla.supermassive");
     assert!(matches!(&verb.fallback.as_ref().expect("a fallback").kind, BlockKind::Signal(name) if name == "reverb"));
-    assert_eq!((verb.wet, verb.unloaded, verb.name.as_str(), verb.module.as_deref()), (1.0, false, "", None));
+    assert_eq!(
+        (verb.wet, verb.unloaded, verb.name.as_str(), verb.module.as_deref()),
+        (1.0, false, "", None)
+    );
     let level = main.block("polish.level").expect("the leveler");
     assert!(level.bypass && level.analysis.is_some());
     assert_eq!(state.chain.macros[0].targets.len(), 2);

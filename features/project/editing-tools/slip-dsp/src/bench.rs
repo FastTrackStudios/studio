@@ -32,7 +32,10 @@ pub fn summary(stage: &str, times: &[f64]) -> StageTimes {
 pub fn table(stages: &[StageTimes]) -> String {
     let mut out = String::from("stage            runs     min ms  median ms     max ms\n");
     for s in stages {
-        out.push_str(&format!("{:<16} {:>4} {:>10.1} {:>10.1} {:>10.1}\n", s.stage, s.runs, s.min_ms, s.median_ms, s.max_ms));
+        out.push_str(&format!(
+            "{:<16} {:>4} {:>10.1} {:>10.1} {:>10.1}\n",
+            s.stage, s.runs, s.min_ms, s.median_ms, s.max_ms
+        ));
     }
     out
 }
@@ -46,5 +49,10 @@ pub fn plan_targets(plan: &serde_json::Value) -> Option<serde_json::Map<String, 
     }
     let ids = plan.get("ids")?.as_array()?;
     let to = plan.get("targets").or_else(|| plan.get("to"))?.as_array()?;
-    Some(ids.iter().zip(to).filter_map(|(id, t)| Some((id.as_str()?.to_owned(), serde_json::json!(t.as_f64()?)))).collect())
+    Some(
+        ids.iter()
+            .zip(to)
+            .filter_map(|(id, t)| Some((id.as_str()?.to_owned(), serde_json::json!(t.as_f64()?))))
+            .collect(),
+    )
 }

@@ -206,17 +206,15 @@ pub fn merge_points(
         // Runs of the user's points inside the range, as index spans.
         let is_kept = |p: &AutomationPoint| p.by == By::User && range.contains(p.t);
         let mut start: Option<usize> = None;
-        for (i, p) in existing.iter().enumerate().chain(core::iter::once((
-            existing.len(),
-            &AutomationPoint::new(f64::INFINITY, 0.0),
-        ))) {
+        for (i, p) in existing
+            .iter()
+            .enumerate()
+            .chain(core::iter::once((existing.len(), &AutomationPoint::new(f64::INFINITY, 0.0))))
+        {
             match (start, i < existing.len() && is_kept(p)) {
                 (None, true) => start = Some(i),
                 (Some(s), false) => {
-                    let from = s
-                        .checked_sub(1)
-                        .and_then(|b| existing.get(b))
-                        .map_or(f64::NEG_INFINITY, |b| b.t);
+                    let from = s.checked_sub(1).and_then(|b| existing.get(b)).map_or(f64::NEG_INFINITY, |b| b.t);
                     let to = existing.get(i).map_or(f64::INFINITY, |a| a.t);
                     protected.push(TimeRange::new(from, to));
                     kept.extend(existing.get(s..i).unwrap_or_default());
@@ -267,12 +265,7 @@ pub trait HostAutomation: Send + Sync {
     /// # Errors
     ///
     /// No lane, or not the caller's parameter.
-    fn read(
-        &self,
-        caller: Caller,
-        param_id: u32,
-        range: TimeRange,
-    ) -> Result<Vec<AutomationPoint>, ExtError>;
+    fn read(&self, caller: Caller, param_id: u32, range: TimeRange) -> Result<Vec<AutomationPoint>, ExtError>;
     /// # Errors
     ///
     /// No lane (without [`WriteFlags::CREATE_LANE`]), or not the caller's.
@@ -328,9 +321,7 @@ impl<L: HostAutomationLookup> HostAutomationVtable<L> {
     }
 
     fn reply<T: Serialize>(out: *const clap_ostream, r: Result<T, ExtError>) -> bool {
-        let (ok, json) = match r
-            .and_then(|v| serde_json::to_string(&v).map_err(|e| ExtError::Failed(e.to_string())))
-        {
+        let (ok, json) = match r.and_then(|v| serde_json::to_string(&v).map_err(|e| ExtError::Failed(e.to_string()))) {
             Ok(j) => (true, j),
             Err(e) => (false, e.to_json()),
         };
@@ -345,13 +336,7 @@ impl<L: HostAutomationLookup> HostAutomationVtable<L> {
         Self::reply(out, h.lanes(caller))
     }
 
-    unsafe extern "C" fn read(
-        host: *const clap_host,
-        param_id: clap_id,
-        from: f64,
-        to: f64,
-        out: *const clap_ostream,
-    ) -> bool {
+    unsafe extern "C" fn read(host: *const clap_host, param_id: clap_id, from: f64, to: f64, out: *const clap_ostream) -> bool {
         let Some((h, caller)) = (unsafe { L::lookup(host) }) else {
             return false;
         };
@@ -375,30 +360,13 @@ impl<L: HostAutomationLookup> HostAutomationVtable<L> {
         };
         let parsed = unsafe { str_arg(points) }
             .ok_or_else(|| ExtError::Failed("no points".into()))
-            .and_then(|s| {
-                serde_json::from_str::<Vec<AutomationPoint>>(s)
-                    .map_err(|e| ExtError::Failed(format!("points: {e}")))
-            });
-        let r = parsed.and_then(|p| {
-            h.write(
-                caller,
-                param_id,
-                TimeRange::new(from, to),
-                &p,
-                WriteFlags(flags),
-            )
-        });
+            .and_then(|s| serde_json::from_str::<Vec<AutomationPoint>>(s).map_err(|e| ExtError::Failed(format!("points: {e}"))));
+        let r = parsed.and_then(|p| h.write(caller, param_id, TimeRange::new(from, to), &p, WriteFlags(flags)));
         Self::reply(out, r)
     }
 
-    unsafe extern "C" fn clear(
-        host: *const clap_host,
-        param_id: clap_id,
-        from: f64,
-        to: f64,
-    ) -> bool {
-        unsafe { L::lookup(host) }
-            .is_some_and(|(h, c)| h.clear(c, param_id, TimeRange::new(from, to)).is_ok())
+    unsafe extern "C" fn clear(host: *const clap_host, param_id: clap_id, from: f64, to: f64) -> bool {
+        unsafe { L::lookup(host) }.is_some_and(|(h, c)| h.clear(c, param_id, TimeRange::new(from, to)).is_ok())
     }
 
     unsafe extern "C" fn begin_edit(host: *const clap_host, label: *const c_char) -> bool {
@@ -437,8 +405,7 @@ impl HostAutomationClient {
             return None;
         }
         let get = unsafe { (*host).get_extension }?;
-        let ext = unsafe { get(host, sys::FTS_EXT_HOST_AUTOMATION.as_ptr()) }
-            .cast::<fts_host_automation>();
+        let ext = unsafe { get(host, sys::FTS_EXT_HOST_AUTOMATION.as_ptr()) }.cast::<fts_host_automation>();
         (!ext.is_null()).then_some(Self { host, ext })
     }
 
@@ -447,9 +414,7 @@ impl HostAutomationClient {
         unsafe { &*self.ext }
     }
 
-    fn call<T: for<'de> Deserialize<'de>>(
-        f: impl FnOnce(*const clap_ostream) -> bool,
-    ) -> Result<T, ExtError> {
+    fn call<T: for<'de> Deserialize<'de>>(f: impl FnOnce(*const clap_ostream) -> bool) -> Result<T, ExtError> {
         let out = VecOstream::new();
         let ok = f(out.as_raw());
         let json = out.into_string();
@@ -472,34 +437,16 @@ impl HostAutomationClient {
     /// No lane, or not this plugin's parameter.
     pub fn read(&self, param_id: u32, range: TimeRange) -> Result<Vec<AutomationPoint>, ExtError> {
         let f = self.ext().read.ok_or(ExtError::Unsupported)?;
-        Self::call::<PointsDoc>(|out| unsafe { f(self.host, param_id, range.from, range.to, out) })
-            .map(|d| d.points)
+        Self::call::<PointsDoc>(|out| unsafe { f(self.host, param_id, range.from, range.to, out) }).map(|d| d.points)
     }
 
     /// # Errors
     ///
     /// The host refused the write.
-    pub fn write(
-        &self,
-        param_id: u32,
-        range: TimeRange,
-        points: &[AutomationPoint],
-        flags: WriteFlags,
-    ) -> Result<WriteReport, ExtError> {
+    pub fn write(&self, param_id: u32, range: TimeRange, points: &[AutomationPoint], flags: WriteFlags) -> Result<WriteReport, ExtError> {
         let f = self.ext().write.ok_or(ExtError::Unsupported)?;
-        let json =
-            c_string(&serde_json::to_string(points).map_err(|e| ExtError::Failed(e.to_string()))?);
-        Self::call(|out| unsafe {
-            f(
-                self.host,
-                param_id,
-                range.from,
-                range.to,
-                json.as_ptr(),
-                flags.0,
-                out,
-            )
-        })
+        let json = c_string(&serde_json::to_string(points).map_err(|e| ExtError::Failed(e.to_string()))?);
+        Self::call(|out| unsafe { f(self.host, param_id, range.from, range.to, json.as_ptr(), flags.0, out) })
     }
 
     #[must_use]
@@ -512,9 +459,7 @@ impl HostAutomationClient {
     #[must_use]
     pub fn begin_edit(&self, label: &str) -> bool {
         let label = c_string(label);
-        self.ext()
-            .begin_edit
-            .is_some_and(|f| unsafe { f(self.host, label.as_ptr()) })
+        self.ext().begin_edit.is_some_and(|f| unsafe { f(self.host, label.as_ptr()) })
     }
 
     #[must_use]
@@ -533,11 +478,7 @@ mod tests {
 
     #[test]
     fn a_write_replaces_its_range_and_keeps_what_is_outside() {
-        let existing = [
-            p(0.0, 0.5, By::Plugin),
-            p(1.0, 0.6, By::Plugin),
-            p(5.0, 0.7, By::Plugin),
-        ];
+        let existing = [p(0.0, 0.5, By::Plugin), p(1.0, 0.6, By::Plugin), p(5.0, 0.7, By::Plugin)];
         let (out, kept) = merge_points(
             &existing,
             TimeRange::new(0.5, 4.0),
@@ -547,11 +488,7 @@ mod tests {
         assert_eq!(kept, []);
         let ts: Vec<f64> = out.iter().map(|p| p.t).collect();
         assert_eq!(ts, [0.0, 2.0, 5.0], "4.5 is outside the range");
-        assert_eq!(
-            out[1].by,
-            By::Plugin,
-            "what the plugin writes is the plugin's"
-        );
+        assert_eq!(out[1].by, By::Plugin, "what the plugin writes is the plugin's");
     }
 
     #[test]
@@ -563,9 +500,7 @@ mod tests {
             p(3.0, 0.5, By::Plugin),
             p(4.0, 0.5, By::Plugin),
         ];
-        let new: Vec<_> = (0..=8)
-            .map(|i| p(f64::from(i) * 0.5, 0.2, By::Plugin))
-            .collect();
+        let new: Vec<_> = (0..=8).map(|i| p(f64::from(i) * 0.5, 0.2, By::Plugin)).collect();
         let (out, kept) = merge_points(&existing, TimeRange::ALL, &new, true);
         assert_eq!(kept, [existing[2]]);
         let ts: Vec<f64> = out.iter().map(|p| p.t).collect();
@@ -579,14 +514,8 @@ mod tests {
 
     #[test]
     fn points_read_as_the_header_writes_them() {
-        let pt: AutomationPoint =
-            serde_json::from_str(r#"{"t":1.5,"value":0.25,"shape":"square","by":"user"}"#).unwrap();
-        assert_eq!(
-            pt,
-            AutomationPoint::new(1.5, 0.25)
-                .shaped(Shape::Square)
-                .by(By::User)
-        );
+        let pt: AutomationPoint = serde_json::from_str(r#"{"t":1.5,"value":0.25,"shape":"square","by":"user"}"#).unwrap();
+        assert_eq!(pt, AutomationPoint::new(1.5, 0.25).shaped(Shape::Square).by(By::User));
         let bare: AutomationPoint = serde_json::from_str(r#"{"t":0,"value":1}"#).unwrap();
         assert_eq!(bare, AutomationPoint::new(0.0, 1.0));
     }

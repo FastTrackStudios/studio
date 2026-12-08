@@ -81,7 +81,12 @@ fn a_scroll_or_a_zoom_renders_nothing_but_the_canvas() {
     // it was laid out at (one render, once).
     view.wheel_frame(at, 0.0);
     view.wheel_frame(at, 1.0);
-    for (name, held) in [("scroll", Modifiers::empty()), ("scroll across", Modifiers::SHIFT), ("zoom", Modifiers::CONTROL), ("rows", Modifiers::ALT)] {
+    for (name, held) in [
+        ("scroll", Modifiers::empty()),
+        ("scroll across", Modifiers::SHIFT),
+        ("zoom", Modifiers::CONTROL),
+        ("rows", Modifiers::ALT),
+    ] {
         view.hold(held);
         let mut changed = 0;
         let rendered = view.rendered(|view| {
@@ -91,7 +96,10 @@ fn a_scroll_or_a_zoom_renders_nothing_but_the_canvas() {
         });
         view.hold(Modifiers::empty());
         eprintln!("{name}: rendered {rendered:?}, page changed {changed} of 4");
-        assert!(!rendered.iter().any(|(part, _)| *part == "arrangement"), "{name} rendered the arrangement: {rendered:?}");
+        assert!(
+            !rendered.iter().any(|(part, _)| *part == "arrangement"),
+            "{name} rendered the arrangement: {rendered:?}"
+        );
         assert_eq!(changed, 0, "{name} changed the page");
     }
 }

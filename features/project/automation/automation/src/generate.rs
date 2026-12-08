@@ -101,7 +101,9 @@ pub fn generate(generator: &Generator, length: f64) -> Result<Vec<Point>, Genera
     for n in 0..*cycles {
         let held = match wave {
             Wave::Random { .. } => {
-                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
                 Some((state >> 11) as f64 / (1_u64 << 53) as f64)
             }
             Wave::Steps { values } if !values.is_empty() => Some(values[n as usize % values.len()]),
@@ -112,7 +114,10 @@ pub fn generate(generator: &Generator, length: f64) -> Result<Vec<Point>, Genera
             let whole = f64::from(*cycles);
             let wrapped = (f64::from(n) + at - phase) % whole;
             let at = if wrapped < 0.0 { wrapped + whole } else { wrapped } * cycle;
-            points.push(Point { shape, ..Point::new(at, held.unwrap_or(value)) });
+            points.push(Point {
+                shape,
+                ..Point::new(at, held.unwrap_or(value))
+            });
         }
     }
     // A phase moved some to the front: in time order, the curve closed at its end.

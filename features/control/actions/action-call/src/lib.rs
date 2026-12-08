@@ -81,7 +81,9 @@ impl Call {
     /// A call from the object every front end sends: `action` its name
     /// (`contract`, when given, before it), every other field an argument.
     pub fn from_value(value: Value) -> Result<Call, CallError> {
-        let Value::Map(mut fields) = value else { return Err(CallError::NotAnObject) };
+        let Value::Map(mut fields) = value else {
+            return Err(CallError::NotAnObject);
+        };
         let name = match fields.remove(ACTION) {
             Some(Value::Text(name)) => name,
             Some(_) | None => return Err(CallError::NoName),
@@ -130,7 +132,10 @@ impl<'a> Name<'a> {
                 contract: Some(contract),
                 action,
             },
-            None => Name { contract: None, action: name },
+            None => Name {
+                contract: None,
+                action: name,
+            },
         }
     }
 }

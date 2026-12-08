@@ -38,8 +38,8 @@ use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::mesh::MeshVertexBufferLayoutRef;
 use bevy::render::render_resource::{
-    AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, RenderPipelineDescriptor,
-    SpecializedMeshPipelineError, TextureFormat,
+    AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+    TextureFormat,
 };
 use bevy::shader::ShaderRef;
 
@@ -132,9 +132,7 @@ impl Default for HazeLevel {
     /// A room opens already hazed to its residual — the hazers ran
     /// before doors — rather than clear.
     fn default() -> Self {
-        Self {
-            level: HAZE_RESIDUAL,
-        }
+        Self { level: HAZE_RESIDUAL }
     }
 }
 
@@ -161,9 +159,7 @@ pub fn hazer_target(hazer_outputs: &[f32]) -> f32 {
     if hazer_outputs.is_empty() {
         return 1.0;
     }
-    hazer_outputs
-        .iter()
-        .fold(HAZE_RESIDUAL, |acc, o| acc.max(o.clamp(0.0, 1.0)))
+    hazer_outputs.iter().fold(HAZE_RESIDUAL, |acc, o| acc.max(o.clamp(0.0, 1.0)))
 }
 
 impl HazeLevel {
@@ -264,10 +260,7 @@ impl Plugin for HazePlugin {
         .init_resource::<HazeLevel>()
         .add_systems(Startup, occluder_material)
         .add_systems(Update, (spawn_haze_cameras, sort_occluders, drive_haze))
-        .add_systems(
-            PostUpdate,
-            follow_main_camera.before(bevy::transform::TransformSystems::Propagate),
-        );
+        .add_systems(PostUpdate, follow_main_camera.before(bevy::transform::TransformSystems::Propagate));
     }
 }
 
@@ -278,13 +271,8 @@ impl Plugin for HazePlugin {
     reason = "Res<T> is a Bevy SystemParam and must be taken by value for this to run \
               as a system; the fn only borrows the resource it wraps"
 )]
-fn occluder_material(
-    mut commands: Commands,
-    settings: Res<VizSettings>,
-    mut materials: ResMut<Assets<HazeOccluderMaterial>>,
-) {
-    let extinction =
-        crate::spawn::haze_extinction_per_metre(settings.haze, HazeLevel::default().level);
+fn occluder_material(mut commands: Commands, settings: Res<VizSettings>, mut materials: ResMut<Assets<HazeOccluderMaterial>>) {
+    let extinction = crate::spawn::haze_extinction_per_metre(settings.haze, HazeLevel::default().level);
     let handle = materials.add(HazeOccluderMaterial {
         params: Vec4::new(extinction, 0.0, 0.0, 0.0),
     });
@@ -330,10 +318,7 @@ pub const FOG_JITTER_REFERENCE_STEPS: f32 = 128.0;
 // r[impl viz.quality-presets] - the dither follows the march and the stretch
 #[must_use]
 pub fn fog_jitter_for(steps: u32) -> f32 {
-    if let Some(forced) = std::env::var("IGNITION_FOG_JITTER")
-        .ok()
-        .and_then(|v| v.trim().parse::<f32>().ok())
-    {
+    if let Some(forced) = std::env::var("IGNITION_FOG_JITTER").ok().and_then(|v| v.trim().parse::<f32>().ok()) {
         return forced;
     }
     FOG_JITTER_METRES * FOG_JITTER_REFERENCE_STEPS / crate::num::f32_of_u32(steps.max(1))
@@ -465,13 +450,7 @@ fn spawn_haze_cameras(
             continue;
         }
         let budget = share(view.pixels, cameras_marching);
-        let size = haze_size(
-            camera
-                .physical_viewport_size()
-                .unwrap_or(UVec2::new(64, 64)),
-            view.scale,
-            budget,
-        );
+        let size = haze_size(camera.physical_viewport_size().unwrap_or(UVec2::new(64, 64)), view.scale, budget);
         // What the haze actually costs, in the log, once per camera.
         // The three numbers multiply into the raymarch's whole bill and
         // not one of them is visible from the outside — a viewport that
@@ -482,9 +461,7 @@ fn spawn_haze_cameras(
             width = size.x,
             height = size.y,
             scale = haze_scale(
-                camera
-                    .physical_viewport_size()
-                    .unwrap_or(UVec2::new(64, 64)),
+                camera.physical_viewport_size().unwrap_or(UVec2::new(64, 64)),
                 view.scale,
                 view.pixels,
             ),
@@ -537,9 +514,7 @@ fn spawn_haze_cameras(
         // second pane must not draw it. See `free_composite_layer`.
         let layer = free_composite_layer(&in_use);
         in_use.push(layer);
-        commands
-            .entity(main)
-            .insert(RenderLayers::from_layers(&[0, layer]));
+        commands.entity(main).insert(RenderLayers::from_layers(&[0, layer]));
         commands.spawn((
             HazeComposite,
             Mesh3d(meshes.add(Rectangle::new(200.0, 200.0))),
@@ -581,8 +556,7 @@ fn follow_main_camera(
     // r[impl viz.performance-budget] - the haze is bounded per frame, not per camera
     let cameras_marching = all_views.iter().count();
     for (mut haze, mut transform, mut projection, mut target, mut fog) in &mut hazes {
-        let Ok((view, camera, main_transform, main_projection, children)) = mains.get(haze.main)
-        else {
+        let Ok((view, camera, main_transform, main_projection, children)) = mains.get(haze.main) else {
             continue;
         };
         if *transform != *main_transform {
@@ -654,22 +628,12 @@ fn sort_occluders(
     views: Query<&HazeView>,
     mut twinning: Local<bool>,
     twins: Query<Entity, With<HazeTwin>>,
-    added: Query<
-        (Entity, &Mesh3d, Option<&SkinnedMesh>),
-        (
-            Added<Mesh3d>,
-            With<MeshMaterial3d<StandardMaterial>>,
-            Without<HazeTwin>,
-        ),
-    >,
+    added: Query<(Entity, &Mesh3d, Option<&SkinnedMesh>), (Added<Mesh3d>, With<MeshMaterial3d<StandardMaterial>>, Without<HazeTwin>)>,
     // The same set without `Added`, for the frame a haze camera first
     // appears: the room was built long before it, and twinning only
     // what arrives after would leave the fog marching against an empty
     // room.
-    every: Query<
-        (Entity, &Mesh3d, Option<&SkinnedMesh>),
-        (With<MeshMaterial3d<StandardMaterial>>, Without<HazeTwin>),
-    >,
+    every: Query<(Entity, &Mesh3d, Option<&SkinnedMesh>), (With<MeshMaterial3d<StandardMaterial>>, Without<HazeTwin>)>,
     parents: Query<&ChildOf>,
     fixtures: Query<(), With<crate::spawn::Fixture>>,
 ) {
@@ -714,11 +678,7 @@ fn sort_occluders(
     let sweep = !*twinning;
     *twinning = true;
 
-    let candidates: Vec<_> = if sweep {
-        every.iter().collect()
-    } else {
-        added.iter().collect()
-    };
+    let candidates: Vec<_> = if sweep { every.iter().collect() } else { added.iter().collect() };
     for (entity, mesh, skin) in candidates {
         if under_a_fixture(entity) {
             continue;
@@ -773,4 +733,3 @@ fn drive_haze(
         m.params.x = extinction;
     }
 }
-

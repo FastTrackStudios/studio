@@ -52,10 +52,19 @@ fn the_evaluator_allocates_nothing_while_the_show_is_edited_and_played_by_hand()
     let (list, sections) = bye_bye_bye();
     let mut control = ShowControl::new(controller, RATE);
     control
-        .follow(norco(), &[light_show::contract::list_to_contract(&list, CueListId(1), 1)], &tempo, &sections)
+        .follow(
+            norco(),
+            &[light_show::contract::list_to_contract(&list, CueListId(1), 1)],
+            &tempo,
+            &sections,
+        )
         .unwrap();
     control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
-    let cue_ids: Vec<CueId> = light_show::contract::list_to_contract(&list, CueListId(1), 1).cues.iter().map(|c| c.id).collect();
+    let cue_ids: Vec<CueId> = light_show::contract::list_to_contract(&list, CueListId(1), 1)
+        .cues
+        .iter()
+        .map(|c| c.id)
+        .collect();
 
     let done = Arc::new(AtomicBool::new(false));
     let (edits, hands) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
@@ -68,7 +77,9 @@ fn the_evaluator_allocates_nothing_while_the_show_is_edited_and_played_by_hand()
                 // A hand command most turns; an edit every fourth.
                 let hand = match n % 8 {
                     0 => Some(PlayerCommand::Go),
-                    1 => Some(PlayerCommand::GoTo { cue: cue_ids[(n as usize * 7) % cue_ids.len()] }),
+                    1 => Some(PlayerCommand::GoTo {
+                        cue: cue_ids[(n as usize * 7) % cue_ids.len()],
+                    }),
                     2 => Some(PlayerCommand::Pause),
                     3 => Some(PlayerCommand::Resume),
                     4 => Some(PlayerCommand::Back),
@@ -91,7 +102,12 @@ fn the_evaluator_allocates_nothing_while_the_show_is_edited_and_played_by_hand()
                     // Refused only when the tick hasn't taken the last
                     // builds yet: tried again next turn.
                     if control
-                        .follow(stage.clone(), &[light_show::contract::list_to_contract(&edited, CueListId(1), 1)], &tempo, &sections)
+                        .follow(
+                            stage.clone(),
+                            &[light_show::contract::list_to_contract(&edited, CueListId(1), 1)],
+                            &tempo,
+                            &sections,
+                        )
                         .is_err()
                     {
                         n += 1;
@@ -102,7 +118,9 @@ fn the_evaluator_allocates_nothing_while_the_show_is_edited_and_played_by_hand()
                             class: Class::Song,
                             level: (n % 10) as f32 / 10.0,
                         },
-                        1 => PlayerCommand::SetRate { hz: [40, 44, 30][(n % 3) as usize] },
+                        1 => PlayerCommand::SetRate {
+                            hz: [40, 44, 30][(n % 3) as usize],
+                        },
                         _ => PlayerCommand::SetRate { hz: 40 },
                     };
                     let _ = control.command(other);

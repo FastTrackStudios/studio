@@ -11,13 +11,13 @@ pub mod interactions;
 use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
+use headless_window::{Headless, Picture, Tree};
 use showcase_kit::{
     chrome::{self, Look},
     film,
     gallery::{Gallery, Shot},
     point::Vocabulary,
 };
-use headless_window::{Headless, Picture, Tree};
 use view_fixtures::Desk;
 use view_shell::{Host, Shell, View};
 
@@ -90,9 +90,14 @@ pub fn mount(view: View, fixture: &str, look: Look, size: (u32, u32)) -> Result<
     let views = chrome::load(&look, chrome::themes_folder().as_deref()).map_err(NotTaken::Skipped)?;
     let desk = Rc::new(RefCell::new(Desk::new(fixture)));
     let ground = Ground(views.chrome.surface.css());
-    let host = Host::new(desk, view, now_ms, view_shell::never).with_look(views).with_peaks(golden_peaks());
+    let host = Host::new(desk, view, now_ms, view_shell::never)
+        .with_look(views)
+        .with_peaks(golden_peaks());
     let bench = host.bench.clone();
-    let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size).with_root_context(ground);
+    let vdom = VirtualDom::new(Root)
+        .with_root_context(host)
+        .with_root_context(size)
+        .with_root_context(ground);
     let mut window = Headless::new(vdom, size, 0.0);
     // One frame drawn, as the window draws it: the arrangement's canvas
     // learns its size there and tells its view.
@@ -115,10 +120,16 @@ impl Screen {
         let tree = self.window.tree();
         // What the arrangement's, the mixer's and the MIDI editor's canvases
         // draw, as anchors.
-        [self.bench.geometry.borrow().clone(), self.bench.mixer_geometry.borrow().clone(), self.bench.midi_geometry.borrow().clone()]
-            .into_iter()
-            .flatten()
-            .fold(tree, |tree, geometry| headless_window::with_anchors(tree, &geometry, self.window.size()))
+        [
+            self.bench.geometry.borrow().clone(),
+            self.bench.mixer_geometry.borrow().clone(),
+            self.bench.midi_geometry.borrow().clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(tree, |tree, geometry| {
+            headless_window::with_anchors(tree, &geometry, self.window.size())
+        })
     }
 
     pub fn pixels(&mut self) -> Picture {
@@ -141,7 +152,9 @@ pub fn take(shot: &Shot, theme: &str) -> Result<(Picture, Tree), NotTaken> {
     match &shot.element {
         None => Ok((picture, tree)),
         Some(phrase) => {
-            let element = vocabulary().element(phrase, &tree, size).map_err(|why| NotTaken::NotYet(why.to_string()))?;
+            let element = vocabulary()
+                .element(phrase, &tree, size)
+                .map_err(|why| NotTaken::NotYet(why.to_string()))?;
             // The tree as the crop sees it: what's inside the element only.
             let (x, y, w, h) = element.rect;
             let inside = Tree {
@@ -161,7 +174,10 @@ pub fn take(shot: &Shot, theme: &str) -> Result<(Picture, Tree), NotTaken> {
 /// peaks made once from the same synthesized audio the studio showcase
 /// writes, and held.
 pub fn golden_peaks() -> media::PeakStoreRef {
-    use std::{collections::HashMap, sync::{Arc, Mutex}};
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    };
     let held: Arc<Mutex<HashMap<String, Option<Arc<media::MediaPeaks>>>>> = Arc::default();
     let store = media::FakePeakStore::new();
     store.on_peaks(move |id| {
@@ -169,7 +185,8 @@ pub fn golden_peaks() -> media::PeakStoreRef {
         held.entry(id.0.clone())
             .or_insert_with(|| {
                 let rate = view_fixtures::golden::RATE;
-                view_fixtures::golden::audio(&id.0).map(|samples| Arc::new(media::MediaPeaks::of(&media::Decoded::new(rate, rate, vec![samples]))))
+                view_fixtures::golden::audio(&id.0)
+                    .map(|samples| Arc::new(media::MediaPeaks::of(&media::Decoded::new(rate, rate, vec![samples]))))
             })
             .clone()
     });

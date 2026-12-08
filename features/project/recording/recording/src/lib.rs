@@ -161,15 +161,25 @@ pub struct RecordingSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum RecordingAction {
-    SetRecordMode { mode: RecordMode },
-    SetTakeLanePolicy { policy: LanePolicy },
+    SetRecordMode {
+        mode: RecordMode,
+    },
+    SetTakeLanePolicy {
+        policy: LanePolicy,
+    },
     /// The pre-roll, in measures (0 is none).
-    SetPreRoll { measures: f64 },
+    SetPreRoll {
+        measures: f64,
+    },
     DoublePreRoll,
     HalvePreRoll,
-    SetCountIn { on: bool },
+    SetCountIn {
+        on: bool,
+    },
     /// The correction set by hand, in frames.
-    SetRecordOffset { frames: i32 },
+    SetRecordOffset {
+        frames: i32,
+    },
 }
 
 /// Why a recording action, or a step of a recording, was refused.
@@ -234,7 +244,11 @@ impl RecordingSettings {
             RecordingAction::SetTakeLanePolicy { policy } => next.lanes = *policy,
             RecordingAction::SetPreRoll { measures } => next.pre_roll.measures = check_pre_roll(*measures)?,
             RecordingAction::DoublePreRoll => {
-                let doubled = if self.pre_roll.measures == 0.0 { 1.0 } else { self.pre_roll.measures * 2.0 };
+                let doubled = if self.pre_roll.measures == 0.0 {
+                    1.0
+                } else {
+                    self.pre_roll.measures * 2.0
+                };
                 next.pre_roll.measures = check_pre_roll(doubled)?;
             }
             RecordingAction::HalvePreRoll => {
@@ -371,7 +385,10 @@ impl InProgress {
             RecordMode::Normal | RecordMode::Punch { .. } | RecordMode::Loop { .. } => (record_from - pre_roll).max(0.0),
         };
         let phase = if play_from >= record_from {
-            Phase::Recording { pass: 1, since: record_from }
+            Phase::Recording {
+                pass: 1,
+                since: record_from,
+            }
         } else {
             Phase::Lead {
                 record_from,
@@ -438,7 +455,10 @@ impl InProgress {
         if let Phase::Lead { record_from, .. } = self.phase
             && self.at >= record_from
         {
-            self.phase = Phase::Recording { pass: 1, since: record_from };
+            self.phase = Phase::Recording {
+                pass: 1,
+                since: record_from,
+            };
         }
         if let (Phase::Recording { since, .. }, RecordMode::Punch { end, .. }) = (self.phase, self.mode)
             && self.at >= end
@@ -603,7 +623,12 @@ pub enum LaneChoice<L> {
 /// in order (comps and the drum editor's lane left out) and what's on them
 /// (`(lane, start, end)`), by `policy`. Old Studio's `choose_take_lane`,
 /// over any lane id instead of a lane's index.
-pub fn choose_take_lane<L: Copy + PartialEq>(take_lanes: &[L], occupied: &[(L, f64, f64)], span: (f64, f64), policy: LanePolicy) -> LaneChoice<L> {
+pub fn choose_take_lane<L: Copy + PartialEq>(
+    take_lanes: &[L],
+    occupied: &[(L, f64, f64)],
+    span: (f64, f64),
+    policy: LanePolicy,
+) -> LaneChoice<L> {
     let empty_over = |lane: L, (from, to): (f64, f64)| {
         !occupied
             .iter()

@@ -330,12 +330,18 @@ mod tests {
     fn connecting_twice_leaving_alone_and_empty_invites_are_refused() {
         let join = ConnectionAction::Connect { invite: invite("x") };
         assert_eq!(Connection::Sharing.apply(&join), Err(CarrierError::AlreadyConnected));
-        assert_eq!(Connection::Sharing.apply(&ConnectionAction::Share), Err(CarrierError::AlreadyConnected));
+        assert_eq!(
+            Connection::Sharing.apply(&ConnectionAction::Share),
+            Err(CarrierError::AlreadyConnected)
+        );
         assert_eq!(
             Connection::Joined { invite: invite("x") }.apply(&ConnectionAction::Share),
             Err(CarrierError::AlreadyConnected)
         );
-        assert_eq!(Connection::Alone.apply(&ConnectionAction::Disconnect), Err(CarrierError::NotConnected));
+        assert_eq!(
+            Connection::Alone.apply(&ConnectionAction::Disconnect),
+            Err(CarrierError::NotConnected)
+        );
         assert_eq!(
             Connection::Alone.apply(&ConnectionAction::Connect { invite: invite(" ") }),
             Err(CarrierError::NoInvite)
@@ -346,11 +352,22 @@ mod tests {
     fn only_this_machine_is_reached() {
         assert_eq!(Invite::loopback(4100).loopback_port(), Ok(4100));
         assert_eq!(invite(" 127.0.0.1:80 ").loopback_port(), Ok(80));
-        for elsewhere in ["192.168.1.4:4100", "example.com:4100", "127.0.0.2:4100", "[::1]:4100", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:70000"] {
+        for elsewhere in [
+            "192.168.1.4:4100",
+            "example.com:4100",
+            "127.0.0.2:4100",
+            "[::1]:4100",
+            "127.0.0.1",
+            "127.0.0.1:0",
+            "127.0.0.1:70000",
+        ] {
             assert_eq!(invite(elsewhere).loopback_port(), Err(CarrierError::NotLoopback), "{elsewhere}");
         }
         assert_eq!(invite("  ").loopback_port(), Err(CarrierError::NoInvite));
-        assert_eq!(Invite::socket("/run/user/1/s.sock").local(), Ok(Local::Socket("/run/user/1/s.sock".into())));
+        assert_eq!(
+            Invite::socket("/run/user/1/s.sock").local(),
+            Ok(Local::Socket("/run/user/1/s.sock".into()))
+        );
         assert_eq!(Invite::loopback(4100).local(), Ok(Local::Loopback(4100)));
         for elsewhere in ["unix:relative.sock", "unix:", "192.168.1.4:4100"] {
             assert_eq!(invite(elsewhere).local(), Err(CarrierError::NotLoopback), "{elsewhere}");
@@ -359,8 +376,13 @@ mod tests {
 
     #[test]
     fn a_refusal_says_why_in_its_own_words() {
-        let refused = CarrierError::Refused { reason: Refusal::WrongToken };
-        assert_eq!(serde_json::to_value(&refused).unwrap(), serde_json::json!({"error": "refused", "reason": "wrong_token"}));
+        let refused = CarrierError::Refused {
+            reason: Refusal::WrongToken,
+        };
+        assert_eq!(
+            serde_json::to_value(&refused).unwrap(),
+            serde_json::json!({"error": "refused", "reason": "wrong_token"})
+        );
         assert!(refused.to_string().contains("pass"));
     }
 

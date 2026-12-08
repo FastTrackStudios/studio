@@ -105,9 +105,7 @@ mod tests {
 
     #[test]
     fn test_metadata_with_folder() {
-        let meta = Metadata::new()
-            .with_folder("Artists/Cory Wong")
-            .with_tag("Clean");
+        let meta = Metadata::new().with_folder("Artists/Cory Wong").with_tag("Clean");
 
         assert_eq!(meta.folder.as_deref(), Some("Artists/Cory Wong"));
         assert!(meta.tags.contains("Clean"));
@@ -152,22 +150,14 @@ mod tests {
     fn test_metadata_base_profile_skip_serializing_none() {
         let meta = Metadata::new().with_tag("blues");
         let json = serde_json::to_string(&meta).unwrap();
-        assert!(
-            !json.contains("base_profile_id"),
-            "base_profile_id=None should be omitted"
-        );
+        assert!(!json.contains("base_profile_id"), "base_profile_id=None should be omitted");
     }
 
     #[test]
     fn test_metadata_base_profile_round_trip() {
-        let meta = Metadata::new()
-            .with_base_profile_id("some-profile-uuid")
-            .with_tag("worship");
+        let meta = Metadata::new().with_base_profile_id("some-profile-uuid").with_tag("worship");
         let json = serde_json::to_string(&meta).unwrap();
         let roundtrip: Metadata = serde_json::from_str(&json).unwrap();
-        assert_eq!(
-            roundtrip.base_profile_id.as_deref(),
-            Some("some-profile-uuid")
-        );
+        assert_eq!(roundtrip.base_profile_id.as_deref(), Some("some-profile-uuid"));
     }
 }

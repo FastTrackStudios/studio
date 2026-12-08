@@ -54,8 +54,7 @@ pub use skin::{Skin, accents};
 /// `fts_audio_ui::prelude`, is imported from that crate).
 pub mod prelude {
     pub use crate::editor::chrome::{
-        BASE_CSS, ControlSurface, ParamKnob, ParamSelector, ParamToggle, PluginApp, PluginRoot,
-        Section, use_redraw_tick,
+        BASE_CSS, ControlSurface, ParamKnob, ParamSelector, ParamToggle, PluginApp, PluginRoot, Section, use_redraw_tick,
     };
     pub use crate::editor::feed::{IoGrMeters, PeakMeter, WAVE_HISTORY_LEN, WaveRing};
     pub use crate::editor::param_adapter::{param_handle, param_handle_with_options};

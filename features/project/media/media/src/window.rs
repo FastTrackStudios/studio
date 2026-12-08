@@ -101,7 +101,10 @@ pub struct Way {
 
 impl Way {
     /// Forward, once: a plain clip's.
-    pub const FORWARD: Way = Way { reversed: false, looped: false };
+    pub const FORWARD: Way = Way {
+        reversed: false,
+        looped: false,
+    };
 }
 
 /// A clip's window onto its media. See the module's notes.
@@ -170,7 +173,11 @@ impl Window {
         let frames = info.frames.min(source.frames());
         let looped = way.looped && frames > 0;
         let (head_from, head_frames) = if way.reversed {
-            let top = if looped { from.saturating_add(1) } else { from.saturating_add(1).min(frames) };
+            let top = if looped {
+                from.saturating_add(1)
+            } else {
+                from.saturating_add(1).min(frames)
+            };
             let count = shape.head.min(top);
             (top - count, count)
         } else {
@@ -185,7 +192,11 @@ impl Window {
         let ring = (0..capacity as usize * channels).map(|_| AtomicU32::new(0)).collect();
         // The ring grows from the head's end the way it plays: above it
         // forward, below it reversed.
-        let (ring_at, wanted) = if way.reversed { (head_from, head_end.saturating_sub(1)) } else { (head_end, head_from) };
+        let (ring_at, wanted) = if way.reversed {
+            (head_from, head_end.saturating_sub(1))
+        } else {
+            (head_end, head_from)
+        };
         Window {
             info: MediaInfo { frames, ..info },
             way: Way { looped, ..way },
@@ -261,7 +272,13 @@ impl Window {
             && self.landing_from.load(Ordering::Relaxed) <= from
             && until <= self.landing_end.load(Ordering::Relaxed)
         {
-            return Some(Reading { window: self, from, until, generation: None, landing: Some(landing) });
+            return Some(Reading {
+                window: self,
+                from,
+                until,
+                generation: None,
+                landing: Some(landing),
+            });
         }
         let generation = self.generation.load(Ordering::Acquire);
         let end = self.end.load(Ordering::Acquire);
@@ -269,10 +286,20 @@ impl Window {
         let head = self.head_from..self.head_end;
         // What the head holds at either end of the read is the head's.
         let from = if head.contains(&from) { self.head_end.max(from) } else { from };
-        let until = if until > 0 && head.contains(&(until - 1)) && from < self.head_from { self.head_from } else { until };
+        let until = if until > 0 && head.contains(&(until - 1)) && from < self.head_from {
+            self.head_from
+        } else {
+            until
+        };
         if from >= until || (head.start <= from && until <= head.end) {
             // All of it in the head, or past the end.
-            return Some(Reading { window: self, from: u64::MAX, until: 0, generation: None, landing: None });
+            return Some(Reading {
+                window: self,
+                from: u64::MAX,
+                until: 0,
+                generation: None,
+                landing: None,
+            });
         }
         (start <= from && until <= end).then_some(Reading {
             window: self,
@@ -350,7 +377,11 @@ impl Window {
         }
         let frames = if self.way.looped { u64::MAX } else { self.info.frames };
         let wanted = self.wanted.load(Ordering::Relaxed).min(frames);
-        let target = if (self.head_from..self.head_end).contains(&wanted) { self.head_end } else { wanted };
+        let target = if (self.head_from..self.head_end).contains(&wanted) {
+            self.head_end
+        } else {
+            wanted
+        };
         let (mut start, end) = (self.start.load(Ordering::Relaxed), self.end.load(Ordering::Relaxed));
         let end = if target < start || target > end {
             // Somewhere the ring isn't: start again there.
@@ -369,7 +400,14 @@ impl Window {
         let count = (limit - end).min(most.max(1)) as usize;
         scratch.resize(count * self.channels, 0.0);
         let read = if self.way.looped {
-            read_wrapping(source, end, &mut scratch[..count * self.channels], self.channels, self.info.frames, true)
+            read_wrapping(
+                source,
+                end,
+                &mut scratch[..count * self.channels],
+                self.channels,
+                self.info.frames,
+                true,
+            )
         } else {
             source.read(end, &mut scratch[..count * self.channels]).min(count)
         };
@@ -429,7 +467,14 @@ impl Window {
         }
         fence(Ordering::Release);
         scratch.resize(count * self.channels, 0.0);
-        let read = read_wrapping(source, new_start, &mut scratch[..count * self.channels], self.channels, self.info.frames, self.way.looped);
+        let read = read_wrapping(
+            source,
+            new_start,
+            &mut scratch[..count * self.channels],
+            self.channels,
+            self.info.frames,
+            self.way.looped,
+        );
         if read < count {
             return 0;
         }
@@ -463,7 +508,10 @@ impl Reading<'_> {
             let window = self.window;
             let channel = channel.min(window.channels - 1);
             let at = frame.saturating_sub(window.landing_from.load(Ordering::Relaxed)) as usize * window.channels + channel;
-            return window.landing.get(at).map_or(0.0, |sample| f32::from_bits(sample.load(Ordering::Relaxed)));
+            return window
+                .landing
+                .get(at)
+                .map_or(0.0, |sample| f32::from_bits(sample.load(Ordering::Relaxed)));
         }
         self.window.sample(frame, channel)
     }
@@ -588,7 +636,11 @@ mod tests {
         }
     }
 
-    const SHAPE: Shape = Shape { head: 10, ring: 40, behind: 10 };
+    const SHAPE: Shape = Shape {
+        head: 10,
+        ring: 40,
+        behind: 10,
+    };
 
     fn all_there(window: &Window, from: u64, until: u64) -> bool {
         let Some(reading) = window.read(from, until) else { return false };
@@ -603,9 +655,17 @@ mod tests {
         assert!(all_there(&window, 100, 110), "the head");
         assert!(window.read(100, 111).is_none(), "nothing past it yet");
         let mut scratch = Vec::new();
-        assert_eq!(window.fill(&mut source, &mut scratch, 1_000), 40, "the whole ring, from the head's end");
+        assert_eq!(
+            window.fill(&mut source, &mut scratch, 1_000),
+            40,
+            "the whole ring, from the head's end"
+        );
         assert!(all_there(&window, 100, 150));
-        assert_eq!(window.fill(&mut source, &mut scratch, 1_000), 0, "full while the player is at the head");
+        assert_eq!(
+            window.fill(&mut source, &mut scratch, 1_000),
+            0,
+            "full while the player is at the head"
+        );
     }
 
     #[test]
@@ -670,7 +730,10 @@ mod tests {
         window.offer(1, 10, 900);
         window.fill(&mut source, &mut scratch, 1_000);
         assert!(all_there(&window, 200, 230), "the clip playing wins");
-        assert!(window.read(700, 701).is_none() && window.read(900, 901).is_none(), "the others hold nothing");
+        assert!(
+            window.read(700, 701).is_none() && window.read(900, 901).is_none(),
+            "the others hold nothing"
+        );
         // A new pass starts afresh: the nearest of this pass decides.
         window.offer(2, 30, 400);
         window.fill(&mut source, &mut scratch, 1_000);
@@ -707,7 +770,10 @@ mod tests {
     #[test]
     fn a_reversed_window_holds_below_its_first_frame_and_fills_down() {
         let mut source = Ramp(1_000);
-        let way = Way { reversed: true, looped: false };
+        let way = Way {
+            reversed: true,
+            looped: false,
+        };
         let window = Window::open_way(info(1_000), &mut source, 500, SHAPE, way);
         assert!(all_there(&window, 491, 501), "the head: its first frame and the nine below");
         assert!(window.read(490, 501).is_none(), "nothing below it yet");
@@ -727,7 +793,16 @@ mod tests {
     #[test]
     fn a_read_the_reversed_reader_overwrites_under_it_isnt_kept() {
         let mut source = Ramp(1_000);
-        let window = Window::open_way(info(1_000), &mut source, 500, SHAPE, Way { reversed: true, looped: false });
+        let window = Window::open_way(
+            info(1_000),
+            &mut source,
+            500,
+            SHAPE,
+            Way {
+                reversed: true,
+                looped: false,
+            },
+        );
         let mut scratch = Vec::new();
         window.fill(&mut source, &mut scratch, 1_000);
         let reading = window.read(481, 491).expect("there");
@@ -741,7 +816,16 @@ mod tests {
         // 100 frames, a clip from 90: its head 90..100, then the seam:
         // positions 100.. are frames 0.. again, read before they're needed.
         let mut source = Ramp(100);
-        let window = Window::open_way(info(100), &mut source, 90, SHAPE, Way { reversed: false, looped: true });
+        let window = Window::open_way(
+            info(100),
+            &mut source,
+            90,
+            SHAPE,
+            Way {
+                reversed: false,
+                looped: true,
+            },
+        );
         assert!(wraps_there(&window, 90, 100, 100));
         let mut scratch = Vec::new();
         assert_eq!(window.fill(&mut source, &mut scratch, 1_000), 40);
@@ -757,7 +841,16 @@ mod tests {
         // 100 frames, played down from position 205 (frame 5): 205..196
         // in the head, then down through 199..100 (frames 99..0) and on.
         let mut source = Ramp(100);
-        let window = Window::open_way(info(100), &mut source, 205, SHAPE, Way { reversed: true, looped: true });
+        let window = Window::open_way(
+            info(100),
+            &mut source,
+            205,
+            SHAPE,
+            Way {
+                reversed: true,
+                looped: true,
+            },
+        );
         assert!(wraps_there(&window, 196, 206, 100));
         let mut scratch = Vec::new();
         window.fill(&mut source, &mut scratch, 1_000);

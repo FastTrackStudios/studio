@@ -59,7 +59,11 @@ pub struct Take {
 /// `fade_out`: linear, as an item's (`item::FadeShape::Linear`).
 fn envelope(t: f64, length: f64, fade_in: f64, fade_out: f64) -> f64 {
     let rising = if fade_in > 0.0 { (t / fade_in).clamp(0.0, 1.0) } else { 1.0 };
-    let falling = if fade_out > 0.0 { ((length - t) / fade_out).clamp(0.0, 1.0) } else { 1.0 };
+    let falling = if fade_out > 0.0 {
+        ((length - t) / fade_out).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     rising.min(falling)
 }
 
@@ -141,7 +145,13 @@ impl LightingItem {
     /// `at` seconds, through the project's `tempo` map: its content starts
     /// at `position − offset` seconds, runs at its `rate`, and the item's
     /// mute and fades apply. Outside the item, nothing.
-    pub fn contributions(&self, item: &Item, at: Seconds, tempo: &TempoMap, nested: &dyn Fn(ItemId) -> Option<LightingItem>) -> Vec<Contribution> {
+    pub fn contributions(
+        &self,
+        item: &Item,
+        at: Seconds,
+        tempo: &TempoMap,
+        nested: &dyn Fn(ItemId) -> Option<LightingItem>,
+    ) -> Vec<Contribution> {
         let mut out = Vec::new();
         let lookup = |id: ItemId, f: &mut dyn FnMut(&LightingItem)| {
             if let Some(inner) = nested(id) {
@@ -166,7 +176,13 @@ impl LightingItem {
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
         let beat = (tempo.beats_at(at).0 - origin) * item.rate;
         let level = envelope(t, item.length, item.fade_in.seconds, item.fade_out.seconds);
-        self.visit_at(beat, nested, &mut |c| f(ContributionRef { level: c.level * level, fade: c.fade * level, ..c }));
+        self.visit_at(beat, nested, &mut |c| {
+            f(ContributionRef {
+                level: c.level * level,
+                fade: c.fade * level,
+                ..c
+            })
+        });
     }
 
     /// Every clip at `beat` of the content, as [`visit`](Self::visit)
@@ -199,7 +215,11 @@ impl LightingItem {
                         // before (or, in the cue stack, from what the stack
                         // showed); the level doesn't also rise from nothing.
                         let stacked = outer.depth == 0 && clip.stacks();
-                        let fade_in = if stacked || self.follows(clip).is_some() { 0.0 } else { clip.fade_in };
+                        let fade_in = if stacked || self.follows(clip).is_some() {
+                            0.0
+                        } else {
+                            clip.fade_in
+                        };
                         let fade = outer.fade * envelope(t, clip.length, fade_in, clip.fade_out);
                         let level = outer.level * clip.intensity * envelope(t, clip.length, fade_in, clip.fade_out);
                         let mut at = clip.offset + t * clip.speed;
@@ -315,7 +335,9 @@ impl LightingItem {
                     clips.push(*clip);
                     let mut here = *clip;
                     while here.tracks && clips.len() <= self.clips.len() {
-                        let Some(before) = self.follows(here).filter(|before| before.stacks()) else { break };
+                        let Some(before) = self.follows(here).filter(|before| before.stacks()) else {
+                            break;
+                        };
                         clips.push(before);
                         here = before;
                     }
@@ -325,7 +347,12 @@ impl LightingItem {
             clips.dedup_by_key(|clip| clip.id);
             let clips = clips.into_iter().map(|clip| clip.id).collect();
             let fade_in = starting.iter().map(|clip| clip.fade_in).fold(0.0, f64::max);
-            takes.push(Take { start: at, fade_in, tracks, clips });
+            takes.push(Take {
+                start: at,
+                fade_in,
+                tracks,
+                clips,
+            });
         }
         takes
     }

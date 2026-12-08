@@ -77,7 +77,11 @@ impl Target {
             Target::Union(all) => patch::Selection::Union(all.iter().map(Target::selection).collect()),
             Target::Half { of, axis, cmp, at } => patch::Selection::Where {
                 of: alloc::boxed::Box::new(of.selection()),
-                filter: patch::Where::Half { axis: *axis, cmp: *cmp, at: *at },
+                filter: patch::Where::Half {
+                    axis: *axis,
+                    cmp: *cmp,
+                    at: *at,
+                },
             },
         }
     }
@@ -133,7 +137,12 @@ impl Colour {
     /// Just a triple.
     #[must_use]
     pub fn rgb(red: f32, green: f32, blue: f32) -> Colour {
-        Colour { red, green, blue, ..Colour::default() }
+        Colour {
+            red,
+            green,
+            blue,
+            ..Colour::default()
+        }
     }
 }
 
@@ -164,7 +173,10 @@ pub enum Intent {
         tint: f32,
     },
     /// A manufacturer's swatch (`Lee`, `201`).
-    Gel { manufacturer: String, number: String },
+    Gel {
+        manufacturer: String,
+        number: String,
+    },
 }
 
 const fn one() -> f32 {
@@ -294,7 +306,11 @@ pub struct Palette {
 impl Palette {
     #[must_use]
     pub fn new(name: impl Into<String>, body: Body) -> Palette {
-        Palette { name: name.into(), body, meta: Meta::default() }
+        Palette {
+            name: name.into(),
+            body,
+            meta: Meta::default(),
+        }
     }
 
     #[must_use]
@@ -379,7 +395,11 @@ pub enum PaletteAction {
     AddScheme { scheme: Scheme },
     /// Slot `slot` of scheme `scheme` names colour palette `colour`; none:
     /// the slot goes.
-    SetSchemeSlot { scheme: String, slot: String, colour: Option<String> },
+    SetSchemeSlot {
+        scheme: String,
+        slot: String,
+        colour: Option<String>,
+    },
     /// Gone (no longer in use, if it was).
     RemoveScheme { name: String },
     /// The scheme whose slots are among the colours; none: no scheme.
@@ -395,7 +415,11 @@ pub enum PaletteError {
     #[error("there's already a {kind:?} palette {name}")]
     Duplicate { kind: PaletteKind, name: String },
     #[error("{name} is a {got:?} palette, not a {expected:?} one")]
-    WrongKind { name: String, expected: PaletteKind, got: PaletteKind },
+    WrongKind {
+        name: String,
+        expected: PaletteKind,
+        got: PaletteKind,
+    },
     #[error("{name} is named by {by:?}: change those first")]
     StillUsed { name: String, by: Vec<String> },
     #[error("there's no scheme {name}")]
@@ -457,7 +481,13 @@ impl Palettes {
             .map(|p| format!("split {}", p.name))
             .collect();
         for scheme in &self.schemes {
-            by.extend(scheme.slots.iter().filter(|(_, colour)| *colour == name).map(|(slot, _)| format!("scheme {}: {slot}", scheme.name)));
+            by.extend(
+                scheme
+                    .slots
+                    .iter()
+                    .filter(|(_, colour)| *colour == name)
+                    .map(|(slot, _)| format!("scheme {}: {slot}", scheme.name)),
+            );
         }
         by
     }
@@ -466,13 +496,22 @@ impl Palettes {
         if palette.name.trim().is_empty() {
             return Err(PaletteError::NoName);
         }
-        let bad = |why: &str| Err(PaletteError::BadBody { name: palette.name.clone(), why: why.to_string() });
+        let bad = |why: &str| {
+            Err(PaletteError::BadBody {
+                name: palette.name.clone(),
+                why: why.to_string(),
+            })
+        };
         match &palette.body {
             Body::Colour(c) if ![c.red, c.green, c.blue].into_iter().all(unit) => bad("a colour's red, green and blue are 0 to 1"),
             Body::Colour(c) if c.quality.is_some_and(|q| !unit(q)) => bad("a colour's quality is 0 to 1"),
             Body::Split(split) if split.colours.is_empty() => bad("a split holds at least one colour"),
             Body::Split(split) if split.colours.iter().any(|c| *c == palette.name) => bad("a split can't name itself"),
-            Body::Position(Position::FocusPoint { x, y, z } | Position::Direction { x, y, z }) if ![x, y, z].iter().all(|v| v.is_finite()) => bad("a position's coordinates are finite"),
+            Body::Position(Position::FocusPoint { x, y, z } | Position::Direction { x, y, z })
+                if ![x, y, z].iter().all(|v| v.is_finite()) =>
+            {
+                bad("a position's coordinates are finite")
+            }
             Body::Position(Position::Direction { x, y, z }) if *x == 0.0 && *y == 0.0 && *z == 0.0 => bad("a direction can't be nowhere"),
             Body::Position(Position::PanTilt { pan, tilt }) if !pan.is_finite() || !tilt.is_finite() => bad("pan and tilt are finite"),
             Body::Beam(beam) if !beam.values.iter().all(|(_, v)| unit(*v)) => bad("a beam's values are 0 to 1"),
@@ -484,7 +523,13 @@ impl Palettes {
     }
 
     fn index(&self, kind: PaletteKind, name: &str) -> Result<usize, PaletteError> {
-        self.palettes.iter().position(|p| p.kind() == kind && p.name == name).ok_or_else(|| PaletteError::Unknown { kind, name: name.to_string() })
+        self.palettes
+            .iter()
+            .position(|p| p.kind() == kind && p.name == name)
+            .ok_or_else(|| PaletteError::Unknown {
+                kind,
+                name: name.to_string(),
+            })
     }
 
     /// Every reference to colour palette `from` renamed to `to`.
@@ -515,7 +560,10 @@ impl Palettes {
             PaletteAction::AddPalette { palette } => {
                 Palettes::checked(palette)?;
                 if self.get(palette.kind(), &palette.name).is_some() {
-                    return Err(PaletteError::Duplicate { kind: palette.kind(), name: palette.name.clone() });
+                    return Err(PaletteError::Duplicate {
+                        kind: palette.kind(),
+                        name: palette.name.clone(),
+                    });
                 }
                 next.palettes.push(palette.clone());
             }
@@ -523,10 +571,17 @@ impl Palettes {
                 let at = self.index(*kind, name)?;
                 Palettes::checked(palette)?;
                 if palette.kind() != *kind {
-                    return Err(PaletteError::WrongKind { name: palette.name.clone(), expected: *kind, got: palette.kind() });
+                    return Err(PaletteError::WrongKind {
+                        name: palette.name.clone(),
+                        expected: *kind,
+                        got: palette.kind(),
+                    });
                 }
                 if palette.name != *name && self.get(*kind, &palette.name).is_some() {
-                    return Err(PaletteError::Duplicate { kind: *kind, name: palette.name.clone() });
+                    return Err(PaletteError::Duplicate {
+                        kind: *kind,
+                        name: palette.name.clone(),
+                    });
                 }
                 next.palettes[at] = palette.clone();
                 if palette.name != *name && *kind == PaletteKind::Colour {
@@ -539,7 +594,10 @@ impl Palettes {
                     return Err(PaletteError::NoName);
                 }
                 if to != name && self.get(*kind, to).is_some() {
-                    return Err(PaletteError::Duplicate { kind: *kind, name: to.clone() });
+                    return Err(PaletteError::Duplicate {
+                        kind: *kind,
+                        name: to.clone(),
+                    });
                 }
                 next.palettes[at].name = to.clone();
                 if *kind == PaletteKind::Colour {
@@ -549,7 +607,11 @@ impl Palettes {
             PaletteAction::RemovePalette { kind, name } => {
                 let at = self.index(*kind, name)?;
                 if *kind == PaletteKind::Colour {
-                    let by = self.referrers(name).into_iter().filter(|by| *by != format!("split {name}")).collect::<Vec<_>>();
+                    let by = self
+                        .referrers(name)
+                        .into_iter()
+                        .filter(|by| *by != format!("split {name}"))
+                        .collect::<Vec<_>>();
                     if !by.is_empty() {
                         return Err(PaletteError::StillUsed { name: name.clone(), by });
                     }
@@ -573,7 +635,11 @@ impl Palettes {
                 next.schemes.push(scheme.clone());
             }
             PaletteAction::SetSchemeSlot { scheme, slot, colour } => {
-                let at = self.schemes.iter().position(|s| s.name == *scheme).ok_or_else(|| PaletteError::UnknownScheme { name: scheme.clone() })?;
+                let at = self
+                    .schemes
+                    .iter()
+                    .position(|s| s.name == *scheme)
+                    .ok_or_else(|| PaletteError::UnknownScheme { name: scheme.clone() })?;
                 match colour {
                     Some(colour) => {
                         self.colour_palette(colour)?;
@@ -585,7 +651,11 @@ impl Palettes {
                 }
             }
             PaletteAction::RemoveScheme { name } => {
-                let at = self.schemes.iter().position(|s| s.name == *name).ok_or_else(|| PaletteError::UnknownScheme { name: name.clone() })?;
+                let at = self
+                    .schemes
+                    .iter()
+                    .position(|s| s.name == *name)
+                    .ok_or_else(|| PaletteError::UnknownScheme { name: name.clone() })?;
                 next.schemes.remove(at);
                 if next.scheme.as_deref() == Some(name.as_str()) {
                     next.scheme = None;
@@ -607,8 +677,15 @@ impl Palettes {
     fn colour_palette(&self, name: &str) -> Result<&Palette, PaletteError> {
         match self.palettes.iter().find(|p| p.name == name) {
             Some(palette) if palette.kind() == PaletteKind::Colour => Ok(palette),
-            Some(palette) => Err(PaletteError::WrongKind { name: name.to_string(), expected: PaletteKind::Colour, got: palette.kind() }),
-            None => Err(PaletteError::Unknown { kind: PaletteKind::Colour, name: name.to_string() }),
+            Some(palette) => Err(PaletteError::WrongKind {
+                name: name.to_string(),
+                expected: PaletteKind::Colour,
+                got: palette.kind(),
+            }),
+            None => Err(PaletteError::Unknown {
+                kind: PaletteKind::Colour,
+                name: name.to_string(),
+            }),
         }
     }
 
@@ -630,11 +707,22 @@ impl Palettes {
         if self == to {
             return out;
         }
-        let mut keep = self.palettes.iter().zip(&to.palettes).take_while(|(mine, theirs)| mine == theirs).count();
+        let mut keep = self
+            .palettes
+            .iter()
+            .zip(&to.palettes)
+            .take_while(|(mine, theirs)| mine == theirs)
+            .count();
         // A kept split naming a colour that goes would block its going.
         let names_going = |keep: usize| {
-            let going: Vec<&str> = self.palettes[keep..].iter().filter(|p| p.kind() == PaletteKind::Colour).map(|p| p.name.as_str()).collect();
-            self.palettes[..keep].iter().any(|p| matches!(&p.body, Body::Split(split) if split.colours.iter().any(|c| going.contains(&c.as_str()))))
+            let going: Vec<&str> = self.palettes[keep..]
+                .iter()
+                .filter(|p| p.kind() == PaletteKind::Colour)
+                .map(|p| p.name.as_str())
+                .collect();
+            self.palettes[..keep]
+                .iter()
+                .any(|p| matches!(&p.body, Body::Split(split) if split.colours.iter().any(|c| going.contains(&c.as_str()))))
         };
         if names_going(keep) {
             keep = 0;
@@ -647,15 +735,26 @@ impl Palettes {
             in_use = None;
         }
         if schemes_change {
-            out.extend(self.schemes.iter().map(|scheme| PaletteAction::RemoveScheme { name: scheme.name.clone() }));
+            out.extend(
+                self.schemes
+                    .iter()
+                    .map(|scheme| PaletteAction::RemoveScheme { name: scheme.name.clone() }),
+            );
         }
         let going = &self.palettes[keep..];
         let split = |p: &&Palette| matches!(p.body, Body::Split(_));
         for palette in going.iter().filter(split).chain(going.iter().filter(|p| !split(p))) {
-            out.push(PaletteAction::RemovePalette { kind: palette.kind(), name: palette.name.clone() });
+            out.push(PaletteAction::RemovePalette {
+                kind: palette.kind(),
+                name: palette.name.clone(),
+            });
         }
         // In `to`'s order: a split may name a colour added after it.
-        out.extend(to.palettes[keep..].iter().map(|palette| PaletteAction::AddPalette { palette: palette.clone() }));
+        out.extend(
+            to.palettes[keep..]
+                .iter()
+                .map(|palette| PaletteAction::AddPalette { palette: palette.clone() }),
+        );
         if schemes_change {
             out.extend(to.schemes.iter().map(|scheme| PaletteAction::AddScheme { scheme: scheme.clone() }));
         }

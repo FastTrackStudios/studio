@@ -70,14 +70,23 @@ impl Lights {
     pub fn frame(&self, at: f64) -> Frame {
         Frame {
             at,
-            universes: self.numbers.iter().zip(&self.levels).filter(|(n, _)| **n != 0).map(|(n, levels)| (*n, *levels)).collect(),
+            universes: self
+                .numbers
+                .iter()
+                .zip(&self.levels)
+                .filter(|(n, _)| **n != 0)
+                .map(|(n, levels)| (*n, *levels))
+                .collect(),
         }
     }
 
     /// Universe `number`'s levels, if it's held.
     #[must_use]
     pub fn universe(&self, number: u16) -> Option<&[u8; CHANNELS]> {
-        self.numbers.iter().position(|n| *n == number && number != 0).map(|slot| &self.levels[slot])
+        self.numbers
+            .iter()
+            .position(|n| *n == number && number != 0)
+            .map(|slot| &self.levels[slot])
     }
 }
 
@@ -167,7 +176,11 @@ impl Processor for DmxOutletProcessor {
             shown.numbers = at_stop.numbers;
             for (into, from) in shown.levels.iter_mut().zip(&at_stop.levels) {
                 for (level, show) in into.iter_mut().zip(from) {
-                    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a level scaled by a share from 0 to 1")]
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss,
+                        reason = "a level scaled by a share from 0 to 1"
+                    )]
                     let dimmed = (f32::from(*show) * gain) as u8;
                     *level = dimmed;
                 }
@@ -216,7 +229,10 @@ impl DmxOutletProcessor {
     /// while stopped after playing, the share of the stopped frame to show
     /// (1 for hold).
     fn follow_transport(&mut self, block: &Block, inputs: &Inputs<'_>) -> Option<f32> {
-        let playing = inputs.get::<Timeline>(1).and_then(|timeline| timeline.iter().last()).map(|event| event.playing);
+        let playing = inputs
+            .get::<Timeline>(1)
+            .and_then(|timeline| timeline.iter().last())
+            .map(|event| event.playing);
         match (playing, self.stopped_for) {
             (Some(true), _) => self.stopped_for = None,
             (Some(false), None) if self.was_playing => {
@@ -278,7 +294,12 @@ impl Source {
     /// The universes the current outlet last published.
     #[must_use]
     pub fn lights(&self) -> Option<Lights> {
-        self.0.read().unwrap_or_else(PoisonError::into_inner).0.as_ref().map(DmxOutletController::lights)
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .as_ref()
+            .map(DmxOutletController::lights)
     }
 }
 

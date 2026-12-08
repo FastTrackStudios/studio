@@ -106,10 +106,7 @@ impl VenueLayer {
     /// (`r[patch.venue-layer.visible]`).
     #[must_use]
     pub fn touched(&self) -> usize {
-        self.fixtures
-            .len()
-            .saturating_add(self.add.len())
-            .saturating_add(self.remove.len())
+        self.fixtures.len().saturating_add(self.add.len()).saturating_add(self.remove.len())
     }
 
     /// Read a venue's layer, if it has one.
@@ -160,13 +157,9 @@ impl VenueLayer {
                   `FromStr` would put a different name on the same thing"
     )]
     pub fn from_str(raw: &str) -> anyhow::Result<Self> {
-        let layer: Self =
-            serde_json::from_str(raw).map_err(|e| anyhow::anyhow!("reading {FILE}: {e}"))?;
+        let layer: Self = serde_json::from_str(raw).map_err(|e| anyhow::anyhow!("reading {FILE}: {e}"))?;
         if layer.version > VERSION {
-            anyhow::bail!(
-                "{FILE} is version {}; this build knows {VERSION}",
-                layer.version
-            );
+            anyhow::bail!("{FILE} is version {}; this build knows {VERSION}", layer.version);
         }
         Ok(layer)
     }
@@ -268,12 +261,10 @@ impl VenueLayer {
             // A layer that adds a channel the room already has would
             // shadow it; the base venue wins, because the layer is the
             // adjustment and the venue is the room.
-            if fixture.chan.is_some_and(|c| {
-                venue
-                    .fixtures
-                    .iter()
-                    .any(|existing| existing.chan == Some(c))
-            }) {
+            if fixture
+                .chan
+                .is_some_and(|c| venue.fixtures.iter().any(|existing| existing.chan == Some(c)))
+            {
                 continue;
             }
             if let Some(chan) = fixture.chan {
@@ -289,4 +280,3 @@ impl VenueLayer {
         touched
     }
 }
-

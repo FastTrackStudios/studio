@@ -183,7 +183,10 @@ pub fn scan(helper: &Helper, bundles: &[PathBuf], blocked: &(dyn Fn(&PluginId) -
     let mut results = Vec::with_capacity(bundles.len());
     for chunk in bundles.chunks(AT_ONCE) {
         let found: Vec<Found> = std::thread::scope(|scope| {
-            let running: Vec<_> = chunk.iter().map(|bundle| scope.spawn(move || scan_bundle(helper, bundle, blocked))).collect();
+            let running: Vec<_> = chunk
+                .iter()
+                .map(|bundle| scope.spawn(move || scan_bundle(helper, bundle, blocked)))
+                .collect();
             running.into_iter().map(|run| run.join().unwrap_or_default()).collect()
         });
         results.extend(chunk.iter().cloned().zip(found));
@@ -249,7 +252,10 @@ pub mod helper {
                     name: text(descriptor.name()),
                     vendor: text(descriptor.vendor()),
                     version: text(descriptor.version()),
-                    features: descriptor.features().map(|feature| feature.to_string_lossy().into_owned()).collect(),
+                    features: descriptor
+                        .features()
+                        .map(|feature| feature.to_string_lossy().into_owned())
+                        .collect(),
                 })
             })
             .collect())
@@ -264,8 +270,13 @@ pub mod helper {
             .find(|listed| listed.id == id)
             .ok_or_else(|| format!("it has no plug-in {id}"))?;
         let entry = entry(bundle)?;
-        let info = HostInfo::new("Studio", "FastTrackStudio", "https://fasttrackstudio.com", env!("CARGO_PKG_VERSION"))
-            .map_err(|why| why.to_string())?;
+        let info = HostInfo::new(
+            "Studio",
+            "FastTrackStudio",
+            "https://fasttrackstudio.com",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .map_err(|why| why.to_string())?;
         let notices = Arc::new(Notices::default());
         let main = std::thread::current().id();
         let shared_notices = Arc::clone(&notices);
@@ -305,13 +316,19 @@ pub mod helper {
                 let mut buffer = AudioPortInfoBuffer::new();
                 for is_input in [true, false] {
                     for index in 0..audio.count(&mut handle, is_input) {
-                        let Some(info) = audio.get(&mut handle, index, is_input, &mut buffer) else { continue };
+                        let Some(info) = audio.get(&mut handle, index, is_input, &mut buffer) else {
+                            continue;
+                        };
                         let port = AudioPort {
                             name: String::from_utf8_lossy(info.name).into_owned(),
                             channels: u16::try_from(info.channel_count).unwrap_or(u16::MAX),
                             main: info.flags.contains(AudioPortFlags::IS_MAIN),
                         };
-                        if is_input { ports.audio_in.push(port) } else { ports.audio_out.push(port) }
+                        if is_input {
+                            ports.audio_in.push(port)
+                        } else {
+                            ports.audio_out.push(port)
+                        }
                     }
                 }
             }

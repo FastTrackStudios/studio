@@ -217,22 +217,34 @@ impl AnalysisRequest {
     /// What the chains alone refuse: the block must be there and be one
     /// of Signal's offline blocks, the stretch a stretch of time.
     pub fn check(&self, chains: &EffectChains) -> Result<(), EffectsError> {
-        let AnalysisRequest::AnalyzeBlock { owner, layer, block, range, settings } = self;
+        let AnalysisRequest::AnalyzeBlock {
+            owner,
+            layer,
+            block,
+            range,
+            settings,
+        } = self;
         let found = EffectsQuery::GetBlock {
             owner: *owner,
             layer: layer.clone(),
             block: block.clone(),
         }
         .answer(chains)?;
-        let EffectsAnswer::Block { block: found } = found else { unreachable!("a block's read answers a block") };
-        let offline = matches!(&found.kind, signal::BlockKind::Signal(name) if signal::offline::mode_of(name) == signal::offline::Mode::Offline);
+        let EffectsAnswer::Block { block: found } = found else {
+            unreachable!("a block's read answers a block")
+        };
+        let offline =
+            matches!(&found.kind, signal::BlockKind::Signal(name) if signal::offline::mode_of(name) == signal::offline::Mode::Offline);
         if !offline {
             return Err(EffectsError::NotOffline { block: block.clone() });
         }
         if let Some(range) = range
             && !(range.from.is_finite() && range.to.is_finite() && range.from >= 0.0 && range.to > range.from)
         {
-            return Err(EffectsError::BadRange { from: range.from, to: range.to });
+            return Err(EffectsError::BadRange {
+                from: range.from,
+                to: range.to,
+            });
         }
         if let Some(value) = settings.values().find(|v| !v.is_finite()) {
             return Err(SignalError::NotFinite { value: *value }.into());
@@ -334,11 +346,13 @@ impl EffectChains {
     pub fn block(&self, id: u64) -> Option<(Owner, &str, &Block)> {
         let id = alloc::string::ToString::to_string(&id);
         self.chains.iter().find_map(|owned| {
-            owned
-                .chain
-                .lanes
-                .iter()
-                .find_map(|layer| layer.blocks.iter().find(|b| b.id == id).map(|b| (owned.owner, layer.name.as_str(), b)))
+            owned.chain.lanes.iter().find_map(|layer| {
+                layer
+                    .blocks
+                    .iter()
+                    .find(|b| b.id == id)
+                    .map(|b| (owned.owner, layer.name.as_str(), b))
+            })
         })
     }
 
@@ -359,11 +373,12 @@ impl EffectChains {
             .chains
             .iter()
             .find_map(|owned| {
-                owned
-                    .chain
-                    .lanes
-                    .iter()
-                    .find_map(|l| l.blocks.iter().find(|b| b.id == *block).map(|b| (owned.owner, l.name.clone(), b.clone())))
+                owned.chain.lanes.iter().find_map(|l| {
+                    l.blocks
+                        .iter()
+                        .find(|b| b.id == *block)
+                        .map(|b| (owned.owner, l.name.clone(), b.clone()))
+                })
             })
             .ok_or_else(|| SignalError::NoSuchBlock {
                 layer: String::from(signal::MAIN),
@@ -441,6 +456,6 @@ pub mod old;
 pub mod slots;
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod slots_tests;
+#[cfg(test)]
+mod tests;

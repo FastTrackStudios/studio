@@ -41,7 +41,9 @@ pub fn built_in() -> Vec<Processor> {
 /// A hosted plug-in as `plugin-host` would describe one, for the bench and
 /// tests where no host runs: its id is a CLAP's, its parameters numbered.
 pub fn example_hosted() -> Processor {
-    let knob = |number: u32, name: &str, default: f64| Parameter::new(ParameterId::Number(number), name, Unit::Number { decimals: 2 }, 0.0, 1.0, default);
+    let knob = |number: u32, name: &str, default: f64| {
+        Parameter::new(ParameterId::Number(number), name, Unit::Number { decimals: 2 }, 0.0, 1.0, default)
+    };
     Processor {
         id: "clap:com.example.room".into(),
         name: "Example Room".into(),

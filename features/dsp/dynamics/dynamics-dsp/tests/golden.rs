@@ -15,11 +15,11 @@
 //! Everything here runs in `f64`, matching the cores. Pinning at `f32` would
 //! discard exactly the low bits a refactor is most likely to disturb.
 
+use comp::CompressionStyle;
 use dsp_core::golden;
 use dsp_core::golden::{Golden, signal};
 use dynamics_dsp::comp::chain::CompChain;
 use dynamics_dsp::comp::multiband::MultiBandCompressor;
-use comp::CompressionStyle;
 use dynamics_dsp::comp::{ProC3Compressor, gain_curve::GainCurve};
 
 dsp_core::install_counting_allocator!();

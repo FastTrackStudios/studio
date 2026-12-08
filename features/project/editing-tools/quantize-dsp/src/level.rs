@@ -25,10 +25,7 @@ pub fn owned(events: &[Event], spans: &[(f64, f64)], ride: &Ride) -> Vec<(f64, f
         .iter()
         .filter_map(|&(from, to)| {
             let first = riding.iter().find(|&&t| t >= from && t < to)?;
-            let next = riding
-                .iter()
-                .find(|&&t| t >= to)
-                .map_or(f64::INFINITY, |t| t - before);
+            let next = riding.iter().find(|&&t| t >= to).map_or(f64::INFINITY, |t| t - before);
             Some(((first - before).max(0.0), next))
         })
         .collect();
@@ -54,10 +51,7 @@ pub fn within(spans: &[(f64, f64)], t: f64) -> bool {
 #[must_use]
 pub fn value_at(curve: &[EnvPoint], t: f64) -> f64 {
     let after = curve.partition_point(|p| p.t_s <= t);
-    match (
-        after.checked_sub(1).and_then(|i| curve.get(i)),
-        curve.get(after),
-    ) {
+    match (after.checked_sub(1).and_then(|i| curve.get(i)), curve.get(after)) {
         (Some(a), Some(b)) if !a.hold && b.t_s > a.t_s => {
             let along = (t - a.t_s) / (b.t_s - a.t_s);
             (b.db - a.db).mul_add(along, a.db)
@@ -72,12 +66,7 @@ pub fn value_at(curve: &[EnvPoint], t: f64) -> f64 {
 /// at each window's start the old gain ramps (over `ramp_s`) to the new
 /// one, and at its end back to the old one.
 #[must_use]
-pub fn splice(
-    old: &[EnvPoint],
-    new: &[EnvPoint],
-    owned: &[(f64, f64)],
-    ramp_s: f64,
-) -> Vec<EnvPoint> {
+pub fn splice(old: &[EnvPoint], new: &[EnvPoint], owned: &[(f64, f64)], ramp_s: f64) -> Vec<EnvPoint> {
     let mut out: Vec<EnvPoint> = Vec::new();
     let push = |out: &mut Vec<EnvPoint>, p: EnvPoint| {
         if out.last().is_none_or(|last| p.t_s > last.t_s) {
@@ -135,14 +124,8 @@ mod tests {
     fn a_span_owns_until_the_next_stroke() {
         let events = [stroke(1.0), stroke(2.0), stroke(3.0), stroke(4.0)];
         assert_eq!(owned(&events, &[(1.5, 3.5)], &RIDE), [(1.995, 3.995)]);
-        assert_eq!(
-            owned(&events, &[(3.5, 9.0)], &RIDE),
-            [(3.995, f64::INFINITY)]
-        );
-        assert!(
-            owned(&events, &[(4.5, 9.0)], &RIDE).is_empty(),
-            "no stroke in it"
-        );
+        assert_eq!(owned(&events, &[(3.5, 9.0)], &RIDE), [(3.995, f64::INFINITY)]);
+        assert!(owned(&events, &[(4.5, 9.0)], &RIDE).is_empty(), "no stroke in it");
         assert_eq!(
             owned(&events, &[(0.5, 1.5), (1.5, 2.5)], &RIDE),
             [(0.995, 2.995)],
@@ -163,17 +146,9 @@ mod tests {
     /// new one, ramped into and out of.
     #[test]
     fn the_old_curve_is_kept_outside() {
-        let old = [
-            EnvPoint::new(0.5, -3.0),
-            EnvPoint::new(1.2, -3.0),
-            EnvPoint::new(3.5, -3.0),
-        ];
+        let old = [EnvPoint::new(0.5, -3.0), EnvPoint::new(1.2, -3.0), EnvPoint::new(3.5, -3.0)];
         // Steps, as a ride draws them: held, then ramped over a moment.
-        let new = [
-            EnvPoint::new(1.0, 4.0),
-            EnvPoint::new(2.499, 4.0),
-            EnvPoint::new(2.5, 2.0),
-        ];
+        let new = [EnvPoint::new(1.0, 4.0), EnvPoint::new(2.499, 4.0), EnvPoint::new(2.5, 2.0)];
         let spliced = splice(&old, &new, &[(2.0, 3.0)], 0.001);
         let at = |t| value_at(&spliced, t);
         assert!((at(1.5) + 3.0).abs() < 1e-9, "before: the old");

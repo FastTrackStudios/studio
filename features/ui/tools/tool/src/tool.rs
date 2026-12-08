@@ -48,7 +48,12 @@ pub struct Held {
 }
 
 impl Held {
-    pub const NONE: Held = Held { shift: false, ctrl: false, alt: false, meta: false };
+    pub const NONE: Held = Held {
+        shift: false,
+        ctrl: false,
+        alt: false,
+        meta: false,
+    };
 }
 
 /// A pointer's button.
@@ -76,12 +81,37 @@ pub enum Button {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Input {
-    Hover { at: Point, mark: Option<String>, anchors: Vec<String> },
-    Press { at: Point, mark: Option<String>, anchors: Vec<String>, held: Held, button: Button, clicks: u8 },
-    Move { at: Point, held: Held },
-    Release { at: Point, held: Held },
-    Wheel { at: Point, lines: f64, across: f64, held: Held },
-    Key { name: String, held: Held },
+    Hover {
+        at: Point,
+        mark: Option<String>,
+        anchors: Vec<String>,
+    },
+    Press {
+        at: Point,
+        mark: Option<String>,
+        anchors: Vec<String>,
+        held: Held,
+        button: Button,
+        clicks: u8,
+    },
+    Move {
+        at: Point,
+        held: Held,
+    },
+    Release {
+        at: Point,
+        held: Held,
+    },
+    Wheel {
+        at: Point,
+        lines: f64,
+        across: f64,
+        held: Held,
+    },
+    Key {
+        name: String,
+        held: Held,
+    },
     Cancel,
 }
 
@@ -95,7 +125,10 @@ pub enum Out<A> {
     /// While it runs: what letting go now would do, drawn as a preview (the
     /// view applies them to a copy of its document) and sent as presence;
     /// nothing is written. Several steps are several previews.
-    Preview { actions: Vec<A>, readout: Option<String> },
+    Preview {
+        actions: Vec<A>,
+        readout: Option<String>,
+    },
     /// The gesture's done: written as one undo step. An armed tool stays
     /// armed (a keyboard editor's next chord, a tool's next step).
     Commit(Vec<A>),
@@ -157,12 +190,28 @@ mod tests {
         fn marks(&self, geometry: &Geometry) -> Vec<Mark> {
             geometry
                 .bounds(|a| a.flag("selected"))
-                .map(|rect| Mark { name: "handle".into(), page: "tool.nudge.handle".into(), rect, fields: Vec::new(), hit: Some(Hit { cursor: "ew-resize".into(), order: 0 }) })
+                .map(|rect| Mark {
+                    name: "handle".into(),
+                    page: "tool.nudge.handle".into(),
+                    rect,
+                    fields: Vec::new(),
+                    hit: Some(Hit {
+                        cursor: "ew-resize".into(),
+                        order: 0,
+                    }),
+                })
                 .into_iter()
                 .collect()
         }
         fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<MoveBy> {
-            let selected = || geometry.anchors.iter().filter(|a| a.flag("selected")).map(|a| a.id.to_string()).collect::<Vec<_>>();
+            let selected = || {
+                geometry
+                    .anchors
+                    .iter()
+                    .filter(|a| a.flag("selected"))
+                    .map(|a| a.id.to_string())
+                    .collect::<Vec<_>>()
+            };
             match input {
                 Input::Hover { mark: Some(_), .. } => Out::Cursor("ew-resize".into()),
                 Input::Press { at, mark: Some(_), .. } => {
@@ -170,11 +219,20 @@ mod tests {
                     Out::Nothing
                 }
                 Input::Move { at, .. } => match self.from {
-                    Some(from) => Out::Preview { actions: vec![MoveBy { ids: selected(), by: at.x - from }], readout: Some((at.x - from).to_string()) },
+                    Some(from) => Out::Preview {
+                        actions: vec![MoveBy {
+                            ids: selected(),
+                            by: at.x - from,
+                        }],
+                        readout: Some((at.x - from).to_string()),
+                    },
                     None => Out::Nothing,
                 },
                 Input::Release { at, .. } => match self.from.take() {
-                    Some(from) if at.x != from => Out::Commit(vec![MoveBy { ids: selected(), by: at.x - from }]),
+                    Some(from) if at.x != from => Out::Commit(vec![MoveBy {
+                        ids: selected(),
+                        by: at.x - from,
+                    }]),
                     _ => Out::Nothing,
                 },
                 Input::Cancel => {
@@ -189,8 +247,27 @@ mod tests {
     fn geometry() -> Geometry {
         Geometry {
             anchors: vec![
-                Anchor::new("a", "box", Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }).with("selected", Value::Flag(true)),
-                Anchor::new("b", "box", Rect { x: 20.0, y: 0.0, w: 10.0, h: 10.0 }),
+                Anchor::new(
+                    "a",
+                    "box",
+                    Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        w: 10.0,
+                        h: 10.0,
+                    },
+                )
+                .with("selected", Value::Flag(true)),
+                Anchor::new(
+                    "b",
+                    "box",
+                    Rect {
+                        x: 20.0,
+                        y: 0.0,
+                        w: 10.0,
+                        h: 10.0,
+                    },
+                ),
             ],
             ..Geometry::default()
         }
@@ -203,22 +280,104 @@ mod tests {
     #[test]
     fn a_tool_previews_as_it_goes_and_commits_once_on_release() {
         let (geometry, mut nudge) = (geometry(), Nudge::default());
-        assert_eq!(nudge.marks(&geometry)[0].rect, Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, "its handle round the selection");
-        assert_eq!(nudge.input(&geometry, &Input::Press { at: at(5.0), mark: Some("handle".into()), anchors: vec!["a".into()], held: Held::NONE, button: Button::Left, clicks: 1 }), Out::Nothing);
         assert_eq!(
-            nudge.input(&geometry, &Input::Move { at: at(8.0), held: Held::NONE }),
-            Out::Preview { actions: vec![MoveBy { ids: vec!["a".into()], by: 3.0 }], readout: Some("3".into()) }
+            nudge.marks(&geometry)[0].rect,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 10.0,
+                h: 10.0
+            },
+            "its handle round the selection"
         );
-        assert_eq!(nudge.input(&geometry, &Input::Release { at: at(9.0), held: Held::NONE }), Out::Commit(vec![MoveBy { ids: vec!["a".into()], by: 4.0 }]));
-        assert_eq!(nudge.input(&geometry, &Input::Move { at: at(12.0), held: Held::NONE }), Out::Nothing, "let go: nothing follows the pointer");
+        assert_eq!(
+            nudge.input(
+                &geometry,
+                &Input::Press {
+                    at: at(5.0),
+                    mark: Some("handle".into()),
+                    anchors: vec!["a".into()],
+                    held: Held::NONE,
+                    button: Button::Left,
+                    clicks: 1
+                }
+            ),
+            Out::Nothing
+        );
+        assert_eq!(
+            nudge.input(
+                &geometry,
+                &Input::Move {
+                    at: at(8.0),
+                    held: Held::NONE
+                }
+            ),
+            Out::Preview {
+                actions: vec![MoveBy {
+                    ids: vec!["a".into()],
+                    by: 3.0
+                }],
+                readout: Some("3".into())
+            }
+        );
+        assert_eq!(
+            nudge.input(
+                &geometry,
+                &Input::Release {
+                    at: at(9.0),
+                    held: Held::NONE
+                }
+            ),
+            Out::Commit(vec![MoveBy {
+                ids: vec!["a".into()],
+                by: 4.0
+            }])
+        );
+        assert_eq!(
+            nudge.input(
+                &geometry,
+                &Input::Move {
+                    at: at(12.0),
+                    held: Held::NONE
+                }
+            ),
+            Out::Nothing,
+            "let go: nothing follows the pointer"
+        );
     }
 
     #[test]
     fn a_cancelled_tool_leaves_nothing() {
         let (geometry, mut nudge) = (geometry(), Nudge::default());
-        nudge.input(&geometry, &Input::Press { at: at(5.0), mark: Some("handle".into()), anchors: Vec::new(), held: Held::NONE, button: Button::Left, clicks: 1 });
-        nudge.input(&geometry, &Input::Move { at: at(8.0), held: Held::NONE });
+        nudge.input(
+            &geometry,
+            &Input::Press {
+                at: at(5.0),
+                mark: Some("handle".into()),
+                anchors: Vec::new(),
+                held: Held::NONE,
+                button: Button::Left,
+                clicks: 1,
+            },
+        );
+        nudge.input(
+            &geometry,
+            &Input::Move {
+                at: at(8.0),
+                held: Held::NONE,
+            },
+        );
         assert_eq!(nudge.input(&geometry, &Input::Cancel), Out::Cancel);
-        assert_eq!(nudge.input(&geometry, &Input::Release { at: at(9.0), held: Held::NONE }), Out::Nothing, "nothing to commit after a cancel");
+        assert_eq!(
+            nudge.input(
+                &geometry,
+                &Input::Release {
+                    at: at(9.0),
+                    held: Held::NONE
+                }
+            ),
+            Out::Nothing,
+            "nothing to commit after a cancel"
+        );
     }
 }

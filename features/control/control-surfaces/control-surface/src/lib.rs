@@ -100,7 +100,9 @@ pub enum Shows {
     /// Where the transport is, as timecode or bars: read from the transport.
     Position,
     /// Fixed text.
-    Text { text: String },
+    Text {
+        text: String,
+    },
 }
 
 /// What a control does.
@@ -247,7 +249,10 @@ impl Surface {
             modifiers: modifiers.to_vec(),
             target: Target::Bank { by: 0 },
         };
-        self.mappings.iter().find(|mapping| mapping.same_place(&probe)).map(|mapping| &mapping.target)
+        self.mappings
+            .iter()
+            .find(|mapping| mapping.same_place(&probe))
+            .map(|mapping| &mapping.target)
     }
 
     /// The call a strip control's target makes for `track`: its `id` the track.
@@ -281,7 +286,9 @@ pub fn shown(shows: &Shows, track: Option<TrackId>, project: &ProjectState) -> S
     if matches!(shows, Shows::Level | Shows::Position) {
         return Shown::Live;
     }
-    let Some(track) = track.and_then(|track| project.tracks.get(track)) else { return Shown::Nothing };
+    let Some(track) = track.and_then(|track| project.tracks.get(track)) else {
+        return Shown::Nothing;
+    };
     let strip = project.mixer.strip(track.id);
     match shows {
         Shows::TrackName => Shown::Text(track.name.clone()),
@@ -324,7 +331,12 @@ impl Surfaces {
     /// whether a name is an action (`actions::is_action`).
     pub fn apply(&self, action: &SurfaceAction, is_action: &dyn Fn(&str) -> bool) -> Result<Surfaces, SurfaceError> {
         let mut next = self.clone();
-        let index = |id: &str| self.surfaces.iter().position(|surface| surface.id == id).ok_or(SurfaceError::NoSuchSurface { id: id.to_string() });
+        let index = |id: &str| {
+            self.surfaces
+                .iter()
+                .position(|surface| surface.id == id)
+                .ok_or(SurfaceError::NoSuchSurface { id: id.to_string() })
+        };
         match action {
             SurfaceAction::AddSurface { surface } => {
                 if self.surface(&surface.id).is_some() {
@@ -335,7 +347,9 @@ impl Surfaces {
                 }
                 for (n, control) in surface.controls.iter().enumerate() {
                     if surface.controls[..n].iter().any(|other| other.id == control.id) {
-                        return Err(SurfaceError::ControlTwice { control: control.id.clone() });
+                        return Err(SurfaceError::ControlTwice {
+                            control: control.id.clone(),
+                        });
                     }
                 }
                 let mut checked = Surface {
@@ -433,10 +447,17 @@ fn check_mapping(surface: &Surface, mapping: &Mapping, is_action: &dyn Fn(&str) 
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum SurfaceAction {
     /// A surface, with its controls and any mappings.
-    AddSurface { surface: Surface },
-    RemoveSurface { id: String },
+    AddSurface {
+        surface: Surface,
+    },
+    RemoveSurface {
+        id: String,
+    },
     /// Map a control.
-    MapControl { surface: String, mapping: Mapping },
+    MapControl {
+        surface: String,
+        mapping: Mapping,
+    },
     /// Take a control's mapping out of a zone.
     UnmapControl {
         surface: String,
@@ -447,9 +468,15 @@ pub enum SurfaceAction {
         modifiers: Vec<String>,
     },
     /// Move the bank by this many strips (mackie's bank and channel buttons).
-    BankSurface { surface: String, by: i32 },
+    BankSurface {
+        surface: String,
+        by: i32,
+    },
     /// Show another zone's mappings.
-    GoToZone { surface: String, zone: String },
+    GoToZone {
+        surface: String,
+        zone: String,
+    },
 }
 
 /// Why a surface action was refused.
@@ -467,7 +494,11 @@ pub enum SurfaceError {
     #[error("the surface has no button or control called {control}")]
     NoSuchControl { control: String },
     #[error("a {kind:?} can't {target}")]
-    WrongKind { control: String, kind: ControlKind, target: String },
+    WrongKind {
+        control: String,
+        kind: ControlKind,
+        target: String,
+    },
     #[error("there's no action called {name}")]
     UnknownAction { name: String },
     #[error("{control} is already mapped in {zone} with those buttons held")]

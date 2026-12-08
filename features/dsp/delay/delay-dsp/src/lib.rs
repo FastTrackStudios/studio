@@ -14,7 +14,6 @@
 // even though they are allowed workspace-wide off the audio thread.
 #![deny(clippy::disallowed_methods)]
 
-
 pub mod bbd_core;
 pub mod bbd_delay;
 pub mod chain;

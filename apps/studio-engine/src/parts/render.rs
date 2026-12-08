@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -26,7 +26,9 @@ impl Engine {
                     jobs::JobsAction::ListJobs => Ok(jobs::JobsAnswer::Jobs(self.jobs.list())),
                     jobs::JobsAction::CancelJob { id } => self.jobs.cancel(*id).map(|()| jobs::JobsAnswer::Cancelled { id: *id }),
                 };
-                answered.map(|answered| answer(serde_json::to_value(answered))).map_err(Refusal::Jobs)
+                answered
+                    .map(|answered| answer(serde_json::to_value(answered)))
+                    .map_err(Refusal::Jobs)
             }
             // A block's offline analysis waits on the audio arriving at a
             // block inside Signal, which nothing taps yet (mixdown.rs).
@@ -34,12 +36,16 @@ impl Engine {
                 name: action.name().to_string(),
             })),
             // What the render engine doesn't do yet (each with its reason there).
-            Action::Listen(_) if render_engine::waiting(&action.name().to_string()).is_some() => Err(Refusal::Action(ActionError::NotServed {
-                name: action.name().to_string(),
-            })),
+            Action::Listen(_) if render_engine::waiting(&action.name().to_string()).is_some() => {
+                Err(Refusal::Action(ActionError::NotServed {
+                    name: action.name().to_string(),
+                }))
+            }
             // A song's analysis: what the session holds first, then what's computed (kept beside it).
             Action::Listen(render::ListenAction::AnalyzeSong(asked)) => {
-                let mut answer = self.listen(render::ListenAction::AnalyzeSong(asked.clone())).map_err(Refusal::Listen)?;
+                let mut answer = self
+                    .listen(render::ListenAction::AnalyzeSong(asked.clone()))
+                    .map_err(Refusal::Listen)?;
                 answer["session"] = crate::song_analysis::from_session(&self.project.state());
                 Ok(Some(answer))
             }
@@ -87,15 +93,26 @@ impl Engine {
     pub(crate) fn analyze_setlist(&self, setlist: Option<&str>) -> Result<serde_json::Value, actions::Refusal> {
         use actions::{ActionError, Refusal};
         use jobs::Jobs as _;
-        let not_served = || Refusal::Action(ActionError::NotServed { name: "listen.analyze_setlist".into() });
+        let not_served = || {
+            Refusal::Action(ActionError::NotServed {
+                name: "listen.analyze_setlist".into(),
+            })
+        };
         let store = self.setlist_store().ok_or_else(not_served)?;
         let id = match setlist {
             Some(id) => setlist::SetlistId(id.to_string()),
-            None => self.performer().and_then(|p| { use setlist::SetPerformer as _; p.performance() }).map(|p| p.setlist).ok_or_else(|| {
-                Refusal::Listen(render::ListenError::Failed {
-                    why: "no setlist is being played: name one (`setlist`, from read.get_setlists)".into(),
+            None => self
+                .performer()
+                .and_then(|p| {
+                    use setlist::SetPerformer as _;
+                    p.performance()
                 })
-            })?,
+                .map(|p| p.setlist)
+                .ok_or_else(|| {
+                    Refusal::Listen(render::ListenError::Failed {
+                        why: "no setlist is being played: name one (`setlist`, from read.get_setlists)".into(),
+                    })
+                })?,
         };
         let resolved = store.resolve(id.clone()).map_err(Refusal::Setlist)?;
         let folders: Vec<std::path::PathBuf> = resolved
@@ -106,7 +123,10 @@ impl Engine {
                 _ => None,
             })
             .collect();
-        let names: Vec<String> = folders.iter().map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+        let names: Vec<String> = folders
+            .iter()
+            .map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+            .collect();
         let jobs = self.jobs.clone();
         let job = jobs.start(format!("Analysing {} songs", folders.len()), folders.len() as u64, true);
         std::thread::Builder::new()
@@ -127,7 +147,9 @@ impl Engine {
                 jobs.finish(job);
             })
             .map_err(|why| Refusal::Listen(render::ListenError::Failed { why: why.to_string() }))?;
-        Ok(serde_json::json!({"job": job, "setlist": id.0, "songs": names, "kept_as": format!("<song folder>/<song>.{}", render_engine::analyze::EXTENSION), "progress": "jobs.list_jobs"}))
+        Ok(
+            serde_json::json!({"job": job, "setlist": id.0, "songs": names, "kept_as": format!("<song folder>/<song>.{}", render_engine::analyze::EXTENSION), "progress": "jobs.list_jobs"}),
+        )
     }
 
     /// Hand the real-time side any graph change still waiting.
@@ -162,10 +184,13 @@ impl Engine {
         // A setlist's hand-over is made on its frame: rendered up to it,
         // the next song loaded, rendered on from it.
         let now = self.device_status().frames;
-        let rendered = set.performer.render(now, frames, |part| self.render_part(part, samples)).map_err(|why| match why {
-            set_performance::RenderError::Render(why) => why,
-            set_performance::RenderError::Perform(why) => RenderError::Set(why),
-        });
+        let rendered = set
+            .performer
+            .render(now, frames, |part| self.render_part(part, samples))
+            .map_err(|why| match why {
+                set_performance::RenderError::Render(why) => why,
+                set_performance::RenderError::Perform(why) => RenderError::Set(why),
+            });
         // A song handed over to (roll-on, a queued song): its on-open
         // steps. Nothing (an atomic and a warmed lock) when none was.
         self.song_opened_if_new();
@@ -209,8 +234,12 @@ impl Engine {
         // The render service's whole-song master, through a copy of the
         // song: playback isn't touched.
         let renders = render_engine::RenderEngine::new(self.mixdown.clone()).with_jobs(self.jobs.clone());
-        let mut files = renders.render_samples(&render::RenderRequest::default()).map_err(RenderError::Render)?;
-        let (_, samples) = files.pop().ok_or(RenderError::Render(render::ListenError::Render(render::RenderError::NothingToRender)))?;
+        let mut files = renders
+            .render_samples(&render::RenderRequest::default())
+            .map_err(RenderError::Render)?;
+        let (_, samples) = files.pop().ok_or(RenderError::Render(render::ListenError::Render(
+            render::RenderError::NothingToRender,
+        )))?;
         let rendered = offline_device::Rendered {
             config: audio_device::Config {
                 rate: self.config.rate,

@@ -215,12 +215,7 @@ impl Snapshot {
     }
 
     /// Create a snapshot with an explicit version (used by storage layer on load).
-    pub fn with_version(
-        id: impl Into<SnapshotId>,
-        name: impl Into<String>,
-        block: Block,
-        version: u32,
-    ) -> Self {
+    pub fn with_version(id: impl Into<SnapshotId>, name: impl Into<String>, block: Block, version: u32) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
@@ -381,11 +376,7 @@ impl Preset {
     ) -> Self {
         let mut snapshots = Vec::with_capacity(additional_snapshots.len() + 1);
         snapshots.push(default_snapshot.clone());
-        snapshots.extend(
-            additional_snapshots
-                .into_iter()
-                .filter(|s| s.id() != default_snapshot.id()),
-        );
+        snapshots.extend(additional_snapshots.into_iter().filter(|s| s.id() != default_snapshot.id()));
 
         Self {
             id: id.into(),
@@ -433,10 +424,7 @@ impl Preset {
 
     #[must_use]
     pub fn snapshot(&self, snapshot_id: &SnapshotId) -> Option<Snapshot> {
-        self.snapshots
-            .iter()
-            .find(|s| s.id() == snapshot_id)
-            .cloned()
+        self.snapshots.iter().find(|s| s.id() == snapshot_id).cloned()
     }
 
     /// Add a snapshot to this preset's variant list.
@@ -472,9 +460,7 @@ pub trait PresetLike {
     where
         Self::SnapshotId: PartialEq,
     {
-        self.snapshots()
-            .iter()
-            .find(|snapshot| snapshot.id() == self.default_snapshot_id())
+        self.snapshots().iter().find(|snapshot| snapshot.id() == self.default_snapshot_id())
     }
 }
 
@@ -594,12 +580,7 @@ impl ModuleBlockSource {
     #[must_use]
     pub const fn saved_at_version(&self) -> Option<u32> {
         match self {
-            Self::PresetDefault {
-                saved_at_version, ..
-            }
-            | Self::PresetSnapshot {
-                saved_at_version, ..
-            } => *saved_at_version,
+            Self::PresetDefault { saved_at_version, .. } | Self::PresetSnapshot { saved_at_version, .. } => *saved_at_version,
             Self::Inline { .. } => None,
         }
     }
@@ -613,9 +594,7 @@ impl ModuleBlockSource {
                 saved_at_version: Some(version),
             },
             Self::PresetSnapshot {
-                preset_id,
-                snapshot_id,
-                ..
+                preset_id, snapshot_id, ..
             } => Self::PresetSnapshot {
                 preset_id,
                 snapshot_id,
@@ -638,12 +617,7 @@ pub struct ModuleBlock {
 }
 
 impl ModuleBlock {
-    pub fn new(
-        id: impl Into<String>,
-        label: impl Into<String>,
-        block_type: BlockType,
-        source: ModuleBlockSource,
-    ) -> Self {
+    pub fn new(id: impl Into<String>, label: impl Into<String>, block_type: BlockType, source: ModuleBlockSource) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
@@ -750,12 +724,7 @@ impl ModuleSnapshot {
     }
 
     /// Create a module snapshot with an explicit version (used by storage layer on load).
-    pub fn with_version(
-        id: impl Into<ModuleSnapshotId>,
-        name: impl Into<String>,
-        module: Module,
-        version: u32,
-    ) -> Self {
+    pub fn with_version(id: impl Into<ModuleSnapshotId>, name: impl Into<String>, module: Module, version: u32) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
@@ -858,11 +827,7 @@ impl traits::Variant for ModuleSnapshot {
 
 impl traits::DefaultVariant for ModuleSnapshot {
     fn default_named(name: impl Into<String>) -> Self {
-        Self::new(
-            ModuleSnapshotId::new(),
-            name,
-            Module::from_blocks(Vec::new()),
-        )
+        Self::new(ModuleSnapshotId::new(), name, Module::from_blocks(Vec::new()))
     }
 }
 
@@ -932,10 +897,7 @@ impl ModulePreset {
 
     #[must_use]
     pub fn snapshot(&self, snapshot_id: &ModuleSnapshotId) -> Option<ModuleSnapshot> {
-        self.snapshots
-            .iter()
-            .find(|snapshot| snapshot.id() == snapshot_id)
-            .cloned()
+        self.snapshots.iter().find(|snapshot| snapshot.id() == snapshot_id).cloned()
     }
 
     /// Add a snapshot to this module preset's variant list.
@@ -1030,11 +992,7 @@ mod tests {
         let snap_default_id = SnapshotId::from_uuid(seed_id("snap-default"));
         let snap_extra_id = SnapshotId::from_uuid(seed_id("snap-extra"));
         let default = Snapshot::new(snap_default_id.clone(), "Default", Block::default());
-        let duplicate = Snapshot::new(
-            snap_default_id.clone(),
-            "Duplicate",
-            Block::new(0.1, 0.2, 0.3),
-        );
+        let duplicate = Snapshot::new(snap_default_id.clone(), "Duplicate", Block::new(0.1, 0.2, 0.3));
         let extra = Snapshot::new(snap_extra_id.clone(), "Extra", Block::new(0.8, 0.1, 0.6));
 
         let preset = Preset::new(
@@ -1084,8 +1042,7 @@ mod tests {
 
     #[test]
     fn module_snapshot_version_increments() {
-        let mut ms =
-            ModuleSnapshot::new(ModuleSnapshotId::new(), "Test", Module::from_blocks(vec![]));
+        let mut ms = ModuleSnapshot::new(ModuleSnapshotId::new(), "Test", Module::from_blocks(vec![]));
         ms.increment_version();
         assert_eq!(ms.version(), 2);
     }
@@ -1113,9 +1070,7 @@ mod tests {
         assert_eq!(stamped.saved_at_version(), Some(5));
 
         // Inline always returns None
-        let inline = ModuleBlockSource::Inline {
-            block: Block::default(),
-        };
+        let inline = ModuleBlockSource::Inline { block: Block::default() };
         assert_eq!(inline.saved_at_version(), None);
         let still_inline = inline.with_saved_version(10);
         assert_eq!(still_inline.saved_at_version(), None);

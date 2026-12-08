@@ -117,7 +117,13 @@ impl Studio {
                 }
             }
         });
-        let mut studio = Studio { name, child, stdin, lines, said: Vec::new() };
+        let mut studio = Studio {
+            name,
+            child,
+            stdin,
+            lines,
+            said: Vec::new(),
+        };
         assert_eq!(studio.next()["event"], "ready", "{name} is ready");
         studio
     }
@@ -126,7 +132,11 @@ impl Studio {
     fn next(&mut self) -> Value {
         let line = self.lines.recv_timeout(ANSWER).unwrap_or_else(|why| {
             let exit = self.child.try_wait().ok().flatten();
-            let said: String = self.said.iter().map(|path| format!("--- {}:\n{}\n", path.display(), std::fs::read_to_string(path).unwrap_or_default())).collect();
+            let said: String = self
+                .said
+                .iter()
+                .map(|path| format!("--- {}:\n{}\n", path.display(), std::fs::read_to_string(path).unwrap_or_default()))
+                .collect();
             panic!("{} said nothing ({why:?}; exit {exit:?}); what they said:\n{said}", self.name)
         });
         serde_json::from_str(&line).unwrap_or_else(|why| panic!("{} said {line:?}: {why}", self.name))
@@ -253,7 +263,13 @@ impl Studio {
                 }
             }
         });
-        let mut studio = Studio { name, child, stdin, lines, said: said.to_vec() };
+        let mut studio = Studio {
+            name,
+            child,
+            stdin,
+            lines,
+            said: said.to_vec(),
+        };
         assert_eq!(studio.next()["event"], "ready", "{name} is ready");
         studio
     }
@@ -266,9 +282,15 @@ fn two_studios_started_on_one_folder_at_once_leave_one_host_and_one_joined() {
     for round in 0..10 {
         // A new session, made by whichever hosts it.
         let song = root.path().join(format!("Song {round}"));
-        let said = [root.path().join(format!("first {round}.txt")), root.path().join(format!("second {round}.txt"))];
+        let said = [
+            root.path().join(format!("first {round}.txt")),
+            root.path().join(format!("second {round}.txt")),
+        ];
         let (first, second) = (spawn(&song, &places, &said[0]), spawn(&song, &places, &said[1]));
-        let mut both = [Studio::driving("the first", first, &said), Studio::driving("the second", second, &[said[1].clone(), said[0].clone()])];
+        let mut both = [
+            Studio::driving("the first", first, &said),
+            Studio::driving("the second", second, &[said[1].clone(), said[0].clone()]),
+        ];
         let devices: Vec<String> = both
             .iter_mut()
             .map(|studio| {

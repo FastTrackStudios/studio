@@ -16,11 +16,7 @@ pub fn TilePane(node_id: NodeId, tabs: TabGroup) -> Element {
     let drag_state = DOCK_DRAG_STATE.read();
     let is_drag_active = drag_state.is_dragging();
     let is_hover_target = drag_state.hover_target == Some(node_id);
-    let active_zone = if is_hover_target {
-        drag_state.hover_zone
-    } else {
-        None
-    };
+    let active_zone = if is_hover_target { drag_state.hover_zone } else { None };
 
     let active_panel = tabs.active_panel();
 
@@ -105,10 +101,7 @@ fn DropZoneOverlays(active_zone: Option<DropZone>) -> Element {
         (DropZone::Bottom, "bottom-0 left-0 right-0 h-[30%]"),
         (DropZone::Left, "top-0 bottom-0 left-0 w-[30%]"),
         (DropZone::Right, "top-0 bottom-0 right-0 w-[30%]"),
-        (
-            DropZone::Center,
-            "top-[30%] bottom-[30%] left-[30%] right-[30%]",
-        ),
+        (DropZone::Center, "top-[30%] bottom-[30%] left-[30%] right-[30%]"),
     ];
 
     rsx! {

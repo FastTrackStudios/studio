@@ -116,11 +116,7 @@ fn MixerToggleButton(
 
 /// Solo button — toggles a `bool` signal; amber when active.
 #[component]
-pub fn SoloButton(
-    active: Signal<bool>,
-    #[props(default)] disabled: bool,
-    #[props(default)] on_toggle: Option<Callback<bool>>,
-) -> Element {
+pub fn SoloButton(active: Signal<bool>, #[props(default)] disabled: bool, #[props(default)] on_toggle: Option<Callback<bool>>) -> Element {
     rsx! {
         MixerToggleButton { active, kind: ToggleKind::Solo, disabled, on_toggle }
     }
@@ -128,11 +124,7 @@ pub fn SoloButton(
 
 /// Mute button — toggles a `bool` signal; red when active.
 #[component]
-pub fn MuteButton(
-    active: Signal<bool>,
-    #[props(default)] disabled: bool,
-    #[props(default)] on_toggle: Option<Callback<bool>>,
-) -> Element {
+pub fn MuteButton(active: Signal<bool>, #[props(default)] disabled: bool, #[props(default)] on_toggle: Option<Callback<bool>>) -> Element {
     rsx! {
         MixerToggleButton { active, kind: ToggleKind::Mute, disabled, on_toggle }
     }
@@ -221,11 +213,7 @@ pub fn ChannelFader(
     // A silent (or non-finite) level renders nothing: a zero-height rounded rect
     // would make vello's path flattener emit NaN-path warnings every frame.
     let meter = |lvl: f32, left: f32, w: f32| {
-        let lvl = if lvl.is_finite() {
-            lvl.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+        let lvl = if lvl.is_finite() { lvl.clamp(0.0, 1.0) } else { 0.0 };
         rsx! {
             if lvl > 0.0 {
                 div {
@@ -429,11 +417,7 @@ pub fn ChannelStrip(
 /// Groups channel strips under a coloured folder header. Pass child strips as
 /// `children`; nest a `MixerFolder` for deeper hierarchy.
 #[component]
-pub fn MixerFolder(
-    name: String,
-    #[props(default)] color: Option<String>,
-    children: Element,
-) -> Element {
+pub fn MixerFolder(name: String, #[props(default)] color: Option<String>, children: Element) -> Element {
     let folder = track_hex(&color);
     let fg = readable_on(&folder);
     let tint = with_alpha(&folder, "1f");
@@ -489,10 +473,7 @@ mod hierarchy {
 
     enum Node {
         Leaf(MixerStrip),
-        Folder {
-            strip: MixerStrip,
-            children: Vec<Node>,
-        },
+        Folder { strip: MixerStrip, children: Vec<Node> },
     }
 
     /// Parse the flat depth-change list into a nested tree (Reaper semantics:
@@ -501,13 +482,10 @@ mod hierarchy {
         let mut roots: Vec<Node> = Vec::new();
         let mut stack: Vec<(MixerStrip, Vec<Node>)> = Vec::new();
 
-        let push_node =
-            |node: Node, stack: &mut Vec<(MixerStrip, Vec<Node>)>, roots: &mut Vec<Node>| {
-                match stack.last_mut() {
-                    Some((_, children)) => children.push(node),
-                    None => roots.push(node),
-                }
-            };
+        let push_node = |node: Node, stack: &mut Vec<(MixerStrip, Vec<Node>)>, roots: &mut Vec<Node>| match stack.last_mut() {
+            Some((_, children)) => children.push(node),
+            None => roots.push(node),
+        };
 
         for t in tracks {
             if t.depth_change.is_folder_start() {

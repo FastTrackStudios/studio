@@ -9,7 +9,6 @@
 
 use std::path::{Path, PathBuf};
 
-
 use audio::Audio;
 use item::{ItemAction, ItemId};
 use midi::{Midi, MidiEvent};
@@ -68,7 +67,13 @@ fn engine_with(effect: &str, state: Option<String>) -> Engine {
                 item: notes().item(ItemId(1), TrackId(1), 0.0, 2.0),
             }
             .into(),
-            add_block(effect_chains::Owner::Track(TrackId(1)), signal::Block { state, ..effect_block(10, effect, effect) }),
+            add_block(
+                effect_chains::Owner::Track(TrackId(1)),
+                signal::Block {
+                    state,
+                    ..effect_block(10, effect, effect)
+                },
+            ),
         ])
         .unwrap();
     engine
@@ -129,13 +134,22 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 
 /// `block` added at the end of `owner`'s chain.
 fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 
 /// Block `id`'s value number `index` set (normalized), on `owner`'s chain.
 fn set_value(owner: effect_chains::Owner, id: u64, index: u32, value: f64) -> ProjectAction {
-    let action = signal::ChainAction::SetBlockParameter { layer: signal::MAIN.into(), block: id.to_string(), parameter: index.to_string(), value };
+    let action = signal::ChainAction::SetBlockParameter {
+        layer: signal::MAIN.into(),
+        block: id.to_string(),
+        parameter: index.to_string(),
+        value,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 
@@ -147,7 +161,11 @@ fn a_midi_item_into_the_synth_renders_what_the_synth_plays_on_the_frames_worked_
     let heard = left(engine.render_wav(96_000).unwrap());
     let expected = by_hand(&mut *synth(), &by_frame(false), 96_000);
     assert!(heard.iter().any(|sample| *sample != 0.0), "it sounds");
-    assert_eq!(heard[..24_000].iter().filter(|s| **s != 0.0).count(), 0, "silent before the first note");
+    assert_eq!(
+        heard[..24_000].iter().filter(|s| **s != 0.0).count(),
+        0,
+        "silent before the first note"
+    );
     let onset = first_sound(&heard, 0).unwrap();
     assert!((24_000..24_004).contains(&onset), "the first note starts on 24,000 ({onset})");
     assert_eq!(heard, expected, "frame for frame the synth handed the notes on their frames");
@@ -156,7 +174,11 @@ fn a_midi_item_into_the_synth_renders_what_the_synth_plays_on_the_frames_worked_
 #[test]
 fn the_synths_parameters_follow_its_slots_values_by_number_in_the_synth_contract() {
     let engine = engine_with("fts:synth", None);
-    let set = [(synth::number::WAVE, 1.0), (synth::number::CUTOFF, 0.5), (synth::number::RESONANCE, 0.6)];
+    let set = [
+        (synth::number::WAVE, 1.0),
+        (synth::number::CUTOFF, 0.5),
+        (synth::number::RESONANCE, 0.6),
+    ];
     for (index, value) in set {
         engine
             .project
@@ -169,7 +191,11 @@ fn the_synths_parameters_follow_its_slots_values_by_number_in_the_synth_contract
     controller.play(Box::new(synth_dsp::NativeOscillator::new(RATE.hz()))).unwrap();
     controller.set_all(set.map(|(index, value)| (index, parameters::Normalized::new(value))));
     let expected = by_hand(&mut *(Box::new(processor) as Box<dyn Processor>), &by_frame(false), 48_000);
-    assert_ne!(heard, by_hand(&mut *synth(), &by_frame(false), 48_000), "not the synth at its defaults");
+    assert_ne!(
+        heard,
+        by_hand(&mut *synth(), &by_frame(false), 48_000),
+        "not the synth at its defaults"
+    );
     assert_eq!(heard, expected, "the triangle, half shut, resonant");
 }
 
@@ -189,7 +215,11 @@ fn an_edit_to_a_note_is_heard_from_the_next_block() {
         .unwrap();
     let second = left(engine.render_wav(96_000 - 80 * 512).unwrap());
     let heard: Vec<f32> = first.into_iter().chain(second).collect();
-    assert_eq!(heard, by_hand(&mut *synth(), &by_frame(true), 96_000), "the E on 60,000, not 72,000");
+    assert_eq!(
+        heard,
+        by_hand(&mut *synth(), &by_frame(true), 96_000),
+        "the E on 60,000, not 72,000"
+    );
 }
 
 /// A folder holding `sine.wav` (a second of 220 Hz) and `library.styx`, one
@@ -233,7 +263,9 @@ fn write_sine(path: &Path) {
     let mut writer = hound::WavWriter::create(path, spec).expect("create the wav");
     for i in 0..RATE.hz() {
         let t = f64::from(i) / f64::from(RATE.hz());
-        writer.write_sample((t * 220.0 * std::f64::consts::TAU).sin() as f32 * 0.5).expect("write");
+        writer
+            .write_sample((t * 220.0 * std::f64::consts::TAU).sin() as f32 * 0.5)
+            .expect("write");
     }
     writer.finalize().expect("finish the wav");
 }
@@ -242,12 +274,22 @@ fn write_sine(path: &Path) {
 fn a_midi_item_into_the_sampler_renders_what_the_sampler_plays_on_the_frames_worked_out_by_hand() {
     let sine = Sine::new();
     let engine = engine_with("fts:sampler", Some(sine.spec.display().to_string()));
-    assert_eq!(engine.effects()[0].status, EffectStatus::Ready { name: "sampler", latency: 0 });
+    assert_eq!(
+        engine.effects()[0].status,
+        EffectStatus::Ready {
+            name: "sampler",
+            latency: 0
+        }
+    );
     play(&engine);
     let heard = left(engine.render_wav(96_000).unwrap());
     let expected = by_hand(&mut *sine.sampler(), &by_frame(false), 96_000);
     assert!(heard.iter().any(|sample| sample.abs() > 0.01), "it sounds");
-    assert_eq!(heard[..24_000].iter().filter(|s| **s != 0.0).count(), 0, "silent before the first note");
+    assert_eq!(
+        heard[..24_000].iter().filter(|s| **s != 0.0).count(),
+        0,
+        "silent before the first note"
+    );
     let onset = first_sound(&heard, 0).unwrap();
     assert!((24_000..24_004).contains(&onset), "the first note starts on 24,000 ({onset})");
     assert_eq!(heard, expected, "frame for frame the sampler handed the notes on their frames");
@@ -257,7 +299,11 @@ fn a_midi_item_into_the_sampler_renders_what_the_sampler_plays_on_the_frames_wor
 fn the_samplers_parameters_follow_its_slots_values_by_number_in_the_sampler_contract() {
     let sine = Sine::new();
     let engine = engine_with("fts:sampler", Some(sine.spec.display().to_string()));
-    let set = [(sampler::number::GAIN, 0.75), (sampler::number::PAN, 0.2), (sampler::number::TUNE, 0.75)];
+    let set = [
+        (sampler::number::GAIN, 0.75),
+        (sampler::number::PAN, 0.2),
+        (sampler::number::TUNE, 0.75),
+    ];
     for (index, value) in set {
         engine
             .project
@@ -273,7 +319,11 @@ fn the_samplers_parameters_follow_its_slots_values_by_number_in_the_sampler_cont
     controller.play(bank).unwrap();
     controller.set_all(set.map(|(index, value)| (index, parameters::Normalized::new(value))));
     let expected = by_hand(&mut *(Box::new(processor) as Box<dyn Processor>), &by_frame(false), 48_000);
-    assert_ne!(heard, by_hand(&mut *sine.sampler(), &by_frame(false), 48_000), "not the sampler as it ships");
+    assert_ne!(
+        heard,
+        by_hand(&mut *sine.sampler(), &by_frame(false), 48_000),
+        "not the sampler as it ships"
+    );
     assert_eq!(heard, expected, "louder, to the left, an octave up");
 }
 
@@ -291,7 +341,10 @@ fn an_effect_after_the_instrument_takes_its_sound() {
     let engine = engine_with("fts:synth", None);
     engine
         .project
-        .execute(add_block(effect_chains::Owner::Track(TrackId(1)), effect_block(11, "fts:reverb", "Reverb")))
+        .execute(add_block(
+            effect_chains::Owner::Track(TrackId(1)),
+            effect_block(11, "fts:reverb", "Reverb"),
+        ))
         .unwrap();
     play(&engine);
     let heard = left(engine.render_wav(96_000).unwrap());

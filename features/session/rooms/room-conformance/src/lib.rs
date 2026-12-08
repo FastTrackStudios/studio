@@ -64,70 +64,82 @@ fn alongside<S: RoomStore>(store: &S, script: &[RoomAction]) -> Rooms {
 pub fn a_room_is_made_led_loaded_and_left_by_the_rule<R: Rig>(mut rig: R) {
     let store = rig.store();
     let room = id("sunday-band-x7k2");
-    let rooms = alongside(&store, &[
-        create("sunday-band-x7k2"),
-        RoomAction::LoadIntoRoom {
-            room: room.clone(),
-            endpoint: "cody".into(),
-            loaded: Loaded::of_path("Setlists/Sunday.setlist", "Sunday"),
-        },
-        RoomAction::LeadRoom {
-            room: room.clone(),
-            live: live("Cody", "cody"),
-            take: false,
-        },
-        RoomAction::LoadIntoRoom {
-            room: room.clone(),
-            endpoint: "cody".into(),
-            loaded: Loaded::of_path("Setlists/Sunday.setlist", "Sunday"),
-        },
-        RoomAction::LeadRoom {
-            room: room.clone(),
-            live: live("Carter", "carter"),
-            take: false,
-        },
-        RoomAction::LeadRoom {
-            room: room.clone(),
-            live: live("Carter", "carter"),
-            take: true,
-        },
-        RoomAction::StopLeadingRoom {
-            room: room.clone(),
-            endpoint: "cody".into(),
-        },
-        RoomAction::StopLeadingRoom {
-            room: room.clone(),
-            endpoint: "carter".into(),
-        },
-    ]);
+    let rooms = alongside(
+        &store,
+        &[
+            create("sunday-band-x7k2"),
+            RoomAction::LoadIntoRoom {
+                room: room.clone(),
+                endpoint: "cody".into(),
+                loaded: Loaded::of_path("Setlists/Sunday.setlist", "Sunday"),
+            },
+            RoomAction::LeadRoom {
+                room: room.clone(),
+                live: live("Cody", "cody"),
+                take: false,
+            },
+            RoomAction::LoadIntoRoom {
+                room: room.clone(),
+                endpoint: "cody".into(),
+                loaded: Loaded::of_path("Setlists/Sunday.setlist", "Sunday"),
+            },
+            RoomAction::LeadRoom {
+                room: room.clone(),
+                live: live("Carter", "carter"),
+                take: false,
+            },
+            RoomAction::LeadRoom {
+                room: room.clone(),
+                live: live("Carter", "carter"),
+                take: true,
+            },
+            RoomAction::StopLeadingRoom {
+                room: room.clone(),
+                endpoint: "cody".into(),
+            },
+            RoomAction::StopLeadingRoom {
+                room: room.clone(),
+                endpoint: "carter".into(),
+            },
+        ],
+    );
     let kept = rooms.room(&room).expect("the room");
-    assert!(matches!(kept.opens(), Opens::Practice(loaded) if loaded.title == "Sunday"), "nobody leads: its setlist to practise");
+    assert!(
+        matches!(kept.opens(), Opens::Practice(loaded) if loaded.title == "Sunday"),
+        "nobody leads: its setlist to practise"
+    );
 }
 
 /// Guests are counted by the endpoint their device proved.
 pub fn a_guest_coming_again_is_one_more_visit<R: Rig>(mut rig: R) {
     let store = rig.store();
     let room = id("practice-room");
-    alongside(&store, &[
-        create("practice-room"),
-        RoomAction::GuestCame {
-            room: room.clone(),
-            guest: "a1b2c3d4e5".into(),
-            at_ms: 10,
-        },
-        RoomAction::GuestCame {
-            room: room.clone(),
-            guest: "a1b2c3d4e5".into(),
-            at_ms: 40,
-        },
-        RoomAction::GuestCame {
-            room: id("no-such-room"),
-            guest: "x".into(),
-            at_ms: 1,
-        },
-    ]);
+    alongside(
+        &store,
+        &[
+            create("practice-room"),
+            RoomAction::GuestCame {
+                room: room.clone(),
+                guest: "a1b2c3d4e5".into(),
+                at_ms: 10,
+            },
+            RoomAction::GuestCame {
+                room: room.clone(),
+                guest: "a1b2c3d4e5".into(),
+                at_ms: 40,
+            },
+            RoomAction::GuestCame {
+                room: id("no-such-room"),
+                guest: "x".into(),
+                at_ms: 1,
+            },
+        ],
+    );
     let guests = store.rooms().room(&room).expect("the room").guests.clone();
-    assert_eq!((guests.len(), guests[0].visits, guests[0].first_ms, guests[0].last_ms), (1, 2, 10, 40));
+    assert_eq!(
+        (guests.len(), guests[0].visits, guests[0].first_ms, guests[0].last_ms),
+        (1, 2, 10, 40)
+    );
 }
 
 /// A refused action changes nothing.
@@ -135,7 +147,10 @@ pub fn a_refused_action_changes_nothing<R: Rig>(mut rig: R) {
     let store = rig.store();
     store.execute(create("sunday-band")).expect("made");
     let before = store.rooms();
-    assert_eq!(store.execute(create("sunday-band")), Err(RoomError::RoomExists { room: id("sunday-band") }));
+    assert_eq!(
+        store.execute(create("sunday-band")),
+        Err(RoomError::RoomExists { room: id("sunday-band") })
+    );
     let nameless = RoomAction::CreateRoom {
         id: id("other"),
         name: " ".into(),

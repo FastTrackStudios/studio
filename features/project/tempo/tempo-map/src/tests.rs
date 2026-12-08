@@ -60,7 +60,11 @@ fn integrates_hold_tempo_shape() {
 
 #[test]
 fn build_from_time_bpm_handles_origin_point() {
-    let map = TempoMap::from_points(120.0, TimeSignature::COMMON, [TempoPoint::new(0.0, 120.0), TempoPoint::new(2.0, 60.0)]);
+    let map = TempoMap::from_points(
+        120.0,
+        TimeSignature::COMMON,
+        [TempoPoint::new(0.0, 120.0), TempoPoint::new(2.0, 60.0)],
+    );
     // 2 s at 120 is 4 beats; one more at 60 is another second.
     assert!(close(map.seconds_at(Beats(4.0)).0, 2.0, 1e-12));
     assert!(close(map.seconds_at(Beats(5.0)).0, 3.0, 1e-12));
@@ -102,7 +106,16 @@ fn bars_count_through_a_meter_change() {
     // A 6/8 bar is 3 quarter notes of six eighth-note beats.
     let later = map.bar_at_beats(Beats(40.0 + 3.0 + 1.5));
     assert_eq!((later.bar, later.beat), (12, 4));
-    assert!(close(map.seconds_at_bar(BarPosition { bar: 11, beat: 1, fraction: 0.0 }).0, 20.0, 1e-9));
+    assert!(close(
+        map.seconds_at_bar(BarPosition {
+            bar: 11,
+            beat: 1,
+            fraction: 0.0
+        })
+        .0,
+        20.0,
+        1e-9
+    ));
 }
 
 #[test]
@@ -152,7 +165,9 @@ fn a_bezier_ramp_lands_where_its_tempo_says() {
         // The beats are the tempo's integral: sum it in small steps.
         let steps = 80_000;
         let dt = 8.0 / f64::from(steps);
-        let summed: f64 = (0..steps).map(|n| map.tempo_at(Seconds((f64::from(n) + 0.5) * dt)) * dt / 60.0).sum();
+        let summed: f64 = (0..steps)
+            .map(|n| map.tempo_at(Seconds((f64::from(n) + 0.5) * dt)) * dt / 60.0)
+            .sum();
         assert!(close(map.beats_at(Seconds(8.0)).0, summed, 1e-6), "tension {tension}");
         assert!(close(map.seconds_at(map.beats_at(Seconds(3.0))).0, 3.0, 1e-9));
     }
@@ -205,14 +220,27 @@ fn set_tempo_changes_the_point_there_the_song_or_adds_a_step() {
 
 #[test]
 fn set_tempo_is_refused_out_of_range_or_before_the_start() {
-    assert_eq!(song().apply(&SetTempoAt { at: 1.0, bpm: 0.5 }), Err(TempoError::TempoOutOfRange { bpm: 0.5 }));
-    assert_eq!(song().apply(&SetTempoAt { at: 1.0, bpm: 961.0 }), Err(TempoError::TempoOutOfRange { bpm: 961.0 }));
-    assert_eq!(song().apply(&SetTempoAt { at: -1.0, bpm: 90.0 }), Err(TempoError::BeforeTheStart { at: -1.0 }));
+    assert_eq!(
+        song().apply(&SetTempoAt { at: 1.0, bpm: 0.5 }),
+        Err(TempoError::TempoOutOfRange { bpm: 0.5 })
+    );
+    assert_eq!(
+        song().apply(&SetTempoAt { at: 1.0, bpm: 961.0 }),
+        Err(TempoError::TempoOutOfRange { bpm: 961.0 })
+    );
+    assert_eq!(
+        song().apply(&SetTempoAt { at: -1.0, bpm: 90.0 }),
+        Err(TempoError::BeforeTheStart { at: -1.0 })
+    );
 }
 
 #[test]
 fn add_puts_a_point_in_time_order() {
-    let added = song().apply(&AddTempoPoint { point: point(5.0, 80.0, TempoShape::Linear) }).unwrap();
+    let added = song()
+        .apply(&AddTempoPoint {
+            point: point(5.0, 80.0, TempoShape::Linear),
+        })
+        .unwrap();
     assert_eq!(times(&added), [5.0, 10.0, 20.0]);
     assert_eq!(added.points()[0].shape, TempoShape::Linear);
 }
@@ -220,7 +248,9 @@ fn add_puts_a_point_in_time_order() {
 #[test]
 fn add_is_refused_on_a_taken_time_or_for_a_bad_point() {
     assert_eq!(
-        song().apply(&AddTempoPoint { point: TempoPoint::new(10.0, 80.0) }),
+        song().apply(&AddTempoPoint {
+            point: TempoPoint::new(10.0, 80.0)
+        }),
         Err(TempoError::PointExists { at: 10.0 })
     );
     let bad_meter = TempoPoint {
@@ -229,19 +259,27 @@ fn add_is_refused_on_a_taken_time_or_for_a_bad_point() {
     };
     assert_eq!(
         song().apply(&AddTempoPoint { point: bad_meter }),
-        Err(TempoError::BadSignature { signature: TimeSignature::new(4, 0) })
+        Err(TempoError::BadSignature {
+            signature: TimeSignature::new(4, 0)
+        })
     );
     let bent = TempoPoint {
         tension: 2.0,
         ..TempoPoint::new(5.0, 80.0)
     };
-    assert_eq!(song().apply(&AddTempoPoint { point: bent }), Err(TempoError::TensionOutOfRange { tension: 2.0 }));
+    assert_eq!(
+        song().apply(&AddTempoPoint { point: bent }),
+        Err(TempoError::TensionOutOfRange { tension: 2.0 })
+    );
 }
 
 #[test]
 fn remove_takes_a_point_away() {
     assert_eq!(times(&song().apply(&RemoveTempoPoint { index: 0 }).unwrap()), [20.0]);
-    assert_eq!(song().apply(&RemoveTempoPoint { index: 2 }), Err(TempoError::NoSuchPoint { index: 2 }));
+    assert_eq!(
+        song().apply(&RemoveTempoPoint { index: 2 }),
+        Err(TempoError::NoSuchPoint { index: 2 })
+    );
 }
 
 #[test]
@@ -255,9 +293,18 @@ fn move_puts_a_point_at_a_new_time_and_keeps_the_order() {
 
 #[test]
 fn move_is_refused_onto_another_point_before_the_start_or_for_a_missing_one() {
-    assert_eq!(song().apply(&MoveTempoPoint { index: 0, at: 20.0 }), Err(TempoError::PointExists { at: 20.0 }));
-    assert_eq!(song().apply(&MoveTempoPoint { index: 0, at: -2.0 }), Err(TempoError::BeforeTheStart { at: -2.0 }));
-    assert_eq!(song().apply(&MoveTempoPoint { index: 5, at: 2.0 }), Err(TempoError::NoSuchPoint { index: 5 }));
+    assert_eq!(
+        song().apply(&MoveTempoPoint { index: 0, at: 20.0 }),
+        Err(TempoError::PointExists { at: 20.0 })
+    );
+    assert_eq!(
+        song().apply(&MoveTempoPoint { index: 0, at: -2.0 }),
+        Err(TempoError::BeforeTheStart { at: -2.0 })
+    );
+    assert_eq!(
+        song().apply(&MoveTempoPoint { index: 5, at: 2.0 }),
+        Err(TempoError::NoSuchPoint { index: 5 })
+    );
 }
 
 #[test]
@@ -265,7 +312,12 @@ fn set_point_tempo_meter_and_shape() {
     let faster = song().apply(&SetPointTempo { index: 1, bpm: 150.0 }).unwrap();
     assert_eq!(faster.points()[1].bpm, 150.0);
     let waltz = Some(TimeSignature::new(3, 4));
-    let metered = song().apply(&SetPointSignature { index: 0, signature: waltz }).unwrap();
+    let metered = song()
+        .apply(&SetPointSignature {
+            index: 0,
+            signature: waltz,
+        })
+        .unwrap();
     assert_eq!(metered.points()[0].signature, waltz);
     let cleared = song().apply(&SetPointSignature { index: 1, signature: None }).unwrap();
     assert_eq!(cleared.signature_at(Seconds(30.0)), TimeSignature::COMMON);
@@ -281,13 +333,16 @@ fn set_point_tempo_meter_and_shape() {
 
 #[test]
 fn point_setters_are_refused_for_a_missing_point_or_a_bad_value() {
-    assert_eq!(song().apply(&SetPointTempo { index: 9, bpm: 90.0 }), Err(TempoError::NoSuchPoint { index: 9 }));
-    assert_eq!(song().apply(&SetPointTempo { index: 0, bpm: 0.0 }), Err(TempoError::TempoOutOfRange { bpm: 0.0 }));
     assert_eq!(
-        song().apply(&SetPointSignature {
-            index: 9,
-            signature: None
-        }),
+        song().apply(&SetPointTempo { index: 9, bpm: 90.0 }),
+        Err(TempoError::NoSuchPoint { index: 9 })
+    );
+    assert_eq!(
+        song().apply(&SetPointTempo { index: 0, bpm: 0.0 }),
+        Err(TempoError::TempoOutOfRange { bpm: 0.0 })
+    );
+    assert_eq!(
+        song().apply(&SetPointSignature { index: 9, signature: None }),
         Err(TempoError::NoSuchPoint { index: 9 })
     );
     assert_eq!(
@@ -295,7 +350,9 @@ fn point_setters_are_refused_for_a_missing_point_or_a_bad_value() {
             index: 0,
             signature: Some(TimeSignature::new(0, 4))
         }),
-        Err(TempoError::BadSignature { signature: TimeSignature::new(0, 4) })
+        Err(TempoError::BadSignature {
+            signature: TimeSignature::new(0, 4)
+        })
     );
     assert_eq!(
         song().apply(&SetPointShape {
@@ -318,14 +375,19 @@ fn point_setters_are_refused_for_a_missing_point_or_a_bad_value() {
 #[test]
 fn the_songs_own_tempo_and_meter() {
     assert_eq!(song().apply(&SetSongTempo { bpm: 72.0 }).unwrap().bpm, 72.0);
-    assert_eq!(song().apply(&SetSongTempo { bpm: 2000.0 }), Err(TempoError::TempoOutOfRange { bpm: 2000.0 }));
+    assert_eq!(
+        song().apply(&SetSongTempo { bpm: 2000.0 }),
+        Err(TempoError::TempoOutOfRange { bpm: 2000.0 })
+    );
     let waltz = TimeSignature::new(3, 4);
     assert_eq!(song().apply(&SetSongSignature { signature: waltz }).unwrap().signature, waltz);
     assert_eq!(
         song().apply(&SetSongSignature {
             signature: TimeSignature::new(3, 0)
         }),
-        Err(TempoError::BadSignature { signature: TimeSignature::new(3, 0) })
+        Err(TempoError::BadSignature {
+            signature: TimeSignature::new(3, 0)
+        })
     );
 }
 

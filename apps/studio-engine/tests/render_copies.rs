@@ -50,7 +50,12 @@ impl Processor for Gain {
 }
 
 fn host() -> Arc<InProcess> {
-    InProcess::new(vec![Plug::new(GAIN_ID, 0, |making: Making| Box::new(Gain { values: making.values }) as Box<dyn Processor>).with_values(1)])
+    InProcess::new(vec![
+        Plug::new(GAIN_ID, 0, |making: Making| {
+            Box::new(Gain { values: making.values }) as Box<dyn Processor>
+        })
+        .with_values(1),
+    ])
 }
 
 /// The whole song rendered by the render service: its master's left channel.
@@ -87,14 +92,23 @@ fn a_render_hears_a_value_set_on_the_live_plug_in_itself_and_leaves_it_alone() {
     // At full gain in the project (value 0 at 1.0).
     song.effect(Owner::Track(TrackId(1)), 10, &format!("clap:{GAIN_ID}"), &[(0, 1.0)]);
     let _ = song.engine(); // the song's actions, applied
-    let [live] = host.instances_of(GAIN_ID)[..] else { panic!("one live instance") };
+    let [live] = host.instances_of(GAIN_ID)[..] else {
+        panic!("one live instance")
+    };
     // Turned down on the plug-in itself, not in the project.
     host.set_value(live, ParameterId::Number(0), Normalized::new(0.25)).unwrap();
 
     let master = render_master(&song);
     let peak = master.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
-    assert!((peak - 0.125).abs() < 1e-6, "the render heard the live instance's value: peak {peak}");
+    assert!(
+        (peak - 0.125).abs() < 1e-6,
+        "the render heard the live instance's value: peak {peak}"
+    );
     let instances = host.instances_of(GAIN_ID);
     assert_eq!(instances.len(), 2, "the render made an instance of its own");
-    assert_eq!(host.value(live, ParameterId::Number(0)).unwrap().get(), 0.25, "the live instance kept its value");
+    assert_eq!(
+        host.value(live, ParameterId::Number(0)).unwrap().get(),
+        0.25,
+        "the live instance kept its value"
+    );
 }

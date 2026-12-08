@@ -45,12 +45,7 @@ impl CcCurve {
         }
     }
 
-    pub const ALL: &'static [Self] = &[
-        Self::Linear,
-        Self::Logarithmic,
-        Self::Exponential,
-        Self::Toggle,
-    ];
+    pub const ALL: &'static [Self] = &[Self::Linear, Self::Logarithmic, Self::Exponential, Self::Toggle];
 
     #[must_use]
     pub const fn display_name(self) -> &'static str {
@@ -149,9 +144,7 @@ pub struct MidiMappingSet {
 impl MidiMappingSet {
     #[must_use]
     pub const fn new() -> Self {
-        Self {
-            mappings: Vec::new(),
-        }
+        Self { mappings: Vec::new() }
     }
 
     /// Find mappings that match a given CC message.
@@ -159,9 +152,7 @@ impl MidiMappingSet {
     pub fn find_mappings(&self, channel: u8, cc_number: u8) -> Vec<&MidiCcMapping> {
         self.mappings
             .iter()
-            .filter(|m| {
-                m.enabled && m.cc_number == cc_number && m.channel.is_none_or(|ch| ch == channel)
-            })
+            .filter(|m| m.enabled && m.cc_number == cc_number && m.channel.is_none_or(|ch| ch == channel))
             .collect()
     }
 

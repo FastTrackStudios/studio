@@ -22,7 +22,9 @@ pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>) -> Element {
     let (block, rate) = (rig.live.block, rig.live.rate);
     let xruns = health.xruns.unwrap_or(0);
     let round_trip = format!("{:.1} ms", health.round_trip_ms);
-    let label = format!("font-size: 13px; font-weight: 650; color: {INK_3}; white-space: nowrap; padding: 0 8px; font-variant-numeric: tabular-nums;");
+    let label = format!(
+        "font-size: 13px; font-weight: 650; color: {INK_3}; white-space: nowrap; padding: 0 8px; font-variant-numeric: tabular-nums;"
+    );
     rsx! {
         SignalTopBar {
             sidebar,

@@ -20,7 +20,11 @@ fn the_song_has_what_its_doc_says() {
     let song = song();
     let project = &song.project;
     assert_eq!(project.tracks.len(), 12);
-    assert_eq!(project.tracks.get(song::KICK).and_then(|track| track.parent), Some(song::DRUMS), "the kick is in the drums folder");
+    assert_eq!(
+        project.tracks.get(song::KICK).and_then(|track| track.parent),
+        Some(song::DRUMS),
+        "the kick is in the drums folder"
+    );
     assert_eq!(project.marks.regions().len(), song::SECTIONS.len());
     assert_eq!(project.marks.markers().len(), 2);
     assert_eq!(project.tempo.tempo_at(time::Seconds(76.0)), 100.0, "a tempo change into the outro");
@@ -39,7 +43,14 @@ fn stress_has_hundreds_of_tracks_and_thousands_of_items() {
 }
 
 fn moved(id: ItemId, position: f64) -> Edit {
-    Edit::Project(ItemAction::MoveItem { id, track: one::TRACK, position }.into())
+    Edit::Project(
+        ItemAction::MoveItem {
+            id,
+            track: one::TRACK,
+            position,
+        }
+        .into(),
+    )
 }
 
 #[test]
@@ -47,9 +58,11 @@ fn a_project_edit_changes_the_project_and_is_undone_and_redone() {
     let mut desk = Desk::new(one_track());
     desk.execute(moved(one::ITEM, 3.0), 0).expect("moves");
     assert_eq!(desk.project().items.get(one::ITEM).map(|item| item.position), Some(3.0));
-    desk.execute(Edit::Project(ProjectAction::History(HistoryAction::Undo)), 0).expect("undoes");
+    desk.execute(Edit::Project(ProjectAction::History(HistoryAction::Undo)), 0)
+        .expect("undoes");
     assert_eq!(desk.project().items.get(one::ITEM).map(|item| item.position), Some(1.0));
-    desk.execute(Edit::Project(ProjectAction::History(HistoryAction::Redo)), 0).expect("redoes");
+    desk.execute(Edit::Project(ProjectAction::History(HistoryAction::Redo)), 0)
+        .expect("redoes");
     assert_eq!(desk.project().items.get(one::ITEM).map(|item| item.position), Some(3.0));
 }
 
@@ -57,7 +70,10 @@ fn a_project_edit_changes_the_project_and_is_undone_and_redone() {
 fn undo_with_nothing_done_is_refused() {
     let mut desk = Desk::new(one_track());
     let refused = desk.execute(Edit::Project(ProjectAction::History(HistoryAction::Undo)), 0);
-    assert!(matches!(refused, Err(Refusal::Project(ProjectError::Project(project::ProjectRefusal::NothingToUndo)))));
+    assert!(matches!(
+        refused,
+        Err(Refusal::Project(ProjectError::Project(project::ProjectRefusal::NothingToUndo)))
+    ));
 }
 
 #[test]
@@ -65,7 +81,10 @@ fn a_refused_edit_changes_nothing_and_is_kept_with_its_reason() {
     let mut desk = Desk::new(one_track());
     let before = desk.project().clone();
     let refused = desk.execute(moved(ItemId(99), 3.0), 0);
-    assert!(matches!(refused, Err(Refusal::Project(ProjectError::Item(ItemError::NoSuchItem { .. })))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(Refusal::Project(ProjectError::Item(ItemError::NoSuchItem { .. })))),
+        "{refused:?}"
+    );
     assert_eq!(desk.project(), &before);
     assert_eq!(desk.undoable(), 0);
     assert_eq!(desk.sent().len(), 1);
@@ -83,7 +102,8 @@ fn a_timeline_edit_is_not_an_undo_step() {
 #[test]
 fn removing_a_selected_item_drops_it_from_the_selection() {
     let mut desk = Desk::new(song());
-    desk.execute(Edit::Project(ItemAction::RemoveItem { id: song::BASS_INTRO }.into()), 0).expect("removes");
+    desk.execute(Edit::Project(ItemAction::RemoveItem { id: song::BASS_INTRO }.into()), 0)
+        .expect("removes");
     assert!(desk.timeline().presence.items.is_empty());
 }
 
@@ -99,8 +119,21 @@ fn a_seek_moves_the_playhead_and_playing_moves_it_on() {
 #[test]
 fn several_actions_are_one_step() {
     let mut desk = Desk::new(one_track());
-    desk.execute_all(vec![ItemAction::MoveItem { id: one::ITEM, track: one::TRACK, position: 2.0 }.into(), ItemAction::MoveItem { id: one::ITEM, track: one::TRACK, position: 6.0 }.into()])
-        .expect("both move");
+    desk.execute_all(vec![
+        ItemAction::MoveItem {
+            id: one::ITEM,
+            track: one::TRACK,
+            position: 2.0,
+        }
+        .into(),
+        ItemAction::MoveItem {
+            id: one::ITEM,
+            track: one::TRACK,
+            position: 6.0,
+        }
+        .into(),
+    ])
+    .expect("both move");
     assert_eq!(desk.undoable(), 1);
 }
 
@@ -111,7 +144,15 @@ fn midi_has_a_chord_a_bar_under_a_melody_in_e_flat() {
     let content = midi_item::MidiItem::of(item).expect("a MIDI item");
     assert_eq!(content.notes.len(), 26, "four chords of three, a melody of fourteen");
     assert_eq!(content.notes[&midi::ids::EB_ROOT].pitch, 51);
-    assert_eq!(content.notes[&midi::ids::C_SHARP].spelling.map(|s| s.to_string()), Some("C#".into()));
-    assert!(content.events.values().any(|event| matches!(event.body, midi_item::Body::Key { sharps: -3, minor: false })));
+    assert_eq!(
+        content.notes[&midi::ids::C_SHARP].spelling.map(|s| s.to_string()),
+        Some("C#".into())
+    );
+    assert!(
+        content
+            .events
+            .values()
+            .any(|event| matches!(event.body, midi_item::Body::Key { sharps: -3, minor: false }))
+    );
     assert_eq!(fixture.timeline.presence.items, [midi::ids::ITEM], "opened on it");
 }

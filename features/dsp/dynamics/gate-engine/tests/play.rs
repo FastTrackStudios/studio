@@ -37,7 +37,11 @@ const FORMAT: Format = Format {
 fn input(n: usize, channel: usize) -> f32 {
     let bleed = (((n * 13 + channel * 7) % 97) as f32 / 97.0 - 0.5) * 0.01;
     let since = n % 6_000;
-    if since < 600 { (since as f32 * 0.2).sin() * 0.8 * (1.0 - since as f32 / 600.0) + bleed } else { bleed }
+    if since < 600 {
+        (since as f32 * 0.2).sin() * 0.8 * (1.0 - since as f32 / 600.0) + bleed
+    } else {
+        bleed
+    }
 }
 
 /// The defaults in the Drum style.
@@ -54,7 +58,9 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
     let mut block = Block::new(0, FRAMES, RATE);
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a gate parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a gate parameter");
         }
         rig.clear_inputs(FRAMES);
         let sound = rig.input::<Audio>(0).expect("a sound in");
@@ -123,8 +129,15 @@ fn it_plays_what_dynamics_dsp_plays_called_directly_through_parameter_and_mode_c
     let direct = by_hand(100, &changes);
     assert!(engine[0].iter().any(|s| s.abs() > 0.1), "it opened");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
 }
@@ -152,8 +165,16 @@ fn its_declared_latency_is_what_an_impulse_measures_in_every_mode() {
             heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
             block = block.next();
         }
-        let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
-        assert_eq!(peak.0 as u32 - (FRAMES + 100), gate.latency(), "{mode:?}: the impulse lands at {}", peak.0);
+        let peak = heard
+            .iter()
+            .enumerate()
+            .fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
+        assert_eq!(
+            peak.0 as u32 - (FRAMES + 100),
+            gate.latency(),
+            "{mode:?}: the impulse lands at {}",
+            peak.0
+        );
         assert_eq!(gate.latency() as usize, DrumGate::latency_for(mode, 48_000.0));
     }
 }
@@ -161,18 +182,33 @@ fn its_declared_latency_is_what_an_impulse_measures_in_every_mode() {
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Gate::new(RATE);
-    assert!(matches!(controller.set(&ParameterId::name("lookahead"), Normalized::new(0.5)), Err(GateError::NoSuchParameter { .. })));
+    assert!(matches!(
+        controller.set(&ParameterId::name("lookahead"), Normalized::new(0.5)),
+        Err(GateError::NoSuchParameter { .. })
+    ));
     assert!(controller.set_index(gate::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
-    controller.set_index(gate::position(id::LENGTH).unwrap() as u32, Normalized::new(1.0)).unwrap();
+    controller
+        .set_index(gate::position(id::LENGTH).unwrap() as u32, Normalized::new(1.0))
+        .unwrap();
     assert_eq!(controller.values().get(id::LENGTH), 2000.0);
 }
 
 #[test]
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = Gate::new(RATE);
-    let (threshold, ghost) = (gate::position(id::THRESHOLD).unwrap() as u32, gate::position(id::GHOST).unwrap() as u32);
-    controller.set_all([(threshold, Normalized::new(1.0)), (ghost, Normalized::new(1.0)), (9_999, Normalized::new(0.1))]);
-    assert_eq!((controller.values().get(id::THRESHOLD), controller.values().get(id::GHOST)), (0.0, 1.0));
+    let (threshold, ghost) = (
+        gate::position(id::THRESHOLD).unwrap() as u32,
+        gate::position(id::GHOST).unwrap() as u32,
+    );
+    controller.set_all([
+        (threshold, Normalized::new(1.0)),
+        (ghost, Normalized::new(1.0)),
+        (9_999, Normalized::new(0.1)),
+    ]);
+    assert_eq!(
+        (controller.values().get(id::THRESHOLD), controller.values().get(id::GHOST)),
+        (0.0, 1.0)
+    );
     controller.set_all([(ghost, Normalized::new(1.0))]);
     assert_eq!(controller.values().get(id::THRESHOLD), -30.0, "the contract's default threshold");
 }
@@ -205,7 +241,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters() {
                 }
             }
             rig.run(&mut gate, &block);
-            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            peak = rig
+                .output::<Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
             block = block.next();
         }
         peak
@@ -240,7 +278,11 @@ fn no_parameter_of_any_mode_allocates_on_the_audio_thread() {
                     }
                 });
                 if calls > 0 {
-                    allocated.push(format!("{:?} {:?} = {value}: {calls}", Mode::ALL[mode], gate::parameters()[index as usize].id));
+                    allocated.push(format!(
+                        "{:?} {:?} = {value}: {calls}",
+                        Mode::ALL[mode],
+                        gate::parameters()[index as usize].id
+                    ));
                 }
             }
         }
@@ -263,7 +305,9 @@ fn classic_through_the_engine(values: Values, blocks: usize, changes: &[(usize, 
     let mut block = Block::new(0, FRAMES, RATE);
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a gate parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a gate parameter");
         }
         rig.clear_inputs(FRAMES);
         for channel in 0..2 {
@@ -344,7 +388,11 @@ fn keyed_by_the_sidechain_it_opens_on_the_key_and_stays_shut_without_one() {
     assert!(engine[..300].iter().any(|s| s.abs() > 0.1));
     // Nothing on the key: shut, the input 90 dB down at most.
     let shut = classic_through_the_engine(values, 20, &[], false);
-    assert!(shut.iter().all(|s| s.abs() < 1e-4), "{}", shut.iter().fold(0.0_f32, |p, s| p.max(s.abs())));
+    assert!(
+        shut.iter().all(|s| s.abs() < 1e-4),
+        "{}",
+        shut.iter().fold(0.0_f32, |p, s| p.max(s.abs()))
+    );
 }
 
 #[test]

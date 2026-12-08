@@ -6,13 +6,11 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use clap_sys::host::clap_host;
-use clap_sys::plugin::clap_plugin;
-use clap_extensions::host::{
-    EventSink, HostActions, HostActionsLookup, HostActionsVtable, SignalPluginClient,
-};
+use clap_extensions::host::{EventSink, HostActions, HostActionsLookup, HostActionsVtable, SignalPluginClient};
 use clap_extensions::plugin::{HostActionsClient, SignalPlugin, SignalPluginLookup, SignalVtable};
 use clap_extensions::{ExtError, ModSourceInfo, sys};
+use clap_sys::host::clap_host;
+use clap_sys::plugin::clap_plugin;
 
 // ── A host with actions ─────────────────────────────────────────────────
 
@@ -55,10 +53,7 @@ impl HostActionsLookup for ByHostData {
     }
 }
 
-unsafe extern "C" fn host_get_extension(
-    _host: *const clap_host,
-    id: *const c_char,
-) -> *const c_void {
+unsafe extern "C" fn host_get_extension(_host: *const clap_host, id: *const c_char) -> *const c_void {
     if unsafe { CStr::from_ptr(id) } == sys::FTS_EXT_HOST_ACTIONS {
         HostActionsVtable::<ByHostData>::as_ptr()
     } else {
@@ -95,9 +90,7 @@ impl SignalPlugin for Comp {
         Some(self.revision.load(Ordering::Relaxed) * 10 + 7)
     }
     fn param_stable_id(&self, param_id: u32) -> Option<String> {
-        ["threshold", "ratio"]
-            .get(param_id as usize)
-            .map(|s| (*s).to_owned())
+        ["threshold", "ratio"].get(param_id as usize).map(|s| (*s).to_owned())
     }
     fn mod_sources(&self) -> Vec<ModSourceInfo> {
         vec![ModSourceInfo {
@@ -123,10 +116,7 @@ impl SignalPluginLookup for ByPluginData {
     }
 }
 
-unsafe extern "C" fn plugin_get_extension(
-    _plugin: *const clap_plugin,
-    id: *const c_char,
-) -> *const c_void {
+unsafe extern "C" fn plugin_get_extension(_plugin: *const clap_plugin, id: *const c_char) -> *const c_void {
     let id = unsafe { CStr::from_ptr(id) };
     if id == sys::FTS_EXT_SIGNAL {
         SignalVtable::<ByPluginData>::as_ptr()
@@ -148,8 +138,7 @@ fn a_plugin_runs_the_hosts_actions_and_loads_its_files() {
     host.host_data = Box::into_raw(data).cast();
     host.get_extension = Some(host_get_extension);
 
-    let client =
-        unsafe { HostActionsClient::query(&raw const host) }.expect("the host has host-actions/1");
+    let client = unsafe { HostActionsClient::query(&raw const host) }.expect("the host has host-actions/1");
     assert!(client.list().unwrap().contains("HITS_GET"));
     assert_eq!(client.describe("HITS_GET").unwrap(), r#"{"id":"HITS_GET"}"#);
     assert!(client.describe("NOPE").is_err());
@@ -163,18 +152,9 @@ fn a_plugin_runs_the_hosts_actions_and_loads_its_files() {
         Err(ExtError::Failed(why)) => assert_eq!(why, "no action QUANTIZE"),
         other => panic!("{other:?}"),
     }
-    assert_eq!(
-        client
-            .load_file("rig-library:guitar/amp.nam", None)
-            .unwrap(),
-        vec![1, 2, 3, 0, 255]
-    );
+    assert_eq!(client.load_file("rig-library:guitar/amp.nam", None).unwrap(), vec![1, 2, 3, 0, 255]);
     assert!(client.load_file("elsewhere", None).is_err());
-    assert_eq!(
-        client.subscribe("hits:Drums/Kick"),
-        None,
-        "no event sink: subscriptions refused"
-    );
+    assert_eq!(client.subscribe("hits:Drums/Kick"), None, "no event sink: subscriptions refused");
 
     // A host without the extension.
     host.get_extension = None;
@@ -194,14 +174,11 @@ fn a_host_drives_signal_and_reads_its_modulation_sources() {
     plugin.plugin_data = Box::into_raw(data).cast();
     plugin.get_extension = Some(plugin_get_extension);
 
-    let client =
-        unsafe { SignalPluginClient::query(&raw const plugin) }.expect("the plugin has signal/1");
+    let client = unsafe { SignalPluginClient::query(&raw const plugin) }.expect("the plugin has signal/1");
     assert!(client.list_actions().unwrap().contains("SIGNAL_CHAIN"));
     assert_eq!(client.revision(), 0);
     assert_eq!(
-        client
-            .run_action("SIGNAL_CHAIN", r#"{"track":"Kick/Sum"}"#)
-            .unwrap(),
+        client.run_action("SIGNAL_CHAIN", r#"{"track":"Kick/Sum"}"#).unwrap(),
         r#"{"ok":true,"args":{"track":"Kick/Sum"}}"#
     );
     assert_eq!(client.revision(), 1);
@@ -225,10 +202,7 @@ fn a_host_drives_signal_and_reads_its_modulation_sources() {
     );
     assert_eq!(client.mod_source_value(0), Some(-4.5));
     assert!(client.set_session(Some(("kit-1", "Kick/In"))));
-    assert_eq!(
-        *comp.session.lock().unwrap(),
-        Some(("kit-1".into(), "Kick/In".into()))
-    );
+    assert_eq!(*comp.session.lock().unwrap(), Some(("kit-1".into(), "Kick/In".into())));
     assert!(client.set_session(None));
     assert_eq!(*comp.session.lock().unwrap(), None);
     drop(unsafe { Box::from_raw(plugin.plugin_data.cast::<Arc<dyn SignalPlugin>>()) });
@@ -237,20 +211,13 @@ fn a_host_drives_signal_and_reads_its_modulation_sources() {
 #[test]
 fn event_sinks_deliver_to_the_plugins_host_events() {
     static GOT: Mutex<Vec<(u64, String, String)>> = Mutex::new(Vec::new());
-    unsafe extern "C" fn on_event(
-        _p: *const clap_plugin,
-        sub: u64,
-        topic: *const c_char,
-        json: *const c_char,
-    ) {
+    unsafe extern "C" fn on_event(_p: *const clap_plugin, sub: u64, topic: *const c_char, json: *const c_char) {
         let (t, j) = unsafe { (CStr::from_ptr(topic), CStr::from_ptr(json)) };
         GOT.lock()
             .unwrap()
             .push((sub, t.to_string_lossy().into(), j.to_string_lossy().into()));
     }
-    static EVENTS: sys::fts_plugin_host_events = sys::fts_plugin_host_events {
-        on_event: Some(on_event),
-    };
+    static EVENTS: sys::fts_plugin_host_events = sys::fts_plugin_host_events { on_event: Some(on_event) };
     unsafe extern "C" fn get_ext(_p: *const clap_plugin, id: *const c_char) -> *const c_void {
         if unsafe { CStr::from_ptr(id) } == sys::FTS_EXT_HOST_EVENTS {
             (&raw const EVENTS).cast()
@@ -260,13 +227,9 @@ fn event_sinks_deliver_to_the_plugins_host_events() {
     }
     let mut plugin: clap_plugin = unsafe { std::mem::zeroed() };
     plugin.get_extension = Some(get_ext);
-    let sink =
-        unsafe { EventSink::query(&raw const plugin) }.expect("the plugin has host-events/1");
+    let sink = unsafe { EventSink::query(&raw const plugin) }.expect("the plugin has host-events/1");
     sink.send(7, "hits:Drums/Kick", r#"{"time":1.25}"#);
-    assert_eq!(
-        GOT.lock().unwrap()[0],
-        (7, "hits:Drums/Kick".into(), r#"{"time":1.25}"#.into())
-    );
+    assert_eq!(GOT.lock().unwrap()[0], (7, "hits:Drums/Kick".into(), r#"{"time":1.25}"#.into()));
 }
 
 /// A plugin with signal/1 alone answers no values revision: the host asks

@@ -72,7 +72,10 @@ pub fn private_folder(folder: &Path) -> io::Result<()> {
     }
     let metadata = fs::symlink_metadata(folder)?;
     if metadata.uid() != me() || !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{} isn't this user's private folder", folder.display())));
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} isn't this user's private folder", folder.display()),
+        ));
     }
     Ok(())
 }
@@ -94,7 +97,13 @@ pub struct Card {
 
 impl std::fmt::Debug for Card {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Card").field("app", &self.app).field("pid", &self.pid).field("socket", &self.socket).field("folder", &self.folder).field("started", &self.started).finish_non_exhaustive()
+        f.debug_struct("Card")
+            .field("app", &self.app)
+            .field("pid", &self.pid)
+            .field("socket", &self.socket)
+            .field("folder", &self.folder)
+            .field("started", &self.started)
+            .finish_non_exhaustive()
     }
 }
 
@@ -108,7 +117,10 @@ impl Card {
     pub fn read(path: &Path) -> io::Result<Card> {
         let metadata = fs::metadata(path)?;
         if metadata.uid() != me() || metadata.permissions().mode() & 0o077 != 0 {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{} is open to others: not trusted", path.display())));
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{} is open to others: not trusted", path.display()),
+            ));
         }
         serde_json::from_slice(&fs::read(path)?).map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))
     }
@@ -210,13 +222,20 @@ pub fn serve(host: Arc<dyn Host>, app: &str, folder: &Path, session: Option<&Pat
         pid,
         socket: socket.clone(),
         folder: session.map(Path::to_path_buf),
-        started: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs()),
+        started: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs()),
         pass: pass.clone(),
     };
     let card_path = Card::path_for(&socket);
     let written = card_path.with_extension("json.new");
     {
-        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&written)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&written)?;
         file.write_all(&serde_json::to_vec(&card).map_err(io::Error::other)?)?;
     }
     fs::rename(&written, &card_path)?;
@@ -254,7 +273,9 @@ pub fn clear_dead(folder: &Path) -> usize {
     let Ok(entries) = fs::read_dir(folder) else { return 0 };
     let mut removed = 0;
     for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
         let Some(rest) = name.strip_prefix("control-") else { continue };
         let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
         let suffix = &rest[digits.len()..];
@@ -284,7 +305,11 @@ fn opens(pass: &str, offered: &str) -> bool {
 fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> io::Result<()> {
     let mut out = stream.try_clone()?;
     let mut lines = BufReader::new(stream).lines();
-    let first: Value = lines.next().transpose()?.and_then(|line| serde_json::from_str(&line).ok()).unwrap_or(Value::Null);
+    let first: Value = lines
+        .next()
+        .transpose()?
+        .and_then(|line| serde_json::from_str(&line).ok())
+        .unwrap_or(Value::Null);
     if !first["hello"]["pass"].as_str().is_some_and(|offered| opens(pass, offered)) {
         writeln!(out, "{}", json!({ "refused": "a control client brings the pass from its card" }))?;
         return Ok(());
@@ -310,7 +335,10 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
             // field called `by` of its own).
             let by = serde_json::from_value::<session::Author>(request["by"].clone()).unwrap_or(session::Author::LOCAL);
             let parsed = serde_json::from_value::<action_call::Value>(run.clone())
-                .map_err(|why| ActionError::BadArguments { name: "run".into(), why: why.to_string() })
+                .map_err(|why| ActionError::BadArguments {
+                    name: "run".into(),
+                    why: why.to_string(),
+                })
                 .and_then(actions::Action::from_value)
                 .map(|action| Request { by, action });
             match parsed {
@@ -345,7 +373,11 @@ pub fn running(folder: &Path) -> Vec<Card> {
     let mut cards: Vec<Card> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("control-") && name.ends_with(".json")))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("control-") && name.ends_with(".json"))
+        })
         .filter_map(|path| Card::read(&path).ok())
         .filter(|card| UnixStream::connect(&card.socket).is_ok())
         .collect();
@@ -372,12 +404,19 @@ pub fn find(folder: &Path, which: &Which) -> Result<Card, String> {
         Which::Newest => cards.into_iter().next(),
         Which::Session(session) => {
             let wanted = session.canonicalize().unwrap_or_else(|_| session.clone());
-            cards.into_iter().find(|card| card.folder.as_ref().is_some_and(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()) == wanted))
+            cards.into_iter().find(|card| {
+                card.folder
+                    .as_ref()
+                    .is_some_and(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()) == wanted)
+            })
         }
         Which::Socket(socket) => cards.into_iter().find(|card| card.socket == *socket),
     };
     found.ok_or_else(|| match which {
-        Which::Newest => format!("no Studio is running for this user (no answering control socket in {}): start Studio, or `studio mcp --start`", folder.display()),
+        Which::Newest => format!(
+            "no Studio is running for this user (no answering control socket in {}): start Studio, or `studio mcp --start`",
+            folder.display()
+        ),
         Which::Session(session) => format!("no running Studio hosts {}", session.display()),
         Which::Socket(socket) => format!("nothing answers at {}", socket.display()),
     })
@@ -407,7 +446,12 @@ impl Client {
         let mut line = String::new();
         reader.read_line(&mut line)?;
         let reply: Value = serde_json::from_str(&line).map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
-        let hello = reply.get("hello").cloned().ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, reply["refused"].as_str().unwrap_or("refused").to_owned()))?;
+        let hello = reply.get("hello").cloned().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                reply["refused"].as_str().unwrap_or("refused").to_owned(),
+            )
+        })?;
         Ok(Client {
             lines: Mutex::new((reader, out, 0)),
             hello,
@@ -478,12 +522,14 @@ pub fn action_json(action: &actions::Action) -> Value {
 impl Runner for Client {
     fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
         let name = request.action.name().to_string();
-        let reply = self.ask(json!({ "run": action_json(&request.action), "by": request.by })).map_err(|why| {
-            Refusal::Action(ActionError::BadArguments {
-                name: name.clone(),
-                why: format!("Studio didn't answer: {why}"),
-            })
-        })?;
+        let reply = self
+            .ask(json!({ "run": action_json(&request.action), "by": request.by }))
+            .map_err(|why| {
+                Refusal::Action(ActionError::BadArguments {
+                    name: name.clone(),
+                    why: format!("Studio didn't answer: {why}"),
+                })
+            })?;
         if let Some(refused) = reply.get("refused") {
             return Err(serde_json::from_value(refused.clone()).unwrap_or_else(|why| {
                 Refusal::Action(ActionError::BadArguments {
@@ -493,7 +539,10 @@ impl Runner for Client {
             }));
         }
         if let Some(error) = reply.get("error") {
-            return Err(Refusal::Action(ActionError::BadArguments { name, why: error.to_string() }));
+            return Err(Refusal::Action(ActionError::BadArguments {
+                name,
+                why: error.to_string(),
+            }));
         }
         Ok(reply.get("ok").filter(|answer| !answer.is_null()).cloned())
     }

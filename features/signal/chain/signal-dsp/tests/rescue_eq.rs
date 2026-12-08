@@ -3,10 +3,10 @@
 //! same after the preset goes through its saved form (a state load, a
 //! render copy's rebuild). It once passed every kit's audio unchanged.
 
+use signal::Chain as Preset;
 use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::NoHost;
 use signal_dsp::kit::{KitPieces, drum_kit};
-use signal::Chain as Preset;
 use signal_dsp::{BlockFactory, BuiltinFactory};
 
 const SR: f32 = 48_000.0;

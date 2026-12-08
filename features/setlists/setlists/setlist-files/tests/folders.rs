@@ -41,7 +41,11 @@ fn copy_folder(from: &Path, to: &Path) {
 fn library_in(root: &Path) -> FolderStore {
     let store = store(root);
     for title in ["Know Me", "Drive To LA"] {
-        let song = Song { key: Some(Key::major(4)), length: Some(200.0), ..Song::titled(title) };
+        let song = Song {
+            key: Some(Key::major(4)),
+            length: Some(200.0),
+            ..Song::titled(title)
+        };
         store.change_library(LibraryAction::PutSong { song, folder: None }).unwrap();
         session_in(&root.join("Songs").join(title));
     }
@@ -80,7 +84,10 @@ fn the_files_are_where_a_person_would_look() {
     assert!(root.path().join("Setlists/JT's Recital.setlist").is_file());
     let text = fs::read_to_string(root.path().join("Setlists/JT's Recital.setlist")).unwrap();
     assert!(text.contains("{id 2, song drive-to-la, title \"Drive To LA\", key D}"), "{text}");
-    assert!(!text.contains(&root.path().display().to_string()), "no path on this disk is written");
+    assert!(
+        !text.contains(&root.path().display().to_string()),
+        "no path on this disk is written"
+    );
 }
 
 #[test]
@@ -102,7 +109,10 @@ fn a_library_copied_to_another_folder_opens_there_unchanged() {
     }
     // And the copy is its own: a change there leaves the first alone.
     there
-        .execute(SetlistAction::RenameSetlist { setlist: SetlistId("recital".into()), name: "Renamed".into() })
+        .execute(SetlistAction::RenameSetlist {
+            setlist: SetlistId("recital".into()),
+            name: "Renamed".into(),
+        })
         .unwrap();
     assert_eq!(here.setlists().get(&SetlistId("recital".into())).unwrap().name, "JT's Recital");
 }
@@ -142,11 +152,16 @@ fn a_session_folder_with_no_song_file_is_a_song() {
     assert_eq!(library.get(&SongId("drive-to-la-jt".into())).unwrap().song.title, "Drive To LA");
     // Putting it writes its song file into its folder, where it is.
     let store = store(root.path());
-    let song = Song { tempo: Some(70.0), ..know_me.song.clone() };
+    let song = Song {
+        tempo: Some(70.0),
+        ..know_me.song.clone()
+    };
     store.change_library(LibraryAction::PutSong { song, folder: None }).unwrap();
     assert!(root.path().join("Songs/Live Set/know-me/know-me.song").is_file());
     // Taking out a song that is only its session folder is refused, and says how.
-    let refused = store.change_library(LibraryAction::RemoveSong { id: SongId("drive-to-la-jt".into()) });
+    let refused = store.change_library(LibraryAction::RemoveSong {
+        id: SongId("drive-to-la-jt".into()),
+    });
     assert!(matches!(refused, Err(setlist::SetlistError::Files { .. })), "{refused:?}");
 }
 
@@ -163,14 +178,24 @@ fn an_old_setlist_file_loads_its_songs_by_folder_and_title() {
     let id = SetlistId("jt-s-recital".into());
     let resolved = store.resolve(id.clone()).unwrap();
     assert_eq!(resolved.setlist.name, "JT's Recital");
-    assert_eq!(resolved.setlist.entries[0].piece, Piece::Section { name: "Act I: The Originals".into() });
+    assert_eq!(
+        resolved.setlist.entries[0].piece,
+        Piece::Section {
+            name: "Act I: The Originals".into()
+        }
+    );
     assert_eq!(resolved.setlist.entries[1].song(), Some(&SongId("know-me".into())));
     assert_eq!(resolved.setlist.entries[2].song(), Some(&SongId("drive-to-la".into())));
     assert!(matches!(resolved.availability[1], Availability::Here { .. }));
     assert!(matches!(resolved.availability[2], Availability::Here { .. }));
     assert_eq!(resolved.availability[3], Availability::NotHere(NotHere::NotInLibrary));
     // Changing it writes this format, its old text kept beside it once.
-    store.execute(SetlistAction::RenameSetlist { setlist: id.clone(), name: "Recital".into() }).unwrap();
+    store
+        .execute(SetlistAction::RenameSetlist {
+            setlist: id.clone(),
+            name: "Recital".into(),
+        })
+        .unwrap();
     assert_eq!(fs::read_to_string(old.with_extension(OLD_KEPT)).unwrap(), text);
     assert!(fs::read_to_string(&old).unwrap().starts_with("// A setlist"));
     assert_eq!(store.setlists().get(&id).unwrap().name, "Recital");
@@ -181,7 +206,11 @@ fn an_old_setlist_file_loads_its_songs_by_folder_and_title() {
 fn a_file_that_doesnt_read_is_a_problem_beside_what_does() {
     let root = tempfile::tempdir().unwrap();
     let store = library_in(root.path());
-    fs::write(root.path().join("Setlists/Broken.setlist"), "version 1\nid broken\nname x\nkind gig\n").unwrap();
+    fs::write(
+        root.path().join("Setlists/Broken.setlist"),
+        "version 1\nid broken\nname x\nkind gig\n",
+    )
+    .unwrap();
     fs::create_dir_all(root.path().join("Songs/Bad")).unwrap();
     fs::write(root.path().join("Songs/Bad/Bad.song"), "version 1\nid bad\n").unwrap();
     let problems = store.problems();
@@ -197,7 +226,11 @@ fn a_file_that_doesnt_read_is_a_problem_beside_what_does() {
 fn two_files_with_one_id_keep_the_first_and_say_so() {
     let root = tempfile::tempdir().unwrap();
     let store = library_in(root.path());
-    fs::copy(root.path().join("Setlists/JT's Recital.setlist"), root.path().join("Setlists/Copy.setlist")).unwrap();
+    fs::copy(
+        root.path().join("Setlists/JT's Recital.setlist"),
+        root.path().join("Setlists/Copy.setlist"),
+    )
+    .unwrap();
     assert_eq!(store.setlists().setlists().count(), 1);
     let problems = store.problems();
     assert!(problems[0].path.ends_with("JT's Recital.setlist") || problems[0].path.ends_with("Copy.setlist"));
@@ -216,7 +249,11 @@ fn deleting_and_duplicating_change_the_files() {
         })
         .unwrap();
     assert!(root.path().join("Setlists/JT's Recital (2).setlist").is_file());
-    store.execute(SetlistAction::DeleteSetlist { setlist: SetlistId("recital".into()) }).unwrap();
+    store
+        .execute(SetlistAction::DeleteSetlist {
+            setlist: SetlistId("recital".into()),
+        })
+        .unwrap();
     assert!(!root.path().join("Setlists/JT's Recital.setlist").exists());
     assert_eq!(store.setlists().setlists().count(), 1);
 }
@@ -234,5 +271,8 @@ fn moving_a_song_to_another_folder_moves_its_file() {
         .unwrap();
     assert!(root.path().join("Songs/Archive/Know Me/Know Me.song").is_file());
     assert!(!root.path().join("Songs/Know Me/Know Me.song").exists());
-    assert_eq!(store.library().get(&SongId("know-me".into())).unwrap().folder.as_str(), "Archive/Know Me");
+    assert_eq!(
+        store.library().get(&SongId("know-me".into())).unwrap().folder.as_str(),
+        "Archive/Know Me"
+    );
 }

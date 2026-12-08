@@ -12,13 +12,11 @@
 use std::collections::BTreeMap;
 
 use frame::document::proto::{
-    Node, NodeId, NodeKind, Paint, ShaderFx, Stroke, StrokeAlign, StrokeCap, StrokeJoin, TextAlign,
-    TextCase, TextData, Transform,
+    Node, NodeId, NodeKind, Paint, ShaderFx, Stroke, StrokeAlign, StrokeCap, StrokeJoin, TextAlign, TextCase, TextData, Transform,
 };
 use frame::surface::kit::{Place, TOUCH_MIN, draw};
 use frame::surface::proto::{
-    Binding, ButtonMode, Control, ControlKind, EntryId, ParamInfo, Range, SlotRole, Source,
-    StreamInfo, StreamKind, Unit, ValueFormat,
+    Binding, ButtonMode, Control, ControlKind, EntryId, ParamInfo, Range, SlotRole, Source, StreamInfo, StreamKind, Unit, ValueFormat,
 };
 use frame::surface::widgets::Builder;
 
@@ -33,9 +31,7 @@ pub fn move_to(b: &mut Builder<'_>, id: NodeId, x: f64, y: f64) {
 
 #[must_use]
 pub fn size_of(b: &Builder<'_>, id: NodeId) -> (f64, f64) {
-    b.scene
-        .node(id)
-        .map_or((0.0, 0.0), |n| (n.size.width, n.size.height))
+    b.scene.node(id).map_or((0.0, 0.0), |n| (n.size.width, n.size.height))
 }
 
 /// The point a component is placed by, in its own box: the centre of its
@@ -49,10 +45,7 @@ fn anchor(b: &Builder<'_>, root: NodeId) -> (f64, f64) {
         if let Some(k) = b.scene.node(*c)
             && matches!(k.name.as_str(), "knob" | "dial")
         {
-            return (
-                k.transform.tx + k.size.width / 2.0,
-                k.transform.ty + k.size.height / 2.0,
-            );
+            return (k.transform.tx + k.size.width / 2.0, k.transform.ty + k.size.height / 2.0);
         }
     }
     (n.size.width / 2.0, n.size.height / 2.0)
@@ -84,15 +77,7 @@ pub fn put_at(b: &mut Builder<'_>, parent: NodeId, id: &str, p: &Place, x: f64, 
 ///
 /// # Panics
 /// On an unknown panel id or variant.
-pub fn panel(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    id: &str,
-    variant: &str,
-    w: f64,
-    h: f64,
-    ends: &str,
-) -> NodeId {
+pub fn panel(b: &mut Builder<'_>, parent: NodeId, id: &str, variant: &str, w: f64, h: f64, ends: &str) -> NodeId {
     let opts = [format!("w={w}"), format!("h={h}"), format!("ends={ends}")];
     let p = Place {
         options: Some(opts.to_vec()),
@@ -105,10 +90,7 @@ pub fn panel(
 /// panel's size.
 pub fn fit_root(b: &mut Builder<'_>, root: NodeId, w: f64, h: f64) {
     if let Some(n) = b.scene.node_mut(root) {
-        n.size = frame::document::proto::Size {
-            width: w,
-            height: h,
-        };
+        n.size = frame::document::proto::Size { width: w, height: h };
     }
 }
 
@@ -124,12 +106,7 @@ fn children_named(b: &Builder<'_>, id: NodeId, names: &[&str]) -> Vec<NodeId> {
     b.scene
         .walk(id)
         .into_iter()
-        .filter(|c| {
-            *c != id
-                && b.scene
-                    .node(*c)
-                    .is_some_and(|n| names.contains(&n.name.as_str()))
-        })
+        .filter(|c| *c != id && b.scene.node(*c).is_some_and(|n| names.contains(&n.name.as_str())))
         .collect()
 }
 
@@ -143,17 +120,7 @@ fn remove(b: &mut Builder<'_>, ids: Vec<NodeId>) {
 
 /// Take a placed knob's own printed scale off — the face prints its own.
 pub fn strip_scale(b: &mut Builder<'_>, knob: NodeId) {
-    let ids = children_named(
-        b,
-        knob,
-        &[
-            "scale dots",
-            "scale arc",
-            "scale majors",
-            "scale minors",
-            "numeral",
-        ],
-    );
+    let ids = children_named(b, knob, &["scale dots", "scale arc", "scale majors", "scale minors", "numeral"]);
     remove(b, ids);
 }
 
@@ -180,10 +147,7 @@ pub fn format(b: &mut Builder<'_>, control: NodeId, f: ValueFormat) {
 
 /// Restyle a component's caption (its `Label` text).
 pub fn caption_style(b: &mut Builder<'_>, root: NodeId, ink: Ink<'_>) {
-    let label = b
-        .controls
-        .get(&root)
-        .and_then(|c| c.slots_of(SlotRole::Label).next());
+    let label = b.controls.get(&root).and_then(|c| c.slots_of(SlotRole::Label).next());
     let Some(label) = label else { return };
     if let Some(n) = b.scene.node_mut(NodeId(label))
         && let NodeKind::Text(t) = &mut n.kind
@@ -213,11 +177,7 @@ pub fn knob(
     (cx, cy): (f64, f64),
     d: f64,
 ) -> NodeId {
-    let mut p = Place::new(legend)
-        .size(d)
-        .bind(bind(addr))
-        .legend(legend)
-        .touch(TOUCH_MIN);
+    let mut p = Place::new(legend).size(d).bind(bind(addr)).legend(legend).touch(TOUCH_MIN);
     if !variant.is_empty() {
         p = p.variant(variant);
     }
@@ -258,27 +218,15 @@ pub fn value_at(b: &mut Builder<'_>, control: NodeId, cy: f64, ink: Ink<'_>) -> 
 /// `cy`, as the control's `Label` slot — so the control is labelled (for
 /// lint, for a screen reader) by the word printed on the panel.
 pub fn legend_at(b: &mut Builder<'_>, control: NodeId, s: &str, cy: f64, ink: Ink<'_>) -> NodeId {
-    let (tx, (w, _)) = (
-        b.scene.node(control).map_or(0.0, |n| n.transform.tx),
-        size_of(b, control),
-    );
+    let (tx, (w, _)) = (b.scene.node(control).map_or(0.0, |n| n.transform.tx), size_of(b, control));
     label_at(b, control, s, (tx + w / 2.0, cy), ink)
 }
 
 /// A control's printed legend centred on panel (`cx`, `cy`) — wherever the
 /// panel prints it (beside a footswitch's LED, under a selector) — as its
 /// `Label` slot.
-pub fn label_at(
-    b: &mut Builder<'_>,
-    control: NodeId,
-    s: &str,
-    (cx, cy): (f64, f64),
-    ink: Ink<'_>,
-) -> NodeId {
-    let (tx, ty) = b
-        .scene
-        .node(control)
-        .map_or((0.0, 0.0), |n| (n.transform.tx, n.transform.ty));
+pub fn label_at(b: &mut Builder<'_>, control: NodeId, s: &str, (cx, cy): (f64, f64), ink: Ink<'_>) -> NodeId {
+    let (tx, ty) = b.scene.node(control).map_or((0.0, 0.0), |n| (n.transform.tx, n.transform.ty));
     let bw = width_for(s, &ink);
     let t = text_node(s, cx - tx - bw / 2.0, cy - ty, bw, &ink, TextAlign::Center);
     let id = b.add(control, t);
@@ -311,29 +259,13 @@ pub fn marks(
     let angle = |p: f64| (p - 0.5) * sweep;
     let tick = |a: f64, len: f64| vec![draw::polar(cx, cy, r, a), draw::polar(cx, cy, r + len, a)];
     if minors >= 2 {
-        let minor: Vec<Vec<(f64, f64)>> = (0..minors)
-            .map(|i| tick(angle(i as f64 / (minors - 1) as f64), 2.6))
-            .collect();
-        let mut n = stroke_path(
-            "scale minors",
-            (ox, oy, side, side),
-            &minor,
-            0.8,
-            ink.color,
-            false,
-        );
+        let minor: Vec<Vec<(f64, f64)>> = (0..minors).map(|i| tick(angle(i as f64 / (minors - 1) as f64), 2.6)).collect();
+        let mut n = stroke_path("scale minors", (ox, oy, side, side), &minor, 0.8, ink.color, false);
         n.stroke.cap = StrokeCap::None;
         b.add(parent, draw::with_opacity(n, 0.6));
     }
     let major: Vec<Vec<(f64, f64)>> = marks.iter().map(|(p, _)| tick(angle(*p), 4.2)).collect();
-    let mut n = stroke_path(
-        "scale majors",
-        (ox, oy, side, side),
-        &major,
-        1.3,
-        ink.color,
-        false,
-    );
+    let mut n = stroke_path("scale majors", (ox, oy, side, side), &major, 1.3, ink.color, false);
     n.stroke.cap = StrokeCap::None;
     b.add(parent, n);
     for (p, l) in marks {
@@ -386,16 +318,13 @@ pub fn selector(
 
 /// A stomp footswitch (the kit's), its actuator centred on (`cx`, `cy`).
 pub fn footswitch(b: &mut Builder<'_>, parent: NodeId, p: &Place, (cx, cy): (f64, f64)) -> NodeId {
-    let root = frame::surface::kit::place(b, parent, "switch.footswitch", p)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let root = frame::surface::kit::place(b, parent, "switch.footswitch", p).unwrap_or_else(|e| panic!("{e}"));
     let cap = b.scene.node(root).and_then(|n| {
         n.children.iter().find_map(|c| {
-            b.scene.node(*c).filter(|k| k.name == "cap").map(|k| {
-                (
-                    k.transform.tx + k.size.width / 2.0,
-                    k.transform.ty + k.size.height / 2.0,
-                )
-            })
+            b.scene
+                .node(*c)
+                .filter(|k| k.name == "cap")
+                .map(|k| (k.transform.tx + k.size.width / 2.0, k.transform.ty + k.size.height / 2.0))
         })
     });
     let (ax, ay) = cap.unwrap_or_else(|| {
@@ -446,10 +375,7 @@ pub fn shader(b: &mut Builder<'_>, id: NodeId, name: &str, params: &[(&str, f64)
     if let Some(n) = b.scene.node_mut(id) {
         n.shader = Some(ShaderFx {
             shader: name.into(),
-            params: params
-                .iter()
-                .map(|(k, v)| ((*k).to_string(), *v))
-                .collect::<BTreeMap<_, _>>(),
+            params: params.iter().map(|(k, v)| ((*k).to_string(), *v)).collect::<BTreeMap<_, _>>(),
             inputs: Vec::new(),
         });
     }
@@ -526,27 +452,14 @@ fn width_for(s: &str, ink: &Ink<'_>) -> f64 {
 /// A text node whose box is `w` wide from `x`, vertically centred on `cy`.
 #[must_use]
 pub fn text_node(s: &str, x: f64, cy: f64, w: f64, ink: &Ink<'_>, align: TextAlign) -> Node {
-    let mut n = draw::text(
-        "silk",
-        s,
-        x,
-        cy - ink.size * 0.68,
-        w,
-        ink.size,
-        ink.color,
-        align,
-    );
+    let mut n = draw::text("silk", s, x, cy - ink.size * 0.68, w, ink.size, ink.color, align);
     if let NodeKind::Text(t) = &mut n.kind {
         *t = TextData {
             characters: s.to_string(),
             font_size: ink.size,
             font_weight: Some(ink.weight),
             letter_spacing: ink.size * ink.track,
-            text_case: if ink.upper {
-                TextCase::Upper
-            } else {
-                TextCase::Original
-            },
+            text_case: if ink.upper { TextCase::Upper } else { TextCase::Original },
             align,
             ..TextData::default()
         };
@@ -556,43 +469,19 @@ pub fn text_node(s: &str, x: f64, cy: f64, w: f64, ink: &Ink<'_>, align: TextAli
 }
 
 /// Silkscreen centred on (`cx`, `cy`).
-pub fn silk(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    ink: Ink<'_>,
-) -> NodeId {
+pub fn silk(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, ink: Ink<'_>) -> NodeId {
     let w = width_for(s, &ink);
-    b.add(
-        parent,
-        text_node(s, cx - w / 2.0, cy, w, &ink, TextAlign::Center),
-    )
+    b.add(parent, text_node(s, cx - w / 2.0, cy, w, &ink, TextAlign::Center))
 }
 
 /// Silkscreen starting at `x`, vertically centred on `cy`.
-pub fn silk_left(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    x: f64,
-    cy: f64,
-    ink: Ink<'_>,
-) -> NodeId {
+pub fn silk_left(b: &mut Builder<'_>, parent: NodeId, s: &str, x: f64, cy: f64, ink: Ink<'_>) -> NodeId {
     let w = width_for(s, &ink);
     b.add(parent, text_node(s, x, cy, w, &ink, TextAlign::Left))
 }
 
 /// Silkscreen ending at `x`, vertically centred on `cy`.
-pub fn silk_right(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    x: f64,
-    cy: f64,
-    ink: Ink<'_>,
-) -> NodeId {
+pub fn silk_right(b: &mut Builder<'_>, parent: NodeId, s: &str, x: f64, cy: f64, ink: Ink<'_>) -> NodeId {
     let w = width_for(s, &ink);
     b.add(parent, text_node(s, x - w, cy, w, &ink, TextAlign::Right))
 }
@@ -616,26 +505,13 @@ pub fn stroke_path(
     let mut d = String::new();
     for pts in lines {
         for (i, (x, y)) in pts.iter().enumerate() {
-            d.push_str(&format!(
-                "{} {:.3} {:.3} ",
-                if i == 0 { "M" } else { "L" },
-                x - bx,
-                y - by
-            ));
+            d.push_str(&format!("{} {:.3} {:.3} ", if i == 0 { "M" } else { "L" }, x - bx, y - by));
         }
         if closed {
             d.push_str("Z ");
         }
     }
-    let mut n = draw::path(
-        name,
-        bx,
-        by,
-        bw.max(1.0),
-        bh.max(1.0),
-        d,
-        draw::solid(color),
-    );
+    let mut n = draw::path(name, bx, by, bw.max(1.0), bh.max(1.0), d, draw::solid(color));
     n.fills = Vec::new();
     n.stroke = Stroke {
         paints: vec![draw::solid(color)],
@@ -664,53 +540,23 @@ fn bounds(lines: &[Vec<(f64, f64)>], pad: f64) -> (f64, f64, f64, f64) {
 /// [`stroke_path`] boxed to its own lines.
 #[must_use]
 pub fn lines_node(name: &str, lines: &[Vec<(f64, f64)>], weight: f64, color: &str) -> Node {
-    stroke_path(
-        name,
-        bounds(lines, weight / 2.0),
-        lines,
-        weight,
-        color,
-        false,
-    )
+    stroke_path(name, bounds(lines, weight / 2.0), lines, weight, color, false)
 }
 
 /// A polyline through `pts` in `parent`'s coordinates.
-pub fn line(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    pts: &[(f64, f64)],
-    weight: f64,
-    color: &str,
-) -> NodeId {
+pub fn line(b: &mut Builder<'_>, parent: NodeId, name: &str, pts: &[(f64, f64)], weight: f64, color: &str) -> NodeId {
     b.add(parent, lines_node(name, &[pts.to_vec()], weight, color))
 }
 
 /// A horizontal hairline from `x0` to `x1` at `y`.
-pub fn rule(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    x0: f64,
-    x1: f64,
-    y: f64,
-    weight: f64,
-    color: &str,
-) -> NodeId {
+pub fn rule(b: &mut Builder<'_>, parent: NodeId, x0: f64, x1: f64, y: f64, weight: f64, color: &str) -> NodeId {
     let mut n = lines_node("rule", &[vec![(x0, y), (x1, y)]], weight, color);
     n.stroke.cap = StrokeCap::None;
     b.add(parent, n)
 }
 
 /// A vertical hairline from `y0` to `y1` at `x`.
-pub fn vrule(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    x: f64,
-    y0: f64,
-    y1: f64,
-    weight: f64,
-    color: &str,
-) -> NodeId {
+pub fn vrule(b: &mut Builder<'_>, parent: NodeId, x: f64, y0: f64, y1: f64, weight: f64, color: &str) -> NodeId {
     let mut n = lines_node("rule", &[vec![(x, y0), (x, y1)]], weight, color);
     n.stroke.cap = StrokeCap::None;
     b.add(parent, n)
@@ -730,19 +576,8 @@ pub fn vgroove(b: &mut Builder<'_>, parent: NodeId, x: f64, y0: f64, y1: f64) {
 
 /// A rounded plate in `fill` with a fine bevel.
 #[allow(clippy::too_many_arguments)]
-pub fn plate(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    fill: Paint,
-    radius: f64,
-) -> NodeId {
-    let n = draw::stroked(
-        draw::rounded(draw::rect(name, x, y, w, h, fill), radius),
-        "#00000066",
-        1.0,
-    );
+pub fn plate(b: &mut Builder<'_>, parent: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64), fill: Paint, radius: f64) -> NodeId {
+    let n = draw::stroked(draw::rounded(draw::rect(name, x, y, w, h, fill), radius), "#00000066", 1.0);
     b.add(
         parent,
         draw::with_effects(
@@ -756,14 +591,7 @@ pub fn plate(
 }
 
 /// A recessed well: a darker rounded pocket sunk into the panel.
-pub fn well(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    fill: Paint,
-    radius: f64,
-) -> NodeId {
+pub fn well(b: &mut Builder<'_>, parent: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64), fill: Paint, radius: f64) -> NodeId {
     let mut n = draw::frame(name, x, y, w, h);
     n.fills = vec![fill];
     let n = draw::stroked(draw::rounded(n, radius), "#00000099", 1.0);
@@ -786,13 +614,7 @@ pub fn well(
 pub fn hexa(c: &str, a: f64) -> String {
     let col = draw::with_alpha(draw::hex(c), a);
     let q = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    format!(
-        "#{:02x}{:02x}{:02x}{:02x}",
-        q(col.r),
-        q(col.g),
-        q(col.b),
-        q(col.a)
-    )
+    format!("#{:02x}{:02x}{:02x}{:02x}", q(col.r), q(col.g), q(col.b), q(col.a))
 }
 
 /// `a` mixed toward `b` by `t`, as `#rrggbb`.
@@ -844,14 +666,7 @@ pub fn dark_lens(cx: f64, cy: f64, r: f64, color: &str) -> Node {
 }
 
 /// A panel lamp in a black bezel, lit or not. Decoration, not a control.
-pub fn lamp(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, cy): (f64, f64),
-    d: f64,
-    color: &str,
-    lit: bool,
-) {
+pub fn lamp(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), d: f64, color: &str, lit: bool) {
     let r = d / 2.0;
     b.add(
         parent,
@@ -885,17 +700,11 @@ pub fn lamp_toggle(
     hit: f64,
     color: &str,
 ) -> NodeId {
-    let root = b.add(
-        parent,
-        draw::frame(name, cx - hit / 2.0, cy - hit / 2.0, hit, hit),
-    );
+    let root = b.add(parent, draw::frame(name, cx - hit / 2.0, cy - hit / 2.0, hit, hit));
     let c = hit / 2.0;
     lamp(b, root, (c, c), d, color, false);
     let lit = b.add(root, lens(c, c, d / 2.0, color));
-    let mut ctl = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, lit.0);
+    let mut ctl = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).slot(SlotRole::Led, lit.0);
     ctl.binding = Some(bind(addr));
     b.controls.insert(root, ctl);
     root
@@ -916,13 +725,7 @@ pub struct Screen<'a> {
 
 /// A dark display window (`x, y, w, h`), recessed, with an optional VFD
 /// mesh. Returns the window frame, a parent for readouts.
-pub fn screen(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    s: Screen<'_>,
-) -> NodeId {
+pub fn screen(b: &mut Builder<'_>, parent: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64), s: Screen<'_>) -> NodeId {
     // The bezel the glass sits in.
     let bezel = draw::rounded(
         draw::rect(
@@ -948,10 +751,7 @@ pub fn screen(
     let mut win = draw::frame(name, x, y, w, h);
     win.fills = vec![draw::linear(180.0, &[(0.0, s.glass.0), (1.0, s.glass.1)])];
     win.clips_content = true;
-    let win = draw::with_effects(
-        draw::rounded(win, 3.0),
-        vec![draw::inner_shadow("#000000d0", 0.0, 2.0, 6.0)],
-    );
+    let win = draw::with_effects(draw::rounded(win, 3.0), vec![draw::inner_shadow("#000000d0", 0.0, 2.0, 6.0)]);
     let root = b.add(parent, win);
     if s.mesh {
         let rows: Vec<Vec<(f64, f64)>> = (0..)
@@ -1010,38 +810,18 @@ pub fn note_picker(
     let h = (size * 1.6).ceil();
     let root = b.add(
         parent,
-        draw::stroked(
-            draw::rounded(draw::frame(name, x, cy - h / 2.0, w, h), 3.0),
-            frame,
-            1.0,
-        ),
+        draw::stroked(draw::rounded(draw::frame(name, x, cy - h / 2.0, w, h), 3.0), frame, 1.0),
     );
     let lit_ink = Ink::new(size, ink).weight(600.0).track(0.04).plain();
     let mut t = text_node("", 0.0, h / 2.0, w - 10.0, &lit_ink, TextAlign::Center);
     t.name = "value".into();
     let value = b.add(root, emit(t, ink, 0.9, size * 0.8));
     let (ax, s) = (w - 8.0, size * 0.22);
-    let up = draw::polygon(&[
-        (ax - s, h / 2.0 - 1.5),
-        (ax + s, h / 2.0 - 1.5),
-        (ax, h / 2.0 - 1.5 - s * 1.2),
-    ]);
-    let down = draw::polygon(&[
-        (ax - s, h / 2.0 + 1.5),
-        (ax + s, h / 2.0 + 1.5),
-        (ax, h / 2.0 + 1.5 + s * 1.2),
-    ]);
+    let up = draw::polygon(&[(ax - s, h / 2.0 - 1.5), (ax + s, h / 2.0 - 1.5), (ax, h / 2.0 - 1.5 - s * 1.2)]);
+    let down = draw::polygon(&[(ax - s, h / 2.0 + 1.5), (ax + s, h / 2.0 + 1.5), (ax, h / 2.0 + 1.5 + s * 1.2)]);
     b.add(
         root,
-        draw::path(
-            "step arrows",
-            0.0,
-            0.0,
-            w,
-            h,
-            format!("{up} {down}"),
-            draw::solid(frame),
-        ),
+        draw::path("step arrows", 0.0, 0.0, w, h, format!("{up} {down}"), draw::solid(frame)),
     );
     let mut c = Control::new(ControlKind::Selector).slot(SlotRole::Value, value.0);
     c.binding = Some(bind(addr));
@@ -1051,14 +831,7 @@ pub fn note_picker(
 }
 
 /// Lit legend text on a display (not bound): the fixed annunciators.
-pub fn lit(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    (x, cy): (f64, f64),
-    ink: Ink<'_>,
-    align: TextAlign,
-) -> NodeId {
+pub fn lit(b: &mut Builder<'_>, parent: NodeId, s: &str, (x, cy): (f64, f64), ink: Ink<'_>, align: TextAlign) -> NodeId {
     let w = width_for(s, &ink);
     let x0 = match align {
         TextAlign::Center => x - w / 2.0,
@@ -1095,11 +868,7 @@ pub fn percent(addr: &str, name: &str, default: f64) -> ParamInfo {
 #[must_use]
 pub fn db(addr: &str, name: &str, min: f64, max: f64, default: f64) -> ParamInfo {
     let p = param(addr, name, Range::linear(min, max, Unit::Db), default);
-    if min < 0.0 && max > 0.0 {
-        p.bipolar()
-    } else {
-        p
-    }
+    if min < 0.0 && max > 0.0 { p.bipolar() } else { p }
 }
 
 /// A trim around the circuit as designed: −50 … +50 % of its travel, noon
@@ -1163,8 +932,8 @@ pub fn stream(id: &str) -> Binding {
 /// The note values a synced time locks to, longest first — the same 21 as
 /// `musical-time` (`1/1 … 1/64T`, straight / dotted / triplet).
 pub const DIVISIONS: &[&str] = &[
-    "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T",
-    "1/16", "1/16D", "1/16T", "1/32", "1/32D", "1/32T", "1/64", "1/64D", "1/64T",
+    "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T", "1/32", "1/32D",
+    "1/32T", "1/64", "1/64D", "1/64T",
 ];
 /// 1/8D: at 120 BPM exactly the 375 ms free-running default, so switching a
 /// 120 BPM session to Sync changes nothing.
@@ -1175,12 +944,7 @@ pub const TIME_MODES: &[&str] = &["Free", "Sync"];
 /// A delay time in ms, swept logarithmically over what the line holds.
 #[must_use]
 pub fn time_ms(addr: &str, name: &str, min: f64, max: f64, default: f64) -> ParamInfo {
-    param(
-        addr,
-        name,
-        Range::log(min, max, Unit::Milliseconds),
-        default,
-    )
+    param(addr, name, Range::log(min, max, Unit::Milliseconds), default)
 }
 
 /// Scale marks for a time knob over `min..max` ms (log).
@@ -1223,12 +987,7 @@ pub fn time_marks(min: f64, max: f64) -> Vec<(f64, &'static str)> {
 /// 0 / 5 / 10 over a 0–100 % knob.
 pub const PCT_MARKS: &[(f64, &str)] = &[(0.0, "0"), (0.5, "5"), (1.0, "10")];
 /// Feedback's scale: 0, 50, 100 and the run-away past it.
-pub const FB_MARKS: &[(f64, &str)] = &[
-    (0.0, "0"),
-    (50.0 / 110.0, "50"),
-    (100.0 / 110.0, "100"),
-    (1.0, ""),
-];
+pub const FB_MARKS: &[(f64, &str)] = &[(0.0, "0"), (50.0 / 110.0, "50"), (100.0 / 110.0, "100"), (1.0, "")];
 
 /// Feedback, 0–110 %: past 100 the repeats run away, as the units do.
 #[must_use]

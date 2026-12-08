@@ -52,7 +52,13 @@ pub(crate) fn draw_with(
 ) -> Rc<Drawn> {
     let cache = content.and_then(|content| {
         let cache = try_consume_context::<PageCache>()?;
-        let name = format!("{:p}|{role}|{:x}|{:x}|{key}|{content}|{}", std::ptr::from_ref(look), size.0.to_bits(), size.1.to_bits(), values.key());
+        let name = format!(
+            "{:p}|{role}|{:x}|{:x}|{key}|{content}|{}",
+            std::ptr::from_ref(look),
+            size.0.to_bits(),
+            size.1.to_bits(),
+            values.key()
+        );
         Some((cache, name))
     });
     if let Some((cache, name)) = &cache
@@ -64,7 +70,12 @@ pub(crate) fn draw_with(
     let drawn = Rc::new(
         look.pages
             .draw(role, size, values, key, look.chrome.text, fill)
-            .unwrap_or_else(|| Drawn { svg: String::new(), targets: Vec::new(), slots: Vec::new(), inks: Vec::new() }),
+            .unwrap_or_else(|| Drawn {
+                svg: String::new(),
+                targets: Vec::new(),
+                slots: Vec::new(),
+                inks: Vec::new(),
+            }),
     );
     if let Some((cache, name)) = cache {
         let mut held = cache.0.borrow_mut();
@@ -90,7 +101,13 @@ pub(crate) fn picture(drawn: &Drawn, left: f32, top: f32) -> Element {
 /// instance's space), when the page shows it.
 pub(crate) fn place(drawn: &Drawn, name: &str) -> Option<String> {
     drawn.target(name).map(|at| {
-        format!("position:absolute; left:{}px; top:{}px; width:{}px; height:{}px;", at.x0, at.y0, at.width(), at.height())
+        format!(
+            "position:absolute; left:{}px; top:{}px; width:{}px; height:{}px;",
+            at.x0,
+            at.y0,
+            at.width(),
+            at.height()
+        )
     })
 }
 

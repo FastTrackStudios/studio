@@ -86,7 +86,13 @@ impl Models {
             // (their mean is the amp's sound exactly) and plays in place.
             for (frame, sample) in out_left.iter_mut().enumerate() {
                 let amp = *sample;
-                let _ = cab.process_block(&[amp], &[amp], core::slice::from_mut(sample), &mut out_right[frame..=frame], &PluginEvents::EMPTY);
+                let _ = cab.process_block(
+                    &[amp],
+                    &[amp],
+                    core::slice::from_mut(sample),
+                    &mut out_right[frame..=frame],
+                    &PluginEvents::EMPTY,
+                );
             }
         }
     }
@@ -150,7 +156,13 @@ impl AmpSim {
     #[must_use]
     pub fn new(rate: SampleRate, max_frames: u32) -> (AmpSimController, AmpSimProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
-        AmpSim::pair((Values::default(), amp_sim::parameters()), (rate, max_frames), returns, collector, vec![0.0; max_frames as usize])
+        AmpSim::pair(
+            (Values::default(), amp_sim::parameters()),
+            (rate, max_frames),
+            returns,
+            collector,
+            vec![0.0; max_frames as usize],
+        )
     }
 }
 
@@ -194,7 +206,11 @@ impl AmpSimController {
     /// [`AmpSimError::NoSuchParameter`] for an id the contract doesn't have.
     pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), AmpSimError> {
         let mut held = self.held.lock();
-        let at = held.1.iter().position(|p| p.id == *id).ok_or_else(|| AmpSimError::NoSuchParameter { id: id.clone() })?;
+        let at = held
+            .1
+            .iter()
+            .position(|p| p.id == *id)
+            .ok_or_else(|| AmpSimError::NoSuchParameter { id: id.clone() })?;
         held.0.0[at] = held.1[at].plain(value);
         self.set_values(held.0);
         Ok(())
@@ -208,7 +224,12 @@ impl AmpSimController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), AmpSimError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(AmpSimError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(AmpSimError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -261,12 +282,16 @@ impl Processor for AmpSimProcessor {
         {
             sync(models, self.values.read());
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(out.frames()).min(input.frames());
         let last = input.channels().saturating_sub(1);
         let (in_left, in_right) = (&input.channel(0)[..frames], &input.channel(1.min(last))[..frames]);
         let mut channels = out.channels_mut();
-        let (Some(left), right) = (channels.next(), channels.next()) else { return };
+        let (Some(left), right) = (channels.next(), channels.next()) else {
+            return;
+        };
         let left = &mut left[..frames];
         let right = match right {
             Some(right) => &mut right[..frames],

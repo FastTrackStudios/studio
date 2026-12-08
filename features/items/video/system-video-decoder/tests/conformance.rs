@@ -20,7 +20,10 @@ video_decoder_conformance::suite!(card);
 fn the_card_is_what_it_was_made_as() {
     let (decoder, clip) = card();
     let info = decoder.probe(&clip).unwrap();
-    assert_eq!((info.rate, info.width, info.height, info.frames, info.has_audio), (video::FrameRate::PAL, 64, 36, 25, true));
+    assert_eq!(
+        (info.rate, info.width, info.height, info.frames, info.has_audio),
+        (video::FrameRate::PAL, 64, 36, 25, true)
+    );
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -14,12 +14,12 @@
 //! wow is not locked to its rate; an envelope wah draws a flat line because
 //! nothing periodic drives it at all.
 
-use modulation::profiles::Character;
 use dioxus::prelude::*;
 use fts_audio_ui::ParamHandle;
 use fts_audio_ui::hardware::knob::{HardwareKnob, KnobStyle};
 use fts_audio_ui::hardware::panel::{Panel, PanelEnds, PanelSlot, PanelTexture, Silkscreen};
 use fts_audio_ui::time::{NotePicker, TimeModeSwitch};
+use modulation::profiles::Character;
 use std::fmt::Write;
 
 /// Panel drawing size — 2U, like the saturator's faces.
@@ -128,9 +128,7 @@ pub static WAH: ModDesign = ModDesign {
 
 #[must_use]
 pub fn design_for(profile_id: &str) -> &'static ModDesign {
-    match modulation::profiles::category_of(profile_id)
-        .map(|(c, _)| modulation::profiles::CATEGORIES[c].id)
-    {
+    match modulation::profiles::category_of(profile_id).map(|(c, _)| modulation::profiles::CATEGORIES[c].id) {
         Some("chorus") => &CHORUS,
         Some("flanger") => &FLANGER,
         Some("vibrato") => &VIBRATO,
@@ -185,12 +183,10 @@ pub struct Placed {
 /// [`modulation::profiles::Voicing::knobs`] is the single source for that.
 #[must_use]
 pub fn placed_controls(profile_id: &str) -> Vec<Placed> {
-    let profile = modulation::profiles::profile_by_id(profile_id)
-        .unwrap_or(&modulation::profiles::PROFILES[0]);
+    let profile = modulation::profiles::profile_by_id(profile_id).unwrap_or(&modulation::profiles::PROFILES[0]);
     let legends = knob_legends(profile_id);
 
-    let mut controls: Vec<(&'static str, String)> =
-        vec![("rate", "Rate".to_string()), ("depth", "Depth".to_string())];
+    let mut controls: Vec<(&'static str, String)> = vec![("rate", "Rate".to_string()), ("depth", "Depth".to_string())];
     for (i, knob) in profile.voicing.knobs.iter().enumerate() {
         if knob.role == Character::None {
             continue;
@@ -213,11 +209,7 @@ pub fn placed_controls(profile_id: &str) -> Vec<Placed> {
     // Depth read as the two that matter.
     let n = controls.len().max(1);
     let (first, last) = (118.0, 878.0);
-    let step = if n > 1 {
-        (last - first) / (n - 1) as f64
-    } else {
-        0.0
-    };
+    let step = if n > 1 { (last - first) / (n - 1) as f64 } else { 0.0 };
     controls
         .into_iter()
         .enumerate()
@@ -233,16 +225,10 @@ pub fn placed_controls(profile_id: &str) -> Vec<Placed> {
 /// The clock the panel's switch and picker say, read the way
 /// [`crate::ui::params::ModParams::controls`] reads the
 /// parameters, so the drawn cycle is the one the engine runs.
-fn clock_of(
-    handles: &std::collections::HashMap<String, ParamHandle>,
-) -> modulation_dsp::profiles::Clock {
-    let synced = handles
-        .get("rate_sync")
-        .is_some_and(|h| h.normalized() >= 0.5);
+fn clock_of(handles: &std::collections::HashMap<String, ParamHandle>) -> modulation_dsp::profiles::Clock {
+    let synced = handles.get("rate_sync").is_some_and(|h| h.normalized() >= 0.5);
     match handles.get("rate_div") {
-        Some(div) if synced => {
-            modulation_dsp::profiles::Clock::Synced(fts_audio_ui::time::division_of(div))
-        }
+        Some(div) if synced => modulation_dsp::profiles::Clock::Synced(fts_audio_ui::time::division_of(div)),
         _ => modulation_dsp::profiles::Clock::Free,
     }
 }
@@ -262,15 +248,10 @@ pub fn ModFace(
 ) -> Element {
     let _ = frame;
     let design = design_for(&profile_id);
-    let profile = modulation::profiles::profile_by_id(&profile_id)
-        .unwrap_or(&modulation::profiles::PROFILES[0]);
+    let profile = modulation::profiles::profile_by_id(&profile_id).unwrap_or(&modulation::profiles::PROFILES[0]);
     let scale = fts_audio_ui::hardware::panel::panel_scale(W, H, fts_audio_ui::shell::RAIL_W);
 
-    let value = |name: &str, fallback: f32| {
-        handles
-            .get(name)
-            .map_or(fallback, fts_audio_ui::ParamHandle::normalized)
-    };
+    let value = |name: &str, fallback: f32| handles.get(name).map_or(fallback, fts_audio_ui::ParamHandle::normalized);
     let defaults = modulation_dsp::profiles::Controls::default();
     let controls = modulation_dsp::profiles::Controls {
         rate: value("rate", defaults.rate),
@@ -388,13 +369,7 @@ pub fn ModFace(
 /// process the audio — see [`modulation_dsp::profiles::shape`] for what is being
 /// plotted on each family and why it differs.
 #[component]
-fn ShapeView(
-    machine: Machine,
-    accent: String,
-    ink: String,
-    profile_id: String,
-    controls: modulation_dsp::profiles::Controls,
-) -> Element {
+fn ShapeView(machine: Machine, accent: String, ink: String, profile_id: String, controls: modulation_dsp::profiles::Controls) -> Element {
     let (w, h) = (620.0, 150.0);
     let (cx, cy) = (w / 2.0, h / 2.0);
     let half = 52.0;
@@ -402,8 +377,7 @@ fn ShapeView(
     let depth = f64::from(controls.depth);
     let glow = depth.mul_add(0.5, 0.4).min(0.95);
 
-    let profile = modulation::profiles::profile_by_id(&profile_id)
-        .unwrap_or(&modulation::profiles::PROFILES[0]);
+    let profile = modulation::profiles::profile_by_id(&profile_id).unwrap_or(&modulation::profiles::PROFILES[0]);
     let mut samples = [0.0f64; 180];
     modulation_dsp::profiles::shape(profile, &controls, &mut samples);
 

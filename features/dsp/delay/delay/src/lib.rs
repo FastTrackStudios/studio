@@ -61,7 +61,11 @@ pub mod id {
 /// Stage `stage`'s (0 is the first) id for parameter `id`.
 #[must_use]
 pub fn stage_id(stage: usize, id: &str) -> String {
-    if stage == 0 { String::from(id) } else { format!("s{}_{id}", stage + 1) }
+    if stage == 0 {
+        String::from(id)
+    } else {
+        format!("s{}_{id}", stage + 1)
+    }
 }
 
 /// nice-plug's `skew_factor(-1.6)`, 2^-1.6.
@@ -76,7 +80,15 @@ fn time(id: &str, name: &str) -> Parameter {
 }
 
 fn note(id: &str, name: &str) -> Parameter {
-    Parameter::new(id, name, Unit::Number { decimals: 0 }, 0.0, f64::from(NOTE_VALUES - 1), f64::from(DEFAULT_NOTE)).with_steps(NOTE_VALUES)
+    Parameter::new(
+        id,
+        name,
+        Unit::Number { decimals: 0 },
+        0.0,
+        f64::from(NOTE_VALUES - 1),
+        f64::from(DEFAULT_NOTE),
+    )
+    .with_steps(NOTE_VALUES)
 }
 
 /// How many parameters one stage has ([`parameters`]' length).
@@ -149,7 +161,10 @@ mod tests {
 
     #[test]
     fn stages_are_named_as_the_plugin_names_them() {
-        assert_eq!((stage_id(0, id::MIX), stage_id(2, id::MIX)), (String::from("mix"), String::from("s3_mix")));
+        assert_eq!(
+            (stage_id(0, id::MIX), stage_id(2, id::MIX)),
+            (String::from("mix"), String::from("s3_mix"))
+        );
     }
 
     #[test]

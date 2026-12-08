@@ -200,22 +200,13 @@ pub struct KeyboardSteps {
 
 impl KeyboardSteps {
     /// Default steps: 1% small, 10% large.
-    pub const DEFAULT: Self = Self {
-        small: 0.01,
-        large: 0.10,
-    };
+    pub const DEFAULT: Self = Self { small: 0.01, large: 0.10 };
 
     /// Fine steps: 0.1% small, 1% large.
-    pub const FINE: Self = Self {
-        small: 0.001,
-        large: 0.01,
-    };
+    pub const FINE: Self = Self { small: 0.001, large: 0.01 };
 
     /// Coarse steps: 5% small, 25% large.
-    pub const COARSE: Self = Self {
-        small: 0.05,
-        large: 0.25,
-    };
+    pub const COARSE: Self = Self { small: 0.05, large: 0.25 };
 
     /// Create stepped values for discrete parameters.
     #[must_use]

@@ -52,10 +52,7 @@ fn Host() -> Element {
     let project = use_signal(song);
     let playhead = use_signal(|| 0.0_f32);
     use_hook(|| {
-        *handles.borrow_mut() = Some(Handles {
-            project,
-            playhead,
-        });
+        *handles.borrow_mut() = Some(Handles { project, playhead });
     });
     rsx! {
         ProgressBar {
@@ -70,7 +67,9 @@ impl Window {
     fn open() -> Window {
         let renders = Rc::new(Renders::default());
         let slot: Rc<RefCell<Option<Handles>>> = Rc::default();
-        let mut dom = VirtualDom::new(Host).with_root_context(renders.clone()).with_root_context(slot.clone());
+        let mut dom = VirtualDom::new(Host)
+            .with_root_context(renders.clone())
+            .with_root_context(slot.clone());
         dom.rebuild_in_place();
         let handles = slot.borrow().clone().expect("the host made its handles");
         let mut window = Window { dom, renders, handles };
@@ -107,7 +106,11 @@ impl Window {
 
 /// What rendered between `before` and now, by part.
 fn since(window: &Window, before: [(&'static str, u32); 5]) -> Vec<(&'static str, u32)> {
-    before.iter().zip(window.counts()).map(|((name, then), (_, now))| (*name, now - then)).collect()
+    before
+        .iter()
+        .zip(window.counts())
+        .map(|((name, then), (_, now))| (*name, now - then))
+        .collect()
 }
 
 const FRAMES: u32 = 60;
@@ -153,14 +156,42 @@ fn an_edit_to_the_sections_re_renders_the_bar_and_not_the_heading_unless_it_chan
     let mut project = window.handles.project;
     window.dom.in_runtime(|| {
         let mut changed = project.peek().clone();
-        let chorus = changed.marks.regions().iter().find(|region| region.name == "Chorus").cloned().expect("a chorus");
-        let others: Vec<Region> = changed.marks.regions().iter().filter(|region| region.name != "Chorus").cloned().collect();
-        changed.marks = Marks::from_parts([], others.into_iter().chain([Region { color: Some(0x3333cc), ..chorus }]), []);
+        let chorus = changed
+            .marks
+            .regions()
+            .iter()
+            .find(|region| region.name == "Chorus")
+            .cloned()
+            .expect("a chorus");
+        let others: Vec<Region> = changed
+            .marks
+            .regions()
+            .iter()
+            .filter(|region| region.name != "Chorus")
+            .cloned()
+            .collect();
+        changed.marks = Marks::from_parts(
+            [],
+            others.into_iter().chain([Region {
+                color: Some(0x3333cc),
+                ..chorus
+            }]),
+            [],
+        );
         project.set(changed);
     });
     window.draw();
     let rendered = since(&window, before);
-    assert_eq!(rendered, [("progress bar", 1), ("progress fill", 0), ("section heading", 0), ("section bar", 0), ("section fill", 0)]);
+    assert_eq!(
+        rendered,
+        [
+            ("progress bar", 1),
+            ("progress fill", 0),
+            ("section heading", 0),
+            ("section bar", 0),
+            ("section fill", 0)
+        ]
+    );
 }
 
 #[test]

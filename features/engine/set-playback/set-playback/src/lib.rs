@@ -149,7 +149,11 @@ pub enum SetError {
 }
 
 fn check_time(seconds: f64) -> Result<f64, SetError> {
-    if seconds.is_finite() && seconds >= 0.0 { Ok(seconds) } else { Err(SetError::NotATime { seconds }) }
+    if seconds.is_finite() && seconds >= 0.0 {
+        Ok(seconds)
+    } else {
+        Err(SetError::NotATime { seconds })
+    }
 }
 
 impl SetState {
