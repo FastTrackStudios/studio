@@ -177,6 +177,8 @@
   14 limiter
    3 limiter-engine
    3 live-tap
+   4 loading
+   1 loading-view
    0 logic
    3 loopback-carrier
   10 loro-project

@@ -68,6 +68,10 @@ pub mod read {
         GetTransport,
         /// Who is here and what each is doing (`session::Session`).
         GetSession,
+        /// The session or song opening now, or the last one opened: its
+        /// stages, the thing in hand, counts, bytes, problems and how far
+        /// along (`loading::Progress`), or null before anything opened.
+        GetLoad,
         /// Every action there is, with its name, effect and schema.
         ListActions,
         /// The organization's rooms (`room::Rooms`), from the rooms store.
@@ -1972,6 +1976,7 @@ actions! {
         GetChartAt "get_chart_at" Reads,
         GetPerformance "get_performance" Reads,
         GetAudioHealth "get_audio_health" Reads,
+        GetLoad "get_load" Reads,
         ResolveSpan "resolve_span" Reads,
         GetSetlists "get_setlists" Reads,
         GetEventReport "get_event_report" Reads,

@@ -542,3 +542,28 @@ fn a_tab_pressed_while_a_song_plays_switches_without_a_panic() {
     let current = dioxus::prelude::ReadableExt::peek(&harness.people[0].screen.set).current;
     assert_eq!(current, Some(setlist::EntryId(2)), "Two is the song now");
 }
+
+/// A setlist's song switched to from the window opens apart from its
+/// frames: the window keeps drawing while the engine opens it, the load
+/// named after the song, and the window follows once it's in.
+#[test]
+fn a_song_switched_to_in_the_window_opens_apart_from_its_frames() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/song-apart");
+    let (songs, setlists) = two_songs(&base);
+    let mut harness = studio::harness::Harness::open(&songs.join("One"), studio::harness::Options::default()).expect("the session opens");
+    harness.join("Cody").expect("a window");
+    harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
+    harness.people[0].screen.perform(setlist::PerformAction::GoToSong { entry: setlist::EntryId(2) });
+    let mut frames = 0;
+    while !harness.engine.loading.progress().is_some_and(|load| load.finished()) {
+        harness.frames(1);
+        frames += 1;
+        assert!(frames < 5_000, "the switch never finished");
+    }
+    let load = harness.engine.loading.progress().expect("a load");
+    assert_eq!((load.name.as_str(), load.opening), ("Two", loading::Opening::SetlistSong));
+    assert!(load.stage(loading::Stage::Windows).state.over(), "the windows were caught up before it finished");
+    harness.settle_on_the_engines().expect("the window follows");
+    let start = harness.people[0].studio.borrow().project().items.all().first().map(|item| item.position);
+    assert_eq!(start, Some(5.0), "the window holds the second song");
+}

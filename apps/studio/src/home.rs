@@ -487,20 +487,30 @@ pub fn new_project(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<PathBu
 /// Open the session folder `path` (a recent project), every window
 /// following it, and note it first in the recent projects.
 ///
-/// The one way Home opens a project: where a loading screen comes in
-/// (`rw/loading`), it comes in here.
+/// The one way Home opens a project: the engine opens it apart from the
+/// window's frames, the load laid over the window as it goes
+/// (`opening::OpeningOver`); the windows follow and it's noted once open.
 ///
 /// # Errors
 ///
-/// The engine couldn't open it (the words).
-pub fn open_project(hub: &mut Hub, places: &Places, path: &Path, now_ms: f64) -> Result<(), String> {
+/// Something else is opening (the words). The engine couldn't open it:
+/// said in the window when it's known.
+pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, now_ms: f64) -> Result<(), String> {
     let _span = tracing::info_span!("home.open_project", folder = %path.display()).entered();
     places.locks.take(path)?;
     leave_setlist(hub, now_ms);
-    hub.engine().open(path).map_err(|why| why.to_string())?;
-    hub.follow(now_ms);
-    places.note(path, unix_ms());
-    Ok(())
+    let name = path.file_stem().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+    let (folder, noted) = (path.to_path_buf(), (places.clone(), path.to_path_buf()));
+    hub.open_apart(
+        &name,
+        loading::Opening::Session,
+        move |engine| engine.open(&folder).map(drop).map_err(|why| why.to_string()),
+        Box::new(move |hub, now_ms| {
+            hub.follow(now_ms);
+            noted.0.note(&noted.1, unix_ms());
+            Ok(())
+        }),
+    )
 }
 
 /// Play setlist `setlist` from Home, as `--setlist` does: shown in the

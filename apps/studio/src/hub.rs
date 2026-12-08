@@ -60,6 +60,9 @@ pub struct Hub {
     /// port and the universes it shows; and what's routed to them now.
     stages: BTreeMap<String, (u16, Vec<u16>)>,
     routed: Vec<(u16, u16)>,
+    /// A session or song opening inside the running windows, apart from
+    /// their frames ([`Hub::open_apart`]).
+    opening: Option<crate::opening::InWindow>,
 }
 
 /// How a window gets back into the session: a carrier of its own as
@@ -123,7 +126,52 @@ impl Hub {
             outlines: Outlines::default(),
             stages: BTreeMap::new(),
             routed: Vec::new(),
+            opening: None,
         }
+    }
+
+    /// Open something as a load of `name` without holding the windows:
+    /// `work` on the engine on a thread of its own, then `then` on the
+    /// window's thread, then the windows caught up, stepped each frame
+    /// ([`Hub::step_opening`]), the load laid over them as it goes.
+    ///
+    /// # Errors
+    ///
+    /// Something is opening already, or there's no thread to open on.
+    pub fn open_apart(
+        &mut self,
+        name: &str,
+        opening: loading::Opening,
+        work: impl FnOnce(&Engine) -> Result<(), String> + Send + 'static,
+        then: crate::opening::Then,
+    ) -> Result<(), String> {
+        if let Some(going) = &self.opening {
+            return Err(format!("{} is still opening", going.name()));
+        }
+        self.opening = Some(crate::opening::InWindow::start(&self.engine, name, opening, work, then)?);
+        Ok(())
+    }
+
+    /// The open going on, one step on (called first in each frame): `Some`
+    /// once it's over, with why it failed if it did.
+    pub fn step_opening(&mut self, now_ms: f64) -> Option<Result<(), String>> {
+        match self.opening.take()?.step(self, now_ms) {
+            crate::opening::Step::Going(going) => {
+                self.opening = Some(going);
+                None
+            }
+            crate::opening::Step::Done(done) => Some(done),
+        }
+    }
+
+    /// Whether something is opening inside the windows now.
+    pub fn opening_in_window(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    /// The windows following the engine's session.
+    pub fn following_studios(&self) -> Vec<Rc<RefCell<crate::studio::Studio>>> {
+        self.following.windows.iter().map(|(studio, _)| studio.clone()).collect()
     }
 
     /// The 3D stage pane `pane` shows `universes` heard on `port` (or no
@@ -260,6 +308,56 @@ impl Hub {
         Ok(())
     }
 
+    /// [`Hub::perform_typed`] apart from the window's frames: the engine's
+    /// switch (a song not made ready ahead opens its session) on a thread
+    /// of its own, the load laid over the windows past the splash's
+    /// threshold, the sets and the windows following once it's done
+    /// ([`Hub::step_opening`], which says a refusal then).
+    ///
+    /// # Errors
+    ///
+    /// Not served here (no setlists), or something is opening already.
+    pub fn perform_apart(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
+        let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        if let Some(sent) = self.engine.remote_perform(&action) {
+            return sent;
+        }
+        self.engine.performer().ok_or_else(not_here)?;
+        if self.opening.is_some() {
+            return self.perform_typed(action, now_ms);
+        }
+        self.sets.leave(self.position());
+        let steps = match self.sets.before(action.clone()) {
+            crate::sets::Before::Perform(action) => vec![action],
+            crate::sets::Before::CloseThenOpen(open) => vec![PerformAction::CloseSetlist, open],
+        };
+        let work = {
+            let steps = steps.clone();
+            move |engine: &Engine| steps.into_iter().try_for_each(|step| engine.perform(step).map_err(|why| why.to_string()))
+        };
+        let then: crate::opening::Then = Box::new(move |hub: &mut Hub, now_ms: f64| {
+            use setlist::SetPerformer as _;
+            let performance = hub.engine.performer().and_then(|performer| performer.performance());
+            let last = steps.len().saturating_sub(1);
+            let mut seek = None;
+            for (n, step) in steps.iter().enumerate() {
+                seek = hub.sets.after(step, if n == last { performance.as_ref() } else { None });
+            }
+            if let Some(seconds) = seek {
+                use transport::Transport as _;
+                if let Err(why) = hub.engine.transport.execute(transport::TransportAction::Seek { seconds }) {
+                    tracing::warn!(error = %why, "the song wasn't put back where it was left");
+                }
+            }
+            hub.following.revision += 1;
+            hub.follow(now_ms);
+            tracing::info!(action = ?action, "setlist: performed apart and followed");
+            Ok(())
+        });
+        // The song's name is the engine's to say once it reaches its folder.
+        self.open_apart("the next song", loading::Opening::SetlistSong, work, then).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: "perform".into(), why }))
+    }
+
     /// When the engine has opened another session (a song switched to,
     /// by the bar, a key, MCP or a hand-over; another folder opened), every
     /// window drops its copy of the old one and takes an empty copy and a
@@ -268,6 +366,10 @@ impl Hub {
     /// before any window takes in what arrived. Whether they followed.
     pub fn follow(&mut self, now_ms: f64) -> bool {
         use setlist::SetPerformer as _;
+        // Not into a session the engine is still opening.
+        if self.opening.as_ref().is_some_and(crate::opening::InWindow::engine_working) {
+            return false;
+        }
         let performance = self.engine.performer().and_then(|performer| performer.performance());
         let song = performance.as_ref().map(|p| (p.setlist.clone(), p.current));
         let now = (self.engine.session_folder(), song);

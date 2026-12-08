@@ -107,6 +107,7 @@ impl Engine {
             streamed: self.streamed.clone(),
             ready: ready.clone(),
             rate: self.config.rate.hz(),
+            loading: self.loading.clone(),
         };
         let performer = Arc::new(Performer::new(stage, store.clone()));
         *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists { store, performer, ready });
@@ -574,6 +575,8 @@ pub(crate) struct SetStage {
     pub(crate) lead: u64,
     pub(crate) ready: Arc<Ready>,
     pub(crate) rate: u32,
+    /// The load a song's opening reports into (`read.get_load`).
+    pub(crate) loading: crate::load_feed::Feed,
 }
 
 impl set_performance::Engine for SetStage {
@@ -586,7 +589,7 @@ impl set_performance::Engine for SetStage {
         let outgoing = self.session.folder();
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
-        self.session.open(folder).map_err(|why| why.to_string())?;
+        self.loading.session(folder, loading::Opening::SetlistSong, || self.session.open(folder)).map_err(|why| why.to_string())?;
         // The song left: its lights built again from it as it was left (an
         // edit while it played), replacing the copy kept.
         if let Some(outgoing) = outgoing.filter(|outgoing| outgoing.as_path() != folder) {

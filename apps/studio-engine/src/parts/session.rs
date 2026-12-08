@@ -30,6 +30,8 @@ impl Engine {
                 .map(|()| answer(serde_json::to_value(self.session_service.status())))
                 .map_err(Refusal::Connection),
             Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
+            // The load going on or the last one (`loading::Progress`).
+            Action::Read(ReadAction::GetLoad) => Ok(answer(serde_json::to_value(self.loading.progress()))),
             // A person's presence in the arrangement (edit cursor, time
             // selection, loop range, selection, razor areas), asked by a
             // front end with no window: kept for them and sent to everyone.
@@ -115,7 +117,7 @@ impl Engine {
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
         if path.is_dir() || is(session_history::EXTENSION) {
             let folder = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
-            self.report_reading(folder);
+            self.loading.reading_folder(folder);
             self.media_in(folder);
             let (how, actions) = SessionOpened::of(self.session.open(folder)?);
             // Its on-open steps: the venue paired, the drums' markers made
@@ -142,14 +144,6 @@ impl Engine {
         actions.extend(building);
         self.project.execute_all(actions)?;
         Ok(Open::Imported(not_carried))
-    }
-
-    /// What reading `folder`'s session takes in: its history, else its text.
-    fn report_reading(&self, folder: &Path) {
-        let history = folder.join(session_history::HISTORY);
-        let read = if history.exists() { history } else { folder.join(format!("{}.{}", folder.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()), session_history::EXTENSION)) };
-        let bytes = std::fs::metadata(&read).map_or(0, |found| found.len());
-        self.loading.reading(&crate::load_feed::file_name(&media::MediaId(read.display().to_string())), bytes);
     }
 
     /// Make a new, empty session in `folder` and open it. Refused if the

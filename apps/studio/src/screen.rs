@@ -1257,9 +1257,23 @@ impl Screen {
     /// rate, say who we are now and then, move the playhead, measure.
     /// Do a setlist's action (`perform.*`: a song or setlist switched to,
     /// one opened or closed) through the hub; refused, the bottom line says why.
+    /// The engine's switch runs apart from the frames (a song not made
+    /// ready ahead opens its session, the load laid over the window).
     pub fn perform(&self, action: setlist::PerformAction) {
-        // Its refusal is shown on the window's line (try_perform's).
-        let _ = self.try_perform(action);
+        let Some(hub) = &self.platform.hub else {
+            // Its refusal is shown on the window's line (try_perform's).
+            let _ = self.try_perform(action);
+            return;
+        };
+        let mut refused = self.refused;
+        let started = hub.borrow_mut().perform_apart(action, self.now());
+        match started {
+            Ok(()) if refused.peek().is_some() => refused.set(None),
+            Ok(()) => {}
+            Err(why) => refused.set(Some(why.to_string())),
+        }
+        self.follow_sets(self.now());
+        self.redraw();
     }
 
     /// [`Screen::perform`], answering what happened: a request from
@@ -1344,6 +1358,13 @@ impl Screen {
         let now = self.now();
         // The song shown's view as it is, before a switch swaps its copy.
         self.song_views.borrow_mut().remember(crate::keys::zoom::Framed::of(&self.platform.studio.borrow().timeline().view));
+        // An open inside the windows, a step on (the windows follow below
+        // once the engine has it); why it failed said in the window.
+        let opened = self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().step_opening(now));
+        if let Some(Err(why)) = opened {
+            let mut refused = self.refused;
+            refused.set(Some(why));
+        }
         // First: the engine moved to another song (or session), every
         // window follows before any takes in what arrived.
         self.follow_sets(now);
@@ -1786,6 +1807,8 @@ pub fn App() -> Element {
             RefusedLine {}
             KeyLine {}
             PerfLine {}
+            // An open inside the window, over everything while it runs.
+            crate::opening::OpeningOver {}
             // The mode selector's menu, over everything at the top right
             // (the bar's slot would clip it).
             crate::link_mode::Menu {
