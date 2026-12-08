@@ -206,6 +206,7 @@ lights = { path = "features/lighting/stage/lights" }
 limiter = { path = "features/dsp/dynamics/limiter" }
 limiter-engine = { path = "features/dsp/dynamics/limiter-engine" }
 live-tap = { path = "features/engine/graph/live-tap" }
+loading = { path = "features/project/loading/loading" }
 logic = { path = "features/project/import/logic" }
 loopback-carrier = { path = "features/session/carriers/loopback-carrier" }
 loro-project = { path = "features/project/document/loro-project" }
