@@ -27,7 +27,13 @@ struct Process {
 }
 
 impl Process {
-    fn start(at: std::net::SocketAddr, traffic: &studio_assembly::Traffic, seed: u64, name: &str, folder: &std::path::Path) -> Process {
+    fn start(
+        at: std::net::SocketAddr,
+        traffic: &studio_assembly::Traffic,
+        seed: u64,
+        name: &str,
+        folder: Option<&std::path::Path>,
+    ) -> Process {
         let engine = studio_engine::start(Config {
             output: Output::Offline,
             loopback: Some(audio_device::Latency {
@@ -37,7 +43,11 @@ impl Process {
             ..Config::default()
         })
         .expect("an offline engine starts");
-        engine.new_session(folder).expect("a session");
+        // A song of its own, or none: an engine with a song open takes in no
+        // other song (`41a308459`); one with none takes the song it joins.
+        if let Some(folder) = folder {
+            engine.new_session(folder).expect("a session");
+        }
         engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
         let engine = Arc::new(engine);
         let join = |peer: u64| studio_assembly::join_counted(at, peer, traffic.clone()).expect("the relay takes a peer");
@@ -95,8 +105,8 @@ fn run(processes: &mut [&mut Process], traffic: &studio_assembly::Traffic) {
 fn a_take_recorded_in_one_studio_appears_in_the_other() {
     let traffic = studio_assembly::Traffic::default();
     let relay = studio_assembly::host_counted(traffic.clone()).expect("a relay");
-    let (here, there) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let mut first = Process::start(relay.addr(), &traffic, 1 << 20, "Cody", here.path());
+    let here = tempfile::tempdir().unwrap();
+    let mut first = Process::start(relay.addr(), &traffic, 1 << 20, "Cody", Some(here.path()));
     first
         .engine
         .project
@@ -115,7 +125,7 @@ fn a_take_recorded_in_one_studio_appears_in_the_other() {
             }),
         ])
         .expect("an armed track");
-    let mut second = Process::start(relay.addr(), &traffic, 2 << 20, "Carter", there.path());
+    let mut second = Process::start(relay.addr(), &traffic, 2 << 20, "Carter", None);
     run(&mut [&mut first, &mut second], &traffic);
 
     first
@@ -152,7 +162,8 @@ fn a_take_recorded_in_one_studio_appears_in_the_other() {
         assert_eq!(
             process.engine.project.state().items.on(TrackId(1)).next(),
             Some(&take),
-            "and engine"
+            "and {}'s engine",
+            process.person.borrow().who().name
         );
     }
 }
