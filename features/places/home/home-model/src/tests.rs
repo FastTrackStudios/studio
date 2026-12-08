@@ -172,7 +172,10 @@ fn the_running_order_numbers_songs_and_says_which_are_here() {
                 length: Some(200.0),
                 folder: Some("/songs/one".into()),
             },
-            RowKind::Item,
+            RowKind::Item {
+                kind: "Prayer".into(),
+                length: None,
+            },
             RowKind::Song {
                 number: 2,
                 key: None,
@@ -183,6 +186,9 @@ fn the_running_order_numbers_songs_and_says_which_are_here() {
         ]
     );
     assert_eq!(order.songs().len(), 2);
+    assert_eq!(order.facts.kind, "Service");
+    assert_eq!(order.facts.place, "Chapel");
+    assert_eq!(order.facts.call.as_deref(), Some("18:15"));
 }
 
 fn home() -> Home {
@@ -445,4 +451,15 @@ fn next_up_is_the_nearest_dated_setlist_from_today_on() {
     assert_eq!(home.next_up(), None, "nothing to come");
     home.today = None;
     assert_eq!(home.next_up(), None, "no today, no next up");
+}
+
+#[test]
+fn a_colour_has_its_hue_and_a_name_always_the_same_one() {
+    use crate::{colour_hue, text_hue};
+    assert_eq!(colour_hue(0xff0000), 0);
+    assert_eq!(colour_hue(0x00ff00), 120);
+    assert_eq!(colour_hue(0x0000ff), 240);
+    assert_eq!(colour_hue(0x808080), 0);
+    assert_eq!(text_hue("Sunday"), text_hue("Sunday"));
+    assert!(text_hue("Sunday") < 360);
 }

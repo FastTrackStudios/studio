@@ -243,6 +243,13 @@ pub struct Row {
     pub entry: EntryId,
     pub what: RowKind,
     pub title: String,
+    /// What's said about it in this set.
+    pub notes: String,
+    /// It goes straight into the next.
+    pub segue: bool,
+    /// Its art, as an image URL (a song's own, from its folder), when it
+    /// has some; a cover is generated where there's none.
+    pub art: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -260,8 +267,9 @@ pub enum RowKind {
     },
     /// A named run of the set (an act, an encore).
     Section,
-    /// A break, a reading: not played.
-    Item,
+    /// A break, a reading: not played. Its kind in words ("Reading") and
+    /// its length (seconds), when it says.
+    Item { kind: String, length: Option<f64> },
 }
 
 /// A length in seconds as m:ss (h:mm:ss from an hour).
@@ -320,6 +328,63 @@ pub struct RunningOrder {
     pub venue: String,
     pub notes: String,
     pub rows: Vec<Row>,
+    /// Its kind in words ("Show"), date, place and times, how many songs it
+    /// wants and its colour: the set page's head.
+    pub facts: SetFacts,
+}
+
+/// A setlist's facts as its page's head shows them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SetFacts {
+    pub kind: String,
+    pub date: Option<Date>,
+    pub place: String,
+    pub call: Option<String>,
+    pub starts: Option<String>,
+    /// How many songs it wants (0: no count).
+    pub size: u32,
+    /// Its colour as a hue (0–359), from its own colour or its name.
+    pub hue: u32,
+    /// Its art, as an image URL, when it has some (beside its file).
+    pub art: Option<String>,
+}
+
+/// A hue from any text, the same every time (old Studio's `str_hue`).
+pub fn text_hue(text: &str) -> u32 {
+    text.chars().fold(7u32, |h, c| (h.wrapping_mul(31).wrapping_add(c as u32)) % 360)
+}
+
+/// The hue of `0xrrggbb`.
+pub fn colour_hue(colour: u32) -> u32 {
+    let (r, g, b) = (
+        f64::from((colour >> 16) & 0xff) / 255.0,
+        f64::from((colour >> 8) & 0xff) / 255.0,
+        f64::from(colour & 0xff) / 255.0,
+    );
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let d = max - min;
+    if d <= f64::EPSILON {
+        return 0;
+    }
+    let h = if (max - r).abs() < f64::EPSILON {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if (max - g).abs() < f64::EPSILON {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    (h * 60.0).round() as u32 % 360
+}
+
+fn item_words(kind: setlist::ItemKind) -> &'static str {
+    match kind {
+        setlist::ItemKind::Break => "Break",
+        setlist::ItemKind::Reading => "Reading",
+        setlist::ItemKind::Announcement => "Announcement",
+        setlist::ItemKind::Prayer => "Prayer",
+        setlist::ItemKind::Video => "Video",
+        setlist::ItemKind::Other => "Other",
+    }
 }
 
 impl RunningOrder {
@@ -362,12 +427,21 @@ pub fn running_order(resolved: &Resolved) -> RunningOrder {
                     (what, title.clone())
                 }
                 Piece::Section { name } => (RowKind::Section, name.clone()),
-                Piece::Item { title, .. } => (RowKind::Item, title.clone()),
+                Piece::Item { item, title, length } => (
+                    RowKind::Item {
+                        kind: item_words(*item).to_owned(),
+                        length: *length,
+                    },
+                    title.clone(),
+                ),
             };
             Row {
                 entry: entry.id,
                 what,
                 title,
+                notes: entry.notes.trim().to_owned(),
+                segue: entry.transition == setlist::Transition::Segue,
+                art: None,
             }
         })
         .collect();
@@ -388,6 +462,16 @@ pub fn running_order(resolved: &Resolved) -> RunningOrder {
         venue,
         notes: details.notes.trim().to_owned(),
         rows,
+        facts: SetFacts {
+            kind: kind_words(details.kind).to_owned(),
+            date: details.date,
+            place: details.venue.trim().to_owned(),
+            call: time_words(details.call),
+            starts: time_words(details.starts),
+            size: details.size,
+            hue: details.colour.map_or_else(|| text_hue(&set.name), colour_hue),
+            art: None,
+        },
     }
 }
 

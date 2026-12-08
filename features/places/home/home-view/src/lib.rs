@@ -24,6 +24,20 @@
 #[cfg(test)]
 mod tests;
 
+mod icons;
+#[allow(dead_code)]
+mod look;
+mod pages {
+    pub mod set;
+}
+mod pieces;
+
+/// Old Studio's sheets (`apps/studio/assets/style.css` and `app.css`,
+/// 6985ad98f), as they were, and what the rewrite adds to them.
+const STYLE: &str = include_str!("../assets/style.css");
+const APP_STYLE: &str = include_str!("../assets/app.css");
+const HOME_STYLE: &str = include_str!("../assets/home.css");
+
 use dioxus::prelude::*;
 use home_model::navigation::{MORE, More, Opened, PLACES, Place, Tab, Where};
 use home_model::{Does, Home, Press, RowKind, RunningOrder, SessionFacts, SongSheet, section_colour, section_short};
@@ -324,7 +338,7 @@ pub fn row_values(kind: &RowKind, title: &str, hover: bool) -> Values {
             false,
         ),
         RowKind::Section => (String::new(), String::new(), String::new(), true, true),
-        RowKind::Item => (String::new(), String::new(), String::new(), false, false),
+        RowKind::Item { .. } => (String::new(), String::new(), String::new(), false, false),
     };
     Values::new()
         .text("row.number", &number)
@@ -467,6 +481,14 @@ pub fn HomePage(
     let here = at();
     let listed = home.read();
     let parts = Parts { draw: &draw, hover, phone };
+    // The pages ported from old Studio's Dioxus app: the whole content
+    // area, its own bar and scroll.
+    let ported = match (here.top(), here.tab()) {
+        (Some(Opened::Setlist(_)), Some(Tab::Setlist) | None) => Some(rsx! {
+            pages::set::SetView { order: order(), today: listed.today, phone, on_press: pressed }
+        }),
+        _ => None,
+    };
     let body = match (here.top(), here.tab()) {
         (None, _) => parts.place(&listed, here.place, pressed),
         (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => parts.song(song.read().as_ref(), &page, pressed),
@@ -488,6 +510,9 @@ pub fn HomePage(
     let sheet = here.sheet.then(|| parts.more(pressed));
     let padding = if phone { "12px 12px" } else { "28px 40px" };
     rsx! {
+        style { {STYLE} }
+        style { {APP_STYLE} }
+        style { {HOME_STYLE} }
         div {
             "data-home": "",
             "data-home-width": if phone { "phone" } else { "desktop" },
@@ -498,6 +523,11 @@ pub fn HomePage(
                 {side}
                 div {
                     style: "position:relative; flex:1 1 0px; min-width:0; height:100%;",
+                    if let Some(ported) = ported {
+                        div { class: "content", "data-form": if phone { "phone" } else { "desktop" }, style: "position:absolute; inset:0;",
+                            main { class: "stage", {ported} }
+                        }
+                    } else {
                     div {
                         "data-home-scroll": "",
                         style: "position:absolute; inset:0; overflow-y:auto;",
@@ -505,6 +535,7 @@ pub fn HomePage(
                             style: "display:flex; flex-direction:column; gap:16px; padding:{padding}; padding-bottom:{FOOT_ROOM}px; max-width:1100px; box-sizing:border-box;",
                             {body}
                         }
+                    }
                     }
                     {foot}
                 }

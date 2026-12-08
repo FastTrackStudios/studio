@@ -143,6 +143,9 @@ fn order(folder: Option<String>) -> home_model::RunningOrder {
             folder,
         },
         title: title.into(),
+        notes: String::new(),
+        segue: false,
+        art: None,
     };
     home_model::RunningOrder {
         id: setlist::SetlistId("sunday".into()),
@@ -151,6 +154,7 @@ fn order(folder: Option<String>) -> home_model::RunningOrder {
         venue: String::new(),
         notes: String::new(),
         rows: vec![row(1, "Lantern", folder), row(2, "Gone", None)],
+        facts: home_model::SetFacts::default(),
     }
 }
 
@@ -220,4 +224,22 @@ fn with_nothing_shared_nothing_is_locked() {
     let locks = home::FolderLocks::default();
     locks.take(&root.path().join("One")).expect("nothing to name, nothing taken");
     assert_eq!(locks.held(), None);
+}
+
+#[test]
+fn art_is_read_from_a_songs_folder_and_from_beside_a_setlist() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (song, setlists) = (root.path().join("Songs/One"), root.path().join("Setlists"));
+    std::fs::create_dir_all(&song).expect("a song");
+    std::fs::create_dir_all(&setlists).expect("setlists");
+    assert_eq!(home::art_in(&song, None), None, "no image, no art: a cover is generated");
+    // A song's only image is its art; with several, the one named cover.
+    std::fs::write(song.join("front.png"), b"one").expect("an image");
+    assert_eq!(home::art_in(&song, None).as_deref(), Some("data:image/png;base64,b25l"));
+    std::fs::write(song.join("Cover.jpg"), b"two").expect("its cover");
+    assert_eq!(home::art_in(&song, None).as_deref(), Some("data:image/jpeg;base64,dHdv"));
+    // A setlist's is beside its file, named as it is.
+    assert_eq!(home::art_in(&setlists, Some("Sunday")), None);
+    std::fs::write(setlists.join("Sunday.png"), b"one").expect("its art");
+    assert_eq!(home::art_in(&setlists, Some("Sunday")).as_deref(), Some("data:image/png;base64,b25l"));
 }

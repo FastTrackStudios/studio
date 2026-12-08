@@ -357,7 +357,7 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
 
 /// Setlist `id`'s running order, if it reads, each song here given the
 /// key, tempo and length its chart says where the set doesn't.
-pub fn running_order(engine: &Engine, id: &SetlistId) -> Option<RunningOrder> {
+pub fn running_order(engine: &Engine, id: &SetlistId, setlists: Option<&Path>) -> Option<RunningOrder> {
     use setlist::SetlistStore as _;
     let span = tracing::info_span!("home.read_order", setlist = %id.0, songs = tracing::field::Empty, ms = tracing::field::Empty).entered();
     let started = std::time::Instant::now();
@@ -379,10 +379,70 @@ pub fn running_order(engine: &Engine, id: &SetlistId) -> Option<RunningOrder> {
             *tempo = tempo.or(page.tempo);
             *length = length.or_else(|| song_length(&page));
         }
+        if let RowKind::Song { folder: Some(folder), .. } = &row.what {
+            row.art = art_in(Path::new(folder), None);
+        }
     }
+    order.facts.art = setlists.and_then(|folder| art_in(folder, Some(&order.name)));
     span.record("songs", order.songs().len());
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
     Some(order)
+}
+
+/// The image files art is read from, by extension, and their types.
+const ART: [(&str, &str); 4] = [
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("webp", "image/webp"),
+];
+
+/// The largest image read as art: a cover, not a photo shoot.
+const ART_MOST: u64 = 4 * 1024 * 1024;
+
+/// The art in `folder`, as a `data:` URL: for a setlist named `named`, the
+/// image beside its file named as it is (`JT's Senior Recital.png`); for a
+/// song, its folder's `cover`, `art`, `folder` or `album` image, else its
+/// only image. None when there's none (a cover is generated).
+pub fn art_in(folder: &Path, named: Option<&str>) -> Option<String> {
+    let typed = |path: &Path| {
+        let ext = path.extension()?.to_str()?.to_lowercase();
+        ART.iter().find(|(each, _)| *each == ext).map(|(_, kind)| *kind)
+    };
+    let found = match named {
+        Some(name) => ART
+            .iter()
+            .map(|(ext, _)| folder.join(format!("{name}.{ext}")))
+            .find(|path| path.is_file()),
+        None => {
+            let images: Vec<PathBuf> = std::fs::read_dir(folder)
+                .ok()?
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.is_file() && typed(path).is_some())
+                .collect();
+            let named = |path: &&PathBuf| {
+                path.file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .is_some_and(|stem| ["cover", "art", "folder", "album"].contains(&stem.to_lowercase().as_str()))
+            };
+            images
+                .iter()
+                .find(named)
+                .cloned()
+                .or_else(|| (images.len() == 1).then(|| images[0].clone()))
+        }
+    }?;
+    let kind = typed(&found)?;
+    if std::fs::metadata(&found).ok()?.len() > ART_MOST {
+        return None;
+    }
+    let bytes = std::fs::read(&found).ok()?;
+    use base64::Engine as _;
+    Some(format!(
+        "data:{kind};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
 }
 
 /// How long a chart plays: where its last bar ends, seconds.
@@ -566,13 +626,13 @@ pub fn HomePanel() -> Element {
                     }
                 };
                 if !setlist.0.is_empty() && order.peek().as_ref().map(|order| &order.id) != Some(&setlist) {
-                    order.set(
-                        screen
-                            .platform
-                            .hub
-                            .as_ref()
-                            .and_then(|hub| running_order(hub.borrow().engine(), &setlist)),
-                    );
+                    order.set(screen.platform.hub.as_ref().and_then(|hub| {
+                        running_order(
+                            hub.borrow().engine(),
+                            &setlist,
+                            screen.platform.home.as_ref().map(|places| places.setlists.as_path()),
+                        )
+                    }));
                 }
                 if let Some(Opened::Session(path)) = next.top()
                     && was.top() != next.top()

@@ -1,0 +1,11 @@
+/* The rewrite's additions to old Studio's sheets (style.css, app.css),
+   each saying why. */
+
+/* Home has no top bar of its own to go back from (old Studio's desktop
+   went back from the app-shell top bar): the page's bar keeps its Back. */
+.content[data-form="desktop"] .bar .back { display: grid; }
+
+/* Art read from a file is drawn as an SVG image (Blitz draws an `img`
+   only once a loader fetched it): sized as the sheet sizes an `img`. */
+.sart .picture, .trow.roomy .sart .picture { width: 100% !important; height: 100% !important; border-radius: inherit; }
+.art .picture { width: 100%; height: 100%; }

@@ -190,6 +190,21 @@ const HOME_SONGS: [(&str, &str); 3] = [
 /// recent projects; opened as `engine`'s songs and setlists, with an empty
 /// "Untitled" project open.
 fn home_library(engine: &Engine) -> Result<crate::home::Places, String> {
+    // A library of one's own (a copy: it's read, and Home may lock what it
+    // opens), for a shot kept on this machine: `SHOWCASE_HOME_LIBRARY`,
+    // its `Songs/` and `Setlists/`. Never in a committed shot.
+    if let Ok(root) = std::env::var("SHOWCASE_HOME_LIBRARY") {
+        let root = std::path::PathBuf::from(root);
+        let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
+        let folders = |name: &str| match name {
+            studio_config::ENV_SONGS => Some(songs.display().to_string()),
+            studio_config::ENV_SETLISTS => Some(setlists.display().to_string()),
+            _ => None,
+        };
+        let config = studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file).map_err(|why| why.to_string())?;
+        engine.open_library(&config);
+        return Ok(crate::home::Places { songs, setlists, recent_file: None, presets: config.presets.clone(), locks: crate::home::FolderLocks::default() });
+    }
     let root = session_folder()?;
     let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
     std::fs::create_dir_all(&setlists).map_err(|why| why.to_string())?;
