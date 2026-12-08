@@ -793,6 +793,9 @@ struct Known {
     effects: Vec<String>,
     /// MAtricks presets an effect's `trick_preset` may name.
     trick_presets: Vec<String>,
+    /// Files in the effect library that have never loaded, with why: an
+    /// effect named here is refused with its error.
+    broken: Vec<(String, String)>,
 }
 
 impl Lens {
@@ -826,7 +829,14 @@ impl Known {
         positions.extend(project.patch.focus_points().iter().map(|point| point.name.clone()));
         positions.sort();
         positions.dedup();
-        Known { colours, positions, beams: stage.beams.keys().cloned().collect(), effects: stage.profile.effects.keys().cloned().collect(), trick_presets: stage.trick_presets.keys().cloned().collect() }
+        Known {
+            colours,
+            positions,
+            beams: stage.beams.keys().cloned().collect(),
+            effects: stage.profile.effects.keys().cloned().collect(),
+            trick_presets: stage.trick_presets.keys().cloned().collect(),
+            broken: Vec::new(),
+        }
     }
 
     /// The effect library's entries (`effect_library.list_effect_files`'
@@ -834,6 +844,11 @@ impl Known {
     fn add_library(&mut self, entries: &[Value]) {
         for entry in entries {
             let Some(name) = entry["name"].as_str() else { continue };
+            if entry["plays"] == false {
+                self.broken
+                    .push((name.to_owned(), entry["error"].as_str().unwrap_or("it doesn't load").to_owned()));
+                continue;
+            }
             let list = if entry["kind"] == "matricks" { &mut self.trick_presets } else { &mut self.effects };
             list.push(name.to_owned());
         }
@@ -892,7 +907,14 @@ impl Known {
     }
 
     fn effect(&self, name: &str) -> Result<(), Fault> {
-        if self.effects.iter().any(|e| e == name) { Ok(()) } else { Err(Known::missing("effect", name, &self.effects, "effect_library.list_effect_files")) }
+        if self.effects.iter().any(|e| e == name) {
+            return Ok(());
+        }
+        if let Some((_, error)) = self.broken.iter().find(|(broken, _)| broken == name) {
+            return Err(Fault::refused(&format!("the effect {name} is in the library's folder but doesn't load ({error}); fix it (effect_library.update_effect_file) and place it again"))
+                .with_see(["effect_library.read_effect_file"]));
+        }
+        Err(Known::missing("effect", name, &self.effects, "effect_library.list_effect_files"))
     }
 
     /// An effect riding on palettes: its effect, and its MAtricks preset.
