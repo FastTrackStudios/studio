@@ -169,6 +169,9 @@ impl Engine {
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.lead.set(leading);
         mix.following = follow.is_some();
+        // Following any clock (OSC included), the play rate is drift
+        // correction: never heard as pitch.
+        mix.keep_pitch.set(link.follows());
         mix.follow(&self.project.state());
     }
 

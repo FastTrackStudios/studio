@@ -159,3 +159,53 @@ fn warped_reversed_looped_and_shifted_items_allocate_nothing_while_the_document_
     let edits = editor.join().expect("the editor finished");
     assert!(edits > 0 && peak > 0.0, "it played while {edits} edits were published");
 }
+
+#[test]
+fn pitch_kept_at_a_correction_rate_allocates_nothing() {
+    // Following: the rate pulled either way, a jump every 300 blocks, the
+    // editor publishing as fast as it can.
+    let rate = SampleRate::constant(48_000);
+    let media = Arc::new(Decoded::new(48_000, 48_000, vec![vec![0.5; 48_000], vec![0.25; 48_000]]));
+    let (controller, processor) = AudioItemPlayer::pair();
+    let keep = audio_item_player::KeepPitch::default();
+    keep.set(true);
+    let mut processor = processor.keeping_pitch(&keep);
+    let format = Format { max_frames: 256, channels: 2, events: 8 };
+    let mut rig = Rig::new(&processor, &format);
+    let done = Arc::new(AtomicBool::new(false));
+    let editor = {
+        let (done, media) = (done.clone(), media.clone());
+        thread::spawn(move || {
+            let mut n = 0_u64;
+            while !done.load(Ordering::Relaxed) {
+                let items = (0..1 + n % 20).map(|i| AudioItem::new("a.wav").item(ItemId(i), TrackId(1), i as f64 * 0.01, 0.9));
+                controller.play(items.filter_map(|item| clip(&item, rate, |_| Some(media.clone()))).collect::<Vec<_>>());
+                n += 1;
+            }
+            n
+        })
+    };
+    let peak = architect::rt::assert_no_alloc(|| {
+        let mut block = Block::new(0, 256, rate);
+        let (mut peak, mut place) = (0.0_f32, 0.0_f64);
+        for n in 0..10_000_i64 {
+            let speed = if (n / 1_000) % 2 == 0 { 1.01 } else { 0.99 };
+            if n % 300 == 0 {
+                place = 100.0;
+            }
+            rig.clear_inputs(256);
+            if let Some(input) = rig.input::<Timeline>(0) {
+                let whole = place.floor();
+                input.push(TimelineEvent { offset: 0, position: Samples(whole as i64), playing: true, bpm: 120.0, metronome: false, rate: speed, fraction: place - whole });
+            }
+            rig.run(&mut processor, &block);
+            place += 256.0 * speed;
+            peak = rig.output::<audio::Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs())));
+            block = block.next();
+        }
+        peak
+    });
+    done.store(true, Ordering::Relaxed);
+    let edits = editor.join().expect("the editor finished");
+    assert!(edits > 0 && peak > 0.0, "it played while {edits} edits were published");
+}

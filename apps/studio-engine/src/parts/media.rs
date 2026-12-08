@@ -80,11 +80,18 @@ pub fn kinds(media: &MediaStoreRef, rate: SampleRate, video: &VideoItems) -> Ite
 /// [`kinds`], the lighting players finding what they play against in
 /// `lighting` (the engine sets it from the project before they follow).
 pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: &VideoItems) -> ItemKinds {
+    kinds_keeping(media, rate, lighting, video, &audio_item_player::KeepPitch::default())
+}
+
+/// [`kinds_with`], the audio players keeping pitch at a play rate other
+/// than 1 while `keep_pitch` is on (the engine's: on while following).
+pub(crate) fn kinds_keeping(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: &VideoItems, keep_pitch: &audio_item_player::KeepPitch) -> ItemKinds {
     ItemKinds::default()
         .with_document(AudioItemDocument)
         .with_player(AudioItems {
             media: media.clone(),
             rate,
+            keep_pitch: keep_pitch.clone(),
         })
         .with_document(MidiItemDocument)
         .with_player(MidiItems { rate })

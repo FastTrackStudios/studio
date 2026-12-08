@@ -16,6 +16,18 @@
 //! What a block played at rate 1 is kept too, so the switch into
 //! varispeed carries on from samples already heard. Real-time safe: the
 //! history and the scratch block are made with the player.
+//!
+//! **Pitch kept** ([`History::play_kept`]: following an outside player,
+//! whose corrections must never be heard as pitch): the history is played
+//! a sample a frame, as recorded, and where that has fallen
+//! [`SPLICE_AFTER`] behind the playhead (or run as far ahead) it jumps
+//! onto it, crossfaded over [`CROSSFADE`]. Between splices every sample is
+//! the recording's own, so pitch is exact; a 0.1 % correction is a 2 ms
+//! splice every two seconds. The splice is the timeline's, not the
+//! track's (no search for where each track's audio lines up best): every
+//! player splices on the same frame by the same jump, so stems that are
+//! one sound (a kit's mics) stay together, as one stretcher on the mix
+//! would keep them, at a cost of a sample copy a frame.
 
 use std::sync::LazyLock;
 
@@ -34,8 +46,17 @@ const PHASES: usize = 1_024;
 const BETA: f64 = 8.6;
 /// Samples rendered at a time into the history.
 pub const CHUNK: u32 = 256;
-/// The history's length: a chunk and the taps, with room.
-const RING: usize = 1_024;
+/// The history's length: a chunk and the taps, with room (and, pitch
+/// kept, a splice's search either side of the place heard).
+const RING: usize = 2_048;
+/// Pitch kept: how far (samples) the place heard may fall behind the
+/// playhead, or run ahead of it, before a splice (2 ms at 48 kHz).
+pub const SPLICE_AFTER: i64 = 96;
+/// A splice's crossfade (10 ms at 48 kHz).
+pub const CROSSFADE: u32 = 480;
+/// A gap past this is the playhead gone somewhere else (a locate, a loop
+/// going round): played from there at once.
+const JUMPED: f64 = 2_048.0;
 
 /// The interpolator's taps at every phase.
 pub struct Kernel {
@@ -111,6 +132,17 @@ pub struct History {
     until: Option<i64>,
     filled: usize,
     scratch: AudioBuffer,
+    /// Pitch kept: the next sample heard, and a splice under way.
+    heard: Option<i64>,
+    splice: Option<Splice>,
+}
+
+/// A jump being crossfaded into: from the sample heard to `to`, `done`
+/// frames of [`CROSSFADE`] in.
+#[derive(Debug, Clone, Copy)]
+struct Splice {
+    to: i64,
+    done: u32,
 }
 
 impl Default for History {
@@ -127,6 +159,8 @@ impl History {
             until: None,
             filled: 0,
             scratch: AudioBuffer::new(2, CHUNK),
+            heard: None,
+            splice: None,
         }
     }
 
@@ -134,6 +168,93 @@ impl History {
     pub fn clear(&mut self) {
         self.until = None;
         self.filled = 0;
+        self.heard = None;
+        self.splice = None;
+    }
+
+    /// Pitch kept, whether `run` (at rate 1, on a sample) can't be played
+    /// as it is: what's heard is off the playhead, or splicing.
+    pub fn kept_off(&self, run: &Run) -> bool {
+        self.splice.is_some() || self.heard.is_some_and(|heard| heard != run.position.0)
+    }
+
+    /// Pitch kept: play `run` into `out` a sample of the history a frame,
+    /// spliced to keep up with the playhead (the module's notes). `render`
+    /// is as for [`play`](Self::play).
+    pub fn play_kept(&mut self, run: &Run, out: &mut AudioBuffer, mut render: impl FnMut(&Run, &mut AudioBuffer)) {
+        for n in 0..run.frames {
+            let place = run.exact(n);
+            let aiming = self.splice.map(|splice| splice.to).or(self.heard);
+            let heard = match (self.heard, aiming) {
+                (Some(heard), Some(aiming)) if (place - aiming as f64).abs() <= JUMPED && heard >= self.kept_from() => heard,
+                _ => {
+                    // Starting, or the playhead jumped: from there.
+                    let at = (place + 0.5).floor() as i64;
+                    if !(self.until.is_some() && at >= self.kept_from() && at <= self.until.unwrap_or(at)) {
+                        self.until = Some(at);
+                        self.filled = 0;
+                    }
+                    self.splice = None;
+                    at
+                }
+            };
+            if self.splice.is_none() {
+                let gap = place - heard as f64;
+                if gap.abs() >= SPLICE_AFTER as f64 {
+                    self.splice = self.splice_to(heard, gap).map(|to| Splice { to, done: 0 });
+                }
+            }
+            let last = self.splice.map_or(heard, |splice| splice.to.max(heard));
+            self.render_to(last, run, &mut render);
+            let (mut l, mut r) = self.at(heard);
+            let mut next = heard + 1;
+            if let Some(splice) = self.splice.as_mut() {
+                let (l2, r2) = (self.left[ring(splice.to)], self.right[ring(splice.to)]);
+                let fade = 0.5 - 0.5 * (core::f32::consts::PI * (splice.done as f32 + 0.5) / CROSSFADE as f32).cos();
+                l += (l2 - l) * fade;
+                r += (r2 - r) * fade;
+                splice.to += 1;
+                splice.done += 1;
+                if splice.done >= CROSSFADE {
+                    next = splice.to;
+                    self.splice = None;
+                }
+            }
+            self.heard = Some(next);
+            let frame = (run.offset + n) as usize;
+            if let Some(out) = out.channel_mut(0).get_mut(frame) {
+                *out += l;
+            }
+            if let Some(out) = out.channel_mut(1).get_mut(frame) {
+                *out += r;
+            }
+        }
+    }
+
+    /// The first sample kept.
+    fn kept_from(&self) -> i64 {
+        self.until.map_or(i64::MAX, |until| until - self.filled as i64)
+    }
+
+    fn at(&self, sample: i64) -> (f32, f32) {
+        (self.left[ring(sample)], self.right[ring(sample)])
+    }
+
+    /// Render ahead until sample `last` is kept.
+    fn render_to(&mut self, last: i64, run: &Run, render: &mut impl FnMut(&Run, &mut AudioBuffer)) {
+        while self.until.is_some_and(|until| until <= last) {
+            self.render_chunk(run, render);
+        }
+    }
+
+    /// Where a splice from `heard`, `gap` behind the playhead (ahead,
+    /// negative), jumps to: onto the playhead, by the timeline alone, so
+    /// every track's player splices on the same frame by the same jump
+    /// (correlated stems, a kit's mics, stay together as one stretcher on
+    /// their sum would keep them). None when that isn't kept.
+    fn splice_to(&self, heard: i64, gap: f64) -> Option<i64> {
+        let to = heard + gap.round() as i64;
+        (to >= self.kept_from()).then_some(to)
     }
 
     /// Whether `run` reads samples kept here: a run at rate 1 that
@@ -148,6 +269,8 @@ impl History {
     /// Only the taps' worth at its end is kept: all a switch into
     /// varispeed reads from before.
     pub fn keep(&mut self, run: &Run, out: &AudioBuffer) {
+        self.heard = None;
+        self.splice = None;
         let kept = (run.frames as usize).min(TAPS);
         let first = run.position.0 + i64::from(run.frames) - kept as i64;
         if self.until != Some(first) {
@@ -175,6 +298,8 @@ impl History {
     /// buffer, as the player does; it's asked for a chunk at a time, ahead.
     pub fn play(&mut self, run: &Run, out: &mut AudioBuffer, mut render: impl FnMut(&Run, &mut AudioBuffer)) {
         let kernel = Kernel::get();
+        self.heard = None;
+        self.splice = None;
         for n in 0..run.frames {
             let place = run.exact(n);
             let below = floor(place);
@@ -225,6 +350,11 @@ impl History {
             self.push(l, r);
         }
     }
+}
+
+/// Where `sample` is kept in the ring.
+fn ring(sample: i64) -> usize {
+    sample.rem_euclid(RING as i64) as usize
 }
 
 /// Frame `k` of channel `n` (the first, for a mono buffer's second).
@@ -319,5 +449,44 @@ mod tests {
         });
         assert_eq!(asked, [1_064], "one chunk, from the next sample");
         assert!(history.holds(&Run { position: Samples(1_128), ..run }), "rate 1 again reads through what's rendered ahead");
+    }
+
+    #[test]
+    fn pitch_kept_what_is_heard_follows_the_playhead_either_way() {
+        // A ramp says which sample is heard: always within a splice's
+        // reach of the playhead, faster or slower, across blocks.
+        for rate in [1.001, 0.999, 1.01, 0.99] {
+            let mut history = History::new();
+            let mut out = AudioBuffer::new(2, 128);
+            let mut place = 4_000.0;
+            let mut worst = 0.0f64;
+            for _ in 0..2_000 {
+                out.channels_mut().for_each(|channel| channel.fill(0.0));
+                let whole = place as i64;
+                let run = Run { offset: 0, frames: 128, position: Samples(whole), playing: true, bpm: 120.0, metronome: false, rate, fraction: place - whole as f64 };
+                history.play_kept(&run, &mut out, ramp);
+                for n in 0..128 {
+                    let heard = f64::from(out.channel(0)[n as usize]) * 1e4;
+                    worst = worst.max((heard - run.exact(n)).abs());
+                    assert!((out.channel(1)[n as usize] + out.channel(0)[n as usize]).abs() < 1e-3);
+                }
+                place = run.exact(128);
+            }
+            assert!(worst <= SPLICE_AFTER as f64 + 2.0, "at {rate}: heard {worst:.1} samples off the playhead");
+        }
+    }
+
+    #[test]
+    fn pitch_kept_at_rate_one_on_the_playhead_is_every_sample_as_it_is() {
+        let mut history = History::new();
+        let mut out = AudioBuffer::new(2, 64);
+        for block in 0..10 {
+            out.channels_mut().for_each(|channel| channel.fill(0.0));
+            let run = Run { offset: 0, frames: 64, position: Samples(1_000 + block * 64), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0 };
+            history.play_kept(&run, &mut out, ramp);
+            for n in 0..64 {
+                assert_eq!(out.channel(0)[n as usize], (run.position.0 + i64::from(n)) as f32 * 1e-4);
+            }
+        }
     }
 }

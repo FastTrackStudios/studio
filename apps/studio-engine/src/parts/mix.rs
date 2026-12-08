@@ -35,6 +35,10 @@ pub(crate) struct Mix {
     /// Silent while the transport follows an outside player over MIDI:
     /// it plays the sound, Studio the lights (the transport link's follow).
     pub(crate) following: bool,
+    /// On while the transport follows an outside player (any source): its
+    /// play rate is a correction, so the audio players keep pitch at it.
+    /// A person's varispeed, not following, moves pitch with speed.
+    pub(crate) keep_pitch: audio_item_player::KeepPitch,
     /// The click, on the project's tempo map.
     pub(crate) metronome: metronome::MetronomeController,
     pub(crate) faders: BTreeMap<TrackId, Fader>,

@@ -388,7 +388,7 @@ fn a_reversed_or_looping_item_is_streamed_its_own_way() {
     // or forward.
     use item::KindPlayer as _;
     let store = Arc::new(Store { streams: std::sync::atomic::AtomicUsize::new(0), ways: std::sync::Mutex::new(Vec::new()) });
-    let kind = audio_item_player::AudioItems { media: store.clone(), rate: RATE };
+    let kind = audio_item_player::AudioItems { media: store.clone(), rate: RATE, keep_pitch: Default::default() };
     let (_processor, follower) = kind.player();
     let tempo = tempo_map::TempoMap::default();
     let timebases = timebase::Timebases::default();
