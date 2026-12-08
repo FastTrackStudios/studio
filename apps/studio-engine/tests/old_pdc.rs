@@ -539,11 +539,16 @@ fn through_a_line(name: &str, delay: usize, audio: &[f32], block: u32, frames: u
     let song = Song::new(&format!("line-{name}-{delay}"), block, Some(&host));
     song.track(1, "Late", None);
     song.track(2, "Heard", None);
-    song.audio(2, 2, 0.0, audio);
+    // Past play's fade-in (bba10fa4a: each strip fades in over
+    // `transport::DECLICK_FRAMES` from where play starts, for what's heard
+    // live): the audio starts that much later and the render drops as much,
+    // so frame 0 here is the audio's first frame, unfaded.
+    let pre = transport::DECLICK_FRAMES;
+    song.audio(2, 2, pre as f64 / f64::from(old_support::RATE), audio);
     plug_on(&song, 1, 10, id);
     assert_eq!(song.engine().latency().unwrap(), delay as u32);
     song.play_from(0.0);
-    song.render_left(frames)
+    song.render_left(pre + frames).split_off(pre as usize)
 }
 
 /// Old `a_delay_line_delays_by_its_length_across_blocks`: a line of 6 in
