@@ -195,7 +195,7 @@ pub fn kind_words(kind: Kind) -> &'static str {
         Kind::Service => "Service",
         Kind::Rehearsal => "Rehearsal",
         Kind::Show => "Show",
-        Kind::Record => "Record",
+        Kind::Studio => "Studio",
         Kind::Template => "Template",
     }
 }

@@ -19,7 +19,7 @@
 //! folder it is (found by the caller, relative to the songs' root), else a
 //! song named by the folder (shown as not in the library); `= Title` the
 //! song whose title it is, else one by the title's slug; `@Arrangement`
-//! that arrangement. `# kind: studio` is a [`Kind::Record`]. `# org:`
+//! that arrangement. `# kind: studio` is a [`Kind::Studio`]. `# org:`
 //! isn't kept: where a setlist is decides whose it is now. The file's
 //! first comment lines (its head) become the setlist's notes.
 
@@ -243,7 +243,7 @@ pub fn to_setlist(old: &OldFile, name: &str, find: impl Fn(&Line<'_>) -> Option<
         id: SetlistId(id),
         name: name.into(),
         details: Details {
-            kind: if old.studio { Kind::Record } else { Kind::Show },
+            kind: if old.studio { Kind::Studio } else { Kind::Show },
             notes: old.head.join("\n"),
             ..Details::default()
         },

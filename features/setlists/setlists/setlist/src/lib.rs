@@ -121,8 +121,11 @@ pub enum Kind {
     Rehearsal,
     /// A show, a recital, a concert.
     Show,
-    /// An album or a record being made (old setlist files' `# kind: studio`).
-    Record,
+    /// Studio work: an album, an EP, a single being made, a group of
+    /// sessions (old setlist files' `# kind: studio`). Read from `record`
+    /// too, its name before (Record is also recording's mode).
+    #[serde(alias = "record")]
+    Studio,
     /// Not played: a setlist to start others from.
     Template,
 }

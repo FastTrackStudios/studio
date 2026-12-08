@@ -119,7 +119,7 @@ fn kind(value: Kind) -> &'static str {
         Kind::Service => "service",
         Kind::Rehearsal => "rehearsal",
         Kind::Show => "show",
-        Kind::Record => "record",
+        Kind::Studio => "studio",
         Kind::Template => "template",
     }
 }
@@ -821,7 +821,7 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
                 "service" => Kind::Service,
                 "rehearsal" => Kind::Rehearsal,
                 "show" => Kind::Show,
-                "record" => Kind::Record,
+                "studio" | "record" => Kind::Studio,
                 "template" => Kind::Template,
                 _ => return Err(reader.expected(v, "a kind (service, rehearsal, show, record, template)")),
             };

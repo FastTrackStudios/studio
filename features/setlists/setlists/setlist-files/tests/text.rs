@@ -510,7 +510,7 @@ fn pieces() -> impl Strategy<Value = Piece> {
 
 fn setlists() -> impl Strategy<Value = Setlist> {
     let details = (
-        prop_oneof![Just(Kind::Service), Just(Kind::Rehearsal), Just(Kind::Show), Just(Kind::Record), Just(Kind::Template)],
+        prop_oneof![Just(Kind::Service), Just(Kind::Rehearsal), Just(Kind::Show), Just(Kind::Studio), Just(Kind::Template)],
         proptest::option::of((2000u16..2100, 1u8..13, 1u8..29).prop_map(|(year, month, day)| Date { year, month, day })),
         (proptest::option::of(times()), proptest::option::of(times())),
         (proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(words()).prop_map(Option::unwrap_or_default), 0u32..20),
