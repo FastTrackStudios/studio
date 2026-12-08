@@ -7058,6 +7058,7 @@ version = "0.1.0"
 dependencies = [
  "effect-library",
  "effect-library-conformance",
+ "fixture",
  "light-effect-library",
  "show-cook",
 ]

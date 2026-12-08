@@ -17,3 +17,5 @@ show-cook.workspace = true
 
 [dev-dependencies]
 effect-library-conformance.workspace = true
+# The attribute a fixture can do (tests/frame_allocations.rs).
+fixture.workspace = true

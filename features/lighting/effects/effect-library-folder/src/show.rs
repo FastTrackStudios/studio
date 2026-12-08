@@ -99,6 +99,8 @@ impl PerFrameEffects for PerFrame {
             library,
             values: Vec::new(),
             last_good: self.last_good.clone(),
+            groups: Vec::new(),
+            fixtures: Vec::new(),
         })
     }
 }
@@ -108,31 +110,39 @@ struct Player {
     library: Library,
     values: Vec<FrameValue>,
     last_good: LastGood,
+    /// A frame's fixtures and their groups, empty between frames: their
+    /// room kept, so a warm frame allocates none.
+    groups: Vec<&'static str>,
+    fixtures: Vec<Fixture<'static>>,
+}
+
+/// `v` emptied, as a vector of another type of the same size: its room
+/// kept (collected in place), for borrows that last one frame.
+fn recycle<T, U>(mut v: Vec<T>) -> Vec<U> {
+    v.clear();
+    v.into_iter().filter_map(|_| None).collect()
 }
 
 impl PerFramePlayer for Player {
     fn frame(&mut self, clip: &PerFrameClip, at: PerFrameAt, out: &mut Vec<PerFrameValue>) {
         out.clear();
-        let groups: Vec<Vec<&str>> = clip
-            .fixtures
-            .iter()
-            .map(|f| f.groups.iter().map(String::as_str).collect())
-            .collect();
+        let mut groups: Vec<&str> = recycle(std::mem::take(&mut self.groups));
+        groups.extend(clip.fixtures.iter().flat_map(|f| f.groups.iter().map(String::as_str)));
+        let mut fixtures: Vec<Fixture<'_>> = recycle(std::mem::take(&mut self.fixtures));
         let count = clip.fixtures.len();
-        let fixtures: Vec<Fixture<'_>> = clip
-            .fixtures
-            .iter()
-            .zip(&groups)
-            .enumerate()
-            .map(|(index, (f, groups))| Fixture {
+        let mut from = 0;
+        for (index, f) in clip.fixtures.iter().enumerate() {
+            let of = groups.get(from..from + f.groups.len()).unwrap_or_default();
+            from += f.groups.len();
+            fixtures.push(Fixture {
                 chan: f.chan,
                 index,
                 count,
                 place: f.place,
-                groups,
+                groups: of,
                 can: &f.can,
-            })
-            .collect();
+            });
+        }
         let frame = Frame {
             secs: at.secs,
             beats: at.beats,
@@ -164,6 +174,8 @@ impl PerFramePlayer for Player {
             value: v.value,
             relative: v.relative,
         }));
+        self.fixtures = recycle(fixtures);
+        self.groups = recycle(groups);
     }
 }
 
