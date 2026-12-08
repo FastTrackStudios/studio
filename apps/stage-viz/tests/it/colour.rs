@@ -122,3 +122,26 @@ fn the_venue_inherits_its_profiles_colours() {
         );
     }
 }
+
+/// A Mini Gobo's shutter (channel 7) is closed at 0, open at 8-15 and at
+/// 248-255, and strobes at 16-131. The preview read "zero is open, more
+/// is strobing", so the recital's movers resting open at 255 flashed on
+/// screen while they burned steady in the room.
+#[test]
+fn a_mini_gobo_shutter_reads_its_own_chart() {
+    use light_fixture::Shutter;
+    let venue = room138();
+    let shutter_at = |byte: u8| {
+        let mut universe = [0u8; 512];
+        universe[200 + 6] = byte;
+        universe[200 + 7] = 255;
+        let dmx = DmxUniverses::new();
+        dmx.write_universe(1, &universe);
+        resolved(&venue, &dmx, 35).shutter
+    };
+    assert_eq!(shutter_at(255), Shutter::Open, "255 is open, not the fastest strobe");
+    assert_eq!(shutter_at(10), Shutter::Open);
+    assert_eq!(shutter_at(0), Shutter::Closed, "0 is closed, not open");
+    assert!(matches!(shutter_at(70), Shutter::Strobe { .. }));
+    assert!(shutter_at(255).lit_at(0.37) && !shutter_at(0).lit_at(0.37));
+}

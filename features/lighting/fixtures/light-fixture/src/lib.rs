@@ -45,12 +45,14 @@ pub mod attribute;
 pub mod document;
 pub mod expand;
 pub mod library;
+pub mod shutter;
 pub mod wheel;
 
 pub use attribute::{Function, Known, resolve};
 pub use document::{Channel, ChannelRef, Confidence, FixtureType, Mode, Movement, Optics, Physical, Range, Wheels};
 pub use expand::{Complaint, Resolved};
 pub use library::Library;
+pub use shutter::{Shutter, ShutterChart};
 pub use wheel::Slot;
 
 use fixture::ChannelMap;

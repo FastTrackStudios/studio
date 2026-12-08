@@ -258,7 +258,10 @@ impl DmxUniverses {
                     resolved.has_color = true;
                 }
                 Attribute::Zoom => resolved.zoom = Some(f32::from(v) / 255.0),
-                Attribute::Strobe => resolved.strobe = Some(f32::from(v) / 255.0),
+                Attribute::Strobe => {
+                    resolved.strobe = Some(f32::from(v) / 255.0);
+                    resolved.shutter = light_fixture::Shutter::unknown_chart(v);
+                }
                 Attribute::GoboWheel { .. } => resolved.gobo = Some(v),
                 Attribute::ColorWheel { .. } => resolved.color_wheel = Some(v),
                 // GDTF names the rest of a wheel mover's beam channels
@@ -312,6 +315,11 @@ impl DmxUniverses {
     #[must_use]
     pub fn resolve_patch(&self, patch: &crate::venue::Patch) -> ResolvedAttributes {
         let mut resolved = self.resolve(&patch.address, &patch.map);
+        if let Some(strobe) = resolved.strobe {
+            resolved.shutter = patch
+                .profile
+                .shutter_at(crate::num::u8_of_u16(crate::num::u16_of_f32((strobe * 255.0).round())));
+        }
         // A lamp also shows its fixture's own colour (a tower's bar
         // colour lights all six lamps): the higher of the two.
         if let Some(wide) = &patch.wide {
@@ -370,8 +378,14 @@ pub struct ResolvedAttributes {
     /// Decoded from the wire like everything else, so a zoom the
     /// encoder wrote is the zoom the beam draws.
     pub zoom: Option<f32>,
-    /// The strobe byte as a fraction; zero is open.
+    /// The strobe byte as a fraction. What it *does* depends on the
+    /// fixture: read `shutter`, not this.
     pub strobe: Option<f32>,
+    /// What the shutter is doing: from the fixture's own chart in
+    /// `resolve_patch` (a Mini Gobo is closed at 0 and open at 255), zero
+    /// open and strobing above in a bare `resolve`. Open with no
+    /// strobe channel.
+    pub shutter: light_fixture::Shutter,
     /// The raw gobo-wheel byte; `gobo.rs` turns it into a slot.
     pub gobo: Option<u8>,
     /// The raw colour-wheel byte; the fixture's wheel table
@@ -402,6 +416,7 @@ impl Default for ResolvedAttributes {
             has_color: false,
             zoom: None,
             strobe: None,
+            shutter: light_fixture::Shutter::Open,
             gobo: None,
             color_wheel: None,
             gobo_rotation: None,

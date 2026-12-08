@@ -104,7 +104,9 @@ pub fn profile_for(manufacturer: &str, model: &str, gap: Option<u16>) -> Option<
                     .map(|slot| ColorWheelSlot::xy(&slot.name, slot.byte, slot.xy.0, slot.xy.1))
                     .collect();
                 return Some(Resolved {
-                    profile: FixtureProfile::from_channel_map(map).with_wheel(wheel),
+                    profile: FixtureProfile::from_channel_map(map)
+                        .with_wheel(wheel)
+                        .with_shutter(doc.shutter(mode)),
                     fixture_type: doc.console_name.clone(),
                     mode: mode.to_owned(),
                     confidence: doc.confidence.badge().to_owned(),
