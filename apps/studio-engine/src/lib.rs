@@ -38,6 +38,7 @@ pub use guard::BufferGuard;
 use chart_heard as heard;
 mod meters;
 mod mixdown;
+mod song_analysis;
 mod peaks;
 pub mod rig;
 use golden_prepare as prepare;

@@ -127,8 +127,18 @@ impl Listening for FakeListening {
         })
     }
 
-    fn measure_sections(&self) -> Result<Vec<SectionContent>, ListenError> {
-        Ok(Vec::new())
+    fn measure_sections(&self) -> Result<render::SectionsMeasured, ListenError> {
+        Ok(render::SectionsMeasured {
+            measured: Vec::new(),
+            sung_from: Vec::new(),
+            note: "the fake measures nothing".into(),
+            sections: Vec::<SectionContent>::new(),
+        })
+    }
+
+    fn analyze_song(&self, request: render::AnalyzeSong) -> Result<render::SongAnalysis, ListenError> {
+        request.check()?;
+        Err(ListenError::Failed { why: "the fake reads no files".into() })
     }
 
     fn render_points(&self, request: RenderPoints) -> Result<Vec<PointFile>, ListenError> {

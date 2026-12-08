@@ -222,7 +222,9 @@ fn sample(name: &str) -> Option<serde_json::Value> {
         "listen.read_track_peaks" => json!({"track": 1, "span": span}),
         "listen.set_listen_cache_limit" => json!({"limit_mb": 10}),
         "listen.open_live_tap" | "listen.close_live_tap" => json!({"point": {"track": 1}}),
-        "listen.read_live_taps" | "listen.read_listen_cache" | "listen.forget_listen_cache" | "listen.measure_sections" => json!({}),
+        "listen.read_live_taps" | "listen.read_listen_cache" | "listen.forget_listen_cache" | "listen.measure_sections" | "listen.analyze_song" => json!({}),
+        // The engine's, not the render engine's: it needs a setlist store (tests/setlist_analysis.rs).
+        "listen.analyze_setlist" => return Some(json!(null)),
         _ => return None,
     })
 }
@@ -231,7 +233,7 @@ fn sample(name: &str) -> Option<serde_json::Value> {
 fn every_listening_name_is_answered_or_waits_with_its_reason() {
     use actions::{Action, ActionError, Refusal, Request};
     let names: Vec<String> = actions::CATALOG.iter().filter(|e| e.name.contract == "listen").map(|e| e.name.to_string()).collect();
-    assert_eq!(names.len(), 15);
+    assert_eq!(names.len(), 17);
     let dir = tempfile::tempdir().unwrap();
     let engine = session(dir.path());
     let mut problems = Vec::new();
@@ -240,6 +242,9 @@ fn every_listening_name_is_answered_or_waits_with_its_reason() {
             problems.push(format!("{name}: no sample here: answer it and give it one, or list it in render_engine::WAITING"));
             continue;
         };
+        if value.is_null() {
+            continue;
+        }
         value["action"] = serde_json::json!(name);
         let body: action_call::Value = serde_json::from_value(value).unwrap();
         let ran = engine.run(Request {
@@ -283,8 +288,11 @@ impl render::Listening for Listens {
     fn measure_mix(&self, request: render::MeasureMix) -> Result<render::Measured, render::ListenError> {
         self.0.listening.measure_mix(request)
     }
-    fn measure_sections(&self) -> Result<Vec<render::SectionContent>, render::ListenError> {
+    fn measure_sections(&self) -> Result<render::SectionsMeasured, render::ListenError> {
         self.0.listening.measure_sections()
+    }
+    fn analyze_song(&self, request: render::AnalyzeSong) -> Result<render::SongAnalysis, render::ListenError> {
+        self.0.listening.analyze_song(request)
     }
     fn render_points(&self, request: render::RenderPoints) -> Result<Vec<render::PointFile>, render::ListenError> {
         self.0.listening.render_points(request)

@@ -1063,6 +1063,15 @@ pub enum ListenAction {
     ReadTrackSamples(TrackSamples),
     /// AUDIO_PEAKS.
     ReadTrackPeaks(TrackPeaks),
+    /// A song's analysis for agents, from its items' files: [`crate::AnalyzeSong`].
+    AnalyzeSong(crate::AnalyzeSong),
+    /// Every song of a setlist analysed as [`ListenAction::AnalyzeSong`]
+    /// does, in the background, and kept beside each song: a job, its
+    /// progress in songs. None: the setlist being played.
+    AnalyzeSetlist {
+        #[serde(default)]
+        setlist: Option<String>,
+    },
 }
 
 impl ListenAction {
@@ -1084,7 +1093,9 @@ impl ListenAction {
             ListenAction::OpenLiveTap { point, keep_s } => LiveTaps::default().open(point.clone(), *keep_s).map(drop),
             ListenAction::ReadTrackSamples(samples) => samples.check(),
             ListenAction::ReadTrackPeaks(peaks) => peaks.span.check(),
+            ListenAction::AnalyzeSong(analyze) => analyze.check(),
             ListenAction::MeasureSections
+            | ListenAction::AnalyzeSetlist { .. }
             | ListenAction::CloseLiveTap { .. }
             | ListenAction::ReadLiveTaps(_)
             | ListenAction::ReadListenCache
@@ -1154,8 +1165,9 @@ pub trait Listening {
 
     fn measure_mix(&self, request: MeasureMix) -> Result<Measured, ListenError>;
 
-    /// Every region of the song, by [`section_contents`].
-    fn measure_sections(&self) -> Result<Vec<SectionContent>, ListenError>;
+    /// Every region of the song, by [`section_contents`]: its level from
+    /// every track, how much is sung from the tracks named as voices.
+    fn measure_sections(&self) -> Result<crate::SectionsMeasured, ListenError>;
 
     fn render_points(&self, request: RenderPoints) -> Result<Vec<PointFile>, ListenError>;
 
@@ -1180,6 +1192,8 @@ pub trait Listening {
     fn track_samples(&self, request: TrackSamples) -> Result<Samples, ListenError>;
 
     fn track_peaks(&self, request: TrackPeaks) -> Result<Peaks, ListenError>;
+
+    fn analyze_song(&self, request: crate::AnalyzeSong) -> Result<crate::SongAnalysis, ListenError>;
 }
 
 /// The JSON Schema of [`ListenAction`], for the command line's and MCP's lists.

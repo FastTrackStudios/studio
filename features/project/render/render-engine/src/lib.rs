@@ -24,6 +24,7 @@
 //!
 //! What it can't do yet is [`WAITING`], each with what it waits on.
 
+pub mod analyze;
 pub mod files;
 pub mod hits;
 pub mod measure;
@@ -38,26 +39,18 @@ use jobs::{JobId, Jobs as _, JobsRef};
 use render::{
     AlignMics, Alignment, Answered, Hears, Heard, HitsHeard, HowRendered, LISTEN_FORMAT, Listen, ListenCache, ListenError, ListenHits, Listening,
     LiveTapping, LiveTaps, MeasureMix, Measured, Mixdown, Peaks, Point, PointFile, PointHeard, ReadTaps, RenderMix, RenderPoints, RenderedFile, Samples,
-    SectionContent, Span, Tap, TapReading, TapState, TrackMeasured, TrackPeaks, TrackSamples, cache_limit_bytes,
+    SectionsMeasured, Span, AnalyzeSong, SongAnalysis, Tap, TapReading, TapState, TrackMeasured, TrackPeaks, TrackSamples, cache_limit_bytes,
 };
 use track::TrackId;
 
 /// The listening names this engine doesn't answer yet, each with what it
 /// waits on. Every other `listen.*` name is answered.
-pub const WAITING: &[(&str, &str)] = &[
-    ("listen.measure_sections", "how much of a section is sung needs to know which tracks are sung, which the song doesn't say yet"),
-];
+pub const WAITING: &[(&str, &str)] = &[];
 
 /// Why a name in [`WAITING`] waits.
 #[must_use]
 pub fn waiting(name: &str) -> Option<&'static str> {
     WAITING.iter().find(|(n, _)| *n == name).map(|(_, why)| *why)
-}
-
-fn not_yet(name: &str) -> ListenError {
-    ListenError::NotYet {
-        why: waiting(name).unwrap_or("not built").to_string(),
-    }
 }
 
 fn state_of(tap: render::LiveTap, heard: &render::TapHeard) -> TapState {
@@ -156,6 +149,8 @@ impl Cache {
 struct Inner {
     cache: Cache,
     taps: LiveTaps,
+    /// The last song analysed, by its key.
+    analysed: Option<(u64, Arc<analyze::Analysed>)>,
 }
 
 /// The engine.
@@ -180,6 +175,7 @@ impl RenderEngine {
                     ..Cache::default()
                 },
                 taps: LiveTaps::default(),
+                analysed: None,
             }),
         }
     }
@@ -266,6 +262,28 @@ impl RenderEngine {
         inner.cache.kept.insert(key, (samples.clone(), now));
         inner.cache.trim();
         Ok((samples, false))
+    }
+
+    /// The song analysed from its items' files, from the cache when
+    /// nothing in it changed; and whether it came from there.
+    fn analysed(&self, fresh: bool) -> Result<(Arc<analyze::Analysed>, bool), ListenError> {
+        let key = self.mix.content_key();
+        if !fresh && let Some((kept, analysed)) = &self.inner().analysed && *kept == key {
+            return Ok((analysed.clone(), true));
+        }
+        let song = self.mix.song();
+        let file = analyze::file_of(&song.folder, &song.title);
+        if !fresh && let Some(analysed) = analyze::load(&file, key) {
+            let analysed = Arc::new(analysed);
+            self.inner().analysed = Some((key, analysed.clone()));
+            return Ok((analysed, true));
+        }
+        let stems = self.mix.stems(analyze::RATE).map_err(|why| ListenError::Failed { why })?;
+        let analysed = Arc::new(analyze::analyse(&stems));
+        // Kept beside the song for the next agent; a folder that can't be written only loses that.
+        let _ = analyze::save(&file, key, &analysed);
+        self.inner().analysed = Some((key, analysed.clone()));
+        Ok((analysed, false))
     }
 
     fn has(&self, track: TrackId) -> Result<(), ListenError> {
@@ -523,8 +541,19 @@ impl Listening for RenderEngine {
         })
     }
 
-    fn measure_sections(&self) -> Result<Vec<SectionContent>, ListenError> {
-        Err(not_yet("listen.measure_sections"))
+    fn measure_sections(&self) -> Result<SectionsMeasured, ListenError> {
+        let (analysed, _) = self.analysed(false)?;
+        Ok(analyze::sections_measured(&analysed, self.mix.song().marks.regions()))
+    }
+
+    fn analyze_song(&self, request: AnalyzeSong) -> Result<SongAnalysis, ListenError> {
+        request.check()?;
+        let started = Instant::now();
+        let (analysed, cached) = self.analysed(request.fresh)?;
+        let mut answer = analyze::answer(&analysed, self.mix.song().marks.regions(), &request);
+        answer.cached = cached;
+        answer.ms = started.elapsed().as_millis() as u32;
+        Ok(answer)
     }
 
     fn render_points(&self, request: RenderPoints) -> Result<Vec<PointFile>, ListenError> {
