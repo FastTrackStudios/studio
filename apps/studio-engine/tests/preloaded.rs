@@ -114,6 +114,8 @@ fn render(engine: &Engine, frames: u64) -> Vec<f32> {
     let mut all = Vec::with_capacity(frames as usize * 2);
     let mut chunk = Vec::new();
     for _ in 0..frames / CHUNK {
+        // `render_into` adds to what it's given.
+        chunk.clear();
         engine.render_into(CHUNK, &mut chunk).unwrap();
         all.extend_from_slice(&chunk);
     }
@@ -182,8 +184,12 @@ fn only_the_current_song_of_a_set_made_ready_sounds() {
         performer.perform(PerformAction::GoToSong { entry: EntryId(entry) }).unwrap();
         let second = u64::from(RATE);
         let heard = render(&engine, second);
+        // Past the fade in of the song played alone (`bba10fa4a`: play fades
+        // in over `transport::DECLICK_FRAMES`, interleaved here); the song
+        // gone to while playing comes in whole. Old Studio's play didn't fade.
+        let faded = 2 * transport::DECLICK_FRAMES as usize;
         assert_eq!(
-            worst(&heard, &alone(folder, second)),
+            worst(&heard[faded..], &alone(folder, second)[faded..]),
             None,
             "song {entry} from its start, and nothing else: (sample, heard, song {entry} alone)"
         );
