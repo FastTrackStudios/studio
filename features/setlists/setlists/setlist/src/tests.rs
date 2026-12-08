@@ -102,8 +102,8 @@ fn creating_is_refused_for_a_taken_id_a_bad_id_no_name_or_bad_details() {
         refused(&state, create("x", "x", Details { colour: Some(0x1_000_000), ..Details::default() })),
         SetlistError::NotAColour { colour: 0x1_000_000 }
     );
-    let of_series = Details { series: Some(SeriesId("main".into())), ..Details::default() };
-    assert_eq!(refused(&state, create("x", "x", of_series)), SetlistError::NoSuchSeries { series: SeriesId("main".into()) });
+    let of_event = Details { event: Some(EventId("main".into())), ..Details::default() };
+    assert_eq!(refused(&state, create("x", "x", of_event)), SetlistError::NoSuchEvent { event: EventId("main".into()) });
 }
 
 #[test]
@@ -115,25 +115,27 @@ fn a_leap_day_is_a_day() {
     assert!(!Date { year: 2026, month: 13, day: 1 }.is_valid());
 }
 
-#[test]
-fn a_series_meeting_takes_its_id_and_what_isnt_given_from_the_series() {
-    let series = Series {
-        id: SeriesId("main".into()),
-        name: "Main Service".into(),
-        days: vec![0, 3],
-        size: 5,
-        room: "Sanctuary".into(),
+fn main_service() -> Event {
+    Event {
+        venue: "Sanctuary".into(),
         starts: Some(TimeOfDay { hour: 10, minute: 30 }),
         call: Some(TimeOfDay { hour: 8, minute: 0 }),
         colour: Some(0x3366ff),
-    };
-    let state = Setlists::default().apply(&SetlistAction::PutSeries { series: series.clone() }, &library()).unwrap();
+        recurs: Some(Recurrence { days: vec![0, 3], size: 5 }),
+        ..Event::named("main", "Main Service")
+    }
+}
+
+#[test]
+fn a_recurring_events_meeting_takes_its_id_and_what_isnt_given_from_the_event() {
+    let series = main_service();
+    let state = Setlists::default().apply(&SetlistAction::PutEvent { event: series.clone() }, &library()).unwrap();
     let date = Date { year: 2026, month: 12, day: 6 };
     let create = SetlistAction::CreateSetlist {
         id: id("ignored"),
         name: String::new(),
         details: Details {
-            series: Some(series.id.clone()),
+            event: Some(series.id.clone()),
             date: Some(date),
             size: 4,
             ..Details::default()
@@ -144,13 +146,17 @@ fn a_series_meeting_takes_its_id_and_what_isnt_given_from_the_series() {
     assert_eq!(made.name, "Main Service");
     assert_eq!(made.details.venue, "Sanctuary");
     assert_eq!(made.details.starts, series.starts);
+    assert_eq!(made.details.event, Some(series.id.clone()), "a meeting links back");
     assert_eq!(made.details.size, 4, "what's given stays");
+    assert!(state.event(&series.id).unwrap().order.is_empty(), "a recurring event has no show order");
+    let (events, setlists) = state.occurrences(&series.id);
+    assert_eq!((events.len(), setlists.len()), (0, 1));
     // The same meeting again is the same setlist.
     assert_eq!(refused(&state, create), SetlistError::SetlistTaken { setlist: id("main_2026-12-06") });
     let undated = SetlistAction::CreateSetlist {
         id: id("x"),
         name: "x".into(),
-        details: Details { series: Some(series.id), ..Details::default() },
+        details: Details { event: Some(series.id), ..Details::default() },
     };
     assert_eq!(refused(&state, undated), SetlistError::MeetingWithoutADate);
 }
@@ -177,9 +183,9 @@ fn renaming_and_setting_details() {
     assert_eq!(
         refused(&state, SetlistAction::SetDetails {
             setlist: id("sunday"),
-            details: Details { series: Some(SeriesId("gone".into())), ..Details::default() }
+            details: Details { event: Some(EventId("gone".into())), ..Details::default() }
         }),
-        SetlistError::NoSuchSeries { series: SeriesId("gone".into()) }
+        SetlistError::NoSuchEvent { event: EventId("gone".into()) }
     );
 }
 
@@ -365,28 +371,27 @@ fn an_entry_change_is_refused_where_it_cant_be() {
 }
 
 #[test]
-fn putting_and_removing_a_series() {
-    let series = Series {
-        id: SeriesId("youth".into()),
-        name: "Youth Night".into(),
-        days: vec![3],
-        size: 0,
-        room: String::new(),
-        starts: None,
-        call: None,
-        colour: None,
+fn putting_and_removing_a_recurring_event() {
+    let series = Event {
+        recurs: Some(Recurrence { days: vec![3], size: 0 }),
+        ..Event::named("youth", "Youth Night")
     };
-    let state = Setlists::default().apply(&SetlistAction::PutSeries { series: series.clone() }, &library()).unwrap();
-    assert_eq!(state.series_of(&series.id), Some(&series));
-    let bad_day = Series { days: vec![7], ..series.clone() };
-    assert_eq!(refused(&state, SetlistAction::PutSeries { series: bad_day }), SetlistError::NotAWeekday { day: 7 });
-    let state = state.apply(&SetlistAction::RemoveSeries { series: series.id.clone() }, &library()).unwrap();
-    assert_eq!(state.series().count(), 0);
+    let state = Setlists::default().apply(&SetlistAction::PutEvent { event: series.clone() }, &library()).unwrap();
+    assert_eq!(state.event(&series.id), Some(&series));
+    let bad_day = Event {
+        recurs: Some(Recurrence { days: vec![7], size: 0 }),
+        ..series.clone()
+    };
+    assert_eq!(refused(&state, SetlistAction::PutEvent { event: bad_day }), SetlistError::NotAWeekday { day: 7 });
+    let state = state.apply(&SetlistAction::RemoveEvent { event: series.id.clone() }, &library()).unwrap();
+    assert_eq!(state.events().count(), 0);
     assert_eq!(
-        refused(&state, SetlistAction::RemoveSeries { series: series.id.clone() }),
-        SetlistError::NoSuchSeries { series: series.id }
+        refused(&state, SetlistAction::RemoveEvent { event: series.id.clone() }),
+        SetlistError::NoSuchEvent { event: series.id }
     );
 }
+
+mod events;
 
 // ── performing ──────────────────────────────────────────────────────────
 
@@ -552,8 +557,19 @@ fn every_action_is_in_the_schemas() {
         "set_entry_notes",
         "set_entry_colour",
         "set_entry_transition",
-        "put_series",
-        "remove_series",
+        "set_lineup",
+        "put_event",
+        "create_occurrence",
+        "remove_event",
+        "add_slot",
+        "remove_slot",
+        "place_setlist",
+        "unplace_setlist",
+        "set_crew",
+        "put_person",
+        "remove_person",
+        "put_team",
+        "remove_team",
     ] {
         assert!(schema.contains(name), "{name}");
     }
