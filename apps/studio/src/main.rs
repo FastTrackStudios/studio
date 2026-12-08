@@ -125,6 +125,9 @@ struct Options {
     stage_desk: bool,
     /// Stage-desk windows left out, by name (`--stage-without Chart`).
     stage_without: Vec<String>,
+    /// Reference mode from the start (`--reference`): each song's
+    /// reference alone, nothing else loaded.
+    reference: bool,
 }
 
 impl Options {
@@ -144,6 +147,7 @@ impl Options {
             setlists: Vec::new(),
             stage_desk: false,
             stage_without: Vec::new(),
+            reference: false,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -171,6 +175,7 @@ impl Options {
                     options.stage_without.push(args.next().cloned().ok_or("--stage-without takes a stage-desk window's name (Chart, Lighting, Mixer)")?);
                 }
                 "--keep" => options.keep = true,
+                "--reference" => options.reference = true,
                 "--setlist" => {
                     options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
                 }
@@ -188,7 +193,7 @@ impl Options {
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -361,6 +366,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
     // The setlists asked for, through the hub (what the setlist bar shows):
     // the last one shown, its first song loaded.
+    // Reference mode, asked for: before any setlist opens, so each opens in it.
+    if options.reference && joining.is_none() {
+        engine.hear(setlist::Hearing::Reference).map_err(|why| format!("reference mode: {why}"))?;
+        eprintln!("studio: reference mode: each song's reference alone (`studio do perform.hear by=stems` to hear the stems)");
+    }
     if joining.is_none() {
         for setlist in &options.setlists {
             open_setlist(&mut hub.borrow_mut(), setlist)?;
@@ -860,6 +870,7 @@ mod tests {
 
     #[test]
     fn a_show_goes_out_of_a_usb_port_from_the_launch() {
+        assert!(parsed(&["--reference"]).unwrap().reference && !parsed(&[]).unwrap().reference);
         let options = parsed(&["--setlist", "recital", "--dmx-usb", "serial:A10K"]).unwrap();
         assert_eq!(options.dmx_usb, Some(dmx_out::UsbDevice::Serial("A10K".into())));
         let output = universe_one(options.dmx_to, options.dmx_usb).expect("universe 1 goes out");

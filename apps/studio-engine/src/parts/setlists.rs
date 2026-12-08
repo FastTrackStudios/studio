@@ -39,6 +39,8 @@ impl Engine {
             }
             // Set playback: the performer's, which loads and plays the set's songs.
             Action::SetPlayback(act) => self.set_playback().ok_or_else(not_served).and_then(|set| set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)),
+            // Reference mode, with a setlist open or not.
+            Action::Perform(setlist::PerformAction::Hear { by }) => self.hear(*by).map(|()| None).map_err(Refusal::Perform),
             // Studio a remote: the outside player moves, the setlist as it's heard to.
             Action::Perform(act) if let Some(sent) = self.remote_perform(act) => sent.map(|()| None),
             Action::Perform(act) => match self.performer() {
@@ -186,6 +188,24 @@ impl Engine {
         done
     }
 
+    /// Hear every song `by` from now: reference mode (each song's
+    /// references alone, nothing else loaded, the click silent) or as each
+    /// session says. With a setlist open it's the setlist's (`perform.hear`:
+    /// its songs made ready again, saved with it); without one, the
+    /// engine's, kept for the setlist opened next. Changes no session.
+    pub fn hear(&self, by: setlist::Hearing) -> Result<(), setlist::PerformError> {
+        if self.performer().and_then(|performer| performer.performance()).is_some() {
+            return self.perform(setlist::PerformAction::Hear { by });
+        }
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).hear(by, &self.project.state());
+        Ok(())
+    }
+
+    /// How songs are heard now ([`hear`](Self::hear)).
+    pub fn hearing(&self) -> setlist::Hearing {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).hearing
+    }
+
     /// The song in `folder` as it is in the engine: the one open (as it
     /// is now), or one of the setlist made ready (as it was made ready, or
     /// left). For a window to build its view of each song ahead. `None` for
@@ -269,7 +289,8 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
                 mix.check_items(&project);
                 mix.prepare_players(Cooking::key(&folder), &project);
             }
-            let (loaded, streamed) = prepare_song(&media.0, &folder);
+            let reference = mix.lock().unwrap_or_else(PoisonError::into_inner).hearing == setlist::Hearing::Reference;
+            let (loaded, streamed) = prepare_song(&media.0, &folder, reference);
             let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.ready += 1;
             state.loaded += loaded;
@@ -438,12 +459,17 @@ fn lighting_timeline(project: &ProjectState, plays: &project_graph::Plays) -> Ve
 
 /// The song in `folder` made ready: each audio item's media (a relative
 /// name found from the folder) prepared as playing it would. Files loaded
-/// whole, files left to stream.
-fn prepare_song(media: &media_store::FileStore, folder: &Path) -> (usize, usize) {
+/// whole, files left to stream. In reference mode, its references' files
+/// alone: nothing else is ever read.
+fn prepare_song(media: &media_store::FileStore, folder: &Path, reference: bool) -> (usize, usize) {
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
     let Some(song) = std::fs::read_to_string(&file).ok().and_then(|text| session_text::from_text(&text).ok()) else {
         return (0, 0);
+    };
+    let song = match reference.then(|| set_performance::heard_by_reference(&song, |kind| kind == audio_item::KIND)).flatten() {
+        Some(heard) => heard,
+        None => song,
     };
     let mut sources: Vec<String> = song
         .items
@@ -623,5 +649,13 @@ impl set_performance::Engine for SetStage {
 
     fn prepare(&self, folders: &[std::path::PathBuf]) {
         prepare(&self.session, &self.streamed, &self.lighting, &self.mix, &self.ready, folders);
+    }
+
+    fn hear(&self, by: setlist::Hearing) {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).hear(by, &self.project.state());
+    }
+
+    fn hearing(&self) -> setlist::Hearing {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).hearing
     }
 }

@@ -35,6 +35,14 @@ pub(crate) struct Mix {
     /// Silent while the transport follows an outside player over MIDI:
     /// it plays the sound, Studio the lights (the transport link's follow).
     pub(crate) following: bool,
+    /// How songs are heard: [`setlist::Hearing::Reference`] is reference
+    /// mode, the graph made of each song's references alone (`set_performance::heard_by_reference`),
+    /// the click silent. The engine's, never a song's.
+    pub(crate) hearing: setlist::Hearing,
+    /// The project last followed in reference mode, and what was heard of
+    /// it (`None`: it has no reference, heard as it is): made again only
+    /// when the project changes.
+    pub(crate) heard: Option<(ProjectState, Option<Arc<ProjectState>>)>,
     /// On while the transport follows an outside player (any source): its
     /// play rate is a correction, so the audio players keep pitch at it.
     /// A person's varispeed, not following, moves pitch with speed.
@@ -414,10 +422,58 @@ impl Mix {
         }
     }
 
-    /// Follow the project: make the graph `project-graph` describes for it
-    /// (only what changed), tell each fader its track's mix and each player
-    /// its items.
+    /// Follow the project as it's heard ([`Mix::hearing`]): in reference
+    /// mode its references alone.
     pub(crate) fn follow(&mut self, project: &ProjectState) {
+        match self.as_heard(project) {
+            Some(heard) => self.follow_heard(&heard),
+            None => self.follow_heard(project),
+        }
+    }
+
+    /// Whether items of `kind` make sound (audio, MIDI): what reference
+    /// mode leaves out of every track but the references.
+    pub(crate) fn sounds(kinds: &ItemKinds, kind: &str) -> bool {
+        kinds.players().any(|part| {
+            part.kind() == kind
+                && part.outputs().iter().any(|port| matches!(project_graph::Destination::of(port.kind), Some(project_graph::Destination::Fader | project_graph::Destination::Midi)))
+        })
+    }
+
+    /// What's heard of `project`: in reference mode, its references alone
+    /// (kept while the project is the same); `None` when it's heard as it
+    /// is (not reference mode, or a song with no reference).
+    fn as_heard(&mut self, project: &ProjectState) -> Option<Arc<ProjectState>> {
+        if self.hearing != setlist::Hearing::Reference {
+            self.heard = None;
+            return None;
+        }
+        if let Some((from, heard)) = &self.heard
+            && from == project
+        {
+            return heard.clone();
+        }
+        let kinds = &self.kinds;
+        let heard = set_performance::heard_by_reference(project, |kind| Self::sounds(kinds, kind)).map(Arc::new);
+        self.heard = Some((project.clone(), heard.clone()));
+        heard
+    }
+
+    /// Hear songs `by` from now: the song open followed again as it's now
+    /// heard, the songs made ready let go (made as they were heard).
+    pub(crate) fn hear(&mut self, by: setlist::Hearing, project: &ProjectState) {
+        if self.hearing == by {
+            return;
+        }
+        self.hearing = by;
+        self.forget_players();
+        self.follow(project);
+    }
+
+    /// Follow `project` as heard: make the graph `project-graph` describes
+    /// for it (only what changed), tell each fader its track's mix and
+    /// each player its items.
+    fn follow_heard(&mut self, project: &ProjectState) {
         // What the rig does when the transport stops (#1159): the lighting
         // outlet applies it from the stop's block, for every output.
         self.lights.set_on_stop(project.safety.on_stop);
@@ -498,7 +554,8 @@ impl Mix {
         }
         self.live.follow(project);
         self.metronome.follow(&project.tempo);
-        self.metronome.silence(self.following);
+        // Reference mode is the references alone: no click.
+        self.metronome.silence(self.following || self.hearing == setlist::Hearing::Reference);
         let mut master = automate::master_settings(project);
         master.silent |= self.following;
         self.master.follow(master, automate::master_lanes(project));
@@ -628,6 +685,10 @@ impl Mix {
         if self.open_song.as_ref() == Some(&song) || self.ready.contains_key(&song) {
             return;
         }
+        // Made ready as it will be heard: in reference mode, its references alone.
+        let kinds = &self.kinds;
+        let heard = (self.hearing == setlist::Hearing::Reference).then(|| set_performance::heard_by_reference(project, |kind| Self::sounds(kinds, kind))).flatten();
+        let project = heard.as_ref().unwrap_or(project);
         let plays: Vec<Plays> = self.kinds.players().map(|part| Plays { kind: part.kind(), outputs: part.outputs() }).collect();
         let envelopes = automate::item_envelopes(project);
         let tune = Song { tempo: &project.tempo, timebases: &project.timebases, envelopes: &envelopes };

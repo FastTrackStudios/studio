@@ -1427,6 +1427,67 @@ fn studio_controls_ableton_and_follows_it_with_no_echo() {
     assert_eq!(rig.engine.following().health(), transport_link::Health::Good);
 }
 
+/// The mode selector's one move, round the three: set up as Live's remote
+/// in one `set_link_mode`, then detached (Studio's own, Live left alone),
+/// follow (with Live again, nothing sent), remote (Studio's play goes to
+/// Live), detached and back to remote: each the mode alone, the port and
+/// the remote kept.
+#[test]
+fn follow_remote_and_detached_are_one_move_each_and_keep_their_settings() {
+    use midi_sync::osc::Command;
+    let (_root, engine, mut table) = two_sessions();
+    for song in &mut table.songs {
+        song.note = None;
+    }
+    let clock = Clock::manual(0);
+    engine.open_midi(Arc::new(MidiPorts::new("studio modes", clock.clone()).unwrap()));
+    let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let live = Live::new(port);
+    run(&engine, "transport_link.set_arrangement", json!({"arrangement": table})).unwrap();
+    run(&engine, "transport_link.set_link_mode", json!({"mode": "remote", "port": port, "host": "127.0.0.1", "remote_port": live.command_port()})).unwrap();
+    let mut rig = Remote { engine, clock, live, expected: midi_sync::osc::OscFollower::new(), at: 0 };
+    rig.live.beats = 10.0;
+    rig.live.playing = true;
+    rig.run(200);
+    let mode = |rig: &Remote| rig.engine.following().link_mode();
+    let live_seconds = |live: &Live| (live.beats - 0.0) / 2.0;
+    assert_eq!(mode(&rig), transport_link::LinkMode::Remote);
+    assert!(rig.engine.transport.sent().playing, "with Live, playing");
+
+    // Detached: Studio's own transport; Live left alone.
+    run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "detached"})).unwrap();
+    rig.run(10);
+    assert_eq!(mode(&rig), transport_link::LinkMode::Detached);
+    rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
+    rig.engine.played.execute(transport::TransportAction::Seek { seconds: 1.0 }).unwrap();
+    rig.run(200);
+    assert!(rig.live.nothing_sent() && rig.live.playing, "Live untouched, playing on");
+    assert!(!rig.engine.transport.sent().playing && (heading(&rig.engine) - 1.0).abs() < 1e-6, "Studio its own: {}", heading(&rig.engine));
+
+    // Follow: where Live is again; Studio's own play isn't sent.
+    run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "follow"})).unwrap();
+    rig.run(50);
+    assert_eq!(mode(&rig), transport_link::LinkMode::Follow);
+    assert!(rig.engine.transport.sent().playing && (heading(&rig.engine) - live_seconds(&rig.live)).abs() < 0.003, "rejoined Live: {} for {}", heading(&rig.engine), live_seconds(&rig.live));
+    assert!(rig.live.nothing_sent(), "following sends nothing");
+
+    // Remote: the remote kept, Studio's stop goes to Live.
+    run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "remote"})).unwrap();
+    rig.run(10);
+    assert_eq!(mode(&rig), transport_link::LinkMode::Remote);
+    rig.engine.played.execute(transport::TransportAction::Stop).unwrap();
+    assert_eq!(rig.live.take(), Command::Stop, "a command goes to Live");
+
+    // Detached and back to remote: as it was, where Live is.
+    run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "detached"})).unwrap();
+    rig.run(50);
+    run(&rig.engine, "transport_link.set_link_mode", json!({"mode": "remote"})).unwrap();
+    rig.run(50);
+    assert_eq!(mode(&rig), transport_link::LinkMode::Remote);
+    assert!(rig.live.nothing_sent(), "switching pushes nothing to Live");
+    assert!((heading(&rig.engine) - live_seconds(&rig.live)).abs() < 0.003, "with Live: {} for {}", heading(&rig.engine), live_seconds(&rig.live));
+}
+
 /// Studio a remote, Live playing on its own from one song straight into
 /// the next (the recital's intro into Drive To LA: one timeline, no gap,
 /// the next song starting on the beat the one before ends): Studio goes to
