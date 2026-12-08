@@ -79,6 +79,19 @@ pub fn program(venue: &std::path::Path, universes: &[u16], port: u16) -> Program
 /// Restart, starts that one again (the old process is killed first).
 pub const KEY: &str = "stage 3d";
 
+/// Start the 3D stage's viewer again, as the pane's Restart button does
+/// (`workspace.restart_stage_3d`).
+///
+/// # Errors
+///
+/// No 3D stage has been shown in this Studio.
+pub fn restart() -> Result<(), String> {
+    let session = host::find(KEY).ok_or_else(|| "no 3D stage is running in this Studio: show the 3D stage first".to_owned())?;
+    session.restart();
+    tracing::info!(viewer.key = KEY, "the 3D stage: restarted");
+    Ok(())
+}
+
 /// How long the viewer outlives the last pane showing it: a pane moving
 /// (unmounted, then mounted again) keeps it; a pane closed stops it.
 pub const LINGER: Duration = Duration::from_secs(3);

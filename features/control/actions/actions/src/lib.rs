@@ -1809,6 +1809,7 @@ actions! {
         RecallScreenset "recall_screenset" Changes,
         SaveScreenset "save_screenset" Changes,
         SaveScreensetAs "save_screenset_as" Changes,
+        RestartStage3d "restart_stage_3d" Changes,
     }
     Dock("dock", workspace::DockAction, workspace::DockAction) {
         MovePanel "move_panel" Changes,

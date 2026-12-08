@@ -135,7 +135,14 @@ pub struct VizConfig {
 /// people, props and screen stills.
 #[must_use]
 pub fn default_assets_dir() -> String {
-    concat!(env!("CARGO_MANIFEST_DIR"), "/assets").to_string()
+    // In an installed app: `<program's folder>/../Resources/stage-viz-assets`
+    // (macOS's Contents/Resources), when it is there; else the checkout's.
+    let bundled = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.canonicalize().ok())
+        .and_then(|exe| exe.parent().map(|folder| folder.join("../Resources/stage-viz-assets")))
+        .filter(|folder| folder.is_dir());
+    bundled.map_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/assets").to_string(), |folder| folder.to_string_lossy().into_owned())
 }
 
 impl VizConfig {

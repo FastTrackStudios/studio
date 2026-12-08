@@ -717,6 +717,12 @@ impl Screen {
         if let Action::Perform(perform) = action {
             return self.try_perform(perform).map(|()| None);
         }
+        // The 3D stage's viewer started again: this process's, as Restart does.
+        if let Action::Workspace(workspace::WorkspaceAction::RestartStage3d) = &action {
+            return crate::stage_pane::restart().map(|()| None).map_err(|why| {
+                actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why })
+            });
+        }
         // A panel shown or hidden: this window's layout, not the workspace's.
         if let Action::Dock(workspace::DockAction::TogglePanelKind { kind }) = &action {
             return self.toggle_panel(kind).map(|()| None).map_err(|why| {
