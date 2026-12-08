@@ -6,7 +6,7 @@ tested outside Live (`tests.py`).
     /studio/command play | stop | seek <beats> | play_at <beats>
     /studio/hello <host> <port>     a Studio: send the transport here from now on
     /studio/ping                    a Studio looking for Lives (a broadcast)
-    /studio/pong <name> <version> <sends to host> <sends to port>   the answer
+    /studio/pong <name> <version> <sends to host> <sends to port>   the answer to either
 """
 
 import struct

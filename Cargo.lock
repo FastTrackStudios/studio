@@ -29,6 +29,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ableton-remote"
+version = "0.1.0"
+dependencies = [
+ "midi-sync",
+ "transport-link",
+]
+
+[[package]]
 name = "accesskit"
 version = "0.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19707,9 +19715,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-connect-ableton"
+version = "0.1.0"
+dependencies = [
+ "telemetry",
+ "tempfile",
+]
+
+[[package]]
 name = "studio-engine"
 version = "0.1.0"
 dependencies = [
+ "ableton-remote",
  "account",
  "account-local",
  "action-call",

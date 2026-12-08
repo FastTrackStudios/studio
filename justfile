@@ -410,3 +410,25 @@ soak-two-processes runs="25" copies="8":
     wait
     if [ -e target/soak/failed ]; then exit 1; fi
     echo "{{runs}} x {{copies}} = $(({{runs}} * {{copies}})) passes in a row"
+
+# studio-connect-ableton (the friend's one download: Studio Link into Live), for this computer.
+# The two that ship: `just studio-connect-ableton-mac` on a Mac (universal), `just studio-connect-ableton-windows`
+# on Windows; or CI's `studio-connect-ableton` workflow, which builds both (.github/workflows/studio-connect-ableton.yml)
+studio-connect-ableton:
+    cargo build --release -p studio-connect-ableton
+    @echo "target/release/studio-connect-ableton"
+
+# On a Mac: Apple silicon and Intel in one file, target/studio-connect-ableton/studio-connect-ableton-macos.zip
+studio-connect-ableton-mac:
+    rustup target add aarch64-apple-darwin x86_64-apple-darwin
+    cargo build --release -p studio-connect-ableton --target aarch64-apple-darwin
+    cargo build --release -p studio-connect-ableton --target x86_64-apple-darwin --config 'target.x86_64-apple-darwin.rustflags=["-C", "target-cpu=x86-64"]'
+    mkdir -p target/studio-connect-ableton
+    lipo -create -output target/studio-connect-ableton/studio-connect-ableton target/aarch64-apple-darwin/release/studio-connect-ableton target/x86_64-apple-darwin/release/studio-connect-ableton
+    cd target/studio-connect-ableton && rm -f studio-connect-ableton-macos.zip && ditto -c -k --keepParent studio-connect-ableton studio-connect-ableton-macos.zip
+    @echo "target/studio-connect-ableton/studio-connect-ableton-macos.zip"
+
+# On Windows: target\x86_64-pc-windows-msvc\release\studio-connect-ableton.exe
+studio-connect-ableton-windows:
+    rustup target add x86_64-pc-windows-msvc
+    cargo build --release -p studio-connect-ableton --target x86_64-pc-windows-msvc

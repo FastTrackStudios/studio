@@ -11,8 +11,9 @@ Control Surface, so it works in every set without being added to one.
 - Where it sends: nowhere until a Studio says hello (`/studio/hello <host>
   <port>` on `COMMANDS`, `studio connect-ableton <this computer>`), then
   there, kept in settings.json beside this script across Live restarts. A
-  `/studio/ping` (a Studio looking for Lives, by broadcast) is answered with
-  this computer's name, Live's version and where it sends.
+  `/studio/ping` (a Studio looking for Lives, by broadcast) and a hello are
+  answered (`/studio/pong`) with this computer's name, Live's version and
+  where it sends.
 - One sender at a time: with the Studio Follow device on the Main track
   (it reads the transport on the audio thread, a buffer sooner), this sends
   nothing; without it, this is Studio's source, within a second. Commands
@@ -140,7 +141,9 @@ class StudioLink(ControlSurface):
                 if self._target.hello(to):
                     self.log_message("Studio Link: to %s:%d (said by %s)" % (to[0], to[1], sender[0]))
                 self._send()
-            elif osc.is_ping(packet):
+            # A hello is answered too: the Studio knows Live heard it, even
+            # when the transport can't get back (its firewall).
+            if to is not None or osc.is_ping(packet):
                 self._post(osc.pong(socket.gethostname(), self._version(), self._target.to), sender)
 
     def _version(self):

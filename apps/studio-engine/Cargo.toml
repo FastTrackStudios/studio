@@ -243,6 +243,8 @@ surface-host.workspace = true
 control-surface.workspace = true
 transport-link.workspace = true
 midi-sync.workspace = true
+# Ableton Live's Studio Link on the network: connect by its address, find the Lives.
+ableton-remote.workspace = true
 # The engine's part in its session (and a window's): the one assembly that names it.
 session-host.workspace = true
 # The rooms, as plain files in the configured folder.
