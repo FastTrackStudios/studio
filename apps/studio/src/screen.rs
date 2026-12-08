@@ -90,6 +90,10 @@ pub struct Platform {
     /// Where requests from outside (an agent's tools, `crate::control`)
     /// wait for this window: taken in on each frame.
     pub control: Option<crate::control::Slot>,
+    /// Where Home finds and makes projects, in a window that has Home (the
+    /// app's own: not a harness's or a showcase's unless asked); with it,
+    /// the places rail and Ctrl+N.
+    pub home: Option<std::rc::Rc<crate::home::Places>>,
 }
 
 /// How often each part of the window has rendered. Not reactive state:
@@ -1719,6 +1723,18 @@ pub fn App() -> Element {
                 let screen = screen.clone();
                 move |e: KeyboardEvent| {
                     let held = e.modifiers();
+                    // Ctrl (⌘) and N, in a window with Home: a new empty
+                    // project, from anywhere.
+                    if (held.ctrl() || held.meta())
+                        && !held.shift()
+                        && e.key().to_string().eq_ignore_ascii_case("n")
+                        && screen.platform.home.is_some()
+                    {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        crate::home::press_new(&screen);
+                        return;
+                    }
                     // Ctrl (⌘) and a number: the screenset in that slot, as
                     // the dock's keys have it, from anywhere in the window.
                     if (held.ctrl() || held.meta())
@@ -1754,6 +1770,9 @@ pub fn App() -> Element {
             },
             SetlistBarHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
+                if screen.platform.home.is_some() {
+                    crate::home::PlaceRailHere {}
+                }
                 NavigatorHere {}
                 div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
             }
@@ -1900,6 +1919,7 @@ fn catalog() -> Catalog {
         kind("desk", "Desk", "DESK", Place::Center, Chrome::Bare, |_| rsx! { DeskPanel {} }),
         kind("signal live", "Signal Live", "LIVE", Place::Center, Chrome::Bare, |_| rsx! { SignalLivePanel {} }),
         kind("surface", "Surface", "SURF", Place::Center, Chrome::Bare, |_| rsx! { crate::surface_pane::SurfacePanel {} }),
+        kind("home", "Home", "HOME", Place::Center, Chrome::Bare, |_| rsx! { crate::home::HomePanel {} }),
     ])
 }
 
@@ -1965,7 +1985,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 16] = [
+pub const LAYOUTS: [(&str, Holds); 17] = [
     // 1: Performance, old Studio's lighting screen: the lighting surface
     // (`surface_pane`, a screen surface: the desk by hand, its masters, the
     // rig live) under the progress bar.
@@ -2146,6 +2166,18 @@ pub const LAYOUTS: [(&str, Holds); 16] = [
             transport: true,
             centre: "video",
             under: Some(("arrangement", 0.5)),
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: Home (#985), the whole window: New project, the recent
+    // projects, the setlists.
+    (
+        crate::home::HOME,
+        Holds {
+            transport: false,
+            centre: "home",
+            under: None,
             track_panel: None,
             beside: None,
         },

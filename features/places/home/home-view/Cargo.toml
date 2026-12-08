@@ -1,0 +1,19 @@
+[package]
+name = "home-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Home on screen: New project, the projects opened lately, the setlists and a setlist's running order; and the places rail back to it"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What Home shows and what a press does.
+home-model.workspace = true
+setlist.workspace = true
+dioxus.workspace = true
+# Drawn from the look's Frame pages.
+theme.workspace = true
+theme-widget.workspace = true

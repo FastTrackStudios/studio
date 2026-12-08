@@ -303,6 +303,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         print!("{}", studio::setlist_import::run(&engine, &config, &options)?);
         return Ok(());
     }
+    // `studio new [name]`: a new empty project in the songs' folder, opened.
+    let args = new_project_args(args, env)?;
     // `studio signal …`: Signal Live's own flags, then Studio's.
     let (signal, args) = match args.split_first() {
         Some((first, rest)) if first == "signal" => {
@@ -355,6 +357,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
         .map_err(|why| format!("the configuration: {why}"))?;
     eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
+    // Home's places: where new projects go, the recent projects' file.
+    let places = Rc::new(studio::home::Places::of(&config, studio::library::platform().data_dir.as_deref(), env));
+    if joining.is_none()
+        && let Some(folder) = &folder
+    {
+        places.note(folder, studio::home::unix_ms());
+    }
     // Reference mode, asked for (`--reference`, or `reference true` in the
     // config file): before any song or setlist opens, so none
     // brings its plug-ins in, and each setlist opens in it.
@@ -489,12 +498,17 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                         studio::studio::SIGNAL_LIVE
                     } else if options.people > 1 || joining.is_some() {
                         studio::studio::COLLABORATE
+                    } else if studio::home::starts_on_home(options.path.as_deref(), &options.setlists, stage.is_some()) {
+                        studio::home::HOME
                     } else {
                         "Session"
                     })
                     .to_owned()
                 }),
                 control: control.clone().map(|inbox| studio::control::Slot { inbox, window: n }),
+                // Home and the places rail: the first window of a studio
+                // that hosts, not a stage desk's.
+                home: (n == 0 && joining.is_none() && stage.is_none()).then(|| places.clone()),
             })
         })
         .collect::<Result<Vec<Platform>, String>>()?;
@@ -599,7 +613,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
 fn session_folder(path: &Path) -> Option<PathBuf> {
     let folder = match std::fs::metadata(path) {
         Ok(found) => found.is_dir(),
-        Err(why) => why.kind() == std::io::ErrorKind::NotFound && path.extension().is_none(),
+        Err(why) => why.kind() == std::io::ErrorKind::NotFound && !is_project_file(path),
     };
     if folder {
         return Some(path.to_path_buf());
@@ -608,6 +622,32 @@ fn session_folder(path: &Path) -> Option<PathBuf> {
         .is_some_and(|extension| extension == "session")
         .then(|| path.parent().map(Path::to_path_buf))
         .flatten()
+}
+
+/// The kinds of file Studio opens or imports (a path that isn't there and
+/// isn't one of these is a session folder to make: `Song.v2` is a folder).
+const PROJECT_FILES: [&str; 8] = ["rpp", "session", "als", "json", "ptx", "logicx", "dawproject", "studio"];
+
+/// Whether `path` names a file Studio opens or imports, by its extension.
+fn is_project_file(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| PROJECT_FILES.iter().any(|known| extension.eq_ignore_ascii_case(known)))
+}
+
+/// `studio new [name] [flags…]` as `studio <songs>/<name> [flags…]`: the
+/// songs' folder's first free "Untitled", "Untitled 2"… (or `name`, or
+/// "<name> 2"…), which opening makes. Any other command line as it is.
+fn new_project_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>, String> {
+    let Some(("new", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) else {
+        return Ok(args.to_vec());
+    };
+    let (wanted, rest) = match rest.split_first() {
+        Some((name, rest)) if !name.starts_with("--") => (Some(name.as_str()), rest),
+        _ => (None, rest),
+    };
+    let config = studio_config::load(env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+    std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
+    let folder = studio::home::new_project_folder(&config.songs, wanted);
+    Ok(std::iter::once(folder.display().to_string()).chain(rest.iter().cloned()).collect())
 }
 
 /// Whether this process hosts a session folder or joins its host.
@@ -759,7 +799,7 @@ fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), St
         }
         return Ok(());
     }
-    if !path.exists() && path.extension().is_none() {
+    if !path.exists() && !is_project_file(path) {
         engine.new_session(path).map_err(|why| why.to_string())?;
         eprintln!("studio: a new session in {}", path.display());
         return Ok(());
@@ -891,6 +931,27 @@ mod tests {
         std::fs::write(&rpp, "<REAPER_PROJECT\n>").expect("a project file");
         assert_eq!(session_folder(&rpp), None, "a project file opens into no folder");
         assert_eq!(session_folder(&made.join("Song.session")), Some(made), "a session's text: its folder");
+    }
+
+    #[test]
+    fn a_name_with_a_dot_that_isnt_a_project_file_is_a_folder_to_make() {
+        let root = tempfile::tempdir().expect("a folder");
+        let dotted = root.path().join("Song.v2");
+        assert_eq!(session_folder(&dotted), Some(dotted.clone()), "not a kind of file Studio opens");
+        assert_eq!(session_folder(&root.path().join("Live Set.als")), None, "an Ableton set is a file");
+        assert_eq!(session_folder(&root.path().join("Song.RPP")), None, "whatever its case");
+    }
+
+    #[test]
+    fn studio_new_opens_the_next_free_untitled_in_the_songs_folder_and_keeps_its_flags() {
+        let root = tempfile::tempdir().expect("a folder");
+        let songs = root.path().join("Songs");
+        std::fs::create_dir_all(songs.join("Untitled")).expect("one there already");
+        let env = |name: &str| (name == studio_config::ENV_SONGS).then(|| songs.display().to_string());
+        let args = |line: &[&str]| new_project_args(&line.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), &env).expect("a command line");
+        assert_eq!(args(&["new", "--null"]), [songs.join("Untitled 2").display().to_string(), "--null".to_owned()]);
+        assert_eq!(args(&["new", "Sleigh Ride"]), [songs.join("Sleigh Ride").display().to_string()]);
+        assert_eq!(args(&["Song", "--null"]), ["Song", "--null"], "anything else as it is");
     }
 
     fn parsed(args: &[&str]) -> Result<Options, String> {

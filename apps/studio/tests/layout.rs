@@ -407,6 +407,7 @@ mod drawn {
             presents: false,
             themes: None,
             control: None,
+            home: None,
         };
         let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(size.0, size.1));
         let mut window = headless_window::Headless::new(vdom, size, 0.0);

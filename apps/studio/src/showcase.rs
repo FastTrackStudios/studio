@@ -225,6 +225,7 @@ impl ShowRoom {
                 presents: false,
                 themes,
                 control: None,
+                home: None,
             };
             let slot = platform.screen.clone();
             let captions = CaptionSlot::default();

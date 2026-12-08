@@ -232,7 +232,12 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 10),
             name: Some(CHART_AND_LYRICS.into()),
         })
-        .expect("Chart and Lyrics is a new name and a new id");
+        .expect("Chart and Lyrics is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 11),
+            name: Some(crate::home::HOME.into()),
+        })
+        .expect("Home is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours
