@@ -211,12 +211,22 @@ fn heard<'a>(music: &MusicAt<'a>, hits: &mut Vec<Hit<'a>>, tracks: &mut Vec<(&'a
             next_strength: hit.next_strength,
         })
     }));
-    tracks.extend(song.levels.tracks.iter().zip(music.tracks).map(|((name, _), level)| (name.as_str(), *level)));
+    tracks.extend(
+        song.levels
+            .tracks
+            .iter()
+            .zip(music.tracks)
+            .map(|((name, _), level)| (name.as_str(), *level)),
+    );
     let now = music.section?;
     Some(Section {
         name: song.sections.get(now.index)?.name.as_str(),
         index: now.index + 1,
-        phase: if now.length > 0.0 { (now.beats / now.length).clamp(0.0, 1.0) } else { 0.0 },
+        phase: if now.length > 0.0 {
+            (now.beats / now.length).clamp(0.0, 1.0)
+        } else {
+            0.0
+        },
         beats: now.beats,
         length: now.length,
     })

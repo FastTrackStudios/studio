@@ -242,7 +242,14 @@ impl Loaded {
         let Some(kept) = self.inputs.ctx.as_mut() else {
             return Err(mlua::Error::runtime("ctx was just made"));
         };
-        let Ctx { ctx, audio, tracks, hits, section, pieces } = kept;
+        let Ctx {
+            ctx,
+            audio,
+            tracks,
+            hits,
+            section,
+            pieces,
+        } = kept;
         ctx.raw_set("secs", frame.secs)?;
         ctx.raw_set("beats", frame.beats)?;
         ctx.raw_set("beat_phase", frame.beat_phase)?;

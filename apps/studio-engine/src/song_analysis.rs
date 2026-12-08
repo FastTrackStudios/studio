@@ -258,13 +258,21 @@ pub(crate) struct KeptAnalysis {
 
 /// The analysis kept beside the song in `folder`, if it is of the song as
 /// it is (`content_key`), read when the file is new or changed since `was`.
-pub(crate) fn kept_analysis(folder: &Path, state: &ProjectState, was: &mut KeptAnalysis) -> Option<std::sync::Arc<render_engine::analyze::Analysed>> {
+pub(crate) fn kept_analysis(
+    folder: &Path,
+    state: &ProjectState,
+    was: &mut KeptAnalysis,
+) -> Option<std::sync::Arc<render_engine::analyze::Analysed>> {
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let file = render_engine::analyze::file_of(&folder.display().to_string(), &name);
     let stamp = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
     if was.file != file || was.stamp != stamp {
         let analysed = stamp.and_then(|_| render_engine::analyze::load(&file, content_key(state)));
-        *was = KeptAnalysis { file, stamp, analysed: analysed.map(std::sync::Arc::new) };
+        *was = KeptAnalysis {
+            file,
+            stamp,
+            analysed: analysed.map(std::sync::Arc::new),
+        };
     }
     was.analysed.clone()
 }
@@ -335,7 +343,11 @@ pub(crate) fn music(state: &ProjectState, analysed: Option<&render_engine::analy
         .marks
         .regions()
         .iter()
-        .map(|region| SongSection { name: region.name.clone(), from: beat(region.start), to: beat(region.end) })
+        .map(|region| SongSection {
+            name: region.name.clone(),
+            from: beat(region.start),
+            to: beat(region.end),
+        })
         .collect();
     let halves = tracks.iter().map(|t| t.power.len()).max().unwrap_or(0);
     let (mut all, mut low, mut mid, mut high) = (vec![0.0; halves], vec![0.0; halves], vec![0.0; halves], vec![0.0; halves]);

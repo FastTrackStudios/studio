@@ -332,7 +332,11 @@ impl ItemLights {
             Some(HandTake { cue: (list, cue), player, elapsed: 0.0 })
         });
         let end = items.iter().map(|(item, _)| item.end()).fold(0.0, f64::max);
-        let per_frame = stage.per_frame.clone().filter(|_| clips.iter().any(|c| c.per_frame.is_some())).map(|effects| Playing::new(effects, stage.music.as_deref()));
+        let per_frame = stage
+            .per_frame
+            .clone()
+            .filter(|_| clips.iter().any(|c| c.per_frame.is_some()))
+            .map(|effects| Playing::new(effects, stage.music.as_deref()));
         let state = State {
             stage: stage.clone(),
             defaults: GlobalMap::collect(stage.defaults.iter().map(|(k, v)| (k.clone(), *v))),
@@ -605,7 +609,9 @@ impl ItemLights {
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                     let elapsed = (found.at * seconds_per_beat) as f32;
                     if let (Some(clip), Some(playing)) = (prepared.per_frame.as_deref(), per_frame.as_mut()) {
-                        let Playing { player, values, scratch, .. } = playing;
+                        let Playing {
+                            player, values, scratch, ..
+                        } = playing;
                         let music = match stage.music.as_deref() {
                             Some(music) => music.at(song_beat, scratch),
                             None => crate::per_frame::MusicAt::default(),

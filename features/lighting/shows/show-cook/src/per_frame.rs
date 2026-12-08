@@ -199,11 +199,15 @@ impl Music {
             });
         }
         #[expect(clippy::cast_possible_truncation, reason = "an effect counts in f32")]
-        let section = self.sections.iter().position(|s| s.from <= beat && beat < s.to).map(|index| SectionAt {
-            index,
-            beats: (beat - self.sections[index].from) as f32,
-            length: (self.sections[index].to - self.sections[index].from) as f32,
-        });
+        let section = self
+            .sections
+            .iter()
+            .position(|s| s.from <= beat && beat < s.to)
+            .map(|index| SectionAt {
+                index,
+                beats: (beat - self.sections[index].from) as f32,
+                length: (self.sections[index].to - self.sections[index].from) as f32,
+            });
         let level = |curve: &[f32]| smoothed(curve, beat);
         scratch.tracks.clear();
         scratch.tracks.extend(self.levels.tracks.iter().map(|(_, curve)| level(curve)));

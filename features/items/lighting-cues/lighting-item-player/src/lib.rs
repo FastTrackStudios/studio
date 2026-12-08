@@ -296,7 +296,10 @@ impl LightingSource {
         if lighting.stage.music.as_deref() == music.as_deref() {
             return;
         }
-        let stage = Stage { music, ..Stage::clone(&lighting.stage) };
+        let stage = Stage {
+            music,
+            ..Stage::clone(&lighting.stage)
+        };
         *lighting = Arc::new(Lighting {
             stage: Arc::new(stage),
             lists: lighting.lists.clone(),

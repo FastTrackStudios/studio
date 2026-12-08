@@ -1419,3 +1419,93 @@ fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
     let level = universe_one(&engine)[0];
     assert!((210..=225).contains(&level), "song 2's par 1 glows at 0.85, not the 0.4 it was built with ({level})");
 }
+
+/// A frame effect hears the song live (the show designer's finding): one
+/// that lights the Left pars with `ctx.hits.kick.level` and turns them red
+/// while `ctx.section.name` is the chorus flashes on each kick of the
+/// session's hit item (beats 4, 8 and 12: 2, 4 and 6 s at 120 BPM), dark
+/// between, and is red only from 3 s to 5 s, the chorus's region.
+#[test]
+fn a_frame_effect_hears_the_kicks_and_the_section_while_playing() {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    use transport::Transport as _;
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("test-kick.luau"),
+        "return {\n\tfamily = \"intensity\",\n\tabout = \"the kick, red in the chorus\",\n\tframe = function(ctx, fixture, p)\n\t\tlocal kick = ctx.hits.kick\n\t\tlocal chorus = ctx.section and ctx.section.name == \"Chorus\"\n\t\treturn { Dimmer = kick and kick.level or 0, [\"ColorAdd.Red\"] = chorus and 1 or 0 }\n\tend,\n}\n",
+    )
+    .unwrap();
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
+    engine.open_effect_library(folder.path());
+    let left = LaneId(1);
+    let item = LightingItem {
+        lanes: vec![Lane {
+            target: Some(Target::Group("Left".into())),
+            ..Lane::new(left, "Left")
+        }],
+        clips: BTreeMap::new(),
+    }
+    .apply(&Edit::AddClip {
+        clip: Clip::new(ClipId(1), left, 0.0, 32.0, ClipContent::effect("test kick", None)),
+    })
+    .unwrap();
+    let mut kicks = midi_item::MidiItem::new();
+    for (n, beat) in [4_i64, 8, 12].into_iter().enumerate() {
+        let at = beat * midi_item::TICKS_PER_QUARTER;
+        kicks
+            .notes
+            .insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(at, 240, 36, 127));
+    }
+    let mut hits = kicks.item(ItemId(2), TrackId(2), 0.0, 10.0);
+    midi_conventions::Role::DrumHits.write_into(&mut hits.data);
+    let lit = project_of(&item);
+    let state = ProjectState::from(Parts {
+        tracks: vec![Track::new(TrackId(1), "Lights").into(), Track::new(TrackId(2), "Kick hits").into()],
+        items: vec![item.item(ItemId(1), TrackId(1), 1.0, 8.0), hits],
+        fixtures: lit.fixtures.clone(),
+        patch: lit.patch.clone(),
+        show: show(),
+        marks: marker::Marks::from_parts(
+            vec![],
+            vec![
+                marker::Region::new(marker::MarkId(1), 0.0, 3.0, "Verse"),
+                marker::Region::new(marker::MarkId(2), 3.0, 5.0, "Chorus"),
+            ],
+            [],
+        ),
+        ..Parts::default()
+    });
+    engine.project.execute_all(state.building_actions()).unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    // A DMX frame at a time (40 a second): where the playhead is, par 1's
+    // dimmer and red.
+    let mut frames = Vec::new();
+    for _ in 0..(7.0 * f64::from(HZ)) as u32 {
+        engine.render_into(48_000 / u64::from(HZ), &mut Vec::new()).unwrap();
+        let at = engine.transport.state().position_at(engine.transport.now()).0 as f64 / 48_000.0;
+        let par = engine
+            .lights()
+            .and_then(|lights| lights.universe(1).map(|u| [u[0], u[1]]))
+            .unwrap_or_default();
+        frames.push((at, par[0], par[1]));
+    }
+    let around = |from: f64, to: f64| frames.iter().filter(move |(at, ..)| (from..to).contains(at));
+    for kick in [2.0, 4.0, 6.0] {
+        let flash = around(kick - 0.05, kick + 0.1).map(|f| f.1).max().unwrap_or(0);
+        let before = around(kick - 0.3, kick - 0.1).map(|f| f.1).max().unwrap_or(255);
+        let after = around(kick + 0.6, kick + 0.9).map(|f| f.1).max().unwrap_or(255);
+        assert!(flash > 200, "the kick at {kick} s flashes ({flash}): {frames:?}");
+        assert_eq!((before, after), (0, 0), "dark before the kick at {kick} s and a beat after it");
+    }
+    assert!(around(3.1, 4.9).all(|f| f.2 == 255), "red in the chorus: {frames:?}");
+    assert!(
+        around(1.2, 2.9).chain(around(5.1, 6.9)).all(|f| f.2 == 0),
+        "not red outside it: {frames:?}"
+    );
+}
