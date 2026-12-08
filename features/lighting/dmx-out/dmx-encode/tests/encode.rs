@@ -149,6 +149,36 @@ fn a_mini_gobo_rests_with_its_shutter_open() {
     assert_eq!(at(&dmx, &table, 201, &Attribute::Dimmer), 255);
 }
 
+/// The recital's RockStrip 3 cycled colours when nothing asked it to. A
+/// RockStrip 252 in its 28ch mode runs its own chases and sound programs
+/// whenever channel 28 (Control) or 27 (Macro) leaves 0, so the bytes we
+/// send must keep both at 0 however hard the strip is driven. They do for
+/// all four strips in Room 138 (RockStrip 3 at 457: Control is DMX 484),
+/// so a strip that cycles is set up differently on the unit (its mode or
+/// address), and this pins our half.
+#[test]
+fn a_rockstrip_driven_flat_out_never_leaves_dimmer_mode() {
+    let text = std::fs::read_to_string(lighting_data::root().join("data/venues/room138-cbu/fixtures.json")).unwrap();
+    let records: Vec<VenueFixture> = serde_json::from_str(&text).unwrap();
+    let table = PatchTable::from_venue(&records, &library());
+    let mut values = table.defaults();
+    for (key, value) in &mut values {
+        if !matches!(key.1, Attribute::Custom(_)) {
+            *value = 1.0;
+        }
+    }
+    let dmx = values_only(&table, &values);
+    for (strip, start) in [(1, 401), (2, 429), (3, 457), (4, 485)] {
+        let bytes: Vec<u8> = (start..start + 28).map(|c| dmx.byte(1, c)).collect();
+        assert_eq!(bytes[..24], [255; 24], "RockStrip {strip}: every section lit");
+        assert_eq!(
+            bytes[26..],
+            [0, 0],
+            "RockStrip {strip}: Macro and Control stay 0, dimmer mode: {bytes:?}"
+        );
+    }
+}
+
 /// A rest byte turns back into the value that writes it, through any curve.
 #[test]
 fn a_rest_byte_reads_back_through_its_curve() {
