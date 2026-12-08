@@ -99,6 +99,45 @@ pub fn wire_seconds(bytes: usize) -> f64 {
     f64::from(u32::try_from(bytes).unwrap_or(u32::MAX)) * f64::from(BITS_PER_SLOT) / f64::from(BAUD)
 }
 
+/// When the frame after one due at `due` that finished at `after` goes
+/// out, and how many of the steady rate's slots were lost to a stall.
+///
+/// A frame that runs a little past its slot (the break's two ioctls, a
+/// driver's drain returning late: on macOS's FTDI driver a frame took
+/// about 28 ms against 40 Hz's 25) moves the clock to when it ended: the
+/// next goes straight after it, and nothing is owed. Carrying that
+/// lateness forward instead (the clock kept on its first grid) piled it up
+/// until a whole period had gone and counted one lost every ninth frame or
+/// so (`dropped` 122 of 1,160 on Voyager) though every frame went out.
+/// Only a write that stalls a whole period past its slot loses slots: the
+/// grid is kept then, so a stall counts each period it swallowed.
+#[must_use]
+pub fn next_due(due: f64, after: f64, period: f64) -> (f64, u64) {
+    let next = due + period;
+    let behind = ((after - next) / period + 1e-9).floor().max(0.0);
+    if behind < 1.0 {
+        return (next.max(after), 0);
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a whole, non-negative count of periods"
+    )]
+    let missed = behind as u64;
+    (next + behind * period, missed)
+}
+
+/// `seconds` as whole microseconds, for the status.
+fn micros(seconds: f64) -> u32 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a frame's time, clamped to u32"
+    )]
+    let us = (seconds.max(0.0) * 1e6).min(f64::from(u32::MAX)) as u32;
+    us
+}
+
 /// How a device is named in the desk's errors.
 #[must_use]
 pub fn describe(device: &UsbDevice) -> String {
@@ -182,20 +221,12 @@ impl<P: Pace> Link<P> {
         match self.write_frame() {
             Ok(()) => {
                 let after = self.pace.now();
-                let next = self.due + self.period;
-                // A slot is lost when a whole period passed it before this
-                // frame was done: a stalled write.
-                let behind = ((after - next) / self.period + 1e-9).floor().max(0.0);
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "a whole, non-negative count of periods"
-                )]
-                let missed = behind as u64;
-                self.due = next + behind * self.period;
+                let (due, missed) = next_due(self.due, after, self.period);
+                self.due = due;
                 let mut status = lock(&self.shared.status);
                 status.written += 1;
                 status.dropped += missed;
+                status.frame_us = micros(after - now);
             }
             Err(error) => self.disconnect(now, &error),
         }

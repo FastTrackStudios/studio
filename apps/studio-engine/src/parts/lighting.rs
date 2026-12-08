@@ -61,6 +61,13 @@ impl Engine {
                     use dmx_out::DmxOut as _;
                     Ok(answer(serde_json::to_value(out.status())))
                 }
+                // The bytes on the wire, so what a fixture receives.
+                (Some(out), dmx_out::OutputRead::Frame { universe, from, count }) => {
+                    use dmx_out::DmxOut as _;
+                    let last = out.last_sent(*universe);
+                    let frame = dmx_out::sent_frame(*universe, *from, *count, last.as_ref()).map_err(Refusal::from)?;
+                    Ok(answer(serde_json::to_value(frame)))
+                }
                 (None, _) => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
             },
             // The lights read back (#1151): from the bytes the outlet last
