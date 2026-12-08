@@ -539,8 +539,15 @@ pub struct UsbStatus {
     pub path: Option<String>,
     /// Frames written to the port since the output appeared.
     pub written: u64,
-    /// Frame slots of the steady rate missed because a write stalled.
+    /// Frame slots of the steady rate missed because a write stalled a
+    /// whole period past its slot (a frame only a little late moves the
+    /// clock instead).
     pub dropped: u64,
+    /// What the last frame took, from its break to its last slot gone, in
+    /// microseconds: 22,764 on the line at the default break and mark, the
+    /// rest the driver's. Past `1 / hz`, the port runs slower than `hz`.
+    #[serde(default)]
+    pub frame_us: u32,
     /// Times the port came back after it went.
     pub reconnects: u64,
 }
