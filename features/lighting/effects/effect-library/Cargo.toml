@@ -10,6 +10,7 @@ description = "The lighting effect library as actions: list, read, create and up
 kind = "contract"
 
 [dependencies]
+architect.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

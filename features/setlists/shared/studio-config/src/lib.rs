@@ -69,6 +69,9 @@ pub struct Config {
     pub factory_presets: Option<PathBuf>,
     /// The rooms: one plain file a room (`room-files`).
     pub rooms: PathBuf,
+    /// The user's lighting effects and MAtricks presets, Luau files laid
+    /// over the shipped library (`effect-library-folder`).
+    pub lighting_effects: PathBuf,
     /// Theme packs a person adds: a folder each (a `studio-<name>-theme`
     /// checkout, or any folder with `themes/` and a `pack.styx`), chosen
     /// by its name with the workspace's `set_theme`.
@@ -125,6 +128,7 @@ pub fn load(
         setlists: data.as_ref().map(|dir| dir.join("Setlists")).unwrap_or_default(),
         presets: data.as_ref().map(|dir| dir.join("Presets")).unwrap_or_default(),
         rooms: data.as_ref().map(|dir| dir.join("Rooms")).unwrap_or_default(),
+        lighting_effects: data.as_ref().map(|dir| dir.join("lighting").join("effects")).unwrap_or_default(),
         themes: data.as_ref().map(|dir| dir.join("Themes")).unwrap_or_default(),
         factory_presets: data.as_ref().map(|dir| dir.join("Factory Presets")),
         device_settings: platform.config_dir.as_ref().map(|dir| dir.join("studio").join("device.styx")),

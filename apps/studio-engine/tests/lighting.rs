@@ -1158,3 +1158,53 @@ fn a_session_with_drum_markers_opens_with_them_as_hit_items() {
     assert!(again["opened"].is_null(), "{again}");
     assert_eq!(again["counts"], before["counts"]);
 }
+
+/// A user effect at a dimmer level, on Left (features/lighting/effects).
+fn glow(level: &str) -> String {
+    format!(
+        "-- a steady glow on the left pars\nreturn {{\n\tfamily = \"intensity\",\n\tabout = \"a steady glow\",\n\trecipe = {{\n\t\tsteps = {{ {{ apply = {{ {{ Dimmer = {level} }} }}, ease = \"Linear\", transition = 0, width = 1 }} }},\n\t\ttarget = {{ Group = \"Left\" }},\n\t\ttiming = {{ direction = \"Forward\", measure = 4, once = false, phase_offset_deg = 0, phase_spread_deg = 0, speed = {{ Master = \"Song\" }} }}\n\t}},\n}}\n"
+    )
+}
+
+/// An effect made with `effect_library.create_effect_file` plays in the
+/// next frame of a clip that names it, and an edit to its file (by hand,
+/// in the user's folder) plays without a restart.
+#[test]
+fn a_user_effect_made_through_the_action_plays_and_hot_reloads() {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let folder = tempfile::tempdir().unwrap();
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    engine.open_effect_library(folder.path());
+    let left = LaneId(1);
+    let item = LightingItem {
+        lanes: vec![Lane {
+            target: Some(Target::Group("Left".into())),
+            ..Lane::new(left, "Left")
+        }],
+        clips: BTreeMap::new(),
+    }
+    .apply(&Edit::AddClip {
+        clip: Clip::new(ClipId(1), left, 0.0, 16.0, ClipContent::effect("test glow", None)),
+    })
+    .unwrap();
+    engine.project.execute_all(project_of(&item).building_actions()).unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    render_for(&engine, 1.5);
+    let dark = engine.lights().and_then(|lights| lights.universe(1).map(|u| u[0])).unwrap_or(0);
+    assert_eq!(dark, 0, "no such effect yet: dark");
+
+    let made = press(&engine, serde_json::json!({ "action": "effect_library.create_effect_file", "name": "test glow", "source": glow("0.4") }));
+    assert_eq!(made["origin"], "user", "{made}");
+    assert!(folder.path().join("test-glow.luau").is_file(), "written to the user's folder");
+    render_for(&engine, 0.5);
+    let before = universe_one(&engine)[0];
+    assert!((95..=110).contains(&before), "par 1 glows at 0.4 ({before})");
+
+    // Edited by hand: seen at the next poll (the report timer), no restart.
+    std::fs::write(folder.path().join("test-glow.luau"), glow("0.85")).unwrap();
+    engine.report();
+    render_for(&engine, 0.5);
+    let after = universe_one(&engine)[0];
+    assert!((210..=225).contains(&after), "par 1 glows at 0.85 after the edit ({after})");
+}

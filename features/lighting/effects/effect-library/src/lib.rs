@@ -213,6 +213,7 @@ pub fn check_source(source: &str) -> Result<(), EffectLibraryError> {
 }
 
 /// The library as a service: what answers the actions.
+#[architect::service]
 pub trait EffectLibrary {
     /// Runs one action: [`EffectLibraryAction::check`] first, then the
     /// library.

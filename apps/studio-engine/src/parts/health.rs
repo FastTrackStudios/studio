@@ -214,6 +214,7 @@ impl Engine {
     /// real-time side has finished with, and compensate a hosted plug-in's
     /// new latency. Call it every few seconds.
     pub fn report(&self) {
+        self.follow_effect_library();
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.follow_hosted_latencies();
         mix.graph.collect();

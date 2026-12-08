@@ -28,6 +28,21 @@ impl Engine {
                 lighting.take_hand(next);
                 Ok(answer(serde_json::to_value(next)))
             }
+            // The effect library (features/lighting/effects/WIRING.md):
+            // its files, not the project, so no undo step. A write plays
+            // from the next frame.
+            Action::EffectLibrary(asked) => {
+                use effect_library::EffectLibrary as _;
+                let library = self.mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library.clone();
+                let Some(library) = library else {
+                    return Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() }));
+                };
+                let answered = library.execute(asked).map_err(Refusal::EffectLibrary)?;
+                if asked.writes() {
+                    self.effect_library_changed();
+                }
+                Ok(answer(serde_json::to_value(answered)))
+            }
             // Where the lights go out (WIRING.md 2): refused as not served
             // when no DMX output is configured.
             Action::DmxOutput(output) => match self.dmx_out() {
@@ -650,3 +665,32 @@ impl Engine {
 }
 
 use show_import::pairing::RIG_FILES as RIG_FILE_NAMES;
+
+impl Engine {
+    /// Lay the effect library in `folder` (the user's effects over the
+    /// shipped ones, `<studio data>/lighting/effects`) under every show,
+    /// and answer `effect_library.*` from it. Replaces any before.
+    pub fn open_effect_library(&self, folder: &std::path::Path) {
+        let library = Arc::new(Traced(effect_library_folder::FolderLibrary::new(folder)));
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library = Some(library);
+        self.effect_library_changed();
+    }
+
+    /// What changed in the effect library's folder (a file edited by
+    /// hand) read, and the stage made again when anything did. It only
+    /// stats the folder: call it on the control side, a frame tick or the
+    /// report timer.
+    pub fn follow_effect_library(&self) {
+        let library = self.mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library.clone();
+        if library.is_some_and(|library| !library.0.poll().is_empty()) {
+            self.effect_library_changed();
+        }
+    }
+
+    fn effect_library_changed(&self) {
+        let state = self.project.state();
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.effects_changed += 1;
+        mix.follow(&state);
+    }
+}

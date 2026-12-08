@@ -83,7 +83,7 @@ impl Engine {
             (mix.lighting.clone(), plays)
         };
         let stage = SetStage {
-            lighting: Cooking { source: lighting, plays: lighting_plays, rate: self.config.rate, cooked: Arc::default() },
+            lighting: Cooking { source: lighting, plays: lighting_plays, rate: self.config.rate, cooked: Arc::default(), mix: self.mix.clone() },
             mix: self.mix.clone(),
             switch_to: self.switch_to.clone(),
             land_on: self.land_on.clone(),
@@ -128,6 +128,7 @@ impl Engine {
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());
         self.open_rooms(&config.rooms);
+        self.open_effect_library(&config.lighting_effects);
         self.host_plugins(config.plugin_folders.clone());
         accounts
     }
@@ -290,6 +291,8 @@ pub(crate) struct Cooking {
     /// Each song's lights, and a copy ready to offer (taken whole, so a
     /// switch copies nothing; another copy made after, off the switch).
     pub(crate) cooked: Arc<Mutex<Kept>>,
+    /// The engine's mix, for the effect library its stage lays in.
+    pub(crate) mix: Arc<Mutex<Mix>>,
 }
 
 /// Each song's lights by folder, and its copy ready to offer.
@@ -309,7 +312,11 @@ impl Cooking {
             return;
         }
         let rig = show_import::pairing::rig(project);
-        let stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
+        let mut stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
+        let library = self.mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library.clone();
+        if let Some(library) = library {
+            library.0.with(|library| super::mix::lay_library(&mut stage, library));
+        }
         let song = lighting_item_player::Cook {
             stage,
             show: &project.show.lists,

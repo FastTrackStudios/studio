@@ -10,6 +10,9 @@ description = "Builds the engine: names every implementation, wires each to what
 kind = "assembly"
 
 [dependencies]
+effect-library.workspace = true
+effect-library-folder.workspace = true
+light-effect-library.workspace = true
 # The lighting stage's fixture types, kept to tell when the stage changed.
 fixture.workspace = true
 # A song prepared by the golden template (moved out of the engine).

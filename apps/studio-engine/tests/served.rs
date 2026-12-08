@@ -36,6 +36,7 @@ fn offline() -> (Engine, tempfile::TempDir) {
     });
     engine.open_accounts(std::sync::Arc::new(account_local::LocalAccount::new(None)));
     engine.open_rooms(&library.path().join("Rooms"));
+    engine.open_effect_library(&library.path().join("lighting/effects"));
     // A CLAP host with no folders: the plug-in host's actions are served,
     // and refused by its own rules.
     engine.host_plugins(Vec::new());
