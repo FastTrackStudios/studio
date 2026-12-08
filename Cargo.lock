@@ -18163,6 +18163,7 @@ dependencies = [
 name = "set-performance"
 version = "0.1.0"
 dependencies = [
+ "item",
  "mixer",
  "project",
  "serde_json",

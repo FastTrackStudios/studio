@@ -243,6 +243,18 @@ pub enum Role {
     Remote,
 }
 
+/// The three ways of working with an outside player, as one switch (the
+/// mode selector, `set_mode`): following it, following and controlling it
+/// (Studio its remote), or detached (Studio's own transport, the player
+/// left alone; the link kept, so going back is one move).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkMode {
+    Follow,
+    Remote,
+    Detached,
+}
+
 /// What following an outside clock reads now: whether it's heard, where it
 /// says it is, the note held, and the place that is. A Measurement: read,
 /// never stored.
@@ -319,6 +331,16 @@ pub const LATE_MS: f64 = 20.0;
 pub const ERROR_MS: f64 = 23.0;
 
 impl Following {
+    /// Which of the three it is: anything not followed now (detached, or
+    /// nothing followed) is detached.
+    pub fn link_mode(&self) -> LinkMode {
+        match (self.detached, self.role) {
+            (true, _) | (_, Role::Local) => LinkMode::Detached,
+            (false, Role::Follow) => LinkMode::Follow,
+            (false, Role::Remote) => LinkMode::Remote,
+        }
+    }
+
     /// How it's going, from what it reads.
     pub fn health(&self) -> Health {
         let Some(lock) = self.lock.filter(|_| !self.detached && self.role != Role::Local) else {
@@ -463,6 +485,7 @@ impl Link {
                     next.controlling = true;
                 }
             },
+            LinkAction::SetMode { mode, port, host, remote_port } => return self.set_mode(*mode, *port, host.as_deref(), *remote_port),
             LinkAction::Detach => {
                 if !matches!(self.mode, Mode::Follow { .. }) {
                     return Err(LinkError::NothingToDetach);
@@ -507,6 +530,49 @@ impl Link {
         }
         Ok(next)
     }
+
+    /// `set_mode`'s rule: one move to following, remote or detached, each
+    /// keeping what it was given before (the OSC port heard on, the
+    /// remote's host and port), so only the first move needs them.
+    /// Detached keeps the link whole (nothing followed is no change).
+    fn set_mode(&self, mode: LinkMode, port: Option<u16>, host: Option<&str>, remote_port: Option<u16>) -> Result<Link, LinkError> {
+        if mode == LinkMode::Detached {
+            if port.is_some() || host.is_some() || remote_port.is_some() {
+                return Err(LinkError::NothingToSetDetached);
+            }
+            let mut next = self.clone();
+            next.detached = matches!(self.mode, Mode::Follow { .. });
+            return Ok(next);
+        }
+        // The source: an OSC port given, else what's followed now.
+        let mut next = match port {
+            Some(port) if self.mode != (Mode::Follow { source: Source::Osc { port } }) => self.apply(&LinkAction::FollowClock { source: Source::Osc { port } })?,
+            _ if matches!(self.mode, Mode::Follow { .. }) => self.clone(),
+            _ => return Err(LinkError::NothingFollowed),
+        };
+        // A remote given (whole or a part of the one kept) is kept, for
+        // remote now or later.
+        if host.is_some() || remote_port.is_some() {
+            if !matches!(next.mode, Mode::Follow { source: Source::Osc { .. } }) {
+                return Err(LinkError::RemoteNeedsOsc);
+            }
+            let kept = next.remote.clone();
+            let remote = Remote {
+                host: host.map(String::from).or_else(|| kept.as_ref().map(|kept| kept.host.clone())).unwrap_or_default(),
+                port: remote_port.or_else(|| kept.as_ref().map(|kept| kept.port)).unwrap_or(0),
+            };
+            if remote.host.trim().is_empty() || remote.port == 0 {
+                return Err(LinkError::NoRemote);
+            }
+            next.remote = Some(remote);
+        }
+        next.apply(&LinkAction::SetRole {
+            role: match mode {
+                LinkMode::Follow => Role::Follow,
+                LinkMode::Remote | LinkMode::Detached => Role::Remote,
+            },
+        })
+    }
 }
 
 /// Everything anyone can do to how the transport keeps time with the
@@ -544,6 +610,21 @@ pub enum LinkAction {
     /// controlling the remote kept.
     #[serde(rename = "set_link_role")]
     SetRole { role: Role },
+    /// One move between following, remote and detached (the mode
+    /// selector). `port`: the UDP port the player's OSC is heard on;
+    /// `host` and `remote_port`: where it takes commands. Each is kept, so
+    /// it's given once and every later switch is just the mode.
+    /// `set_link_mode` on the wire (`workspace.set_mode` has the name).
+    #[serde(rename = "set_link_mode")]
+    SetMode {
+        mode: LinkMode,
+        #[serde(default)]
+        port: Option<u16>,
+        #[serde(default)]
+        host: Option<String>,
+        #[serde(default)]
+        remote_port: Option<u16>,
+    },
     /// Let go of the outside player for now: Studio's own transport again,
     /// the link kept.
     Detach,
@@ -646,6 +727,8 @@ pub enum LinkError {
     NothingToDetach,
     #[error("nothing is followed: follow an outside clock first")]
     NothingFollowed,
+    #[error("detached takes no port or remote: give them with follow or remote")]
+    NothingToSetDetached,
     #[error("the set has no song there")]
     NoSongThere,
     #[error("{seconds} s isn't a wait (more than 0, at most 30)")]
@@ -833,6 +916,44 @@ mod tests {
         let json: LinkAction = serde_json::from_str(r#"{"action": "control_remote", "remote": {"host": "192.168.1.9", "port": 9001}}"#).unwrap();
         assert_eq!(json, LinkAction::ControlRemote { remote: Some(ableton()) });
         assert_eq!(serde_json::from_str::<LinkAction>(r#"{"action": "detach"}"#).unwrap(), LinkAction::Detach);
+    }
+
+    fn set_mode(mode: LinkMode) -> LinkAction {
+        LinkAction::SetMode { mode, port: None, host: None, remote_port: None }
+    }
+
+    #[test]
+    fn one_move_between_follow_remote_and_detached() {
+        // From nothing: the first move names the port (and the remote).
+        assert_eq!(Link::default().apply(&set_mode(LinkMode::Follow)), Err(LinkError::NothingFollowed));
+        let json: LinkAction = serde_json::from_str(r#"{"action": "set_link_mode", "mode": "remote", "port": 9000, "host": "192.168.1.9", "remote_port": 9001}"#).unwrap();
+        let remote = after(&Link::default(), json);
+        assert_eq!((&remote.mode, remote.role(), remote.commands(), remote.detached), (&Mode::Follow { source: Source::Osc { port: 9000 } }, Role::Remote, Some(&ableton()), false));
+        // Then every switch is the mode alone, each keeping the others' settings.
+        let detached = after(&remote, set_mode(LinkMode::Detached));
+        assert_eq!((detached.detached, detached.follows(), detached.commands(), &detached.remote), (true, false, None, &Some(ableton())), "Ableton left alone, the link kept");
+        let following = after(&detached, set_mode(LinkMode::Follow));
+        assert_eq!((following.role(), following.detached, &following.remote, &following.mode), (Role::Follow, false, &Some(ableton()), &remote.mode));
+        assert_eq!(after(&following, set_mode(LinkMode::Remote)), remote, "back to remote: as it was");
+        assert_eq!(after(&after(&remote, set_mode(LinkMode::Detached)), set_mode(LinkMode::Remote)), remote, "detached and back: as it was");
+        // A part of the remote changes that part; a new port follows it there.
+        let moved = after(&remote, LinkAction::SetMode { mode: LinkMode::Remote, port: None, host: None, remote_port: Some(9005) });
+        assert_eq!(moved.remote, Some(Remote { port: 9005, ..ableton() }));
+        let elsewhere = after(&remote, LinkAction::SetMode { mode: LinkMode::Follow, port: Some(9010), host: None, remote_port: None });
+        assert_eq!((&elsewhere.mode, elsewhere.role(), &elsewhere.remote), (&Mode::Follow { source: Source::Osc { port: 9010 } }, Role::Follow, &Some(ableton())));
+        // Refused: remote with none known, a remote off OSC, settings on detached.
+        let osc = after(&Link::default(), LinkAction::SetMode { mode: LinkMode::Follow, port: Some(9000), host: None, remote_port: None });
+        assert_eq!(osc.role(), Role::Follow);
+        assert_eq!(osc.apply(&set_mode(LinkMode::Remote)), Err(LinkError::NoRemote));
+        assert_eq!(osc.apply(&LinkAction::SetMode { mode: LinkMode::Remote, port: None, host: Some("voyager".to_string()), remote_port: None }), Err(LinkError::NoRemote), "a host needs a port");
+        let midi = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
+        assert_eq!(after(&midi, set_mode(LinkMode::Follow)).role(), Role::Follow, "any source can be followed");
+        assert_eq!(midi.apply(&set_mode(LinkMode::Remote)), Err(LinkError::RemoteNeedsOsc));
+        assert_eq!(remote.apply(&LinkAction::SetMode { mode: LinkMode::Detached, port: Some(1), host: None, remote_port: None }), Err(LinkError::NothingToSetDetached));
+        assert_eq!(after(&Link::default(), set_mode(LinkMode::Detached)), Link::default(), "nothing followed: already Studio's own");
+        // What a screen reads it as.
+        let reads = |link: &Link| Following { role: link.role(), detached: link.detached, ..Following::default() }.link_mode();
+        assert_eq!([reads(&remote), reads(&following), reads(&detached), reads(&Link::default())], [LinkMode::Remote, LinkMode::Follow, LinkMode::Detached, LinkMode::Detached]);
     }
 
     #[test]
