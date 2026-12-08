@@ -133,12 +133,28 @@ fn is_slot(range: &Range) -> bool {
     !NOT_A_SLOT.iter().any(|word| text.contains(word))
 }
 
-/// The slot table of a wheel channel's ranges.
+/// The slot table of a wheel channel's ranges. A range someone measured
+/// is the colour they saw, named as they named it; the others are the
+/// manual's words.
 fn slots_of(ranges: &[Range]) -> Vec<Slot> {
     ranges
         .iter()
         .filter(|range| is_slot(range))
         .filter_map(|range| {
+            if let Some(measured) = &range.measured {
+                let seen = measured.seen.trim();
+                let (colour, xy) = match (measured.xy, named(seen)) {
+                    (Some(xy), named) => (named.map_or(seen, |(n, _)| n), xy),
+                    (None, Some((n, xy))) => (n, xy),
+                    (None, None) => return None,
+                };
+                return Some(Slot {
+                    name: seen.to_owned(),
+                    byte: range.centre(),
+                    colour: colour.to_owned(),
+                    xy,
+                });
+            }
             let (name, xy) = named(&range.meaning)?;
             Some(Slot {
                 // The manual's own words, trimmed of the alias half:
@@ -179,6 +195,25 @@ impl FixtureType {
     #[must_use]
     pub fn gobo_wheel(&self, mode: &str) -> Vec<Slot> {
         self.wheel_of(mode, Known::Gobo)
+    }
+
+    /// Whether every slot of this type's colour wheel in `mode` has been
+    /// measured on a real fixture (`Range::measured`). Until then a
+    /// wheel the document marks `color_order_guess` stays a guess.
+    #[must_use]
+    pub fn color_wheel_measured(&self, mode: &str) -> bool {
+        let (resolved, _) = expand::mode(mode, &self.modes);
+        resolved
+            .iter()
+            .find(|channel| channel.function == Function::Known(Known::ColorWheel))
+            .is_some_and(|channel| {
+                let slots: Vec<&Range> = channel
+                    .ranges
+                    .iter()
+                    .filter(|r| is_slot(r) && (r.measured.is_some() || named(&r.meaning).is_some()))
+                    .collect();
+                !slots.is_empty() && slots.iter().all(|r| r.measured.is_some())
+            })
     }
 
     fn wheel_of(&self, mode: &str, wanted: Known) -> Vec<Slot> {
@@ -240,6 +275,39 @@ mod tests {
         // Ranges of sixteen, so the centres are 7, 23, 39…
         assert_eq!(slots.first().map(|s| s.byte), Some(7));
         assert_eq!(slots.get(1).map(|s| s.byte), Some(23));
+    }
+
+    /// A measured slot is what the lamp showed, not what the manual says;
+    /// and a wheel stops being a guess once every slot is measured.
+    #[test]
+    fn a_measured_slot_overrides_the_manuals_word() {
+        let mut doc = ty30();
+        assert!(!doc.color_wheel_measured("11ch"));
+        fn ranges(doc: &mut FixtureType, f: &mut dyn FnMut(&mut crate::document::Range)) {
+            for mode in doc.modes.values_mut() {
+                for channel in &mut mode.channels {
+                    if channel.attribute == "Color" {
+                        channel.ranges.iter_mut().for_each(&mut *f);
+                    }
+                }
+            }
+        }
+        ranges(&mut doc, &mut |r| {
+            if r.from == 80 {
+                r.measured = Some(serde_json::from_str(r#"{"seen": "purple", "on": "2026-12-08"}"#).unwrap());
+            }
+        });
+        let yellow_byte = doc.color_wheel("11ch").into_iter().find(|s| s.byte == 87).unwrap();
+        assert_eq!((yellow_byte.name.as_str(), yellow_byte.colour.as_str()), ("purple", "purple"));
+        assert_eq!(yellow_byte.xy, named("purple").unwrap().1);
+        assert!(!doc.color_wheel_measured("11ch"), "one slot measured is not the wheel");
+        ranges(&mut doc, &mut |r| {
+            if r.from < 128 && r.measured.is_none() {
+                r.measured = Some(serde_json::from_str(r#"{"seen": "white", "xy": [0.31, 0.33]}"#).unwrap());
+            }
+        });
+        assert!(doc.color_wheel_measured("11ch"));
+        assert_eq!(doc.color_wheel("11ch").len(), 8);
     }
 
     #[test]

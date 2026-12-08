@@ -90,6 +90,35 @@ pub struct Range {
     /// wheel channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<String>,
+    /// What someone saw when this range's byte was on the real fixture:
+    /// a wheel slot as measured, over the manual's word for it. A cheap
+    /// mover's wheel is often not in the order its manual prints, and
+    /// only standing in front of one settles which gel is where.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured: Option<Measured>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// One range as measured on a real fixture.
+///
+/// ```json
+/// "measured": {"seen": "purple", "on": "2026-12-12", "by": "JT", "xy": [0.27, 0.12]}
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Measured {
+    /// The colour the lamp showed, in words (`purple`, `deep blue`).
+    pub seen: String,
+    /// Its CIE xy, when a meter read it; otherwise the textbook xy of
+    /// the colour `seen` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xy: Option<(f32, f32)>,
+    /// When it was measured (an ISO date).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub on: String,
+    /// Who measured it, or which unit (a rig's four heads can differ).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by: String,
     #[serde(flatten)]
     pub extra: Extra,
 }
