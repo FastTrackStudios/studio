@@ -544,6 +544,12 @@ impl Engine {
         host.link.arrangement.as_ref()?.songs.iter().find(|song| song.entry == entry).map(|song| song.title.clone())
     }
 
+    /// How late the outside player's sound is after the place it sends, ms
+    /// (the link's follow offset): the mode selector's to show and nudge.
+    pub fn follow_offset_ms(&self) -> f64 {
+        self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follow_offset_ms
+    }
+
     /// What following an outside clock reads now (locked, riding, lost;
     /// where it says; the song note; the place): for a screen or an agent.
     pub fn following(&self) -> transport_link::Following {

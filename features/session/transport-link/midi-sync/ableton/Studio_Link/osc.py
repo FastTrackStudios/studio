@@ -119,13 +119,17 @@ def is_ping(packet):
     return _arguments(packet, PING) is not None
 
 
-def pong(name, version, sends_to, commands=None):
+def pong(name, version, sends_to, commands=None, quiet=None):
     """The answer to a ping: this computer, this Live, where it sends (or
-    None), and the command port it heard on (left out when None)."""
+    None), the command port it heard on (left out when None), and why it
+    sends no transport though it was told where (left out when it does)."""
     host, port = sends_to if sends_to else ("", 0)
-    packet = _string(PONG) + _string(",sssii" if commands else ",sssi") + _string(name) + _string(version) + _string(host) + struct.pack(">i", int(port))
-    if commands:
-        packet += struct.pack(">i", int(commands))
+    tags = ",sssi" + ("i" if commands or quiet else "") + ("s" if quiet else "")
+    packet = _string(PONG) + _string(tags) + _string(name) + _string(version) + _string(host) + struct.pack(">i", int(port))
+    if commands or quiet:
+        packet += struct.pack(">i", int(commands or 0))
+    if quiet:
+        packet += _string(quiet)
     return packet
 
 

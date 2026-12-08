@@ -267,6 +267,28 @@ impl FixtureProfile {
         self
     }
 
+    /// The same profile resting where its fixture document says: each
+    /// `(0-based offset, byte)` becomes the default of the attribute at
+    /// that offset, over [`rest_defaults`]'s guess. A Mini Gobo's shutter
+    /// rests closed at byte 0, so without this a mover never lights however
+    /// much dimmer is asked of it. Fine channels and offsets the map
+    /// doesn't carry are skipped.
+    // r[impl playback.defaults] - the fixture type's own rest wins
+    #[must_use]
+    pub fn with_rest(mut self, rest: &[(u16, u8)]) -> Self {
+        for (offset, byte) in rest {
+            let Some((_, attr)) = self.map.channels.iter().find(|(o, _)| o == offset) else {
+                continue;
+            };
+            if matches!(attr, Attribute::PanFine | Attribute::TiltFine) {
+                continue;
+            }
+            let value = crate::encode::attribute_value_of_byte(&self.map, attr, *byte);
+            self.defaults.insert(attr.clone(), value);
+        }
+        self
+    }
+
     /// The wheel as `nearest_wheel_slot` wants it.
     #[must_use]
     pub fn wheel_slots(&self) -> Vec<(u8, Intent)> {

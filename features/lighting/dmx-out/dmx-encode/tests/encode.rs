@@ -126,6 +126,76 @@ fn a_cue_value_becomes_its_dmx_byte() {
     assert_eq!(at(&dmx, &table, 5, &colour(ColorChannel::Red)), 128);
 }
 
+/// The recital's movers: four Mini Gobos eleven channels apart. Their
+/// shutter (channel 7) is closed at 0..=7, so a rest of byte 0 kept them
+/// dark under any dimmer until every song carried a "shutter open" clip.
+/// The fixture document's `default` is the rest now.
+/// r[verify playback.defaults] - a fixture document's rest byte is the floor
+#[test]
+fn a_mini_gobo_rests_with_its_shutter_open() {
+    let records: Vec<VenueFixture> = [201, 212, 223, 234]
+        .iter()
+        .map(|a| record(*a, 1, u16::try_from(*a).unwrap(), "", "Mini Gobo Moving Head Light"))
+        .collect();
+    let table = PatchTable::from_venue(&records, &library());
+    let fixture = table.by_chan(201).expect("the Mini Gobo resolves to its document");
+    assert_eq!(fixture.map.footprint, 11, "the 11ch mode, from the gap");
+    assert_eq!(fixture.map.offset_of(&Attribute::Strobe), Some(6), "the shutter is channel 7");
+    let mut values = table.defaults();
+    values.insert((201, Attribute::Dimmer), 1.0);
+    let dmx = values_only(&table, &values);
+    assert_eq!(at(&dmx, &table, 201, &Attribute::Strobe), 255, "rests open, not closed at 0");
+    assert_eq!(dmx.byte(1, 201 + 6), 255);
+    assert_eq!(at(&dmx, &table, 201, &Attribute::Dimmer), 255);
+}
+
+/// The recital's RockStrip 3 cycled colours when nothing asked it to. A
+/// RockStrip 252 in its 28ch mode runs its own chases and sound programs
+/// whenever channel 28 (Control) or 27 (Macro) leaves 0, so the bytes we
+/// send must keep both at 0 however hard the strip is driven. They do for
+/// all four strips in Room 138 (RockStrip 3 at 457: Control is DMX 484),
+/// so a strip that cycles is set up differently on the unit (its mode or
+/// address), and this pins our half.
+#[test]
+fn a_rockstrip_driven_flat_out_never_leaves_dimmer_mode() {
+    let text = std::fs::read_to_string(lighting_data::root().join("data/venues/room138-cbu/fixtures.json")).unwrap();
+    let records: Vec<VenueFixture> = serde_json::from_str(&text).unwrap();
+    let table = PatchTable::from_venue(&records, &library());
+    let mut values = table.defaults();
+    for (key, value) in &mut values {
+        if !matches!(key.1, Attribute::Custom(_)) {
+            *value = 1.0;
+        }
+    }
+    let dmx = values_only(&table, &values);
+    for (strip, start) in [(1, 401), (2, 429), (3, 457), (4, 485)] {
+        let bytes: Vec<u8> = (start..start + 28).map(|c| dmx.byte(1, c)).collect();
+        assert_eq!(bytes[..24], [255; 24], "RockStrip {strip}: every section lit");
+        assert_eq!(
+            bytes[26..],
+            [0, 0],
+            "RockStrip {strip}: Macro and Control stay 0, dimmer mode: {bytes:?}"
+        );
+    }
+}
+
+/// A rest byte turns back into the value that writes it, through any curve.
+#[test]
+fn a_rest_byte_reads_back_through_its_curve() {
+    let mut map = ChannelMap::new(2, vec![(0, Attribute::Strobe), (1, Attribute::Dimmer)]);
+    map.curves.insert(Attribute::Strobe, Curve::Range { lo: 8, hi: 131 });
+    let profile = FixtureProfile::from_channel_map(map.clone()).with_rest(&[(0, 10), (1, 200), (5, 99)]);
+    for (attr, byte) in [(Attribute::Strobe, 10), (Attribute::Dimmer, 200)] {
+        assert_eq!(encode_attribute_byte(&map, &attr, profile.defaults[&attr]), byte, "{attr:?}");
+    }
+    let below = FixtureProfile::from_channel_map(map.clone()).with_rest(&[(0, 2)]);
+    assert_eq!(
+        encode_attribute_byte(&map, &Attribute::Strobe, below.defaults[&Attribute::Strobe]),
+        8,
+        "out of the curve's reach lands on its nearest end"
+    );
+}
+
 /// A bar with red, green and blue and no dimmer channel still has a
 /// level: the cue's Dimmer scales the colour bytes, and zero is dark.
 #[test]

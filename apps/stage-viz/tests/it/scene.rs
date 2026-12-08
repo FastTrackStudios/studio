@@ -163,7 +163,7 @@ fn the_golden_lights_the_rig_its_bytes_light() {
             let p = venue.patch().get(*i).unwrap();
             // As the viewer reads it: a lamp lit by its tower's colour too.
             let live = dmx.resolve_patch(p);
-            let open = live.strobe.is_none_or(|s| s <= 0.0);
+            let open = live.shutter.lit_at(0.0);
             let coloured = !live.has_color || live.color.iter().any(|c| *c > 0.0);
             live.dimmer > 0.02 && open && coloured
         })

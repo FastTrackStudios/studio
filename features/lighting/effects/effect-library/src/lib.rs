@@ -94,6 +94,16 @@ pub struct EffectSummary {
     /// The last load that failed, if the newest edit didn't load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Whether anything of this name plays. `false` for a file in the
+    /// folder that has never loaded: it is listed so its `error` can be
+    /// read, and placing it is refused with that error rather than as an
+    /// effect nobody has heard of.
+    #[serde(default = "plays_by_default", skip_serializing_if = "Clone::clone")]
+    pub plays: bool,
+}
+
+const fn plays_by_default() -> bool {
+    true
 }
 
 /// One entry's source.

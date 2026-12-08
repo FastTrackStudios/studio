@@ -1994,7 +1994,7 @@ pub fn update_live_fixtures(
         // from the engine, so a strobe a cue asks for and a strobe the
         // patch actually carries are the same thing on screen.
         // r[impl viz.driven-by-dmx] - strobe and zoom come off the bytes too
-        let shutter_open = strobe_open(live.strobe, elapsed);
+        let shutter_open = live.shutter.lit_at(elapsed);
         let color = (live.dimmer > MIN_VISIBLE_DIMMER && shutter_open).then(|| {
             if live.has_color {
                 [
@@ -2140,22 +2140,6 @@ struct Live {
     ring: [f32; 3],
     zoom: Option<f32>,
     lumens: f32,
-}
-
-/// Whether a strobing fixture is lit this frame.
-///
-/// `None` (no strobe channel) and zero (shutter open) are always lit; above
-/// that the byte sets a rate from 1 to 25 Hz, and the shutter is open for
-/// half of each period.
-#[must_use]
-pub fn strobe_open(strobe: Option<f32>, elapsed_secs: f32) -> bool {
-    match strobe {
-        Some(rate) if rate > 0.001 => {
-            let hz = rate.mul_add(24.0, 1.0);
-            (elapsed_secs * hz).fract() < 0.5
-        }
-        _ => true,
-    }
 }
 
 /// The cone a zoom byte draws: the fixture's nominal angle when the

@@ -299,20 +299,31 @@ pub struct Pong {
     /// The command port it holds (one of `transport_link::COMMAND_PORTS`);
     /// none from a Studio Link that doesn't say.
     pub commands: Option<u16>,
+    /// Why it sends no transport though told where ("Studio Follow is on
+    /// Main": the device on Live's Main track is the source instead).
+    pub quiet: Option<String>,
 }
 
 /// An answer to a ping as OSC bytes (what Studio Link sends; for tests).
 pub fn encode_pong(pong: &Pong) -> Vec<u8> {
     let mut out = Vec::new();
     padded(&mut out, PONG_ADDRESS);
-    padded(&mut out, if pong.commands.is_some() { ",sssii" } else { ",sssi" });
+    let tags = match (pong.commands, &pong.quiet) {
+        (_, Some(_)) => ",sssiis",
+        (Some(_), None) => ",sssii",
+        (None, None) => ",sssi",
+    };
+    padded(&mut out, tags);
     padded(&mut out, &pong.name);
     padded(&mut out, &pong.version);
     let (host, port) = pong.sends_to.as_ref().map_or(("", 0), |(host, port)| (host.as_str(), *port));
     padded(&mut out, host);
     out.extend_from_slice(&i32::from(port).to_be_bytes());
-    if let Some(commands) = pong.commands {
-        out.extend_from_slice(&i32::from(commands).to_be_bytes());
+    if pong.commands.is_some() || pong.quiet.is_some() {
+        out.extend_from_slice(&i32::from(pong.commands.unwrap_or(0)).to_be_bytes());
+    }
+    if let Some(quiet) = &pong.quiet {
+        padded(&mut out, quiet);
     }
     out
 }
@@ -369,12 +380,16 @@ pub fn is_ping(packet: &[u8]) -> bool {
 /// An answer to a ping read. `None` for anything else.
 pub fn parse_pong(packet: &[u8]) -> Option<Pong> {
     match arguments(packet, PONG_ADDRESS)?.as_slice() {
-        [Arg::Text(name), Arg::Text(version), Arg::Text(host), Arg::Number(to), on @ ..] if on.len() <= 1 => Some(Pong {
+        [Arg::Text(name), Arg::Text(version), Arg::Text(host), Arg::Number(to), rest @ ..] if rest.len() <= 2 => Some(Pong {
             name: name.to_string(),
             version: version.to_string(),
             sends_to: (!host.is_empty()).then(|| port(*to).map(|to| (host.to_string(), to))).flatten(),
-            commands: match on {
-                [Arg::Number(on)] => port(*on),
+            commands: match rest.first() {
+                Some(Arg::Number(on)) => port(*on),
+                _ => None,
+            },
+            quiet: match rest {
+                [Arg::Number(_), Arg::Text(why)] if !why.is_empty() => Some((*why).to_string()),
                 _ => None,
             },
         }),

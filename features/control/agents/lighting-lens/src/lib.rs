@@ -793,6 +793,9 @@ struct Known {
     effects: Vec<String>,
     /// MAtricks presets an effect's `trick_preset` may name.
     trick_presets: Vec<String>,
+    /// Files in the effect library that have never loaded, with why: an
+    /// effect named here is refused with its error.
+    broken: Vec<(String, String)>,
 }
 
 impl Lens {
@@ -826,7 +829,14 @@ impl Known {
         positions.extend(project.patch.focus_points().iter().map(|point| point.name.clone()));
         positions.sort();
         positions.dedup();
-        Known { colours, positions, beams: stage.beams.keys().cloned().collect(), effects: stage.profile.effects.keys().cloned().collect(), trick_presets: stage.trick_presets.keys().cloned().collect() }
+        Known {
+            colours,
+            positions,
+            beams: stage.beams.keys().cloned().collect(),
+            effects: stage.profile.effects.keys().cloned().collect(),
+            trick_presets: stage.trick_presets.keys().cloned().collect(),
+            broken: Vec::new(),
+        }
     }
 
     /// The effect library's entries (`effect_library.list_effect_files`'
@@ -834,6 +844,11 @@ impl Known {
     fn add_library(&mut self, entries: &[Value]) {
         for entry in entries {
             let Some(name) = entry["name"].as_str() else { continue };
+            if entry["plays"] == false {
+                self.broken
+                    .push((name.to_owned(), entry["error"].as_str().unwrap_or("it doesn't load").to_owned()));
+                continue;
+            }
             let list = if entry["kind"] == "matricks" { &mut self.trick_presets } else { &mut self.effects };
             list.push(name.to_owned());
         }
@@ -892,7 +907,14 @@ impl Known {
     }
 
     fn effect(&self, name: &str) -> Result<(), Fault> {
-        if self.effects.iter().any(|e| e == name) { Ok(()) } else { Err(Known::missing("effect", name, &self.effects, "effect_library.list_effect_files")) }
+        if self.effects.iter().any(|e| e == name) {
+            return Ok(());
+        }
+        if let Some((_, error)) = self.broken.iter().find(|(broken, _)| broken == name) {
+            return Err(Fault::refused(&format!("the effect {name} is in the library's folder but doesn't load ({error}); fix it (effect_library.update_effect_file) and place it again"))
+                .with_see(["effect_library.read_effect_file"]));
+        }
+        Err(Known::missing("effect", name, &self.effects, "effect_library.list_effect_files"))
     }
 
     /// An effect riding on palettes: its effect, and its MAtricks preset.
@@ -955,11 +977,32 @@ fn round(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
 }
 
+/// Every field a look (`Palettes`) has, as its own schema names them.
+fn look_fields() -> Vec<String> {
+    let schema = serde_json::to_value(schemars::schema_for!(Palettes)).unwrap_or_default();
+    schema["properties"]
+        .as_object()
+        .map(|p| p.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
 /// A clip's content from `look`, `effect` or `content`.
 fn content_of(args: &Value) -> Result<ClipContent, Fault> {
     let name = args["name"].as_str().map(str::to_owned);
     match (&args["look"], &args["effect"], &args["content"]) {
-        (look @ Value::Object(_), Value::Null, Value::Null) => {
+        (look @ Value::Object(fields), Value::Null, Value::Null) => {
+            let known = look_fields();
+            let unknown: Vec<&str> = fields
+                .keys()
+                .map(String::as_str)
+                .filter(|field| !known.iter().any(|k| k == field))
+                .collect();
+            if !unknown.is_empty() {
+                return Err(Fault::bad_arguments(
+                    "lighting.place",
+                    format!("look: {} isn't a look field; a look has {}", unknown.join(", "), known.join(", ")),
+                ));
+            }
             let palettes: Palettes = serde_json::from_value(look.clone()).map_err(|why| Fault::bad_arguments("lighting.place", format!("look: {why}")))?;
             let name = name.unwrap_or_else(|| [palettes.colour.as_deref(), palettes.position.as_deref(), palettes.beam.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" + "));
             Ok(ClipContent::Preset { kind: PresetKind::Set, name: if name.is_empty() { "Look".into() } else { name }, palettes })

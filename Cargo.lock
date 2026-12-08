@@ -11355,6 +11355,7 @@ dependencies = [
  "patch",
  "playback",
  "project",
+ "schemars",
  "serde_json",
  "session",
  "session-text",

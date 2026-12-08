@@ -1094,6 +1094,9 @@ pub struct FixtureProfile {
     pub color_preference: light_colour::color::ColorPreference,
     pub color_space: DeclaredColorSpace,
     pub defaults: std::collections::HashMap<fixture::Attribute, f32>,
+    /// What the shutter byte does, from the fixture document's ranges;
+    /// `None` when nobody charted it (zero open, strobing above).
+    pub shutter: Option<light_fixture::ShutterChart>,
 }
 
 impl FixtureProfile {
@@ -1110,8 +1113,25 @@ impl FixtureProfile {
             wheel: Vec::new(),
             color_space: DeclaredColorSpace::default(),
             defaults,
+            shutter: None,
             map,
         }
+    }
+
+    /// The same profile reading its shutter byte through `chart`.
+    #[must_use]
+    pub fn with_shutter(mut self, chart: Option<light_fixture::ShutterChart>) -> Self {
+        self.shutter = chart;
+        self
+    }
+
+    /// What the shutter does at `byte`: the chart's answer, or zero open
+    /// and strobing above when there is no chart.
+    #[must_use]
+    pub fn shutter_at(&self, byte: u8) -> light_fixture::Shutter {
+        self.shutter
+            .as_ref()
+            .map_or_else(|| light_fixture::Shutter::unknown_chart(byte), |chart| chart.at(byte))
     }
 
     /// The same profile with a wheel table, re-deciding the preference

@@ -708,6 +708,11 @@ pub struct FoundLive {
     pub name: String,
     pub version: String,
     pub sends_to: Option<Remote>,
+    /// Why it sends no transport though told where: "Studio Follow is on
+    /// Main" (the device on Live's Main track is the source instead, and
+    /// sends wherever it was set up to).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<String>,
 }
 
 /// Why a link action was refused.

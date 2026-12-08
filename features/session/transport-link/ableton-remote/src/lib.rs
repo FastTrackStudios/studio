@@ -38,12 +38,14 @@ pub fn live_address(host: &str, port: u16) -> Result<SocketAddr, LinkError> {
 }
 
 /// What came back from Live while saying hello.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 struct Heard {
     /// Live's computer said nothing takes UDP on any port tried.
     refused: bool,
     /// The port Studio Link answered the hello on.
     answered: Option<u16>,
+    /// Why it said it sends no transport ("Studio Follow is on Main").
+    quiet: Option<String>,
 }
 
 /// One port's hello: a socket connected to Live there (the system picks
@@ -96,7 +98,7 @@ pub fn connect(host: &str, lives: &[SocketAddr], listen: u16, within: Duration, 
                 port: said.answered.unwrap_or(first.port()),
                 listen,
                 seconds: within.as_secs_f64(),
-                hint: hint(said, first.ip(), lives, listen),
+                hint: hint(&said, first.ip(), lives, listen),
             });
         }
         if now >= next_hello {
@@ -119,10 +121,11 @@ fn listen_all(hellos: &mut [Hello], said: &mut Heard) {
         loop {
             match one.socket.recv(&mut answer) {
                 Ok(size) => {
-                    if let Some(pong) = osc::parse_pong(&answer[..size])
-                        && said.answered.is_none()
-                    {
-                        said.answered = pong.commands.or_else(|| one.socket.peer_addr().ok().map(|peer| peer.port()));
+                    if let Some(pong) = osc::parse_pong(&answer[..size]) {
+                        if said.answered.is_none() {
+                            said.answered = pong.commands.or_else(|| one.socket.peer_addr().ok().map(|peer| peer.port()));
+                        }
+                        said.quiet = said.quiet.take().or(pong.quiet);
                     }
                 }
                 Err(why) if why.kind() == ErrorKind::ConnectionRefused => one.refused = true,
@@ -133,9 +136,16 @@ fn listen_all(hellos: &mut [Hello], said: &mut Heard) {
 }
 
 /// What a connect not heard adds to its refusal: what came back.
-fn hint(said: Heard, ip: IpAddr, lives: &[SocketAddr], listen: u16) -> String {
+fn hint(said: &Heard, ip: IpAddr, lives: &[SocketAddr], listen: u16) -> String {
     let ports = lives.iter().map(|live| live.port().to_string()).collect::<Vec<_>>().join(", ");
     match said {
+        Heard {
+            answered: Some(port),
+            quiet: Some(why),
+            ..
+        } => format!(
+            " (Studio Link at {ip}:{port} answered the hello but sends no transport: {why}. The device sends wherever it was set up to; take it off Main and Studio Link sends here within a second)"
+        ),
         Heard { answered: Some(port), .. } => {
             format!(" (Studio Link at {ip}:{port} answered the hello, but its transport doesn't reach UDP {listen} here: this computer's firewall?)")
         }
@@ -241,6 +251,7 @@ pub fn find(to: &[SocketAddr], within: Duration) -> Result<Vec<FoundLive>, LinkE
                 name: pong.name,
                 version: pong.version,
                 sends_to: pong.sends_to.map(|(host, port)| Remote { host, port }),
+                quiet: pong.quiet,
             });
         }
     }

@@ -45,12 +45,14 @@ pub mod attribute;
 pub mod document;
 pub mod expand;
 pub mod library;
+pub mod shutter;
 pub mod wheel;
 
 pub use attribute::{Function, Known, resolve};
-pub use document::{Channel, ChannelRef, Confidence, FixtureType, Mode, Movement, Optics, Physical, Range, Wheels};
+pub use document::{Channel, ChannelRef, Confidence, FixtureType, Measured, Mode, Movement, Optics, Physical, Range, Wheels};
 pub use expand::{Complaint, Resolved};
 pub use library::Library;
+pub use shutter::{Shutter, ShutterChart};
 pub use wheel::Slot;
 
 use fixture::ChannelMap;
@@ -316,7 +318,12 @@ impl FixtureType {
             colour: fixture::ColourSystem {
                 emitters: Vec::new(),
                 wheel,
-                wheel_guessed: self.wheels.as_ref().is_some_and(|w| w.extra.get("color_order_guess").and_then(serde_json::Value::as_bool) == Some(true)),
+                // A guess until every slot is measured on a real fixture.
+                wheel_guessed: self
+                    .wheels
+                    .as_ref()
+                    .is_some_and(|w| w.extra.get("color_order_guess").and_then(serde_json::Value::as_bool) == Some(true))
+                    && !self.modes.keys().any(|mode| self.color_wheel_measured(mode)),
             },
             beam: fixture::Beam::default(),
             // How far it turns, where the document knows both ranges: what
