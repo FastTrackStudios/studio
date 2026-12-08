@@ -152,12 +152,17 @@ impl AudioDevice for SoundCard {
                         sample_rate: config.rate.hz(),
                         buffer_size: cpal::BufferSize::Fixed(config.block_frames),
                     };
-                    let started = Instant::now();
+                    // Frame 0 is due at the first callback, not when the
+                    // stream was asked for: CoreAudio takes a few hundred
+                    // ms to open one, which would make every buffer after
+                    // it that late (every block an xrun).
+                    let mut started: Option<Instant> = None;
                     let rate = config.rate.hz();
                     let output_latency = measured.clone();
                     let data = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
                         let stamp = info.timestamp();
                         output_latency.output.store(frames_in(stamp.playback.duration_since(stamp.callback), rate), Relaxed);
+                        let started = *started.get_or_insert_with(Instant::now);
                         interleaver.fill(out, output_at, started.elapsed().as_nanos() as u64);
                     };
                     let error = move |_: cpal::Error| {
