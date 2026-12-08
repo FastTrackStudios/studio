@@ -21,7 +21,7 @@
   12 arrangement-canvas
    0 arrangement-raw
    1 arrangement-table
-  60 audio
+  61 audio
   11 audio-controls
   16 audio-device
    3 audio-device-conformance
@@ -57,12 +57,12 @@
   45 color-palette
   44 comp
    3 comp-engine
- 140 comping
+ 141 comping
    4 comping-dsp
   14 components
    9 control-surface
    0 cradle-mix
- 139 curve
+ 140 curve
    0 daslight
   38 delay
   28 delay-dsp
@@ -75,9 +75,9 @@
    2 device-settings-conformance
    0 device-settings-fake
    3 device-settings-file
-  18 dmx
+  19 dmx
    3 dmx-artnet
-  19 dmx-encode
+  20 dmx-encode
   13 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
@@ -138,7 +138,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
- 138 item
+ 139 item
    3 job-board
   14 jobs
    2 jobs-conformance
@@ -156,16 +156,16 @@
    1 light-beams
   24 light-colour
   16 light-effect-library
-  20 light-fixture
+  21 light-fixture
    3 light-frames
   19 light-patch
-  15 light-playback
-  67 light-safety
-  14 light-safety-engine
+  16 light-playback
+  68 light-safety
+  15 light-safety-engine
   18 light-show
    0 light-show-authoring
   31 lighting-data
-  37 lighting-item
+  38 lighting-item
    3 lighting-item-document
    3 lighting-item-player
   10 lighting-item-view
@@ -262,7 +262,7 @@
   14 preset-browser
    3 preset-library
    1 pro-tools
- 195 processor
+ 196 processor
   40 processor-conformance
   10 progress-view
   11 progress-view-model
@@ -328,10 +328,10 @@
    3 setlist-files
    1 setlist-import
   76 show
-  13 show-cook
+  14 show-cook
    0 show-engine
    9 show-import
-  14 show-player
+  15 show-player
    0 showcase
    3 showcase-kit
   90 signal
@@ -388,13 +388,13 @@
    3 system-video-writer
   13 telemetry
    0 tempo-detect
- 144 tempo-map
+ 145 tempo-map
    3 test-plugins
   40 theme
   12 theme-widget
- 207 time
+ 208 time
    2 time-conformance
- 139 timebase
+ 140 timebase
    5 timecode
   37 timeline
   14 timeline-editing
@@ -404,7 +404,7 @@
   23 tool
    3 tool-conformance
   13 tool-host
- 156 track
+ 157 track
    3 track-colours
    2 track-conformance
    3 track-fader
@@ -412,7 +412,7 @@
   17 transient
    7 transient-dsp
    3 transient-engine
-  53 transport
+  54 transport
   10 transport-bar
    2 transport-conformance
    3 transport-engine
