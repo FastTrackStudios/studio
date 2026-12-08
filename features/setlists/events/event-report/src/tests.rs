@@ -137,7 +137,7 @@ fn recital() -> Setlists {
         }),
         call: at(17, 0),
         starts: at(18, 30),
-        venue: "Hall B".into(),
+        venue: setlist::VenueRef::named("Hall B"),
         tech: "Spare DI at stage left".into(),
         crew: Lineup {
             positions: vec![

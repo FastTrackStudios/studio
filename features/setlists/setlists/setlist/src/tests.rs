@@ -117,7 +117,7 @@ fn a_leap_day_is_a_day() {
 
 fn main_service() -> Event {
     Event {
-        venue: "Sanctuary".into(),
+        venue: VenueRef::named("Sanctuary"),
         starts: Some(TimeOfDay { hour: 10, minute: 30 }),
         call: Some(TimeOfDay { hour: 8, minute: 0 }),
         colour: Some(0x3366ff),

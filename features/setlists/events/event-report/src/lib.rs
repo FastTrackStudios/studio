@@ -526,7 +526,7 @@ fn heading(event: &Event) -> Heading {
             .map(|d| format!("{:04}-{:02}-{:02}", d.year, d.month, d.day))
             .unwrap_or_default(),
         times: times.join(" · "),
-        venue: event.venue.clone(),
+        venue: event.venue.shown(),
         notes: event.notes.clone(),
         tech: event.tech.clone(),
     }

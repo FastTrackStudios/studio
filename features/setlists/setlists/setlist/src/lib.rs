@@ -72,7 +72,7 @@ shown!(SetlistId, EntryId);
 
 mod event;
 mod lineup;
-pub use event::{Event, EventId, EventReport, Recurrence, Slot, SlotItem};
+pub use event::{Event, EventId, EventReport, Recurrence, Slot, SlotItem, VenueId, VenueRef};
 pub use lineup::{HandOver, Holder, Lineup, Player, Playing, Position, Takes};
 
 /// A day.
@@ -1060,7 +1060,7 @@ fn meeting(event: &Event, date: Date, made: Setlist) -> Setlist {
         details: Details {
             starts: details.starts.or(event.starts),
             call: details.call.or(event.call),
-            venue: or(details.venue, &event.venue),
+            venue: or(details.venue, &event.venue.shown()),
             size: if details.size == 0 { size } else { details.size },
             colour: details.colour.or(event.colour),
             ..details

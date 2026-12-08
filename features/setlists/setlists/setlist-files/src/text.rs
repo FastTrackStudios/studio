@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
-    SlotItem, Takes, TimeOfDay, Transition,
+    SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
 };
 use people::{Person, PersonKey, SeatId, Team, TeamId};
 use song::{Arrangement, RelativePath, Song, SongId};
@@ -467,8 +467,11 @@ pub fn event_to_text(event: &Event) -> String {
             line(&mut out, key, &time(*value));
         }
     }
-    if !venue.is_empty() {
-        line(&mut out, "venue", &quoted(venue));
+    match venue {
+        VenueRef { id: None, name } if !name.is_empty() => line(&mut out, "venue", &quoted(name)),
+        VenueRef { id: Some(id), name } if name.is_empty() => line(&mut out, "venue", &format!("{{id {}}}", text(&id.0))),
+        VenueRef { id: Some(id), name } => line(&mut out, "venue", &format!("{{id {}, name {}}}", text(&id.0), quoted(name))),
+        VenueRef { id: None, .. } => {}
     }
     if !monitors.is_empty() {
         line(&mut out, "monitors", &list(&monitors.iter().map(|m| quoted(m)).collect::<Vec<_>>()));
@@ -910,6 +913,18 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
 }
 
 impl Reader<'_> {
+    /// `venue "Hall B"`, or `venue {id hall-b, name "Hall B"}`.
+    fn venue(&self, value: &Value) -> Result<VenueRef> {
+        if let Ok(name) = self.text(value) {
+            return Ok(VenueRef::named(&name));
+        }
+        let mut fields = self.fields(value, "a venue (\"Hall B\" or {id hall-b, name \"Hall B\"})")?;
+        let id = fields.take("id").map(|v| self.text(v).map(VenueId)).transpose()?;
+        let name = fields.take("name").map(|v| self.text(v)).transpose()?.unwrap_or_default();
+        self.finish(fields)?;
+        Ok(VenueRef { id, name })
+    }
+
     fn item(&self, value: &Value) -> Result<ItemKind> {
         Ok(match self.scalar(value, "a kind of item")?.0 {
             "break" => ItemKind::Break,
@@ -1058,7 +1073,9 @@ pub fn event_from_text(text: &str) -> Result<Event> {
         event.call = fields.take("call").map(|v| reader.time(v)).transpose()?;
         event.starts = fields.take("starts").map(|v| reader.time(v)).transpose()?;
         event.ends = fields.take("ends").map(|v| reader.time(v)).transpose()?;
-        event.venue = fields.take("venue").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+        if let Some(v) = fields.take("venue") {
+            event.venue = reader.venue(v)?;
+        }
         if let Some(v) = fields.take("monitors") {
             event.monitors = reader.texts(v)?;
         }
@@ -1093,7 +1110,7 @@ pub fn series_from_text(text: &str) -> Result<Event> {
         let days = reader.weekdays(reader.required(fields, "days")?)?;
         let size = fields.take("size").map(|v| reader.whole(v, "a number of songs")).transpose()?.unwrap_or(0);
         event.recurs = Some(Recurrence { days, size });
-        event.venue = fields.take("room").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+        event.venue = VenueRef::named(&fields.take("room").map(|v| reader.text(v)).transpose()?.unwrap_or_default());
         event.starts = fields.take("starts").map(|v| reader.time(v)).transpose()?;
         event.call = fields.take("call").map(|v| reader.time(v)).transpose()?;
         event.colour = fields.take("colour").map(|v| reader.colour(v)).transpose()?;
