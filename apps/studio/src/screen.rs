@@ -1964,7 +1964,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 16] = [
+pub const LAYOUTS: [(&str, Holds); 17] = [
     // 1: Performance, old Studio's lighting screen: the lighting surface
     // (`surface_pane`, a screen surface: the desk by hand, its masters, the
     // rig live) under the progress bar.
@@ -1987,6 +1987,18 @@ pub const LAYOUTS: [(&str, Holds); 16] = [
             under: Some(("mixer", OVER_THE_MIXER)),
             track_panel: None,
             beside: None,
+        },
+    ),
+    // At the venue, one window full screen: the progress bar and the
+    // transport, the arrangement on the left, the 3D stage on the right.
+    (
+        crate::studio::VENUE,
+        Holds {
+            transport: true,
+            centre: "arrangement",
+            under: None,
+            track_panel: Some(THIN_TRACK_PANEL),
+            beside: Some(("3d stage", 0.5)),
         },
     ),
     // 4: the mixer, under the progress bar.

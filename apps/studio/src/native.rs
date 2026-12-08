@@ -5,7 +5,7 @@
 //! `AppShell` (its title bar and window buttons): the screen doesn't know
 //! which shell hosts it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use app_shell::{
     WindowId,
@@ -20,6 +20,8 @@ thread_local! {
     static PLATFORMS: RefCell<Vec<Platform>> = const { RefCell::new(Vec::new()) };
     // layout:allow(static) each window's title, handed from `main` with the platforms
     static TITLES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    // layout:allow(static) whether the main window opens maximized, handed from `main`
+    static MAXIMIZED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// A pop-out's id for the `n`th person (from 0).
@@ -29,8 +31,9 @@ fn window_of(n: usize) -> WindowId {
 
 /// Open a window for each platform, titled as `titles` says (the OS
 /// window's title: what the desktop places it by), and run until they're
-/// closed.
-pub fn run(platforms: Vec<Platform>, titles: Vec<String>) {
+/// closed. `maximized`: the main window fills the screen as it opens.
+pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool) {
+    MAXIMIZED.with(|cell| cell.set(maximized));
     PLATFORMS.with(|all| *all.borrow_mut() = platforms);
     let first = titles.first().cloned().unwrap_or_else(|| "Studio".into());
     TITLES.with(|all| *all.borrow_mut() = titles);
@@ -83,6 +86,15 @@ fn main_window() -> Element {
     });
     let title = title_of(0);
     let windows: Option<Windows> = try_use_context();
+    // Maximized as it opens, through the shell's own window button.
+    let controls: Option<app_shell::ui::WindowControls> = try_use_context();
+    use_hook(move || {
+        if MAXIMIZED.with(Cell::get)
+            && let Some(toggle) = controls.and_then(|controls| controls.toggle_maximize)
+        {
+            toggle.call(());
+        }
+    });
     use_hook(move || {
         let others = PLATFORMS.with(|all| all.borrow().len());
         if let Some(windows) = &windows {

@@ -110,6 +110,8 @@ struct Options {
     drive: bool,
     /// Headless, kept running (ticking) until stopped: for agents.
     keep: bool,
+    /// The first window maximized as it opens (`--maximized`; the Venue screenset always is).
+    maximized: bool,
     /// Where a song old Studio saved is imported to, if it's one.
     import_to: Option<PathBuf>,
     /// Where universe 1 goes as sACN, if anywhere (`--dmx-to <ip>`).
@@ -138,6 +140,7 @@ impl Options {
             headless: !cfg!(feature = "window"),
             drive: false,
             keep: false,
+            maximized: false,
             import_to: None,
             dmx_to: None,
             dmx_usb: None,
@@ -171,6 +174,7 @@ impl Options {
                     options.stage_without.push(args.next().cloned().ok_or("--stage-without takes a stage-desk window's name (Chart, Lighting, Mixer)")?);
                 }
                 "--keep" => options.keep = true,
+                "--maximized" => options.maximized = true,
                 "--setlist" => {
                     options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
                 }
@@ -555,7 +559,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 .ok()
         });
         #[cfg(feature = "window")]
-        native::run(platforms, titles);
+        {
+            let maximized = options.maximized || options.screenset.as_deref().is_some_and(|set| set.trim().eq_ignore_ascii_case(studio::studio::VENUE));
+            native::run(platforms, titles, maximized);
+        }
         #[cfg(not(feature = "window"))]
         let _ = titles;
         Ok(())

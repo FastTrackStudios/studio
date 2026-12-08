@@ -21,8 +21,8 @@
 #               manifest's [workspace.package] version). Nothing is compiled
 #               with it, so no crate recompiles for a new version.
 #   BUILD_NO    CFBundleVersion (default: unix time)
-#   TITLE       the app's name (default "Studio Rewrite", so it installs
-#               beside old Studio's Studio.app; "Studio" once it replaces it)
+#   TITLE       the app's name (default "Studio", replacing old Studio's
+#               Studio.app; "Studio Rewrite" installs beside it)
 #   BUNDLE_ID   (default app.fasttrackstudio.studio.rewrite, or
 #               app.fasttrackstudio.studio.mac with TITLE=Studio)
 #   OUT_DIR     where the .dmg lands (default target/desktop)
@@ -42,7 +42,7 @@ SCRIPT_DIR="$ROOT/scripts/desktop"
 
 bin=studio
 mcp_link=studio-mcp
-TITLE="${TITLE:-Studio Rewrite}"
+TITLE="${TITLE:-Studio}"
 if [ "$TITLE" = Studio ]; then default_id=app.fasttrackstudio.studio.mac; else default_id=app.fasttrackstudio.studio.rewrite; fi
 BUNDLE_ID="${BUNDLE_ID:-$default_id}"
 icon="$SCRIPT_DIR/icon-1024.png"
@@ -92,10 +92,15 @@ else
     libs="$(bash "$SCRIPT_DIR/macos-libs.sh" config)"
     echo "=== cargo build --profile $PROFILE -p studio (--config $libs) ==="
     devenv shell -- cargo build --profile "$PROFILE" -p studio --config "$libs"
+    # The 3D stage's own program, which the stage pane starts from beside studio.
+    devenv shell -- cargo build --profile "$PROFILE" -p stage-viz --config "$libs"
 fi
-[ -x "$BIN" ] || { echo "ERROR: the build produced no $BIN" >&2; exit 1; }
-file -b "$BIN" | grep -q 'Mach-O 64-bit executable arm64' \
-    || { echo "ERROR: $BIN is not an arm64 Mach-O: $(file -b "$BIN")" >&2; exit 1; }
+VIZ="$ROOT/target/$PROFILE/stage-viz"
+for built in "$BIN" "$VIZ"; do
+    [ -x "$built" ] || { echo "ERROR: the build produced no $built" >&2; exit 1; }
+    file -b "$built" | grep -q 'Mach-O 64-bit executable arm64' \
+        || { echo "ERROR: $built is not an arm64 Mach-O: $(file -b "$built")" >&2; exit 1; }
+done
 
 # ── The bundle ──────────────────────────────────────────────────────────────
 STAGE="$(mktemp -d)"
@@ -105,9 +110,16 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$bin"
 chmod +x "$APP/Contents/MacOS/$bin"
 ln -s "$bin" "$APP/Contents/MacOS/$mcp_link"
+cp "$VIZ" "$APP/Contents/MacOS/stage-viz"
+chmod +x "$APP/Contents/MacOS/stage-viz"
+# The lighting data (venues, GDTF models, profiles, the library), where
+# lighting_data::root() looks in an installed app: Contents/Resources.
+mkdir -p "$APP/Contents/Resources/lighting-data"
+cp -R "$ROOT/features/lighting/shared/lighting-data/data" "$APP/Contents/Resources/lighting-data/data"
 
 # Only what every Mac has: nothing from /nix/store.
 bash "$SCRIPT_DIR/macos-libs.sh" guard "$APP/Contents/MacOS/$bin"
+bash "$SCRIPT_DIR/macos-libs.sh" guard "$APP/Contents/MacOS/stage-viz"
 
 iconset="$STAGE/$TITLE.iconset"
 mkdir -p "$iconset"
@@ -145,6 +157,8 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 ENT="$SCRIPT_DIR/macos.entitlements"
 plutil -lint "$ENT" >/dev/null
 echo "=== signing ($SIGN_ID, hardened runtime) ==="
+codesign --force ${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"} --options runtime \
+    --sign "$SIGN_ID" "$APP/Contents/MacOS/stage-viz"
 codesign --force ${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"} --options runtime \
     --entitlements "$ENT" --sign "$SIGN_ID" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
