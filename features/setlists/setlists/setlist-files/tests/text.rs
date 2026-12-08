@@ -3,7 +3,7 @@
 
 use proptest::prelude::*;
 use setlist::{
-    Date, Details, Entry, EntryId, ItemKind, Kind, Piece, SeriesId, Series, Setlist, SetlistId, TimeOfDay, Transition,
+    Date, Details, Entry, EntryId, Hearing, ItemKind, Kind, Piece, SeriesId, Series, Setlist, SetlistId, TimeOfDay, Transition,
 };
 use setlist_files::text::{
     Problem, TextError, VERSION, series_from_text, series_to_text, setlist_from_text, setlist_to_text, song_from_text, song_to_text,
@@ -76,6 +76,7 @@ fn sunday() -> Setlist {
             colour: Some(0x3366ff),
             series: Some(SeriesId("main".into())),
             from: None,
+            hear: Hearing::Reference,
         },
         entries: vec![
             entry(1, Piece::Section { name: "Top Set".into() }),
@@ -115,6 +116,7 @@ venue "Main Hall"
 size 4
 colour #3366ff
 series main
+hear reference
 notes "Communion Sunday"
 entries (
     {id 1, section "Top Set"}
@@ -288,9 +290,9 @@ fn setlists() -> impl Strategy<Value = Setlist> {
         proptest::option::of((2000u16..2100, 1u8..13, 1u8..29).prop_map(|(year, month, day)| Date { year, month, day })),
         (proptest::option::of(times()), proptest::option::of(times())),
         (proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(words()).prop_map(Option::unwrap_or_default), 0u32..20),
-        (proptest::option::of(0u32..=0xff_ffff), proptest::option::of(ids()), proptest::option::of(ids())),
+        (proptest::option::of(0u32..=0xff_ffff), proptest::option::of(ids()), proptest::option::of(ids()), any::<bool>()),
     )
-        .prop_map(|(kind, date, (starts, call), (venue, notes, size), (colour, series, from))| Details {
+        .prop_map(|(kind, date, (starts, call), (venue, notes, size), (colour, series, from, reference))| Details {
             kind,
             date,
             starts,
@@ -301,6 +303,7 @@ fn setlists() -> impl Strategy<Value = Setlist> {
             colour,
             series: series.map(SeriesId),
             from: from.map(SetlistId),
+            hear: if reference { Hearing::Reference } else { Hearing::Stems },
         });
     let entries = proptest::collection::vec(
         (pieces(), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(0u32..=0xff_ffff), any::<bool>()),

@@ -17,13 +17,16 @@
 //! `SetState::apply` and `tick`, and two pure rules here, [`key_actions`]
 //! (an entry's key applied to the song: `song_key`'s change of the whole
 //! song's key, which moves the pitched items and the chart with it) and
-//! [`hearing_actions`] (old `SESSION_HEAR`: the `Reference` folder or the
-//! instrument folders muted).
+//! [`heard_by_reference`] (reference mode: what the engine plays of a song
+//! heard by its reference alone).
 //!
-//! The key and hearing are steps in the open song's own history: undoable
-//! there, and saved only if someone saves that song.
+//! The key is a step in the open song's own history: undoable there, and
+//! saved only if someone saves that song. Hearing is the engine's, never a
+//! song's: reference mode changes no session ([`Engine::hear`]), and is
+//! saved with the setlist (`Details::hear`).
 
 use std::{
+    collections::BTreeSet,
     path::Path,
     sync::{Mutex, MutexGuard, PoisonError},
 };
@@ -36,6 +39,7 @@ use setlist::{
     Transition,
 };
 use song_key::{Key, KeyChange, SongKeyAction};
+use item::Items;
 use track::TrackId;
 
 /// The engine, as playing a setlist needs it. Every method is the
@@ -59,6 +63,16 @@ pub trait Engine: Send + Sync {
     /// by default.
     fn prepare(&self, folders: &[std::path::PathBuf]) {
         let _ = folders;
+    }
+    /// Hear every song `by` from now (reference mode, or as each session
+    /// says): the engine's own setting, changing no song. Songs made ready
+    /// are made ready again after. Nothing by default.
+    fn hear(&self, by: Hearing) {
+        let _ = by;
+    }
+    /// How the engine hears songs now ([`Engine::hear`]).
+    fn hearing(&self) -> Hearing {
+        Hearing::Stems
     }
 }
 
@@ -90,47 +104,72 @@ pub fn key_actions(project: &ProjectState, own: Option<Key>, key: Key) -> Vec<Pr
     actions
 }
 
-/// What a top-level folder is, for hearing a song (old `SESSION_HEAR`).
-fn role(name: &str) -> Option<bool> {
-    let name = name.trim().to_ascii_lowercase();
-    match name.as_str() {
-        "reference" => Some(true),
-        // The guide and the buses are left as they are.
-        "guide" => None,
-        _ if name.contains("bus") => None,
-        _ => Some(false),
-    }
+/// Whether a track's own name makes it a reference: `Reference` (any
+/// case, as Studio's sessions and old Studio's folders name it), or
+/// tagged `+G:REFERENCE` (old Studio's group tag, on a song's
+/// `SONG REFERENCE` track).
+fn names_a_reference(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case("reference") || name.to_ascii_uppercase().contains("+G:REFERENCE")
 }
 
-/// The mutes that make `project` heard `by` its reference or its stems:
-/// the top-level folder named `Reference` on and every other top-level
-/// folder (the instruments) muted, or the other way round. The `Guide`
-/// folder and buses are left as they are; a song with no `Reference`
-/// folder is left as it is (there's nothing to hear it by).
-pub fn hearing_actions(project: &ProjectState, by: Hearing) -> Vec<ProjectAction> {
+/// The reference tracks of `project`: each track named or tagged a
+/// reference, and every track in one (a `Reference` folder's children).
+pub fn reference_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
     let tracks = project.tracks.all();
-    let is_folder = |id: TrackId| tracks.iter().any(|track| track.parent == Some(id));
-    let folders: Vec<(TrackId, bool)> = tracks
+    let named = |id: TrackId| tracks.iter().find(|track| track.id == id);
+    tracks
         .iter()
-        .filter(|track| track.parent.is_none() && is_folder(track.id))
-        .filter_map(|track| Some((track.id, role(&track.name)?)))
-        .collect();
-    if !folders.iter().any(|(_, reference)| *reference) {
-        return Vec::new();
-    }
-    folders
-        .into_iter()
-        .filter_map(|(id, reference)| {
-            let muted = match by {
-                Hearing::Reference => !reference,
-                Hearing::Stems => reference,
-            };
-            (project.mixer.strip(id).muted != muted).then_some(ProjectAction::Mixer(MixerAction::SetMute {
-                id: StripId::Track(id),
-                muted,
-            }))
+        .filter(|track| {
+            // Up through its folders (a merged document never loops: `Tracks` drops one).
+            let mut at = Some(*track);
+            let mut steps = 0;
+            while let Some(one) = at {
+                if names_a_reference(&one.name) {
+                    return true;
+                }
+                steps += 1;
+                at = one.parent.filter(|_| steps < tracks.len()).and_then(named);
+            }
+            false
         })
+        .map(|track| track.id)
         .collect()
+}
+
+/// What the engine plays of `project` in reference mode: only the
+/// reference tracks' sound, heard even where the session mutes them (the
+/// tracks and the folders they're in unmuted), every item of a kind that
+/// `sounds` (audio, MIDI) on any other track left out, so it's never
+/// loaded or streamed. Everything else (lighting, video, the chart,
+/// markers, the buses a reference is sent through) is the session's.
+/// `None` when no reference track has anything that sounds: the song is
+/// heard as its session says. Never a step in the song's history.
+pub fn heard_by_reference(project: &ProjectState, sounds: impl Fn(&str) -> bool) -> Option<ProjectState> {
+    let reference = reference_tracks(project);
+    let all = project.items.all();
+    if !all.iter().any(|item| reference.contains(&item.track) && sounds(&item.kind)) {
+        return None;
+    }
+    let mut heard = project.clone();
+    heard.items = Items::from_items(all.iter().filter(|item| reference.contains(&item.track) || !sounds(&item.kind)).cloned());
+    // Each reference, and the folders it's in, heard.
+    let mut unmute: BTreeSet<TrackId> = BTreeSet::new();
+    for id in &reference {
+        let mut at = Some(*id);
+        while let Some(one) = at.filter(|one| unmute.insert(*one)) {
+            at = project.tracks.get(one).and_then(|track| track.parent);
+        }
+    }
+    for id in unmute {
+        if heard.mixer.strip(id).muted {
+            let action = ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(id), muted: false });
+            // A track that's there can always be unmuted.
+            if let Ok(unmuted) = heard.apply(&action) {
+                heard = unmuted;
+            }
+        }
+    }
+    Some(heard)
 }
 
 struct Inner {
@@ -200,10 +239,10 @@ impl<E: Engine> Performer<E> {
     }
 
     /// Load `entry`'s song as the project (unless its session is the one
-    /// loaded: a part of the same show), in its key, heard as the
-    /// performance says. Gives where the song starts and ends, seconds: its
+    /// loaded: a part of the same show), in its key (heard as the engine
+    /// hears every song). Gives where the song starts and ends, seconds: its
     /// part's, else 0 and its session's end.
-    fn enter(&self, inner: &mut Inner, performance: &Performance, entry: EntryId) -> Result<Span, PerformError> {
+    fn enter(&self, inner: &mut Inner, entry: EntryId) -> Result<Span, PerformError> {
         let resolved = inner.resolved.as_ref().ok_or(PerformError::NothingOpen)?;
         let (entry, availability) = resolved.find(entry).ok_or(PerformError::NoSuchEntry { entry })?;
         let Availability::Here { folder, key: own, .. } = availability else {
@@ -225,7 +264,6 @@ impl<E: Engine> Performer<E> {
         if let Piece::Song { key: Some(key), .. } = &entry.piece {
             actions.extend(key_actions(&project, own, *key));
         }
-        actions.extend(hearing_actions(&project, performance.hearing));
         if !actions.is_empty() {
             self.engine.change(actions).map_err(stage_error(folder))?;
         }
@@ -311,7 +349,7 @@ impl<E: Engine> Performer<E> {
             current: EntryId(after.0),
             ..performance
         };
-        let span = self.enter(&mut inner, &performance, performance.current)?;
+        let span = self.enter(&mut inner, performance.current)?;
         self.engine.locate(span.start, true).map_err(stage_error(""))?;
         inner.stage.performance = Some(performance.clone());
         self.queue_after(&mut inner, &performance, span.end)
@@ -348,6 +386,19 @@ impl<E: Engine> Performer<E> {
             self.advance_to(at).map_err(RenderError::Perform)?;
         }
         Ok(())
+    }
+
+    /// The session folders of the setlist open that are here, in order.
+    fn folders(inner: &Inner) -> Vec<std::path::PathBuf> {
+        inner
+            .resolved
+            .iter()
+            .flat_map(|resolved| &resolved.availability)
+            .filter_map(|found| match found {
+                Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
+                _ => None,
+            })
+            .collect()
     }
 
     fn followed_in(inner: &Inner) -> Option<Followed> {
@@ -404,9 +455,17 @@ impl<E: Engine> SetPerformer for Performer<E> {
             },
             _ => inner.stage.clone(),
         };
-        let next = stage.apply(&action, resolved.as_ref())?;
+        let mut next = stage.apply(&action, resolved.as_ref())?;
         if resolved.is_some() {
             inner.resolved = resolved;
+        }
+        // Reference mode is the engine's: a setlist opened while it's on
+        // (the launch flag, or another setlist) is heard in it too.
+        if let (PerformAction::OpenSetlist { .. }, Some(performance)) = (&action, next.performance.as_mut()) {
+            if self.engine.hearing() == Hearing::Reference {
+                performance.hearing = Hearing::Reference;
+            }
+            self.engine.hear(performance.hearing);
         }
         let playing = inner.set.playing.is_some();
         match (&action, next.performance.clone()) {
@@ -422,22 +481,13 @@ impl<E: Engine> SetPerformer for Performer<E> {
                     inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
                     self.engine.stop();
                 }
-                let span = self.enter(&mut inner, &performance, performance.current)?;
+                let span = self.enter(&mut inner, performance.current)?;
                 self.engine.locate(span.start, false).map_err(stage_error(""))?;
                 // Every song of it made ready, the open one first loaded.
-                let folders: Vec<std::path::PathBuf> = inner
-                    .resolved
-                    .iter()
-                    .flat_map(|resolved| &resolved.availability)
-                    .filter_map(|found| match found {
-                        setlist::Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
-                        _ => None,
-                    })
-                    .collect();
-                self.engine.prepare(&folders);
+                self.engine.prepare(&Self::folders(&inner));
             }
             (PerformAction::NextSong | PerformAction::PreviousSong | PerformAction::GoToSong { .. }, Some(performance)) => {
-                let span = self.enter(&mut inner, &performance, performance.current)?;
+                let span = self.enter(&mut inner, performance.current)?;
                 if playing {
                     self.play_from_start(&mut inner, &performance, span)?;
                 } else {
@@ -462,10 +512,23 @@ impl<E: Engine> SetPerformer for Performer<E> {
                     self.queue_after(&mut inner, &performance, end)?;
                 }
             }
-            (PerformAction::Hear { by }, Some(_)) => {
-                let actions = hearing_actions(&self.engine.project(), *by);
-                if !actions.is_empty() {
-                    self.engine.change(actions).map_err(stage_error(""))?;
+            (PerformAction::Hear { by }, Some(performance)) => {
+                if self.engine.hearing() != *by {
+                    self.engine.hear(*by);
+                    // Every song made ready again, as it's now heard.
+                    self.engine.prepare(&Self::folders(&inner));
+                }
+                // Saved with the setlist, so it opens this way. A setlist
+                // that can't be written (a read-only folder) still hears
+                // it now; the store says why among its problems.
+                let saved = inner.resolved.as_ref().map(|resolved| &resolved.setlist).filter(|setlist| setlist.details.hear != *by);
+                if let Some(setlist) = saved {
+                    let details = setlist::Details { hear: *by, ..setlist.details.clone() };
+                    if self.store.execute(setlist::SetlistAction::SetDetails { setlist: performance.setlist.clone(), details: details.clone() }).is_ok()
+                        && let Some(resolved) = inner.resolved.as_mut()
+                    {
+                        resolved.setlist.details = details;
+                    }
                 }
             }
         }
@@ -501,7 +564,7 @@ impl<E: Engine> SetPlayback for Performer<E> {
                         current: EntryId(song.0),
                         ..performance
                     };
-                    let span = self.enter(&mut inner, &performance, performance.current).map_err(|_| SetError::NotHere { song })?;
+                    let span = self.enter(&mut inner, performance.current).map_err(|_| SetError::NotHere { song })?;
                     at = at.max(span.start);
                     inner.stage.performance = Some(performance);
                 }

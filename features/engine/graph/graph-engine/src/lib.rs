@@ -1172,8 +1172,10 @@ impl GraphProcessor {
 
     /// The other half of the steps: what a thread rendering ahead runs,
     /// its independent steps on `workers` threads of its own beside it (0:
-    /// all on its own thread; the output is the same bit for bit). One at
-    /// a time: two rendering at once break the hand-over.
+    /// all on its own thread; the output is the same bit for bit), made
+    /// the first time it renders: an engine whose render-ahead stays off
+    /// has no second set of workers sitting idle. One at a time: two
+    /// rendering at once break the hand-over.
     pub fn ahead_pass(&self, workers: usize) -> AheadPass {
         AheadPass {
             core: Arc::clone(&self.core),
@@ -1181,7 +1183,8 @@ impl GraphProcessor {
             lanes: Vec::new(),
             subs: Vec::new(),
             generation: u64::MAX,
-            pool: pool::Pool::new(workers),
+            workers,
+            pool: None,
         }
     }
 
@@ -1226,8 +1229,11 @@ pub struct AheadPass {
     subs: Vec<PortBuffer>,
     generation: u64,
     /// Its own workers, at normal priority: they never hold the device's
-    /// block up.
-    pool: pool::Pool,
+    /// block up. Not shared with the graph's (real-time) ones, which would
+    /// leave the device's block running alone while they render ahead.
+    /// Made the first time it renders with any.
+    workers: usize,
+    pool: Option<pool::Pool>,
 }
 
 impl AheadPass {
@@ -1279,12 +1285,13 @@ impl AheadPass {
             lane.clear(frames);
         }
         let fill = Fill::Ahead(&self.subs);
-        if self.pool.workers() == 0 {
+        if self.workers == 0 {
             for &s in &schedule.ahead {
                 // SAFETY: the ahead steps are this side's while it holds them.
                 unsafe { run(&self.core, schedule, s, &fill, block, budget) };
             }
         } else {
+            let pool = self.pool.get_or_insert_with(|| pool::Pool::new(self.workers));
             for indices in &schedule.ahead_depths {
                 let depth = Depth {
                     core: &self.core,
@@ -1294,9 +1301,9 @@ impl AheadPass {
                     block,
                     budget,
                 };
-                self.pool.run(&depth, indices.len());
+                pool.run(&depth, indices.len());
             }
-            self.pool.end_block();
+            pool.end_block();
         }
         for feed in &schedule.feeds {
             // SAFETY: the feeds are this side's; their sources are ahead

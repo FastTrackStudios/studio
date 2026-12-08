@@ -487,6 +487,19 @@ fn roll_on_and_hearing_are_kept_across_reopening() {
     assert_eq!(performance.hearing, Hearing::Reference);
     let again = stage.apply(&PerformAction::OpenSetlist { setlist: id("sunday"), from: None }, Some(&resolved())).unwrap();
     assert!(again.performance.as_ref().unwrap().live);
+    assert_eq!(again.performance.as_ref().unwrap().hearing, Hearing::Reference, "reference mode kept");
+}
+
+#[test]
+fn a_setlist_saved_in_reference_mode_opens_in_it() {
+    assert_eq!(open().performance.unwrap().hearing, Hearing::Stems);
+    let mut saved = resolved();
+    saved.setlist.details.hear = Hearing::Reference;
+    let stage = Stage::default().apply(&PerformAction::OpenSetlist { setlist: id("sunday"), from: None }, Some(&saved)).unwrap();
+    assert_eq!(stage.performance.as_ref().unwrap().hearing, Hearing::Reference);
+    let json: PerformAction = serde_json::from_str(r#"{"action": "hear", "by": "reference"}"#).unwrap();
+    assert_eq!(stage.apply(&PerformAction::Hear { by: Hearing::Stems }, None).unwrap().performance.unwrap().hearing, Hearing::Stems);
+    assert_eq!(json, PerformAction::Hear { by: Hearing::Reference });
 }
 
 #[test]

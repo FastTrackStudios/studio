@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use setlist::{Date, Details, Entry, EntryId, ItemKind, Kind, Piece, SeriesId, Series, Setlist, SetlistId, TimeOfDay, Transition};
+use setlist::{Date, Details, Entry, EntryId, Hearing, ItemKind, Kind, Piece, SeriesId, Series, Setlist, SetlistId, TimeOfDay, Transition};
 use song::{Arrangement, RelativePath, Song, SongId};
 use song_key::Key;
 use styx_tree::{Payload, ScalarKind, Span, Value};
@@ -227,6 +227,7 @@ pub fn setlist_to_text(setlist: &Setlist) -> String {
         colour: set_colour,
         series,
         from,
+        hear,
     } = details;
     let mut out = format!("// A setlist: Studio reads and writes it. Songs are named by their id.\nversion {VERSION}\n");
     line(&mut out, "id", &text(&id.0));
@@ -257,6 +258,9 @@ pub fn setlist_to_text(setlist: &Setlist) -> String {
     }
     if let Some(value) = from {
         line(&mut out, "from", &text(&value.0));
+    }
+    if *hear == Hearing::Reference {
+        line(&mut out, "hear", "reference");
     }
     if !notes.is_empty() {
         line(&mut out, "notes", &quoted(notes));
@@ -636,6 +640,13 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
         details.colour = fields.take("colour").map(|v| reader.colour(v)).transpose()?;
         details.series = fields.take("series").map(|v| reader.text(v).map(SeriesId)).transpose()?;
         details.from = fields.take("from").map(|v| reader.text(v).map(SetlistId)).transpose()?;
+        if let Some(v) = fields.take("hear") {
+            details.hear = match reader.scalar(v, "how it's heard")?.0 {
+                "stems" => Hearing::Stems,
+                "reference" => Hearing::Reference,
+                _ => return Err(reader.expected(v, "how it's heard (stems, reference)")),
+            };
+        }
         if let Some(v) = fields.take("notes") {
             details.notes = reader.text(v)?;
         }

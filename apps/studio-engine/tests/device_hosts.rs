@@ -55,6 +55,7 @@ fn sample(name: &str) -> Option<Value> {
         "transport_link.set_arrangement" => json!({"arrangement": {"tempo": [{"beats": 0.0, "seconds": 0.0, "bpm": 120.0}], "songs": []}}),
         "transport_link.control_remote" => json!({}),
         "transport_link.set_link_role" => json!({"role": "local"}),
+        "transport_link.set_link_mode" => json!({"mode": "detached"}),
         "transport_link.detach" | "transport_link.attach" => json!({}),
         _ => return None,
     })
@@ -67,7 +68,7 @@ fn every_device_host_name_is_served() {
         .filter(|e| matches!(e.name.contract, "midi_device" | "control_surface" | "transport_link"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 23, "{names:?}");
+    assert_eq!(names.len(), 24, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let engine = offline();

@@ -389,7 +389,8 @@ fn clicks_from(engine: &Engine, from: f64, seconds: f64) -> Vec<(i64, bool)> {
 /// across every change: each click within a sample of the tempo map's own
 /// time for that beat (bar by bar, beat by beat, in each bar's meter, eighths
 /// in 6/8), a bar's first beat accented, none missing or extra. The
-/// transport's own tempo stays 120: the project's map wins.
+/// transport's own tempo is the song's opening one (its delays, plug-ins
+/// and MIDI clock read it); the click follows the whole map.
 #[test]
 fn the_golden_sessions_click_lands_on_its_beats() {
     use tempo_map::BarPosition;
@@ -403,7 +404,7 @@ fn the_golden_sessions_click_lands_on_its_beats() {
     let song = project::ProjectState { tempo: tempo.clone(), ..project::ProjectState::default() };
     std::fs::write(&path, serde_json::to_string(&song).unwrap()).unwrap();
     engine.open(&path).expect("the session opens");
-    assert_eq!(engine.transport.state().bpm, 120.0, "the transport's tempo is untouched");
+    assert_eq!(engine.transport.sent().bpm, tempo.tempo_at(Seconds(0.0)), "the transport's tempo is the song's");
 
     // Every beat of the map, as (time in frames, downbeat), up to 360 s.
     let mut beats = Vec::new();
