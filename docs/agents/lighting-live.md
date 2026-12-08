@@ -212,13 +212,13 @@ return {
 At rehearsal Studio plays each song's **reference** alone (the stems aren't loaded) while Ableton runs on another computer, and the owner switches between following Ableton, controlling it, and their own session.
 
 ```sh
-studio --setlist <id> --reference                 # start in reference mode (or `just` recipe + --reference)
+studio --setlist <id> --reference                 # start in reference mode; `reference true` in studio.styx (or STUDIO_REFERENCE=1) always does
 studio do perform.hear by=reference --socket $S    # reference mode on: each song's reference alone, saved with the setlist
 studio do perform.hear by=stems --socket $S        # off: every song as its session says (no session was changed)
 studio do read.get_set_performance --socket $S     # "hearing": "reference" | "stems"
 ```
 
-The reference is a track named `Reference`, a track tagged `+G:REFERENCE`, or anything in a `Reference` folder; it plays even where the session mutes it. Everything else that sounds (stems, guide, click, MIDI) is left out; lights, video, markers, sections and analysis read the session as it is. A song with no reference plays as its session says. Songs still roll into each other on the sample.
+The reference is a track named `Reference`, a track tagged `+G:REFERENCE`, or anything in a `Reference` folder; it plays even where the session mutes it. It's a playback session: no effect or plug-in is loaded on any track, input, item or the master (the saved chains are untouched and come back when it's off), and everything else that sounds (stems, guide, click, MIDI) is left out; the session's own mutes are never changed; lights, video, markers, sections and analysis read the session as it is. A song with no reference plays as its session says. Songs still roll into each other on the sample.
 
 Follow, Remote and Detached are one switch (the mode selector, top right). Give the ports once; after that every switch is the mode alone:
 

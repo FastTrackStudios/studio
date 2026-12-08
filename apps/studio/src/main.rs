@@ -355,6 +355,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
         .map_err(|why| format!("the configuration: {why}"))?;
     eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
+    // Reference mode, asked for (`--reference`, or `reference true` in the
+    // config file): before any song or setlist opens, so none
+    // brings its plug-ins in, and each setlist opens in it.
+    if (options.reference || config.reference) && joining.is_none() {
+        engine.hear(setlist::Hearing::Reference).map_err(|why| format!("reference mode: {why}"))?;
+        eprintln!("studio: reference mode: each song's reference alone (`studio do perform.hear by=stems` to hear the stems)");
+    }
     // The MIDI ports open, and the surfaces and the transport link ticked,
     // for as long as the app runs.
     let _devices = studio::devices::start(&engine);
@@ -393,11 +400,6 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
     // The setlists asked for, through the hub (what the setlist bar shows):
     // the last one shown, its first song loaded.
-    // Reference mode, asked for: before any setlist opens, so each opens in it.
-    if options.reference && joining.is_none() {
-        engine.hear(setlist::Hearing::Reference).map_err(|why| format!("reference mode: {why}"))?;
-        eprintln!("studio: reference mode: each song's reference alone (`studio do perform.hear by=stems` to hear the stems)");
-    }
     if joining.is_none() {
         for setlist in &options.setlists {
             open_setlist(&mut hub.borrow_mut(), setlist)?;

@@ -36,12 +36,12 @@ pub(crate) struct Mix {
     /// it plays the sound, Studio the lights (the transport link's follow).
     pub(crate) following: bool,
     /// How songs are heard: [`setlist::Hearing::Reference`] is reference
-    /// mode, the graph made of each song's references alone (`set_performance::heard_by_reference`),
+    /// mode, a playback session: the graph made of each song's references
+    /// alone with no effect on anything (`set_performance::reference_playback`),
     /// the click silent. The engine's, never a song's.
     pub(crate) hearing: setlist::Hearing,
     /// The project last followed in reference mode, and what was heard of
-    /// it (`None`: it has no reference, heard as it is): made again only
-    /// when the project changes.
+    /// it: made again only when the project changes.
     pub(crate) heard: Option<(ProjectState, Option<Arc<ProjectState>>)>,
     /// On while the transport follows an outside player (any source): its
     /// play rate is a correction, so the audio players keep pitch at it.
@@ -449,9 +449,9 @@ impl Mix {
         })
     }
 
-    /// What's heard of `project`: in reference mode, its references alone
-    /// (kept while the project is the same); `None` when it's heard as it
-    /// is (not reference mode, or a song with no reference).
+    /// What's heard of `project`: in reference mode a playback session, its
+    /// references alone and no effect anywhere (kept while the project is
+    /// the same); `None` when it's heard as it is (not reference mode).
     fn as_heard(&mut self, project: &ProjectState) -> Option<Arc<ProjectState>> {
         if self.hearing != setlist::Hearing::Reference {
             self.heard = None;
@@ -463,7 +463,7 @@ impl Mix {
             return heard.clone();
         }
         let kinds = &self.kinds;
-        let heard = set_performance::heard_by_reference(project, |kind| Self::sounds(kinds, kind)).map(Arc::new);
+        let heard = Some(Arc::new(set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind))));
         self.heard = Some((project.clone(), heard.clone()));
         heard
     }
@@ -703,7 +703,7 @@ impl Mix {
         }
         // Made ready as it will be heard: in reference mode, its references alone.
         let kinds = &self.kinds;
-        let heard = (self.hearing == setlist::Hearing::Reference).then(|| set_performance::heard_by_reference(project, |kind| Self::sounds(kinds, kind))).flatten();
+        let heard = (self.hearing == setlist::Hearing::Reference).then(|| set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind)));
         let project = heard.as_ref().unwrap_or(project);
         let plays: Vec<Plays> = self.kinds.players().map(|part| Plays { kind: part.kind(), outputs: part.outputs() }).collect();
         let envelopes = automate::item_envelopes(project);
