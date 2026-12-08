@@ -977,11 +977,32 @@ fn round(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
 }
 
+/// Every field a look (`Palettes`) has, as its own schema names them.
+fn look_fields() -> Vec<String> {
+    let schema = serde_json::to_value(schemars::schema_for!(Palettes)).unwrap_or_default();
+    schema["properties"]
+        .as_object()
+        .map(|p| p.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
 /// A clip's content from `look`, `effect` or `content`.
 fn content_of(args: &Value) -> Result<ClipContent, Fault> {
     let name = args["name"].as_str().map(str::to_owned);
     match (&args["look"], &args["effect"], &args["content"]) {
-        (look @ Value::Object(_), Value::Null, Value::Null) => {
+        (look @ Value::Object(fields), Value::Null, Value::Null) => {
+            let known = look_fields();
+            let unknown: Vec<&str> = fields
+                .keys()
+                .map(String::as_str)
+                .filter(|field| !known.iter().any(|k| k == field))
+                .collect();
+            if !unknown.is_empty() {
+                return Err(Fault::bad_arguments(
+                    "lighting.place",
+                    format!("look: {} isn't a look field; a look has {}", unknown.join(", "), known.join(", ")),
+                ));
+            }
             let palettes: Palettes = serde_json::from_value(look.clone()).map_err(|why| Fault::bad_arguments("lighting.place", format!("look: {why}")))?;
             let name = name.unwrap_or_else(|| [palettes.colour.as_deref(), palettes.position.as_deref(), palettes.beam.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" + "));
             Ok(ClipContent::Preset { kind: PresetKind::Set, name: if name.is_empty() { "Look".into() } else { name }, palettes })

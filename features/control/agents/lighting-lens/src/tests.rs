@@ -1737,6 +1737,32 @@ fn a_change_nothing_takes_is_refused_pointing_at_the_read() {
     assert_eq!(fault.see, ["lighting.show_of_song"]);
 }
 
+/// A look field the look doesn't have was dropped without a word (the
+/// recital: `{"color": …}` and `{"strobe": …}` placed a look that did
+/// nothing). It is refused, naming the fields a look has.
+#[test]
+fn a_look_field_the_look_has_not_got_is_refused_with_the_ones_it_has() {
+    let (_, lens, item) = with_heads();
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Red", "strobe": 1 } }),
+        )
+        .unwrap_err();
+    assert_eq!(fault.class, Class::BadCall, "{}", fault.message);
+    assert!(fault.message.contains("strobe isn't a look field"), "{}", fault.message);
+    for field in ["colour", "position", "beam", "level", "effects"] {
+        assert!(fault.message.contains(field), "names {field}: {}", fault.message);
+    }
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    assert_eq!(shows["items"][0]["clips"].as_array().unwrap().len(), 0, "nothing refused was kept");
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Red", "level": 1.0 } }),
+    )
+    .expect("the fields it has still place");
+}
+
 /// An effect file in the library's folder that doesn't load is refused
 /// with its error, not as an effect nobody has heard of.
 #[test]
