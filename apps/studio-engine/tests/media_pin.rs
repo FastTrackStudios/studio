@@ -11,7 +11,7 @@ use item::{Item, ItemAction, ItemId};
 use project::Project;
 use studio_engine::{Config, Output};
 use track::{Track, TrackAction, TrackId};
-use transport::{Transport, TransportAction};
+use transport::{Transport, TransportAction, TransportState};
 
 fn write(path: &Path, rate: u32, channels: u16, frames: usize, bits: u16) {
     let spec = hound::WavSpec {
@@ -54,14 +54,21 @@ fn render(resampled: bool) -> Vec<f32> {
     let folder = tempfile::tempdir().unwrap();
     write(&folder.path().join("a.wav"), 48_000, 2, 30_000, 16);
     write(&folder.path().join("b.wav"), 44_100, 1, 20_000, 32);
+    // Started playing, the metronome off: play's fade in (`bba10fa4a`)
+    // would move the pinned bytes, and they pin the media path, not it.
+    let config = Config::default();
+    let playing = TransportState::new(config.rate, config.bpm)
+        .apply(TransportAction::SetMetronome { on: false }, 0)
+        .and_then(|state| state.apply(TransportAction::Play, 0))
+        .unwrap();
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: 512,
-        ..Config::default()
+        transport: Some(playing),
+        ..config
     })
     .unwrap();
     engine.new_session(folder.path()).unwrap();
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     let item = |id: u64, track: u64, source: &str, position: f64, length: f64, offset: f64| {
         let mut item = Item::new(ItemId(id), TrackId(track), audio_item::KIND, position, length);
         item.data = AudioItem::new(source).to_data();
@@ -86,7 +93,6 @@ fn render(resampled: bool) -> Vec<f32> {
     if resampled {
         engine.project.execute(item(3, 2, "b.wav", 0.1, 0.4, 0.0)).unwrap();
     }
-    engine.transport.execute(TransportAction::Play).unwrap();
     let mut samples = Vec::new();
     engine.render_into(36_000, &mut samples).unwrap();
     assert!(samples.iter().any(|sample| *sample != 0.0));
