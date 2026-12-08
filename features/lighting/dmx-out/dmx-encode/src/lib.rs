@@ -21,6 +21,9 @@ pub mod encode;
 pub mod profile;
 pub mod table;
 
-pub use encode::{CHANNELS, OutputFrame, Universes, each_byte, encode, encode_attribute, encode_attribute_byte, encode_in, encode_values, solve_intent, solve_intent_in};
+pub use encode::{
+    CHANNELS, OutputFrame, Universes, attribute_value_of_byte, each_byte, encode, encode_attribute, encode_attribute_byte, encode_in,
+    encode_values, solve_intent, solve_intent_in,
+};
 pub use profile::{ColorWheelSlot, DeclaredColorSpace, FixtureEmitters, FixtureProfile, typical_emitter};
 pub use table::{PatchTable, Patched, VenueFixture, profile_for, profile_of};

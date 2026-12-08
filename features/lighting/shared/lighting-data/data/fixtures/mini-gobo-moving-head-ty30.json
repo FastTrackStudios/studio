@@ -178,6 +178,7 @@
       {
         "channel": 5,
         "attribute": "Strobe",
+        "default": 255,
         "ranges": [
           {
             "from": 0,
@@ -486,6 +487,7 @@
       {
         "channel": 7,
         "attribute": "Strobe",
+        "default": 255,
         "ranges": [
           {
             "from": 0,
