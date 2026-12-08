@@ -1,5 +1,6 @@
 //! Home (#985): New project is one press, instant, and empty; the recent
-//! projects remember it; a recent project opens again.
+//! projects remember it; a recent project opens again. Sessions lists it,
+//! and a song's chart and lyrics are read from its `.session` alone.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -19,6 +20,7 @@ fn places(root: &std::path::Path) -> Places {
         songs: root.join("Songs"),
         setlists: root.join("Setlists"),
         recent_file: Some(root.join("recent.json")),
+        presets: root.join("Presets"),
     }
 }
 
@@ -78,7 +80,7 @@ fn with_nothing_home_offers_to_start_and_says_where() {
     let root = tempfile::tempdir().expect("a folder");
     let places = places(root.path());
     let hub = hub();
-    let shown = home::home(&places, hub.engine());
+    let shown = home::home(&places, hub.engine(), None);
     assert!(shown.is_empty());
     assert_eq!(shown.songs_folder, places.songs.display().to_string());
 }
@@ -92,4 +94,97 @@ fn studio_with_nothing_asked_for_starts_on_home() {
     );
     assert!(!home::starts_on_home(None, &["sunday".into()], false), "a setlist opens into it");
     assert!(!home::starts_on_home(None, &[], true), "the stage desk is its own");
+}
+
+#[test]
+fn a_new_project_is_in_sessions_and_its_facts_read_from_its_file() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = places(root.path());
+    let mut hub = hub();
+    let made = home::new_project(&mut hub, &places, 0.0).expect("a new project");
+    let listed = home::sessions(&places.songs);
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].title, "Untitled");
+    let facts = home::session_facts(&made);
+    assert_eq!(facts.unread, None, "an empty session reads");
+    assert!(facts.sections.is_empty());
+    let gone = home::session_facts(&root.path().join("Gone"));
+    assert!(gone.unread.is_some(), "a folder not there says so");
+}
+
+/// A song with a chart and a lyric lane, written as its `.session`.
+const SONG: &str = "Lantern\n120bpm 4/4 #G\n\nCount 1\n\nIN 4\nG | D/F# | Em7 | Cmaj7\n\nVS 4\nG | Em7 | C | G\n[lyrics lrc]\n@1 Light the lan- @2 tern @3 in the morn- @4 ing\n\nCH 4\nC | G | D | G\n";
+
+fn song_folder(root: &std::path::Path) -> std::path::PathBuf {
+    let folder = root.join("Lantern");
+    std::fs::create_dir_all(&folder).expect("the song's folder");
+    let mut next = 1000;
+    let laid = chart_apply::apply(SONG, "Lantern", &project::ProjectState::default(), &mut || {
+        next += 1;
+        next
+    })
+    .expect("the song lays out");
+    let project = project::ProjectState::default()
+        .apply_all(&laid.actions)
+        .expect("the project takes it");
+    std::fs::write(folder.join("Lantern.session"), session_text::to_text(&project)).expect("its session");
+    folder
+}
+
+fn order(folder: Option<String>) -> home_model::RunningOrder {
+    let row = |entry, title: &str, folder| home_model::Row {
+        entry: setlist::EntryId(entry),
+        what: home_model::RowKind::Song {
+            number: entry as usize,
+            key: None,
+            folder,
+        },
+        title: title.into(),
+    };
+    home_model::RunningOrder {
+        id: setlist::SetlistId("sunday".into()),
+        name: "Sunday".into(),
+        detail: String::new(),
+        venue: String::new(),
+        notes: String::new(),
+        rows: vec![row(1, "Lantern", folder), row(2, "Gone", None)],
+    }
+}
+
+#[test]
+fn a_songs_chart_and_lyrics_are_read_from_its_session_file_alone() {
+    let root = tempfile::tempdir().expect("a folder");
+    let folder = song_folder(root.path());
+    let read = home::read_song(&order(Some(folder.display().to_string())), 0).expect("the first song");
+    assert_eq!(read.none, None);
+    assert_eq!((read.sheet.number, read.sheet.of), (1, 2));
+    assert_eq!(read.sheet.key.as_deref(), Some("G"));
+    assert_eq!(read.sheet.tempo, Some(120.0));
+    let sections: Vec<&str> = read.sheet.sections.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(sections.len(), 3, "{sections:?}");
+    assert!(read.text.contains("G"), "the chart's text: {}", read.text);
+    let sung: String = read
+        .page
+        .sections
+        .iter()
+        .flat_map(|section| &section.bars)
+        .filter_map(|bar| bar.lyric.clone())
+        .collect();
+    assert!(sung.contains("Light the"), "the lyrics: {sung}");
+    let facts = home::session_facts(&folder);
+    assert!(facts.lyrics);
+    assert_eq!(facts.key.as_deref(), Some("G"));
+}
+
+#[test]
+fn a_song_not_on_this_machine_or_without_a_chart_says_why() {
+    let root = tempfile::tempdir().expect("a folder");
+    let read = home::read_song(&order(None), 1).expect("the second song");
+    assert_eq!(read.none.as_deref(), Some("Gone isn't on this machine"));
+    let broken = root.path().join("Broken");
+    std::fs::create_dir_all(&broken).expect("a folder");
+    std::fs::write(broken.join("Broken.session"), "not a session").expect("written");
+    let read = home::read_song(&order(Some(broken.display().to_string())), 0).expect("the first song");
+    assert!(read.none.is_some(), "a session that doesn't read says so");
+    assert!(home::read_song(&order(None), 5).is_none(), "no such song");
 }

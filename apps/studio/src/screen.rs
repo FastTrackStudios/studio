@@ -2895,7 +2895,7 @@ pub fn titled(text: &str, song: &str) -> String {
 /// The window's body as it is now, logical px: a native window's as it's
 /// resized or made fullscreen (less the shell's title bar, app-shell's
 /// `TOP_BAR_H`), else the size the host gave (headless), else the default.
-fn use_body() -> (f32, f32) {
+pub(crate) fn use_body() -> (f32, f32) {
     let viewport: Option<Viewport> = try_use_context();
     let given: Option<WindowSize> = try_use_context();
     match (viewport, given) {

@@ -1,9 +1,12 @@
 use home_model::{Home, RowKind};
 use theme::pages::{Pages, Values};
 
+use home_model::SongSheet;
+
 use crate::{
-    BUTTON, CARD, EMPTY, PAGES, PLACE, ROW, TITLE, button_values, card_values, empty_values, place_values, row_values, songs_words,
-    title_values,
+    BUTTON, CARD, EMPTY, HERO, ICON, PAGES, PHONE_WIDTH, PLACE, ROW, SEGMENT, SIDE_ROW, SONG_HEAD, TAB, TITLE, button_values, card_values,
+    colour_of, empty_values, hero_values, icon_values, page_width, place_values, row_values, segment_values, side_values, song_head_values,
+    songs_words, tab_values, title_values,
 };
 
 fn drawn(pages: &Pages, role: &str, size: (f64, f64), values: &Values) -> String {
@@ -40,7 +43,7 @@ fn fts_draws_every_page_of_home() {
                 &RowKind::Song {
                     number: 3,
                     key: Some("G".into()),
-                    here: true
+                    folder: Some("/songs/Joy".into()),
                 },
                 "Joy",
                 false
@@ -73,7 +76,7 @@ fn a_song_not_on_this_machine_says_so_and_a_section_is_a_heading() {
         &RowKind::Song {
             number: 2,
             key: Some("D".into()),
-            here: false,
+            folder: None,
         },
         "Gone",
         false,
@@ -88,4 +91,50 @@ fn songs_are_counted_in_words() {
     assert_eq!(songs_words(1), "1 song");
     assert_eq!(songs_words(0), "0 songs");
     assert_eq!(songs_words(9), "9 songs");
+}
+
+#[test]
+fn fts_draws_the_places_tabs_and_a_songs_head() {
+    let pages = Pages::fts();
+    assert!(drawn(&pages, SIDE_ROW, (240.0, 40.0), &side_values("Setlists", "7", true, false)).contains("Setlists"));
+    assert!(drawn(&pages, TAB, (80.0, 48.0), &tab_values("Chart", true, false)).contains("Chart"));
+    for n in 0..=20 {
+        assert!(drawn(&pages, ICON, (24.0, 24.0), &icon_values(n, 1)).contains('<'), "icon {n}");
+    }
+    let hero = drawn(
+        &pages,
+        HERO,
+        (600.0, 128.0),
+        &hero_values("sunday Morning", "2026-12-14 · Service", "Chapel", "3 songs", 2),
+    );
+    assert!(hero.contains("sunday Morning") && hero.contains("Chapel"), "{hero}");
+    let head = song_head_values(&SongSheet {
+        number: 1,
+        of: 4,
+        title: "Goodness of God".into(),
+        key: Some("Ab".into()),
+        tempo: Some(63.0),
+        sections: Vec::new(),
+    });
+    let svg = drawn(&pages, SONG_HEAD, (600.0, 40.0), &head);
+    assert!(
+        svg.contains("1/4") && svg.contains("Goodness of God") && svg.contains("Ab · 63 bpm"),
+        "{svg}"
+    );
+    assert!(drawn(&pages, SEGMENT, (60.0, 22.0), &segment_values("Verse 1", true)).contains("V1"));
+}
+
+#[test]
+fn a_heros_tile_has_the_first_letter_and_a_colour_that_stays() {
+    let svg = drawn(&Pages::fts(), HERO, (600.0, 128.0), &hero_values("sunday", "", "", "", 0));
+    assert!(svg.contains(">S<"), "{svg}");
+    assert_eq!(colour_of("Sunday Morning"), colour_of("Sunday Morning"));
+    assert!(colour_of("anything") < 6);
+}
+
+#[test]
+fn a_chart_is_as_wide_as_a_phone_or_the_page_beside_the_sidebar() {
+    assert_eq!(page_width(390.0), 366.0);
+    assert!(page_width(PHONE_WIDTH + 1.0) < PHONE_WIDTH);
+    assert_eq!(page_width(4000.0), 1000.0, "never wider than a page reads");
 }

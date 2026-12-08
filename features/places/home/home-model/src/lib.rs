@@ -5,14 +5,21 @@
 //! ([`next_free_name`]), a setlist's running order ([`running_order`]) and
 //! each press ([`press`]).
 //!
+//! Where Home is ([`navigation::Where`]): a place, a stack of detail
+//! pages over it, their tabs. Every press ([`press`]) gives where Home
+//! goes next, or what the app does.
+//!
 //! Pure: the app reads the files and the setlist store, hands the values
 //! here, and does what [`press`] says.
 
+pub mod navigation;
 #[cfg(test)]
 mod tests;
 
+use navigation::{More, Opened, Place, Tab, Where};
+
 use serde::{Deserialize, Serialize};
-use setlist::{Availability, EntryId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists};
+use setlist::{Availability, EntryId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, TimeOfDay};
 
 /// How many projects [`Recents`] keeps.
 pub const MAX_RECENT: usize = 12;
@@ -162,22 +169,49 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RowKind {
     /// A song: its number in the set, its key when the set or the song
-    /// names one, and whether its session is on this machine (only those
-    /// load).
-    Song { number: usize, key: Option<String>, here: bool },
+    /// names one, and its session folder when it's on this machine (only
+    /// those load, and only those have a chart to show).
+    Song {
+        number: usize,
+        key: Option<String>,
+        folder: Option<String>,
+    },
     /// A named run of the set (an act, an encore).
     Section,
     /// A break, a reading: not played.
     Item,
 }
 
-/// A setlist's running order, as the store resolved it.
+impl RowKind {
+    /// A song whose session is on this machine.
+    pub fn is_here(&self) -> bool {
+        matches!(self, RowKind::Song { folder: Some(_), .. })
+    }
+}
+
+/// A setlist's running order, as the store resolved it, and what's said
+/// about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningOrder {
     pub id: SetlistId,
     pub name: String,
     pub detail: String,
+    /// Where, and when the band is called and it starts, in words
+    /// ("Chapel · Call 6:15 · Starts 7:30"); empty when it says none.
+    pub venue: String,
+    pub notes: String,
     pub rows: Vec<Row>,
+}
+
+impl RunningOrder {
+    /// Its songs, in order.
+    pub fn songs(&self) -> Vec<&Row> {
+        self.rows.iter().filter(|row| matches!(row.what, RowKind::Song { .. })).collect()
+    }
+}
+
+fn time_words(time: Option<TimeOfDay>) -> Option<String> {
+    time.map(|time| format!("{}:{:02}", time.hour, time.minute))
 }
 
 /// The running order of `resolved`: songs numbered in order.
@@ -192,14 +226,14 @@ pub fn running_order(resolved: &Resolved) -> RunningOrder {
             let (what, title) = match &entry.piece {
                 Piece::Song { title, key, .. } => {
                     number += 1;
-                    let (here, found) = match available {
-                        Availability::Here { key, .. } => (true, *key),
-                        Availability::NotHere(_) | Availability::NotASong => (false, None),
+                    let (folder, found) = match available {
+                        Availability::Here { folder, key, .. } => (Some(folder.clone()), *key),
+                        Availability::NotHere(_) | Availability::NotASong => (None, None),
                     };
                     let key = (*key)
                         .or(found)
                         .map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" }));
-                    (RowKind::Song { number, key, here }, title.clone())
+                    (RowKind::Song { number, key, folder }, title.clone())
                 }
                 Piece::Section { name } => (RowKind::Section, name.clone()),
                 Piece::Item { title, .. } => (RowKind::Item, title.clone()),
@@ -211,23 +245,152 @@ pub fn running_order(resolved: &Resolved) -> RunningOrder {
             }
         })
         .collect();
+    let details = &set.details;
+    let venue = [
+        Some(details.venue.trim().to_owned()).filter(|venue| !venue.is_empty()),
+        time_words(details.call).map(|call| format!("Call {call}")),
+        time_words(details.starts).map(|starts| format!("Starts {starts}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
     RunningOrder {
         id: set.id.clone(),
         name: set.name.clone(),
         detail: detail_of(set),
+        venue,
+        notes: details.notes.trim().to_owned(),
         rows,
     }
 }
 
-/// What Home shows now.
+/// A session folder as Sessions lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionCard {
+    pub path: String,
+    pub title: String,
+    /// When it was last saved (ms since 1970).
+    pub saved: i64,
+}
+
+/// The session folders `found` (path, name, last saved), the latest saved
+/// first, then by name.
+pub fn session_cards(found: impl IntoIterator<Item = (String, String, i64)>) -> Vec<SessionCard> {
+    let mut cards: Vec<SessionCard> = found
+        .into_iter()
+        .map(|(path, title, saved)| SessionCard { path, title, saved })
+        .collect();
+    cards.sort_by(|a, b| {
+        b.saved
+            .cmp(&a.saved)
+            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+    });
+    cards
+}
+
+/// What a session's files say about it, read without opening it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SessionFacts {
+    pub title: String,
+    pub path: String,
+    /// Its tracks, by name, in order.
+    pub tracks: Vec<String>,
+    /// Its key and tempo in words, when it says.
+    pub key: Option<String>,
+    pub tempo: Option<String>,
+    /// Its chart's sections, in order.
+    pub sections: Vec<String>,
+    /// Whether its chart has lyrics.
+    pub lyrics: bool,
+    /// Why it didn't read, when it didn't.
+    pub unread: Option<String>,
+}
+
+/// The rigs and presets, as Signal lists them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SignalList {
+    /// The chain presets: a whole rig each.
+    pub rigs: Vec<String>,
+    /// The other presets, each with its level ("Block", "Module", "Layer").
+    pub presets: Vec<(String, &'static str)>,
+    /// Where they're kept.
+    pub folder: String,
+}
+
+/// One song of a set as its Chart and Lyrics show it, read from its
+/// session's file.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SongSheet {
+    /// Its place in the set, from 1, and how many songs the set has.
+    pub number: usize,
+    pub of: usize,
+    pub title: String,
+    pub key: Option<String>,
+    pub tempo: Option<f64>,
+    /// Its chart's sections and how many bars each lasts.
+    pub sections: Vec<(String, usize)>,
+}
+
+impl SongSheet {
+    /// Its key and tempo in words ("Ab · 63 bpm").
+    pub fn key_and_tempo(&self) -> String {
+        let tempo = self.tempo.map(|bpm| format!("{} bpm", bpm.round()));
+        [self.key.clone(), tempo].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+    }
+}
+
+/// A section's name short enough for the progress bar: "Verse 1" V1,
+/// "Chorus" C, "Bridge" B, "Intro" In, "Outro" Out, "Pre-Chorus" PC;
+/// anything else its first three letters.
+pub fn section_short(name: &str) -> String {
+    let name = name.trim();
+    let (word, number) = name
+        .rsplit_once(' ')
+        .filter(|(_, n)| n.chars().all(|c| c.is_ascii_digit()))
+        .unwrap_or((name, ""));
+    let short = match word.to_lowercase().as_str() {
+        "verse" => "V".to_owned(),
+        "chorus" => "C".to_owned(),
+        "bridge" => "B".to_owned(),
+        "intro" => "In".to_owned(),
+        "outro" | "ending" => "Out".to_owned(),
+        "pre-chorus" | "prechorus" | "pre chorus" => "PC".to_owned(),
+        "tag" => "Tag".to_owned(),
+        "instrumental" => "Inst".to_owned(),
+        _ => word.chars().take(3).collect(),
+    };
+    format!("{short}{number}")
+}
+
+/// A section's colour, by its kind: 0 intro and outro, 1 verse, 2 chorus,
+/// 3 bridge, 4 pre-chorus, 5 anything else.
+pub fn section_colour(name: &str) -> u8 {
+    let word = name.split_whitespace().next().unwrap_or_default().to_lowercase();
+    match word.as_str() {
+        "intro" | "outro" | "ending" => 0,
+        "verse" => 1,
+        "chorus" => 2,
+        "bridge" => 3,
+        "pre-chorus" | "prechorus" | "pre" => 4,
+        _ => 5,
+    }
+}
+
+/// What Home shows now, every place's list.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Home {
     pub recent: Vec<Recent>,
     pub setlists: Vec<SetlistCard>,
+    pub sessions: Vec<SessionCard>,
+    pub signal: SignalList,
     /// Where new projects go, and where setlists are looked for: said in
     /// the empty state.
     pub songs_folder: String,
     pub setlists_folder: String,
+    /// The project open in the window, by name, when there is one: the
+    /// sidebar offers to go back into it.
+    pub project: Option<String>,
 }
 
 impl Home {
@@ -235,16 +398,16 @@ impl Home {
     pub fn is_empty(&self) -> bool {
         self.recent.is_empty() && self.setlists.is_empty()
     }
-}
 
-/// Which page of Home is showing.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum Showing {
-    /// The start: New project, recent projects, setlists.
-    #[default]
-    Start,
-    /// One setlist's running order.
-    Setlist(SetlistId),
+    /// How many a place lists, as the sidebar counts it (Home, none).
+    pub fn count(&self, place: Place) -> Option<usize> {
+        match place {
+            Place::Home => None,
+            Place::Sessions => Some(self.sessions.len()),
+            Place::Setlists => Some(self.setlists.len()),
+            Place::Signal => Some(self.signal.rigs.len() + self.signal.presets.len()),
+        }
+    }
 }
 
 /// What was pressed on Home.
@@ -255,58 +418,109 @@ pub enum Press {
     Recent(usize),
     /// The setlist card at this place in the list.
     Setlist(usize),
+    /// The session at this place in Sessions' list.
+    Session(usize),
     /// A song of the running order showing.
     Song(EntryId),
-    /// The setlist showing, played from its first song.
-    PlaySet,
-    /// Back from a setlist to the start.
+    /// The round primary button: Play the set, Play the latest versions.
+    Primary,
+    /// Back (the bar's chevron, the phone's Back).
     Back,
+    Place(Place),
+    Tab(Tab),
+    /// The drawer out (true) or in.
+    Drawer(bool),
+    /// An item of the More sheet.
+    More(More),
+    /// The song before (-1) or after (1) on Chart and Lyrics.
+    Step(isize),
+    /// The transport's play on Chart and Lyrics: the set, from the song showing.
+    PlaySong,
+    /// Back into the project open in the window.
+    Project,
 }
 
-/// What a press does: for the app to do, or for Home to show.
+/// What a press does: for the app to do, or where Home goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Does {
     /// Make an empty project in the songs' folder, and open it.
     NewProject,
     /// Open this session folder.
     Open(String),
-    /// Show this page of Home.
-    Show(Showing),
-    /// Open the setlist (as `--setlist` does), from this song or its first.
-    PlaySetlist { setlist: SetlistId, from: Option<EntryId> },
+    /// Go here.
+    Go(Where),
+    /// Open the setlist (as `--setlist` does), from this song or its
+    /// first, and show it: on the project's screen, or on `on`'s.
+    PlaySetlist {
+        setlist: SetlistId,
+        from: Option<EntryId>,
+        on: Option<More>,
+    },
+    /// Show the project open in the window.
+    Project,
     /// Nothing: a press on something no longer there, or a song whose
     /// session isn't on this machine.
     Nothing,
 }
 
-/// What `pressed` does on `home`, `showing` this page (and, on a setlist's
-/// page, its running order `order`).
-pub fn press(home: &Home, showing: &Showing, order: Option<&RunningOrder>, pressed: Press) -> Does {
+/// What `pressed` does on `home`, at `at`, `order` the running order of
+/// the setlist on top (when one is).
+pub fn press(home: &Home, at: &Where, order: Option<&RunningOrder>, pressed: Press) -> Does {
+    let setlist = match at.top() {
+        Some(Opened::Setlist(id)) => Some(id.clone()),
+        Some(Opened::Session(_) | Opened::Notes(_)) | None => None,
+    };
+    let play = |from: Option<EntryId>, on: Option<More>| {
+        setlist
+            .clone()
+            .map_or(Does::Nothing, |setlist| Does::PlaySetlist { setlist, from, on })
+    };
+    let songs = order.map(RunningOrder::songs).unwrap_or_default();
     match pressed {
         Press::NewProject => Does::NewProject,
         Press::Recent(n) => home.recent.get(n).map_or(Does::Nothing, |recent| Does::Open(recent.path.clone())),
         Press::Setlist(n) => home
             .setlists
             .get(n)
-            .map_or(Does::Nothing, |card| Does::Show(Showing::Setlist(card.id.clone()))),
-        Press::Back => Does::Show(Showing::Start),
-        Press::PlaySet => match showing {
-            Showing::Setlist(id) => Does::PlaySetlist {
-                setlist: id.clone(),
-                from: None,
-            },
-            Showing::Start => Does::Nothing,
-        },
+            .map_or(Does::Nothing, |card| Does::Go(at.push(Opened::Setlist(card.id.clone())))),
+        Press::Session(n) => home
+            .sessions
+            .get(n)
+            .map_or(Does::Nothing, |card| Does::Go(at.push(Opened::Session(card.path.clone())))),
         Press::Song(entry) => {
-            let here = order
-                .and_then(|order| order.rows.iter().find(|row| row.entry == entry))
-                .is_some_and(|row| matches!(row.what, RowKind::Song { here: true, .. }));
-            match (showing, here) {
-                (Showing::Setlist(id), true) => Does::PlaySetlist {
-                    setlist: id.clone(),
-                    from: Some(entry),
-                },
-                (Showing::Setlist(_) | Showing::Start, _) => Does::Nothing,
+            let here = songs.iter().any(|row| row.entry == entry && row.what.is_here());
+            if here { play(Some(entry), None) } else { Does::Nothing }
+        }
+        Press::Primary => match at.top() {
+            Some(Opened::Setlist(_)) => play(None, None),
+            Some(Opened::Session(path)) => Does::Open(path.clone()),
+            Some(Opened::Notes(_)) | None => Does::Nothing,
+        },
+        Press::Back => Does::Go(at.pop()),
+        Press::Place(place) => Does::Go(at.show_place(place)),
+        Press::Tab(tab) => Does::Go(at.show_tab(tab)),
+        Press::Drawer(out) => Does::Go(at.with_drawer(out)),
+        Press::More(More::Notes) => match &setlist {
+            Some(id) => Does::Go(
+                Where {
+                    sheet: false,
+                    ..at.clone()
+                }
+                .push(Opened::Notes(id.clone())),
+            ),
+            None => Does::Nothing,
+        },
+        Press::More(more) => play(None, Some(more)),
+        Press::Step(by) => Does::Go(at.step_song(by, songs.len())),
+        Press::PlaySong => match songs.get(at.song) {
+            Some(row) if row.what.is_here() => play(Some(row.entry), None),
+            Some(_) | None => Does::Nothing,
+        },
+        Press::Project => {
+            if home.project.is_some() {
+                Does::Project
+            } else {
+                Does::Nothing
             }
         }
     }

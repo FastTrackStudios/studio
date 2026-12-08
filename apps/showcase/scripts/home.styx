@@ -17,6 +17,6 @@ steps (
     {at 4.2, group new, does key, key "ctrl+n", says "Ctrl+N: another, from anywhere"}
     {at 5.4, group back, does click, on "the Home place", says "Home"}
     {at 6.6, group setlist, does click, on "the setlist Sunday Morning", says "a setlist: its running order", quiet true}
-    {at 8.0, group setlist, does click, on "the song Morning Lantern", says "a song pressed loads it, with the set"}
+    {at 8.0, group setlist, does click, on "the song Steady Ground", says "a song pressed loads it, with the set"}
     {at 9.6, group back, does click, on "the Home place", says "and back to Home"}
 )
