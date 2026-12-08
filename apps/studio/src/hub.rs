@@ -54,8 +54,8 @@ pub struct Hub {
     following: Following,
     /// The setlists open here, and the one shown.
     sets: crate::sets::Sets,
-    /// Each song's outline, by its session folder, as its text was read.
-    outlines: BTreeMap<String, Option<setlist_bar::model::Outline>>,
+    /// Each song's outline, by its session folder, read apart.
+    outlines: Outlines,
     /// The 3D stage's panes (`stage_pane`), each its viewer's loopback
     /// port and the universes it shows; and what's routed to them now.
     stages: BTreeMap<String, (u16, Vec<u16>)>,
@@ -120,7 +120,7 @@ impl Hub {
             signal_live: crate::signal_live::Rig::default(),
             following: Following::default(),
             sets: crate::sets::Sets::default(),
-            outlines: BTreeMap::new(),
+            outlines: Outlines::default(),
             stages: BTreeMap::new(),
             routed: Vec::new(),
         }
@@ -194,9 +194,10 @@ impl Hub {
     }
 
     /// Counted up whenever what the setlist bar shows changes (a song or
-    /// setlist switched to, one opened or closed).
+    /// setlist switched to, one opened or closed, a song's outline read).
+    /// Both counts only grow, so their sum changes whenever either does.
     pub fn sets_revision(&self) -> u64 {
-        self.following.revision
+        self.following.revision + self.outlines.arrived()
     }
 
     /// Where the engine's playhead is, seconds.
@@ -334,14 +335,19 @@ impl Hub {
         let performance = self.engine.performer().and_then(|performer| performer.performance());
         let set = setlist_bar::model::Set::of(&resolved, &store.library(), performance.as_ref());
         let mut outlines = BTreeMap::new();
+        let mut unread = Vec::new();
         for (entry, available) in resolved.setlist.entries.iter().zip(&resolved.availability) {
             let setlist::Availability::Here { folder, .. } = available else { continue };
             // A part of a show is cut to its part by the bar (`Song::part`).
-            let outline = self.outlines.entry(folder.clone()).or_insert_with(|| outline_of(std::path::Path::new(folder)));
-            if let Some(outline) = outline {
-                outlines.insert(entry.id, outline.clone());
+            match self.outlines.get(folder) {
+                Some(Some(outline)) => {
+                    outlines.insert(entry.id, outline);
+                }
+                Some(None) => {}
+                None => unread.push(folder.clone()),
             }
         }
+        self.outlines.read_apart(unread);
         Some((set, outlines))
     }
 
@@ -501,6 +507,50 @@ impl Hub {
 /// A song's outline from the session text in `folder` (the first
 /// `.session` there), read as the session would open it; None when there's
 /// none, it doesn't read, or it has no regions.
+/// Each song's outline, by its session folder, read on a thread of its
+/// own: a song's outline is its whole session imported, and a recital's 18
+/// sessions (35 MB of text) read in the bar's first frame held the
+/// window's thread for 11 s at launch (Voyager, 2026-12-07). The bar shows
+/// each song's outline when it arrives ([`Hub::sets_revision`]).
+#[derive(Default)]
+struct Outlines {
+    read: Arc<std::sync::Mutex<BTreeMap<String, Option<setlist_bar::model::Outline>>>>,
+    /// Folders given to a reading thread, read or not yet.
+    asked: std::collections::BTreeSet<String>,
+    /// How many have been read.
+    arrived: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Outlines {
+    /// `folder`'s outline: read (none: it has none), or not read yet.
+    fn get(&self, folder: &str) -> Option<Option<setlist_bar::model::Outline>> {
+        self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(folder).cloned()
+    }
+
+    fn arrived(&self) -> u64 {
+        self.arrived.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Read those of `folders` not asked for yet, in order, on a thread.
+    fn read_apart(&mut self, folders: Vec<String>) {
+        let folders: Vec<String> = folders.into_iter().filter(|folder| self.asked.insert(folder.clone())).collect();
+        if folders.is_empty() {
+            return;
+        }
+        let (read, arrived) = (self.read.clone(), self.arrived.clone());
+        let spawned = std::thread::Builder::new().name("setlist-outlines".into()).spawn(move || {
+            for folder in folders {
+                let outline = outline_of(std::path::Path::new(&folder));
+                read.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(folder, outline);
+                arrived.fetch_add(1, std::sync::atomic::Ordering::Release);
+            }
+        });
+        if let Err(why) = spawned {
+            tracing::warn!(error = %why, "the setlist's outlines weren't read");
+        }
+    }
+}
+
 fn outline_of(folder: &std::path::Path) -> Option<setlist_bar::model::Outline> {
     let file = std::fs::read_dir(folder)
         .ok()?
