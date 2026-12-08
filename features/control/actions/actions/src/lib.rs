@@ -1483,6 +1483,8 @@ actions! {
         SetRole "set_link_role" Changes,
         Detach "detach" Changes,
         Attach "attach" Changes,
+        ConnectAbleton "connect_ableton" Changes,
+        FindAbleton "find_ableton" Reads,
     }
     KeyBindings("key_bindings", key_bindings::KeyAction, key_bindings::KeyAction) {
         AddProfile "add_profile" Changes,

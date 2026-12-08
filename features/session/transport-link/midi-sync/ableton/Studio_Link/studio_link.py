@@ -8,6 +8,11 @@ Control Surface, so it works in every set without being added to one.
 - Studio's `/studio/command` on UDP `COMMANDS`, done as Studio Follow does
   them: a seek sets the start marker then the song time; `play_at` seeks
   so, then starts; `play` continues; `stop` stops.
+- Where it sends: nowhere until a Studio says hello (`/studio/hello <host>
+  <port>` on `COMMANDS`, `studio connect-ableton <this computer>`), then
+  there, kept in settings.json beside this script across Live restarts. A
+  `/studio/ping` (a Studio looking for Lives, by broadcast) is answered with
+  this computer's name, Live's version and where it sends.
 - One sender at a time: with the Studio Follow device on the Main track
   (it reads the transport on the audio thread, a buffer sooner), this sends
   nothing; without it, this is Studio's source, within a second. Commands
@@ -22,8 +27,8 @@ import time
 import Live
 from _Framework.ControlSurface import ControlSurface
 
-from . import osc
-from .config import COMMANDS, HOST, MEASURE, PORT
+from . import osc, settings
+from .config import COMMANDS, MEASURE
 
 #: How often the transport is read and sent, ms.
 EVERY_MS = 10
@@ -43,6 +48,7 @@ class StudioLink(ControlSurface):
         self._device = False
         self._origin = time.perf_counter()
         self._sent = 0
+        self._target = settings.Target(settings.path_beside(__file__))
         self._song = self.song()
         for name in ("is_playing", "tempo", "signature_numerator", "signature_denominator"):
             getattr(self._song, "add_%s_listener" % name)(self._send)
@@ -55,7 +61,8 @@ class StudioLink(ControlSurface):
             self._timer = None
             self.log_message("Studio Link: no timer (%s), sending every display tick" % why)
         self._look()
-        self.log_message("Studio Link: to %s:%d, commands on %d%s" % (HOST, PORT, COMMANDS, ", measuring" if MEASURE else ""))
+        to = "%s:%d" % self._target.to if self._target.to else "nowhere until a Studio says hello"
+        self.log_message("Studio Link: to %s, commands on %d%s" % (to, COMMANDS, ", measuring" if MEASURE else ""))
 
     # ── the command port, and with it being Studio's source ─────────────
 
@@ -97,8 +104,8 @@ class StudioLink(ControlSurface):
 
     def _send(self):
         packet = self._message()
-        if self._active():
-            self._post(packet, (HOST, PORT))
+        if self._active() and self._target.to:
+            self._post(packet, self._target.to)
         if MEASURE:
             self._post(packet, MEASURE)
 
@@ -121,12 +128,27 @@ class StudioLink(ControlSurface):
             return
         while True:
             try:
-                packet = self._commands.recv(512)
+                packet, sender = self._commands.recvfrom(512)
             except (BlockingIOError, OSError):
                 return
             heard = osc.command(packet)
             if heard is not None:
                 self._do(*heard)
+                continue
+            to = osc.hello(packet)
+            if to is not None:
+                if self._target.hello(to):
+                    self.log_message("Studio Link: to %s:%d (said by %s)" % (to[0], to[1], sender[0]))
+                self._send()
+            elif osc.is_ping(packet):
+                self._post(osc.pong(socket.gethostname(), self._version(), self._target.to), sender)
+
+    def _version(self):
+        try:
+            app = Live.Application.get_application()
+            return "Live %d.%d.%d" % (app.get_major_version(), app.get_minor_version(), app.get_bugfix_version())
+        except Exception:
+            return "Live"
 
     def _do(self, verb, beats):
         song = self._song
