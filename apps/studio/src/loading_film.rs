@@ -260,6 +260,7 @@ pub fn film(folder: &Path, output: Output) -> Result<Film, String> {
         presents: false,
         themes: None,
         control: None,
+        home: None,
     };
     let slot = platform.screen.clone();
     let vdom = VirtualDom::new(App)
