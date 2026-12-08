@@ -57,13 +57,22 @@ fn new_project_makes_an_empty_untitled_session_in_the_songs_folder_at_once() {
 #[test]
 fn a_recent_project_opens_again_and_comes_first() {
     let root = tempfile::tempdir().expect("a folder");
-    let places = places(root.path());
+    let places = std::rc::Rc::new(places(root.path()));
     let mut hub = hub();
     let first = home::new_project(&mut hub, &places, 0.0).expect("a new project");
     home::new_project(&mut hub, &places, 0.0).expect("another");
-    home::open_project(&mut hub, &places, &first, 0.0).expect("opens");
+    home::open_project(&mut hub, &places, &first, 0.0).expect("opening");
+    // Opened apart from the window's frames: each frame steps it on.
+    let opened = loop {
+        if let Some(opened) = hub.step_opening(0.0) {
+            break opened;
+        }
+        std::thread::yield_now();
+    };
+    opened.expect("opens");
     assert_eq!(hub.session_folder().as_deref(), Some(first.as_path()));
     assert_eq!(places.recents().list()[0].title, "Untitled");
+    assert!(hub.engine().loading.progress().is_some_and(|load| load.finished() && load.name == "Untitled"), "a load, over");
 }
 
 #[test]
