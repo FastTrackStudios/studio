@@ -47,6 +47,7 @@ Setlist("setlist", setlist::SetlistAction, setlist::SetlistAction) {
 Library("library", song::LibraryAction, song::LibraryAction) {
     PutSong "put_song" Changes,
     RemoveSong "remove_song" Destroys,
+    SetArtist "set_artist" Changes,
 }
 Perform("perform", setlist::PerformAction, setlist::PerformAction) {
     OpenSetlist "open_setlist" Changes,

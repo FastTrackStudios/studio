@@ -260,6 +260,8 @@ pub enum RowKind {
     /// those have a chart to show).
     Song {
         number: usize,
+        /// Who it's by: the setlist entry's, else the library's song's.
+        artist: Option<String>,
         key: Option<String>,
         tempo: Option<f64>,
         length: Option<f64>,
@@ -281,6 +283,16 @@ pub fn length_words(seconds: f64) -> String {
     } else {
         format!("{minutes}:{seconds:02}")
     }
+}
+
+/// A song row's line, as the prototype's: who it's by and how long it
+/// runs ("Nights Out · 2:03"), each when known.
+pub fn artist_and_length(artist: Option<&str>, length: Option<f64>) -> String {
+    [artist.map(str::to_owned), length.map(length_words)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// A song's tempo and length in words ("72 bpm · 3:45"), each when known.
@@ -399,8 +411,9 @@ fn time_words(time: Option<TimeOfDay>) -> Option<String> {
     time.map(|time| format!("{}:{:02}", time.hour, time.minute))
 }
 
-/// The running order of `resolved`: songs numbered in order.
-pub fn running_order(resolved: &Resolved) -> RunningOrder {
+/// The running order of `resolved`: songs numbered in order, each by its
+/// entry's artist, else its song's in `library`.
+pub fn running_order(resolved: &Resolved, library: &song::Library) -> RunningOrder {
     let set = &resolved.setlist;
     let mut number = 0;
     let rows = set
@@ -409,7 +422,14 @@ pub fn running_order(resolved: &Resolved) -> RunningOrder {
         .zip(&resolved.availability)
         .map(|(entry, available)| {
             let (what, title) = match &entry.piece {
-                Piece::Song { title, key, tempo, .. } => {
+                Piece::Song {
+                    song,
+                    title,
+                    artist,
+                    key,
+                    tempo,
+                    ..
+                } => {
                     number += 1;
                     let (folder, found, length) = match available {
                         Availability::Here { folder, key, length, .. } => (Some(folder.clone()), *key, *length),
@@ -418,8 +438,13 @@ pub fn running_order(resolved: &Resolved) -> RunningOrder {
                     let key = (*key)
                         .or(found)
                         .map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" }));
+                    let artist = artist
+                        .clone()
+                        .or_else(|| library.get(song).and_then(|placed| placed.song.artist.clone()))
+                        .filter(|artist| !artist.trim().is_empty());
                     let what = RowKind::Song {
                         number,
+                        artist,
                         key,
                         tempo: *tempo,
                         length,

@@ -137,6 +137,7 @@ fn order(folder: Option<String>) -> home_model::RunningOrder {
         entry: setlist::EntryId(entry),
         what: home_model::RowKind::Song {
             number: entry as usize,
+            artist: None,
             key: None,
             tempo: None,
             length: None,

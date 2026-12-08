@@ -256,6 +256,7 @@ fn adding_is_refused_for_a_song_not_in_the_library_a_bad_arrangement_or_past_the
     let acoustic = Piece::Song {
         song: song_id("know-me"),
         title: String::new(),
+        artist: None,
         arrangement: Some("Acoustic".into()),
         key: None,
         tempo: None, part: None,
@@ -274,6 +275,7 @@ fn adding_is_refused_for_a_song_not_in_the_library_a_bad_arrangement_or_past_the
     let fast = Piece::Song {
         song: song_id("know-me"),
         title: String::new(),
+        artist: None,
         arrangement: None,
         key: None,
         tempo: Some(1000.0), part: None,

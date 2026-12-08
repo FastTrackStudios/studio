@@ -390,7 +390,7 @@ fn songs_of_a_show_are_entries_of_the_shows_song_with_their_parts() {
         .iter()
         .filter_map(|action| match action {
             LibraryAction::PutSong { song, .. } => Some(song.title.clone()),
-            LibraryAction::RemoveSong { .. } => None,
+            LibraryAction::RemoveSong { .. } | LibraryAction::SetArtist { .. } => None,
         })
         .collect();
     assert_eq!(put, ["Seven Nation Army", "The Show"], "the show once, the parts not as songs");

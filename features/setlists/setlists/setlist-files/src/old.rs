@@ -232,6 +232,7 @@ pub fn to_setlist(old: &OldFile, name: &str, find: impl Fn(&Line<'_>) -> Option<
             push(Piece::Song {
                 song: id,
                 title,
+                artist: None,
                 arrangement: arrangement.map(Into::into),
                 key: None,
                 tempo: None, part: None,
@@ -367,6 +368,7 @@ sleeptalker
             &Piece::Song {
                 song: SongId("know-me".into()),
                 title: "Know Me".into(),
+                artist: None,
                 arrangement: Some("Live".into()),
                 key: None,
                 tempo: None, part: None

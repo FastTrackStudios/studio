@@ -13,7 +13,7 @@
 
 use dioxus::prelude::*;
 use home_model::navigation::Tab;
-use home_model::{Press, Row, RowKind, RunningOrder, tempo_and_length};
+use home_model::{Press, Row, RowKind, RunningOrder, artist_and_length};
 use setlist::Date;
 
 use crate::icons::{I, Icon};
@@ -228,16 +228,17 @@ fn EntryRow(row: Row, on_press: EventHandler<Press>) -> Element {
     let open = move |_| on_press.call(Press::Song(entry));
     let body = match &row.what {
         RowKind::Song {
+            artist,
             key,
-            tempo,
             length,
             folder,
             ..
         } => {
-            let line = if folder.is_some() {
-                tempo_and_length(*tempo, *length)
-            } else {
-                "Not on this computer".to_string()
+            // The prototype's line: who it's by and how long it runs.
+            let line = match (folder, artist_and_length(artist.as_deref(), *length)) {
+                (Some(_), line) => line,
+                (None, line) if line.is_empty() => "Not on this computer".to_string(),
+                (None, line) => format!("{line} · not on this computer"),
             };
             rsx! {
                 SongArt { title: row.title.clone(), art: row.art.clone() }

@@ -42,6 +42,7 @@ fn fts_draws_every_page_of_home() {
             &row_values(
                 &RowKind::Song {
                     number: 3,
+                    artist: None,
                     key: Some("G".into()),
                     tempo: Some(72.0),
                     length: Some(225.0),
@@ -77,6 +78,7 @@ fn a_song_not_on_this_machine_says_so_and_a_section_is_a_heading() {
     let gone = row_values(
         &RowKind::Song {
             number: 2,
+            artist: None,
             key: Some("D".into()),
             tempo: None,
             length: None,
