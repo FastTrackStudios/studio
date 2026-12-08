@@ -57,8 +57,9 @@ pub fn next_line(progress: &Progress, showing: bool, since_start_ms: f64) -> Opt
 }
 
 /// Whether Studio started this way opens a session big enough to load:
-/// a folder or file that's there, hosted here, on a screen. A new
-/// session (a folder not made yet) opens at once: no splash.
+/// a file that's there, or a folder holding a session, hosted here, on a
+/// screen. A new session (a folder not made yet, or made empty by taking
+/// its lock) opens at once: no splash.
 pub fn wanted(
     path: Option<&Path>,
     setlists: &[String],
@@ -70,13 +71,23 @@ pub fn wanted(
         return None;
     }
     match path {
-        Some(path) if path.exists() => Some(
+        Some(path) if something_to_read(path) => Some(
             path.file_stem()
                 .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned()),
         ),
         Some(_) => None,
         None => setlists.last().cloned(),
     }
+}
+
+/// Whether opening `path` reads something: a file there, or a folder
+/// with its `.session` or the history of one not saved yet.
+fn something_to_read(path: &Path) -> bool {
+    if !path.is_dir() {
+        return path.exists();
+    }
+    // `session_history::HISTORY`, as `home.rs` names it too.
+    studio::home::session_file(path).is_some_and(|file| file.exists()) || path.join(".session-history").exists()
 }
 
 /// The splash process, its stdin ours to write.
@@ -318,6 +329,10 @@ mod tests {
         let none = |_: &str| None;
         let there = root.path().join("Song");
         std::fs::create_dir(&there).unwrap();
+        let made = root.path().join("Made");
+        std::fs::create_dir(&made).unwrap();
+        assert_eq!(wanted(Some(&made), &[], false, false, &none), None, "a New project's folder, made by taking its lock");
+        std::fs::write(there.join("Song.session"), "").unwrap();
         assert_eq!(wanted(Some(&there), &[], false, false, &none), Some("Song".into()));
         assert_eq!(
             wanted(Some(&root.path().join("New Song")), &[], false, false, &none),
