@@ -865,7 +865,14 @@ fn an_offline_render_keeps_the_song_it_began_with() {
     let frames = 4 * u64::from(BLOCK);
     let live = song.heard(frames);
     let next = render("Next");
-    assert!(worst(&live, &next[..live.len()]) < 1e-6, "what plays is the next render");
+    // Past play's fade in (`bba10fa4a`: over `transport::DECLICK_FRAMES`,
+    // interleaved stereo here); the render begins whole. Old Studio compared
+    // from frame 0.
+    let faded = 2 * transport::DECLICK_FRAMES as usize;
+    assert!(
+        worst(&live[faded..], &next[faded..live.len()]) < 1e-6,
+        "what plays is the next render"
+    );
     assert_ne!(next[..live.len()], untouched[..live.len()]);
 }
 
