@@ -183,16 +183,17 @@ pub fn EngravedPage(
     // the window only places them.
     let drawer = use_hook(|| Rc::new(Drawer::new()));
     let mut ready = use_signal(|| None::<Rc<pictures::Drawn>>);
+    let asking = use_hook(|| Rc::new(RefCell::new(Asking::default())));
     use_hook(|| {
-        let drawer = drawer.clone();
+        let (drawer, asking) = (drawer.clone(), asking.clone());
         spawn(async move {
             loop {
                 let drawn = drawer.drawn().await;
+                asking.borrow_mut().answered(drawn.asked);
                 ready.set(Some(Rc::new(drawn)));
             }
         })
     });
-    let asking = use_hook(|| Rc::new(RefCell::new(Asking::default())));
     // The last engraving that worked, placed: a text that doesn't read yet
     // keeps it on screen (the page never vanishes mid-thought).
     let last = use_hook(|| Rc::new(RefCell::new(None::<Shown>)));
@@ -526,11 +527,31 @@ pub fn pages_placed() -> u64 {
     PAGES_PLACED.with(std::cell::Cell::get)
 }
 
-/// What the view asked the drawer last, and how many asks it has made.
+thread_local! {
+    // layout:allow(static) how many chart views on this thread wait on their newest ask, what a headless test reads to wait for the pages
+    static DRAWING: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether a chart view on this thread (the window's) still waits for the
+/// pages it asked for last: a headless window settles until it doesn't
+/// before it's looked at.
+pub fn drawing() -> bool {
+    DRAWING.with(|drawing| drawing.get() > 0)
+}
+
+/// What the view asked the drawer last, how many asks it has made, and
+/// whether the newest hasn't come back yet.
 #[derive(Default)]
 struct Asking {
     asked: u64,
     last: Option<Ask>,
+    waiting: bool,
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.answered(self.asked);
+    }
 }
 
 impl Asking {
@@ -555,7 +576,19 @@ impl Asking {
         };
         self.asked += 1;
         self.last = Some(ask.clone());
+        if !self.waiting {
+            self.waiting = true;
+            DRAWING.with(|drawing| drawing.set(drawing.get() + 1));
+        }
         drawer.ask(self.asked, ask);
+    }
+
+    /// The drawing for ask `asked` came back: the newest, nothing waited on.
+    fn answered(&mut self, asked: u64) {
+        if self.waiting && asked == self.asked {
+            self.waiting = false;
+            DRAWING.with(|drawing| drawing.set(drawing.get().saturating_sub(1)));
+        }
     }
 }
 

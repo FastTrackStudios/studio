@@ -103,8 +103,25 @@ pub fn mount(view: View, fixture: &str, look: Look, size: (u32, u32)) -> Result<
     // learns its size there and tells its view.
     window.frame_cost(0.0);
     window.settle(0.0);
+    until_drawn(&mut window, 0.0);
     let bench = bench.borrow().clone().expect("the shell made its bench");
     Ok(Screen { window, bench })
+}
+
+/// Settled until no chart waits for its pages (engraved and painted on a
+/// thread of their own, `notation_view::drawing`), then laid out once more
+/// with them placed. At most a minute.
+pub fn until_drawn(window: &mut Headless, now_ms: f64) {
+    if !notation_view::drawing() {
+        return;
+    }
+    let began = std::time::Instant::now();
+    while notation_view::drawing() && began.elapsed() < std::time::Duration::from_secs(60) {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        window.settle(now_ms);
+    }
+    window.frame_cost(now_ms);
+    window.settle(now_ms);
 }
 
 /// A view mounted headless, and the bench it's on.

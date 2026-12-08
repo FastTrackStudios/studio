@@ -213,6 +213,7 @@ impl Fast {
         // learns its size there and tells its view.
         screen.frame_cost(0.0);
         screen.settle(0.0);
+        crate::until_drawn(&mut screen, 0.0);
         let bench = bench_slot.borrow().clone().ok_or("the shell didn't make its bench")?;
         let caption = (*slot.0.borrow()).ok_or("the clip didn't make its caption")?;
         Ok(Fast {
@@ -345,6 +346,7 @@ impl Room for Fast {
         let bench = self.bench.clone();
         self.screen.in_runtime(|| bench.tick());
         self.screen.settle(now);
+        crate::until_drawn(&mut self.screen, now);
     }
 }
 
