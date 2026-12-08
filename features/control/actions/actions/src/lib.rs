@@ -1481,6 +1481,7 @@ actions! {
         SetArrangement "set_arrangement" Changes,
         ControlRemote "control_remote" Changes,
         SetRole "set_link_role" Changes,
+        SetMode "set_link_mode" Changes,
         Detach "detach" Changes,
         Attach "attach" Changes,
     }

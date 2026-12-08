@@ -149,6 +149,11 @@ pub struct Details {
     /// The setlist it was started from.
     #[serde(default)]
     pub from: Option<SetlistId>,
+    /// How its songs are heard when it's played: [`Hearing::Reference`]
+    /// is reference mode (each song's reference alone, nothing else
+    /// loaded), saved with the setlist so it opens that way.
+    #[serde(default)]
+    pub hear: Hearing,
 }
 
 /// A stretch of a session, seconds: where an entry starts and ends when
@@ -848,11 +853,14 @@ impl Resolved {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Hearing {
-    /// The multitracks: the instrument folders on, the reference muted.
+    /// Each song as its session says: the multitracks.
     #[default]
     Stems,
-    /// Each song's stereo reference: its top-level `Reference` folder on,
-    /// every instrument folder muted.
+    /// Reference mode: each song's reference tracks alone, heard even
+    /// where the session mutes them; every other track's sound left out
+    /// (not loaded, not streamed). The sessions aren't changed: switched
+    /// back, each song is heard as it was. A song with no reference is
+    /// heard as its session says.
     Reference,
 }
 
@@ -990,7 +998,12 @@ impl Stage {
                     setlist: setlist.clone(),
                     current,
                     live: was.is_none_or(|was| was.live),
-                    hearing: was.map(|was| was.hearing).unwrap_or_default(),
+                    // Reference mode when the setlist was saved in it, or
+                    // the one before was in it (kept across reopening).
+                    hearing: match (resolved.setlist.details.hear, was.map(|was| was.hearing)) {
+                        (Hearing::Reference, _) | (_, Some(Hearing::Reference)) => Hearing::Reference,
+                        _ => Hearing::Stems,
+                    },
                     playable,
                 })
             }
