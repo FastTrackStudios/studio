@@ -155,6 +155,35 @@ struct Slot {
     error: Option<EffectError>,
     /// The last frame that ran well, given while a frame fails.
     last_frame: Vec<FrameValue>,
+    /// The cells its frames played last, kept while what they were cut
+    /// from stays the same.
+    cells: CellsFor,
+}
+
+/// Cells and what they were cut from: the MAtricks, the effect's own phase
+/// spread, and each fixture's place.
+#[derive(Default)]
+struct CellsFor {
+    matricks: Option<(Matricks, Option<matricks::FromTo>)>,
+    places: Vec<[f32; 3]>,
+    cells: Vec<Cell>,
+}
+
+impl CellsFor {
+    /// The cells of `fixtures` played with `matricks`, cut again only when
+    /// it or the fixtures' places changed.
+    fn of(&mut self, matricks: &Matricks, phase: Option<matricks::FromTo>, fixtures: &[Fixture<'_>]) -> &[Cell] {
+        let same = self.matricks.as_ref().is_some_and(|(m, p)| m == matricks && *p == phase)
+            && self.places.len() == fixtures.len()
+            && self.places.iter().zip(fixtures).all(|(place, f)| *place == f.place);
+        if !same {
+            self.cells = matricks.distribute(fixtures, phase);
+            self.places.clear();
+            self.places.extend(fixtures.iter().map(|f| f.place));
+            self.matricks = Some((matricks.clone(), phase));
+        }
+        &self.cells
+    }
 }
 
 /// Every effect and module, by name.
@@ -235,6 +264,7 @@ impl Library {
             good: None,
             error: None,
             last_frame: Vec::new(),
+            cells: CellsFor::default(),
         });
         match result {
             Ok(loaded) => {
@@ -242,6 +272,7 @@ impl Library {
                 slot.good = Some(loaded);
                 slot.error = None;
                 slot.last_frame.clear();
+                slot.cells = CellsFor::default();
                 Loaded::Ok
             }
             Err(error) => {
@@ -317,6 +348,13 @@ impl Library {
     /// # Errors
     /// The effect isn't loaded, or names a preset the library hasn't.
     pub fn cells(&self, name: &str, given: Option<&Matricks>, fixtures: &[Fixture<'_>]) -> Result<Vec<Cell>, EffectError> {
+        let (matricks, phase) = self.played_with(name, given)?;
+        Ok(matricks.distribute(fixtures, phase))
+    }
+
+    /// The MAtricks `name` plays with (`given`, or its own, or none) and
+    /// its phaser's own phase spread.
+    fn played_with(&self, name: &str, given: Option<&Matricks>) -> Result<(Matricks, Option<matricks::FromTo>), EffectError> {
         let effect = self.playing(name)?.effect();
         let own = match &effect.matricks {
             Some(MatricksRef::Inline(m)) => Some(m),
@@ -328,9 +366,8 @@ impl Library {
             })?),
             None => None,
         };
-        let none = Matricks::default();
-        let matricks = given.or(own).unwrap_or(&none);
-        Ok(matricks.distribute(fixtures, effect.phaser.as_ref().and_then(|p| p.phase)))
+        let matricks = given.or(own).cloned().unwrap_or_default();
+        Ok((matricks, effect.phaser.as_ref().and_then(|p| p.phase)))
     }
 
     /// The source of the version playing.
@@ -446,7 +483,7 @@ impl Library {
         out: &mut Vec<FrameValue>,
     ) -> Result<(), EffectError> {
         out.clear();
-        let cells = self.cells(name, matricks, fixtures)?;
+        let (matricks, phase) = self.played_with(name, matricks)?;
         let limits = self.limits;
         let Some(slot) = self.slots.get_mut(name) else {
             return Err(missing(name));
@@ -454,7 +491,8 @@ impl Library {
         let Some(loaded) = slot.good.as_mut() else {
             return Err(slot.error.clone().unwrap_or_else(|| missing(name)));
         };
-        match loaded.frame(frame, fixtures, &cells, params, limits, out) {
+        let cells = slot.cells.of(&matricks, phase, fixtures);
+        match loaded.frame(frame, fixtures, cells, params, limits, out) {
             Ok(()) => {
                 slot.last_frame.clone_from(out);
                 Ok(())

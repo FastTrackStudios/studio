@@ -7,7 +7,9 @@
 //! that names one of its effects, for that frame's values.
 //!
 //! A frame of one runs on the lighting tick, within the runtime's own time
-//! budget; it allocates (a script runs), unlike the rest of a frame.
+//! budget. A phaser allocates nothing once warm; a Luau `frame` function
+//! about what its script makes, one table a fixture (effect-library-folder
+//! tests/frame_allocations.rs).
 
 use std::collections::BTreeMap;
 

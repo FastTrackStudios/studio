@@ -858,3 +858,17 @@ first column is the whole processor.
 The cursor's cost hardly moves with the number of points; the search's
 grows with its logarithm and the cache misses. To be measured again on
 thebattleship with the machine quiet.
+
+## Per-frame lighting effects: allocations a frame
+
+What one warm frame of a per-frame effect allocates on the lighting tick,
+sixteen fixtures, counted by the allocator over 200 frames (debug build;
+the counts don't depend on the profile). Before: every frame made its
+fixtures, cells, `ctx`, each fixture's Luau tables and the params again,
+and named each attribute through serde. After: those are kept between
+frames and made again only when what they came from changes.
+
+| Effect | Before | After | Command |
+|---|---|---|---|
+| Luau `frame` function | 88.3 | 17.4 (the table the script returns) | `cargo test -p effect-library-folder --test frame_allocations -- --nocapture` |
+| phaser | 68.0 | 0 | same |

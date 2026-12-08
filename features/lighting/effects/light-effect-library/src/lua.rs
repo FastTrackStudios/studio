@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 use light_show::Recipe;
 use mlua::{FromLua, Function, Lua, LuaSerdeExt, Table, Value, VmState};
 
+use fixture::Attribute;
+
 use crate::frame::{Fixture, Frame, FrameValue, attribute, attribute_name};
 use crate::matricks::{Cell, Matricks};
 use crate::phaser::Phaser;
@@ -48,6 +50,31 @@ pub(crate) struct Loaded {
     budget: Arc<Budget>,
     recipe: Option<Function>,
     frame: Option<Function>,
+    /// What a frame is given, made once and refilled each frame.
+    inputs: Inputs,
+}
+
+/// A `frame` function's inputs kept between frames, so a frame allocates
+/// only what its script makes: `ctx`, each fixture's table (its groups
+/// and attributes made again only for another fixture), the params (made
+/// again when they change), and the attribute each name the script writes
+/// stands for. A phaser's attributes by name.
+#[derive(Default)]
+struct Inputs {
+    ctx: Option<(Table, Table, Table)>,
+    params: Option<(BTreeMap<String, f32>, Table)>,
+    fixtures: Vec<FixtureTable>,
+    attributes: BTreeMap<String, Attribute>,
+    written: Vec<(String, Attribute)>,
+}
+
+/// One fixture's table, and who it was made for.
+struct FixtureTable {
+    table: Table,
+    grid: Table,
+    chan: u32,
+    groups: Vec<String>,
+    can: Vec<Attribute>,
 }
 
 impl Loaded {
@@ -62,12 +89,14 @@ impl Loaded {
         let built = declare(&lua, name, text);
         budget.disarm();
         let (effect, recipe, frame) = built.map_err(|e| fault(name, &e, &budget))?;
+        let written = effect.phaser.as_ref().map(crate::phaser::Phaser::written).unwrap_or_default();
         let mut loaded = Self {
             effect,
             lua,
             budget,
             recipe,
             frame,
+            inputs: Inputs { written, ..Inputs::default() },
         };
         if loaded.recipe.is_some() {
             loaded.effect.recipe = Some(loaded.recipe_with(&BTreeMap::new(), limits)?);
@@ -103,20 +132,20 @@ impl Loaded {
         out: &mut Vec<FrameValue>,
     ) -> Result<(), EffectError> {
         if let Some(phaser) = &self.effect.phaser {
-            phaser.frame(frame, fixtures, cells, out);
+            phaser.frame_of(frame, fixtures, cells, &self.inputs.written, out);
             return Ok(());
         }
-        let Some(run) = &self.frame else {
+        let Some(run) = self.frame.clone() else {
             return Err(refusal(&self.effect.name, "it has no frame function"));
         };
         self.budget.arm(limits.frame);
-        let ran = self.run_frame(run, frame, fixtures, cells, params, out);
+        let ran = self.run_frame(&run, frame, fixtures, cells, params, out);
         self.budget.disarm();
         ran.map_err(|e| fault(&self.effect.name, &e, &self.budget))
     }
 
     fn run_frame(
-        &self,
+        &mut self,
         run: &Function,
         frame: &Frame<'_>,
         fixtures: &[Fixture<'_>],
@@ -124,19 +153,20 @@ impl Loaded {
         params: &BTreeMap<String, f32>,
         out: &mut Vec<FrameValue>,
     ) -> mlua::Result<()> {
+        let ctx = self.ctx(frame)?;
+        let params = self.params_kept(params)?;
         let lua = &self.lua;
-        let ctx = lua.to_value(frame)?;
-        if let Value::Table(ctx) = &ctx {
-            let hits = lua.create_table()?;
-            for (drum, strength) in frame.hits {
-                hits.raw_set(*drum, *strength)?;
+        let Inputs { fixtures: tables, attributes, .. } = &mut self.inputs;
+        for (k, (fixture, cell)) in fixtures.iter().zip(cells).enumerate() {
+            if tables.get(k).is_none_or(|t| !t.is_for(fixture)) {
+                let made = FixtureTable::new(lua, fixture)?;
+                match tables.get_mut(k) {
+                    Some(slot) => *slot = made,
+                    None => tables.push(made),
+                }
             }
-            ctx.raw_set("hits", hits)?;
-        }
-        let params = self.params(params)?;
-        for (fixture, cell) in fixtures.iter().zip(cells) {
-            let table = lua.create_table()?;
-            table.raw_set("chan", fixture.chan)?;
+            let Some(kept) = tables.get(k) else { continue };
+            let table = &kept.table;
             table.raw_set("index", fixture.index)?;
             table.raw_set("count", fixture.count)?;
             table.raw_set("x", fixture.place[0])?;
@@ -144,39 +174,81 @@ impl Loaded {
             table.raw_set("z", fixture.place[2])?;
             table.raw_set("unit", cell.unit)?;
             table.raw_set("units", cell.units)?;
-            table.raw_set("grid", lua.create_sequence_from(cell.grid)?)?;
+            for (i, g) in cell.grid.iter().enumerate() {
+                kept.grid.raw_set(i + 1, *g)?;
+            }
             table.raw_set("phase", cell.phase)?;
             table.raw_set("fade", cell.fade)?;
             table.raw_set("delay", cell.delay)?;
             table.raw_set("speed", cell.speed)?;
-            let groups = lua.create_table()?;
-            for group in fixture.groups {
-                groups.raw_set(*group, true)?;
-            }
-            table.raw_set("groups", groups)?;
-            let can = lua.create_table()?;
-            for attr in fixture.can {
-                can.raw_set(attribute_name(attr), true)?;
-            }
-            table.raw_set("can", can)?;
-            let values: Option<Table> = run.call((ctx.clone(), table, params.clone()))?;
+            let values: Option<Table> = run.call((&ctx, table, &params))?;
             let Some(values) = values else { continue };
-            for pair in values.pairs::<String, Value>() {
-                let (attr, value) = pair?;
+            for pair in values.pairs::<mlua::LuaString, Value>() {
+                let (name, value) = pair?;
                 // A number sets; `{ rel = v }` adds to what is set.
                 let (value, relative) = match value {
                     Value::Table(t) => (t.raw_get::<f32>("rel")?, true),
                     other => (f32::from_lua(other, lua)?, false),
                 };
+                let name = name.to_str()?;
+                let attr = match attributes.get(&*name) {
+                    Some(attr) => attr.clone(),
+                    None => {
+                        let attr = attribute(&name);
+                        attributes.insert(name.to_string(), attr.clone());
+                        attr
+                    }
+                };
                 out.push(FrameValue {
                     chan: fixture.chan,
-                    attr: attribute(&attr),
+                    attr,
                     value,
                     relative,
                 });
             }
         }
         Ok(())
+    }
+
+    /// `ctx` for `frame`: the table kept, its fields set again.
+    fn ctx(&mut self, frame: &Frame<'_>) -> mlua::Result<Table> {
+        let (ctx, audio, hits) = match &self.inputs.ctx {
+            Some(kept) => kept.clone(),
+            None => {
+                let made = (self.lua.create_table()?, self.lua.create_table()?, self.lua.create_table()?);
+                made.0.raw_set("audio", &made.1)?;
+                made.0.raw_set("hits", &made.2)?;
+                self.inputs.ctx = Some(made.clone());
+                made
+            }
+        };
+        ctx.raw_set("secs", frame.secs)?;
+        ctx.raw_set("beats", frame.beats)?;
+        ctx.raw_set("beat_phase", frame.beat_phase)?;
+        ctx.raw_set("bar_phase", frame.bar_phase)?;
+        ctx.raw_set("tempo", frame.tempo)?;
+        ctx.raw_set("section", frame.section)?;
+        audio.raw_set("level", frame.audio.level)?;
+        audio.raw_set("low", frame.audio.low)?;
+        audio.raw_set("mid", frame.audio.mid)?;
+        audio.raw_set("high", frame.audio.high)?;
+        hits.clear()?;
+        for (drum, strength) in frame.hits {
+            hits.raw_set(*drum, *strength)?;
+        }
+        Ok(ctx)
+    }
+
+    /// The params table for `given`, made again only when they changed.
+    fn params_kept(&mut self, given: &BTreeMap<String, f32>) -> mlua::Result<Table> {
+        if let Some((was, table)) = &self.inputs.params
+            && was == given
+        {
+            return Ok(table.clone());
+        }
+        let table = self.params(given)?;
+        self.inputs.params = Some((given.clone(), table.clone()));
+        Ok(table)
     }
 
     /// The params table: each declared default, overlaid with `given`
@@ -188,6 +260,39 @@ impl Loaded {
             table.raw_set(name.as_str(), value)?;
         }
         Ok(table)
+    }
+}
+
+impl FixtureTable {
+    /// `fixture`'s table: who it is (its chan, groups and attributes); the
+    /// rest is set each frame.
+    fn new(lua: &Lua, fixture: &Fixture<'_>) -> mlua::Result<Self> {
+        let table = lua.create_table()?;
+        table.raw_set("chan", fixture.chan)?;
+        let grid = lua.create_sequence_from([0.0_f32; 3])?;
+        table.raw_set("grid", &grid)?;
+        let groups = lua.create_table()?;
+        for group in fixture.groups {
+            groups.raw_set(*group, true)?;
+        }
+        table.raw_set("groups", groups)?;
+        let can = lua.create_table()?;
+        for attr in fixture.can {
+            can.raw_set(attribute_name(attr), true)?;
+        }
+        table.raw_set("can", can)?;
+        Ok(Self {
+            table,
+            grid,
+            chan: fixture.chan,
+            groups: fixture.groups.iter().map(|g| (*g).to_string()).collect(),
+            can: fixture.can.to_vec(),
+        })
+    }
+
+    /// It was made for `fixture`.
+    fn is_for(&self, fixture: &Fixture<'_>) -> bool {
+        self.chan == fixture.chan && self.groups.iter().map(String::as_str).eq(fixture.groups.iter().copied()) && self.can == fixture.can
     }
 }
 

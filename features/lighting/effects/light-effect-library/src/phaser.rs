@@ -142,6 +142,19 @@ impl Phaser {
 
     /// Every attribute's value at cycle position `u`.
     pub fn values(&self, u: f32, chan: u32, out: &mut Vec<FrameValue>) {
+        self.values_of(u, chan, &self.written(), out);
+    }
+
+    /// The attributes its steps write, each by its name: what
+    /// [`Phaser::values_of`] is given, made once.
+    #[must_use]
+    pub fn written(&self) -> Vec<(String, Attribute)> {
+        let names: std::collections::BTreeSet<&String> = self.steps.iter().flat_map(|s| s.keys.keys()).collect();
+        names.into_iter().map(|name| (name.clone(), attribute(name))).collect()
+    }
+
+    /// [`Phaser::values`] of the attributes in `written` ([`Phaser::written`]).
+    pub fn values_of(&self, u: f32, chan: u32, written: &[(String, Attribute)], out: &mut Vec<FrameValue>) {
         let n = self.steps.len();
         if n == 0 {
             return;
@@ -152,8 +165,7 @@ impl Phaser {
         let span = u * len(n);
         let step = index(span.floor(), n);
         let progress = span - span.floor();
-        let names: std::collections::BTreeSet<&String> = self.steps.iter().flat_map(|s| s.keys.keys()).collect();
-        for name in names {
+        for (name, attr) in written {
             let Some((to, at)) = self.key_at(name, step) else { continue };
             let reached = self.reached(at, step, progress);
             let value = match self.key_at(name, (at + n - 1) % n) {
@@ -162,7 +174,7 @@ impl Phaser {
             };
             out.push(FrameValue {
                 chan,
-                attr: attribute(name),
+                attr: attr.clone(),
                 value,
                 relative: to.relative(),
             });
@@ -199,8 +211,13 @@ impl Phaser {
 
     /// One frame of the phaser over `fixtures`, each with its cell.
     pub fn frame(&self, frame: &Frame<'_>, fixtures: &[Fixture<'_>], cells: &[Cell], out: &mut Vec<FrameValue>) {
+        self.frame_of(frame, fixtures, cells, &self.written(), out);
+    }
+
+    /// [`Phaser::frame`] of the attributes in `written` ([`Phaser::written`]).
+    pub fn frame_of(&self, frame: &Frame<'_>, fixtures: &[Fixture<'_>], cells: &[Cell], written: &[(String, Attribute)], out: &mut Vec<FrameValue>) {
         for (fixture, cell) in fixtures.iter().zip(cells) {
-            self.values(self.position(frame, cell), fixture.chan, out);
+            self.values_of(self.position(frame, cell), fixture.chan, written, out);
         }
     }
 }
