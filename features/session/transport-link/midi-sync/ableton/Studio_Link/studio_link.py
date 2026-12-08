@@ -60,6 +60,7 @@ class StudioLink(ControlSurface):
             getattr(self._song, "add_%s_listener" % name)(self._send)
         self._song.add_current_song_time_listener(self._moved)
         self._timer = None
+        self._ticked = False
         try:
             self._timer = Live.Base.Timer(callback=self._tick, interval=EVERY_MS, repeat=True)
             self._timer.start()
@@ -193,6 +194,9 @@ class StudioLink(ControlSurface):
     # ── the clock ───────────────────────────────────────────────────────
 
     def _tick(self):
+        if not self._ticked:
+            self._ticked = True
+            self.log_message("Studio Link: the 10 ms timer runs")
         self._hear()
         self._send()
         if time.perf_counter() - self._tried > RETRY_S:
@@ -202,6 +206,13 @@ class StudioLink(ControlSurface):
         super(StudioLink, self).update_display()
         if self._timer is None:
             self._tick()
+        else:
+            # Live's display tick (~100 ms) always runs; a Timer on some
+            # machines never fires. Read Studio's hellos, pings and commands
+            # here too, so Studio Link answers either way.
+            self._hear()
+            if not self._ticked:
+                self._send()
 
     def disconnect(self):
         if self._timer is not None:
