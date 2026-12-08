@@ -957,7 +957,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                 return;
             }
             let taken_time = own.map(taken_at);
-            if let ClipContent::Effect { effect, params, trick_preset, .. } = c.content
+            if let ClipContent::Effect { effect, params, trick_preset, tricks, timing, .. } = c.content
                 && stage.per_frame.as_ref().is_some_and(|effects| effects.plays(effect))
             {
                 let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
@@ -970,7 +970,10 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     taken: taken_time,
                     relative: false,
                     modulates: false,
-                    per_frame: Some(Arc::new(per_frame_clip(effect, params, trick_preset.as_deref(), &on, &show, stage))),
+                    per_frame: Some(Arc::new(PerFrameClip {
+                        tricks: per_frame_tricks(tricks.as_deref(), timing),
+                        ..per_frame_clip(effect, params, trick_preset.as_deref(), &on, &show, stage)
+                    })),
                 });
                 return;
             }
@@ -1015,9 +1018,38 @@ fn per_frame_clip(effect: &str, params: &std::collections::BTreeMap<String, f64>
     PerFrameClip {
         effect: effect.to_string(),
         matricks: matricks.map(str::to_string),
+        tricks: None,
         params,
         fixtures,
     }
+}
+
+/// A clip's own tricks and phase along X as the MAtricks a per-frame
+/// effect reads: `Block`, `Group`, `Wings`, `Width` (rows) and a shuffle,
+/// on X; any other trick has no MAtricks of its own there. `None` when
+/// the clip sets none.
+fn per_frame_tricks(chain: Option<&[lighting_item::Trick]>, timing: &lighting_item::TimingOverride) -> Option<crate::per_frame::PerFrameTricks> {
+    use lighting_item::Trick;
+    let mut tricks = crate::per_frame::PerFrameTricks::default();
+    for trick in chain.unwrap_or_default() {
+        let trick = match trick {
+            Trick::OnAxis(patch::Axis::X, inner) => inner.as_ref(),
+            other => other,
+        };
+        match *trick {
+            Trick::Block(n) => tricks.block = Some(n),
+            Trick::Group(n) => tricks.group = Some(n),
+            Trick::Wings(n) => tricks.wings = Some(n),
+            Trick::Width(n) => tricks.interleave = Some(n),
+            Trick::Shuffle(seed) | Trick::ShuffleLines(seed) => tricks.shuffle = Some(seed),
+            _ => {}
+        }
+    }
+    #[expect(clippy::cast_possible_truncation, reason = "the effect runtime counts in f32")]
+    if let Some(phase) = timing.phase_x {
+        tricks.phase = Some((phase.from as f32, phase.to as f32));
+    }
+    (tricks != crate::per_frame::PerFrameTricks::default()).then_some(tricks)
 }
 
 /// One clip's content as a cue player that has taken it, prepared, and who
