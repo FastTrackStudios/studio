@@ -8,26 +8,23 @@
 //! running Studio). Both read a `loading::Progress`, wherever it came
 //! from: the engine in this process, a feed of JSON lines, a socket.
 //!
-//! Drawn from the look's Frame pages (`loading.splash`, `loading.stage`,
-//! `loading.problem`; FTS's in `features/ui/themes/fts`): this crate only
-//! works out what each binds.
+//! Plain Dioxus and CSS ([`STYLE`]), themed by the app's CSS variables
+//! (`--surface`, `--ink`, `--accent`, `--font`… as Studio's `style.css`
+//! sets them on `:root`); each has a fallback, so it draws the same alone.
+//! What it says is worked out first, as plain values ([`Card::of`]).
 
 use dioxus::prelude::*;
 use loading::{Problem, ProblemKind, Progress, Stage, StageProgress, StageState};
-use theme::pages::Values;
-use theme_widget::Page;
 
-/// The splash card's page and its height, px.
-pub const SPLASH: &str = "loading.splash";
-pub const SPLASH_HEIGHT: f64 = 232.0;
-/// A stage's row and its height.
-pub const STAGE: &str = "loading.stage";
-pub const STAGE_HEIGHT: f64 = 24.0;
-/// A problem's row and its height.
-pub const PROBLEM: &str = "loading.problem";
-pub const PROBLEM_HEIGHT: f64 = 34.0;
-/// The splash window's size, px: the card, every stage, and room for a few problems.
-pub const WINDOW: (f64, f64) = (560.0, SPLASH_HEIGHT + 8.0 * STAGE_HEIGHT + 16.0 + 4.0 * PROBLEM_HEIGHT + 16.0);
+/// The splash window's size, px: the card, every stage, room for a few problems.
+pub const WINDOW: (f64, f64) = (560.0, 540.0);
+
+/// The problems the splash has room for, the newest.
+pub const PROBLEMS_SHOWN: usize = 4;
+
+/// The view's stylesheet: every class under `.loading`, every colour, size
+/// and font a CSS variable of the app's theme with its own fallback.
+pub const STYLE: &str = include_str!("loading.css");
 
 /// `bytes` as a person reads a size: `210 MB`, `1.4 GB`.
 pub fn size(bytes: u64) -> String {
@@ -59,9 +56,12 @@ fn things(stage: Stage) -> (&'static str, &'static str) {
     }
 }
 
-/// A stage's counts in words: `12 of 48 audio files · 210 MB`, or
-/// nothing for a stage with nothing counted.
+/// A stage's counts in words: `12 of 48 audio files · 210 MB`, `none` for
+/// a stage skipped, or nothing for one with nothing counted.
 pub fn counts(stage: &StageProgress) -> String {
+    if stage.state == StageState::Skipped {
+        return "none".to_owned();
+    }
     let (one, many) = things(stage.stage);
     let mut said = match (stage.done, stage.total) {
         (0, 0) => String::new(),
@@ -86,45 +86,71 @@ pub fn kind(kind: ProblemKind) -> &'static str {
     }
 }
 
-/// What the splash card binds for `progress`.
-pub fn splash_values(progress: &Progress) -> Values {
-    let stage = progress.stage(progress.current_stage());
-    let item = progress.now.as_ref().map_or("", |(_, item)| item.as_str());
-    let problems = progress.problem_count();
-    let label = if progress.finished() { "Ready" } else { stage.stage.label() };
-    Values::new()
-        .text("load.name", &progress.name)
-        .text("load.stage", label)
-        .text("load.item", item)
-        .text("load.counts", &counts(stage))
-        .text("load.percent", &format!("{:.0}%", progress.fraction() * 100.0))
-        .num("load.progress", f64::from(progress.fraction()))
-        .text(
-            "load.problems",
-            &match problems {
-                1 => "1 problem: it loads without it".to_owned(),
-                n => format!("{n} problems: it loads without them"),
+/// A stage's row: its name, its counts, and where it is (its CSS class:
+/// `waiting`, `working`, `done`, `skipped`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub label: &'static str,
+    pub counts: String,
+    pub state: &'static str,
+}
+
+/// Everything the card says, worked out from a load's progress.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Card {
+    pub name: String,
+    /// The stage in words, `Ready` once finished.
+    pub stage: &'static str,
+    /// The thing in hand now: a file, an effect on a track.
+    pub item: String,
+    /// The current stage's counts.
+    pub counts: String,
+    /// How far along, 0 to 100, never back.
+    pub percent: u32,
+    pub rows: Vec<Row>,
+    /// `2 problems: it loads without them`, none without any.
+    pub problems: Option<String>,
+    /// The newest problems, oldest first.
+    pub newest: Vec<Problem>,
+}
+
+impl Card {
+    /// The card for `progress`, with room for `room` problems.
+    pub fn of(progress: &Progress, room: usize) -> Card {
+        let stage = progress.stage(progress.current_stage());
+        let count = progress.problem_count();
+        Card {
+            name: progress.name.clone(),
+            stage: if progress.finished() { "Ready" } else { stage.stage.label() },
+            item: progress.now.as_ref().map(|(_, item)| item.clone()).unwrap_or_default(),
+            counts: counts(stage),
+            percent: (progress.fraction() * 100.0).round() as u32,
+            rows: progress
+                .stages
+                .iter()
+                .map(|stage| Row {
+                    label: stage.stage.label(),
+                    counts: counts(stage),
+                    state: state(stage.state),
+                })
+                .collect(),
+            problems: match count {
+                0 => None,
+                1 => Some("1 problem: it loads without it".to_owned()),
+                n => Some(format!("{n} problems: it loads without them")),
             },
-        )
-        .flag("load.has_problems", problems > 0)
+            newest: problems_shown(progress, room).iter().map(|(_, problem)| problem.clone()).collect(),
+        }
+    }
 }
 
-/// What a stage's row binds.
-pub fn stage_values(stage: &StageProgress) -> Values {
-    let skipped = stage.state == StageState::Skipped;
-    Values::new()
-        .text("stage.label", stage.stage.label())
-        .text("stage.counts", &if skipped { "none".to_owned() } else { counts(stage) })
-        .flag("stage.done", stage.state.over())
-        .flag("stage.working", stage.state == StageState::Working)
-}
-
-/// What a problem's row binds.
-pub fn problem_values(problem: &Problem) -> Values {
-    Values::new()
-        .text("problem.item", &problem.item)
-        .text("problem.kind", kind(problem.kind))
-        .text("problem.why", &problem.why)
+fn state(state: StageState) -> &'static str {
+    match state {
+        StageState::Waiting => "waiting",
+        StageState::Working => "working",
+        StageState::Done => "done",
+        StageState::Skipped => "skipped",
+    }
 }
 
 /// The problems shown under the stages: the newest `room` of them.
@@ -134,32 +160,55 @@ pub fn problems_shown(progress: &Progress, room: usize) -> &[(Stage, Problem)] {
 }
 
 /// The load `progress`, drawn: the card, each stage, the newest problems
-/// (as many as `problems` rows). `progress` none: nothing.
+/// (`problems` of them). `progress` none: nothing.
 #[component]
-pub fn LoadingView(progress: Signal<Option<Progress>>, #[props(default = 4)] problems: usize) -> Element {
-    let look = theme::current::use_look();
-    let ink = theme::pages::paint_of(look.chrome.text);
+pub fn LoadingView(progress: Signal<Option<Progress>>, #[props(default = PROBLEMS_SHOWN)] problems: usize) -> Element {
     let read = progress.read();
     let Some(progress) = read.as_ref() else {
         return rsx! {};
     };
-    let row = |role: &str, height: f64, values: Values| {
-        rsx! {
-            div { style: "position:relative; flex:none; width:100%; height:{height}px;",
-                Page { pages: look.pages.clone(), role: role.to_owned(), values, ink, style: "position:absolute; inset:0;" }
-            }
-        }
-    };
-    let shown = problems_shown(progress, problems);
+    let card = Card::of(progress, problems);
     rsx! {
-        div { "data-loading": "{progress.name}", style: "display:flex; flex-direction:column; width:100%; height:100%; background:{look.chrome.surface_deep.css()}; overflow:hidden;",
-            {row(SPLASH, SPLASH_HEIGHT, splash_values(progress))}
-            for stage in progress.stages.iter() {
-                {row(STAGE, STAGE_HEIGHT, stage_values(stage))}
+        style { {STYLE} }
+        div { class: "loading", "data-loading": "{card.name}",
+            div { class: "brand",
+                span { class: "mark", "S" }
+                span { class: "name", "Studio" }
+                span { class: "org", "FastTrackStudio" }
             }
-            div { style: "flex:none; height:16px;" }
-            for (_, problem) in shown.iter() {
-                {row(PROBLEM, PROBLEM_HEIGHT, problem_values(problem))}
+            div { class: "opening", "Opening" }
+            div { class: "title", "{card.name}" }
+            div { class: "now",
+                div { class: "stage", "{card.stage}" }
+                div { class: "item", "{card.item}" }
+            }
+            div { class: "bar", div { class: "fill", style: "width:{card.percent}%;" } }
+            div { class: "line",
+                span { "{card.counts}" }
+                span { class: "percent", "{card.percent}%" }
+            }
+            div { class: "stages",
+                for row in card.rows.iter() {
+                    div { class: "row {row.state}",
+                        span { class: "dot" }
+                        span { class: "label", "{row.label}" }
+                        span { class: "counts", "{row.counts}" }
+                    }
+                }
+            }
+            if let Some(problems) = &card.problems {
+                div { class: "problems",
+                    div { class: "heading", "{problems}" }
+                    for problem in card.newest.iter() {
+                        div { class: "problem",
+                            div { class: "what",
+                                span { class: "item", "{problem.item}" }
+                                span { class: "kind", "{kind(problem.kind)}" }
+                            }
+                            div { class: "why", "{problem.why}" }
+                        }
+                    }
+                }
             }
         }
     }
@@ -175,8 +224,8 @@ pub fn LoadingOver(progress: Signal<Option<Progress>>) -> Element {
     }
     let (w, h) = WINDOW;
     rsx! {
-        div { "data-loading-over": "true", style: "position:absolute; inset:0; z-index:1000; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.55);",
-            div { style: "position:relative; width:min({w}px, calc(100% - 32px)); height:min({h}px, calc(100% - 32px)); border-radius:10px; overflow:hidden; box-shadow:0 12px 40px rgba(0,0,0,0.5);",
+        div { class: "loading-over", "data-loading-over": "true",
+            div { class: "card", style: "width:min({w}px, calc(100% - 32px)); height:min({h}px, calc(100% - 32px));",
                 LoadingView { progress }
             }
         }
@@ -184,122 +233,4 @@ pub fn LoadingOver(progress: Signal<Option<Progress>>) -> Element {
 }
 
 #[cfg(test)]
-mod tests {
-    use loading::{Opening, Report};
-
-    use super::*;
-
-    fn loaded() -> Progress {
-        let reports = [
-            Report::StageDone { stage: Stage::Reading },
-            Report::StageDone { stage: Stage::Building },
-            Report::Stage {
-                stage: Stage::Media,
-                total: 48,
-            },
-            Report::Item {
-                stage: Stage::Media,
-                name: "Kick In.wav".into(),
-                bytes: 210_000_000,
-            },
-            Report::Problem {
-                stage: Stage::Media,
-                problem: Problem {
-                    item: "Gone.wav".into(),
-                    kind: ProblemKind::Missing,
-                    why: "there's no file at Media/Gone.wav".into(),
-                },
-            },
-            Report::Stage {
-                stage: Stage::Lighting,
-                total: 0,
-            },
-        ];
-        reports
-            .iter()
-            .fold(Progress::began("Unbreakable", Opening::Session, 0.0), |progress, report| {
-                progress.apply(report, 1.0).unwrap()
-            })
-    }
-
-    fn drawn(role: &str, size: (f64, f64), values: &Values) -> String {
-        theme::pages::Pages::fts()
-            .draw(role, size, values, "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {})
-            .expect("FTS draws it")
-            .svg
-    }
-
-    #[test]
-    fn sizes_and_counts_read_as_a_person_says_them() {
-        assert_eq!(
-            (size(0), size(999), size(1_500), size(210_000_000), size(1_400_000_000)),
-            ("0 B".into(), "999 B".into(), "1.5 KB".into(), "210 MB".into(), "1.4 GB".into())
-        );
-        let progress = loaded();
-        assert_eq!(counts(progress.stage(Stage::Media)), "1 of 48 audio files · 210 MB");
-        assert_eq!(counts(progress.stage(Stage::Effects)), "");
-        assert_eq!(
-            stage_values(progress.stage(Stage::Lighting)).static_key(),
-            stage_values(&StageProgress {
-                stage: Stage::Lighting,
-                state: StageState::Skipped,
-                done: 0,
-                total: 0,
-                bytes: 0
-            })
-            .static_key()
-        );
-    }
-
-    #[test]
-    fn the_card_says_the_song_the_stage_the_file_and_its_problems() {
-        let svg = drawn(SPLASH, (560.0, SPLASH_HEIGHT), &splash_values(&loaded()));
-        for said in ["Unbreakable", "Loading audio", "Kick In.wav", "1 of 48 audio files", "1 problem"] {
-            assert!(svg.contains(said), "{said} in the card");
-        }
-    }
-
-    #[test]
-    fn the_card_has_no_problem_line_until_there_is_one() {
-        let progress = Progress::began("Song", Opening::Session, 0.0);
-        assert!(!splash_values(&progress).flag_of("load.has_problems"));
-        assert!(splash_values(&loaded()).flag_of("load.has_problems"));
-    }
-
-    #[test]
-    fn each_stage_and_problem_has_its_row() {
-        let progress = loaded();
-        let media = drawn(STAGE, (560.0, STAGE_HEIGHT), &stage_values(progress.stage(Stage::Media)));
-        assert!(media.contains("Loading audio") && media.contains("1 of 48"), "{media}");
-        let skipped = drawn(STAGE, (560.0, STAGE_HEIGHT), &stage_values(progress.stage(Stage::Lighting)));
-        assert!(skipped.contains("none"), "a stage with nothing to do says so");
-        let problem = drawn(PROBLEM, (560.0, PROBLEM_HEIGHT), &problem_values(&progress.problems[0].1));
-        assert!(problem.contains("Gone.wav") && problem.contains("missing"), "{problem}");
-    }
-
-    #[test]
-    fn the_newest_problems_are_the_ones_shown() {
-        let mut progress = loaded();
-        for n in 0..6 {
-            let problem = Problem {
-                item: format!("{n}.wav"),
-                kind: ProblemKind::Missing,
-                why: String::new(),
-            };
-            progress = progress
-                .apply(
-                    &Report::Problem {
-                        stage: Stage::Media,
-                        problem,
-                    },
-                    2.0,
-                )
-                .unwrap();
-        }
-        let shown: Vec<&str> = problems_shown(&progress, 4)
-            .iter()
-            .map(|(_, problem)| problem.item.as_str())
-            .collect();
-        assert_eq!(shown, ["2.wav", "3.wav", "4.wav", "5.wav"]);
-    }
-}
+mod tests;

@@ -986,16 +986,10 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("home.segment", HOME),
     ("home.sheet", HOME),
     ("home.scrim", HOME),
-    ("loading.splash", LOADING),
-    ("loading.stage", LOADING),
-    ("loading.problem", LOADING),
 ];
 
 /// Why Home's pages aren't in this gallery.
 const HOME: &str = "Home is its own place, not a view of the golden session: `home-view`'s own tests draw every page, and the showcase's Home shots show it";
-
-/// Why the loading pages aren't in a gallery shot.
-const LOADING: &str = "drawn only while a session opens (the splash window, or over a window): the gallery's shots are of a session open; `loading-view`'s own tests draw them, and the showcase films a load";
 
 /// Why the setlist bar's pages aren't in a gallery shot.
 const SETLIST: &str = "the setlist shows only with a setlist open (in the window's title bar, and its navigator): the gallery's shots are of the golden session alone; `setlist-bar`'s own tests draw it";

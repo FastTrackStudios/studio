@@ -13,6 +13,7 @@ kind = "ui"
 # What a load has done: the loading contract's progress.
 loading.workspace = true
 dioxus.workspace = true
-# Drawn from the look's Frame pages (`loading.*`).
-theme.workspace = true
-theme-widget.workspace = true
+
+[dev-dependencies]
+# The view drawn to HTML, in its tests.
+dioxus-ssr.workspace = true
