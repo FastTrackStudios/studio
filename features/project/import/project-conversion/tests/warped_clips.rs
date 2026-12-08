@@ -104,3 +104,30 @@ fn a_clip_at_one_speed_keeps_one_rate() {
     assert!(take.stretch_markers.is_empty(), "no stretch markers: {:?}", take.stretch_markers);
     assert!(take.playrate.as_ref().is_none_or(|p| (p.rate - 1.0).abs() < 1e-6));
 }
+
+#[test]
+fn only_re_pitch_moves_the_pitch() {
+    for (mode, keeps) in [(0, true), (1, true), (2, true), (3, false), (4, true), (6, true)] {
+        assert_eq!(project_conversion::keeps_pitch(mode), keeps, "warp mode {mode}");
+    }
+}
+
+#[test]
+fn a_complex_pro_clip_keeps_its_pitch() {
+    let set = ableton::read_live_set(fixture()).expect("the fixture reads");
+    let drums = set.audio_tracks.iter().find(|t| t.common.effective_name == "Drums").expect("drums");
+    assert_eq!(drums.arrangement_clips[0].warp_mode, 6, "the fixture's drums are Complex Pro");
+    let rpp = project_conversion::convert_to_rpp(&fixture()).expect("it converts");
+    let project = ReaperProject::from_rpp_project(&rpp::parse_rpp_file(&rpp).expect("it parses")).expect("it decodes");
+    for stem in ["Drums", "Vocals"] {
+        for item in &project.tracks.iter().find(|t| t.name == stem).expect("the stem").items {
+            let take = &item.takes[0];
+            if !take.stretch_markers.is_empty() || take.playrate.as_ref().is_some_and(|p| (p.rate - 1.0).abs() > 1e-6) {
+                assert!(
+                    take.playrate.as_ref().is_some_and(|p| p.preserve_pitch),
+                    "{stem}: a stretched item keeps its pitch"
+                );
+            }
+        }
+    }
+}
