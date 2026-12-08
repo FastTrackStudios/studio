@@ -226,7 +226,12 @@ fn an_edit_is_the_chart_items_midi_written_in_place_one_step() {
     let project = song();
     assert!(project.chart.text.is_some(), "laid out from a written chart");
     let item = chart_editing::chart_item(&project).expect("a chart item").id;
-    let mut fresh = || 5000;
+    // A new id each call: an edit can need several (chart_apply takes one per fresh call until it gets an unused one).
+    let mut next = 5000;
+    let mut fresh = || {
+        next += 1;
+        next
+    };
     let actions = edit(
         &project,
         "Morning Lantern",
@@ -322,7 +327,12 @@ fn a_chord_edit_leaves_the_songs_own_tempo_map_and_a_first_chart_is_its_item() {
 /// the `.session` text and the stored document already carry it.
 #[test]
 fn an_edited_chart_survives_the_session_text_and_the_stored_document() {
-    let mut fresh = || 7000;
+    // A new id each call: an edit can need several (chart_apply takes one per fresh call until it gets an unused one).
+    let mut next = 7000;
+    let mut fresh = || {
+        next += 1;
+        next
+    };
     let before = song();
     let actions = edit(
         &before,
@@ -361,7 +371,12 @@ fn a_whole_text_is_the_chart_items_midi_written_in_place_one_step() {
     let project = song();
     let item = chart_editing::chart_item(&project).expect("a chart item").id;
     let typed = text().replace("Em7_1\n", "Bm7_1\n");
-    let mut fresh = || 5000;
+    // A new id each call: an edit can need several (chart_apply takes one per fresh call until it gets an unused one).
+    let mut next = 5000;
+    let mut fresh = || {
+        next += 1;
+        next
+    };
     let actions = edit(&project, "Morning Lantern", &ChartAction::SetChartText { text: typed }, &mut fresh).expect("it reads");
     assert!(
         actions
@@ -413,7 +428,12 @@ fn a_song_with_no_chart_gets_one_from_a_whole_text() {
 
 #[test]
 fn a_whole_text_that_does_not_read_is_refused_where_it_stops_reading() {
-    let mut fresh = || 5000;
+    // A new id each call: an edit can need several (chart_apply takes one per fresh call until it gets an unused one).
+    let mut next = 5000;
+    let mut fresh = || {
+        next += 1;
+        next
+    };
     let project = song();
     let typed = "Broken\n120bpm 4/4\n\nVS 1\nG\nC\n".to_owned();
     let refused =
@@ -433,7 +453,12 @@ fn a_whole_text_that_does_not_read_is_refused_where_it_stops_reading() {
 
 #[test]
 fn the_text_mode_gets_back_what_was_typed_until_the_chart_is_changed_another_way() {
-    let mut fresh = || 5000;
+    // A new id each call: an edit can need several (chart_apply takes one per fresh call until it gets an unused one).
+    let mut next = 5000;
+    let mut fresh = || {
+        next += 1;
+        next
+    };
     let project = song();
     let typed = "Morning Lantern - Studio\n120bpm 4/4 #G\n\nCount 1\n\nIN 4\nG | D/F# | Em7 | Cmaj7 ; four bars a line\n\nVS 4\nG // D/F# // | Bm7 | C // 'D // | G\n\nCH 4 #A\nA | E | F#m | D_2 r2\n".to_owned();
     let actions = edit(&project, "x", &ChartAction::SetChartText { text: typed.clone() }, &mut fresh).expect("it reads");

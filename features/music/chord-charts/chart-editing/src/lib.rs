@@ -204,39 +204,70 @@ pub fn edit_song(project: &ProjectState, action: &ChartAction) -> Result<Vec<Pro
 }
 
 /// `actions` (what `chart_apply` lays) with the chart kept as MIDI only:
-/// its written text not set (and cleared if the song has one), the chart
-/// item written again in place of being removed and added, and of the rest
+/// its written text not set (and cleared if the song has one), every item
+/// the lay removes and adds again written again in place instead (the chart
+/// item, and the chart's own row on its folder, #1139), and of the rest
 /// only what `relays` says.
 fn in_place(project: &ProjectState, actions: Vec<ProjectAction>, relays: Relays) -> Vec<ProjectAction> {
     let old = chart_item(project);
+    // An item the lay removes and adds back one for one: the only one of its
+    // role removed from its track, and the only one of that role added there.
+    let role = |item: &Item| midi_conventions::Role::of(&item.data);
+    let removed: Vec<&Item> = actions
+        .iter()
+        .filter_map(|action| match action {
+            ProjectAction::Item(ItemAction::RemoveItem { id }) => project.items.all().iter().find(|item| item.id == *id),
+            _ => None,
+        })
+        .collect();
+    let added: Vec<&Item> = actions
+        .iter()
+        .filter_map(|action| match action {
+            ProjectAction::Item(ItemAction::AddItem { item }) => Some(item),
+            _ => None,
+        })
+        .collect();
+    let rewritten = |item: &Item| -> Option<&Item> {
+        let alike = |other: &Item| other.track == item.track && role(other) == role(item);
+        let was: Vec<&Item> = removed.iter().copied().filter(|other| alike(other)).collect();
+        let again = added.iter().filter(|other| alike(other)).count();
+        match was.as_slice() {
+            [one] if again == 1 && role(item).is_some() => Some(*one),
+            _ => None,
+        }
+    };
+    let rewritten_ids: Vec<item::ItemId> = added.iter().filter_map(|item| rewritten(item)).map(|item| item.id).collect();
     let mut out = Vec::new();
-    for action in actions {
+    for action in &actions {
         match action {
             ProjectAction::SongChart(_) | ProjectAction::Tempo(_) => {}
             ProjectAction::Marker(_) if !relays.sections => {}
             ProjectAction::SongKey(_) if !relays.key => {}
-            ProjectAction::Item(ItemAction::RemoveItem { id }) if old.is_some_and(|item| item.id == id) => {}
-            ProjectAction::Item(ItemAction::AddItem { item })
-                if midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart) =>
-            {
-                match old {
-                    Some(old) => {
+            ProjectAction::Item(ItemAction::RemoveItem { id }) if old.is_some_and(|item| item.id == *id) || rewritten_ids.contains(id) => {}
+            ProjectAction::Item(ItemAction::AddItem { item }) => {
+                let was = if role(item) == Some(midi_conventions::Role::Chart) {
+                    old
+                } else {
+                    rewritten(item)
+                };
+                match was {
+                    Some(was) => {
                         out.push(ProjectAction::Item(ItemAction::SetItemData {
-                            id: old.id,
-                            data: item.data,
+                            id: was.id,
+                            data: item.data.clone(),
                         }));
-                        if (old.position - item.position).abs() > 1e-9 || (old.length - item.length).abs() > 1e-9 {
+                        if (was.position - item.position).abs() > 1e-9 || (was.length - item.length).abs() > 1e-9 {
                             out.push(ProjectAction::Item(ItemAction::TrimItem {
-                                id: old.id,
+                                id: was.id,
                                 start: item.position,
                                 end: item.position + item.length,
                             }));
                         }
                     }
-                    None => out.push(ProjectAction::Item(ItemAction::AddItem { item })),
+                    None => out.push(action.clone()),
                 }
             }
-            other => out.push(other),
+            other => out.push(other.clone()),
         }
     }
     if project.chart.text.is_some() {
