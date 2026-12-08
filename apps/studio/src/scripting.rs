@@ -46,8 +46,8 @@ impl Agent {
             Op::new(
                 "script.run",
                 Effect::Changes,
-                "Run a Luau script against every action and read, as one undo step (taken back whole if it fails). `source` (the script), `args` (what it sees as `args`), `name` (for its errors). In it each module is a table (`lighting.change{section = \"Chorus\", colour = \"Red\"}`, `read.get_transport{}`), `call(name, args)` reaches any op by name, and `describe(name)`, `ops()`, `print`. A refused call raises a table (`class`, `message`, `see`) that `pcall` catches. Answers the script's value, what it printed and how many calls it made. Sandboxed: no files, network or processes; 30 s and 64 MiB at most.",
-                json!({ "type": "object", "properties": { "source": { "type": "string" }, "args": {}, "name": { "type": "string" } }, "required": ["source"] }),
+                "Run a Luau script against every action and read, as one undo step (taken back whole if it fails). `source` (the script), `args` (what it sees as `args`), `name` (for its errors), `song` (run it all on that song, open or not: a setlist entry's title or id, or its session folder; its undo step is that song's). `with_song(song, function() … end)` runs part of a script on another song. In it each module is a table (`lighting.change{section = \"Chorus\", colour = \"Red\"}`, `read.get_transport{}`), `call(name, args)` reaches any op by name, and `describe(name)`, `ops()`, `print`. A refused call raises a table (`class`, `message`, `see`) that `pcall` catches. Answers the script's value, what it printed and how many calls it made. Sandboxed: no files, network or processes; 30 s and 64 MiB at most.",
+                json!({ "type": "object", "properties": { "source": { "type": "string" }, "args": {}, "name": { "type": "string" }, "song": { "type": "string" } }, "required": ["source"] }),
             ),
         ];
         Agent { base, ops }
@@ -85,12 +85,37 @@ impl Surface for Agent {
                 let source = args["source"].as_str().ok_or_else(|| Fault::bad_arguments("script.run", "`source` is the script's text"))?;
                 let script = args["name"].as_str().unwrap_or("script");
                 let given = if args["args"].is_null() { json!({}) } else { args["args"].clone() };
-                let report = scripts(self.base.clone()).run(script, source, given, &architect_luau::Cancel::new()).map_err(|error| error.to_fault())?;
-                Ok(json!({ "value": report.value, "printed": report.printed, "calls": report.calls }))
+                let song = args["song"].as_str().filter(|song| !song.trim().is_empty());
+                let source = with_song_prelude(source);
+                let ran = on_song(&*self.base, song, || scripts(self.base.clone()).run(script, &source, given, &architect_luau::Cancel::new()).map_err(|error| error.to_fault()))?;
+                Ok(json!({ "value": ran.value, "printed": ran.printed, "calls": ran.calls }))
             }
             other => unreachable!("{other} is in the list"),
         }
     }
+}
+
+/// The op that points calls at another song (`crate::agent::USE_SONG`):
+/// served where a connection can (a running Studio's).
+const USE_SONG: &str = "studio.use_song";
+
+/// `run` with `base`'s calls on `song` (none: as they are), put back after.
+fn on_song<T>(base: &dyn Surface, song: Option<&str>, run: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
+    let Some(song) = song else { return run() };
+    let before = base.call(USE_SONG, json!({ "song": song }))?["before"].clone();
+    let ran = run();
+    base.call(USE_SONG, json!({ "song": before }))?;
+    ran
+}
+
+/// `with_song(song, f)` for a script: `f` run with every call on `song`
+/// (a setlist entry's title or id, or its session folder), the song before
+/// put back after, whether `f` returns or raises. Put on the script's
+/// first line, so its own lines keep their numbers.
+fn with_song_prelude(source: &str) -> String {
+    format!(
+        "local function with_song(song, f) local before = call(\"{USE_SONG}\", {{song = song}}).before; local ok, result = pcall(f); call(\"{USE_SONG}\", {{song = before}}); if not ok then error(result, 0) end; return result end; {source}"
+    )
 }
 
 #[cfg(test)]
@@ -125,6 +150,70 @@ mod tests {
         let ran = surface().call("script.run", json!({ "source": "print(args.n) return args.n + 1", "args": { "n": 41 } })).expect("ran");
         assert_eq!(ran["value"], 42);
         assert_eq!(ran["printed"], json!(["41"]));
+    }
+
+    /// A connection's song as `studio.use_song` points it, and the song
+    /// each `notes.add` was made on.
+    struct Songs {
+        ops: Vec<Op>,
+        song: std::sync::Mutex<Option<String>>,
+        added: std::sync::Mutex<Vec<(String, Option<String>)>>,
+    }
+
+    impl Surface for Songs {
+        fn ops(&self) -> &[Op] {
+            &self.ops
+        }
+
+        fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
+            let mut song = self.song.lock().unwrap();
+            match op {
+                USE_SONG => {
+                    let before = std::mem::replace(&mut *song, args["song"].as_str().map(str::to_owned));
+                    Ok(json!({ "song": *song, "before": before }))
+                }
+                _ => {
+                    self.added.lock().unwrap().push((args["text"].as_str().unwrap_or_default().to_owned(), song.clone()));
+                    Ok(json!(null))
+                }
+            }
+        }
+    }
+
+    fn songs() -> (Arc<Songs>, Arc<dyn Surface>) {
+        let songs = Arc::new(Songs {
+            ops: vec![
+                Op::new(USE_SONG, Effect::Changes, "Point calls at a song.", json!({ "type": "object" })),
+                Op::new("notes.add", Effect::Changes, "Add a note.", json!({ "type": "object" })),
+            ],
+            song: std::sync::Mutex::new(None),
+            added: std::sync::Mutex::new(Vec::new()),
+        });
+        (songs.clone(), with_scripting(songs))
+    }
+
+    #[test]
+    fn a_script_runs_on_the_song_it_names_and_puts_the_song_back() {
+        let (songs, surface) = songs();
+        surface.call("script.run", json!({ "source": "notes.add{text = 'b'}", "song": "She's American" })).expect("ran");
+        assert_eq!(songs.added.lock().unwrap()[0], ("b".to_owned(), Some("She's American".to_owned())));
+        assert_eq!(*songs.song.lock().unwrap(), None, "the song before, back");
+    }
+
+    #[test]
+    fn with_song_runs_part_of_a_script_on_another_song_even_when_it_raises() {
+        let (songs, surface) = songs();
+        let source = "notes.add{text = 'open'}\nwith_song('B', function() notes.add{text = 'b'} end)\nlocal ok = pcall(with_song, 'C', function() error('no') end)\nnotes.add{text = 'after'}\nreturn ok";
+        let ran = surface.call("script.run", json!({ "source": source })).expect("ran");
+        assert_eq!(ran["value"], false, "the raise came through");
+        let added = songs.added.lock().unwrap().clone();
+        assert_eq!(added, [("open".to_owned(), None), ("b".to_owned(), Some("B".to_owned())), ("after".to_owned(), None)]);
+    }
+
+    #[test]
+    fn the_prelude_keeps_a_scripts_line_numbers() {
+        let fault = surface().call("script.run", json!({ "source": "local x = 1\nerror('no')" })).expect_err("refused");
+        assert!(fault.message.contains(":2"), "{fault}");
     }
 
     #[test]
