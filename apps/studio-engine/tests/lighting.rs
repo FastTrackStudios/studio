@@ -1261,3 +1261,46 @@ fn a_luau_phaser_file_plays_live_and_steps_over_beats() {
     assert!(off < 15, "step 2 darkens it ({off})");
     assert!(again > 240, "the cycle comes round ({again})");
 }
+
+/// A file in the effect library's folder edited by hand plays within
+/// about a tenth of a second: the folder is watched, not only read on the
+/// report timer.
+#[test]
+fn a_hand_edit_to_an_effect_file_plays_within_a_tenth_of_a_second() {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("test-glow.luau"), glow("0.4")).unwrap();
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    engine.open_effect_library(folder.path());
+    let left = LaneId(1);
+    let item = LightingItem {
+        lanes: vec![Lane {
+            target: Some(Target::Group("Left".into())),
+            ..Lane::new(left, "Left")
+        }],
+        clips: BTreeMap::new(),
+    }
+    .apply(&Edit::AddClip {
+        clip: Clip::new(ClipId(1), left, 0.0, 64.0, ClipContent::effect("test glow", None)),
+    })
+    .unwrap();
+    engine.project.execute_all(project_of(&item).building_actions()).unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    render_for(&engine, 1.5);
+    let before = universe_one(&engine)[0];
+    assert!((95..=110).contains(&before), "par 1 glows at 0.4 ({before})");
+
+    // Edited by hand, no report: rendered on (offline, so faster than
+    // played) until it shows, against the wall clock.
+    std::fs::write(folder.path().join("test-glow.luau"), glow("0.85")).unwrap();
+    let edited = std::time::Instant::now();
+    let mut after = before;
+    while edited.elapsed() < std::time::Duration::from_secs(2) && !(210..=225).contains(&after) {
+        engine.render_into(480, &mut Vec::new()).unwrap();
+        after = universe_one(&engine)[0];
+    }
+    let took = edited.elapsed();
+    assert!((210..=225).contains(&after), "par 1 glows at 0.85 after the edit ({after})");
+    assert!(took < std::time::Duration::from_millis(150), "seen in {took:?}");
+}

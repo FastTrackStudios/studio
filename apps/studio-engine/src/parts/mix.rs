@@ -1049,27 +1049,70 @@ impl Mix {
     }
 }
 
-/// The effect library's recipes, bundles and MAtricks presets laid under
-/// `stage`'s: what the show carries of its own keeps its name, and every
-/// other effect a clip names plays from the library (the shipped files
-/// with the user's folder over them).
+/// The effect library's recipes, bundles and MAtricks presets laid over
+/// `stage`'s. The library is authoritative for its own effects: a show's
+/// copy of one by the same name (saved with the show, or imported) gives
+/// way to the library's, so editing a library file changes every show
+/// that plays it. What the show carries under names the library hasn't
+/// plays as the show has it.
 pub(crate) fn lay_library(stage: &mut show_cook::Stage, library: &light_effect_library::Library) {
     for (name, recipe) in library.recipes() {
-        stage.profile.effects.entry(name).or_insert(recipe);
+        stage.profile.effects.insert(name, recipe);
     }
     for (name, note) in library.notes() {
-        stage.profile.effect_notes.entry(name).or_insert(note);
+        stage.profile.effect_notes.insert(name, note);
     }
     for (name, bundle) in library.bundles().unwrap_or_default() {
-        stage.profile.bundles.entry(name).or_insert(bundle);
+        stage.profile.bundles.insert(name, bundle);
     }
     for (name, preset) in library.trick_presets() {
-        stage.trick_presets.entry(name).or_insert(preset);
+        stage.trick_presets.insert(name, preset);
+    }
+    // A per-frame library effect has no recipe: the show's recipe of its
+    // name is not what plays either.
+    for effect in library.effects().filter(|e| e.per_frame) {
+        stage.profile.effects.remove(&effect.name);
     }
     // Per-frame effects (`frame` and `phaser` files) play through the
     // library's runtime, every frame.
     let per_frame = effect_library_folder::show::per_frame(library);
     if !per_frame.is_empty() {
         stage.per_frame = Some(Arc::new(per_frame));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lay_library;
+
+    fn glow(level: &str) -> String {
+        format!(
+            "return {{ family = \"intensity\", about = \"a glow\", recipe = {{ steps = {{ {{ apply = {{ {{ Dimmer = {level} }} }}, ease = \"Linear\", transition = 0, width = 1 }} }}, target = {{ Group = \"Left\" }}, timing = {{ direction = \"Forward\", measure = 4, once = false, phase_offset_deg = 0, phase_spread_deg = 0, speed = {{ Master = \"Song\" }} }} }} }}"
+        )
+    }
+
+    /// A show's own copy of a library effect gives way to the library's,
+    /// and editing the library file changes what the show plays; an
+    /// effect only the show has stays the show's.
+    #[test]
+    fn the_library_wins_over_a_show_copy_of_its_effect() {
+        let mut library = light_effect_library::Library::default();
+        assert_eq!(library.load("glow", &glow("0.4")), light_effect_library::Loaded::Ok);
+        let mut copies = light_effect_library::Library::default();
+        copies.load("glow", &glow("0.2"));
+        copies.load("own glow", &glow("0.3"));
+        let mut stage = show_cook::Stage::default();
+        stage.profile.effects = copies.recipes();
+
+        lay_library(&mut stage, &library);
+        assert_eq!(stage.profile.effects.get("glow"), library.recipes().get("glow"), "the library's version plays");
+        assert_eq!(stage.profile.effects.get("own glow"), copies.recipes().get("own glow"), "the show's own effect stays");
+
+        library.load("glow", &glow("0.9"));
+        let mut again = show_cook::Stage::default();
+        again.profile.effects = copies.recipes();
+        lay_library(&mut again, &library);
+        assert_eq!(again.profile.effects.get("glow"), library.recipes().get("glow"), "the edit plays in every show");
+        assert_ne!(again.profile.effects.get("glow"), stage.profile.effects.get("glow"));
     }
 }

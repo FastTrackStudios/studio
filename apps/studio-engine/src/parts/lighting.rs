@@ -690,11 +690,20 @@ use show_import::pairing::RIG_FILES as RIG_FILE_NAMES;
 impl Engine {
     /// Lay the effect library in `folder` (the user's effects over the
     /// shipped ones, `<studio data>/lighting/effects`) under every show,
-    /// and answer `effect_library.*` from it. Replaces any before.
+    /// and answer `effect_library.*` from it. Replaces any before. A
+    /// thread of its own watches the folder ([`EFFECTS_LOOK_EVERY`]): a
+    /// file edited by hand plays within about a tenth of a second.
     pub fn open_effect_library(&self, folder: &std::path::Path) {
         let library = Arc::new(Traced(effect_library_folder::FolderLibrary::new(folder)));
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library = Some(library);
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library = Some(library.clone());
         self.effect_library_changed();
+        let (mix, project) = (Arc::downgrade(&self.mix), self.project.clone());
+        let watching = std::thread::Builder::new()
+            .name("effect library watch".into())
+            .spawn(move || watch_effect_library(&mix, &project, &library));
+        if let Err(why) = watching {
+            tracing::warn!(%why, "the effect library's folder isn't watched: hand edits play at the report timer");
+        }
     }
 
     /// What changed in the effect library's folder (a file edited by
@@ -709,9 +718,33 @@ impl Engine {
     }
 
     fn effect_library_changed(&self) {
-        let state = self.project.state();
-        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.effects_changed += 1;
-        mix.follow(&state);
+        effect_library_changed(&self.mix, &self.project);
+    }
+}
+
+/// How often the effect library's folder is looked at for hand edits.
+pub const EFFECTS_LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(40);
+
+fn effect_library_changed(mix: &Mutex<Mix>, project: &ProjectRef) {
+    let state = project.state();
+    let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+    mix.effects_changed += 1;
+    mix.follow(&state);
+}
+
+/// Look at `library`'s folder every [`EFFECTS_LOOK_EVERY`] (it only stats
+/// it), making the stage again when a file changed, until the engine is
+/// gone or another library is opened.
+fn watch_effect_library(mix: &std::sync::Weak<Mutex<Mix>>, project: &ProjectRef, library: &Arc<Traced<effect_library_folder::FolderLibrary>>) {
+    loop {
+        std::thread::sleep(EFFECTS_LOOK_EVERY);
+        let Some(mix) = mix.upgrade() else { return };
+        let current = mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library.clone();
+        if !current.is_some_and(|current| Arc::ptr_eq(&current, library)) {
+            return;
+        }
+        if !library.0.poll().is_empty() {
+            effect_library_changed(&mix, project);
+        }
     }
 }
