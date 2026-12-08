@@ -71,6 +71,7 @@
 mod drive;
 #[cfg(feature = "window")]
 mod native;
+mod splash;
 
 use std::{
     cell::RefCell,
@@ -259,6 +260,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(("look", rest)) => std::process::exit(studio::agent::look(rest)),
         Some(("script", rest)) => std::process::exit(studio::agent::script(rest)),
         Some(("light-set", rest)) => std::process::exit(studio::agent::light_set(rest)),
+        // The splash another Studio started while it opens a session (`splash.rs`).
+        #[cfg(feature = "window")]
+        Some(("splash", rest)) => return splash::run(rest.first().map_or("", String::as_str)),
         _ => {}
     }
     // `studio sync-check <song.rpp> <session folder>`: each region's audio, heard where the .rpp has it?
@@ -337,6 +341,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         (None, None) => (None, None),
     };
+    // A session to load: the splash started now (it shows only if the load
+    // takes a while), and the windows wait for the project (`splash.rs`).
+    let loading = splash::wanted(options.path.as_deref(), &options.setlists, options.headless, joining.is_some(), env);
+    let splash = loading.as_deref().and_then(splash::Splash::spawn);
     // A joined window's engine stays silent: the host plays. It finds the
     // session's media where the host does, in the host's folder.
     let engine = Arc::new(start(
@@ -347,6 +355,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         true,
         interface.as_ref().filter(|_| joining.is_none()),
     )?);
+    if let Some(name) = &loading {
+        splash::begin(&engine, name, options.path.as_deref());
+    }
+    let splash = splash.map(|splash| splash.follow(engine.loading.clone(), *STARTED.get_or_init(Instant::now)));
     if let Some(output) = universe_one(options.dmx_to, options.dmx_usb.clone()) {
         send_dmx(&engine, output)?;
     }
@@ -530,6 +542,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             network.connect(&invite, PeerId(peer)).map(|carrier| (carrier, invite.clone())).map_err(|why| format!("rejoining the session: {why}"))
         }));
     }
+    // Opening a session: every window has the project before any is shown.
+    if loading.is_some() {
+        splash::catch_up(&platforms, &hub, &engine, now_ms, Duration::from_secs(120));
+        engine.loading.finish();
+    }
     // A crowd of made-up collaborators, when asked for (`STUDIO_CROWD=3`):
     // real copies of the session on a thread of their own, for as long as
     // the app runs.
@@ -586,10 +603,16 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 .inspect_err(|why| eprintln!("studio: the stage desk isn't placed: {why}"))
                 .ok()
         });
+        // The splash goes when the main window draws its first frame.
+        let first_frame = Box::new(move || {
+            if let Some(splash) = splash {
+                splash.close();
+            }
+        });
         #[cfg(feature = "window")]
-        native::run(platforms, titles);
+        native::run(platforms, titles, first_frame);
         #[cfg(not(feature = "window"))]
-        let _ = titles;
+        let _ = (titles, first_frame);
         Ok(())
     };
     // The host closing closes the session: sharing stops (the relay closes

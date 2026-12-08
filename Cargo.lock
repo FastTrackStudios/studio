@@ -19654,6 +19654,8 @@ dependencies = [
  "lighting-item",
  "lighting-item-view",
  "lighting-lens",
+ "loading",
+ "loading-view",
  "lyrics-view",
  "marker",
  "media",

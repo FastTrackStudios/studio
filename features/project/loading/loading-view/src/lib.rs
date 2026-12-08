@@ -130,7 +130,7 @@ pub fn problems_shown(progress: &Progress, room: usize) -> &[(Stage, Problem)] {
 /// The load `progress`, drawn: the card, each stage, the newest problems
 /// (as many as `problems` rows). `progress` none: nothing.
 #[component]
-pub fn LoadingView(progress: ReadSignal<Option<Progress>>, #[props(default = 4)] problems: usize) -> Element {
+pub fn LoadingView(progress: Signal<Option<Progress>>, #[props(default = 4)] problems: usize) -> Element {
     let look = theme::current::use_look();
     let ink = theme::pages::paint_of(look.chrome.text);
     let read = progress.read();
@@ -163,7 +163,7 @@ pub fn LoadingView(progress: ReadSignal<Option<Progress>>, #[props(default = 4)]
 /// the card in the middle (the web's and a phone's splash, and a song
 /// opened inside a running Studio). Nothing while `progress` is none.
 #[component]
-pub fn LoadingOver(progress: ReadSignal<Option<Progress>>) -> Element {
+pub fn LoadingOver(progress: Signal<Option<Progress>>) -> Element {
     if progress.read().is_none() {
         return rsx! {};
     }
