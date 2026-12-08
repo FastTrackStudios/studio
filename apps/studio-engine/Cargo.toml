@@ -216,6 +216,7 @@ history.workspace = true
 project-file.workspace = true
 session-history.workspace = true
 # Setlists: the contract, the files they're kept in, and playing one.
+event-report.workspace = true
 setlist.workspace = true
 account.workspace = true
 # Who one is with no account server, and where the app says the songs are.
