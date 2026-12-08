@@ -160,6 +160,7 @@ pub fn song_to_text(song: &Song) -> String {
         tempo,
         length,
         tags,
+        stage,
         energy,
         colour: song_colour,
         notes,
@@ -204,6 +205,9 @@ pub fn song_to_text(song: &Song) -> String {
     }
     if !tags.is_empty() {
         line(&mut out, "tags", &list(&tags.iter().map(|t| quoted(t)).collect::<Vec<_>>()));
+    }
+    if let Some(stage) = stage {
+        line(&mut out, "stage", stage.name());
     }
     if *energy != 0 {
         line(&mut out, "energy", &energy.to_string());
@@ -795,6 +799,10 @@ pub fn song_from_text(text: &str) -> Result<Song> {
         song.length = fields.take("length").map(|v| reader.number(v, "a length in seconds")).transpose()?;
         if let Some(v) = fields.take("tags") {
             song.tags = reader.texts(v)?;
+        }
+        if let Some(v) = fields.take("stage") {
+            let name = reader.text(v)?;
+            song.stage = Some(song::Stage::named(&name).ok_or_else(|| reader.refused(v, "not a stage: one of writing, recording, editing, mixing, mastering, approval, complete, released, archived"))?);
         }
         if let Some(v) = fields.take("energy") {
             song.energy = reader.whole(v, "an energy (1 to 5)")?;

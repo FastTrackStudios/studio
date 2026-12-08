@@ -1235,7 +1235,7 @@ actions! {
         SetLabel "set_label" Changes,
         SetGel "set_gel" Changes,
         SetCell "set_cell" Changes,
-        SetTags "set_tags" Changes,
+        SetTags "set_song_tags" Changes,
         SetPlacement "set_placement" Changes,
         AddFixtureGroup "add_fixture_group" Changes,
         SetFixtureGroup "set_fixture_group" Changes,
@@ -1581,6 +1581,8 @@ actions! {
         PutSong "put_song" Changes,
         RemoveSong "remove_song" Destroys,
         SetArtist "set_artist" Changes,
+        SetTags "set_tags" Changes,
+        SetStage "set_song_stage" Changes,
     }
     Perform("perform", setlist::PerformAction, setlist::PerformAction) {
         OpenSetlist "open_setlist" Changes,

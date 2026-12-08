@@ -176,13 +176,28 @@ pub fn today() -> setlist::Date {
 /// What Home lists now: `project` the project open in the window, by name.
 pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Home {
     use setlist::SetlistStore as _;
+    let store = engine.setlist_store();
+    let all = store.as_ref().map(|store| store.setlists()).unwrap_or_default();
+    let library = store.as_ref().map(|store| store.library()).unwrap_or_default();
+    let setlists = home_model::setlist_cards(&all);
+    // Sessions: the library's songs, each with its art (`Media/cover.*`, else
+    // its folder's) and the tags its sets give it; else the songs' folder.
+    let root = places.songs.display().to_string();
+    let saved = |path: &str| {
+        session_file(Path::new(path))
+            .and_then(|file| std::fs::metadata(file).ok())
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+    };
+    let song_art = |folder: &str| art_in(&Path::new(folder).join("Media"), None).or_else(|| art_in(Path::new(folder), None));
+    let sessions = if library.is_empty() { sessions(&places.songs) } else { home_model::library_sessions(&library, &all, &root, saved, song_art) };
+    let records = home_model::record_cards(&setlists, &all, &library, |name| art_in(&places.setlists, Some(name)));
     Home {
         recent: places.recents().list().to_vec(),
-        setlists: engine
-            .setlist_store()
-            .map(|store| home_model::setlist_cards(&store.setlists()))
-            .unwrap_or_default(),
-        sessions: sessions(&places.songs),
+        setlists: setlists.clone(),
+        sessions,
+        records,
         signal: signal_list(&engine.presets(), &places.presets),
         songs_folder: places.songs.display().to_string(),
         setlists_folder: places.setlists.display().to_string(),

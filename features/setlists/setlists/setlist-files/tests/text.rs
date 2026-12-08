@@ -467,10 +467,10 @@ fn songs() -> impl Strategy<Value = Song> {
     (
         (ids(), words(), proptest::option::of(words()), proptest::collection::vec(words(), 0..3), proptest::option::of(words())),
         (proptest::option::of(paths()), proptest::collection::btree_map("[A-Za-z]{1,6}", paths(), 0..3)),
-        (proptest::option::of(keys()), proptest::option::of(0.5..999.0f64), proptest::option::of(seconds())),
+        (proptest::option::of(keys()), proptest::option::of(0.5..999.0f64), proptest::option::of(seconds()), proptest::option::of(proptest::sample::select(song::Stage::ALL.to_vec()))),
         (proptest::collection::vec(words(), 0..3), 0u8..=5, proptest::option::of(0u32..=0xff_ffff), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(paths())),
     )
-        .prop_map(|((id, title, artist, writers, ccli), (session, arrangements), (key, tempo, length), (tags, energy, colour, notes, chart))| Song {
+        .prop_map(|((id, title, artist, writers, ccli), (session, arrangements), (key, tempo, length, stage), (tags, energy, colour, notes, chart))| Song {
             id: SongId(id),
             title,
             artist,
@@ -482,6 +482,7 @@ fn songs() -> impl Strategy<Value = Song> {
             tempo,
             length,
             tags,
+            stage,
             energy,
             colour,
             notes,

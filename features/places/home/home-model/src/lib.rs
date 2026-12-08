@@ -18,6 +18,8 @@ mod tests;
 
 use navigation::{More, Opened, Place, Tab, Where};
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use setlist::{Availability, Date, EntryId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, TimeOfDay};
 
@@ -114,6 +116,8 @@ pub struct SetlistCard {
     pub date: Option<Date>,
     /// When it starts, in words ("7:30"), when it says.
     pub starts: Option<String>,
+    /// Studio work (an album, an EP): Sessions shows it, not Setlists.
+    pub studio: bool,
 }
 
 /// Days since 1970-01-01 of `date` (Howard Hinnant's `days_from_civil`).
@@ -233,6 +237,7 @@ pub fn setlist_cards(setlists: &Setlists) -> Vec<SetlistCard> {
             songs: set.entries.iter().filter(|entry| matches!(entry.piece, Piece::Song { .. })).count(),
             date: set.details.date,
             starts: time_words(set.details.starts),
+            studio: set.details.kind == Kind::Studio,
         })
         .collect()
 }
@@ -501,13 +506,147 @@ pub fn running_order(resolved: &Resolved, library: &song::Library) -> RunningOrd
     }
 }
 
-/// A session folder as Sessions lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A session as Sessions lists it.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct SessionCard {
     pub path: String,
     pub title: String,
     /// When it was last saved (ms since 1970).
     pub saved: i64,
+    pub artist: Option<String>,
+    /// Its own tags and those the sets it's in give it (a show's `live`,
+    /// studio work's `studio` and the record's name), lowercase, once each.
+    pub tags: Vec<String>,
+    pub stage: Option<song::Stage>,
+    pub length: Option<f64>,
+    /// Its key in words ("Db", "F#m").
+    pub key: Option<String>,
+    /// Its art (a `data:` URL), when it has some.
+    pub art: Option<String>,
+}
+
+/// Studio work as Sessions shows it: an album, an EP, a single being made.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RecordCard {
+    /// Its place in [`Home::setlists`]: what a press opens.
+    pub at: usize,
+    pub name: String,
+    pub tracks: usize,
+    /// How many of its tracks are at each stage, in stage order (stages
+    /// with none left out); tracks with no stage aren't counted.
+    pub stages: Vec<(song::Stage, usize)>,
+    pub art: Option<String>,
+}
+
+/// Every song of `library` with a session, as Sessions lists it, its tags
+/// with those `setlists` give it: a show, a service or a rehearsal gives
+/// `live`; studio work gives `studio` and its own name. `root` is the
+/// songs' folder; `saved` and `art` read a session folder's last save and
+/// art (the app's, from the disk). By title.
+pub fn library_sessions(
+    library: &song::Library,
+    setlists: &Setlists,
+    root: &str,
+    saved: impl Fn(&str) -> i64,
+    art: impl Fn(&str) -> Option<String>,
+) -> Vec<SessionCard> {
+    let mut given: BTreeMap<song::SongId, Vec<String>> = BTreeMap::new();
+    for set in setlists.setlists() {
+        let tags: Vec<String> = match set.details.kind {
+            Kind::Studio => ["studio".to_owned()].into_iter().chain(song::tag(&set.name)).collect(),
+            Kind::Template => Vec::new(),
+            Kind::Service | Kind::Rehearsal | Kind::Show => vec!["live".to_owned()],
+        };
+        for entry in &set.entries {
+            if let Piece::Song { song, .. } = &entry.piece {
+                given.entry(song.clone()).or_default().extend(tags.iter().cloned());
+            }
+        }
+    }
+    let mut cards: Vec<SessionCard> = library
+        .songs()
+        .filter_map(|placed| {
+            let folder = placed.session_folder(None).ok().flatten()?;
+            let path = format!("{}/{}", root.trim_end_matches('/'), folder.as_str());
+            let mut tags: Vec<String> = Vec::new();
+            for tag in placed.song.tags.iter().cloned().chain(given.get(&placed.song.id).into_iter().flatten().cloned()) {
+                if !tags.contains(&tag) {
+                    tags.push(tag);
+                }
+            }
+            let song_dir = format!("{}/{}", root.trim_end_matches('/'), placed.folder.as_str());
+            Some(SessionCard {
+                saved: saved(&path),
+                art: art(&song_dir),
+                title: placed.song.title.clone(),
+                artist: placed.song.artist.clone().filter(|artist| !artist.trim().is_empty()),
+                tags,
+                stage: placed.song.stage,
+                length: placed.song.length,
+                key: placed.song.key.map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" })),
+                path,
+            })
+        })
+        .collect();
+    cards.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    cards
+}
+
+/// The studio work among `cards` (Home's setlists, in order), each with
+/// its tracks' stages from `library`; `art` reads a setlist's art by name.
+pub fn record_cards(cards: &[SetlistCard], setlists: &Setlists, library: &song::Library, art: impl Fn(&str) -> Option<String>) -> Vec<RecordCard> {
+    cards
+        .iter()
+        .enumerate()
+        .filter(|(_, card)| card.studio)
+        .filter_map(|(at, card)| {
+            let set = setlists.get(&card.id)?;
+            let songs: Vec<&song::SongId> = set
+                .entries
+                .iter()
+                .filter_map(|entry| match &entry.piece {
+                    Piece::Song { song, .. } => Some(song),
+                    _ => None,
+                })
+                .collect();
+            let stages = song::Stage::ALL
+                .into_iter()
+                .map(|stage| (stage, songs.iter().filter(|id| library.get(id).and_then(|placed| placed.song.stage) == Some(stage)).count()))
+                .filter(|(_, n)| *n > 0)
+                .collect();
+            Some(RecordCard { at, name: card.name.clone(), tracks: songs.len(), stages, art: art(&card.name) })
+        })
+        .collect()
+}
+
+/// Every tag among `cards`, the most used first, then by name.
+pub fn all_tags(cards: &[SessionCard]) -> Vec<(String, usize)> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for card in cards {
+        for tag in &card.tags {
+            *counts.entry(tag.as_str()).or_default() += 1;
+        }
+    }
+    let mut out: Vec<(String, usize)> = counts.into_iter().map(|(tag, n)| (tag.to_owned(), n)).collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out
+}
+
+/// The cards with every tag of `tags` and `search` (any case) in their
+/// title, artist or tags.
+pub fn filter_sessions<'c>(cards: &'c [SessionCard], tags: &[String], search: &str) -> Vec<(usize, &'c SessionCard)> {
+    let search = search.trim().to_lowercase();
+    cards
+        .iter()
+        .enumerate()
+        .filter(|(_, card)| tags.iter().all(|tag| card.tags.contains(tag)))
+        .filter(|(_, card)| {
+            search.is_empty()
+                || card.title.to_lowercase().contains(&search)
+                || card.artist.as_deref().is_some_and(|artist| artist.to_lowercase().contains(&search))
+                || card.tags.iter().any(|tag| tag.contains(&search))
+        })
+        .collect()
 }
 
 /// The session folders `found` (path, name, last saved), the latest saved
@@ -515,7 +654,7 @@ pub struct SessionCard {
 pub fn session_cards(found: impl IntoIterator<Item = (String, String, i64)>) -> Vec<SessionCard> {
     let mut cards: Vec<SessionCard> = found
         .into_iter()
-        .map(|(path, title, saved)| SessionCard { path, title, saved })
+        .map(|(path, title, saved)| SessionCard { path, title, saved, ..SessionCard::default() })
         .collect();
     cards.sort_by(|a, b| {
         b.saved
@@ -614,11 +753,13 @@ pub fn section_colour(name: &str) -> u8 {
 }
 
 /// What Home shows now, every place's list.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Home {
     pub recent: Vec<Recent>,
     pub setlists: Vec<SetlistCard>,
     pub sessions: Vec<SessionCard>,
+    /// The studio work among the setlists: Sessions' records.
+    pub records: Vec<RecordCard>,
     pub signal: SignalList,
     /// Where new projects go, and where setlists are looked for: said in
     /// the empty state.
@@ -675,7 +816,7 @@ impl Home {
         match place {
             Place::Home => None,
             Place::Sessions => Some(self.sessions.len()),
-            Place::Setlists => Some(self.setlists.len()),
+            Place::Setlists => Some(self.setlists.iter().filter(|card| !card.studio).count()),
             Place::Signal => Some(self.signal.rigs.len() + self.signal.presets.len()),
         }
     }
@@ -794,5 +935,21 @@ pub fn press(home: &Home, at: &Where, order: Option<&RunningOrder>, pressed: Pre
                 Does::Nothing
             }
         }
+    }
+}
+
+/// A stage's colour (the prototype's `STAGES` hues).
+pub fn stage_hue(stage: song::Stage) -> u32 {
+    use song::Stage;
+    match stage {
+        Stage::Writing => 320,
+        Stage::Recording => 25,
+        Stage::Editing => 290,
+        Stage::Mixing => 65,
+        Stage::Mastering => 215,
+        Stage::Approval => 90,
+        Stage::Complete => 150,
+        Stage::Released => 180,
+        Stage::Archived => 0,
     }
 }

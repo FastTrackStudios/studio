@@ -208,7 +208,7 @@ fn item_icon(kind: &str) -> I {
 
 /// A song's art: its own, else a cover generated from its title.
 #[component]
-fn SongArt(title: String, art: Option<String>) -> Element {
+pub(crate) fn SongArt(title: String, art: Option<String>) -> Element {
     rsx! {
         span { class: "sart",
             if let Some(src) = art {

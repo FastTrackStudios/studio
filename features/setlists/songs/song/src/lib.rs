@@ -263,8 +263,14 @@ pub struct Song {
     /// How long it runs, in seconds, when known.
     #[serde(default)]
     pub length: Option<f64>,
+    /// What it is to whoever sorts sessions: `live`, `studio`, `christmas`,
+    /// a church… (lowercase, each once). A set it's in adds its own on
+    /// the Sessions page (a show: live; studio work: studio).
     #[serde(default)]
     pub tags: Vec<String>,
+    /// How far along it is, as studio work.
+    #[serde(default)]
+    pub stage: Option<Stage>,
     /// 1 to [`ENERGY_MAX`]; 0 is not rated.
     #[serde(default)]
     pub energy: u8,
@@ -276,6 +282,77 @@ pub struct Song {
     /// Its chart (a `.kf` file), relative to the song's folder.
     #[serde(default)]
     pub chart: Option<RelativePath>,
+}
+
+/// Where a studio session is, writing to release (the prototype's ribbon).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    Writing,
+    Recording,
+    Editing,
+    Mixing,
+    Mastering,
+    Approval,
+    Complete,
+    Released,
+    Archived,
+}
+
+impl Stage {
+    /// Every stage, in order.
+    pub const ALL: [Stage; 9] = [
+        Stage::Writing,
+        Stage::Recording,
+        Stage::Editing,
+        Stage::Mixing,
+        Stage::Mastering,
+        Stage::Approval,
+        Stage::Complete,
+        Stage::Released,
+        Stage::Archived,
+    ];
+
+    /// Its name in files and actions (`mixing`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Stage::Writing => "writing",
+            Stage::Recording => "recording",
+            Stage::Editing => "editing",
+            Stage::Mixing => "mixing",
+            Stage::Mastering => "mastering",
+            Stage::Approval => "approval",
+            Stage::Complete => "complete",
+            Stage::Released => "released",
+            Stage::Archived => "archived",
+        }
+    }
+
+    /// The stage named `name`, any case.
+    pub fn named(name: &str) -> Option<Stage> {
+        Stage::ALL.into_iter().find(|stage| stage.name().eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// Its name as a screen shows it (`Mixing`).
+    pub fn label(self) -> &'static str {
+        match self {
+            Stage::Writing => "Writing",
+            Stage::Recording => "Recording",
+            Stage::Editing => "Editing",
+            Stage::Mixing => "Mixing",
+            Stage::Mastering => "Mastering",
+            Stage::Approval => "Approval",
+            Stage::Complete => "Complete",
+            Stage::Released => "Released",
+            Stage::Archived => "Archived",
+        }
+    }
+}
+
+/// A tag as kept: trimmed, lowercase; none when empty.
+pub fn tag(text: &str) -> Option<String> {
+    let tag = text.trim().to_lowercase();
+    (!tag.is_empty()).then_some(tag)
 }
 
 impl Song {
@@ -294,6 +371,7 @@ impl Song {
             tempo: None,
             length: None,
             tags: Vec::new(),
+            stage: None,
             energy: 0,
             colour: None,
             notes: String::new(),
@@ -405,6 +483,18 @@ pub enum LibraryAction {
         id: SongId,
         #[serde(default)]
         artist: Option<String>,
+    },
+    /// Song `id`'s tags, all of them (each kept lowercase, once).
+    SetTags {
+        id: SongId,
+        #[serde(default)]
+        tags: Vec<String>,
+    },
+    /// How far along song `id` is as studio work; none for not studio work.
+    SetStage {
+        id: SongId,
+        #[serde(default)]
+        stage: Option<Stage>,
     },
 }
 
@@ -520,6 +610,20 @@ impl Library {
             LibraryAction::SetArtist { id, artist } => {
                 let placed = next.songs.get_mut(id).ok_or_else(|| SongError::NoSuchSong { id: id.clone() })?;
                 placed.song.artist = artist.as_deref().map(str::trim).filter(|artist| !artist.is_empty()).map(Into::into);
+            }
+            LibraryAction::SetTags { id, tags } => {
+                let placed = next.songs.get_mut(id).ok_or_else(|| SongError::NoSuchSong { id: id.clone() })?;
+                let mut kept: Vec<String> = Vec::new();
+                for one in tags.iter().filter_map(|t| tag(t)) {
+                    if !kept.contains(&one) {
+                        kept.push(one);
+                    }
+                }
+                placed.song.tags = kept;
+            }
+            LibraryAction::SetStage { id, stage } => {
+                let placed = next.songs.get_mut(id).ok_or_else(|| SongError::NoSuchSong { id: id.clone() })?;
+                placed.song.stage = *stage;
             }
         }
         Ok(next)

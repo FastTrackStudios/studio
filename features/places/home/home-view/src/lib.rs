@@ -28,6 +28,7 @@ mod icons;
 #[allow(dead_code)]
 mod look;
 mod pages {
+    pub mod sessions;
     pub mod set;
 }
 mod pieces;
@@ -485,6 +486,14 @@ pub fn HomePage(
     // The pages ported from old Studio's Dioxus app: the whole content
     // area, its own bar and scroll.
     let ported = match (here.top(), here.tab()) {
+        (None, _) if here.place == Place::Sessions => Some(rsx! {
+            pages::sessions::SessionsView {
+                records: listed.records.clone(),
+                sessions: listed.sessions.clone(),
+                folder: listed.songs_folder.clone(),
+                on_press: pressed,
+            }
+        }),
         (Some(Opened::Setlist(_)), Some(Tab::Setlist) | None) => Some(rsx! {
             pages::set::SetView { order: order(), today: listed.today, phone, on_press: pressed }
         }),
@@ -705,7 +714,7 @@ impl Parts<'_> {
             ),
             (
                 Place::Setlists,
-                count_words(home.setlists.len(), "setlist", "setlists"),
+                count_words(home.setlists.iter().filter(|card| !card.studio).count(), "setlist", "setlists"),
                 home.setlists_folder.clone(),
             ),
             (
@@ -755,7 +764,7 @@ impl Parts<'_> {
             if home.setlists.is_empty() {
                 {self.card_none(&format!("Setlists in {} show here", home.setlists_folder))}
             }
-            for (n, card) in home.setlists.iter().enumerate() {
+            for (n, card) in home.setlists.iter().enumerate().filter(|(_, card)| !card.studio) {
                 div {
                     key: "{card.id.0}",
                     "data-home-setlist": "{card.name}",
@@ -1116,7 +1125,7 @@ impl Parts<'_> {
                     div { style: "height:10px; flex:none;" }
                     {self.heading("Setlists")}
                 }
-                for (n, card) in home.setlists.iter().enumerate().take(8) {
+                for (n, card) in home.setlists.iter().enumerate().filter(|(_, card)| !card.studio).take(8) {
                     div {
                         key: "{card.id.0}",
                         "data-home-side-setlist": "{card.name}",
