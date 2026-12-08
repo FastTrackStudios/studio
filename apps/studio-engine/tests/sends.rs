@@ -16,6 +16,11 @@ use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
 const FRAMES: u64 = 30_000;
+/// Play fades in over `transport::DECLICK_FRAMES` from where it starts (for
+/// what's heard live), so the click sits that much past 0 and [`play`]
+/// renders that much more and drops it: frame 0 here is the first frame
+/// past the fade, and every frame below is where it was before the fade.
+const PRE: u64 = transport::DECLICK_FRAMES;
 
 fn engine() -> Engine {
     studio_engine::start(Config {
@@ -26,7 +31,8 @@ fn engine() -> Engine {
     .expect("the offline output always opens")
 }
 
-/// Track 1 holding the click as MIDI: a click on frame 0 (and 24,000).
+/// Track 1 holding the click as MIDI: a click on frame 0 (and 24,000), past
+/// play's fade-in ([`PRE`]).
 fn click_track(engine: &Engine) {
     let mut content = MidiItem::new();
     for beat in 0..2 {
@@ -34,7 +40,7 @@ fn click_track(engine: &Engine) {
             .notes
             .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
-    let mut item = content.item(ItemId(1), TrackId(1), 0.0, 1.0);
+    let mut item = content.item(ItemId(1), TrackId(1), PRE as f64 / 48_000.0, 1.0);
     MidiRole::Click.write_into(&mut item.data);
     engine
         .project
@@ -89,9 +95,14 @@ fn play(engine: &Engine) -> Vec<f32> {
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
     engine.transport.execute(TransportAction::Play).unwrap();
-    let wav = engine.render_wav(FRAMES).unwrap();
+    let wav = engine.render_wav(PRE + FRAMES).unwrap();
     let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
-    reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
+    reader
+        .samples::<f32>()
+        .step_by(2)
+        .skip(PRE as usize)
+        .map(|sample| sample.expect("a sample"))
+        .collect()
 }
 
 /// The click alone, straight to the master.
