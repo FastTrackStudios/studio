@@ -279,7 +279,12 @@ fn an_offline_render_sleeps_as_the_live_one_does_and_says_how_much() {
         })
         .expect("a render");
     let offline = left_of_file(&song.folder.join("Song").join(&files[0].path));
-    assert!(worst(&live, &offline) <= SILENCE, "off by {}", worst(&live, &offline));
+    // Past the live play's fade in (`bba10fa4a`: play fades in each strip
+    // over `transport::DECLICK_FRAMES`; the offline render begins whole, and
+    // the song's 0.5 begins on frame 0). Old Studio compared from frame 0.
+    let faded = transport::DECLICK_FRAMES as usize;
+    let off = worst(&live[faded..], &offline[faded..]);
+    assert!(off <= SILENCE, "off by {off}");
     // Old `offline_stats.slept` > 10: the engine's figure for its renders.
     let slept = song.engine().rendered_asleep() - before;
     assert!(slept > 10, "the render's plug-ins slept {slept} blocks");
