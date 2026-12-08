@@ -22,7 +22,7 @@ use project::{Project, ProjectAction, ProjectRef, ProjectState};
 use render::{Hears, Mixdown, Mixing, SongNow, Tap};
 use session_history::SessionHistory;
 use track::TrackId;
-use transport::{Transport, TransportAction};
+use transport::{TransportAction, TransportState};
 
 use crate::{Config, Engine, Output};
 
@@ -252,12 +252,21 @@ impl Mixdown for EngineMixdown {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             (mix.hosting.clone(), mix.plugin_states())
         };
+        // Playing from `from` on its first block, the metronome off: a
+        // render starts there, nothing faded in (a `Play` would fade in
+        // over `transport::DECLICK_FRAMES`, as live play does).
+        let playing = TransportState::new(self.config.rate, self.config.bpm)
+            .apply(TransportAction::SetMetronome { on: false }, 0)
+            .and_then(|state| state.apply(TransportAction::Seek { seconds: from }, 0))
+            .and_then(|state| state.apply(TransportAction::Play, 0))
+            .map_err(|why| why.to_string())?;
         // A copy hears nothing: it renders what's in the song.
         let copy = crate::start_shared(
             Config {
                 output: Output::Offline,
                 inputs: 0,
                 loopback: None,
+                transport: Some(playing),
                 ..self.config
             },
             hosting,
@@ -270,13 +279,6 @@ impl Mixdown for EngineMixdown {
         actions.extend(heard);
         copy.project.execute_all(actions).map_err(|why| why.to_string())?;
         copy.load_plugin_states(states);
-        for action in [
-            TransportAction::SetMetronome { on: false },
-            TransportAction::Seek { seconds: from },
-            TransportAction::Play,
-        ] {
-            copy.transport.execute(action).map_err(|why| why.to_string())?;
-        }
         Ok(Box::new(Copy {
             engine: copy,
             lined_up: false,
