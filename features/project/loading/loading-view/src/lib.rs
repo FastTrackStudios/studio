@@ -99,26 +99,32 @@ pub fn splash_values(progress: &Progress) -> Values {
         .text("load.counts", &counts(stage))
         .text("load.percent", &format!("{:.0}%", progress.fraction() * 100.0))
         .num("load.progress", f64::from(progress.fraction()))
-        .text("load.problems", &match problems {
-            1 => "1 problem: it loads without it".to_owned(),
-            n => format!("{n} problems: it loads without them"),
-        })
+        .text(
+            "load.problems",
+            &match problems {
+                1 => "1 problem: it loads without it".to_owned(),
+                n => format!("{n} problems: it loads without them"),
+            },
+        )
         .flag("load.has_problems", problems > 0)
 }
 
 /// What a stage's row binds.
 pub fn stage_values(stage: &StageProgress) -> Values {
-    let skipped = stage.state == StageState::Done && stage.total == 0 && stage.done == 0;
+    let skipped = stage.state == StageState::Skipped;
     Values::new()
         .text("stage.label", stage.stage.label())
         .text("stage.counts", &if skipped { "none".to_owned() } else { counts(stage) })
-        .flag("stage.done", stage.state == StageState::Done)
+        .flag("stage.done", stage.state.over())
         .flag("stage.working", stage.state == StageState::Working)
 }
 
 /// What a problem's row binds.
 pub fn problem_values(problem: &Problem) -> Values {
-    Values::new().text("problem.item", &problem.item).text("problem.kind", kind(problem.kind)).text("problem.why", &problem.why)
+    Values::new()
+        .text("problem.item", &problem.item)
+        .text("problem.kind", kind(problem.kind))
+        .text("problem.why", &problem.why)
 }
 
 /// The problems shown under the stages: the newest `room` of them.
@@ -187,25 +193,62 @@ mod tests {
         let reports = [
             Report::StageDone { stage: Stage::Reading },
             Report::StageDone { stage: Stage::Building },
-            Report::Stage { stage: Stage::Media, total: 48 },
-            Report::Item { stage: Stage::Media, name: "Kick In.wav".into(), bytes: 210_000_000 },
-            Report::Problem { stage: Stage::Media, problem: Problem { item: "Gone.wav".into(), kind: ProblemKind::Missing, why: "there's no file at Media/Gone.wav".into() } },
-            Report::Stage { stage: Stage::Lighting, total: 0 },
+            Report::Stage {
+                stage: Stage::Media,
+                total: 48,
+            },
+            Report::Item {
+                stage: Stage::Media,
+                name: "Kick In.wav".into(),
+                bytes: 210_000_000,
+            },
+            Report::Problem {
+                stage: Stage::Media,
+                problem: Problem {
+                    item: "Gone.wav".into(),
+                    kind: ProblemKind::Missing,
+                    why: "there's no file at Media/Gone.wav".into(),
+                },
+            },
+            Report::Stage {
+                stage: Stage::Lighting,
+                total: 0,
+            },
         ];
-        reports.iter().fold(Progress::began("Unbreakable", Opening::Session, 0.0), |progress, report| progress.apply(report, 1.0).unwrap())
+        reports
+            .iter()
+            .fold(Progress::began("Unbreakable", Opening::Session, 0.0), |progress, report| {
+                progress.apply(report, 1.0).unwrap()
+            })
     }
 
     fn drawn(role: &str, size: (f64, f64), values: &Values) -> String {
-        theme::pages::Pages::fts().draw(role, size, values, "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {}).expect("FTS draws it").svg
+        theme::pages::Pages::fts()
+            .draw(role, size, values, "k", theme::Color::rgb(255, 255, 255), &mut |_, _| {})
+            .expect("FTS draws it")
+            .svg
     }
 
     #[test]
     fn sizes_and_counts_read_as_a_person_says_them() {
-        assert_eq!((size(0), size(999), size(1_500), size(210_000_000), size(1_400_000_000)), ("0 B".into(), "999 B".into(), "1.5 KB".into(), "210 MB".into(), "1.4 GB".into()));
+        assert_eq!(
+            (size(0), size(999), size(1_500), size(210_000_000), size(1_400_000_000)),
+            ("0 B".into(), "999 B".into(), "1.5 KB".into(), "210 MB".into(), "1.4 GB".into())
+        );
         let progress = loaded();
         assert_eq!(counts(progress.stage(Stage::Media)), "1 of 48 audio files · 210 MB");
         assert_eq!(counts(progress.stage(Stage::Effects)), "");
-        assert_eq!(stage_values(progress.stage(Stage::Lighting)).static_key(), stage_values(&StageProgress { stage: Stage::Lighting, state: StageState::Done, done: 0, total: 0, bytes: 0 }).static_key());
+        assert_eq!(
+            stage_values(progress.stage(Stage::Lighting)).static_key(),
+            stage_values(&StageProgress {
+                stage: Stage::Lighting,
+                state: StageState::Skipped,
+                done: 0,
+                total: 0,
+                bytes: 0
+            })
+            .static_key()
+        );
     }
 
     #[test]
@@ -238,10 +281,25 @@ mod tests {
     fn the_newest_problems_are_the_ones_shown() {
         let mut progress = loaded();
         for n in 0..6 {
-            let problem = Problem { item: format!("{n}.wav"), kind: ProblemKind::Missing, why: String::new() };
-            progress = progress.apply(&Report::Problem { stage: Stage::Media, problem }, 2.0).unwrap();
+            let problem = Problem {
+                item: format!("{n}.wav"),
+                kind: ProblemKind::Missing,
+                why: String::new(),
+            };
+            progress = progress
+                .apply(
+                    &Report::Problem {
+                        stage: Stage::Media,
+                        problem,
+                    },
+                    2.0,
+                )
+                .unwrap();
         }
-        let shown: Vec<&str> = problems_shown(&progress, 4).iter().map(|(_, problem)| problem.item.as_str()).collect();
+        let shown: Vec<&str> = problems_shown(&progress, 4)
+            .iter()
+            .map(|(_, problem)| problem.item.as_str())
+            .collect();
         assert_eq!(shown, ["2.wav", "3.wav", "4.wav", "5.wav"]);
     }
 }
