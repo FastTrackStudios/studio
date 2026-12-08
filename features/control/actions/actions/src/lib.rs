@@ -1780,6 +1780,8 @@ actions! {
         ForgetListenCache "forget_listen_cache" Reads,
         ReadTrackSamples "read_track_samples" Reads,
         ReadTrackPeaks "read_track_peaks" Reads,
+        AnalyzeSong "analyze_song" Reads,
+        AnalyzeSetlist "analyze_setlist" Reads,
     }
     Streaming("streaming", media_streaming::StreamingAction, media_streaming::StreamingAction) {
         ReadStreams "read_streams" Reads,

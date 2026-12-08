@@ -37,6 +37,13 @@ impl Engine {
             Action::Listen(_) if render_engine::waiting(&action.name().to_string()).is_some() => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
+            // A song's analysis: what the session holds first, then what's computed (kept beside it).
+            Action::Listen(render::ListenAction::AnalyzeSong(asked)) => {
+                let mut answer = self.listen(render::ListenAction::AnalyzeSong(asked.clone())).map_err(Refusal::Listen)?;
+                answer["session"] = crate::song_analysis::from_session(&self.project.state());
+                Ok(Some(answer))
+            }
+            Action::Listen(render::ListenAction::AnalyzeSetlist { setlist }) => self.analyze_setlist(setlist.as_deref()).map(Some),
             // Renders and listens: worked out offline on a copy of the song.
             Action::Listen(listen) => self.listen(listen.clone()).map(Some).map_err(Refusal::Listen),
             _ => unreachable!("routed here by `run`"),
@@ -64,7 +71,63 @@ impl Engine {
             A::ForgetListenCache => value(serde_json::to_value(listening.forget_listen_cache())),
             A::ReadTrackSamples(request) => value(serde_json::to_value(listening.track_samples(request)?)),
             A::ReadTrackPeaks(request) => value(serde_json::to_value(listening.track_peaks(request)?)),
+            A::AnalyzeSong(request) => value(serde_json::to_value(listening.analyze_song(request)?)),
+            A::AnalyzeSetlist { .. } => {
+                return Err(render::ListenError::NotYet {
+                    why: "a setlist is analysed by the engine's run, not the listening service".into(),
+                });
+            }
         })
+    }
+
+    /// `listen.analyze_setlist`: every song of `setlist` here (none: the
+    /// one being played) analysed and kept beside it, on a thread of its
+    /// own, as a job counting songs. A song whose kept analysis is current
+    /// is passed over at once.
+    pub(crate) fn analyze_setlist(&self, setlist: Option<&str>) -> Result<serde_json::Value, actions::Refusal> {
+        use actions::{ActionError, Refusal};
+        use jobs::Jobs as _;
+        let not_served = || Refusal::Action(ActionError::NotServed { name: "listen.analyze_setlist".into() });
+        let store = self.setlist_store().ok_or_else(not_served)?;
+        let id = match setlist {
+            Some(id) => setlist::SetlistId(id.to_string()),
+            None => self.performer().and_then(|p| { use setlist::SetPerformer as _; p.performance() }).map(|p| p.setlist).ok_or_else(|| {
+                Refusal::Listen(render::ListenError::Failed {
+                    why: "no setlist is being played: name one (`setlist`, from read.get_setlists)".into(),
+                })
+            })?,
+        };
+        let resolved = store.resolve(id.clone()).map_err(Refusal::Setlist)?;
+        let folders: Vec<std::path::PathBuf> = resolved
+            .availability
+            .iter()
+            .filter_map(|found| match found {
+                setlist::Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
+                _ => None,
+            })
+            .collect();
+        let names: Vec<String> = folders.iter().map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+        let jobs = self.jobs.clone();
+        let job = jobs.start(format!("Analysing {} songs", folders.len()), folders.len() as u64, true);
+        std::thread::Builder::new()
+            .name("analyze-setlist".into())
+            .spawn(move || {
+                for (n, folder) in folders.iter().enumerate() {
+                    if jobs.is_cancelled(job) {
+                        break;
+                    }
+                    let span = tracing::info_span!("engine.analyze_song", song.folder = %folder.display(), outcome = tracing::field::Empty);
+                    let _in = span.enter();
+                    match crate::song_analysis::analyse_folder(folder) {
+                        Ok(how) => span.record("outcome", how),
+                        Err(why) => span.record("outcome", why.as_str()),
+                    };
+                    let _ = jobs.progress(job, n as u64 + 1, folders.len() as u64);
+                }
+                jobs.finish(job);
+            })
+            .map_err(|why| Refusal::Listen(render::ListenError::Failed { why: why.to_string() }))?;
+        Ok(serde_json::json!({"job": job, "setlist": id.0, "songs": names, "kept_as": format!("<song folder>/<song>.{}", render_engine::analyze::EXTENSION), "progress": "jobs.list_jobs"}))
     }
 
     /// Hand the real-time side any graph change still waiting.

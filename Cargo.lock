@@ -16750,6 +16750,8 @@ dependencies = [
  "render",
  "render-conformance",
  "rubato",
+ "serde",
+ "serde_json",
  "tempfile",
  "track",
 ]

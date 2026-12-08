@@ -67,6 +67,42 @@ pub trait Mixdown: Send + Sync {
     /// What it hears can't be heard (a point it can't tap), or the mix
     /// couldn't be made.
     fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String>;
+
+    /// Each track's audio read straight from its items' files, mono at
+    /// `rate`, from 0 s: where each item plays, its offset, rate, stretch
+    /// markers, fades and gain; before effects and faders. And the beat grid.
+    ///
+    /// # Errors
+    ///
+    /// This mix doesn't read files (unless it says otherwise), or one
+    /// couldn't be read.
+    /// What [`stems`](Mixdown::stems) reads changes with this: the items,
+    /// the tempo, the tracks (an analysis kept is keyed on it).
+    fn content_key(&self) -> u64 {
+        self.song().key
+    }
+
+    fn stems(&self, rate: u32) -> Result<Stems, String> {
+        let _ = rate;
+        Err("this mix doesn't read its items' files".into())
+    }
+}
+
+/// Every track's audio as [`Mixdown::stems`] reads it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stems {
+    pub rate: u32,
+    /// Where each beat starts, seconds (beat 0 at 0 s), to the song's end.
+    pub beats: Vec<f64>,
+    pub tracks: Vec<Stem>,
+}
+
+/// One track's audio, mono.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stem {
+    pub track: track::TrackId,
+    pub name: String,
+    pub samples: Vec<f32>,
 }
 
 /// What a live tap heard, as the engine playing the song keeps it.

@@ -12,6 +12,10 @@ kind = "impl"
 [dependencies]
 render.workspace = true
 track.workspace = true
+# A song's sections (its regions), for its analysis; the analysis kept beside the song.
+marker.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 # A render is a job: its progress, and stopping it.
 jobs.workspace = true
 # EBU R128 loudness and true peak (ebur128 behind dsp-core's LoudnessMeter).
@@ -23,5 +27,4 @@ hound.workspace = true
 [dev-dependencies]
 render-conformance.workspace = true
 jobs-fake.workspace = true
-marker.workspace = true
 tempfile = "3.8"

@@ -82,9 +82,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     // The editing engine serves the rest of edit and edit_read; this waits
     // (editing_engine::WAITING says its reason).
     ("edit.stretch", "a player of items at a rate other than 1 (the audio item player leaves them silent), for the editing engine's stretch"),
-    // The render engine serves the rest of listen; these wait
-    // (render_engine::WAITING says each one's reason).
-    ("listen.measure_sections", "which tracks are sung: the song says no track's part (render engine: a section's sung part)"),
     // Served once a DMX output is set (Config::dmx, or Engine::set_dmx_out);
     // the engine here has none (tests/lighting.rs serves them with one).
     ("dmx_output", "a DMX output (sACN, Art-Net or a USB port) set for the engine"),

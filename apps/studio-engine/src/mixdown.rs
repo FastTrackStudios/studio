@@ -187,6 +187,16 @@ impl Mixdown for EngineMixdown {
         }
     }
 
+    fn content_key(&self) -> u64 {
+        crate::song_analysis::content_key(&self.project.state())
+    }
+
+    /// Read from the files as the song open names them, in a store of its
+    /// own (nothing loaded into playback's).
+    fn stems(&self, rate: u32) -> Result<render::Stems, String> {
+        crate::song_analysis::stems(&self.project.state(), Path::new(&self.folder()), rate)
+    }
+
     fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String> {
         let state = self.project.state();
         // The live engine's plug-in host, and what its instances hold now:

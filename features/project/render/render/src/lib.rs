@@ -690,6 +690,9 @@ pub fn request_schema() -> schemars::Schema {
 mod listening;
 pub use self::listening::*;
 
+mod analysis;
+pub use self::analysis::*;
+
 mod mixdown;
 pub use self::mixdown::*;
 
