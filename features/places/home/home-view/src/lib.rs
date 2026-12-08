@@ -326,6 +326,7 @@ pub fn row_values(kind: &RowKind, title: &str, hover: bool) -> Values {
             tempo,
             length,
             folder,
+            ..
         } => (
             number.to_string(),
             if folder.is_some() {

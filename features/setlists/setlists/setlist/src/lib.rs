@@ -218,8 +218,9 @@ pub enum ItemKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Piece {
-    /// A song of the library, by id; `title` is its title when it was
-    /// added (what's shown when the song isn't here). In this set: `key`,
+    /// A song of the library, by id; `title` is its title and `artist`
+    /// who it's by when it was added (what's shown when the song isn't
+    /// here). In this set: `key`,
     /// `arrangement` and `tempo` when they differ from the song's; `part`,
     /// when the entry plays only a stretch of the song's session (a show
     /// kept as one session, a song a part of it).
@@ -227,6 +228,8 @@ pub enum Piece {
         song: SongId,
         #[serde(default)]
         title: String,
+        #[serde(default)]
+        artist: Option<String>,
         #[serde(default)]
         arrangement: Option<String>,
         #[serde(default)]
@@ -253,6 +256,7 @@ impl Piece {
         Piece::Song {
             song,
             title: title.into(),
+            artist: None,
             arrangement: None,
             key: None,
             tempo: None,
@@ -835,13 +839,20 @@ impl Setlists {
                 let mut changed = self.setlist(setlist)?.clone();
                 let mut piece = piece.clone();
                 if let Piece::Song {
-                    song, title, arrangement, ..
+                    song,
+                    title,
+                    artist,
+                    arrangement,
+                    ..
                 } = &mut piece
                 {
                     let placed = library.get(song).ok_or_else(|| SetlistError::NoSuchSong { song: song.clone() })?;
                     placed.song.session_of(arrangement.as_deref())?;
                     if title.trim().is_empty() {
                         title.clone_from(&placed.song.title);
+                    }
+                    if artist.as_deref().is_none_or(|artist| artist.trim().is_empty()) {
+                        artist.clone_from(&placed.song.artist);
                     }
                 }
                 let at = at.unwrap_or(changed.entries.len());

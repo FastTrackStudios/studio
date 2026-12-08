@@ -12,10 +12,11 @@ kind = "library"
 [dependencies]
 # The setlists Home lists and the running order a setlist shows.
 setlist.workspace = true
+# Each song's artist, from the library, where its entry names none.
+song.workspace = true
 # The recent projects' file.
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-song.workspace = true
 song-key.workspace = true

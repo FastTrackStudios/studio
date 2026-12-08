@@ -130,6 +130,7 @@ fn resolved() -> Resolved {
             Piece::Song {
                 song: SongId("gone".into()),
                 title: "Gone".into(),
+                artist: Some("Paper Boats".into()),
                 arrangement: None,
                 key: None,
                 tempo: Some(72.0),
@@ -154,9 +155,20 @@ fn resolved() -> Resolved {
     }
 }
 
+/// The library: song one is by Harbor Lights; Gone's entry names its own.
+fn library() -> song::Library {
+    let one = song::Song {
+        artist: Some("Harbor Lights".into()),
+        ..song::Song::titled("One")
+    };
+    song::Library::default()
+        .apply(&song::LibraryAction::PutSong { song: one, folder: None })
+        .expect("a song")
+}
+
 #[test]
 fn the_running_order_numbers_songs_and_says_which_are_here() {
-    let order = running_order(&resolved());
+    let order = running_order(&resolved(), &library());
     assert_eq!(order.name, "Sunday");
     assert_eq!(order.venue, "Chapel · Call 18:15");
     assert_eq!(order.notes, "Bring the capo.");
@@ -167,6 +179,7 @@ fn the_running_order_numbers_songs_and_says_which_are_here() {
             RowKind::Section,
             RowKind::Song {
                 number: 1,
+                artist: Some("Harbor Lights".into()),
                 key: Some("Am".into()),
                 tempo: None,
                 length: Some(200.0),
@@ -178,6 +191,7 @@ fn the_running_order_numbers_songs_and_says_which_are_here() {
             },
             RowKind::Song {
                 number: 2,
+                artist: Some("Paper Boats".into()),
                 key: None,
                 tempo: Some(72.0),
                 length: None,
@@ -260,7 +274,7 @@ fn every_press_at_a_place() {
 
 #[test]
 fn every_press_on_a_setlist() {
-    let order = running_order(&resolved());
+    let order = running_order(&resolved(), &library());
     let at = on_sunday();
     let does = |pressed| press(&home(), &at, Some(&order), pressed);
     let play = |from, on| Does::PlaySetlist {
@@ -462,4 +476,13 @@ fn a_colour_has_its_hue_and_a_name_always_the_same_one() {
     assert_eq!(colour_hue(0x808080), 0);
     assert_eq!(text_hue("Sunday"), text_hue("Sunday"));
     assert!(text_hue("Sunday") < 360);
+}
+
+#[test]
+fn a_song_row_says_who_its_by_and_how_long_it_runs() {
+    use crate::artist_and_length;
+    assert_eq!(artist_and_length(Some("Harbor Lights"), Some(123.0)), "Harbor Lights · 2:03");
+    assert_eq!(artist_and_length(None, Some(123.0)), "2:03");
+    assert_eq!(artist_and_length(Some("Harbor Lights"), None), "Harbor Lights");
+    assert_eq!(artist_and_length(None, None), "");
 }

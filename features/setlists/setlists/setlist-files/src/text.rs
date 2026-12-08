@@ -305,6 +305,7 @@ fn entry_text(entry: &Entry) -> String {
         Piece::Song {
             song,
             title,
+            artist,
             arrangement,
             key: entry_key,
             tempo,
@@ -313,6 +314,9 @@ fn entry_text(entry: &Entry) -> String {
             fields.push(format!("song {}", text(&song.0)));
             if !title.is_empty() {
                 fields.push(format!("title {}", quoted(title)));
+            }
+            if let Some(artist) = artist {
+                fields.push(format!("artist {}", quoted(artist)));
             }
             if let Some(name) = arrangement {
                 fields.push(format!("arrangement {}", quoted(name)));
@@ -884,6 +888,7 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
         Piece::Song {
             song: SongId(reader.text(song)?),
             title: fields.take("title").map(|v| reader.text(v)).transpose()?.unwrap_or_default(),
+            artist: fields.take("artist").map(|v| reader.text(v)).transpose()?,
             arrangement: fields.take("arrangement").map(|v| reader.text(v)).transpose()?,
             key: fields.take("key").map(|v| reader.key(v)).transpose()?,
             tempo: fields.take("tempo").map(|v| reader.number(v, "a tempo in BPM")).transpose()?,

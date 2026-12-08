@@ -361,8 +361,9 @@ pub fn running_order(engine: &Engine, id: &SetlistId, setlists: Option<&Path>) -
     use setlist::SetlistStore as _;
     let span = tracing::info_span!("home.read_order", setlist = %id.0, songs = tracing::field::Empty, ms = tracing::field::Empty).entered();
     let started = std::time::Instant::now();
-    let resolved = engine.setlist_store()?.resolve(id.clone()).ok()?;
-    let mut order = home_model::running_order(&resolved);
+    let store = engine.setlist_store()?;
+    let resolved = store.resolve(id.clone()).ok()?;
+    let mut order = home_model::running_order(&resolved, &store.library());
     for row in &mut order.rows {
         if let RowKind::Song {
             key,

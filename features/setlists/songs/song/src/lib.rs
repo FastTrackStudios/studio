@@ -399,6 +399,13 @@ pub enum LibraryAction {
     /// Take song `id` out of the library. Its folder and session stay on
     /// disk; only its song file goes.
     RemoveSong { id: SongId },
+    /// Who song `id` is by, as its rows say it ("Nights Out · 2:03");
+    /// none, or only spaces, for nobody named.
+    SetArtist {
+        id: SongId,
+        #[serde(default)]
+        artist: Option<String>,
+    },
 }
 
 /// Why a song or a library action was refused.
@@ -509,6 +516,10 @@ impl Library {
             }
             LibraryAction::RemoveSong { id } => {
                 next.songs.remove(id).ok_or_else(|| SongError::NoSuchSong { id: id.clone() })?;
+            }
+            LibraryAction::SetArtist { id, artist } => {
+                let placed = next.songs.get_mut(id).ok_or_else(|| SongError::NoSuchSong { id: id.clone() })?;
+                placed.song.artist = artist.as_deref().map(str::trim).filter(|artist| !artist.is_empty()).map(Into::into);
             }
         }
         Ok(next)

@@ -135,6 +135,7 @@ fn sunday() -> (Performer<FakeEngine>, FakeEngine) {
         Piece::Song {
             song: SongId("two".into()),
             title: String::new(),
+            artist: None,
             arrangement: None,
             key: Some(Key::major(2)),
             tempo: None, part: None,
@@ -476,6 +477,7 @@ fn show() -> (Performer<FakeEngine>, FakeEngine) {
         let piece = Piece::Song {
             song: SongId("show".into()),
             title: title.into(),
+            artist: None,
             arrangement: None,
             key: None,
             tempo: None,

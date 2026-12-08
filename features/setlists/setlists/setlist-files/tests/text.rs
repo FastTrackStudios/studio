@@ -97,6 +97,7 @@ fn sunday() -> Setlist {
                 ..entry(2, Piece::Song {
                     song: SongId("know-me".into()),
                     title: "Know Me".into(),
+                    artist: None,
                     arrangement: Some("Live".into()),
                     key: Some(Key::major(2)),
                     tempo: None, part: None,
@@ -107,6 +108,7 @@ fn sunday() -> Setlist {
             entry(5, Piece::Song {
                 song: SongId("sleeptalker".into()),
                 title: "Sleeptalker".into(),
+                artist: None,
                 arrangement: None,
                 key: Some(Key { root: 6, minor: true, sharps: true }),
                 tempo: Some(128.5), part: None,
@@ -495,7 +497,7 @@ fn times() -> impl Strategy<Value = TimeOfDay> {
 fn pieces() -> impl Strategy<Value = Piece> {
     prop_oneof![
         (ids(), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of("[A-Za-z]{1,6}"), proptest::option::of(keys()), proptest::option::of(1.0..999.0f64))
-            .prop_map(|(song, title, arrangement, key, tempo)| Piece::Song { song: SongId(song), title, arrangement, key, tempo, part: None }),
+            .prop_map(|(song, title, arrangement, key, tempo)| Piece::Song { song: SongId(song), title, artist: None, arrangement, key, tempo, part: None }),
         words().prop_map(|name| Piece::Section { name }),
         (
             prop_oneof![Just(ItemKind::Break), Just(ItemKind::Reading), Just(ItemKind::Announcement), Just(ItemKind::Prayer), Just(ItemKind::Video), Just(ItemKind::Changeover), Just(ItemKind::Other)],
@@ -572,4 +574,31 @@ proptest! {
         prop_assert_eq!(setlist_from_text(&text).map_err(|why| format!("{why}\n{text}")), Ok(setlist.clone()));
         prop_assert_eq!(setlist_to_text(&setlist_from_text(&text).unwrap()), text);
     }
+}
+
+#[test]
+fn an_entrys_artist_is_written_and_read_back_and_an_old_entry_has_none() {
+    let mut set = sunday();
+    set.entries.push(Entry {
+        id: EntryId(90),
+        piece: Piece::Song {
+            song: SongId("paper-boats".into()),
+            title: "Paper Boats".into(),
+            artist: Some("Harbor Lights".into()),
+            arrangement: None,
+            key: None,
+            tempo: None,
+            part: None,
+        },
+        notes: String::new(),
+        colour: None,
+        transition: Transition::Stop,
+    });
+    let text = setlist_to_text(&set);
+    assert!(text.contains(r#"artist "Harbor Lights""#), "{text}");
+    assert_eq!(setlist_from_text(&text).unwrap(), set);
+    let old = text.replace(r#", artist "Harbor Lights""#, "");
+    let read = setlist_from_text(&old).unwrap();
+    let Some(Piece::Song { artist, .. }) = read.entries.last().map(|entry| &entry.piece) else { panic!("a song") };
+    assert_eq!(artist, &None, "a file from before artists reads");
 }
