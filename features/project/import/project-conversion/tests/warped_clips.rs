@@ -123,7 +123,10 @@ fn a_complex_pro_clip_keeps_its_pitch() {
         for item in &project.tracks.iter().find(|t| t.name == stem).expect("the stem").items {
             let take = &item.takes[0];
             if !take.stretch_markers.is_empty() || take.playrate.as_ref().is_some_and(|p| (p.rate - 1.0).abs() > 1e-6) {
-                assert!(take.playrate.as_ref().is_some_and(|p| p.preserve_pitch), "{stem}: a stretched item keeps its pitch");
+                assert!(
+                    take.playrate.as_ref().is_some_and(|p| p.preserve_pitch),
+                    "{stem}: a stretched item keeps its pitch"
+                );
             }
         }
     }

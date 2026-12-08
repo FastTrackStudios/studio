@@ -27,3 +27,7 @@ tracing.workspace = true
 [dev-dependencies]
 # The converter round trip writes into a folder of its own (tests/pt_rpp_roundtrip.rs).
 tempfile = "3.8"
+
+[[example]]
+name = "warp_pins"
+required-features = ["ableton"]
