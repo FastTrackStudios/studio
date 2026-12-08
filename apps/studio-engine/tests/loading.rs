@@ -148,3 +148,20 @@ fn a_load_the_app_began_is_the_apps_to_finish() {
     engine.loading.finish();
     assert!(engine.loading.progress().unwrap().finished());
 }
+
+#[test]
+fn anyone_reads_the_load_as_an_action() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Song");
+    saved_song(&folder);
+    let engine = engine();
+    let read = |engine: &Engine| {
+        let action: actions::Action = serde_json::from_value(serde_json::json!({"contract": "read", "action": "get_load"})).expect("read.get_load by name");
+        engine.run(actions::Request { by: session::Author::LOCAL, action }).expect("served").expect("answered")
+    };
+    assert_eq!(read(&engine), serde_json::Value::Null, "nothing opened yet");
+    engine.open(&folder).unwrap();
+    let progress: loading::Progress = serde_json::from_value(read(&engine)).expect("a loading::Progress");
+    assert_eq!(progress, engine.loading.progress().unwrap());
+    assert!(progress.finished() && progress.stage(Stage::Media).done == 2);
+}

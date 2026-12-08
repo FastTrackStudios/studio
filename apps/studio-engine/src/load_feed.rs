@@ -200,6 +200,53 @@ impl Feed {
         self.loaded().reading = Some((name.to_owned(), bytes));
     }
 
+    /// The load going on is of `name`.
+    pub(crate) fn named(&self, name: &str) {
+        let mut loaded = self.loaded();
+        if let Some(progress) = loaded.progress.as_mut().filter(|progress| !progress.finished()) {
+            progress.name = name.to_owned();
+        }
+        drop(loaded);
+        self.shared.version.fetch_add(1, Ordering::Release);
+    }
+
+    /// What reading `folder`'s session takes in, named while it's read: its
+    /// history, else its text.
+    pub(crate) fn reading_folder(&self, folder: &Path) {
+        let history = folder.join(session_history::HISTORY);
+        let read = if history.exists() {
+            history
+        } else {
+            let name = folder.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+            folder.join(format!("{name}.{}", session_history::EXTENSION))
+        };
+        let bytes = std::fs::metadata(&read).map_or(0, |found| found.len());
+        self.reading(&file_name(&MediaId(read.display().to_string())), bytes);
+    }
+
+    /// `open` of the session in `folder`, as a load: begun unless one is
+    /// going on (whoever began that one finishes it), its read named, a
+    /// refusal kept as a problem, the engine's stages done after, and
+    /// finished here if begun here.
+    pub(crate) fn session<T, E: std::fmt::Display>(&self, folder: &Path, opening: Opening, open: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+        let name = folder.file_name().map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
+        let own = self.begin_unless_loading(&name, opening);
+        if !own {
+            // Begun by someone who didn't know its name (a setlist's next song).
+            self.named(&name);
+        }
+        self.reading_folder(folder);
+        let opened = open();
+        if let Err(why) = &opened {
+            self.problem_once(Stage::Reading, &name, ProblemKind::Unreadable, why.to_string());
+        }
+        self.engine_done();
+        if own {
+            self.finish();
+        }
+        opened
+    }
+
     /// The project is read and worked out: say so, and how much of each
     /// later stage `project` has, once in a load. Media, effects and
     /// instruments are counted by the mix as it gets to them

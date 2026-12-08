@@ -37,6 +37,7 @@ pub const SETS: &[Set] = &[
             "read.get_project",
             "read.get_transport",
             "read.get_session",
+            "read.get_load",
             "transport.play",
             "transport.stop",
             "transport.seek",
