@@ -1,0 +1,206 @@
+//! A song that isn't open, edited by name while another plays
+//! (`Engine::run_on`): song 1 open and playing, song 2's item rate set,
+//! undone, set again and saved. Song 2's file changes; song 1, the
+//! transport, the setlist's place and the song followed don't. Going to
+//! song 2 afterwards plays the edited copy (one copy of a song). What needs
+//! song 2's sound is refused with the reason.
+
+use std::path::{Path, PathBuf};
+
+use project::Project as _;
+use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer, SetlistAction, SetlistId, SetlistStore};
+use setlist_files::Folders;
+use song::SongId;
+use studio_engine::{Config, Engine, EngineAction, Output};
+use time::SampleRate;
+use transport::{Transport, TransportAction};
+
+const RATE: u32 = 48_000;
+const SONG: u32 = RATE / 2;
+
+fn write_wav(path: &Path, value: f32, frames: u32) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    for _ in 0..frames {
+        writer.write_sample(value).unwrap();
+    }
+    writer.finalize().unwrap();
+}
+
+fn engine() -> Engine {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 256,
+        rate: SampleRate::constant(RATE),
+        ..Config::default()
+    })
+    .unwrap();
+    engine
+        .execute(EngineAction::Transport(TransportAction::SetMetronome { on: false }))
+        .unwrap();
+    engine
+}
+
+/// `Songs/Song <n>/`: one track, one item, its own media, saved.
+fn make_song(engine: &Engine, songs: &Path, n: u32) -> PathBuf {
+    let folder = songs.join(format!("Song {n}"));
+    engine.new_session(&folder).unwrap();
+    let media = format!("Media/song{n}.wav");
+    write_wav(&folder.join(&media), n as f32 / 8.0, SONG);
+    let description = folder.join("song.json");
+    std::fs::write(
+        &description,
+        format!(
+            r#"{{"tracks": [{{"id": 1, "name": "Song {n}"}}],
+                "items": [{{"id": 1, "track": 1, "kind": "audio", "position": 0, "length": 0.5, "data": {{"source": "{media}"}}}}]}}"#
+        ),
+    )
+    .unwrap();
+    engine.open(&description).unwrap();
+    engine.save().unwrap();
+    std::fs::remove_file(description).unwrap();
+    folder
+}
+
+fn request(body: serde_json::Value) -> actions::Request {
+    let body: action_call::Value = serde_json::from_value(body).expect("a body");
+    actions::Request::from_value(body).expect("a request")
+}
+
+fn rate_of(project: &project::ProjectState) -> f64 {
+    project.items.all()[0].rate
+}
+
+#[test]
+fn a_song_not_open_is_edited_undone_and_saved_while_another_plays() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = engine();
+    let songs: Vec<PathBuf> = (1..=3).map(|n| make_song(&engine, &folders.songs, n)).collect();
+    let song_2 = songs[1].clone();
+    engine.open_setlists(folders.clone());
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("gig".into());
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Gig".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    for n in 1..=3 {
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
+    }
+    let performer = engine.performer().unwrap();
+    performer
+        .perform(PerformAction::OpenSetlist {
+            setlist: id.clone(),
+            from: None,
+        })
+        .unwrap();
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+    let mut heard = Vec::new();
+    engine.render_into(2048, &mut heard).unwrap();
+
+    // Song 1 open and playing: what's left alone is noted.
+    let song_1 = engine.project.state();
+    let transport = engine.transport.state();
+    assert!(transport.playing);
+    let followed = performer.followed();
+    let performance = performer.performance();
+    let file = song_2.join("Song 2.session");
+    let saved_before = std::fs::read_to_string(&file).unwrap();
+
+    // By its title (the entry's, or its folder's when the entry has none),
+    // spaced and cased any way.
+    let set_rate = |rate: f64| request(serde_json::json!({ "action": "item.set_rate", "id": 1, "rate": rate }));
+    engine.run_on("song  2", set_rate(2.0)).expect("song 2's item takes a rate");
+    let read = |song: &str| -> project::ProjectState {
+        serde_json::from_value(
+            engine
+                .run_on(song, request(serde_json::json!({ "action": "read.get_project" })))
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    assert_eq!(rate_of(&read("Song 2")), 2.0);
+    assert_eq!(engine.project.state(), song_1, "song 1 is untouched");
+    assert_eq!(engine.transport.state(), transport, "the transport is untouched");
+
+    // Its own undo; by its entry's id.
+    engine
+        .run_on("2", request(serde_json::json!({ "action": "history.undo" })))
+        .unwrap();
+    assert_eq!(rate_of(&read("Song 2")), 1.0, "undone");
+    assert_eq!(engine.project.state(), song_1, "song 1's history is its own");
+    engine.run_on("Song 2", set_rate(2.0)).unwrap();
+
+    // Saved: its file, and only its.
+    let done = engine
+        .run_on("Song 2", request(serde_json::json!({ "action": "project_file.save_session" })))
+        .unwrap()
+        .unwrap();
+    assert!(done["path"].as_str().unwrap().ends_with("Song 2.session"), "{done}");
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert_ne!(saved, saved_before, "song 2's file changed");
+    let reopened = engine_reading(&song_2);
+    assert_eq!(rate_of(&reopened), 2.0, "on disk");
+    let song = engine
+        .run_on(
+            "Song 2",
+            request(serde_json::json!({ "action": "project_file_read.get_song_file" })),
+        )
+        .unwrap()
+        .unwrap();
+    assert!(song.to_string().contains("Song 2"), "the song's own file: {song}");
+
+    // Nothing of song 1's moved, and it plays on.
+    assert_eq!(engine.project.state(), song_1);
+    assert_eq!(engine.transport.state(), transport);
+    assert_eq!(performer.followed(), followed, "the song followed is the same");
+    assert_eq!(performer.performance(), performance, "the setlist's place is the same");
+    assert!(engine.session_folder().unwrap().ends_with("Song 1"));
+    engine.render_into(1024, &mut heard).unwrap();
+    assert!(engine.transport.state().playing);
+
+    // What needs its sound, refused with the reason.
+    let refused = engine
+        .run_on("Song 2", request(serde_json::json!({ "action": "transport.play" })))
+        .expect_err("not song 2's to play");
+    assert!(refused.to_string().contains("isn't open"), "{refused}");
+    // An unknown song, said so.
+    let unknown = engine.run_on("No Such Song", set_rate(1.0)).expect_err("no such song");
+    assert!(unknown.to_string().contains("No Such Song"), "{unknown}");
+
+    // The open song by name is the open song.
+    engine.run_on("Song 1", set_rate(0.5)).unwrap();
+    assert_eq!(rate_of(&engine.project.state()), 0.5);
+
+    // Going to song 2: the copy edited is the one that plays.
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    assert!(engine.session_folder().unwrap().ends_with("Song 2"));
+    assert_eq!(rate_of(&engine.project.state()), 2.0);
+}
+
+/// The song in `folder` as a fresh engine reads it from disk.
+fn engine_reading(folder: &Path) -> project::ProjectState {
+    let reader = engine();
+    reader.open(folder).unwrap();
+    reader.project.state()
+}

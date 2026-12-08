@@ -21,7 +21,10 @@
 //! `actions::Refusal`) or `error` (words):
 //! - `{"id", "run": {"action": "mixer.set_volume", …}, "by": {…}, "window": 0}`:
 //!   run an action (its author beside it), in a window if one is named or
-//!   there is one, as a press would;
+//!   there is one, as a press would; with `"song": "<title | entry id |
+//!   folder>"` beside it, run on that song instead of the open one, by the
+//!   engine ([`Host::run_on`]): the open song, its windows, the transport
+//!   and an outside player are left as they are;
 //! - `{"id", "windows": {}}`: the windows open, and what each shows;
 //! - `{"id", "look": {"window", "width", "height", "picture"}}`: what a
 //!   window shows: its anchors and, asked for, a picture (PNG, base64).
@@ -118,6 +121,15 @@ impl Card {
 pub trait Host: Send + Sync {
     /// Run `request` in `window` (or wherever it belongs, when `None`).
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal>;
+    /// Run `request` on the song `song` names (a setlist entry's title or
+    /// id, or its session folder), open or not, leaving the open song, the
+    /// transport and an outside player as they are.
+    fn run_on(&self, song: &str, request: Request) -> Result<Option<Value>, Refusal> {
+        let _ = song;
+        Err(Refusal::Action(ActionError::NotServed {
+            name: format!("{} on another song", request.action.name()),
+        }))
+    }
     /// The windows open: `[{"window": 0, "name", "screenset", …}]`.
     fn windows(&self) -> Value;
     /// What `window` shows ([`Look`]).
@@ -305,6 +317,7 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
         };
         let id = request["id"].clone();
         let window = request["window"].as_u64().map(|window| window as usize);
+        let song = request["song"].as_str().filter(|song| !song.trim().is_empty());
         let reply = if let Some(run) = request.get("run") {
             // The action alone, its author beside it (an action may have a
             // field called `by` of its own).
@@ -314,7 +327,10 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                 .and_then(actions::Action::from_value)
                 .map(|action| Request { by, action });
             match parsed {
-                Ok(parsed) => match host.run(window, parsed) {
+                Ok(parsed) => match match song {
+                    Some(song) => host.run_on(song, parsed),
+                    None => host.run(window, parsed),
+                } {
                     Ok(answer) => json!({ "id": id, "ok": answer }),
                     Err(refusal) => json!({ "id": id, "refused": refusal }),
                 },
@@ -390,6 +406,8 @@ pub struct Client {
     hello: Value,
     /// The window calls go to (`None`: the first, or the engine).
     window: Mutex<Option<usize>>,
+    /// The song calls run on (`None`: the open one).
+    song: Mutex<Option<String>>,
 }
 
 /// How long a request may take before the client says the app didn't
@@ -412,6 +430,7 @@ impl Client {
             lines: Mutex::new((reader, out, 0)),
             hello,
             window: Mutex::new(None),
+            song: Mutex::new(None),
         })
     }
 
@@ -429,6 +448,17 @@ impl Client {
         *self.window.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Run calls on `song` from now on (a setlist entry's title or id, or
+    /// its session folder), open or not; `None`: the open song. Gives back
+    /// the song before.
+    pub fn use_song(&self, song: Option<String>) -> Option<String> {
+        std::mem::replace(&mut *self.song.lock().unwrap_or_else(PoisonError::into_inner), song)
+    }
+
+    pub fn song(&self) -> Option<String> {
+        self.song.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// One request and its answer.
     pub fn ask(&self, mut request: Value) -> io::Result<Value> {
         let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
@@ -437,6 +467,9 @@ impl Client {
         request["id"] = json!(id);
         if let Some(window) = self.window() {
             request["window"] = json!(window);
+        }
+        if let Some(song) = self.song() {
+            request["song"] = json!(song);
         }
         writeln!(lines.1, "{request}")?;
         loop {

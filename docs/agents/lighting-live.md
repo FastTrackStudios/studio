@@ -60,6 +60,24 @@ Edits live in the open song until it's saved:
 studio do project_file.save_session --socket $S
 ```
 
+## Another song, not the open one
+
+Every action, script and save can run on a song other than the open one. The song open in Studio stays open, and so do its windows, the transport and an outside player Studio follows (Ableton). Name the song by its setlist entry's title, its entry's id, or its session folder:
+
+```sh
+studio do lighting.change section=Chorus colour=Red song="She's American" --socket $S
+studio do item.set_rate id=362 rate=1 song="She's American" --socket $S
+studio do history.undo song="She's American" --socket $S           # that song's own undo
+studio do project_file.save_session song="She's American" --socket $S
+studio script "/tmp/warp-pitch/She's American.luau" --song "She's American" --socket $S   # one undo step, on that song
+```
+
+`song=` is the target unless the action has a `song` field of its own; `--song` is always the target. In MCP, `studio.use_song {song}` points every later call at that song, and `{song: null}` points them back at the open one. In Luau, `script.run`'s `song` runs the whole script on that song, as one undo step there. `with_song("She's American", function() … end)` runs part of a script on another song; each of those calls is its own undo step on that song.
+
+Only the song's **document** is loaded: its tracks, items (positions, rates, stretch markers), markers, tempo and lighting, plus its own history and files. No audio is loaded. If the setlist already made the song ready for gapless, the edit goes to that copy, so going to the song plays it. Otherwise its document is read now and kept in the same place. Either way there is one copy, and a song edited this way is never read from disk again until Studio restarts. Edits stay in that copy until you save it (`project_file.save_session song=…`).
+
+Anything that needs the song's sound or the engine (the transport, a render or `listen.*`, `edit.*` worked out against media, recording) is refused with the reason. Open the song to run those.
+
 ## Luau
 
 One script is one undo step. If it fails, the whole run is taken back.
