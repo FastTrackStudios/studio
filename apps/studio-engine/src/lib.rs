@@ -639,6 +639,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         swapped: std::collections::BTreeSet::new(),
         switching: false,
         lit_from: None,
+        effect_library: None,
+        effects_changed: 0,
+        lit_at: 0,
         metronome,
         faders: BTreeMap::new(),
         pre_faders: BTreeMap::new(),
@@ -874,7 +877,7 @@ impl Engine {
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
             Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
             Action::KeyBindings(_) | Action::TransportPreferences(_) | Action::RenderAhead(_) | Action::AudioOutput(_) => self.run_devices(&action, asked),
-            Action::Hand(_) | Action::DmxOutput(_) | Action::DmxOutputRead(_) | Action::LightsRead(_) | Action::Playback(_) | Action::PlaybackRead(_) | Action::LightingItemRead(_) | Action::PatchImport(_) | Action::ShowImport(_) | Action::DeskConvert(_) => self.run_lighting(&action, asked),
+            Action::Hand(_) | Action::EffectLibrary(_) | Action::DmxOutput(_) | Action::DmxOutputRead(_) | Action::LightsRead(_) | Action::Playback(_) | Action::PlaybackRead(_) | Action::LightingItemRead(_) | Action::PatchImport(_) | Action::ShowImport(_) | Action::DeskConvert(_) => self.run_lighting(&action, asked),
             Action::Read(ReadAction::GetChart | ReadAction::GetChartAt { .. }) => self.run_chart(&action, asked),
             Action::Setlist(_)
             | Action::Library(_)

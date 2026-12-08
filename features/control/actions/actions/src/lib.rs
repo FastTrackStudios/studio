@@ -338,6 +338,7 @@ impl Action {
             | Action::AudioOutput(_)
             | Action::DmxOutput(_)
             | Action::DmxOutputRead(_)
+            | Action::EffectLibrary(_)
             | Action::LightsRead(_)
             | Action::Playback(_)
             | Action::PlaybackRead(_)
@@ -596,6 +597,8 @@ pub enum Refusal {
     SongChart(song_chart::SongChartError),
     #[error(transparent)]
     LightSafety(light_safety::SafetyError),
+    #[error(transparent)]
+    EffectLibrary(effect_library::EffectLibraryError),
     #[error(transparent)]
     LightingDeclared(show::DeclaredError),
     #[error(transparent)]
@@ -888,6 +891,8 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "song_key",
         "song_chart",
         "light_safety",
+        // The effect library everyone's lights play from (files, no undo).
+        "effect_library",
         "lighting_declared",
         "palette",
         "desk",
@@ -1608,6 +1613,16 @@ actions! {
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,
+    }
+    EffectLibrary("effect_library", effect_library::EffectLibraryAction, effect_library::EffectLibraryAction) {
+        ListEffectFiles "list_effect_files" Reads,
+        ReadEffectFile "read_effect_file" Reads,
+        CreateEffectFile "create_effect_file" Changes,
+        UpdateEffectFile "update_effect_file" Changes,
+        ListMatricksPresets "list_matricks_presets" Reads,
+        ReadMatricksPreset "read_matricks_preset" Reads,
+        CreateMatricksPreset "create_matricks_preset" Changes,
+        UpdateMatricksPreset "update_matricks_preset" Changes,
     }
     LightingDeclared("lighting_declared", show::DeclaredAction, show::DeclaredAction) {
         Declare "declare" Changes,

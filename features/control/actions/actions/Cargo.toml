@@ -67,6 +67,7 @@ mix-variants.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
 light-safety.workspace = true
+effect-library.workspace = true
 vocal-leveling.workspace = true
 performance-meter.workspace = true
 effect-chains.workspace = true

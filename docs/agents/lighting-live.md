@@ -85,6 +85,35 @@ studio do script.run --json '{"source":"return lighting.show_of_song{section=\"I
 
 Inside a script, every module is a table (`lighting.change{…}`, `read.get_transport{}`). `call("name", {…})` reaches any op, and `describe("name")`, `ops()` and `print` are available too. A refusal raises a table (`class`, `message`, `see`) that `pcall` catches. In MCP, the `script` tool runs the same thing.
 
+## Make a new effect
+
+An effect is a Luau file in the user's library, `<studio data>/lighting/effects` (on Linux `~/.local/share/studio/lighting/effects`), over the shipped ones. It plays from the next frame wherever a clip names it, and an edit to the file plays without a restart (files edited by hand are seen within a few seconds). A file that doesn't load is refused with its line and the version playing stays. These are files, not the song: no undo step.
+
+```lua
+-- the wash breathing on every bar, a little deeper than "breathe"
+return {
+  family = "intensity",
+  about = "the wash breathing on every bar",
+  recipe = {
+    steps = {
+      { apply = { { Dimmer = 1 } },   ease = "Sine", transition = 1, width = 1 },
+      { apply = { { Dimmer = 0.3 } }, ease = "Sine", transition = 1, width = 1 },
+    },
+    target = { Role = "Wash" },
+    timing = { direction = "Forward", measure = 4, once = false, phase_offset_deg = 0, phase_spread_deg = 0, speed = { Master = "Song" } },
+  },
+}
+```
+
+```sh
+studio do effect_library.create_effect_file name="bar breathe" --json "$(jq -n --rawfile s bar-breathe.luau '{source: $s}')" --socket $S
+studio do effect_library.update_effect_file name="bar breathe" --json "$(jq -n --rawfile s bar-breathe.luau '{source: $s}')" --socket $S
+studio do effect_library.list_effect_files --socket $S        # every effect, with its last load error
+studio do effect_library.read_effect_file name=breathe --socket $S   # a shipped one's source, to start from
+```
+
+A name is lower-case words and digits with single spaces (`bar breathe` is the file `bar-breathe.luau`); `read_effect_file` on a shipped effect shows the other shapes (`phaser`, `frame`, `params`). MAtricks presets are the same with `*_matricks_preset` and `return { matricks = { … } }`.
+
 ## Undo and panic
 
 ```sh

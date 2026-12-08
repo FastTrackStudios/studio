@@ -65,6 +65,12 @@ pub(crate) struct Mix {
     pub(crate) open_song: Option<std::path::PathBuf>,
     /// What the lighting stage was last made of (patch, fixtures, show).
     pub(crate) lit_from: Option<(patch::Patch, fixture::FixtureLibrary, show::ShowDocument)>,
+    /// The effect library the stage lays under the show's own effects
+    /// ([`Engine::open_effect_library`]), and how many times it has
+    /// changed: the stage is made again when that isn't what it was made at.
+    pub(crate) effect_library: Option<Arc<Traced<effect_library_folder::FolderLibrary>>>,
+    pub(crate) effects_changed: u64,
+    pub(crate) lit_at: u64,
     /// The players just swapped in: they follow their song already, so the
     /// follow that swapped them doesn't send them anything again.
     pub(crate) swapped: std::collections::BTreeSet<(TrackId, &'static str)>,
@@ -573,9 +579,14 @@ impl Mix {
             // On the paired venue's rig (features/lighting/WIRING.md): a
             // venue edited is a stage made again too.
             let rig = show_import::pairing::rig(project);
-            let same = self.lit_from.as_ref().is_some_and(|(patch, fixtures, show)| *patch == *rig.patch && *fixtures == *rig.fixtures && *show == *rig.show);
+            let same = self.lit_at == self.effects_changed
+                && self.lit_from.as_ref().is_some_and(|(patch, fixtures, show)| *patch == *rig.patch && *fixtures == *rig.fixtures && *show == *rig.show);
             if !same {
-                let stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
+                let mut stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
+                if let Some(library) = &self.effect_library {
+                    library.0.with(|library| lay_library(&mut stage, library));
+                }
+                self.lit_at = self.effects_changed;
                 self.lighting.set(stage, &rig.show.lists);
                 self.lit_from = Some((rig.patch.clone().into_owned(), rig.fixtures.clone().into_owned(), rig.show.clone().into_owned()));
             }
@@ -1035,5 +1046,24 @@ impl Mix {
                 self.graph.add_boxed(processor)
             }
         }
+    }
+}
+
+/// The effect library's recipes, bundles and MAtricks presets laid under
+/// `stage`'s: what the show carries of its own keeps its name, and every
+/// other effect a clip names plays from the library (the shipped files
+/// with the user's folder over them).
+pub(crate) fn lay_library(stage: &mut show_cook::Stage, library: &light_effect_library::Library) {
+    for (name, recipe) in library.recipes() {
+        stage.profile.effects.entry(name).or_insert(recipe);
+    }
+    for (name, note) in library.notes() {
+        stage.profile.effect_notes.entry(name).or_insert(note);
+    }
+    for (name, bundle) in library.bundles().unwrap_or_default() {
+        stage.profile.bundles.entry(name).or_insert(bundle);
+    }
+    for (name, preset) in library.trick_presets() {
+        stage.trick_presets.entry(name).or_insert(preset);
     }
 }
