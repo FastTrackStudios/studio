@@ -383,6 +383,7 @@ fn item_words(kind: setlist::ItemKind) -> &'static str {
         setlist::ItemKind::Announcement => "Announcement",
         setlist::ItemKind::Prayer => "Prayer",
         setlist::ItemKind::Video => "Video",
+        setlist::ItemKind::Changeover => "Changeover",
         setlist::ItemKind::Other => "Other",
     }
 }
