@@ -21,6 +21,12 @@ use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
 const BLOCK: u32 = 512;
+/// Play fades in over `transport::DECLICK_FRAMES` from where it starts (for
+/// what's heard live), so the clicks and notes sit that much later and
+/// [`from_the_start`] renders that much more and drops it: frame 0 here is
+/// the first frame past the fade, every other frame where it was.
+const PRE: u64 = transport::DECLICK_FRAMES;
+const PRE_SECONDS: f64 = PRE as f64 / 48_000.0;
 
 fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
     let hosting = host.map(|host| {
@@ -51,7 +57,7 @@ fn click_track(engine: &Engine, track: u64, at: f64) {
             .notes
             .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
-    let mut item = content.item(ItemId(track), TrackId(track), at, 2.0);
+    let mut item = content.item(ItemId(track), TrackId(track), PRE_SECONDS + at, 2.0);
     MidiRole::Click.write_into(&mut item.data);
     engine
         .project
@@ -142,7 +148,7 @@ fn from_the_start(engine: &Engine, frames: u64) -> Vec<f32> {
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
     engine.transport.execute(TransportAction::Play).unwrap();
-    left(engine.render_wav(frames).unwrap())
+    left(engine.render_wav(PRE + frames).unwrap()).split_off(PRE as usize)
 }
 
 /// The click track with nothing on it, rendered.
@@ -351,7 +357,7 @@ fn the_graph_compensates_each_effects_declared_latency() {
             }
             .into(),
             ItemAction::AddItem {
-                item: content.item(ItemId(2), TrackId(2), 0.0, 2.0),
+                item: content.item(ItemId(2), TrackId(2), PRE_SECONDS, 2.0),
             }
             .into(),
         ])
