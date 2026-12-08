@@ -368,7 +368,8 @@ fn render_scheduler_bench() {
 /// The engine playing the song and the render service's copy of it render
 /// the same song, sample for sample (old: a realtime renderer on its lane
 /// pool against the serial offline one). Played from the start the
-/// playback is the song's latency late; the render is lined up.
+/// playback is the song's latency late; the render is lined up. They are
+/// compared past play's fade in.
 #[test]
 fn a_realtime_render_is_the_offline_render_sample_for_sample() {
     use render::Listening as _;
@@ -390,7 +391,11 @@ fn a_realtime_render_is_the_offline_render_sample_for_sample() {
     let rendered = left_of_file(&song.folder.join("Song").join(&files[0].path));
     let frames = 40 * 256 - late;
     assert!(rendered.len() >= frames, "{} frames rendered", rendered.len());
-    let first = (0..frames).find(|&f| played[f + late].to_bits() != rendered[f].to_bits());
+    // From past play's fade in (`bba10fa4a`: play fades in each strip over
+    // `transport::DECLICK_FRAMES`; the render begins whole). Old Studio
+    // compared from frame 0.
+    let faded = transport::DECLICK_FRAMES as usize;
+    let first = (faded..frames).find(|&f| played[f + late].to_bits() != rendered[f].to_bits());
     assert_eq!(
         first.map(|f| (f, played[f + late], rendered[f])),
         None,
