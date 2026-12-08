@@ -305,6 +305,9 @@ pub struct Engine {
     readings: Mutex<(u64, engine_readings::Health)>,
     /// What renders and listens play the song through.
     mixdown: Arc<mixdown::EngineMixdown>,
+    /// Renders and listens of songs that aren't open, by folder: each over
+    /// that song's document, made when first asked (`parts::songs`).
+    song_listening: Mutex<BTreeMap<PathBuf, (SessionHistory, render::ListeningRef)>>,
     /// Where relative media is found now, for the copies.
     media_folder: Arc<Mutex<String>>,
     pub config: Config,
@@ -697,6 +700,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         session: session.clone(),
         media_folder: media_folder.clone(),
         config,
+        live: true,
     });
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
@@ -739,6 +743,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         jobs,
         readings: Mutex::new((0, engine_readings::Health::default())),
         mixdown,
+        song_listening: Mutex::default(),
         media_folder,
         media,
         streamed,

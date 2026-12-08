@@ -39,6 +39,10 @@ pub struct EngineMixdown {
     /// Where relative media is found: the live engine's.
     pub(crate) media_folder: Arc<Mutex<String>>,
     pub(crate) config: Config,
+    /// Whether the song is the one the live engine plays, so its hosted
+    /// instances' state is the copies' to load. A song that isn't open
+    /// (`parts::songs`) loads only what its own project holds.
+    pub(crate) live: bool,
 }
 
 /// FNV-1a over the project as JSON: changes with anything in it.
@@ -195,7 +199,7 @@ impl Mixdown for EngineMixdown {
         // ran copies: `locate_pdc`/`pdc_tests`, old_pdc.rs).
         let (hosting, states) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            (mix.hosting.clone(), mix.plugin_states())
+            (mix.hosting.clone(), if self.live { mix.plugin_states() } else { Vec::new() })
         };
         // A copy hears nothing: it renders what's in the song.
         let copy = crate::start_shared(

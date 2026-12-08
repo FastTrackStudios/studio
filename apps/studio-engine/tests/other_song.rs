@@ -2,8 +2,8 @@
 //! (`Engine::run_on`): song 1 open and playing, song 2's item rate set,
 //! undone, set again and saved. Song 2's file changes; song 1, the
 //! transport, the setlist's place and the song followed don't. Going to
-//! song 2 afterwards plays the edited copy (one copy of a song). What needs
-//! song 2's sound is refused with the reason.
+//! song 2 afterwards plays the edited copy (one copy of a song). Song 2 is
+//! rendered offline meanwhile; what needs the live engine is refused.
 
 use std::path::{Path, PathBuf};
 
@@ -187,6 +187,51 @@ fn a_song_not_open_is_edited_undone_and_saved_while_another_plays() {
     // An unknown song, said so.
     let unknown = engine.run_on("No Such Song", set_rate(1.0)).expect_err("no such song");
     assert!(unknown.to_string().contains("No Such Song"), "{unknown}");
+
+    // Rendered: song 2, offline, from its own document and media, while
+    // song 1 stays open and the transport where it was.
+    let transport = engine.transport.state();
+    let render = actions::Request {
+        by: session::Author::LOCAL,
+        action: actions::Action::Listen(render::ListenAction::RenderMix(render::RenderMix {
+            request: render::RenderRequest::default(),
+            bypass_signal: false,
+            exact: true,
+            full: false,
+        })),
+    };
+    let files: Vec<render::RenderedFile> =
+        serde_json::from_value(engine.run_on("Song 2", render).expect("song 2 renders").unwrap()).unwrap();
+    let wav = &files[0];
+    // Beside the song it's of: its own folder.
+    let path = song_2.join(&wav.path);
+    assert!(path.starts_with(&song_2) && path.exists(), "{}", wav.path);
+    let samples: Vec<f32> = hound::WavReader::open(&path)
+        .unwrap()
+        .samples::<f32>()
+        .map(Result::unwrap)
+        .collect();
+    // Its level where it sounds (the median, past the edges' ringing).
+    let mut sounding: Vec<f64> = samples
+        .iter()
+        .map(|sample| f64::from(sample.abs()))
+        .filter(|level| *level > 0.01)
+        .collect();
+    sounding.sort_by(f64::total_cmp);
+    let level = sounding[sounding.len() / 2] / 10f64.powf(wav.gain_db / 20.0);
+    // Song 2's media is 2/8, song 1's 1/8; played at twice its rate and
+    // through the pan law, song 2's sits near its own, twice song 1's.
+    assert!((0.2..0.3).contains(&level), "song 2's level, not song 1's: {level} ({})", wav.path);
+    assert_eq!(engine.project.state(), song_1, "song 1 is untouched by the render");
+    assert_eq!(engine.transport.state(), transport, "the transport too");
+    assert!(engine.session_folder().unwrap().ends_with("Song 1"));
+    let tap = engine
+        .run_on(
+            "Song 2",
+            request(serde_json::json!({ "action": "listen.close_live_tap", "point": { "track": 1 } })),
+        )
+        .expect_err("a live tap is the open song's");
+    assert!(tap.to_string().contains("isn't open"), "{tap}");
 
     // The open song by name is the open song.
     engine.run_on("Song 1", set_rate(0.5)).unwrap();

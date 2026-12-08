@@ -76,7 +76,7 @@ studio script "/tmp/warp-pitch/She's American.luau" --song "She's American" --so
 
 Only the song's **document** is loaded: its tracks, items (positions, rates, stretch markers), markers, tempo and lighting, plus its own history and files. No audio is loaded. If the setlist already made the song ready for gapless, the edit goes to that copy, so going to the song plays it. Otherwise its document is read now and kept in the same place. Either way there is one copy, and a song edited this way is never read from disk again until Studio restarts. Edits stay in that copy until you save it (`project_file.save_session song=…`).
 
-Anything that needs the song's sound or the engine (the transport, a render or `listen.*`, `edit.*` worked out against media, recording) is refused with the reason. Open the song to run those.
+Renders and `listen.*` work too (`studio do listen.render_mix --json '{"request":{}}' song=…`). They load what the render needs then, off the audio thread: an offline copy of the engine built from that song's document, with its media found from its own folder and its plug-ins from its own project. Nothing plays live. What needs the live engine (the transport, a live tap, recording, `edit.*` worked out against media) is refused with the reason; open the song to run those.
 
 ## Luau
 

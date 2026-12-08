@@ -9,9 +9,11 @@
 //! (so a switch to it plays the edit), or the document alone read now and
 //! kept in the same place: one copy of a song, however it's reached.
 //!
-//! What needs the song's sound (a render, a listen, an edit worked out
-//! against its media) is refused here with the reason, until such a song is
-//! loaded for it.
+//! A render or a listen of such a song (`listen.*`) loads what it needs
+//! then, off the audio thread: a copy of the engine built from its document,
+//! offline, as every render is, playing nothing live. What needs the live
+//! engine (the transport, a live tap, recording, an edit worked out against
+//! its media) is refused with the reason.
 //!
 //! Part of [`Engine`] (see the crate's README for what goes where).
 
@@ -40,8 +42,9 @@ fn needs_the_song_open(action: &Action, song: &Path) -> Refusal {
     Refusal::Action(ActionError::BadArguments {
         name: action.name().to_string(),
         why: format!(
-            "{} isn't open, and only its document is loaded (its items, tracks, markers, tempo and lighting, its history and its files): \
-             {} needs the song's sound or the engine's state. Open the song to run it, or run it without a target song",
+            "{} isn't open: its document is loaded (its items, tracks, markers, tempo and lighting, its history and its files), and renders \
+             and listens play a copy of it offline, but {} needs the live engine (the transport, a live tap, recording, or an edit worked \
+             out against its media). Open the song to run it, or run it without a target song",
             song.file_name()
                 .map_or_else(|| song.display().to_string(), |name| name.to_string_lossy().into_owned()),
             action.name()
@@ -142,10 +145,64 @@ impl Engine {
         }
         let opened = self.session.song(&target.folder).map_err(|why| not_found(song, why.to_string()))?;
         match opened {
-            Some(doc) => run_document(&doc, &target.folder, request),
+            // The work going on is the engine's, whichever song it's for.
+            Some(_) if matches!(request.action, Action::Jobs(_)) => self.run(request),
+            Some(doc) => match &request.action {
+                Action::Listen(listen) => self.listen_on_song(&doc, &target.folder, listen.clone()),
+                _ => run_document(&doc, &target.folder, request),
+            },
             // Opened here while it was looked for.
             None => self.run(request),
         }
+    }
+
+    /// A render or a listen of the song in `folder`, not open: played
+    /// offline through a copy of the engine built from its document (as
+    /// every render is, `mixdown`), its media found from its folder, its
+    /// plug-ins from what its project holds (never the open song's). Made
+    /// when first asked and kept while that document is the song's.
+    fn listen_on_song(
+        &self,
+        doc: &session_history::SessionHistory,
+        folder: &Path,
+        listen: render::ListenAction,
+    ) -> Result<Option<serde_json::Value>, Refusal> {
+        use render::ListenAction as A;
+        let action = Action::Listen(listen.clone());
+        if matches!(listen, A::OpenLiveTap { .. } | A::CloseLiveTap { .. } | A::ReadLiveTaps(_)) {
+            return Err(needs_the_song_open(&action, folder));
+        }
+        if render_engine::waiting(&action.name().to_string()).is_some() {
+            return Err(Refusal::Action(ActionError::NotServed {
+                name: action.name().to_string(),
+            }));
+        }
+        let listening = {
+            let mut songs = self.song_listening.lock().unwrap_or_else(PoisonError::into_inner);
+            songs.retain(|_, (held, _)| held.folder().is_some());
+            match songs.get(folder).filter(|(held, _)| held.document() == doc.document()) {
+                Some((_, listening)) => listening.clone(),
+                None => {
+                    let mixdown = mixdown::EngineMixdown {
+                        mix: Arc::clone(&self.mix),
+                        slept: Arc::default(),
+                        project: Arc::new(Traced(doc.clone())),
+                        session: doc.clone(),
+                        media_folder: Arc::new(Mutex::new(folder.display().to_string())),
+                        config: self.config,
+                        live: false,
+                    };
+                    let listening: render::ListeningRef = Arc::new(Traced(
+                        render_engine::RenderEngine::new(Arc::new(mixdown)).with_jobs(self.jobs.clone()),
+                    ));
+                    songs.insert(folder.to_path_buf(), (doc.clone(), listening.clone()));
+                    listening
+                }
+            }
+        };
+        crate::parts::render::listen_with(&listening, listen)
+            .map(Some)
+            .map_err(Refusal::Listen)
     }
 
     /// The songs opened by a target while another is open: their folders.

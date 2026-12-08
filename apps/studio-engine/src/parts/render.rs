@@ -45,26 +45,7 @@ impl Engine {
 
     /// A listening request answered by the render engine.
     pub(crate) fn listen(&self, action: render::ListenAction) -> Result<serde_json::Value, render::ListenError> {
-        use render::{ListenAction as A, Listening as _};
-        let value = |v: Result<serde_json::Value, serde_json::Error>| v.expect("our own values serialize");
-        let listening = &self.listening;
-        Ok(match action {
-            A::Listen(request) => value(serde_json::to_value(listening.listen(request)?)),
-            A::ListenHits(request) => value(serde_json::to_value(listening.listen_hits(request)?)),
-            A::AlignMics(request) => value(serde_json::to_value(listening.align_mics(request)?)),
-            A::MeasureMix(request) => value(serde_json::to_value(listening.measure_mix(request)?)),
-            A::MeasureSections => value(serde_json::to_value(listening.measure_sections()?)),
-            A::RenderPoints(request) => value(serde_json::to_value(listening.render_points(request)?)),
-            A::RenderMix(request) => value(serde_json::to_value(listening.render_mix(request)?)),
-            A::OpenLiveTap { point, keep_s } => value(serde_json::to_value(listening.open_live_tap(point, keep_s)?)),
-            A::CloseLiveTap { point } => serde_json::Value::Bool(listening.close_live_tap(point)),
-            A::ReadLiveTaps(request) => value(serde_json::to_value(listening.read_live_taps(request))),
-            A::ReadListenCache => value(serde_json::to_value(listening.listen_cache())),
-            A::SetListenCacheLimit { limit_mb } => value(serde_json::to_value(listening.set_listen_cache_limit(limit_mb))),
-            A::ForgetListenCache => value(serde_json::to_value(listening.forget_listen_cache())),
-            A::ReadTrackSamples(request) => value(serde_json::to_value(listening.track_samples(request)?)),
-            A::ReadTrackPeaks(request) => value(serde_json::to_value(listening.track_peaks(request)?)),
-        })
+        listen_with(&self.listening, action)
     }
 
     /// Hand the real-time side any graph change still waiting.
@@ -196,4 +177,31 @@ pub enum RenderError {
     Set(setlist::PerformError),
     #[error("the render: {0}")]
     Render(render::ListenError),
+}
+
+/// `action` answered by `listening`: the open song's render engine, or a
+/// song's that isn't open (`parts::songs`).
+pub(crate) fn listen_with(
+    listening: &render::ListeningRef,
+    action: render::ListenAction,
+) -> Result<serde_json::Value, render::ListenError> {
+    use render::{ListenAction as A, Listening as _};
+    let value = |v: Result<serde_json::Value, serde_json::Error>| v.expect("our own values serialize");
+    Ok(match action {
+        A::Listen(request) => value(serde_json::to_value(listening.listen(request)?)),
+        A::ListenHits(request) => value(serde_json::to_value(listening.listen_hits(request)?)),
+        A::AlignMics(request) => value(serde_json::to_value(listening.align_mics(request)?)),
+        A::MeasureMix(request) => value(serde_json::to_value(listening.measure_mix(request)?)),
+        A::MeasureSections => value(serde_json::to_value(listening.measure_sections()?)),
+        A::RenderPoints(request) => value(serde_json::to_value(listening.render_points(request)?)),
+        A::RenderMix(request) => value(serde_json::to_value(listening.render_mix(request)?)),
+        A::OpenLiveTap { point, keep_s } => value(serde_json::to_value(listening.open_live_tap(point, keep_s)?)),
+        A::CloseLiveTap { point } => serde_json::Value::Bool(listening.close_live_tap(point)),
+        A::ReadLiveTaps(request) => value(serde_json::to_value(listening.read_live_taps(request))),
+        A::ReadListenCache => value(serde_json::to_value(listening.listen_cache())),
+        A::SetListenCacheLimit { limit_mb } => value(serde_json::to_value(listening.set_listen_cache_limit(limit_mb))),
+        A::ForgetListenCache => value(serde_json::to_value(listening.forget_listen_cache())),
+        A::ReadTrackSamples(request) => value(serde_json::to_value(listening.track_samples(request)?)),
+        A::ReadTrackPeaks(request) => value(serde_json::to_value(listening.track_peaks(request)?)),
+    })
 }
