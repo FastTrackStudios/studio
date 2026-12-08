@@ -237,6 +237,11 @@ fn main() -> ExitCode {
 fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
     // An agent's commands, against the running Studio.
     match args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        // The release's version (scripts/release.sh stamp exports it to the build), else the committed one.
+        Some(("--version" | "-V", _)) => {
+            println!("studio {}", option_env!("FTS_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")));
+            return Ok(());
+        }
         Some(("mcp", rest)) => return studio::agent::mcp(rest),
         Some(("do", rest)) => std::process::exit(studio::agent::act(rest)),
         Some(("look", rest)) => std::process::exit(studio::agent::look(rest)),

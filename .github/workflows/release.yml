@@ -1,0 +1,177 @@
+# The release: everything ships from the tag `studio-vYY.M.MICRO` that
+# `just release` pushes on a green commit of main (scripts/release.sh).
+# Ported from legacy's release.yml and desktop.yml (branch `legacy`).
+#
+#   publish   the tag guard (a green `CI passed` on main or release/*), then
+#             the GitHub Release as a draft, with the notes
+#   macos     Studio for macOS arm64: Studio.app (the app, and the `studio`
+#             CLI + MCP) in a signed, notarized .dmg, built on airlock
+#   attach    the installers onto the Release, SHA256SUMS, then published
+#
+# Every build job checks out the tag and stamps its version first
+# (`release.sh stamp`), so FTS_RELEASE_VERSION is the tag's and nothing
+# committed changes.
+name: release
+on:
+  push:
+    tags:
+      - studio-v*
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (studio-vX.Y.Z) to build again and attach; or any main commit with mode build-only
+        required: true
+        type: string
+      mode:
+        description: "publish: build and attach to the tag's Release. build-only: build, notarize and keep the artifacts, no Release."
+        required: false
+        type: choice
+        options: [publish, build-only]
+        default: publish
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  MODE: ${{ inputs.mode || 'publish' }}
+
+jobs:
+  publish:
+    name: Tag guard and the GitHub Release
+    if: ${{ github.repository == 'FastTrackStudios/studio' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      checks: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      sha: ${{ steps.v.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.MODE == 'build-only' && env.TAG || format('refs/tags/{0}', env.TAG) }}
+          fetch-depth: 0
+      - name: Stamp the release version from the tag
+        if: ${{ env.MODE == 'publish' }}
+        run: bash scripts/release.sh stamp "$TAG"
+      - name: The tag is a green commit on main or release/*
+        if: ${{ env.MODE == 'publish' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A dispatched run's GITHUB_REF is a branch: the guard reads the tag from here.
+          RELEASE_REF: refs/tags/${{ env.TAG }}
+        run: bash scripts/release.sh tag-guard
+      - name: A build-only ref is on main or release/*
+        if: ${{ env.MODE == 'build-only' }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/release/*:refs/remotes/origin/release/*'
+          git branch -r --contains "$sha" --format='%(refname:short)' | grep -qE '^origin/(main|release/.*)$' \
+            || { echo "::error::build-only: $sha is on neither main nor a release/* line: the release runners build only reviewed commits"; exit 1; }
+      - name: Version and commit
+        id: v
+        run: |
+          echo "version=$(bash scripts/release.sh version)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: The Release (a draft until attach publishes it)
+        if: ${{ env.MODE == 'publish' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release.sh publish "$TAG"
+
+  macos:
+    name: macOS .dmg (Studio, the studio CLI and MCP)
+    needs: publish
+    runs-on: [self-hosted, macOS, studio-release-mac]
+    timeout-minutes: 150
+    steps:
+      - name: Preflight, the build volume mounted with space free
+        run: |
+          [ -d /Volumes/build-disk ] || { echo "ERROR: /Volumes/build-disk is not mounted on this runner." >&2; exit 1; }
+          df -h /Volumes/build-disk | tail -1
+          avail_kb="$(df -k /Volumes/build-disk | awk 'NR==2 {print $4}')"
+          [ "$avail_kb" -ge $((50 * 1024 * 1024)) ] || { echo "ERROR: under 50 GB free on /Volumes/build-disk" >&2; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
+          # target/ stays between runs (airlock's warm build).
+          clean: false
+          persist-credentials: false
+      - name: Stamp the release version
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: bash scripts/release.sh stamp "$VERSION"
+      - name: devenv CLI
+        uses: ./.github/actions/devenv
+      - name: Build, sign, notarize, staple
+        env:
+          KEYCHAIN: fts-build.keychain
+          KEYCHAIN_PW: fts-build
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          export PATH="/nix/var/nix/profiles/default/bin:$PATH"
+          rm -rf target/desktop
+          bash scripts/desktop/macos.sh
+          ls -l target/desktop
+      - name: Keep the .dmg
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: studio-macos
+          path: target/desktop/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+  attach:
+    name: Attach, sum and publish
+    needs: [publish, macos]
+    if: ${{ inputs.mode != 'build-only' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The installers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Verify, attach, SHA256SUMS, publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd installers
+          ls -l
+          test -f "Studio-$VERSION-macos-arm64.dmg"
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber -- *
+          # GitHub's digest of each uploaded file must be the file's own.
+          while read -r sum name; do
+            got="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq ".[] | select(.tag_name == \"$TAG\") | .assets[] | select(.name == \"$name\") | .digest")"
+            [ "$got" = "sha256:$sum" ] || { echo "::error::$name: GitHub's digest is '$got', the file is sha256:$sum"; exit 1; }
+          done < SHA256SUMS
+          # Latest only for the highest release tag (a hotfix of an older line is not Latest).
+          highest="$(git tag --list 'studio-v[0-9]*' | grep -E '^studio-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+          if [ "$TAG" = "$highest" ]; then latest=true; else latest=false; fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$latest"
+          {
+            echo "### $TAG published"
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

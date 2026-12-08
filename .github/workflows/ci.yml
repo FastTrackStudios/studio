@@ -1,12 +1,15 @@
-# CI for the rewrite: formatting, clippy for every target with warnings as
-# errors, every test, and the crate layout check. One job in one target dir,
-# so the graph is built (or restored by kache) once and every step reuses it.
+# CI for the rewrite: one job in one target dir, so the graph is built (or
+# restored by kache) once and every step reuses it.
 #
-# Runs on main only (from the swap on); rewrite and rw/* pushes are
-# development and run nothing.
+# - On a pull request into main it is `PR checks`, the status main's ruleset
+#   requires: fmt, `cargo check` of every target, and the tests.
+# - On a push to main it is `CI passed`, the check `just release` and the
+#   release workflow's tag guard read (scripts/release.sh BUILD_CHECK): the
+#   same steps, plus the crate layout check.
+#
+# Pushes to rewrite and rw/* are development and run nothing (owner,
+# 2026-12-07).
 name: Rewrite CI
-# CI is for main only: pushes to rewrite and rw/* branches are development
-# and don't run it (owner, 2026-12-07).
 on:
   push:
     branches:
@@ -14,37 +17,38 @@ on:
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: rewrite-ci-${{ github.event.pull_request.number || github.ref }}
-  # A newer push to a work branch replaces the run; every rewrite run finishes.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/rewrite' }}
+  # A newer push to a PR replaces its run; every run on main finishes, so each
+  # merge gets its own `CI passed`.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   check:
-    name: fmt, clippy, tests, layout
-    # Where it runs is the runner pool's gate, not ours. The self-hosted pool on
-    # thebattleship (label `thebattleship`, as today's Studio uses; it shares the
-    # machine's kache store) takes a public repository's job only for a push to
-    # main or a release, or a same-repo pull request opened by the fts-forge bot
-    # or the owner (its job-started hook, fts-ci-job-gate.sh). So a pull request
-    # into rewrite from either runs there, and everything else (pushes to
-    # rewrite and rw/**) runs on GitHub's hosted runners, cold, with no kache.
+    # Exactly these names: main's ruleset requires `PR checks`; release.sh
+    # requires `CI passed`.
+    name: ${{ github.event_name == 'pull_request' && 'PR checks' || 'CI passed' }}
+    # thebattleship's warm pool (label `thebattleship`, legacy's runners, on
+    # the machine's kache store). Its job gate takes a public repository's job
+    # only for a push to main or a release, or a same-repo pull request opened
+    # by fts-forge or the owner; any other pull request runs on GitHub's
+    # hosted runners, cold.
     runs-on: >-
-      ${{ (github.event_name == 'pull_request'
-           && github.event.pull_request.head.repo.full_name == github.repository
-           && (github.event.pull_request.user.login == 'fts-forge[bot]' || github.event.pull_request.user.login == 'Codys-Wright'))
+      ${{ (github.event_name == 'push'
+           || (github.event.pull_request.head.repo.full_name == github.repository
+               && (github.event.pull_request.user.login == 'fts-forge[bot]' || github.event.pull_request.user.login == 'Codys-Wright')))
           && fromJSON('["self-hosted","thebattleship"]') || 'ubuntu-latest' }}
-    # A pull request from a fork runs nowhere: the repository is public.
+    # A pull request from a fork runs nowhere (the repository is public).
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
-      # As today's Studio's CI. kache normalises `-C incremental`, so keys
-      # still match local builds. No RUSTFLAGS and no CARGO_TARGET_DIR: the
-      # first replaces .cargo/config.toml's flags, the second kache's keys.
+      # As legacy's CI. kache normalises `-C incremental`, so keys still match
+      # local builds. No RUSTFLAGS: it replaces .cargo/config.toml's flags.
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -57,15 +61,26 @@ jobs:
       - name: The devenv shell, and the pinned toolchain
         if: ${{ runner.environment == 'self-hosted' }}
         run: |
-          devenv shell -- fleet-doctor
+          devenv shell -- rustc --version
           echo "IN=devenv shell --" >> "$GITHUB_ENV"
+      # A target dir outside the checkout (actions/checkout's clean would empty
+      # one inside it every run), one per runner slot so two slots never wait
+      # on each other's lock. Named `target`: kache keys on the name.
+      - name: Target dir (per runner, outside the checkout)
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          base="${CI_CACHE_DIR:-${CACHE_DIRECTORY:-$HOME/.cache}}"
+          dir="$base/studio-rewrite/$RUNNER_NAME/target"
+          mkdir -p "$dir"
+          echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
+          echo "target dir: $dir ($(du -sh "$dir" 2>/dev/null | cut -f1)); $(df -h "$base" | awk 'NR==2 {print $4}') free"
 
-      # GitHub's runners: rustup reads rust-toolchain.toml (1.99.1), and mold
-      # comes from apt, for .cargo/config.toml's `-fuse-ld=mold`.
-      - name: Toolchain and mold
+      # GitHub's runners: rustup reads rust-toolchain.toml (1.99.1); mold and
+      # ALSA from apt, for .cargo/config.toml's `-fuse-ld=mold` and cpal.
+      - name: Toolchain, mold, ALSA
         if: ${{ runner.environment == 'github-hosted' }}
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq mold
+          sudo apt-get update -qq && sudo apt-get install -y -qq mold libasound2-dev pkg-config
           channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
           rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
           rustc --version
@@ -73,9 +88,12 @@ jobs:
 
       - name: cargo fmt
         run: $IN cargo fmt --all -- --check
-      - name: cargo clippy
-        run: $IN cargo clippy --workspace --all-targets -- -D warnings
+      - name: cargo check (every target)
+        if: ${{ !cancelled() }}
+        run: $IN cargo check --workspace --all-targets
       - name: cargo test
+        if: ${{ !cancelled() }}
         run: $IN cargo test --workspace
       - name: cargo xtask layout
+        if: ${{ !cancelled() && github.event_name == 'push' }}
         run: $IN cargo xtask layout

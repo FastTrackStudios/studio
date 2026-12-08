@@ -410,3 +410,25 @@ soak-two-processes runs="25" copies="8":
     wait
     if [ -e target/soak/failed ]; then exit 1; fi
     echo "{{runs}} x {{copies}} = $(({{runs}} * {{copies}})) passes in a row"
+
+# ── releases (scripts/release.sh; the tag ships, .github/workflows/release.yml) ──
+
+# The latest tag, what main holds since, the next version, the draft notes
+release-plan:
+    bash scripts/release.sh plan
+
+# Tag the next version on main's newest commit with a green `CI passed` (or on SHA) and push it: THIS SHIPS (`--dry-run` tags nothing)
+release *ARGS:
+    bash scripts/release.sh release {{ARGS}}
+
+# A hotfix while main can't ship: the given main commits cherry-picked onto release/<latest tag>, with a PR into it
+release-hotfix +COMMITS:
+    bash scripts/release.sh hotfix {{COMMITS}}
+
+# A tag's release notes (default: the draft for origin/main)
+release-notes *ARGS:
+    @bash scripts/release.sh notes {{ARGS}}
+
+# Studio for macOS, signed and notarized, as a .dmg in target/desktop (airlock; SIGN_ID=- NOTARIZE=0 for an unsigned try)
+dmg:
+    bash scripts/desktop/macos.sh
