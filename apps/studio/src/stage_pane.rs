@@ -342,7 +342,7 @@ impl blitz_dom::Widget for PaneWidget {
         // At most the device's largest texture each way (a Retina pane can
         // be over the 2048 the window's device allows, and a frame that
         // size never imports): asked for smaller, drawn stretched below.
-        let (asked_width, asked_height, asked_scale) = within(width, height, scale, device.limits().max_texture_dimension_2d);
+        let (asked_width, asked_height, asked_scale) = within(width, height, scale, device.limits().max_texture_dimension_2d, STAGE_PIXELS);
         let Some(frame) = self.importer.borrow_mut().paint(device, queue, adapter, (asked_width, asked_height, asked_scale)) else { return scene };
         let id = match self.registered.iter().find(|(texture, _)| *texture == frame.texture) {
             Some((_, id)) => *id,
@@ -362,7 +362,9 @@ impl blitz_dom::Widget for PaneWidget {
         // The frame stretched over the whole pane (the scene's CSS pixels),
         // whatever size it came at: a smaller one asked for above, or the
         // last one while a resize is under way.
-        let (w, h) = (f64::from(width) / scale, f64::from(height) / scale);
+        // The widget's scene is in device pixels (Blitz paints it unscaled:
+        // drawn in CSS pixels it covered a quarter of a Retina pane).
+        let (w, h) = (f64::from(width), f64::from(height));
         let brush = kurbo::Affine::scale_non_uniform(w / f64::from(frame.width.max(1)), h / f64::from(frame.height.max(1)));
         scene.fill(
             peniko::Fill::NonZero,
@@ -375,11 +377,19 @@ impl blitz_dom::Widget for PaneWidget {
     }
 }
 
+/// The most pixels the stage renders a frame at (a 1280 by 1250 pane):
+/// a Retina pane has four times as many, and rendering them all took the
+/// window to 17 frames a second. Bigger panes get a smaller frame, stretched.
+const STAGE_PIXELS: u32 = 1_600_000;
+
 /// `width` by `height` physical pixels at `scale`, shrunk (keeping its
-/// shape, and the scale with it) to at most `largest` each way.
+/// shape, and the scale with it) to at most `largest` each way and
+/// `pixels` in all.
 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "pixel counts and a display's scale")]
-fn within(width: u32, height: u32, scale: f64, largest: u32) -> (u32, u32, f32) {
-    let over = f64::from(width.max(height)) / f64::from(largest.max(1));
+fn within(width: u32, height: u32, scale: f64, largest: u32, pixels: u32) -> (u32, u32, f32) {
+    let each_way = f64::from(width.max(height)) / f64::from(largest.max(1));
+    let in_all = (f64::from(width) * f64::from(height) / f64::from(pixels.max(1))).sqrt();
+    let over = each_way.max(in_all);
     if over <= 1.0 {
         return (width, height, scale as f32);
     }
@@ -393,9 +403,12 @@ mod within_tests {
 
     #[test]
     fn a_pane_over_the_largest_texture_is_asked_for_smaller_keeping_its_shape() {
-        assert_eq!(within(1280, 1240, 1.0, 2048), (1280, 1240, 1.0));
-        let (w, h, scale) = within(2100, 2200, 2.0, 2048);
+        assert_eq!(within(1280, 1240, 1.0, 2048, 1_600_000), (1280, 1240, 1.0));
+        let (w, h, scale) = within(2100, 2200, 2.0, 2048, u32::MAX);
         assert_eq!((w, h), (1954, 2048));
         assert!((scale - 1.861_818_2).abs() < 1e-4);
+        // A Retina pane: about 1.6 million pixels, its shape kept.
+        let (w, h, _) = within(2000, 2200, 2.0, 8192, 1_600_000);
+        assert!(u64::from(w) * u64::from(h) <= 1_600_000 && w.abs_diff(1206) <= 1 && h.abs_diff(1326) <= 1, "{w} x {h}");
     }
 }
