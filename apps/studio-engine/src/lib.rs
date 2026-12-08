@@ -191,6 +191,12 @@ pub struct Config {
     /// The sound card's devices (a rig's interface), when not the system's
     /// defaults: chosen once at launch, so held for the process.
     pub sound_card: Option<&'static sound_card::Choice>,
+    /// The transport on the first block: `None`, stopped at the start at
+    /// [`bpm`](Self::bpm). The mixdown's copies start already playing from
+    /// their render's start, so no play is started and nothing fades in
+    /// (play's fade-in, [`transport::DECLICK_FRAMES`], is for what's heard
+    /// live): a render is the song's samples from its first frame.
+    pub transport: Option<TransportState>,
 }
 
 impl Default for Config {
@@ -210,6 +216,7 @@ impl Default for Config {
             realtime_workers: None,
             buffer_guard: None,
             sound_card: None,
+            transport: None,
         }
     }
 }
@@ -428,7 +435,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     };
     let workers = config.workers.unwrap_or_else(graph_engine::workers_for_this_machine);
     let (mut graph, mut player) = graph_engine::graph_with_workers(format, config.capacity, workers);
-    let (transport, transport_processor) = transport_engine::transport(TransportState::new(config.rate, config.bpm));
+    let (transport, transport_processor) = transport_engine::transport(config.transport.unwrap_or(TransportState::new(config.rate, config.bpm)));
     let (master, master_processor) = StripFader::new(
         strip_fader::Settings {
             gain: 1.0,
