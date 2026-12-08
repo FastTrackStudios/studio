@@ -730,6 +730,13 @@ fn effect_library_changed(mix: &Mutex<Mix>, project: &ProjectRef) {
     let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
     mix.effects_changed += 1;
     mix.follow(&state);
+    let ahead = mix.cooked_ahead.clone();
+    drop(mix);
+    // The songs built ahead that play what changed, built again (off the
+    // mix's lock: building one reads the library through it).
+    if let Some(ahead) = ahead {
+        ahead.cook_again();
+    }
 }
 
 /// Look at `library`'s folder every [`EFFECTS_LOOK_EVERY`] (it only stats

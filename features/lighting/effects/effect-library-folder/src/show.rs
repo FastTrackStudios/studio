@@ -11,9 +11,10 @@
 
 use std::collections::BTreeMap;
 
-use show_cook::per_frame::{PerFrameAt, PerFrameClip, PerFrameEffects, PerFramePlayer, PerFrameValue};
+use show_cook::per_frame::{PerFrameAt, PerFrameClip, PerFrameEffects, PerFramePlayer, PerFrameTricks, PerFrameValue};
 
-use light_effect_library::{Fixture, Frame, FrameValue, Library, Limits};
+use light_effect_library::matricks::{FromTo, Matricks};
+use light_effect_library::{Fixture, Frame, FrameValue, Library, Limits, MatricksRef};
 
 /// The per-frame effects of a library, at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,7 +118,7 @@ impl PerFramePlayer for Player {
             tempo: at.tempo,
             ..Frame::default()
         };
-        let matricks = clip.matricks.as_deref().and_then(|name| self.library.matricks(name).cloned());
+        let matricks = played_with(&self.library, clip);
         // On a failure the values are its last good frame.
         let _failed = self
             .library
@@ -128,5 +129,34 @@ impl PerFramePlayer for Player {
             value: v.value,
             relative: v.relative,
         }));
+    }
+}
+
+/// The MAtricks `clip` plays with: the preset it names, or the effect's
+/// own, with the clip's own tricks over it. `None` plays the effect's own
+/// as the library has it.
+fn played_with(library: &Library, clip: &PerFrameClip) -> Option<Matricks> {
+    let named = clip.matricks.as_deref().and_then(|name| library.matricks(name).cloned());
+    let Some(tricks) = clip.tricks else { return named };
+    let own = || match &library.effect(&clip.effect)?.matricks {
+        Some(MatricksRef::Inline(m)) => Some(m.clone()),
+        Some(MatricksRef::Named(preset)) => library.matricks(preset).cloned(),
+        None => None,
+    };
+    let mut matricks = named.or_else(own).unwrap_or_default();
+    over(&mut matricks, tricks);
+    Some(matricks)
+}
+
+/// The clip's `tricks` set over `matricks`.
+fn over(matricks: &mut Matricks, tricks: PerFrameTricks) {
+    let PerFrameTricks { block, group, wings, interleave, shuffle, phase } = tricks;
+    matricks.block = block.unwrap_or(matricks.block);
+    matricks.group = group.unwrap_or(matricks.group);
+    matricks.wings = wings.unwrap_or(matricks.wings);
+    matricks.interleave = interleave.unwrap_or(matricks.interleave);
+    matricks.shuffle = shuffle.unwrap_or(matricks.shuffle);
+    if let Some((from, to)) = phase {
+        matricks.phase = Some(FromTo { from, to });
     }
 }

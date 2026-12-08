@@ -35,9 +35,26 @@ pub struct PerFrameClip {
     pub effect: String,
     /// The MAtricks preset the clip names, if it names one.
     pub matricks: Option<String>,
+    /// The MAtricks set on the clip itself, over the preset (or the
+    /// effect's own), if it sets any.
+    pub tricks: Option<PerFrameTricks>,
     pub params: BTreeMap<String, f32>,
     /// Who it lights, in selection order.
     pub fixtures: Vec<PerFrameFixture>,
+}
+
+/// MAtricks set on a clip (its tricks and its phase along X), each over
+/// what the preset or the effect has; `None` leaves that one as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct PerFrameTricks {
+    pub block: Option<usize>,
+    pub group: Option<usize>,
+    pub wings: Option<usize>,
+    /// Rows of this many (a clip's `Width`).
+    pub interleave: Option<usize>,
+    pub shuffle: Option<u32>,
+    /// Phase across the units, degrees: the first at `.0`, the last at `.1`.
+    pub phase: Option<(f32, f32)>,
 }
 
 /// One fixture a per-frame clip lights.

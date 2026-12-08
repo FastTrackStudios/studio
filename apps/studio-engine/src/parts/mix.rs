@@ -75,6 +75,9 @@ pub(crate) struct Mix {
     pub(crate) effect_library: Option<Arc<Traced<effect_library_folder::FolderLibrary>>>,
     pub(crate) effects_changed: u64,
     pub(crate) lit_at: u64,
+    /// The setlist's songs whose lights are built ahead: built again when
+    /// the effect library changes what they play.
+    pub(crate) cooked_ahead: Option<super::setlists::Cooking>,
     /// The players just swapped in: they follow their song already, so the
     /// follow that swapped them doesn't send them anything again.
     pub(crate) swapped: std::collections::BTreeSet<(TrackId, &'static str)>,
