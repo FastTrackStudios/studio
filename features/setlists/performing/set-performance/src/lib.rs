@@ -172,6 +172,18 @@ pub fn heard_by_reference(project: &ProjectState, sounds: impl Fn(&str) -> bool)
     Some(heard)
 }
 
+/// What the engine plays of `project` in reference mode, a playback
+/// session: [`heard_by_reference`] (the song as its session says when it
+/// has no reference), with no effect at all on any track, input, item or
+/// the master, so no plug-in is ever made. Only the engine's copy: the
+/// saved chains are the session's, back as they were when reference mode
+/// is off.
+pub fn reference_playback(project: &ProjectState, sounds: impl Fn(&str) -> bool) -> ProjectState {
+    let mut heard = heard_by_reference(project, sounds).unwrap_or_else(|| project.clone());
+    heard.effects = Default::default();
+    heard
+}
+
 struct Inner {
     /// The session folder loaded, when this performer loaded it: a song
     /// of the same session (a part of one show) is gone to without loading

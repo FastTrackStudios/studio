@@ -296,18 +296,24 @@ pub struct Pong {
     pub version: String,
     /// Where it sends its transport now, if anywhere.
     pub sends_to: Option<(String, u16)>,
+    /// The command port it holds (one of `transport_link::COMMAND_PORTS`);
+    /// none from a Studio Link that doesn't say.
+    pub commands: Option<u16>,
 }
 
 /// An answer to a ping as OSC bytes (what Studio Link sends; for tests).
 pub fn encode_pong(pong: &Pong) -> Vec<u8> {
     let mut out = Vec::new();
     padded(&mut out, PONG_ADDRESS);
-    padded(&mut out, ",sssi");
+    padded(&mut out, if pong.commands.is_some() { ",sssii" } else { ",sssi" });
     padded(&mut out, &pong.name);
     padded(&mut out, &pong.version);
     let (host, port) = pong.sends_to.as_ref().map_or(("", 0), |(host, port)| (host.as_str(), *port));
     padded(&mut out, host);
     out.extend_from_slice(&i32::from(port).to_be_bytes());
+    if let Some(commands) = pong.commands {
+        out.extend_from_slice(&i32::from(commands).to_be_bytes());
+    }
     out
 }
 
@@ -363,10 +369,14 @@ pub fn is_ping(packet: &[u8]) -> bool {
 /// An answer to a ping read. `None` for anything else.
 pub fn parse_pong(packet: &[u8]) -> Option<Pong> {
     match arguments(packet, PONG_ADDRESS)?.as_slice() {
-        [Arg::Text(name), Arg::Text(version), Arg::Text(host), Arg::Number(to)] => Some(Pong {
+        [Arg::Text(name), Arg::Text(version), Arg::Text(host), Arg::Number(to), on @ ..] if on.len() <= 1 => Some(Pong {
             name: name.to_string(),
             version: version.to_string(),
             sends_to: (!host.is_empty()).then(|| port(*to).map(|to| (host.to_string(), to))).flatten(),
+            commands: match on {
+                [Arg::Number(on)] => port(*on),
+                _ => None,
+            },
         }),
         _ => None,
     }

@@ -1553,13 +1553,12 @@ impl Screen {
     /// The transport link as the engine reads it, what the setlist hears
     /// and the song Ableton is in: the mode selector's, told when changed.
     fn follow_link(&self) {
-        use setlist::SetPerformer as _;
         let Some(hub) = &self.platform.hub else { return };
         let (following, hearing, song) = {
             let hub = hub.borrow();
             let engine = hub.engine();
             let following = engine.following();
-            let hearing = engine.performer().and_then(|performer| performer.performance()).map(|performance| performance.hearing).unwrap_or_default();
+            let hearing = engine.hearing();
             let song = match following.place {
                 Some(transport_link::Place::Song { entry, .. }) => engine.link_song(entry),
                 _ => None,
@@ -1579,9 +1578,8 @@ impl Screen {
     }
 
     /// A pick of the mode selector's: the link's actions on the engine,
-    /// then what the setlist hears (when one is open).
+    /// then how songs are heard (reference mode).
     pub fn choose_link_mode(&self, choice: crate::link_mode::Choice) {
-        use setlist::SetPerformer as _;
         let Some(hub) = &self.platform.hub else { return };
         let (changes, hearing) = crate::link_mode::actions(choice);
         let by = self.platform.studio.borrow().who().author;
@@ -1593,9 +1591,12 @@ impl Screen {
                 return;
             }
         }
-        let open = hub.borrow().engine().performer().and_then(|performer| performer.performance()).is_some();
-        if let (Some(by), true) = (hearing, open) {
-            self.perform(setlist::PerformAction::Hear { by });
+        // Reference mode: the engine's (the setlist's too, when one is open).
+        if let Some(by) = hearing {
+            let done = hub.borrow().engine().hear(by);
+            if let Err(why) = done {
+                refused.set(Some(why.to_string()));
+            }
         }
         self.follow_link();
     }

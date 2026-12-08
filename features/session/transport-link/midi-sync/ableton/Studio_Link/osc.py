@@ -119,10 +119,14 @@ def is_ping(packet):
     return _arguments(packet, PING) is not None
 
 
-def pong(name, version, sends_to):
-    """The answer to a ping: this computer, this Live, where it sends (or None)."""
+def pong(name, version, sends_to, commands=None):
+    """The answer to a ping: this computer, this Live, where it sends (or
+    None), and the command port it heard on (left out when None)."""
     host, port = sends_to if sends_to else ("", 0)
-    return _string(PONG) + _string(",sssi") + _string(name) + _string(version) + _string(host) + struct.pack(">i", int(port))
+    packet = _string(PONG) + _string(",sssii" if commands else ",sssi") + _string(name) + _string(version) + _string(host) + struct.pack(">i", int(port))
+    if commands:
+        packet += struct.pack(">i", int(commands))
+    return packet
 
 
 def encode_hello(host, port):

@@ -185,12 +185,12 @@ fn a_hello_reads_back_as_sent() {
 fn a_ping_and_its_answer() {
     assert!(is_ping(&encode_ping()));
     assert!(!is_ping(&encode_hello("battleship", 9000)));
-    let pong = Pong { name: "voyager".into(), version: "Live 12.1.5".into(), sends_to: Some(("192.168.1.128".into(), 9000)) };
+    let pong = Pong { name: "voyager".into(), version: "Live 12.1.5".into(), sends_to: Some(("192.168.1.128".into(), 9000)), commands: Some(47201) };
     assert_eq!(parse_pong(&encode_pong(&pong)), Some(pong.clone()));
     let fresh = Pong { sends_to: None, ..pong };
     assert_eq!(parse_pong(&encode_pong(&fresh)), Some(fresh), "nowhere yet");
     // Studio Link's own bytes (osc.pong("voyager", "Live 12", None)).
     let python = b"/studio/pong\0\0\0\0,sssi\0\0\0voyager\0Live 12\0\0\0\0\0\0\0\0\0";
-    assert_eq!(parse_pong(python), Some(Pong { name: "voyager".into(), version: "Live 12".into(), sends_to: None }));
+    assert_eq!(parse_pong(python), Some(Pong { name: "voyager".into(), version: "Live 12".into(), sends_to: None, commands: None }));
     assert_eq!(parse_pong(&encode_ping()), None);
 }

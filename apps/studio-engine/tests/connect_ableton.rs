@@ -33,7 +33,7 @@ fn fake_live(socket: &UdpSocket, stop: &AtomicBool) {
             if hello.is_some() {
                 told = hello;
             }
-            let pong = osc::Pong { name: "voyager".into(), version: "Live 12.1.5".into(), sends_to: told.clone() };
+            let pong = osc::Pong { name: "voyager".into(), version: "Live 12.1.5".into(), sends_to: told.clone(), commands: None };
             let _ = socket.send_to(&osc::encode_pong(&pong), from);
         }
         if let Some((host, port)) = &told {
