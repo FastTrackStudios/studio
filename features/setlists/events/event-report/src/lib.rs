@@ -8,6 +8,9 @@
 
 use std::fmt::Write as _;
 
+mod changes;
+pub use changes::{Change, ChangeKind, Changes, between, changes};
+
 use people::{PeopleError, PersonKey, TeamKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

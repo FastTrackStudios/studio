@@ -834,3 +834,35 @@ fn an_event_names_its_venue_by_the_venue_folder_id() {
     event.venue.id = Some(VenueId("Hall B".into()));
     assert_eq!(event.check(), Err(SetlistError::NotAnId { id: "Hall B".into() }));
 }
+
+#[test]
+fn a_position_played_only_on_a_removed_song_goes_with_it() {
+    let only = |seat: &str, person: &str, songs: &[u64]| Position {
+        songs: songs.iter().map(|id| EntryId(*id)).collect(),
+        ..Position::held(seat, person)
+    };
+    let mut lineup = Lineup {
+        positions: vec![
+            Position::held("guitar", "lee-cho"),
+            only("acoustic-guitar", "lee-cho", &[2]),
+            only("sax", "jo-park", &[2]),
+        ],
+        players: vec![
+            Player {
+                person: key("lee-cho"),
+                monitor: "IEM 3".into(),
+                notes: String::new(),
+            },
+            Player {
+                person: key("jo-park"),
+                monitor: "IEM 4".into(),
+                notes: String::new(),
+            },
+        ],
+    };
+    lineup.forget_entry(EntryId(2));
+    let seats: Vec<&str> = lineup.positions.iter().map(|p| p.seat.0.as_str()).collect();
+    assert_eq!(seats, ["guitar"], "not played at all now, not played on every song");
+    let players: Vec<&str> = lineup.players.iter().map(|p| p.person.0.as_str()).collect();
+    assert_eq!(players, ["lee-cho"], "a player with no position left goes too");
+}

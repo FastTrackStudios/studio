@@ -42,6 +42,9 @@ pub const TEAM: &str = "team";
 /// Where new people's and teams' files go, in the setlists' folder.
 pub const PEOPLE_FOLDER: &str = "People";
 pub const TEAMS_FOLDER: &str = "Teams";
+/// Each setlist's published revisions, as sent:
+/// `Published/<setlist id>/<revision>.setlist`. Not setlists of their own.
+pub const PUBLISHED_FOLDER: &str = "Published";
 /// The session text a song's folder holds (`session-history`'s `EXTENSION`).
 const SESSION: &str = "session";
 /// The history a session folder holds (`session-history`'s `HISTORY`).
@@ -79,6 +82,8 @@ pub struct Loaded {
     pub event_files: BTreeMap<EventId, PathBuf>,
     pub person_files: BTreeMap<PersonKey, PathBuf>,
     pub team_files: BTreeMap<TeamId, PathBuf>,
+    /// Each published revision's file, by setlist and revision.
+    pub revision_files: BTreeMap<(SetlistId, u32), PathBuf>,
     pub problems: Vec<FileProblem>,
 }
 
@@ -233,8 +238,48 @@ impl FolderStore {
         loaded.library = Library::from_songs(library);
         let mut found = Found::default();
         self.setlists_in(&self.folders.setlists.clone(), 0, &mut found, &mut loaded);
-        loaded.setlists = Setlists::from_parts(found.setlists, found.events).with_people(found.people, found.teams);
+        let revisions = self.revisions_in(&mut loaded);
+        loaded.setlists = Setlists::from_parts(found.setlists, found.events)
+            .with_people(found.people, found.teams)
+            .with_revisions(revisions);
         loaded
+    }
+
+    /// The published revisions: `Published/<setlist id>/<n>.setlist`, each
+    /// a setlist with its publish, kept where its folder and file say.
+    fn revisions_in(&self, loaded: &mut Loaded) -> Vec<Setlist> {
+        let mut revisions = Vec::new();
+        let root = self.folders.setlists.join(PUBLISHED_FOLDER);
+        if !root.is_dir() {
+            return revisions;
+        }
+        for folder in listing(&root, &mut loaded.problems).into_iter().filter(|path| path.is_dir()) {
+            for path in listing(&folder, &mut loaded.problems).into_iter().filter(|path| path.is_file() && has_extension(path, SETLIST)) {
+                let read = fs::read_to_string(&path).map_err(|why| problem(&path, why)).and_then(|text| {
+                    text::setlist_from_text(&text).map_err(|why| text_problem(&path, &why))
+                });
+                let one = match read {
+                    Ok(one) => one,
+                    Err(why) => {
+                        loaded.problems.push(why);
+                        continue;
+                    }
+                };
+                let named = path.file_stem().and_then(|stem| stem.to_str()).and_then(|stem| stem.parse::<u32>().ok());
+                let revision = one.details.published.as_ref().map(|published| published.revision);
+                match (named, revision) {
+                    (Some(named), Some(revision)) if named == revision && folder.file_name() == Some(one.id.0.as_ref()) => {
+                        loaded.revision_files.insert((one.id.clone(), revision), path);
+                        revisions.push(one);
+                    }
+                    _ => loaded.problems.push(problem(
+                        &path,
+                        "a published revision is `<setlist id>/<revision>.setlist`, holding that setlist with that revision",
+                    )),
+                }
+            }
+        }
+        revisions
     }
 
     /// Every song under `folder`: a folder with a song file is that song;
@@ -284,6 +329,9 @@ impl FolderStore {
             return;
         }
         for path in listing(folder, &mut loaded.problems) {
+            if depth == 0 && path.is_dir() && path.file_name().is_some_and(|name| name == PUBLISHED_FOLDER) {
+                continue;
+            }
             if path.is_dir() {
                 self.setlists_in(&path, depth + 1, found, loaded);
                 continue;
@@ -456,6 +504,7 @@ impl FolderStore {
             made.push(path);
         }
         self.write_events(loaded, after)?;
+        self.write_revisions(loaded, after)?;
         let people_folder = self.folders.setlists.join(PEOPLE_FOLDER);
         write_changed(
             before.people().map(|p| (&p.key, p)).collect(),
@@ -472,6 +521,27 @@ impl FolderStore {
             |id| teams_folder.join(format!("{id}.{TEAM}")),
             text::team_to_text,
         )
+    }
+
+    /// Revisions: a new one is written once; a deleted setlist's go with it.
+    fn write_revisions(&self, loaded: &Loaded, after: &Setlists) -> Result<(), SetlistError> {
+        let root = self.folders.setlists.join(PUBLISHED_FOLDER);
+        for ((setlist, _), path) in loaded.revision_files.iter().filter(|((setlist, _), _)| after.get(setlist).is_none()) {
+            remove_file(path)?;
+            // Empty now, unless something else was put there.
+            let _ = fs::remove_dir(root.join(&setlist.0));
+        }
+        for setlist in after.setlists() {
+            for one in after.revisions(&setlist.id) {
+                let Some(published) = &one.details.published else { continue };
+                if loaded.revision_files.contains_key(&(setlist.id.clone(), published.revision)) {
+                    continue;
+                }
+                let path = root.join(&setlist.id.0).join(format!("{}.{SETLIST}", published.revision));
+                write_file(&path, &text::setlist_to_text(one))?;
+            }
+        }
+        Ok(())
     }
 
     /// Events: an old `.series` file becomes `<id>.event` beside it the

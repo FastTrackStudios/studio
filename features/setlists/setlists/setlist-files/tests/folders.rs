@@ -307,3 +307,42 @@ fn an_old_series_file_is_read_and_written_back_as_an_event() {
     assert_eq!(fs::read_to_string(setlists.join("main.series.v0")).unwrap(), old);
     assert_eq!(store.setlists().event(&changed.id), Some(&changed));
 }
+
+#[test]
+fn each_publish_is_a_file_kept_as_sent_and_goes_with_its_setlist() {
+    let root = tempfile::tempdir().unwrap();
+    let store = library_in(root.path());
+    let recital = SetlistId("recital".into());
+    let publish = |note: &str| SetlistAction::PublishSetlist { setlist: recital.clone(), note: note.into(), by: None, date: None };
+    store.execute(publish("First draft")).unwrap();
+    store.execute(SetlistAction::MoveEntry { setlist: recital.clone(), entry: setlist::EntryId(2), to: 0 }).unwrap();
+    store.execute(publish("Swapped them")).unwrap();
+    let published = root.path().join("Setlists/Published/recital");
+    assert!(published.join("1.setlist").is_file() && published.join("2.setlist").is_file());
+
+    let setlists = store.setlists();
+    assert!(store.problems().is_empty(), "{:?}", store.problems());
+    assert_eq!(setlists.setlists().count(), 1, "a revision isn't a setlist of its own");
+    let first = setlists.revision(&recital, Some(1)).unwrap();
+    assert_eq!(first.entries[0].id, setlist::EntryId(1), "revision 1 as it was sent");
+    assert_eq!(first.details.published.as_ref().unwrap().note, "First draft");
+    assert!(!setlists.unpublished(&recital));
+    assert!(fs::read_to_string(root.path().join("Setlists/JT's Recital.setlist")).unwrap().contains("published {revision 2, note \"Swapped them\"}"));
+
+    store.execute(SetlistAction::DeleteSetlist { setlist: recital.clone() }).unwrap();
+    assert!(!published.exists(), "a deleted setlist's revisions go with it");
+}
+
+#[test]
+fn a_revision_in_the_wrong_place_is_a_problem() {
+    let root = tempfile::tempdir().unwrap();
+    let store = library_in(root.path());
+    store
+        .execute(SetlistAction::PublishSetlist { setlist: SetlistId("recital".into()), note: String::new(), by: None, date: None })
+        .unwrap();
+    let published = root.path().join("Setlists/Published/recital");
+    fs::copy(published.join("1.setlist"), published.join("7.setlist")).unwrap();
+    let problems = store.problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(store.setlists().revisions(&SetlistId("recital".into())).len(), 1);
+}

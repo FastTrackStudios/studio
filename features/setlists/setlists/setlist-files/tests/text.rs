@@ -4,7 +4,7 @@
 use proptest::prelude::*;
 use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
-    SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
+    Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
 };
 use people::{Person, PersonKey, SeatId, Team, TeamId};
 use setlist_files::text::{
@@ -81,6 +81,12 @@ fn sunday() -> Setlist {
             from: None,
             hear: Hearing::Reference,
             lineup: Lineup::default(),
+            published: Some(Published {
+                revision: 3,
+                date: Some(Date { year: 2026, month: 12, day: 4 }),
+                by: Some(PersonKey::new("tess-vale")),
+                note: "Swapped the closer".into(),
+            }),
         },
         entries: vec![
             entry(1, Piece::Section { name: "Top Set".into() }),
@@ -122,6 +128,7 @@ colour #3366ff
 event main
 hear reference
 notes "Communion Sunday"
+published {revision 3, date 2026-12-04, by tess-vale, note "Swapped the closer"}
 entries (
     {id 1, section "Top Set"}
     {id 2, song know-me, title "Know Me", arrangement "Live", key D, transition segue, colour #ff0000, notes "Pad in from the welcome"}
@@ -512,14 +519,21 @@ fn setlists() -> impl Strategy<Value = Setlist> {
             date,
             starts,
             call,
-            venue,
+            venue: venue.clone(),
             notes,
             size,
             colour,
             event: series.map(EventId),
-            from: from.map(SetlistId),
+            from: from.clone().map(SetlistId),
             hear: if reference { Hearing::Reference } else { Hearing::Stems },
             lineup: Lineup::default(),
+            // Some published, their note the venue's words, by whoever `from` names.
+            published: (size % 2 == 1).then(|| Published {
+                revision: size,
+                date,
+                by: from.as_ref().map(|from| PersonKey(from.clone())),
+                note: venue.clone(),
+            }),
         });
     let entries = proptest::collection::vec(
         (pieces(), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(0u32..=0xff_ffff), any::<bool>()),

@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
-    SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
+    Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
 };
 use people::{Person, PersonKey, SeatId, Team, TeamId};
 use song::{Arrangement, RelativePath, Song, SongId};
@@ -236,6 +236,7 @@ pub fn setlist_to_text(setlist: &Setlist) -> String {
         from,
         hear,
         lineup,
+        published,
     } = details;
     let mut out = format!("// A setlist: Studio reads and writes it. Songs are named by their id.\nversion {VERSION}\n");
     line(&mut out, "id", &text(&id.0));
@@ -272,6 +273,15 @@ pub fn setlist_to_text(setlist: &Setlist) -> String {
     }
     if !notes.is_empty() {
         line(&mut out, "notes", &quoted(notes));
+    }
+    if let Some(Published { revision, date: when, by, note }) = published {
+        let mut parts = vec![format!("revision {revision}")];
+        parts.extend(when.map(|when| format!("date {}", date(when))));
+        parts.extend(by.as_ref().map(|by| format!("by {}", text(&by.0))));
+        if !note.is_empty() {
+            parts.push(format!("note {}", quoted(note)));
+        }
+        line(&mut out, "published", &format!("{{{}}}", parts.join(", ")));
     }
     lineup_text(&mut out, "lineup", "players", lineup);
     out.push_str("entries (\n");
@@ -834,6 +844,15 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
         }
         if let Some(v) = fields.take("notes") {
             details.notes = reader.text(v)?;
+        }
+        if let Some(v) = fields.take("published") {
+            let mut stamp = reader.fields(v, "a publish ({revision 1, date 2027-03-07, by tess-vale, note \"…\"})")?;
+            let revision = reader.whole(reader.required(&mut stamp, "revision")?, "a revision (1, 2, …)")?;
+            let date = stamp.take("date").map(|v| reader.date(v)).transpose()?;
+            let by = stamp.take("by").map(|v| reader.text(v).map(PersonKey)).transpose()?;
+            let note = stamp.take("note").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+            reader.finish(stamp)?;
+            details.published = Some(Published { revision, date, by, note });
         }
         details.lineup = read_lineup(reader, fields, "lineup", "players")?;
         let mut entries: Vec<Entry> = Vec::new();

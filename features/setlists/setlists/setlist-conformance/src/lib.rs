@@ -127,7 +127,8 @@ pub fn it_keeps_events_lineups_and_people<S: SetlistStore>(new: impl Fn() -> S) 
         assert_eq!(store.setlists(), expected, "after {step:?}");
     }
     let held = store.setlists();
-    let keys = &held.get(&id("sunday")).expect("still there").details.lineup.positions[3];
+    // The sax, played only on the removed song, went with it: keys is now third.
+    let keys = &held.get(&id("sunday")).expect("still there").details.lineup.positions[2];
     assert_eq!(keys.holders[1].from, Takes::Undecided, "the song it changed hands at is gone");
     assert_eq!(
         store.execute(SetlistAction::RemovePerson { person: key("lee-cho") }),

@@ -937,6 +937,7 @@ impl Engine {
             | Action::Read(
                 ReadAction::GetSetlists
                 | ReadAction::GetEventReport { .. }
+                | ReadAction::GetSetlistChanges { .. }
                 | ReadAction::GetSetlist { .. }
                 | ReadAction::GetLibrary { .. }
                 | ReadAction::GetSetlistProblems

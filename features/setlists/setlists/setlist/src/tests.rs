@@ -392,6 +392,7 @@ fn putting_and_removing_a_recurring_event() {
 }
 
 mod events;
+mod publish;
 
 // ── performing ──────────────────────────────────────────────────────────
 
@@ -570,6 +571,7 @@ fn every_action_is_in_the_schemas() {
         "remove_person",
         "put_team",
         "remove_team",
+        "publish_setlist",
     ] {
         assert!(schema.contains(name), "{name}");
     }
