@@ -393,6 +393,10 @@ impl Lens {
     pub(super) fn change(&self, args: &Value) -> Result<Value, Fault> {
         let project = self.project()?;
         let change = Change::of(args)?;
+        if change.effects.is_some() || !change.add_effects.is_empty() {
+            let known = self.known(&project);
+            change.effects.iter().flatten().chain(&change.add_effects).try_for_each(|effect| known.effect_ref(effect))?;
+        }
         let at = match (&args["at"], args["section"].as_str()) {
             (Value::Null, Some(section)) => json!({ "section": section, "nth": args["nth"].as_u64().unwrap_or(1) }),
             (at, _) => at.clone(),

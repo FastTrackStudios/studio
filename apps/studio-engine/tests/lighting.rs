@@ -1262,6 +1262,61 @@ fn a_luau_phaser_file_plays_live_and_steps_over_beats() {
     assert!(again > 240, "the cycle comes round ({again})");
 }
 
+/// Effects an agent makes in the user library (`effect_library.create_effect_file`)
+/// are placed like any other: `lighting.add_lane` and `lighting.place` take
+/// a recipe one and a per-frame phaser one, both play in the next frames,
+/// and a name the library doesn't hold is refused with the close ones.
+#[test]
+fn a_user_library_effect_is_placed_through_the_lens_and_plays() {
+    use architect_surface::Surface as _;
+    use project::Project as _;
+    use std::sync::Arc;
+    use studio_engine::{Config, EngineAction, Output};
+    struct Engined(Arc<studio_engine::Engine>);
+    impl action_surface::Runner for Engined {
+        fn run(&self, request: actions::Request) -> Result<Option<serde_json::Value>, actions::Refusal> {
+            self.0.run(request)
+        }
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let engine = Arc::new(studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap());
+    engine.open_effect_library(folder.path());
+    let item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
+    engine.project.execute_all(project_of(&item).building_actions()).unwrap();
+    let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Engined(engine.clone()), session::Author::LOCAL));
+    let lens = lighting_lens::Lens::new(actions.clone());
+
+    let flash = "return {\n\tfamily = \"intensity\",\n\tabout = \"on two beats, off two\",\n\tphaser = { speed = { beats = 4 }, transition = 0, steps = { { Dimmer = 1 }, { Dimmer = 0 } } },\n}\n";
+    for (name, source) in [("agent glow", glow("0.4")), ("agent flash", flash.to_owned())] {
+        let made = actions.call("effect_library.create_effect_file", serde_json::json!({ "name": name, "source": source })).unwrap();
+        assert_eq!(made["origin"], "user", "{made}");
+    }
+
+    let lane = lens.call("lighting.add_lane", serde_json::json!({ "item": 1, "name": "Right", "target": { "group": "Right" } })).unwrap();
+    let right = lane["lanes"][0]["lane"].as_u64().unwrap();
+    let at = serde_json::json!({ "seconds": [1.0, 9.0] });
+    lens.call("lighting.place", serde_json::json!({ "item": 1, "lane": 1, "at": at, "effect": { "effect": "agent glow" } })).expect("a user recipe effect is placed");
+    lens.call("lighting.place", serde_json::json!({ "item": 1, "lane": right, "at": at, "effect": { "effect": "agent flash" } })).expect("a user phaser effect is placed");
+    let names = lens.call("lighting.palettes", serde_json::json!({})).unwrap();
+    let effects = names["names"]["effects"].to_string();
+    assert!(effects.contains("agent glow") && effects.contains("agent flash"), "the names a look may use include the library's: {effects}");
+
+    let refused = lens.call("lighting.place", serde_json::json!({ "item": 1, "lane": 1, "at": at, "effect": { "effect": "agent glwo" } })).unwrap_err();
+    assert!(refused.message.contains("close: agent glow"), "an unknown name is refused with the close ones: {}", refused.message);
+    let refused = lens.call("lighting.change", serde_json::json!({ "add_effects": ["agent flsh"] })).unwrap_err();
+    assert!(refused.message.contains("agent flash"), "lighting.change checks its effects too: {}", refused.message);
+
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    render_for(&engine, 1.3);
+    let on = universe_one(&engine);
+    render_for(&engine, 1.0);
+    let off = universe_one(&engine);
+    assert!((95..=110).contains(&on[0]), "par 1 glows at 0.4 ({})", on[0]);
+    assert!(on[8] > 240, "the phaser's step 1 lights par 3 ({})", on[8]);
+    assert!(off[8] < 15, "its step 2 darkens it ({})", off[8]);
+    assert!((95..=110).contains(&off[0]), "par 1 still glows ({})", off[0]);
+}
+
 /// A file in the effect library's folder edited by hand plays within
 /// about a tenth of a second: the folder is watched, not only read on the
 /// report timer.

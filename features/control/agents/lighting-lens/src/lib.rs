@@ -359,7 +359,8 @@ impl Surface for Lens {
             "lighting.palettes" => {
                 let full = args["full"] == true;
                 let live = if full { self.inner.call("playback_read.desk_state", json!({})).ok() } else { None };
-                Ok(palettes(&self.project()?, live, &args))
+                let project = self.project()?;
+                Ok(palettes(&project, &self.known(&project), live, &args))
             }
             "lighting.shows" => Ok(shows(&self.project()?)),
             "lighting.show_of_song" => live::show_of_song(&self.project()?, &args),
@@ -516,7 +517,7 @@ impl Lens {
             .filter(|item| item.kind == lighting_item::KIND)
             .ok_or_else(|| Fault::new(Class::NotFound, format!("there's no lighting item {}", item_id.0)).with_see(["lighting.shows"]).with_retry(Retry::AfterReading))?;
         let mut lighting = LightingItem::from_data(&item.data).unwrap_or_default();
-        let known = Known::of(&project);
+        let known = self.known(&project);
         let placements: Vec<Value> = match args.get("placements") {
             Some(Value::Array(many)) if !many.is_empty() => many.clone(),
             Some(_) => return Err(Fault::bad_arguments("lighting.place", "`placements` is a list of placements (each as a single place takes, without `item`)")),
@@ -790,6 +791,22 @@ struct Known {
     positions: Vec<String>,
     beams: Vec<String>,
     effects: Vec<String>,
+    /// MAtricks presets an effect's `trick_preset` may name.
+    trick_presets: Vec<String>,
+}
+
+impl Lens {
+    /// [`Known::of`] `project`, with the effect library's names: the
+    /// engine's library (shipped and user effects, per-frame ones too, and
+    /// MAtricks presets) is what plays, so what it holds may be placed.
+    /// No library answering (a surface without one): the show's own.
+    fn known(&self, project: &ProjectState) -> Known {
+        let mut known = Known::of(project);
+        if let Ok(Value::Array(entries)) = self.inner.call("effect_library.list_effect_files", json!({})) {
+            known.add_library(&entries);
+        }
+        known
+    }
 }
 
 impl Known {
@@ -809,11 +826,27 @@ impl Known {
         positions.extend(project.patch.focus_points().iter().map(|point| point.name.clone()));
         positions.sort();
         positions.dedup();
-        Known { colours, positions, beams: stage.beams.keys().cloned().collect(), effects: stage.profile.effects.keys().cloned().collect() }
+        Known { colours, positions, beams: stage.beams.keys().cloned().collect(), effects: stage.profile.effects.keys().cloned().collect(), trick_presets: stage.trick_presets.keys().cloned().collect() }
+    }
+
+    /// The effect library's entries (`effect_library.list_effect_files`'
+    /// answer) added: effects of every kind, and MAtricks presets.
+    fn add_library(&mut self, entries: &[Value]) {
+        for entry in entries {
+            let Some(name) = entry["name"].as_str() else { continue };
+            let list = if entry["kind"] == "matricks" { &mut self.trick_presets } else { &mut self.effects };
+            list.push(name.to_owned());
+        }
+        for list in [&mut self.effects, &mut self.trick_presets] {
+            list.sort();
+            list.dedup();
+        }
     }
 
     fn missing(what: &str, name: &str, there: &[String], read: &str) -> Fault {
-        Fault::new(Class::NotFound, format!("there's no {what} {name}; there are: {}", if there.is_empty() { "none".into() } else { there.join(", ") }))
+        let close = close_matches(name, there);
+        let close = if close.is_empty() { String::new() } else { format!(" (close: {})", close.join(", ")) };
+        Fault::new(Class::NotFound, format!("there's no {what} {name}{close}; there are: {}", if there.is_empty() { "none".into() } else { there.join(", ") }))
             .with_see([read])
             .with_retry(Retry::AfterReading)
     }
@@ -821,7 +854,10 @@ impl Known {
     /// `content`'s names, each one the stage knows. A position naming a
     fn check(&self, content: &ClipContent) -> Result<(), Fault> {
         match content {
-            ClipContent::Effect { effect, .. } => self.effect(effect),
+            ClipContent::Effect { effect, trick_preset, .. } => {
+                self.effect(effect)?;
+                trick_preset.as_ref().map_or(Ok(()), |preset| self.trick_preset(preset))
+            }
             ClipContent::Preset { kind, name, palettes } => {
                 let palettes_empty = palettes.colour.is_none() && palettes.position.is_none() && palettes.beam.is_none() && palettes.effects.is_empty() && palettes.level.is_none() && palettes.direction.is_none();
                 match (kind, palettes_empty) {
@@ -839,7 +875,7 @@ impl Known {
                         if let Some(beam) = &palettes.beam {
                             self.beam(beam)?;
                         }
-                        palettes.effects.iter().try_for_each(|effect| self.effect(&effect.effect))
+                        palettes.effects.iter().try_for_each(|effect| self.effect_ref(effect))
                     }
                 }
             }
@@ -856,12 +892,54 @@ impl Known {
     }
 
     fn effect(&self, name: &str) -> Result<(), Fault> {
-        if self.effects.iter().any(|e| e == name) { Ok(()) } else { Err(Known::missing("effect", name, &self.effects, "lighting.palettes")) }
+        if self.effects.iter().any(|e| e == name) { Ok(()) } else { Err(Known::missing("effect", name, &self.effects, "effect_library.list_effect_files")) }
+    }
+
+    /// An effect riding on palettes: its effect, and its MAtricks preset.
+    fn effect_ref(&self, effect: &lighting_item::EffectRef) -> Result<(), Fault> {
+        self.effect(&effect.effect)?;
+        effect.trick_preset.as_ref().map_or(Ok(()), |preset| self.trick_preset(preset))
+    }
+
+    fn trick_preset(&self, name: &str) -> Result<(), Fault> {
+        if self.trick_presets.iter().any(|p| p == name) { Ok(()) } else { Err(Known::missing("MAtricks preset", name, &self.trick_presets, "effect_library.list_matricks_presets")) }
     }
 
     fn position(&self, name: &str) -> Result<(), Fault> {
         if self.positions.iter().any(|p| p == name) { Ok(()) } else { Err(Known::missing("position (focus point or position palette)", name, &self.positions, "lighting.rig")) }
     }
+}
+
+/// The names in `there` close to `name`, closest first (at most five):
+/// one holding the other, case aside, or a few letters' edit away.
+fn close_matches<'t>(name: &str, there: &'t [String]) -> Vec<&'t str> {
+    let asked = name.to_lowercase();
+    let mut close: Vec<(usize, &str)> = there
+        .iter()
+        .filter_map(|other| {
+            let lower = other.to_lowercase();
+            let distance = if lower.contains(&asked) || asked.contains(&lower) { 0 } else { edit_distance(&asked, &lower) };
+            (distance <= (asked.chars().count() / 3).max(2)).then_some((distance, other.as_str()))
+        })
+        .collect();
+    close.sort();
+    close.into_iter().take(5).map(|(_, name)| name).collect()
+}
+
+/// Levenshtein distance between `a` and `b`, by character.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (above + 1).min(row[j] + 1).min(diagonal + usize::from(ca != *cb));
+            diagonal = above;
+        }
+    }
+    row[b.len()]
 }
 
 /// Desk column `id`, or what there is.
@@ -1937,7 +2015,7 @@ fn desk_summary(project: &ProjectState) -> Value {
 /// summary unless narrowed.
 const WHOLE_DESK: usize = 24;
 
-fn palettes(project: &ProjectState, live: Option<Value>, args: &Value) -> Value {
+fn palettes(project: &ProjectState, known: &Known, live: Option<Value>, args: &Value) -> Value {
     let full = args["full"] == true;
     let narrowed = args["group"].is_string() || args["family"].is_string() || full;
     let columns = project.show.desk.columns.len();
@@ -1957,7 +2035,7 @@ fn palettes(project: &ProjectState, live: Option<Value>, args: &Value) -> Value 
         "schemes": store.schemes.iter().map(|scheme| json!({ "name": scheme.name, "slots": scheme.slots })).collect::<Vec<_>>(),
         "scheme": store.scheme,
         "focus_points": focus,
-        "names": names(project),
+        "names": names(project, known),
         "desk": desk,
         "columns": columns,
     })
@@ -1965,8 +2043,7 @@ fn palettes(project: &ProjectState, live: Option<Value>, args: &Value) -> Value 
 
 /// Every name a look or an effect clip may use, as the evaluator resolves
 /// them: what `lighting.place` accepts (and refuses anything else).
-fn names(project: &ProjectState) -> Value {
-    let known = Known::of(project);
+fn names(project: &ProjectState, known: &Known) -> Value {
     let stage = Stage::from_project(&project.patch, &project.fixtures, &project.show);
     let effects: Vec<Value> = known
         .effects
@@ -1978,6 +2055,7 @@ fn names(project: &ProjectState) -> Value {
         "positions": known.positions,
         "beams": known.beams,
         "effects": effects,
+        "trick_presets": known.trick_presets,
     })
 }
 
