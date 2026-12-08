@@ -21,6 +21,7 @@ use light_effect_library::{Effect, Library, Loaded, file_of};
 pub struct FolderLibrary {
     folder: PathBuf,
     state: Mutex<State>,
+    last_good: show::LastGood,
 }
 
 struct State {
@@ -39,6 +40,7 @@ impl FolderLibrary {
         Self {
             folder,
             state: Mutex::new(State { library, watch }),
+            last_good: show::LastGood::default(),
         }
     }
 
@@ -52,6 +54,12 @@ impl FolderLibrary {
         let mut state = self.lock();
         let State { library, watch } = &mut *state;
         watch.poll(library)
+    }
+
+    /// Its per-frame effects' last good frames, kept while it is open.
+    #[must_use]
+    pub fn last_good(&self) -> &show::LastGood {
+        &self.last_good
     }
 
     /// Runs `with` on the library as it plays now.

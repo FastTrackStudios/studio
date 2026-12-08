@@ -591,7 +591,7 @@ impl Mix {
             if !same {
                 let mut stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
                 if let Some(library) = &self.effect_library {
-                    library.0.with(|library| lay_library(&mut stage, library));
+                    library.0.with(|playing| lay_library(&mut stage, playing, library.0.last_good()));
                 }
                 self.lit_at = self.effects_changed;
                 self.lighting.set(stage, &rig.show.lists);
@@ -1062,7 +1062,7 @@ impl Mix {
 /// way to the library's, so editing a library file changes every show
 /// that plays it. What the show carries under names the library hasn't
 /// plays as the show has it.
-pub(crate) fn lay_library(stage: &mut show_cook::Stage, library: &light_effect_library::Library) {
+pub(crate) fn lay_library(stage: &mut show_cook::Stage, library: &light_effect_library::Library, last_good: &effect_library_folder::show::LastGood) {
     for (name, recipe) in library.recipes() {
         stage.profile.effects.insert(name, recipe);
     }
@@ -1082,7 +1082,7 @@ pub(crate) fn lay_library(stage: &mut show_cook::Stage, library: &light_effect_l
     }
     // Per-frame effects (`frame` and `phaser` files) play through the
     // library's runtime, every frame.
-    let per_frame = effect_library_folder::show::per_frame(library);
+    let per_frame = effect_library_folder::show::per_frame(library, last_good);
     if !per_frame.is_empty() {
         stage.per_frame = Some(Arc::new(per_frame));
     }
@@ -1111,14 +1111,14 @@ mod tests {
         let mut stage = show_cook::Stage::default();
         stage.profile.effects = copies.recipes();
 
-        lay_library(&mut stage, &library);
+        lay_library(&mut stage, &library, &Default::default());
         assert_eq!(stage.profile.effects.get("glow"), library.recipes().get("glow"), "the library's version plays");
         assert_eq!(stage.profile.effects.get("own glow"), copies.recipes().get("own glow"), "the show's own effect stays");
 
         library.load("glow", &glow("0.9"));
         let mut again = show_cook::Stage::default();
         again.profile.effects = copies.recipes();
-        lay_library(&mut again, &library);
+        lay_library(&mut again, &library, &Default::default());
         assert_eq!(again.profile.effects.get("glow"), library.recipes().get("glow"), "the edit plays in every show");
         assert_ne!(again.profile.effects.get("glow"), stage.profile.effects.get("glow"));
     }
