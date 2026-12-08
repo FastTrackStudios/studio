@@ -6,6 +6,9 @@
 #             the GitHub Release as a draft, with the notes
 #   macos     Studio for macOS arm64: Studio.app (the app, and the `studio`
 #             CLI + MCP) in a signed, notarized .dmg, built on airlock
+#   ableton   studio-connect-ableton, the friend's one download (Studio Link
+#             into Live): macOS universal and Windows x64 zips, from
+#             .github/workflows/studio-connect-ableton.yml
 #   attach    the installers onto the Release, SHA256SUMS, then published
 #
 # Every build job checks out the tag and stamps its version first
@@ -115,23 +118,35 @@ jobs:
           KEYCHAIN: fts-build.keychain
           KEYCHAIN_PW: fts-build
           VERSION: ${{ needs.publish.outputs.version }}
+          # The release is Studio (the script's default, "Studio Rewrite", was
+          # for installing beside old Studio before the swap).
+          TITLE: Studio
         run: |
           set -euo pipefail
           export PATH="/nix/var/nix/profiles/default/bin:$PATH"
           rm -rf target/desktop
           bash scripts/desktop/macos.sh
           ls -l target/desktop
-      - name: Keep the .dmg
+      - name: Keep the .dmg and the zipped .app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: studio-macos
-          path: target/desktop/*.dmg
+          path: |
+            target/desktop/*.dmg
+            target/desktop/*.zip
           if-no-files-found: error
           retention-days: 14
 
+  ableton:
+    name: Studio Connect for Ableton
+    needs: publish
+    uses: ./.github/workflows/studio-connect-ableton.yml
+    with:
+      ref: ${{ needs.publish.outputs.sha }}
+
   attach:
     name: Attach, sum and publish
-    needs: [publish, macos]
+    needs: [publish, macos, ableton]
     if: ${{ inputs.mode != 'build-only' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -157,6 +172,9 @@ jobs:
           cd installers
           ls -l
           test -f "Studio-$VERSION-macos-arm64.dmg"
+          test -f "Studio-$VERSION-macos-arm64.zip"
+          test -f studio-connect-ableton-macos.zip
+          test -f studio-connect-ableton-windows.zip
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber -- *
