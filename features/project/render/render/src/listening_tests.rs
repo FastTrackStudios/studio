@@ -338,3 +338,13 @@ fn the_fake_answers_what_a_test_tells_it() {
     assert!(fake.close_live_tap(Point::post_fader(kick())));
     assert_eq!(fake.calls().len(), 1);
 }
+
+#[test]
+fn a_song_s_analysis_takes_a_track_by_name_or_by_id() {
+    let by_id: crate::AnalyzeSong = serde_json::from_value(serde_json::json!({"track": 3})).unwrap();
+    assert!(by_id.wants_track(TrackId(3), "Snare") && !by_id.wants_track(TrackId(4), "Kick"));
+    let by_name: crate::AnalyzeSong = serde_json::from_value(serde_json::json!({"track": "kick", "per_beat": 2})).unwrap();
+    assert!(by_name.wants_track(TrackId(4), "Kick In") && by_name.curves() && by_name.per_beat() == 2);
+    assert!(crate::AnalyzeSong { per_beat: Some(3), ..Default::default() }.check().is_err());
+    assert!(!crate::AnalyzeSong::default().curves(), "the whole song: summaries only");
+}

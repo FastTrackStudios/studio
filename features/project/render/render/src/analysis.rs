@@ -25,8 +25,10 @@ pub const QUIET_DB: f64 = -80.0;
 /// `listen.analyze_song`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AnalyzeSong {
-    /// Only tracks whose name holds this (any case), or whose id it is.
-    #[serde(default)]
+    /// Only tracks whose name holds this (any case), or whose id it is
+    /// (`track=3` from the command line is a number: taken as its text).
+    #[serde(default, deserialize_with = "name_or_id")]
+    #[schemars(with = "Option<String>")]
     pub track: Option<String>,
     /// Only sections (regions) whose name holds this (any case); the curves
     /// span from the first such section's start to the last one's end.
@@ -43,6 +45,20 @@ pub struct AnalyzeSong {
     /// Read the files again, though nothing in the song changed.
     #[serde(default)]
     pub fresh: bool,
+}
+
+/// A name, or an id given as a number.
+fn name_or_id<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Given {
+        Name(String),
+        Id(u64),
+    }
+    Ok(Option::<Given>::deserialize(deserializer)?.map(|given| match given {
+        Given::Name(name) => name,
+        Given::Id(id) => alloc::format!("{id}"),
+    }))
 }
 
 impl AnalyzeSong {
