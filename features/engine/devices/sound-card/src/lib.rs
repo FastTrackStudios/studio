@@ -4,7 +4,9 @@
 //! length the driver chose; this splits it into blocks no longer than the
 //! config says, has the engine fill each, and interleaves them into the
 //! driver's buffer. How late each buffer was woken is measured against when
-//! it was due by the device's own count of frames. Every error the driver
+//! it was due by the device's own count of frames, after what that clock
+//! has slipped: a stall is late once, not every buffer after it, and a
+//! device clock slower than the system's never adds up to a late block. Every error the driver
 //! reports while running counts as an xrun.
 //!
 //! Inputs (`Config::inputs` above 0) are the default input device, opened
@@ -466,7 +468,19 @@ pub struct Interleaver {
     inlet: Option<Inlet>,
     /// Frames asked for so far: the device's clock, shared with the status.
     frames: Arc<AtomicU64>,
+    /// How far the device's clock has slipped behind the system's, ns:
+    /// added to when a buffer is due. A stall (a dropout, the device
+    /// stopping while an input opens on it) slips it by the stall, so it's
+    /// late once, not every buffer after; a device clock a little slower
+    /// than the system's slips it a little every buffer, so its drift never
+    /// adds up to a block.
+    slip: u64,
 }
+
+/// The share of each buffer's lateness the clock slips by, as a shift: an
+/// eighth. A device clock 100 ppm slow (0.5 us a 256-frame block) then
+/// settles 4 us late, and jitter never piles up.
+const DRIFT_SHIFT: u32 = 3;
 
 impl Interleaver {
     pub fn new(config: Config, callback: Box<dyn Callback>, frames: Arc<AtomicU64>) -> Self {
@@ -477,6 +491,7 @@ impl Interleaver {
             inlet: None,
             callback,
             frames,
+            slip: 0,
         }
     }
 
@@ -488,7 +503,7 @@ impl Interleaver {
     /// When the next buffer is due, ns after frame 0: where a stream opened
     /// again starts counting.
     fn due_nanos(&self) -> u64 {
-        self.frames.load(Relaxed).saturating_mul(1_000_000_000) / u64::from(self.config.rate.hz().max(1))
+        self.frames.load(Relaxed).saturating_mul(1_000_000_000) / u64::from(self.config.rate.hz().max(1)) + self.slip
     }
 
     /// Fill `out` (interleaved, every channel), woken `now_nanos` after
@@ -496,9 +511,14 @@ impl Interleaver {
     pub fn fill(&mut self, out: &mut [f32], output_at: usize, now_nanos: u64) {
         let channels = usize::from(self.config.channels.max(1)) + output_at;
         let mut clock = self.frames.load(Relaxed);
-        // When this buffer was due: the frames played so far, at the rate.
-        let due = clock.saturating_mul(1_000_000_000) / u64::from(self.config.rate.hz());
+        // When this buffer was due: the frames played so far, at the rate,
+        // after what the device's clock has slipped.
+        let due = clock.saturating_mul(1_000_000_000) / u64::from(self.config.rate.hz()) + self.slip;
         let mut late = now_nanos.saturating_sub(due);
+        // Later than a block is a dropout, counted once: what comes after
+        // it is due from here. Less is jitter, or drift, followed slowly.
+        let first = (out.len() / channels).min(self.config.block_frames as usize) as u32;
+        self.slip += if late > self.config.rate.nanos(first) { late } else { late >> DRIFT_SHIFT };
         for chunk in out.chunks_mut(channels * self.config.block_frames as usize) {
             let frames = (chunk.len() / channels) as u32;
             if let Some(inlet) = &mut self.inlet {
@@ -606,5 +626,42 @@ mod tests {
         assert_eq!(due, 8 * 1_000_000_000 / 48_000, "frame 8 is due next");
         interleaver.fill(&mut [0.0; 2 * 4], 0, due);
         assert_eq!(seen.lock().unwrap().last(), Some(&(8, 4, 0)), "on from frame 8, on time");
+    }
+
+    /// The blocks reported later than their own length (what the engine
+    /// counts as xruns), of callbacks of `frames` each woken at `when(k)`.
+    fn late_blocks(config: Config, frames: usize, callbacks: u64, when: impl Fn(u64) -> u64) -> Vec<u64> {
+        let seen: Arc<std::sync::Mutex<Vec<(u64, u32, u64)>>> = Arc::default();
+        let mut interleaver = Interleaver::new(config, ramp(Arc::clone(&seen)), Arc::default());
+        let mut out = vec![0.0; frames * usize::from(config.channels)];
+        let mut late = Vec::new();
+        for k in 0..callbacks {
+            interleaver.fill(&mut out, 0, when(k));
+            let mut seen = seen.lock().unwrap();
+            late.extend(seen.drain(..).filter(|(_, frames, late)| *late > config.rate.nanos(*frames)).map(|(start, ..)| start));
+        }
+        late
+    }
+
+    /// voyager: AudioHealth's xruns were every block. One stall (the device
+    /// stopped a while: a real dropout, or an input opened on it) is one
+    /// late block; the buffers after it come on time from there and aren't
+    /// late too.
+    #[test]
+    fn a_stall_is_late_once_not_every_buffer_after() {
+        let period = CONFIG.rate.nanos(8);
+        let stall = 20_000_000;
+        let when = |k: u64| k * period + if k >= 10 { stall } else { 0 };
+        assert_eq!(late_blocks(CONFIG, 8, 100, when), [80], "the block after the stall, and no other");
+    }
+
+    /// A device clock a little slower than the system's (100 ppm) never
+    /// adds up to a late block, however long it plays: 200,000 blocks of
+    /// 256 frames (17 minutes; 107 ms of drift all told).
+    #[test]
+    fn a_device_clock_slower_than_the_systems_is_never_late() {
+        let config = Config { block_frames: 256, ..CONFIG };
+        let period = config.rate.nanos(256) as f64;
+        assert!(late_blocks(config, 256, 200_000, |k| (k as f64 * period * 1.000_1) as u64).is_empty());
     }
 }
