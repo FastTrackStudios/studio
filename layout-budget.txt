@@ -137,6 +137,8 @@
    2 history-conformance
    0 history-fake
    4 hits-dsp
+   2 home-model
+   1 home-view
    1 interchange
  139 item
    3 job-board
