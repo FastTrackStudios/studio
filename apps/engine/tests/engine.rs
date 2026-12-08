@@ -401,14 +401,17 @@ fn a_project_opened_and_the_same_project_built_by_actions_render_the_same() {
     // Undo over HTTP takes back the last item: the render changes.
     built.ok(&["do", "undo"]);
     built.ok(&["seek", "0"]);
-    assert_ne!(rendered_again(&built), from_file);
+    assert_ne!(rendered_again(&built, "undone.wav"), from_file);
     // Removing a folder we made: look, then remove only it.
     assert!(folder.join("song.json").is_file());
     std::fs::remove_dir_all(&folder).expect("our folder");
 }
 
-fn rendered_again(engine: &Engine) -> Vec<f32> {
-    let wav = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("again.wav");
+/// The next 0.75 s rendered to `name`: a name of each test's own, as the
+/// tests run side by side in one folder (one file shared, a test read the
+/// other's half-written render).
+fn rendered_again(engine: &Engine, name: &str) -> Vec<f32> {
+    let wav = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}-{name}", std::process::id()));
     engine.ok(&["render", "--seconds", "0.75", "--out", wav.to_str().expect("a UTF-8 path")]);
     hound::WavReader::open(&wav)
         .expect("a WAV file")
@@ -596,7 +599,7 @@ fn a_session_saved_edited_as_text_and_reopened_renders_the_edit_and_undo_takes_i
 
     second.ok(&["do", "undo"]);
     second.ok(&["seek", "0"]);
-    assert_eq!(rendered_again(&second), before, "undo takes the edit back");
+    assert_eq!(rendered_again(&second, "taken-back.wav"), before, "undo takes the edit back");
 
     // Imported from another file: one undo step again.
     let louder = root.join("louder.session");
@@ -604,7 +607,7 @@ fn a_session_saved_edited_as_text_and_reopened_renders_the_edit_and_undo_takes_i
     assert!(second.ok(&["import", louder.to_str().expect("a UTF-8 path")]).contains("1 actions"));
     second.ok(&["seek", "0"]);
     let doubled: Vec<f32> = before.iter().map(|sample| sample * 2.0).collect();
-    assert_eq!(rendered_again(&second), doubled);
+    assert_eq!(rendered_again(&second, "redone.wav"), doubled);
 
     // MCP saves too, and the text has the new gain.
     let answer = second.mcp(1, "tools/call", json!({ "name": "project_file_save_session", "arguments": {} }));
