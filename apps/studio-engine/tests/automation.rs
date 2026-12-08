@@ -13,10 +13,22 @@ use item::{ItemAction, ItemId};
 use project::{Project, ProjectAction};
 use studio_engine::{Config, Engine, EngineAction, Output};
 use track::{Track, TrackAction, TrackId};
-use transport::{Transport, TransportAction};
+use transport::{Transport, TransportAction, TransportState};
 
 const RATE: u32 = 48_000;
 const LEVEL: f32 = 0.5;
+
+/// Playing from 0 on the engine's first block, the metronome off, as a
+/// render's copy starts (0f5877d33): sample-exact checks of what plays,
+/// with no `Play` and so no play fade-in (`transport::DECLICK_FRAMES`,
+/// which is for what's heard live).
+fn playing() -> TransportState {
+    let config = Config::default();
+    TransportState::new(config.rate, config.bpm)
+        .apply(TransportAction::SetMetronome { on: false }, 0)
+        .and_then(|state| state.apply(TransportAction::Play, 0))
+        .expect("a stopped transport plays")
+}
 
 fn run(engine: &Engine, action: ProjectAction) {
     engine.execute(EngineAction::Project(action)).expect("a project action");
@@ -44,6 +56,7 @@ fn render_in(dir: &Path, block: u32, envelope: Envelope, mode: Mode, frames: u64
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: block,
+        transport: Some(playing()),
         ..Config::default()
     })
     .expect("the offline output always opens");
@@ -77,8 +90,6 @@ fn render_in(dir: &Path, block: u32, envelope: Envelope, mode: Mode, frames: u64
             mode,
         }),
     );
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
-    engine.transport.execute(TransportAction::Play).unwrap();
     let wav = engine.render_wav(frames).unwrap();
     let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
     reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
@@ -165,6 +176,7 @@ fn through(dir: &Path, level: f32, effect: Option<&str>, envelope: Option<Envelo
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: 256,
+        transport: Some(playing()),
         ..Config::default()
     })
     .expect("offline opens");
@@ -217,8 +229,6 @@ fn through(dir: &Path, level: f32, effect: Option<&str>, envelope: Option<Envelo
             }),
         );
     }
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
-    engine.transport.execute(TransportAction::Play).unwrap();
     let wav = engine.render_wav(frames).unwrap();
     let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
     reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
@@ -291,6 +301,7 @@ fn sine_through(dir: &Path, block: u32, points: &[Point]) -> (Vec<f32>, Vec<f32>
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: block,
+        transport: Some(playing()),
         ..Config::default()
     })
     .expect("offline opens");
@@ -314,8 +325,6 @@ fn sine_through(dir: &Path, block: u32, points: &[Point]) -> (Vec<f32>, Vec<f32>
             mode: Mode::Read,
         }),
     );
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
-    engine.transport.execute(TransportAction::Play).unwrap();
     let wav = engine.render_wav(u64::from(RATE)).unwrap();
     let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
     (
@@ -410,6 +419,7 @@ fn a_looped_triangle_item_on_the_volume_nulls_at_every_block_size() {
             let engine = studio_engine::start(Config {
                 output: Output::Offline,
                 block_frames: block,
+                transport: Some(playing()),
                 ..Config::default()
             })
             .expect("offline opens");
@@ -465,8 +475,6 @@ fn a_looped_triangle_item_on_the_volume_nulls_at_every_block_size() {
             let expected: Vec<f32> = (0..RATE)
                 .map(|n| state.automation_items.value_at(&envelope, f64::from(n) / f64::from(RATE)).unwrap() as f32)
                 .collect();
-            engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
-            engine.transport.execute(TransportAction::Play).unwrap();
             let wav = engine.render_wav(u64::from(RATE)).unwrap();
             let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
             let heard: Vec<f32> = reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect();
