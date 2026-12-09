@@ -23,11 +23,56 @@
 //! `data/songs/jt-recital`, `data/venues/room138-cbu/daslight` (21 MB) and
 //! `data/looks`.
 
-use std::path::Path;
+use std::{
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
-/// The folder that holds `data/`, standing in for the old lighting folder.
+// layout:allow(static) where the data is, found once
+static ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// The folder that holds `data/`, standing in for the old lighting folder:
+/// `$STUDIO_LIGHTING_DATA` if set; else, in an installed app,
+/// `<program's folder>/../Resources/lighting-data` (macOS's
+/// `Contents/Resources`) when it is there; else this crate's own folder in
+/// the checkout it was built from.
 pub fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    ROOT.get_or_init(|| {
+        let program = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok());
+        found(std::env::var_os("STUDIO_LIGHTING_DATA").map(PathBuf::from), program.as_deref(), Path::new(env!("CARGO_MANIFEST_DIR")))
+    })
+}
+
+/// [`root`]'s choice, given the variable, the program's path and the checkout's folder.
+fn found(variable: Option<PathBuf>, program: Option<&Path>, checkout: &Path) -> PathBuf {
+    if let Some(set) = variable.filter(|set| !set.as_os_str().is_empty()) {
+        return set;
+    }
+    let bundled = program.and_then(Path::parent).map(|folder| folder.join("../Resources/lighting-data"));
+    match bundled {
+        Some(bundled) if bundled.join("data").is_dir() => bundled,
+        _ => checkout.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod root_tests {
+    use std::path::{Path, PathBuf};
+
+    use super::found;
+
+    #[test]
+    fn the_variable_wins_then_the_app_then_the_checkout() {
+        let app = std::env::temp_dir().join(format!("lighting-data-root-{}", std::process::id()));
+        let program = app.join("Contents/MacOS/studio");
+        let checkout = Path::new("/checkout/lighting-data");
+        assert_eq!(found(Some(PathBuf::from("/set")), Some(&program), checkout), PathBuf::from("/set"));
+        assert_eq!(found(None, Some(&program), checkout), checkout, "no Resources yet");
+        std::fs::create_dir_all(app.join("Contents/Resources/lighting-data/data")).expect("our folder");
+        assert_eq!(found(Some(PathBuf::new()), Some(&program), checkout), app.join("Contents/MacOS/../Resources/lighting-data"));
+        assert_eq!(found(None, None, checkout), checkout);
+        std::fs::remove_dir_all(&app).expect("our folder");
+    }
 }
 
 /// The default profile, `data/profiles/ignition.ig-profile`, as text.

@@ -335,6 +335,7 @@ impl Workspace {
                 }
             }
             WorkspaceAction::SetFormClass { form } => next.form = *form,
+            WorkspaceAction::RestartStage3d => {}
             WorkspaceAction::SetTheme { theme } => {
                 next.theme = match theme {
                     Some(choice) if choice.pack.trim().is_empty() => return Err(WorkspaceError::NoThemeNamed),
@@ -442,6 +443,9 @@ pub enum WorkspaceAction {
         #[serde(default)]
         name: Option<String>,
     },
+    /// Start the 3D stage's viewer again (the pane's Restart button). The
+    /// window does it; the workspace itself is unchanged.
+    RestartStage3d,
 }
 
 /// Why a workspace action was refused.

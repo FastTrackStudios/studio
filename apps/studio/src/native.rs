@@ -5,7 +5,7 @@
 //! `AppShell` (its title bar and window buttons): the screen doesn't know
 //! which shell hosts it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use app_shell::{
     WindowId,
@@ -20,6 +20,8 @@ thread_local! {
     static PLATFORMS: RefCell<Vec<Platform>> = const { RefCell::new(Vec::new()) };
     // layout:allow(static) each window's title, handed from `main` with the platforms
     static TITLES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    // layout:allow(static) whether the main window opens maximized, handed from `main`
+    static MAXIMIZED: Cell<bool> = const { Cell::new(false) };
     // layout:allow(static) what happens at the main window's first frame (the splash closes), handed from `main`
     static FIRST_FRAME: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
 }
@@ -31,8 +33,10 @@ fn window_of(n: usize) -> WindowId {
 
 /// Open a window for each platform, titled as `titles` says (the OS
 /// window's title: what the desktop places it by), and run until they're
-/// closed. `first_frame` runs as the main window draws its first frame.
-pub fn run(platforms: Vec<Platform>, titles: Vec<String>, first_frame: Box<dyn FnOnce()>) {
+/// closed. `maximized`: the main window fills the screen as it opens.
+/// `first_frame` runs as the main window draws its first frame.
+pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first_frame: Box<dyn FnOnce()>) {
+    MAXIMIZED.with(|cell| cell.set(maximized));
     // A window that opens on Home opens titled as Home: the desktop's rules
     // place it as a normal window, not a session's full screen.
     let on_home = platforms.first().is_some_and(|platform| platform.screenset == studio::launcher::LAUNCHER);
@@ -106,6 +110,15 @@ fn main_window() -> Element {
     });
     let title = title_of(0);
     let windows: Option<Windows> = try_use_context();
+    // Maximized as it opens, through the shell's own window button.
+    let controls: Option<app_shell::ui::WindowControls> = try_use_context();
+    use_hook(move || {
+        if MAXIMIZED.with(Cell::get)
+            && let Some(toggle) = controls.and_then(|controls| controls.toggle_maximize)
+        {
+            toggle.call(());
+        }
+    });
     use_hook(move || {
         let others = PLATFORMS.with(|all| all.borrow().len());
         if let Some(windows) = &windows {

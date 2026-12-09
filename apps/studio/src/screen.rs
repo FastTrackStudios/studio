@@ -724,6 +724,12 @@ impl Screen {
         if let Action::Perform(perform) = action {
             return self.try_perform(perform).map(|()| None);
         }
+        // The 3D stage's viewer started again: this process's, as Restart does.
+        if let Action::Workspace(workspace::WorkspaceAction::RestartStage3d) = &action {
+            return crate::stage_pane::restart().map(|()| None).map_err(|why| {
+                actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why })
+            });
+        }
         // A panel shown or hidden: this window's layout, not the workspace's.
         if let Action::Dock(workspace::DockAction::TogglePanelKind { kind }) = &action {
             return self.toggle_panel(kind).map(|()| None).map_err(|why| {
@@ -1790,7 +1796,11 @@ pub fn App() -> Element {
                     // comes with its default prevented), then the bindings in
                     // that panel's context: `Screen::key`.
                     let used = !e.default_action_enabled();
-                    let chord = crate::keys::chord(&e.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta());
+                    // With Option (Alt) held, macOS types a symbol (Option+V
+                    // is "√"): the key named by where it is on the keyboard.
+                    let typed = e.key().to_string();
+                    let key = if held.alt() { crate::keys::under_alt(&e.code().to_string()).unwrap_or(typed) } else { typed };
+                    let chord = crate::keys::chord(&key, held.ctrl(), held.alt(), held.shift(), held.meta());
                     if let Some(chord) = chord
                         && screen.key(chord, e.is_auto_repeating(), used)
                     {
@@ -2110,7 +2120,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 18] = [
+pub const LAYOUTS: [(&str, Holds); 19] = [
     // 1: Performance, old Studio's lighting screen: the lighting surface
     // (`surface_pane`, a screen surface: the desk by hand, its masters, the
     // rig live) under the progress bar.
@@ -2133,6 +2143,18 @@ pub const LAYOUTS: [(&str, Holds); 18] = [
             under: Some(("mixer", OVER_THE_MIXER)),
             track_panel: None,
             beside: None,
+        },
+    ),
+    // At the venue, one window full screen: the progress bar and the
+    // transport, the arrangement on the left, the 3D stage on the right.
+    (
+        crate::studio::VENUE,
+        Holds {
+            transport: true,
+            centre: "arrangement",
+            under: None,
+            track_panel: Some(THIN_TRACK_PANEL),
+            beside: Some(("3d stage", 0.5)),
         },
     ),
     // 4: the mixer, under the progress bar.

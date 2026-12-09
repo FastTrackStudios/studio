@@ -139,6 +139,19 @@ pub const CLOSE_FOV: f32 = 40.0;
 /// Restart, starts that one again (the old process is killed first).
 pub const KEY: &str = "stage 3d";
 
+/// Start the 3D stage's viewer again, as the pane's Restart button does
+/// (`workspace.restart_stage_3d`).
+///
+/// # Errors
+///
+/// No 3D stage has been shown in this Studio.
+pub fn restart() -> Result<(), String> {
+    let session = host::find(KEY).ok_or_else(|| "no 3D stage is running in this Studio: show the 3D stage first".to_owned())?;
+    session.restart();
+    tracing::info!(viewer.key = KEY, "the 3D stage: restarted");
+    Ok(())
+}
+
 /// How long the viewer outlives the last pane showing it: a pane moving
 /// (unmounted, then mounted again) keeps it; a pane closed stops it.
 pub const LINGER: Duration = Duration::from_secs(3);
@@ -413,8 +426,11 @@ impl blitz_dom::Widget for PaneWidget {
             self.can_create_surfaces(ctx);
         }
         let Some((device, queue, adapter)) = &self.gpu else { return offscreen(&self.importer, width, height, scale) };
-        #[expect(clippy::cast_possible_truncation, reason = "a display's scale")]
-        let Some(frame) = self.importer.borrow_mut().paint(device, queue, adapter, (width, height, scale as f32)) else { return scene };
+        // At most the device's largest texture each way (a Retina pane can
+        // be over the 2048 the window's device allows, and a frame that
+        // size never imports): asked for smaller, drawn stretched below.
+        let (asked_width, asked_height, asked_scale) = within(width, height, scale, device.limits().max_texture_dimension_2d, STAGE_PIXELS);
+        let Some(frame) = self.importer.borrow_mut().paint(device, queue, adapter, (asked_width, asked_height, asked_scale)) else { return scene };
         let id = match self.registered.iter().find(|(texture, _)| *texture == frame.texture) {
             Some((_, id)) => *id,
             None => {
@@ -430,17 +446,57 @@ impl blitz_dom::Widget for PaneWidget {
                 id
             }
         };
-        // The frame at its own size (physical pixels), in the scene's CSS
-        // pixels: while a resize is under way the old frame stays sharp.
-        let (w, h) = (f64::from(frame.width) / scale, f64::from(frame.height) / scale);
+        // The frame stretched over the whole pane (the scene's CSS pixels),
+        // whatever size it came at: a smaller one asked for above, or the
+        // last one while a resize is under way.
+        // The widget's scene is in device pixels (Blitz paints it unscaled:
+        // drawn in CSS pixels it covered a quarter of a Retina pane).
+        let (w, h) = (f64::from(width), f64::from(height));
+        let brush = kurbo::Affine::scale_non_uniform(w / f64::from(frame.width.max(1)), h / f64::from(frame.height.max(1)));
         scene.fill(
             peniko::Fill::NonZero,
             kurbo::Affine::IDENTITY,
             anyrender::Paint::Resource(peniko::ImageBrush { image: id, sampler: peniko::ImageSampler::default() }),
-            Some(kurbo::Affine::scale(1.0 / scale)),
+            Some(brush),
             &kurbo::Rect::new(0.0, 0.0, w, h),
         );
         scene
+    }
+}
+
+/// The most pixels the stage renders a frame at (a 1280 by 1250 pane):
+/// a Retina pane has four times as many, and rendering them all took the
+/// window to 17 frames a second. Bigger panes get a smaller frame, stretched.
+const STAGE_PIXELS: u32 = 1_600_000;
+
+/// `width` by `height` physical pixels at `scale`, shrunk (keeping its
+/// shape, and the scale with it) to at most `largest` each way and
+/// `pixels` in all.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "pixel counts and a display's scale")]
+fn within(width: u32, height: u32, scale: f64, largest: u32, pixels: u32) -> (u32, u32, f32) {
+    let each_way = f64::from(width.max(height)) / f64::from(largest.max(1));
+    let in_all = (f64::from(width) * f64::from(height) / f64::from(pixels.max(1))).sqrt();
+    let over = each_way.max(in_all);
+    if over <= 1.0 {
+        return (width, height, scale as f32);
+    }
+    let shrink = |pixels: u32| ((f64::from(pixels) / over).floor() as u32).clamp(1, largest);
+    (shrink(width), shrink(height), (scale / over) as f32)
+}
+
+#[cfg(test)]
+mod within_tests {
+    use super::within;
+
+    #[test]
+    fn a_pane_over_the_largest_texture_is_asked_for_smaller_keeping_its_shape() {
+        assert_eq!(within(1280, 1240, 1.0, 2048, 1_600_000), (1280, 1240, 1.0));
+        let (w, h, scale) = within(2100, 2200, 2.0, 2048, u32::MAX);
+        assert_eq!((w, h), (1954, 2048));
+        assert!((scale - 1.861_818_2).abs() < 1e-4);
+        // A Retina pane: about 1.6 million pixels, its shape kept.
+        let (w, h, _) = within(2000, 2200, 2.0, 8192, 1_600_000);
+        assert!(u64::from(w) * u64::from(h) <= 1_600_000 && w.abs_diff(1206) <= 1 && h.abs_diff(1326) <= 1, "{w} x {h}");
     }
 }
 
