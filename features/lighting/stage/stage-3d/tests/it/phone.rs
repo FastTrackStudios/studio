@@ -63,11 +63,32 @@ fn the_shipped_recording_reads() {
 }
 
 #[test]
-fn the_wire_wins_once_it_says_anything() {
-    assert_eq!(lights(false, true), Lights::Recorded);
-    assert_eq!(lights(true, true), Lights::Live);
-    assert_eq!(lights(true, false), Lights::Live);
-    assert_eq!(lights(false, false), Lights::Dark);
+fn the_wire_wins_once_it_says_anything_and_a_held_look_over_all() {
+    assert_eq!(lights(false, false, true), Lights::Recorded);
+    assert_eq!(lights(false, true, true), Lights::Live);
+    assert_eq!(lights(false, true, false), Lights::Live);
+    assert_eq!(lights(false, false, false), Lights::Dark);
+    assert_eq!(lights(true, true, true), Lights::Held, "a free session hears nothing");
+}
+
+#[test]
+fn a_held_look_lights_every_fixture_through_its_own_map() {
+    use stage_3d::look::Look;
+    let venue = stage_3d::Venue::load(lighting_data::root().join("data/venues/room138-cbu")).unwrap();
+    let bytes = Look::HOUSE.bytes(venue.patch());
+    let dmx = stage_3d::DmxUniverses::new();
+    for (universe, levels) in stage_3d::recording::held_frames(&bytes) {
+        dmx.write_universe(universe, &levels);
+    }
+    let lit = venue.patch().iter().filter(|(_, fixture)| fixture.map.offset_of(&fixture::Attribute::Dimmer).is_some()).count();
+    assert!(lit > 10, "room 138 has a rig with dimmers: {lit}");
+    assert_eq!(bytes.iter().filter(|(_, _, level)| *level == 255).count() >= lit, true, "every dimmer up");
+    for (_, fixture) in venue.patch().iter() {
+        if let Some(offset) = fixture.map.offset_of(&fixture::Attribute::Dimmer) {
+            let at = usize::from(fixture.address.start_channel - 1 + offset);
+            assert_eq!(dmx.snapshot()[&fixture.address.universe][at], 255);
+        }
+    }
 }
 
 #[test]

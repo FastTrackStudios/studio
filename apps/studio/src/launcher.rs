@@ -587,7 +587,7 @@ pub fn press_new(screen: &Screen) {
 /// The screenset a More item shows the set on.
 pub fn screenset_of(more: Option<More>) -> &'static str {
     match more {
-        None | Some(More::Arrangement | More::Notes) => PROJECT,
+        None | Some(More::Session | More::Notes) => PROJECT,
         Some(More::Mixer) => crate::studio::MIXER_ALONE,
         Some(More::LightingVisualizer) => crate::studio::STAGE,
         Some(More::LightingCues) => crate::studio::IGNITION,
@@ -759,7 +759,7 @@ pub fn LauncherPanel() -> Element {
                 let was = at.peek().clone();
                 let setlist = match next.stack.iter().rev().find_map(|opened| match opened {
                     Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
-                    Opened::Session(_) | Opened::Show(_) => None,
+                    Opened::Session(_) | Opened::Show(_) | Opened::Realtime => None,
                 }) {
                     Some(id) => id,
                     None => {
@@ -781,8 +781,8 @@ pub fn LauncherPanel() -> Element {
                 {
                     session.set(Some(session_facts(Path::new(path))));
                 }
-                // Chart, Lyrics and Lights: the song read from its file when it changes.
-                if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics | Tab::Lights))
+                // Chart, Lyrics and Ignition's tabs: the song read from its file when it changes.
+                if next.tab().is_some_and(|tab| matches!(tab, Tab::Chart | Tab::Lyrics) || tab.is_lights())
                     && (song.peek().is_none() || was.song != next.song || was.top() != next.top())
                 {
                     let read = order.peek().as_ref().and_then(|order| read_song(order, next.song));
@@ -850,7 +850,18 @@ pub fn LauncherPanel() -> Element {
     let live = showing.is_some() && showing == current;
     let playing = shown.is_some() && order.read().as_ref().map(|order| &order.id) == shown.as_ref() && screen.transport.read().playing;
     let guide = screen.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().hearing().guide());
-    let page = sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live);
+    let page = if matches!(at.read().top(), Some(Opened::Realtime)) {
+        // Realtime here: no set, so no song's venue to show yet.
+        rsx! {
+            launcher_view::LightsView {
+                feed: rsx! {},
+                tab: at.read().tab().unwrap_or(Tab::Ignition),
+                status: "Realtime: no set planned. On a desktop the stage shows a song's paired venue; Realtime's own rig is coming.".to_owned(),
+            }
+        }
+    } else {
+        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live)
+    };
     // The song's bar, the arrangement's own: the session's when it's the
     // one playing, else as its file has it, at its start.
     let file_song = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
@@ -901,6 +912,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
                         execute: Callback::new(|_: chart::ChartAction| Err("Home shows the chart; open the song to change it".to_owned())),
                         width: Some(width),
                         reading: true,
+                        bleed: true,
                     }
                 }
             },
@@ -921,15 +933,51 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
                 },
             }
         }
-        Some(Tab::Lights) => match &read.venue {
-            Some((venue, universes)) => rsx! {
-                div { "data-home-stage": "", style: "position:relative; flex:1 1 0px; min-height:0;",
-                    crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone() }
+        // Ignition's tabs: the stage-viz pane in the 16:9 feed (it renders
+        // at the pane's size), the tab's controls under it.
+        Some(tab) if tab.is_lights() => match &read.venue {
+            Some((venue, universes)) => {
+                let name = venue.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                rsx! {
+                    launcher_view::LightsView {
+                        tab,
+                        feed: rsx! {
+                            div { "data-home-stage": "", style: "position:absolute; inset:0;",
+                                crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone() }
+                            }
+                        },
+                        status: format!("{name} · this Studio's lights"),
+                    }
+                }
+            }
+            None => rsx! {
+                launcher_view::LightsView {
+                    tab,
+                    feed: rsx! {},
+                    status: format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title),
                 }
             },
-            None => words(&format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title)),
         },
-        Some(Tab::Setlist | Tab::More | Tab::Album | Tab::Review) | None => rsx! {},
+        Some(
+            Tab::Overview
+            | Tab::Notes
+            | Tab::Session
+            | Tab::Mixer
+            | Tab::SessionFx
+            | Tab::Signal
+            | Tab::Switches
+            | Tab::Macros
+            | Tab::Browser
+            | Tab::Ignition
+            | Tab::Looks
+            | Tab::LightFx
+            | Tab::Rig
+            | Tab::Cues
+            | Tab::More
+            | Tab::Album
+            | Tab::Review,
+        )
+        | None => rsx! {},
     }
 }
 

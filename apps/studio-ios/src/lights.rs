@@ -73,6 +73,10 @@ impl StageFiles {
 pub struct Stage {
     pub offscreen: Offscreen,
     pub lights: Arc<Mutex<Lights>>,
+    /// The look held on the rig in Realtime (none: the wire or the
+    /// recording), and the house look's bytes it starts from.
+    pub held: stage_3d::recording::Held,
+    pub house: Vec<(u16, u16, u8)>,
     /// The venue's name, said on the tab.
     pub venue_name: String,
 }
@@ -100,7 +104,9 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     }
     let lights = Arc::new(Mutex::new(Lights::Dark));
     // The player runs as long as the app does.
-    drop(stage_3d::recording::play(stage.clone(), live, recording.ok(), Arc::default(), lights.clone()));
+    let held = stage_3d::recording::Held::default();
+    let house = stage_3d::look::Look::HOUSE.bytes(venue.patch());
+    drop(stage_3d::recording::play(stage.clone(), live, recording.ok(), held.clone(), Arc::default(), lights.clone()));
     let spend = Spend::on(Screen::Phone);
     let (min, max) = venue.bounds();
     let cameras = stage_3d::Cameras::load_or_builtin(&files.venue, min, max);
@@ -109,7 +115,7 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     config.venue_dir = Some(files.venue.clone());
     look(&files.venue, &mut config);
     let venue_name = files.name.clone();
-    Ok(Stage { offscreen: Offscreen::start(config, stage, gdtf, spend, shown), lights, venue_name })
+    Ok(Stage { offscreen: Offscreen::start(config, stage, gdtf, spend, shown), lights, held, house, venue_name })
 }
 
 /// The venue's own look (`venue.ig-venue`'s `look`: haze, exposure,
@@ -139,6 +145,7 @@ fn look(venue: &Path, config: &mut stage_3d::VizConfig) {
 /// and the frame time.
 pub fn caption(lights: Lights, venue: &str, timing: Timing) -> String {
     let from = match lights {
+        Lights::Held => "Realtime · house look",
         Lights::Live => "live sACN",
         Lights::Recorded => "recorded show",
         Lights::Dark => "waiting for sACN",
@@ -149,16 +156,30 @@ pub fn caption(lights: Lights, venue: &str, timing: Timing) -> String {
     format!("{venue} · {from} · {:.1} ms a frame", timing.mean_ms)
 }
 
-/// The Lights tab's page: the stage filling it, a line saying where its
-/// lights come from and what a frame takes.
+/// The Lights tab's page (`launcher_view::LightsView`): the stage in the
+/// 16:9 feed at the top, drawn at that rectangle's size alone, and under it
+/// the controls, their status line saying where the lights come from and
+/// what a frame takes. `tab` is Ignition's tab showing; `realtime`, the
+/// stage holds the house look (no set: nothing synced) instead of following
+/// the wire or the recording.
 #[component]
-pub fn LightsPage() -> Element {
+pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool) -> Element {
     let stage: Option<Rc<Result<Stage, String>>> = try_use_context();
     let Some(stage) = stage else { return rsx! {} };
     let stage = match stage.as_ref() {
         Ok(_) => stage,
-        Err(why) => return rsx! { div { style: "margin:auto; color:#9aa0aa; font:14px system-ui; padding:24px;", "{why}" } },
+        // The stage didn't start: the feed empty, the controls saying why.
+        Err(why) => return rsx! { launcher_view::LightsView { feed: rsx! {}, tab, status: why.clone() } },
     };
+    // Realtime holds the house look; a set's tabs let it go. Set on every
+    // render: Realtime and a set share the one stage.
+    if let Ok(stage) = stage.as_ref() {
+        let want = realtime.then(|| stage.house.clone());
+        let mut held = stage.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if held.is_some() != want.is_some() {
+            *held = want;
+        }
+    }
     use_hook({
         let stage = stage.clone();
         move || {
@@ -167,6 +188,15 @@ pub fn LightsPage() -> Element {
             }
         }
     });
+    // A hidden feed's stage draws nothing.
+    let on_feed = {
+        let stage = stage.clone();
+        move |shown: bool| {
+            if let Ok(stage) = stage.as_ref() {
+                stage.offscreen.shown(shown);
+            }
+        }
+    };
     use_drop({
         let stage = stage.clone();
         move || {
@@ -198,9 +228,11 @@ pub fn LightsPage() -> Element {
         move || CustomWidgetAttr::new(StageWidget { stage, gpu: None, texture: None, shown: 0 })
     });
     rsx! {
-        div { "data-lights": "", style: "position:relative; flex:1 1 0px; min-height:0; background:#000;",
-            object { "data": widget, style: "position:absolute; inset:0; width:100%; height:100%; display:block;" }
-            div { "data-lights-caption": "{said}", style: "position:absolute; left:12px; right:12px; top:10px; color:#c8ccd4; font:12px system-ui, sans-serif; text-shadow:0 1px 2px #000;", "{said}" }
+        launcher_view::LightsView {
+            feed: rsx! { object { "data": widget, style: "position:absolute; inset:0; width:100%; height:100%; display:block;" } },
+            tab,
+            status: said(),
+            on_feed,
         }
     }
 }

@@ -342,7 +342,8 @@ fn a_session_plays_its_latest_versions_by_opening_it() {
 
 #[test]
 fn each_kind_has_its_tabs_and_its_primary() {
-    assert_eq!(Opened::Setlist(sunday()).tabs(), [Tab::Setlist, Tab::Chart, Tab::Lyrics, Tab::Lights, Tab::More]);
+    assert_eq!(Opened::Setlist(sunday()).tabs().first(), Some(&Tab::Overview));
+    assert_eq!(Opened::Setlist(sunday()).tabs().last(), Some(&Tab::More));
     assert_eq!(Opened::Setlist(sunday()).primary(), Some("Listen"));
     assert_eq!(Opened::Session("/a".into()).tabs(), [Tab::Album, Tab::Review]);
     assert_eq!(Opened::Session("/a".into()).primary(), Some("Play the latest versions"));
@@ -350,26 +351,72 @@ fn each_kind_has_its_tabs_and_its_primary() {
 }
 
 #[test]
-fn lights_is_a_setlists_tab_before_more_and_keeps_the_song() {
+fn a_setlists_pill_swipes_through_overview_session_signal_and_ignition() {
+    use crate::navigation::TabSet;
+    let at = on_sunday();
+    assert_eq!(at.set(), Some(TabSet::Overview));
+    assert_eq!(at.pill(false), [Tab::Overview, Tab::Notes, Tab::Chart, Tab::Lyrics, Tab::More]);
+    let session = at.swipe_set(1);
+    assert_eq!((session.tab(), session.set()), (Some(Tab::Session), Some(TabSet::Session)), "the next set, on its main page");
+    assert_eq!(session.pill(false), [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::More]);
+    let signal = session.swipe_set(1);
+    assert_eq!(signal.pill(false), [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser, Tab::More]);
+    let ignition = signal.swipe_set(1);
+    assert_eq!(ignition.tab(), Some(Tab::Ignition));
+    assert_eq!(ignition.pill(false), [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::More]);
+    assert_eq!(ignition.pill(true), [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Cues, Tab::More], "a dedicated show: Cues for the Rig");
+    assert_eq!(ignition.swipe_set(1), ignition, "held at the last");
+    assert_eq!(at.swipe_set(-1), at, "held at the first");
+    assert_eq!(ignition.swipe_set(-3), at, "back to Overview: its first tab");
+    assert_eq!(ignition.pop(), at, "back from a set is the running order");
+    assert_eq!(press(&home(), &at, None, Press::Set(TabSet::Ignition)), Does::Go(ignition.clone()), "a dot goes straight there");
+    assert_eq!(press(&home(), &at, None, Press::Swipe(1)), Does::Go(session.clone()));
+    assert!(Opened::Session("/a".into()).sets().is_empty(), "a session's tabs are its pill as they are");
+    assert_eq!(Where::at(Place::Home).swipe_set(1), Where::at(Place::Home), "no sets at a place");
+}
+
+#[test]
+fn each_sets_main_tab_leads_in_its_colour_and_each_tab_says_its_set() {
+    use crate::navigation::{Accent, TabSet};
+    assert_eq!(TabSet::Overview.accent(), None, "Overview stays as it is");
+    assert_eq!(TabSet::Session.accent(), Some(Accent::Blue));
+    assert_eq!(TabSet::Signal.accent(), Some(Accent::Green));
+    assert_eq!(TabSet::Ignition.accent(), Some(Accent::Orange));
+    for main in [Tab::Overview, Tab::Session, Tab::Signal, Tab::Ignition] {
+        assert!(main.leads(), "{main:?}");
+    }
+    assert!(!Tab::Mixer.leads() && !Tab::Looks.leads() && !Tab::More.leads());
+    assert_eq!((Tab::SessionFx.name(), Tab::LightFx.name()), ("FX", "FX"));
+    assert_eq!((Tab::SessionFx.set(), Tab::LightFx.set()), (Some(TabSet::Session), Some(TabSet::Ignition)));
+    for tab in [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::Cues] {
+        assert!(tab.is_lights(), "{tab:?}");
+    }
     let at = on_sunday().step_song(2, 3);
-    let lights = at.show_tab(Tab::Lights);
-    assert_eq!(lights.tab(), Some(Tab::Lights));
-    assert_eq!(lights.song, 2, "the song Chart and Lyrics show stays");
-    assert_eq!(lights.show_tab(Tab::Chart).song, 2);
-    assert_eq!(lights.pop(), at, "back from Lights is the running order");
-    assert_eq!(press(&home(), &on_sunday(), None, Press::Tab(Tab::Lights)), Does::Go(on_sunday().show_tab(Tab::Lights)), "a press on the tab goes there");
-    assert!(!Opened::Session("/a".into()).tabs().contains(&Tab::Lights), "a session has none");
-    assert_eq!(Opened::Setlist(sunday()).tabs().last(), Some(&Tab::More), "More stays last");
-    assert_eq!(Tab::Lights.name(), "Lights");
+    assert_eq!(at.show_tab(Tab::Looks).show_tab(Tab::Chart).song, 2, "the song stays across sets");
+}
+
+#[test]
+fn realtime_opens_from_home_on_ignition_with_no_set() {
+    use crate::navigation::TabSet;
+    let at = Where::at(Place::Home);
+    let Does::Go(realtime) = press(&home(), &at, None, Press::Realtime) else { panic!("goes") };
+    assert_eq!(realtime.top(), Some(&Opened::Realtime));
+    assert_eq!(realtime.tab(), Some(Tab::Ignition));
+    assert_eq!(realtime.set(), Some(TabSet::Ignition));
+    assert_eq!(realtime.pill(false), [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::More], "busking: the Rig");
+    assert_eq!(realtime.show_set(TabSet::Overview), realtime, "no Overview without a set");
+    assert_eq!(realtime.show_tab(Tab::Chart), realtime, "no chart without a set");
+    assert_eq!(press(&home(), &realtime, None, Press::Primary), Does::Nothing);
+    assert_eq!(realtime.pop(), at, "back is Home");
 }
 
 #[test]
 fn tabs_more_and_back() {
     let at = on_sunday();
-    assert_eq!(at.tab(), Some(Tab::Setlist), "the first tab");
+    assert_eq!(at.tab(), Some(Tab::Overview), "the first tab");
     let chart = at.show_tab(Tab::Chart);
     assert_eq!(chart.tab(), Some(Tab::Chart));
-    assert_eq!(chart.show_tab(Tab::Setlist).tab, None, "the first tab is no tab picked");
+    assert_eq!(chart.show_tab(Tab::Overview).tab, None, "the first tab is no tab picked");
     assert_eq!(chart.show_tab(Tab::Album), chart, "a session's tab on a setlist changes nothing");
     let more = chart.show_tab(Tab::More);
     assert!(more.sheet);

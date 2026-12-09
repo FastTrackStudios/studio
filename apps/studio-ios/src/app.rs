@@ -174,7 +174,7 @@ fn Phone(given: Given) -> Element {
     });
     let on_does = move |does: Does| match does {
         Does::Go(next) => go.clone()(next),
-        Does::NewProject | Does::Open(_) | Does::PlaySetlist { .. } | Does::Listen { .. } | Does::Guide | Does::Project => {
+        Does::NewProject | Does::Open(_) | Does::PlaySetlist { .. } | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::Project => {
             said.set(Some("Playing and editing are a desktop Studio's: this phone reads the set.".to_owned()));
         }
         Does::Nothing => {}
@@ -182,7 +182,16 @@ fn Phone(given: Given) -> Element {
     let shown = frame();
     let tab = at.read().tab();
     let page = match tab {
-        Some(Tab::Lights) => rsx! { LightsTab { files: given.stage.clone(), shown: ((shown.width * shown.scale) as u32, (shown.height * shown.scale) as u32) } },
+        // Ignition's tabs (Realtime's are all Ignition's). The feed: the
+        // window's width at 16:9, in the device's pixels.
+        Some(tab) if tab.is_lights() => rsx! {
+            LightsTab {
+                files: given.stage.clone(),
+                shown: ((shown.width * shown.scale) as u32, (launcher_view::feed_height(shown.width) * shown.scale) as u32),
+                tab,
+                realtime: matches!(at.read().top(), Some(Opened::Realtime)),
+            }
+        },
         _ => sheet_page(tab, chart.read().as_ref(), launcher_view::page_width(width())),
     };
     rsx! {
@@ -199,13 +208,13 @@ fn Phone(given: Given) -> Element {
     }
 }
 
-/// Lights: the stage, started on first show.
+/// An Ignition tab: the stage, started on first show.
 #[component]
-fn LightsTab(files: StageFiles, shown: (u32, u32)) -> Element {
+fn LightsTab(files: StageFiles, shown: (u32, u32), tab: Tab, realtime: bool) -> Element {
     let slot: StageSlot = use_context();
     let stage = use_hook(|| slot.get_or_start(&files, shown));
     use_context_provider(|| stage.clone());
-    rsx! { lights::LightsPage {} }
+    rsx! { lights::LightsPage { tab, realtime } }
 }
 
 /// The page under a song's head: its engraved chart, or its lyrics, from
@@ -231,6 +240,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element 
                         execute: Callback::new(|_: chart::ChartAction| Err("the phone shows the chart; change it in Studio".to_owned())),
                         width: Some(width),
                         reading: true,
+                        bleed: true,
                     }
                 }
             },
@@ -248,6 +258,25 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element 
                 }
             },
         },
-        Some(Tab::Setlist | Tab::Lights | Tab::More | Tab::Album | Tab::Review) | None => rsx! {},
+        Some(
+            Tab::Overview
+            | Tab::Notes
+            | Tab::Session
+            | Tab::Mixer
+            | Tab::SessionFx
+            | Tab::Signal
+            | Tab::Switches
+            | Tab::Macros
+            | Tab::Browser
+            | Tab::Ignition
+            | Tab::Looks
+            | Tab::LightFx
+            | Tab::Rig
+            | Tab::Cues
+            | Tab::More
+            | Tab::Album
+            | Tab::Review,
+        )
+        | None => rsx! {},
     }
 }

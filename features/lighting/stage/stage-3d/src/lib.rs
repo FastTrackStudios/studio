@@ -41,6 +41,7 @@ pub mod gdtf_assets;
 pub mod gdtf_geometry;
 pub mod gdtf_mesh;
 pub mod gobo;
+pub mod look;
 pub mod haze;
 pub mod haze_texture;
 pub(crate) mod num;
