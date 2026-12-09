@@ -17,6 +17,7 @@
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
+use launcher_model::loaded::{Browse, Loaded, Play};
 use launcher_model::navigation::{More, Opened, Tab, Where};
 use launcher_model::{Does, Launcher, Recents, RowKind, RunningOrder, SessionCard, SessionFacts, SignalList, SongSheet};
 use project::ProjectState;
@@ -666,9 +667,10 @@ pub fn play_setlist(hub: &mut Hub, setlist: SetlistId, from: Option<EntryId>, no
     hub.perform(PerformAction::OpenSetlist { setlist, from }, now_ms)
 }
 
-/// A project opened from Home is a project on its own: the setlist shown
-/// (if one is) is closed first, so its bar doesn't stay over a song that
-/// isn't in it.
+/// A project opened from Home (an explicit open, never a look: with a set
+/// loaded a recent project is only shown, `launcher_model::press`) is a
+/// project on its own: the setlist shown (if one is) is closed first, so
+/// its bar doesn't stay over a song that isn't in it.
 fn leave_setlist(hub: &mut Hub, now_ms: f64) {
     if hub.sets().shown.is_some()
         && let Err(why) = hub.perform(PerformAction::CloseSetlist, now_ms)
@@ -741,46 +743,96 @@ fn act(screen: &Screen, does: Does) {
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
 }
 
-/// Song `entry` of setlist `setlist` loaded for Home's chart and lyrics,
-/// as the session's own panes show it: the set opened (heard by its
-/// references, unless it's heard so already) when it isn't the one shown,
-/// gone to `entry` when another song of it is; playing on if it was.
-/// `false`: a project of its own is open in the window, left as it is.
-fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId) -> bool {
-    let Some(hub) = screen.platform.hub.clone() else { return false };
-    let now = (screen.platform.now_ms)();
-    let current = screen.set.peek().current;
-    let playing = screen.transport.peek().playing;
-    let mut hub = hub.borrow_mut();
-    let shown = hub.sets().shown.clone();
-    let done = if shown.as_ref() == Some(setlist) {
-        if current == Some(entry) {
-            return true;
-        }
-        hub.perform(PerformAction::GoToSong { entry }, now).and_then(|()| if playing { hub.perform(PerformAction::PlaySetlist, now) } else { Ok(()) })
-    } else if shown.is_none() && hub.session_folder().is_some() {
-        return false;
-    } else {
-        let _span = tracing::info_span!("home.load_set", setlist = %setlist.0).entered();
-        let hearing = hub.engine().hearing();
-        let heard = if hearing.is_reference() { Ok(()) } else { hub.engine().hear(Hearing::Reference).map_err(|why| why.to_string()) };
-        heard.and_then(|()| hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from: Some(entry) }, now))
-    };
-    if let Err(why) = done {
-        let mut refused = screen.refused;
-        refused.set(Some(why));
-        return false;
+/// What this device has loaded: the set shown (on its song, playing or
+/// not), else a project of its own, else nothing.
+fn loaded_now(screen: &Screen, hub: &Hub) -> Loaded {
+    match hub.sets().shown.clone() {
+        Some(setlist) => Loaded::Set {
+            setlist,
+            current: screen.set.peek().current,
+            playing: screen.transport.peek().playing,
+        },
+        None if hub.session_folder().is_some() => Loaded::Project,
+        None => Loaded::Nothing,
     }
-    true
 }
 
-/// Listen from `from`: heard by its references; the song playing paused,
-/// paused on again, else the set played from it (already gone to).
-fn listen(screen: &Screen, from: Option<EntryId>) {
+/// Song `entry` of setlist `setlist` looked at on Home's chart and lyrics:
+/// browsing, so the loaded set is never replaced
+/// ([`launcher_model::loaded::browse`]). Nothing loaded: the set opened on
+/// it (heard by its references, unless it's heard so already); the loaded
+/// set, stopped: gone to it; else read from its file.
+fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId) {
+    let Some(hub) = screen.platform.hub.clone() else { return };
+    let now = (screen.platform.now_ms)();
+    let mut hub = hub.borrow_mut();
+    let loaded = loaded_now(screen, &hub);
+    if let Err(why) = browse_song(&mut hub, &loaded, setlist, entry, now) {
+        let mut refused = screen.refused;
+        refused.set(Some(why));
+    }
+}
+
+/// [`load_for_home`]'s engine side, `loaded` what's loaded now.
+///
+/// # Errors
+///
+/// The performer's refusal (the words).
+pub fn browse_song(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, entry: EntryId, now_ms: f64) -> Result<(), String> {
+    match launcher_model::loaded::browse(loaded, setlist, entry) {
+        Browse::Read | Browse::Live => Ok(()),
+        Browse::GoTo(entry) => hub.perform(PerformAction::GoToSong { entry }, now_ms),
+        Browse::Open(entry) => open_heard_by_references(hub, setlist, Some(entry), now_ms),
+    }
+}
+
+/// What a play press on `setlist` from `from` does first, `loaded` what's
+/// loaded now ([`launcher_model::loaded::play`]): `true` when it moved
+/// (opened the set, replacing the loaded one, or went to the song).
+///
+/// # Errors
+///
+/// The performer's refusal (the words).
+pub fn play_from(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, from: Option<EntryId>, now_ms: f64) -> Result<bool, String> {
+    match from.map(|entry| launcher_model::loaded::play(loaded, setlist, entry)) {
+        Some(Play::Here) => Ok(false),
+        None if loaded.setlist() == Some(setlist) => Ok(false),
+        Some(Play::GoTo(entry)) => hub.perform(PerformAction::GoToSong { entry }, now_ms).map(|()| true),
+        Some(Play::Open(_)) | None => open_heard_by_references(hub, setlist, from, now_ms).map(|()| true),
+    }
+}
+
+/// Setlist `setlist` opened from `from`, heard by its references (unless
+/// it's heard so already): what replaces the loaded set.
+fn open_heard_by_references(hub: &mut Hub, setlist: &SetlistId, from: Option<EntryId>, now: f64) -> Result<(), String> {
+    let _span = tracing::info_span!("home.load_set", setlist = %setlist.0).entered();
+    let hearing = hub.engine().hearing();
+    let heard = if hearing.is_reference() { Ok(()) } else { hub.engine().hear(Hearing::Reference).map_err(|why| why.to_string()) };
+    heard.and_then(|()| hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from }, now))
+}
+
+/// Listen to `setlist` from `from`: heard by its references; the song
+/// playing paused, paused on again, else the set played from it. A play
+/// press, so a set other than the loaded one replaces it
+/// ([`launcher_model::loaded::play`]).
+fn listen(screen: &Screen, setlist: &SetlistId, from: Option<EntryId>) {
     let Some(hub) = screen.platform.hub.clone() else { return };
     let now = (screen.platform.now_ms)();
     let playing = screen.transport.peek().playing;
-    let same = from.is_none() || screen.set.peek().current == from;
+    let first = {
+        let mut hub = hub.borrow_mut();
+        let loaded = loaded_now(screen, &hub);
+        play_from(&mut hub, &loaded, setlist, from, now)
+    };
+    let moved = match first {
+        Ok(moved) => moved,
+        Err(why) => {
+            let mut refused = screen.refused;
+            refused.set(Some(why));
+            return;
+        }
+    };
+    let same = !moved && (from.is_none() || screen.set.peek().current == from);
     let resume = same && (screen.playhead)() > 0.05;
     let done = {
         let mut hub = hub.borrow_mut();
@@ -837,7 +889,10 @@ pub fn LauncherPanel() -> Element {
     let read = {
         let screen = screen.clone();
         move || match (&screen.platform.home, &screen.platform.hub) {
-            (Some(places), Some(hub)) => home(places, hub.borrow().engine(), project_name(&screen)),
+            (Some(places), Some(hub)) => Launcher {
+                set_loaded: hub.borrow().sets().shown.clone(),
+                ..home(places, hub.borrow().engine(), project_name(&screen))
+            },
             _ => Launcher::default(),
         }
     };
@@ -986,9 +1041,9 @@ pub fn LauncherPanel() -> Element {
         let mut go = go.clone();
         move |does: Does| match does {
             Does::Go(next) => go(next),
-            Does::Listen { from, then, .. } => {
+            Does::Listen { setlist, from, then } => {
                 go(then);
-                listen(&screen, from);
+                listen(&screen, &setlist, from);
             }
             Does::Guide => toggle_guide(&screen),
             Does::Section(by) => step_section(&screen, by),

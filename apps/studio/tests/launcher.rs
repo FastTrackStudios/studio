@@ -255,3 +255,93 @@ fn art_is_read_from_a_songs_folder_and_from_beside_a_setlist() {
     std::fs::write(setlists.join("Sunday.png"), b"one").expect("its art");
     assert_eq!(home::art_in(&setlists, Some("Sunday")).as_deref(), Some("data:image/png;base64,b25l"));
 }
+
+/// An engine with two setlists, "sunday" and "friday", of songs 1–2 and
+/// 3–4 (empty sessions in `root`'s songs folder).
+fn two_sets(root: &std::path::Path) -> Hub {
+    use setlist::{Details, Piece, SetlistAction, SetlistId, SetlistStore as _};
+    let hub = hub();
+    let engine = hub.engine().clone();
+    let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
+    for n in 1..=4 {
+        engine.new_session(&songs.join(format!("Song {n}"))).expect("a session");
+        engine.save().expect("saved");
+    }
+    engine.open_library(&studio_config::Config {
+        songs,
+        setlists,
+        presets: root.join("Presets"),
+        factory_presets: None,
+        rooms: root.join("Rooms"),
+        lighting_effects: root.join("Effects"),
+        themes: root.join("Themes"),
+        device_settings: None,
+        person: None,
+        plugin_folders: Vec::new(),
+        file: None,
+        reference: false,
+    });
+    let store = engine.setlist_store().expect("the setlists, opened");
+    for (id, name, first) in [("sunday", "Sunday", 1), ("friday", "Friday", 3)] {
+        let id = SetlistId(id.into());
+        store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: name.into(), details: Details::default() }).expect("made");
+        for n in first..first + 2 {
+            store
+                .execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None })
+                .expect("added");
+        }
+    }
+    assert!(store.problems().is_empty(), "{:?}", store.problems());
+    hub
+}
+
+fn loaded(hub: &Hub, playing: bool) -> launcher_model::loaded::Loaded {
+    use setlist::SetPerformer as _;
+    match hub.sets().shown.clone() {
+        Some(setlist) => launcher_model::loaded::Loaded::Set {
+            setlist,
+            current: hub.engine().performer().and_then(|performer| performer.performance()).map(|performance| performance.current),
+            playing,
+        },
+        None => launcher_model::loaded::Loaded::Nothing,
+    }
+}
+
+fn browse(hub: &mut Hub, playing: bool, setlist: &setlist::SetlistId, entry: setlist::EntryId, now_ms: f64) -> Result<(), String> {
+    let loaded = loaded(hub, playing);
+    home::browse_song(hub, &loaded, setlist, entry, now_ms)
+}
+
+fn play(hub: &mut Hub, playing: bool, setlist: &setlist::SetlistId, from: Option<setlist::EntryId>, now_ms: f64) -> Result<bool, String> {
+    let loaded = loaded(hub, playing);
+    home::play_from(hub, &loaded, setlist, from, now_ms)
+}
+
+/// Browsing never unloads the loaded set (docs/devices-and-modes.md,
+/// Loaded): another setlist's song looked at is only read, the song
+/// playing isn't moved, and only a play press replaces the set.
+#[test]
+fn browsing_another_set_leaves_the_loaded_set_and_only_play_replaces_it() {
+    use setlist::{EntryId, SetlistId};
+    let root = tempfile::tempdir().expect("a folder");
+    let mut hub = two_sets(root.path());
+    let (sunday, friday) = (SetlistId("sunday".into()), SetlistId("friday".into()));
+    // Nothing loaded: the first set looked at opens.
+    browse(&mut hub, false, &sunday, EntryId(1), 0.0).expect("opened");
+    assert_eq!(hub.sets().shown.as_ref(), Some(&sunday));
+    let folder = hub.engine().session_folder();
+    // Another set's song, looked at: read from its file, Sunday stays.
+    browse(&mut hub, false, &friday, EntryId(1), 0.0).expect("only read");
+    assert_eq!(hub.sets().shown.as_ref(), Some(&sunday), "the loaded set stays");
+    assert_eq!(hub.engine().session_folder(), folder, "the engine untouched");
+    // Sunday's other song while it plays: not moved.
+    browse(&mut hub, true, &sunday, EntryId(2), 0.0).expect("only read");
+    assert_eq!(hub.engine().session_folder(), folder, "the song playing stays");
+    // Stopped: gone to.
+    browse(&mut hub, false, &sunday, EntryId(2), 0.0).expect("gone to");
+    assert!(hub.engine().session_folder().is_some_and(|folder| folder.ends_with("Song 2")));
+    // A play press on Friday replaces it.
+    assert!(play(&mut hub, false, &friday, Some(EntryId(1)), 0.0).expect("opened"));
+    assert_eq!(hub.sets().shown.as_ref(), Some(&friday));
+    assert!(hub.engine().session_folder().is_some_and(|folder| folder.ends_with("Song 3")));
+}
