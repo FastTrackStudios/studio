@@ -16,7 +16,7 @@
 //! they're pure and tested; the app rolls.
 
 /// What a live FX means.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum FxKind {
     Hit,
     Build,
@@ -56,14 +56,14 @@ impl FxKind {
 }
 
 /// Something that can play live, with its tags.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Tagged {
     pub item: FxItem,
     pub tags: Vec<String>,
 }
 
 /// A palette as tags: what carries one of `any` and none of `not`.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Palette {
     pub any: Vec<String>,
     pub not: Vec<String>,
@@ -84,7 +84,7 @@ impl Palette {
 
 /// One item of a palette: the desk's entries of a name (on every group
 /// that has one), or a library effect.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum FxItem {
     Entry(String),
     Effect(String),
@@ -100,7 +100,7 @@ impl FxItem {
 }
 
 /// The types of hit, told apart by name, so a run of hits can change type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum HitType {
     /// A flash of white, full.
     White,
@@ -172,7 +172,7 @@ const RHYTHM_MS: f64 = 4_000.0;
 const KEPT: usize = 4;
 
 /// The hits (or stops) played lately: when, which, and of what type.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Hits {
     recent: Vec<(f64, FxItem, HitType)>,
 }
@@ -233,7 +233,7 @@ impl Hits {
 }
 
 /// A build firing: what it plays, how strong, how it's driven.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Build {
     pub item: FxItem,
     /// 0 to 1.
@@ -272,7 +272,7 @@ impl Build {
 pub const LENGTHS: [f32; 4] = [1.0, 2.0, 4.0, 8.0];
 
 /// What a page of Ignition's asks of the app, beyond a desk press.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum LightAsk {
     /// What the busk asks of the desk, in order.
     Drives(Vec<crate::busk::Drive>),

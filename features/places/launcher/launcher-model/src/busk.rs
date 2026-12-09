@@ -28,7 +28,7 @@ use crate::desk::DeskPress;
 use crate::live_fx::{Build, FxItem, Hits, Tagged};
 
 /// When a state press lands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum GoMode {
     /// At once.
     #[default]
@@ -63,7 +63,7 @@ impl GoMode {
 }
 
 /// A state press: what GO MODE defers.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Change {
     /// A saved look, or none.
     Look(Option<String>),
@@ -84,7 +84,7 @@ pub enum Change {
 /// The state presses waiting: the look, energy, focus and preset they
 /// change to (the last of each), the next colours stepped, the desk's
 /// presses in order.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Pending {
     pub look: Option<Option<String>>,
     pub energy: Option<f32>,
@@ -152,7 +152,7 @@ pub fn default_levels() -> Vec<String> {
 
 /// How much of the band the front light shows: the focus fader's five
 /// marks, in order, evenly ([`Focus::at`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Focus {
     /// No front light on the band.
     Dark,
@@ -197,7 +197,7 @@ impl Focus {
 /// What the stage view draws: the room (LIVE), the room with what's
 /// pending (QUEUED), or nothing new: it stops following the room, hits
 /// audition there (BLIND).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum View {
     #[default]
     Live,
@@ -220,7 +220,7 @@ impl View {
 
 /// How long a state change takes to land: a snap, seconds, or beats (at
 /// the tapped tempo).
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Crossfade {
     #[default]
     Snap,
@@ -243,7 +243,7 @@ impl Crossfade {
 }
 
 /// The busk's masters: the grand master, every effect's size and speed.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Masters {
     pub intensity: f32,
     pub fx_size: f32,
@@ -258,7 +258,7 @@ impl Default for Masters {
 }
 
 /// Which master.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Master {
     Intensity,
     FxSize,
@@ -266,7 +266,7 @@ pub enum Master {
 }
 
 /// A committed state BACK returns to.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Committed {
     pub look: Option<String>,
     pub energy: f32,
@@ -283,7 +283,7 @@ const HISTORY: usize = 16;
 /// (the room as the audience comes in), a dim blue (seen to move about
 /// in, between songs), or all of it off. Each is the saved look of its
 /// name when the show has one ([`Hold::name`]), else made from the desk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Hold {
     WalkIn,
     BlueOut,
@@ -306,7 +306,7 @@ impl Hold {
 }
 
 /// Every running effect's speed against the tapped tempo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum TimeScale {
     #[default]
     Normal,
@@ -326,7 +326,7 @@ impl TimeScale {
 }
 
 /// How long the ending's steps take, beats.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ending {
     /// A tapped ending's final hit, held.
     pub hit: f64,
@@ -359,7 +359,7 @@ pub const STOP_LOW: f32 = 0.25;
 const SETTLE_MS: f64 = 120.0;
 
 /// The ending held.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EndingHeld {
     pub since: f64,
     /// The swell playing, and how big.
@@ -392,7 +392,7 @@ const TAPS_KEPT: usize = 5;
 
 /// What a person took from AUTO's plan (pressed while AUTO plays): the
 /// Console marks it "you", Follow plan gives it back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Taken {
     pub look: bool,
     pub energy: bool,
@@ -407,7 +407,7 @@ impl Taken {
 }
 
 /// The busk's controls as they stand.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Busk {
     /// The auto mode picks the looks; off, they hold.
     pub auto: bool,
@@ -438,6 +438,7 @@ pub struct Busk {
     /// picks: AUTO's Plan mode.
     pub plan_mode: bool,
     /// The song's plan, played.
+    #[serde(skip)]
     pub plan: crate::plan_player::PlanPlayer,
     /// What a person took from AUTO since it last followed the plan.
     pub taken: Taken,
@@ -545,7 +546,7 @@ impl Default for Busk {
 
 /// A press on the busk's controls. Those that happen on time say when
 /// (`at`, milliseconds on the app's clock).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum BuskPress {
     Auto,
     /// AUTO's mode: the song's plan, or the planner's picks.
@@ -620,7 +621,7 @@ pub enum BuskPress {
 }
 
 /// What the busk asks of the desk, in order.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Drive {
     /// The stage held: the saved look of the hold's name, else one made
     /// from the desk, fading up over `fade` seconds.

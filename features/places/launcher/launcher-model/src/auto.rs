@@ -42,7 +42,7 @@ pub struct Heard<'a> {
 }
 
 /// What auto does.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Act {
     /// The next look and energy queued (shown, not playing).
     Queue { look: String, energy: f32 },
@@ -57,7 +57,7 @@ pub enum Act {
 }
 
 /// Auto's own state.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Auto {
     /// The next look and energy, queued.
     pub next: Option<(String, f32)>,

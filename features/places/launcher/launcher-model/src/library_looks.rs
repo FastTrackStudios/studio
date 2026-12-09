@@ -18,7 +18,7 @@ use crate::live_fx::{FxKind, Tagged};
 use crate::looks::Step;
 
 /// A library look as the Looks page lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LibraryLook {
     /// Its id (the file's stem): `cinematic-hang`.
     pub id: String,
@@ -76,7 +76,7 @@ pub fn role_groups(library: &Library, bindings: &BTreeMap<String, Vec<String>>) 
 
 /// One column of a seeded cell: the entry live in it and, for a level,
 /// the column's master making the entry's level the step's exactly.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SeedColumn {
     pub column: u32,
     pub entry: u32,
@@ -84,7 +84,7 @@ pub struct SeedColumn {
 }
 
 /// One cell of a seeded look: at a step and a focus, its columns.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SeedCell {
     pub step: u8,
     pub focus: Focus,
@@ -94,7 +94,7 @@ pub struct SeedCell {
 /// A library look as the desk's: what to store, what it opens at, and the
 /// effects its continuous layer needs that the desk has no entry for yet
 /// (an FX column, the effect): add them, then seed again.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Seeded {
     pub name: String,
     pub steps: Vec<Step>,

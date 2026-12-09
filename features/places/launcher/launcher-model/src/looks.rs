@@ -10,7 +10,7 @@ use crate::busk::Focus;
 
 /// One energy step: its number (what its cells are recorded at), its
 /// name, its place on the fader, 0 to 1.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Step {
     pub id: u8,
     pub name: String,
@@ -19,7 +19,7 @@ pub struct Step {
 
 /// One saved look: its number, its name, its steps (in order along the
 /// fader), the cells recorded.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct PhoneLook {
     pub id: u32,
     pub name: String,
@@ -32,7 +32,7 @@ pub struct PhoneLook {
 }
 
 /// One cell of a look's grid, as drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Cell {
     /// Recorded here.
     Recorded,
@@ -180,7 +180,7 @@ pub fn new_name(taken: &[PhoneLook]) -> String {
 }
 
 /// A press on the Looks page.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum LookPress {
     /// A new look of this name, nothing recorded.
     New(String),

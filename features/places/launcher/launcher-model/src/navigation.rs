@@ -58,7 +58,7 @@ pub enum Opened {
 }
 
 /// A tab inside a detail page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Tab {
     /// A setlist's own page: its running order.
     Overview,

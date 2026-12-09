@@ -5,7 +5,7 @@
 //! and what's live, and turns a [`DeskPress`] into the `playback.*` action.
 
 /// What a column's buttons set, as the phone groups them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Family {
     Level,
     Colour,
@@ -55,7 +55,7 @@ impl Family {
 }
 
 /// One button of a column.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DeskEntry {
     pub id: u32,
     pub name: String,
@@ -76,7 +76,7 @@ pub struct DeskEntry {
 }
 
 /// Who has a column now.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Whose {
     /// The show's timeline (or nothing has touched it).
     Show,
@@ -86,7 +86,7 @@ pub enum Whose {
 }
 
 /// One column: one group's one family.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DeskColumn {
     pub id: u32,
     pub name: String,
@@ -104,7 +104,7 @@ pub struct DeskColumn {
 }
 
 /// One group's columns.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DeskGroup {
     pub name: String,
     pub columns: Vec<DeskColumn>,
@@ -141,7 +141,7 @@ impl DeskGroup {
 
 /// The desk, by group. Empty: the show has none yet (one is made from the
 /// rig on the first press of [`DeskPress::MakeDesk`]).
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct PhoneDesk {
     pub groups: Vec<DeskGroup>,
     /// Its saved looks, in order.
@@ -174,7 +174,7 @@ pub struct PhoneDesk {
 
 /// A colour preset: its name and its colours, each a colour palette's name
 /// and its swatch.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct ColourPreset {
     pub name: String,
     pub colours: Vec<(String, String)>,
@@ -273,7 +273,7 @@ impl PhoneDesk {
 }
 
 /// Groups that belong together on a phone's group picker.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Cluster {
     pub name: String,
     /// Indexes into [`PhoneDesk::groups`].
@@ -321,7 +321,7 @@ impl PhoneDesk {
 }
 
 /// Who has the chosen groups' columns of a family, together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Hold {
     /// The show plays them.
     Show,
@@ -349,7 +349,7 @@ impl Hold {
 }
 
 /// A column's parameter a phone sets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DeskParam {
     Level,
     Rate,
@@ -360,7 +360,7 @@ pub enum DeskParam {
 }
 
 /// A press on the phone's desk.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum DeskPress {
     Select { column: u32, entry: u32 },
     /// A hit held (`down`) or let go.
@@ -463,7 +463,7 @@ pub fn presets_from(colours: &[(String, String)]) -> Vec<ColourPreset> {
 }
 
 /// One effect running on a group: its FX column live.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Running {
     pub group: String,
     pub column: u32,
@@ -475,7 +475,7 @@ pub struct Running {
 }
 
 /// What playing an FX item asks of the desk.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum FxRun {
     /// A press as it is.
     Press(DeskPress),
