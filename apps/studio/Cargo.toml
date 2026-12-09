@@ -88,6 +88,9 @@ studio-engine.workspace = true
 recording.workspace = true
 # The contracts the app reads and acts through.
 project.workspace = true
+project-file.workspace = true
+# The song's sections, as Ignition's cues.
+progress-view-model.workspace = true
 session.workspace = true
 sync.workspace = true
 carrier.workspace = true

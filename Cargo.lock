@@ -19733,6 +19733,7 @@ dependencies = [
  "progress-view",
  "progress-view-model",
  "project",
+ "project-file",
  "recording",
  "render",
  "rmcp",

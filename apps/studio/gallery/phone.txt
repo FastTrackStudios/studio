@@ -1,0 +1,40 @@
+# The phone's pages, every tab of the pill's four sets and the variations
+# that matter. `studio gallery apps/studio/gallery/phone.txt` with Studio
+# started at phone size with STUDIO_LAUNCHER_FOLLOW set (see the README).
+
+## Home
+Home | place=home
+Setlists | place=setlists
+Setlist | setlist=13a9966d-5745-4ac8-8842-09285f27aafd
+
+## Overview
+Overview | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=overview,song=2
+Notes | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=notes,song=2
+Chart | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=chart,song=2
+Lyrics | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=lyrics,song=2
+
+## Session
+Session | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=session,song=2
+Mixer | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=mixer,song=2
+Session FX | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=session,tab=fx,song=2
+
+## Signal
+Signal | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=signal,song=2
+Switches | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=switches,song=2
+Macros | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=macros,song=2
+Browser | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=browser,song=2
+
+## Ignition · a song with a show
+Ignition · Synced | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=synced
+Ignition · Cue list | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=cues
+Ignition · Taken over, auto | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=auto
+Ignition · Taken over, manual | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=manual
+Looks | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=looks,song=2
+Lights FX | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=ignition,tab=fx,song=2
+Cues | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=cues,song=2
+Rig | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=rig,song=2
+
+## Realtime · nothing planned
+Realtime · Auto | realtime,tab=ignition,ignition=auto
+Realtime · Manual | realtime,tab=ignition,ignition=manual
+Realtime · Looks | realtime,tab=looks

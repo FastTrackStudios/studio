@@ -344,9 +344,9 @@ pub struct SongRead {
     pub none: Option<String>,
     /// The song as its file has it (its sections and tempo for the bar).
     pub project: project::ProjectState,
-    /// It has a light show programmed (an `.ignition` file in its folder):
-    /// Ignition's page is the show's, not the busk's.
-    pub programmed: bool,
+    /// Its light shows (its `.ignition` files, and its own lighting when
+    /// that's still in its text), the one loaded, its cues (its sections).
+    pub shows: launcher_model::ignition::Shows,
 }
 
 /// Song `n` of `order`'s songs, read from its session's file.
@@ -396,9 +396,58 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
         text: text.unwrap_or_default(),
         venue: crate::stage_pane::wanted(&project),
         none,
+        shows: song_shows(Path::new(folder), &project),
         project,
-        programmed: !session_text::light_show::shows(Path::new(folder)).is_empty(),
     })
+}
+
+/// The light shows of the song in `folder` (read as `project`): each
+/// `.ignition` file, the one its text names loaded; a song whose lighting
+/// is still in its own text has that as a show too, loaded. Its cues are
+/// its sections; a show follows playback when it has audio to follow.
+fn song_shows(folder: &Path, project: &ProjectState) -> launcher_model::ignition::Shows {
+    use launcher_model::ignition::{Cue, IN_THE_SONG, Shows};
+    let mut names = session_text::light_show::shows(folder);
+    // The `light-show` line sits by the `version` line, at the top.
+    let head: String = session_file(folder)
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map(|text| text.lines().take(16).collect::<Vec<_>>().join("\n"))
+        .unwrap_or_default();
+    let (chosen, _) = session_text::light_show::chosen(&head);
+    let items = project.items.all();
+    let lit = items.iter().any(|item| item.kind == lighting_item::KIND);
+    let loaded = match chosen {
+        Some(name) => Some(name),
+        None if lit => {
+            names.insert(0, IN_THE_SONG.to_owned());
+            Some(IN_THE_SONG.to_owned())
+        }
+        None => None,
+    };
+    let cues = progress_view_model::sections(&project.marks).into_iter().map(|region| Cue { name: region.name.clone(), at: region.start }).collect();
+    let playback = items.iter().any(|item| item.kind != lighting_item::KIND);
+    Shows { names, loaded, cues, playback }
+}
+
+/// Ignition's tabs for a song of a set: the page, with where the playback
+/// is and what its presses ask done (a show loaded into the open song, the
+/// playback taken to a cue).
+#[component]
+fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element, status: String) -> Element {
+    use launcher_model::ignition::{Ask, IN_THE_SONG};
+    let screen: Screen = use_context();
+    let start = try_use_context::<IgnitionStart>().and_then(|IgnitionStart(start)| start());
+    let at = f64::from((screen.playhead)());
+    let asking = screen.clone();
+    let on_ask = move |ask: Ask| match ask {
+        // The song's own lighting is loaded already.
+        Ask::Load(name) if name == IN_THE_SONG => {}
+        Ask::Load(name) => asking.run_action(actions::Action::ProjectFile(project_file::ProjectFileAction::ChooseLightShow { name: Some(name) })),
+        Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) })),
+    };
+    rsx! {
+        launcher_view::LightsView { tab, shows, at, on_ask, start, feed, status }
+    }
 }
 
 /// Setlist `id`'s running order, if it reads, each song here given the
@@ -750,6 +799,9 @@ pub fn LauncherPanel() -> Element {
     let mut session = use_signal(|| None::<SessionFacts>);
     let mut song = use_signal(|| None::<SongSheet>);
     let mut chart = use_signal(|| None::<SongRead>);
+    // The mode Ignition's first tab is put in when asked (a gallery's page).
+    let mut ignition_start = use_signal(|| None::<launcher_model::ignition::Mode>);
+    use_context_provider(|| IgnitionStart(ignition_start));
     let width = use_memo(move || {
         let body = match (viewport, given) {
             (Some(crate::screen::Viewport(size)), _) => size().0,
@@ -797,7 +849,7 @@ pub fn LauncherPanel() -> Element {
                     listed.set(read());
                 }
                 // A song's chart or lyrics: its set loaded there, as the session shows it.
-                if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics | Tab::Session | Tab::Mixer))
+                if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics | Tab::Session | Tab::Mixer | Tab::Ignition))
                     && let Some(order) = order.peek().as_ref()
                     && let Some(row) = order.songs().get(next.song)
                     && row.what.is_here()
@@ -812,8 +864,36 @@ pub fn LauncherPanel() -> Element {
     {
         let mut go = go.clone();
         use_hook(move || {
-            if let Some(next) = std::env::var("STUDIO_LAUNCHER_AT").ok().as_deref().and_then(starting_at) {
-                go(next);
+            if let Ok(asked) = std::env::var("STUDIO_LAUNCHER_AT") {
+                ignition_start.set(ignition_asked(&asked));
+                if let Some(next) = starting_at(&asked) {
+                    go(next);
+                }
+            }
+        });
+    }
+    // `STUDIO_LAUNCHER_FOLLOW`: a file Home goes where it says, each time
+    // it changes (`studio gallery` walks the pages this way): the same
+    // words as `STUDIO_LAUNCHER_AT`.
+    {
+        let mut go = go.clone();
+        use_future(move || {
+            let mut go = go.clone();
+            async move {
+                let Some(file) = std::env::var_os("STUDIO_LAUNCHER_FOLLOW").map(PathBuf::from) else { return };
+                let mut seen = String::new();
+                loop {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(200)).await;
+                    let Ok(asked) = std::fs::read_to_string(&file) else { continue };
+                    if asked == seen {
+                        continue;
+                    }
+                    seen.clone_from(&asked);
+                    ignition_start.set(ignition_asked(&asked));
+                    if let Some(next) = starting_at(asked.trim()) {
+                        go(next);
+                    }
+                }
             }
         });
     }
@@ -861,6 +941,7 @@ pub fn LauncherPanel() -> Element {
             Some((venue, universes)) => rsx! {
                 launcher_view::LightsView {
                     tab,
+                    start: ignition_start(),
                     feed: rsx! {
                         div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
@@ -964,9 +1045,9 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
             Some((venue, universes)) => {
                 let name = venue.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
                 rsx! {
-                    launcher_view::LightsView {
+                    IgnitionHere {
                         tab,
-                        programmed: read.programmed,
+                        shows: read.shows.clone(),
                         feed: rsx! {
                             div { "data-home-stage": "", style: "position:absolute; inset:0;",
                                 crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone() }
@@ -977,9 +1058,9 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
                 }
             }
             None => rsx! {
-                launcher_view::LightsView {
+                IgnitionHere {
                     tab,
-                    programmed: read.programmed,
+                    shows: read.shows.clone(),
                     feed: rsx! {},
                     status: format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title),
                 }
@@ -1084,16 +1165,23 @@ pub fn starts_on_launcher(path: Option<&Path>, setlists: &[String], stage_desk: 
 /// `tab=chart|lyrics|setlist` and `song=N` (its place among the set's
 /// songs), comma-separated. Anything else: none.
 fn starting_at(asked: &str) -> Option<Where> {
-    if asked.trim() == "realtime" {
-        return Some(Where::at(launcher_model::navigation::Place::Setlists).push(Opened::Realtime));
-    }
+    use launcher_model::navigation::{Place, TabSet};
     let field = |name: &str| asked.split(',').find_map(|part| part.trim().strip_prefix(name)?.strip_prefix('='));
-    let setlist = field("setlist")?;
-    // Any tab of the pill's sets, by its name ("chart", "ignition", "fx" is
-    // Session's).
-    use launcher_model::navigation::TabSet;
-    let sets = [TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition];
+    // Any tab of the pill's sets, by its name ("chart", "ignition"); `set=`
+    // says whose when two share one ("fx" is Session's, `set=ignition`
+    // Ignition's).
+    let sets: Vec<TabSet> = match field("set") {
+        Some(set) => [TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition].into_iter().filter(|each| each.name().eq_ignore_ascii_case(set)).collect(),
+        None => vec![TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition],
+    };
     let tab = field("tab").and_then(|asked| sets.iter().flat_map(|set| set.tabs(false).iter().copied()).find(|tab| tab.name().eq_ignore_ascii_case(asked)));
+    if asked.split(',').next().is_some_and(|first| first.trim() == "realtime") {
+        return Some(Where { tab, ..Where::at(Place::Setlists).push(Opened::Realtime) });
+    }
+    if let Some(place) = field("place") {
+        return launcher_model::navigation::PLACES.iter().copied().find(|each| each.name().eq_ignore_ascii_case(place)).map(Where::at);
+    }
+    let setlist = field("setlist")?;
     let song = field("song").and_then(|n| n.parse().ok()).unwrap_or(0);
     Some(Where {
         tab,
@@ -1115,6 +1203,15 @@ mod starting {
         assert!(super::starting_at("tab=chart").is_none());
     }
 }
+
+/// The mode `asked` puts Ignition's first tab in (`ignition=auto`), if any.
+fn ignition_asked(asked: &str) -> Option<launcher_model::ignition::Mode> {
+    asked.split(',').find_map(|part| part.trim().strip_prefix("ignition=")).and_then(launcher_model::ignition::Mode::named)
+}
+
+/// The mode Ignition's first tab is put in when asked, Home's to give.
+#[derive(Clone, Copy)]
+struct IgnitionStart(Signal<Option<launcher_model::ignition::Mode>>);
 
 /// The song playing to the section before (`by` < 0) or after, as the
 /// transport bar's back and forward go (`presses`).

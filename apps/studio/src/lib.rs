@@ -27,6 +27,7 @@ pub mod trace;
 #[cfg(feature = "showcase")]
 pub mod loading_film;
 pub mod agent;
+pub mod gallery;
 pub mod scripting;
 pub mod benchrun;
 pub mod control;

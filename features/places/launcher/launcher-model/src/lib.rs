@@ -13,6 +13,7 @@
 //! here, and does what [`press`] says.
 
 pub mod busk;
+pub mod ignition;
 pub mod navigation;
 #[cfg(test)]
 mod tests;

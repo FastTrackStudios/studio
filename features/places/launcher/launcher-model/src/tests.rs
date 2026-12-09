@@ -659,3 +659,50 @@ fn a_tapped_tempo_averages_the_taps_and_halves_or_doubles_within_bounds() {
     }
     assert!((busk.bpm - 40.0).abs() < 1e-9, "never under the slowest");
 }
+
+fn recital_song(playback: bool) -> crate::ignition::Shows {
+    use crate::ignition::{Cue, Shows};
+    Shows {
+        names: vec!["Main".into(), "Acoustic".into()],
+        loaded: Some("Main".into()),
+        cues: ["Intro", "Verse", "Chorus"].iter().enumerate().map(|(n, name)| Cue { name: (*name).into(), at: n as f64 * 20.0 }).collect(),
+        playback,
+    }
+}
+
+#[test]
+fn ignition_is_one_of_four_ways_by_the_show_playback_and_the_auto_switch() {
+    use crate::busk::BuskPress;
+    use crate::ignition::{Ignition, IgnitionPress, Mode, Shows};
+    assert_eq!(Ignition::new(recital_song(true)).mode(), Mode::Synced, "a show with playback follows it");
+    assert_eq!(Ignition::new(recital_song(false)).mode(), Mode::Cues, "a show with nothing to follow is stepped");
+    let mut nothing = Ignition::new(Shows::default());
+    assert_eq!(nothing.mode(), Mode::Auto, "nothing planned: the auto mode busks");
+    nothing.press(IgnitionPress::Busk(BuskPress::Auto));
+    assert_eq!(nothing.mode(), Mode::Manual, "auto off: by hand");
+    let mut show = Ignition::new(recital_song(true));
+    show.press(IgnitionPress::Synced(false));
+    assert_eq!(show.mode(), Mode::Cues, "unsynced: its cue list");
+    show.press(IgnitionPress::TakeOver);
+    assert_eq!(show.mode(), Mode::Auto, "taken over: busking, the show still loaded");
+    assert_eq!(show.shows.loaded.as_deref(), Some("Main"));
+    show.press(IgnitionPress::Resume);
+    assert_eq!(show.mode(), Mode::Cues, "back to the show where it was");
+}
+
+#[test]
+fn go_steps_the_cues_and_loading_asks_the_app() {
+    use crate::ignition::{Ask, Ignition, IgnitionPress};
+    let mut show = Ignition::new(recital_song(false));
+    assert_eq!(show.press(IgnitionPress::Back), None, "nothing before the first GO");
+    assert_eq!(show.press(IgnitionPress::Go), Some(Ask::Cue(0.0)));
+    assert_eq!(show.press(IgnitionPress::Go), Some(Ask::Cue(20.0)));
+    assert_eq!(show.press(IgnitionPress::Go), Some(Ask::Cue(40.0)));
+    assert_eq!(show.press(IgnitionPress::Go), Some(Ask::Cue(40.0)), "the last cue holds");
+    assert_eq!(show.press(IgnitionPress::Back), Some(Ask::Cue(20.0)));
+    assert_eq!(show.press(IgnitionPress::Cue(0)), Some(Ask::Cue(0.0)));
+    assert_eq!(show.cue_at(25.0), Some(1));
+    assert_eq!(show.press(IgnitionPress::Load("Main".into())), None, "loaded already");
+    assert_eq!(show.press(IgnitionPress::Load("Acoustic".into())), Some(Ask::Load("Acoustic".into())));
+    assert_eq!(show.cue, None, "a show loaded starts before its first cue");
+}

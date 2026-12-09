@@ -38,7 +38,7 @@ pub mod exit {
 }
 
 /// Where to find the Studio, from `--socket` / `--session`.
-fn which(args: &[String]) -> Which {
+pub fn which(args: &[String]) -> Which {
     let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|at| args.get(at + 1)).cloned();
     match (flag("--socket"), flag("--session")) {
         (Some(socket), _) => Which::Socket(PathBuf::from(socket)),
