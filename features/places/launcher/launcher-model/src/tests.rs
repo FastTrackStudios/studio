@@ -615,18 +615,20 @@ fn mine_lists_my_own_and_what_im_in_an_orgs_lists_all_of_it() {
 
 #[test]
 fn busking_presses_toggle_put_out_and_set_the_lever() {
-    use crate::busk::{Busk, BuskPress, Energy, Out};
+    use crate::busk::{Busk, BuskPress, Energy, Hold};
     let mut busk = Busk::default();
-    assert!(busk.auto && !busk.talking && busk.out.is_none() && busk.energy == Energy::Standard);
+    assert!(busk.auto && !busk.talking && busk.hold.is_none() && busk.energy == Energy::Standard);
     busk.press(BuskPress::Auto);
     busk.press(BuskPress::Talking);
     assert!(!busk.auto && busk.talking);
-    busk.press(BuskPress::Out(Out::Blue));
-    assert_eq!(busk.out, Some(Out::Blue));
-    busk.press(BuskPress::Out(Out::Black));
-    assert_eq!(busk.out, Some(Out::Black), "black over blue");
-    busk.press(BuskPress::Out(Out::Black));
-    assert_eq!(busk.out, None, "pressed again, the stage comes back");
+    busk.press(BuskPress::Hold(Hold::WalkIn));
+    assert_eq!(busk.hold, Some(Hold::WalkIn));
+    busk.press(BuskPress::Hold(Hold::BlueOut));
+    assert_eq!(busk.hold, Some(Hold::BlueOut), "one hold at a time");
+    busk.press(BuskPress::Hold(Hold::BlackOut));
+    assert_eq!(busk.hold, Some(Hold::BlackOut));
+    busk.press(BuskPress::Hold(Hold::BlackOut));
+    assert_eq!(busk.hold, None, "pressed again, the stage comes back");
     busk.press(BuskPress::Energy(Energy::Crazy));
     assert_eq!(busk.energy, Energy::Crazy);
     busk.press(BuskPress::Section(1));

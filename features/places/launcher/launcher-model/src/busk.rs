@@ -1,7 +1,8 @@
 //! Busking the lights with no show programmed (Realtime, or a set whose
 //! songs have no light show): the auto mode picks the looks, at an energy
 //! the lever sets, to a tempo tapped in; the person on the phone steps the
-//! sections, talks over a held wash, or puts the stage out (blue or black).
+//! sections, talks over a held wash, or holds the stage (walk-in, blue or
+//! black out).
 //!
 //! What's here is the controls' state and what each press does to it, the
 //! same on a phone and a desktop; the engine reads a [`Busk`] each lighting
@@ -32,12 +33,28 @@ impl Energy {
     }
 }
 
-/// The stage put out: the lights held at a dim blue (seen to move about
-/// in, between songs), or all of them off.
+/// The stage held in a state of its own, over the auto mode: the walk-in
+/// look (the room as the audience comes in), a dim blue (seen to move about
+/// in, between songs), or all of it off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Out {
-    Blue,
-    Black,
+pub enum Hold {
+    WalkIn,
+    BlueOut,
+    BlackOut,
+}
+
+impl Hold {
+    /// Every hold, as the chips show them.
+    pub const ALL: [Hold; 3] = [Hold::WalkIn, Hold::BlueOut, Hold::BlackOut];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Hold::WalkIn => "Walk-in",
+            Hold::BlueOut => "Blue out",
+            Hold::BlackOut => "Black out",
+        }
+    }
 }
 
 /// The slowest and fastest tempo a tap or a ×2 / ÷2 gives, beats a minute.
@@ -57,8 +74,8 @@ pub struct Busk {
     pub auto: bool,
     /// A held, warm wash to talk in front of, over whatever else plays.
     pub talking: bool,
-    /// The stage put out, over everything.
-    pub out: Option<Out>,
+    /// The stage held (walk-in, blue or black out), over everything.
+    pub hold: Option<Hold>,
     pub energy: Energy,
     pub bpm: f64,
     /// The section the auto mode is on, stepped by hand.
@@ -69,7 +86,7 @@ pub struct Busk {
 
 impl Default for Busk {
     fn default() -> Self {
-        Busk { auto: true, talking: false, out: None, energy: Energy::Standard, bpm: 120.0, section: 0, taps: Vec::new() }
+        Busk { auto: true, talking: false, hold: None, energy: Energy::Standard, bpm: 120.0, section: 0, taps: Vec::new() }
     }
 }
 
@@ -78,8 +95,8 @@ impl Default for Busk {
 pub enum BuskPress {
     Auto,
     Talking,
-    /// Blue or black out; pressed again, the stage comes back.
-    Out(Out),
+    /// Walk-in, blue or black out; pressed again, the stage comes back.
+    Hold(Hold),
     Energy(Energy),
     /// A tap, at this many milliseconds on the app's clock.
     Tap(f64),
@@ -95,7 +112,7 @@ impl Busk {
         match press {
             BuskPress::Auto => self.auto = !self.auto,
             BuskPress::Talking => self.talking = !self.talking,
-            BuskPress::Out(out) => self.out = if self.out == Some(out) { None } else { Some(out) },
+            BuskPress::Hold(hold) => self.hold = if self.hold == Some(hold) { None } else { Some(hold) },
             BuskPress::Energy(energy) => self.energy = energy,
             BuskPress::Tap(at) => self.tap(at),
             BuskPress::Double => self.bpm = (self.bpm * 2.0).min(FASTEST_BPM),

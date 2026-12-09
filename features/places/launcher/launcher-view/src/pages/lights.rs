@@ -9,7 +9,7 @@
 //! whole height) and shows it again.
 
 use dioxus::prelude::*;
-use launcher_model::busk::{Busk, BuskPress, Energy, Out};
+use launcher_model::busk::{Busk, BuskPress, Energy, Hold};
 use launcher_model::navigation::Tab;
 
 use crate::icons::{I, Icon};
@@ -237,15 +237,14 @@ pub fn BuskControls(#[props(default)] on_busk: Option<EventHandler<Busk>>) -> El
                     }
                 }
             }
-            // The stage put out: rare, so two slim chips, lit when on.
+            // The stage held: rare, so slim chips, lit when on.
             div { class: "bk-outs",
-                button { class: "bk-out bk-blue", "aria-pressed": on(now.out == Some(Out::Blue)), "data-busk-press": "blue-out", onclick: move |_| press(BuskPress::Out(Out::Blue)),
-                    span { class: "bk-dot" }
-                    "Blue out"
-                }
-                button { class: "bk-out bk-black", "aria-pressed": on(now.out == Some(Out::Black)), "data-busk-press": "black-out", onclick: move |_| press(BuskPress::Out(Out::Black)),
-                    span { class: "bk-dot" }
-                    "Black out"
+                for (n , hold) in Hold::ALL.into_iter().enumerate() {
+                    button { key: "{hold.name()}", class: "bk-out h{n}", "aria-pressed": on(now.hold == Some(hold)), "data-busk-hold": "{hold.name()}",
+                        onclick: move |_| press(BuskPress::Hold(hold)),
+                        span { class: "bk-dot" }
+                        "{hold.name()}"
+                    }
                 }
             }
             // The sections, pressed every song: the big pads.
