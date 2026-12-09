@@ -13,3 +13,13 @@ kind = "assembly"
 setlist.workspace = true
 # Songs and setlists as files in two folders.
 setlist-files.workspace = true
+# The lights' link to the machine with the lights (a relay on the local
+# network, joined with the pass shown there; rejoins by itself).
+carrier.workspace = true
+lan-carrier.workspace = true
+architect = { workspace = true, features = ["tracing"] }
+
+[dev-dependencies]
+# The link end to end: the lights machine's side, and what travels.
+ignition-link.workspace = true
+launcher-model.workspace = true

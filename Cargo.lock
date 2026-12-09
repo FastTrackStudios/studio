@@ -10155,6 +10155,13 @@ dependencies = [
 [[package]]
 name = "ignition-link"
 version = "0.1.0"
+dependencies = [
+ "carrier",
+ "carrier-fake",
+ "launcher-model",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "image"
@@ -19854,6 +19861,7 @@ dependencies = [
  "arrangement-canvas",
  "carrier",
  "item",
+ "lan-carrier",
  "lighting-pictures",
  "loopback-carrier",
  "project",
@@ -20162,6 +20170,11 @@ dependencies = [
 name = "studio-ios-assembly"
 version = "0.1.0"
 dependencies = [
+ "architect",
+ "carrier",
+ "ignition-link",
+ "lan-carrier",
+ "launcher-model",
  "setlist",
  "setlist-files",
 ]

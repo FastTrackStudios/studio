@@ -44,12 +44,18 @@ struct Shared {
     retry: bool,
 }
 
-/// A peer that rejoins the relay at its address by itself. Dropping it is
-/// leaving.
+/// A peer that rejoins the relay at its address by itself. Clones are the
+/// same link (one to send through, one to read its state); dropping the
+/// last is leaving.
+#[derive(Clone)]
 pub struct Link {
     me: PeerId,
     shared: Arc<(Mutex<Shared>, Condvar)>,
+    _last: Arc<Leave>,
 }
+
+/// Stops the link's thread and leaves when the last clone goes.
+struct Leave(Arc<(Mutex<Shared>, Condvar)>);
 
 impl Link {
     /// Join the relay at `address` (`host:port`) as `me` with `pass`, and
@@ -72,7 +78,7 @@ impl Link {
         ));
         let (keeping, address) = (shared.clone(), address.to_owned());
         thread::Builder::new().name("lan link".into()).spawn(move || keep(&keeping, &address, me, &pass, &traffic))?;
-        Ok(Link { me, shared })
+        Ok(Link { me, _last: Arc::new(Leave(shared.clone())), shared })
     }
 
     /// Where it stands now.
@@ -167,13 +173,13 @@ fn keep(shared: &Arc<(Mutex<Shared>, Condvar)>, address: &str, me: PeerId, pass:
     }
 }
 
-impl Drop for Link {
+impl Drop for Leave {
     fn drop(&mut self) {
-        let mut shared = guard(&self.shared.0);
+        let mut shared = guard(&self.0.0);
         shared.stop = true;
         shared.carrier = None;
         drop(shared);
-        self.shared.1.notify_all();
+        self.0.1.notify_all();
     }
 }
 

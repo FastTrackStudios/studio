@@ -18,6 +18,9 @@ loopback-carrier.workspace = true
 # Between the app's processes: a Unix socket behind a per-session pass,
 # and who hosts a session folder.
 socket-carrier.workspace = true
+# Between machines on the local network: the lights' link a phone drives
+# Ignition over (a relay on TCP behind a typed pass).
+lan-carrier.workspace = true
 architect = { workspace = true, features = ["tracing"] }
 # Lighting items drawn as their colour strips (#1144): the engine's evaluator
 # on workers of its own, handed to the arrangement's canvas in tiles.

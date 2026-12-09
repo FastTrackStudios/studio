@@ -4,7 +4,9 @@
 //! (`socket-carrier`: [`local_network`], and who hosts a session folder,
 //! [`claim_folder`]); and the loopback relay on 127.0.0.1 the in-process
 //! tests and the showcase use. Each carrier is wrapped in `Traced` once,
-//! here. And what draws lighting items' pictures in the arrangement
+//! here. The lights' link between machines (`lan-carrier`,
+//! [`lights_link`]): a relay on the local network a phone joins with the
+//! pass shown on this machine. And what draws lighting items' pictures in the arrangement
 //! ([`item_pictures`]).
 
 use std::{
@@ -259,4 +261,45 @@ impl arrangement_canvas::Tiles for Strip {
     fn frame(&self, frame: u64) -> Option<(lighting_pictures::ImageData, bool)> {
         self.0.frame(frame)
     }
+}
+
+// ── between machines: the lights' link ──────────────────────────────────
+
+/// The port the lights' link listens on unless told another.
+pub const LIGHTS_PORT: u16 = lan_carrier::PORT;
+
+/// This machine's lights, open to a controller on the local network: the
+/// relay (dropping it closes the link), this machine's own carrier into it
+/// as `me`, and the pass a controller types, as a screen shows it.
+pub struct LightsLink {
+    pub relay: lan_carrier::Relay,
+    pub carrier: CarrierRef,
+    pub pass: String,
+    pub port: u16,
+}
+
+/// Open the lights' link on `port` of every address of this machine (the
+/// local network's only), behind the pass kept at `pass_file` (minted
+/// there, `0600`, the first time).
+///
+/// # Errors
+/// The pass can't be kept, the port can't be had, or this machine's own
+/// peer isn't let in.
+pub fn lights_link(pass_file: &Path, port: u16, me: PeerId) -> io::Result<LightsLink> {
+    let pass = lan_carrier::Pass::load_or_mint(pass_file)?;
+    let relay = lan_carrier::Relay::start(SocketAddr::from(([0, 0, 0, 0], port)), pass.clone())?;
+    let port = relay.addr().port();
+    let own = lan_carrier::join(SocketAddr::from(([127, 0, 0, 1], port)), me, &pass).map_err(|why| io::Error::other(why.to_string()))?;
+    Ok(LightsLink { relay, carrier: Arc::new(Traced(own)), pass: pass.reveal(), port })
+}
+
+/// A new pass kept at `pass_file`: every controller that had the old one
+/// is turned away from the next start on.
+///
+/// # Errors
+/// It can't be written.
+pub fn new_lights_pass(pass_file: &Path) -> io::Result<String> {
+    let pass = lan_carrier::Pass::mint()?;
+    pass.keep(pass_file)?;
+    Ok(pass.reveal())
 }
