@@ -120,7 +120,8 @@ pub fn page_width(width: f64) -> f64 {
 /// The Launcher: `home` what every place lists, `at` where it is, and what
 /// the page on top shows, read by the app as it's opened: `order` a
 /// setlist's running order, `session` a session's facts, `song` the song
-/// on Chart or Lyrics, `page` its chart or lyrics (the app's to draw).
+/// on Chart or Lyrics, `page` its chart or lyrics, or on Lights the set's
+/// 3D stage (the app's to draw).
 /// `width` is the page's, for a phone's layout or a desktop's. Every press
 /// goes to `on_does`.
 #[component]
@@ -168,6 +169,10 @@ pub fn LauncherPage(
         },
         (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => rsx! {
             SongView { song: song(), page: page.clone(), on_press }
+        },
+        // The set's lights: the app's page (the 3D stage), the whole stage area.
+        (Some(Opened::Setlist(_)), Some(Tab::Lights)) => rsx! {
+            div { "data-home-lights": "", style: "position:absolute; inset:0; display:flex;", {page.clone()} }
         },
         (Some(Opened::Setlist(_)), _) => rsx! {
             pages::set::SetView { order: order(), today: listed.today, phone, on_press }

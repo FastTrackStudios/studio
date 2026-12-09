@@ -336,6 +336,9 @@ pub struct SongRead {
     pub sheet: SongSheet,
     pub page: chart::ChartPage,
     pub text: String,
+    /// The venue its session is paired with (its folder, and the universes
+    /// its patch uses): what Lights' 3D stage shows.
+    pub venue: Option<(PathBuf, Vec<u16>)>,
     /// Why there's no chart: the song isn't on this machine, or its
     /// session didn't read, or it has none.
     pub none: Option<String>,
@@ -386,6 +389,7 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
         sheet,
         page,
         text: text.unwrap_or_default(),
+        venue: crate::stage_pane::wanted(&project),
         none,
     })
 }
@@ -768,8 +772,8 @@ pub fn LauncherPanel() -> Element {
                 {
                     session.set(Some(session_facts(Path::new(path))));
                 }
-                // Chart and Lyrics: the song read from its file when it changes.
-                if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics))
+                // Chart, Lyrics and Lights: the song read from its file when it changes.
+                if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics | Tab::Lights))
                     && (song.peek().is_none() || was.song != next.song || was.top() != next.top())
                 {
                     let read = order.peek().as_ref().and_then(|order| read_song(order, next.song));
@@ -835,7 +839,8 @@ pub fn LauncherPanel() -> Element {
 /// The page under a song's head: its chart, or its lyrics. `live` (its set
 /// open on it): the session's own, following the playhead, edited in
 /// place; else as its `.session` file has them (a project of its own open
-/// in the window), or why there's none.
+/// in the window), or why there's none. On Lights, the 3D stage on the
+/// venue the song's session is paired with (the stage-viz pane).
 fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool) -> Element {
     let width = width as f32;
     match (live, tab) {
@@ -887,7 +892,15 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
                 },
             }
         }
-        _ => rsx! {},
+        Some(Tab::Lights) => match &read.venue {
+            Some((venue, universes)) => rsx! {
+                div { "data-home-stage": "", style: "position:relative; flex:1 1 0px; min-height:0;",
+                    crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone() }
+                }
+            },
+            None => words(&format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title)),
+        },
+        Some(Tab::Setlist | Tab::More | Tab::Album | Tab::Review) | None => rsx! {},
     }
 }
 

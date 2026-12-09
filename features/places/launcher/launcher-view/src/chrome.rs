@@ -28,6 +28,7 @@ pub fn tab_icon(tab: Tab) -> I {
         Tab::Setlist => I::Setlist,
         Tab::Chart => I::Chart,
         Tab::Lyrics => I::Type,
+        Tab::Lights => I::Bulb,
         Tab::More => I::More,
         Tab::Album => I::Disc,
         Tab::Review => I::Message,

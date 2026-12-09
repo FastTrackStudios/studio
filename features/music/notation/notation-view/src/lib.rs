@@ -591,11 +591,14 @@ fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>) -> Element {
 struct Page(Picture);
 
 impl blitz_dom::Widget for Page {
-    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, _width: u32, _height: u32, _scale: f64) -> anyrender::Scene {
+    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, _width: u32, _height: u32, scale: f64) -> anyrender::Scene {
         use anyrender::PaintScene as _;
-        // Drawn in CSS pixels against the page's box; the renderer scales.
+        // Recorded in CSS pixels against the page's box; a widget's scene is
+        // in the device's (its layer's texture is the box's physical
+        // pixels), so it's scaled: at 1 the same, at a phone's 3 not a
+        // third of the width.
         let mut scene = anyrender::Scene::new();
-        scene.append_shared(&self.0, kurbo::Affine::IDENTITY);
+        scene.append_shared(&self.0, kurbo::Affine::scale(scale));
         scene
     }
 }

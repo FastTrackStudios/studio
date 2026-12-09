@@ -342,11 +342,25 @@ fn a_session_plays_its_latest_versions_by_opening_it() {
 
 #[test]
 fn each_kind_has_its_tabs_and_its_primary() {
-    assert_eq!(Opened::Setlist(sunday()).tabs(), [Tab::Setlist, Tab::Chart, Tab::Lyrics, Tab::More]);
+    assert_eq!(Opened::Setlist(sunday()).tabs(), [Tab::Setlist, Tab::Chart, Tab::Lyrics, Tab::Lights, Tab::More]);
     assert_eq!(Opened::Setlist(sunday()).primary(), Some("Listen"));
     assert_eq!(Opened::Session("/a".into()).tabs(), [Tab::Album, Tab::Review]);
     assert_eq!(Opened::Session("/a".into()).primary(), Some("Play the latest versions"));
     assert!(Opened::Notes(sunday()).tabs().is_empty());
+}
+
+#[test]
+fn lights_is_a_setlists_tab_before_more_and_keeps_the_song() {
+    let at = on_sunday().step_song(2, 3);
+    let lights = at.show_tab(Tab::Lights);
+    assert_eq!(lights.tab(), Some(Tab::Lights));
+    assert_eq!(lights.song, 2, "the song Chart and Lyrics show stays");
+    assert_eq!(lights.show_tab(Tab::Chart).song, 2);
+    assert_eq!(lights.pop(), at, "back from Lights is the running order");
+    assert_eq!(press(&home(), &on_sunday(), None, Press::Tab(Tab::Lights)), Does::Go(on_sunday().show_tab(Tab::Lights)), "a press on the tab goes there");
+    assert!(!Opened::Session("/a".into()).tabs().contains(&Tab::Lights), "a session has none");
+    assert_eq!(Opened::Setlist(sunday()).tabs().last(), Some(&Tab::More), "More stays last");
+    assert_eq!(Tab::Lights.name(), "Lights");
 }
 
 #[test]
