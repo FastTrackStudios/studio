@@ -6,7 +6,9 @@
 //! - [`TestedFixture`]: a fixture of the rig (the paired venue's, else the
 //!   session's), read for testing: its mode's channels, the slots of its
 //!   colour wheel (its type's chart) and its gobo wheel (the venue's beam
-//!   palettes that set one), where it hangs.
+//!   palettes that set one, over the stage's own uncharted wheel), where it
+//!   hangs, and its lamps when the venue patched it lamp by lamp (one test
+//!   holds the whole fixture; each lamp's own channels are set apart).
 //! - [`TestedFixture::controls`]: one control per channel, grouped by what
 //!   it drives ([`Group`]); pan and tilt are one pad.
 //! - [`Tester`]: what each channel is held at, from [`Tester::home`] (open
@@ -29,6 +31,13 @@ pub const PAN_HALF: f32 = 270.0;
 pub const TILT_HALF: f32 = 135.0;
 /// How many slots a wheel with no chart is shown as, evenly spaced.
 pub const UNCHARTED_SLOTS: u16 = 8;
+/// A gobo wheel with no chart: open, then seven gobos, a slot every
+/// [`GOBO_STEP`] bytes from 0. The stage draws an uncharted wheel this way
+/// (`stage_3d::gobo::WheelSpec::builtin_default`), and so do the cheap
+/// movers that ship no chart ("open + 7 gobos, ~8-value steps"), so the
+/// tester's slot is the slot both show.
+pub const GOBO_SLOTS: u8 = 8;
+pub const GOBO_STEP: u8 = 8;
 
 /// One slot of a wheel: its name, the value that selects it (0 to 1 of the
 /// channel) and its colour's name where it has one.
@@ -53,10 +62,24 @@ pub struct TestedFixture {
     pub rest: Vec<(u16, u8)>,
     /// Its colour wheel's slots, from its type's chart.
     pub colour_wheel: Vec<Slot>,
-    /// Its gobo wheel's slots, from the beam palettes that name one.
+    /// Its gobo wheel's slots: the beam palettes that name one, over the
+    /// uncharted wheel ([`GOBO_SLOTS`]). Empty for a mode with no gobo wheel.
     pub gobos: Vec<Slot>,
     /// Where it hangs, metres (x across, y towards the stage, z up).
     pub place: Option<[f64; 3]>,
+    /// Its lamps, for a mode that repeats channels per lamp (a bar's six
+    /// cells): the fixture's shared copy first (cell 0), then each lamp.
+    /// Empty for a fixture with one of everything.
+    pub lamps: Vec<Lamp>,
+}
+
+/// One lamp of a several-lamp fixture: its cell (0 is the fixture's shared
+/// copy of a per-lamp channel), its name, and its own channels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lamp {
+    pub cell: u8,
+    pub name: String,
+    pub channels: Vec<(u16, Attribute)>,
 }
 
 impl TestedFixture {
@@ -67,6 +90,20 @@ impl TestedFixture {
     pub fn of(patch: &Patch, library: &FixtureLibrary, palettes: &[Palette], chan: ChanId) -> Option<TestedFixture> {
         let patched = patch.get(chan)?;
         let mode = library.check_fixture(&patched.fixture).ok()?;
+        // A fixture patched lamp by lamp: its records at one address, each
+        // one lamp. The test holds the whole fixture (its mode's every
+        // channel), so it is one fixture here, named by what they share.
+        let siblings: Vec<&patch::Patched> = match (patched.cell, patched.addresses.first()) {
+            (Some(_), Some(first)) => {
+                let mut siblings: Vec<&patch::Patched> = patch
+                    .fixtures()
+                    .filter(|p| p.cell.is_some() && p.addresses.first() == Some(first) && p.fixture.fixture_type == patched.fixture.fixture_type)
+                    .collect();
+                siblings.sort_by_key(|p| (p.cell, p.fixture.chan));
+                siblings
+            }
+            _ => Vec::new(),
+        };
         let fixture_type = library.get(&patched.fixture.fixture_type);
         let charted = fixture_type.map(|t| t.colour.wheel.as_slice()).unwrap_or_default();
         let colour_wheel = charted
@@ -82,13 +119,34 @@ impl TestedFixture {
             })
             .collect();
         let gobos = gobo_slots(palettes, &mode.channels);
-        let name = if patched.fixture.name.is_empty() {
-            format!("{} {}", patched.fixture.fixture_type, chan)
-        } else {
-            patched.fixture.name.clone()
+        let named = |p: &patch::Patched| {
+            if p.fixture.name.is_empty() {
+                format!("{} {}", p.fixture.fixture_type, p.fixture.chan)
+            } else {
+                p.fixture.name.clone()
+            }
         };
+        let name = match siblings.as_slice() {
+            [first, second, ..] => siblings.iter().skip(2).fold(shared_words(&named(first), &named(second)), |name, p| shared_words(&name, &named(p))),
+            _ => named(patched),
+        };
+        let lamp_name = |cell: u8| {
+            siblings
+                .iter()
+                .find(|p| p.cell == Some(cell))
+                .map(|p| named(p))
+                .and_then(|lamp| lamp.strip_prefix(name.as_str()).map(str::trim).filter(|rest| !rest.is_empty()).map(str::to_owned))
+                .unwrap_or_else(|| if cell == 0 { "Shared".to_owned() } else { format!("Lamp {cell}") })
+        };
+        // Lamps only where the venue patched it lamp by lamp: a mode that
+        // repeats a channel for its own reasons is one fixture.
+        let lamps = if siblings.is_empty() { Vec::new() } else { lamps_of(&mode.channels) };
+        let lamps = lamps
+            .into_iter()
+            .map(|(cell, channels)| Lamp { cell, name: lamp_name(cell), channels })
+            .collect();
         Some(TestedFixture {
-            chan,
+            chan: siblings.first().map_or(chan, |p| p.fixture.chan),
             name,
             kind: if patched.fixture.mode.is_empty() {
                 patched.fixture.fixture_type.clone()
@@ -104,16 +162,40 @@ impl TestedFixture {
                 .placement
                 .as_ref()
                 .map(|placement| [placement.position.x, placement.position.y, placement.position.z]),
+            lamps,
         })
     }
 
-    /// Every fixture of `patch` that can be tested, by number.
+    /// Every fixture of `patch` that can be tested, by number: a fixture
+    /// patched lamp by lamp once.
     #[must_use]
     pub fn rig(patch: &Patch, library: &FixtureLibrary, palettes: &[Palette]) -> Vec<TestedFixture> {
-        patch
+        let mut rig: Vec<TestedFixture> = patch
             .fixtures()
             .filter_map(|patched| TestedFixture::of(patch, library, palettes, patched.fixture.chan))
-            .collect()
+            .collect();
+        rig.sort_by_key(|fixture| fixture.chan);
+        rig.dedup_by_key(|fixture| fixture.chan);
+        rig
+    }
+
+    /// The lamp the channel at `offset` is one of (none for a channel the
+    /// fixture has once).
+    #[must_use]
+    pub fn lamp_of(&self, offset: u16) -> Option<&Lamp> {
+        self.lamps.iter().find(|lamp| lamp.channels.iter().any(|(o, _)| *o == offset))
+    }
+
+    /// The words for the channel at `offset`, with its lamp's name where
+    /// it is one lamp's (`Red · Light 3`), `Channel 9` where the mode
+    /// drives nothing there.
+    #[must_use]
+    pub fn channel_label(&self, offset: u16) -> String {
+        let label = channel_label(&self.map, offset);
+        match self.lamp_of(offset) {
+            Some(lamp) => format!("{label} · {}", lamp.name),
+            None => label,
+        }
     }
 
     /// Its controls: one per channel (pan and tilt one pad), in groups, in
@@ -122,7 +204,9 @@ impl TestedFixture {
     pub fn controls(&self) -> Vec<(Group, Vec<Control>)> {
         let mut groups: BTreeMap<Group, Vec<Control>> = BTreeMap::new();
         let mut pad = None;
-        for (offset, attr) in &self.map.channels {
+        let mut channels = self.map.channels.clone();
+        channels.sort_by_key(|(offset, _)| *offset);
+        for (offset, attr) in &channels {
             let (group, kind) = match attr {
                 Attribute::Dimmer => (Group::Dimmer, Kind::Level),
                 Attribute::ColorAdd { channel } => (Group::Colour, Kind::Emitter(*channel)),
@@ -138,12 +222,36 @@ impl TestedFixture {
                 Attribute::Strobe => (Group::Strobe, Kind::Level),
                 Attribute::Custom(_) => (Group::Other, Kind::Byte),
             };
-            groups.entry(group).or_default().push(Control {
-                attr: attr.clone(),
-                offset: *offset,
-                label: label(attr),
-                kind,
-            });
+            let controls = groups.entry(group).or_default();
+            match self.lamp_of(*offset) {
+                // A lamp's own channel: its own control, and one for every
+                // copy (lamp `None`) where the first copy is.
+                Some(lamp) if !matches!(kind, Kind::Byte) => {
+                    if !controls.iter().any(|c| c.lamp.is_none() && c.attr == *attr) {
+                        controls.push(Control {
+                            attr: attr.clone(),
+                            offset: *offset,
+                            label: label(attr),
+                            kind: kind.clone(),
+                            lamp: None,
+                        });
+                    }
+                    controls.push(Control {
+                        attr: attr.clone(),
+                        offset: *offset,
+                        label: label(attr),
+                        kind,
+                        lamp: Some(lamp.cell),
+                    });
+                }
+                _ => controls.push(Control {
+                    attr: attr.clone(),
+                    offset: *offset,
+                    label: label(attr),
+                    kind,
+                    lamp: None,
+                }),
+            }
         }
         if let Some(offset) = pad {
             let fine = self.map.offset_of(&Attribute::PanFine).is_some() || self.map.offset_of(&Attribute::TiltFine).is_some();
@@ -152,6 +260,7 @@ impl TestedFixture {
                 offset,
                 label: "Pan and tilt".to_owned(),
                 kind: Kind::Pad { fine },
+                lamp: None,
             });
         }
         groups.into_iter().collect()
@@ -224,6 +333,9 @@ pub struct Control {
     pub offset: u16,
     pub label: String,
     pub kind: Kind,
+    /// For an attribute a several-lamp fixture repeats: the lamp whose
+    /// copy (at `offset`) it sets alone, or `None` for every copy at once.
+    pub lamp: Option<u8>,
 }
 
 /// How a control is played.
@@ -247,6 +359,9 @@ pub struct Tester {
     pub values: BTreeMap<Attribute, f32>,
     /// A channel set by hand to a byte, over its attribute's value.
     pub raw: BTreeMap<u16, u8>,
+    /// One lamp's copy of a repeated attribute, by its channel, over the
+    /// attribute's value (which every copy takes).
+    pub at: BTreeMap<u16, f32>,
 }
 
 impl Tester {
@@ -301,13 +416,27 @@ impl Tester {
             .filter(|(_, attr)| matches!(attr, Attribute::Custom(_)))
             .map(|(offset, _)| (*offset, fixture.rest.iter().find(|(o, _)| o == offset).map_or(0, |(_, byte)| *byte)))
             .collect();
-        Tester { values, raw }
+        Tester { values, raw, at: BTreeMap::new() }
     }
 
     /// `attr`'s value now (0 when it isn't held).
     #[must_use]
     pub fn value(&self, attr: &Attribute) -> f32 {
         self.values.get(attr).copied().unwrap_or(0.0)
+    }
+
+    /// The value of `attr`'s copy at `offset`: its own, else every copy's.
+    #[must_use]
+    pub fn value_at(&self, offset: u16, attr: &Attribute) -> f32 {
+        self.at.get(&offset).copied().unwrap_or_else(|| self.value(attr))
+    }
+
+    /// Only the copy of an attribute at `offset` (one lamp's) at `value`,
+    /// 0 to 1; a byte set by hand there gives way.
+    pub fn set_at(&mut self, offset: u16, value: f32) {
+        let value = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
+        self.at.insert(offset, value);
+        self.raw.remove(&offset);
     }
 
     /// `attr` at `value`, kept in its range (pan and tilt in degrees from
@@ -329,6 +458,7 @@ impl Tester {
         for (offset, each) in &fixture.map.channels {
             if each == attr || fine.as_ref() == Some(each) {
                 self.raw.remove(offset);
+                self.at.remove(offset);
             }
         }
     }
@@ -336,22 +466,30 @@ impl Tester {
     /// The channel at `offset` at `byte`, over its attribute's value.
     pub fn set_raw(&mut self, offset: u16, byte: u8) {
         self.raw.insert(offset, byte);
+        self.at.remove(&offset);
     }
 
-    /// The press that holds the fixture at this.
+    /// The press that holds `fixture` at this: a lamp's own value goes as
+    /// its channel's byte, through the mode as the attribute's would.
     #[must_use]
-    pub fn action(&self, chan: ChanId) -> PlaybackAction {
+    pub fn action(&self, fixture: &TestedFixture) -> PlaybackAction {
+        let lamps = self.at.iter().filter_map(|(offset, value)| {
+            let (_, attr) = fixture.map.channels.iter().find(|(o, _)| o == offset)?;
+            Some((*offset, dmx_encode::encode_attribute_byte(&fixture.map, attr, *value)))
+        });
+        let mut raw: BTreeMap<u16, u8> = lamps.collect();
+        raw.extend(self.raw.iter().map(|(offset, byte)| (*offset, *byte)));
         PlaybackAction::TestFixture {
-            chan,
+            chan: fixture.chan,
             values: self.values.iter().map(|(attr, value)| (attr.clone(), *value)).collect(),
-            raw: self.raw.iter().map(|(offset, byte)| (*offset, *byte)).collect(),
+            raw: raw.into_iter().collect(),
         }
     }
 
     /// Every channel's byte as it goes out, by offset.
     #[must_use]
     pub fn bytes(&self, fixture: &TestedFixture) -> Vec<(u16, u8)> {
-        let PlaybackAction::TestFixture { values, raw, .. } = self.action(fixture.chan) else {
+        let PlaybackAction::TestFixture { values, raw, .. } = self.action(fixture) else {
             return Vec::new();
         };
         bytes(&fixture.map, &fixture.rest, &FixtureTest { values, raw })
@@ -385,11 +523,35 @@ pub fn bytes(map: &ChannelMap, rest: &[(u16, u8)], test: &FixtureTest) -> Vec<(u
     (0..).zip(out).collect()
 }
 
-/// The gobo slots `palettes` name for a mode like `map`: every beam palette
-/// that sets a gobo wheel this mode has, by its name, in value order.
+/// The strobe channels of `map` closed (the strobe at 0, as the safety
+/// rules' "no strobes" puts a show's), by offset.
+#[must_use]
+pub fn strobes_closed(map: &ChannelMap) -> Vec<(u16, u8)> {
+    let mut closed = Vec::new();
+    dmx_encode::each_byte(map, &Attribute::Strobe, 0.0, |offset, byte| closed.push((offset, byte)));
+    closed
+}
+
+/// The gobo slots of a mode like `map`: the uncharted wheel ([`GOBO_SLOTS`]
+/// a [`GOBO_STEP`] apart), every beam palette that sets a gobo wheel this
+/// mode has naming the slot it lands on (or one of its own), in value
+/// order. Empty for a mode with no gobo wheel.
 fn gobo_slots(palettes: &[Palette], map: &ChannelMap) -> Vec<Slot> {
-    let mut slots: Vec<Slot> = palettes
+    let Some(wheel) = map.channels.iter().map(|(_, attr)| attr).find(|attr| matches!(attr, Attribute::GoboWheel { .. })) else {
+        return Vec::new();
+    };
+    let mut slots: Vec<Slot> = (0..GOBO_SLOTS)
+        .map(|n| Slot {
+            name: if n == 0 { "Open".to_owned() } else { format!("Gobo {n}") },
+            value: dmx_encode::attribute_value_of_byte(map, wheel, n.saturating_mul(GOBO_STEP)),
+            colour: String::new(),
+        })
+        .collect();
+    let named: Vec<Slot> = palettes
         .iter()
+        // A palette a machine named by its raw value ("raw: GoboWheel 0
+        // 10%") names no gobo.
+        .filter(|palette| !palette.name.starts_with("raw:"))
         .filter_map(|palette| match &palette.body {
             Body::Beam(beam) => beam
                 .values
@@ -403,9 +565,56 @@ fn gobo_slots(palettes: &[Palette], map: &ChannelMap) -> Vec<Slot> {
             _ => None,
         })
         .collect();
+    // A palette within half a step of a slot is that slot.
+    let half = f32::from(GOBO_STEP) / 2.0 / 255.0;
+    for palette in named {
+        match slots.iter_mut().find(|slot| (slot.value - palette.value).abs() < half) {
+            Some(slot) => slot.name = palette.name,
+            None => slots.push(palette),
+        }
+    }
     slots.sort_by(|a, b| a.value.total_cmp(&b.value));
     slots.dedup_by(|a, b| (a.value - b.value).abs() < f32::EPSILON);
     slots
+}
+
+/// A several-lamp mode's lamps: for each cell (0, the fixture's shared copy,
+/// then each lamp) the repeated attributes' channels it keeps
+/// ([`dmx_encode::table::keep_cell`], the rule the show's output narrows a
+/// lamp's record by). Empty for a mode that repeats nothing.
+fn lamps_of(map: &ChannelMap) -> Vec<(u8, Vec<(u16, Attribute)>)> {
+    let mut counts: Vec<(&Attribute, u8)> = Vec::new();
+    for (_, attr) in &map.channels {
+        match counts.iter_mut().find(|(a, _)| *a == attr) {
+            Some((_, n)) => *n = n.saturating_add(1),
+            None => counts.push((attr, 1)),
+        }
+    }
+    let repeated: Vec<&Attribute> = counts.iter().filter(|(_, n)| *n > 1).map(|(a, _)| *a).collect();
+    let most = counts.iter().map(|(_, n)| *n).max().unwrap_or(0);
+    if repeated.is_empty() {
+        return Vec::new();
+    }
+    (0..=most)
+        .filter_map(|cell| {
+            let mut narrowed = map.clone();
+            dmx_encode::table::keep_cell(&mut narrowed, cell);
+            let channels: Vec<(u16, Attribute)> = narrowed.channels.into_iter().filter(|(_, attr)| repeated.contains(&attr)).collect();
+            (!channels.is_empty()).then_some((cell, channels))
+        })
+        .collect()
+}
+
+/// The words two names share from the start, a last "Light", "Lamp" or
+/// "Cell" left off ("Tower 1 Light 1" and "Tower 1 Light 2": "Tower 1"); the
+/// first name when they share none.
+fn shared_words(one: &str, other: &str) -> String {
+    let shared: Vec<&str> = one.split_whitespace().zip(other.split_whitespace()).take_while(|(a, b)| a == b).map(|(a, _)| a).collect();
+    let words = match shared.split_last() {
+        Some((last, rest)) if ["Light", "Lamp", "Cell"].contains(last) => rest,
+        _ => &shared[..],
+    };
+    if words.is_empty() { one.to_owned() } else { words.join(" ") }
 }
 
 /// Whether a slot's name says it's open (no colour, no gobo).

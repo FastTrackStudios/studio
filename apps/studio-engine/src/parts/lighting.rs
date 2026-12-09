@@ -85,7 +85,8 @@ impl Engine {
             Action::Playback(press) if playback::Tests::tests(press) => {
                 let mut tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner);
                 let next = tests.apply(press).map_err(Refusal::Playback)?;
-                self.lights.hold(held_bytes(&show_import::pairing::rig(&self.project.state()), &next));
+                let (held, strobes) = held_bytes(&show_import::pairing::rig(&self.project.state()), &next);
+                self.lights.hold(held, strobes);
                 *tests = next.clone();
                 Ok(answer(serde_json::to_value(next)))
             }
@@ -578,21 +579,24 @@ impl Engine {
 
 /// Every fixture under test as bytes: (universe, channel from 0, byte) at
 /// each of its addresses, every channel of its footprint, through its mode
-/// on `rig` (the paired venue's, else the session's). A fixture not in the
-/// rig, or of an unknown mode, holds nothing.
-fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> Vec<(u16, u16, u8)> {
-    let mut held = Vec::new();
+/// on `rig` (the paired venue's, else the session's); and its strobe
+/// channels closed, which the outlet lays over them while the safety rules
+/// have strobes off. A fixture not in the rig, or of an unknown mode, holds
+/// nothing.
+fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> (Vec<(u16, u16, u8)>, Vec<(u16, u16, u8)>) {
+    let (mut held, mut strobes) = (Vec::new(), Vec::new());
     for (chan, test) in &tests.fixtures {
         let Some(patched) = rig.patch.get(*chan) else { continue };
         let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else { continue };
         let bytes = fixture_test::bytes(&mode.channels, &mode.rest, test);
+        let closed = fixture_test::strobes_closed(&mode.channels);
         for address in &patched.addresses {
-            for (offset, byte) in &bytes {
-                held.push((address.universe, address.start_channel.saturating_sub(1).saturating_add(*offset), *byte));
-            }
+            let at = |offset: u16| address.start_channel.saturating_sub(1).saturating_add(offset);
+            held.extend(bytes.iter().map(|(offset, byte)| (address.universe, at(*offset), *byte)));
+            strobes.extend(closed.iter().map(|(offset, byte)| (address.universe, at(*offset), *byte)));
         }
     }
-    held
+    (held, strobes)
 }
 
 /// One step taken through [`Engine::run`]: the document's, or a paired

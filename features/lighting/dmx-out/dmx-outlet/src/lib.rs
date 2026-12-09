@@ -261,7 +261,21 @@ impl Target {
 /// a new one, which is given the on-stop rule the last one had. Cheap to
 /// clone.
 #[derive(Clone, Default)]
-pub struct Source(Arc<RwLock<(Option<DmxOutletController>, OnStop)>>, Arc<RwLock<Vec<(u16, u16, u8)>>>);
+pub struct Source(Arc<RwLock<(Option<DmxOutletController>, OnStop)>>, Arc<RwLock<Held>>);
+
+/// What's held over the show (a fixture under test), and what the safety
+/// rules let through of it: panic lets none of it through, and with
+/// strobes off its strobe channels are held closed.
+#[derive(Debug, Default)]
+struct Held {
+    /// (universe, channel from 0, byte).
+    bytes: Vec<(u16, u16, u8)>,
+    /// The held strobe channels' closed bytes, laid over `bytes` with
+    /// strobes off.
+    strobes: Vec<(u16, u16, u8)>,
+    panic: bool,
+    no_strobes: bool,
+}
 
 impl Lights {
     /// `held` (universe, channel from 0, byte) laid over these levels: a
@@ -311,18 +325,34 @@ impl Source {
     pub fn lights(&self) -> Option<Lights> {
         let published = self.0.read().unwrap_or_else(PoisonError::into_inner).0.as_ref().map(DmxOutletController::lights);
         let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
-        if held.is_empty() {
+        if held.bytes.is_empty() || held.panic {
             return published;
         }
         let mut lights = published.unwrap_or_default();
-        lights.hold(&held);
+        lights.hold(&held.bytes);
+        if held.no_strobes {
+            lights.hold(&held.strobes);
+        }
         Some(lights)
     }
 
     /// From now on `held` (universe, channel from 0, byte) is laid over
     /// what the outlet publishes, above every player; empty: nothing held.
-    pub fn hold(&self, held: Vec<(u16, u16, u8)>) {
-        *self.1.write().unwrap_or_else(PoisonError::into_inner) = held;
+    /// `strobes` are its strobe channels closed, laid over it while the
+    /// safety rules have strobes off.
+    pub fn hold(&self, held: Vec<(u16, u16, u8)>, strobes: Vec<(u16, u16, u8)>) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        now.bytes = held;
+        now.strobes = strobes;
+    }
+
+    /// The safety rules over what's held, from the next frame: `panic`
+    /// lets none of it through (the show's own frame is dark then), and
+    /// with `strobes` off its strobe channels are closed.
+    pub fn set_safety(&self, panic: bool, strobes: bool) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        now.panic = panic;
+        now.no_strobes = !strobes;
     }
 }
 

@@ -52,14 +52,20 @@ pub fn FixtureTester(
     let mut tester = use_signal(|| Tester::home(&fixture));
     let mut held = use_signal(|| true);
     let mut raw = use_signal(|| false);
-    use_hook(move || on_test.call(tester.peek().action(chan)));
+    // A several-lamp fixture's colour, every lamp at once (`None`) or one.
+    let mut lamp = use_signal(|| None::<u8>);
+    use_hook(move || on_test.call(tester.peek().action(&fx.peek())));
     use_drop(move || on_test.call(PlaybackAction::ReleaseTest { chan: Some(chan) }));
     let mut hold = move || {
         held.set(true);
-        on_test.call(tester.peek().action(chan));
+        on_test.call(tester.peek().action(&fx.peek()));
     };
     let set = use_callback(move |(attr, value): (Attribute, f32)| {
         tester.write().set(&fx.peek(), &attr, value);
+        hold();
+    });
+    let set_at = use_callback(move |(offset, value): (u16, f32)| {
+        tester.write().set_at(offset, value);
         hold();
     });
     let set_raw = use_callback(move |(offset, byte): (u16, u8)| {
@@ -112,11 +118,37 @@ pub fn FixtureTester(
             if raw() {
                 RawChannels { fixture: fixture.clone(), tester: now.clone(), set_raw }
             } else {
+                if !fixture.lamps.is_empty() {
+                    section { class: "ft-group", "data-fixture-lamps": "{fixture.lamps.len()}",
+                        h3 { class: "ft-h", "Lamps" }
+                        div { class: "ft-slots",
+                            button { class: "ft-slot", "aria-pressed": if lamp().is_none() { "true" } else { "false" }, "data-fixture-lamp": "all", onclick: move |_| lamp.set(None), "All" }
+                            for each in fixture.lamps.iter().map(|l| l.cell) {
+                                button { key: "{each}", class: "ft-slot", "aria-pressed": if lamp() == Some(each) { "true" } else { "false" }, "data-fixture-lamp": "{each}",
+                                    onclick: move |_| lamp.set(Some(each)),
+                                    if each == 0 { "Shared" } else { "{each}" }
+                                }
+                            }
+                        }
+                        p { class: "ft-note",
+                            match lamp().and_then(|cell| fixture.lamps.iter().find(|l| l.cell == cell)) {
+                                Some(one) if one.cell == 0 => format!("{}: the channels that colour the whole fixture", one.name),
+                                Some(one) => format!("{}: its own channels only", one.name),
+                                None => "Every lamp's copy together".to_owned(),
+                            }
+                        }
+                    }
+                }
                 for (group , controls) in fixture.controls() {
-                    section { key: "{group.name()}", class: "ft-group", "data-fixture-group": "{group.name()}",
-                        h3 { class: "ft-h", "{group.name()}" }
-                        for control in controls {
-                            ControlRow { key: "{control.offset}", control, tester: now.clone(), group, set, set_raw }
+                    if let controls = controls.into_iter().filter(|c| match c.lamp {
+                        Some(cell) => lamp() == Some(cell),
+                        None => lamp().is_none() || fixture.lamp_of(c.offset).is_none(),
+                    }).collect::<Vec<_>>() && !controls.is_empty() {
+                        section { key: "{group.name()}", class: "ft-group", "data-fixture-group": "{group.name()}",
+                            h3 { class: "ft-h", "{group.name()}" }
+                            for control in controls {
+                                ControlRow { key: "{control.offset}-{control.lamp:?}", control, tester: now.clone(), group, set, set_at, set_raw }
+                            }
                         }
                     }
                 }
@@ -127,20 +159,24 @@ pub fn FixtureTester(
 
 /// One channel's control, as its kind plays it.
 #[component]
-fn ControlRow(control: Control, tester: Tester, group: Group, set: Callback<(Attribute, f32)>, set_raw: Callback<(u16, u8)>) -> Element {
+fn ControlRow(control: Control, tester: Tester, group: Group, set: Callback<(Attribute, f32)>, set_at: Callback<(u16, f32)>, set_raw: Callback<(u16, u8)>) -> Element {
     let attr = control.attr.clone();
+    let offset = control.offset;
+    // One lamp's copy is set alone; every other control sets the attribute.
+    let one = control.lamp.is_some();
+    let put = move |attr: Attribute, v: f32| if one { set_at.call((offset, v)) } else { set.call((attr, v)) };
     match &control.kind {
         Kind::Level => {
-            let value = tester.value(&attr);
-            rsx! { Fader { label: control.label.clone(), value, colour: "#ff8a1f".to_owned(), offset: control.offset, on_change: move |v| set.call((attr.clone(), v)) } }
+            let value = if one { tester.value_at(offset, &attr) } else { tester.value(&attr) };
+            rsx! { Fader { label: control.label.clone(), value, colour: "#ff8a1f".to_owned(), offset, on_change: move |v| put(attr.clone(), v) } }
         }
         Kind::Emitter(channel) => {
-            let value = tester.value(&attr);
-            rsx! { Fader { label: control.label.clone(), value, colour: fixture_test::colour_css(*channel).to_owned(), offset: control.offset, on_change: move |v| set.call((attr.clone(), v)) } }
+            let value = if one { tester.value_at(offset, &attr) } else { tester.value(&attr) };
+            rsx! { Fader { label: control.label.clone(), value, colour: fixture_test::colour_css(*channel).to_owned(), offset, on_change: move |v| put(attr.clone(), v) } }
         }
         Kind::Wheel(slots) => {
-            let value = tester.value(&attr);
-            rsx! { Wheel { slots: slots.clone(), value, colours: group == Group::ColourWheel, offset: control.offset, on_pick: move |v| set.call((attr.clone(), v)) } }
+            let value = if one { tester.value_at(offset, &attr) } else { tester.value(&attr) };
+            rsx! { Wheel { slots: slots.clone(), value, colours: group == Group::ColourWheel, offset, on_pick: move |v| put(attr.clone(), v) } }
         }
         Kind::Pad { fine } => {
             let (pan, tilt) = (tester.value(&Attribute::Pan), tester.value(&Attribute::Tilt));
@@ -257,8 +293,8 @@ fn RawChannels(fixture: TestedFixture, tester: Tester, set_raw: Callback<(u16, u
                 ByteRow {
                     key: "{offset}",
                     label: match start {
-                        Some(start) => format!("{:03} · {}", start + offset, fixture_test::channel_label(&fixture.map, offset)),
-                        None => format!("+{} · {}", offset + 1, fixture_test::channel_label(&fixture.map, offset)),
+                        Some(start) => format!("{:03} · {}", start + offset, fixture.channel_label(offset)),
+                        None => format!("+{} · {}", offset + 1, fixture.channel_label(offset)),
                     },
                     offset,
                     byte,

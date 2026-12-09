@@ -367,7 +367,7 @@ pub fn PhoneRig(
     });
     let testing = try_use_context::<RigTest>().map(|RigTest(chan)| chan);
     if let (Some(mut testing), Some(fixture)) = (testing, tested)
-        && testing() == Some(fixture.chan)
+        && testing().is_some()
     {
         return rsx! {
             crate::pages::fixture_test::FixtureTester { key: "{fixture.chan}", fixture, on_test: test_press, on_close: move |()| testing.set(None) }
