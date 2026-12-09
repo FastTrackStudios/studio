@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.09.3",
+  "version": "2026.12.09.4",
   "items": {
     "cues/dtla-cinematic-intro": "5246726579bf9b9d",
     "cues/out-of-the-black": "fd3c3794f7bbbb96",
@@ -291,7 +291,7 @@
     "effect/zoom wave": "3feb219c498c4efd",
     "look/black-out": "d49070ce2e58c41c",
     "look/blue-out": "b5bfbe7464b87a73",
-    "look/cinematic-hang": "00600d110ddd84d3",
+    "look/cinematic-hang": "d66ed1697483e9fe",
     "look/dramatic-silhouette": "f917d6f8d8f614b0",
     "look/driving-chorus": "92ce20e06837e410",
     "look/ember-fade": "370acb6be5641cb2",

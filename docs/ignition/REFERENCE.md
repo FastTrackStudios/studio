@@ -2,7 +2,7 @@
 
 > Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
-> **Factory library version 2026.12.09.3** · 12 looks, 3 holds · 27 colour presets · 253 effects (253 venue-portable) and 26 song aliases · 12 roles · 3 example venues · 2 plans · 2 cue files
+> **Factory library version 2026.12.09.4** · 12 looks, 3 holds · 27 colour presets · 253 effects (253 venue-portable) and 26 song aliases · 12 roles · 3 example venues · 2 plans · 2 cue files
 
 Files: looks, presets, roles, venues, plans and cues are `features/lighting/ignition/ignition-library/library/`; effects are `features/lighting/effects/light-effect-library/library/`. Status words: **wired** (the engine plays it today), **data** (stored and checked, documented, not yet read by the engine).
 
@@ -29,7 +29,7 @@ Files: looks, presets, roles, venues, plans and cues are `features/lighting/igni
 |---|---|---|---|---|---|
 | [Black Out](#black-out) | hold | Black | dark | night | every show |
 | [Blue Out](#blue-out) | hold | Blue | dark | night | every show |
-| [Cinematic Hang](#cinematic-hang) | look | Black · Glow · Bloom · Bright · Slam | dark | night | DTLA Cinematic Intro 29–58; Drive To LA 5–20; Know Me intro; Not Too Much Longer intro |
+| [Cinematic Hang](#cinematic-hang) | look | Glow · Bloom · Bright · Slam | dark | night | DTLA Cinematic Intro 29–58; Drive To LA 5–20; Know Me intro; Not Too Much Longer intro |
 | [Dramatic Silhouette](#dramatic-silhouette) | look | Embers · Drive · Slam | silhouette | red | Sleeptalker; Sad But True storm; Seven Nation Army verses; WORST PART OF YOU instrumental and outro; Fire chorus 1; Know Me keytar; Hey! 31; Heart Isn't Ready chorus 1 |
 | [Driving Chorus](#driving-chorus) | look | Chorus · Bigger · Biggest | all | warm | 17 of 18 recital songs |
 | [Ember Fade](#ember-fade) | look | Coals · Sparkle · Glow | silhouette | warm | For You outro; Sleeptalker DownChorus; Berenstein Down Chorus and END; Heart Isn't Ready END |
@@ -111,22 +111,22 @@ Hit strength by energy: 0→0.
 
 **Avoid.** Anything with a groove: it never follows the drums. Don't use for a chorus.
 
-| Role | Does | Slot | Black (0) | Glow (0.25) | Bloom (0.5) | Bright (0.75) | Slam (1) |
-|---|---|---|---|---|---|---|---|
-| key | off, or low on the lead with Lead focus | front | · | · | · | · | 0.7 |
-| wash | low, Accent slot, breathing | accent | 0 | 0.1 | 0.2 | 0.4 | 0.8 |
-| back | hangs low, each lamp breathing slowly on its own cycle | back | 0 | 0.3 | 0.45 | 0.7 | 1 |
-| towers | as back: glowing like embers | back | · | · | · | · | · |
-| bars | dim, Accent slot, blooms on chords | accent | · | 0.1 | 0.3 | 0.5 | 1 |
-| floor | off until Bright | accent | · | · | · | 0.3 | 0.7 |
-| beams | parked low on the back wall, or off | back | · | · | · | 0.3 | 1 |
-| movers | parked | back | · | · | · | · | · |
-| audience | off | front | · | · | · | · | · |
-| blinders | never | hit | · | · | · | · | · |
-| strobe | never | hit | · | · | · | · | · |
-| house | off | front | · | · | · | · | · |
+| Role | Does | Slot | Glow (0.2) | Bloom (0.45) | Bright (0.75) | Slam (1) |
+|---|---|---|---|---|---|---|
+| key | off, or low on the lead with Lead focus | front | · | · | · | 0.7 |
+| wash | low, Accent slot, breathing | accent | 0.1 | 0.2 | 0.4 | 0.8 |
+| back | hangs low, each lamp breathing slowly on its own cycle | back | 0.3 | 0.45 | 0.7 | 1 |
+| towers | as back: glowing like embers | back | · | · | · | · |
+| bars | dim, Accent slot, blooms on chords | accent | 0.1 | 0.3 | 0.5 | 1 |
+| floor | off until Bright | accent | · | · | 0.3 | 0.7 |
+| beams | parked low on the back wall, or off | back | · | · | 0.3 | 1 |
+| movers | parked | back | · | · | · | · |
+| audience | off | front | · | · | · | · |
+| blinders | never | hit | · | · | · | · |
+| strobe | never | hit | · | · | · | · |
+| house | off | front | · | · | · | · |
 
-Steps: **Black**: nothing lit; the cue is waiting; **Glow**: back lamps glowing on their own slow cycles; **Bloom**: brighter glow, the bars blooming on chords; **Bright**: the back up, floor in, beams waking on the back wall; **Slam**: everything up for the payoff
+Steps: **Glow**: back lamps glowing on their own slow cycles; **Bloom**: brighter glow, the bars blooming on chords; **Bright**: the back up, floor in, beams waking on the back wall; **Slam**: everything up for the payoff
 
 | Focus | Does |
 |---|---|

@@ -20,17 +20,8 @@
   },
   "steps": [
     {
-      "name": "Black",
-      "at": 0,
-      "picture": "nothing lit; the cue is waiting",
-      "levels": {
-        "back": 0,
-        "wash": 0
-      }
-    },
-    {
       "name": "Glow",
-      "at": 0.25,
+      "at": 0.2,
       "picture": "back lamps glowing on their own slow cycles",
       "levels": {
         "back": 0.3,
@@ -40,7 +31,7 @@
     },
     {
       "name": "Bloom",
-      "at": 0.5,
+      "at": 0.45,
       "picture": "brighter glow, the bars blooming on chords",
       "levels": {
         "back": 0.45,

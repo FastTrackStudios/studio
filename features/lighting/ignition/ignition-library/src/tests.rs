@@ -125,3 +125,24 @@ fn the_two_venue_example_resolves_as_the_guide_says() {
     assert_eq!(via(club, "strobe"), "= Strobe");
     assert_eq!(via(room, "house"), "unmapped");
 }
+
+/// docs/ignition/concepts.md, "Energy": the energy fader is also the
+/// intensity (below a look's first step it fades to dark), so no look has
+/// a dark step of its own. Black Out, Blue Out and Walk-in are holds.
+#[test]
+fn no_look_has_a_black_or_off_energy_step() {
+    let library = Library::factory().unwrap_or_default();
+    let dark_names = ["black", "blackout", "black out", "off", "dark", "out"];
+    let mut bad: Vec<String> = Vec::new();
+    for (id, look) in library.looks.iter().filter(|(_, look)| look.kind == "look") {
+        for step in &look.steps {
+            if step.levels.values().all(|level| *level <= 0.0) {
+                bad.push(format!("{id}: step {:?} lights nothing", step.name));
+            }
+            if dark_names.contains(&step.name.trim().to_lowercase().as_str()) {
+                bad.push(format!("{id}: step {:?} is named as dark", step.name));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}

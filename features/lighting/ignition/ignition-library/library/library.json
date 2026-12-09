@@ -1,5 +1,5 @@
 {
   "name": "Ignition factory library",
-  "version": "2026.12.09.3",
+  "version": "2026.12.09.4",
   "about": "The looks, colour presets and role vocabulary Studio ships. The effects are features/lighting/effects/light-effect-library/library. Bump the version whenever anything here or there changes; the reference test refuses a changed library with an old version."
 }
