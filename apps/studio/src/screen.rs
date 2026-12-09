@@ -2392,16 +2392,15 @@ pub fn layout(holds: Holds) -> Dockspace {
     space
 }
 
-/// The transport panel: the song's progress bar over the transport's
-/// buttons, as old Studio pinned them (its shell's `PinnedProgress` over
-/// `PinnedTransport`). Reads no signal itself: each half re-renders alone.
+/// The song's progress bar as the transport panel draws it: the song on
+/// the bar (a part of a show its own stretch and sections, a song of its
+/// own its whole session, setlist_bar's model), the playhead, a tap seeks.
+/// Home's Chart and Lyrics draw the same one.
 #[component]
-fn TransportPanel() -> Element {
+pub fn SongProgress() -> Element {
     let screen: Screen = use_context();
     let seek = use_callback(move |seconds: f64| screen.run_action(TransportAction::Seek { seconds }.into()));
     let screen: Screen = use_context();
-    // The song shown on the bar: a part of a show its own stretch and
-    // sections, a song of its own its whole session (setlist_bar's model).
     let (project, set) = (screen.project, screen.set);
     let bar = use_memo(move || {
         let set = set.read();
@@ -2409,13 +2408,21 @@ fn TransportPanel() -> Element {
         setlist_bar::model::on_the_bar(&project.read(), part.as_ref().map(|(part, title)| (*part, title.as_str())))
     });
     rsx! {
+        ProgressBar { project: bar, playhead: screen.playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: !TRANSPORT_BUTTONS }
+    }
+}
+
+/// The transport panel: the song's progress bar over the transport's
+/// buttons, as old Studio pinned them (its shell's `PinnedProgress` over
+/// `PinnedTransport`). Reads no signal itself: each half re-renders alone.
+#[component]
+fn TransportPanel() -> Element {
+    rsx! {
         div {
             "data-transport-panel": "",
             style: "width:100%; height:100%; display:flex; flex-direction:column; gap:12px; padding:4px 16px 8px; \
                     box-sizing:border-box; overflow:hidden;",
-            div { style: "flex:1 1 auto; min-height:0;",
-                ProgressBar { project: bar, playhead: screen.playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: !TRANSPORT_BUTTONS }
-            }
+            div { style: "flex:1 1 auto; min-height:0;", SongProgress {} }
             if TRANSPORT_BUTTONS {
                 div { style: "flex:0 0 56px; min-height:0;", TransportButtons {} }
             }
@@ -2884,7 +2891,14 @@ fn ChartPanel() -> Element {
 /// chart pane and Home's Chart tab alike. `height`: the pane's (a CSS
 /// length), else as tall as the page.
 #[component]
-pub fn ChartSheet(width: f32, height: Option<String>, stand: bool) -> Element {
+pub fn ChartSheet(
+    width: f32,
+    height: Option<String>,
+    stand: bool,
+    /// Home's chart: no status line, and the paper edge to edge.
+    #[props(default)]
+    bare: bool,
+) -> Element {
     let screen: Screen = use_context();
     let height = height.map(|height| format!(" height:{height};")).unwrap_or_default();
     let reading = screen.clone();
@@ -2907,6 +2921,8 @@ pub fn ChartSheet(width: f32, height: Option<String>, stand: bool) -> Element {
         div { style: "width:{width}px;{height} display:flex;",
             notation_view::EngravedPage {
                 stand,
+                quiet: bare,
+                bleed: bare,
                 song: song(),
                 text,
                 page,

@@ -36,7 +36,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use dioxus::prelude::*;
-use progress_view_model::{Card, CardKind, Heading, Song, Strip, heading, label, place, seek_to_bar, seek_to_section, song, strip};
+use progress_view_model::{Card, CardKind, Heading, Song, Strip, heading, label, place, seek_to_bar, seek_to_section, short, song, strip};
 use project::ProjectState;
 
 /// The song bar's height unless given: old Studio's `5rem`.
@@ -234,7 +234,7 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
                 Unplayed { fill, colour: ink.unplayed.clone() }
                 // The names, over everything.
                 for (index, section) in song.sections.iter().enumerate() {
-                    if let Some(name) = label(&section.name, section.width()) {
+                    if let Some(name) = label(&short(&section.name), section.width()).map(str::to_owned) {
                         div {
                             key: "name-{index}",
                             style: "position: absolute; top: 0; height: 100%; pointer-events: none; z-index: 30; overflow: hidden; \

@@ -146,6 +146,15 @@ pub fn EngravedPage(
     /// status line, which only says the editing state.
     #[props(default)]
     reading: bool,
+    /// No status line at all, editing or not (Home's chart: every pixel
+    /// of height is the page's).
+    #[props(default)]
+    quiet: bool,
+    /// The printed page edge to edge across `width`, no margin around it
+    /// and never reflowed (a phone's chart: the sheet of paper itself,
+    /// as wide as the screen).
+    #[props(default)]
+    bleed: bool,
 ) -> Element {
     let look = ::theme::current::use_look();
     let tools = use_hook(Tools::new);
@@ -187,8 +196,15 @@ pub fn EngravedPage(
         (true, Some((width, height))) => Some(Fit::Stand { width, height, margin: MARGIN }),
         // A stand waits to be measured (a page engraved for no room is thrown away).
         (true, None) => None,
-        (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)))),
+        (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| if bleed {
+            // The printed page, never reflowed: a phone shows the page's own
+            // four bars a line, the page shrunk to the screen's width.
+            engraving::Room::Page { zoom: engraving::fit_width(f64::from(width) + 2.0 * engraving::FIT_MARGIN, engraving::A4_WIDTH) }
+        } else {
+            engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)
+        }))),
     };
+    let margin = if bleed { "0 auto".to_owned() } else { format!("{MARGIN}px auto") };
     if let Some(fit) = fit.filter(|_| !text.trim().is_empty()) {
         asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
     }
@@ -292,7 +308,9 @@ pub fn EngravedPage(
                 }
                 apply(commit);
             },
-            if !reading {
+            // Only while it says something: editing (an input mode, something
+            // selected), or why an edit was refused or the chart doesn't read.
+            if !reading && !quiet && (editing || refused.read().is_some() || problem.is_some()) {
                 StatusLine { text: if song.is_empty() { status.clone() } else { format!("{song} · {status}") } }
             }
             div {
@@ -349,7 +367,7 @@ pub fn EngravedPage(
                     div { "data-engraved-page-none": "", style: "padding:16px;", {problem.clone().unwrap_or_default()} }
                 }
                 div {
-                    style: "position:relative; margin:{MARGIN}px auto; width:{size.0}px; height:{size.1}px;",
+                    style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px;",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
                             Sheet { key: "{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()) }

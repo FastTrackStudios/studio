@@ -10,8 +10,8 @@ fn songs_are_counted_in_words() {
 }
 
 #[test]
-fn a_chart_is_as_wide_as_a_phone_or_the_page_beside_the_sidebar() {
-    assert_eq!(page_width(390.0), 366.0);
+fn a_chart_is_a_phone_wide_or_the_page_beside_the_sidebar() {
+    assert_eq!(page_width(390.0), 390.0, "a phone's chart is the page edge to edge");
     assert!(page_width(PHONE_WIDTH + 1.0) < PHONE_WIDTH);
     assert_eq!(page_width(4000.0), 1000.0, "a sheet of paper: never wider than one reads");
 }

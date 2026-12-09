@@ -210,7 +210,12 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] playing: bool, #[props(def
                     (tab.name().to_owned(), tab_icon(tab), on, Press::Tab(tab), "tab")
                 })
                 .collect();
-            let primary = top.primary().map(|label| (label, I::Play, "primary", Press::Primary));
+            // Over Chart and Lyrics the transport plays: the round button is the guide's.
+            let primary = if transport {
+                Some(("Guide: click, count-ins and cues with the reference", I::Metronome, "guide", Press::Guide))
+            } else {
+                top.primary().map(|label| (label, I::Play, "primary", Press::Primary))
+            };
             (tabs, primary)
         }
         Some(_) => (Vec::new(), None),
@@ -229,23 +234,23 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] playing: bool, #[props(def
     rsx! {
         div { class: "ln-foot", "data-home-foot": "",
             if transport {
+                // The song before, the section before, play, the section
+                // after, the song after.
                 div { class: "ln-transport", "data-home-transport": "",
                     button { class: "ln-tr", "data-home-press": "previous", title: "The song before", onclick: move |_| on_press.call(Press::Step(-1)),
                         Icon { name: I::SkipBack, size: 20 }
                     }
+                    button { class: "ln-tr", "data-home-press": "section-back", title: "The section before", onclick: move |_| on_press.call(Press::Section(-1)),
+                        Icon { name: I::SectionBack, size: 20 }
+                    }
                     button { class: "ln-tr play", "data-home-press": "play-song", title: if playing { "Pause" } else { "Listen to the set from this song" }, onclick: move |_| on_press.call(Press::PlaySong),
                         Icon { name: if playing { I::Pause } else { I::Play }, size: 22 }
                     }
+                    button { class: "ln-tr", "data-home-press": "section-forward", title: "The section after", onclick: move |_| on_press.call(Press::Section(1)),
+                        Icon { name: I::SectionForward, size: 20 }
+                    }
                     button { class: "ln-tr", "data-home-press": "next", title: "The song after", onclick: move |_| on_press.call(Press::Step(1)),
                         Icon { name: I::Skip, size: 20 }
-                    }
-                    button {
-                        class: "ln-guide",
-                        "data-home-press": "guide",
-                        "aria-pressed": "{guide}",
-                        title: "Hear the guide (click, count-ins, cues) with the reference",
-                        onclick: move |_| on_press.call(Press::Guide),
-                        "Guide"
                     }
                 }
             }
@@ -268,8 +273,9 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] playing: bool, #[props(def
                 }
                 if let Some((label, icon, name, press)) = primary {
                     button {
-                        class: "round prim ln-prim",
+                        class: if name == "guide" { "round ln-prim ln-guide-round" } else { "round prim ln-prim" },
                         "data-home-press": name,
+                        "aria-pressed": if name == "guide" { "{guide}" } else { "false" },
                         title: "{label}",
                         aria_label: "{label}",
                         onclick: move |_| on_press.call(press.clone()),

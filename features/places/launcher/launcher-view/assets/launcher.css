@@ -219,3 +219,20 @@
 /* The More sheet */
 .ln-sheet { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; width: min(100%, 520px); z-index: 22; }
 .ln-sheet .mi:hover { background: var(--active); }
+
+/* A phone's song: the chart a page edge to edge, the progress bar over it,
+   the transport and the tabs under it; nothing else takes height. */
+.content[data-form="phone"] .body.ln-songbody { padding: 0 0 132px; }
+.content[data-form="phone"] .ln-song { gap: 6px; }
+.content[data-form="phone"] .ln-song .ln-progress, .content[data-form="phone"] .ln-song .ln-prog { padding: 0 8px; }
+.content[data-form="phone"] .ln-chart { display: block; }
+/* The guide's round button: lit while the guide is heard. */
+.ln-guide-round { background: var(--pill); color: var(--ink-2); border: 1px solid var(--rule); }
+.ln-guide-round[aria-pressed="true"] { background: var(--accent, #2dd4bf); color: #000; border-color: transparent; }
+
+/* A phone's foot: the transport as wide as the row under it (the tab pill's
+   left edge to the round button's right), its five buttons spread across. */
+[data-home-width="phone"] .ln-foot { align-items: stretch; }
+[data-home-width="phone"] .ln-footrow { justify-content: space-between; }
+[data-home-width="phone"] .ln-tabs { flex: 1 1 auto; }
+[data-home-width="phone"] .ln-transport { justify-content: space-between; padding: 0 22px; }

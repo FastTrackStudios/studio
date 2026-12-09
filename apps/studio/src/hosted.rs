@@ -28,9 +28,14 @@ pub fn Hosted(props: HostedProps) -> Element {
     use_context_provider(|| props.platform.clone());
     // The window's size as the platform measures it, resized or not: what
     // the screen lays an ultrawide out by (the mixer beside the arrangement).
-    if let Some(app_shell::ui::ViewportSize(size)) = try_use_context() {
+    let viewport: Option<app_shell::ui::ViewportSize> = try_use_context();
+    if let Some(app_shell::ui::ViewportSize(size)) = viewport {
         use_context_provider(|| crate::screen::Viewport(size));
     }
+    // A phone-sized window draws no title bar: a phone has none, and every
+    // pixel of height is the page's.
+    let phone = viewport.is_some_and(|app_shell::ui::ViewportSize(size)| size().0 <= launcher_view::PHONE_WIDTH);
+    let top_bar = phone.then(|| rsx! {});
     // The setlist in the window's own title bar, to the right of the
     // window's buttons (the bar's centre, as old Studio's `SetBar` had it:
     // the whole middle beside the tab tools panicked dioxus' placement).
@@ -45,7 +50,7 @@ pub fn Hosted(props: HostedProps) -> Element {
     let shows_songs = !crate::studio::BESIDE_THE_ARRANGEMENT.contains(&props.platform.screenset.as_str());
     rsx! {
         div { style: "position:absolute; inset:0; display:flex;",
-            AppShell { title: props.title.clone(), window: props.window.clone(),
+            AppShell { title: props.title.clone(), window: props.window.clone(), top_bar,
                 WindowFit { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone(), starts: props.platform.screenset.clone() }
                 if shows_songs { SetlistInTitleBar { screen: crate::screen::ScreenHandle(screen) } }
                 div { style: "position:relative; flex:1; width:100%; height:100%;", App {} }

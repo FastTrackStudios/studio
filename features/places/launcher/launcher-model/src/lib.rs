@@ -1171,6 +1171,9 @@ pub enum Press {
     More(More),
     /// The song before (-1) or after (1) on Chart and Lyrics.
     Step(isize),
+    /// The section before (-1) or after (1) in the song playing, as the
+    /// transport bar's back and forward go.
+    Section(isize),
     /// The transport's play on Chart and Lyrics: the set, from the song showing.
     PlaySong,
     /// Back into the project open in the window.
@@ -1214,6 +1217,8 @@ pub enum Does {
     },
     /// The guide heard with the references, or not: listening's toggle.
     Guide,
+    /// The song playing to the section before (-1) or after (1).
+    Section(isize),
     /// Show the project open in the window.
     Project,
     /// Nothing: a press on something no longer there, or a song whose
@@ -1289,6 +1294,7 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::Step(by) => Does::Go(at.step_song(by, songs.len())),
         Press::PlaySong => listen(at.song, at.clone()),
         Press::Guide => Does::Guide,
+        Press::Section(by) => Does::Section(by),
         Press::OpenSet => match play(None, None) {
             Does::PlaySetlist { setlist, from, on, .. } => Does::PlaySetlist { setlist, from, on, full: true },
             other => other,

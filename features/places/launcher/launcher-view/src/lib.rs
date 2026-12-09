@@ -111,7 +111,8 @@ pub fn count_words(n: usize, one: &str, many: &str) -> String {
 /// wider than one reads.
 pub fn page_width(width: f64) -> f64 {
     if width <= PHONE_WIDTH {
-        (width - 24.0).max(200.0)
+        // A phone's chart is the page edge to edge.
+        width.max(200.0)
     } else {
         (width - SIDEBAR_WIDTH - 80.0).clamp(200.0, 1000.0)
     }
@@ -139,6 +140,10 @@ pub fn LauncherPage(
     /// Listening with the guide.
     #[props(default)]
     guide: bool,
+    /// A song's progress bar on Chart and Lyrics, the app's to draw; else
+    /// its sections as a strip.
+    #[props(default)]
+    progress: Option<Element>,
 ) -> Element {
     let on_press = EventHandler::new(move |press: Press| {
         let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
@@ -167,7 +172,7 @@ pub fn LauncherPage(
             Place::Signal => rsx! { SignalView { home: listed.clone(), phone, on_press } },
         },
         (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => rsx! {
-            SongView { song: song(), page: page.clone(), on_press }
+            SongView { song: song(), page: page.clone(), on_press, progress: progress.clone() }
         },
         (Some(Opened::Setlist(_)), _) => rsx! {
             pages::set::SetView { order: order(), today: listed.today, phone, on_press }

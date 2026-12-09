@@ -271,7 +271,7 @@ pub fn read_session(folder: &Path) -> Result<ProjectState, String> {
     if !file.exists() && folder.join(HISTORY).exists() {
         return Ok(ProjectState::default());
     }
-    let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why}", file.display()))?;
+    let text = session_text::light_show::read_whole(&file).map_err(|why| why.to_string())?;
     session_text::from_text(&text).map_err(|why| why.to_string())
 }
 
@@ -339,6 +339,8 @@ pub struct SongRead {
     /// Why there's no chart: the song isn't on this machine, or its
     /// session didn't read, or it has none.
     pub none: Option<String>,
+    /// The song as its file has it (its sections and tempo for the bar).
+    pub project: project::ProjectState,
 }
 
 /// Song `n` of `order`'s songs, read from its session's file.
@@ -387,6 +389,7 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
         page,
         text: text.unwrap_or_default(),
         none,
+        project,
     })
 }
 
@@ -621,7 +624,7 @@ fn act(screen: &Screen, does: Does) {
             (heard, screenset_of(*on))
         }
         Does::Project => (Ok(()), PROJECT),
-        Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Nothing => return,
+        Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::Nothing => return,
     };
     match done {
         Ok(()) => recall(screen, on),
@@ -719,13 +722,13 @@ fn project_name(screen: &Screen) -> Option<String> {
 #[component]
 pub fn LauncherPanel() -> Element {
     let screen: Screen = use_context();
-    let (w, _) = crate::screen::use_body();
-    let width = f64::from(w)
-        - if screen.platform.home.is_some() {
-            0.0
-        } else {
-            launcher_view::RAIL_WIDTH
-        };
+    // The rail beside Home in a session's window takes its width.
+    let rail = if screen.platform.home.is_some() { 0.0 } else { launcher_view::RAIL_WIDTH };
+    // Followed as the window is resized (the desktop may size it after it
+    // opens): the viewport's own signal, read in the memo; a drawn window's
+    // fixed size otherwise.
+    let viewport: Option<crate::screen::Viewport> = try_use_context();
+    let given: Option<crate::screen::WindowSize> = try_use_context();
     let read = {
         let screen = screen.clone();
         move || match (&screen.platform.home, &screen.platform.hub) {
@@ -739,7 +742,13 @@ pub fn LauncherPanel() -> Element {
     let mut session = use_signal(|| None::<SessionFacts>);
     let mut song = use_signal(|| None::<SongSheet>);
     let mut chart = use_signal(|| None::<SongRead>);
-    let width = use_memo(move || width);
+    let width = use_memo(move || {
+        let body = match (viewport, given) {
+            (Some(crate::screen::Viewport(size)), _) => size().0,
+            (None, given) => f64::from(given.unwrap_or_default().0),
+        };
+        body - rail
+    });
     let go = {
         let screen = screen.clone();
         move |next: Where| {
@@ -790,6 +799,16 @@ pub fn LauncherPanel() -> Element {
                 at.set(next);
             }
     };
+    // `STUDIO_LAUNCHER_AT`: where Home opens, for a look at a page with no
+    // one at the window (`setlist=<id>[,tab=chart|lyrics|setlist][,song=N]`).
+    {
+        let mut go = go.clone();
+        use_hook(move || {
+            if let Some(next) = std::env::var("STUDIO_LAUNCHER_AT").ok().as_deref().and_then(starting_at) {
+                go(next);
+            }
+        });
+    }
     let on_does = {
         let screen = screen.clone();
         let mut go = go.clone();
@@ -800,6 +819,7 @@ pub fn LauncherPanel() -> Element {
                 listen(&screen, from);
             }
             Does::Guide => toggle_guide(&screen),
+            Does::Section(by) => step_section(&screen, by),
             does => act(&screen, does),
         }
     };
@@ -827,8 +847,17 @@ pub fn LauncherPanel() -> Element {
     let playing = shown.is_some() && order.read().as_ref().map(|order| &order.id) == shown.as_ref() && screen.transport.read().playing;
     let guide = screen.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().hearing().guide());
     let page = sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live);
+    // The song's bar, the arrangement's own: the session's when it's the
+    // one playing, else as its file has it, at its start.
+    let file_song = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
+    let start = use_signal(|| 0.0_f32);
+    let progress = Some(if live {
+        rsx! { crate::screen::SongProgress {} }
+    } else {
+        rsx! { progress_view::ProgressBar { project: file_song, playhead: start, on_seek: move |_| {}, height: "2.25rem".to_owned(), compact: true } }
+    });
     rsx! {
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
     }
 }
 
@@ -839,7 +868,7 @@ pub fn LauncherPanel() -> Element {
 fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool) -> Element {
     let width = width as f32;
     match (live, tab) {
-        (true, Some(Tab::Chart)) => return rsx! { div { "data-home-chart": "live", crate::screen::ChartSheet { width, height: None, stand: false } } },
+        (true, Some(Tab::Chart)) => return rsx! { div { "data-home-chart": "live", crate::screen::ChartSheet { width, height: None, stand: false, bare: true } } },
         (true, Some(Tab::Lyrics)) => {
             return rsx! {
                 div { "data-home-lyrics": "live", style: "position:relative; width:{width}px; height:520px; border-radius:8px; overflow:hidden;",
@@ -932,4 +961,55 @@ pub fn PlaceRailHere() -> Element {
 /// joined window open on their own screensets before this is asked).
 pub fn starts_on_launcher(path: Option<&Path>, setlists: &[String], stage_desk: bool) -> bool {
     path.is_none() && setlists.is_empty() && !stage_desk
+}
+
+/// Where `STUDIO_LAUNCHER_AT` asks Home to open: `setlist=<id>`, with
+/// `tab=chart|lyrics|setlist` and `song=N` (its place among the set's
+/// songs), comma-separated. Anything else: none.
+fn starting_at(asked: &str) -> Option<Where> {
+    let field = |name: &str| asked.split(',').find_map(|part| part.trim().strip_prefix(name)?.strip_prefix('='));
+    let setlist = field("setlist")?;
+    let tab = match field("tab") {
+        Some("chart") => Some(Tab::Chart),
+        Some("lyrics") => Some(Tab::Lyrics),
+        _ => None,
+    };
+    let song = field("song").and_then(|n| n.parse().ok()).unwrap_or(0);
+    Some(Where {
+        tab,
+        song,
+        ..Where::at(launcher_model::navigation::Place::Setlists).push(Opened::Setlist(SetlistId(setlist.to_owned())))
+    })
+}
+
+#[cfg(test)]
+mod starting {
+    use launcher_model::navigation::{Opened, Tab};
+    use setlist::SetlistId;
+
+    #[test]
+    fn home_opens_on_the_setlist_tab_and_song_asked() {
+        let at = super::starting_at("setlist=abc,tab=chart,song=3").expect("a place");
+        assert_eq!(at.top(), Some(&Opened::Setlist(SetlistId("abc".into()))));
+        assert_eq!((at.tab(), at.song), (Some(Tab::Chart), 3));
+        assert!(super::starting_at("tab=chart").is_none());
+    }
+}
+
+/// The song playing to the section before (`by` < 0) or after, as the
+/// transport bar's back and forward go (`presses`).
+fn step_section(screen: &Screen, by: isize) {
+    use crate::presses::{self, Press};
+    let project = screen.project.peek();
+    let song = presses::Song {
+        playing: screen.transport.peek().playing,
+        looping: false,
+        at: f64::from(*screen.playhead.peek()),
+        sections: project.marks.regions(),
+        end: project.end(),
+    };
+    let pressed = if by < 0 { Press::Back } else { Press::Forward };
+    if let presses::Does::Transport(action) = presses::press(pressed, &song) {
+        screen.run_action(action.into());
+    }
 }

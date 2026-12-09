@@ -43,7 +43,15 @@ fn Say(icon: I, title: String, text: String, #[props(default)] more: String) -> 
 
 /// A song's Chart or Lyrics.
 #[component]
-pub fn SongView(song: Option<SongSheet>, page: Element, on_press: EventHandler<Press>) -> Element {
+pub fn SongView(
+    song: Option<SongSheet>,
+    page: Element,
+    on_press: EventHandler<Press>,
+    /// The song's progress bar, the app's own (the arrangement's): drawn
+    /// in place of the sections strip when given.
+    #[props(default)]
+    progress: Option<Element>,
+) -> Element {
     let Some(song) = song else {
         return rsx! {
             Page {
@@ -55,20 +63,14 @@ pub fn SongView(song: Option<SongSheet>, page: Element, on_press: EventHandler<P
         };
     };
     let total: usize = song.sections.iter().map(|(_, bars)| (*bars).max(1)).sum();
-    let tools = rsx! {
-        span { class: "ln-songfacts",
-            span { class: "ln-of", "{song.number} of {song.of}" }
-            if !song.key_and_tempo().is_empty() {
-                span { class: "ln-kt", "{song.key_and_tempo()}" }
-            }
-        }
-    };
     rsx! {
         Page {
-            Bar { back: back(on_press), title: song.title.clone(), tools }
-            div { class: "body",
+            Bar { back: back(on_press), title: song.title.clone() }
+            div { class: "body ln-songbody",
                 div { class: "ln-page ln-song",
-                    if total > 0 {
+                    if let Some(progress) = progress {
+                        div { class: "ln-progress", "data-home-progress": "app", {progress} }
+                    } else if total > 0 {
                         div { class: "ln-prog", "data-home-progress": "",
                             for (n , (name , bars)) in song.sections.iter().enumerate() {
                                 span {

@@ -48,6 +48,8 @@ pub enum I {
     Pause,
     Skip,
     SkipBack,
+    SectionBack,
+    SectionForward,
     Clock,
     Branch,
     Pencil,
@@ -156,6 +158,8 @@ impl I {
             }
             I::Skip => r#"<path d="M5 4l10 8-10 8z" fill="currentColor"/><path d="M19 5v14"/>"#,
             I::SkipBack => r#"<path d="M19 20 9 12l10-8z" fill="currentColor"/><path d="M5 19V5"/>"#,
+            I::SectionBack => r#"<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>"#,
+            I::SectionForward => r#"<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>"#,
             I::Clock => r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#,
             I::Branch => {
                 r#"<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7"/><path d="M18 10.5c0 4-6 3.5-10.5 6"/>"#

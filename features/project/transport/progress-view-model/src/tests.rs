@@ -250,3 +250,11 @@ fn colours_are_css() {
     assert_eq!(css_colour(0x0a0b0c), "#0a0b0c");
     assert_eq!(css_colour(0xff_ffffff), "#ffffff", "anything above the colour is dropped");
 }
+
+#[test]
+fn a_sections_name_on_the_bar_is_the_charts_short_form() {
+    use crate::short;
+    let names = ["Verse", "PreCh", "Chorus 1", "Verse 2", "Pre-Chorus 2", "Chorus 2", "Bridge", "Outro", "Intro", "Drum Break"];
+    let shorts: Vec<String> = names.iter().map(|name| short(name)).collect();
+    assert_eq!(shorts, ["VS", "PRE", "CH 1", "VS 2", "PRE 2", "CH 2", "BR", "OUT", "IN", "Drum Break"]);
+}
