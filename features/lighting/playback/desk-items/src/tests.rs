@@ -221,3 +221,22 @@ fn a_hold_that_has_ended_is_dropped_from_the_desk() {
     let locked = hand_at(0.5, &[select(COLOUR, 2), PlaybackAction::LockColumn { column: COLOUR, on: true }]);
     assert_eq!(expire(&locked, std::slice::from_ref(&timeline), &tempo(), 99.0), locked, "a lock never ends by itself");
 }
+
+#[test]
+fn an_effects_column_takes_the_masters_and_a_select_fades_in() {
+    use playback::{Masters, Owner, PlaybackAction};
+    let desk = desk();
+    let fx = desk.columns.iter().find(|c| c.family == playback::Family::Fx);
+    let Some(fx) = fx else { return };
+    let Some(entry) = fx.entries.first() else { return };
+    let by = Owner::Hand { by: "someone".into() };
+    let mut live = Live::default().apply(&desk, &PlaybackAction::SelectEntry { column: fx.id, entry: entry.id }, &by, 0.0).unwrap();
+    live = live.apply(&desk, &PlaybackAction::SetColumnParam { column: fx.id, param: playback::Param::Fade, value: 1.0 }, &by, 0.0).unwrap();
+    live.masters = Masters { intensity: 1.0, fx_size: 0.5, fx_speed: 2.0 };
+    let tempo = tempo();
+    let holds = holds(&live, &BTreeMap::new(), &tempo);
+    let lit = lights(&desk, &live, &book(), &holds, &tempo);
+    let clip = lit.clips.values().find(|c| c.lane == LaneId(fx.id.0)).expect("the effect plays");
+    assert_eq!((clip.intensity, clip.speed), (0.5, 2.0), "size and speed mastered");
+    assert!(clip.fade_in > 0.0, "fades in");
+}

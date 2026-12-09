@@ -44,10 +44,12 @@
 
 extern crate alloc;
 
+mod energy;
 mod looks;
 #[cfg(test)]
 mod tests;
 
+pub use energy::{EnergyStep, Span, evenly, tween};
 pub use looks::{CellColumn, ENERGIES, EffectTags, Focus, FxKind, FxOverride, FxTags, LiveFx, Look, LookCell, LookId, Theme};
 
 use alloc::{
@@ -299,6 +301,9 @@ pub enum DeskAction {
     SetEffectTags { effect: String, tags: Vec<String> },
     /// The colour themes, in order (none: made from the palettes).
     SetThemes { themes: Vec<Theme> },
+    /// `look`'s energy steps (none: the desk's levels, evenly); cells of a
+    /// step gone go with it.
+    SetLookSteps { look: LookId, steps: Vec<EnergyStep> },
 }
 
 /// Why a desk or playback action was refused.
@@ -339,7 +344,7 @@ pub enum PlaybackError {
     DuplicateLook { name: String },
     #[error("look {look} has nothing recorded")]
     LookEmpty { look: u32 },
-    #[error("energy {energy} is past the desk's {levels} levels")]
+    #[error("energy step {energy} isn't one of the look's {levels} steps")]
     EnergyOutOfRange { energy: u8, levels: u32 },
     #[error("fixture {chan} can't be tested at {what}: a value is a finite number")]
     TestValue { chan: ChanId, what: String },
@@ -476,7 +481,8 @@ impl Desk {
             | DeskAction::SetLiveFx { .. }
             | DeskAction::SetLookFx { .. }
             | DeskAction::SetEffectTags { .. }
-            | DeskAction::SetThemes { .. } => self.apply_look(&mut next, action)?,
+            | DeskAction::SetThemes { .. }
+            | DeskAction::SetLookSteps { .. } => self.apply_look(&mut next, action)?,
         }
         Ok(next)
     }
@@ -603,11 +609,46 @@ pub struct ColumnState {
     pub since: Option<f64>,
 }
 
-/// Every column, live: what's selected, by whom, with what.
+/// Every column, live: what's selected, by whom, with what; and the
+/// busk's masters over all of it.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Live {
     #[serde(default)]
     pub columns: BTreeMap<ColumnId, ColumnState>,
+    #[serde(default, skip_serializing_if = "Masters::is_full")]
+    pub masters: Masters,
+}
+
+/// The busk's masters: the grand master (every intensity, the timeline's
+/// too, scaled as it leaves), and every desk effect's size and speed.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Masters {
+    /// 0 to 1.
+    pub intensity: f32,
+    /// 0 to 1: how much of each effect shows.
+    pub fx_size: f32,
+    /// A quarter to four times its rate.
+    pub fx_speed: f32,
+}
+
+impl Default for Masters {
+    fn default() -> Masters {
+        Masters { intensity: 1.0, fx_size: 1.0, fx_speed: 1.0 }
+    }
+}
+
+impl Masters {
+    /// All at full, as nothing set them.
+    #[must_use]
+    pub fn is_full(&self) -> bool {
+        *self == Masters::default()
+    }
+
+    /// Whether each is in its range.
+    #[must_use]
+    pub fn holds(&self) -> bool {
+        (0.0..=1.0).contains(&self.intensity) && (0.0..=1.0).contains(&self.fx_size) && (0.25..=4.0).contains(&self.fx_speed)
+    }
 }
 
 /// A press on the desk (the engine's, not the document's): `playback.*`.
@@ -628,15 +669,26 @@ pub enum PlaybackAction {
     LockColumn { column: ColumnId, on: bool },
     /// Every column but the protected released.
     ReleaseAll,
-    /// Saved look `look` played at `energy` (its place among the desk's
-    /// levels) and `focus`: every column but the protected released, the
-    /// cell's entries selected with its parameters ([`Look::cell`]: an
-    /// empty cell plays the nearest recorded).
+    /// Saved look `look` played at `energy` on its fader (0 to 1) and
+    /// `focus`: every column but the protected released, the recorded
+    /// cells either side tweened ([`tween`]) and played.
     RecallLook {
         look: LookId,
-        energy: u8,
+        energy: f32,
         #[serde(default)]
         focus: Focus,
+        /// Seconds each of its columns fades in over, over the cell's own.
+        #[serde(default)]
+        fade: Option<f32>,
+    },
+    /// The busk's masters, each that's given ([`Masters`]).
+    SetMasters {
+        #[serde(default)]
+        intensity: Option<f32>,
+        #[serde(default)]
+        fx_size: Option<f32>,
+        #[serde(default)]
+        fx_speed: Option<f32>,
     },
     /// The whole stage held as it is now, every fixture's bytes as last
     /// sent (strobes closed), its intensity scaled by `level` (0: dark, 1:
@@ -828,10 +880,39 @@ impl Live {
                 next.columns.entry(*id).or_default().locked = *on;
             }
             PlaybackAction::ReleaseAll => next.release_all(desk),
-            PlaybackAction::RecallLook { look, energy, focus } => {
+            PlaybackAction::RecallLook { look, energy, focus, fade } => {
                 let saved = desk.look(*look).ok_or(PlaybackError::UnknownLook { look: look.0 })?;
-                let cell = saved.cell(*energy, *focus).ok_or(PlaybackError::LookEmpty { look: look.0 })?;
+                if !energy.is_finite() {
+                    return Err(PlaybackError::ParamOutOfRange { param: Param::Level, value: *energy });
+                }
+                let steps = desk.look_steps(saved);
+                let span = saved.span(&steps, *energy, *focus).ok_or(PlaybackError::LookEmpty { look: look.0 })?;
+                let cell = LookCell { energy: span.lower.energy, focus: *focus, columns: tween(&span, desk) };
+                let cell = &cell;
+                if let Some(fade) = fade
+                    && !Param::Fade.holds(*fade)
+                {
+                    return Err(PlaybackError::ParamOutOfRange { param: Param::Fade, value: *fade });
+                }
                 next.recall(desk, cell, by, since);
+                if let Some(fade) = fade {
+                    for each in &cell.columns {
+                        if let Some(state) = next.columns.get_mut(&each.column) {
+                            state.params.fade = *fade;
+                        }
+                    }
+                }
+            }
+            PlaybackAction::SetMasters { intensity, fx_size, fx_speed } => {
+                let mut masters = next.masters;
+                masters.intensity = intensity.unwrap_or(masters.intensity);
+                masters.fx_size = fx_size.unwrap_or(masters.fx_size);
+                masters.fx_speed = fx_speed.unwrap_or(masters.fx_speed);
+                if !masters.holds() || ![masters.intensity, masters.fx_size, masters.fx_speed].iter().all(|v| v.is_finite()) {
+                    let value = [(*intensity, 0.0, 1.0), (*fx_size, 0.0, 1.0), (*fx_speed, 0.25, 4.0)].into_iter().find_map(|(v, lo, hi)| v.filter(|v| !(lo..=hi).contains(v))).unwrap_or(f32::NAN);
+                    return Err(PlaybackError::ParamOutOfRange { param: Param::Level, value });
+                }
+                next.masters = masters;
             }
             // A test isn't a press on the desk: `Tests::apply` holds it.
             // Nor is a freeze: the engine holds it over the outlet.

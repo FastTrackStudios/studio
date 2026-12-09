@@ -116,7 +116,15 @@ impl Engine {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let desk = self.project.state().show.desk.clone();
                 let by = playback::Owner::Hand { by: format!("person {}", request.by.person.0) };
+                let was = lighting.live().masters.intensity;
                 let next = self.live_now(&lighting).apply(&desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
+                // The grand master scales every intensity as it leaves (the
+                // timeline's too), from the next frame; FX size and speed
+                // are the desk's clips' (desk-items).
+                if (next.masters.intensity - was).abs() > f32::EPSILON {
+                    let channels = intensity_channels(&show_import::pairing::rig(&self.project.state()));
+                    self.lights.set_master(next.masters.intensity, channels);
+                }
                 lighting.set_live(next.clone());
                 Ok(answer(serde_json::to_value(next)))
             }
@@ -634,6 +642,28 @@ pub(crate) struct Frozen {
 /// `bytes` at `level`: each intensity scaled.
 fn frozen_at(bytes: &[Frozen], level: f32) -> Vec<(u16, u16, u8)> {
     bytes.iter().map(|b| (b.universe, b.channel, if b.scales { (f32::from(b.byte) * level).round().clamp(0.0, 255.0) as u8 } else { b.byte })).collect()
+}
+
+/// Every intensity channel of the rig (universe, channel from 0): a
+/// dimmer, or a colour emitter of a fixture with none.
+fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
+    let mut out = Vec::new();
+    for patched in rig.patch.fixtures() {
+        let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else { continue };
+        let map = &mode.channels;
+        let dimmed = map.channels.iter().any(|(_, attr)| *attr == fixture::Attribute::Dimmer);
+        for (offset, attr) in &map.channels {
+            let scales = match attr {
+                fixture::Attribute::Dimmer => true,
+                fixture::Attribute::ColorAdd { .. } => !dimmed,
+                _ => false,
+            };
+            if scales {
+                out.extend(patched.addresses.iter().map(|a| (a.universe, a.start_channel.saturating_sub(1).saturating_add(*offset))));
+            }
+        }
+    }
+    out
 }
 
 /// Every patched fixture's footprint in `sent` as bytes to hold: strobes

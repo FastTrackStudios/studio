@@ -72,8 +72,8 @@ pub struct CellColumn {
     pub params: Params,
 }
 
-/// One version of a look: an energy (its place among the desk's levels)
-/// at a focus, and the desk state it plays.
+/// One version of a look: at one of its energy steps (the step's number,
+/// [`crate::EnergyStep::id`]) and a focus, the desk state it plays.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LookCell {
     pub energy: u8,
@@ -181,13 +181,17 @@ pub struct Look {
     pub cells: Vec<LookCell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fx: Vec<FxOverride>,
+    /// Its energy steps along the fader; none: the desk's levels, evenly
+    /// ([`Desk::look_steps`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<crate::EnergyStep>,
 }
 
 impl Look {
     /// A look of this name with nothing recorded.
     #[must_use]
     pub fn new(id: LookId, name: impl Into<String>) -> Look {
-        Look { id, name: name.into(), cells: Vec::new(), fx: Vec::new() }
+        Look { id, name: name.into(), cells: Vec::new(), fx: Vec::new(), steps: Vec::new() }
     }
 
     /// The cell recorded at exactly `energy` and `focus`.
@@ -265,11 +269,12 @@ impl Desk {
         Ok(())
     }
 
-    /// A cell's columns and entries are this desk's, latched.
-    fn check_cell(&self, cell: &LookCell) -> Result<(), PlaybackError> {
-        let levels = self.energy_levels().len();
-        if usize::from(cell.energy) >= levels {
-            return Err(PlaybackError::EnergyOutOfRange { energy: cell.energy, levels: levels as u32 });
+    /// A cell is at one of `look`'s steps; its columns and entries are this
+    /// desk's, latched.
+    fn check_cell(&self, look: &Look, cell: &LookCell) -> Result<(), PlaybackError> {
+        let steps = self.look_steps(look);
+        if !steps.iter().any(|step| step.id == cell.energy) {
+            return Err(PlaybackError::EnergyOutOfRange { energy: cell.energy, levels: steps.len() as u32 });
         }
         for each in &cell.columns {
             let column = self.column(each.column).ok_or(PlaybackError::UnknownColumn { column: each.column.0 })?;
@@ -304,7 +309,7 @@ impl Desk {
             }
             DeskAction::RecordLookCell { look, cell } => {
                 let at = self.look_at(*look)?;
-                self.check_cell(cell)?;
+                self.check_cell(&self.looks[at], cell)?;
                 let cells = &mut next.looks[at].cells;
                 cells.retain(|each| (each.energy, each.focus) != (cell.energy, cell.focus));
                 cells.push(cell.clone());
@@ -339,6 +344,22 @@ impl Desk {
                     fx.push(FxOverride { kind: *kind, include: include.clone(), exclude: exclude.clone() });
                     fx.sort_by_key(|each| each.kind);
                 }
+            }
+            DeskAction::SetLookSteps { look, steps } => {
+                let at = self.look_at(*look)?;
+                if steps.iter().any(|step| step.name.trim().is_empty()) {
+                    return Err(PlaybackError::NoName);
+                }
+                if let Some(step) = steps.iter().find(|step| !(0.0..=1.0).contains(&step.at)) {
+                    return Err(PlaybackError::ParamOutOfRange { param: crate::Param::Level, value: step.at });
+                }
+                if let Some((n, step)) = steps.iter().enumerate().find(|(n, step)| steps[..*n].iter().any(|other| other.id == step.id)) {
+                    return Err(PlaybackError::EnergyOutOfRange { energy: step.id, levels: n as u32 });
+                }
+                let edited = &mut next.looks[at];
+                edited.steps = steps.clone();
+                let kept: Vec<u8> = self.look_steps(edited).iter().map(|step| step.id).collect();
+                edited.cells.retain(|cell| kept.contains(&cell.energy));
             }
             DeskAction::SetThemes { themes } => {
                 if themes.iter().any(|theme| theme.name.trim().is_empty()) {

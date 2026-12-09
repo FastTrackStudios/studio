@@ -47,7 +47,7 @@ use std::collections::BTreeMap;
 
 use lighting_item::{Blend, Clip, ClipContent, ClipId, Lane, LaneId, LightingItem, Palettes, PresetKind};
 use palette::{Body, PaletteKind, Position};
-use playback::{Column, ColumnId, Content, Desk, Entry, Family, HOLD_BARS, Live, Owner, Params, Tier};
+use playback::{Column, ColumnId, Content, Desk, Entry, Family, HOLD_BARS, Live, Masters, Owner, Params, Tier};
 use tempo_map::TempoMap;
 use time::{Beats, Seconds};
 
@@ -125,14 +125,19 @@ pub fn content(entry: &Entry, family: Family, palettes: &palette::Palettes) -> O
 }
 
 /// One clip of `column`'s lane playing `content` with `params`, numbered
-/// `id`, from beat `start` for `length`.
-fn clip(id: u32, column: &Column, content: ClipContent, params: &Params, (start, length): (f64, f64)) -> Clip {
+/// `id`, from beat `start` for `length`, fading in over `fade` beats. An
+/// effect's column takes the busk's masters: its speed times the FX speed,
+/// its intensity times the FX size (the clip has no size of its own).
+fn clip(id: u32, column: &Column, content: ClipContent, params: &Params, masters: &Masters, (start, length): (f64, f64), fade: f64) -> Clip {
+    let fx = column.family == Family::Fx;
+    let (size, speed) = if fx { (masters.fx_size, masters.fx_speed) } else { (1.0, 1.0) };
     Clip {
-        intensity: f64::from(params.level.clamp(0.0, 1.0)),
-        speed: f64::from(params.rate),
+        intensity: f64::from((params.level * size).clamp(0.0, 1.0)),
+        speed: f64::from((params.rate * speed).clamp(0.125, 8.0)),
         phase: f64::from(params.phase / 360.0).clamp(0.0, 1.0),
         blend: Blend::Ltp,
         priority: priority(column.tier),
+        fade_in: fade.clamp(0.0, length),
         ..Clip::new(ClipId(id), LaneId(column.id.0), start, length, content)
     }
 }
@@ -270,7 +275,13 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             if time.1 <= 0.0 {
                 continue;
             }
-            let made = clip(next, column, content, &state.params, time);
+            // A hand's select fades in from when it was taken, its seconds
+            // made beats there.
+            let fade = match holds.get(&column.id) {
+                Some(hold) if state.params.fade > 0.0 => beat(hold.since + f64::from(state.params.fade)) - beat(hold.since),
+                _ => 0.0,
+            };
+            let made = clip(next, column, content, &state.params, &live.masters, time, fade);
             clips.insert(made.id, made);
             next += 1;
         }
