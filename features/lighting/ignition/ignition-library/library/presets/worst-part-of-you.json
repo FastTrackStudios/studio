@@ -1,0 +1,15 @@
+{
+  "name": "WORST PART OF YOU",
+  "kind": "song",
+  "about": "the white hallway and the pink box; open white is the hits' colour",
+  "slots": {
+    "back": "Magenta",
+    "accent": "Pink",
+    "front": "Cool White",
+    "hit": "Open White"
+  },
+  "song": "WORST PART OF YOU",
+  "extra": [
+    "Lavender"
+  ]
+}

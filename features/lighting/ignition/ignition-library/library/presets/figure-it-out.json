@@ -1,0 +1,17 @@
+{
+  "name": "Figure It Out",
+  "kind": "song",
+  "about": "gold over the album's red; white only in hits and the strobe",
+  "slots": {
+    "back": "Deep Red",
+    "accent": "Gold",
+    "front": "Warm White",
+    "hit": "Open White"
+  },
+  "song": "Figure It Out",
+  "variants": {
+    "Solo": {
+      "back": "Amber"
+    }
+  }
+}

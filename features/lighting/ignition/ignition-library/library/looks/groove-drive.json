@@ -1,0 +1,293 @@
+{
+  "name": "Groove Drive",
+  "kind": "look",
+  "intent": "The stage follows the drummer: backbeat on the back, snare cracks on the towers, kick on the floor, beams drifting, faces on.",
+  "when": "Grooving verses and riffs (Berenstein, Figure It Out, Sad But True, Seven Nation Army).",
+  "avoid": "A section with no drums: nothing to follow.",
+  "roles": {
+    "key": "on (Front slot)",
+    "wash": "Back slot, pushed by the kick",
+    "back": "backbeat: odd/even on 2 and 4",
+    "towers": "snare cracks from the top",
+    "bars": "Accent slot, ticking",
+    "floor": "kick punches",
+    "beams": "drifting slowly",
+    "movers": "drifting",
+    "audience": "off",
+    "blinders": "top step accents only",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Groove",
+      "at": 0,
+      "picture": "drums felt on back and floor",
+      "levels": {
+        "key": 0.7,
+        "back": 0.5,
+        "floor": 0.4,
+        "wash": 0.4
+      }
+    },
+    {
+      "name": "Push",
+      "at": 0.5,
+      "picture": "drums seen everywhere",
+      "levels": {
+        "key": 0.8,
+        "back": 0.7,
+        "floor": 0.6,
+        "wash": 0.6,
+        "bars": 0.5,
+        "beams": 0.4
+      }
+    },
+    {
+      "name": "Drive",
+      "at": 1,
+      "picture": "full drive",
+      "levels": {
+        "key": 0.9,
+        "back": 1,
+        "floor": 0.8,
+        "wash": 0.8,
+        "bars": 0.8,
+        "beams": 0.7
+      }
+    }
+  ],
+  "focus": {
+    "default": "all",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band",
+    "talking": "house and audience up, key full and white over the look's colour; effects stop"
+  },
+  "default_preset": "warm",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "drums",
+        "kick",
+        "floor"
+      ],
+      "roles": [
+        "floor"
+      ],
+      "from": "Groove"
+    },
+    {
+      "tags": [
+        "drums",
+        "snare"
+      ],
+      "roles": [
+        "towers",
+        "back"
+      ],
+      "from": "Groove"
+    },
+    {
+      "tags": [
+        "beams",
+        "drift"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Push"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0,
+          0.35
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "sparkle",
+          "radio",
+          "bloom"
+        ]
+      },
+      {
+        "energy": [
+          0.3,
+          0.7
+        ],
+        "weight": "medium",
+        "any": [
+          "soft-bump",
+          "colour-bump",
+          "back-stab",
+          "mover-pop"
+        ]
+      },
+      {
+        "energy": [
+          0.6499999999999999,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "flash",
+          "blast",
+          "blinder"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0,
+          0.4
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.35,
+          0.7
+        ],
+        "weight": "medium",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.65,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "fill",
+          "strobe"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0,
+          0.4
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.35,
+          0.7
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.65,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0,
+          0.5
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.45,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0,
+      0.35
+    ],
+    [
+      1,
+      0.8
+    ]
+  ],
+  "include": [
+    "drums"
+  ],
+  "exclude": [
+    "chaos"
+  ],
+  "used_by": [
+    "Berenstein",
+    "Figure It Out",
+    "Sad But True",
+    "No One Knows",
+    "Not Too Much Longer",
+    "Sleeptalker",
+    "Seven Nation Army",
+    "Better Strangers",
+    "WORST PART OF YOU",
+    "Hey!"
+  ]
+}

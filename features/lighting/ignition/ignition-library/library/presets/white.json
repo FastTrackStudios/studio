@@ -1,0 +1,11 @@
+{
+  "name": "White",
+  "kind": "generic",
+  "about": "whites only: peaks, talking, strobes",
+  "slots": {
+    "back": "Cool White",
+    "accent": "Open White",
+    "front": "Open White",
+    "hit": "Open White"
+  }
+}

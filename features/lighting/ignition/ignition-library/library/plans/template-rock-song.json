@@ -1,0 +1,129 @@
+{
+  "song": "Template rock song",
+  "about": "a verse/chorus rock song with a bridge and a big last chorus: the shape most songs have. Copy it, rename the sections to the song's regions, and change only what the song does differently.",
+  "preset": "warm",
+  "sections": [
+    {
+      "section": "Intro",
+      "look": "riff-hammer",
+      "energy": 0.3,
+      "focus": "silhouette",
+      "fx": {
+        "hit": {
+          "tags": [
+            "back-stab"
+          ]
+        }
+      }
+    },
+    {
+      "section": "Verse 1",
+      "look": "groove-drive",
+      "energy": 0.1,
+      "focus": "lead",
+      "preset": "cool"
+    },
+    {
+      "section": "Pre-Chorus",
+      "look": "groove-drive",
+      "energy": {
+        "from": 0.3,
+        "to": 0.9
+      },
+      "focus": "all",
+      "timed": [
+        {
+          "at": "-1.1",
+          "action": "build",
+          "length_beats": 4,
+          "fx": {
+            "tags": [
+              "riser"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "section": "Chorus 1",
+      "look": "driving-chorus",
+      "energy": 0.2,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "1.1",
+          "action": "hit",
+          "strength": "hard"
+        }
+      ]
+    },
+    {
+      "section": "Verse 2",
+      "look": "groove-drive",
+      "energy": 0.4,
+      "focus": "lead",
+      "preset": "cool"
+    },
+    {
+      "section": "Chorus 2",
+      "look": "driving-chorus",
+      "energy": 0.5,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "1.1",
+          "action": "hit",
+          "strength": "hard"
+        }
+      ]
+    },
+    {
+      "section": "Bridge",
+      "look": "open-space",
+      "energy": {
+        "from": 0,
+        "to": 0.6
+      },
+      "focus": "ambient",
+      "timed": [
+        {
+          "at": "-1.3",
+          "action": "stop"
+        }
+      ]
+    },
+    {
+      "section": "Chorus 3",
+      "look": "payoff-wash",
+      "energy": 0.9,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "1.1",
+          "action": "hit",
+          "strength": "max"
+        }
+      ]
+    },
+    {
+      "section": "Outro",
+      "look": "ember-fade",
+      "energy": {
+        "from": 0.8,
+        "to": 0
+      },
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "end",
+          "action": "ending",
+          "fx": {
+            "tags": [
+              "final"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

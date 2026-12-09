@@ -1,0 +1,279 @@
+{
+  "name": "Payoff Wash",
+  "kind": "look",
+  "intent": "Everything on, flowing and wide: the release the song has been building to.",
+  "when": "Last choruses, payoff bridges (For You bridge, Drive To LA Rainbow Road, Know Me chorus 2).",
+  "avoid": "Early in a song: once everything is on, nothing is left to grow into.",
+  "roles": {
+    "key": "full, Front slot",
+    "wash": "full, flowing colour",
+    "back": "full, slow colour movement",
+    "towers": "flowing waves",
+    "bars": "flowing",
+    "floor": "on",
+    "beams": "wide sweeps",
+    "movers": "wide sweeps",
+    "audience": "on",
+    "blinders": "final hit only",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Warm",
+      "at": 0,
+      "picture": "everything on, warm",
+      "levels": {
+        "key": 0.8,
+        "back": 0.7,
+        "wash": 0.7,
+        "bars": 0.6,
+        "floor": 0.5,
+        "beams": 0.6
+      }
+    },
+    {
+      "name": "Full",
+      "at": 0.5,
+      "picture": "everything at full",
+      "levels": {
+        "key": 0.9,
+        "back": 0.9,
+        "wash": 0.9,
+        "bars": 0.9,
+        "floor": 0.8,
+        "beams": 0.9,
+        "audience": 0.4
+      }
+    },
+    {
+      "name": "Flow",
+      "at": 1,
+      "picture": "full and flowing over the room",
+      "levels": {
+        "key": 1,
+        "back": 1,
+        "wash": 1,
+        "bars": 1,
+        "floor": 1,
+        "beams": 1,
+        "audience": 0.6
+      }
+    }
+  ],
+  "focus": {
+    "default": "all",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band",
+    "talking": "house and audience up, key full and white over the look's colour; effects stop"
+  },
+  "default_preset": "warm",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "colour",
+        "fade"
+      ],
+      "roles": [
+        "wash",
+        "back"
+      ],
+      "from": "Warm"
+    },
+    {
+      "tags": [
+        "beams",
+        "sweep"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Full"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0,
+          0.2
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "sparkle",
+          "radio",
+          "bloom"
+        ]
+      },
+      {
+        "energy": [
+          0.15000000000000002,
+          0.5
+        ],
+        "weight": "medium",
+        "any": [
+          "soft-bump",
+          "colour-bump",
+          "back-stab",
+          "mover-pop"
+        ]
+      },
+      {
+        "energy": [
+          0.45,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "flash",
+          "blast",
+          "blinder"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0,
+          0.4
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.35,
+          0.7
+        ],
+        "weight": "medium",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.65,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "fill",
+          "strobe"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0,
+          0.4
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.35,
+          0.7
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.65,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0,
+          0.5
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.45,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0,
+      0.6
+    ],
+    [
+      1,
+      1
+    ]
+  ],
+  "include": [],
+  "exclude": [
+    "chaos",
+    "stutter"
+  ],
+  "used_by": [
+    "For You bridge",
+    "Drive To LA Rainbow Road",
+    "Know Me chorus 2",
+    "Fire chorus 4"
+  ]
+}

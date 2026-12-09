@@ -1,0 +1,12 @@
+{
+  "name": "Seven Nation Army",
+  "kind": "song",
+  "about": "red, white and black, Broadway dramatic",
+  "slots": {
+    "back": "Red",
+    "accent": "Deep Red",
+    "front": "Open White",
+    "hit": "Open White"
+  },
+  "song": "Seven Nation Army"
+}

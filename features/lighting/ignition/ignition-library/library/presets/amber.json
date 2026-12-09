@@ -1,0 +1,11 @@
+{
+  "name": "Amber",
+  "kind": "generic",
+  "about": "amber and gold: riffs and turnarounds",
+  "slots": {
+    "back": "Amber",
+    "accent": "Gold",
+    "front": "Warm White",
+    "hit": "Open White"
+  }
+}

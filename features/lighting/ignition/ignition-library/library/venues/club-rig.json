@@ -1,0 +1,43 @@
+{
+  "name": "club rig",
+  "about": "a house rig: front pars, an LED wash, a back truss of pars, four moving heads, two blinders and a strobe",
+  "strobe_ceiling_hz": 8,
+  "roles": {
+    "key": [
+      "Front Pars"
+    ],
+    "wash": [
+      "LED Wash"
+    ],
+    "back": [
+      "Back Truss"
+    ],
+    "beams": [
+      "Moving Heads"
+    ],
+    "movers": [
+      "Moving Heads"
+    ],
+    "blinders": [
+      "Blinders"
+    ],
+    "strobe": [
+      "Strobe"
+    ],
+    "house": [
+      "House"
+    ]
+  },
+  "missing": [
+    "towers",
+    "bars",
+    "floor",
+    "audience"
+  ],
+  "sides": "from fixture positions",
+  "points": [
+    "Vocal",
+    "Drums",
+    "Centre"
+  ]
+}

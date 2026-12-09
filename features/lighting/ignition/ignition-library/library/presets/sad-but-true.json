@@ -1,0 +1,18 @@
+{
+  "name": "Sad But True",
+  "kind": "song",
+  "about": "green and black; orange for the solo and bridge",
+  "slots": {
+    "back": "Green",
+    "accent": "Deep Green",
+    "front": "Cool White",
+    "hit": "Open White"
+  },
+  "song": "Sad But True",
+  "variants": {
+    "Solo": {
+      "back": "Amber",
+      "accent": "Deep Amber"
+    }
+  }
+}

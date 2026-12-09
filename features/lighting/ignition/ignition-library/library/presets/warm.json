@@ -1,0 +1,11 @@
+{
+  "name": "Warm",
+  "kind": "generic",
+  "about": "amber and gold, warm faces: the default for driving looks",
+  "slots": {
+    "back": "Deep Amber",
+    "accent": "Gold",
+    "front": "Warm White",
+    "hit": "Open White"
+  }
+}

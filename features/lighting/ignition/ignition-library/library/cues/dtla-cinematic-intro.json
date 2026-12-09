@@ -1,0 +1,220 @@
+{
+  "song": "DTLA Cinematic Intro",
+  "about": "the moments a plan can't say: each lead chord blooms on the floor and wall, each radio transmission breaks the light up",
+  "cues": [
+    {
+      "id": "chord-35",
+      "when": {
+        "at": "35.1"
+      },
+      "what": "hit",
+      "strength": "soft",
+      "target": {
+        "roles": [
+          "floor",
+          "bars"
+        ]
+      },
+      "colour": {
+        "slot": "accent"
+      },
+      "decay_beats": 3,
+      "fx": {
+        "tags": [
+          "bloom"
+        ]
+      }
+    },
+    {
+      "id": "chord-39",
+      "when": {
+        "at": "39.1"
+      },
+      "what": "hit",
+      "strength": "soft",
+      "target": {
+        "roles": [
+          "floor",
+          "bars"
+        ]
+      },
+      "colour": {
+        "slot": "accent"
+      },
+      "decay_beats": 3,
+      "fx": {
+        "tags": [
+          "bloom"
+        ]
+      }
+    },
+    {
+      "id": "chord-43",
+      "when": {
+        "at": "43.1"
+      },
+      "what": "hit",
+      "strength": "soft",
+      "target": {
+        "roles": [
+          "floor",
+          "bars"
+        ]
+      },
+      "colour": {
+        "slot": "accent"
+      },
+      "decay_beats": 3,
+      "fx": {
+        "tags": [
+          "bloom"
+        ]
+      }
+    },
+    {
+      "id": "chord-47",
+      "when": {
+        "at": "47.1"
+      },
+      "what": "hit",
+      "strength": "soft",
+      "target": {
+        "roles": [
+          "floor",
+          "bars"
+        ]
+      },
+      "colour": {
+        "slot": "accent"
+      },
+      "decay_beats": 3,
+      "fx": {
+        "tags": [
+          "bloom"
+        ]
+      }
+    },
+    {
+      "id": "radio-34",
+      "when": {
+        "at": "34.2"
+      },
+      "what": "hit",
+      "strength": "ghost",
+      "target": {
+        "roles": [
+          "back",
+          "beams"
+        ]
+      },
+      "duration_beats": 2,
+      "fx": {
+        "name": "radio hit"
+      }
+    },
+    {
+      "id": "radio-42",
+      "when": {
+        "at": "42.2"
+      },
+      "what": "hit",
+      "strength": "ghost",
+      "target": {
+        "roles": [
+          "back",
+          "beams"
+        ]
+      },
+      "duration_beats": 2,
+      "fx": {
+        "name": "radio hit"
+      }
+    },
+    {
+      "id": "radio-46",
+      "when": {
+        "at": "46.2"
+      },
+      "what": "hit",
+      "strength": "ghost",
+      "target": {
+        "roles": [
+          "back",
+          "beams"
+        ]
+      },
+      "duration_beats": 2,
+      "fx": {
+        "name": "radio hit"
+      }
+    },
+    {
+      "id": "radio-50",
+      "when": {
+        "at": "50.2"
+      },
+      "what": "hit",
+      "strength": "ghost",
+      "target": {
+        "roles": [
+          "back",
+          "beams"
+        ]
+      },
+      "duration_beats": 2,
+      "fx": {
+        "name": "radio hit"
+      }
+    },
+    {
+      "id": "track-hits-49",
+      "when": {
+        "at": [
+          "49.1",
+          "49.1.5",
+          "49.3"
+        ]
+      },
+      "what": "stab",
+      "strength": "accent",
+      "target": {
+        "roles": [
+          "back"
+        ]
+      },
+      "colour": {
+        "slot": "hit"
+      }
+    },
+    {
+      "id": "hit-cell",
+      "when": {
+        "follow": {
+          "marker": "LX: hit",
+          "sections": [
+            "INST"
+          ],
+          "min_gap_beats": 0.5
+        }
+      },
+      "what": "hit",
+      "strength": "accent",
+      "target": {
+        "roles": [
+          "all"
+        ],
+        "except": [
+          "key"
+        ]
+      },
+      "colour": {
+        "slot": "hit"
+      },
+      "fx": {
+        "tags": [
+          "flash"
+        ]
+      }
+    }
+  ]
+}

@@ -172,6 +172,7 @@ history = { path = "features/project/history/history" }
 history-conformance = { path = "features/project/history/history-conformance" }
 history-fake = { path = "features/project/history/history-fake" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
+ignition-library = { path = "features/lighting/ignition/ignition-library" }
 launcher-model = { path = "features/places/launcher/launcher-model" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }

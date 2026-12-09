@@ -1,0 +1,67 @@
+{
+  "name": "Black Out",
+  "kind": "hold",
+  "intent": "Every level out. A held state, not an effect.",
+  "when": "Count-ins, changeovers, the start and end of the night; mid-song for a true stop (DTLA 1–28 is a Black Out).",
+  "avoid": "Use Stop for a band stop mid-song; it dims rather than blacks out.",
+  "roles": {
+    "key": "per the hold",
+    "wash": "per the hold",
+    "back": "per the hold"
+  },
+  "steps": [
+    {
+      "name": "Black",
+      "at": 0,
+      "picture": "everything out",
+      "levels": {
+        "key": 0,
+        "wash": 0,
+        "back": 0
+      }
+    }
+  ],
+  "focus": {
+    "default": "dark",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band",
+    "talking": "house and audience up, key full and white over the look's colour; effects stop"
+  },
+  "default_preset": "night",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [],
+  "palettes": {
+    "hit": [],
+    "fill": [],
+    "build": [],
+    "stop": [],
+    "ending": []
+  },
+  "hit_strength": [
+    [
+      0,
+      0
+    ]
+  ],
+  "include": [],
+  "exclude": [],
+  "used_by": [
+    "every show"
+  ]
+}

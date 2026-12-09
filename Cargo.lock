@@ -10143,6 +10143,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-library"
+version = "0.1.0"
+dependencies = [
+ "light-effect-library",
+ "lighting-data",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

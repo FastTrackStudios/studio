@@ -1,0 +1,308 @@
+{
+  "song": "Out Of The Black",
+  "about": "the song is built on stops: every stop a true blackout, every hit out of it a white stab. 55 stabs become one follow rule; stops, builds and the side/order moves are cues.",
+  "cues": [
+    {
+      "id": "stabs",
+      "when": {
+        "follow": {
+          "piece": [
+            "crash",
+            "snare"
+          ],
+          "threshold": 0.8,
+          "min_gap_beats": 1,
+          "sections": [
+            "Intro",
+            "Instrumental",
+            "Hook",
+            "Hits"
+          ]
+        }
+      },
+      "what": "stab",
+      "strength": "max",
+      "target": {
+        "roles": [
+          "all"
+        ]
+      },
+      "colour": {
+        "slot": "hit"
+      },
+      "duration_beats": 0.5,
+      "timing": {
+        "dimmer": {
+          "in_beats": 0,
+          "out_beats": 0.5
+        },
+        "colour": {
+          "snap": true
+        }
+      },
+      "note": "the 55 white stabs; in the black sections the stab is everything there is"
+    },
+    {
+      "id": "crash-stabs",
+      "when": {
+        "follow": {
+          "piece": [
+            "crash"
+          ],
+          "min_gap_beats": 4,
+          "sections": [
+            "Chorus 1",
+            "Chorus 2",
+            "Chorus 3"
+          ]
+        }
+      },
+      "what": "stab",
+      "strength": "accent",
+      "target": {
+        "roles": [
+          "back",
+          "towers"
+        ]
+      },
+      "colour": {
+        "slot": "hit"
+      },
+      "duration_beats": 0.5
+    },
+    {
+      "id": "stop-107.3",
+      "when": {
+        "at": "107.3"
+      },
+      "what": "blackout",
+      "duration_beats": 1,
+      "note": "Interlude's cut"
+    },
+    {
+      "id": "stop-137.2",
+      "when": {
+        "at": "137.2"
+      },
+      "what": "blackout",
+      "duration_beats": 0,
+      "note": "Dropped: leaves one shaft on the singer (see shaft-137)"
+    },
+    {
+      "id": "stop-204.1",
+      "when": {
+        "at": "204.1"
+      },
+      "what": "blackout",
+      "duration_beats": 2,
+      "note": "SWELL's held stop"
+    },
+    {
+      "id": "stop-212.1",
+      "when": {
+        "at": "212.1"
+      },
+      "what": "blackout",
+      "duration_beats": 4,
+      "note": "black before END"
+    },
+    {
+      "id": "stop-214.1",
+      "when": {
+        "at": "214.1"
+      },
+      "what": "blackout",
+      "duration_beats": 8,
+      "note": "END: black to the end"
+    },
+    {
+      "id": "shaft-137",
+      "when": {
+        "at": "137.2"
+      },
+      "what": "cut-except",
+      "target": {
+        "roles": [
+          "key"
+        ],
+        "points": [
+          "Vocal"
+        ]
+      },
+      "colour": {
+        "slot": "hit"
+      },
+      "strength": "soft",
+      "duration_beats": 16
+    },
+    {
+      "id": "build-band-in",
+      "when": {
+        "at": "96.1"
+      },
+      "what": "build",
+      "duration_beats": 32,
+      "fx": {
+        "name": "ootb charge"
+      },
+      "target": {
+        "roles": [
+          "all"
+        ]
+      }
+    },
+    {
+      "id": "build-dropped",
+      "when": {
+        "at": "141.1"
+      },
+      "what": "build",
+      "duration_beats": 32,
+      "target": {
+        "roles": [
+          "towers",
+          "back"
+        ]
+      },
+      "fx": {
+        "tags": [
+          "riser"
+        ]
+      }
+    },
+    {
+      "id": "build-swell",
+      "when": {
+        "at": "205.1"
+      },
+      "what": "build",
+      "duration_beats": 28,
+      "target": {
+        "roles": [
+          "all"
+        ]
+      },
+      "colour": {
+        "slot": "hit"
+      },
+      "fx": {
+        "tags": [
+          "riser"
+        ]
+      }
+    },
+    {
+      "id": "reveal-11",
+      "when": {
+        "at": "11.1"
+      },
+      "what": "hit",
+      "strength": "max",
+      "target": {
+        "roles": [
+          "all"
+        ]
+      },
+      "colour": {
+        "slot": "hit"
+      },
+      "decay_beats": 3,
+      "fx": {
+        "name": "ootb reveal"
+      }
+    },
+    {
+      "id": "tower-fall",
+      "when": {
+        "follow": {
+          "beat": true,
+          "sections": [
+            "Intro",
+            "Chorus 1",
+            "Chorus 2",
+            "Chorus 3",
+            "Breakdown"
+          ]
+        }
+      },
+      "what": "pattern",
+      "target": {
+        "roles": [
+          "towers"
+        ],
+        "order": "top-to-bottom"
+      },
+      "pattern": {
+        "steps": "one row a sixteenth",
+        "repeat": "every beat"
+      },
+      "strength": "hard",
+      "note": "gravity: on every beat the light falls down the towers (where a venue has no towers: back, bottom-to-top reversed)"
+    },
+    {
+      "id": "converge",
+      "when": {
+        "follow": {
+          "bars": 2,
+          "sections": [
+            "Chorus 1"
+          ]
+        }
+      },
+      "what": "move",
+      "target": {
+        "roles": [
+          "beams"
+        ],
+        "order": "outside-in"
+      },
+      "pattern": {
+        "to": "point:Vocal",
+        "from": "own side"
+      },
+      "duration_beats": 8,
+      "note": "the crown: beams flung to their own side and pulled onto the singer"
+    },
+    {
+      "id": "fan",
+      "when": {
+        "follow": {
+          "bars": 2,
+          "sections": [
+            "Chorus 2",
+            "Chorus 3"
+          ]
+        }
+      },
+      "what": "move",
+      "target": {
+        "roles": [
+          "beams"
+        ],
+        "side": "mirrored"
+      },
+      "pattern": {
+        "open": "walls",
+        "close": "aim"
+      },
+      "duration_beats": 8
+    },
+    {
+      "id": "end-slam",
+      "when": {
+        "at": "213.1"
+      },
+      "what": "hit",
+      "strength": "max",
+      "target": {
+        "roles": [
+          "all"
+        ]
+      },
+      "colour": {
+        "slot": "back"
+      },
+      "decay_beats": 4
+    }
+  ]
+}

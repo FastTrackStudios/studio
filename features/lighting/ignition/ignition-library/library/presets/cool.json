@@ -1,0 +1,11 @@
+{
+  "name": "Cool",
+  "kind": "generic",
+  "about": "blues and cyan, cool faces: verses and open bridges",
+  "slots": {
+    "back": "Blue",
+    "accent": "Cyan",
+    "front": "Cool White",
+    "hit": "Open White"
+  }
+}
