@@ -228,6 +228,8 @@
 .content[data-form="phone"] .ln-song .ln-progress, .content[data-form="phone"] .ln-song .ln-prog { padding: 0 8px; }
 .content[data-form="phone"] .ln-chart { display: block; }
 /* The guide's round button: lit while the guide is heard. */
+.ln-gear, .ln-more-round { color: var(--ink); }
+.ln-more-round[aria-pressed="true"] { background: rgba(255,255,255,.16); }
 .ln-guide-round { background: var(--pill); color: var(--ink-2); border: 1px solid var(--rule); }
 .ln-guide-round[aria-pressed="true"] { background: var(--accent, #2dd4bf); color: #000; border-color: transparent; }
 
@@ -255,9 +257,15 @@
 .ln-ctl-soon { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .ln-part { display: flex; flex-direction: column; gap: 8px; padding: 24px 20px 120px; }
 /* The pill's sets, a dot each over it; each set's main tab in its colour */
-.ln-setdots { display: flex; justify-content: center; gap: 8px; pointer-events: auto; }
-.ln-setdot { width: 7px; height: 7px; padding: 0; border-radius: 4px; background: #3a3a42; }
-.ln-setdot.on { background: var(--ink); }
+.ln-setdots { display: flex; justify-content: center; gap: 0; margin-top: -6px; margin-bottom: -6px; pointer-events: auto; }
+.ln-setdot { display: flex; align-items: center; justify-content: center; width: 19px; height: 19px; padding: 0; background: transparent; border: 0; }
+.ln-setdot .ln-dot { width: 7px; height: 7px; border-radius: 4px; background: #3a3a42; }
+.ln-setdot.on .ln-dot { background: var(--ink); }
+/* A set's tabs slide in from the way it was swiped. */
+.ln-slide-next { animation: ln-slide-next 180ms ease-out; }
+.ln-slide-back { animation: ln-slide-back 180ms ease-out; }
+@keyframes ln-slide-next { from { transform: translateX(28px); opacity: 0.3; } to { transform: translateX(0); opacity: 1; } }
+@keyframes ln-slide-back { from { transform: translateX(-28px); opacity: 0.3; } to { transform: translateX(0); opacity: 1; } }
 .ln-tabs .tab.lead.blue, .ln-sheet .mi.lead.blue { color: #5b9dff; }
 .ln-tabs .tab.lead.green { color: #4fd17a; }
 .ln-tabs .tab.lead.orange { color: #ff9a3c; }

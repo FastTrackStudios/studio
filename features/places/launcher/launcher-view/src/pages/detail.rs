@@ -198,3 +198,27 @@ pub fn NotesView(order: Option<RunningOrder>, on_press: EventHandler<Press>) -> 
         }
     }
 }
+
+/// A setlist's Teams: the people playing it. On no phone yet: what it
+/// will show, and "+ add people" in the bar (the app's to do).
+#[component]
+pub fn TeamsView(order: Option<RunningOrder>, on_press: EventHandler<Press>) -> Element {
+    let name = order.map(|order| order.name).unwrap_or_default();
+    rsx! {
+        Page {
+            Bar {
+                back: back(on_press),
+                title: if name.is_empty() { "Teams".to_owned() } else { format!("{name} · Teams") },
+                tools: rsx! {
+                    button { class: "tool", aria_label: "Add people", title: "Add people", "data-home-press": "add-people",
+                        onclick: move |_| on_press.call(Press::AddPeople),
+                        Icon { name: I::Plus, size: 20 }
+                    }
+                },
+            }
+            div { class: "body", "data-home-teams": "",
+                Say { icon: I::Users, title: "Teams", text: "The people playing this set, by team, show here. Add people with + in the bar." }
+            }
+        }
+    }
+}

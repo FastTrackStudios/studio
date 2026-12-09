@@ -40,6 +40,7 @@ pub fn sections(tab: Tab) -> &'static [&'static str] {
         Tab::Cues => &["Cue list"],
         Tab::Overview
         | Tab::Notes
+        | Tab::Teams
         | Tab::Chart
         | Tab::Lyrics
         | Tab::Session

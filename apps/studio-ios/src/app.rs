@@ -174,7 +174,7 @@ fn Phone(given: Given) -> Element {
     });
     let on_does = move |does: Does| match does {
         Does::Go(next) => go.clone()(next),
-        Does::NewProject | Does::Open(_) | Does::PlaySetlist { .. } | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::Project => {
+        Does::NewProject | Does::Open(_) | Does::PlaySetlist { .. } | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::Project | Does::LightingSettings | Does::AddPeople => {
             said.set(Some("Playing and editing are a desktop Studio's: this phone reads the set.".to_owned()));
         }
         Does::Nothing => {}
@@ -261,6 +261,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element 
         Some(
             Tab::Overview
             | Tab::Notes
+            | Tab::Teams
             | Tab::Session
             | Tab::Mixer
             | Tab::SessionFx

@@ -62,8 +62,10 @@ pub enum Opened {
 pub enum Tab {
     /// A setlist's own page: its running order.
     Overview,
-    /// Its notes, venue and times.
+    /// Its notes, venue and times (in More).
     Notes,
+    /// The people playing it.
+    Teams,
     Chart,
     Lyrics,
     /// Session's main page: the song's arrangement.
@@ -104,6 +106,7 @@ impl Tab {
         match self {
             Tab::Overview => "Overview",
             Tab::Notes => "Notes",
+            Tab::Teams => "Teams",
             Tab::Chart => "Chart",
             Tab::Lyrics => "Lyrics",
             Tab::Session => "Session",
@@ -127,11 +130,22 @@ impl Tab {
     /// The set it's in, on the pill.
     pub fn set(self) -> Option<TabSet> {
         match self {
-            Tab::Overview | Tab::Notes | Tab::Chart | Tab::Lyrics => Some(TabSet::Overview),
+            Tab::Overview | Tab::Teams | Tab::Chart | Tab::Lyrics => Some(TabSet::Overview),
             Tab::Session | Tab::Mixer | Tab::SessionFx => Some(TabSet::Session),
             Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser => Some(TabSet::Signal),
             Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => Some(TabSet::Ignition),
-            Tab::More | Tab::Album | Tab::Review => None,
+            Tab::Notes | Tab::More | Tab::Album | Tab::Review => None,
+        }
+    }
+
+    /// Its round button, beside the pill: the set's own, or the default,
+    /// More.
+    pub fn round(self) -> Round {
+        match self {
+            Tab::Chart | Tab::Lyrics => Round::Guide,
+            Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Album | Tab::Review => Round::Play,
+            Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => Round::LightingSettings,
+            Tab::Overview | Tab::Teams | Tab::Notes | Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser | Tab::More => Round::More,
         }
     }
 
@@ -143,6 +157,33 @@ impl Tab {
     /// The first of its set, its main page: drawn in the set's colour.
     pub fn leads(self) -> bool {
         self.set().is_some_and(|set| set.tabs(false).first() == Some(&self))
+    }
+}
+
+/// The round button beside the pill, each tab's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Round {
+    /// Play: the set (a setlist), the latest versions (a session).
+    Play,
+    /// The guide (click, count-ins, cues) with the reference: Chart and
+    /// Lyrics have their own transport.
+    Guide,
+    /// Ignition's settings: venue and rig, outputs, safety (the strobe
+    /// limit), the library.
+    LightingSettings,
+    /// The More sheet: the default, for a tab with no button of its own.
+    More,
+}
+
+impl Round {
+    /// What it says (its title).
+    pub fn name(self) -> &'static str {
+        match self {
+            Round::Play => "Play",
+            Round::Guide => "Guide: click, count-ins and cues with the reference",
+            Round::LightingSettings => "Lighting settings",
+            Round::More => "More",
+        }
     }
 }
 
@@ -180,11 +221,22 @@ impl TabSet {
     /// (`cued` kept for the pill's callers): its Cues and Rig are in More.
     pub fn tabs(self, _cued: bool) -> &'static [Tab] {
         match self {
-            TabSet::Overview => &[Tab::Overview, Tab::Notes, Tab::Chart, Tab::Lyrics],
+            TabSet::Overview => &[Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics],
             TabSet::Session => &[Tab::Session, Tab::Mixer, Tab::SessionFx],
             TabSet::Signal => &[Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser],
             TabSet::Ignition => &[Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx],
         }
+    }
+
+    /// Its main tab.
+    pub fn main(self) -> Tab {
+        self.tabs(false)[0]
+    }
+
+    /// More is in its pill: its main tab has a round button of its own
+    /// (else the round button is More).
+    pub fn has_more(self) -> bool {
+        self.main().round() != Round::More
     }
 
     /// Its colour.
@@ -200,7 +252,7 @@ impl TabSet {
 
 const SETLIST_TABS: [Tab; 19] = [
     Tab::Overview,
-    Tab::Notes,
+    Tab::Teams,
     Tab::Chart,
     Tab::Lyrics,
     Tab::Session,
@@ -325,6 +377,9 @@ pub struct Where {
     /// Whose things show: an organization's (all of it, for its admin),
     /// else none: mine (what I'm scheduled in, and my own).
     pub org: Option<OrgId>,
+    /// The tab last shown in each set, for the session: a set swiped (or
+    /// its dot pressed) back to opens on it.
+    pub last: Vec<Tab>,
 }
 
 impl Where {
@@ -350,6 +405,7 @@ impl Where {
     pub fn show_place(&self, place: Place) -> Where {
         Where {
             org: self.org.clone(),
+            last: self.last.clone(),
             ..Where::at(place)
         }
     }
@@ -357,7 +413,11 @@ impl Where {
     /// `org`'s things (none: mine), at the same place, nothing opened.
     #[must_use]
     pub fn show_org(&self, org: Option<OrgId>) -> Where {
-        Where { org, ..Where::at(self.place) }
+        Where {
+            org,
+            last: self.last.clone(),
+            ..Where::at(self.place)
+        }
     }
 
     /// `opened` over what's showing, on its first tab. From the drawer or
@@ -384,6 +444,7 @@ impl Where {
             stack,
             song,
             org: self.org.clone(),
+            last: self.last.clone(),
             ..Where::default()
         }
     }
@@ -416,6 +477,7 @@ impl Where {
             stack,
             song,
             org: self.org.clone(),
+            last: self.last.clone(),
             ..Where::default()
         }
     }
@@ -435,11 +497,22 @@ impl Where {
             };
         }
         let first = top.tabs().first().copied();
+        let mut last: Vec<Tab> = self.last.iter().copied().filter(|each| each.set().is_none() || each.set() != tab.set()).collect();
+        if tab.set().is_some() {
+            last.push(tab);
+        }
         Where {
             tab: (Some(tab) != first).then_some(tab),
             sheet: false,
+            last,
             ..self.clone()
         }
+    }
+
+    /// The tab last shown in `set`, if the top has it.
+    pub fn last_in(&self, set: TabSet) -> Option<Tab> {
+        let top = self.top()?;
+        self.last.iter().copied().find(|tab| tab.set() == Some(set) && top.tabs().contains(tab))
     }
 
     /// The pill's set showing: the tab's, else the top's first set.
@@ -448,12 +521,12 @@ impl Where {
         self.tab().and_then(Tab::set).filter(|set| top.sets().contains(set)).or_else(|| top.sets().first().copied())
     }
 
-    /// The pill on `set`, on its main tab. A set the top hasn't changes
-    /// nothing.
+    /// The pill on `set`, on the tab last shown in it, else its main tab:
+    /// the screen changes with it. A set the top hasn't changes nothing.
     #[must_use]
     pub fn show_set(&self, set: TabSet) -> Where {
-        match (self.top(), set.tabs(false).first()) {
-            (Some(top), Some(&main)) if top.sets().contains(&set) => self.show_tab(main),
+        match self.top() {
+            Some(top) if top.sets().contains(&set) => self.show_tab(self.last_in(set).unwrap_or(set.main())),
             _ => self.clone(),
         }
     }
@@ -469,14 +542,29 @@ impl Where {
         self.show_set(sets[next])
     }
 
-    /// What the pill shows: the set's tabs and More; for what has no sets,
-    /// its own tabs.
+    /// What the pill shows: the set's tabs, and More when the set's round
+    /// button isn't More already; for what has no sets, its own tabs.
     pub fn pill(&self, cued: bool) -> Vec<Tab> {
         let Some(top) = self.top() else { return Vec::new() };
         match self.set() {
-            Some(set) => set.tabs(cued).iter().copied().chain(top.tabs().contains(&Tab::More).then_some(Tab::More)).collect(),
+            Some(set) => set
+                .tabs(cued)
+                .iter()
+                .copied()
+                .chain((set.has_more() && top.tabs().contains(&Tab::More)).then_some(Tab::More))
+                .collect(),
             None => top.tabs().to_vec(),
         }
+    }
+
+    /// The round button beside the pill: the tab's own; for what has none
+    /// (a place, Notes, a show), none.
+    pub fn round(&self) -> Option<Round> {
+        let top = self.top()?;
+        let tab = self.tab()?;
+        let round = tab.round();
+        // More needs a sheet to open: a setlist's (its tabs have More).
+        (round != Round::More || top.tabs().contains(&Tab::More)).then_some(round)
     }
 
     /// The song `by` songs on, of `songs`, held at the first and the last.

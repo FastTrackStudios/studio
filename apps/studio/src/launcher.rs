@@ -726,6 +726,9 @@ fn act(screen: &Screen, does: Does) {
             (heard, screenset_of(*on))
         }
         Does::Project => (Ok(()), PROJECT),
+        // No pages for these yet: said, not done.
+        Does::LightingSettings => (Err("Not yet: Lighting settings (venue and rig, outputs, safety, the library)".to_owned()), PROJECT),
+        Does::AddPeople => (Err("Not yet: adding people to a set's team".to_owned()), PROJECT),
         Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::Nothing => return,
     };
     match done {
@@ -1162,6 +1165,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
         Some(
             Tab::Overview
             | Tab::Notes
+            | Tab::Teams
             | Tab::Session
             | Tab::Mixer
             | Tab::SessionFx

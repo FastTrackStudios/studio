@@ -203,6 +203,7 @@ pub fn LauncherPage(
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
         },
         (Some(Opened::Setlist(_)), Some(Tab::Notes)) => rsx! { NotesView { order: order(), on_press } },
+        (Some(Opened::Setlist(_)), Some(Tab::Teams)) => rsx! { pages::detail::TeamsView { order: order(), on_press } },
         (Some(Opened::Setlist(_)), Some(tab @ (Tab::SessionFx | Tab::Signal))) => rsx! {
             PartView { tab }
         },

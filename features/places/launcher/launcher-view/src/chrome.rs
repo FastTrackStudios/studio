@@ -4,7 +4,7 @@
 //! window back to the Launcher.
 
 use dioxus::prelude::*;
-use launcher_model::navigation::{MORE, More, Opened, PLACES, Place, Tab, Where};
+use launcher_model::navigation::{MORE, More, Opened, PLACES, Place, Round, Tab, TabSet, Where};
 use launcher_model::{Launcher, Press};
 
 use crate::icons::{I, Icon};
@@ -27,6 +27,7 @@ pub fn tab_icon(tab: Tab) -> I {
     match tab {
         Tab::Overview => I::Setlist,
         Tab::Notes => I::Pencil,
+        Tab::Teams => I::Users,
         Tab::Chart => I::Chart,
         Tab::Lyrics => I::Type,
         Tab::Session => I::Layers,
@@ -253,18 +254,55 @@ pub fn lead_class(tab: Tab) -> &'static str {
     }
 }
 
-/// The foot: a detail page's tabs and its round primary button (a
-/// setlist's: the set showing of its four, swiped between, its dots over
-/// the pill); on a phone at a place, the places and New project; on Chart
-/// and Lyrics, the transport over them. Nothing at a desktop's place.
-/// `cued`: the set is a dedicated show (Ignition's Cues for its Rig).
+/// The round button beside the pill: its icon, its name in the
+/// gallery's presses, and its class.
+pub fn round_look(round: Round) -> (I, &'static str, &'static str) {
+    match round {
+        Round::Play => (I::Play, "primary", "round prim ln-prim"),
+        Round::Guide => (I::Metronome, "guide", "round ln-prim ln-guide-round"),
+        Round::LightingSettings => (I::Gear, "lighting-settings", "round ln-prim ln-gear"),
+        Round::More => (I::More, "more-round", "round ln-prim ln-more-round"),
+    }
+}
+
+/// The way a set moves in, after a swipe or a dot: from the right (the
+/// next) or the left.
+fn slide_class(from: Option<TabSet>, to: Option<TabSet>, sets: &[TabSet]) -> &'static str {
+    let at = |set: Option<TabSet>| set.and_then(|set| sets.iter().position(|each| *each == set));
+    match (at(from), at(to)) {
+        (Some(from), Some(to)) if to > from => "tabs ln-tabs ln-slide-next",
+        (Some(from), Some(to)) if to < from => "tabs ln-tabs ln-slide-back",
+        _ => "tabs ln-tabs",
+    }
+}
+
+/// The foot: a detail page's tabs and its tab's round button (a
+/// setlist's: the set showing of its four, swiped between with a finger
+/// or the pointer, its dots under the pill, each a press to that set); on
+/// a phone at a place, the places and New project; on Chart and Lyrics,
+/// the transport over them. Nothing at a desktop's place. `cued`: the set
+/// is a dedicated show (Ignition's Cues for its Rig).
 #[component]
 pub fn Foot(at: Where, phone: bool, #[props(default)] cued: bool, #[props(default)] playing: bool, #[props(default)] guide: bool, on_press: EventHandler<Press>) -> Element {
     let transport = matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics));
     let sets = at.top().map(launcher_model::navigation::Opened::sets).unwrap_or_default();
     let set = at.set();
     let mut swipe_from = use_signal(|| None::<f64>);
-    let (tabs, primary): (Vec<(String, I, bool, Press, &'static str)>, Option<(&str, I, &str, Press)>) = match at.top() {
+    // The set showing before, for the way the next slides in.
+    let mut was = use_signal(|| set);
+    let slide = slide_class(*was.peek(), set, sets);
+    if *was.peek() != set {
+        was.set(set);
+    }
+    let mut swiped = move |x: f64| {
+        if let Some(from) = swipe_from.take() {
+            let by = swipe_by(x - from);
+            if by != 0 {
+                on_press.call(Press::Swipe(by));
+            }
+        }
+    };
+    let (tabs, round): (Vec<(String, I, bool, Press, &'static str)>, Option<(String, I, &str, &str)>) = match at.top() {
         Some(top) if !top.tabs().is_empty() => {
             let showing = at.tab();
             let tabs = at
@@ -275,13 +313,17 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] cued: bool, #[props(defaul
                     (tab.name().to_owned(), tab_icon(tab), on, Press::Tab(tab), lead_class(tab))
                 })
                 .collect();
-            // Over Chart and Lyrics the transport plays: the round button is the guide's.
-            let primary = if transport {
-                Some(("Guide: click, count-ins and cues with the reference", I::Metronome, "guide", Press::Guide))
-            } else {
-                top.primary().map(|label| (label, I::Play, "primary", Press::Primary))
-            };
-            (tabs, primary)
+            // The tab's own round button: Play, the guide (Chart and
+            // Lyrics, their transport playing), Lighting settings, or More.
+            let round = at.round().map(|round| {
+                let (icon, name, class) = round_look(round);
+                let label = match (round, top.primary()) {
+                    (Round::Play, Some(label)) => label.to_owned(),
+                    _ => round.name().to_owned(),
+                };
+                (label, icon, name, class)
+            });
+            (tabs, round)
         }
         Some(_) => (Vec::new(), None),
         None if phone => {
@@ -289,13 +331,14 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] cued: bool, #[props(defaul
                 .iter()
                 .map(|&place| (place.name().to_owned(), place_icon(place), at.place == place, Press::Place(place), "tab fav place"))
                 .collect();
-            (tabs, Some(("New project", I::Plus, "new-project-round", Press::NewProject)))
+            (tabs, Some(("New project".to_owned(), I::Plus, "new-project-round", "round prim ln-prim")))
         }
         None => (Vec::new(), None),
     };
-    if tabs.is_empty() && primary.is_none() && !transport {
+    if tabs.is_empty() && round.is_none() && !transport {
         return rsx! {};
     }
+    let at_place = at.top().is_none();
     rsx! {
         div { class: "ln-foot", "data-home-foot": "",
             if transport {
@@ -319,30 +362,26 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] cued: bool, #[props(defaul
                     }
                 }
             }
-            if sets.len() > 1 {
-                div { class: "ln-setdots", "data-home-sets": "",
-                    for each in sets.iter().copied() {
-                        button {
-                            key: "{each.name()}",
-                            class: if Some(each) == set { "ln-setdot on" } else { "ln-setdot" },
-                            "data-home-set": "{each.name()}",
-                            title: "{each.name()}",
-                            onclick: move |_| on_press.call(Press::Set(each)),
-                        }
-                    }
-                }
-            }
             div { class: "ln-footrow",
                 if !tabs.is_empty() {
-                    div { class: "tabs ln-tabs", "data-home-pill": "",
-                        // Swiped sideways: the next set (left) or the one before.
-                        onmousedown: move |event: MouseEvent| swipe_from.set(Some(event.client_coordinates().x)),
-                        onmouseup: move |event: MouseEvent| {
-                            if let Some(x) = swipe_from.take() {
-                                let by = swipe_by(event.client_coordinates().x - x);
-                                if by != 0 {
-                                    on_press.call(Press::Swipe(by));
-                                }
+                    div {
+                        // Keyed by the set: a new set's tabs slide in.
+                        key: "{set.map_or(\"\", TabSet::name)}",
+                        class: slide,
+                        "data-home-pill": "",
+                        // Swiped sideways, by finger or pointer: the next
+                        // set (left) or the one before.
+                        onpointerdown: move |event: PointerEvent| swipe_from.set(Some(event.client_coordinates().x)),
+                        onpointerup: move |event: PointerEvent| swiped(event.client_coordinates().x),
+                        onpointercancel: move |_| swipe_from.set(None),
+                        ontouchstart: move |event: TouchEvent| {
+                            if let Some(touch) = event.touches().first() {
+                                swipe_from.set(Some(touch.client_coordinates().x));
+                            }
+                        },
+                        ontouchend: move |event: TouchEvent| {
+                            if let Some(touch) = event.touches_changed().first() {
+                                swiped(touch.client_coordinates().x);
                             }
                         },
                         for (label , icon , on , press , class) in tabs {
@@ -359,15 +398,31 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] cued: bool, #[props(defaul
                         }
                     }
                 }
-                if let Some((label, icon, name, press)) = primary {
+                if let Some((label, icon, name, class)) = round {
                     button {
-                        class: if name == "guide" { "round ln-prim ln-guide-round" } else { "round prim ln-prim" },
+                        class,
                         "data-home-press": name,
-                        "aria-pressed": if name == "guide" { "{guide}" } else { "false" },
+                        "aria-pressed": if name == "guide" { "{guide}" } else if name == "more-round" { "{at.sheet}" } else { "false" },
                         title: "{label}",
                         aria_label: "{label}",
-                        onclick: move |_| on_press.call(press.clone()),
+                        onclick: move |_| on_press.call(if at_place { Press::NewProject } else { Press::Round }),
                         Icon { name: icon, size: 22, w: 2.2 }
+                    }
+                }
+            }
+            // The sets' dots, under the pill: each a press to its set.
+            if sets.len() > 1 {
+                div { class: "ln-setdots", "data-home-sets": "",
+                    for each in sets.iter().copied() {
+                        button {
+                            key: "{each.name()}",
+                            class: if Some(each) == set { "ln-setdot on" } else { "ln-setdot" },
+                            "data-home-set": "{each.name()}",
+                            title: "{each.name()}",
+                            aria_label: "{each.name()}",
+                            onclick: move |_| on_press.call(Press::Set(each)),
+                            span { class: "ln-dot" }
+                        }
                     }
                 }
             }

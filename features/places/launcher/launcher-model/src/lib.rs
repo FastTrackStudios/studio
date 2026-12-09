@@ -1214,6 +1214,11 @@ pub enum Press {
     Set(crate::navigation::TabSet),
     /// The pill swiped this many sets on (left, 1: the next).
     Swipe(isize),
+    /// The round button beside the pill: what the tab showing has there
+    /// ([`navigation::Where::round`]).
+    Round,
+    /// Teams' "+ add people", in the bar.
+    AddPeople,
 }
 
 /// What a press does: for the app to do, or where Home goes.
@@ -1250,6 +1255,11 @@ pub enum Does {
     Section(isize),
     /// Show the project open in the window.
     Project,
+    /// Open Ignition's settings: venue and rig, outputs, safety (the
+    /// strobe limit), the library.
+    LightingSettings,
+    /// Add people to the set's team.
+    AddPeople,
     /// Nothing: a press on something no longer there, or a song whose
     /// session isn't on this machine.
     Nothing,
@@ -1296,6 +1306,14 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
             Some(n) => listen(n, at.show_tab(Tab::Chart)),
             None => Does::Nothing,
         },
+        Press::Round => match at.round() {
+            Some(navigation::Round::Play) => press(home, at, order, Press::Primary),
+            Some(navigation::Round::Guide) => Does::Guide,
+            Some(navigation::Round::LightingSettings) => Does::LightingSettings,
+            Some(navigation::Round::More) => Does::Go(at.show_tab(Tab::More)),
+            None => Does::Nothing,
+        },
+        Press::AddPeople => Does::AddPeople,
         Press::Primary => match at.top() {
             Some(Opened::Setlist(_)) => match songs.iter().position(|row| row.what.is_here()) {
                 Some(n) => listen(n, at.show_tab(Tab::Chart)),
