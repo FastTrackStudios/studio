@@ -237,21 +237,25 @@ pub fn BuskControls(#[props(default)] on_busk: Option<EventHandler<Busk>>) -> El
                     }
                 }
             }
+            // The stage put out: rare, so two slim chips, lit when on.
+            div { class: "bk-outs",
+                button { class: "bk-out bk-blue", "aria-pressed": on(now.out == Some(Out::Blue)), "data-busk-press": "blue-out", onclick: move |_| press(BuskPress::Out(Out::Blue)),
+                    span { class: "bk-dot" }
+                    "Blue out"
+                }
+                button { class: "bk-out bk-black", "aria-pressed": on(now.out == Some(Out::Black)), "data-busk-press": "black-out", onclick: move |_| press(BuskPress::Out(Out::Black)),
+                    span { class: "bk-dot" }
+                    "Black out"
+                }
+            }
+            // The sections, pressed every song: the big pads.
             div { class: "bk-pads",
-                button { class: "bk-pad bk-blue", "aria-pressed": on(now.out == Some(Out::Blue)), "data-busk-press": "blue-out", onclick: move |_| press(BuskPress::Out(Out::Blue)),
-                    span { class: "bk-dot" }
-                    span { class: "bk-pad-word", "Blue out" }
-                }
-                button { class: "bk-pad bk-black", "aria-pressed": on(now.out == Some(Out::Black)), "data-busk-press": "black-out", onclick: move |_| press(BuskPress::Out(Out::Black)),
-                    span { class: "bk-dot" }
-                    span { class: "bk-pad-word", "Black out" }
-                }
                 button { class: "bk-pad bk-step", "data-busk-press": "section-back", onclick: move |_| press(BuskPress::Section(-1)),
-                    Icon { name: I::SectionBack, size: 26 }
+                    Icon { name: I::SectionBack, size: 30 }
                     span { class: "bk-pad-word", "Previous" }
                 }
                 button { class: "bk-pad bk-step", "data-busk-press": "section-forward", onclick: move |_| press(BuskPress::Section(1)),
-                    Icon { name: I::SectionForward, size: 26 }
+                    Icon { name: I::SectionForward, size: 30 }
                     span { class: "bk-pad-word", "Next" }
                 }
             }
