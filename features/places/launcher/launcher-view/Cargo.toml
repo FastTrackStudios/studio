@@ -18,3 +18,5 @@ playback.workspace = true
 fixture.workspace = true
 setlist.workspace = true
 dioxus.workspace = true
+# The Console's guarded presses, flash and beat: short timers.
+futures-timer.workspace = true

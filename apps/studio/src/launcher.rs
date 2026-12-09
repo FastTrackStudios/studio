@@ -433,7 +433,7 @@ fn song_shows(folder: &Path, project: &ProjectState) -> launcher_model::ignition
 /// is and what its presses ask done (a show loaded into the open song, the
 /// playback taken to a cue).
 #[component]
-fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element, status: String) -> Element {
+fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element, status: String, #[props(default)] venue: Option<String>) -> Element {
     use launcher_model::ignition::{Ask, IN_THE_SONG};
     let screen: Screen = use_context();
     let start = try_use_context::<IgnitionStart>().and_then(|IgnitionStart(start)| start());
@@ -491,7 +491,7 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
         Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) })),
     };
     rsx! {
-        launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status }
+        launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue }
     }
 }
 
@@ -1030,6 +1030,7 @@ pub fn LauncherPanel() -> Element {
                         }
                     },
                     status: format!("Realtime · {} · no set planned", crate::stage_pane::REALTIME_VENUE),
+                    venue: Some(crate::stage_pane::REALTIME_VENUE.to_owned()),
                 }
             },
             None => rsx! {
@@ -1145,6 +1146,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
                             }
                         },
                         status: format!("{name} · this Studio's lights"),
+                        venue: Some(venue.file_stem().map_or_else(|| name.clone(), |stem| stem.to_string_lossy().into_owned())),
                     }
                 }
             }

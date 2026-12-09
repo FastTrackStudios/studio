@@ -118,8 +118,14 @@ pub fn LightsView(
     /// from one Ignition tab to the next; none: this page's own.
     #[props(default)]
     visualizer: Option<Signal<bool>>,
+    /// The venue the stage is (the Console's venue button).
+    #[props(default)]
+    venue: Option<String>,
 ) -> Element {
     let mut settings = use_signal(|| false);
+    // Ignition's first tab: its way of running the lights, kept here so the
+    // Console (busking) can have the whole page, the stage included.
+    let ig = use_ignition(shows.clone(), start);
     let own = use_signal(|| true);
     let light = use_callback(move |ask: LightAsk| {
         if let Some(on_light) = on_light {
@@ -136,6 +142,21 @@ pub fn LightsView(
             on_feed.call(now);
         }
     };
+    let press = use_callback(move |press: IgnitionPress| {
+        let mut ig = ig;
+        let ask = ig.write().press(press);
+        if let (Some(ask), Some(on_ask)) = (ask, on_ask) {
+            on_ask.call(ask);
+        }
+    });
+    let busking = tab == Tab::Ignition && matches!(ig.read().mode(), Mode::Manual | Mode::Auto);
+    if busking && lit {
+        return rsx! {
+            div { class: "ln-lights", "data-home-lights": "{tab.name()}", "data-lights-feed-shown": "{shown}",
+                crate::pages::console::Console { desk: desk.clone().unwrap_or_default(), on_light: light, feed, feed_shown: shown(), on_toggle_feed: toggle, venue, shows, on_show: Some(press) }
+            }
+        };
+    }
     rsx! {
         div { class: "ln-lights", "data-home-lights": "{tab.name()}", "data-lights-feed-shown": "{shown}",
             if shown() {
@@ -149,7 +170,7 @@ pub fn LightsView(
                     }
                 }
             }
-            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, shows, at, on_ask, on_light, start, desk, on_desk, patch, on_address, tested, on_test }
+            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, shows, at, on_ask, on_light, start, desk, on_desk, patch, on_address, tested, on_test, ig: Some(ig) }
         }
     }
 }
@@ -196,6 +217,7 @@ pub fn LightControls(
     #[props(default)] on_address: Option<EventHandler<launcher_model::address::AddressPress>>,
     #[props(default)] tested: Option<fixture_test::TestedFixture>,
     #[props(default)] on_test: Option<EventHandler<playback::PlaybackAction>>,
+    #[props(default)] ig: Option<Signal<Ignition>>,
 ) -> Element {
     // The Cues tab (a dedicated show's): the show's cue list, stepped.
     let busking = tab == Tab::Ignition || tab == Tab::Cues;
@@ -242,7 +264,7 @@ pub fn LightControls(
                     span {}
                 }
                 crate::pages::live::StatusBar { on_light: light }
-                IgnitionControls { shows, at, on_ask, on_light: light, start, desk: desk.clone().unwrap_or_default() }
+                IgnitionControls { shows, at, on_ask, on_light: light, start, desk: desk.clone().unwrap_or_default(), ig: if tab == Tab::Ignition { ig } else { None } }
             }
         };
     }
@@ -298,21 +320,12 @@ pub fn IgnitionControls(
     /// The show's desk, the busk plays it.
     #[props(default)]
     desk: PhoneDesk,
+    /// The page's way of running the lights, when the page above keeps it.
+    #[props(default)]
+    ig: Option<Signal<Ignition>>,
 ) -> Element {
-    let begun = move |shows: &Shows| {
-        let mut ig = Ignition::new(shows.clone());
-        if let Some(mode) = start {
-            ig.put(mode);
-        }
-        ig
-    };
-    let mut ig = use_signal(|| begun(&shows));
-    // Another song (its own shows), or another mode asked: the page as it starts.
-    let mut was = use_signal(|| (shows.clone(), start));
-    if *was.peek() != (shows.clone(), start) {
-        was.set((shows.clone(), start));
-        ig.set(begun(&shows));
-    }
+    let own = use_ignition(shows.clone(), start);
+    let mut ig = ig.unwrap_or(own);
     let mut picking = use_signal(|| false);
     let press = use_callback(move |press: IgnitionPress| {
         let ask = ig.write().press(press);
@@ -394,6 +407,25 @@ pub fn IgnitionControls(
             }
         }
     }
+}
+
+/// Ignition's way of running the lights as it starts for `shows` (and
+/// `start`, a mode asked), started again for another song's shows.
+fn use_ignition(shows: Shows, start: Option<Mode>) -> Signal<Ignition> {
+    let begun = move |shows: &Shows| {
+        let mut ig = Ignition::new(shows.clone());
+        if let Some(mode) = start {
+            ig.put(mode);
+        }
+        ig
+    };
+    let mut ig = use_signal(|| begun(&shows));
+    let mut was = use_signal(|| (shows.clone(), start));
+    if *was.peek() != (shows.clone(), start) {
+        was.set((shows.clone(), start));
+        ig.set(begun(&shows));
+    }
+    ig
 }
 
 /// A show's cue list, stepped: the cue on, GO (saying what it goes to),
