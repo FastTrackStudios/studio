@@ -108,12 +108,23 @@ pub fn SetView(order: Option<RunningOrder>, today: Option<Date>, phone: bool, on
                             }
                         }
                         if count > 0 {
-                            button {
-                                class: "playset",
-                                "data-home-press": "play-the-set",
-                                onclick: move |_| on_press.call(Press::Primary),
-                                Icon { name: I::Play, size: 14, w: 2.4 }
-                                "Play the set"
+                            span { class: "ln-setacts",
+                                button {
+                                    class: "playset",
+                                    "data-home-press": "play-the-set",
+                                    title: "Play the set through: each song's reference, its chart and lights following",
+                                    onclick: move |_| on_press.call(Press::Primary),
+                                    Icon { name: I::Play, size: 14, w: 2.4 }
+                                    "Listen"
+                                }
+                                button {
+                                    class: "playset ln-openset",
+                                    "data-home-press": "open-the-set",
+                                    title: "Open the set in full: every track, as made",
+                                    onclick: move |_| on_press.call(Press::OpenSet),
+                                    Icon { name: I::Folder, size: 14, w: 2.2 }
+                                    "Open"
+                                }
                             }
                         }
                     },

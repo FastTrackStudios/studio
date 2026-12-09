@@ -272,8 +272,10 @@ pub fn setlist_to_text(setlist: &Setlist) -> String {
     if let Some(value) = from {
         line(&mut out, "from", &text(&value.0));
     }
-    if *hear == Hearing::Reference {
-        line(&mut out, "hear", "reference");
+    match hear {
+        Hearing::Stems => {}
+        Hearing::Reference => line(&mut out, "hear", "reference"),
+        Hearing::ReferenceWithGuide => line(&mut out, "hear", "reference-with-guide"),
     }
     if !notes.is_empty() {
         line(&mut out, "notes", &quoted(notes));
@@ -874,7 +876,8 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
             details.hear = match reader.scalar(v, "how it's heard")?.0 {
                 "stems" => Hearing::Stems,
                 "reference" => Hearing::Reference,
-                _ => return Err(reader.expected(v, "how it's heard (stems, reference)")),
+                "reference-with-guide" => Hearing::ReferenceWithGuide,
+                _ => return Err(reader.expected(v, "how it's heard (stems, reference, reference-with-guide)")),
             };
         }
         if let Some(v) = fields.take("notes") {

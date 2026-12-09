@@ -94,7 +94,7 @@ impl Opened {
     /// What its round primary button says.
     pub fn primary(&self) -> Option<&'static str> {
         match self {
-            Opened::Setlist(_) => Some("Play the set"),
+            Opened::Setlist(_) => Some("Listen"),
             Opened::Session(_) => Some("Play the latest versions"),
             Opened::Notes(_) | Opened::Show(_) => None,
         }

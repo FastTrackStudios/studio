@@ -309,7 +309,7 @@ fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>
                 mix.check_items(&project);
                 mix.prepare_players(Cooking::key(&folder), &project);
             }
-            let reference = mix.lock().unwrap_or_else(PoisonError::into_inner).hearing == setlist::Hearing::Reference;
+            let reference = mix.lock().unwrap_or_else(PoisonError::into_inner).hearing;
             let (loaded, streamed) = prepare_song(&media.0, &folder, reference);
             let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.ready += 1;
@@ -486,13 +486,13 @@ fn lighting_timeline(project: &ProjectState, plays: &project_graph::Plays) -> Ve
 /// name found from the folder) prepared as playing it would. Files loaded
 /// whole, files left to stream. In reference mode, its references' files
 /// alone: nothing else is ever read.
-fn prepare_song(media: &media_store::FileStore, folder: &Path, reference: bool) -> (usize, usize) {
+fn prepare_song(media: &media_store::FileStore, folder: &Path, reference: setlist::Hearing) -> (usize, usize) {
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
     let Some(song) = std::fs::read_to_string(&file).ok().and_then(|text| session_text::from_text(&text).ok()) else {
         return (0, 0);
     };
-    let song = match reference.then(|| set_performance::heard_by_reference(&song, |kind| kind == audio_item::KIND)).flatten() {
+    let song = match reference.is_reference().then(|| set_performance::heard_by_reference(&song, |kind| kind == audio_item::KIND, reference.guide())).flatten() {
         Some(heard) => heard,
         None => song,
     };

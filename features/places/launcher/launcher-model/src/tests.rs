@@ -281,21 +281,34 @@ fn every_press_on_a_setlist() {
         setlist: sunday(),
         from,
         on,
+        full: false,
     };
-    assert_eq!(does(Press::Song(EntryId(2))), play(Some(EntryId(2)), None));
+    let listen = |from, then: Where| Does::Listen {
+        setlist: sunday(),
+        from: Some(from),
+        then,
+    };
+    let chart = at.show_tab(Tab::Chart);
+    assert_eq!(does(Press::Song(EntryId(2))), listen(EntryId(2), chart.clone()), "a song: listened to, on its chart");
     assert_eq!(
         does(Press::Song(EntryId(4))),
         Does::Nothing,
         "a song not on this machine doesn't load"
     );
     assert_eq!(does(Press::Song(EntryId(1))), Does::Nothing, "a section isn't played");
-    assert_eq!(does(Press::Primary), play(None, None), "Play the set");
-    assert_eq!(does(Press::More(More::Mixer)), play(None, Some(More::Mixer)));
+    assert_eq!(does(Press::Primary), listen(EntryId(2), chart.clone()), "Listen: from the first song here");
     assert_eq!(
-        does(Press::PlaySong),
-        play(Some(EntryId(2)), None),
-        "the transport plays the song showing"
+        does(Press::OpenSet),
+        Does::PlaySetlist {
+            setlist: sunday(),
+            from: None,
+            on: None,
+            full: true,
+        },
+        "Open: in full"
     );
+    assert_eq!(does(Press::More(More::Mixer)), play(None, Some(More::Mixer)));
+    assert_eq!(does(Press::PlaySong), listen(EntryId(2), at.clone()), "the transport plays the song showing");
     let second = at.step_song(1, 2);
     assert_eq!(press(&home(), &second, Some(&order), Press::PlaySong), Does::Nothing, "not here");
     assert_eq!(does(Press::Step(1)), Does::Go(Where { song: 1, ..at.clone() }));
@@ -330,7 +343,7 @@ fn a_session_plays_its_latest_versions_by_opening_it() {
 #[test]
 fn each_kind_has_its_tabs_and_its_primary() {
     assert_eq!(Opened::Setlist(sunday()).tabs(), [Tab::Setlist, Tab::Chart, Tab::Lyrics, Tab::More]);
-    assert_eq!(Opened::Setlist(sunday()).primary(), Some("Play the set"));
+    assert_eq!(Opened::Setlist(sunday()).primary(), Some("Listen"));
     assert_eq!(Opened::Session("/a".into()).tabs(), [Tab::Album, Tab::Review]);
     assert_eq!(Opened::Session("/a".into()).primary(), Some("Play the latest versions"));
     assert!(Opened::Notes(sunday()).tabs().is_empty());

@@ -397,16 +397,24 @@ fn the_reference_tracks_are_named_or_tagged_or_in_a_reference_folder() {
 #[test]
 fn heard_by_reference_only_the_references_sound_unmuted_and_nothing_else_is_there_to_load() {
     let project = band();
-    let heard = heard_by_reference(&project, sounds).expect("it has a reference");
+    let heard = heard_by_reference(&project, sounds, false).expect("it has a reference");
     let on: Vec<(u64, String)> = heard.items.all().iter().map(|item| (item.track.0, item.kind.clone())).collect();
     assert_eq!(on, [(2, "audio".to_string()), (9, "audio".to_string()), (10, "lighting".to_string())], "the stems, the guide and the MIDI left out; the lights kept");
     assert!(!heard.mixer.strip(TrackId(1)).muted, "the reference folder heard though the session mutes it");
     assert!(project.mixer.strip(TrackId(1)).muted, "the session itself unchanged");
     assert_eq!((heard.tracks.clone(), heard.marks.clone()), (project.tracks.clone(), project.marks.clone()), "tracks and markers as they were");
     // No reference, or one with nothing to hear: the song as its session says.
-    assert_eq!(heard_by_reference(&session(1.0, None), sounds), None);
+    assert_eq!(heard_by_reference(&session(1.0, None), sounds, false), None);
     let silent = ProjectState { items: Items::from_items(project.items.all().iter().filter(|item| ![2, 9].contains(&item.track.0)).cloned()), ..project };
-    assert_eq!(heard_by_reference(&silent, sounds), None);
+    assert_eq!(heard_by_reference(&silent, sounds, false), None);
+}
+
+#[test]
+fn with_the_guide_its_click_is_heard_too_and_still_no_stem() {
+    assert_eq!(guide_tracks(&band()), [5, 6].map(TrackId).into_iter().collect(), "the Guide folder and the Click in it");
+    let heard = heard_by_reference(&band(), sounds, true).expect("it has a reference");
+    let on: Vec<u64> = heard.items.all().iter().map(|item| item.track.0).collect();
+    assert_eq!(on, [2, 6, 9, 10], "the references, the click, the lights");
 }
 
 // ── set playback's promises, kept by the performer ──────────────────────

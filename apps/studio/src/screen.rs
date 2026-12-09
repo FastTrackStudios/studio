@@ -2876,6 +2876,17 @@ fn ChartPanel() -> Element {
     // Studio's), and the pane's height is its place in the dock's split.
     let stage = screen.screenset().is_some_and(|name| name.eq_ignore_ascii_case(crate::studio::CHART_AND_LYRICS));
     let height = if stage { "100%".to_owned() } else { format!("{height}px") };
+    rsx! { ChartSheet { width, height: Some(height), stand: stage } }
+}
+
+/// The chart of the song open, as the project holds it, following the
+/// playhead, edited in place, a press on a bar going there: the session's
+/// chart pane and Home's Chart tab alike. `height`: the pane's (a CSS
+/// length), else as tall as the page.
+#[component]
+pub fn ChartSheet(width: f32, height: Option<String>, stand: bool) -> Element {
+    let screen: Screen = use_context();
+    let height = height.map(|height| format!(" height:{height};")).unwrap_or_default();
     let reading = screen.clone();
     let naming = screen.clone();
     // The song by its title: the setlist's song open, as its bar names it.
@@ -2893,9 +2904,9 @@ fn ChartPanel() -> Element {
     let seeking = screen.clone();
     let (page, text) = read();
     rsx! {
-        div { style: "width:{width}px; height:{height}; display:flex;",
+        div { style: "width:{width}px;{height} display:flex;",
             notation_view::EngravedPage {
-                stand: stage,
+                stand,
                 song: song(),
                 text,
                 page,
@@ -2966,6 +2977,15 @@ fn LyricsPanel() -> Element {
     let under = screen.screenset().and_then(|name| holds(&name)).and_then(|holds| holds.under).filter(|(kind, _)| *kind == dock::builtin::kind::LYRICS);
     let share = under.map_or(1.0, |(_, share)| 1.0 - share);
     let (width, height) = ((w - screen.navigator_width()).max(120.0), ((h - screen.setlist_bar_height()) * share).max(80.0));
+    rsx! { LyricsSheet { width, height } }
+}
+
+/// The lyrics of the song open, as its chart has them, lit at the
+/// playhead, a press on a line playing from there: under the session's
+/// chart and on Home's Lyrics tab alike.
+#[component]
+pub fn LyricsSheet(width: f32, height: f32) -> Element {
+    let screen: Screen = use_context();
     let reading = screen.clone();
     // Read again only when the song changes, not each frame it plays.
     let words = use_memo(move || lyrics_of(&chart_editing::page(&reading.project.read(), chart_editing::UNTITLED)));

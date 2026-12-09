@@ -1177,6 +1177,11 @@ pub enum Press {
     Project,
     /// An organization's view (one I run), or none: mine.
     Org(Option<OrgId>),
+    /// Open the setlist showing in full: every track, as made.
+    OpenSet,
+    /// Listening: the guide (click, count-ins, cues) heard with the
+    /// references, or not.
+    Guide,
 }
 
 /// What a press does: for the app to do, or where Home goes.
@@ -1189,12 +1194,26 @@ pub enum Does {
     /// Go here.
     Go(Where),
     /// Open the setlist (as `--setlist` does), from this song or its
-    /// first, and show it: on the project's screen, or on `on`'s.
+    /// first, and show it: on the project's screen, or on `on`'s. `full`:
+    /// heard in full (every track, as made), else as it's heard now (its
+    /// references, when listening).
     PlaySetlist {
         setlist: SetlistId,
         from: Option<EntryId>,
         on: Option<More>,
+        full: bool,
     },
+    /// Listen to the setlist from this song or its first: each song's
+    /// reference alone (else its whole session), played through, Home
+    /// staying `then` (the song's chart) and following the song playing.
+    /// The song already playing: paused, or on again.
+    Listen {
+        setlist: SetlistId,
+        from: Option<EntryId>,
+        then: Where,
+    },
+    /// The guide heard with the references, or not: listening's toggle.
+    Guide,
     /// Show the project open in the window.
     Project,
     /// Nothing: a press on something no longer there, or a song whose
@@ -1212,9 +1231,18 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
     let play = |from: Option<EntryId>, on: Option<More>| {
         setlist
             .clone()
-            .map_or(Does::Nothing, |setlist| Does::PlaySetlist { setlist, from, on })
+            .map_or(Does::Nothing, |setlist| Does::PlaySetlist { setlist, from, on, full: false })
     };
     let songs = order.map(RunningOrder::songs).unwrap_or_default();
+    // Listen from song `n` of the set, Home on its chart.
+    let listen = |n: usize, then: Where| match (&setlist, songs.get(n)) {
+        (Some(setlist), Some(row)) if row.what.is_here() => Does::Listen {
+            setlist: setlist.clone(),
+            from: Some(row.entry),
+            then: Where { song: n, ..then },
+        },
+        _ => Does::Nothing,
+    };
     match pressed {
         Press::NewProject => Does::NewProject,
         Press::Recent(n) => home.recent.get(n).map_or(Does::Nothing, |recent| Does::Open(recent.path.clone())),
@@ -1230,12 +1258,15 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
             .sessions
             .get(n)
             .map_or(Does::Nothing, |card| Does::Go(at.push(Opened::Session(card.path.clone())))),
-        Press::Song(entry) => {
-            let here = songs.iter().any(|row| row.entry == entry && row.what.is_here());
-            if here { play(Some(entry), None) } else { Does::Nothing }
-        }
+        Press::Song(entry) => match songs.iter().position(|row| row.entry == entry) {
+            Some(n) => listen(n, at.show_tab(Tab::Chart)),
+            None => Does::Nothing,
+        },
         Press::Primary => match at.top() {
-            Some(Opened::Setlist(_)) => play(None, None),
+            Some(Opened::Setlist(_)) => match songs.iter().position(|row| row.what.is_here()) {
+                Some(n) => listen(n, at.show_tab(Tab::Chart)),
+                None => Does::Nothing,
+            },
             Some(Opened::Session(path)) => Does::Open(path.clone()),
             Some(Opened::Notes(_) | Opened::Show(_)) | None => Does::Nothing,
         },
@@ -1256,9 +1287,11 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         },
         Press::More(more) => play(None, Some(more)),
         Press::Step(by) => Does::Go(at.step_song(by, songs.len())),
-        Press::PlaySong => match songs.get(at.song) {
-            Some(row) if row.what.is_here() => play(Some(row.entry), None),
-            Some(_) | None => Does::Nothing,
+        Press::PlaySong => listen(at.song, at.clone()),
+        Press::Guide => Does::Guide,
+        Press::OpenSet => match play(None, None) {
+            Does::PlaySetlist { setlist, from, on, .. } => Does::PlaySetlist { setlist, from, on, full: true },
+            other => other,
         },
         Press::Project => {
             if home.project.is_some() {

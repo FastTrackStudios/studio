@@ -74,8 +74,8 @@ pub fn dot(health: Health) -> &'static str {
 pub fn subtitle(following: &Following, hearing: Hearing, song: Option<&str>) -> String {
     let under = where_ableton_is(following, song);
     match hearing {
-        Hearing::Reference if under == "Mode" => "Reference audio".to_owned(),
-        Hearing::Reference => format!("Reference · {under}"),
+        Hearing::Reference | Hearing::ReferenceWithGuide if under == "Mode" => "Reference audio".to_owned(),
+        Hearing::Reference | Hearing::ReferenceWithGuide => format!("Reference · {under}"),
         Hearing::Stems => under,
     }
 }
@@ -175,7 +175,7 @@ pub fn items(following: &Following, hearing: Hearing) -> Vec<Item> {
     let now = mode(following);
     let linked = linked(following);
     let item = |choice, label, on, enabled| Item { choice, label, on, enabled };
-    let reference = hearing == Hearing::Reference;
+    let reference = hearing.is_reference();
     vec![
         item(Choice::Follow, "Follow Ableton", now == Mode::Follow, linked),
         item(Choice::Remote, "Remote Ableton", now == Mode::Remote, linked && following.remote_known),

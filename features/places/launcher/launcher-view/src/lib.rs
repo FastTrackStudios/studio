@@ -2,7 +2,7 @@
 //! Studio's `docs/design/launcher/prototype`): four places (Home,
 //! Sessions, Setlists, Signal), a stack of detail pages over them, each
 //! with its own tabs at the foot (a setlist's Setlist · Chart · Lyrics ·
-//! More and its round **Play the set**; a session's Album · Review and
+//! More and its round **Listen**; a session's Album · Review and
 //! **Play the latest versions**), and the More sheet.
 //!
 //! One page for every width, drawn from one [`Where`]: at a desktop's
@@ -82,7 +82,8 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the More item {name}", "[data-home-more={name}]"),
     ("next up", "[data-home-next]"),
     ("the library's {name}", "[data-home-library={name}]"),
-    ("Play the set", "[data-home-press=primary]"),
+    ("Listen", "[data-home-press=primary]"),
+    ("Open the set", "[data-home-press=open-the-set]"),
     ("the primary button", "[data-home-press=primary]"),
     ("Back", "[data-home-press=back]"),
     ("the drawer button", "[data-home-press=drawer]"),
@@ -132,6 +133,12 @@ pub fn LauncherPage(
     width: ReadSignal<f64>,
     page: Element,
     on_does: EventHandler<Does>,
+    /// The set showing is playing (the transport shows Pause).
+    #[props(default)]
+    playing: bool,
+    /// Listening with the guide.
+    #[props(default)]
+    guide: bool,
 ) -> Element {
     let on_press = EventHandler::new(move |press: Press| {
         let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
@@ -191,7 +198,7 @@ pub fn LauncherPage(
                 div { class: "content", "data-form": form,
                     main { class: "stage", {shown} }
                 }
-                Foot { at: here.clone(), phone, on_press }
+                Foot { at: here.clone(), phone, playing, guide, on_press }
             }
             if phone && here.drawer {
                 div { class: "scrim ln-scrim", onclick: move |_| on_press.call(Press::Drawer(false)) }

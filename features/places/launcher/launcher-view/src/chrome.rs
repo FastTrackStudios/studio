@@ -197,7 +197,7 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
 /// phone at a place, the places and New project; on Chart and Lyrics, the
 /// transport over them. Nothing at a desktop's place.
 #[component]
-pub fn Foot(at: Where, phone: bool, on_press: EventHandler<Press>) -> Element {
+pub fn Foot(at: Where, phone: bool, #[props(default)] playing: bool, #[props(default)] guide: bool, on_press: EventHandler<Press>) -> Element {
     let transport = matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics));
     let (tabs, primary): (Vec<(String, I, bool, Press, &'static str)>, Option<(&str, I, &str, Press)>) = match at.top() {
         Some(top) if !top.tabs().is_empty() => {
@@ -233,11 +233,19 @@ pub fn Foot(at: Where, phone: bool, on_press: EventHandler<Press>) -> Element {
                     button { class: "ln-tr", "data-home-press": "previous", title: "The song before", onclick: move |_| on_press.call(Press::Step(-1)),
                         Icon { name: I::SkipBack, size: 20 }
                     }
-                    button { class: "ln-tr play", "data-home-press": "play-song", title: "Play the set from this song", onclick: move |_| on_press.call(Press::PlaySong),
-                        Icon { name: I::Play, size: 22 }
+                    button { class: "ln-tr play", "data-home-press": "play-song", title: if playing { "Pause" } else { "Listen to the set from this song" }, onclick: move |_| on_press.call(Press::PlaySong),
+                        Icon { name: if playing { I::Pause } else { I::Play }, size: 22 }
                     }
                     button { class: "ln-tr", "data-home-press": "next", title: "The song after", onclick: move |_| on_press.call(Press::Step(1)),
                         Icon { name: I::Skip, size: 20 }
+                    }
+                    button {
+                        class: "ln-guide",
+                        "data-home-press": "guide",
+                        "aria-pressed": "{guide}",
+                        title: "Hear the guide (click, count-ins, cues) with the reference",
+                        onclick: move |_| on_press.call(Press::Guide),
+                        "Guide"
                     }
                 }
             }

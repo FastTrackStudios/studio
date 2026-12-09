@@ -455,7 +455,7 @@ impl Mix {
     /// references alone and no effect anywhere (kept while the project is
     /// the same); `None` when it's heard as it is (not reference mode).
     fn as_heard(&mut self, project: &ProjectState) -> Option<Arc<ProjectState>> {
-        if self.hearing != setlist::Hearing::Reference {
+        if !self.hearing.is_reference() {
             self.heard = None;
             return None;
         }
@@ -465,7 +465,7 @@ impl Mix {
             return heard.clone();
         }
         let kinds = &self.kinds;
-        let heard = Some(Arc::new(set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind))));
+        let heard = Some(Arc::new(set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind), self.hearing.guide())));
         self.heard = Some((project.clone(), heard.clone()));
         heard
     }
@@ -716,7 +716,7 @@ impl Mix {
         }
         // Made ready as it will be heard: in reference mode, its references alone.
         let kinds = &self.kinds;
-        let heard = (self.hearing == setlist::Hearing::Reference).then(|| set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind)));
+        let heard = self.hearing.is_reference().then(|| set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind), self.hearing.guide()));
         let project = heard.as_ref().unwrap_or(project);
         let plays: Vec<Plays> = self.kinds.players().map(|part| Plays { kind: part.kind(), outputs: part.outputs() }).collect();
         let envelopes = automate::item_envelopes(project);

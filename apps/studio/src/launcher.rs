@@ -20,7 +20,7 @@ use dioxus::prelude::*;
 use launcher_model::navigation::{More, Opened, Tab, Where};
 use launcher_model::{Does, Launcher, Recents, RowKind, RunningOrder, SessionCard, SessionFacts, SignalList, SongSheet};
 use project::ProjectState;
-use setlist::{EntryId, PerformAction, SetlistId};
+use setlist::{EntryId, Hearing, PerformAction, SetlistId};
 use studio_engine::Engine;
 
 use crate::hub::Hub;
@@ -610,9 +610,18 @@ fn act(screen: &Screen, does: Does) {
     let (done, on) = match &does {
         Does::NewProject => (new_project(&mut hub.borrow_mut(), &places, now).map(|_| ()), PROJECT),
         Does::Open(path) => (open_project(&mut hub.borrow_mut(), &places, Path::new(path), now), PROJECT),
-        Does::PlaySetlist { setlist, from, on } => (play_setlist(&mut hub.borrow_mut(), setlist.clone(), *from, now), screenset_of(*on)),
+        Does::PlaySetlist { setlist, from, on, full } => {
+            let mut hub = hub.borrow_mut();
+            let opened = play_setlist(&mut hub, setlist.clone(), *from, now);
+            // Open: every track heard, as made (listening heard its references).
+            let heard = match (opened, full) {
+                (Ok(()), true) => hub.perform(PerformAction::Hear { by: Hearing::Stems }, now),
+                (opened, _) => opened,
+            };
+            (heard, screenset_of(*on))
+        }
         Does::Project => (Ok(()), PROJECT),
-        Does::Go(_) | Does::Nothing => return,
+        Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Nothing => return,
     };
     match done {
         Ok(()) => recall(screen, on),
@@ -622,6 +631,80 @@ fn act(screen: &Screen, does: Does) {
         }
     }
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
+}
+
+/// Song `entry` of setlist `setlist` loaded for Home's chart and lyrics,
+/// as the session's own panes show it: the set opened (heard by its
+/// references, unless it's heard so already) when it isn't the one shown,
+/// gone to `entry` when another song of it is; playing on if it was.
+/// `false`: a project of its own is open in the window, left as it is.
+fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId) -> bool {
+    let Some(hub) = screen.platform.hub.clone() else { return false };
+    let now = (screen.platform.now_ms)();
+    let current = screen.set.peek().current;
+    let playing = screen.transport.peek().playing;
+    let mut hub = hub.borrow_mut();
+    let shown = hub.sets().shown.clone();
+    let done = if shown.as_ref() == Some(setlist) {
+        if current == Some(entry) {
+            return true;
+        }
+        hub.perform(PerformAction::GoToSong { entry }, now).and_then(|()| if playing { hub.perform(PerformAction::PlaySetlist, now) } else { Ok(()) })
+    } else if shown.is_none() && hub.session_folder().is_some() {
+        return false;
+    } else {
+        let _span = tracing::info_span!("home.load_set", setlist = %setlist.0).entered();
+        let hearing = hub.engine().hearing();
+        let heard = if hearing.is_reference() { Ok(()) } else { hub.engine().hear(Hearing::Reference).map_err(|why| why.to_string()) };
+        heard.and_then(|()| hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from: Some(entry) }, now))
+    };
+    if let Err(why) = done {
+        let mut refused = screen.refused;
+        refused.set(Some(why));
+        return false;
+    }
+    true
+}
+
+/// Listen from `from`: heard by its references; the song playing paused,
+/// paused on again, else the set played from it (already gone to).
+fn listen(screen: &Screen, from: Option<EntryId>) {
+    let Some(hub) = screen.platform.hub.clone() else { return };
+    let now = (screen.platform.now_ms)();
+    let playing = screen.transport.peek().playing;
+    let same = from.is_none() || screen.set.peek().current == from;
+    let resume = same && (screen.playhead)() > 0.05;
+    let done = {
+        let mut hub = hub.borrow_mut();
+        let hearing = hub.engine().hearing();
+        let heard = if hearing.is_reference() { Ok(()) } else { hub.perform(PerformAction::Hear { by: Hearing::Reference }, now) };
+        match heard {
+            Err(why) => Err(why),
+            Ok(()) if same && (playing || resume) => Ok(false),
+            Ok(()) => hub.perform(PerformAction::PlaySetlist, now).map(|()| true),
+        }
+    };
+    match done {
+        Ok(true) => {}
+        // Pause, or on again from where it was.
+        Ok(false) => screen.run_action(if playing { transport::TransportAction::Stop } else { transport::TransportAction::Play }.into()),
+        Err(why) => {
+            let mut refused = screen.refused;
+            refused.set(Some(why));
+        }
+    }
+}
+
+/// Listening's guide on or off: the references heard with each song's
+/// guide tracks and the click, or alone.
+fn toggle_guide(screen: &Screen) {
+    let Some(hub) = screen.platform.hub.clone() else { return };
+    let hub = hub.borrow();
+    let by = if hub.engine().hearing().guide() { Hearing::Reference } else { Hearing::ReferenceWithGuide };
+    if let Err(why) = hub.engine().hear(by) {
+        let mut refused = screen.refused;
+        refused.set(Some(why.to_string()));
+    }
 }
 
 /// The project open in the window, by its folder's name.
@@ -657,10 +740,9 @@ pub fn LauncherPanel() -> Element {
     let mut song = use_signal(|| None::<SongSheet>);
     let mut chart = use_signal(|| None::<SongRead>);
     let width = use_memo(move || width);
-    let on_does = {
+    let go = {
         let screen = screen.clone();
-        move |does: Does| match does {
-            Does::Go(next) => {
+        move |next: Where| {
                 let was = at.peek().clone();
                 let setlist = match next.stack.iter().rev().find_map(|opened| match opened {
                     Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
@@ -697,22 +779,77 @@ pub fn LauncherPanel() -> Element {
                 if next.top().is_none() {
                     listed.set(read());
                 }
+                // A song's chart or lyrics: its set loaded there, as the session shows it.
+                if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics))
+                    && let Some(order) = order.peek().as_ref()
+                    && let Some(row) = order.songs().get(next.song)
+                    && row.what.is_here()
+                {
+                    load_for_home(&screen, &order.id, row.entry);
+                }
                 at.set(next);
             }
+    };
+    let on_does = {
+        let screen = screen.clone();
+        let mut go = go.clone();
+        move |does: Does| match does {
+            Does::Go(next) => go(next),
+            Does::Listen { from, then, .. } => {
+                go(then);
+                listen(&screen, from);
+            }
+            Does::Guide => toggle_guide(&screen),
             does => act(&screen, does),
         }
     };
-    let page = sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()));
+    // The set playing on to its next song: Home's chart and lyrics follow.
+    {
+        let screen = screen.clone();
+        let mut go = go.clone();
+        use_effect(move || {
+            let Some(current) = screen.set.read().current else { return };
+            let here = at.peek().clone();
+            let shown = screen.platform.hub.as_ref().and_then(|hub| hub.borrow().sets().shown.clone());
+            let Some(n) = order.peek().as_ref().filter(|order| Some(&order.id) == shown.as_ref()).and_then(|order| order.songs().iter().position(|row| row.entry == current)) else {
+                return;
+            };
+            if matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) && here.song != n {
+                go(Where { song: n, ..here });
+            }
+        });
+    }
+    // Live: the set showing is the one open, on the song showing.
+    let current = screen.set.read().current;
+    let shown = screen.platform.hub.as_ref().and_then(|hub| hub.borrow().sets().shown.clone());
+    let showing = order.read().as_ref().filter(|order| Some(&order.id) == shown.as_ref()).and_then(|order| order.songs().get(at.read().song).map(|row| row.entry));
+    let live = showing.is_some() && showing == current;
+    let playing = shown.is_some() && order.read().as_ref().map(|order| &order.id) == shown.as_ref() && screen.transport.read().playing;
+    let guide = screen.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().hearing().guide());
+    let page = sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live);
     rsx! {
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide }
     }
 }
 
-/// The page under a song's head: its engraved chart, or its lyrics, from
-/// its `.session`; or why there's none.
-fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element {
-    let Some(read) = read else { return rsx! {} };
+/// The page under a song's head: its chart, or its lyrics. `live` (its set
+/// open on it): the session's own, following the playhead, edited in
+/// place; else as its `.session` file has them (a project of its own open
+/// in the window), or why there's none.
+fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool) -> Element {
     let width = width as f32;
+    match (live, tab) {
+        (true, Some(Tab::Chart)) => return rsx! { div { "data-home-chart": "live", crate::screen::ChartSheet { width, height: None, stand: false } } },
+        (true, Some(Tab::Lyrics)) => {
+            return rsx! {
+                div { "data-home-lyrics": "live", style: "position:relative; width:{width}px; height:520px; border-radius:8px; overflow:hidden;",
+                    crate::screen::LyricsSheet { width, height: 520.0 }
+                }
+            };
+        }
+        _ => {}
+    }
+    let Some(read) = read else { return rsx! {} };
     let words = |why: &str| {
         rsx! {
             div { "data-home-sheet-none": "", style: "width:{width}px; height:420px; display:flex; align-items:center; justify-content:center; text-align:center; background:#0d0e11; border-radius:8px; color:#9aa0aa; font:14px system-ui, sans-serif; padding:24px; box-sizing:border-box;", "{why}" }

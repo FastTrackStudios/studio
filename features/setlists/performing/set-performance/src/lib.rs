@@ -112,9 +112,31 @@ fn names_a_reference(name: &str) -> bool {
     name.trim().eq_ignore_ascii_case("reference") || name.to_ascii_uppercase().contains("+G:REFERENCE")
 }
 
+/// Whether a track's own name makes it a guide: the click, count-ins and
+/// spoken cues a band plays to (`Guide`, `Click`, `Count-in`, `Cues`, any
+/// case), or tagged `+G:GUIDE` or `+G:CLICK`.
+fn names_a_guide(name: &str) -> bool {
+    let plain: String = name.trim().to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let upper = name.to_ascii_uppercase();
+    ["guide", "guides", "guidetrack", "click", "clicks", "clicktrack", "countin", "count", "cue", "cues"].contains(&plain.as_str())
+        || upper.contains("+G:GUIDE")
+        || upper.contains("+G:CLICK")
+}
+
 /// The reference tracks of `project`: each track named or tagged a
 /// reference, and every track in one (a `Reference` folder's children).
 pub fn reference_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
+    tracks_named(project, names_a_reference)
+}
+
+/// The guide tracks of `project`, as [`reference_tracks`]: each named or
+/// tagged a guide, and every track in a guide folder.
+pub fn guide_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
+    tracks_named(project, names_a_guide)
+}
+
+/// Each track of `project` whose name, or a folder it's in, `names` says.
+fn tracks_named(project: &ProjectState, names: fn(&str) -> bool) -> BTreeSet<TrackId> {
     let tracks = project.tracks.all();
     let named = |id: TrackId| tracks.iter().find(|track| track.id == id);
     tracks
@@ -124,7 +146,7 @@ pub fn reference_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
             let mut at = Some(*track);
             let mut steps = 0;
             while let Some(one) = at {
-                if names_a_reference(&one.name) {
+                if names(&one.name) {
                     return true;
                 }
                 steps += 1;
@@ -143,18 +165,23 @@ pub fn reference_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
 /// loaded or streamed. Everything else (lighting, video, the chart,
 /// markers, the buses a reference is sent through) is the session's.
 /// `None` when no reference track has anything that sounds: the song is
-/// heard as its session says. Never a step in the song's history.
-pub fn heard_by_reference(project: &ProjectState, sounds: impl Fn(&str) -> bool) -> Option<ProjectState> {
+/// heard as its session says. With `guide`, its guide tracks are heard
+/// too. Never a step in the song's history.
+pub fn heard_by_reference(project: &ProjectState, sounds: impl Fn(&str) -> bool, guide: bool) -> Option<ProjectState> {
     let reference = reference_tracks(project);
     let all = project.items.all();
     if !all.iter().any(|item| reference.contains(&item.track) && sounds(&item.kind)) {
         return None;
     }
+    let mut kept = reference;
+    if guide {
+        kept.extend(guide_tracks(project));
+    }
     let mut heard = project.clone();
-    heard.items = Items::from_items(all.iter().filter(|item| reference.contains(&item.track) || !sounds(&item.kind)).cloned());
-    // Each reference, and the folders it's in, heard.
+    heard.items = Items::from_items(all.iter().filter(|item| kept.contains(&item.track) || !sounds(&item.kind)).cloned());
+    // Each track kept, and the folders it's in, heard.
     let mut unmute: BTreeSet<TrackId> = BTreeSet::new();
-    for id in &reference {
+    for id in &kept {
         let mut at = Some(*id);
         while let Some(one) = at.filter(|one| unmute.insert(*one)) {
             at = project.tracks.get(one).and_then(|track| track.parent);
@@ -178,8 +205,8 @@ pub fn heard_by_reference(project: &ProjectState, sounds: impl Fn(&str) -> bool)
 /// the master, so no plug-in is ever made. Only the engine's copy: the
 /// saved chains are the session's, back as they were when reference mode
 /// is off.
-pub fn reference_playback(project: &ProjectState, sounds: impl Fn(&str) -> bool) -> ProjectState {
-    let mut heard = heard_by_reference(project, sounds).unwrap_or_else(|| project.clone());
+pub fn reference_playback(project: &ProjectState, sounds: impl Fn(&str) -> bool, guide: bool) -> ProjectState {
+    let mut heard = heard_by_reference(project, sounds, guide).unwrap_or_else(|| project.clone());
     heard.effects = Default::default();
     heard
 }
@@ -474,8 +501,8 @@ impl<E: Engine> SetPerformer for Performer<E> {
         // Reference mode is the engine's: a setlist opened while it's on
         // (the launch flag, or another setlist) is heard in it too.
         if let (PerformAction::OpenSetlist { .. }, Some(performance)) = (&action, next.performance.as_mut()) {
-            if self.engine.hearing() == Hearing::Reference {
-                performance.hearing = Hearing::Reference;
+            if self.engine.hearing().is_reference() {
+                performance.hearing = self.engine.hearing();
             }
             self.engine.hear(performance.hearing);
         }

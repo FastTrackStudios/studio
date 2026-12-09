@@ -1297,6 +1297,21 @@ pub enum Hearing {
     /// back, each song is heard as it was. A song with no reference is
     /// heard as its session says.
     Reference,
+    /// Reference mode with the guide: the references, and each song's
+    /// guide tracks (its click, count-ins, spoken cues) and the metronome.
+    ReferenceWithGuide,
+}
+
+impl Hearing {
+    /// Reference mode, with the guide or without.
+    pub fn is_reference(self) -> bool {
+        matches!(self, Hearing::Reference | Hearing::ReferenceWithGuide)
+    }
+
+    /// The guide is heard with the references.
+    pub fn guide(self) -> bool {
+        self == Hearing::ReferenceWithGuide
+    }
 }
 
 /// A setlist being played.
@@ -1436,7 +1451,8 @@ impl Stage {
                     // Reference mode when the setlist was saved in it, or
                     // the one before was in it (kept across reopening).
                     hearing: match (resolved.setlist.details.hear, was.map(|was| was.hearing)) {
-                        (Hearing::Reference, _) | (_, Some(Hearing::Reference)) => Hearing::Reference,
+                        (own, _) if own.is_reference() => own,
+                        (_, Some(was)) if was.is_reference() => was,
                         _ => Hearing::Stems,
                     },
                     playable,
