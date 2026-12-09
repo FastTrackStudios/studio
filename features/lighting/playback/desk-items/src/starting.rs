@@ -96,7 +96,7 @@ impl Book<'_> {
 }
 
 fn entry(id: usize, name: &str, content: Content, mode: Mode) -> Entry {
-    Entry { id: EntryId(u32::try_from(id).unwrap_or(u32::MAX)), name: name.to_string(), content, mode, releases_all: false }
+    Entry { id: EntryId(u32::try_from(id).unwrap_or(u32::MAX)), name: name.to_string(), content, mode, releases_all: false, tags: Vec::new() }
 }
 
 /// Entries for `palettes` (one of a name: the first), then an OFF when

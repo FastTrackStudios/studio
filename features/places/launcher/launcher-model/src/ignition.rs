@@ -281,7 +281,10 @@ impl Ignition {
     /// What `press` does, and what the app's to do about it.
     pub fn press(&mut self, press: IgnitionPress) -> Option<Ask> {
         match press {
-            IgnitionPress::Busk(busk) => self.busk.press(busk),
+            IgnitionPress::Busk(busk) => {
+                // What it asks of the desk is the app's: `Busk::press` where the busk is shared.
+                let _ = self.busk.press(busk);
+            }
             IgnitionPress::Load(name) => {
                 self.taken_over = false;
                 self.cue = None;

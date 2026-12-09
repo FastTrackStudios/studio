@@ -274,7 +274,7 @@ fn a_beam_palette_the_venue_lacks_is_unmapped() {
     let (paired, beam) = with_beam_column(&paired);
     let mut library = paired.show.library.clone();
     library.scenes.insert("Prism Full".into(), show::Json(serde_json::json!({ "beam": "raw: Prism 50%", "level": 1.0 }).to_string()));
-    let entry = |id: u32, name: &str, content: playback::Content| playback::Entry { id: playback::EntryId(id), name: name.into(), content, mode: playback::Mode::Latch, releases_all: false };
+    let entry = |id: u32, name: &str, content: playback::Content| playback::Entry { id: playback::EntryId(id), name: name.into(), content, mode: playback::Mode::Latch, releases_all: false, tags: Vec::new() };
     let actions: Vec<project::ProjectAction> = vec![
         show::ShowAction::SetLibrary { library }.into(),
         playback::DeskAction::AddDeskEntry { column: beam, index: 0, entry: entry(900, "Prism", playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Beam, name: "raw: Prism 50%".into() } }) }.into(),
@@ -303,7 +303,7 @@ fn the_migration_keeps_a_used_palette_the_venue_lacks() {
         playback::DeskAction::AddDeskEntry {
             column: beam,
             index: 0,
-            entry: playback::Entry { id: playback::EntryId(900), name: "Prism".into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Beam, name: "raw: Prism 50%".into() } }, mode: playback::Mode::Latch, releases_all: false },
+            entry: playback::Entry { id: playback::EntryId(900), name: "Prism".into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Beam, name: "raw: Prism 50%".into() } }, mode: playback::Mode::Latch, releases_all: false, tags: Vec::new() },
         }
         .into(),
     ];

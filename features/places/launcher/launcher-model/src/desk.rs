@@ -69,6 +69,10 @@ pub struct DeskEntry {
     pub off: bool,
     /// The level it sets, 0 to 1, when it's an intensity.
     pub level: Option<f32>,
+    /// The library effect it runs, when it's an FX palette.
+    pub effect: Option<String>,
+    /// What it means live (`hit`, `build`, `stop`, `final`, `big`…).
+    pub tags: Vec<String>,
 }
 
 /// Who has a column now.
@@ -140,6 +144,25 @@ impl DeskGroup {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PhoneDesk {
     pub groups: Vec<DeskGroup>,
+    /// Its saved looks, in order.
+    pub looks: Vec<crate::looks::PhoneLook>,
+    /// Its energy levels, calmest first; none: [`crate::busk::ENERGIES`].
+    pub levels: Vec<String>,
+    /// The library's effects with their tags.
+    pub library: Vec<(String, Vec<String>)>,
+    /// The tags each kind's palette selects (a kind not here: its name).
+    pub live_fx: Vec<(crate::live_fx::FxKind, Vec<String>)>,
+    /// The colour themes, in order (made from the palettes when the desk
+    /// names none: [`themes_from`]).
+    pub themes: Vec<Theme>,
+}
+
+/// A colour theme: its name and its colours, each a colour palette's name
+/// and its swatch.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Theme {
+    pub name: String,
+    pub colours: Vec<(String, String)>,
 }
 
 impl PhoneDesk {
@@ -159,7 +182,19 @@ impl PhoneDesk {
         for group in &mut groups {
             group.columns.sort_by_key(|column| column.family);
         }
-        PhoneDesk { groups }
+        PhoneDesk { groups, ..PhoneDesk::default() }
+    }
+
+    /// Its energy levels, calmest first.
+    #[must_use]
+    pub fn levels(&self) -> Vec<String> {
+        if self.levels.is_empty() { crate::busk::default_levels() } else { self.levels.clone() }
+    }
+
+    /// The saved look of this name.
+    #[must_use]
+    pub fn look_named(&self, name: &str) -> Option<&crate::looks::PhoneLook> {
+        self.looks.iter().find(|look| look.name == name)
     }
 
     /// The groups with a column of the Looks tab (`looks`) or the FX tab.
@@ -305,6 +340,8 @@ pub enum DeskParam {
     Rate,
     Size,
     Phase,
+    /// Seconds its next select fades in over.
+    Fade,
 }
 
 /// A press on the phone's desk.
@@ -323,4 +360,353 @@ pub enum DeskPress {
     MakeDesk,
     /// Add to the desk what the rig has that it doesn't.
     RefreshDesk,
+}
+
+
+/// Words a wash group's name has ("Front Wash", "Back Pars", "Wall"),
+/// and words of groups that aren't washes (movers, spots).
+const WASH_WORDS: [&str; 10] = ["wash", "front", "back", "wall", "par", "bar", "flood", "strip", "cyc", "batten"];
+const NOT_WASH_WORDS: [&str; 5] = ["mover", "spot", "beam", "head", "profile"];
+/// Words of a warm colour, a blue and a slow breathing effect.
+const WARM_WORDS: [&str; 8] = ["warm", "amber", "cto", "gold", "orange", "tungsten", "candle", "peach"];
+const BLUE_WORDS: [&str; 4] = ["blue", "navy", "congo", "indigo"];
+const BREATHE_WORDS: [&str; 7] = ["breath", "breathe", "swell", "pulse", "sine", "fade", "wave"];
+
+/// The walk-in's and blue out's level.
+pub const WALK_IN_LEVEL: f32 = 0.35;
+pub const BLUE_OUT_LEVEL: f32 = 0.2;
+
+fn has_word(name: &str, words: &[&str]) -> bool {
+    let name = name.to_lowercase();
+    words.iter().any(|word| name.contains(word))
+}
+
+/// A swatch's red, green and blue, 0 to 1 (`#rrggbb`).
+fn rgb(css: &str) -> Option<(f32, f32, f32)> {
+    let hex = css.strip_prefix('#')?;
+    let byte = |at: usize| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok().map(|b| f32::from(b) / 255.0);
+    Some((byte(0)?, byte(2)?, byte(4)?))
+}
+
+/// A swatch's hue, degrees, and its saturation, 0 to 1.
+fn hue(css: &str) -> Option<(f32, f32)> {
+    let (r, g, b) = rgb(css)?;
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let chroma = max - min;
+    let saturation = if max > 0.0 { chroma / max } else { 0.0 };
+    if chroma < 1e-3 {
+        return Some((0.0, saturation));
+    }
+    let h = if max == r { 60.0 * ((g - b) / chroma).rem_euclid(6.0) } else if max == g { 60.0 * ((b - r) / chroma + 2.0) } else { 60.0 * ((r - g) / chroma + 4.0) };
+    Some((h, saturation))
+}
+
+/// How warm (amber) an entry is: by its name, else its swatch.
+fn warmth(entry: &DeskEntry) -> f32 {
+    if has_word(&entry.name, &WARM_WORDS) {
+        return 2.0;
+    }
+    match entry.swatch.as_slice() {
+        [one] => hue(one).map_or(0.0, |(h, s)| if (15.0..=50.0).contains(&h) && s > 0.3 { 1.0 + s } else { 0.0 }),
+        _ => 0.0,
+    }
+}
+
+/// How blue an entry is: by its name, else its swatch.
+fn blueness(entry: &DeskEntry) -> f32 {
+    if has_word(&entry.name, &BLUE_WORDS) {
+        return 2.0;
+    }
+    match entry.swatch.as_slice() {
+        [one] => hue(one).map_or(0.0, |(h, s)| if (200.0..=250.0).contains(&h) && s > 0.4 { 1.0 + s } else { 0.0 }),
+        _ => 0.0,
+    }
+}
+
+/// The colour themes the palettes make when the desk names none, each the
+/// colours it holds in hue order: Warm (reds to ambers), Cool (greens to
+/// blues and purples), Song (every colour, as the show has them), Mono
+/// (the whites and the unsaturated). A theme with no colour isn't made.
+#[must_use]
+pub fn themes_from(colours: &[(String, String)]) -> Vec<Theme> {
+    let with: Vec<(String, String, f32, f32)> = colours.iter().filter_map(|(name, css)| hue(css).map(|(h, s)| (name.clone(), css.clone(), h, s))).collect();
+    let make = |name: &str, keep: &dyn Fn(f32, f32) -> bool| {
+        let mut picked: Vec<&(String, String, f32, f32)> = with.iter().filter(|(_, _, h, s)| keep(*h, *s)).collect();
+        picked.sort_by(|a, b| a.2.total_cmp(&b.2));
+        Theme { name: name.to_owned(), colours: picked.into_iter().map(|(n, c, _, _)| (n.clone(), c.clone())).collect() }
+    };
+    let song = Theme { name: "Song".to_owned(), colours: colours.to_vec() };
+    [
+        make("Warm", &|h, s| s > 0.3 && (h < 60.0 || h >= 330.0)),
+        make("Cool", &|h, s| s > 0.3 && (90.0..300.0).contains(&h)),
+        song,
+        make("Mono", &|_, s| s <= 0.3),
+    ]
+    .into_iter()
+    .filter(|theme| !theme.colours.is_empty())
+    .collect()
+}
+
+/// One effect running on a group: its FX column live.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Running {
+    pub group: String,
+    pub column: u32,
+    /// The entry live (its name).
+    pub name: String,
+    pub rate: f32,
+    pub size: f32,
+    pub phase: f32,
+}
+
+/// What playing an FX item asks of the desk.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FxRun {
+    /// A press as it is.
+    Press(DeskPress),
+    /// The column has no entry running library effect `effect`: add one
+    /// (a desk change, one undo step), then select it.
+    Add { column: u32, effect: String },
+}
+
+impl PhoneDesk {
+    /// The groups a held look lights: the main groups (each alone, or the
+    /// head of its family) with a level and a colour, the washes among
+    /// them when the names say which (never the movers when there are
+    /// others).
+    #[must_use]
+    pub fn wash_groups(&self) -> Vec<usize> {
+        let all: Vec<usize> = (0..self.groups.len()).collect();
+        let main = self.clusters(&all).into_iter().next().map(|cluster| cluster.members).unwrap_or_default();
+        let lit: Vec<usize> = main.into_iter().filter(|n| self.groups[*n].column(Family::Level).is_some() && self.groups[*n].column(Family::Colour).is_some()).collect();
+        let washes: Vec<usize> = lit.iter().copied().filter(|n| has_word(&self.groups[*n].name, &WASH_WORDS)).collect();
+        if !washes.is_empty() {
+            return washes;
+        }
+        let not_movers: Vec<usize> = lit.iter().copied().filter(|n| !has_word(&self.groups[*n].name, &NOT_WASH_WORDS)).collect();
+        if not_movers.is_empty() { lit } else { not_movers }
+    }
+
+    /// The best entry of `family` the groups' columns share by `score`
+    /// (none scoring above 0: none).
+    fn best(&self, chosen: &[usize], family: Family, score: impl Fn(&DeskEntry) -> f32) -> Option<String> {
+        let mut entries = self.entries(chosen, family);
+        entries.retain(|entry| !entry.off && !entry.flash && score(entry) > 0.0);
+        entries.sort_by(|a, b| score(b).total_cmp(&score(a)));
+        entries.first().map(|entry| entry.name.clone())
+    }
+
+    /// `chosen`'s level at `level`: the preset nearest it, the column's
+    /// master bringing it there.
+    fn level_presses(&self, chosen: &[usize], level: f32) -> Vec<DeskPress> {
+        let mut out = Vec::new();
+        for n in chosen {
+            let Some(column) = self.groups[*n].column(Family::Level) else { continue };
+            let near = |e: &&DeskEntry| (e.level.unwrap_or(1.0) - level).abs();
+            let Some(preset) = column.entries.iter().filter(|e| !e.off && !e.flash).min_by(|a, b| near(a).total_cmp(&near(b))) else { continue };
+            let sets = preset.level.unwrap_or(1.0).max(f32::EPSILON);
+            out.push(DeskPress::Select { column: column.id, entry: preset.id });
+            out.push(DeskPress::Param { column: column.id, param: DeskParam::Level, value: (level / sets).clamp(0.0, 1.0) });
+        }
+        out
+    }
+
+    /// The presses that hold the stage when the show has no saved look of
+    /// `hold`'s name, made from what the desk has (never an effect of its
+    /// own): every column given back, then
+    /// - walk-in: the washes in their warmest colour at about a third, a
+    ///   slow breathing effect on them when the desk has one;
+    /// - blue out: the washes in their bluest colour, dim;
+    /// - black out: every group's level column out.
+    ///
+    /// `fade`: seconds each select fades in over.
+    #[must_use]
+    pub fn hold_presses(&self, hold: crate::busk::Hold, fade: f32) -> Vec<DeskPress> {
+        use crate::busk::Hold;
+        let mut out = vec![DeskPress::ReleaseAll];
+        let washes = self.wash_groups();
+        let colour = |out: &mut Vec<DeskPress>, score: fn(&DeskEntry) -> f32| {
+            // Each wash by its own best, so a group without the colour the
+            // others share still gets the nearest it has.
+            for n in &washes {
+                if let Some(name) = self.best(&[*n], Family::Colour, score) {
+                    out.extend(self.press_entry(&[*n], Family::Colour, &name, |column, entry| DeskPress::Select { column, entry }));
+                }
+            }
+        };
+        match hold {
+            Hold::WalkIn => {
+                colour(&mut out, warmth);
+                out.extend(self.level_presses(&washes, WALK_IN_LEVEL));
+                let breathes = |entry: &DeskEntry| if has_word(&entry.name, &BREATHE_WORDS) || entry.effect.as_deref().is_some_and(|e| has_word(e, &BREATHE_WORDS)) { 1.0 } else { 0.0 };
+                if let Some(name) = self.best(&washes, Family::Fx, breathes) {
+                    out.extend(self.press_entry(&washes, Family::Fx, &name, |column, entry| DeskPress::Select { column, entry }));
+                }
+            }
+            Hold::BlueOut => {
+                colour(&mut out, blueness);
+                out.extend(self.level_presses(&washes, BLUE_OUT_LEVEL));
+            }
+            Hold::BlackOut => {
+                for group in &self.groups {
+                    let Some(column) = group.column(Family::Level) else { continue };
+                    match column.entries.iter().find(|entry| entry.off) {
+                        Some(off) => out.push(DeskPress::Select { column: column.id, entry: off.id }),
+                        None => out.push(DeskPress::Param { column: column.id, param: DeskParam::Level, value: 0.0 }),
+                    }
+                }
+            }
+        }
+        if fade > 0.0 {
+            let selected: Vec<u32> = out.iter().filter_map(|press| if let DeskPress::Select { column, .. } = press { Some(*column) } else { None }).collect();
+            let fades = selected.into_iter().map(|column| DeskPress::Param { column, param: DeskParam::Fade, value: fade });
+            out = std::iter::once(DeskPress::ReleaseAll).chain(fades).chain(out.into_iter().skip(1)).collect();
+        }
+        out
+    }
+
+    /// Every effect running: each group's FX column with an entry live.
+    #[must_use]
+    pub fn running(&self) -> Vec<Running> {
+        self.groups
+            .iter()
+            .filter_map(|group| {
+                let column = group.column(Family::Fx)?;
+                let live = column.entries.iter().find(|entry| entry.live && !entry.off)?;
+                Some(Running { group: group.name.clone(), column: column.id, name: live.name.clone(), rate: column.rate, size: column.size, phase: column.phase })
+            })
+            .collect()
+    }
+
+    /// What running library effect `effect` on the chosen groups asks:
+    /// each group's FX column's entry running it selected, or one added.
+    #[must_use]
+    pub fn library_run(&self, chosen: &[usize], effect: &str) -> Vec<FxRun> {
+        self.columns(chosen, Family::Fx)
+            .into_iter()
+            .map(|column| match column.entries.iter().find(|entry| entry.effect.as_deref() == Some(effect)) {
+                Some(entry) => FxRun::Press(DeskPress::Select { column: column.id, entry: entry.id }),
+                None => FxRun::Add { column: column.id, effect: effect.to_owned() },
+            })
+            .collect()
+    }
+
+    /// Everything that can play live, with its tags: the desk's hits and
+    /// effects by name (an entry's tags joined across the groups that have
+    /// it; an FX entry also tagged with its effect's), then the library's
+    /// effects the desk doesn't already name.
+    #[must_use]
+    pub fn candidates(&self) -> Vec<crate::live_fx::Tagged> {
+        use crate::live_fx::{FxItem, Tagged};
+        let mut out: Vec<Tagged> = Vec::new();
+        for column in self.groups.iter().flat_map(|group| &group.columns).filter(|c| matches!(c.family, Family::Hit | Family::Fx)) {
+            for entry in column.entries.iter().filter(|e| !e.off) {
+                let mut tags = entry.tags.clone();
+                if let Some(effect) = &entry.effect
+                    && let Some((_, own)) = self.library.iter().find(|(name, _)| name == effect)
+                {
+                    tags.extend(own.iter().cloned());
+                }
+                let item = FxItem::Entry(entry.name.clone());
+                match out.iter_mut().find(|each| each.item == item) {
+                    Some(each) => each.tags.extend(tags),
+                    None => out.push(Tagged { item, tags }),
+                }
+            }
+        }
+        let named: Vec<String> = self.groups.iter().flat_map(|g| &g.columns).flat_map(|c| &c.entries).filter_map(|e| e.effect.clone()).collect();
+        out.extend(self.library.iter().filter(|(name, _)| !named.contains(name)).map(|(name, tags)| Tagged { item: FxItem::Effect(name.clone()), tags: tags.clone() }));
+        for each in &mut out {
+            each.tags.sort();
+            each.tags.dedup();
+        }
+        out
+    }
+
+    /// The tags the desk's palette of `kind` selects.
+    #[must_use]
+    pub fn kind_tags(&self, kind: crate::live_fx::FxKind) -> Vec<String> {
+        self.live_fx.iter().find(|(each, _)| *each == kind).map_or_else(|| vec![kind.tag().to_owned()], |(_, tags)| tags.clone())
+    }
+
+    /// The palette of `kind` while look `look` plays: the desk's tags,
+    /// the look's added, what carries a tag it leaves out left out.
+    #[must_use]
+    pub fn palette(&self, kind: crate::live_fx::FxKind, look: Option<&str>) -> crate::live_fx::Palette {
+        let mut any = self.kind_tags(kind);
+        let over = look.and_then(|name| self.look_named(name)).and_then(|look| look.fx.iter().find(|(each, _, _)| *each == kind));
+        for tag in over.map_or(&[][..], |(_, include, _)| include.as_slice()) {
+            if !any.contains(tag) {
+                any.push(tag.clone());
+            }
+        }
+        crate::live_fx::Palette { any, not: over.map(|(_, _, exclude)| exclude.clone()).unwrap_or_default() }
+    }
+
+    /// What `kind` can play while `look` plays.
+    #[must_use]
+    pub fn choices(&self, kind: crate::live_fx::FxKind, look: Option<&str>) -> Vec<crate::live_fx::Tagged> {
+        self.palette(kind, look).of(&self.candidates())
+    }
+
+    /// The columns an item plays in: each group's hit or FX column with an
+    /// entry of its name (an entry), or running it (an effect; every FX
+    /// column, an entry added where there's none).
+    fn item_entries(&self, item: &crate::live_fx::FxItem) -> Vec<(u32, Option<u32>, bool)> {
+        use crate::live_fx::FxItem;
+        let mut out = Vec::new();
+        for column in self.groups.iter().flat_map(|group| &group.columns) {
+            match item {
+                FxItem::Entry(name) if matches!(column.family, Family::Hit | Family::Fx) => {
+                    if let Some(entry) = column.entries.iter().find(|e| e.name == *name) {
+                        out.push((column.id, Some(entry.id), entry.flash));
+                    }
+                }
+                FxItem::Effect(effect) if column.family == Family::Fx => {
+                    let entry = column.entries.iter().find(|e| e.effect.as_deref() == Some(effect.as_str()));
+                    out.push((column.id, entry.map(|e| e.id), false));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// What playing `item` (down) or letting it go asks: a flash entry
+    /// flashed; a latched one selected, its column given back on letting
+    /// go; a library effect selected on every FX column (added where a
+    /// column has no entry running it).
+    #[must_use]
+    pub fn item_presses(&self, item: &crate::live_fx::FxItem, down: bool) -> Vec<FxRun> {
+        let effect = match item {
+            crate::live_fx::FxItem::Effect(effect) => Some(effect.clone()),
+            crate::live_fx::FxItem::Entry(_) => None,
+        };
+        self.item_entries(item)
+            .into_iter()
+            .map(|(column, entry, flash)| match (entry, flash, down) {
+                (Some(entry), true, down) => FxRun::Press(DeskPress::Flash { column, entry, down }),
+                (Some(entry), false, true) => FxRun::Press(DeskPress::Select { column, entry }),
+                (None, _, true) => FxRun::Add { column, effect: effect.clone().unwrap_or_default() },
+                (_, _, false) => FxRun::Press(DeskPress::Release { column }),
+            })
+            .collect()
+    }
+
+    /// `item`'s strength (a build, a swell): its columns' level and size.
+    #[must_use]
+    pub fn strength_presses(&self, item: &crate::live_fx::FxItem, strength: f32) -> Vec<DeskPress> {
+        let value = strength.clamp(0.0, 1.0);
+        self.item_entries(item)
+            .into_iter()
+            .flat_map(|(column, _, _)| [DeskPress::Param { column, param: DeskParam::Level, value }, DeskPress::Param { column, param: DeskParam::Size, value }])
+            .collect()
+    }
+
+    /// Every running effect's speed times `by` (half or double time),
+    /// within the desk's range.
+    #[must_use]
+    pub fn speed_presses(&self, by: f32) -> Vec<DeskPress> {
+        self.running().into_iter().map(|running| DeskPress::Param { column: running.column, param: DeskParam::Rate, value: (running.rate * by).clamp(0.125, 8.0) }).collect()
+    }
 }

@@ -363,8 +363,10 @@ fn a_setlists_pill_swipes_through_overview_session_signal_and_ignition() {
     assert_eq!(signal.pill(false), [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser, Tab::More]);
     let ignition = signal.swipe_set(1);
     assert_eq!(ignition.tab(), Some(Tab::Ignition));
-    assert_eq!(ignition.pill(false), [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::More]);
-    assert_eq!(ignition.pill(true), [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Cues, Tab::More], "a dedicated show: Cues for the Rig");
+    assert_eq!(ignition.pill(false), [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::More]);
+    assert_eq!(ignition.pill(true), ignition.pill(false), "a dedicated show's Cues are in More too");
+    let Does::Go(cues) = press(&home(), &ignition, None, Press::More(More::LightingCues)) else { panic!("goes") };
+    assert_eq!(cues.tab(), Some(Tab::Cues), "More's cue list is Ignition's Cues page");
     assert_eq!(ignition.swipe_set(1), ignition, "held at the last");
     assert_eq!(at.swipe_set(-1), at, "held at the first");
     assert_eq!(ignition.swipe_set(-3), at, "back to Overview: its first tab");
@@ -388,9 +390,11 @@ fn each_sets_main_tab_leads_in_its_colour_and_each_tab_says_its_set() {
     assert!(!Tab::Mixer.leads() && !Tab::Looks.leads() && !Tab::More.leads());
     assert_eq!((Tab::SessionFx.name(), Tab::LightFx.name()), ("FX", "FX"));
     assert_eq!((Tab::SessionFx.set(), Tab::LightFx.set()), (Some(TabSet::Session), Some(TabSet::Ignition)));
-    for tab in [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::Cues] {
+    for tab in [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::Cues] {
         assert!(tab.is_lights(), "{tab:?}");
     }
+    assert_eq!(TabSet::Ignition.tabs(false), [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx], "Cues and Rig in More");
+    assert_eq!(Tab::LightMacros.name(), "Macros");
     let at = on_sunday().step_song(2, 3);
     assert_eq!(at.show_tab(Tab::Looks).show_tab(Tab::Chart).song, 2, "the song stays across sets");
 }
@@ -403,7 +407,8 @@ fn realtime_opens_from_home_on_ignition_with_no_set() {
     assert_eq!(realtime.top(), Some(&Opened::Realtime));
     assert_eq!(realtime.tab(), Some(Tab::Ignition));
     assert_eq!(realtime.set(), Some(TabSet::Ignition));
-    assert_eq!(realtime.pill(false), [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::More], "busking: the Rig");
+    assert_eq!(realtime.pill(false), [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::More], "Cues and the Rig in More");
+    assert_eq!(realtime.show_tab(Tab::Rig).tab(), Some(Tab::Rig), "still reachable");
     assert_eq!(realtime.show_set(TabSet::Overview), realtime, "no Overview without a set");
     assert_eq!(realtime.show_tab(Tab::Chart), realtime, "no chart without a set");
     assert_eq!(press(&home(), &realtime, None, Press::Primary), Does::Nothing);
@@ -614,23 +619,16 @@ fn mine_lists_my_own_and_what_im_in_an_orgs_lists_all_of_it() {
 }
 
 #[test]
-fn busking_presses_toggle_put_out_and_set_the_lever() {
-    use crate::busk::{Busk, BuskPress, Energy, Hold};
+fn busking_starts_on_walk_in_and_a_hold_pressed_again_gives_the_stage_back() {
+    use crate::busk::{Busk, BuskPress, Drive, Hold};
     let mut busk = Busk::default();
-    assert!(busk.auto && !busk.talking && busk.hold.is_none() && busk.energy == Energy::Standard);
+    assert!(busk.auto && !busk.talking && busk.hold == Some(Hold::WalkIn) && busk.energy == 1, "walk-in by default");
     busk.press(BuskPress::Auto);
     busk.press(BuskPress::Talking);
     assert!(!busk.auto && busk.talking);
-    busk.press(BuskPress::Hold(Hold::WalkIn));
-    assert_eq!(busk.hold, Some(Hold::WalkIn));
-    busk.press(BuskPress::Hold(Hold::BlueOut));
-    assert_eq!(busk.hold, Some(Hold::BlueOut), "one hold at a time");
-    busk.press(BuskPress::Hold(Hold::BlackOut));
-    assert_eq!(busk.hold, Some(Hold::BlackOut));
-    busk.press(BuskPress::Hold(Hold::BlackOut));
-    assert_eq!(busk.hold, None, "pressed again, the stage comes back");
-    busk.press(BuskPress::Energy(Energy::Crazy));
-    assert_eq!(busk.energy, Energy::Crazy);
+    assert_eq!(busk.press(BuskPress::Hold(Hold::BlueOut)), vec![Drive::Hold { hold: Hold::BlueOut, fade: 0.0 }], "one hold at a time");
+    assert_eq!(busk.press(BuskPress::Hold(Hold::BlueOut)), vec![Drive::Release], "no look: everything given back");
+    assert_eq!(busk.hold, None);
     busk.press(BuskPress::Section(1));
     busk.press(BuskPress::Section(1));
     busk.press(BuskPress::Section(-1));
@@ -732,6 +730,8 @@ fn desk_column(id: u32, family: crate::desk::Family, names: &[&str], live: Optio
                 held: false,
                 off: *name == "OFF",
                 level: (family == crate::desk::Family::Level).then_some(0.8),
+                effect: None,
+                tags: Vec::new(),
             })
             .collect(),
     }

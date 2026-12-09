@@ -4,7 +4,7 @@ use playback::{ColumnId, Entry, EntryId, Exclusive, Mode, Owner, Param, Playback
 use super::*;
 
 fn entry(id: u32, name: &str, content: Content) -> Entry {
-    Entry { id: EntryId(id), name: name.into(), content, mode: Mode::Latch, releases_all: false }
+    Entry { id: EntryId(id), name: name.into(), content, mode: Mode::Latch, releases_all: false, tags: Vec::new() }
 }
 
 fn palette(kind: PaletteKind, name: &str) -> Content {

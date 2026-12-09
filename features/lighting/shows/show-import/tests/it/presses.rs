@@ -92,7 +92,7 @@ fn a_press_fades_in_when_sought_into() {
     let group = project.patch.groups().iter().find(|g| !g.chans.is_empty()).unwrap().name.clone();
     let mut show = project.show.clone();
     show.palettes.palettes.push(palette::Palette::new("Half", palette::Body::Intensity(palette::Intensity { level: 0.5 })));
-    let half = playback::Entry { id: playback::EntryId(1), name: "Half".into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Intensity, name: "Half".into() } }, mode: playback::Mode::Latch, releases_all: false };
+    let half = playback::Entry { id: playback::EntryId(1), name: "Half".into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Intensity, name: "Half".into() } }, mode: playback::Mode::Latch, releases_all: false, tags: Vec::new() };
     let column = playback::Column { entries: vec![half], ..playback::Column::new(playback::ColumnId(1), "level", Some(palette::Target::Group(group)), playback::Family::Intensity) };
     show.desk = playback::Desk::default().apply(&playback::DeskAction::AddColumn { column, index: 0 }).unwrap();
     let press = Clip { fade_in: 4.0, ..Clip::new(ClipId(1), LaneId(1), 8.0, 8.0, ClipContent::Press { entry: "Half".into() }) };
@@ -143,6 +143,7 @@ fn a_level_press_fades_from_the_level_before_it() {
         content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Intensity, name: name.into() } },
         mode: playback::Mode::Latch,
         releases_all: false,
+    tags: Vec::new(),
     };
     let column = playback::Column { entries: vec![entry(1, "Most"), entry(2, "Some")], ..playback::Column::new(playback::ColumnId(1), "level", Some(palette::Target::Group(group)), playback::Family::Intensity) };
     show.desk = playback::Desk::default().apply(&playback::DeskAction::AddColumn { column, index: 0 }).unwrap();
@@ -219,7 +220,7 @@ fn a_level_press_above_the_looks_crossfades_from_them() {
     let mut show = project.show.clone();
     let level = |name: &str, level: f32| palette::Palette::new(name, palette::Body::Intensity(palette::Intensity { level }));
     show.palettes.palettes.extend([level("Most", 0.8), level("Some", 0.4)]);
-    let entry = |id: u32, name: &str| playback::Entry { id: playback::EntryId(id), name: name.into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Intensity, name: name.into() } }, mode: playback::Mode::Latch, releases_all: false };
+    let entry = |id: u32, name: &str| playback::Entry { id: playback::EntryId(id), name: name.into(), content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Intensity, name: name.into() } }, mode: playback::Mode::Latch, releases_all: false, tags: Vec::new() };
     for tier in [playback::Tier::Pin, playback::Tier::Hit] {
         let a = playback::Column { entries: vec![entry(1, "Most")], ..playback::Column::new(playback::ColumnId(1), "a", Some(palette::Target::Group(group.clone())), playback::Family::Intensity) };
         let b = playback::Column { tier, entries: vec![entry(1, "Some")], ..playback::Column::new(playback::ColumnId(2), "b", Some(palette::Target::Group(group.clone())), playback::Family::Intensity) };

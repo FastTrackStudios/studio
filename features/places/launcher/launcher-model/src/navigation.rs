@@ -79,6 +79,9 @@ pub enum Tab {
     Browser,
     /// Ignition's main page: the stage, what's up now, the master.
     Ignition,
+    /// Ignition's console page: rows of groups, colours, FX, levels,
+    /// positions and beams, paged.
+    LightMacros,
     /// Whole states fired at once, and the palettes under them.
     Looks,
     /// The lights' effects: chases, strobe, movement, their speed.
@@ -105,7 +108,7 @@ impl Tab {
             Tab::SessionFx | Tab::LightFx => "FX",
             Tab::Signal => "Signal",
             Tab::Switches => "Switches",
-            Tab::Macros => "Macros",
+            Tab::Macros | Tab::LightMacros => "Macros",
             Tab::Browser => "Browser",
             Tab::Ignition => "Ignition",
             Tab::Looks => "Looks",
@@ -123,7 +126,7 @@ impl Tab {
             Tab::Overview | Tab::Notes | Tab::Chart | Tab::Lyrics => Some(TabSet::Overview),
             Tab::Session | Tab::Mixer | Tab::SessionFx => Some(TabSet::Session),
             Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser => Some(TabSet::Signal),
-            Tab::Ignition | Tab::Looks | Tab::LightFx | Tab::Rig | Tab::Cues => Some(TabSet::Ignition),
+            Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::Rig | Tab::Cues => Some(TabSet::Ignition),
             Tab::More | Tab::Album | Tab::Review => None,
         }
     }
@@ -169,15 +172,14 @@ impl TabSet {
         }
     }
 
-    /// Its tabs, its main page first. Ignition's last is Cues on a
-    /// dedicated show (`cued`), else the Rig.
-    pub fn tabs(self, cued: bool) -> &'static [Tab] {
-        match (self, cued) {
-            (TabSet::Overview, _) => &[Tab::Overview, Tab::Notes, Tab::Chart, Tab::Lyrics],
-            (TabSet::Session, _) => &[Tab::Session, Tab::Mixer, Tab::SessionFx],
-            (TabSet::Signal, _) => &[Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser],
-            (TabSet::Ignition, false) => &[Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig],
-            (TabSet::Ignition, true) => &[Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Cues],
+    /// Its tabs, its main page first. Ignition's are the same on any show
+    /// (`cued` kept for the pill's callers): its Cues and Rig are in More.
+    pub fn tabs(self, _cued: bool) -> &'static [Tab] {
+        match self {
+            TabSet::Overview => &[Tab::Overview, Tab::Notes, Tab::Chart, Tab::Lyrics],
+            TabSet::Session => &[Tab::Session, Tab::Mixer, Tab::SessionFx],
+            TabSet::Signal => &[Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser],
+            TabSet::Ignition => &[Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx],
         }
     }
 
@@ -192,7 +194,7 @@ impl TabSet {
     }
 }
 
-const SETLIST_TABS: [Tab; 17] = [
+const SETLIST_TABS: [Tab; 18] = [
     Tab::Overview,
     Tab::Notes,
     Tab::Chart,
@@ -205,6 +207,7 @@ const SETLIST_TABS: [Tab; 17] = [
     Tab::Macros,
     Tab::Browser,
     Tab::Ignition,
+    Tab::LightMacros,
     Tab::Looks,
     Tab::LightFx,
     Tab::Rig,
@@ -212,7 +215,7 @@ const SETLIST_TABS: [Tab; 17] = [
     Tab::More,
 ];
 const SESSION_TABS: [Tab; 2] = [Tab::Album, Tab::Review];
-const REALTIME_TABS: [Tab; 6] = [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::Cues, Tab::More];
+const REALTIME_TABS: [Tab; 7] = [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::Cues, Tab::More];
 const SETLIST_SETS: [TabSet; 4] = [TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition];
 const REALTIME_SETS: [TabSet; 1] = [TabSet::Ignition];
 

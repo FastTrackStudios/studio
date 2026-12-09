@@ -114,7 +114,7 @@ impl Making {
         let column = self.columns.iter_mut().find(|c| c.id == column).expect("made above");
         if !column.entries.iter().any(|e| e.name == name) {
             let id = EntryId(u32::try_from(column.entries.len() + 1).unwrap_or(u32::MAX));
-            column.entries.push(Entry { id, name: name.clone(), content, mode: Mode::Latch, releases_all: false });
+            column.entries.push(Entry { id, name: name.clone(), content, mode: Mode::Latch, releases_all: false, tags: Vec::new() });
         }
         name
     }

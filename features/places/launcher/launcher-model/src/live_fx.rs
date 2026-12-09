@@ -1,0 +1,272 @@
+//! Live FX by meaning (the owner's): HIT, BUILD, FILL, STOP, and the
+//! ending's SWELL and FINAL hits, each played from one button that picks
+//! from the effects whose tags the playing look's palette of its kind
+//! selects ([`Palette`]: the desk's tags, the look's added, what carries a
+//! tag it leaves out left out), or a specific one chosen by hand.
+//!
+//! - **Hits** vary: one quickly after another, or hits at the same spacing
+//!   (a rhythm), go to a clearly different type of hit ([`HitType`]), and
+//!   never the same one twice in a row when there's another ([`Hits`]).
+//! - **A build** grows from 0 to full: on a fader brought up by hand, or
+//!   over a length in bars set before it fires, until the fader is
+//!   grabbed ([`Build`]).
+//! - **A fill** plays while held.
+//!
+//! The picks take their randomness as a number given (`roll`, 0 to 1), so
+//! they're pure and tested; the app rolls.
+
+/// What a live FX means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum FxKind {
+    Hit,
+    Build,
+    Fill,
+    Stop,
+    Final,
+    Swell,
+}
+
+impl FxKind {
+    pub const ALL: [FxKind; 6] = [FxKind::Hit, FxKind::Build, FxKind::Fill, FxKind::Stop, FxKind::Final, FxKind::Swell];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            FxKind::Hit => "Hit",
+            FxKind::Build => "Build",
+            FxKind::Fill => "Fill",
+            FxKind::Stop => "Stop",
+            FxKind::Final => "Final",
+            FxKind::Swell => "Swell",
+        }
+    }
+
+    /// Its own name as a tag: what its palette selects until the desk says.
+    #[must_use]
+    pub fn tag(self) -> &'static str {
+        match self {
+            FxKind::Hit => "hit",
+            FxKind::Build => "build",
+            FxKind::Fill => "fill",
+            FxKind::Stop => "stop",
+            FxKind::Final => "final",
+            FxKind::Swell => "swell",
+        }
+    }
+}
+
+/// Something that can play live, with its tags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tagged {
+    pub item: FxItem,
+    pub tags: Vec<String>,
+}
+
+/// A palette as tags: what carries one of `any` and none of `not`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Palette {
+    pub any: Vec<String>,
+    pub not: Vec<String>,
+}
+
+impl Palette {
+    #[must_use]
+    pub fn selects(&self, tags: &[String]) -> bool {
+        tags.iter().any(|tag| self.any.contains(tag)) && !tags.iter().any(|tag| self.not.contains(tag))
+    }
+
+    /// The candidates it selects, in order.
+    #[must_use]
+    pub fn of(&self, candidates: &[Tagged]) -> Vec<Tagged> {
+        candidates.iter().filter(|each| self.selects(&each.tags)).cloned().collect()
+    }
+}
+
+/// One item of a palette: the desk's entries of a name (on every group
+/// that has one), or a library effect.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum FxItem {
+    Entry(String),
+    Effect(String),
+}
+
+impl FxItem {
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            FxItem::Entry(name) | FxItem::Effect(name) => name,
+        }
+    }
+}
+
+/// The types of hit, told apart by name, so a run of hits can change type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HitType {
+    /// A flash of white, full.
+    White,
+    /// A bump of colour.
+    Colour,
+    /// The audience blinders.
+    Blinder,
+    /// A stab of strobe.
+    Strobe,
+    /// The movers snapping.
+    Snap,
+    Other,
+}
+
+impl HitType {
+    /// The type a hit's tags say, else its name.
+    #[must_use]
+    pub fn of(hit: &Tagged) -> HitType {
+        let tagged = HitType::named(&hit.tags.join(" "));
+        if tagged == HitType::Other { HitType::named(hit.item.name()) } else { tagged }
+    }
+
+    /// The type words say.
+    #[must_use]
+    pub fn named(name: &str) -> HitType {
+        let name = name.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+        if has(&["blind", "audience", "molefay"]) {
+            HitType::Blinder
+        } else if has(&["strobe", "stab", "flicker"]) {
+            HitType::Strobe
+        } else if has(&["snap", "mover", "beam", "sweep", "tilt"]) {
+            HitType::Snap
+        } else if has(&["white", "full", "flash", "open"]) {
+            HitType::White
+        } else if has(&["red", "blue", "green", "amber", "colour", "color", "bump", "magenta", "cyan", "pink", "purple", "orange", "uv"]) {
+            HitType::Colour
+        } else {
+            HitType::Other
+        }
+    }
+}
+
+/// One from `palette` by `roll` (0 to 1), not among `avoid` when the
+/// palette has another; those tagged `big` twice as likely when `big`.
+#[must_use]
+pub fn pick(palette: &[Tagged], avoid: &[FxItem], roll: f64, big: bool) -> Option<FxItem> {
+    let fresh: Vec<&Tagged> = palette.iter().filter(|each| !avoid.contains(&each.item)).collect();
+    let from: Vec<&Tagged> = if fresh.is_empty() { palette.iter().collect() } else { fresh };
+    let weight = |each: &Tagged| if big && each.tags.iter().any(|tag| tag == "big") { 2.0 } else { 1.0 };
+    let total: f64 = from.iter().map(|each| weight(each)).sum();
+    let mut left = roll.clamp(0.0, 0.999_999) * total;
+    for each in &from {
+        left -= weight(each);
+        if left < 0.0 {
+            return Some(each.item.clone());
+        }
+    }
+    from.last().map(|each| each.item.clone())
+}
+
+/// Hits closer than this are a run, milliseconds.
+pub const QUICK_MS: f64 = 1_200.0;
+/// Gaps within this share of each other are a rhythm.
+const SAME_SPACING: f64 = 0.2;
+/// Hits further apart than this are never a rhythm, milliseconds.
+const RHYTHM_MS: f64 = 4_000.0;
+/// The hits remembered.
+const KEPT: usize = 4;
+
+/// The hits (or stops) played lately: when, which, and of what type.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Hits {
+    recent: Vec<(f64, FxItem, HitType)>,
+}
+
+impl Hits {
+    /// Whether a hit at `now` belongs with the ones before it: soon after
+    /// the last, or at the spacing the last two had.
+    #[must_use]
+    pub fn related(&self, now: f64) -> bool {
+        let times: Vec<f64> = self.recent.iter().map(|(at, _, _)| *at).collect();
+        let Some(last) = times.last() else { return false };
+        let gap = now - last;
+        if gap < QUICK_MS {
+            return true;
+        }
+        match times.as_slice() {
+            [.., before, last] => {
+                let was = last - before;
+                gap < RHYTHM_MS && was > 0.0 && (gap - was).abs() <= was * SAME_SPACING
+            }
+            _ => false,
+        }
+    }
+
+    /// The hit to play at `now` from `palette` (`big`: the `big` ones
+    /// likelier): in a run, one of another type than the last (and none of
+    /// the last two) when the palette has one; else any but the last.
+    #[must_use]
+    pub fn next(&self, palette: &[Tagged], now: f64, roll: f64, big: bool) -> Option<FxItem> {
+        let last = self.recent.last().map(|(_, item, kind)| (item.clone(), *kind));
+        if self.related(now)
+            && let Some((_, kind)) = &last
+        {
+            let recent: Vec<FxItem> = self.recent.iter().rev().take(2).map(|(_, item, _)| item.clone()).collect();
+            let other: Vec<Tagged> = palette.iter().filter(|each| HitType::of(each) != *kind && !recent.contains(&each.item)).cloned().collect();
+            if !other.is_empty() {
+                return pick(&other, &[], roll, big);
+            }
+        }
+        pick(palette, &last.map(|(item, _)| item).into_iter().collect::<Vec<_>>(), roll, big)
+    }
+
+    /// `item` played at `at`, its type from `palette` (by name when it's
+    /// not there).
+    pub fn played(&mut self, item: FxItem, at: f64, palette: &[Tagged]) {
+        let kind = palette.iter().find(|each| each.item == item).map_or_else(|| HitType::named(item.name()), HitType::of);
+        self.recent.push((at, item, kind));
+        if self.recent.len() > KEPT {
+            self.recent.remove(0);
+        }
+    }
+
+    /// The last hit played.
+    #[must_use]
+    pub fn last(&self) -> Option<&FxItem> {
+        self.recent.last().map(|(_, item, _)| item)
+    }
+}
+
+/// A build firing: what it plays, how strong, how it's driven.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Build {
+    pub item: FxItem,
+    /// 0 to 1.
+    pub strength: f32,
+    /// Running on its own to full over this many bars, from `started`
+    /// milliseconds; none: the fader's.
+    pub length: Option<f32>,
+    pub started: f64,
+}
+
+/// Beats a bar, for a build's length.
+pub const BEATS_A_BAR: f64 = 4.0;
+
+impl Build {
+    /// The strength it has at `now` at `bpm`: running on its own, the
+    /// share of its length gone; on the fader, as set.
+    #[must_use]
+    pub fn strength_at(&self, now: f64, bpm: f64) -> f32 {
+        match self.length {
+            Some(bars) if bars > 0.0 && bpm > 0.0 => {
+                let long = f64::from(bars) * BEATS_A_BAR * 60_000.0 / bpm;
+                ((now - self.started) / long).clamp(0.0, 1.0) as f32
+            }
+            _ => self.strength,
+        }
+    }
+
+    /// Running on its own (not taken by the fader).
+    #[must_use]
+    pub fn running(&self) -> bool {
+        self.length.is_some()
+    }
+}
+
+/// The lengths a build can be set to before it fires, bars.
+pub const LENGTHS: [f32; 4] = [1.0, 2.0, 4.0, 8.0];

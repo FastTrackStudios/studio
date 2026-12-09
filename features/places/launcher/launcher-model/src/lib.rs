@@ -15,10 +15,16 @@
 pub mod address;
 pub mod busk;
 pub mod desk;
+pub mod gesture;
 pub mod ignition;
+pub mod live_fx;
+pub mod looks;
+pub mod macros;
 pub mod navigation;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_live;
 
 use navigation::{More, Opened, Place, Tab, Where};
 
@@ -1305,6 +1311,8 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
             None => Does::Nothing,
         },
         Press::More(More::Rig) => Does::Go(at.show_tab(Tab::Rig)),
+        // The cue list is a page of Ignition's here (Cues left the pill).
+        Press::More(More::LightingCues) => Does::Go(at.show_tab(Tab::Cues)),
         Press::More(more) => play(None, Some(more)),
         Press::Step(by) => Does::Go(at.step_song(by, songs.len())),
         Press::PlaySong => listen(at.song, at.clone()),

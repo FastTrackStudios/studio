@@ -48,7 +48,7 @@ mod looks;
 #[cfg(test)]
 mod tests;
 
-pub use looks::{CellColumn, ENERGIES, Focus, FxItem, FxKind, FxOverride, LiveFx, Look, LookCell, LookId, StopMode, Theme};
+pub use looks::{CellColumn, ENERGIES, EffectTags, Focus, FxKind, FxOverride, FxTags, LiveFx, Look, LookCell, LookId, Theme};
 
 use alloc::{
     collections::BTreeMap,
@@ -173,6 +173,10 @@ pub struct Entry {
     /// blackout, walk-in, bows).
     #[serde(default)]
     pub releases_all: bool,
+    /// What it means live (`hit`, `build`, `stop`, `final`, `big`…): the
+    /// live FX palettes select by them ([`Desk::fx_tags`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// One target × one attribute family, holding its entries.
@@ -225,17 +229,14 @@ pub struct Desk {
     /// The live FX palettes, one a kind at most ([`Desk::effective_fx`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live_fx: Vec<LiveFx>,
-    /// What STOP does, unless a look says ([`Desk::stop_mode`]).
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub stop: StopMode,
+    /// Library effects' tags, as the show keeps them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effect_tags: Vec<EffectTags>,
     /// The colour themes, in order; none: made from the palettes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub themes: Vec<Theme>,
 }
 
-fn is_default<T: Default + PartialEq>(value: &T) -> bool {
-    *value == T::default()
-}
 
 /// A column's fields besides its entries, changed together.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -282,25 +283,20 @@ pub enum DeskAction {
     ClearLookCell { look: LookId, energy: u8, focus: Focus },
     /// The energy levels, calmest first; none: [`ENERGIES`].
     SetEnergies { names: Vec<String> },
-    /// The global live FX palette of `kind` (none: empty).
-    SetLiveFx { kind: FxKind, items: Vec<FxItem> },
-    /// What `look` adds to and takes out of the `kind` palette.
+    /// The tags the desk's `kind` palette selects.
+    SetLiveFx { kind: FxKind, tags: Vec<String> },
+    /// The tags `look` adds to the `kind` palette, and those whose
+    /// carriers it leaves out.
     SetLookFx {
         look: LookId,
         kind: FxKind,
         #[serde(default)]
-        include: Vec<FxItem>,
+        include: Vec<String>,
         #[serde(default)]
-        exclude: Vec<FxItem>,
+        exclude: Vec<String>,
     },
-    /// What STOP does: the desk's (no look), or `look`'s own (none: the
-    /// desk's again).
-    SetStop {
-        #[serde(default)]
-        look: Option<LookId>,
-        #[serde(default)]
-        mode: Option<StopMode>,
-    },
+    /// A library effect's tags (none: untagged).
+    SetEffectTags { effect: String, tags: Vec<String> },
     /// The colour themes, in order (none: made from the palettes).
     SetThemes { themes: Vec<Theme> },
 }
@@ -479,7 +475,7 @@ impl Desk {
             | DeskAction::SetEnergies { .. }
             | DeskAction::SetLiveFx { .. }
             | DeskAction::SetLookFx { .. }
-            | DeskAction::SetStop { .. }
+            | DeskAction::SetEffectTags { .. }
             | DeskAction::SetThemes { .. } => self.apply_look(&mut next, action)?,
         }
         Ok(next)
@@ -506,7 +502,7 @@ impl Desk {
     /// Nothing on it: no column, no look, the levels as they come.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty() && self.stop == StopMode::default() && self.themes.is_empty()
+        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty() && self.effect_tags.is_empty() && self.themes.is_empty()
     }
 }
 

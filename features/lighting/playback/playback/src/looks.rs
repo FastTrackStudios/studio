@@ -13,15 +13,14 @@
 //! parameters. A cell not recorded plays the nearest recorded energy at the
 //! same focus, then at the other ([`Look::cell`]).
 //!
-//! **Live FX by meaning** ([`FxKind`]): a HIT (a one-time blast, pressed
-//! and held), a BUILD (grows to full on a fader, or over a length set
-//! before it fires) and a FILL (held through a big moment). Each kind has
-//! the desk's global palette ([`Desk::live_fx`], [`DeskAction::SetLiveFx`]);
-//! a look adds its own or takes out what doesn't suit it
-//! ([`Look::include`], [`Look::exclude`], [`DeskAction::SetLookFx`]):
-//! [`Desk::effective_fx`]. An item is a desk entry by name (on every group
-//! that has it) or a library effect by name, never an effect of the desk's
-//! own making.
+//! **Live FX by meaning, by tags** ([`FxKind`]): HIT, BUILD, FILL, STOP,
+//! the ending's SWELL and FINAL hits. Every desk entry and library effect
+//! carries tags ([`crate::Entry::tags`], [`Desk::effect_tags`]); each kind's
+//! palette is a selection of tags: the desk's ([`DeskAction::SetLiveFx`]; a
+//! kind with none selects its own name, `hit`, `build`…), with a look's own
+//! tags added and some taken out ([`DeskAction::SetLookFx`]):
+//! [`Desk::fx_tags`]. What plays is picked from whatever carries them,
+//! never an effect of the desk's own making.
 //!
 //! A look names columns and entries by number; one whose column or entry
 //! has since gone plays without it (never refused on reading: a desk with
@@ -94,51 +93,72 @@ pub enum FxKind {
     Build,
     /// Held through a big moment (a drum fill): crazy strobes, chases.
     Fill,
+    /// The band's stop: a one-time stop, then low until let go.
+    Stop,
+    /// The ending's hits: bigger, more final.
+    Final,
+    /// The ending held: the stage swells.
+    Swell,
 }
 
 impl FxKind {
-    pub const ALL: [FxKind; 3] = [FxKind::Hit, FxKind::Build, FxKind::Fill];
+    pub const ALL: [FxKind; 6] = [FxKind::Hit, FxKind::Build, FxKind::Fill, FxKind::Stop, FxKind::Final, FxKind::Swell];
+
+    /// Its own name as a tag: what its palette selects until the desk says.
+    #[must_use]
+    pub fn tag(self) -> &'static str {
+        match self {
+            FxKind::Hit => "hit",
+            FxKind::Build => "build",
+            FxKind::Fill => "fill",
+            FxKind::Stop => "stop",
+            FxKind::Final => "final",
+            FxKind::Swell => "swell",
+        }
+    }
 }
 
-/// One item of a live FX palette.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "from", rename_all = "snake_case")]
-pub enum FxItem {
-    /// The desk's entries of this name, on every group that has one.
-    Entry { name: String },
-    /// The library effect of this name.
-    Effect { effect: String },
-}
-
-/// One kind's global palette.
+/// One kind's global palette: the tags it selects.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LiveFx {
     pub kind: FxKind,
     #[serde(default)]
-    pub items: Vec<FxItem>,
+    pub tags: Vec<String>,
 }
 
 /// A look's change to one kind's palette.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FxOverride {
     pub kind: FxKind,
-    /// Added for this look.
+    /// Tags selected too, for this look.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub include: Vec<FxItem>,
-    /// Taken out for this look.
+    pub include: Vec<String>,
+    /// What carries one of these is left out, for this look.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub exclude: Vec<FxItem>,
+    pub exclude: Vec<String>,
 }
 
-/// What STOP does while held: the stage dark, or held as it is. Either
-/// way it all comes back exactly on letting go
-/// ([`PlaybackAction::Freeze`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum StopMode {
-    #[default]
-    Blackout,
-    Freeze,
+/// A palette as tags: what carries one of `any` and none of `not`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FxTags {
+    pub any: Vec<String>,
+    pub not: Vec<String>,
+}
+
+impl FxTags {
+    /// Whether something carrying `tags` is in it.
+    #[must_use]
+    pub fn selects(&self, tags: &[String]) -> bool {
+        tags.iter().any(|tag| self.any.contains(tag)) && !tags.iter().any(|tag| self.not.contains(tag))
+    }
+}
+
+/// A library effect's tags, kept with the show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EffectTags {
+    pub effect: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 /// A colour theme: an ordered set of colour palettes (by name) the
@@ -152,7 +172,7 @@ pub struct Theme {
 }
 
 /// A saved look: its name, the cells recorded, its changes to the live FX
-/// palettes, its own STOP.
+/// palettes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Look {
     pub id: LookId,
@@ -161,16 +181,13 @@ pub struct Look {
     pub cells: Vec<LookCell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fx: Vec<FxOverride>,
-    /// Its STOP; none: the desk's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stop: Option<StopMode>,
 }
 
 impl Look {
     /// A look of this name with nothing recorded.
     #[must_use]
     pub fn new(id: LookId, name: impl Into<String>) -> Look {
-        Look { id, name: name.into(), cells: Vec::new(), fx: Vec::new(), stop: None }
+        Look { id, name: name.into(), cells: Vec::new(), fx: Vec::new() }
     }
 
     /// The cell recorded at exactly `energy` and `focus`.
@@ -196,30 +213,31 @@ impl Desk {
         if self.energies.is_empty() { ENERGIES.iter().map(|name| String::from(*name)).collect() } else { self.energies.clone() }
     }
 
-    /// What STOP does while `look` plays: its own, else the desk's.
+    /// The tags the desk's palette of `kind` selects: its own, else the
+    /// kind's name.
     #[must_use]
-    pub fn stop_mode(&self, look: Option<LookId>) -> StopMode {
-        look.and_then(|id| self.look(id)).and_then(|look| look.stop).unwrap_or(self.stop)
+    pub fn fx_palette(&self, kind: FxKind) -> Vec<String> {
+        self.live_fx.iter().find(|each| each.kind == kind).map_or_else(|| alloc::vec![String::from(kind.tag())], |each| each.tags.clone())
     }
 
-    /// The global palette of `kind`.
+    /// The palette of `kind` while `look` plays, as tags: the desk's, with
+    /// the look's own added, less what carries a tag the look leaves out.
     #[must_use]
-    pub fn fx_palette(&self, kind: FxKind) -> &[FxItem] {
-        self.live_fx.iter().find(|each| each.kind == kind).map_or(&[], |each| each.items.as_slice())
-    }
-
-    /// The palette of `kind` while `look` plays: the global one, less what
-    /// the look takes out, then what it adds (each once, in order).
-    #[must_use]
-    pub fn effective_fx(&self, look: Option<LookId>, kind: FxKind) -> Vec<FxItem> {
+    pub fn fx_tags(&self, look: Option<LookId>, kind: FxKind) -> FxTags {
         let over = look.and_then(|id| self.look(id)).and_then(|look| look.fx.iter().find(|each| each.kind == kind));
-        let mut out: Vec<FxItem> = self.fx_palette(kind).iter().filter(|item| over.is_none_or(|o| !o.exclude.contains(item))).cloned().collect();
-        for item in over.map_or(&[][..], |o| o.include.as_slice()) {
-            if !out.contains(item) {
-                out.push(item.clone());
+        let mut any = self.fx_palette(kind);
+        for tag in over.map_or(&[][..], |o| o.include.as_slice()) {
+            if !any.contains(tag) {
+                any.push(tag.clone());
             }
         }
-        out
+        FxTags { any, not: over.map(|o| o.exclude.clone()).unwrap_or_default() }
+    }
+
+    /// A library effect's tags, as the show keeps them.
+    #[must_use]
+    pub fn tags_of_effect(&self, effect: &str) -> &[String] {
+        self.effect_tags.iter().find(|each| each.effect == effect).map_or(&[], |each| each.tags.as_slice())
     }
 
     #[must_use]
@@ -296,11 +314,21 @@ impl Desk {
                 let at = self.look_at(*look)?;
                 next.looks[at].cells.retain(|each| (each.energy, each.focus) != (*energy, *focus));
             }
-            DeskAction::SetLiveFx { kind, items } => {
+            DeskAction::SetLiveFx { kind, tags } => {
                 next.live_fx.retain(|each| each.kind != *kind);
-                if !items.is_empty() {
-                    next.live_fx.push(LiveFx { kind: *kind, items: items.clone() });
+                if tags.as_slice() != [String::from(kind.tag())] {
+                    next.live_fx.push(LiveFx { kind: *kind, tags: tags.clone() });
                     next.live_fx.sort_by_key(|each| each.kind);
+                }
+            }
+            DeskAction::SetEffectTags { effect, tags } => {
+                if effect.trim().is_empty() {
+                    return Err(PlaybackError::NoName);
+                }
+                next.effect_tags.retain(|each| each.effect != *effect);
+                if !tags.is_empty() {
+                    next.effect_tags.push(EffectTags { effect: effect.clone(), tags: tags.clone() });
+                    next.effect_tags.sort_by(|a, b| a.effect.cmp(&b.effect));
                 }
             }
             DeskAction::SetLookFx { look, kind, include, exclude } => {
@@ -311,11 +339,6 @@ impl Desk {
                     fx.push(FxOverride { kind: *kind, include: include.clone(), exclude: exclude.clone() });
                     fx.sort_by_key(|each| each.kind);
                 }
-            }
-            DeskAction::SetStop { look: None, mode } => next.stop = mode.unwrap_or_default(),
-            DeskAction::SetStop { look: Some(look), mode } => {
-                let at = self.look_at(*look)?;
-                next.looks[at].stop = *mode;
             }
             DeskAction::SetThemes { themes } => {
                 if themes.iter().any(|theme| theme.name.trim().is_empty()) {
@@ -341,17 +364,17 @@ impl Desk {
         if self.energies != to.energies {
             out.push(DeskAction::SetEnergies { names: to.energies.clone() });
         }
-        if self.stop != to.stop {
-            out.push(DeskAction::SetStop { look: None, mode: Some(to.stop) });
-        }
         if self.themes != to.themes {
             out.push(DeskAction::SetThemes { themes: to.themes.clone() });
         }
         for kind in FxKind::ALL {
             if self.fx_palette(kind) != to.fx_palette(kind) {
-                out.push(DeskAction::SetLiveFx { kind, items: to.fx_palette(kind).to_vec() });
+                out.push(DeskAction::SetLiveFx { kind, tags: to.fx_palette(kind) });
             }
         }
+        let gone = self.effect_tags.iter().filter(|each| !to.effect_tags.iter().any(|t| t.effect == each.effect));
+        out.extend(gone.map(|each| DeskAction::SetEffectTags { effect: each.effect.clone(), tags: Vec::new() }));
+        out.extend(to.effect_tags.iter().filter(|each| !self.effect_tags.contains(each)).map(|each| DeskAction::SetEffectTags { effect: each.effect.clone(), tags: each.tags.clone() }));
         let keep = self.looks.iter().zip(&to.looks).take_while(|(a, b)| a == b).count();
         out.extend(self.looks[keep..].iter().map(|look| DeskAction::RemoveLook { look: look.id }));
         out.extend(to.looks[keep..].iter().enumerate().map(|(n, look)| DeskAction::AddLook { look: look.clone(), index: keep + n }));

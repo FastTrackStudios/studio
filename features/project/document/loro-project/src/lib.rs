@@ -126,8 +126,8 @@ const DESK_LOOK_ORDER: &str = "desk-look-order";
 const DESK_ENERGIES: &str = "desk-energies";
 /// The desk's live FX palettes (hit, build, fill), one value.
 const DESK_LIVE_FX: &str = "desk-live-fx";
-/// The desk's STOP and its colour themes, a value each.
-const DESK_STOP: &str = "desk-stop";
+/// The desk's library effects' tags and its colour themes, a value each.
+const DESK_EFFECT_TAGS: &str = "desk-effect-tags";
 const DESK_THEMES: &str = "desk-themes";
 /// The show's palettes, a record each by `kind/name`, and their order; the
 /// schemes and the one in use stay the one `palettes` value.
@@ -867,12 +867,12 @@ fn read_desk(doc: &LoroDoc) -> playback::Desk {
     let looks = read_records::<playback::Look>(doc, DESK_LOOKS);
     let energies: Vec<String> = song_value(doc, DESK_ENERGIES).unwrap_or_default();
     let live_fx: Vec<playback::LiveFx> = song_value(doc, DESK_LIVE_FX).unwrap_or_default();
-    let stop: playback::StopMode = song_value(doc, DESK_STOP).unwrap_or_default();
+    let effect_tags: Vec<playback::EffectTags> = song_value(doc, DESK_EFFECT_TAGS).unwrap_or_default();
     let themes: Vec<playback::Theme> = song_value(doc, DESK_THEMES).unwrap_or_default();
     if columns.is_empty() && looks.is_empty() {
-        return playback::Desk { energies, live_fx, stop, themes, ..song_value(doc, DESK).unwrap_or_default() };
+        return playback::Desk { energies, live_fx, effect_tags, themes, ..song_value(doc, DESK).unwrap_or_default() };
     }
-    playback::Desk { columns: in_order(&read_list(doc, DESK_ORDER), columns), looks: in_order(&read_list(doc, DESK_LOOK_ORDER), looks), energies, live_fx, stop, themes }
+    playback::Desk { columns: in_order(&read_list(doc, DESK_ORDER), columns), looks: in_order(&read_list(doc, DESK_LOOK_ORDER), looks), energies, live_fx, effect_tags, themes }
 }
 
 /// The desk as column records: a changed column field by field, its order.
@@ -890,7 +890,7 @@ fn write_desk(doc: &LoroDoc, before: &playback::Desk, after: &playback::Desk) ->
     write_order(&doc.get_movable_list(DESK_LOOK_ORDER), &after.looks.iter().map(|l| l.id.0.to_string()).collect::<Vec<_>>())?;
     write_song_value(doc, DESK_ENERGIES, &before.energies, &after.energies)?;
     write_song_value(doc, DESK_LIVE_FX, &before.live_fx, &after.live_fx)?;
-    write_song_value(doc, DESK_STOP, &before.stop, &after.stop)?;
+    write_song_value(doc, DESK_EFFECT_TAGS, &before.effect_tags, &after.effect_tags)?;
     write_song_value(doc, DESK_THEMES, &before.themes, &after.themes)?;
     let keyed = |desk: &playback::Desk| -> BTreeMap<String, Fields> { desk.columns.iter().map(|c| (c.id.0.to_string(), fields_of(c))).collect() };
     let was = if records.is_empty() { BTreeMap::new() } else { keyed(before) };
@@ -2395,7 +2395,7 @@ mod desk_records {
         *doc.seen.lock().unwrap() = None;
         let read = doc.state();
         assert_eq!((read.show.desk.clone(), read.show.palettes.clone()), (desk(), palettes()), "the old form reads");
-        let entry = playback::Entry { id: playback::EntryId(1), name: "OFF".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false };
+        let entry = playback::Entry { id: playback::EntryId(1), name: "OFF".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false, tags: Vec::new() };
         doc.execute_all(&[ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: playback::ColumnId(2), entry: entry.clone(), index: 0 })]).unwrap();
         assert!(doc.doc.get_map(SONG).get(DESK).is_none() && !doc.doc.get_map(DESK_COLUMNS).is_empty(), "moved to records");
         *doc.seen.lock().unwrap() = None;
@@ -2415,7 +2415,7 @@ mod desk_records {
         let mut doc = LoroProject::new(1);
         let add = desk().actions().into_iter().map(ProjectAction::Desk).collect::<Vec<_>>();
         doc.execute_all(&add).unwrap();
-        let entry = playback::Entry { id: playback::EntryId(1), name: "OFF".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false };
+        let entry = playback::Entry { id: playback::EntryId(1), name: "OFF".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false, tags: Vec::new() };
         let cell = LookCell { energy: 2, focus: Focus::Lead, columns: vec![CellColumn { column: playback::ColumnId(2), live: vec![playback::EntryId(1)], params: playback::Params::default() }] };
         doc.execute_all(&[
             ProjectAction::Desk(DeskAction::AddDeskEntry { column: playback::ColumnId(2), entry, index: 0 }),
@@ -2423,9 +2423,9 @@ mod desk_records {
             ProjectAction::Desk(DeskAction::AddLook { look: Look::new(LookId(2), "Verse"), index: 0 }),
             ProjectAction::Desk(DeskAction::RecordLookCell { look: LookId(1), cell: cell.clone() }),
             ProjectAction::Desk(DeskAction::SetEnergies { names: vec!["Low".into(), "Mid".into(), "High".into()] }),
-            ProjectAction::Desk(DeskAction::SetLiveFx { kind: playback::FxKind::Fill, items: vec![playback::FxItem::Effect { effect: "strobe".into() }] }),
-            ProjectAction::Desk(DeskAction::SetLookFx { look: LookId(1), kind: playback::FxKind::Fill, include: vec![], exclude: vec![playback::FxItem::Effect { effect: "strobe".into() }] }),
-            ProjectAction::Desk(DeskAction::SetStop { look: None, mode: Some(playback::StopMode::Freeze) }),
+            ProjectAction::Desk(DeskAction::SetLiveFx { kind: playback::FxKind::Fill, tags: vec!["fill".into(), "strobe".into()] }),
+            ProjectAction::Desk(DeskAction::SetLookFx { look: LookId(1), kind: playback::FxKind::Fill, include: vec![], exclude: vec!["strobe".into()] }),
+            ProjectAction::Desk(DeskAction::SetEffectTags { effect: "chase".into(), tags: vec!["fill".into()] }),
             ProjectAction::Desk(DeskAction::SetThemes { themes: vec![playback::Theme { name: "Warm".into(), colours: vec!["Amber".into()] }] }),
         ])
         .unwrap();
@@ -2434,9 +2434,9 @@ mod desk_records {
         assert_eq!(read.looks.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Verse", "Walk-in"], "in order");
         assert_eq!(read.look(LookId(1)).unwrap().cells, vec![cell]);
         assert_eq!(read.energy_levels(), ["Low", "Mid", "High"]);
-        assert_eq!(read.fx_palette(playback::FxKind::Fill).len(), 1);
-        assert!(read.effective_fx(Some(LookId(1)), playback::FxKind::Fill).is_empty(), "the look took it out");
-        assert_eq!(read.stop, playback::StopMode::Freeze);
+        assert_eq!(read.fx_palette(playback::FxKind::Fill), ["fill", "strobe"]);
+        assert_eq!(read.fx_tags(Some(LookId(1)), playback::FxKind::Fill).not, ["strobe"], "the look leaves them out");
+        assert_eq!(read.tags_of_effect("chase"), ["fill"]);
         assert_eq!(read.themes.len(), 1);
         doc.execute_all(&[ProjectAction::Desk(DeskAction::RemoveLook { look: LookId(2) })]).unwrap();
         *doc.seen.lock().unwrap() = None;

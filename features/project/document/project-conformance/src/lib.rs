@@ -541,7 +541,7 @@ fn lighting_actions() -> Vec<ProjectAction> {
 fn desk_actions() -> Vec<ProjectAction> {
     use palette::{PaletteKind, PaletteRef, Target};
     use playback::{Column, ColumnFields, ColumnId, Content, DeskAction as D, Entry, EntryId, Exclusive, Family, Mode, Tier};
-    let entry = |id: u32, name: &str, content: Content| Entry { id: EntryId(id), name: name.into(), content, mode: Mode::Latch, releases_all: false };
+    let entry = |id: u32, name: &str, content: Content| Entry { id: EntryId(id), name: name.into(), content, mode: Mode::Latch, releases_all: false, tags: Vec::new() };
     let colour = |name: &str| Content::Palette { palette: PaletteRef { kind: PaletteKind::Colour, name: name.into() } };
     let wash = Column { entries: vec![entry(1, "Primary", colour("Primary")), entry(2, "OFF", Content::Off)], ..Column::new(ColumnId(1), "Wash colour", Some(Target::Role("Wash".into())), Family::Colour) };
     let looks = Column { entries: vec![Entry { releases_all: true, ..entry(1, "Blackout", Content::Off) }], ..Column::new(ColumnId(2), "Looks", None, Family::Look) };
