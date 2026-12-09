@@ -66,8 +66,7 @@
     "silhouette": "front off, back lifted so the band reads as shapes",
     "ambient": "key low (about 30%) on everyone",
     "lead": "key full on the lead point(s), the rest at ambient",
-    "all": "key full on the whole band",
-    "talking": "house and audience up, key full and white over the look's colour; effects stop"
+    "all": "key full on the whole band"
   },
   "default_preset": "warm",
   "colour_slots": {
@@ -121,8 +120,8 @@
     "hit": [
       {
         "energy": [
-          0,
-          0.2
+          0.2,
+          0.36
         ],
         "weight": "light",
         "any": [
@@ -134,8 +133,8 @@
       },
       {
         "energy": [
-          0.15000000000000002,
-          0.55
+          0.32,
+          0.64
         ],
         "weight": "medium",
         "any": [
@@ -147,7 +146,7 @@
       },
       {
         "energy": [
-          0.5,
+          0.6,
           1
         ],
         "weight": "heavy",
@@ -161,8 +160,8 @@
     "fill": [
       {
         "energy": [
-          0,
-          0.4
+          0.2,
+          0.52
         ],
         "weight": "light",
         "any": [
@@ -171,8 +170,8 @@
       },
       {
         "energy": [
-          0.35,
-          0.7
+          0.48,
+          0.76
         ],
         "weight": "medium",
         "any": [
@@ -181,7 +180,7 @@
       },
       {
         "energy": [
-          0.65,
+          0.72,
           1
         ],
         "weight": "heavy",
@@ -194,8 +193,8 @@
     "build": [
       {
         "energy": [
-          0,
-          0.4
+          0.2,
+          0.52
         ],
         "weight": "light",
         "any": [
@@ -205,8 +204,8 @@
       },
       {
         "energy": [
-          0.35,
-          0.7
+          0.48,
+          0.76
         ],
         "weight": "medium",
         "any": [
@@ -216,7 +215,7 @@
       },
       {
         "energy": [
-          0.65,
+          0.72,
           1
         ],
         "weight": "heavy",
@@ -229,7 +228,7 @@
     "stop": [
       {
         "energy": [
-          0,
+          0.2,
           1
         ],
         "weight": "light",
@@ -242,8 +241,8 @@
     "ending": [
       {
         "energy": [
-          0,
-          0.5
+          0.2,
+          0.6
         ],
         "weight": "light",
         "any": [
@@ -253,7 +252,7 @@
       },
       {
         "energy": [
-          0.45,
+          0.56,
           1
         ],
         "weight": "heavy",
@@ -266,7 +265,7 @@
   },
   "hit_strength": [
     [
-      0,
+      0.2,
       0.55
     ],
     [

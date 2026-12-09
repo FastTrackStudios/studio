@@ -74,7 +74,7 @@ pub fn PhoneLooks(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
                                     onclick: move |_| on_light.call(LightAsk::FromLibrary(id.clone())),
                                     span { class: "lk-lamp" }
                                     span { class: "lk-name", "{each.name}" }
-                                    span { class: "lk-count", if each.hold { "hold" } else { "library" } }
+                                    span { class: "lk-count", if each.hold { "hold" } else if each.overlay { "talking" } else { "library" } }
                                 }
                             }
                         }

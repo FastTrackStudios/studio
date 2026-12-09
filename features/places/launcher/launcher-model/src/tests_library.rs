@@ -181,6 +181,77 @@ fn the_next_fx_shown_is_the_band_pick_a_press_fires() {
     assert_eq!(desk.choices_at(FxKind::Hit, Some("Verse"), 0.2).len(), 3);
 }
 
+/// docs/ignition/concepts.md, "Energy": every look fades in from dark to
+/// its first step, and its palettes were moved with its steps (e' = 0.2 +
+/// 0.8e), so the first step still picks each action's lowest band.
+#[test]
+fn every_looks_first_step_picks_its_lowest_band() {
+    let library = Library::shared();
+    for (id, look) in library.looks.iter().filter(|(_, l)| l.kind == "look") {
+        let first = look.steps.first().map_or(0.0, |s| s.at);
+        for (action, bands) in &look.palettes {
+            let Some(lowest) = bands.iter().min_by(|a, b| a.energy[0].total_cmp(&b.energy[0])) else { continue };
+            assert_eq!(band_at(look, action, first), Some(lowest), "{id}: {action} at its first step ({first})");
+        }
+        let curve_start = look.hit_strength.first().map_or(0.0, |p| p[0]);
+        assert!(curve_start <= first + 1e-6, "{id}: the hit strength curve starts above the first step");
+    }
+}
+
+/// docs/ignition/concepts.md, "Talking": the talking point, by name.
+#[test]
+fn talking_lights_a_talking_point_else_the_centre_else_the_lead() {
+    use crate::talking::point;
+    let points = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<String>>();
+    assert_eq!(point(&points(&["Drums", "Talking Mic", "Centre"]), &[]).as_deref(), Some("Talking Mic"));
+    assert_eq!(point(&points(&["Drums", "Center Vocal"]), &points(&["Drums"])).as_deref(), Some("Center Vocal"));
+    assert_eq!(point(&points(&["Drums", "Keys"]), &points(&["Keys"])).as_deref(), Some("Keys"));
+    assert_eq!(point(&[], &[]), None);
+}
+
+/// The talking light on Room 138: the key on the groups covering the
+/// talking point, the audience through its fallback (the wash), at the
+/// overlay's levels, in its white preset's front.
+#[test]
+fn the_talking_light_is_its_own_layer_at_its_own_level() {
+    use crate::talking::{layer, overlay, presses, released};
+    let library = Library::shared();
+    let roles = role_groups(library, &bindings());
+    let desk = desk();
+    let talking = overlay(library).unwrap_or_else(|| panic!("no overlay"));
+    assert_eq!(talking.name, "House / Talking");
+    let lit = layer(&desk, talking, &roles, &["Tree Faces".to_owned(), "Movers".to_owned()]);
+    let level = |group: &str| lit.iter().find(|l| l.group == group).map(|l| l.level);
+    assert_eq!(level("Tree Faces"), Some(1.0), "the key full on the talking point");
+    assert_eq!(level("Tree Colour"), Some(0.6), "the audience, through the wash");
+    assert_eq!(level("Movers"), None, "only the key groups covering the point");
+    let on = presses(&desk, &lit, library.presets.get(&talking.default_preset));
+    use crate::desk::{DeskParam, DeskPress};
+    assert!(on.contains(&DeskPress::Select { column: 21, entry: 3 }) && on.contains(&DeskPress::Param { column: 21, param: DeskParam::Level, value: 1.0 }), "{on:?}");
+    assert!(on.contains(&DeskPress::Select { column: 22, entry: 3 }), "white is the front slot: Tertiary on this desk");
+    let off = released(&desk, &lit);
+    assert!(off.contains(&DeskPress::Release { column: 21 }) && off.contains(&DeskPress::Release { column: 32 }));
+}
+
+/// Talking is a toggle of its own: on, it is laid over whatever plays
+/// whatever the energy (0 too) and focus; off, what plays comes back.
+#[test]
+fn talking_is_a_toggle_over_the_stage_not_a_focus_or_an_energy_step() {
+    use crate::busk::{Busk, BuskPress, Change, Drive};
+    let mut busk = Busk::default();
+    busk.hold = None;
+    busk.press(BuskPress::Change { change: Change::Look(Some("Groove Drive".into())), at: 0.0 });
+    busk.press(BuskPress::Change { change: Change::Energy(0.0), at: 0.0 });
+    busk.press(BuskPress::Change { change: Change::Focus(0.0), at: 0.0 });
+    assert_eq!(busk.press(BuskPress::Talking), vec![Drive::Talking(true)]);
+    let moved = busk.press(BuskPress::Change { change: Change::Energy(0.6), at: 0.0 });
+    assert!(busk.talking && moved.iter().any(Drive::replaces_stage), "the stage driven again: the app lays talking back over it");
+    let off = busk.press(BuskPress::Talking);
+    assert_eq!(off[0], Drive::Talking(false));
+    assert!(matches!(&off[1], Drive::Look { look, .. } if look == "Groove Drive"), "{off:?}");
+    assert!((busk.energy - 0.6).abs() < 1e-6 && busk.focus == 0.0, "the energy and focus untouched");
+}
+
 mod plan {
     use crate::busk::{Focus, Hold};
     use crate::plan_player::{Clock, PlanAct, PlanPlayer, Section};
@@ -278,6 +349,25 @@ mod plan {
         // Played again from the top (a loop): the cues fire again.
         let again = play(&mut player, 0.0, 12.0, None);
         assert!(again.iter().any(|(_, a)| matches!(a, PlanAct::Hold { .. })));
+    }
+
+    /// An older plan's `talking` focus is the Talking toggle: on for its
+    /// section (the look at its own focus), off as the next starts; a
+    /// House / Talking section is talking over the look before it.
+    #[test]
+    fn an_older_plans_talking_focus_is_the_talking_toggle() {
+        let plan = r#"{"song":"t","about":"t","preset":"warm","sections":[
+            {"section":"Intro","look":"groove-drive","focus":"talking"},
+            {"section":"Verse 1","look":"house-talking"},
+            {"section":"Pre-Chorus","look":"riff-hammer"},
+            {"section":"Chorus 1","look":"riff-hammer"}
+        ]}"#;
+        let mut player = PlanPlayer::new(plan, "");
+        let acts = play(&mut player, 0.0, 70.0, None);
+        let talking: Vec<(f64, bool)> = acts.iter().filter_map(|(at, a)| if let PlanAct::Talking(on) = a { Some((*at, *on)) } else { None }).collect();
+        assert_eq!(talking, [(0.0, true), (16.0, true), (48.0, false)], "{acts:?}");
+        assert!(acts.iter().any(|(at, a)| *at == 0.0 && matches!(a, PlanAct::Look { name, focus: None, .. } if name == "Groove Drive")), "talking isn't a focus");
+        assert!(!acts.iter().any(|(at, a)| *at == 16.0 && matches!(a, PlanAct::Look { .. })), "the overlay never replaces the look");
     }
 
     /// The plan drives the busk with a person's presses: the look lands at

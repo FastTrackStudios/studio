@@ -1,168 +1,46 @@
 {
   "name": "House / Talking",
-  "kind": "look",
-  "intent": "The band talks to the room: front and room white over the look's colour, effects stopped. Also the Talking focus of any look.",
+  "kind": "overlay",
+  "level": 1,
+  "intent": "The band talks to the room: a white key on the talking point, the audience and house up, laid over whatever plays at its own level; the Energy fader and the focus don't touch it. The main page's Talking toggle.",
   "when": "Between songs, thank-yous, Know Me outro.",
-  "avoid": "Music that needs a look.",
+  "avoid": "Music that needs a look; it is a layer, never the look.",
   "roles": {
-    "key": "full, white (Front slot)",
-    "wash": "the song's colour, low",
-    "back": "the song's colour, low",
-    "towers": "low",
-    "bars": "low",
-    "floor": "off",
-    "beams": "parked",
-    "movers": "parked",
+    "key": "full, white, on the talking point (Front slot)",
     "audience": "up",
-    "blinders": "never",
-    "strobe": "never",
     "house": "up"
   },
   "steps": [
     {
       "name": "Talk",
-      "at": 0.2,
-      "picture": "faces and room lit",
+      "at": 0,
+      "picture": "faces at the talking point and the room lit",
       "levels": {
         "key": 1,
         "audience": 0.6,
-        "house": 0.6,
-        "back": 0.3,
-        "wash": 0.3
+        "house": 0.6
       }
     }
   ],
-  "focus": {
-    "default": "talking",
-    "dark": "no front light at all: the look's back and beams only",
-    "silhouette": "front off, back lifted so the band reads as shapes",
-    "ambient": "key low (about 30%) on everyone",
-    "lead": "key full on the lead point(s), the rest at ambient",
-    "all": "key full on the whole band",
-    "talking": "house and audience up, key full and white over the look's colour; effects stop"
-  },
+  "focus": {},
   "default_preset": "white",
   "colour_slots": {
     "key": "front",
-    "wash": "accent",
-    "back": "back",
-    "towers": "back",
-    "bars": "accent",
-    "floor": "accent",
-    "beams": "back",
-    "movers": "back",
     "audience": "front",
-    "blinders": "hit",
-    "strobe": "hit",
     "house": "front"
   },
   "continuous": [],
   "palettes": {
-    "hit": [
-      {
-        "energy": [
-          0,
-          1
-        ],
-        "weight": "light",
-        "any": [
-          "glimmer"
-        ]
-      }
-    ],
-    "fill": [
-      {
-        "energy": [
-          0,
-          1
-        ],
-        "weight": "light",
-        "any": [
-          "fill"
-        ]
-      }
-    ],
-    "build": [
-      {
-        "energy": [
-          0,
-          0.4
-        ],
-        "weight": "light",
-        "any": [
-          "build",
-          "riser"
-        ]
-      },
-      {
-        "energy": [
-          0.35,
-          0.7
-        ],
-        "weight": "medium",
-        "any": [
-          "build",
-          "riser"
-        ]
-      },
-      {
-        "energy": [
-          0.65,
-          1
-        ],
-        "weight": "heavy",
-        "any": [
-          "build",
-          "riser"
-        ]
-      }
-    ],
-    "stop": [
-      {
-        "energy": [
-          0,
-          1
-        ],
-        "weight": "light",
-        "any": [
-          "stop-fx",
-          "drain"
-        ]
-      }
-    ],
-    "ending": [
-      {
-        "energy": [
-          0,
-          0.5
-        ],
-        "weight": "light",
-        "any": [
-          "fade",
-          "swell"
-        ]
-      },
-      {
-        "energy": [
-          0.45,
-          1
-        ],
-        "weight": "heavy",
-        "any": [
-          "final",
-          "blast"
-        ]
-      }
-    ]
+    "hit": [],
+    "fill": [],
+    "build": [],
+    "stop": [],
+    "ending": []
   },
   "hit_strength": [
     [
       0,
-      0.2
-    ],
-    [
-      1,
-      0.2
+      0
     ]
   ],
   "include": [],

@@ -394,7 +394,7 @@ fn step(id: u8, name: &str, at: f32) -> EnergyStep {
 fn a_looks_own_steps_place_its_cells_on_the_fader() {
     let desk = with_look();
     assert_eq!(desk.look_steps(desk.look(SET).unwrap()), evenly(&desk.energy_levels()), "the desk's levels until it names its own");
-    assert_eq!(evenly(&["a".into(), "b".into(), "c".into()]).iter().map(|s| s.at).collect::<Vec<_>>(), vec![0.0, 0.5, 1.0]);
+    assert_eq!(evenly(&["a".into(), "b".into(), "c".into()]).iter().map(|s| s.at).collect::<Vec<_>>(), vec![0.2, 0.6, 1.0], "from the first step to full: 0 is dark");
     let three = desk.apply(&DeskAction::SetLookSteps { look: SET, steps: vec![step(7, "Low", 0.0), step(3, "Lift", 0.8), step(5, "Big", 1.0)] }).unwrap();
     assert_eq!(three.look_steps(three.look(SET).unwrap()).iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Low", "Lift", "Big"], "by place");
     assert!(three.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(3, Focus::All, 1, 1.0) }).is_ok());
@@ -442,8 +442,11 @@ fn a_column_one_side_only_fades_if_it_can_else_plays_to_the_midpoint() {
     assert!(tween(&Span { lower: &calm, upper: &wild, t: 0.5 }, &desk).iter().any(|c| c.column == LOOKS));
     // Recalled between, the tween plays.
     let both = with_look_on(&desk, &[calm.clone(), wild.clone()]);
-    let live = Live::default().apply(&both, &PlaybackAction::RecallLook { look: SET, energy: 0.25 / 3.0, focus: Focus::All.at(), fade: None }, &hand(), 0.0).unwrap();
-    assert_eq!(live.columns[&ColumnId(9)].params.level, 0.25);
+    // The desk's four levels, evenly from the first step (0.2) to 1: a
+    // quarter of the way from the first to the second.
+    let energy = crate::FIRST_STEP_AT + 0.25 * (1.0 - crate::FIRST_STEP_AT) / 3.0;
+    let live = Live::default().apply(&both, &PlaybackAction::RecallLook { look: SET, energy, focus: Focus::All.at(), fade: None }, &hand(), 0.0).unwrap();
+    assert!((live.columns[&ColumnId(9)].params.level - 0.25).abs() < 1e-5);
 }
 
 fn with_look_on(desk: &Desk, cells: &[LookCell]) -> Desk {

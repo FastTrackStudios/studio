@@ -24,6 +24,7 @@ pub mod looks;
 pub mod macros;
 pub mod navigation;
 pub mod plan_player;
+pub mod talking;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

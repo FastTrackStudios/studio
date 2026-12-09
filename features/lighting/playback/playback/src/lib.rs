@@ -49,7 +49,7 @@ mod looks;
 #[cfg(test)]
 mod tests;
 
-pub use energy::{EnergyStep, Span, evenly, intensity, tween};
+pub use energy::{EnergyStep, FIRST_STEP_AT, Span, evenly, intensity, tween};
 pub use looks::{CellColumn, ENERGIES, EffectTags, Focus, FxKind, FxOverride, FxTags, LiveFx, Look, LookCell, LookId, ColourPreset};
 
 use alloc::{

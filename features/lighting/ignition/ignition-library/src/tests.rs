@@ -161,3 +161,26 @@ fn every_energy_look_fades_in_from_dark() {
         assert!(first >= 0.15, "{id}: first step at {first}, so it has no fade from dark");
     }
 }
+
+#[test]
+fn talking_is_an_overlay_not_a_focus() {
+    // docs/ignition/concepts.md, "Talking": its own toggle, laid over
+    // whatever plays at its own level; no look offers it as a focus.
+    let library = Library::factory().unwrap_or_else(|e| panic!("{e:?}"));
+    let talking = &library.looks["house-talking"];
+    assert_eq!((talking.kind.as_str(), talking.level), ("overlay", Some(1.0)));
+    assert!(talking.steps.iter().all(|s| s.at == 0.0), "the energy fader doesn't fade it");
+    for (id, look) in &library.looks {
+        assert!(!look.focus.contains_key("talking") && look.focus.get("default").is_none_or(|d| d != "talking"), "{id} offers talking as a focus");
+    }
+}
+
+#[test]
+fn an_older_look_with_a_talking_focus_still_reads() {
+    let mut old: serde_json::Value = serde_json::from_str(FILES.iter().find(|(p, _)| *p == "looks/groove-drive.json").map_or("{}", |(_, t)| *t)).unwrap_or_default();
+    old["focus"]["talking"] = "house and audience up".into();
+    old["focus"]["default"] = "talking".into();
+    let text = old.to_string();
+    let library = Library::read([("looks/mine.json", text.as_str())]).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(library.looks["mine"].focus["default"], "talking");
+}

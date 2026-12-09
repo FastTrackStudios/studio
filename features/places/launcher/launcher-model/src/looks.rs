@@ -42,11 +42,17 @@ pub enum Cell {
     Empty,
 }
 
-/// Steps named `names`, evenly along the fader.
+/// Where a desk look's first step sits (the desk's rule,
+/// `playback::FIRST_STEP_AT`): above 0, so 0 is dark and nudging the
+/// energy fader up fades the look in.
+pub const FIRST_STEP_AT: f32 = 0.2;
+
+/// Steps named `names`, evenly along the fader from [`FIRST_STEP_AT`] to 1
+/// (one step sits at [`FIRST_STEP_AT`]).
 #[must_use]
 pub fn evenly(names: &[String]) -> Vec<Step> {
     let last = names.len().saturating_sub(1).max(1) as f32;
-    names.iter().enumerate().map(|(n, name)| Step { id: n as u8, name: name.clone(), at: if names.len() == 1 { 0.0 } else { n as f32 / last } }).collect()
+    names.iter().enumerate().map(|(n, name)| Step { id: n as u8, name: name.clone(), at: FIRST_STEP_AT + (1.0 - FIRST_STEP_AT) * n as f32 / last }).collect()
 }
 
 impl PhoneLook {

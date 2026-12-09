@@ -165,6 +165,13 @@ pub fn role_bindings(screen: &Screen) -> std::collections::BTreeMap<String, Vec<
 fn from_library(screen: &Screen, mut busk: Signal<Busk>, id: &str) {
     let library = ignition_library::Library::shared();
     let Some(look) = library.looks.get(id) else { return };
+    if look.kind == "overlay" {
+        // House / Talking: the Talking toggle, laid over what plays.
+        let drives = busk.write().press(BuskPress::Talking);
+        let state = busk.peek().clone();
+        drive(screen, &state, drives);
+        return;
+    }
     let seeded = library_look_on_desk(screen, id);
     if let Some(preset) = seeded.as_ref().and_then(|s| s.preset.as_deref()).and_then(|p| library.presets.get(p)) {
         library_preset(screen, preset);
@@ -389,6 +396,8 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
     }
     let mut desk = crate::launcher::phone_desk(screen);
     fill(screen, &mut desk);
+    // Talking on: laid over the stage again after anything that set it.
+    let relay = busk.talking && drives.iter().any(|d| d.replaces_stage() || *d == Drive::Talking(true));
     for one in drives {
         match one {
             Drive::Hold { hold, fade } => match look_id(screen, hold.name()) {
@@ -410,6 +419,8 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 }
             }
             Drive::Release => press(screen, DeskPress::ReleaseAll),
+            Drive::Talking(true) => {}
+            Drive::Talking(false) => talking(screen, busk, &desk, false),
             Drive::Hit { item, down } | Drive::Fill { item, down } => match shape.cloned().or_else(|| shaped(screen, busk)) {
                 // A library look's hit: on the roles the energy and focus
                 // reach, as strong as its curve says at the energy.
@@ -449,6 +460,27 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
             Drive::View(_) | Drive::Audition(_) => {}
         }
     }
+    if relay {
+        talking(screen, busk, &desk, true);
+    }
+}
+
+/// The talking light (docs/ignition/concepts.md, "Talking"): the library's
+/// overlay through the venue's roles, its key on the key groups lighting
+/// the talking point (the venue's point named for talking, else the
+/// centre, else the lead); on, laid over the stage at its own level; off,
+/// the columns it took given back.
+fn talking(screen: &Screen, busk: &Busk, desk: &PhoneDesk, on: bool) {
+    use launcher_model::talking::{layer, overlay, point, presses, released};
+    let library = ignition_library::Library::shared();
+    let Some(look) = overlay(library) else { return };
+    let roles = launcher_model::library_looks::role_groups(library, &role_bindings(screen));
+    let on_point: Vec<String> = point(&desk.points, &busk.leads)
+        .map(|at| lead_groups(screen, desk, &[at]).into_iter().filter_map(|n| desk.groups.get(n).map(|g| g.name.clone())).collect())
+        .unwrap_or_default();
+    let lit = layer(desk, look, &roles, &on_point);
+    let out = if on { presses(desk, &lit, library.presets.get(&look.default_preset)) } else { released(desk, &lit) };
+    out.into_iter().for_each(|one| press(screen, one));
 }
 
 /// Colour `colour` of preset `preset` in the scheme's first slot, the next

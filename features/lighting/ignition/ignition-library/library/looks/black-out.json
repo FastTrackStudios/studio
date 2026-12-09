@@ -27,8 +27,7 @@
     "silhouette": "front off, back lifted so the band reads as shapes",
     "ambient": "key low (about 30%) on everyone",
     "lead": "key full on the lead point(s), the rest at ambient",
-    "all": "key full on the whole band",
-    "talking": "house and audience up, key full and white over the look's colour; effects stop"
+    "all": "key full on the whole band"
   },
   "default_preset": "night",
   "colour_slots": {

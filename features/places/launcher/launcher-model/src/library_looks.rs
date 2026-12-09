@@ -25,19 +25,22 @@ pub struct LibraryLook {
     pub name: String,
     /// A hold (Walk-in, Blue Out, Black Out) rather than a look.
     pub hold: bool,
+    /// An overlay (House / Talking): laid over what plays, the Talking
+    /// toggle, never the look.
+    pub overlay: bool,
     /// What it is for, a line.
     pub intent: String,
 }
 
-/// The library's looks, looks first, then the holds.
+/// The library's looks, looks first, then the overlays, then the holds.
 #[must_use]
 pub fn listed(library: &Library) -> Vec<LibraryLook> {
     let mut out: Vec<LibraryLook> = library
         .looks
         .iter()
-        .map(|(id, look)| LibraryLook { id: id.clone(), name: look.name.clone(), hold: look.kind == "hold", intent: look.intent.clone() })
+        .map(|(id, look)| LibraryLook { id: id.clone(), name: look.name.clone(), hold: look.kind == "hold", overlay: look.kind == "overlay", intent: look.intent.clone() })
         .collect();
-    out.sort_by_key(|look| look.hold);
+    out.sort_by_key(|look| (look.hold, look.overlay));
     out
 }
 
@@ -182,7 +185,7 @@ fn column_of<'d>(desk: &'d PhoneDesk, group: &str, family: Family) -> Option<&'d
 
 /// The level entry nearest `level` (off for none) and the master that
 /// makes it exact.
-fn level_entry(column: &DeskColumn, level: f32) -> Option<SeedColumn> {
+pub(crate) fn level_entry(column: &DeskColumn, level: f32) -> Option<SeedColumn> {
     if level <= 0.001 {
         let off = column.entries.iter().find(|e| e.off).or_else(|| column.entries.iter().filter(|e| e.level.is_some()).min_by(|a, b| a.level.unwrap_or(1.0).total_cmp(&b.level.unwrap_or(1.0))))?;
         return Some(SeedColumn { column: column.id, entry: off.id, level: if off.off { None } else { Some(0.0) } });
@@ -198,7 +201,7 @@ fn level_entry(column: &DeskColumn, level: f32) -> Option<SeedColumn> {
 
 /// The colour entry for `slot` of `preset`: the entry named its colour,
 /// else the scheme slot's.
-fn colour_entry(column: &DeskColumn, preset: Option<&ignition_library::Preset>, slot: &str) -> Option<SeedColumn> {
+pub(crate) fn colour_entry(column: &DeskColumn, preset: Option<&ignition_library::Preset>, slot: &str) -> Option<SeedColumn> {
     let colour = preset.and_then(|p| p.slots.get(slot));
     let named = colour.and_then(|c| column.entries.iter().find(|e| e.name.eq_ignore_ascii_case(c)));
     let entry = named.or_else(|| column.entries.iter().find(|e| e.name == scheme_slot(slot)))?;
@@ -309,7 +312,9 @@ pub fn seed(library: &Library, id: &str, desk: &PhoneDesk, roles: &BTreeMap<Stri
     Some(seeded)
 }
 
-/// A focus by its name in the library (`dark`, `silhouette`…).
+/// A focus by its name in the library (`dark`, `silhouette`…). An older
+/// file's `talking` is the Talking toggle now ([`is_talking`]), not a
+/// focus: it reads as All.
 #[must_use]
 pub fn focus_named(name: &str) -> Focus {
     match name {
@@ -319,6 +324,12 @@ pub fn focus_named(name: &str) -> Focus {
         "lead" => Focus::Lead,
         _ => Focus::All,
     }
+}
+
+/// An older file's `talking` focus: the Talking toggle on.
+#[must_use]
+pub fn is_talking(focus: &str) -> bool {
+    focus == "talking"
 }
 
 /// The kinds an effect may say it is (docs/ignition/concepts.md, "Effects").

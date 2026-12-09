@@ -49,9 +49,9 @@ per section, by the song's region name or by bars:
 |---|---|---|
 | `preset` | the song's colour preset id | one place to say the song's colours |
 | `section` / `bars` | a region name, or `[from, to]` bars | sections follow the session's regions; bars where there are none |
-| `look` | a look id (or a hold) | function, not colour |
+| `look` | a look id (or a hold; `house-talking`, the overlay, turns Talking on over the look before it) | function, not colour |
 | `energy` | `0.4`, or `{from, to}` ramped across the section (`steps_every_bars` to step rather than glide) | sections grow; the ramp replaces hand-placed level changes |
-| `focus` | dark, silhouette, ambient, lead, all, talking | who is seen |
+| `focus` | dark, silhouette, ambient, lead, all (an older plan's `talking` still reads: the Talking toggle on for the section) | who is seen |
 | `preset` (section) | a preset id, or a variant name of the song's preset | a section colour change |
 | `fx` | per action (`hit`, `fill`, …): `{tags}` or `{name}` | pins what an action fires here instead of a random pick |
 | `timed` | presses at a time: `at` (`bar.beat` in the section; `-1.1` = a bar before its end; `end`), `action` (hit, fill, build, stop, stop-groove, ending), `length_beats`, `strength`, `target`, `fx` | builds into the next section, stops, the downbeat hit |

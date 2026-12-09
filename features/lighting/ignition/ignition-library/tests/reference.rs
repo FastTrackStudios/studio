@@ -18,7 +18,7 @@ use light_effect_library::Effect;
 const ACTIONS: [&str; 5] = ["hit", "fill", "build", "stop", "ending"];
 const WEIGHTS: [&str; 3] = ["light", "medium", "heavy"];
 const SLOTS: [&str; 4] = ["back", "accent", "front", "hit"];
-const FOCUSES: [&str; 6] = ["dark", "silhouette", "ambient", "lead", "all", "talking"];
+const FOCUSES: [&str; 5] = ["dark", "silhouette", "ambient", "lead", "all"];
 const KINDS: [&str; 8] = ["hit", "fill", "build", "stop", "ending", "transition", "move", "continuous"];
 /// Room138's group names: they belong in its venue file and nowhere else.
 const ROOM_NAMES: [&str; 5] = ["Tower Lamps", "RockStrips", "Tree Faces", "Wall Bars", "Tower 1"];
@@ -72,7 +72,8 @@ fn the_library_holds_together() {
         }
     }
     for (id, look) in &library.looks {
-        need(["look", "hold"].contains(&look.kind.as_str()), format!("look {id}: kind {:?}", look.kind));
+        need(["look", "hold", "overlay"].contains(&look.kind.as_str()), format!("look {id}: kind {:?}", look.kind));
+        need(look.level.is_some() == (look.kind == "overlay") && look.level.is_none_or(|l| (0.0..=1.0).contains(&l)), format!("look {id}: an overlay, and only an overlay, has a level, 0 to 1"));
         for role in look.roles.keys().chain(look.colour_slots.keys()) {
             need(roles.contains(role.as_str()), format!("look {id}: {role:?} isn't a role"));
         }
@@ -172,6 +173,7 @@ fn esc(text: &str) -> String {
 fn reference(library: &Library, effects: &[Effect]) -> String {
     let mut o = String::new();
     let looks = library.looks.values().filter(|l| l.kind == "look").count();
+    let overlays = library.looks.values().filter(|l| l.kind == "overlay").count();
     let aliases = effects.iter().filter(|e| e.alias.is_some()).count();
     let portable = effects.iter().filter(|e| e.not_portable.is_none() && e.alias.is_none()).count();
     let _ = writeln!(o, "# Ignition library reference\n");
@@ -179,10 +181,10 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
         o,
         "> Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; \
          don't edit it, edit the files. The guide is [README.md](README.md).\n>\n\
-         > **Factory library version {}** · {looks} looks, {} holds · {} colour presets · {} effects ({portable} venue-portable) and {aliases} song aliases · \
+         > **Factory library version {}** · {looks} looks, {} holds, {overlays} overlays · {} colour presets · {} effects ({portable} venue-portable) and {aliases} song aliases · \
          {} roles · {} example venues · {} plans · {} cue files\n",
         library.version(),
-        library.looks.len() - looks,
+        library.looks.len() - looks - overlays,
         library.presets.len(),
         effects.len() - aliases,
         library.roles.len(),
@@ -222,6 +224,9 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
     for (id, l) in &library.looks {
         let _ = writeln!(o, "\n### {} <a id=\"{id}\"></a>\n\n`looks/{id}.json` · {}\n", l.name, l.kind);
         let _ = writeln!(o, "**Intent.** {}\n\n**When.** {}\n\n**Avoid.** {}\n", l.intent, l.when, l.avoid);
+        if let Some(level) = l.level {
+            let _ = writeln!(o, "**Level.** {level}, over whatever plays, whatever the Energy fader and the focus.\n");
+        }
         let heads: Vec<String> = l.steps.iter().map(|s| format!("{} ({})", s.name, s.at)).collect();
         let _ = writeln!(o, "| Role | Does | Slot | {} |", heads.join(" | "));
         let _ = writeln!(o, "|---|---|---|{}", "---|".repeat(heads.len()));

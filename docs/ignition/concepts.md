@@ -70,7 +70,9 @@ effects running under it (`continuous`, by tags and roles from a step on), and
 its **live palettes**: for each action (hit, fill, build, stop, ending) bands
 over energy, each picking effects of a weight by tags, plus `include`/`exclude`
 tags and a hit-strength curve. A **hold** (Walk-in, Blue Out, Black Out) is a
-look with one state, used between and inside songs.
+look with one state, used between and inside songs, in place of the look. An
+**overlay** (House / Talking) is one state laid *over* whatever plays at its
+own `level` ([Talking](#talking)).
 
 On the busk a look is a grid: its energy steps × the five focus steps, each
 cell a recorded desk state; the energy fader tweens between the steps either
@@ -99,7 +101,13 @@ black or off step: Black Out, Blue Out and Walk-in are **holds**, never energy
 steps (the library test refuses a step that lights nothing or is named
 Black/Off/Dark). Every library look's first step sits at 0.2 (its other
 steps spread over 0.2 to 1), so every look fades from dark at 0; the library
-test refuses a look whose first step is under 0.15. The
+test refuses a look whose first step is under 0.15. Its palettes' energy
+bands and its hit-strength curve moved with its steps (e' = 0.2 + 0.8·e), so
+each step picks the same band and strength it did when the steps started at
+0: the first step picks each action's lowest band (a test holds it). A look
+built by hand on the desk spaces its steps evenly from 0.2 to 1 too (one
+step sits at 0.2), so it also fades in from dark; a saved look's steps keep
+the places they were saved at. The
 busk's Energy fader reads the step it is at, and below the first one the first
 step and how much of it (`Glow 45%`). A plan's energy values mean the same:
 `0` is dark, a ramp from 0 fades the look in.
@@ -110,14 +118,36 @@ not a place on a look.
 
 ### Focus
 
-**Spec.** Dark · Silhouette · Ambient · Lead · All, then Talking. Dark: no
+**Spec.** Dark · Silhouette · Ambient · Lead · All. Dark: no
 front light. Silhouette: front off, back lifted. Ambient: key ~30%. Lead: key
 full on the lead point(s) picked live, the rest ambient. All: the band lit.
-Talking: house and audience up, key full and white over the look's colour,
-effects stop. A look says what each does for it and which it opens at; a look
-can clip focus (Dramatic Silhouette refuses All unless overridden).
+A look says what each does for it and which it opens at; a look
+can clip focus (Dramatic Silhouette refuses All unless overridden). Talking
+is not a focus; it is a toggle of its own ([Talking](#talking)).
 
 **Intent.** Who is seen is a separate decision from how big the moment is.
+
+### Talking
+
+**Spec.** A toggle of its own on the main page, next to Focus: a **backup lit
+talking position**. On, the talking light (the House / Talking overlay: the
+key full and white on the talking point, the audience and the house up) comes
+up at its own fixed level (`level`, times its step's levels) over whatever is
+playing, a look or a hold, **regardless of the Energy fader** (even at 0,
+dark) **and of the focus**; moving either, or changing the look, lays it
+back over the new stage. Off, its columns are given back and what plays is
+driven again. The talking point is the venue's stage point named for talking
+(`Talking`, `Talk Mic`), else its centre (`Centre`, `Center`), else the lead.
+The key is the key groups whose fixtures light that point (every key group
+when none do). Picking House / Talking on the Looks page is the same toggle.
+Older files that name `talking` as a focus still read: a plan section's
+`"focus": "talking"` turns the toggle on for that section (the look at its
+own focus); the next section turns it off. A plan section whose look is
+House / Talking is talking over the look before it.
+
+**Intent.** Someone always has to talk: between songs, thank-yous, a
+spoken outro. The band must be lit to talk whatever the song's look is doing,
+even if the look is dark, without losing the look.
 
 ## Colour presets
 

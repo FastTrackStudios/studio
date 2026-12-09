@@ -234,13 +234,21 @@ fn a_looks_steps_place_its_cells_on_the_fader_and_edit_evenly() {
     use crate::looks::{Cell, PhoneLook, Step, evenly};
     let names: Vec<String> = ["Chill", "Groove", "Lift", "Big", "Crazy"].iter().map(|n| (*n).to_owned()).collect();
     let look = PhoneLook { id: 1, name: "Verse".into(), steps: evenly(&names), recorded: vec![(0, Focus::All), (2, Focus::All), (4, Focus::Lead)], fx: vec![] };
-    assert_eq!(look.span(0.25, Focus::All), Some((0, 2, 0.5)), "Groove empty: halfway from Chill to Lift");
+    let at = |steps: &[Step]| steps.iter().map(|s| (s.id, (s.at * 1000.0).round() / 1000.0)).collect::<Vec<_>>();
+    assert_eq!(at(&look.steps), [(0, 0.2), (1, 0.4), (2, 0.6), (3, 0.8), (4, 1.0)], "from 0.2: a desk look fades in from dark too");
+    assert_eq!(at(&evenly(&names[..1])), [(0, 0.2)], "one step sits at 0.2");
+    let span = look.span(0.4, Focus::All).unwrap_or_default();
+    assert_eq!((span.0, span.1), (0, 2), "Groove empty: between Chill and Lift");
+    assert!((span.2 - 0.5).abs() < 1e-6, "halfway");
     assert_eq!(look.span(0.9, Focus::All), Some((2, 2, 0.0)), "past the last recorded: it");
     assert_eq!(look.span(0.5, Focus::Dark), None);
     assert_eq!((look.cell(0, Focus::All), look.cell(1, Focus::All)), (Cell::Recorded, Cell::Tweened));
     assert_eq!(PhoneLook::default().cell(0, Focus::All), Cell::Empty);
-    assert_eq!(look.nearest(0.3).map(|s| s.name.as_str()), Some("Groove"));
-    assert_eq!(look.label(0.3), "Groove", "a first step at 0: no fade, the nearest's name");
+    assert_eq!(look.nearest(0.45).map(|s| s.name.as_str()), Some("Groove"));
+    assert_eq!(look.label(0.45), "Groove", "from the first step on: the nearest's name");
+    assert_eq!(look.label(0.1), "Chill 50%", "below it, the first step fading");
+    let saved = PhoneLook { steps: vec![Step { id: 0, name: "Low".into(), at: 0.0 }, Step { id: 1, name: "High".into(), at: 1.0 }], ..PhoneLook::default() };
+    assert_eq!(saved.label(0.1), "Low", "a saved look's first step at 0 keeps its place: no fade");
     // The fader is also the intensity: below the first step, it and how much.
     let hang = PhoneLook { steps: vec![Step { id: 0, name: "Glow".into(), at: 0.2 }, Step { id: 1, name: "Slam".into(), at: 1.0 }], ..PhoneLook::default() };
     assert_eq!(hang.label(0.09), "Glow 45%");
@@ -250,13 +258,13 @@ fn a_looks_steps_place_its_cells_on_the_fader_and_edit_evenly() {
     assert_eq!(PhoneLook::default().label(0.5), "");
     let three = PhoneLook { steps: evenly(&names[..3]), ..look.clone() };
     let four = three.step_added("Peak");
-    assert_eq!(four.iter().map(|s| (s.id, s.at)).collect::<Vec<_>>(), vec![(0, 0.0), (1, 1.0 / 3.0), (2, 2.0 / 3.0), (3, 1.0)], "evenly again");
-    assert_eq!(three.step_removed(1).iter().map(|s| (s.id, s.at)).collect::<Vec<_>>(), vec![(0, 0.0), (2, 1.0)]);
+    assert_eq!(at(&four), [(0, 0.2), (1, 0.467), (2, 0.733), (3, 1.0)], "evenly again");
+    assert_eq!(at(&three.step_removed(1)), [(0, 0.2), (2, 1.0)]);
     assert_eq!(three.step_renamed(1, "Pocket")[1].name, "Pocket");
-    assert_eq!(three.step_moved(1, 0.9)[1].at, 1.0_f32.min(0.9), "held under its neighbour");
+    assert_eq!(three.step_moved(1, 0.9)[1].at, 0.9, "held under its neighbour");
     assert_eq!(three.step_moved(1, 2.0)[1].at, 1.0);
     let swapped = three.step_reordered(0, 1);
-    assert_eq!(swapped.iter().map(|s| (s.id, s.at)).collect::<Vec<_>>(), vec![(1, 0.0), (0, 0.5), (2, 1.0)], "the places stay");
+    assert_eq!(at(&swapped), [(1, 0.2), (0, 0.6), (2, 1.0)], "the places stay");
     assert_eq!(crate::looks::new_name(&[look]), "Look 1");
 }
 

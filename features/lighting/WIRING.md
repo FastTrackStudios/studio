@@ -266,7 +266,11 @@ the groove's ring, the ending, next-beat landings and AUTO.
   history. Later: sound analysis (onsets, level, beat phase) from the
   player's `sound` port (below), to fire on what's heard, not only on
   bars and sections.
-- **Talking** is a toggle on the page with no light yet (a look named
-  "Talking", like the holds, would be the natural one).
+- **Talking** is a toggle of its own: the House / Talking overlay laid over
+  whatever plays (`Drive::Talking`, `lights_busk::talking`) by hand presses
+  on its columns, laid again after each stage change. Its level holds
+  because a recall's fade doesn't reach columns pressed after it; an engine
+  layer above the look would make it one action and survive a recall
+  without the re-press.
 - **Realtime** (no set) has no session, so no desk: its Ignition pages show
   but don't play.

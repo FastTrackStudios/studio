@@ -52,11 +52,21 @@ pub struct Span<'a> {
     pub t: f32,
 }
 
-/// `names` evenly along the fader, numbered in order.
+/// Where a look's first step sits when nothing names its place: above 0,
+/// so 0 is dark and nudging the fader up fades the look in.
+pub const FIRST_STEP_AT: f32 = 0.2;
+
+/// `names` evenly along the fader from [`FIRST_STEP_AT`] to 1, numbered in
+/// order (one step sits at [`FIRST_STEP_AT`]). A look's saved steps keep
+/// their places; this is only for a look that names none.
 #[must_use]
 pub fn evenly(names: &[String]) -> Vec<EnergyStep> {
     let last = names.len().saturating_sub(1).max(1) as f32;
-    names.iter().enumerate().map(|(n, name)| EnergyStep { id: n as u8, name: name.clone(), at: if names.len() == 1 { 0.0 } else { n as f32 / last } }).collect()
+    names
+        .iter()
+        .enumerate()
+        .map(|(n, name)| EnergyStep { id: n as u8, name: name.clone(), at: FIRST_STEP_AT + (1.0 - FIRST_STEP_AT) * n as f32 / last })
+        .collect()
 }
 
 impl Desk {

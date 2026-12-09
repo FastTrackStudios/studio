@@ -106,7 +106,7 @@ example venues (`library/venues/`):
 | beams (`converge`, `fan`) | → **movers**: Movers | Moving Heads |
 | blinders (`blast` at the top) | → audience (none) → **wash**: Tree Colour, white | Blinders |
 | strobe (Peak Chaos's top step) | → **wash**: Tree Colour, capped at 10 Hz | Strobe, capped at 8 Hz |
-| house (Talking) | **unmapped**: a finding | House |
+| house (the Talking overlay) | **unmapped**: a finding (Talking lights the key and audience without it) | House |
 
 What changes between them: only which lamps do each job, and the strobe
 ceiling. What a person does per venue: bind its groups to roles once. The

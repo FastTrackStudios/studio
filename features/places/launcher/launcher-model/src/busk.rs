@@ -395,7 +395,9 @@ const TAPS_KEPT: usize = 5;
 pub struct Busk {
     /// The auto mode picks the looks; off, they hold.
     pub auto: bool,
-    /// A held, warm wash to talk in front of, over whatever else plays.
+    /// Talking: the library's talking light (a white key on the talking
+    /// point, the audience and the house up) laid over whatever plays, at
+    /// its own level whatever the energy and the focus ([`crate::talking`]).
     pub talking: bool,
     /// The stage held (walk-in, blue or black out), over everything.
     pub hold: Option<Hold>,
@@ -528,6 +530,8 @@ pub enum BuskPress {
     PlanMode,
     /// Follow plan: what a person took goes back to the plan.
     FollowPlan,
+    /// The Talking toggle: the talking light laid over the stage, or taken
+    /// off it.
     Talking,
     /// Walk-in, blue or black out; pressed again, the stage comes back.
     Hold(Hold),
@@ -600,6 +604,11 @@ pub enum Drive {
     Look { look: String, energy: f32, focus: f32, fade: f32 },
     /// No look and no hold: every column given back.
     Release,
+    /// The talking light laid over the stage (`true`), at its own level
+    /// whatever the energy and focus, or taken off it (`false`). On, it
+    /// goes back over the stage after every drive that replaces the stage
+    /// ([`Drive::replaces_stage`]).
+    Talking(bool),
     /// A hit, a fill: down, or let go.
     Hit { item: FxItem, down: bool },
     Fill { item: FxItem, down: bool },
@@ -626,6 +635,16 @@ pub enum Drive {
     Masters(Masters),
 }
 
+impl Drive {
+    /// It sets the whole stage again (a look, a hold, everything given
+    /// back, the front layer for the leads): the talking light, when on,
+    /// is laid over it again after.
+    #[must_use]
+    pub fn replaces_stage(&self) -> bool {
+        matches!(self, Drive::Hold { .. } | Drive::Look { .. } | Drive::Release | Drive::Leads(_))
+    }
+}
+
 /// What the stop effect, a final hit or the ending's walk-in asks.
 fn hit(item: &FxItem, down: bool) -> Drive {
     Drive::Hit { item: item.clone(), down }
@@ -642,7 +661,17 @@ impl Busk {
                 self.plan.follow();
             }
             BuskPress::FollowPlan => self.plan.follow(),
-            BuskPress::Talking => self.talking = !self.talking,
+            BuskPress::Talking => {
+                self.talking = !self.talking;
+                out.push(Drive::Talking(self.talking));
+                if !self.talking {
+                    // What plays, driven again over the columns it gave back.
+                    match self.hold {
+                        Some(hold) => out.push(Drive::Hold { hold, fade: 0.0 }),
+                        None => out.extend(self.back(false)),
+                    }
+                }
+            }
             BuskPress::Hold(hold) if self.hold == Some(hold) => {
                 self.hold = None;
                 out.extend(self.back(true));

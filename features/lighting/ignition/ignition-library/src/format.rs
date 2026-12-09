@@ -42,8 +42,14 @@ pub struct Roles {
 #[serde(deny_unknown_fields)]
 pub struct Look {
     pub name: String,
-    /// `look`, or `hold` (Walk-in, Blue Out, Black Out).
+    /// `look`; `hold` (Walk-in, Blue Out, Black Out: the stage held in
+    /// place of the look); or `overlay` (House / Talking: laid over
+    /// whatever plays, at its own [`Look::level`]).
     pub kind: String,
+    /// An overlay's level, 0 to 1: its step's levels times this, whatever
+    /// the Energy fader and the focus are. None for a look or a hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<f32>,
     pub intent: String,
     pub when: String,
     pub avoid: String,
@@ -51,7 +57,9 @@ pub struct Look {
     pub roles: BTreeMap<String, String>,
     /// Its named energy steps along the fader, calmest first.
     pub steps: Vec<Step>,
-    /// `default` (the focus it opens at) and what each focus does.
+    /// `default` (the focus it opens at) and what each focus does: `dark`,
+    /// `silhouette`, `ambient`, `lead`, `all`. An older file's `talking`
+    /// still reads; Talking is a toggle of its own now (an overlay).
     pub focus: BTreeMap<String, String>,
     pub default_preset: String,
     /// Which preset slot each role takes its colour from.

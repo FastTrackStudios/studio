@@ -30,7 +30,7 @@ lines): intros that grow → Cinematic Hang; quiet verses → Intimate Verse;
 grooving verses → Groove Drive; choruses → Driving Chorus (last one → Payoff
 Wash); bridges → Open Space; riffs → Riff Hammer; solos and "go crazy" →
 Peak Chaos; outros → Ember Fade; held moments → Still Picture; between songs →
-House / Talking or a hold.
+a hold, with Talking on (House / Talking: the toggle laid over whatever plays).
 
 ### 4. Set energy and focus
 

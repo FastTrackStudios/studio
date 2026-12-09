@@ -17,7 +17,7 @@ use ignition_library::format::{AtTimes, Energy, FxChoice, PlanSection, Target, W
 use ignition_library::{Cue, Cues, Library, Plan};
 
 use crate::busk::Hold;
-use crate::library_looks::focus_named;
+use crate::library_looks::{focus_named, is_talking};
 
 /// One of the song's sections (its regions), in beats and bars.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,6 +60,10 @@ pub enum PlanAct {
     /// A hold (a blackout cue) for `beats`, let go with [`PlanAct::Unhold`].
     Hold { hold: Hold, beats: f32 },
     Unhold(Hold),
+    /// The Talking toggle set: on for a section of an overlay (House /
+    /// Talking, over the look before it) or an older plan's `talking`
+    /// focus; off as the next section starts.
+    Talking(bool),
 }
 
 
@@ -81,6 +85,10 @@ pub struct PlanPlayer {
     taken: bool,
     /// The energy the plan last set, to tell a person's from its own.
     sent: Option<f32>,
+    /// The plan put the talking light on (a section of the House / Talking
+    /// overlay, or an older plan's `talking` focus): its next section
+    /// takes it off. A person's own Talking stays theirs.
+    talking: bool,
 }
 
 /// Energy moves the plan doesn't send (a ramp's step under it).
@@ -183,10 +191,21 @@ impl PlanPlayer {
         let Some(section) = plan.sections.get(n) else { return Vec::new() };
         let library = Library::shared();
         let look = library.looks.get(&section.look);
+        if look.is_some_and(|l| l.kind == "overlay") {
+            // Talking over the look before it, which plays on.
+            self.talking = true;
+            return vec![PlanAct::Talking(true)];
+        }
         let name = look.map_or_else(|| section.look.clone(), |l| l.name.clone());
         let energy = section.energy.as_ref().and_then(|e| energy_at(e, clock, start, end)).unwrap_or(0.5);
-        let focus = section.focus.as_deref().or_else(|| look.and_then(|l| l.focus.get("default")).map(String::as_str)).map(|f| focus_named(f).at());
+        let named = section.focus.as_deref().or_else(|| look.and_then(|l| l.focus.get("default")).map(String::as_str));
+        let talking = named.is_some_and(is_talking);
+        let focus = named.filter(|f| !is_talking(f)).map(|f| focus_named(f).at());
         let mut out = vec![PlanAct::Look { look: section.look.clone(), name, energy, focus }];
+        if talking || self.talking {
+            out.push(PlanAct::Talking(talking));
+            self.talking = talking;
+        }
         let preset = section.preset.clone().unwrap_or_else(|| plan.preset.clone());
         // A section's preset that isn't a preset is a variant of the song's.
         let (preset, variant) = if library.presets.contains_key(&preset) { (preset, None) } else { (plan.preset.clone(), Some(preset)) };
@@ -407,5 +426,6 @@ pub fn as_presses(act: &PlanAct, busk: &crate::busk::Busk, palette: &[crate::liv
         },
         PlanAct::Hold { hold, .. } => if busk.hold == Some(*hold) { Vec::new() } else { vec![BuskPress::Hold(*hold)] },
         PlanAct::Unhold(hold) => if busk.hold == Some(*hold) { vec![BuskPress::Hold(*hold)] } else { Vec::new() },
+        PlanAct::Talking(on) => if busk.talking == *on { Vec::new() } else { vec![BuskPress::Talking] },
     }
 }
