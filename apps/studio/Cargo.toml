@@ -89,6 +89,8 @@ recording.workspace = true
 # The contracts the app reads and acts through.
 project.workspace = true
 project-file.workspace = true
+# The show's palettes, as the phone's desk shows them.
+palette.workspace = true
 # The song's sections, as Ignition's cues.
 progress-view-model.workspace = true
 session.workspace = true

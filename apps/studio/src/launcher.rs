@@ -437,6 +437,12 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
     use launcher_model::ignition::{Ask, IN_THE_SONG};
     let screen: Screen = use_context();
     let start = try_use_context::<IgnitionStart>().and_then(|IgnitionStart(start)| start());
+    let visualizer = try_use_context::<Visualizer>().map(|Visualizer(shown)| shown);
+    // The show's desk, live: read again as the playhead moves (a hold
+    // ending at a clip) and after each press.
+    let desk = phone_desk(&screen);
+    let pressing = screen.clone();
+    let on_desk = move |press: launcher_model::desk::DeskPress| desk_press(&pressing, press);
     let at = f64::from((screen.playhead)());
     let asking = screen.clone();
     let on_ask = move |ask: Ask| match ask {
@@ -446,7 +452,7 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
         Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) })),
     };
     rsx! {
-        launcher_view::LightsView { tab, shows, at, on_ask, start, feed, status }
+        launcher_view::LightsView { tab, shows, at, on_ask, start, visualizer, desk: Some(desk), on_desk, feed, status }
     }
 }
 
@@ -802,6 +808,13 @@ pub fn LauncherPanel() -> Element {
     // The mode Ignition's first tab is put in when asked (a gallery's page).
     let mut ignition_start = use_signal(|| None::<launcher_model::ignition::Mode>);
     use_context_provider(|| IgnitionStart(ignition_start));
+    // Whether Ignition's tabs show the visualizer: one choice for the
+    // Ignition tabs together (no other tab has it).
+    let visualizer = use_signal(|| true);
+    use_context_provider(|| Visualizer(visualizer));
+    // The groups picked on the phone's desk, kept from Looks to FX.
+    let picked = use_signal(|| vec![0usize]);
+    use_context_provider(|| launcher_view::Picked(picked));
     let width = use_memo(move || {
         let body = match (viewport, given) {
             (Some(crate::screen::Viewport(size)), _) => size().0,
@@ -876,7 +889,7 @@ pub fn LauncherPanel() -> Element {
     // it changes (`studio gallery` walks the pages this way): the same
     // words as `STUDIO_LAUNCHER_AT`.
     {
-        let mut go = go.clone();
+        let go = go.clone();
         use_future(move || {
             let mut go = go.clone();
             async move {
@@ -942,6 +955,7 @@ pub fn LauncherPanel() -> Element {
                 launcher_view::LightsView {
                     tab,
                     start: ignition_start(),
+                    visualizer: Some(visualizer),
                     feed: rsx! {
                         div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
@@ -1174,7 +1188,8 @@ fn starting_at(asked: &str) -> Option<Where> {
         Some(set) => [TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition].into_iter().filter(|each| each.name().eq_ignore_ascii_case(set)).collect(),
         None => vec![TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition],
     };
-    let tab = field("tab").and_then(|asked| sets.iter().flat_map(|set| set.tabs(false).iter().copied()).find(|tab| tab.name().eq_ignore_ascii_case(asked)));
+    // A dedicated show's tabs too (Cues in place of Rig).
+    let tab = field("tab").and_then(|asked| sets.iter().flat_map(|set| set.tabs(false).iter().chain(set.tabs(true)).copied()).find(|tab| tab.name().eq_ignore_ascii_case(asked)));
     if asked.split(',').next().is_some_and(|first| first.trim() == "realtime") {
         return Some(Where { tab, ..Where::at(Place::Setlists).push(Opened::Realtime) });
     }
@@ -1207,6 +1222,139 @@ mod starting {
 /// The mode `asked` puts Ignition's first tab in (`ignition=auto`), if any.
 fn ignition_asked(asked: &str) -> Option<launcher_model::ignition::Mode> {
     asked.split(',').find_map(|part| part.trim().strip_prefix("ignition=")).and_then(launcher_model::ignition::Mode::named)
+}
+
+/// Whether Ignition's tabs show the visualizer, Home's to keep.
+#[derive(Clone, Copy)]
+struct Visualizer(Signal<bool>);
+
+/// The open song's desk as the phone shows it: each column with the group
+/// it plays on, who has it and its parameters, each colour's swatch.
+fn phone_desk(screen: &Screen) -> launcher_model::desk::PhoneDesk {
+    use launcher_model::desk::{DeskColumn, DeskEntry, Family, PhoneDesk, Whose};
+    let project = screen.project.read();
+    let (desk, palettes) = (&project.show.desk, &project.show.palettes);
+    let live = screen.desk_live();
+    let css = |colour: palette::Colour| {
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        format!("#{:02x}{:02x}{:02x}", byte(colour.red), byte(colour.green), byte(colour.blue))
+    };
+    // A colour by its name, or by the first word of a hit's ("Blue Full").
+    let swatch_of = |name: &str| -> Vec<String> {
+        if let Some(palette) = palettes.get(palette::PaletteKind::Colour, name) {
+            return match palette.swatch(palettes) {
+                palette::Swatch::Colours(colours) => colours.into_iter().map(css).collect(),
+                _ => Vec::new(),
+            };
+        }
+        palettes.colour(name).or_else(|| name.split_whitespace().next().and_then(|word| palettes.colour(word))).map(css).into_iter().collect()
+    };
+    let columns = desk
+        .columns
+        .iter()
+        .map(|column| {
+            let state = live.columns.get(&column.id);
+            let family = Family::of(&serde_json::to_value(column.family).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default());
+            let entries = column
+                .entries
+                .iter()
+                .map(|entry| {
+                    let (off, swatch) = match &entry.content {
+                        playback::Content::Off => (true, Vec::new()),
+                        playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Colour => (false, swatch_of(&palette.name)),
+                        _ if family == Family::Hit => (false, swatch_of(&entry.name)),
+                        _ => (false, Vec::new()),
+                    };
+                    DeskEntry {
+                        id: entry.id.0,
+                        name: entry.name.clone(),
+                        swatch,
+                        flash: entry.mode == playback::Mode::Flash,
+                        live: state.is_some_and(|s| s.live.contains(&entry.id)),
+                        held: state.is_some_and(|s| s.held.contains(&entry.id)),
+                        off,
+                        level: match &entry.content {
+                            playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Intensity => {
+                                match palettes.get(palette::PaletteKind::Intensity, &palette.name).map(|found| found.swatch(palettes)) {
+                                    Some(palette::Swatch::Level(level)) => Some(level),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        },
+                    }
+                })
+                .collect();
+            let params = state.map(|s| s.params).unwrap_or_default();
+            let whose = match state.map(|s| &s.owner) {
+                None | Some(playback::Owner::Timeline) => Whose::Show,
+                Some(playback::Owner::Auto) => Whose::Auto,
+                Some(playback::Owner::Hand { by }) => Whose::Hand(by.clone()),
+            };
+            let made = DeskColumn {
+                id: column.id.0,
+                name: column.name.clone(),
+                family,
+                whose,
+                locked: state.is_some_and(|s| s.locked),
+                active: state.is_some_and(|s| !s.live.is_empty() || !s.held.is_empty()),
+                level: params.level,
+                rate: params.rate,
+                size: params.size,
+                phase: params.phase,
+                entries,
+            };
+            // The group by the column's own name ("Tower 1 colour"), which
+            // reads better than its target ("Towers + 24 fixtures").
+            let group = column.target.as_ref().map(|target| column.name.rsplit_once(' ').map_or_else(|| target_name(target), |(group, _)| group.to_owned()));
+            (group, made)
+        })
+        .collect();
+    PhoneDesk::of(columns)
+}
+
+/// Who a column plays on, in a word or two.
+fn target_name(target: &palette::Target) -> String {
+    use palette::Target;
+    match target {
+        Target::Group(name) | Target::Role(name) | Target::Tag(name) => name.clone(),
+        Target::Fixtures(chans) => format!("{} fixtures", chans.len()),
+        Target::Union(all) => all.iter().map(target_name).collect::<Vec<_>>().join(" + "),
+        Target::Half { of, axis, cmp, .. } => {
+            let side = match (axis, cmp) {
+                (patch::Axis::X, patch::Cmp::Lt) => "left",
+                (patch::Axis::X, _) => "right",
+                (_, patch::Cmp::Lt) => "back",
+                (_, _) => "front",
+            };
+            format!("{} {side}", target_name(of))
+        }
+    }
+}
+
+/// A press on the phone's desk, as the engine's action.
+fn desk_press(screen: &Screen, press: launcher_model::desk::DeskPress) {
+    use launcher_model::desk::{DeskParam, DeskPress};
+    use playback::{ColumnId, DeskConvert, EntryId, Param, PlaybackAction};
+    let action = match press {
+        DeskPress::Select { column, entry } => PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(entry) },
+        DeskPress::Flash { column, entry, down } => PlaybackAction::FlashEntry { column: ColumnId(column), entry: EntryId(entry), down },
+        DeskPress::Release { column } => PlaybackAction::ReleaseColumn { column: ColumnId(column) },
+        DeskPress::Lock { column, on } => PlaybackAction::LockColumn { column: ColumnId(column), on },
+        DeskPress::Param { column, param, value } => {
+            let param = match param {
+                DeskParam::Level => Param::Level,
+                DeskParam::Rate => Param::Rate,
+                DeskParam::Size => Param::Size,
+                DeskParam::Phase => Param::Phase,
+            };
+            PlaybackAction::SetColumnParam { column: ColumnId(column), param, value }
+        }
+        DeskPress::ReleaseAll => PlaybackAction::ReleaseAll,
+        DeskPress::MakeDesk => return screen.run_action(actions::Action::DeskConvert(DeskConvert::DeskFromRig)),
+        DeskPress::RefreshDesk => return screen.run_action(actions::Action::DeskConvert(DeskConvert::RefreshDesk)),
+    };
+    let _ = screen.run_playback(action);
 }
 
 /// The mode Ignition's first tab is put in when asked, Home's to give.

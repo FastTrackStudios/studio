@@ -10,6 +10,7 @@
 
 use dioxus::prelude::*;
 use launcher_model::busk::{Busk, BuskPress, Energy, Hold};
+use launcher_model::desk::{DeskPress, PhoneDesk};
 use launcher_model::ignition::{Ask, Colour, Cue, Fx, Ignition, IgnitionPress, Listen, Look, MASTER_STEPS, Mode, Shows};
 use launcher_model::navigation::Tab;
 
@@ -88,12 +89,23 @@ pub fn LightsView(
     /// Ignition's first tab put in this mode (a gallery's page, a link).
     #[props(default)]
     start: Option<Mode>,
+    /// The show's desk (Looks, FX and Rig play it); none: not here.
+    #[props(default)]
+    desk: Option<PhoneDesk>,
+    /// Told each press on the desk.
+    #[props(default)]
+    on_desk: Option<EventHandler<DeskPress>>,
     /// Told the busk's controls each time a press changes them.
     #[props(default)]
     on_busk: Option<EventHandler<Busk>>,
+    /// Whether the visualizer shows, kept by the app so it stays as it was
+    /// from one Ignition tab to the next; none: this page's own.
+    #[props(default)]
+    visualizer: Option<Signal<bool>>,
 ) -> Element {
     let mut settings = use_signal(|| false);
-    let mut shown = use_signal(|| true);
+    let own = use_signal(|| true);
+    let mut shown = visualizer.unwrap_or(own);
     let toggle = move |()| {
         let now = !shown();
         shown.set(now);
@@ -112,9 +124,14 @@ pub fn LightsView(
                     }
                 }
             }
-            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, shows, at, on_ask, on_busk, start }
+            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, shows, at, on_ask, on_busk, start, desk, on_desk }
         }
     }
+}
+
+/// What the sheet's handle does now.
+fn toggle_title_of(feed_shown: bool) -> &'static str {
+    if feed_shown { "Hide the visualizer" } else { "Show the visualizer" }
 }
 
 /// The visualizer's settings, a row of round buttons across the feed's top.
@@ -148,8 +165,34 @@ pub fn LightControls(
     #[props(default)] on_ask: Option<EventHandler<Ask>>,
     #[props(default)] on_busk: Option<EventHandler<Busk>>,
     #[props(default)] start: Option<Mode>,
+    #[props(default)] desk: Option<PhoneDesk>,
+    #[props(default)] on_desk: Option<EventHandler<DeskPress>>,
 ) -> Element {
-    let busking = tab == Tab::Ignition;
+    // The Cues tab (a dedicated show's): the show's cue list, stepped.
+    let busking = tab == Tab::Ignition || tab == Tab::Cues;
+    let start = if tab == Tab::Cues && shows.loaded.is_some() { Some(Mode::Cues) } else { start };
+    let desk_press = use_callback(move |press: DeskPress| {
+        if let Some(on_desk) = on_desk {
+            on_desk.call(press);
+        }
+    });
+    if let (Some(desk), Tab::Looks | Tab::LightFx | Tab::Rig) = (desk, tab) {
+        let outputs: Vec<(String, bool)> = OUTPUTS.iter().map(|(name, works)| ((*name).to_owned(), *works)).collect();
+        return rsx! {
+            section { class: "bk-surface", "data-lights-controls": "{tab.name()}",
+                button { class: "bk-handle", title: toggle_title_of(feed_shown), "data-lights-press": "feed", onclick: move |_| on_toggle_feed.call(()),
+                    span {}
+                }
+                div { class: "bk", "data-desk-tab": "{tab.name()}",
+                    match tab {
+                        Tab::Looks => rsx! { crate::pages::desk::PhoneLooks { desk, press: desk_press } },
+                        Tab::LightFx => rsx! { crate::pages::desk::PhoneFx { desk, press: desk_press } },
+                        _ => rsx! { crate::pages::desk::PhoneRig { desk, press: desk_press, outputs } },
+                    }
+                }
+            }
+        };
+    }
     let toggle_title = if feed_shown { "Hide the visualizer" } else { "Show the visualizer" };
     if busking {
         // A performance surface: no head, no words about it, the handle
@@ -320,17 +363,18 @@ pub fn IgnitionControls(
     }
 }
 
-/// By hand: a colour, a look, an effect to the tempo, the strobe held,
-/// the master.
+/// By hand: a colour, a look in it, an effect to the tempo, the strobe
+/// while held, the master and the tempo.
 #[component]
 fn ManualPage(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
     let (lit, on_look, on_fx, strobe, hex) = (ig.colour, ig.look, ig.fx, ig.strobe, ig.colour.hex());
     rsx! {
-        div { class: "ig-swatches",
+        div { class: "ig-colours",
             for colour in Colour::ALL {
-                button { key: "{colour.name()}", class: "ig-swatch", title: "{colour.name()}", "aria-pressed": if lit == colour { "true" } else { "false" },
-                    "data-ignition-colour": "{colour.name()}", style: "--c:{colour.hex()};",
+                button { key: "{colour.name()}", class: "ig-colour", title: "{colour.name()}", "aria-pressed": if lit == colour { "true" } else { "false" },
+                    "data-ignition-colour": "{colour.name()}",
                     onclick: move |_| press.call(IgnitionPress::Colour(colour)),
+                    span { class: "ig-colour-chip", style: "background:{colour.hex()};" }
                 }
             }
         }
@@ -339,18 +383,21 @@ fn ManualPage(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
                 button { key: "{look.name()}", class: "ig-look", "aria-pressed": if on_look == look { "true" } else { "false" }, "data-ignition-look": "{look.name()}",
                     style: "--c:{hex};",
                     onclick: move |_| press.call(IgnitionPress::Look(look)),
+                    span { class: "ig-look-lamp" }
                     "{look.name()}"
                 }
             }
         }
-        div { class: "ig-fx",
-            for fx in Fx::ALL {
-                button { key: "{fx.name()}", class: "ig-chip", "aria-pressed": if on_fx == Some(fx) { "true" } else { "false" }, "data-ignition-fx": "{fx.name()}",
-                    onclick: move |_| press.call(IgnitionPress::Fx(fx)),
-                    "{fx.name()}"
+        div { class: "ig-fx-row",
+            div { class: "ig-fx",
+                for fx in Fx::ALL {
+                    button { key: "{fx.name()}", class: "ig-fx-b", "aria-pressed": if on_fx == Some(fx) { "true" } else { "false" }, "data-ignition-fx": "{fx.name()}",
+                        onclick: move |_| press.call(IgnitionPress::Fx(fx)),
+                        "{fx.name()}"
+                    }
                 }
             }
-            button { class: "ig-chip strobe", "aria-pressed": if strobe { "true" } else { "false" }, "data-ignition-press": "strobe",
+            button { class: "ig-strobe", "aria-pressed": if strobe { "true" } else { "false" }, "data-ignition-press": "strobe",
                 onpointerdown: move |_| press.call(IgnitionPress::Strobe(true)),
                 onpointerup: move |_| press.call(IgnitionPress::Strobe(false)),
                 onpointerleave: move |_| press.call(IgnitionPress::Strobe(false)),
@@ -409,72 +456,114 @@ fn AutoPage(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
     }
 }
 
-/// A show's cue list, stepped: the cue on and the next, GO, back, the list.
+/// A show's cue list, stepped: the cue on, GO (saying what it goes to),
+/// back, the list.
 #[component]
 fn CuesPage(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
     let cues = ig.shows.cues.clone();
     let on = ig.cue;
     let next = on.map_or(0, |n| n + 1);
     let now_name = on.and_then(|n| cues.get(n)).map_or_else(|| "Standing by".to_owned(), |cue| cue.name.clone());
-    let next_name = cues.get(next).map_or_else(|| "End of the list".to_owned(), |cue| cue.name.clone());
+    let next_cue = cues.get(next).map(|cue| (next + 1, cue.name.clone()));
+    let ended = next_cue.is_none();
     rsx! {
         div { class: "ig-now",
-            span { class: "ig-num", {on.map_or_else(|| "–".to_owned(), |n| (n + 1).to_string())} }
+            span { class: "ig-num", {on.map_or_else(|| "0".to_owned(), |n| (n + 1).to_string())} }
             div { class: "ig-now-words",
                 span { class: "ig-now-name", "{now_name}" }
-                span { class: "ig-next", "Next · {next_name}" }
+                span { class: "ig-now-of", "of {cues.len()} cues" }
             }
         }
         div { class: "ig-go-row",
-            button { class: "ig-back", "data-ignition-press": "back", onclick: move |_| press.call(IgnitionPress::Back),
-                Icon { name: I::SkipBack, size: 24 }
+            button { class: "ig-back", title: "Back a cue", "data-ignition-press": "back", disabled: on.is_none(), onclick: move |_| press.call(IgnitionPress::Back),
+                Icon { name: I::SkipBack, size: 26 }
             }
-            button { class: "ig-go", "data-ignition-press": "go", onclick: move |_| press.call(IgnitionPress::Go), "GO" }
+            button { class: "ig-go", "data-ignition-press": "go", disabled: ended, onclick: move |_| press.call(IgnitionPress::Go),
+                span { class: "ig-go-word", "GO" }
+                span { class: "ig-go-next",
+                    match next_cue {
+                        Some((n, name)) => rsx! { "{n}  {name}" },
+                        None => rsx! { "End of the list" },
+                    }
+                }
+            }
         }
         CueList { cues, on, press }
     }
 }
 
-/// A show following the playback: where it is, the cues it runs, the master.
+/// A show following the playback: the cue it's in and how far through, the
+/// whole show as a strip with the playhead on it, the master, the cues (a
+/// press seeks there).
 #[component]
 fn SyncedPage(ig: Ignition, at: f64, press: Callback<IgnitionPress>) -> Element {
     let on = ig.cue_at(at);
     let cues = ig.shows.cues.clone();
     let now_name = on.and_then(|n| cues.get(n)).map_or_else(|| "Before the first cue".to_owned(), |cue| cue.name.clone());
     let next = on.map_or(0, |n| n + 1);
-    let next_name = cues.get(next).map_or_else(|| "End of the show".to_owned(), |cue| cue.name.clone());
-    // How far through this cue, to the next one.
-    let through = match (on.and_then(|n| cues.get(n)), cues.get(next)) {
-        (Some(this), Some(that)) if that.at > this.at => ((at - this.at) / (that.at - this.at)).clamp(0.0, 1.0) * 100.0,
-        (Some(_), None) => 100.0,
-        _ => 0.0,
-    };
+    let next_words = cues.get(next).map_or_else(|| "Last cue".to_owned(), |cue| format!("{}  {} in {}", next + 1, cue.name, clock(cue.at - at)));
+    // The show's length: its last cue plus as long again as the cue before it ran.
+    let end = match cues.as_slice() {
+        [] => 1.0,
+        [.., before, last] => last.at + (last.at - before.at).max(1.0),
+        [only] => only.at + 30.0,
+    }
+    .max(at)
+    .max(1.0);
+    let head = (at / end * 100.0).clamp(0.0, 100.0);
+    let spans: Vec<(f64, f64, bool)> = cues
+        .iter()
+        .enumerate()
+        .map(|(n, cue)| {
+            let until = cues.get(n + 1).map_or(end, |after| after.at);
+            (cue.at / end * 100.0, ((until - cue.at) / end * 100.0).max(0.0), on == Some(n))
+        })
+        .collect();
+    let count = spans.len();
     rsx! {
         div { class: "ig-follow",
-            span { class: "ig-live", span { class: "bk-dot" } "Following playback" }
-            span { class: "ig-now-name", "{now_name}" }
-            span { class: "ig-next", "Next · {next_name}" }
-            div { class: "ig-through", div { style: "width:{through}%;" } }
+            div { class: "ig-follow-top",
+                span { class: "ig-live", span { class: "ig-live-dot" } "Following playback" }
+                span { class: "ig-clock", {clock(at)} }
+            }
+            div { class: "ig-follow-now",
+                span { class: "ig-num", {on.map_or_else(|| "0".to_owned(), |n| (n + 1).to_string())} }
+                span { class: "ig-now-name", "{now_name}" }
+            }
+            div { class: "ig-strip", "data-ignition-strip": "{count}",
+                for (n , (left , width , lit)) in spans.into_iter().enumerate() {
+                    span { key: "{n}", class: if lit { "ig-strip-cue on" } else { "ig-strip-cue" }, style: "left:{left:.2}%; width:{width:.2}%;" }
+                }
+                span { class: "ig-strip-head", style: "left:{head:.2}%;" }
+            }
+            span { class: "ig-next", "Next  {next_words}" }
         }
         Master { ig, press }
         CueList { cues, on, press }
     }
 }
 
-/// A show's cues, the one on lit; a press goes there.
+/// A show's cues: those played dimmed, the one on lit, the next marked; a
+/// press goes there.
 #[component]
 fn CueList(cues: Vec<Cue>, on: Option<usize>, press: Callback<IgnitionPress>) -> Element {
     let count = cues.len();
+    let next = on.map_or(0, |n| n + 1);
     rsx! {
         div { class: "ig-cues", "data-ignition-cues": "{count}",
             if count == 0 {
                 p { class: "ig-empty", "This show has no cues." }
             }
             for (n , cue) in cues.into_iter().enumerate() {
-                button { key: "{n}", class: if on == Some(n) { "ig-cue on" } else { "ig-cue" }, "data-ignition-cue": "{n}",
+                button { key: "{n}",
+                    class: if on == Some(n) { "ig-cue on" } else if on.is_some_and(|on| n < on) { "ig-cue done" } else { "ig-cue" },
+                    "data-ignition-cue": "{n}",
                     onclick: move |_| press.call(IgnitionPress::Cue(n)),
                     span { class: "ig-cue-n", "{n + 1}" }
                     span { class: "ig-cue-name", "{cue.name}" }
+                    if n == next {
+                        span { class: "ig-cue-next", "Next" }
+                    }
                     span { class: "ig-cue-at", {clock(cue.at)} }
                 }
             }
@@ -495,7 +584,7 @@ fn Master(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
     let percent = u32::from(master) * 100 / u32::from(MASTER_STEPS);
     rsx! {
         div { class: "ig-master", "data-ignition-master": "{master}",
-            span { class: "ig-label", "Master" }
+            span { class: "ig-master-label", "Master" }
             div { class: "ig-steps",
                 for step in 1..=MASTER_STEPS {
                     button { key: "{step}", class: if step <= master { "ig-step on" } else { "ig-step" },
@@ -514,7 +603,7 @@ fn Tempo(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
     let started = use_hook(std::time::Instant::now);
     rsx! {
         div { class: "bk-tempo",
-            button { class: "bk-x", title: "Half the tempo", "data-busk-press": "half", onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Half)), "÷2" }
+            button { class: "bk-x", title: "Half the tempo", "data-busk-press": "half", onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Half)), "½" }
             button { class: "bk-tap", "data-busk-press": "tap", onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Tap(started.elapsed().as_secs_f64() * 1000.0))),
                 span { class: "bk-bpm", "{ig.busk.bpm.round()}" }
                 span { class: "bk-unit", "Tap · BPM" }

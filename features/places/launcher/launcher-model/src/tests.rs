@@ -706,3 +706,73 @@ fn go_steps_the_cues_and_loading_asks_the_app() {
     assert_eq!(show.press(IgnitionPress::Load("Acoustic".into())), Some(Ask::Load("Acoustic".into())));
     assert_eq!(show.cue, None, "a show loaded starts before its first cue");
 }
+
+fn desk_column(id: u32, family: crate::desk::Family, names: &[&str], live: Option<&str>) -> crate::desk::DeskColumn {
+    use crate::desk::{DeskColumn, DeskEntry, Whose};
+    DeskColumn {
+        id,
+        name: format!("{id}"),
+        family,
+        whose: if live.is_some() { Whose::Hand("me".into()) } else { Whose::Show },
+        locked: false,
+        active: live.is_some(),
+        level: 0.5,
+        rate: 1.0,
+        size: 1.0,
+        phase: 0.0,
+        entries: names
+            .iter()
+            .enumerate()
+            .map(|(n, name)| DeskEntry {
+                id: 100 * id + n as u32,
+                name: (*name).into(),
+                swatch: vec![format!("#{n}{n}{n}")],
+                flash: false,
+                live: live == Some(*name),
+                held: false,
+                off: *name == "OFF",
+                level: (family == crate::desk::Family::Level).then_some(0.8),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn a_press_on_the_phones_desk_goes_to_every_chosen_group_by_the_palettes_name() {
+    use crate::desk::{DeskPress, Family, Hold, PhoneDesk};
+    let desk = PhoneDesk::of(vec![
+        (Some("Front".into()), desk_column(1, Family::Colour, &["Red", "Blue", "OFF"], Some("Blue"))),
+        (Some("Front".into()), desk_column(2, Family::Level, &["Half", "Full"], Some("Full"))),
+        (Some("Back".into()), desk_column(3, Family::Colour, &["Blue", "Red", "OFF"], None)),
+    ]);
+    assert_eq!(desk.groups.len(), 2);
+    assert_eq!(desk.groups[0].colour(), vec!["#111".to_owned()], "Front shows its live colour");
+    assert_eq!(desk.groups[0].level(), Some(0.8 * 0.5), "its live level times the master");
+    let both = [0, 1];
+    assert_eq!(desk.families(&both, &[Family::Level, Family::Colour, Family::Position]), vec![Family::Level, Family::Colour]);
+    let presses = desk.press_entry(&both, Family::Colour, "Red", |column, entry| DeskPress::Select { column, entry });
+    assert_eq!(presses, vec![DeskPress::Select { column: 1, entry: 100 }, DeskPress::Select { column: 3, entry: 301 }], "each column's own Red");
+    assert!(!desk.entries(&both, Family::Colour)[1].live, "Blue isn't live on Back");
+    assert!(desk.entries(&[0], Family::Colour)[1].live);
+    assert_eq!(Hold::of(&desk.columns(&both, Family::Colour)), Hold::Yours);
+    assert_eq!(Hold::of(&desk.columns(&[1], Family::Colour)), Hold::Show);
+}
+
+#[test]
+fn groups_gather_under_their_family_with_the_head_on_main() {
+    use crate::desk::{Family, PhoneDesk};
+    let names = ["Towers", "Tower 1", "Tower Row 1", "Bars", "Wall Bars", "Key Singer", "Key Band", "Trees", "Tree Left"];
+    let desk = PhoneDesk::of(names.iter().enumerate().map(|(n, name)| (Some((*name).to_owned()), desk_column(n as u32, Family::Level, &["Full"], None))).collect());
+    let all: Vec<usize> = (0..names.len()).collect();
+    let clusters = desk.clusters(&all);
+    let shown: Vec<(String, Vec<&str>)> = clusters.iter().map(|c| (c.name.clone(), c.members.iter().map(|n| names[*n]).collect())).collect();
+    assert_eq!(
+        shown,
+        vec![
+            ("Main".to_owned(), vec!["Towers", "Bars", "Wall Bars", "Trees"]),
+            ("Towers".to_owned(), vec!["Towers", "Tower 1", "Tower Row 1"]),
+            ("Keys".to_owned(), vec!["Key Singer", "Key Band"]),
+            ("Trees".to_owned(), vec!["Trees", "Tree Left"]),
+        ]
+    );
+}
