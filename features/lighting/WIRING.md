@@ -201,6 +201,14 @@ the groove's ring, the ending, next-beat landings and AUTO.
   else their library family); flashed, selected or, for a library effect
   a column hasn't, added to it (one undo step) and selected. A build's and
   a swell's strength is their columns' level and size.
+- **Energy-relative hits** (a library look playing): each action's
+  choices are its palette's band at the energy (`PhoneDesk::choices_at`);
+  the pad shows the next FX and a press fires exactly it
+  (`live_fx::next_fx`, a roll that holds still until something plays);
+  a hit or fill is pressed only on the groups of the roles the energy and
+  focus reach, its columns' level and size set to the look's hit strength
+  at the energy, put back to full when let go (`lights_busk::shaped`).
+  AUTO picks from the same bands.
 - **STOP** (a stop effect, then the stage at 25%) and **STOP GROOVE**
   (frozen, ringing down): `playback.freeze`, the last sent bytes held over
   the outlet with intensity scaled; letting go puts back exactly what the

@@ -660,6 +660,49 @@ impl PhoneDesk {
         self.palette(kind, look).of(&self.candidates())
     }
 
+    /// What `kind` can play while `look` plays at `energy`: when `look` is
+    /// one of Ignition's library looks, its palette's band at `energy`
+    /// (light hits low, heavy at the top; `library_looks::in_band`), else
+    /// [`PhoneDesk::choices`].
+    #[must_use]
+    pub fn choices_at(&self, kind: crate::live_fx::FxKind, look: Option<&str>, energy: f32) -> Vec<crate::live_fx::Tagged> {
+        let all = self.choices(kind, look);
+        match look.and_then(|name| ignition_library::Library::shared().look_named(name)) {
+            Some((_, library)) => crate::library_looks::in_band(library, kind, energy, &all),
+            None => all,
+        }
+    }
+
+    /// [`PhoneDesk::item_presses`] on the columns of `groups` only (a hit
+    /// clipped by focus and energy, `library_looks::hit_groups`); letting
+    /// go releases it everywhere.
+    #[must_use]
+    pub fn item_presses_on(&self, item: &crate::live_fx::FxItem, down: bool, groups: &[String]) -> Vec<FxRun> {
+        if !down {
+            return self.item_presses(item, down);
+        }
+        let allowed = self.columns_of(groups);
+        self.item_presses(item, down)
+            .into_iter()
+            .filter(|run| match run {
+                FxRun::Press(DeskPress::Flash { column, .. } | DeskPress::Select { column, .. } | DeskPress::Release { column }) | FxRun::Add { column, .. } => allowed.contains(column),
+                FxRun::Press(_) => true,
+            })
+            .collect()
+    }
+
+    /// [`PhoneDesk::strength_presses`] on the columns of `groups` only.
+    #[must_use]
+    pub fn strength_presses_on(&self, item: &crate::live_fx::FxItem, strength: f32, groups: &[String]) -> Vec<DeskPress> {
+        let allowed = self.columns_of(groups);
+        self.strength_presses(item, strength).into_iter().filter(|press| matches!(press, DeskPress::Param { column, .. } if allowed.contains(column))).collect()
+    }
+
+    /// The columns of the groups named.
+    fn columns_of(&self, groups: &[String]) -> Vec<u32> {
+        self.groups.iter().filter(|g| groups.contains(&g.name)).flat_map(|g| g.columns.iter().map(|c| c.id)).collect()
+    }
+
     /// The columns an item plays in: each group's hit or FX column with an
     /// entry of its name (an entry), or running it (an effect; every FX
     /// column, an entry added where there's none).

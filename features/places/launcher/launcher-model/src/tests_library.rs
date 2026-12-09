@@ -149,3 +149,25 @@ fn a_hit_widens_with_energy_and_never_lights_faces_in_silhouette() {
     let dark = hit_groups(&roles, &hit_roles(1.0, Focus::Silhouette));
     assert!(!dark.contains(&"Tree Faces".to_owned()));
 }
+
+/// The next FX a pad shows is the one its press fires, and with a library
+/// look playing it is picked from the band at the energy now.
+#[test]
+fn the_next_fx_shown_is_the_band_pick_a_press_fires() {
+    use crate::busk::{Busk, BuskPress, Change};
+    use crate::live_fx::next_fx;
+    let mut desk = desk();
+    desk.live_fx = vec![(FxKind::Hit, vec!["hit".into()])];
+    let mut busk = Busk::default();
+    busk.press(BuskPress::Change { change: Change::Look(Some("Cinematic Hang".into())), at: 0.0 });
+    busk.press(BuskPress::Change { change: Change::Energy(0.2), at: 0.0 });
+    let low = desk.choices_at(FxKind::Hit, busk.look.as_deref(), busk.energy);
+    let shown = next_fx(&busk, FxKind::Hit, &low, 5_000.0).unwrap_or_else(|| panic!("nothing to hit"));
+    assert_eq!(shown.item, FxItem::Effect("glimmer".into()), "low energy: a glimmer");
+    assert_eq!(next_fx(&busk, FxKind::Hit, &low, 5_000.0), Some(shown.clone()), "shown twice, the same");
+    busk.press(BuskPress::Change { change: Change::Energy(1.0), at: 0.0 });
+    let top = desk.choices_at(FxKind::Hit, busk.look.as_deref(), busk.energy);
+    assert_eq!(next_fx(&busk, FxKind::Hit, &top, 5_000.0).map(|t| t.item), Some(FxItem::Effect("blast".into())), "the top: a blast");
+    // A look not from the library: the whole palette.
+    assert_eq!(desk.choices_at(FxKind::Hit, Some("Verse"), 0.2).len(), 3);
+}

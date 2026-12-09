@@ -18,7 +18,7 @@ use dioxus::prelude::*;
 use launcher_model::busk::{Busk, BuskPress, CROSSFADES, Change, Focus, GoMode, Hold, Master, TimeScale, View};
 use launcher_model::desk::PhoneDesk;
 use launcher_model::gesture::{Dock, Gesture, Release};
-use launcher_model::live_fx::{FxKind, LENGTHS, LightAsk, Tagged, pick};
+use launcher_model::live_fx::{FxKind, LENGTHS, LightAsk, Tagged, next_fx};
 use launcher_model::navigation::Tab;
 
 use crate::icons::{I, Icon};
@@ -410,6 +410,32 @@ fn next_hit(busk: &Busk, palette: &[Tagged], big: bool) -> Option<Tagged> {
     palette.iter().find(|each| each.item == item).cloned()
 }
 
+/// What each pad fires next (`live_fx::next_fx`), shown on it.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Next {
+    hit: Option<Tagged>,
+    final_hit: Option<Tagged>,
+    build: Option<Tagged>,
+    fill: Option<Tagged>,
+    stop: Option<Tagged>,
+    swell: Option<Tagged>,
+}
+
+impl Next {
+    /// The name a pad shows: its next FX.
+    fn of(&self, pad: Dock) -> Option<String> {
+        let one = match pad {
+            Dock::Hit => &self.hit,
+            Dock::Build => &self.build,
+            Dock::Fill => &self.fill,
+            Dock::Stop => &self.stop,
+            Dock::Ending => &self.final_hit,
+            Dock::Groove => &None,
+        };
+        one.as_ref().map(|t| t.item.name().to_owned())
+    }
+}
+
 /// The action block: six pads, or the dock of the one on.
 #[component]
 pub fn ActionBlock(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
@@ -418,25 +444,32 @@ pub fn ActionBlock(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
     let mut pressing = use_signal(|| None::<Press>);
     let now = busk.read().clone();
     let look = now.look.clone();
-    let choices = |kind: FxKind| desk.choices(kind, look.as_deref());
+    // A library look's palettes pick by the energy now (its band).
+    let choices = |kind: FxKind| desk.choices_at(kind, look.as_deref(), now.energy);
     let (hits, finals, builds, fills, stops, swells) = (choices(FxKind::Hit), choices(FxKind::Final), choices(FxKind::Build), choices(FxKind::Fill), choices(FxKind::Stop), choices(FxKind::Swell));
     let finals_or_hits = if finals.is_empty() { hits.clone() } else { finals.clone() };
-    // What a pad plays, picked as it's pressed. In BLIND a hit auditions.
+    // What each pad fires next, shown on it: a press fires exactly that.
+    let shown = now_ms();
+    let next = Next {
+        hit: next_fx(&now, if now.ending_on() { FxKind::Final } else { FxKind::Hit }, if now.ending_on() { &finals_or_hits } else { &hits }, shown),
+        final_hit: next_fx(&now, FxKind::Final, &finals_or_hits, shown),
+        build: next_fx(&now, FxKind::Build, &builds, shown),
+        fill: next_fx(&now, FxKind::Fill, &fills, shown),
+        stop: next_fx(&now, FxKind::Stop, &stops, shown),
+        swell: next_fx(&now, FxKind::Swell, &swells, shown),
+    };
+    // What a pad plays: the next shown on it. In BLIND a hit auditions.
     let start = {
-        let (hits, finals_or_hits, builds, fills, stops, swells) = (hits.clone(), finals_or_hits.clone(), builds.clone(), fills.clone(), stops.clone(), swells.clone());
+        let (hits, finals_or_hits, next) = (hits.clone(), finals_or_hits.clone(), next.clone());
         move |dock: Dock, busk: &Busk, at: f64| -> Option<BuskPress> {
             match dock {
                 Dock::Hit if busk.view == View::Blind => Some(BuskPress::Audition { palette: if busk.ending_on() { finals_or_hits.clone() } else { hits.clone() } }),
-                Dock::Hit if busk.ending_on() => next_hit(busk, &finals_or_hits, true).map(|item| BuskPress::Hit { item: Some(item), at }),
-                Dock::Hit => next_hit(busk, &hits, false).map(|item| BuskPress::Hit { item: Some(item), at }),
-                Dock::Build => pick(&builds, &[], roll(), false).map(|item| BuskPress::Build { item, at }),
-                Dock::Fill => pick(&fills, &[], roll(), false).map(|item| BuskPress::Fill(Some(item))),
-                Dock::Stop => {
-                    let item = busk.stops.next(&stops, at, roll(), false)?;
-                    stops.iter().find(|each| each.item == item).cloned().map(|item| BuskPress::Stop { item: Some(item), at })
-                }
+                Dock::Hit => next.hit.clone().map(|item| BuskPress::Hit { item: Some(item), at }),
+                Dock::Build => next.build.clone().map(|item| BuskPress::Build { item: item.item, at }),
+                Dock::Fill => next.fill.clone().map(|item| BuskPress::Fill(Some(item.item))),
+                Dock::Stop => next.stop.clone().map(|item| BuskPress::Stop { item: Some(item), at }),
                 Dock::Groove => Some(BuskPress::Groove { down: true, at }),
-                Dock::Ending => Some(BuskPress::EndingDown { swell: pick(&swells, &[], roll(), false), final_hit: next_hit(busk, &finals_or_hits, true), at }),
+                Dock::Ending => Some(BuskPress::EndingDown { swell: next.swell.clone().map(|t| t.item), final_hit: next.final_hit.clone(), at }),
             }
         }
     };
@@ -542,6 +575,8 @@ pub fn ActionBlock(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
                                 span { class: "lv-pad-word", "{word}" }
                                 if pad == Dock::Hit && now.view == View::Blind {
                                     span { class: "lv-pad-sub", {now.audition.as_ref().map_or_else(|| "Audition".to_owned(), |item| item.name().to_owned())} }
+                                } else if let Some(fx) = next.of(pad) {
+                                    span { class: "lv-pad-sub", "data-live-next": "{fx}", "{fx}" }
                                 }
                                 if pad == Dock::Build {
                                     span { class: "lv-pad-meter", span { class: "lv-pad-meter-fill", style: "width:{(now.build.as_ref().map_or(0.0, |b| b.strength) * 100.0).round()}%;" } }

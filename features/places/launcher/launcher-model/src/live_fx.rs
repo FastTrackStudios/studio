@@ -312,3 +312,39 @@ pub fn tags_typed(words: &str) -> Vec<String> {
     }
     out
 }
+
+/// A roll that holds still while nothing changes (the look, the band of
+/// energy, the last hit and stop): what a pad shows as its next FX is
+/// what a press fires, and it moves on once something is played.
+#[must_use]
+pub fn steady_roll(busk: &crate::busk::Busk) -> f64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |bytes: &[u8]| {
+        for b in bytes.iter().copied().chain([0xff]) {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    mix(busk.look.as_deref().unwrap_or_default().as_bytes());
+    mix(busk.hits.last().map_or("", FxItem::name).as_bytes());
+    mix(busk.stops.last().map_or("", FxItem::name).as_bytes());
+    mix(&[(busk.energy.clamp(0.0, 1.0) * 20.0) as u8]);
+    hash ^= hash >> 29;
+    (hash % 10_000) as f64 / 10_000.0
+}
+
+/// The FX a press of `kind` fires now from `palette` (what the pad shows):
+/// hits and the ending's final hits vary from the last ([`Hits::next`]),
+/// stops from the last stop, the rest any of the palette; by
+/// [`steady_roll`], so showing it and firing it agree.
+#[must_use]
+pub fn next_fx(busk: &crate::busk::Busk, kind: FxKind, palette: &[Tagged], now: f64) -> Option<Tagged> {
+    let roll = steady_roll(busk);
+    let item = match kind {
+        FxKind::Hit => busk.hits.next(palette, now, roll, false),
+        FxKind::Final => busk.hits.next(palette, now, roll, true),
+        FxKind::Stop => busk.stops.next(palette, now, roll, false),
+        FxKind::Build | FxKind::Fill | FxKind::Swell => pick(palette, &[], roll, false),
+    }?;
+    palette.iter().find(|each| each.item == item).cloned()
+}

@@ -345,6 +345,20 @@ fn add_effect_entry(screen: &Screen, column: u32, effect: &str) -> Option<u32> {
     Some(id)
 }
 
+/// Where and how hard a hit or a fill plays while one of Ignition's
+/// library looks is on (docs/ignition/concepts.md, "Energy-relative
+/// hits"): the groups of the roles it reaches at the energy and focus, and
+/// the look's hit strength at the energy. None: another look (it plays on
+/// every column, at full, as before).
+fn shaped(screen: &Screen, busk: &Busk) -> Option<(Vec<String>, f32)> {
+    use launcher_model::library_looks::{hit_groups, hit_roles, role_groups, strength_at};
+    let library = ignition_library::Library::shared();
+    let (_, look) = library.look_named(busk.look.as_deref()?)?;
+    let roles = role_groups(library, &role_bindings(screen));
+    let groups = hit_groups(&roles, &hit_roles(busk.energy, Focus::nearest(busk.focus)));
+    (!groups.is_empty()).then(|| (groups, strength_at(look, busk.energy)))
+}
+
 /// The saved look of `name`, by number.
 fn look_id(screen: &Screen, name: &str) -> Option<LookId> {
     screen.project.peek().show.desk.look_named(name).map(|look| look.id)
@@ -378,7 +392,18 @@ pub fn drive(screen: &Screen, busk: &Busk, drives: Vec<Drive>) {
                 }
             }
             Drive::Release => press(screen, DeskPress::ReleaseAll),
-            Drive::Hit { item, down } | Drive::Fill { item, down } => run_fx(screen, desk.item_presses(&item, down)),
+            Drive::Hit { item, down } | Drive::Fill { item, down } => match shaped(screen, busk) {
+                // A library look's hit: on the roles the energy and focus
+                // reach, as strong as its curve says at the energy.
+                Some((groups, strength)) => {
+                    run_fx(screen, desk.item_presses_on(&item, down, &groups));
+                    let mut now = crate::launcher::phone_desk(screen);
+                    fill(screen, &mut now);
+                    let level = if down { strength } else { 1.0 };
+                    now.strength_presses_on(&item, level, &groups).into_iter().for_each(|one| press(screen, one));
+                }
+                None => run_fx(screen, desk.item_presses(&item, down)),
+            },
             Drive::Build { item, strength } => {
                 if strength <= 0.0 {
                     run_fx(screen, desk.item_presses(&item, true));
@@ -458,7 +483,7 @@ pub fn ask(screen: &Screen, mut busk: Signal<Busk>, open: Option<Callback<Tab>>,
                 if matches!(asked, LightAsk::Reroll) {
                     now.planner.reroll(&looks, playing.as_deref(), energy, roll)
                 } else {
-                    let (hits, builds, fills) = (desk.choices(FxKind::Hit, playing.as_deref()), desk.choices(FxKind::Build, playing.as_deref()), desk.choices(FxKind::Fill, playing.as_deref()));
+                    let (hits, builds, fills) = (desk.choices_at(FxKind::Hit, playing.as_deref(), now.energy), desk.choices_at(FxKind::Build, playing.as_deref(), now.energy), desk.choices_at(FxKind::Fill, playing.as_deref(), now.energy));
                     let heard = Heard { now: launcher_view::now_ms(), beat: now.beat, bpm: now.bpm, section: None, look: playing.as_deref(), energy, looks: &looks, hits: &hits, builds: &builds, fills: &fills };
                     now.planner.fire(&heard, roll)
                 }
@@ -586,7 +611,7 @@ pub fn use_clock(screen: Screen, busk: Signal<Busk>) {
                         let mut now = busk.write();
                         let looks: Vec<String> = desk.looks.iter().map(|l| l.name.clone()).collect();
                         let playing = now.look.clone();
-                        let (hits, builds, fills) = (desk.choices(FxKind::Hit, playing.as_deref()), desk.choices(FxKind::Build, playing.as_deref()), desk.choices(FxKind::Fill, playing.as_deref()));
+                        let (hits, builds, fills) = (desk.choices_at(FxKind::Hit, playing.as_deref(), now.energy), desk.choices_at(FxKind::Build, playing.as_deref(), now.energy), desk.choices_at(FxKind::Fill, playing.as_deref(), now.energy));
                         let section = section_at(&screen);
                         let heard = Heard { now: at, beat: now.beat, bpm: now.bpm, section, look: playing.as_deref(), energy: now.energy, looks: &looks, hits: &hits, builds: &builds, fills: &fills };
                         let roll = (at / 997.0).fract();

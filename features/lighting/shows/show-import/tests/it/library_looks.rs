@@ -9,7 +9,9 @@ use std::sync::Arc;
 use ignition_library::Library;
 use launcher_model::busk::Focus;
 use launcher_model::desk::{DeskColumn, DeskEntry, DeskGroup, Family, PhoneDesk, Whose};
-use launcher_model::library_looks::{role_groups, seed};
+use launcher_model::desk::{DeskParam, DeskPress, FxRun};
+use launcher_model::library_looks::{hit_groups, hit_roles, role_groups, seed, strength_at};
+use launcher_model::live_fx::FxItem;
 use palette::{Body, PaletteKind, Target};
 use playback::{CellColumn, ColumnId, Content, EntryId, Live, LookCell, LookId, Owner, Params, PlaybackAction};
 use show_cook::Stage;
@@ -143,4 +145,48 @@ fn a_library_look_seeded_onto_room_138_plays_by_energy_and_focus() {
     let glow = recall(0.25, 0.0);
     let (g, s) = (level(&glow, &back), level(&slam, &back));
     assert!(g > 0.05 && g < s, "glow: the back low ({g} under {s})");
+
+    // A hit at Glow in the dark (`lights_busk::drive`): a glimmer, on the
+    // roles a low energy reaches (the back, not the faces), as strong as
+    // the look's curve says.
+    let live = Live::default().apply(&lit.show.desk, &PlaybackAction::RecallLook { look: LookId(1), energy: 0.25, focus: 0.0, fade: None }, &Owner::Hand { by: "busk".into() }, 0.0).unwrap();
+    let groups = hit_groups(&roles, &hit_roles(0.25, Focus::Dark));
+    assert!(groups.contains(&back) && !groups.contains(&key), "{groups:?}");
+    let (_, hang) = library.look_named("Cinematic Hang").unwrap();
+    let strength = strength_at(hang, 0.25);
+    let item = FxItem::Effect("glimmer".into());
+    let mut played = lit.clone();
+    let desk = phone(&played);
+    let mut live = live;
+    let by = Owner::Hand { by: "busk".into() };
+    for run in desk.item_presses_on(&item, true, &groups) {
+        let (column, entry) = match run {
+            FxRun::Add { column, effect } => {
+                // As lights_busk::add_effect_entry: an FX palette and an entry.
+                let palette = palette::Palette::new(effect.clone(), Body::Fx(palette::Fx { effect: effect.clone(), ..palette::Fx::default() }));
+                if let Ok(with) = played.apply(&project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette })) {
+                    played = with;
+                }
+                let id = played.show.desk.column(ColumnId(column)).unwrap().entries.iter().map(|e| e.id.0).max().unwrap_or(0) + 1;
+                let entry = playback::Entry { id: EntryId(id), name: effect.clone(), content: Content::Palette { palette: palette::PaletteRef { kind: PaletteKind::Fx, name: effect } }, mode: playback::Mode::Latch, releases_all: false, tags: Vec::new() };
+                played = played.apply(&project::ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: ColumnId(column), entry, index: usize::MAX })).unwrap();
+                (column, id)
+            }
+            FxRun::Press(DeskPress::Select { column, entry }) => (column, entry),
+            other => panic!("{other:?}"),
+        };
+        live = live.apply(&played.show.desk, &PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(entry) }, &by, 0.0).unwrap();
+    }
+    let hit_columns: Vec<u32> = phone(&played).strength_presses_on(&item, strength, &groups).iter().filter_map(|p| match p {
+        DeskPress::Param { column, param: DeskParam::Level, value } => {
+            assert!((value - strength).abs() < 1e-6);
+            Some(*column)
+        }
+        _ => None,
+    }).collect();
+    assert!(!hit_columns.is_empty(), "the glimmer plays on the back's FX columns");
+    let key_columns: Vec<u32> = phone(&played).groups.iter().filter(|g| g.name == key).flat_map(|g| g.columns.iter().map(|c| c.id)).collect();
+    assert!(hit_columns.iter().all(|c| !key_columns.contains(c)), "never on the faces in the dark");
+    let after = shown(&played, &live);
+    assert!(level(&after, &key) < 0.05, "the faces stay dark: {}", level(&after, &key));
 }
