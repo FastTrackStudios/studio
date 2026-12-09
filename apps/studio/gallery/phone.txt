@@ -25,12 +25,19 @@ Macros | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=macros,song=2
 Browser | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=browser,song=2
 
 ## Ignition · a song with a show
+# The busk's states (a cell picked on Looks, a fill held, an energy queued,
+# Blind) are made by presses: shoot the page, then press on it (the
+# `data-live-*` attributes name every control) before the next shot.
 Ignition · Synced | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=synced
 Ignition · Cue list | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=cues
 Ignition · Taken over, auto | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=auto
 Ignition · Taken over, manual | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=manual
+Ignition · Busk (main page, walk-in) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=manual
+Ignition · Busk, Auto | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=auto
+Macros | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=ignition,tab=macros,song=2
 Looks | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=looks,song=2
-Lights FX | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=ignition,tab=fx,song=2
+Colour Presets | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=colour presets,song=2
+Lights FX (running list on top) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=ignition,tab=fx,song=2
 Cues | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=cues,song=2
 Rig | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=rig,song=2
 Rig · Addresses | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=rig,song=2,rig=addresses
@@ -40,3 +47,4 @@ Fixture test | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=rig,song=2,test=
 Realtime · Auto | realtime,tab=ignition,ignition=auto
 Realtime · Manual | realtime,tab=ignition,ignition=manual
 Realtime · Looks | realtime,tab=looks
+Realtime · Macros | realtime,set=ignition,tab=macros

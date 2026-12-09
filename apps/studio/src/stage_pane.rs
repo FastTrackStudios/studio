@@ -173,14 +173,22 @@ pub fn StagePane(instance: String) -> Element {
 /// widget's element always in the same place (its attribute hands the
 /// widget over once: an element made again would be blank).
 #[component]
-pub fn StageLive(instance: String, venue: PathBuf, universes: Vec<u16>, #[props(default)] close_up: Option<([f32; 3], [f32; 3])>) -> Element {
+pub fn StageLive(
+    instance: String,
+    venue: PathBuf,
+    universes: Vec<u16>,
+    #[props(default)] close_up: Option<([f32; 3], [f32; 3])>,
+    /// BLIND: off the room's route, so the view keeps what it last drew.
+    #[props(default)]
+    blind: bool,
+) -> Element {
     let screen: Screen = use_context();
     let port = sacn_port();
     let close = close_up.is_some();
     let key = if close { CLOSE_KEY } else { KEY };
     let session = host::session(key, &close_program(&venue, &universes, port, close_up));
     if let Some(hub) = &screen.platform.hub {
-        hub.borrow_mut().route_stage(&instance, Some((port, universes.clone())));
+        hub.borrow_mut().route_stage(&instance, (!blind).then(|| (port, universes.clone())));
     }
     use_hook(move || {
         reaper();

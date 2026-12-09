@@ -440,7 +440,8 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
     let visualizer = try_use_context::<Visualizer>().map(|Visualizer(shown)| shown);
     // The show's desk, live: read again as the playhead moves (a hold
     // ending at a clip) and after each press.
-    let desk = phone_desk(&screen);
+    let mut desk = phone_desk(&screen);
+    crate::lights_busk::fill(&screen, &mut desk);
     let pressing = screen.clone();
     let on_desk = move |press: launcher_model::desk::DeskPress| desk_press(&pressing, press);
     // The rig's addresses (the paired venue's, else the session's own).
@@ -454,6 +455,34 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
     let testing_screen = screen.clone();
     let on_test = move |press: playback::PlaybackAction| testing_screen.run_action(actions::Action::Playback(press));
     let at = f64::from((screen.playhead)());
+    // Ignition's live pages: the busk's drives and the pages' asks.
+    let busk = use_context::<launcher_view::BuskShared>().0;
+    let open = try_use_context::<crate::lights_busk::OpenTab>().map(|crate::lights_busk::OpenTab(open)| open);
+    let lighting = screen.clone();
+    let on_light = move |asked: launcher_model::live_fx::LightAsk| crate::lights_busk::ask(&lighting, busk, open, asked);
+    // Walk-in by default: on opening Ignition with nothing else playing
+    // (no show loaded, nothing taken on the desk, the transport stopped),
+    // the walk-in goes up; else it isn't held.
+    let walked = try_use_context::<crate::lights_busk::WalkedIn>().map(|crate::lights_busk::WalkedIn(done)| done);
+    {
+        let screen = screen.clone();
+        let loaded = shows.loaded.is_some();
+        use_effect(move || {
+            let Some(mut walked) = walked else { return };
+            if *walked.peek() {
+                return;
+            }
+            walked.set(true);
+            let mut busk = busk;
+            let quiet = !loaded && phone_desk(&screen).taken() == 0 && !screen.transport.peek().playing;
+            if quiet && busk.peek().hold == Some(launcher_model::busk::Hold::WalkIn) {
+                let now = busk.peek().clone();
+                crate::lights_busk::drive(&screen, &now, vec![launcher_model::busk::Drive::Hold { hold: launcher_model::busk::Hold::WalkIn, fade: 0.0 }]);
+            } else {
+                busk.write().hold = None;
+            }
+        });
+    }
     let asking = screen.clone();
     let on_ask = move |ask: Ask| match ask {
         // The song's own lighting is loaded already.
@@ -462,7 +491,7 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
         Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) })),
     };
     rsx! {
-        launcher_view::LightsView { tab, shows, at, on_ask, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status }
+        launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status }
     }
 }
 
@@ -659,7 +688,7 @@ pub fn screenset_of(more: Option<More>) -> &'static str {
         None | Some(More::Session | More::Notes) => PROJECT,
         Some(More::Mixer) => crate::studio::MIXER_ALONE,
         Some(More::LightingVisualizer) => crate::studio::STAGE,
-        Some(More::LightingCues | More::Rig) => crate::studio::IGNITION,
+        Some(More::LightingCues | More::Rig | More::ColourPresets) => crate::studio::IGNITION,
     }
 }
 
@@ -831,6 +860,13 @@ pub fn LauncherPanel() -> Element {
     // The fixture the Rig tab tests, if one is: the feed closes on it.
     let mut rig_test = use_signal(|| None::<u32>);
     use_context_provider(|| launcher_view::RigTest(rig_test));
+    // The busk, one for every Ignition tab (its GO MODE and stage view
+    // global across them), on walk-in until someone plays; its clock.
+    let busk = use_signal(launcher_model::busk::Busk::default);
+    use_context_provider(|| launcher_view::BuskShared(busk));
+    let walked_in = use_signal(|| false);
+    use_context_provider(|| crate::lights_busk::WalkedIn(walked_in));
+    crate::lights_busk::use_clock(screen.clone(), busk);
     let width = use_memo(move || {
         let body = match (viewport, given) {
             (Some(crate::screen::Viewport(size)), _) => size().0,
@@ -890,6 +926,16 @@ pub fn LauncherPanel() -> Element {
                 at.set(next);
             }
     };
+    // The look chip and the colour chip open their pages.
+    {
+        let go = go.clone();
+        let open = use_callback(move |tab: Tab| {
+            let mut go = go.clone();
+            let next = at.peek().show_tab(tab);
+            go(next);
+        });
+        use_context_provider(|| crate::lights_busk::OpenTab(open));
+    }
     // `STUDIO_LAUNCHER_AT`: where Home opens, for a look at a page with no
     // one at the window (`setlist=<id>[,tab=chart|lyrics|setlist][,song=N]`).
     {
@@ -1081,6 +1127,8 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
             Some((venue, universes)) => {
                 let name = venue.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
                 // Testing a fixture on the Rig tab: the stage close on it.
+                // BLIND: the stage view stops following the room.
+                let blind = try_consume_context::<launcher_view::BuskShared>().is_some_and(|launcher_view::BuskShared(busk)| busk.read().view == launcher_model::busk::View::Blind);
                 let close_up = (tab == Tab::Rig)
                     // Not hooks: this runs inside LauncherPanel's render, on some tabs only.
                     .then(|| try_consume_context::<launcher_view::RigTest>().and_then(|launcher_view::RigTest(chan)| chan()))
@@ -1093,7 +1141,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
                         shows: read.shows.clone(),
                         feed: rsx! {
                             div { "data-home-stage": "", style: "position:absolute; inset:0;",
-                                crate::stage_pane::StageLive { key: "{close_up:?}", instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone(), close_up }
+                                crate::stage_pane::StageLive { key: "{close_up:?}", instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone(), close_up, blind }
                             }
                         },
                         status: format!("{name} · this Studio's lights"),
@@ -1120,6 +1168,8 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
             | Tab::Macros
             | Tab::Browser
             | Tab::Ignition
+            | Tab::LightMacros
+            | Tab::LightColours
             | Tab::Looks
             | Tab::LightFx
             | Tab::Rig
@@ -1340,7 +1390,7 @@ struct Visualizer(Signal<bool>);
 
 /// The open song's desk as the phone shows it: each column with the group
 /// it plays on, who has it and its parameters, each colour's swatch.
-fn phone_desk(screen: &Screen) -> launcher_model::desk::PhoneDesk {
+pub(crate) fn phone_desk(screen: &Screen) -> launcher_model::desk::PhoneDesk {
     use launcher_model::desk::{DeskColumn, DeskEntry, Family, PhoneDesk, Whose};
     let project = screen.project.read();
     let (desk, palettes) = (&project.show.desk, &project.show.palettes);
@@ -1383,6 +1433,14 @@ fn phone_desk(screen: &Screen) -> launcher_model::desk::PhoneDesk {
                         live: state.is_some_and(|s| s.live.contains(&entry.id)),
                         held: state.is_some_and(|s| s.held.contains(&entry.id)),
                         off,
+                        effect: match &entry.content {
+                            playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Fx => match palettes.get(palette::PaletteKind::Fx, &palette.name).map(|found| &found.body) {
+                                Some(palette::Body::Fx(fx)) => Some(fx.effect.clone()),
+                                _ => None,
+                            },
+                            _ => None,
+                        },
+                        tags: entry.tags.clone(),
                         level: match &entry.content {
                             playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Intensity => {
                                 match palettes.get(palette::PaletteKind::Intensity, &palette.name).map(|found| found.swatch(palettes)) {
@@ -1443,7 +1501,7 @@ fn target_name(target: &palette::Target) -> String {
 }
 
 /// A press on the phone's desk, as the engine's action.
-fn desk_press(screen: &Screen, press: launcher_model::desk::DeskPress) {
+pub(crate) fn desk_press(screen: &Screen, press: launcher_model::desk::DeskPress) {
     use launcher_model::desk::{DeskParam, DeskPress};
     use playback::{ColumnId, DeskConvert, EntryId, Param, PlaybackAction};
     let action = match press {
@@ -1457,6 +1515,7 @@ fn desk_press(screen: &Screen, press: launcher_model::desk::DeskPress) {
                 DeskParam::Rate => Param::Rate,
                 DeskParam::Size => Param::Size,
                 DeskParam::Phase => Param::Phase,
+                DeskParam::Fade => Param::Fade,
             };
             PlaybackAction::SetColumnParam { column: ColumnId(column), param, value }
         }

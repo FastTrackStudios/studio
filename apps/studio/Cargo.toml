@@ -198,6 +198,10 @@ transport-bar.workspace = true
 progress-view.workspace = true
 # The window's frame timer.
 futures-timer.workspace = true
+# Which fixtures light a lead point (Ignition's busk).
+light-patch.workspace = true
+# The effect library's effects, listed for the FX page.
+effect-library.workspace = true
 dock = { workspace = true, features = ["host"] }
 # The 3D stage's pane (`stage_pane.rs`): an architect process view, its
 # frames imported on each window's device and drawn by a Blitz widget.

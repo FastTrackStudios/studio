@@ -1070,6 +1070,14 @@ impl Screen {
         done
     }
 
+    /// A read action's answer, as the engine has it (none when nothing
+    /// here serves it).
+    pub fn read_action(&self, action: Action) -> Option<serde_json::Value> {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        self.platform.studio.borrow_mut().execute(Request { by, action }, now).ok().flatten()
+    }
+
     /// What's live on the show's desk, as the engine has it
     /// (`playback_read.desk_state`): nothing when no engine serves it here
     /// (a window joined to another's).

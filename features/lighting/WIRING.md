@@ -141,18 +141,8 @@ way: a command is done on the control side's copy of the hand's player
 and swapped in before the next frame (`show_engine::ShowControl`). What
 the two remaining live inputs need:
 
-- **Busking** (faders, flash and swop buttons, a tap tempo, a grand
-  master): each is a value the tick reads every frame, not a build. Add a
-  small lock-free state the control side writes and the tick reads
-  (`show_cook::tick::Shared` is the pattern: atomics, or a ring of
-  messages for a press), and have `Lights::evaluate` apply it: a fader as
-  a playback master (`light_playback::Playbacks::set_master`), a flash as a
-  playback entry with its own player held by a press, the tap tempo as the
-  `Tap` speed master (`SpeedMasters`), the grand master scaling dimmers
-  before encoding. Actions: one table group (`busk.set_fader`,
-  `busk.flash`, `busk.tap`, `busk.grand_master`) routed by `Engine::run`
-  to the show engine's control. Nothing needs rebuilding, so a fader moves
-  the lights in the next frame (25 ms at 40 Hz).
+- **Busking**: see "Ignition's live busk" below (what's wired now and
+  what's left).
 - **Sound input** (beat, level, onsets driving cues' `sound` triggers and
   effects' speed): the graph routes audio to the player's `sound` port
   (`show_player::SOUND`, declared and not fed). The processor turns each
@@ -163,3 +153,84 @@ the two remaining live inputs need:
   a `Sound` speed master follows the beat. Analysis stays on the audio
   thread and is allocation-free; the graph change is `project-graph`'s
   (connect a chosen track's audio to every lighting player's `sound`).
+
+## Ignition's live busk (the phone's main page, Macros, Looks, FX, Colour Presets)
+
+The model is `launcher_model::busk` (the controls and what each press asks:
+`Drive`), `live_fx` (hits, builds, fills, stops by tags), `gesture`
+(momentary, tap, slide-to-lock), `auto` (the planner), `looks` and `desk`
+(plain values the app makes from the desk). The app's glue is
+`apps/studio/src/lights_busk.rs`: each `Drive` becomes `playback.*`,
+`desk.*` and `palette.*` actions through the engine's existing playback
+path, and a 40 ms clock (only while something runs on time) moves builds,
+the groove's ring, the ending, next-beat landings and AUTO.
+
+**Wired end to end (the lights change):**
+
+- **Looks** are the show's desk data (`playback::Look`): cells over each
+  look's own energy steps × five focus steps, recorded from what's live
+  (`desk.record_look_cell`), recalled by `playback.recall_look` at the
+  energy and focus faders: the recorded cells either side tweened
+  (`playback::tween`, `Look::state`). Per family: the same entry both
+  sides interpolates its level, rate, size and spread; an intensity or an
+  effect on one side only fades with the fader; anything else (another
+  colour, effect, gobo or position) switches at the midpoint. A column
+  plays one entry and the desk evaluator has no blend of two palettes, so
+  a true colour mix or a crossfade of two effects is a switch for now.
+- **Walk-in, blue out, black out**: the saved look of that name, else
+  made from the desk by data (`PhoneDesk::hold_presses`: the washes' warmest
+  colour at 35% and a breathing effect where one is named so; the bluest
+  at 20%; every level column out). Walk-in goes up when Ignition opens
+  with nothing playing.
+- **Hits, builds, fills, stops, the ending's swell and final hits**: picked
+  from the effects whose tags the look's palette selects (desk entries'
+  `tags`, library effects' tags kept on the desk, `desk.set_effect_tags`,
+  else their library family); flashed, selected or, for a library effect
+  a column hasn't, added to it (one undo step) and selected. A build's and
+  a swell's strength is their columns' level and size.
+- **STOP** (a stop effect, then the stage at 25%) and **STOP GROOVE**
+  (frozen, ringing down): `playback.freeze`, the last sent bytes held over
+  the outlet with intensity scaled; letting go puts back exactly what the
+  desk and the show play (nothing under it changed).
+- **GO MODE** (Immediate, Next-Beat, Queued), **BACK**, **crossfade**
+  (`recall_look`'s fade: each selected column's clip fades in; what's
+  released snaps), **half/double time** (every running effect's rate).
+- **Masters**: `playback.set_masters`. The grand master scales the rig's
+  intensity channels in the outlet on every frame (the timeline too); FX
+  size and speed scale the desk's effect clips (their intensity and speed:
+  the clip has no size of its own).
+- **Focus**: the default front layer (front groups by name: Dark 0,
+  Silhouette 0 with the back up, Ambient 30%, Lead 30% with the groups
+  whose placed fixtures cover a lead point full, All full), unless the look
+  is recorded at that focus. **Lead points**: the venue's focus points;
+  movers aim by selecting their position entry of the point's name.
+- **Colour Presets**: written into a `Live` scheme (the song's own slot
+  names; its scheme kept) and played; looks naming a slot recolour.
+- **Blind**: the stage view taken off the room's route (it keeps what it
+  last drew).
+
+**Left to do:**
+
+- **The preview evaluation (Queued view, auditions, the detail pages'
+  feed in Blind/Queued).** Design: the engine evaluates the desk a second
+  time for the stage view only, with `Live` plus what's pending applied
+  (`PlaybackAction`s replayed on a copy of `Live`, never the engine's), the
+  same `desk_items::lights` and show-cook frame the outlet uses, into
+  universes routed to the stage view instead of the outlet's (never to
+  DMX out). An audition is one more flash on that copy. Until then the
+  Queued view shows the room, and an auditioned hit is only named on the
+  HIT pad (leaving Blind, the next live hit is it).
+- **Every-frame busk state.** The masters and the freeze are already
+  per-frame (outlet). A look's fade, the FX masters and the tween are
+  presses (each a new `Live`), so a fader drag sends a press per step;
+  fine at a thumb's pace. A lock-free state the tick reads would make the
+  fader continuous.
+- **AUTO's inputs.** Now: the tapped tempo and beat, the song's sections at
+  the playhead (while playing), the looks, the tagged palettes, its own
+  history. Later: sound analysis (onsets, level, beat phase) from the
+  player's `sound` port (below), to fire on what's heard, not only on
+  bars and sections.
+- **Talking** is a toggle on the page with no light yet (a look named
+  "Talking", like the holds, would be the natural one).
+- **Realtime** (no set) has no session, so no desk: its Ignition pages show
+  but don't play.
