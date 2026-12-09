@@ -290,7 +290,7 @@ pub struct ShowDocument {
 }
 
 fn no_desk(desk: &playback::Desk) -> bool {
-    desk.columns.is_empty()
+    desk.is_empty()
 }
 
 fn is_default(palettes: &palette::Palettes) -> bool {

@@ -1689,6 +1689,14 @@ actions! {
         SetDeskEntry "set_desk_entry" Changes,
         RemoveDeskEntry "remove_desk_entry" Destroys,
         MoveDeskEntry "move_desk_entry" Changes,
+        AddLook "add_look" Changes,
+        RenameLook "rename_look" Changes,
+        RemoveLook "remove_look" Destroys,
+        RecordLookCell "record_look_cell" Changes,
+        ClearLookCell "clear_look_cell" Destroys,
+        SetEnergies "set_energies" Changes,
+        SetLiveFx "set_live_fx" Changes,
+        SetLookFx "set_look_fx" Changes,
     }
     VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {
         SetLeveledItem "set_leveled_item" Changes,
@@ -1950,6 +1958,7 @@ actions! {
         SetColumnParam "set_column_param" Changes,
         LockColumn "lock_column" Changes,
         ReleaseAll "release_all" Changes,
+        RecallLook "recall_look" Changes,
         TestFixture "test_fixture" Changes,
         ReleaseTest "release_test" Changes,
     }

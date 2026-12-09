@@ -248,3 +248,109 @@ fn a_test_reads_from_its_name() {
     let release: PlaybackAction = serde_json::from_str(r#"{"action": "release_test"}"#).unwrap();
     assert_eq!(release, PlaybackAction::ReleaseTest { chan: None });
 }
+
+const SET: LookId = LookId(1);
+
+/// The desk with a look "Set" (nothing recorded).
+fn with_look() -> Desk {
+    desk().apply(&DeskAction::AddLook { look: Look::new(SET, "Set"), index: 0 }).unwrap()
+}
+
+fn cell(energy: u8, focus: Focus, wash: u32, level: f32) -> LookCell {
+    LookCell { energy, focus, columns: vec![CellColumn { column: WASH, live: vec![EntryId(wash)], params: Params { level, ..Params::default() } }] }
+}
+
+#[test]
+fn a_look_is_named_once_and_recorded_cell_by_cell() {
+    let desk = with_look();
+    assert_eq!(desk.apply(&DeskAction::AddLook { look: Look::new(LookId(2), "Set"), index: 9 }), Err(PlaybackError::DuplicateLook { name: "Set".into() }));
+    assert_eq!(desk.apply(&DeskAction::AddLook { look: Look::new(SET, "Other"), index: 9 }), Err(PlaybackError::LookTaken { look: 1 }));
+    assert_eq!(desk.apply(&DeskAction::RenameLook { look: SET, name: " ".into() }), Err(PlaybackError::NoName));
+    let recorded = desk.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(1, Focus::Band, 1, 0.5) }).unwrap();
+    let again = recorded.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(1, Focus::Band, 2, 1.0) }).unwrap();
+    assert_eq!(again.look(SET).unwrap().cells, vec![cell(1, Focus::Band, 2, 1.0)], "recorded over");
+    let cleared = again.apply(&DeskAction::ClearLookCell { look: SET, energy: 1, focus: Focus::Band }).unwrap();
+    assert!(cleared.look(SET).unwrap().cells.is_empty());
+    // A cell names this desk's latched entries, at one of its levels.
+    assert_eq!(desk.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(4, Focus::Band, 1, 1.0) }), Err(PlaybackError::EnergyOutOfRange { energy: 4, levels: 4 }));
+    assert_eq!(desk.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(0, Focus::Band, 9, 1.0) }), Err(PlaybackError::UnknownEntry { column: 1, entry: 9 }));
+    let flashed = LookCell { energy: 0, focus: Focus::Band, columns: vec![CellColumn { column: HITS, live: vec![EntryId(1)], params: Params::default() }] };
+    assert!(matches!(desk.apply(&DeskAction::RecordLookCell { look: SET, cell: flashed }), Err(PlaybackError::FlashSelected { .. })));
+    // Five levels: a fifth energy can be recorded.
+    let five = desk.apply(&DeskAction::SetEnergies { names: ["Ambient", "Chill", "Standard", "Energetic", "Crazy"].map(alloc::string::String::from).to_vec() }).unwrap();
+    assert_eq!(five.energy_levels().len(), 5);
+    assert!(five.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(4, Focus::Band, 1, 1.0) }).is_ok());
+    assert_eq!(desk.energy_levels(), ENERGIES.map(alloc::string::String::from).to_vec(), "the four until it names its own");
+    assert!(desk.apply(&DeskAction::RemoveLook { look: SET }).unwrap().looks.is_empty());
+}
+
+#[test]
+fn an_empty_cell_plays_the_nearest_energy_then_the_other_focus() {
+    let look = Look { id: SET, name: "Set".into(), fx: vec![], cells: vec![cell(0, Focus::Band, 1, 0.3), cell(3, Focus::Band, 2, 1.0), cell(2, Focus::Lead, 1, 0.7)] };
+    assert_eq!(look.cell(0, Focus::Band), Some(&cell(0, Focus::Band, 1, 0.3)), "recorded");
+    assert_eq!(look.cell(1, Focus::Band).map(|c| c.energy), Some(0), "nearest");
+    assert_eq!(look.cell(2, Focus::Band).map(|c| c.energy), Some(3), "nearest");
+    assert_eq!(look.cell(3, Focus::Lead).map(|c| (c.energy, c.focus)), Some((2, Focus::Lead)), "same focus first");
+    let band_only = Look { cells: vec![cell(3, Focus::Band, 2, 1.0)], ..look.clone() };
+    assert_eq!(band_only.cell(0, Focus::Lead).map(|c| (c.energy, c.focus)), Some((3, Focus::Band)), "then the other focus");
+    let even = Look { cells: vec![cell(0, Focus::Band, 1, 0.3), cell(2, Focus::Band, 2, 1.0)], ..look };
+    assert_eq!(even.cell(1, Focus::Band).map(|c| c.energy), Some(0), "the calmer of two as near");
+    assert!(Look::new(SET, "Empty").cell(0, Focus::Band).is_none());
+}
+
+#[test]
+fn recalling_a_look_releases_the_rest_and_plays_its_cell() {
+    let desk = with_look().apply(&DeskAction::RecordLookCell { look: SET, cell: cell(2, Focus::Band, 2, 0.6) }).unwrap();
+    let by = hand();
+    let pressed = |live: &Live, action: PlaybackAction| live.apply(&desk, &action, &by, 4.0).unwrap();
+    let soloist = pressed(&Live::default(), PlaybackAction::SelectEntry { column: ZONES, entry: EntryId(1) });
+    let walk_in = pressed(&soloist, PlaybackAction::SelectEntry { column: LOOKS, entry: EntryId(1) });
+    let recalled = pressed(&walk_in, PlaybackAction::RecallLook { look: SET, energy: 0, focus: Focus::Lead });
+    assert!(recalled.columns.get(&LOOKS).is_none(), "released");
+    assert_eq!(recalled.columns[&ZONES].live, vec![EntryId(1)], "a protected column stays");
+    let wash = &recalled.columns[&WASH];
+    assert_eq!((wash.live.clone(), wash.params.level, wash.owner.clone(), wash.since), (vec![EntryId(2)], 0.6, by.clone(), Some(4.0)));
+    // What's live records as the cell it came from.
+    assert_eq!(recalled.record(&desk), vec![cell(2, Focus::Band, 2, 0.6).columns[0].clone(), CellColumn { column: ZONES, live: vec![EntryId(1)], params: Params::default() }]);
+    assert_eq!(Live::default().apply(&desk, &PlaybackAction::RecallLook { look: LookId(9), energy: 0, focus: Focus::Band }, &by, 0.0), Err(PlaybackError::UnknownLook { look: 9 }));
+    let empty = with_look();
+    assert_eq!(Live::default().apply(&empty, &PlaybackAction::RecallLook { look: SET, energy: 0, focus: Focus::Band }, &by, 0.0), Err(PlaybackError::LookEmpty { look: 1 }));
+    // A column gone since it was recorded plays without it.
+    let gone = desk.apply(&DeskAction::RemoveColumn { id: WASH }).unwrap();
+    assert!(Live::default().apply(&gone, &PlaybackAction::RecallLook { look: SET, energy: 2, focus: Focus::Band }, &by, 0.0).unwrap().columns.is_empty());
+}
+
+#[test]
+fn a_desk_with_looks_is_made_by_its_own_actions_and_reads_as_saved() {
+    let desk = with_look()
+        .apply(&DeskAction::RecordLookCell { look: SET, cell: cell(1, Focus::Lead, 1, 0.4) })
+        .unwrap()
+        .apply(&DeskAction::SetEnergies { names: ["Low", "High"].map(alloc::string::String::from).to_vec() })
+        .unwrap();
+    let made = desk.actions().iter().try_fold(Desk::default(), |desk, action| desk.apply(action)).unwrap();
+    assert_eq!(made, desk);
+    // An old desk (columns only) reads with no looks.
+    let old = serde_json::json!({ "columns": [] });
+    assert_eq!(serde_json::from_value::<Desk>(old).unwrap(), Desk::default());
+    let text = serde_json::to_value(&desk).unwrap();
+    assert_eq!(serde_json::from_value::<Desk>(text).unwrap(), desk);
+}
+
+#[test]
+fn a_looks_live_fx_are_the_global_palette_with_its_own_changes() {
+    let item = |name: &str| FxItem::Entry { name: name.into() };
+    let effect = |name: &str| FxItem::Effect { effect: name.into() };
+    let desk = with_look()
+        .apply(&DeskAction::SetLiveFx { kind: FxKind::Hit, items: vec![item("White flash"), item("Blinder"), effect("snap")] })
+        .unwrap()
+        .apply(&DeskAction::SetLookFx { look: SET, kind: FxKind::Hit, include: vec![effect("colour bump"), item("Blinder")], exclude: vec![item("White flash")] })
+        .unwrap();
+    assert_eq!(desk.effective_fx(None, FxKind::Hit), vec![item("White flash"), item("Blinder"), effect("snap")], "no look: the global palette");
+    assert_eq!(desk.effective_fx(Some(SET), FxKind::Hit), vec![item("Blinder"), effect("snap"), effect("colour bump")], "less what it takes out, then what it adds, once");
+    assert!(desk.effective_fx(Some(SET), FxKind::Build).is_empty());
+    assert_eq!(desk.apply(&DeskAction::SetLookFx { look: LookId(9), kind: FxKind::Fill, include: vec![], exclude: vec![] }), Err(PlaybackError::UnknownLook { look: 9 }));
+    let cleared = desk.apply(&DeskAction::SetLiveFx { kind: FxKind::Hit, items: vec![] }).unwrap();
+    assert!(cleared.live_fx.is_empty() && !cleared.is_empty());
+    let made = desk.actions().iter().try_fold(Desk::default(), |desk, action| desk.apply(action)).unwrap();
+    assert_eq!(made, desk, "made by its own actions");
+}

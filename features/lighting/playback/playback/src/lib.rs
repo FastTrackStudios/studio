@@ -44,8 +44,11 @@
 
 extern crate alloc;
 
+mod looks;
 #[cfg(test)]
 mod tests;
+
+pub use looks::{CellColumn, ENERGIES, Focus, FxItem, FxKind, FxOverride, LiveFx, Look, LookCell, LookId};
 
 use alloc::{
     collections::BTreeMap,
@@ -207,11 +210,21 @@ impl Column {
     }
 }
 
-/// A show's desk: its columns, in order.
+/// A show's desk: its columns, in order, and its saved looks.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Desk {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub columns: Vec<Column>,
+    /// Its dynamic looks ([`Look`]), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<Look>,
+    /// Its energy levels, calmest first; none: [`ENERGIES`]
+    /// ([`Desk::energy_levels`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub energies: Vec<String>,
+    /// The live FX palettes, one a kind at most ([`Desk::effective_fx`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live_fx: Vec<LiveFx>,
 }
 
 /// A column's fields besides its entries, changed together.
@@ -248,6 +261,28 @@ pub enum DeskAction {
     RemoveDeskEntry { column: ColumnId, entry: EntryId },
     /// To `index` among its column's entries.
     MoveDeskEntry { column: ColumnId, entry: EntryId, index: usize },
+    /// A saved look, at `index` among them (its cells as they are).
+    AddLook { look: Look, index: usize },
+    RenameLook { look: LookId, name: String },
+    /// Gone, with its cells.
+    RemoveLook { look: LookId },
+    /// `cell` stored in `look` at its energy and focus, over what was there.
+    RecordLookCell { look: LookId, cell: LookCell },
+    /// Nothing recorded at `energy` and `focus` (it plays the nearest).
+    ClearLookCell { look: LookId, energy: u8, focus: Focus },
+    /// The energy levels, calmest first; none: [`ENERGIES`].
+    SetEnergies { names: Vec<String> },
+    /// The global live FX palette of `kind` (none: empty).
+    SetLiveFx { kind: FxKind, items: Vec<FxItem> },
+    /// What `look` adds to and takes out of the `kind` palette.
+    SetLookFx {
+        look: LookId,
+        kind: FxKind,
+        #[serde(default)]
+        include: Vec<FxItem>,
+        #[serde(default)]
+        exclude: Vec<FxItem>,
+    },
 }
 
 /// Why a desk or playback action was refused.
@@ -280,6 +315,16 @@ pub enum PlaybackError {
     PinnedColumn { column: u32 },
     #[error("{param:?} of {value} is outside its range")]
     ParamOutOfRange { param: Param, value: f32 },
+    #[error("there's no look {look}")]
+    UnknownLook { look: u32 },
+    #[error("there's already a look {look}")]
+    LookTaken { look: u32 },
+    #[error("there's already a look named {name}")]
+    DuplicateLook { name: String },
+    #[error("look {look} has nothing recorded")]
+    LookEmpty { look: u32 },
+    #[error("energy {energy} is past the desk's {levels} levels")]
+    EnergyOutOfRange { energy: u8, levels: u32 },
     #[error("fixture {chan} can't be tested at {what}: a value is a finite number")]
     TestValue { chan: ChanId, what: String },
 }
@@ -406,6 +451,14 @@ impl Desk {
                 let index = (*index).min(entries.len());
                 entries.insert(index, moved);
             }
+            DeskAction::AddLook { .. }
+            | DeskAction::RenameLook { .. }
+            | DeskAction::RemoveLook { .. }
+            | DeskAction::RecordLookCell { .. }
+            | DeskAction::ClearLookCell { .. }
+            | DeskAction::SetEnergies { .. }
+            | DeskAction::SetLiveFx { .. }
+            | DeskAction::SetLookFx { .. } => self.apply_look(&mut next, action)?,
         }
         Ok(next)
     }
@@ -418,13 +471,20 @@ impl Desk {
 
     /// The actions that take this desk to `to`, each accepted in turn:
     /// columns alike from the first stay; the rest go and `to`'s come, in
-    /// its order, whole.
+    /// its order, whole; then the energy levels and the looks the same way.
     #[must_use]
     pub fn actions_to(&self, to: &Desk) -> Vec<DeskAction> {
         let keep = self.columns.iter().zip(&to.columns).take_while(|(a, b)| a == b).count();
         let mut out: Vec<DeskAction> = self.columns[keep..].iter().map(|c| DeskAction::RemoveColumn { id: c.id }).collect();
         out.extend(to.columns[keep..].iter().enumerate().map(|(n, column)| DeskAction::AddColumn { column: column.clone(), index: keep + n }));
+        out.extend(self.look_actions_to(to));
         out
+    }
+
+    /// Nothing on it: no column, no look, the levels as they come.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty()
     }
 }
 
@@ -550,6 +610,16 @@ pub enum PlaybackAction {
     LockColumn { column: ColumnId, on: bool },
     /// Every column but the protected released.
     ReleaseAll,
+    /// Saved look `look` played at `energy` (its place among the desk's
+    /// levels) and `focus`: every column but the protected released, the
+    /// cell's entries selected with its parameters ([`Look::cell`]: an
+    /// empty cell plays the nearest recorded).
+    RecallLook {
+        look: LookId,
+        energy: u8,
+        #[serde(default)]
+        focus: Focus,
+    },
     /// Fixture `chan` held at `values` (an attribute at its value, as a
     /// cue writes it: 0 to 1, pan and tilt in degrees) and `raw` (a
     /// channel's offset from its address at a byte, over its attribute's)
@@ -730,6 +800,11 @@ impl Live {
                 next.columns.entry(*id).or_default().locked = *on;
             }
             PlaybackAction::ReleaseAll => next.release_all(desk),
+            PlaybackAction::RecallLook { look, energy, focus } => {
+                let saved = desk.look(*look).ok_or(PlaybackError::UnknownLook { look: look.0 })?;
+                let cell = saved.cell(*energy, *focus).ok_or(PlaybackError::LookEmpty { look: look.0 })?;
+                next.recall(desk, cell, by, since);
+            }
             // A test isn't a press on the desk: `Tests::apply` holds it.
             PlaybackAction::TestFixture { .. } | PlaybackAction::ReleaseTest { .. } => {}
         }
