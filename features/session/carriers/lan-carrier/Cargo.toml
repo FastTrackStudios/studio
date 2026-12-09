@@ -1,0 +1,21 @@
+[package]
+name = "lan-carrier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A carrier between machines on one local network: a relay on TCP behind a pass a person types once, every frame sealed with a key from it, a peer that reconnects by itself"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+carrier.workspace = true
+# The pass and the nonces, from the system's randomness.
+getrandom.workspace = true
+# The pass's key, the proofs and each frame's seal (keyed BLAKE3).
+blake3 = "1.8"
+
+[dev-dependencies]
+carrier-conformance.workspace = true
+tempfile = "3"

@@ -10153,6 +10153,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-link"
+version = "0.1.0"
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10890,6 +10894,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "364b49d1c98c07972e16fe1346463becc08bcd663da04e6e37ab1bea068dce6a"
 dependencies = [
  "regex-automata",
+]
+
+[[package]]
+name = "lan-carrier"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "carrier",
+ "carrier-conformance",
+ "getrandom 0.3.4",
+ "tempfile",
 ]
 
 [[package]]
