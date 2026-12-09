@@ -44,8 +44,6 @@ struct Ui {
     focus_pop: bool,
     venue_pop: bool,
     masters: bool,
-    /// Song cues on the masters page: all, hits, off.
-    cues: &'static str,
     /// The executor a finger holds.
     held: Option<Action>,
     /// A guarded press arming, and its count (a later press cancels it).
@@ -100,7 +98,8 @@ pub fn Console(
 ) -> Element {
     let busk = use_busk();
     let send = use_send(on_light);
-    let mut ui = use_signal(|| Ui { cues: "all", ..Ui::default() });
+    let chip = try_use_context::<crate::pages::live::LinkChip>();
+    let mut ui = use_signal(Ui::default);
     let mut flash = use_signal(|| (String::new(), false, 0_u64));
     let say = use_callback(move |(words, nyet): (String, bool)| {
         let n = flash.peek().2 + 1;
@@ -238,8 +237,8 @@ pub fn Console(
             BuskPress::Master(launcher_model::busk::Master::FxSize, 1.0),
             BuskPress::Master(launcher_model::busk::Master::FxSpeed, 1.0),
             BuskPress::Crossfade(launcher_model::busk::Crossfade::Snap),
+            BuskPress::SongCues(launcher_model::busk::SongCues::All),
         ]);
-        ui.write().cues = "all";
         say.call(("Masters reset".to_owned(), false));
     });
 
@@ -304,7 +303,7 @@ pub fn Console(
     let cur_step = steps.current(energy);
     let fade = steps.fade();
     let stage_h = if feed_shown { 226 } else { 48 };
-    let warn = masters_warning(&now, state.cues);
+    let warn = masters_warning(&now, &now.cues.name().to_lowercase());
 
     rsx! {
         style { {STYLE} }
@@ -325,9 +324,17 @@ pub fn Console(
                         span { class: "cn-chev", "▼" }
                     }
                     div { class: if flash_now.0.is_empty() { "cn-flash" } else if flash_now.1 { "cn-flash show nyet" } else { "cn-flash show" }, "data-console-flash": "{flash_now.0}", "{flash_now.0}" }
-                    div { class: "cn-link", title: "Round trip to Studio",
-                        span { class: "cn-led on" }
-                        span { {link.clone().unwrap_or_else(|| "local".to_owned())} }
+                    {
+                        let shown = chip.and_then(|crate::pages::live::LinkChip(shown, _)| shown());
+                        let pressed = chip.and_then(|crate::pages::live::LinkChip(_, press)| press);
+                        let (words, dot) = shown.unwrap_or_else(|| (link.clone().unwrap_or_else(|| "local".to_owned()), "green".to_owned()));
+                        rsx! {
+                            div { class: "cn-link", title: "The link to the lights", "data-console-link": "{dot}",
+                                onclick: move |_| if let Some(press) = pressed { press.call(()) },
+                                span { class: "cn-led on {dot}" }
+                                span { "{words}" }
+                            }
+                        }
                     }
                     if !feed_shown {
                         button { class: "cn-showstage", title: "Show the stage view", "data-console-press": "show-stage", onclick: move |_| on_toggle_feed.call(()), svg { view_box: "0 0 12 12", width: "12", height: "12", fill: "none", stroke: "currentColor", stroke_width: "1.4", path { d: "M3 4.5 6 7.5 9 4.5" } } }
@@ -940,7 +947,7 @@ fn Masters(
     on_track: EventHandler<MountedEvent>,
 ) -> Element {
     let mut ui = ui;
-    let cues = ui.read().cues;
+    let cues = busk.cues;
     rsx! {
         div { class: "cn-masters", "data-console-masters": "",
             div { class: "cn-mf",
@@ -976,16 +983,25 @@ fn Masters(
             div { class: "cn-mside",
                 div { class: "cn-seg",
                     span { class: "cn-k", "Song cues" }
-                    for (word , key) in [("All", "all"), ("Hits", "hits"), ("Off", "off")] {
-                        button { key: "{key}", class: if cues == key { "on" } else { "" },
+                    for each in launcher_model::busk::SongCues::ALL {
+                        button { key: "{each.name()}", class: if cues == each { "on" } else { "" }, "data-console-cues": "{each.name()}",
                             onclick: move |_| {
-                                ui.write().cues = key;
-                                if key != "all" {
-                                    say.call(("Not yet: the song's own cues always play".to_owned(), true));
-                                }
+                                send.call(BuskPress::SongCues(each));
+                                say.call((match each {
+                                    launcher_model::busk::SongCues::All => "Song cues: all play; the song takes each column back at its next cue".to_owned(),
+                                    launcher_model::busk::SongCues::Hits => "Song cues: hits only; the busk keeps the rest".to_owned(),
+                                    launcher_model::busk::SongCues::Off => "Song cues off: the busk keeps everything it holds".to_owned(),
+                                }, false));
                             },
-                            "{word}"
+                            "{each.name()}"
                         }
+                    }
+                    button { class: "cn-back-song", "data-console-press": "back-to-song", title: "Let go of everything: the song's lighting plays",
+                        onclick: move |_| {
+                            send.call(BuskPress::BackToSong);
+                            say.call(("Back to the song's lighting".to_owned(), false));
+                        },
+                        "Back to song"
                     }
                 }
                 div { class: "cn-seg",

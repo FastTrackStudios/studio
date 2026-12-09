@@ -20,17 +20,12 @@ use crate::pages::live::{now_ms, use_busk};
 #[component]
 pub fn PhoneLooks(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
     let busk = use_busk();
+    let send = crate::pages::live::use_send(on_light);
     let mut editing = use_signal(|| None::<u32>);
     let cell = use_signal(|| (0u8, Focus::All));
     let naming = use_signal(|| None::<String>);
     let now = busk.read().clone();
-    let play = move |name: String| {
-        let mut busk = busk;
-        let drives = busk.write().press(launcher_model::busk::BuskPress::Change { change: Change::Look(Some(name)), at: now_ms() });
-        if !drives.is_empty() {
-            on_light.call(LightAsk::Drives(drives));
-        }
-    };
+    let play = move |name: String| send.call(launcher_model::busk::BuskPress::Change { change: Change::Look(Some(name)), at: now_ms() });
     let look = |id: u32| desk.looks.iter().find(|each| each.id == id).cloned();
     let open = editing().and_then(look).or_else(|| now.look.as_deref().and_then(|name| desk.look_named(name)).cloned());
     let taken = desk.looks.clone();

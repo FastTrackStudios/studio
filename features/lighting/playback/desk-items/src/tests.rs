@@ -240,3 +240,35 @@ fn an_effects_column_takes_the_masters_and_a_select_fades_in() {
     assert_eq!((clip.intensity, clip.speed), (0.5, 2.0), "size and speed mastered");
     assert!(clip.fade_in > 0.0, "fades in");
 }
+
+/// The Console's Song cues over a song that presses the front colour at
+/// 2 s and 10 s: a busk's look holds the front colour and its hit column.
+/// All: the song's next press takes the colour back (the override rule).
+/// Hits: the colour is the busk's until handed back; the hit column isn't
+/// locked, so the song's hits flash. Off: both locked. Handed back (a
+/// release): the song's at once.
+#[test]
+fn song_cues_say_whether_the_songs_next_press_takes_back_what_the_busk_holds() {
+    use playback::SongCues;
+    let starts = [(COLOUR, vec![2.0, 10.0]), (HITS, vec![3.0, 11.0])].into_iter().collect();
+    let busked = hand_at(5.0, &[select(COLOUR, 1)]);
+    assert!(busked.locks_for(&desk(), SongCues::All).is_empty(), "nothing locked to undo");
+    assert_eq!(holds(&busked, &starts, &tempo())[&COLOUR].until, 10.0, "All: the song's next press takes it back");
+
+    let locks = busked.locks_for(&desk(), SongCues::Hits);
+    assert_eq!(locks, vec![PlaybackAction::LockColumn { column: COLOUR, on: true }]);
+    let by = Owner::Hand { by: "JT".into() };
+    let kept = locks.iter().fold(busked.clone(), |live, press| live.apply(&desk(), press, &by, 5.0).unwrap());
+    assert_eq!(holds(&kept, &starts, &tempo())[&COLOUR].until, f64::INFINITY, "Hits: the busk's until handed back");
+    assert!(kept.locks_for(&desk(), SongCues::Hits).is_empty(), "already so");
+    assert_eq!(kept.locks_for(&desk(), SongCues::All), vec![PlaybackAction::LockColumn { column: COLOUR, on: false }], "back to All: let be");
+
+    // A hit column the busk holds is locked only under Off.
+    let mut with_hit = kept.clone();
+    with_hit.columns.insert(HITS, playback::ColumnState { live: vec![EntryId(1)], owner: by.clone(), since: Some(5.0), ..playback::ColumnState::default() });
+    assert!(with_hit.locks_for(&desk(), SongCues::Hits).is_empty(), "Hits: the hit tier stays the song's to flash");
+    assert_eq!(with_hit.locks_for(&desk(), SongCues::Off), vec![PlaybackAction::LockColumn { column: HITS, on: true }]);
+
+    let handed_back = kept.apply(&desk(), &PlaybackAction::ReleaseAll, &by, 6.0).unwrap();
+    assert!(holds(&handed_back, &starts, &tempo()).is_empty(), "handed back: the song's at once");
+}

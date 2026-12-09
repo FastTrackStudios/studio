@@ -571,3 +571,25 @@ mod auto {
         assert!(matches!(go[0], Act::Fire { .. }) && auto.next.is_some(), "GO fires it, the next queued");
     }
 }
+
+#[test]
+fn song_cues_travel_to_the_desk_and_back_to_song_lets_go_of_everything() {
+    use crate::busk::{Busk, BuskPress, Change, Drive, Hold, SongCues};
+    let mut busk = Busk::default();
+    assert_eq!(busk.cues, SongCues::All, "the song's lighting plays by default");
+    assert_eq!(busk.press(BuskPress::SongCues(SongCues::Hits)), vec![Drive::SongCues(SongCues::Hits)]);
+    assert_eq!(busk.cues, SongCues::Hits);
+    busk.press(BuskPress::Hold(Hold::WalkIn));
+    busk.press(BuskPress::Change { change: Change::Look(Some("Warm".into())), at: 0.0 });
+    busk.press(BuskPress::Talking);
+    assert!(busk.auto && busk.talking && busk.look.is_some());
+    let drives = busk.press(BuskPress::BackToSong);
+    assert_eq!(drives, vec![Drive::Talking(false), Drive::Release, Drive::SongCues(SongCues::All)]);
+    assert!(!busk.auto && !busk.talking, "AUTO off, or it would take the stage again");
+    assert_eq!((busk.look.clone(), busk.hold, busk.cues), (None, None, SongCues::All));
+    // It travels: an older controller's busk (no cues) reads as All.
+    let mut old = serde_json::to_value(&busk).expect("a value");
+    old.as_object_mut().expect("an object").remove("cues");
+    let read: Busk = serde_json::from_value(old).expect("still a busk");
+    assert_eq!(read.cues, SongCues::All);
+}

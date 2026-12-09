@@ -56,14 +56,8 @@ pub fn PhoneFx(desk: PhoneDesk, press: Callback<DeskPress>, on_light: Callback<L
     let picked = use_picked();
     let family = use_signal(|| Family::Fx);
     let mut source = use_signal(|| false);
-    let busk = crate::pages::live::use_busk();
-    let gate = use_callback(move |presses: Vec<DeskPress>| {
-        let mut busk = busk;
-        let drives = busk.write().press(launcher_model::busk::BuskPress::Change { change: launcher_model::busk::Change::Desk(presses), at: crate::pages::live::now_ms() });
-        if !drives.is_empty() {
-            on_light.call(LightAsk::Drives(drives));
-        }
-    });
+    let send = crate::pages::live::use_send(on_light);
+    let gate = use_callback(move |presses: Vec<DeskPress>| send.call(launcher_model::busk::BuskPress::Change { change: launcher_model::busk::Change::Desk(presses), at: crate::pages::live::now_ms() }));
     if desk.groups.is_empty() {
         return rsx! { NoDesk { press } };
     }

@@ -34,10 +34,33 @@ pub fn use_busk() -> Signal<Busk> {
     try_use_context::<BuskShared>().map_or(own, |shared| shared.0)
 }
 
-/// Milliseconds on the clock the busk and the app share.
+/// Presses go to a busk on another machine (`ignition-link`): given, the
+/// pages press nothing here and the shared busk is the copy that machine
+/// sends back.
+#[derive(Clone, Copy)]
+pub struct RemoteBusk(pub Callback<BuskPress>);
+
+/// The link to the busk's machine as the Console's chip shows it: its
+/// words, its dot (green, amber, red, grey), and what a press on it does
+/// (the phone's connect sheet); none: the busk is this machine's own.
+#[derive(Clone, Copy)]
+pub struct LinkChip(pub Signal<Option<(String, String)>>, pub Option<Callback<()>>);
+
+// layout:allow(static) the busk machine's clock less this one's, set by the app's link (one clock per process)
+static CLOCK_OFFSET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Put the busk's clock `offset` ms from this machine's: a controller's,
+/// so the times in its presses and what it draws are the busk machine's.
+pub fn set_clock_offset(offset: f64) {
+    CLOCK_OFFSET.store(offset.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Milliseconds on the clock the busk and the app share (the busk
+/// machine's, on a controller: [`set_clock_offset`]).
 #[must_use]
 pub fn now_ms() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64() * 1000.0)
+    let here = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64() * 1000.0);
+    here + f64::from_bits(CLOCK_OFFSET.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// A number 0 to 1 that differs press to press.
@@ -49,7 +72,12 @@ fn roll() -> f64 {
 /// A press on the busk, what it asks handed to the app.
 pub(crate) fn use_send(on_light: Callback<LightAsk>) -> Callback<BuskPress> {
     let busk = use_busk();
+    let remote = try_use_context::<RemoteBusk>();
     use_callback(move |press: BuskPress| {
+        if let Some(RemoteBusk(remote)) = remote {
+            remote.call(press);
+            return;
+        }
         let mut busk = busk;
         let drives = busk.write().press(press);
         if !drives.is_empty() {

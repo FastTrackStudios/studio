@@ -66,7 +66,7 @@ use chrome::{Foot, MoreSheet, Sidebar};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 use pages::home::{HomeView, SignalView};
 pub use pages::desk::{Picked, RigAddresses, RigTest};
-pub use pages::live::{BuskShared, StatusBar, ViewSwitch, now_ms};
+pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewSwitch, now_ms, set_clock_offset};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
 use pages::shows::{SetlistsView, ShowView};

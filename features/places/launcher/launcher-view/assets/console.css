@@ -51,6 +51,10 @@
 .cn .cn-chev { color: var(--dim); font-size: 9px; }
 .cn .cn-link { display: flex; align-items: center; gap: 5px; font-family: "JetBrains Mono", monospace; font-size: 10.5px; color: var(--mid); height: 30px; padding: 0; text-shadow: 0 1px 3px #000; white-space: nowrap; }
 .cn .cn-link .cn-led { --c: #4fd17a; }
+.cn .cn-link .cn-led.amber { --c: #f0b43c; }
+.cn .cn-link .cn-led.red { --c: #ff4b4b; }
+.cn .cn-link .cn-led.grey { --c: #6b6f78; box-shadow: none; }
+.cn .cn-link { cursor: pointer; }
 .cn .cn-vbadge { margin-left: auto; position: relative; overflow: hidden; height: 30px; min-width: 84px; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; background: rgba(8,8,10,.8); border: 1px solid var(--hair); font-family: "JetBrains Mono", monospace; font-size: 11.5px; font-weight: 800; letter-spacing: .12em; }
 .cn .cn-vbadge .cn-led { --c: #ff4b4b; }
 .cn.v-queued .cn-vbadge { color: var(--queue); border-color: var(--queue); }
@@ -183,6 +187,7 @@
 .cn .cn-seg { height: 40px; display: grid; grid-auto-flow: column; gap: 1px; background: var(--hair); align-items: stretch; }
 .cn .cn-seg .cn-k { background: var(--bg); display: flex; align-items: center; padding: 0 6px 0 10px; }
 .cn .cn-seg button { background: var(--p1); font-family: "JetBrains Mono", monospace; font-size: 11px; font-weight: 700; color: var(--mid); display: flex; align-items: center; justify-content: center; }
+.cn .cn-seg .cn-back-song { color: var(--amber); padding: 0 8px; }
 .cn .cn-seg button.on { background: var(--amber-lo); color: var(--amber); box-shadow: inset 0 -2px 0 var(--amber); }
 .cn .cn-pact .cn-seg button.on { background: var(--ac-press); color: var(--fg); box-shadow: inset 0 -2px 0 var(--ac); }
 .cn .cn-hits { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; grid-auto-rows: 1fr; gap: 1px; background: var(--hair); flex: 1 1 auto; min-height: 0; overflow: hidden; }

@@ -22,16 +22,11 @@ fn kept(presets: &[ColourPreset]) -> Vec<(String, Vec<String>)> {
 #[component]
 pub fn PhoneColours(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
     let busk = use_busk();
+    let send = crate::pages::live::use_send(on_light);
     let mut editing = use_signal(|| None::<usize>);
     let now = busk.read().clone();
     let playing = now.pending.preset.unwrap_or(now.preset);
-    let pick = move |n: usize| {
-        let mut busk = busk;
-        let drives = busk.write().press(BuskPress::Change { change: Change::Preset(n), at: now_ms() });
-        if !drives.is_empty() {
-            on_light.call(LightAsk::Drives(drives));
-        }
-    };
+    let pick = move |n: usize| send.call(BuskPress::Change { change: Change::Preset(n), at: now_ms() });
     let presets = desk.presets.clone();
     let open = editing().filter(|n| *n < presets.len());
     rsx! {

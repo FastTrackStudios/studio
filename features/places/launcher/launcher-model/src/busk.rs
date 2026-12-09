@@ -305,6 +305,31 @@ impl Hold {
     }
 }
 
+/// How much of the song's own lighting plays under the busk (the
+/// Console's "Song cues"; the engine's `playback::SongCues`): all of it
+/// (its next press of a column takes back what the busk holds), its hits
+/// only (the busk keeps the rest until handed back), or none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum SongCues {
+    #[default]
+    All,
+    Hits,
+    Off,
+}
+
+impl SongCues {
+    pub const ALL: [SongCues; 3] = [SongCues::All, SongCues::Hits, SongCues::Off];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            SongCues::All => "All",
+            SongCues::Hits => "Hits",
+            SongCues::Off => "Off",
+        }
+    }
+}
+
 /// Every running effect's speed against the tapped tempo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum TimeScale {
@@ -490,6 +515,9 @@ pub struct Busk {
     pub section: i64,
     /// What's to happen on time (the ending's steps), soonest first.
     pub due: Vec<(f64, Drive)>,
+    /// How much of the song's own lighting plays under the busk.
+    #[serde(default)]
+    pub cues: SongCues,
     /// The latest taps' times, milliseconds, oldest first.
     taps: Vec<f64>,
 }
@@ -539,6 +567,7 @@ impl Default for Busk {
             beats_a_bar: BEATS_A_BAR,
             section: 0,
             due: Vec::new(),
+            cues: SongCues::All,
             taps: Vec::new(),
         }
     }
@@ -618,6 +647,12 @@ pub enum BuskPress {
     Half,
     /// The section after (1) or before (-1).
     Section(i64),
+    /// How much of the song's own lighting plays under the busk.
+    SongCues(SongCues),
+    /// Back to the song: the busk lets go of everything (no look, no hold,
+    /// no talking light, AUTO off, nothing waiting) and the song's own
+    /// lighting plays, all of it, at once.
+    BackToSong,
 }
 
 /// What the busk asks of the desk, in order.
@@ -660,6 +695,9 @@ pub enum Drive {
     Audition(FxItem),
     /// The masters now.
     Masters(Masters),
+    /// How much of the song's lighting plays under what the busk holds
+    /// (the desk's columns locked against its next press, or let be).
+    SongCues(SongCues),
 }
 
 impl Drive {
@@ -745,6 +783,24 @@ impl Busk {
                 }
             }
             BuskPress::Crossfade(crossfade) => self.crossfade = crossfade,
+            BuskPress::SongCues(cues) => {
+                self.cues = cues;
+                out.push(Drive::SongCues(cues));
+            }
+            BuskPress::BackToSong => {
+                if self.talking {
+                    self.talking = false;
+                    out.push(Drive::Talking(false));
+                }
+                self.look = None;
+                self.hold = None;
+                self.auto = false;
+                self.pending = Pending::default();
+                self.pending_at = None;
+                self.cues = SongCues::All;
+                out.push(Drive::Release);
+                out.push(Drive::SongCues(SongCues::All));
+            }
             BuskPress::Master(master, value) => {
                 match master {
                     Master::Intensity => self.masters.intensity = value.clamp(0.0, 1.0),

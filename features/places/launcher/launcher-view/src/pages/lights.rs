@@ -576,18 +576,13 @@ fn Master(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
 #[component]
 fn Holds(on_light: Callback<LightAsk>) -> Element {
     let busk = crate::pages::live::use_busk();
+    let send = crate::pages::live::use_send(on_light);
     let held = busk.read().hold;
     rsx! {
         div { class: "bk-outs",
             for (n , hold) in Hold::ALL.into_iter().enumerate() {
                 button { key: "{hold.name()}", class: "bk-out h{n}", "aria-pressed": if held == Some(hold) { "true" } else { "false" }, "data-busk-hold": "{hold.name()}",
-                    onclick: move |_| {
-                        let mut busk = busk;
-                        let drives = busk.write().press(BuskPress::Hold(hold));
-                        if !drives.is_empty() {
-                            on_light.call(LightAsk::Drives(drives));
-                        }
-                    },
+                    onclick: move |_| send.call(BuskPress::Hold(hold)),
                     span { class: "bk-dot" }
                     "{hold.name()}"
                 }

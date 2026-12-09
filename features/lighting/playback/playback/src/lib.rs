@@ -821,6 +821,47 @@ pub enum PlaybackRead {
     FixtureTests,
 }
 
+/// How much of the song's own lighting plays under a busk (the Console's
+/// "Song cues", `docs/ignition/layers.md`). The busk's columns hold their
+/// owner's choice by the override rule; this says whether the song's next
+/// press of a column takes it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SongCues {
+    /// The song's presses take back what the busk holds, column by column,
+    /// at their next press (the override rule); its hits play.
+    #[default]
+    All,
+    /// The busk keeps every column it holds but the hit tier's: the song's
+    /// hits still flash over it, nothing else of the song comes back.
+    Hits,
+    /// The busk keeps every column it holds, hits too, until handed back.
+    Off,
+}
+
+impl Live {
+    /// The locks that make what the busk holds on `desk` follow `cues`:
+    /// each column a hand or the auto mode has something live on, locked
+    /// (the song's next press doesn't take it back) or let be, where it
+    /// isn't so already. Columns the song owns are left alone.
+    #[must_use]
+    pub fn locks_for(&self, desk: &Desk, cues: SongCues) -> Vec<PlaybackAction> {
+        self.columns
+            .iter()
+            .filter(|(_, state)| state.owner != Owner::Timeline && !state.live.is_empty())
+            .filter_map(|(id, state)| {
+                let column = desk.column(*id)?;
+                let want = match cues {
+                    SongCues::All => false,
+                    SongCues::Hits => column.tier != Tier::Hit,
+                    SongCues::Off => true,
+                };
+                (state.locked != want).then_some(PlaybackAction::LockColumn { column: *id, on: want })
+            })
+            .collect()
+    }
+}
+
 impl Live {
     /// What `action`, pressed by `by` at `at` seconds of the timeline (the
     /// playhead), makes of this state on `desk`, or why it's refused. A

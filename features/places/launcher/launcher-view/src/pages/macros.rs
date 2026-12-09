@@ -26,19 +26,14 @@ fn use_picked() -> Signal<Vec<usize>> {
 pub fn PhoneMacros(desk: PhoneDesk, press: Callback<DeskPress>, on_light: Callback<LightAsk>) -> Element {
     let picked = use_picked();
     let busk = use_busk();
+    let send = crate::pages::live::use_send(on_light);
     let mut paged = use_signal(|| [0usize; 6]);
     if desk.groups.is_empty() {
         return rsx! { crate::pages::desk::NoDesk { press } };
     }
     let chosen = picked();
     // A selection is state: it lands as GO MODE says.
-    let paint = use_callback(move |presses: Vec<DeskPress>| {
-        let mut busk = busk;
-        let drives = busk.write().press(BuskPress::Change { change: Change::Desk(presses), at: now_ms() });
-        if !drives.is_empty() {
-            on_light.call(LightAsk::Drives(drives));
-        }
-    });
+    let paint = use_callback(move |presses: Vec<DeskPress>| send.call(BuskPress::Change { change: Change::Desk(presses), at: now_ms() }));
     let pending = busk.read().pending.clone();
     rsx! {
         div { class: "mc", "data-macros": "{chosen.len()}",
