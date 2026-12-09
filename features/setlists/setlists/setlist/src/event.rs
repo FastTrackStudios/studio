@@ -140,7 +140,8 @@ pub struct Event {
     /// Set on a recurring event: its occurrences are its meetings.
     #[serde(default)]
     pub recurs: Option<Recurrence>,
-    /// Set on an occurrence: the recurring event it's one of.
+    /// Set on an occurrence: the show it's one night of (a recurring
+    /// event's meeting, a tour's date), never itself a night of another.
     #[serde(default)]
     pub of: Option<EventId>,
     /// The night's crew: FOH, monitors, lights, stage, video.

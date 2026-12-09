@@ -21,7 +21,7 @@ use navigation::{More, Opened, Place, Tab, Where};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use setlist::{Availability, Date, EntryId, EventId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, SlotItem, TimeOfDay};
+use setlist::{Availability, Date, EntryId, Event, EventId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, SlotItem, TimeOfDay};
 
 /// How many projects [`Recents`] keeps.
 pub const MAX_RECENT: usize = 12;
@@ -121,12 +121,14 @@ pub struct SetlistCard {
     /// The show it's one of: a meeting of a recurring one, or a set of a
     /// night's order. Setlists lists it under its show, not alone.
     pub show: Option<EventId>,
+    /// The event it names itself: its show, or the night of it it's in.
+    pub night: Option<EventId>,
 }
 
 /// A show as Setlists lists it: a name its setlists are grouped under. A
 /// recurring one (a church's Sunday, a youth night) meets on its weekdays,
-/// each meeting a setlist; a one-off (a recital, a jam night) has an order
-/// of slots, each holding sets.
+/// each meeting a setlist; any other (a recital, a jam, a tour) has one or
+/// more nights, each an order of slots holding sets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShowCard {
     pub id: EventId,
@@ -135,15 +137,30 @@ pub struct ShowCard {
     pub recurs: Option<Vec<u8>>,
     /// How many songs a meeting's setlist wants (0: no count).
     pub size: u32,
+    /// Its first night's date, when it says.
+    pub date: Option<Date>,
+    pub venue: String,
+    /// Its setlists, every night's, as places in [`Launcher::setlists`],
+    /// soonest first.
+    pub setlists: Vec<usize>,
+    /// A show's nights, first first (none for a recurring one: its
+    /// setlists are its meetings).
+    pub nights: Vec<ShowNight>,
+    /// Its art (a logo, a poster), as an image URL.
+    pub art: Option<String>,
+}
+
+/// One night of a show: when, and its order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShowNight {
+    pub id: EventId,
     pub date: Option<Date>,
     pub starts: Option<String>,
     pub venue: String,
-    /// Its setlists, as places in [`Launcher::setlists`], soonest first.
-    pub setlists: Vec<usize>,
-    /// A one-off's order: each slot's time and what's in it.
+    /// Each slot's time and what's in it.
     pub slots: Vec<ShowSlot>,
-    /// Its art (a logo, a poster), as an image URL.
-    pub art: Option<String>,
+    /// The setlists for this night in no slot, as places in [`Launcher::setlists`].
+    pub unplaced: Vec<usize>,
 }
 
 /// A stretch of a show's night.
@@ -169,51 +186,85 @@ pub enum SlotCard {
 /// [`setlist_cards`] made them); `art` a show's by its name. Recurring
 /// shows first, by name; then one-offs by date.
 pub fn show_cards(setlists: &Setlists, cards: &[SetlistCard], art: impl Fn(&str) -> Option<String>) -> Vec<ShowCard> {
-    let at = |id: &SetlistId| cards.iter().position(|card| &card.id == id);
     let mut shows: Vec<ShowCard> = setlists
         .events()
         .filter(|event| event.of.is_none())
-        .map(|event| ShowCard {
-            id: event.id.clone(),
-            name: event.name.clone(),
-            recurs: event.recurs.as_ref().map(|recurs| recurs.days.clone()),
-            size: event.recurs.as_ref().map_or(0, |recurs| recurs.size),
-            date: event.date,
-            starts: time_words(event.starts),
-            venue: event.venue.shown(),
-            setlists: cards
-                .iter()
-                .enumerate()
-                .filter(|(_, card)| card.show.as_ref() == Some(&event.id))
-                .map(|(n, _)| n)
-                .collect(),
-            slots: event
-                .order
-                .iter()
-                .map(|slot| ShowSlot {
-                    when: match (time_words(slot.starts), time_words(slot.ends)) {
-                        (Some(from), Some(to)) => format!("{from}–{to}"),
-                        (Some(from), None) => from,
-                        _ => String::new(),
-                    },
-                    items: slot
-                        .items
-                        .iter()
-                        .filter_map(|item| match item {
-                            SlotItem::Set { setlist } => at(setlist).map(SlotCard::Set),
-                            SlotItem::Open { name } => Some(SlotCard::Open(name.clone())),
-                            SlotItem::Item { title, .. } => Some(SlotCard::Item(title.clone())),
-                        })
-                        .collect(),
-                })
-                .collect(),
-            art: art(&event.name),
+        .map(|event| {
+            let nights = nights_of(setlists, event).into_iter().map(|night| night_card(night, &event.venue.shown(), cards)).collect::<Vec<_>>();
+            ShowCard {
+                id: event.id.clone(),
+                name: event.name.clone(),
+                recurs: event.recurs.as_ref().map(|recurs| recurs.days.clone()),
+                size: event.recurs.as_ref().map_or(0, |recurs| recurs.size),
+                date: nights.iter().find_map(|night| night.date).or(event.date),
+                venue: event.venue.shown(),
+                setlists: cards
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, card)| card.show.as_ref() == Some(&event.id))
+                    .map(|(n, _)| n)
+                    .collect(),
+                nights,
+                art: art(&event.name),
+            }
         })
         .collect();
     shows.sort_by(|a, b| {
         (a.recurs.is_none(), a.date.map(days_of), a.name.to_lowercase()).cmp(&(b.recurs.is_none(), b.date.map(days_of), b.name.to_lowercase()))
     });
     shows
+}
+
+/// A show's nights, by date: its occurrences, and itself when it has an
+/// order of its own or no occurrences. A recurring show has none.
+fn nights_of<'a>(setlists: &'a Setlists, show: &'a Event) -> Vec<&'a Event> {
+    if show.is_recurring() {
+        return Vec::new();
+    }
+    let mut nights: Vec<&Event> = setlists.events().filter(|event| event.of.as_ref() == Some(&show.id)).collect();
+    if nights.is_empty() || !show.order.is_empty() {
+        nights.push(show);
+    }
+    nights.sort_by_key(|night| night.date.map(days_of));
+    nights
+}
+
+/// `night` as a show's page lists it; `venue` its show's, where it names none.
+fn night_card(night: &Event, venue: &str, cards: &[SetlistCard]) -> ShowNight {
+    let at = |id: &SetlistId| cards.iter().position(|card| &card.id == id);
+    let placed: Vec<&SetlistId> = night.setlists().collect();
+    ShowNight {
+        id: night.id.clone(),
+        date: night.date,
+        starts: time_words(night.starts),
+        venue: Some(night.venue.shown()).filter(|own| !own.is_empty()).unwrap_or_else(|| venue.to_owned()),
+        slots: night
+            .order
+            .iter()
+            .map(|slot| ShowSlot {
+                when: match (time_words(slot.starts), time_words(slot.ends)) {
+                    (Some(from), Some(to)) => format!("{from}–{to}"),
+                    (Some(from), None) => from,
+                    _ => String::new(),
+                },
+                items: slot
+                    .items
+                    .iter()
+                    .filter_map(|item| match item {
+                        SlotItem::Set { setlist } => at(setlist).map(SlotCard::Set),
+                        SlotItem::Open { name } => Some(SlotCard::Open(name.clone())),
+                        SlotItem::Item { title, .. } => Some(SlotCard::Item(title.clone())),
+                    })
+                    .collect(),
+            })
+            .collect(),
+        unplaced: cards
+            .iter()
+            .enumerate()
+            .filter(|(_, card)| card.night.as_ref() == Some(&night.id) && !placed.contains(&&card.id))
+            .map(|(n, _)| n)
+            .collect(),
+    }
 }
 
 /// Days since 1970-01-01 of `date` (Howard Hinnant's `days_from_civil`).
@@ -334,7 +385,9 @@ pub fn setlist_cards(setlists: &Setlists) -> Vec<SetlistCard> {
             date: set.details.date,
             starts: time_words(set.details.starts),
             studio: set.details.kind == Kind::Studio,
-            show: set.details.event.clone(),
+            // A night's set is listed under the show the night is of.
+            show: set.details.event.as_ref().map(|event| setlists.event(event).and_then(|event| event.of.clone()).unwrap_or_else(|| event.clone())),
+            night: set.details.event.clone(),
         })
         .collect()
 }

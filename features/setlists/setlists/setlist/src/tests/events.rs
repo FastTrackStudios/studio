@@ -397,7 +397,7 @@ fn a_recurring_event_has_occurrences_that_are_events() {
                 date
             }
         ),
-        SetlistError::NotRecurring { event: made.id.clone() }
+        SetlistError::NestedOccurrence { event: made.id.clone() }
     );
     // An occurrence's sets are placed like any event's.
     let state = run(
@@ -441,8 +441,19 @@ fn a_recurring_event_has_occurrences_that_are_events() {
     };
     assert_eq!(
         refused(&state, SetlistAction::PutEvent { event: of_plain }),
-        SetlistError::NotRecurring { event: made.id.clone() }
+        SetlistError::NestedOccurrence { event: made.id.clone() }
     );
+    // A show that doesn't recur has nights too: each its own date and order.
+    let show = Event::named("jam", "Jam");
+    let state = run(&state, SetlistAction::PutEvent { event: show.clone() });
+    let state = run(
+        &state,
+        SetlistAction::CreateOccurrence {
+            event: show.id.clone(),
+            date,
+        },
+    );
+    assert_eq!(state.occurrences(&show.id).0.len(), 1);
 }
 
 /// Band 1a: Amy sings, Max drums, Jo on Guitar 1, Lee on Guitar 2 who also

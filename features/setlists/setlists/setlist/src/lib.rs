@@ -589,8 +589,8 @@ pub enum SetlistError {
     NoSuchEvent { event: EventId },
     #[error("there's already an event `{event}`")]
     EventTaken { event: EventId },
-    #[error("event `{event}` doesn't recur")]
-    NotRecurring { event: EventId },
+    #[error("event `{event}` is itself a night of another show")]
+    NestedOccurrence { event: EventId },
     #[error("a recurring event's meeting needs a date")]
     MeetingWithoutADate,
     #[error("a recurring event can't be an occurrence of another")]
@@ -749,7 +749,8 @@ impl Setlists {
         self.teams.get(id)
     }
 
-    /// The occurrences of recurring event `id` (events and setlists), by id.
+    /// The occurrences of event `id`: a recurring event's meetings, a show's
+    /// nights (events and setlists), by id.
     pub fn occurrences(&self, id: &EventId) -> (Vec<&Event>, Vec<&Setlist>) {
         let events = self.events.values().filter(|event| event.of.as_ref() == Some(id)).collect();
         let setlists = self.setlists.values().filter(|setlist| setlist.details.event.as_ref() == Some(id)).collect();
@@ -934,8 +935,8 @@ impl Setlists {
             SetlistAction::PutEvent { event } => next.put_event(event.clone())?,
             SetlistAction::CreateOccurrence { event, date } => {
                 let recurring = self.event_of(event)?;
-                if !recurring.is_recurring() {
-                    return Err(SetlistError::NotRecurring { event: event.clone() });
+                if recurring.of.is_some() {
+                    return Err(SetlistError::NestedOccurrence { event: event.clone() });
                 }
                 let id = EventId(recurring.occurrence(*date));
                 if self.events.contains_key(&id) {
@@ -1091,9 +1092,8 @@ impl Setlists {
         event.check()?;
         event.crew.check(None, |person| self.people.contains_key(person), &event.monitors)?;
         if let Some(of) = &event.of {
-            let recurring = self.event_of(of)?;
-            if !recurring.is_recurring() {
-                return Err(SetlistError::NotRecurring { event: of.clone() });
+            if self.event_of(of)?.of.is_some() {
+                return Err(SetlistError::NestedOccurrence { event: of.clone() });
             }
         }
         for setlist in event.setlists() {

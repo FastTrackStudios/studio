@@ -1,11 +1,16 @@
-//! Setlists, grouped by show (the prototype's Setlists tab): the
-//! recurring shows as round badges, each ringed by how planned its next
-//! meeting is; then the one-off shows (a night of several sets) and the
-//! setlists in no show, as cards. A show's page: a recurring one's
-//! meetings, coming up and before; a one-off's order, slot by slot.
+//! Setlists, grouped by series (the prototype's Setlists tab): the
+//! recurring series as round badges, each ringed by how planned its next
+//! date is; then the series of set dates, the lone events (a night of
+//! several sets) and the setlists in none, as cards. A series' page: a
+//! recurring one's dates, coming up and before; else each date's order,
+//! slot by slot.
+//!
+//! An event is one time and place; a series groups events. The model
+//! names both `Event` (a series is an event its dates are `of`), the
+//! files `.event`; the UI says Series.
 
 use dioxus::prelude::*;
-use launcher_model::{Launcher, Press, SetlistCard, ShowCard, SlotCard, date_of, days_of, weekday, when_words};
+use launcher_model::{Launcher, Press, SetlistCard, ShowCard, ShowNight, SlotCard, date_of, days_of, weekday, when_words};
 use setlist::{Date, EventId};
 
 use crate::chrome::PlaceBar;
@@ -163,13 +168,16 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
                     }
                     if !once.is_empty() || !loose.is_empty() {
                         section { class: "ln-sec",
-                            div { class: "ln-h", "Shows" }
+                            div { class: "ln-h", "Events" }
                             div { class: "showlist ln-showlist",
                                 for (n , show) in once {
                                     {
                                         let sets = show.setlists.len();
                                         let songs: usize = show.setlists.iter().map(|&at| home.setlists[at].songs).sum();
-                                        let open = show.slots.iter().flat_map(|slot| &slot.items).filter(|item| matches!(item, SlotCard::Open(_))).count();
+                                        let open = show.nights.iter().flat_map(|night| &night.slots).flat_map(|slot| &slot.items).filter(|item| matches!(item, SlotCard::Open(_))).count();
+                                        let dates = show.nights.len();
+                                        // The next date, else the last.
+                                        let next = show.nights.iter().filter_map(|night| night.date).find(|date| today.is_none_or(|today| days_of(*date) >= days_of(today))).or_else(|| show.nights.iter().filter_map(|night| night.date).last());
                                         rsx! {
                                             button {
                                                 key: "{show.id.0}",
@@ -180,13 +188,16 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
                                                 span { class: "mid",
                                                     span { class: "t1", "{show.name}" }
                                                     span { class: "s1",
+                                                        if dates > 1 {
+                                                            "{dates} dates · "
+                                                        }
                                                         "{sets} sets · {songs_words(songs)}"
                                                         if open > 0 {
                                                             " · {open} open"
                                                         }
                                                     }
                                                 }
-                                                if let Some(date) = show.date {
+                                                if let Some(date) = next {
                                                     Cal { top: month(date), big: date.day.to_string() }
                                                 }
                                             }
@@ -288,11 +299,18 @@ pub fn ShowView(home: Launcher, id: EventId, on_press: EventHandler<Press>) -> E
     let today = home.today;
     let sub = match &show.recurs {
         Some(days) => days_words(days),
-        None => [show.date.map(|date| format!("{} {} {}", short_day(date), month(date), date.day)), show.starts.clone(), Some(show.venue.clone()).filter(|venue| !venue.is_empty())]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · "),
+        // Several dates: how many, first to last; one: when and where.
+        None => match show.nights.as_slice() {
+            [first, .., last] => {
+                let span = match (first.date, last.date) {
+                    (Some(a), Some(b)) => format!(" · {} {} – {} {}", month(a), a.day, month(b), b.day),
+                    _ => String::new(),
+                };
+                format!("Series of {} dates{span}", show.nights.len())
+            }
+            [night] => night_words(night),
+            [] => String::new(),
+        },
     };
     let count = match &show.recurs {
         Some(_) if show.size > 0 => format!("{} a set · {} so far", songs_words(show.size as usize), show.setlists.len()),
@@ -362,7 +380,65 @@ pub fn ShowView(home: Launcher, id: EventId, on_press: EventHandler<Press>) -> E
                             }
                         }
                     } else {
-                        for (k , slot) in show.slots.iter().enumerate() {
+                        for night in show.nights.iter() {
+                            Night { key: "{night.id.0}", night: night.clone(), home: home.clone(), dated: show.nights.len() > 1, today, on_press }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// When and where a date is: "Tue Dec 8 · 18:30 · The Barn".
+fn night_words(night: &ShowNight) -> String {
+    [night.date.map(|date| format!("{} {} {}", short_day(date), month(date), date.day)), night.starts.clone(), Some(night.venue.clone()).filter(|venue| !venue.is_empty())]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// One date of a series: `dated`, headed by its day (a series of one
+/// says it in the page's head); then its order, slot by slot.
+#[component]
+fn Night(night: ShowNight, home: Launcher, dated: bool, today: Option<Date>, on_press: EventHandler<Press>) -> Element {
+    let past = matches!((night.date, today), (Some(date), Some(today)) if days_of(date) < days_of(today));
+    let when = match (night.date, today) {
+        (Some(date), Some(today)) => Some(when_words(date, today)).filter(|words| !words.contains(&date.day.to_string())),
+        _ => None,
+    };
+    let sub = [when, night.starts.clone(), Some(night.venue.clone()).filter(|venue| !venue.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let empty = night.slots.is_empty() && night.unplaced.is_empty();
+    rsx! {
+        div { class: if past { "ln-night ln-past" } else { "ln-night" },
+            if dated {
+                div { class: "ln-nighthead",
+                    if let Some(date) = night.date {
+                        Cal { top: short_day(date), big: date.day.to_string() }
+                    }
+                    span { class: "mid",
+                        span { class: "t1",
+                            if let Some(date) = night.date {
+                                "{short_day(date)} {month(date)} {date.day}"
+                            }
+                        }
+                        span { class: "s1", "{sub}" }
+                    }
+                }
+            }
+            if empty {
+                div { class: "agenda",
+                    div { class: "ag ln-unplanned",
+                        span { class: "ln-setmark", Icon { name: I::Plus, size: 18 } }
+                        span { class: "mid",
+                            span { class: "t1", "Nothing planned yet" }
+                            span { class: "s1", "No setlists for this date" }
+                        }
+                    }
+                }
+            }
+            for (k , slot) in night.slots.iter().enumerate() {
                             section { key: "{k}", class: "ln-sec",
                                 if !slot.when.is_empty() {
                                     div { class: "ln-h", "{slot.when}" }
@@ -401,13 +477,10 @@ pub fn ShowView(home: Launcher, id: EventId, on_press: EventHandler<Press>) -> E
                                 }
                             }
                         }
-                        if show.slots.is_empty() {
-                            div { class: "agenda",
-                                for &at in show.setlists.iter() {
-                                    Meeting { key: "{at}", date: home.setlists[at].date, at: Some(at), home: home.clone(), want: 0, today, on_press }
-                                }
-                            }
-                        }
+            if !night.unplaced.is_empty() {
+                div { class: "agenda",
+                    for &at in night.unplaced.iter() {
+                        Meeting { key: "{at}", date: home.setlists[at].date, at: Some(at), home: home.clone(), want: 0, today, on_press }
                     }
                 }
             }
