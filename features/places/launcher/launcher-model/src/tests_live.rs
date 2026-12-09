@@ -41,7 +41,7 @@ fn queued_state_waits_for_go_while_realtime_presses_act_now() {
     busk.press(BuskPress::GoMode);
     assert_eq!(busk.go, GoMode::Queued);
     let pick = DeskPress::Select { column: 4, entry: 7 };
-    for change in [Change::Look(Some("Chorus".into())), Change::Energy(3.0 / 3.0), Change::Focus(0.75), Change::Theme(1), Change::NextColour, Change::Desk(vec![pick])] {
+    for change in [Change::Look(Some("Chorus".into())), Change::Energy(3.0 / 3.0), Change::Focus(0.75), Change::Preset(1), Change::NextColour, Change::Desk(vec![pick])] {
         assert_eq!(busk.press(BuskPress::Change { change, at: 0.0 }), vec![], "kept");
     }
     assert_eq!((busk.pending.count(), busk.pending.selects(4, 7), busk.energy), (6, true, 1.0 / 3.0), "shown as pending; nothing live changed");
@@ -54,8 +54,8 @@ fn queued_state_waits_for_go_while_realtime_presses_act_now() {
         landed,
         vec![
             Drive::Look { look: "Chorus".into(), energy: 1.0, focus: 0.75, fade: 0.0 },
-            Drive::Colour { theme: 1, colour: 0 },
-            Drive::Colour { theme: 1, colour: 1 },
+            Drive::Colour { preset: 1, colour: 0 },
+            Drive::Colour { preset: 1, colour: 1 },
             Drive::Desk(vec![pick]),
         ],
         "the look once, at the energy and focus left"
@@ -464,11 +464,11 @@ fn half_time_scales_every_running_effect() {
 }
 
 #[test]
-fn themes_are_made_from_the_colours_by_hue() {
-    use crate::desk::themes_from;
+fn colour_presets_are_made_from_the_colours_by_hue() {
+    use crate::desk::presets_from;
     let colours: Vec<(String, String)> = [("Red", "#ff0000"), ("Blue", "#0000ff"), ("Amber", "#ff9900"), ("White", "#ffffff"), ("Teal", "#00c0a0")].iter().map(|(n, c)| ((*n).into(), (*c).into())).collect();
-    let themes = themes_from(&colours);
-    let shown: Vec<(String, Vec<String>)> = themes.iter().map(|t| (t.name.clone(), t.colours.iter().map(|(n, _)| n.clone()).collect())).collect();
+    let presets = presets_from(&colours);
+    let shown: Vec<(String, Vec<String>)> = presets.iter().map(|t| (t.name.clone(), t.colours.iter().map(|(n, _)| n.clone()).collect())).collect();
     assert_eq!(
         shown,
         vec![
@@ -482,5 +482,76 @@ fn themes_are_made_from_the_colours_by_hue() {
     busk.colour_on_hit = true;
     assert_eq!(busk.press(BuskPress::Change { change: Change::NextColour, at: 0.0 }), vec![], "waits for the hit");
     let on_hit = busk.press(BuskPress::Hit { item: Some(tagged("White", &["hit"])), at: 0.0 });
-    assert_eq!(on_hit.last(), Some(&Drive::Colour { theme: 0, colour: 1 }));
+    assert_eq!(on_hit.last(), Some(&Drive::Colour { preset: 0, colour: 1 }));
+}
+
+mod auto {
+    use crate::auto::{Act, Auto, BARS_A_LOOK, Heard};
+    use crate::live_fx::{FxItem, Tagged};
+
+    fn looks() -> Vec<String> {
+        ["Verse", "Chorus", "Bridge", "Outro"].iter().map(|n| (*n).to_owned()).collect()
+    }
+
+    fn tag(name: &str) -> Tagged {
+        Tagged { item: FxItem::Entry(name.into()), tags: vec![] }
+    }
+
+    fn heard<'a>(now: f64, section: Option<i64>, looks: &'a [String], hits: &'a [Tagged], builds: &'a [Tagged], fills: &'a [Tagged]) -> Heard<'a> {
+        Heard { now, beat: Some(0.0), bpm: 120.0, section, look: Some("Verse"), energy: 0.3, looks, hits, builds, fills }
+    }
+
+    #[test]
+    fn it_queues_a_fresh_look_at_another_energy() {
+        let auto = Auto::default();
+        let (look, energy) = auto.pick_next(&looks(), Some("Verse"), 0.3, 0.0).unwrap();
+        assert!(look != "Verse" && energy > 0.3, "{look} {energy}: up from calm");
+        let (_, down) = auto.pick_next(&looks(), Some("Verse"), 0.9, 0.5).unwrap();
+        assert!(down < 0.9, "down from wild");
+        assert!(Auto::default().pick_next(&[], None, 0.5, 0.5).is_none());
+    }
+
+    #[test]
+    fn it_fires_on_a_section_change_and_queues_the_next() {
+        let (looks, none) = (looks(), Vec::new());
+        let mut auto = Auto::default();
+        let first = auto.tick(&heard(0.0, Some(1), &looks, &none, &none, &none), 0.4);
+        let Some(Act::Queue { look: queued, .. }) = first.first().cloned() else { panic!("{first:?}") };
+        assert!(auto.tick(&heard(100.0, Some(1), &looks, &none, &none, &none), 0.4).is_empty(), "the same section: it waits");
+        let moved = auto.tick(&heard(200.0, Some(2), &looks, &none, &none, &none), 0.4);
+        assert!(matches!(&moved[0], Act::Fire { look, .. } if *look == queued), "{moved:?}");
+        assert!(matches!(moved.last(), Some(Act::Queue { look, .. }) if *look != queued), "the next queued, not the same again");
+    }
+
+    #[test]
+    fn with_no_sections_it_moves_on_every_few_bars_with_a_fill_before() {
+        let (looks, none) = (looks(), Vec::new());
+        let fills = vec![tag("Strobe")];
+        let bar = 2_000.0;
+        let mut auto = Auto::default();
+        auto.tick(&heard(0.0, None, &looks, &none, &none, &fills), 0.4);
+        let last_beat = f64::from(BARS_A_LOOK - 1) * bar + 3.0 * 500.0;
+        let fill = auto.tick(&heard(last_beat, None, &looks, &none, &none, &fills), 0.4);
+        assert!(fill.contains(&Act::Fill { item: FxItem::Entry("Strobe".into()), down: true }), "{fill:?}");
+        let fired = auto.tick(&heard(f64::from(BARS_A_LOOK) * bar, None, &looks, &none, &none, &fills), 0.4);
+        assert_eq!(fired[0], Act::Fill { item: FxItem::Entry("Strobe".into()), down: false }, "the fill let go as it fires");
+        assert!(matches!(fired[1], Act::Fire { .. }));
+    }
+
+    #[test]
+    fn a_person_wins_and_go_and_reroll_work_on_the_queue() {
+        let (looks, hits, none) = (looks(), vec![tag("White")], Vec::new());
+        let mut auto = Auto::default();
+        auto.tick(&heard(0.0, None, &looks, &hits, &none, &none), 0.0);
+        auto.manual(0.0, 120.0);
+        // An odd bar with a low roll would hit; held off for two bars.
+        assert!(auto.tick(&heard(2_100.0, None, &looks, &hits, &none, &none), 0.0).is_empty());
+        let hit = auto.tick(&heard(6_100.0, None, &looks, &hits, &none, &none), 0.0);
+        assert_eq!(hit, vec![Act::Hit(tag("White"))], "after the hold-off");
+        let queued = auto.next.clone().unwrap().0;
+        let rerolled = auto.reroll(&looks, Some("Verse"), 0.3, 0.0);
+        assert!(matches!(&rerolled[0], Act::Queue { look, .. } if *look != queued));
+        let go = auto.fire(&heard(7_000.0, None, &looks, &hits, &none, &none), 0.2);
+        assert!(matches!(go[0], Act::Fire { .. }) && auto.next.is_some(), "GO fires it, the next queued");
+    }
 }

@@ -1698,7 +1698,7 @@ actions! {
         SetLiveFx "set_live_fx" Changes,
         SetLookFx "set_look_fx" Changes,
         SetEffectTags "set_effect_tags" Changes,
-        SetThemes "set_themes" Changes,
+        SetColourPresets "set_colour_presets" Changes,
         SetLookSteps "set_look_steps" Changes,
     }
     VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {

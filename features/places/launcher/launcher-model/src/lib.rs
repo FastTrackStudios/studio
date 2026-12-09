@@ -13,6 +13,7 @@
 //! here, and does what [`press`] says.
 
 pub mod address;
+pub mod auto;
 pub mod busk;
 pub mod desk;
 pub mod gesture;

@@ -50,7 +50,7 @@ mod looks;
 mod tests;
 
 pub use energy::{EnergyStep, Span, evenly, tween};
-pub use looks::{CellColumn, ENERGIES, EffectTags, Focus, FxKind, FxOverride, FxTags, LiveFx, Look, LookCell, LookId, Theme};
+pub use looks::{CellColumn, ENERGIES, EffectTags, Focus, FxKind, FxOverride, FxTags, LiveFx, Look, LookCell, LookId, ColourPreset};
 
 use alloc::{
     collections::BTreeMap,
@@ -234,9 +234,9 @@ pub struct Desk {
     /// Library effects' tags, as the show keeps them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effect_tags: Vec<EffectTags>,
-    /// The colour themes, in order; none: made from the palettes.
+    /// The colour presets, in order; none: made from the palettes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub themes: Vec<Theme>,
+    pub presets: Vec<ColourPreset>,
 }
 
 
@@ -299,8 +299,8 @@ pub enum DeskAction {
     },
     /// A library effect's tags (none: untagged).
     SetEffectTags { effect: String, tags: Vec<String> },
-    /// The colour themes, in order (none: made from the palettes).
-    SetThemes { themes: Vec<Theme> },
+    /// The colour presets, in order (none: made from the palettes).
+    SetColourPresets { presets: Vec<ColourPreset> },
     /// `look`'s energy steps (none: the desk's levels, evenly); cells of a
     /// step gone go with it.
     SetLookSteps { look: LookId, steps: Vec<EnergyStep> },
@@ -481,7 +481,7 @@ impl Desk {
             | DeskAction::SetLiveFx { .. }
             | DeskAction::SetLookFx { .. }
             | DeskAction::SetEffectTags { .. }
-            | DeskAction::SetThemes { .. }
+            | DeskAction::SetColourPresets { .. }
             | DeskAction::SetLookSteps { .. } => self.apply_look(&mut next, action)?,
         }
         Ok(next)
@@ -508,7 +508,7 @@ impl Desk {
     /// Nothing on it: no column, no look, the levels as they come.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty() && self.effect_tags.is_empty() && self.themes.is_empty()
+        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty() && self.effect_tags.is_empty() && self.presets.is_empty()
     }
 }
 

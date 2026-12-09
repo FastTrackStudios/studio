@@ -361,14 +361,14 @@ fn a_looks_live_fx_are_tags_the_desk_selects_with_its_own_changes() {
 }
 
 #[test]
-fn themes_are_kept_in_order_and_a_freeze_leaves_the_desk_as_it_is() {
+fn colour_presets_are_kept_in_order_and_a_freeze_leaves_the_desk_as_it_is() {
     let desk = with_look();
-    let themes = vec![Theme { name: "Warm".into(), colours: vec!["Amber".into(), "Red".into()] }, Theme { name: "Cool".into(), colours: vec!["Blue".into()] }];
-    let themed = desk.apply(&DeskAction::SetThemes { themes: themes.clone() }).unwrap();
-    assert_eq!(themed.themes, themes);
-    assert_eq!(desk.apply(&DeskAction::SetThemes { themes: vec![Theme { name: " ".into(), colours: vec![] }] }), Err(PlaybackError::NoName));
-    let made = themed.actions().iter().try_fold(Desk::default(), |desk, action| desk.apply(action)).unwrap();
-    assert_eq!(made, themed);
+    let presets = vec![ColourPreset { name: "Warm".into(), colours: vec!["Amber".into(), "Red".into()] }, ColourPreset { name: "Cool".into(), colours: vec!["Blue".into()] }];
+    let preset_desk = desk.apply(&DeskAction::SetColourPresets { presets: presets.clone() }).unwrap();
+    assert_eq!(preset_desk.presets, presets);
+    assert_eq!(desk.apply(&DeskAction::SetColourPresets { presets: vec![ColourPreset { name: " ".into(), colours: vec![] }] }), Err(PlaybackError::NoName));
+    let made = preset_desk.actions().iter().try_fold(Desk::default(), |desk, action| desk.apply(action)).unwrap();
+    assert_eq!(made, preset_desk);
     let live = press(&Live::default(), PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &hand());
     assert_eq!(press(&live, PlaybackAction::Freeze { level: Some(0.0) }, &hand()), live);
 }

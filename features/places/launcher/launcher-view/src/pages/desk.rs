@@ -37,7 +37,7 @@ fn use_picked() -> Signal<Vec<usize>> {
 
 /// A desk with no columns: the one press that makes it.
 #[component]
-fn NoDesk(press: Callback<DeskPress>) -> Element {
+pub(crate) fn NoDesk(press: Callback<DeskPress>) -> Element {
     rsx! {
         div { class: "dk-none", "data-desk": "none",
             Icon { name: I::Sliders, size: 28 }
@@ -454,7 +454,7 @@ fn Steps(label: &'static str, value: f32, press: EventHandler<f32>) -> Element {
 }
 
 /// A swatch's fill: one colour, or a split's as bands.
-fn gradient(colours: &[String]) -> String {
+pub(crate) fn gradient(colours: &[String]) -> String {
     match colours {
         [] => "#26262c".to_owned(),
         [one] => one.clone(),

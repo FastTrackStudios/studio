@@ -152,15 +152,18 @@ pub struct PhoneDesk {
     pub library: Vec<(String, Vec<String>)>,
     /// The tags each kind's palette selects (a kind not here: its name).
     pub live_fx: Vec<(crate::live_fx::FxKind, Vec<String>)>,
-    /// The colour themes, in order (made from the palettes when the desk
-    /// names none: [`themes_from`]).
-    pub themes: Vec<Theme>,
+    /// The colour presets, in order (made from the palettes when the desk
+    /// names none: [`presets_from`]).
+    pub presets: Vec<ColourPreset>,
+    /// The venue's stage points (its focus points), by name: where lead
+    /// can be.
+    pub points: Vec<String>,
 }
 
-/// A colour theme: its name and its colours, each a colour palette's name
+/// A colour preset: its name and its colours, each a colour palette's name
 /// and its swatch.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Theme {
+pub struct ColourPreset {
     pub name: String,
     pub colours: Vec<(String, String)>,
 }
@@ -423,19 +426,19 @@ fn blueness(entry: &DeskEntry) -> f32 {
     }
 }
 
-/// The colour themes the palettes make when the desk names none, each the
+/// The colour presets the palettes make when the desk names none, each the
 /// colours it holds in hue order: Warm (reds to ambers), Cool (greens to
 /// blues and purples), Song (every colour, as the show has them), Mono
-/// (the whites and the unsaturated). A theme with no colour isn't made.
+/// (the whites and the unsaturated). A preset with no colour isn't made.
 #[must_use]
-pub fn themes_from(colours: &[(String, String)]) -> Vec<Theme> {
+pub fn presets_from(colours: &[(String, String)]) -> Vec<ColourPreset> {
     let with: Vec<(String, String, f32, f32)> = colours.iter().filter_map(|(name, css)| hue(css).map(|(h, s)| (name.clone(), css.clone(), h, s))).collect();
     let make = |name: &str, keep: &dyn Fn(f32, f32) -> bool| {
         let mut picked: Vec<&(String, String, f32, f32)> = with.iter().filter(|(_, _, h, s)| keep(*h, *s)).collect();
         picked.sort_by(|a, b| a.2.total_cmp(&b.2));
-        Theme { name: name.to_owned(), colours: picked.into_iter().map(|(n, c, _, _)| (n.clone(), c.clone())).collect() }
+        ColourPreset { name: name.to_owned(), colours: picked.into_iter().map(|(n, c, _, _)| (n.clone(), c.clone())).collect() }
     };
-    let song = Theme { name: "Song".to_owned(), colours: colours.to_vec() };
+    let song = ColourPreset { name: "Song".to_owned(), colours: colours.to_vec() };
     [
         make("Warm", &|h, s| s > 0.3 && (h < 60.0 || h >= 330.0)),
         make("Cool", &|h, s| s > 0.3 && (90.0..300.0).contains(&h)),
@@ -443,7 +446,7 @@ pub fn themes_from(colours: &[(String, String)]) -> Vec<Theme> {
         make("Mono", &|_, s| s <= 0.3),
     ]
     .into_iter()
-    .filter(|theme| !theme.colours.is_empty())
+    .filter(|preset| !preset.colours.is_empty())
     .collect()
 }
 

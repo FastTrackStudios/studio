@@ -126,9 +126,9 @@ const DESK_LOOK_ORDER: &str = "desk-look-order";
 const DESK_ENERGIES: &str = "desk-energies";
 /// The desk's live FX palettes (hit, build, fill), one value.
 const DESK_LIVE_FX: &str = "desk-live-fx";
-/// The desk's library effects' tags and its colour themes, a value each.
+/// The desk's library effects' tags and its colour presets, a value each.
 const DESK_EFFECT_TAGS: &str = "desk-effect-tags";
-const DESK_THEMES: &str = "desk-themes";
+const DESK_COLOUR_PRESETS: &str = "desk-colour-presets";
 /// The show's palettes, a record each by `kind/name`, and their order; the
 /// schemes and the one in use stay the one `palettes` value.
 const PALETTE_RECORDS: &str = "palette-records";
@@ -868,11 +868,11 @@ fn read_desk(doc: &LoroDoc) -> playback::Desk {
     let energies: Vec<String> = song_value(doc, DESK_ENERGIES).unwrap_or_default();
     let live_fx: Vec<playback::LiveFx> = song_value(doc, DESK_LIVE_FX).unwrap_or_default();
     let effect_tags: Vec<playback::EffectTags> = song_value(doc, DESK_EFFECT_TAGS).unwrap_or_default();
-    let themes: Vec<playback::Theme> = song_value(doc, DESK_THEMES).unwrap_or_default();
+    let presets: Vec<playback::ColourPreset> = song_value(doc, DESK_COLOUR_PRESETS).unwrap_or_default();
     if columns.is_empty() && looks.is_empty() {
-        return playback::Desk { energies, live_fx, effect_tags, themes, ..song_value(doc, DESK).unwrap_or_default() };
+        return playback::Desk { energies, live_fx, effect_tags, presets, ..song_value(doc, DESK).unwrap_or_default() };
     }
-    playback::Desk { columns: in_order(&read_list(doc, DESK_ORDER), columns), looks: in_order(&read_list(doc, DESK_LOOK_ORDER), looks), energies, live_fx, effect_tags, themes }
+    playback::Desk { columns: in_order(&read_list(doc, DESK_ORDER), columns), looks: in_order(&read_list(doc, DESK_LOOK_ORDER), looks), energies, live_fx, effect_tags, presets }
 }
 
 /// The desk as column records: a changed column field by field, its order.
@@ -891,7 +891,7 @@ fn write_desk(doc: &LoroDoc, before: &playback::Desk, after: &playback::Desk) ->
     write_song_value(doc, DESK_ENERGIES, &before.energies, &after.energies)?;
     write_song_value(doc, DESK_LIVE_FX, &before.live_fx, &after.live_fx)?;
     write_song_value(doc, DESK_EFFECT_TAGS, &before.effect_tags, &after.effect_tags)?;
-    write_song_value(doc, DESK_THEMES, &before.themes, &after.themes)?;
+    write_song_value(doc, DESK_COLOUR_PRESETS, &before.presets, &after.presets)?;
     let keyed = |desk: &playback::Desk| -> BTreeMap<String, Fields> { desk.columns.iter().map(|c| (c.id.0.to_string(), fields_of(c))).collect() };
     let was = if records.is_empty() { BTreeMap::new() } else { keyed(before) };
     write_records(&records, &was, &keyed(after))?;
@@ -2426,7 +2426,7 @@ mod desk_records {
             ProjectAction::Desk(DeskAction::SetLiveFx { kind: playback::FxKind::Fill, tags: vec!["fill".into(), "strobe".into()] }),
             ProjectAction::Desk(DeskAction::SetLookFx { look: LookId(1), kind: playback::FxKind::Fill, include: vec![], exclude: vec!["strobe".into()] }),
             ProjectAction::Desk(DeskAction::SetEffectTags { effect: "chase".into(), tags: vec!["fill".into()] }),
-            ProjectAction::Desk(DeskAction::SetThemes { themes: vec![playback::Theme { name: "Warm".into(), colours: vec!["Amber".into()] }] }),
+            ProjectAction::Desk(DeskAction::SetColourPresets { presets: vec![playback::ColourPreset { name: "Warm".into(), colours: vec!["Amber".into()] }] }),
         ])
         .unwrap();
         *doc.seen.lock().unwrap() = None;
@@ -2437,7 +2437,7 @@ mod desk_records {
         assert_eq!(read.fx_palette(playback::FxKind::Fill), ["fill", "strobe"]);
         assert_eq!(read.fx_tags(Some(LookId(1)), playback::FxKind::Fill).not, ["strobe"], "the look leaves them out");
         assert_eq!(read.tags_of_effect("chase"), ["fill"]);
-        assert_eq!(read.themes.len(), 1);
+        assert_eq!(read.presets.len(), 1);
         doc.execute_all(&[ProjectAction::Desk(DeskAction::RemoveLook { look: LookId(2) })]).unwrap();
         *doc.seen.lock().unwrap() = None;
         assert_eq!(doc.state().show.desk.looks.len(), 1);

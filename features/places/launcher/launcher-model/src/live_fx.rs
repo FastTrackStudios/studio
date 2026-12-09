@@ -286,6 +286,13 @@ pub enum LightAsk {
     Tags { item: FxItem, tags: Vec<String> },
     /// The tags the desk's palette of `kind` selects.
     KindTags { kind: FxKind, tags: Vec<String> },
+    /// AUTO: its queued look now (GO in auto).
+    AutoGo,
+    /// AUTO: another pick for the next look.
+    Reroll,
+    /// A page of Ignition's opened (the look chip opens Looks, the colour
+    /// chip Colour Presets).
+    Open(crate::navigation::Tab),
 }
 
 /// Tags typed as words: by commas or spaces, lowercase, each once.

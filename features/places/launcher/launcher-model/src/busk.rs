@@ -1,6 +1,6 @@
 //! Busking the lights live: a saved look plays at the energy the lever
 //! sets and the focus switched (the whole band, the lead vocalists), in
-//! the colours of the theme dialled; over it, by meaning, a HIT, a BUILD
+//! the colours of the preset dialled; over it, by meaning, a HIT, a BUILD
 //! and a FILL (`crate::live_fx`); the band's STOP (a stop effect, then the
 //! stage low until let go) and STOP GROOVE (frozen, ringing down); the
 //! ENDING (tapped: a final hit, dark, the walk-in back up; held: the stage
@@ -9,7 +9,7 @@
 //! black out).
 //!
 //! **GO MODE** ([`GoMode`]): the STATE presses (the look, the energy, the
-//! focus, the colour theme and next colour, the Macros page's palette and
+//! focus, the colour preset and next colour, the Macros page's palette and
 //! FX picks) land at once, on the next downbeat, or build up a [`Pending`]
 //! state that lands on GO (or when a fill is let go, a build ends, the
 //! ending is let go). Everything else is REALTIME and acts on what's live
@@ -71,7 +71,7 @@ pub enum Change {
     Energy(f32),
     /// The focus fader, 0 (dark) to 1 (all).
     Focus(f32),
-    Theme(usize),
+    Preset(usize),
     NextColour,
     /// The lead points (the venue's focus points), by name.
     Leads(Vec<String>),
@@ -81,7 +81,7 @@ pub enum Change {
     Back,
 }
 
-/// The state presses waiting: the look, energy, focus and theme they
+/// The state presses waiting: the look, energy, focus and preset they
 /// change to (the last of each), the next colours stepped, the desk's
 /// presses in order.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -89,7 +89,7 @@ pub struct Pending {
     pub look: Option<Option<String>>,
     pub energy: Option<f32>,
     pub focus: Option<f32>,
-    pub theme: Option<usize>,
+    pub preset: Option<usize>,
     pub next_colours: usize,
     pub leads: Option<Vec<String>>,
     pub desk: Vec<DeskPress>,
@@ -108,8 +108,8 @@ impl Pending {
             Change::Look(look) => self.look = Some(look),
             Change::Energy(energy) => self.energy = Some(energy),
             Change::Focus(focus) => self.focus = Some(focus),
-            Change::Theme(theme) => {
-                self.theme = Some(theme);
+            Change::Preset(preset) => {
+                self.preset = Some(preset);
                 self.next_colours = 0;
             }
             Change::NextColour => self.next_colours += 1,
@@ -132,7 +132,7 @@ impl Pending {
         usize::from(self.look.is_some())
             + usize::from(self.energy.is_some())
             + usize::from(self.focus.is_some())
-            + usize::from(self.theme.is_some())
+            + usize::from(self.preset.is_some())
             + usize::from(self.leads.is_some())
             + usize::from(self.back)
             + self.next_colours
@@ -271,7 +271,7 @@ pub struct Committed {
     pub look: Option<String>,
     pub energy: f32,
     pub focus: f32,
-    pub theme: usize,
+    pub preset: usize,
     pub colour: usize,
     pub leads: Vec<String>,
 }
@@ -414,6 +414,8 @@ pub struct Busk {
     pub masters: Masters,
     /// The committed states before this one, the last newest.
     pub history: Vec<Committed>,
+    /// AUTO's planner: its queued next look.
+    pub planner: crate::auto::Auto,
     /// The saved look playing, by name.
     pub look: Option<String>,
     /// When a state press lands.
@@ -444,9 +446,9 @@ pub struct Busk {
     /// The ending let go: when its end goes on unless pressed again.
     pub ending_tail: Option<f64>,
     pub ending_times: Ending,
-    /// The colour theme dialled (its place among the desk's) and the
+    /// The colour preset dialled (its place among the desk's) and the
     /// colour of it the scheme's first slot has.
-    pub theme: usize,
+    pub preset: usize,
     pub colour: usize,
     /// NEXT COLOUR waits for the next hit, not the downbeat.
     pub colour_on_hit: bool,
@@ -479,6 +481,7 @@ impl Default for Busk {
             crossfade: Crossfade::Snap,
             masters: Masters::default(),
             history: Vec::new(),
+            planner: crate::auto::Auto::default(),
             look: None,
             go: GoMode::Immediate,
             pending: Pending::default(),
@@ -495,7 +498,7 @@ impl Default for Busk {
             ending: None,
             ending_tail: None,
             ending_times: Ending::default(),
-            theme: 0,
+            preset: 0,
             colour: 0,
             colour_on_hit: false,
             colour_waiting: false,
@@ -535,6 +538,8 @@ pub enum BuskPress {
     Go,
     /// What's pending forgotten.
     ClearPending,
+    /// Changes landed now, whatever GO MODE says (AUTO firing its look).
+    Land(Vec<Change>),
     /// A hit down (`Some`: the one picked) or let go.
     Hit { item: Option<Tagged>, at: f64 },
     /// A build fired (it runs over the length set, or on the fader).
@@ -592,9 +597,9 @@ pub enum Drive {
     BuildEnd { item: FxItem },
     /// The stage frozen with its intensity at a level; none: let go.
     Freeze(Option<f32>),
-    /// Colour `colour` of theme `theme` in the scheme's first slot, the
+    /// Colour `colour` of preset `preset` in the scheme's first slot, the
     /// next in the second, and on.
-    Colour { theme: usize, colour: usize },
+    Colour { preset: usize, colour: usize },
     /// Every running effect's speed times this.
     Speed(f32),
     /// The Macros page's presses, landed.
@@ -680,6 +685,13 @@ impl Busk {
                 }
             }
             BuskPress::Go => out.extend(self.go_now()),
+            BuskPress::Land(changes) => {
+                let mut now = Pending::default();
+                for change in changes {
+                    now.add(change);
+                }
+                out.extend(self.land(now, true));
+            }
             BuskPress::ClearPending => {
                 self.pending = Pending::default();
                 self.pending_at = None;
@@ -937,7 +949,7 @@ impl Busk {
     fn next_colour(&mut self) -> Vec<Drive> {
         self.colour_waiting = false;
         self.colour += 1;
-        vec![Drive::Colour { theme: self.theme, colour: self.colour }]
+        vec![Drive::Colour { preset: self.preset, colour: self.colour }]
     }
 
     /// Back to the look: the saved look at the energy and focus now, or
@@ -974,7 +986,7 @@ impl Busk {
     }
 
     /// `changes` made: the controls set, then what they ask, in order:
-    /// the look (once, at the energy and focus they leave), the theme and
+    /// the look (once, at the energy and focus they leave), the preset and
     /// its colours, the desk's presses. `release`: a look let go gives
     /// every column back.
     fn land(&mut self, changes: Pending, release: bool) -> Vec<Drive> {
@@ -989,10 +1001,10 @@ impl Busk {
             changes.energy = Some(back.energy);
             changes.focus = Some(back.focus);
             changes.leads = Some(back.leads);
-            if back.theme != self.theme || back.colour != self.colour {
-                self.theme = back.theme;
+            if back.preset != self.preset || back.colour != self.colour {
+                self.preset = back.preset;
                 self.colour = back.colour;
-                out.push(Drive::Colour { theme: back.theme, colour: back.colour });
+                out.push(Drive::Colour { preset: back.preset, colour: back.colour });
             }
         }
         if let Some(look) = changes.look {
@@ -1017,10 +1029,10 @@ impl Busk {
         if moved || look_changed {
             out.extend(self.back(release && look_changed));
         }
-        if let Some(theme) = changes.theme {
-            self.theme = theme;
+        if let Some(preset) = changes.preset {
+            self.preset = preset;
             self.colour = 0;
-            out.push(Drive::Colour { theme, colour: 0 });
+            out.push(Drive::Colour { preset, colour: 0 });
         }
         for _ in 0..changes.next_colours {
             if self.colour_on_hit {
@@ -1046,7 +1058,7 @@ impl Busk {
     /// The state committed now.
     #[must_use]
     pub fn committed(&self) -> Committed {
-        Committed { look: self.look.clone(), energy: self.energy, focus: self.focus, theme: self.theme, colour: self.colour, leads: self.leads.clone() }
+        Committed { look: self.look.clone(), energy: self.energy, focus: self.focus, preset: self.preset, colour: self.colour, leads: self.leads.clone() }
     }
 
     /// The crossfade, seconds.

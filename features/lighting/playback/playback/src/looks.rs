@@ -170,11 +170,11 @@ pub struct EffectTags {
     pub tags: Vec<String>,
 }
 
-/// A colour theme: an ordered set of colour palettes (by name) the
+/// A colour preset: an ordered set of colour palettes (by name) the
 /// scheme's slots take in turn, so looks that name a slot (primary,
 /// secondary, accent) recolour with it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct Theme {
+pub struct ColourPreset {
     pub name: String,
     #[serde(default)]
     pub colours: Vec<String>,
@@ -362,11 +362,11 @@ impl Desk {
                 let kept: Vec<u8> = self.look_steps(edited).iter().map(|step| step.id).collect();
                 edited.cells.retain(|cell| kept.contains(&cell.energy));
             }
-            DeskAction::SetThemes { themes } => {
-                if themes.iter().any(|theme| theme.name.trim().is_empty()) {
+            DeskAction::SetColourPresets { presets } => {
+                if presets.iter().any(|preset| preset.name.trim().is_empty()) {
                     return Err(PlaybackError::NoName);
                 }
-                next.themes = themes.clone();
+                next.presets = presets.clone();
             }
             DeskAction::SetEnergies { names } => {
                 if names.iter().any(|name| name.trim().is_empty()) {
@@ -386,8 +386,8 @@ impl Desk {
         if self.energies != to.energies {
             out.push(DeskAction::SetEnergies { names: to.energies.clone() });
         }
-        if self.themes != to.themes {
-            out.push(DeskAction::SetThemes { themes: to.themes.clone() });
+        if self.presets != to.presets {
+            out.push(DeskAction::SetColourPresets { presets: to.presets.clone() });
         }
         for kind in FxKind::ALL {
             if self.fx_palette(kind) != to.fx_palette(kind) {
