@@ -91,7 +91,7 @@ pub fn SessionsView(
 
     rsx! {
         Page {
-            crate::chrome::PlaceBar { title: "Sessions", phone, on_press }
+            crate::chrome::PlaceBar { phone, on_press }
             div { class: "body",
                 div { class: "{layout}",
                     div { class: "ss-tools",

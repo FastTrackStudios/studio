@@ -45,22 +45,19 @@ pub fn more_icon(more: More) -> I {
     }
 }
 
-/// A place's bar: its title big; on a phone the drawer's button first.
+/// A place's bar: no title (the sidebar or the foot already says where
+/// this is); on a phone the drawer's button, and the place's `tools`. A
+/// desktop with no tools has no bar.
 #[component]
-pub fn PlaceBar(
-    title: String,
-    phone: bool,
-    on_press: EventHandler<Press>,
-    #[props(default = VNode::empty())] tools: Element,
-) -> Element {
-    if phone {
-        rsx! {
-            Bar { menu: EventHandler::new(move |()| on_press.call(Press::Drawer(true))), title, tools }
-        }
-    } else {
-        rsx! {
-            Bar { title, tools }
-        }
+pub fn PlaceBar(phone: bool, on_press: EventHandler<Press>, #[props(default)] tools: Option<Element>) -> Element {
+    match (phone, tools) {
+        (true, tools) => rsx! {
+            Bar { menu: EventHandler::new(move |()| on_press.call(Press::Drawer(true))), tools: tools.unwrap_or(VNode::empty()) }
+        },
+        (false, Some(tools)) => rsx! {
+            Bar { tools }
+        },
+        (false, None) => VNode::empty(),
     }
 }
 
