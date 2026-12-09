@@ -445,7 +445,7 @@ pub fn running_order(resolved: &Resolved, library: &song::Library) -> RunningOrd
                         .map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" }));
                     let artist = artist
                         .clone()
-                        .or_else(|| library.get(song).and_then(|placed| placed.song.artist.clone()))
+                        .or_else(|| library.get_or_titled(song, title).and_then(|placed| placed.song.artist.clone()))
                         .filter(|artist| !artist.trim().is_empty());
                     let what = RowKind::Song {
                         number,

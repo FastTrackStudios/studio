@@ -547,6 +547,20 @@ impl Library {
         self.songs.get(id)
     }
 
+    /// The song called `title`, in any case: how a setlist that names a
+    /// song by an id the library doesn't know finds it.
+    pub fn by_title(&self, title: &str) -> Option<&Placed> {
+        let title = title.trim();
+        (!title.is_empty())
+            .then(|| self.songs.values().find(|placed| placed.song.title.trim().eq_ignore_ascii_case(title)))
+            .flatten()
+    }
+
+    /// `id`'s song, else the one called `title`.
+    pub fn get_or_titled(&self, id: &SongId, title: &str) -> Option<&Placed> {
+        self.get(id).or_else(|| self.by_title(title))
+    }
+
     /// Every song, by id.
     pub fn songs(&self) -> impl Iterator<Item = &Placed> {
         self.songs.values()

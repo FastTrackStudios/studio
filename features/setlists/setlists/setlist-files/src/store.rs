@@ -429,10 +429,13 @@ impl FolderStore {
     }
 
     fn availability(&self, library: &Library, piece: &Piece) -> Availability {
-        let Piece::Song { song, arrangement, .. } = piece else {
+        let Piece::Song { song, arrangement, title, .. } = piece else {
             return Availability::NotASong;
         };
-        let Some(placed) = library.get(song) else {
+        // By id, else by title: old Studio's setlists name songs by ids
+        // its session folders (read here as songs named for the folder)
+        // don't carry.
+        let Some(placed) = library.get_or_titled(song, title) else {
             return Availability::NotHere(NotHere::NotInLibrary);
         };
         let session = match placed.session_folder(arrangement.as_deref()) {

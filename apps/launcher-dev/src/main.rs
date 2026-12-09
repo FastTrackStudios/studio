@@ -38,6 +38,19 @@ fn main() {
         for record in &listed.records {
             println!("record {:?} {} tracks {:?}", record.name, record.tracks, record.stages);
         }
+        let loaded = store.load();
+        for event in loaded.setlists.events() {
+            println!("event {:?} {:?} recurs {:?} of {:?}", event.id.0, event.name, event.recurs, event.of);
+        }
+        for problem in &loaded.problems {
+            println!("problem {problem:?}");
+        }
+        for set in loaded.setlists.setlists() {
+            if let Ok(resolved) = store.resolve_in(&loaded, &set.id) {
+                let here = resolved.availability.iter().filter(|a| matches!(a, setlist::Availability::Here { .. })).count();
+                println!("set {:?}: {here} of {} entries here", set.name, set.entries.len());
+            }
+        }
         return;
     }
     if args.first().map(String::as_str) == Some("shot") {
@@ -185,7 +198,17 @@ fn App(windowed: bool, width: f64) -> Element {
             match setlist {
                 Some(id) if order.peek().as_ref().map(|order| &order.id) != Some(&id) => {
                     let resolved = store.resolve(id).ok();
-                    order.set(resolved.map(|resolved| launcher_model::running_order(&resolved, &store.library())));
+                    order.set(resolved.map(|resolved| {
+                        let mut order = launcher_model::running_order(&resolved, &store.library());
+                        // Each song's art, as Studio finds it.
+                        for row in &mut order.rows {
+                            if let launcher_model::RowKind::Song { folder: Some(folder), .. } = &row.what {
+                                let folder = Path::new(folder);
+                                row.art = art_in(&folder.join("Media"), None).or_else(|| art_in(folder, None));
+                            }
+                        }
+                        order
+                    }));
                 }
                 Some(_) => {}
                 None => order.set(None),

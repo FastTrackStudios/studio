@@ -405,7 +405,8 @@ pub fn running_order(engine: &Engine, id: &SetlistId, setlists: Option<&Path>) -
             *length = length.or_else(|| song_length(&page));
         }
         if let RowKind::Song { folder: Some(folder), .. } = &row.what {
-            row.art = art_in(Path::new(folder), None);
+            let folder = Path::new(folder);
+            row.art = art_in(&folder.join("Media"), None).or_else(|| art_in(folder, None));
         }
     }
     order.facts.art = setlists.and_then(|folder| art_in(folder, Some(&order.name)));
