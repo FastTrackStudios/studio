@@ -16,8 +16,9 @@
 //!   effects is a switch for now.
 //!
 //! A step not recorded is tweened over: the fader reads the recorded steps
-//! either side (at the focus, else at the other). Past the first or the
-//! last, that one.
+//! either side. Past the first or the last, that one. FOCUS is a fader
+//! too, over five steps ([`Focus`]): the same tween between the recorded
+//! focus steps either side ([`Look::state`]).
 
 use alloc::{string::String, vec::Vec};
 
@@ -64,19 +65,12 @@ impl Desk {
 }
 
 impl Look {
-    /// The recorded cells either side of `energy` at `focus` (else at the
-    /// other focus), on `steps`.
+    /// The recorded cells either side of `energy` at exactly `focus`, on
+    /// `steps`.
     #[must_use]
     pub fn span(&self, steps: &[EnergyStep], energy: f32, focus: Focus) -> Option<Span<'_>> {
-        let recorded = |focus: Focus| -> Vec<(f32, &LookCell)> {
-            let mut out: Vec<(f32, &LookCell)> = steps.iter().filter_map(|step| self.recorded(step.id, focus).map(|cell| (step.at, cell))).collect();
-            out.sort_by(|a, b| a.0.total_cmp(&b.0));
-            out
-        };
-        let mut at = recorded(focus);
-        if at.is_empty() {
-            at = recorded(focus.other());
-        }
+        let mut at: Vec<(f32, &LookCell)> = steps.iter().filter_map(|step| self.recorded(step.id, focus).map(|cell| (step.at, cell))).collect();
+        at.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (first, last) = (*at.first()?, *at.last()?);
         let energy = energy.clamp(0.0, 1.0);
         if energy <= first.0 {
@@ -89,6 +83,29 @@ impl Look {
         let ((lo, lower), (hi, upper)) = (at[upper - 1], at[upper]);
         let t = if hi > lo { (energy - lo) / (hi - lo) } else { 0.0 };
         Some(Span { lower, upper, t })
+    }
+
+    /// What plays at `energy` and `focus` (each 0 to 1) on `desk`: at the
+    /// recorded focus steps either side of `focus` (past the ends, the
+    /// end), each tweened along the energy, then the two tweened by
+    /// focus. None: nothing recorded.
+    #[must_use]
+    pub fn state(&self, steps: &[EnergyStep], energy: f32, focus: f32, desk: &Desk) -> Option<Vec<CellColumn>> {
+        let recorded: Vec<Focus> = Focus::ALL.into_iter().filter(|each| self.cells.iter().any(|cell| cell.focus == *each)).collect();
+        let (first, last) = (*recorded.first()?, *recorded.last()?);
+        let focus = focus.clamp(0.0, 1.0);
+        let at = |each: Focus| self.span(steps, energy, each).map(|span| tween(&span, desk));
+        if focus <= first.at() {
+            return at(first);
+        }
+        if focus >= last.at() {
+            return at(last);
+        }
+        let upper = recorded.iter().position(|each| each.at() >= focus)?;
+        let (lo, hi) = (recorded[upper - 1], recorded[upper]);
+        let t = (focus - lo.at()) / (hi.at() - lo.at());
+        let (a, b) = (LookCell { energy: 0, focus: lo, columns: at(lo)? }, LookCell { energy: 0, focus: hi, columns: at(hi)? });
+        Some(tween(&Span { lower: &a, upper: &b, t }, desk))
     }
 }
 

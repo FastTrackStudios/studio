@@ -596,3 +596,49 @@ mod reach_and_room_tests {
         assert!((left.z - right.z).abs() < 1e-9);
     }
 }
+
+/// Whether a fixture hung at `fixture_pos`, mounted `mount_rot`, its beam
+/// at rest (`mount_rot * -Z`), lights `target` within `half_angle_deg` of
+/// its axis: which fixed fixtures light a stage point.
+#[must_use]
+pub fn covers(fixture_pos: Vec3, mount_rot: Quat, half_angle_deg: f32, target: Vec3) -> bool {
+    let to = v_sub(target, fixture_pos);
+    if v_len(to) < 1e-9 {
+        return false;
+    }
+    let axis = q_rotate(mount_rot, Vec3 { x: 0.0, y: 0.0, z: -1.0 });
+    let to = v_normalize(to);
+    let cos = axis.x * to.x + axis.y * to.y + axis.z * to.z;
+    cos >= f64::from(half_angle_deg.clamp(0.0, 180.0)).to_radians().cos()
+}
+
+/// Of `fixtures` (number, position, mount, beam half angle), those whose
+/// beam at rest lights `target`.
+#[must_use]
+pub fn covering<C: Copy>(fixtures: &[(C, Vec3, Quat, f32)], target: Vec3) -> Vec<C> {
+    fixtures.iter().filter(|(_, pos, rot, half)| covers(*pos, *rot, *half, target)).map(|(chan, _, _, _)| *chan).collect()
+}
+
+#[cfg(test)]
+mod coverage {
+    use super::*;
+
+    const DOWN: Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+
+    fn at(x: f64, y: f64, z: f64) -> Vec3 {
+        Vec3 { x, y, z }
+    }
+
+    #[test]
+    fn a_fixed_fixture_lights_what_its_cone_reaches() {
+        // Hung at 5 m, at rest along -Z: straight down onto the floor.
+        let above = at(0.0, 0.0, 5.0);
+        assert!(covers(above, DOWN, 20.0, at(0.0, 0.0, 0.0)), "under it");
+        assert!(covers(above, DOWN, 20.0, at(1.5, 0.0, 0.0)), "about 17 degrees off");
+        assert!(!covers(above, DOWN, 20.0, at(3.0, 0.0, 0.0)), "31 degrees off");
+        assert!(!covers(above, DOWN, 20.0, above), "itself");
+        let rig = [(1u32, above, DOWN, 20.0), (2, at(6.0, 0.0, 5.0), DOWN, 20.0)];
+        assert_eq!(covering(&rig, at(0.5, 0.0, 0.0)), vec![1]);
+        assert_eq!(covering(&rig, at(6.0, 0.5, 1.0)), vec![2]);
+    }
+}

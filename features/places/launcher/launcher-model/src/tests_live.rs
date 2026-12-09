@@ -12,8 +12,8 @@ fn playing(look: &str) -> Busk {
     busk
 }
 
-fn look_at(energy: usize, focus: Focus) -> Drive {
-    Drive::Look { look: "Verse".into(), energy, focus }
+fn look_at(energy: f32, focus: f32) -> Drive {
+    Drive::Look { look: "Verse".into(), energy, focus, fade: 0.0 }
 }
 
 fn tagged(name: &str, tags: &[&str]) -> Tagged {
@@ -23,15 +23,15 @@ fn tagged(name: &str, tags: &[&str]) -> Tagged {
 #[test]
 fn a_look_plays_at_the_energy_and_focus_moved() {
     let mut busk = Busk::default();
-    assert_eq!(busk.press(BuskPress::Change { change: Change::Look(Some("Verse".into())), at: 0.0 }), vec![look_at(1, Focus::Band)]);
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Look(Some("Verse".into())), at: 0.0 }), vec![look_at(1.0 / 3.0, 1.0)]);
     assert_eq!(busk.hold, None, "playing a look lets the walk-in go");
-    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(3), at: 0.0 }), vec![look_at(3, Focus::Band)]);
-    assert_eq!(busk.press(BuskPress::Change { change: Change::Focus(Focus::Lead), at: 0.0 }), vec![look_at(3, Focus::Lead)]);
-    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(3), at: 0.0 }), vec![], "the same energy: nothing");
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(3.0 / 3.0), at: 0.0 }), vec![look_at(3.0 / 3.0, 1.0)]);
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Focus(0.75), at: 0.0 }), vec![look_at(3.0 / 3.0, 0.75)]);
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(3.0 / 3.0), at: 0.0 }), vec![], "the same energy: nothing");
     // Under a hold, the look waits for it to be let go.
     busk.press(BuskPress::Hold(Hold::BlackOut));
-    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(0), at: 0.0 }), vec![]);
-    assert_eq!(busk.press(BuskPress::Hold(Hold::BlackOut)), vec![look_at(0, Focus::Lead)]);
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(0.0 / 3.0), at: 0.0 }), vec![]);
+    assert_eq!(busk.press(BuskPress::Hold(Hold::BlackOut)), vec![look_at(0.0 / 3.0, 0.75)]);
 }
 
 #[test]
@@ -41,10 +41,10 @@ fn queued_state_waits_for_go_while_realtime_presses_act_now() {
     busk.press(BuskPress::GoMode);
     assert_eq!(busk.go, GoMode::Queued);
     let pick = DeskPress::Select { column: 4, entry: 7 };
-    for change in [Change::Look(Some("Chorus".into())), Change::Energy(3), Change::Focus(Focus::Lead), Change::Theme(1), Change::NextColour, Change::Desk(vec![pick])] {
+    for change in [Change::Look(Some("Chorus".into())), Change::Energy(3.0 / 3.0), Change::Focus(0.75), Change::Theme(1), Change::NextColour, Change::Desk(vec![pick])] {
         assert_eq!(busk.press(BuskPress::Change { change, at: 0.0 }), vec![], "kept");
     }
-    assert_eq!((busk.pending.count(), busk.pending.selects(4, 7), busk.energy), (6, true, 1), "shown as pending; nothing live changed");
+    assert_eq!((busk.pending.count(), busk.pending.selects(4, 7), busk.energy), (6, true, 1.0 / 3.0), "shown as pending; nothing live changed");
     // The realtime layer works on what's live meanwhile.
     let hit = busk.press(BuskPress::Hit { item: Some(tagged("White", &["hit"])), at: 10.0 });
     assert_eq!(hit, vec![Drive::Hit { item: FxItem::Entry("White".into()), down: true }]);
@@ -53,7 +53,7 @@ fn queued_state_waits_for_go_while_realtime_presses_act_now() {
     assert_eq!(
         landed,
         vec![
-            Drive::Look { look: "Chorus".into(), energy: 3, focus: Focus::Lead },
+            Drive::Look { look: "Chorus".into(), energy: 1.0, focus: 0.75, fade: 0.0 },
             Drive::Colour { theme: 1, colour: 0 },
             Drive::Colour { theme: 1, colour: 1 },
             Drive::Desk(vec![pick]),
@@ -62,7 +62,7 @@ fn queued_state_waits_for_go_while_realtime_presses_act_now() {
     );
     assert!(busk.pending.is_empty());
     // Cleared, nothing lands.
-    busk.press(BuskPress::Change { change: Change::Energy(0), at: 0.0 });
+    busk.press(BuskPress::Change { change: Change::Energy(0.0 / 3.0), at: 0.0 });
     busk.press(BuskPress::ClearPending);
     assert_eq!(busk.press(BuskPress::Go), vec![]);
 }
@@ -71,45 +71,45 @@ fn queued_state_waits_for_go_while_realtime_presses_act_now() {
 fn next_beat_lands_on_the_downbeat_and_now_without_a_tempo() {
     let mut busk = playing("Verse");
     busk.go = GoMode::NextBeat;
-    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(2), at: 100.0 }), vec![look_at(2, Focus::Band)], "no tempo: at once");
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(2.0 / 3.0), at: 100.0 }), vec![look_at(2.0 / 3.0, 1.0)], "no tempo: at once");
     for at in [0.0, 500.0, 1_000.0] {
         busk.press(BuskPress::Tap(at));
     }
     assert_eq!(busk.next_downbeat(1_100.0), Some(3_000.0), "a bar of four at 120 from the last tap");
-    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(3), at: 1_100.0 }), vec![]);
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(3.0 / 3.0), at: 1_100.0 }), vec![]);
     assert_eq!(busk.tick(2_999.0), vec![]);
-    assert_eq!(busk.tick(3_000.0), vec![look_at(3, Focus::Band)]);
+    assert_eq!(busk.tick(3_000.0), vec![look_at(3.0 / 3.0, 1.0)]);
 }
 
 #[test]
 fn letting_a_fill_go_lands_whats_queued() {
     let mut busk = playing("Verse");
     busk.go = GoMode::Queued;
-    busk.press(BuskPress::Change { change: Change::Energy(3), at: 0.0 });
+    busk.press(BuskPress::Change { change: Change::Energy(3.0 / 3.0), at: 0.0 });
     let strobe = FxItem::Entry("Strobe".into());
     assert_eq!(busk.press(BuskPress::Fill(Some(strobe.clone()))), vec![Drive::Fill { item: strobe.clone(), down: true }]);
-    assert_eq!(busk.press(BuskPress::Fill(None)), vec![Drive::Fill { item: strobe, down: false }, look_at(3, Focus::Band)], "the queued energy");
+    assert_eq!(busk.press(BuskPress::Fill(None)), vec![Drive::Fill { item: strobe, down: false }, look_at(3.0 / 3.0, 1.0)], "the queued energy");
     // Nothing queued: the look plays again, as the fill covered it.
     busk.press(BuskPress::Fill(Some(FxItem::Entry("Chase".into()))));
-    assert_eq!(busk.press(BuskPress::Fill(None)).last(), Some(&look_at(3, Focus::Band)));
+    assert_eq!(busk.press(BuskPress::Fill(None)).last(), Some(&look_at(3.0 / 3.0, 1.0)));
 }
 
 #[test]
 fn a_build_runs_over_its_length_until_the_fader_takes_it() {
     let mut busk = playing("Verse");
     busk.go = GoMode::Queued;
-    busk.press(BuskPress::Change { change: Change::Energy(3), at: 0.0 });
+    busk.press(BuskPress::Change { change: Change::Energy(3.0 / 3.0), at: 0.0 });
     let rise = FxItem::Entry("Rise".into());
     busk.press(BuskPress::BuildLength(Some(2.0)));
     assert_eq!(busk.press(BuskPress::Build { item: rise.clone(), at: 0.0 }), vec![Drive::Build { item: rise.clone(), strength: 0.0 }]);
     // Two bars at 120: four seconds.
     assert_eq!(busk.tick(2_000.0), vec![Drive::Build { item: rise.clone(), strength: 0.5 }]);
-    assert_eq!(busk.tick(4_000.0), vec![Drive::Build { item: rise.clone(), strength: 1.0 }, Drive::BuildEnd { item: rise.clone() }, look_at(3, Focus::Band)], "full: it ends, the queue lands");
+    assert_eq!(busk.tick(4_000.0), vec![Drive::Build { item: rise.clone(), strength: 1.0 }, Drive::BuildEnd { item: rise.clone() }, look_at(3.0 / 3.0, 1.0)], "full: it ends, the queue lands");
     // Grabbed while it runs, the fader has it.
     busk.press(BuskPress::Build { item: rise.clone(), at: 10_000.0 });
     assert_eq!(busk.press(BuskPress::BuildFader(0.3)), vec![Drive::Build { item: rise.clone(), strength: 0.3 }]);
     assert_eq!(busk.tick(20_000.0), vec![], "no longer on its own");
-    assert_eq!(busk.press(BuskPress::BuildEnd), vec![Drive::BuildEnd { item: rise }, look_at(3, Focus::Band)]);
+    assert_eq!(busk.press(BuskPress::BuildEnd), vec![Drive::BuildEnd { item: rise }, look_at(3.0 / 3.0, 1.0)]);
 }
 
 #[test]
@@ -230,17 +230,117 @@ fn the_macros_rows_page_left_and_right() {
 }
 
 #[test]
-fn a_looks_grid_borrows_the_nearest_recorded_cell() {
-    use crate::looks::{Cell, PhoneLook};
-    let look = PhoneLook { id: 1, name: "Verse".into(), recorded: vec![(0, Focus::Band), (3, Focus::Band), (2, Focus::Lead)], fx: vec![] };
-    assert_eq!(look.cell(0, Focus::Band), Cell::Recorded);
-    assert_eq!(look.cell(1, Focus::Band), Cell::Borrows(0, Focus::Band));
-    assert_eq!(look.cell(2, Focus::Band), Cell::Borrows(3, Focus::Band));
-    assert_eq!(look.cell(0, Focus::Lead), Cell::Borrows(2, Focus::Lead));
-    let band = PhoneLook { recorded: vec![(3, Focus::Band)], ..look.clone() };
-    assert_eq!(band.cell(0, Focus::Lead), Cell::Borrows(3, Focus::Band), "then the other focus");
-    assert_eq!(PhoneLook::default().cell(0, Focus::Band), Cell::Empty);
+fn a_looks_steps_place_its_cells_on_the_fader_and_edit_evenly() {
+    use crate::looks::{Cell, PhoneLook, evenly};
+    let names: Vec<String> = ["Chill", "Groove", "Lift", "Big", "Crazy"].iter().map(|n| (*n).to_owned()).collect();
+    let look = PhoneLook { id: 1, name: "Verse".into(), steps: evenly(&names), recorded: vec![(0, Focus::All), (2, Focus::All), (4, Focus::Lead)], fx: vec![] };
+    assert_eq!(look.span(0.25, Focus::All), Some((0, 2, 0.5)), "Groove empty: halfway from Chill to Lift");
+    assert_eq!(look.span(0.9, Focus::All), Some((2, 2, 0.0)), "past the last recorded: it");
+    assert_eq!(look.span(0.5, Focus::Dark), None);
+    assert_eq!((look.cell(0, Focus::All), look.cell(1, Focus::All)), (Cell::Recorded, Cell::Tweened));
+    assert_eq!(PhoneLook::default().cell(0, Focus::All), Cell::Empty);
+    assert_eq!(look.nearest(0.3).map(|s| s.name.as_str()), Some("Groove"));
+    let three = PhoneLook { steps: evenly(&names[..3]), ..look.clone() };
+    let four = three.step_added("Peak");
+    assert_eq!(four.iter().map(|s| (s.id, s.at)).collect::<Vec<_>>(), vec![(0, 0.0), (1, 1.0 / 3.0), (2, 2.0 / 3.0), (3, 1.0)], "evenly again");
+    assert_eq!(three.step_removed(1).iter().map(|s| (s.id, s.at)).collect::<Vec<_>>(), vec![(0, 0.0), (2, 1.0)]);
+    assert_eq!(three.step_renamed(1, "Pocket")[1].name, "Pocket");
+    assert_eq!(three.step_moved(1, 0.9)[1].at, 1.0_f32.min(0.9), "held under its neighbour");
+    assert_eq!(three.step_moved(1, 2.0)[1].at, 1.0);
+    let swapped = three.step_reordered(0, 1);
+    assert_eq!(swapped.iter().map(|s| (s.id, s.at)).collect::<Vec<_>>(), vec![(1, 0.0), (0, 0.5), (2, 1.0)], "the places stay");
     assert_eq!(crate::looks::new_name(&[look]), "Look 1");
+}
+
+#[test]
+fn back_goes_to_the_committed_state_before() {
+    let mut busk = playing("Verse");
+    busk.press(BuskPress::Change { change: Change::Energy(1.0), at: 0.0 });
+    busk.press(BuskPress::Change { change: Change::Look(Some("Chorus".into())), at: 0.0 });
+    let back = busk.press(BuskPress::Change { change: Change::Back, at: 0.0 });
+    assert_eq!(back, vec![Drive::Look { look: "Verse".into(), energy: 1.0, focus: 1.0, fade: 0.0 }]);
+    busk.press(BuskPress::Change { change: Change::Back, at: 0.0 });
+    assert_eq!((busk.look.clone(), busk.energy), (Some("Verse".into()), 1.0 / 3.0));
+    // Queued, BACK waits for GO like any state change.
+    busk.go = GoMode::Queued;
+    busk.press(BuskPress::Change { change: Change::Energy(0.0), at: 0.0 });
+    busk.press(BuskPress::Go);
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Back, at: 0.0 }), vec![]);
+    assert_eq!(busk.pending.count(), 1);
+    assert_eq!(busk.press(BuskPress::Go), vec![look_at(1.0 / 3.0, 1.0)]);
+}
+
+#[test]
+fn a_crossfade_rides_on_every_look_change() {
+    use crate::busk::Crossfade;
+    let mut busk = playing("Verse");
+    busk.press(BuskPress::Crossfade(Crossfade::Seconds(2.0)));
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(0.5), at: 0.0 }), vec![Drive::Look { look: "Verse".into(), energy: 0.5, focus: 1.0, fade: 2.0 }]);
+    busk.press(BuskPress::Crossfade(Crossfade::Beats(4.0)));
+    assert!((busk.fade_seconds() - 2.0).abs() < 1e-6, "four beats at an untapped 120");
+}
+
+#[test]
+fn blind_auditions_hits_on_the_view_and_the_next_live_hit_is_the_last_auditioned() {
+    use crate::busk::View;
+    let palette = vec![tagged("White", &["hit"]), tagged("Red", &["hit"]), tagged("Blinder", &["hit"])];
+    let mut busk = playing("Verse");
+    assert_eq!(busk.press(BuskPress::View(View::Blind)), vec![Drive::View(View::Blind)]);
+    assert_eq!(busk.press(BuskPress::Audition { palette: palette.clone() }), vec![Drive::Audition(palette[0].item.clone())]);
+    assert_eq!(busk.press(BuskPress::Audition { palette: palette.clone() }), vec![Drive::Audition(palette[1].item.clone())], "again: the next");
+    busk.press(BuskPress::View(View::Live));
+    let live = busk.press(BuskPress::Hit { item: Some(palette[2].clone()), at: 0.0 });
+    assert_eq!(live, vec![Drive::Hit { item: palette[1].item.clone(), down: true }], "the auditioned one");
+    busk.press(BuskPress::Hit { item: None, at: 0.0 });
+    let then = busk.press(BuskPress::Hit { item: Some(palette[2].clone()), at: 5_000.0 });
+    assert_eq!(then, vec![Drive::Hit { item: palette[2].item.clone(), down: true }], "then as picked");
+}
+
+#[test]
+fn masters_move_at_once_whatever_go_mode_says() {
+    use crate::busk::{Master, Masters};
+    let mut busk = playing("Verse");
+    busk.go = GoMode::Queued;
+    assert_eq!(busk.press(BuskPress::Master(Master::Intensity, 0.5)), vec![Drive::Masters(Masters { intensity: 0.5, ..Masters::default() })]);
+    assert_eq!(busk.press(BuskPress::Master(Master::FxSpeed, 9.0)), vec![Drive::Masters(Masters { intensity: 0.5, fx_speed: 4.0, ..Masters::default() })], "held in range");
+}
+
+#[test]
+fn lead_points_are_a_state_change_and_aim_the_movers() {
+    let mut busk = playing("Verse");
+    let leads = vec!["Centre".to_owned(), "Stage left".to_owned()];
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Leads(leads.clone()), at: 0.0 }), vec![Drive::Leads(leads.clone())]);
+    let mut desk = PhoneDesk::of(vec![
+        (Some("Movers A".into()), column(1, Family::Position, &[("Centre", "", &[]), ("Stage left", "", &[])])),
+        (Some("Movers B".into()), column(2, Family::Position, &[("Centre", "", &[]), ("Stage left", "", &[])])),
+        (Some("Spots".into()), column(3, Family::Position, &[("Home", "", &[])])),
+    ]);
+    desk.library.clear();
+    assert_eq!(desk.lead_aim(&leads), vec![DeskPress::Select { column: 1, entry: 100 }, DeskPress::Select { column: 2, entry: 201 }], "shared round the points; a group with neither left");
+    assert!(desk.lead_aim(&[]).is_empty());
+}
+
+#[test]
+fn the_focus_fader_plays_the_front_layer_by_default() {
+    let desk = PhoneDesk::of(vec![
+        (Some("Front Left".into()), column(1, Family::Level, &[("Full", "", &[])])),
+        (Some("Front Right".into()), column(2, Family::Level, &[("Full", "", &[])])),
+        (Some("Back Wash".into()), column(3, Family::Level, &[("Full", "", &[])])),
+    ]);
+    assert_eq!(desk.front_and_back(), (vec![0, 1], vec![2]));
+    let level = |presses: &[DeskPress], column: u32| presses.iter().find_map(|p| match p {
+        DeskPress::Param { column: c, param: DeskParam::Level, value } if *c == column => Some(*value),
+        _ => None,
+    });
+    let all = desk.focus_layer(1.0, &[]);
+    assert_eq!((level(&all, 1), level(&all, 3)), (Some(1.0), None), "all: the front full, the back as the look has it");
+    let silhouette = desk.focus_layer(Focus::Silhouette.at(), &[]);
+    assert_eq!((level(&silhouette, 1), level(&silhouette, 3)), (Some(0.0), Some(1.0)));
+    let lead = desk.focus_layer(Focus::Lead.at(), &[1]);
+    assert_eq!((level(&lead, 1), level(&lead, 2)), (Some(0.3), Some(1.0)), "the lead's front full, the rest ambient");
+    let between = desk.focus_layer(0.375, &[]);
+    assert!((level(&between, 1).unwrap() - 0.15).abs() < 1e-6, "Silhouette to Ambient, halfway");
+    assert_eq!(Focus::nearest(0.6), Focus::Ambient);
 }
 
 fn column(id: u32, family: Family, entries: &[(&str, &str, &[&str])]) -> DeskColumn {
@@ -328,7 +428,7 @@ fn the_live_palettes_select_by_tags_with_a_looks_changes() {
     assert_eq!(names(&desk, FxKind::Final, None), ["Blinder"]);
     assert_eq!(names(&desk, FxKind::Fill, None), ["Strobe"], "the desk's entry running the library's strobe, not the effect twice");
     assert_eq!(names(&desk, FxKind::Build, None), ["rise"], "a library effect the desk doesn't have");
-    desk.looks = vec![crate::looks::PhoneLook { id: 1, name: "Verse".into(), recorded: vec![], fx: vec![(FxKind::Hit, vec!["final".into()], vec!["big".into()])] }];
+    desk.looks = vec![crate::looks::PhoneLook { id: 1, name: "Verse".into(), steps: vec![], recorded: vec![], fx: vec![(FxKind::Hit, vec!["final".into()], vec!["big".into()])] }];
     assert_eq!(names(&desk, FxKind::Hit, Some("Verse")), ["White flash"], "the look leaves the big ones out");
     let toggled = desk.looks[0].toggle(FxKind::Hit, "big", true);
     assert_eq!(toggled, crate::looks::LookPress::Fx { look: 1, kind: FxKind::Hit, include: vec!["final".into()], exclude: vec![] });

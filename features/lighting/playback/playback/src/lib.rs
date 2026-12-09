@@ -675,8 +675,9 @@ pub enum PlaybackAction {
     RecallLook {
         look: LookId,
         energy: f32,
-        #[serde(default)]
-        focus: Focus,
+        /// The focus fader, 0 (dark) to 1 (all): [`Focus::at`].
+        #[serde(default = "full")]
+        focus: f32,
         /// Seconds each of its columns fades in over, over the cell's own.
         #[serde(default)]
         fade: Option<f32>,
@@ -882,13 +883,12 @@ impl Live {
             PlaybackAction::ReleaseAll => next.release_all(desk),
             PlaybackAction::RecallLook { look, energy, focus, fade } => {
                 let saved = desk.look(*look).ok_or(PlaybackError::UnknownLook { look: look.0 })?;
-                if !energy.is_finite() {
-                    return Err(PlaybackError::ParamOutOfRange { param: Param::Level, value: *energy });
+                if let Some(value) = [*energy, *focus].into_iter().find(|v| !v.is_finite()) {
+                    return Err(PlaybackError::ParamOutOfRange { param: Param::Level, value });
                 }
                 let steps = desk.look_steps(saved);
-                let span = saved.span(&steps, *energy, *focus).ok_or(PlaybackError::LookEmpty { look: look.0 })?;
-                let cell = LookCell { energy: span.lower.energy, focus: *focus, columns: tween(&span, desk) };
-                let cell = &cell;
+                let columns = saved.state(&steps, *energy, *focus, desk).ok_or(PlaybackError::LookEmpty { look: look.0 })?;
+                let cell = &LookCell { energy: 0, focus: Focus::All, columns };
                 if let Some(fade) = fade
                     && !Param::Fade.holds(*fade)
                 {
@@ -935,6 +935,10 @@ impl Live {
             }
         }
     }
+}
+
+fn full() -> f32 {
+    1.0
 }
 
 /// The JSON Schemas of [`DeskAction`], [`PlaybackAction`] and [`PlaybackRead`].

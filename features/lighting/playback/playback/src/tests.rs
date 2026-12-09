@@ -266,58 +266,59 @@ fn a_look_is_named_once_and_recorded_cell_by_cell() {
     assert_eq!(desk.apply(&DeskAction::AddLook { look: Look::new(LookId(2), "Set"), index: 9 }), Err(PlaybackError::DuplicateLook { name: "Set".into() }));
     assert_eq!(desk.apply(&DeskAction::AddLook { look: Look::new(SET, "Other"), index: 9 }), Err(PlaybackError::LookTaken { look: 1 }));
     assert_eq!(desk.apply(&DeskAction::RenameLook { look: SET, name: " ".into() }), Err(PlaybackError::NoName));
-    let recorded = desk.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(1, Focus::Band, 1, 0.5) }).unwrap();
-    let again = recorded.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(1, Focus::Band, 2, 1.0) }).unwrap();
-    assert_eq!(again.look(SET).unwrap().cells, vec![cell(1, Focus::Band, 2, 1.0)], "recorded over");
-    let cleared = again.apply(&DeskAction::ClearLookCell { look: SET, energy: 1, focus: Focus::Band }).unwrap();
+    let recorded = desk.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(1, Focus::All, 1, 0.5) }).unwrap();
+    let again = recorded.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(1, Focus::All, 2, 1.0) }).unwrap();
+    assert_eq!(again.look(SET).unwrap().cells, vec![cell(1, Focus::All, 2, 1.0)], "recorded over");
+    let cleared = again.apply(&DeskAction::ClearLookCell { look: SET, energy: 1, focus: Focus::All }).unwrap();
     assert!(cleared.look(SET).unwrap().cells.is_empty());
     // A cell names this desk's latched entries, at one of its levels.
-    assert_eq!(desk.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(4, Focus::Band, 1, 1.0) }), Err(PlaybackError::EnergyOutOfRange { energy: 4, levels: 4 }));
-    assert_eq!(desk.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(0, Focus::Band, 9, 1.0) }), Err(PlaybackError::UnknownEntry { column: 1, entry: 9 }));
-    let flashed = LookCell { energy: 0, focus: Focus::Band, columns: vec![CellColumn { column: HITS, live: vec![EntryId(1)], params: Params::default() }] };
+    assert_eq!(desk.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(4, Focus::All, 1, 1.0) }), Err(PlaybackError::EnergyOutOfRange { energy: 4, levels: 4 }));
+    assert_eq!(desk.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(0, Focus::All, 9, 1.0) }), Err(PlaybackError::UnknownEntry { column: 1, entry: 9 }));
+    let flashed = LookCell { energy: 0, focus: Focus::All, columns: vec![CellColumn { column: HITS, live: vec![EntryId(1)], params: Params::default() }] };
     assert!(matches!(desk.apply(&DeskAction::RecordLookCell { look: SET, cell: flashed }), Err(PlaybackError::FlashSelected { .. })));
     // Five levels: a fifth energy can be recorded.
     let five = desk.apply(&DeskAction::SetEnergies { names: ["Ambient", "Chill", "Standard", "Energetic", "Crazy"].map(alloc::string::String::from).to_vec() }).unwrap();
     assert_eq!(five.energy_levels().len(), 5);
-    assert!(five.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(4, Focus::Band, 1, 1.0) }).is_ok());
+    assert!(five.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(4, Focus::All, 1, 1.0) }).is_ok());
     assert_eq!(desk.energy_levels(), ENERGIES.map(alloc::string::String::from).to_vec(), "the four until it names its own");
     assert!(desk.apply(&DeskAction::RemoveLook { look: SET }).unwrap().looks.is_empty());
 }
 
 #[test]
-fn an_empty_cell_plays_the_nearest_energy_then_the_other_focus() {
-    let look = Look { id: SET, name: "Set".into(), fx: vec![], steps: vec![], cells: vec![cell(0, Focus::Band, 1, 0.3), cell(3, Focus::Band, 2, 1.0), cell(2, Focus::Lead, 1, 0.7)] };
-    assert_eq!(look.cell(0, Focus::Band), Some(&cell(0, Focus::Band, 1, 0.3)), "recorded");
-    assert_eq!(look.cell(1, Focus::Band).map(|c| c.energy), Some(0), "nearest");
-    assert_eq!(look.cell(2, Focus::Band).map(|c| c.energy), Some(3), "nearest");
-    assert_eq!(look.cell(3, Focus::Lead).map(|c| (c.energy, c.focus)), Some((2, Focus::Lead)), "same focus first");
-    let band_only = Look { cells: vec![cell(3, Focus::Band, 2, 1.0)], ..look.clone() };
-    assert_eq!(band_only.cell(0, Focus::Lead).map(|c| (c.energy, c.focus)), Some((3, Focus::Band)), "then the other focus");
-    let even = Look { cells: vec![cell(0, Focus::Band, 1, 0.3), cell(2, Focus::Band, 2, 1.0)], ..look };
-    assert_eq!(even.cell(1, Focus::Band).map(|c| c.energy), Some(0), "the calmer of two as near");
-    assert!(Look::new(SET, "Empty").cell(0, Focus::Band).is_none());
+fn focus_tweens_between_its_recorded_steps_too() {
+    let steps = evenly(&ENERGIES.map(alloc::string::String::from));
+    let desk = desk();
+    let look = Look { cells: vec![cell(0, Focus::Ambient, 1, 0.2), cell(0, Focus::All, 1, 1.0)], ..Look::new(SET, "Set") };
+    let level = |energy: f32, focus: f32| look.state(&steps, energy, focus, &desk).unwrap()[0].params.level;
+    assert!((level(0.0, Focus::Ambient.at()) - 0.2).abs() < 1e-6, "recorded");
+    assert!((level(0.0, 0.75) - 0.6).abs() < 1e-6, "Lead unrecorded: between Ambient and All");
+    assert!((level(0.0, 0.0) - 0.2).abs() < 1e-6, "below the first recorded focus: it");
+    assert!((level(1.0, 1.0) - 1.0).abs() < 1e-6, "past the last energy: it");
+    assert_eq!(Focus::ALL.map(Focus::at), [0.0, 0.25, 0.5, 0.75, 1.0]);
+    assert_eq!(serde_json::from_value::<Focus>(serde_json::json!("band")).unwrap(), Focus::All, "a look recorded at two focuses reads");
+    assert!(Look::new(SET, "Empty").state(&steps, 0.5, 0.5, &desk).is_none());
 }
 
 #[test]
 fn recalling_a_look_releases_the_rest_and_plays_its_cell() {
-    let desk = with_look().apply(&DeskAction::RecordLookCell { look: SET, cell: cell(2, Focus::Band, 2, 0.6) }).unwrap();
+    let desk = with_look().apply(&DeskAction::RecordLookCell { look: SET, cell: cell(2, Focus::All, 2, 0.6) }).unwrap();
     let by = hand();
     let pressed = |live: &Live, action: PlaybackAction| live.apply(&desk, &action, &by, 4.0).unwrap();
     let soloist = pressed(&Live::default(), PlaybackAction::SelectEntry { column: ZONES, entry: EntryId(1) });
     let walk_in = pressed(&soloist, PlaybackAction::SelectEntry { column: LOOKS, entry: EntryId(1) });
-    let recalled = pressed(&walk_in, PlaybackAction::RecallLook { look: SET, energy: 0.00, focus: Focus::Lead, fade: None });
+    let recalled = pressed(&walk_in, PlaybackAction::RecallLook { look: SET, energy: 0.00, focus: Focus::Lead.at(), fade: None });
     assert!(recalled.columns.get(&LOOKS).is_none(), "released");
     assert_eq!(recalled.columns[&ZONES].live, vec![EntryId(1)], "a protected column stays");
     let wash = &recalled.columns[&WASH];
     assert_eq!((wash.live.clone(), wash.params.level, wash.owner.clone(), wash.since), (vec![EntryId(2)], 0.6, by.clone(), Some(4.0)));
     // What's live records as the cell it came from.
-    assert_eq!(recalled.record(&desk), vec![cell(2, Focus::Band, 2, 0.6).columns[0].clone(), CellColumn { column: ZONES, live: vec![EntryId(1)], params: Params::default() }]);
-    assert_eq!(Live::default().apply(&desk, &PlaybackAction::RecallLook { look: LookId(9), energy: 0.00, focus: Focus::Band, fade: None }, &by, 0.0), Err(PlaybackError::UnknownLook { look: 9 }));
+    assert_eq!(recalled.record(&desk), vec![cell(2, Focus::All, 2, 0.6).columns[0].clone(), CellColumn { column: ZONES, live: vec![EntryId(1)], params: Params::default() }]);
+    assert_eq!(Live::default().apply(&desk, &PlaybackAction::RecallLook { look: LookId(9), energy: 0.00, focus: Focus::All.at(), fade: None }, &by, 0.0), Err(PlaybackError::UnknownLook { look: 9 }));
     let empty = with_look();
-    assert_eq!(Live::default().apply(&empty, &PlaybackAction::RecallLook { look: SET, energy: 0.00, focus: Focus::Band, fade: None }, &by, 0.0), Err(PlaybackError::LookEmpty { look: 1 }));
+    assert_eq!(Live::default().apply(&empty, &PlaybackAction::RecallLook { look: SET, energy: 0.00, focus: Focus::All.at(), fade: None }, &by, 0.0), Err(PlaybackError::LookEmpty { look: 1 }));
     // A column gone since it was recorded plays without it.
     let gone = desk.apply(&DeskAction::RemoveColumn { id: WASH }).unwrap();
-    assert!(Live::default().apply(&gone, &PlaybackAction::RecallLook { look: SET, energy: 0.67, focus: Focus::Band, fade: None }, &by, 0.0).unwrap().columns.is_empty());
+    assert!(Live::default().apply(&gone, &PlaybackAction::RecallLook { look: SET, energy: 0.67, focus: Focus::All.at(), fade: None }, &by, 0.0).unwrap().columns.is_empty());
 }
 
 #[test]
@@ -374,10 +375,10 @@ fn themes_are_kept_in_order_and_a_freeze_leaves_the_desk_as_it_is() {
 
 #[test]
 fn a_look_recalled_with_a_fade_and_the_masters_set_in_range() {
-    let desk = with_look().apply(&DeskAction::RecordLookCell { look: SET, cell: cell(1, Focus::Band, 1, 1.0) }).unwrap();
-    let faded = Live::default().apply(&desk, &PlaybackAction::RecallLook { look: SET, energy: 0.33, focus: Focus::Band, fade: Some(2.0) }, &hand(), 0.0).unwrap();
+    let desk = with_look().apply(&DeskAction::RecordLookCell { look: SET, cell: cell(1, Focus::All, 1, 1.0) }).unwrap();
+    let faded = Live::default().apply(&desk, &PlaybackAction::RecallLook { look: SET, energy: 0.33, focus: Focus::All.at(), fade: Some(2.0) }, &hand(), 0.0).unwrap();
     assert_eq!(faded.columns[&WASH].params.fade, 2.0, "the crossfade over the cell's own");
-    assert!(Live::default().apply(&desk, &PlaybackAction::RecallLook { look: SET, energy: 0.33, focus: Focus::Band, fade: Some(-1.0) }, &hand(), 0.0).is_err());
+    assert!(Live::default().apply(&desk, &PlaybackAction::RecallLook { look: SET, energy: 0.33, focus: Focus::All.at(), fade: Some(-1.0) }, &hand(), 0.0).is_err());
     let set = |live: &Live, intensity, fx_size, fx_speed| live.apply(&desk, &PlaybackAction::SetMasters { intensity, fx_size, fx_speed }, &hand(), 0.0);
     let half = set(&Live::default(), Some(0.5), None, Some(2.0)).unwrap();
     assert_eq!(half.masters, Masters { intensity: 0.5, fx_size: 1.0, fx_speed: 2.0 }, "each that's given");
@@ -396,13 +397,13 @@ fn a_looks_own_steps_place_its_cells_on_the_fader() {
     assert_eq!(evenly(&["a".into(), "b".into(), "c".into()]).iter().map(|s| s.at).collect::<Vec<_>>(), vec![0.0, 0.5, 1.0]);
     let three = desk.apply(&DeskAction::SetLookSteps { look: SET, steps: vec![step(7, "Low", 0.0), step(3, "Lift", 0.8), step(5, "Big", 1.0)] }).unwrap();
     assert_eq!(three.look_steps(three.look(SET).unwrap()).iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Low", "Lift", "Big"], "by place");
-    assert!(three.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(3, Focus::Band, 1, 1.0) }).is_ok());
-    assert!(matches!(three.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(0, Focus::Band, 1, 1.0) }), Err(PlaybackError::EnergyOutOfRange { .. })));
+    assert!(three.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(3, Focus::All, 1, 1.0) }).is_ok());
+    assert!(matches!(three.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(0, Focus::All, 1, 1.0) }), Err(PlaybackError::EnergyOutOfRange { .. })));
     assert_eq!(desk.apply(&DeskAction::SetLookSteps { look: SET, steps: vec![step(1, " ", 0.0)] }), Err(PlaybackError::NoName));
     assert!(desk.apply(&DeskAction::SetLookSteps { look: SET, steps: vec![step(1, "A", 1.5)] }).is_err());
     assert!(desk.apply(&DeskAction::SetLookSteps { look: SET, steps: vec![step(1, "A", 0.0), step(1, "B", 1.0)] }).is_err(), "a number once");
     // A step taken away takes its cells.
-    let recorded = three.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(3, Focus::Band, 1, 1.0) }).unwrap();
+    let recorded = three.apply(&DeskAction::RecordLookCell { look: SET, cell: cell(3, Focus::All, 1, 1.0) }).unwrap();
     let fewer = recorded.apply(&DeskAction::SetLookSteps { look: SET, steps: vec![step(7, "Low", 0.0), step(5, "Big", 1.0)] }).unwrap();
     assert!(fewer.look(SET).unwrap().cells.is_empty());
 }
@@ -410,21 +411,21 @@ fn a_looks_own_steps_place_its_cells_on_the_fader() {
 #[test]
 fn the_fader_tweens_between_the_recorded_steps_either_side() {
     let steps = vec![step(0, "Chill", 0.0), step(1, "Groove", 0.25), step(2, "Lift", 0.5), step(3, "Big", 0.75), step(4, "Crazy", 1.0)];
-    let look = Look { cells: vec![cell(0, Focus::Band, 1, 0.2), cell(2, Focus::Band, 1, 0.6), cell(4, Focus::Band, 2, 1.0)], ..Look::new(SET, "Set") };
-    let span = look.span(&steps, 0.25, Focus::Band).unwrap();
+    let look = Look { cells: vec![cell(0, Focus::All, 1, 0.2), cell(2, Focus::All, 1, 0.6), cell(4, Focus::All, 2, 1.0)], ..Look::new(SET, "Set") };
+    let span = look.span(&steps, 0.25, Focus::All).unwrap();
     assert_eq!((span.lower.energy, span.upper.energy, span.t), (0, 2, 0.5), "Groove empty: between Chill and Lift");
     let desk = desk();
     let between = tween(&span, &desk);
     assert_eq!(between[0].live, vec![EntryId(1)]);
     assert!((between[0].params.level - 0.4).abs() < 1e-6, "the same entry: its level between");
     // Different entries switch at the midpoint.
-    let early = tween(&look.span(&steps, 0.6, Focus::Band).unwrap(), &desk);
-    let late = tween(&look.span(&steps, 0.9, Focus::Band).unwrap(), &desk);
+    let early = tween(&look.span(&steps, 0.6, Focus::All).unwrap(), &desk);
+    let late = tween(&look.span(&steps, 0.9, Focus::All).unwrap(), &desk);
     assert_eq!((early[0].live.clone(), late[0].live.clone()), (vec![EntryId(1)], vec![EntryId(2)]));
     // Past the ends, the end; the other focus when this one has nothing.
-    assert_eq!(look.span(&steps, 0.0, Focus::Band).unwrap().lower.energy, 0);
-    assert_eq!(look.span(&steps, 1.0, Focus::Lead).unwrap().lower.energy, 4, "the band's at the lead's place");
-    assert!(Look::new(SET, "Empty").span(&steps, 0.5, Focus::Band).is_none());
+    assert_eq!(look.span(&steps, 0.0, Focus::All).unwrap().lower.energy, 0);
+    assert!(look.span(&steps, 1.0, Focus::Lead).is_none(), "a span is at one focus: Look::state goes between them");
+    assert!(Look::new(SET, "Empty").span(&steps, 0.5, Focus::All).is_none());
 }
 
 #[test]
@@ -432,8 +433,8 @@ fn a_column_one_side_only_fades_if_it_can_else_plays_to_the_midpoint() {
     let mut desk = desk();
     let fx = Column { entries: vec![entry(1, "Chase", Content::Palette { palette: PaletteRef { kind: PaletteKind::Fx, name: "Chase".into() } })], ..Column::new(ColumnId(9), "Wash FX", Some(Target::Role("Wash".into())), Family::Fx) };
     desk = desk.apply(&DeskAction::AddColumn { column: fx, index: 9 }).unwrap();
-    let calm = cell(0, Focus::Band, 1, 1.0);
-    let wild = LookCell { columns: vec![cell(1, Focus::Band, 1, 1.0).columns[0].clone(), CellColumn { column: ColumnId(9), live: vec![EntryId(1)], params: Params::default() }, CellColumn { column: LOOKS, live: vec![EntryId(1)], params: Params::default() }], ..cell(1, Focus::Band, 1, 1.0) };
+    let calm = cell(0, Focus::All, 1, 1.0);
+    let wild = LookCell { columns: vec![cell(1, Focus::All, 1, 1.0).columns[0].clone(), CellColumn { column: ColumnId(9), live: vec![EntryId(1)], params: Params::default() }, CellColumn { column: LOOKS, live: vec![EntryId(1)], params: Params::default() }], ..cell(1, Focus::All, 1, 1.0) };
     let quarter = tween(&Span { lower: &calm, upper: &wild, t: 0.25 }, &desk);
     let fx_level = quarter.iter().find(|c| c.column == ColumnId(9)).map(|c| c.params.level);
     assert_eq!(fx_level, Some(0.25), "an effect fades in with the fader");
@@ -441,7 +442,7 @@ fn a_column_one_side_only_fades_if_it_can_else_plays_to_the_midpoint() {
     assert!(tween(&Span { lower: &calm, upper: &wild, t: 0.5 }, &desk).iter().any(|c| c.column == LOOKS));
     // Recalled between, the tween plays.
     let both = with_look_on(&desk, &[calm.clone(), wild.clone()]);
-    let live = Live::default().apply(&both, &PlaybackAction::RecallLook { look: SET, energy: 0.25 / 3.0, focus: Focus::Band, fade: None }, &hand(), 0.0).unwrap();
+    let live = Live::default().apply(&both, &PlaybackAction::RecallLook { look: SET, energy: 0.25 / 3.0, focus: Focus::All.at(), fade: None }, &hand(), 0.0).unwrap();
     assert_eq!(live.columns[&ColumnId(9)].params.level, 0.25);
 }
 

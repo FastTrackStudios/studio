@@ -710,3 +710,72 @@ impl PhoneDesk {
         self.running().into_iter().map(|running| DeskPress::Param { column: running.column, param: DeskParam::Rate, value: (running.rate * by).clamp(0.125, 8.0) }).collect()
     }
 }
+
+/// Words of a front (key) group's name, and of a back, side or rim one.
+const FRONT_WORDS: [&str; 5] = ["front", "key", "face", "foh", "audience"];
+const BACK_WORDS: [&str; 4] = ["back", "rim", "side", "cyc"];
+
+/// The front light's level at each focus step, and the back light's
+/// (none: the back as the look has it): Dark, Silhouette, Ambient, Lead
+/// (the rest; the lead's front is full), All.
+const FRONT_AT: [f32; 5] = [0.0, 0.0, 0.3, 0.3, 1.0];
+const BACK_AT: [Option<f32>; 5] = [None, Some(1.0), None, None, None];
+
+impl PhoneDesk {
+    /// The front (key) groups and the back ones, by their names.
+    #[must_use]
+    pub fn front_and_back(&self) -> (Vec<usize>, Vec<usize>) {
+        let with_level = |n: &usize| self.groups[*n].column(Family::Level).is_some();
+        let named = |words: &[&str]| (0..self.groups.len()).filter(|n| with_level(n) && has_word(&self.groups[*n].name, words)).collect::<Vec<_>>();
+        (named(&FRONT_WORDS), named(&BACK_WORDS))
+    }
+
+    /// The front-light layer the focus fader plays by default (a look
+    /// recorded at that focus has its own): the front groups at the
+    /// focus's level, tweened between its steps; at LEAD the groups
+    /// covering a lead point (`lead`) full; at SILHOUETTE the back up.
+    #[must_use]
+    pub fn focus_layer(&self, focus: f32, lead: &[usize]) -> Vec<DeskPress> {
+        let (front, back) = self.front_and_back();
+        let place = focus.clamp(0.0, 1.0) * 4.0;
+        let (lo, t) = ((place.floor() as usize).min(3), place - place.floor().min(3.0));
+        let at = |table: &[f32; 5]| table[lo] + (table[lo + 1] - table[lo]) * t;
+        let mut out = Vec::new();
+        let lead_full = |n: usize| -> f32 {
+            // Only at and toward LEAD; ALL is full anyway.
+            let lead_weight = 1.0 - ((place - 3.0).abs()).min(1.0);
+            at(&FRONT_AT) + (1.0 - at(&FRONT_AT)) * if lead.contains(&n) { lead_weight } else { 0.0 }
+        };
+        for n in &front {
+            out.extend(self.level_presses(&[*n], lead_full(*n)));
+        }
+        let back_level = BACK_AT[lo].map(|a| a * (1.0 - t)).or_else(|| BACK_AT[lo + 1].map(|b| b * t));
+        if let Some(level) = back_level {
+            out.extend(self.level_presses(&back, level));
+        }
+        out
+    }
+
+    /// Movers on lead: each group with a position entry named for a lead
+    /// point aims at one (the venue's focus-point palettes), the groups
+    /// shared round the points in turn.
+    #[must_use]
+    pub fn lead_aim(&self, leads: &[String]) -> Vec<DeskPress> {
+        if leads.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut turn = 0;
+        for group in &self.groups {
+            let Some(column) = group.column(Family::Position) else { continue };
+            let aims: Vec<&DeskEntry> = leads.iter().filter_map(|lead| column.entries.iter().find(|entry| entry.name == *lead)).collect();
+            if aims.is_empty() {
+                continue;
+            }
+            let entry = aims[turn % aims.len()];
+            turn += 1;
+            out.push(DeskPress::Select { column: column.id, entry: entry.id });
+        }
+        out
+    }
+}

@@ -45,9 +45,9 @@ impl GoMode {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            GoMode::Immediate => "Now",
-            GoMode::NextBeat => "Next beat",
-            GoMode::Queued => "Queue",
+            GoMode::Immediate => "Immediate",
+            GoMode::NextBeat => "Next-Beat",
+            GoMode::Queued => "Queued",
         }
     }
 
@@ -67,12 +67,18 @@ impl GoMode {
 pub enum Change {
     /// A saved look, or none.
     Look(Option<String>),
-    Energy(usize),
-    Focus(Focus),
+    /// The energy fader, 0 to 1.
+    Energy(f32),
+    /// The focus fader, 0 (dark) to 1 (all).
+    Focus(f32),
     Theme(usize),
     NextColour,
+    /// The lead points (the venue's focus points), by name.
+    Leads(Vec<String>),
     /// The Macros page's presses (a palette or an effect selected, a level).
     Desk(Vec<DeskPress>),
+    /// BACK: the committed state before this one.
+    Back,
 }
 
 /// The state presses waiting: the look, energy, focus and theme they
@@ -81,11 +87,14 @@ pub enum Change {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Pending {
     pub look: Option<Option<String>>,
-    pub energy: Option<usize>,
-    pub focus: Option<Focus>,
+    pub energy: Option<f32>,
+    pub focus: Option<f32>,
     pub theme: Option<usize>,
     pub next_colours: usize,
+    pub leads: Option<Vec<String>>,
     pub desk: Vec<DeskPress>,
+    /// BACK pressed: the state before, over the rest.
+    pub back: bool,
 }
 
 impl Pending {
@@ -104,7 +113,9 @@ impl Pending {
                 self.next_colours = 0;
             }
             Change::NextColour => self.next_colours += 1,
+            Change::Leads(leads) => self.leads = Some(leads),
             Change::Desk(presses) => self.desk.extend(presses),
+            Change::Back => self.back = true,
         }
     }
 
@@ -118,7 +129,14 @@ impl Pending {
     /// How many things wait, for a badge.
     #[must_use]
     pub fn count(&self) -> usize {
-        usize::from(self.look.is_some()) + usize::from(self.energy.is_some()) + usize::from(self.focus.is_some()) + usize::from(self.theme.is_some()) + self.next_colours + self.desk.len()
+        usize::from(self.look.is_some())
+            + usize::from(self.energy.is_some())
+            + usize::from(self.focus.is_some())
+            + usize::from(self.theme.is_some())
+            + usize::from(self.leads.is_some())
+            + usize::from(self.back)
+            + self.next_colours
+            + self.desk.len()
     }
 }
 
@@ -132,34 +150,134 @@ pub fn default_levels() -> Vec<String> {
     ENERGIES.iter().map(|name| (*name).to_owned()).collect()
 }
 
-/// Who the light is on: the whole band, or the lead vocalists (mainly how
-/// the front washes sit).
+/// How much of the band the front light shows: the focus fader's five
+/// marks, in order, evenly ([`Focus::at`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
 pub enum Focus {
-    #[default]
-    Band,
+    /// No front light on the band.
+    Dark,
+    /// Back and side light only, faces dark.
+    Silhouette,
+    /// A low general front wash.
+    Ambient,
+    /// The lead points lit, the rest at ambient or lower.
     Lead,
+    /// The whole band lit.
+    #[default]
+    All,
 }
 
 impl Focus {
-    pub const ALL: [Focus; 2] = [Focus::Band, Focus::Lead];
+    pub const ALL: [Focus; 5] = [Focus::Dark, Focus::Silhouette, Focus::Ambient, Focus::Lead, Focus::All];
 
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Focus::Band => "Band",
+            Focus::Dark => "Dark",
+            Focus::Silhouette => "Silhouette",
+            Focus::Ambient => "Ambient",
             Focus::Lead => "Lead",
+            Focus::All => "All",
         }
     }
 
+    /// Its place on the focus fader, 0 to 1.
     #[must_use]
-    pub fn other(self) -> Focus {
+    pub fn at(self) -> f32 {
+        Focus::ALL.iter().position(|f| *f == self).unwrap_or(4) as f32 / 4.0
+    }
+
+    /// The step nearest `value` on the fader.
+    #[must_use]
+    pub fn nearest(value: f32) -> Focus {
+        Focus::ALL[((value.clamp(0.0, 1.0) * 4.0).round() as usize).min(4)]
+    }
+}
+
+/// What the stage view draws: the room (LIVE), the room with what's
+/// pending (QUEUED), or nothing new: it stops following the room, hits
+/// audition there (BLIND).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum View {
+    #[default]
+    Live,
+    Queued,
+    Blind,
+}
+
+impl View {
+    pub const ALL: [View; 3] = [View::Live, View::Queued, View::Blind];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
         match self {
-            Focus::Band => Focus::Lead,
-            Focus::Lead => Focus::Band,
+            View::Live => "Live",
+            View::Queued => "Queued",
+            View::Blind => "Blind",
         }
     }
 }
+
+/// How long a state change takes to land: a snap, seconds, or beats (at
+/// the tapped tempo).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Crossfade {
+    #[default]
+    Snap,
+    Seconds(f32),
+    Beats(f32),
+}
+
+/// The crossfades the control offers.
+pub const CROSSFADES: [Crossfade; 6] = [Crossfade::Snap, Crossfade::Seconds(0.5), Crossfade::Seconds(1.0), Crossfade::Seconds(2.0), Crossfade::Seconds(4.0), Crossfade::Beats(4.0)];
+
+impl Crossfade {
+    #[must_use]
+    pub fn name(self) -> String {
+        match self {
+            Crossfade::Snap => "Snap".to_owned(),
+            Crossfade::Seconds(s) => format!("{s}s"),
+            Crossfade::Beats(b) => format!("{b} beats"),
+        }
+    }
+}
+
+/// The busk's masters: the grand master, every effect's size and speed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Masters {
+    pub intensity: f32,
+    pub fx_size: f32,
+    /// A quarter to four times.
+    pub fx_speed: f32,
+}
+
+impl Default for Masters {
+    fn default() -> Self {
+        Masters { intensity: 1.0, fx_size: 1.0, fx_speed: 1.0 }
+    }
+}
+
+/// Which master.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Master {
+    Intensity,
+    FxSize,
+    FxSpeed,
+}
+
+/// A committed state BACK returns to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Committed {
+    pub look: Option<String>,
+    pub energy: f32,
+    pub focus: f32,
+    pub theme: usize,
+    pub colour: usize,
+    pub leads: Vec<String>,
+}
+
+/// The states BACK can go back through, at most.
+const HISTORY: usize = 16;
 
 /// The stage held in a state of its own, over the looks: the walk-in look
 /// (the room as the audience comes in), a dim blue (seen to move about
@@ -281,9 +399,21 @@ pub struct Busk {
     pub talking: bool,
     /// The stage held (walk-in, blue or black out), over everything.
     pub hold: Option<Hold>,
-    /// The energy: its place among the desk's levels.
-    pub energy: usize,
-    pub focus: Focus,
+    /// The energy fader, 0 to 1 (a look's steps are read at it).
+    pub energy: f32,
+    /// The focus fader, 0 (dark) to 1 (all).
+    pub focus: f32,
+    /// Where lead is now: the venue's focus points, by name.
+    pub leads: Vec<String>,
+    /// What the stage view draws.
+    pub view: View,
+    /// The hit auditioned in BLIND: the next live hit when BLIND is left.
+    pub audition: Option<FxItem>,
+    /// How long a state change takes to land.
+    pub crossfade: Crossfade,
+    pub masters: Masters,
+    /// The committed states before this one, the last newest.
+    pub history: Vec<Committed>,
     /// The saved look playing, by name.
     pub look: Option<String>,
     /// When a state press lands.
@@ -305,8 +435,10 @@ pub struct Busk {
     pub stop: Option<FxItem>,
     /// The stops played lately, so the next varies.
     pub stops: Hits,
-    /// STOP GROOVE held, since when.
+    /// STOP GROOVE held, since when, and how many beats its ring falls
+    /// by two thirds in.
     pub groove: Option<f64>,
+    pub groove_beats: f64,
     /// The ending held.
     pub ending: Option<EndingHeld>,
     /// The ending let go: when its end goes on unless pressed again.
@@ -339,8 +471,14 @@ impl Default for Busk {
             auto: true,
             talking: false,
             hold: Some(Hold::WalkIn),
-            energy: 1,
-            focus: Focus::Band,
+            energy: 1.0 / 3.0,
+            focus: 1.0,
+            leads: Vec::new(),
+            view: View::Live,
+            audition: None,
+            crossfade: Crossfade::Snap,
+            masters: Masters::default(),
+            history: Vec::new(),
             look: None,
             go: GoMode::Immediate,
             pending: Pending::default(),
@@ -353,6 +491,7 @@ impl Default for Busk {
             stop: None,
             stops: Hits::default(),
             groove: None,
+            groove_beats: GROOVE_BEATS,
             ending: None,
             ending_tail: None,
             ending_times: Ending::default(),
@@ -382,6 +521,16 @@ pub enum BuskPress {
     Change { change: Change, at: f64 },
     /// GO MODE's next mode.
     GoMode,
+    /// GO MODE set.
+    SetGoMode(GoMode),
+    /// What the stage view draws.
+    View(View),
+    /// BLIND: the next hit of `palette` (after the one auditioned) shown
+    /// on the stage view alone.
+    Audition { palette: Vec<Tagged> },
+    Crossfade(Crossfade),
+    /// A master moved: intensity and size 0 to 1, speed ¼ to 4.
+    Master(Master, f32),
     /// What's pending lands now.
     Go,
     /// What's pending forgotten.
@@ -402,6 +551,8 @@ pub enum BuskPress {
     Stop { item: Option<Tagged>, at: f64 },
     /// STOP GROOVE held or let go.
     Groove { down: bool, at: f64 },
+    /// How long STOP GROOVE rings, beats for two thirds of its fall.
+    GrooveBeats(f64),
     /// The ending pressed: the swell it plays held, and the final hit it
     /// fires when it's a press again.
     EndingDown { swell: Option<FxItem>, final_hit: Option<Tagged>, at: f64 },
@@ -428,8 +579,9 @@ pub enum Drive {
     /// The stage held: the saved look of the hold's name, else one made
     /// from the desk, fading up over `fade` seconds.
     Hold { hold: Hold, fade: f32 },
-    /// The saved look `look` at `energy` and `focus`.
-    Look { look: String, energy: usize, focus: Focus },
+    /// The saved look `look` at the `energy` and `focus` faders, its
+    /// columns fading in over `fade` seconds.
+    Look { look: String, energy: f32, focus: f32, fade: f32 },
     /// No look and no hold: every column given back.
     Release,
     /// A hit, a fill: down, or let go.
@@ -447,6 +599,15 @@ pub enum Drive {
     Speed(f32),
     /// The Macros page's presses, landed.
     Desk(Vec<DeskPress>),
+    /// The lead points now (movers on lead aim there, the front lights
+    /// covering them come up at LEAD focus).
+    Leads(Vec<String>),
+    /// What the stage view draws.
+    View(View),
+    /// A hit shown on the stage view alone (BLIND).
+    Audition(FxItem),
+    /// The masters now.
+    Masters(Masters),
 }
 
 /// What the stop effect, a final hit or the ending's walk-in asks.
@@ -481,6 +642,36 @@ impl Busk {
                 }
                 (GoMode::Queued, _) => self.pending.add(change),
             },
+            BuskPress::SetGoMode(mode) => {
+                self.go = mode;
+                if mode == GoMode::Immediate {
+                    out.extend(self.go_now());
+                }
+            }
+            BuskPress::View(view) => {
+                if self.view == View::Blind && view != View::Blind {
+                    // The next live hit is the last auditioned: kept in
+                    // `audition` until then.
+                }
+                self.view = view;
+                out.push(Drive::View(view));
+            }
+            BuskPress::Audition { palette } => {
+                let after = self.audition.as_ref().and_then(|now| palette.iter().position(|each| each.item == *now)).map_or(0, |at| at + 1);
+                if let Some(next) = palette.get(after % palette.len().max(1)) {
+                    self.audition = Some(next.item.clone());
+                    out.push(Drive::Audition(next.item.clone()));
+                }
+            }
+            BuskPress::Crossfade(crossfade) => self.crossfade = crossfade,
+            BuskPress::Master(master, value) => {
+                match master {
+                    Master::Intensity => self.masters.intensity = value.clamp(0.0, 1.0),
+                    Master::FxSize => self.masters.fx_size = value.clamp(0.0, 1.0),
+                    Master::FxSpeed => self.masters.fx_speed = value.clamp(0.25, 4.0),
+                }
+                out.push(Drive::Masters(self.masters));
+            }
             BuskPress::GoMode => {
                 self.go = self.go.next();
                 // Leaving the queue, what waits lands as the new mode would.
@@ -497,7 +688,14 @@ impl Busk {
                 if let Some(was) = self.hit.take() {
                     out.push(Drive::Hit { item: was, down: false });
                 }
-                let item = tagged.item.clone();
+                // Out of BLIND, the hit auditioned there plays first.
+                let item = match self.audition.take() {
+                    Some(auditioned) if self.view != View::Blind => auditioned,
+                    kept => {
+                        self.audition = kept;
+                        tagged.item.clone()
+                    }
+                };
                 self.hits.played(item.clone(), at, &[tagged]);
                 self.hit = Some(item.clone());
                 out.push(Drive::Hit { item, down: true });
@@ -553,6 +751,7 @@ impl Busk {
                 self.groove = Some(at);
                 out.push(Drive::Freeze(Some(1.0)));
             }
+            BuskPress::GrooveBeats(beats) => self.groove_beats = beats.max(0.25),
             BuskPress::Groove { down: false, .. } => {
                 if self.groove.take().is_some() {
                     out.push(Drive::Freeze(None));
@@ -679,13 +878,7 @@ impl Busk {
     #[must_use]
     pub fn groove_level(&self, held: f64) -> f32 {
         let beats = held.max(0.0) / self.beat_ms();
-        GROOVE_SUSTAIN + (1.0 - GROOVE_SUSTAIN) * (-beats / GROOVE_BEATS).exp() as f32
-    }
-
-    /// The energy held within `levels` levels.
-    #[must_use]
-    pub fn energy_of(&self, levels: usize) -> usize {
-        self.energy.min(levels.saturating_sub(1))
+        GROOVE_SUSTAIN + (1.0 - GROOVE_SUSTAIN) * (-beats / self.groove_beats).exp() as f32
     }
 
     /// A beat, milliseconds: at the tapped tempo, else
@@ -755,7 +948,7 @@ impl Busk {
             return Vec::new();
         }
         match &self.look {
-            Some(look) => vec![Drive::Look { look: look.clone(), energy: self.energy, focus: self.focus }],
+            Some(look) => vec![Drive::Look { look: look.clone(), energy: self.energy, focus: self.focus, fade: self.fade_seconds() }],
             None if release => vec![Drive::Release],
             None => Vec::new(),
         }
@@ -786,8 +979,22 @@ impl Busk {
     /// every column back.
     fn land(&mut self, changes: Pending, release: bool) -> Vec<Drive> {
         let mut out = Vec::new();
-        let was = (self.look.clone(), self.energy, self.focus);
-        let look_changed = changes.look.is_some();
+        let before = self.committed();
+        let look_changed = changes.look.is_some() || changes.back;
+        let mut changes = changes;
+        if changes.back
+            && let Some(back) = self.history.pop()
+        {
+            changes.look = Some(back.look);
+            changes.energy = Some(back.energy);
+            changes.focus = Some(back.focus);
+            changes.leads = Some(back.leads);
+            if back.theme != self.theme || back.colour != self.colour {
+                self.theme = back.theme;
+                self.colour = back.colour;
+                out.push(Drive::Colour { theme: back.theme, colour: back.colour });
+            }
+        }
         if let Some(look) = changes.look {
             self.look = look;
             if self.look.is_some() {
@@ -795,12 +1002,19 @@ impl Busk {
             }
         }
         if let Some(energy) = changes.energy {
-            self.energy = energy;
+            self.energy = energy.clamp(0.0, 1.0);
         }
         if let Some(focus) = changes.focus {
-            self.focus = focus;
+            self.focus = focus.clamp(0.0, 1.0);
         }
-        if (self.look.clone(), self.energy, self.focus) != was || look_changed {
+        if let Some(leads) = changes.leads
+            && leads != self.leads
+        {
+            self.leads = leads;
+            out.push(Drive::Leads(self.leads.clone()));
+        }
+        let moved = (self.look.clone(), self.energy, self.focus) != (before.look.clone(), before.energy, before.focus);
+        if moved || look_changed {
             out.extend(self.back(release && look_changed));
         }
         if let Some(theme) = changes.theme {
@@ -818,7 +1032,31 @@ impl Busk {
         if !changes.desk.is_empty() {
             out.push(Drive::Desk(changes.desk));
         }
+        // What was committed before is where BACK goes (BACK itself goes
+        // back through the history, so it isn't kept).
+        if !changes.back && self.committed() != before {
+            self.history.push(before);
+            if self.history.len() > HISTORY {
+                self.history.remove(0);
+            }
+        }
         out
+    }
+
+    /// The state committed now.
+    #[must_use]
+    pub fn committed(&self) -> Committed {
+        Committed { look: self.look.clone(), energy: self.energy, focus: self.focus, theme: self.theme, colour: self.colour, leads: self.leads.clone() }
+    }
+
+    /// The crossfade, seconds.
+    #[must_use]
+    pub fn fade_seconds(&self) -> f32 {
+        match self.crossfade {
+            Crossfade::Snap => 0.0,
+            Crossfade::Seconds(seconds) => seconds,
+            Crossfade::Beats(beats) => (f64::from(beats) * self.beat_ms() / 1000.0) as f32,
+        }
     }
 
     /// The build stopped; `then` the look at the queued energy.

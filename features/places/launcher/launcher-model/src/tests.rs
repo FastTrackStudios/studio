@@ -622,7 +622,7 @@ fn mine_lists_my_own_and_what_im_in_an_orgs_lists_all_of_it() {
 fn busking_starts_on_walk_in_and_a_hold_pressed_again_gives_the_stage_back() {
     use crate::busk::{Busk, BuskPress, Drive, Hold};
     let mut busk = Busk::default();
-    assert!(busk.auto && !busk.talking && busk.hold == Some(Hold::WalkIn) && busk.energy == 1, "walk-in by default");
+    assert!(busk.auto && !busk.talking && busk.hold == Some(Hold::WalkIn) && busk.focus == 1.0, "walk-in by default");
     busk.press(BuskPress::Auto);
     busk.press(BuskPress::Talking);
     assert!(!busk.auto && busk.talking);

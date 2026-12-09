@@ -37,24 +37,33 @@ use crate::{Column, ColumnId, Desk, DeskAction, EntryId, Live, Mode, Params, Pla
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct LookId(pub u32);
 
-/// Who the light is on: the whole band, or the lead vocalists.
+/// How much of the band the front light shows, in order: a fader's five
+/// marks, evenly ([`Focus::at`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Focus {
-    #[default]
-    Band,
+    /// No front light on the band.
+    Dark,
+    /// Back and side light only, faces dark.
+    Silhouette,
+    /// A low general front wash.
+    Ambient,
+    /// The lead position(s) lit, the rest at ambient or lower.
     Lead,
+    /// The whole band lit (what a look was recorded at before focus had
+    /// five steps: `band`).
+    #[default]
+    #[serde(alias = "band")]
+    All,
 }
 
 impl Focus {
-    pub const ALL: [Focus; 2] = [Focus::Band, Focus::Lead];
+    pub const ALL: [Focus; 5] = [Focus::Dark, Focus::Silhouette, Focus::Ambient, Focus::Lead, Focus::All];
 
+    /// Its place on the focus fader, 0 to 1.
     #[must_use]
-    pub fn other(self) -> Focus {
-        match self {
-            Focus::Band => Focus::Lead,
-            Focus::Lead => Focus::Band,
-        }
+    pub fn at(self) -> f32 {
+        Focus::ALL.iter().position(|f| *f == self).unwrap_or(4) as f32 / 4.0
     }
 }
 
@@ -200,14 +209,6 @@ impl Look {
         self.cells.iter().find(|cell| cell.energy == energy && cell.focus == focus)
     }
 
-    /// The cell that plays at `energy` and `focus`: that one when it's
-    /// recorded, else the nearest recorded energy at the same focus (the
-    /// calmer of two as near), else the same at the other focus.
-    #[must_use]
-    pub fn cell(&self, energy: u8, focus: Focus) -> Option<&LookCell> {
-        let nearest = |focus: Focus| self.cells.iter().filter(|cell| cell.focus == focus).min_by_key(|cell| (cell.energy.abs_diff(energy), cell.energy));
-        nearest(focus).or_else(|| nearest(focus.other()))
-    }
 }
 
 impl Desk {

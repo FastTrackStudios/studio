@@ -270,3 +270,32 @@ impl Build {
 
 /// The lengths a build can be set to before it fires, bars.
 pub const LENGTHS: [f32; 4] = [1.0, 2.0, 4.0, 8.0];
+
+/// What a page of Ignition's asks of the app, beyond a desk press.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LightAsk {
+    /// What the busk asks of the desk, in order.
+    Drives(Vec<crate::busk::Drive>),
+    /// A saved look made, recorded, cleared, renamed, removed, its
+    /// palettes changed.
+    Look(crate::looks::LookPress),
+    /// Effects run (a library effect added to a column where it has none).
+    Fx(Vec<crate::desk::FxRun>),
+    /// An item's tags: a desk entry's (every column's of its name) or a
+    /// library effect's.
+    Tags { item: FxItem, tags: Vec<String> },
+    /// The tags the desk's palette of `kind` selects.
+    KindTags { kind: FxKind, tags: Vec<String> },
+}
+
+/// Tags typed as words: by commas or spaces, lowercase, each once.
+#[must_use]
+pub fn tags_typed(words: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for tag in words.split([',', ' ']).map(|word| word.trim().to_lowercase()).filter(|word| !word.is_empty()) {
+        if !out.contains(&tag) {
+            out.push(tag);
+        }
+    }
+    out
+}
