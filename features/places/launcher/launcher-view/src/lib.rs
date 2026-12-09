@@ -183,16 +183,16 @@ pub fn LauncherPage(
         (Some(Opened::Setlist(_)), Some(tab)) if tab.is_lights() => rsx! {
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
         },
-        // Signal's switches: the app's page (the rig's, upright), the whole
-        // stage area.
-        (Some(Opened::Setlist(_)), Some(Tab::Switches | Tab::Macros)) => rsx! {
+        // Signal's switches and the Session's arrangement and mixer: the
+        // app's page, the whole stage area.
+        (Some(Opened::Setlist(_)), Some(Tab::Switches | Tab::Macros | Tab::Session | Tab::Mixer)) => rsx! {
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
         },
         (Some(Opened::Realtime), _) => rsx! {
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
         },
         (Some(Opened::Setlist(_)), Some(Tab::Notes)) => rsx! { NotesView { order: order(), on_press } },
-        (Some(Opened::Setlist(_)), Some(tab @ (Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Signal))) => rsx! {
+        (Some(Opened::Setlist(_)), Some(tab @ (Tab::SessionFx | Tab::Signal))) => rsx! {
             PartView { tab }
         },
         (Some(Opened::Setlist(_)), _) => rsx! {

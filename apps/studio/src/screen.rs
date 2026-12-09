@@ -2558,6 +2558,16 @@ const PEAKS_EVERY_MS: f64 = 150.0;
 
 #[component]
 fn ArrangementPanel() -> Element {
+    // This panel's own track panel width, from its state in the dock.
+    let (dock, me) = (use_dock(), use_panel());
+    let tcp = track_panel_width(&dock.state(me));
+    rsx! { ArrangementHere { tcp } }
+}
+
+/// The arrangement with no dock around it (Home's Session tab): `tcp`
+/// is the track panel's width, the look's own when `None`.
+#[component]
+pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.arrangement);
     // Waveforms from the engine's peaks, when it's in this process.
@@ -2577,9 +2587,6 @@ fn ArrangementPanel() -> Element {
     if let Some(pictures) = pictures {
         use_context_provider(|| pictures);
     }
-    // This panel's own track panel width, from its state in the dock.
-    let (dock, me) = (use_dock(), use_panel());
-    let tcp = track_panel_width(&dock.state(me));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     // The Session and the Collaborate windows leave out the key and chord
@@ -2636,7 +2643,7 @@ fn ArrangementPanel() -> Element {
 }
 
 #[component]
-fn MixerPanelHere() -> Element {
+pub fn MixerPanelHere() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.mixer);
     // What the mixer is drawn from and nothing else, each kept until it

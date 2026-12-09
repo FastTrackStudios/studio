@@ -797,7 +797,7 @@ pub fn LauncherPanel() -> Element {
                     listed.set(read());
                 }
                 // A song's chart or lyrics: its set loaded there, as the session shows it.
-                if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics))
+                if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics | Tab::Session | Tab::Mixer))
                     && let Some(order) = order.peek().as_ref()
                     && let Some(row) = order.songs().get(next.song)
                     && row.what.is_here()
@@ -913,6 +913,10 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
         // The rig's switches need no song read.
         (_, Some(Tab::Switches)) => return rsx! { HomeRig { macros: false } },
         (_, Some(Tab::Macros)) => return rsx! { HomeRig { macros: true } },
+        // The song's session as the engine has it loaded: its arrangement,
+        // its mixer, clear of the pill.
+        (_, Some(Tab::Session)) => return rsx! { div { "data-home-session": "arrangement", style: "flex:1; min-width:0; display:flex; padding-bottom:96px;", crate::screen::ArrangementHere { tcp: Some(PHONE_TRACK_PANEL) } } },
+        (_, Some(Tab::Mixer)) => return rsx! { div { "data-home-session": "mixer", style: "flex:1; min-width:0; display:flex; padding-bottom:96px;", crate::screen::MixerPanelHere {} } },
         _ => {}
     }
     let Some(read) = read else { return rsx! {} };
@@ -1129,3 +1133,7 @@ fn step_section(screen: &Screen, by: isize) {
         screen.run_action(action.into());
     }
 }
+
+/// The arrangement's track panel on a phone: the name and the arm,
+/// the lanes keep the rest.
+const PHONE_TRACK_PANEL: f32 = 150.0;
