@@ -2,6 +2,13 @@
 
 For an agent changing the show while it plays, on the owner's request ("make the chorus red").
 
+**Programming a show, or reaching for a look, colour preset or effect: start at
+[`docs/ignition/`](../ignition/README.md).** It is the guide to the Ignition
+library (looks, colour presets with role slots, tagged effects, plans and
+intent cues), its workflow, and [the generated reference](../ignition/REFERENCE.md).
+Target roles, never fixtures or group names; when something is missing, add it
+to the library rather than making a one-off. This page is the command runbook.
+
 **Always pass `--socket`.** Without it, `studio do` goes to the newest Studio running, and that may be a scratch one. Find the live socket with `ls /run/user/1000/fts-studio/control-*.sock` (the number is the pid).
 
 ```sh
@@ -140,6 +147,11 @@ studio do script.run --json '{"source":"return lighting.show_of_song{section=\"I
 Inside a script, every module is a table (`lighting.change{…}`, `read.get_transport{}`). `call("name", {…})` reaches any op, and `describe("name")`, `ops()` and `print` are available too. A refusal raises a table (`class`, `message`, `see`) that `pcall` catches. In MCP, the `script` tool runs the same thing.
 
 ## Make a new effect
+
+Before making one, look in [the reference](../ignition/REFERENCE.md): the
+library may have it. If it doesn't and the effect is worth keeping, it belongs
+in the factory library ([promoting an item](../ignition/README.md#promoting-an-item)),
+with its `kind`, `weight` and `tags`, not only in the user folder.
 
 An effect is a Luau file in the user's library, `<studio data>/lighting/effects` (on Linux `~/.local/share/studio/lighting/effects`), over the shipped ones. It plays from the next frame wherever a clip names it, and an edit to the file plays without a restart (files edited by hand are seen within a few seconds). A file that doesn't load is refused with its line and the version playing stays. These are files, not the song: no undo step.
 

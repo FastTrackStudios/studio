@@ -1,0 +1,229 @@
+# Ignition concepts
+
+Each concept: what it is (spec), why it is that way (intent), and an example.
+Back to [the guide](README.md). Status per piece is the guide's table.
+
+## Venue vs show
+
+**Spec.** A **venue** is a room with a rig in it: fixtures, their patch,
+groups, positions, focus points (stage points), beam presets, the strobe
+ceiling, and its *bindings* (which of its groups plays each role). A **show**
+(a session's lighting, a plan, cue files, the library) names only roles, sides
+and zones, stage points and library items. A session is paired with a venue
+(`show.venue`) and copies nothing of it.
+
+**Intent.** "Pair any session with any venue with minimal adjustments." The
+same show plays the room138 mobile rig on Tuesday and a club rig on Friday;
+the only work per venue is saying which of its groups plays each role.
+
+**Example.** A cue says "stab the back in the Hit colour". On the room138
+mobile rig, `back` is its Tower Lamps and Wall Bars; on a club rig it is the
+Back Truss. The cue never changes. (Details: [venues.md](venues.md); the
+pairing itself: `features/lighting/WIRING.md`, "A session and its venue".)
+
+## Roles
+
+**Spec.** The vocabulary (`library/roles.json`, listed in the
+[reference](REFERENCE.md#roles)): **key** (faces), **wash**, **back**,
+**towers**, **bars**, **floor**, **beams**, **movers**, **audience**,
+**blinders**, **strobe**, **house**. Each maps to a profile role a venue binds
+(`Key`, `Wash`, `Back`…) or is *proposed* (towers, blinders, strobe: not in
+the profile yet, so a venue reaches them through fallbacks). Each has a
+fallback chain: towers → back; beams → movers → back; blinders → audience →
+wash; strobe → wash → back (a dimmer flash, within the strobe ceiling).
+
+**Intent.** Name light by its job on stage, so a show describes *what the
+light does for the music*, and a venue decides *which lamps do it*.
+
+**Example.** Cinematic Hang says "back hangs low, each lamp breathing"; it
+never says "Tower Lamps".
+
+## Sides, zones, order and stage points
+
+**Spec** (data; the engine places by role today). A target can narrow a role:
+`side` (`left`, `right`, `centre`, `mirrored`), `zone` (`upstage`,
+`downstage`, `outer`, `inner`, `top`, `bottom`, `odd`, `even`), `order` (how a
+run walks it: `left-to-right`, `centre-out`, `outside-in`, `bottom-to-top`,
+`top-to-bottom`, `around`) and `except`. All of these come from the venue's
+fixture positions, never from names. Stage **points** are the venue's focus
+points (`Vocal`, `Drums`, `Audience`): a `lead` focus or a `move` aims at
+them by name. Effects that need places read normalised fixture coordinates
+(designed: `f.side` −1..1, `f.height` 0..1, `f.rank`/`f.count`), never metres
+or lamp counts.
+
+**Intent.** A "fall down the towers" or "stage right on 1 and 3" must read on
+a rig with different heights, widths and counts.
+
+**Example.** Out Of The Black's gravity is `target: {roles: [towers], order:
+top-to-bottom}`; on a rig with no towers it falls back to the back, ordered by
+height.
+
+## Looks
+
+**Spec.** A look (`library/looks/<id>.json`) is **colour-agnostic and named by
+function**: what it is for (`intent`, `when`, `avoid`), what each role does
+(`roles`), its **named energy steps** along the energy fader (each with a
+picture and each role's level), its **focus** behaviour, which preset slot each
+role takes its colour from (`colour_slots`), a **default colour preset**,
+effects running under it (`continuous`, by tags and roles from a step on), and
+its **live palettes**: for each action (hit, fill, build, stop, ending) bands
+over energy, each picking effects of a weight by tags, plus `include`/`exclude`
+tags and a hit-strength curve. A **hold** (Walk-in, Blue Out, Black Out) is a
+look with one state, used between and inside songs.
+
+On the busk a look is a grid: its energy steps × the five focus steps, each
+cell a recorded desk state; the energy fader tweens between the steps either
+side (levels interpolate, colours and gobos switch at the midpoint).
+
+**Intent.** Twelve functional looks plus holds cover every section of all 18
+recital songs; what makes a song itself is its colour preset and its few
+intent cues. A look named "Red Chorus" can't be used for a blue chorus;
+"Driving Chorus" can.
+
+**Example.** [Cinematic Hang](REFERENCE.md#cinematic-hang): Black · Glow ·
+Bloom · Bright · Slam; back lamps glowing on their own cycles from Glow;
+hits are glimmers until 0.6, then soft bumps and colour bumps, a flash or blast
+only at the very top.
+
+### Energy
+
+**Spec.** One big fader, 0 to 1, **is** the intensity of the look (the grand
+master survives only as a small offset). The look's steps sit along it at
+their `at`; between steps it tweens.
+
+**Intent.** The busker thinks in "bigger / smaller", not in levels per group.
+
+### Focus
+
+**Spec.** Dark · Silhouette · Ambient · Lead · All, then Talking. Dark: no
+front light. Silhouette: front off, back lifted. Ambient: key ~30%. Lead: key
+full on the lead point(s) picked live, the rest ambient. All: the band lit.
+Talking: house and audience up, key full and white over the look's colour,
+effects stop. A look says what each does for it and which it opens at; a look
+can clip focus (Dramatic Silhouette refuses All unless overridden).
+
+**Intent.** Who is seen is a separate decision from how big the moment is.
+
+## Colour presets
+
+**Spec.** A preset (`library/presets/<id>.json`) fills four **role slots**:
+**Back** (the back and beams), **Accent** (wash, bars, floor), **Front** (key
+and the room), **Hit** (what hits flash). `extra` adds colours for cycling
+effects and accents; `variants` overrides slots for named sections ("Cold":
+back Deep Blue, accent Congo). Colour names are the profile's colour palettes
+(the reference test refuses others). A look's `default_preset` plays unless a
+song, a plan section or the busker names another; `song` means "the song's
+own".
+
+**Intent.** Separate *what the light does* (the look) from *what colour it is*
+(the preset), so 12 looks × 27 presets cover the recital, and a new song needs
+a preset, not new looks. Slots by role keep palette discipline: a hit never
+picks a random colour, it takes the Hit slot.
+
+**Example.** "Nights Out" (DTLA and Drive To LA): back Turquoise, accent
+Magenta, front Cool White, hit Open White, with a "Rainbow Road" variant (back
+Green, accent Gold).
+
+## Effects
+
+**Spec.** An effect is a Luau file (`light-effect-library/library/*.luau`, or
+the user folder): a recipe (step table), a phaser, or a per-frame function
+with the clock, drum hits, sections and audio. Every library effect says
+`kind`, `weight` and `tags`:
+
+| Kind | What a press does with it |
+|---|---|
+| `hit` | a one-shot accent (Hit) |
+| `fill` | held through a drum fill or a big moment (Fill) |
+| `build` | grows to full over a fader or a length (Build) |
+| `stop` | the one-time effect before the stage drops low (Stop) |
+| `ending` | the ending: `final` crash hits or a `swell` (Ending) |
+| `transition` | a one-shot that changes the section (wipes, fill-and-hold) |
+| `move` | continuous movement (beams, movers) |
+| `continuous` | continuous intensity or colour under a look |
+
+`weight` is `light`, `medium` or `heavy`: how much it adds. `tags` are free
+words a palette selects on (`glimmer`, `back`, `strobe`, `drums`,
+`silhouette-safe`…). Optional: `song` (written for one show) and
+`not_portable` (why it only reads right on one rig).
+
+**Intent.** Live buttons are *semantic*: Hit means "the right hit for this
+look at this energy", found by tags, so new effects join the busk just by
+being tagged, and a look can include or exclude by tag.
+
+**Example.** `glimmer`: kind hit, weight light, tags glimmer/back/scatter; a
+few scattered back lamps glinting up a quarter and away over a beat.
+
+## Energy-relative hits
+
+**Spec** (data). A look's hit palette has bands over energy: by default
+0–0.35 **light** (glimmer, sparkle, radio, bloom), 0.3–0.7 **medium** (soft
+bump, colour bump, back stab, mover pop), 0.65–1 **heavy** (flash, blast,
+blinder). A look shifts them (Cinematic Hang stays light to 0.6). The strength
+follows the look's `hit_strength` curve, peaks relative to the look's level,
+widens lead → back → all as energy rises, takes the Accent slot low and the
+Hit slot high, and is clipped by focus (never front light in silhouette). The
+same applies to Fill, Stop and Ending.
+
+**Intent.** "Hits are never always 100% everything." 298 of the recital's
+Flash clips were full white on every fixture; 16 of 18 songs needed hits that
+grow with the song.
+
+**Example.** In DTLA's hang at Glow, Hit fires a glimmer; at Bright a soft
+bump; at Slam a blast.
+
+## The live actions
+
+| Action | Press | Hold / slide | Intent |
+|---|---|---|---|
+| **Hit** | one accent from the look's hit palette | — | the drummer's accent, sized to the moment; quick successive hits vary |
+| **Fill** | — | held: the fill effect runs; slide to lock | a drum fill or a big moment |
+| **Build** | a build over a preset length, then auto | held: a 0–100% fader | a riser into the next section |
+| **Stop Groove** | freeze: the last state held and ringing down | slide to lock | the band stops but the chord rings |
+| **Stop** | a one-time stop effect, then the stage at 25% (not black) | — | a band stop; Black Out is its own button |
+| **Ending** | tap: the whole ending | hold: swell; press again while holding: a `final` crash, chainable | the end of a song |
+
+The panel shows the **next FX** each action will fire (picked at random,
+avoiding repeats, from its palette); ‹ › chooses another. **Latch / Let go**:
+a slid action stays on until let go. One mouse works as well as multi-touch:
+hold is momentary, slide locks, the controls sit in a fixed dock.
+
+## Holds
+
+Walk-in (the default on open: warm wash ~35%, breathing), Blue Out (bluest wash
+~20% for changeovers), Black Out (every level out). A hold is a saved look of
+that name, else made from the desk. They are used mid-song too: DTLA bars 1–28
+are a Black Out.
+
+## Masters
+
+INT (a small global intensity offset), SIZE (FX size), SPD (FX speed), XF
+(crossfade time). The Masters panel names any master off its default.
+
+## Tempo
+
+Tap and Downbeat pads set the beat and the bar; ½ and ×2 halve or double the
+running effects' rate. Effects slaved to `Song` follow the song's tempo map;
+`Tap` effects follow the tapped tempo. (A meter-aware clock for 7/4 and threes
+is designed.)
+
+## Live, Queued, Blind; GO and BACK
+
+**Spec.** One badge cycles **Live** (presses change the room), **Queued**
+(state changes wait for GO; realtime actions still act on the live look) and
+**Blind** (the visualizer stops following the room; audition hits; the next
+live hit is the last auditioned). GO fires what waits; BACK returns to the
+previous look. Go mode (Immediate, Next-Beat) is a setting.
+
+**Intent.** Never frozen while preparing the next look: the busker designs the
+next section blind while hitting the current one live.
+
+## AUTO
+
+**Spec.** A planner that busks like a person: it reads the tempo, the song's
+sections at the playhead and the looks and palettes, and queues the next look;
+GO takes it, Reroll picks another. A per-song plan, when there is one, is what
+AUTO follows (designed: [layers.md](layers.md)).
+
+**Intent.** The phone can run a show nobody programmed, and a programmed show
+stays overridable press by press.

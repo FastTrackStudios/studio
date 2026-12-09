@@ -1,0 +1,174 @@
+# Ignition: programming light shows
+
+Ignition is Studio's lighting system for live shows: a library of **looks**,
+**colour presets** and **effects**, played by hand from the phone (busking) or
+from a per-song **plan**, with the few moments a plan can't say written into
+the song as **intent cues**. Every show is written against **roles** (key,
+wash, back, beams…), never fixtures, so it runs on any venue.
+
+This page is three things at once:
+
+1. **A how-to for people** programming or busking a show.
+2. **The guide agents read before programming a light show.** If you are an
+   agent: read this page, then [concepts](concepts.md), then
+   [the workflow](workflow.md), and follow the workflow.
+3. The entry to **[REFERENCE.md](REFERENCE.md)**, every look, preset and effect
+   in the library, generated from the library files so it is never stale.
+
+| Page | What it holds |
+|---|---|
+| [concepts.md](concepts.md) | Venue vs show, roles and places, looks, colour presets, effects, energy-relative hits, the live actions, holds, masters, tempo, Live/Queued/Blind, AUTO |
+| [layers.md](layers.md) | The two layers (system ~95%, song intent cues the rest), the plan format, the intent-cue format, the per-venue override, the runtime layering |
+| [venues.md](venues.md) | Making a show portable: mapping a rig to roles, sides and order, fallbacks, the strobe ceiling, unmapped findings |
+| [workflow.md](workflow.md) | Step by step: programming a new show (for agents and people) |
+| [examples.md](examples.md) | Worked examples: DTLA's opening, a template rock song, Out Of The Black's hits, one show on two venues |
+| [REFERENCE.md](REFERENCE.md) | The library, generated |
+
+## The rule: add to the library, not a one-off
+
+When programming a show reaches for something the library doesn't have (a
+look, a colour preset, an effect, a hit type, a tag), **add it to the main
+library**, named by what it does, not by the song, and use it from there.
+Don't make a one-off in the song or in your user folder and leave it there.
+
+- **Why:** every show gets better when the library does. A one-off helps one
+  song once; a library item helps every show after it, on every venue, and the
+  busker can reach it live.
+- **How:** see "Promoting an item" below. A look or preset is a JSON file, an
+  effect a Luau file; then regenerate the reference (`UPDATE_REFERENCE=1 cargo
+  test -p ignition-library --test reference`), bump the library version, and
+  open a PR.
+- **When a one-off is right:** a moment that only makes sense in one song
+  (Out Of The Black's 55 stabs) is an **intent cue** in that song, built from
+  library pieces. User-custom looks, presets and effects stay possible for a
+  person's own taste; they just aren't where a show's missing piece belongs.
+
+## Status: what plays today, what is data
+
+The library is ahead of the engine on purpose: the formats are fixed and
+checked now so shows can be written against them, and the engine catches up.
+Every field the engine can't read yet is stored anyway and marked **data**.
+
+| Piece | Status |
+|---|---|
+| Effects: Luau files, hot reload, user folder over factory | **wired** |
+| Effects' `kind`, `weight`, `tags` select the busk's Hit/Fill/Build/Stop/Ending FX (`list_effect_files` answers them; the busk's palettes match on them, else on the family) | **wired** |
+| Effects' `not_portable` (why one only reads right on one rig) | **wired** in `list_effect_files`; shown in the reference |
+| The busk: looks as energy × focus cells, walk-in/blue/black out, live FX by tags, Stop/Stop Groove, Ending, masters, Colour Presets, Live/Queued/Blind, GO/BACK, AUTO | **wired** (see `features/lighting/WIRING.md`, "Ignition's live busk") |
+| Library looks (by role, steps with role levels, focus, default preset, palettes per energy band, include/exclude) | **data**: a look is recorded on the desk by hand today; seeding desk looks from library looks is next |
+| Energy-relative hit bands and the hit-strength curve | **data**: today a press picks at random among the effects whose tags the palette selects, at any weight |
+| Colour presets with role slots and section variants | **data**: the busk's presets are the show's own or made from its colours |
+| Role vocabulary: `towers`, `blinders`, `strobe` | **data** (proposed roles; they play through their fallbacks) |
+| Fallback chains between roles | **data** (`ignition_library::resolve`); the engine resolves a missing role or group name to an `unmapped` finding |
+| Venue strobe ceiling | **wired** (a venue's `safety.json`) |
+| Per-song plans, intent cues, the per-venue override | **data** (formats checked by the tests; the player is to be built) |
+| Factory/user layering of looks and presets, update report, stale overrides, findings for removed items | **data**: pure functions in `ignition_library::layers`; the effect folder already layers factory and user |
+| Talking as a focus | the page's toggle is **wired**, its light is **data** (the House / Talking look) |
+
+## Where the library lives and how it updates
+
+### On disk: two layers
+
+| Layer | Where | Who writes it | On install or update |
+|---|---|---|---|
+| **Factory** | In the Studio binary: `features/lighting/effects/light-effect-library/library/*.luau` (`light_effect_library::shipped::FILES`) and `features/lighting/ignition/ignition-library/library/**/*.json` (`ignition_library::FILES`), compiled in with `include_str!`, like the fixture types and the default profile | This repository, through PRs | Replaced wholesale: it *is* the binary |
+| **User** | `<data dir>/studio/lighting/`: `effects/` (today), `looks/` and `presets/` (designed). `<data dir>` is `~/Library/Application Support` on macOS and `$XDG_DATA_HOME` or `~/.local/share` on Linux (`dirs::data_dir()`, `studio_config::Config::lighting_effects`) | The person, Studio's editors, agents (`effect_library.*`) | Never touched |
+
+This builds on what is already there rather than adding a path scheme: the
+effects have shipped in the binary with a user folder laid over them since the
+effect library landed (`effect-library-folder`), and `studio.styx` already
+names a `factory_presets` folder for plug-in presets the same way. A bundle
+gets the factory library with the binary, so an installed Studio needs no
+checkout and nothing can drift: the factory library is exactly the version of
+the code that reads it.
+
+**Why read-only factory:** an update must be able to replace it without asking
+anybody, and a person's work must never be lost to an update. So the person
+never edits the factory copy; they edit a user copy.
+
+### Resolution: user over factory
+
+- An item's id is its kind and name: `effect/glimmer`, `look/cinematic-hang`,
+  `preset/night` (`layers::item_id`). A user item of the same id **shadows**
+  the factory one; the factory one comes back when the user file is deleted.
+  This is how effects behave today.
+- **Editing a factory item saves a user copy** that shadows it. Studio records
+  which factory version the copy was made from (its fingerprint, in
+  `<data dir>/studio/lighting/overrides.json`, designed) so it can tell later
+  whether the factory item has moved on.
+- Every item has an **origin** (`layers::Origin`), shown on the Looks, FX and
+  Colour Presets pages and by `list_effect_files`:
+
+| Origin | Means | Shown as |
+|---|---|---|
+| `factory` | shipped, untouched | no mark |
+| `user` | the person's own; no factory item has its id | "user" |
+| `override` | the person's copy shadows a factory item | "user override of factory" |
+| `override_stale` | the factory item changed after the copy was made | "factory updated since you overrode it": keep mine, take the new one, or compare |
+
+Today `list_effect_files` answers `origin: shipped | user`; telling an
+override from a plain user effect and the stale case are designed, not yet
+wired.
+
+### Versioning and updates
+
+- The factory library has a version, `library/library.json`'s `version`
+  (CalVer with a counter, `2026.12.09.1`), printed at the top of
+  [REFERENCE.md](REFERENCE.md). Bump it whenever anything in the library
+  changes: the reference test refuses a changed library at an old version.
+- `library/factory-inventory.json` is the factory's inventory at that version:
+  every item's id and fingerprint (FNV-1a of its file, `layers::fingerprint`),
+  effects included. It is regenerated with the reference.
+- **On first run after an update** (designed): Studio compares the inventory it
+  last saw (`<data dir>/studio/lighting/factory-seen.json`) with the one now
+  installed (`layers::update`) and reports *library 2026.12.09.1 → 2027.01.15.1:
+  4 added, 2 changed, 1 removed*, listing each, with any of the person's
+  overrides that became stale. Then it stores the new inventory.
+- **A removed item never crashes a show.** Plans, cue files, desk looks and
+  sessions that name an item no layer answers any more get a typed finding
+  (`layers::Finding`: the item, what used it, `removed` or `unknown`, and what
+  plays instead: the previous look, the look's default preset, or the action is
+  skipped), shown with `lighting.check`'s `unmapped` findings. So remove
+  factory items rarely; prefer renaming the file and keeping the old one until
+  shows have moved.
+
+### Promoting an item
+
+Promoting a user item to the factory is moving it into this repository:
+
+1. Copy the file from `<data dir>/studio/lighting/…` into the library folder
+   (`light-effect-library/library/` for an effect, `ignition-library/library/
+   looks|presets/` for a look or preset). Name it by function.
+2. Fill in what the library asks of every item (an effect's `kind`, `weight`,
+   `tags`, `about` with " — where it belongs"; a look's intent, roles, steps,
+   palettes…). Use roles only; if it reads room metres, group names or lamp
+   counts, say so in `not_portable` or make it portable.
+3. A new effect file also goes in `shipped::FILES`; a new library file in
+   `ignition_library::FILES` (the tests list what's missing). A new recipe
+   effect means re-baking the default profile: `cargo run -p
+   light-show-authoring --example bake-profile --
+   features/lighting/shared/lighting-data/data/profiles/ignition.ig-profile`.
+4. Bump `library.json`'s version, run `UPDATE_REFERENCE=1 cargo test -p
+   ignition-library --test reference`, then `cargo test -p ignition-library -p
+   light-effect-library`.
+5. Open a PR. Once it ships, everyone has it on their next install or update,
+   and the person's own copy shows as an override of the factory item they can
+   delete.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| Effects (factory) | `features/lighting/effects/light-effect-library/library/` |
+| Looks, presets, roles, example venues, plans, cues (factory) | `features/lighting/ignition/ignition-library/library/` |
+| Their formats, in Rust | `features/lighting/ignition/ignition-library/src/format.rs` |
+| The default profile (roles a venue binds, colours, the baked recipes) | `features/lighting/shared/lighting-data/data/profiles/ignition.ig-profile` |
+| The busk's model and its wiring | `features/places/launcher/launcher-model` (`busk`, `live_fx`, `auto`), `apps/studio/src/lights_busk.rs`, `features/lighting/WIRING.md` |
+| Changing a running show from an agent | `docs/agents/lighting-live.md` |
+| The design analysis behind the library (JT's Senior Recital) | summarised in [layers.md](layers.md) and [examples.md](examples.md) |
+
+Why two folders: the effects are loaded and evaluated by the effect runtime
+(`light-effect-library`, Luau), and were already shipped from there; looks,
+presets and the rest are plain data read by `ignition-library`. Both are the
+factory library, versioned together by `library.json` and listed together in
+the reference.
