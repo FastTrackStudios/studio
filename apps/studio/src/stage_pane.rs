@@ -11,8 +11,8 @@
 //! second window never draws a texture of the first's device). Its
 //! pointer, wheel and keys go to the program, which moves its camera.
 //!
-//! The lights reach it as sACN on a loopback port picked free for this
-//! Studio, every patched universe of the venue routed there from the
+//! The lights reach it as sACN on a loopback port picked free for each
+//! viewer (the wide stage's, the close-up's), every patched universe of the venue routed there from the
 //! engine's DMX output while a pane shows the stage (`Hub::route_stage`).
 //!
 //! Until its first frame, and once it has stopped, the pane draws the 2D
@@ -43,14 +43,37 @@ pub fn program_path() -> PathBuf {
     })
 }
 
-/// The loopback port this Studio's viewers hear sACN on: picked free once
-/// (bound to port 0, the port the system gave read and let go).
+/// The loopback port viewer `key`'s program hears sACN on (and binds):
+/// one of its own, so the wide stage and the fixture tester's close-up run
+/// side by side. Picked free once per viewer (bound to port 0, the port
+/// the system gave read and let go), never one another viewer has.
 #[must_use]
-pub fn sacn_port() -> u16 {
-    // layout:allow(static) one port a Studio process picks for its viewers' sACN
-    static PORT: OnceLock<u16> = OnceLock::new();
-    *PORT.get_or_init(|| std::net::UdpSocket::bind(("127.0.0.1", 0)).and_then(|socket| socket.local_addr()).map_or(15_568, |addr| addr.port()))
+pub fn sacn_port(key: &str) -> u16 {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    // layout:allow(static) the port each of a Studio process's viewers hears its sACN on
+    static PORTS: OnceLock<Mutex<HashMap<String, u16>>> = OnceLock::new();
+    let mut ports = PORTS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(port) = ports.get(key) {
+        return *port;
+    }
+    // Held while the next is picked, so the system can't give one twice.
+    let mut held = Vec::new();
+    let port = loop {
+        let Ok(socket) = std::net::UdpSocket::bind(("127.0.0.1", 0)) else { break FALLBACK_PORT + ports.len() as u16 };
+        let Ok(port) = socket.local_addr().map(|addr| addr.port()) else { break FALLBACK_PORT + ports.len() as u16 };
+        if !ports.values().any(|taken| *taken == port) {
+            break port;
+        }
+        held.push(socket);
+    };
+    drop(held);
+    ports.insert(key.to_owned(), port);
+    port
 }
+
+/// The first port viewers hear on when the system gives none.
+const FALLBACK_PORT: u16 = 15_568;
 
 /// What a session's stage shows: its paired venue's folder and the
 /// universes its patch uses, resolved as the engine resolves it.
@@ -183,9 +206,9 @@ pub fn StageLive(
     blind: bool,
 ) -> Element {
     let screen: Screen = use_context();
-    let port = sacn_port();
     let close = close_up.is_some();
     let key = if close { CLOSE_KEY } else { KEY };
+    let port = sacn_port(key);
     let session = host::session(key, &close_program(&venue, &universes, port, close_up));
     if let Some(hub) = &screen.platform.hub {
         hub.borrow_mut().route_stage(&instance, (!blind).then(|| (port, universes.clone())));
@@ -493,4 +516,28 @@ fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture
         rgba.extend_from_slice(&line[..row as usize]);
     }
     Some(rgba)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wide stage and the fixture tester's close-up, both open: each
+    /// viewer's program is told a port of its own, and both bind theirs at
+    /// once, as `stage-viz --process-view` does (127.0.0.1, that port).
+    #[test]
+    fn the_wide_stage_and_the_close_up_each_hear_on_a_port_of_their_own_and_both_bind_it() {
+        let (wide, close) = (sacn_port(KEY), sacn_port(CLOSE_KEY));
+        assert_ne!(wide, close, "two viewers on one port: the second stops with 'Address already in use'");
+        assert_eq!(sacn_port(KEY), wide, "a viewer keeps its port");
+        let port_of = |program: Program| {
+            let args = program.args;
+            args.iter().position(|arg| arg == "--sacn-port").and_then(|at| args.get(at + 1)).and_then(|port| port.parse::<u16>().ok())
+        };
+        let venue = std::path::Path::new("venue");
+        assert_eq!(port_of(program(venue, &[1], wide)), Some(wide));
+        assert_eq!(port_of(close_program(venue, &[1], close, Some(([0.0, 1.0, 2.0], [0.0, 0.0, 0.0])))), Some(close));
+        let both = (std::net::UdpSocket::bind(("127.0.0.1", wide)), std::net::UdpSocket::bind(("127.0.0.1", close)));
+        assert!(both.0.is_ok() && both.1.is_ok(), "both viewers bind at once: {both:?}");
+    }
 }
