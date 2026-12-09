@@ -75,6 +75,14 @@
 .ln-nighthead .t1 { font-size: 19px; font-weight: 700; }
 .ln-nighthead .s1 { font-size: 13px; color: var(--ink-2); }
 .ln-past { opacity: .55; }
+/* A series' dates, by term: the one shown lit */
+.ln-dates { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-bottom: 18px; }
+.ln-term { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ln-termname { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--ink-3); margin-right: 4px; }
+.ln-date { height: 30px; padding: 0 12px; border-radius: 15px; font-size: 13px; font-weight: 600; color: var(--ink-2); background: #141417; border: 1px solid #222228; }
+.ln-date:hover { background: #1b1b20; color: var(--ink); }
+.ln-date.ln-was { color: var(--ink-3); }
+.ln-date[aria-current="true"] { background: var(--ink); color: #000; border-color: var(--ink); }
 .ln-night > .ln-sec + .ln-sec { margin-top: 14px; }
 .ln-slotitem { padding: 6px 14px 6px 64px; font-size: 12.5px; color: var(--ink-3); border-top: 1px dashed #1d1d22; border-bottom: 1px dashed #1d1d22; }
 .st.ok { width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: rgba(34,197,94,.14); color: var(--ok); flex: none; }

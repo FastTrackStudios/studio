@@ -486,3 +486,22 @@ fn a_song_row_says_who_its_by_and_how_long_it_runs() {
     assert_eq!(artist_and_length(Some("Harbor Lights"), None), "Harbor Lights");
     assert_eq!(artist_and_length(None, None), "");
 }
+
+#[test]
+fn a_series_opens_on_today_else_the_next_date_else_the_last() {
+    let night = |day| crate::ShowNight {
+        id: setlist::EventId(format!("jam_{day}")),
+        date: Some(date(2026, 12, day)),
+        term: "FA26".into(),
+        starts: None,
+        venue: String::new(),
+        slots: Vec::new(),
+        unplaced: Vec::new(),
+    };
+    let nights = [night(1), night(8), night(11)];
+    assert_eq!(crate::current_night(&nights, Some(date(2026, 12, 8))), Some(1));
+    assert_eq!(crate::current_night(&nights, Some(date(2026, 12, 9))), Some(2));
+    assert_eq!(crate::current_night(&nights, Some(date(2026, 12, 20))), Some(2));
+    assert_eq!(crate::current_night(&nights, None), Some(2));
+    assert_eq!(crate::current_night(&[], Some(date(2026, 12, 8))), None);
+}

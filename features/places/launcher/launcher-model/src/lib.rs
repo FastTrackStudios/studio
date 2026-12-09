@@ -155,6 +155,8 @@ pub struct ShowCard {
 pub struct ShowNight {
     pub id: EventId,
     pub date: Option<Date>,
+    /// Its term (`FA26`), or empty.
+    pub term: String,
     pub starts: Option<String>,
     pub venue: String,
     /// Each slot's time and what's in it.
@@ -215,6 +217,34 @@ pub fn show_cards(setlists: &Setlists, cards: &[SetlistCard], art: impl Fn(&str)
     shows
 }
 
+/// The date of `nights` (first first) a series opens on: today's, else
+/// the next, else the last. Without `today`, the last.
+pub fn current_night(nights: &[ShowNight], today: Option<Date>) -> Option<usize> {
+    today
+        .and_then(|today| nights.iter().position(|night| night.date.is_some_and(|date| days_of(date) >= days_of(today))))
+        .or_else(|| nights.len().checked_sub(1))
+}
+
+impl ShowNight {
+    /// Its setlists, as places in [`Launcher::setlists`]: those in its
+    /// slots, in order, then the rest.
+    pub fn setlists(&self) -> impl Iterator<Item = usize> + '_ {
+        self.slots
+            .iter()
+            .flat_map(|slot| &slot.items)
+            .filter_map(|item| match item {
+                SlotCard::Set(at) => Some(*at),
+                SlotCard::Open(_) | SlotCard::Item(_) => None,
+            })
+            .chain(self.unplaced.iter().copied())
+    }
+
+    /// How many sets are coming with no setlist yet.
+    pub fn open(&self) -> usize {
+        self.slots.iter().flat_map(|slot| &slot.items).filter(|item| matches!(item, SlotCard::Open(_))).count()
+    }
+}
+
 /// A show's nights, by date: its occurrences, and itself when it has an
 /// order of its own or no occurrences. A recurring show has none.
 fn nights_of<'a>(setlists: &'a Setlists, show: &'a Event) -> Vec<&'a Event> {
@@ -236,6 +266,7 @@ fn night_card(night: &Event, venue: &str, cards: &[SetlistCard]) -> ShowNight {
     ShowNight {
         id: night.id.clone(),
         date: night.date,
+        term: night.term.clone(),
         starts: time_words(night.starts),
         venue: Some(night.venue.shown()).filter(|own| !own.is_empty()).unwrap_or_else(|| venue.to_owned()),
         slots: night

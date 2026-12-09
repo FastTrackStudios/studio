@@ -144,6 +144,10 @@ pub struct Event {
     /// event's meeting, a tour's date), never itself a night of another.
     #[serde(default)]
     pub of: Option<EventId>,
+    /// The term a date is in (`FA26`, `SP27`): a class's run of dates
+    /// ending in a show; empty: none. A series lists its dates by term.
+    #[serde(default)]
+    pub term: String,
     /// The night's crew: FOH, monitors, lights, stage, video.
     #[serde(default)]
     pub crew: Lineup,
@@ -170,6 +174,7 @@ impl Event {
             colour: None,
             recurs: None,
             of: None,
+            term: String::new(),
             crew: Lineup::default(),
             order: Vec::new(),
         }

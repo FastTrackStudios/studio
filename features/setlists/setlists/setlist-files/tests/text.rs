@@ -331,6 +331,7 @@ fn a_recurring_event_and_its_occurrence_round_trip() {
     let occurrence = Event {
         date: Some(Date { year: 2026, month: 12, day: 6 }),
         of: Some(weekly.id.clone()),
+        term: "FA26".into(),
         ..Event::named("main_2026-12-06", "Main Service")
     };
     assert_eq!(event_from_text(&event_to_text(&occurrence)).unwrap(), occurrence);

@@ -471,6 +471,7 @@ pub fn event_to_text(event: &Event) -> String {
         colour: event_colour,
         recurs,
         of,
+        term,
         crew,
         order,
     } = event;
@@ -506,6 +507,9 @@ pub fn event_to_text(event: &Event) -> String {
     }
     if let Some(value) = of {
         line(&mut out, "of", &text(&value.0));
+    }
+    if !term.is_empty() {
+        line(&mut out, "term", &quoted(term));
     }
     if !notes.is_empty() {
         line(&mut out, "notes", &quoted(notes));
@@ -1119,6 +1123,7 @@ pub fn event_from_text(text: &str) -> Result<Event> {
             });
         }
         event.of = fields.take("of").map(|v| reader.text(v).map(EventId)).transpose()?;
+        event.term = fields.take("term").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
         event.notes = fields.take("notes").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
         event.tech = fields.take("tech").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
         event.crew = read_lineup(reader, fields, "crew", "crew-players")?;

@@ -10,7 +10,7 @@
 //! files `.event`; the UI says Series.
 
 use dioxus::prelude::*;
-use launcher_model::{Launcher, Press, SetlistCard, ShowCard, ShowNight, SlotCard, date_of, days_of, weekday, when_words};
+use launcher_model::{Launcher, Press, SetlistCard, ShowCard, ShowNight, SlotCard, current_night, date_of, days_of, weekday, when_words};
 use setlist::{Date, EventId};
 
 use crate::chrome::PlaceBar;
@@ -172,12 +172,14 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
                             div { class: "showlist ln-showlist",
                                 for (n , show) in once {
                                     {
-                                        let sets = show.setlists.len();
-                                        let songs: usize = show.setlists.iter().map(|&at| home.setlists[at].songs).sum();
-                                        let open = show.nights.iter().flat_map(|night| &night.slots).flat_map(|slot| &slot.items).filter(|item| matches!(item, SlotCard::Open(_))).count();
-                                        let dates = show.nights.len();
-                                        // The next date, else the last.
-                                        let next = show.nights.iter().filter_map(|night| night.date).find(|date| today.is_none_or(|today| days_of(*date) >= days_of(today))).or_else(|| show.nights.iter().filter_map(|night| night.date).last());
+                                        // A series of dates says its current one: today's, the next, else the last.
+                                        let night = current_night(&show.nights, today).map(|at| &show.nights[at]);
+                                        let sets: Vec<usize> = night.map(|night| night.setlists().collect()).unwrap_or_else(|| show.setlists.clone());
+                                        let songs: usize = sets.iter().map(|&at| home.setlists[at].songs).sum();
+                                        let sets = sets.len();
+                                        let open = night.map_or(0, ShowNight::open);
+                                        let term = night.map(|night| night.term.clone()).unwrap_or_default();
+                                        let next = night.and_then(|night| night.date);
                                         rsx! {
                                             button {
                                                 key: "{show.id.0}",
@@ -188,8 +190,8 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
                                                 span { class: "mid",
                                                     span { class: "t1", "{show.name}" }
                                                     span { class: "s1",
-                                                        if dates > 1 {
-                                                            "{dates} dates · "
+                                                        if !term.is_empty() {
+                                                            "{term} · "
                                                         }
                                                         "{sets} sets · {songs_words(songs)}"
                                                         if open > 0 {
@@ -286,6 +288,8 @@ fn Meeting(date: Option<Date>, at: Option<usize>, home: Launcher, want: u32, tod
 /// A show's page.
 #[component]
 pub fn ShowView(home: Launcher, id: EventId, on_press: EventHandler<Press>) -> Element {
+    // The date picked, else the current one.
+    let mut picked = use_signal(|| None::<EventId>);
     let back = EventHandler::new(move |()| on_press.call(Press::Back));
     let Some(show) = home.shows.iter().find(|show| show.id == id).cloned() else {
         return rsx! {
@@ -297,6 +301,10 @@ pub fn ShowView(home: Launcher, id: EventId, on_press: EventHandler<Press>) -> E
     };
     let hue = look::str_hue(&show.name);
     let today = home.today;
+    let shown: Option<ShowNight> = picked()
+        .and_then(|id| show.nights.iter().find(|night| night.id == id))
+        .or_else(|| current_night(&show.nights, today).map(|at| &show.nights[at]))
+        .cloned();
     let sub = match &show.recurs {
         Some(days) => days_words(days),
         // Several dates: how many, first to last; one: when and where.
@@ -306,7 +314,10 @@ pub fn ShowView(home: Launcher, id: EventId, on_press: EventHandler<Press>) -> E
                     (Some(a), Some(b)) => format!(" · {} {} – {} {}", month(a), a.day, month(b), b.day),
                     _ => String::new(),
                 };
-                format!("Series of {} dates{span}", show.nights.len())
+                let mut terms: Vec<&str> = show.nights.iter().map(|night| night.term.as_str()).filter(|term| !term.is_empty()).collect();
+                terms.dedup();
+                let terms = if terms.is_empty() { String::new() } else { format!(" · {}", terms.join(", ")) };
+                format!("Series of {} dates{span}{terms}", show.nights.len())
             }
             [night] => night_words(night),
             [] => String::new(),
@@ -379,9 +390,51 @@ pub fn ShowView(home: Launcher, id: EventId, on_press: EventHandler<Press>) -> E
                                 }
                             }
                         }
-                    } else {
-                        for night in show.nights.iter() {
-                            Night { key: "{night.id.0}", night: night.clone(), home: home.clone(), dated: show.nights.len() > 1, today, on_press }
+                    } else if let Some(night) = shown.clone() {
+                        if show.nights.len() > 1 {
+                            DatePicker { nights: show.nights.clone(), shown: night.id.clone(), today, on_pick: move |id| picked.set(Some(id)) }
+                        }
+                        Night { night, home: home.clone(), dated: show.nights.len() > 1, today, on_press }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A series' dates by term, the one shown marked; a past one dimmed.
+#[component]
+fn DatePicker(nights: Vec<ShowNight>, shown: EventId, today: Option<Date>, on_pick: EventHandler<EventId>) -> Element {
+    let mut terms: Vec<(String, Vec<ShowNight>)> = Vec::new();
+    for night in nights {
+        match terms.last_mut() {
+            Some((term, dates)) if *term == night.term => dates.push(night),
+            _ => terms.push((night.term.clone(), vec![night])),
+        }
+    }
+    rsx! {
+        div { class: "ln-dates",
+            for (term , dates) in terms {
+                div { key: "{term}", class: "ln-term",
+                    if !term.is_empty() {
+                        span { class: "ln-termname", "{term}" }
+                    }
+                    for night in dates {
+                        {
+                            let past = matches!((night.date, today), (Some(date), Some(today)) if days_of(date) < days_of(today));
+                            let on = night.id == shown;
+                            let label = night.date.map_or_else(|| night.id.0.clone(), |date| format!("{} {}", month(date), date.day));
+                            let id = night.id.clone();
+                            rsx! {
+                                button {
+                                    key: "{night.id.0}",
+                                    class: if past { "ln-date ln-was" } else { "ln-date" },
+                                    "aria-current": if on { "true" } else { "false" },
+                                    "data-home-date": "{label}",
+                                    onclick: move |_| on_pick.call(id.clone()),
+                                    "{label}"
+                                }
+                            }
                         }
                     }
                 }
