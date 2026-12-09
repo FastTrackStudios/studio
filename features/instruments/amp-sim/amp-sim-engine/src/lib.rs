@@ -69,10 +69,24 @@ impl Models {
     /// # Errors
     ///
     /// [`AmpSimError::NotAModel`] when the amp or the cabinet doesn't load.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load(rig: &amp_sim::Rig, rate: SampleRate, max_frames: u32) -> Result<Models, AmpSimError> {
         let not_a_model = |why| AmpSimError::NotAModel { why };
         let amp = NamProcessor::load(&rig.amp, f64::from(rate.hz()), max_frames as usize).map_err(not_a_model)?;
         let cab = rig.cab.as_ref().map(Convolver::load).transpose().map_err(not_a_model)?;
+        Ok(Models { amp, cab })
+    }
+
+    /// A rig's files from their bytes (the browser's way): the amp's `.nam`
+    /// and maybe the cabinet's IR, each with the name it is known by.
+    ///
+    /// # Errors
+    ///
+    /// [`AmpSimError::NotAModel`] when the amp or the cabinet doesn't load.
+    pub fn from_bytes(amp: (&[u8], &str), cab: Option<(&[u8], &str)>, rate: SampleRate, max_frames: u32) -> Result<Models, AmpSimError> {
+        let not_a_model = |why| AmpSimError::NotAModel { why };
+        let amp = NamProcessor::from_bytes(amp.0, amp.1, f64::from(rate.hz()), max_frames as usize).map_err(not_a_model)?;
+        let cab = cab.map(|(bytes, name)| Convolver::from_bytes(bytes, name)).transpose().map_err(not_a_model)?;
         Ok(Models { amp, cab })
     }
 
@@ -182,6 +196,7 @@ impl AmpSimController {
     /// # Errors
     ///
     /// [`AmpSimError::NotAModel`] when one doesn't load; as [`play`](Self::play).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load(&self, rig: &amp_sim::Rig) -> Result<(), AmpSimError> {
         let (rate, max_frames) = *self.format.lock();
         self.play(Models::load(rig, rate, max_frames)?)

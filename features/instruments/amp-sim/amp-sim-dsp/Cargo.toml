@@ -16,7 +16,8 @@ facet-styx = "5.0.0-rc.7"
 hound = { workspace = true }
 neural-amp-modeler = { git = "https://github.com/FastTrackStudios/neural-amp-modeler-rs", rev = "bd6a156e5280d9ba30a8f50f5d39b0310feb8780" }
 plugin-instance = { workspace = true }
-sample-stream = { workspace = true, features = ["load"] }
+# Loading alone: its default pack engine (vorbis, mmap, threads) is native only.
+sample-stream = { workspace = true, default-features = false, features = ["load"] }
 sha2 = "0.10"
 signal-support = { workspace = true }
 studio-utils = { workspace = true }
