@@ -41,7 +41,8 @@ extern crate alloc;
 
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
-use people::{Person, PersonKey, Team, TeamId};
+use people::{Person, Team, TeamId};
+pub use people::{Org, OrgId, PersonKey};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use song::{Library, SongError, SongId, is_id};
@@ -419,6 +420,7 @@ pub struct Setlists {
     people: BTreeMap<PersonKey, Person>,
     #[serde(default)]
     teams: BTreeMap<TeamId, Team>,
+    orgs: BTreeMap<OrgId, Org>,
     /// Each setlist's published revisions, oldest first: the setlist as
     /// it was sent, its `published` the publish that sent it. Not served
     /// with the setlists; read one with [`Setlists::revision`].
@@ -660,6 +662,7 @@ impl Setlists {
             events: events.into_iter().map(|event| (event.id.clone(), event)).collect(),
             people: BTreeMap::new(),
             teams: BTreeMap::new(),
+            orgs: BTreeMap::new(),
             published: BTreeMap::new(),
         }
     }
@@ -741,6 +744,24 @@ impl Setlists {
     }
 
     /// Every team, by id.
+    /// The same, with these organizations.
+    pub fn with_orgs(self, orgs: impl IntoIterator<Item = Org>) -> Setlists {
+        Setlists {
+            orgs: orgs.into_iter().map(|org| (org.id.clone(), org)).collect(),
+            ..self
+        }
+    }
+
+    pub fn orgs(&self) -> impl Iterator<Item = &Org> {
+        self.orgs.values()
+    }
+
+    /// The organization `event` is of: its own, else its series'.
+    pub fn org_of(&self, event: &EventId) -> Option<&OrgId> {
+        let event = self.events.get(event)?;
+        event.org.as_ref().or_else(|| self.events.get(event.of.as_ref()?)?.org.as_ref())
+    }
+
     pub fn teams(&self) -> impl Iterator<Item = &Team> {
         self.teams.values()
     }

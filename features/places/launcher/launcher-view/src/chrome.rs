@@ -93,6 +93,7 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
     };
     let loose: Vec<(usize, launcher_model::SetlistCard)> = home.loose().map(|(n, card)| (n, card.clone())).collect();
     let at_place = at.stack.is_empty();
+    let me = home.me.clone().unwrap_or_else(|| "Me".to_owned());
     rsx! {
         div { class: "ln-brand",
             span { class: "mark", "S" }
@@ -102,6 +103,34 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
             }
         }
         div { class: "scroll",
+            if !home.orgs.is_empty() {
+                div { class: "ln-scopes",
+                    button {
+                        class: "ln-scope",
+                        "data-home-scope": "me",
+                        "aria-current": "{at.org.is_none()}",
+                        onclick: move |_| on_press.call(Press::Org(None)),
+                        span { class: "ln-scopemark ln-me", "{me.chars().next().unwrap_or('M')}" }
+                        span { "{me}" }
+                    }
+                    for org in home.orgs.iter() {
+                        {
+                            let id = org.id.clone();
+                            rsx! {
+                                button {
+                                    key: "{org.id.0}",
+                                    class: "ln-scope",
+                                    "data-home-scope": "{org.name}",
+                                    "aria-current": "{at.org.as_ref() == Some(&org.id)}",
+                                    onclick: move |_| on_press.call(Press::Org(Some(id.clone()))),
+                                    span { class: "ln-scopemark", style: "--h:{look::str_hue(&org.name)}", "{org.name.chars().next().unwrap_or('?')}" }
+                                    span { "{org.name}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             div { class: "sidetabs",
                 for place in PLACES {
                     {
@@ -122,10 +151,10 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
                     }
                 }
             }
-            if !home.shows.is_empty() || !loose.is_empty() {
+            if home.shows.iter().any(|show| home.show_here(show)) || !loose.is_empty() {
                 div { class: "sidehead", "Setlists" }
             }
-            for (n , show) in home.shows.iter().enumerate() {
+            for (n , show) in home.shows.iter().enumerate().filter(|(_, show)| home.show_here(show)) {
                 button {
                     key: "{show.id.0}",
                     class: "siderow",

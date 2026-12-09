@@ -139,7 +139,8 @@ pub fn LauncherPage(
     });
     let phone = width() <= PHONE_WIDTH;
     let here = at();
-    let listed = home.read();
+    // Whose things show: the organization's picked, else mine.
+    let listed = Launcher { scope: here.org.clone(), ..home.read().clone() };
     let form = if phone { "phone" } else { "desktop" };
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
@@ -148,6 +149,7 @@ pub fn LauncherPage(
                 pages::sessions::SessionsView {
                     records: listed.records.clone(),
                     sessions: listed.sessions.clone(),
+                    here: listed.sessions.iter().map(|card| listed.session_here(card)).collect::<Vec<_>>(),
                     folder: listed.songs_folder.clone(),
                     today: listed.today,
                     phone,

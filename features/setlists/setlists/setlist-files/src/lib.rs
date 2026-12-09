@@ -34,4 +34,4 @@ pub mod old;
 mod store;
 pub mod text;
 
-pub use store::{EVENT, FolderStore, Folders, Loaded, OLD_KEPT, PEOPLE_FOLDER, PERSON, SERIES, SERIES_KEPT, SETLIST, SONG, SetlistFile, TEAM, TEAMS_FOLDER};
+pub use store::{EVENT, FolderStore, Folders, Loaded, OLD_KEPT, ORG, PEOPLE_FOLDER, PERSON, SERIES, SERIES_KEPT, SETLIST, SONG, SetlistFile, TEAM, TEAMS_FOLDER};

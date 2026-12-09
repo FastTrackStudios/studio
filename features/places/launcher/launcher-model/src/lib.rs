@@ -21,7 +21,7 @@ use navigation::{More, Opened, Place, Tab, Where};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use setlist::{Availability, Date, EntryId, Event, EventId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, SlotItem, TimeOfDay};
+use setlist::{Availability, Date, EntryId, Event, EventId, OrgId, PersonKey, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, SlotItem, TimeOfDay};
 
 /// How many projects [`Recents`] keeps.
 pub const MAX_RECENT: usize = 12;
@@ -123,6 +123,10 @@ pub struct SetlistCard {
     pub show: Option<EventId>,
     /// The event it names itself: its show, or the night of it it's in.
     pub night: Option<EventId>,
+    /// The organization it's of (its series'); none: someone's own.
+    pub org: Option<OrgId>,
+    /// I'm in its lineup, or its date's crew ([`scope_cards`]).
+    pub with_me: bool,
 }
 
 /// A show as Setlists lists it: a name its setlists are grouped under. A
@@ -148,6 +152,60 @@ pub struct ShowCard {
     pub nights: Vec<ShowNight>,
     /// Its art (a logo, a poster), as an image URL.
     pub art: Option<String>,
+    /// The organization it's of; none: someone's own.
+    pub org: Option<OrgId>,
+    /// I'm scheduled in a date of it to come ([`scope_cards`]).
+    pub with_me: bool,
+}
+
+/// An organization I run, as the sidebar offers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgCard {
+    pub id: OrgId,
+    pub name: String,
+}
+
+/// Who `person` (the config's: a person's key or name) is among the people.
+pub fn me_in(setlists: &Setlists, person: Option<&str>) -> Option<PersonKey> {
+    let person = person?.trim();
+    setlists
+        .people()
+        .find(|known| known.key.0 == person || known.name.eq_ignore_ascii_case(person))
+        .map(|known| known.key.clone())
+}
+
+/// Mark what `me` is scheduled in: a setlist whose lineup or date's crew
+/// has me, and a series with such a setlist or date today or later. The
+/// organizations I run, by name.
+pub fn scope_cards(setlists: &Setlists, me: Option<&PersonKey>, today: Option<Date>, cards: &mut [SetlistCard], shows: &mut [ShowCard]) -> Vec<OrgCard> {
+    let Some(me) = me else { return Vec::new() };
+    let crewed = |event: &EventId| setlists.event(event).is_some_and(|event| event.crew.people().contains(&me));
+    let coming = |date: Option<Date>| match (date, today) {
+        (Some(date), Some(today)) => days_of(date) >= days_of(today),
+        _ => true,
+    };
+    for card in cards.iter_mut() {
+        card.with_me = setlists.get(&card.id).is_some_and(|set| set.details.lineup.people().contains(&me)) || card.night.as_ref().is_some_and(crewed);
+    }
+    for show in shows.iter_mut() {
+        show.with_me = cards.iter().any(|card| card.show.as_ref() == Some(&show.id) && card.with_me && coming(card.date))
+            || show.nights.iter().any(|night| coming(night.date) && crewed(&night.id));
+    }
+    let mut orgs: Vec<OrgCard> = setlists.orgs().filter(|org| org.is_admin(me)).map(|org| OrgCard { id: org.id.clone(), name: org.name.clone() }).collect();
+    orgs.sort_by_key(|org| org.name.to_lowercase());
+    orgs
+}
+
+impl Launcher {
+    /// Who I am, as the config's `person` says (a person's key or name),
+    /// and so what's mine: what I'm scheduled in, and the organizations I run.
+    #[must_use]
+    pub fn as_person(mut self, setlists: &Setlists, person: Option<&str>) -> Launcher {
+        let me = me_in(setlists, person);
+        self.orgs = scope_cards(setlists, me.as_ref(), self.today, &mut self.setlists, &mut self.shows);
+        self.me = me.and_then(|key| setlists.people().find(|known| known.key == key).map(|known| known.name.clone()));
+        self
+    }
 }
 
 /// One night of a show: when, and its order.
@@ -208,6 +266,8 @@ pub fn show_cards(setlists: &Setlists, cards: &[SetlistCard], art: impl Fn(&str)
                     .collect(),
                 nights,
                 art: art(&event.name),
+                org: event.org.clone(),
+                with_me: false,
             }
         })
         .collect();
@@ -419,6 +479,8 @@ pub fn setlist_cards(setlists: &Setlists) -> Vec<SetlistCard> {
             // A night's set is listed under the show the night is of.
             show: set.details.event.as_ref().map(|event| setlists.event(event).and_then(|event| event.of.clone()).unwrap_or_else(|| event.clone())),
             night: set.details.event.clone(),
+            org: set.details.event.as_ref().and_then(|event| setlists.org_of(event)).cloned(),
+            with_me: false,
         })
         .collect()
 }
@@ -973,6 +1035,14 @@ pub struct Launcher {
     pub project: Option<String>,
     /// Today, for what's next up and the title's date.
     pub today: Option<Date>,
+    /// Who I am, by name, when the config says and they're among the
+    /// people: what's mine is what I'm scheduled in. None: everything's mine.
+    pub me: Option<String>,
+    /// The organizations I run: each a view of all of its things.
+    pub orgs: Vec<OrgCard>,
+    /// Whose things show (the page sets it from [`Where::org`]): an
+    /// organization's, else mine.
+    pub scope: Option<OrgId>,
 }
 
 /// The setlist coming up next, as Home's first card shows it.
@@ -994,7 +1064,37 @@ impl Launcher {
         self.setlists
             .iter()
             .enumerate()
-            .filter(|(_, card)| !card.studio && card.show.as_ref().is_none_or(|show| !self.shows.iter().any(|known| &known.id == show)))
+            .filter(|(_, card)| !card.studio && self.setlist_here(card) && card.show.as_ref().is_none_or(|show| !self.shows.iter().any(|known| &known.id == show)))
+    }
+
+    /// Whether `show` is listed here: in an organization's view, if it's
+    /// of it; in mine, if it's my own or I'm scheduled in it (all, when
+    /// it's not known who I am).
+    pub fn show_here(&self, show: &ShowCard) -> bool {
+        match &self.scope {
+            Some(org) => show.org.as_ref() == Some(org),
+            None => self.me.is_none() || show.org.is_none() || show.with_me,
+        }
+    }
+
+    /// Whether the setlist `card` is listed here, as [`Launcher::show_here`].
+    pub fn setlist_here(&self, card: &SetlistCard) -> bool {
+        match &self.scope {
+            Some(org) => card.org.as_ref() == Some(org),
+            None => self.me.is_none() || card.org.is_none() || card.with_me,
+        }
+    }
+
+    /// Whether the session `card` is listed here: mine, all of them; an
+    /// organization's, those its setlists play.
+    pub fn session_here(&self, card: &SessionCard) -> bool {
+        self.scope.is_none() || self.setlists.iter().filter(|set| self.setlist_here(set)).any(|set| card.sets.contains(&set.name))
+    }
+
+    /// The name of whose things show: the organization's, else mine.
+    pub fn scope_name(&self) -> Option<&str> {
+        let org = self.scope.as_ref()?;
+        self.orgs.iter().find(|known| &known.id == org).map(|known| known.name.as_str())
     }
 
     /// Nothing opened lately and no setlists: Home says how to start.
@@ -1010,6 +1110,7 @@ impl Launcher {
             .setlists
             .iter()
             .enumerate()
+            .filter(|(_, card)| self.setlist_here(card))
             .filter_map(|(at, card)| card.date.map(|date| (at, card, date)))
             .filter(|(_, _, date)| days_of(*date) >= days_of(today))
             .min_by_key(|(_, _, date)| days_of(*date))?;
@@ -1027,8 +1128,8 @@ impl Launcher {
     pub fn count(&self, place: Place) -> Option<usize> {
         match place {
             Place::Home => None,
-            Place::Sessions => Some(self.sessions.len()),
-            Place::Setlists => Some(self.shows.len() + self.loose().count()),
+            Place::Sessions => Some(self.sessions.iter().filter(|card| self.session_here(card)).count()),
+            Place::Setlists => Some(self.shows.iter().filter(|show| self.show_here(show)).count() + self.loose().count()),
             Place::Signal => Some(self.signal.rigs.len() + self.signal.presets.len()),
         }
     }
@@ -1064,6 +1165,8 @@ pub enum Press {
     PlaySong,
     /// Back into the project open in the window.
     Project,
+    /// An organization's view (one I run), or none: mine.
+    Org(Option<OrgId>),
 }
 
 /// What a press does: for the app to do, or where Home goes.
@@ -1128,6 +1231,7 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         },
         Press::Back => Does::Go(at.pop()),
         Press::Place(place) => Does::Go(at.show_place(place)),
+        Press::Org(org) => Does::Go(at.show_org(org)),
         Press::Tab(tab) => Does::Go(at.show_tab(tab)),
         Press::Drawer(out) => Does::Go(at.with_drawer(out)),
         Press::More(More::Notes) => match &setlist {

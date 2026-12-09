@@ -203,7 +203,7 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
         };
         let config = studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file).map_err(|why| why.to_string())?;
         engine.open_library(&config);
-        return Ok(crate::launcher::Places { songs, setlists, recent_file: None, presets: config.presets.clone(), locks: crate::launcher::FolderLocks::default() });
+        return Ok(crate::launcher::Places { songs, setlists, recent_file: None, presets: config.presets.clone(), locks: crate::launcher::FolderLocks::default(), person: None });
     }
     let root = session_folder()?;
     let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
@@ -254,7 +254,7 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
         // Best effort: a folder left behind is only disk.
         let _ = std::fs::remove_dir_all(scratch);
     }
-    Ok(crate::launcher::Places { songs, setlists, recent_file: Some(root.join(crate::launcher::RECENT_FILE)), presets: config.presets.clone(), locks: crate::launcher::FolderLocks::default() })
+    Ok(crate::launcher::Places { songs, setlists, recent_file: Some(root.join(crate::launcher::RECENT_FILE)), presets: config.presets.clone(), locks: crate::launcher::FolderLocks::default(), person: None })
 }
 
 /// Where a window's caption signal is put once its root has made it.

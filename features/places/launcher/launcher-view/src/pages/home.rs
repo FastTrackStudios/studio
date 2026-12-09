@@ -26,7 +26,7 @@ pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> E
             home.setlists
                 .iter()
                 .enumerate()
-                .filter(|(n, card)| !card.studio && next.as_ref().is_none_or(|next| next.at != *n))
+                .filter(|(n, card)| !card.studio && home.setlist_here(card) && next.as_ref().is_none_or(|next| next.at != *n))
                 .filter_map(|(n, card)| card.date.map(|date| (n, card, date)))
                 .filter(|(_, _, date)| days_of(*date) >= days_of(today))
                 .collect()
@@ -106,7 +106,7 @@ pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> E
                                 span { class: "s1", "Project" }
                             }
                         }
-                        for (n , show) in home.shows.iter().enumerate() {
+                        for (n , show) in home.shows.iter().enumerate().filter(|(_, show)| home.show_here(show)) {
                             button {
                                 key: "w{show.id.0}",
                                 class: "shelfi",

@@ -505,3 +505,36 @@ fn a_series_opens_on_today_else_the_next_date_else_the_last() {
     assert_eq!(crate::current_night(&nights, None), Some(2));
     assert_eq!(crate::current_night(&[], Some(date(2026, 12, 8))), None);
 }
+
+#[test]
+fn mine_lists_my_own_and_what_im_in_an_orgs_lists_all_of_it() {
+    let church = setlist::OrgId("church".into());
+    let show = |name: &str, org: Option<&setlist::OrgId>, with_me: bool| crate::ShowCard {
+        id: setlist::EventId(name.into()),
+        name: name.into(),
+        recurs: None,
+        size: 0,
+        date: None,
+        venue: String::new(),
+        setlists: Vec::new(),
+        nights: Vec::new(),
+        art: None,
+        org: org.cloned(),
+        with_me,
+    };
+    let mine = show("recital", None, false);
+    let scheduled = show("main", Some(&church), true);
+    let not_mine = show("youth", Some(&church), false);
+    let home = Launcher {
+        me: Some("Sam".into()),
+        ..Launcher::default()
+    };
+    assert!(home.show_here(&mine) && home.show_here(&scheduled) && !home.show_here(&not_mine));
+    let org = Launcher {
+        scope: Some(church),
+        ..home.clone()
+    };
+    assert!(!org.show_here(&mine) && org.show_here(&scheduled) && org.show_here(&not_mine));
+    // Not knowing who I am, everything's mine.
+    assert!(Launcher::default().show_here(&not_mine));
+}

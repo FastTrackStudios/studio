@@ -38,6 +38,17 @@ fn month(date: Date) -> String {
 /// A recurring show's next meeting from `today`: its setlist's place, if
 /// it has one, and its date.
 fn next_meeting(home: &Launcher, show: &ShowCard, today: Date) -> Option<(Option<usize>, Date)> {
+    // In my view, of a series I'm only scheduled in: the next I'm in.
+    let mine_only = home.scope.is_none() && home.me.is_some() && show.org.is_some();
+    if mine_only {
+        return show
+            .setlists
+            .iter()
+            .filter(|&&n| home.setlists[n].with_me)
+            .filter_map(|&n| home.setlists[n].date.map(|date| (Some(n), date)))
+            .filter(|(_, date)| days_of(*date) >= days_of(today))
+            .min_by_key(|(_, date)| days_of(*date));
+    }
     let planned = show
         .setlists
         .iter()
@@ -114,8 +125,9 @@ fn Art(name: String, art: Option<String>) -> Element {
 /// Setlists.
 #[component]
 pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> Element {
-    let recurring: Vec<(usize, &ShowCard)> = home.shows.iter().enumerate().filter(|(_, show)| show.recurs.is_some()).collect();
-    let once: Vec<(usize, &ShowCard)> = home.shows.iter().enumerate().filter(|(_, show)| show.recurs.is_none()).collect();
+    let here: Vec<(usize, &ShowCard)> = home.shows.iter().enumerate().filter(|(_, show)| home.show_here(show)).collect();
+    let recurring: Vec<(usize, &ShowCard)> = here.iter().copied().filter(|(_, show)| show.recurs.is_some()).collect();
+    let once: Vec<(usize, &ShowCard)> = here.iter().copied().filter(|(_, show)| show.recurs.is_none()).collect();
     let loose: Vec<(usize, &SetlistCard)> = home.loose().collect();
     let today = home.today;
     rsx! {

@@ -16,7 +16,7 @@ use std::{
 use setlist::{
     Availability, Event, EventId, FileProblem, NotHere, Piece, Resolved, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists,
 };
-use people::{Person, PersonKey, Team, TeamId};
+use people::{Org, Person, PersonKey, Team, TeamId};
 use song::{Library, LibraryAction, Placed, RelativePath, Song, SongId, folder_for, slug};
 
 use crate::{
@@ -39,6 +39,8 @@ pub const EVENT: &str = "event";
 pub const PERSON: &str = "person";
 /// A team's file: `Teams/<id>.team`.
 pub const TEAM: &str = "team";
+/// An organization's file: `<name>.org`, anywhere in the setlists' folder.
+pub const ORG: &str = "org";
 /// Where new people's and teams' files go, in the setlists' folder.
 pub const PEOPLE_FOLDER: &str = "People";
 pub const TEAMS_FOLDER: &str = "Teams";
@@ -241,6 +243,7 @@ impl FolderStore {
         let revisions = self.revisions_in(&mut loaded);
         loaded.setlists = Setlists::from_parts(found.setlists, found.events)
             .with_people(found.people, found.teams)
+            .with_orgs(found.orgs)
             .with_revisions(revisions);
         loaded
     }
@@ -337,7 +340,7 @@ impl FolderStore {
                 self.setlists_in(&path, depth + 1, found, loaded);
                 continue;
             }
-            let Some(kind) = [SETLIST, SERIES, EVENT, PERSON, TEAM].into_iter().find(|kind| has_extension(&path, kind)) else {
+            let Some(kind) = [SETLIST, SERIES, EVENT, PERSON, TEAM, ORG].into_iter().find(|kind| has_extension(&path, kind)) else {
                 continue;
             };
             let text = match fs::read_to_string(&path) {
@@ -366,6 +369,11 @@ impl FolderStore {
                         loaded.person_files.insert(one.key.clone(), path);
                         found.people.push(one);
                     }
+                    Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                },
+                ORG => match text::org_from_text(&text) {
+                    Ok(one) if found.orgs.iter().any(|org| org.id == one.id) => loaded.problems.push(taken("organization", &one.id)),
+                    Ok(one) => found.orgs.push(one),
                     Err(why) => loaded.problems.push(text_problem(&path, &why)),
                 },
                 TEAM => match text::team_from_text(&text) {
@@ -615,6 +623,7 @@ struct Found {
     events: Vec<Event>,
     people: Vec<Person>,
     teams: Vec<Team>,
+    orgs: Vec<Org>,
 }
 
 /// Write the files of what changed between `before` and `after` (keyed the

@@ -8,7 +8,7 @@
 //! Studio): [`Where::show_place`] (`showTab`), [`Where::push`],
 //! [`Where::pop`], [`Where::show_tab`] (`setView`).
 
-use setlist::{EventId, SetlistId};
+use setlist::{EventId, OrgId, SetlistId};
 
 /// The places, in the sidebar and the phone's tab pill.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -156,6 +156,9 @@ pub struct Where {
     pub drawer: bool,
     /// The song Chart and Lyrics show: its place among the set's songs.
     pub song: usize,
+    /// Whose things show: an organization's (all of it, for its admin),
+    /// else none: mine (what I'm scheduled in, and my own).
+    pub org: Option<OrgId>,
 }
 
 impl Where {
@@ -179,7 +182,16 @@ impl Where {
     /// opened is closed.
     #[must_use]
     pub fn show_place(&self, place: Place) -> Where {
-        Where::at(place)
+        Where {
+            org: self.org.clone(),
+            ..Where::at(place)
+        }
+    }
+
+    /// `org`'s things (none: mine), at the same place, nothing opened.
+    #[must_use]
+    pub fn show_org(&self, org: Option<OrgId>) -> Where {
+        Where { org, ..Where::at(self.place) }
     }
 
     /// `opened` over what's showing, on its first tab. From the drawer or
@@ -205,6 +217,7 @@ impl Where {
             place,
             stack,
             song,
+            org: self.org.clone(),
             ..Where::default()
         }
     }
@@ -236,6 +249,7 @@ impl Where {
             place: self.place,
             stack,
             song,
+            org: self.org.clone(),
             ..Where::default()
         }
     }

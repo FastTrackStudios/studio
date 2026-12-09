@@ -33,6 +33,10 @@ enum Order {
 pub fn SessionsView(
     records: Vec<RecordCard>,
     sessions: Vec<SessionCard>,
+    /// Which of `sessions` are listed here (an organization's view lists
+    /// those its sets play); empty: all.
+    #[props(default)]
+    here: Vec<bool>,
     folder: String,
     today: Option<Date>,
     phone: bool,
@@ -44,14 +48,15 @@ pub fn SessionsView(
     let mut search = use_signal(String::new);
 
     let tagged = |card: &SessionCard, tag: &str| card.tags.iter().any(|t| t == tag);
+    let listed: Vec<(usize, &SessionCard)> = sessions.iter().enumerate().filter(|(n, _)| here.get(*n).copied().unwrap_or(true)).collect();
     let counts = (
-        sessions.len(),
-        sessions.iter().filter(|c| tagged(c, "live")).count(),
-        sessions.iter().filter(|c| tagged(c, "studio")).count(),
+        listed.len(),
+        listed.iter().filter(|(_, c)| tagged(c, "live")).count(),
+        listed.iter().filter(|(_, c)| tagged(c, "studio")).count(),
     );
     // The sets, by how many of the sessions each plays.
     let mut sets: Vec<(String, usize)> = Vec::new();
-    for card in &sessions {
+    for (_, card) in &listed {
         for name in &card.sets {
             match sets.iter_mut().find(|(n, _)| n == name) {
                 Some((_, count)) => *count += 1,
@@ -62,9 +67,9 @@ pub fn SessionsView(
     sets.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
     let words = search().trim().to_lowercase();
-    let mut shown: Vec<(usize, &SessionCard)> = sessions
+    let mut shown: Vec<(usize, &SessionCard)> = listed
         .iter()
-        .enumerate()
+        .copied()
         .filter(|(_, c)| match kind() {
             Kind::All => true,
             Kind::Live => tagged(c, "live"),

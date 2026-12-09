@@ -112,6 +112,8 @@ pub struct Places {
     pub presets: PathBuf,
     /// The folder Home opened, locked.
     pub locks: FolderLocks,
+    /// Who I am (the config's `person`): what's mine is what I'm scheduled in.
+    pub person: Option<String>,
 }
 
 impl Places {
@@ -128,6 +130,7 @@ impl Places {
             recent_file,
             presets: config.presets.clone(),
             locks: FolderLocks::default(),
+            person: config.person.clone(),
         }
     }
 
@@ -205,7 +208,9 @@ pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Launch
         setlists_folder: places.setlists.display().to_string(),
         project,
         today: Some(today()),
+        ..Launcher::default()
     }
+    .as_person(&all, places.person.as_deref())
 }
 
 /// A session's history's folder in its session folder

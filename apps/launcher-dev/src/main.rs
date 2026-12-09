@@ -105,6 +105,19 @@ fn listed(store: &FolderStore) -> Launcher {
         today: Some(launcher_model::date_of(today())),
         ..Launcher::default()
     }
+    // Who I am: `LAUNCHER_PERSON` (a person's key or name), else Studio's config's `person`.
+    .as_person(&all, person().as_deref())
+}
+
+/// `LAUNCHER_PERSON`, else the `person` line of `~/.config/studio/studio.styx`.
+fn person() -> Option<String> {
+    std::env::var("LAUNCHER_PERSON").ok().or_else(|| {
+        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        let text = std::fs::read_to_string(home.join(".config/studio/studio.styx")).ok()?;
+        text.lines()
+            .find_map(|line| line.trim().strip_prefix("person "))
+            .map(|value| value.trim().trim_matches('"').to_owned())
+    })
 }
 
 /// Today, in days since 1970, in this computer's time zone.

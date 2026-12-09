@@ -9,7 +9,7 @@ use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
     Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
 };
-use people::{Person, PersonKey, SeatId, Team, TeamId};
+use people::{Org, OrgId, Person, PersonKey, SeatId, Team, TeamId};
 use song::{Arrangement, RelativePath, Song, SongId};
 use song_key::Key;
 use styx_tree::{Payload, ScalarKind, Span, Value};
@@ -472,6 +472,7 @@ pub fn event_to_text(event: &Event) -> String {
         recurs,
         of,
         term,
+        org,
         crew,
         order,
     } = event;
@@ -510,6 +511,9 @@ pub fn event_to_text(event: &Event) -> String {
     }
     if !term.is_empty() {
         line(&mut out, "term", &quoted(term));
+    }
+    if let Some(value) = org {
+        line(&mut out, "org", &text(&value.0));
     }
     if !notes.is_empty() {
         line(&mut out, "notes", &quoted(notes));
@@ -564,6 +568,21 @@ pub fn team_to_text(team: &Team) -> String {
     line(&mut out, "name", &quoted(name));
     if !people.is_empty() {
         line(&mut out, "people", &list(&people.iter().map(|p| text(&p.0)).collect::<Vec<_>>()));
+    }
+    if !notes.is_empty() {
+        line(&mut out, "notes", &quoted(notes));
+    }
+    out
+}
+
+/// An organization's file.
+pub fn org_to_text(org: &Org) -> String {
+    let Org { id, name, admins, notes } = org;
+    let mut out = format!("// An organization: Studio reads it. People are named by their key.\nversion {VERSION}\n");
+    line(&mut out, "id", &text(&id.0));
+    line(&mut out, "name", &quoted(name));
+    if !admins.is_empty() {
+        line(&mut out, "admins", &list(&admins.iter().map(|p| text(&p.0)).collect::<Vec<_>>()));
     }
     if !notes.is_empty() {
         line(&mut out, "notes", &quoted(notes));
@@ -1123,6 +1142,7 @@ pub fn event_from_text(text: &str) -> Result<Event> {
             });
         }
         event.of = fields.take("of").map(|v| reader.text(v).map(EventId)).transpose()?;
+        event.org = fields.take("org").map(|v| reader.text(v).map(OrgId)).transpose()?;
         event.term = fields.take("term").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
         event.notes = fields.take("notes").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
         event.tech = fields.take("tech").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
@@ -1169,6 +1189,28 @@ pub fn person_from_text(text: &str) -> Result<Person> {
         person.notes = fields.take("notes").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
         person.check().map_err(|why| reader.refused(key_value, why))?;
         Ok(person)
+    })
+}
+
+/// An organization from its file's text.
+pub fn org_from_text(text: &str) -> Result<Org> {
+    parse(text, |reader, fields| {
+        let id_value = reader.required(fields, "id")?;
+        let org = Org {
+            id: OrgId(reader.text(id_value)?),
+            name: reader.text(reader.required(fields, "name")?)?,
+            admins: fields
+                .take("admins")
+                .map(|v| reader.texts(v))
+                .transpose()?
+                .unwrap_or_default()
+                .into_iter()
+                .map(PersonKey)
+                .collect(),
+            notes: fields.take("notes").map(|v| reader.text(v)).transpose()?.unwrap_or_default(),
+        };
+        org.check().map_err(|why| reader.refused(id_value, why))?;
+        Ok(org)
     })
 }
 

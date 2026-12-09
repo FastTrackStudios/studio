@@ -61,7 +61,12 @@ macro_rules! shown {
         }
     )*};
 }
-shown!(PersonKey, SeatId, TeamId);
+/// An organization's id: a church, a school, a band.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct OrgId(pub String);
+
+shown!(PersonKey, SeatId, TeamId, OrgId);
 
 /// What kind of thing a seat is: how a theme draws it, and the team it's
 /// shown in.
@@ -214,6 +219,37 @@ impl Person {
             return Err(PeopleError::NoSuchSeat { seat: unknown.clone() });
         }
         check_colour(self.colour)
+    }
+}
+
+/// An organization: whose series and setlists they are. Anyone sees what
+/// they're scheduled in; its admins see all of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Org {
+    pub id: OrgId,
+    pub name: String,
+    /// Who sees and runs all of it.
+    #[serde(default)]
+    pub admins: Vec<PersonKey>,
+    #[serde(default)]
+    pub notes: String,
+}
+
+impl Org {
+    /// Whether its fields hold what they may, or the first that doesn't.
+    pub fn check(&self) -> Result<(), PeopleError> {
+        if !is_key(&self.id.0) {
+            return Err(PeopleError::NotAKey { key: self.id.0.clone() });
+        }
+        if self.name.trim().is_empty() {
+            return Err(PeopleError::NoName);
+        }
+        Ok(())
+    }
+
+    /// Whether `person` runs it.
+    pub fn is_admin(&self, person: &PersonKey) -> bool {
+        self.admins.contains(person)
     }
 }
 

@@ -22,6 +22,7 @@ fn places(root: &std::path::Path) -> Places {
         recent_file: Some(root.join("recent.json")),
         presets: root.join("Presets"),
         locks: home::FolderLocks::default(),
+        person: None,
     }
 }
 

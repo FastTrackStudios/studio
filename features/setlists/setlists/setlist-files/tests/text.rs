@@ -6,9 +6,9 @@ use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
     Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
 };
-use people::{Person, PersonKey, SeatId, Team, TeamId};
+use people::{Org, OrgId, Person, PersonKey, SeatId, Team, TeamId};
 use setlist_files::text::{
-    Problem, TextError, VERSION, event_from_text, event_to_text, person_from_text, person_to_text, series_from_text, setlist_from_text, setlist_to_text,
+    Problem, TextError, VERSION, event_from_text, event_to_text, org_from_text, org_to_text, person_from_text, person_to_text, series_from_text, setlist_from_text, setlist_to_text,
     song_from_text, song_to_text, team_from_text, team_to_text,
 };
 use song::{Arrangement, RelativePath, Song, SongId};
@@ -603,4 +603,22 @@ fn an_entrys_artist_is_written_and_read_back_and_an_old_entry_has_none() {
     let read = setlist_from_text(&old).unwrap();
     let Some(Piece::Song { artist, .. }) = read.entries.last().map(|entry| &entry.piece) else { panic!("a song") };
     assert_eq!(artist, &None, "a file from before artists reads");
+}
+
+#[test]
+fn an_org_and_an_event_of_it_read_back_as_written() {
+    let org = Org {
+        id: OrgId("church".into()),
+        name: "A Church".into(),
+        admins: vec![PersonKey("sam-cole".into())],
+        notes: String::new(),
+    };
+    let text = org_to_text(&org);
+    assert!(text.contains("admins (sam-cole)\n"), "{text}");
+    assert_eq!(org_from_text(&text).unwrap(), org);
+    let weekly = Event {
+        org: Some(org.id.clone()),
+        ..Event::named("main", "Main")
+    };
+    assert_eq!(event_from_text(&event_to_text(&weekly)).unwrap(), weekly);
 }

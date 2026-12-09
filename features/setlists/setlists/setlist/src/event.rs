@@ -148,6 +148,9 @@ pub struct Event {
     /// ending in a show; empty: none. A series lists its dates by term.
     #[serde(default)]
     pub term: String,
+    /// The organization it's of; a date is its series'. None: someone's own.
+    #[serde(default)]
+    pub org: Option<people::OrgId>,
     /// The night's crew: FOH, monitors, lights, stage, video.
     #[serde(default)]
     pub crew: Lineup,
@@ -175,6 +178,7 @@ impl Event {
             recurs: None,
             of: None,
             term: String::new(),
+            org: None,
             crew: Lineup::default(),
             order: Vec::new(),
         }
