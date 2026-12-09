@@ -2,7 +2,7 @@
 //! Black's golden chorus frame, delivered as the sACN listener receives
 //! it, through Room 138's patch the way `resolve_live_dmx` reads it.
 
-use stage_viz::{DmxUniverses, ResolvedAttributes, Venue};
+use stage_3d::{DmxUniverses, ResolvedAttributes, Venue};
 
 /// Frame 2000 of the golden, 40 a second: the chorus at audio 50 s.
 const CHORUS: usize = 2000;

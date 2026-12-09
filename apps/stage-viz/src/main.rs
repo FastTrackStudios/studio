@@ -1,4 +1,4 @@
-//! The 3D stage viewer. Argument parsing, then `stage_viz::run`.
+//! The 3D stage viewer. Argument parsing, then `stage_3d::run`.
 //!
 //! ```text
 //! stage-viz --venue <dir>                                  # a window, lit by sACN/Art-Net
@@ -11,7 +11,7 @@
 //! `--process-view` is how Studio starts it, for a pane in its own window
 //! (an architect process view): no window here, its socket in
 //! `ARCHITECT_VIEW_FD`, the frames handed to the pane, the lights as sACN
-//! on `127.0.0.1:<--sacn-port>` (`stage_viz::process_view`). It ends when
+//! on `127.0.0.1:<--sacn-port>` (`stage_3d::process_view`). It ends when
 //! the pane's socket closes.
 //!
 //! `--frame` takes one frame as Studio answers it (`lights_read.frame`
@@ -25,8 +25,8 @@
 //! s) for the first frame to arrive and renders it.
 
 use bevy::math::Vec3;
-use stage_viz::gdtf_geometry::GdtfLibrary;
-use stage_viz::{Grade, Input, RenderQuality, Venue, ViewPreset, VizConfig, run};
+use stage_3d::gdtf_geometry::GdtfLibrary;
+use stage_3d::{Grade, Input, RenderQuality, Venue, ViewPreset, VizConfig, run};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -87,15 +87,15 @@ impl Args {
             grade: Grade::Neutral,
             ambient: 0.15,
             max_universe: 4,
-            sacn_port: stage_viz::dmx::SACN_PORT,
-            artnet_port: stage_viz::dmx::ARTNET_PORT,
+            sacn_port: stage_3d::dmx::SACN_PORT,
+            artnet_port: stage_3d::dmx::ARTNET_PORT,
             snapshot: None,
             settle_frames: 20,
             show_props: true,
             gdtf_dir: None,
             exclude: Vec::new(),
             body_glow: false,
-            assets_dir: stage_viz::app::default_assets_dir(),
+            assets_dir: stage_3d::app::default_assets_dir(),
             screen_content: None,
             canvas_content: std::collections::HashMap::default(),
             eye: None,
@@ -204,7 +204,7 @@ fn apply_venue_look(args: &mut Args) {
         args.ambient = ambient;
     }
     if let Some(output) = number("output") {
-        stage_viz::fixture_profile::set_output_scale(output);
+        stage_3d::fixture_profile::set_output_scale(output);
     }
 }
 
@@ -233,7 +233,7 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     let view = ViewPreset::parse(&args.view)
         .ok_or_else(|| anyhow::anyhow!("unknown --view {}; use house, stage, or top", args.view))?;
     if let Some(dir) = &args.gdtf_dir {
-        stage_viz::paths::set_gdtf_dir(dir.clone());
+        stage_3d::paths::set_gdtf_dir(dir.clone());
     }
     let mut venue = Venue::load(&args.venue_dir)?;
     switch_environment_lights(&mut venue, &args.env_lights)?;
@@ -293,7 +293,7 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
         venue_dir: Some(args.venue_dir.clone()),
     };
     if process_view {
-        return stage_viz::process_view::serve(config, gdtf, args.sacn_port, args.max_universe);
+        return stage_3d::process_view::serve(config, gdtf, args.sacn_port, args.max_universe);
     }
     run(config, &input, gdtf);
     Ok(())
@@ -316,15 +316,15 @@ fn resolve_cameras(
     venue_dir: &Path,
     venue: &Venue,
     camera_preset: Option<&str>,
-) -> anyhow::Result<stage_viz::Cameras> {
+) -> anyhow::Result<stage_3d::Cameras> {
     let (min, max) = venue.bounds();
-    let cameras = stage_viz::Cameras::load_or_builtin(venue_dir, min, max);
+    let cameras = stage_3d::Cameras::load_or_builtin(venue_dir, min, max);
     if let Some(name) = camera_preset
         && cameras.preset(name).is_none()
     {
         anyhow::bail!(
             "--camera {name}: no such preset; {} has {}",
-            venue_dir.join(stage_viz::camera::FILE).display(),
+            venue_dir.join(stage_3d::camera::FILE).display(),
             cameras
                 .presets
                 .iter()
@@ -336,7 +336,7 @@ fn resolve_cameras(
     Ok(cameras)
 }
 
-/// `--gdtf-dir`, or the default places (`stage_viz::paths`).
+/// `--gdtf-dir`, or the default places (`stage_3d::paths`).
 fn load_gdtf(gdtf_dir: Option<&Path>) -> anyhow::Result<Option<GdtfLibrary>> {
     let library = match gdtf_dir {
         Some(dir) => GdtfLibrary::load_dir(dir)?,
@@ -388,5 +388,5 @@ fn parse_point(text: &str) -> anyhow::Result<Vec3> {
 fn read_frame(path: &Path) -> anyhow::Result<Vec<(u16, Vec<u8>)>> {
     let text = std::fs::read_to_string(path).map_err(|why| anyhow::anyhow!("--frame {}: {why}", path.display()))?;
     let value: serde_json::Value = serde_json::from_str(&text).map_err(|why| anyhow::anyhow!("--frame {}: not JSON: {why}", path.display()))?;
-    stage_viz::dmx::frame_from_json(&value).map_err(|why| anyhow::anyhow!("--frame {}: {why}", path.display()))
+    stage_3d::dmx::frame_from_json(&value).map_err(|why| anyhow::anyhow!("--frame {}: {why}", path.display()))
 }

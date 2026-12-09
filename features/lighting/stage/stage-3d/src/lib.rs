@@ -10,8 +10,12 @@
 //! into entities, and `app` the one place that owns a `bevy::App`.
 //!
 //! `process_view` is the viewer as a pane in Studio's window, a process of
-//! its own (an architect process view); `controls` are the free camera's,
-//! the window's and the pane's alike.
+//! its own (an architect process view; desktops only); `offscreen` is the
+//! stage drawn on a thread of its own for a host in the same process that
+//! draws the pictures itself (the phone's Lights tab, where no second
+//! process runs), at what `budget::Spend` says a phone may spend, lit by
+//! `recording` until the wire says something; `controls` are the free
+//! camera's, the window's and the pane's alike.
 //!
 //! Left behind (not a viewer's job): show playback and cue evaluation, the
 //! programmer and picking, patch and overlay editing, DMX output, video
@@ -42,7 +46,10 @@ pub mod haze_texture;
 pub(crate) mod num;
 pub mod obj_mesh;
 pub mod orbit;
+#[cfg(not(target_os = "ios"))]
 pub mod process_view;
+pub mod offscreen;
+pub mod recording;
 pub mod paths;
 pub mod props;
 pub mod spawn;

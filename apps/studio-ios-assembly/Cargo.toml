@@ -1,0 +1,15 @@
+[package]
+name = "studio-ios-assembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The phone's Studio, wired: the setlist store over the songs and setlists in the app's own folders"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+setlist.workspace = true
+# Songs and setlists as files in two folders.
+setlist-files.workspace = true

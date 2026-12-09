@@ -397,6 +397,7 @@ sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
 spelling = { path = "features/music/key/spelling" }
+stage-3d = { path = "features/lighting/stage/stage-3d" }
 stage-link = { path = "features/lighting/stage/stage-link" }
 stage-picture = { path = "features/lighting/stage/stage-picture" }
 stage-view = { path = "features/lighting/stage/stage-view" }
@@ -408,6 +409,7 @@ strip-meter = { path = "features/engine/graph/strip-meter" }
 studio-assembly = { path = "apps/studio-assembly" }
 studio-config = { path = "features/setlists/shared/studio-config" }
 studio-engine = { path = "apps/studio-engine" }
+studio-ios-assembly = { path = "apps/studio-ios-assembly" }
 studio-mcp = { path = "features/control/agents/studio-mcp" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 surface-host = { path = "features/control/control-surfaces/surface-host" }

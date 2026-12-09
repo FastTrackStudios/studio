@@ -1,0 +1,7 @@
+[application]
+name = "studio-ios"
+
+[bundle]
+# Beside old Studio's (app.fasttrackstudio.studio) on the same phone.
+identifier = "app.fasttrackstudio.studio.rewrite"
+publisher = "FastTrackStudios"

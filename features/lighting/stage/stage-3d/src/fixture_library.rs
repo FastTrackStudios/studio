@@ -46,6 +46,7 @@ pub struct Resolved {
 /// The library, read once. A missing `data/fixtures` is an empty
 /// library and the fallback carries everything — the desk still opens.
 fn library() -> &'static Library {
+    // layout:allow(static) the shipped fixture types, parsed once from the binary
     static LIBRARY: std::sync::OnceLock<Library> = std::sync::OnceLock::new();
     LIBRARY.get_or_init(|| {
         // The fixture types in this tree (`lighting-data`), unless the

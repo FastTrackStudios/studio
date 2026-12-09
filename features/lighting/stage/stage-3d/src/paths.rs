@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+// layout:allow(static) `--gdtf-dir`, set once at start-up by the program
 static GDTF_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// `--gdtf-dir`: where the profiles are, over every other place. Only the

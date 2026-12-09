@@ -7,9 +7,9 @@ use bevy::input::gestures::PinchGesture;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use stage_viz::camera::{ActiveCamera, CameraPreset, CameraState, Cameras, MainCamera, apply_command_line, camera_keys, drive_camera};
-use stage_viz::controls::{CameraInputs, VenueDir, WindowPointer, apply_camera_input, window_camera_input};
-use stage_viz::orbit::Orbit;
+use stage_3d::camera::{ActiveCamera, CameraPreset, CameraState, Cameras, MainCamera, apply_command_line, camera_keys, drive_camera};
+use stage_3d::controls::{CameraInputs, VenueDir, WindowPointer, apply_camera_input, window_camera_input};
+use stage_3d::orbit::Orbit;
 
 fn wide() -> CameraPreset {
     CameraPreset::new("Wide", [0.0, -10.0, 2.0], [0.0, 0.0, 1.0], 50.0)
@@ -187,8 +187,8 @@ fn cmd_s_saves_the_view_as_a_venue_preset_in_cameras_json() {
 mod pane {
     use super::*;
     use architect_process_view::{Button, ViewInput};
-    use stage_viz::controls::CameraInput;
-    use stage_viz::process_view::PanePointer;
+    use stage_3d::controls::CameraInput;
+    use stage_3d::process_view::PanePointer;
     use std::time::{Duration, Instant};
 
     fn down(x: f32, y: f32, button: Button) -> ViewInput {

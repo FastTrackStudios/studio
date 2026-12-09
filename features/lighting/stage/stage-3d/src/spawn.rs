@@ -1025,6 +1025,7 @@ pub fn spawn_venue(
     asset_server: Res<AssetServer>,
     mut programme_view: ResMut<crate::camera::ProgrammeView>,
     mut camera_sources: ResMut<crate::camera::CameraSources>,
+    spec: Option<Res<crate::app::MainCameraSpec>>,
 ) {
     let venue = &venue.0;
     let unit_cube = meshes.add(Cuboid::from_length(1.0));
@@ -1399,7 +1400,10 @@ pub fn spawn_venue(
                 }
             })
             .collect();
-        crate::budget::shadow_budget(&candidates, crate::budget::shadow_budget_setting())
+        crate::budget::shadow_budget(
+            &candidates,
+            crate::budget::shadow_budget_setting(spec.map_or(crate::budget::SHADOW_BUDGET, |spec| spec.0.quality.shadow_maps)),
+        )
     };
     // One mesh asset per model, shared by every fixture of the type.
     let mut shared_meshes = gdtf_geometry::SharedMeshes::new(&mut meshes);

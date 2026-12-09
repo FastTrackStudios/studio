@@ -43,8 +43,8 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 
-const OCCLUDER_SHADER: &str = "embedded://stage_viz/haze_occluder.wesl";
-const COMPOSITE_SHADER: &str = "embedded://stage_viz/haze_composite.wesl";
+const OCCLUDER_SHADER: &str = "embedded://stage_3d/haze_occluder.wesl";
+const COMPOSITE_SHADER: &str = "embedded://stage_3d/haze_composite.wesl";
 
 /// The render layer the haze camera sees: occluder twins and volumetric
 /// lights, nothing else.

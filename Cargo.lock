@@ -19361,6 +19361,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "stage-3d"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "architect-process-view",
+ "artnet_protocol",
+ "bevy",
+ "fixture",
+ "flate2",
+ "gdtf",
+ "gltf",
+ "image",
+ "light-beams",
+ "light-colour",
+ "light-fixture",
+ "light-frames",
+ "light-patch",
+ "light-show",
+ "lighting-data",
+ "patch",
+ "sacn",
+ "serde",
+ "serde_json",
+ "telemetry",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu 30.0.2",
+ "zip 8.6.0",
+]
+
+[[package]]
 name = "stage-link"
 version = "0.1.0"
 dependencies = [
@@ -19393,28 +19424,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "architect-process-view",
- "artnet_protocol",
  "bevy",
- "fixture",
- "gdtf",
- "gltf",
- "image",
- "light-beams",
- "light-colour",
- "light-fixture",
- "light-frames",
- "light-patch",
- "light-show",
  "lighting-data",
- "patch",
- "sacn",
- "serde",
  "serde_json",
+ "stage-3d",
  "telemetry",
- "thiserror 2.0.21",
  "tracing",
- "wgpu 30.0.2",
- "zip 8.6.0",
 ]
 
 [[package]]
@@ -20048,6 +20063,52 @@ dependencies = [
  "video-outlet",
  "video-recorder",
  "view-fixtures",
+]
+
+[[package]]
+name = "studio-ios"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "blitz-dom",
+ "blitz-shell",
+ "chart",
+ "chart-apply",
+ "chart-editing",
+ "dioxus",
+ "dioxus-native",
+ "dioxus-native-dom",
+ "dirs",
+ "fontique 0.12.0",
+ "futures-timer",
+ "kurbo 0.13.1",
+ "launcher-model",
+ "launcher-view",
+ "lighting-data",
+ "lyrics-view",
+ "notation-view",
+ "objc2 0.6.5",
+ "objc2-ui-kit 0.3.2",
+ "peniko 0.6.1",
+ "project",
+ "serde_json",
+ "session-text",
+ "setlist",
+ "stage-3d",
+ "studio-ios-assembly",
+ "telemetry",
+ "tempfile",
+ "tracing",
+ "wgpu 30.0.2",
+ "wgpu_context",
+]
+
+[[package]]
+name = "studio-ios-assembly"
+version = "0.1.0"
+dependencies = [
+ "setlist",
+ "setlist-files",
 ]
 
 [[package]]

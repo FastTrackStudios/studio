@@ -20,6 +20,7 @@ use std::sync::OnceLock;
 macro_rules! qlc_mesh {
     ($name:ident, $file:literal) => {
         fn $name() -> &'static ObjMesh {
+            // layout:allow(static) a mesh compiled into the binary, parsed once
             static CELL: OnceLock<ObjMesh> = OnceLock::new();
             CELL.get_or_init(|| {
                 ObjMesh::parse(include_str!(concat!("../assets/qlc-meshes/", $file)))

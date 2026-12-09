@@ -1,0 +1,253 @@
+//! The window: the Launcher (`launcher_view::LauncherPage`) at the phone's
+//! size, read from the app's folders as each page is opened, the way
+//! desktop Studio's Launcher reads them (`studio::launcher`); a song's
+//! chart or lyrics, or the set's 3D stage, under it.
+//!
+//! A press that would open or play something in an engine (New project, a
+//! session, Play the set) says the phone has none: those are a desktop
+//! Studio's.
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+
+use dioxus::prelude::*;
+use launcher_model::navigation::{Opened, Tab, Where};
+use launcher_model::{Does, RunningOrder, SessionFacts, SongSheet};
+
+use crate::library::{self, Folders, SongRead};
+use crate::lights::{self, Stage, StageFiles};
+use crate::opening::Opening;
+
+/// What `main` hands the window.
+#[derive(Debug, Clone)]
+pub struct Given {
+    pub folders: Folders,
+    pub stage: StageFiles,
+    pub opening: Opening,
+}
+
+thread_local! {
+    // layout:allow(static) what `main` hands the window's root (a fn pointer takes no arguments)
+    static GIVEN: RefCell<Option<Given>> = const { RefCell::new(None) };
+}
+
+/// Open the window on `given`, and run until it's closed.
+pub fn launch(given: Given) {
+    GIVEN.with(|slot| *slot.borrow_mut() = Some(given));
+    let attributes = dioxus_native::WindowAttributes::default().with_title("Studio").with_surface_size(dioxus_native::LogicalSize::new(390.0, 844.0));
+    dioxus_native::launch_cfg(root, Vec::new(), vec![Box::new(dioxus_native::Config::new().with_window_attributes(attributes))]);
+}
+
+/// Today, in days since 1970 (UTC, as desktop Home says it).
+pub fn today_days() -> i64 {
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+    ms.div_euclid(86_400_000)
+}
+
+/// The sACN port the phone listens on: the standard one.
+const SACN_PORT: u16 = stage_3d::dmx::SACN_PORT;
+
+/// The stage, started the first time Lights is shown and kept.
+#[derive(Clone, Default)]
+pub struct StageSlot(Rc<RefCell<Option<Rc<Result<Stage, String>>>>>);
+
+impl StageSlot {
+    /// The stage, started on `files` for a tab `shown` pixels if it isn't yet.
+    pub fn get_or_start(&self, files: &StageFiles, shown: (u32, u32)) -> Rc<Result<Stage, String>> {
+        self.0.borrow_mut().get_or_insert_with(|| Rc::new(lights::start(files, SACN_PORT, shown))).clone()
+    }
+}
+
+/// The window's size, logical pixels, and its scale.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Frame {
+    width: f64,
+    height: f64,
+    scale: f64,
+}
+
+fn frame_of(window: &dyn dioxus_native::winit::window::Window) -> Frame {
+    let scale = window.scale_factor().max(1.0);
+    let size = window.surface_size();
+    Frame {
+        width: f64::from(size.width) / scale,
+        height: f64::from(size.height) / scale,
+        scale,
+    }
+}
+
+fn root() -> Element {
+    let given = use_hook(|| GIVEN.with(|slot| slot.borrow().clone()));
+    let Some(given) = given else { return rsx! { "Nothing to show." } };
+    rsx! { Phone { given } }
+}
+
+impl PartialEq for Given {
+    fn eq(&self, other: &Given) -> bool {
+        self.folders == other.folders && self.stage == other.stage && self.opening == other.opening
+    }
+}
+
+#[component]
+fn Phone(given: Given) -> Element {
+    let window = dioxus_native::use_window();
+    // iOS: winit's window, handed to the app's scene (`ios_scene`).
+    #[cfg(target_os = "ios")]
+    {
+        let handle = dioxus_native::use_raw_window_handle();
+        use_hook(move || {
+            if let dioxus_native::winit::raw_window_handle::RawWindowHandle::UiKit(view) = handle {
+                crate::ios_scene::window_created(view.ui_view);
+            }
+        });
+    }
+    let mut frame = use_signal({
+        let window = window.clone();
+        move || frame_of(&*window)
+    });
+    dioxus_native::use_window_event({
+        let window = window.clone();
+        move |event, _| {
+            use dioxus_native::winit::event::WindowEvent;
+            if matches!(event, WindowEvent::SurfaceResized(_) | WindowEvent::ScaleFactorChanged { .. }) {
+                let now = frame_of(&*window);
+                if *frame.peek() != now {
+                    frame.set(now);
+                }
+            }
+        }
+    });
+    use_context_provider(StageSlot::default);
+    let folders = Rc::new(given.folders.clone());
+    let read = {
+        let folders = folders.clone();
+        move || library::home(&folders, launcher_model::date_of(today_days()))
+    };
+    let start = use_hook({
+        let (folders, opening) = (folders.clone(), given.opening.clone());
+        move || {
+            let setlist = opening.setlist.as_deref().and_then(|name| library::setlist_named(&folders, name));
+            opening.at(setlist)
+        }
+    });
+    let mut listed = use_signal(read.clone());
+    let mut at = use_signal(Where::default);
+    let mut order = use_signal(|| None::<RunningOrder>);
+    let mut session = use_signal(|| None::<SessionFacts>);
+    let mut song = use_signal(|| None::<SongSheet>);
+    let mut chart = use_signal(|| None::<SongRead>);
+    let mut said = use_signal(|| None::<String>);
+    let width = use_memo(move || frame().width);
+    let go = {
+        let folders = folders.clone();
+        move |next: Where| {
+            let was = at.peek().clone();
+            match library::setlist_of(&next.stack) {
+                Some(id) if order.peek().as_ref().map(|order| &order.id) != Some(&id) => order.set(library::running_order(&folders, &id)),
+                Some(_) => {}
+                None => order.set(None),
+            }
+            if let Some(Opened::Session(path)) = next.top()
+                && was.top() != next.top()
+            {
+                session.set(Some(library::session_facts(Path::new(path))));
+            }
+            if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics))
+                && (song.peek().is_none() || was.song != next.song || was.top() != next.top())
+            {
+                let read = order.peek().as_ref().and_then(|order| library::read_song(order, next.song));
+                song.set(read.as_ref().map(|read| read.sheet.clone()));
+                chart.set(read);
+            }
+            if next.top().is_none() {
+                listed.set(read());
+            }
+            said.set(None);
+            at.set(next);
+        }
+    };
+    // Where the launch asked to open, once.
+    use_hook({
+        let mut go = go.clone();
+        move || go(start.clone())
+    });
+    let on_does = move |does: Does| match does {
+        Does::Go(next) => go.clone()(next),
+        Does::NewProject | Does::Open(_) | Does::PlaySetlist { .. } | Does::Listen { .. } | Does::Guide | Does::Project => {
+            said.set(Some("Playing and editing are a desktop Studio's: this phone reads the set.".to_owned()));
+        }
+        Does::Nothing => {}
+    };
+    let shown = frame();
+    let tab = at.read().tab();
+    let page = match tab {
+        Some(Tab::Lights) => rsx! { LightsTab { files: given.stage.clone(), shown: ((shown.width * shown.scale) as u32, (shown.height * shown.scale) as u32) } },
+        _ => sheet_page(tab, chart.read().as_ref(), launcher_view::page_width(width())),
+    };
+    rsx! {
+        div {
+            // winit's view on iOS is laid out inside the safe area already: no padding of our own.
+            style: "position:absolute; inset:0; background:#000; display:flex; flex-direction:column;",
+            div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
+                launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does }
+            }
+            if let Some(words) = said() {
+                div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:#24262c; color:#dfe2e8; font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
+            }
+        }
+    }
+}
+
+/// Lights: the stage, started on first show.
+#[component]
+fn LightsTab(files: StageFiles, shown: (u32, u32)) -> Element {
+    let slot: StageSlot = use_context();
+    let stage = use_hook(|| slot.get_or_start(&files, shown));
+    use_context_provider(|| stage.clone());
+    rsx! { lights::LightsPage {} }
+}
+
+/// The page under a song's head: its engraved chart, or its lyrics, from
+/// its `.session`; or why there's none (Studio's `home::sheet_page`).
+fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element {
+    let Some(read) = read else { return rsx! {} };
+    #[expect(clippy::cast_possible_truncation, reason = "a page's width in pixels")]
+    let width = width as f32;
+    let words = |why: &str| {
+        rsx! {
+            div { "data-home-sheet-none": "", style: "width:{width}px; height:420px; display:flex; align-items:center; justify-content:center; text-align:center; background:#0d0e11; border-radius:8px; color:#9aa0aa; font:14px system-ui, sans-serif; padding:24px; box-sizing:border-box;", "{why}" }
+        }
+    };
+    match tab {
+        Some(Tab::Chart) => match &read.none {
+            Some(why) => words(why),
+            None => rsx! {
+                div { "data-home-chart": "", style: "width:{width}px; display:flex;",
+                    notation_view::EngravedPage {
+                        song: read.sheet.title.clone(),
+                        text: read.text.clone(),
+                        page: read.page.clone(),
+                        execute: Callback::new(|_: chart::ChartAction| Err("the phone shows the chart; change it in Studio".to_owned())),
+                        width: Some(width),
+                        reading: true,
+                    }
+                }
+            },
+        },
+        Some(Tab::Lyrics) => match &read.none {
+            Some(why) if read.page.sections.is_empty() => words(why),
+            _ => rsx! {
+                div { "data-home-lyrics": "", style: "position:relative; width:{width}px; height:520px; border-radius:8px; overflow:hidden;",
+                    lyrics_view::view::LyricsView {
+                        words: library::lyrics_of(&read.page),
+                        at: -1.0,
+                        start_size: Some((f64::from(width), 520.0)),
+                        empty: format!("No lyrics in {}'s chart.", read.sheet.title),
+                    }
+                }
+            },
+        },
+        Some(Tab::Setlist | Tab::Lights | Tab::More | Tab::Album | Tab::Review) | None => rsx! {},
+    }
+}

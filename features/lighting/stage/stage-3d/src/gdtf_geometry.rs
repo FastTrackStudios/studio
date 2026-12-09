@@ -648,6 +648,7 @@ fn read_model_file(resources: &mut ResourceMap, file: &str) -> Option<ModelSourc
 /// procedurally in [`geometry_shape`].
 // r[impl viz.gdtf-meshes] - the spec's standard primitives are real meshes too
 fn standard_primitive(pt: PrimitiveType) -> Option<&'static RawMesh> {
+    // layout:allow(static) the spec's primitive meshes, parsed once from the binary
     static MESHES: OnceLock<HashMap<PrimitiveType, RawMesh>> = OnceLock::new();
     let meshes = MESHES.get_or_init(|| {
         macro_rules! embed {

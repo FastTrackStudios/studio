@@ -370,6 +370,13 @@ pub struct RenderQuality {
     /// every tier did, the whole ladder quietly inherited a still's
     /// step count and the studio ran at nine frames a second.
     pub fine_for_narrow_shafts: bool,
+    /// How many spill lights may carry a shadow map — see
+    /// `budget::shadow_budget`. Every tier spends [`SHADOW_BUDGET`]
+    /// (`IGNITION_SHADOW_BUDGET` over it); a phone's picture spends none
+    /// (`budget::Spend::Phone`).
+    ///
+    /// [`SHADOW_BUDGET`]: crate::budget::SHADOW_BUDGET
+    pub shadow_maps: usize,
 }
 
 impl RenderQuality {
@@ -395,6 +402,7 @@ impl RenderQuality {
         ssao: true,
         dof: true,
         instant_adaptation: true,
+        shadow_maps: crate::budget::SHADOW_BUDGET,
     };
 
     /// What a *second* view of the same room costs.

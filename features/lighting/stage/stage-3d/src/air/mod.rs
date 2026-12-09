@@ -253,8 +253,8 @@ impl Plugin for BeamsPlugin {
 
         let assets = app.world().resource::<AssetServer>();
         let shaders = render::BeamShaders {
-            air: assets.load("embedded://stage_viz/air/shaders/beams.wesl"),
-            composite: assets.load("embedded://stage_viz/air/shaders/composite.wesl"),
+            air: assets.load("embedded://stage_3d/air/shaders/beams.wesl"),
+            composite: assets.load("embedded://stage_3d/air/shaders/composite.wesl"),
         };
         let even_haze = render::EvenHaze(Some(
             app.world_mut()

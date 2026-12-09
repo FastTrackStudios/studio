@@ -27,7 +27,8 @@ use std::sync::{Arc, RwLock};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
-const UNIVERSE_LEN: usize = 512;
+/// The bytes in a universe's frame.
+pub const UNIVERSE_LEN: usize = 512;
 /// The standard E1.31 port, where an sACN listener binds by default.
 pub const SACN_PORT: u16 = 5568;
 /// The standard Art-Net port, where an Art-Net listener binds by default.
