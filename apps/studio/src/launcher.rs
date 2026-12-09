@@ -432,19 +432,25 @@ fn song_shows(folder: &Path, project: &ProjectState) -> launcher_model::ignition
 
 /// Ignition's tabs for a song of a set: the page, with where the playback
 /// is and what its presses ask done (a show loaded into the open song, the
-/// playback taken to a cue).
+/// playback taken to a cue). Under [`crate::lights_busk::use_ignition`]'s
+/// contexts, as the launcher gives them.
 #[component]
-fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element, status: String, #[props(default)] venue: Option<String>) -> Element {
+pub fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element, status: String, #[props(default)] venue: Option<String>) -> Element {
     use launcher_model::ignition::{Ask, IN_THE_SONG};
     let screen: Screen = use_context();
     let start = try_use_context::<IgnitionStart>().and_then(|IgnitionStart(start)| start());
     let visualizer = try_use_context::<Visualizer>().map(|Visualizer(shown)| shown);
-    // The show's desk, live: read again as the playhead moves (a hold
-    // ending at a clip) and after each press.
-    let mut desk = phone_desk(&screen);
-    crate::lights_busk::fill(&screen, &mut desk);
+    // The show's desk, live: made once per change of the show or of what's
+    // live on it (`lights_busk::use_desk`), never here; a press reads
+    // what's live again at once.
+    let crate::lights_busk::ShownDesk(shown_desk) = use_context();
+    let crate::lights_busk::DeskLive(live) = use_context();
+    let desk = shown_desk().unwrap_or_default();
     let pressing = screen.clone();
-    let on_desk = move |press: launcher_model::desk::DeskPress| desk_press(&pressing, press);
+    let on_desk = move |press: launcher_model::desk::DeskPress| {
+        desk_press(&pressing, press);
+        crate::lights_busk::refresh_live(&pressing, live);
+    };
     // The rig's addresses (the paired venue's, else the session's own).
     let patch = (tab == Tab::Rig).then(|| phone_patch(&screen));
     let addressing = screen.clone();
@@ -460,7 +466,10 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
     let busk = use_context::<launcher_view::BuskShared>().0;
     let open = try_use_context::<crate::lights_busk::OpenTab>().map(|crate::lights_busk::OpenTab(open)| open);
     let lighting = screen.clone();
-    let on_light = move |asked: launcher_model::live_fx::LightAsk| crate::lights_busk::ask(&lighting, busk, open, asked);
+    let on_light = move |asked: launcher_model::live_fx::LightAsk| {
+        crate::lights_busk::ask(&lighting, busk, open, asked);
+        crate::lights_busk::refresh_live(&lighting, live);
+    };
     // Walk-in by default: on opening Ignition with nothing else playing
     // (no show loaded, nothing taken on the desk, the transport stopped),
     // the walk-in goes up; else it isn't held.
@@ -949,11 +958,13 @@ pub fn LauncherPanel() -> Element {
     use_context_provider(|| launcher_view::RigTest(rig_test));
     // The busk, one for every Ignition tab (its GO MODE and stage view
     // global across them), on walk-in until someone plays; its clock.
-    let busk = use_signal(launcher_model::busk::Busk::default);
-    use_context_provider(|| launcher_view::BuskShared(busk));
+    let on_lights = use_memo(move || at.read().tab().is_some_and(Tab::is_lights));
+    let busk = crate::lights_busk::use_ignition(screen.clone(), on_lights);
+    // BLIND, the one part of the busk the page itself shows: the page
+    // re-renders when it changes, not on every change of the busk.
+    let blind = use_memo(move || busk.read().view == launcher_model::busk::View::Blind);
     let walked_in = use_signal(|| false);
     use_context_provider(|| crate::lights_busk::WalkedIn(walked_in));
-    crate::lights_busk::use_clock(screen.clone(), busk);
     let width = use_memo(move || {
         let body = match (viewport, given) {
             (Some(crate::screen::Viewport(size)), _) => size().0,
@@ -1133,7 +1144,7 @@ pub fn LauncherPanel() -> Element {
             },
         }
     } else {
-        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live)
+        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind())
     };
     // The song's bar, the arrangement's own: the session's when it's the
     // one playing, else as its file has it, at its start.
@@ -1153,8 +1164,8 @@ pub fn LauncherPanel() -> Element {
 /// open on it): the session's own, following the playhead, edited in
 /// place; else as its `.session` file has them (a project of its own open
 /// in the window), or why there's none. On Lights, the 3D stage on the
-/// venue the song's session is paired with (the stage-viz pane).
-fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool) -> Element {
+/// venue the song's session is paired with (the stage-viz pane), its view kept still in BLIND (`blind`).
+fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool, blind: bool) -> Element {
     let width = width as f32;
     match (live, tab) {
         (true, Some(Tab::Chart)) => return rsx! { div { "data-home-chart": "live", crate::screen::ChartSheet { width, height: None, stand: false, bare: true } } },
@@ -1225,8 +1236,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
             Some((venue, universes)) => {
                 let name = venue.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
                 // Testing a fixture on the Rig tab: the stage close on it.
-                // BLIND: the stage view stops following the room.
-                let blind = try_consume_context::<launcher_view::BuskShared>().is_some_and(|launcher_view::BuskShared(busk)| busk.read().view == launcher_model::busk::View::Blind);
+                // BLIND (`blind`): the stage view stops following the room.
                 let close_up = (tab == Tab::Rig)
                     // Not hooks: this runs inside LauncherPanel's render, on some tabs only.
                     .then(|| try_consume_context::<launcher_view::RigTest>().and_then(|launcher_view::RigTest(chan)| chan()))
@@ -1536,10 +1546,13 @@ struct Visualizer(Signal<bool>);
 /// The open song's desk as the phone shows it: each column with the group
 /// it plays on, who has it and its parameters, each colour's swatch.
 pub(crate) fn phone_desk(screen: &Screen) -> launcher_model::desk::PhoneDesk {
+    desk_of(&screen.project.read(), &screen.desk_live())
+}
+
+/// [`phone_desk`] of `project` with `live` what the engine has live on it.
+pub(crate) fn desk_of(project: &project::ProjectState, live: &playback::Live) -> launcher_model::desk::PhoneDesk {
     use launcher_model::desk::{DeskColumn, DeskEntry, Family, PhoneDesk, Whose};
-    let project = screen.project.read();
     let (desk, palettes) = (&project.show.desk, &project.show.palettes);
-    let live = screen.desk_live();
     let css = |colour: palette::Colour| {
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         format!("#{:02x}{:02x}{:02x}", byte(colour.red), byte(colour.green), byte(colour.blue))

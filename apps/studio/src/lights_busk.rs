@@ -630,9 +630,68 @@ fn ticking(busk: &Busk) -> bool {
     busk.auto || busk.build.as_ref().is_some_and(|b| b.running()) || busk.groove.is_some() || !busk.due.is_empty() || busk.pending_at.is_some()
 }
 
+/// What's live on the show's desk, as the engine last said: read again
+/// by the busk's clock and after each press, set only when it changed.
+#[derive(Clone, Copy)]
+pub struct DeskLive(pub Signal<playback::Live>);
+
+/// The desk as Ignition's pages show it, made once per change of the
+/// show or of what's live on it: none while no Ignition tab is open.
+#[derive(Clone, Copy)]
+pub struct ShownDesk(pub Memo<Option<PhoneDesk>>);
+
+/// Ignition's state for every tab, from `screen`: the busk (returned), what's
+/// live on the desk, the desk made from both while `shown` (an Ignition tab
+/// is open), and the clock that moves them. Each given to the tabs as a
+/// context.
+pub fn use_ignition(screen: Screen, shown: Memo<bool>) -> Signal<Busk> {
+    let busk = use_signal(Busk::default);
+    use_context_provider(|| launcher_view::BuskShared(busk));
+    let live = use_signal(playback::Live::default);
+    use_context_provider(|| DeskLive(live));
+    let desk = use_desk(screen.clone(), shown, live);
+    use_context_provider(|| ShownDesk(desk));
+    use_clock(screen, busk, desk, live, shown);
+    busk
+}
+
+/// The phone desk while `shown`: its live parts ([`fill`]: the paired
+/// venue's rig, the effect library) made again only when the session
+/// changes, its columns when the session or what's `live` does. A render
+/// reads it; nothing is read from files while drawing.
+fn use_desk(screen: Screen, shown: Memo<bool>, live: Signal<playback::Live>) -> Memo<Option<PhoneDesk>> {
+    let filling = screen.clone();
+    let filled = use_memo(move || {
+        shown().then(|| {
+            let mut desk = PhoneDesk::default();
+            fill(&filling, &mut desk);
+            desk
+        })
+    });
+    use_memo(move || {
+        let filled = filled()?;
+        let columns = crate::launcher::desk_of(&screen.project.read(), &live.read());
+        Some(PhoneDesk { groups: columns.groups, ..filled })
+    })
+}
+
+/// What's live on the desk read again, set when it isn't what `live` has.
+pub fn refresh_live(screen: &Screen, mut live: Signal<playback::Live>) {
+    let now = screen.desk_live();
+    if *live.peek() != now {
+        live.set(now);
+    }
+}
+
+/// How often the clock reads what's live on the desk while an Ignition
+/// tab is open, in its ticks (40 ms each): five times a second.
+const LIVE_EVERY: u32 = 5;
+
 /// The busk's clock, a few dozen times a second while anything runs on
-/// time: its due drives done, AUTO's acts with them.
-pub fn use_clock(screen: Screen, busk: Signal<Busk>) {
+/// time: its due drives done, AUTO's acts with them; while `shown`, what's
+/// live on the desk read again. Each writes its signal only when what it
+/// holds changed, so a quiet tick re-renders nothing.
+fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, live: Signal<playback::Live>, shown: Memo<bool>) {
     use_future(move || {
         let screen = screen.clone();
         let mut busk = busk;
@@ -641,14 +700,22 @@ pub fn use_clock(screen: Screen, busk: Signal<Busk>) {
             loop {
                 futures_timer::Delay::new(std::time::Duration::from_millis(40)).await;
                 ticks = ticks.wrapping_add(1);
+                if ticks % LIVE_EVERY == 0 && *shown.peek() {
+                    refresh_live(&screen, live);
+                }
                 if !ticking(&busk.peek()) {
                     continue;
                 }
                 let at = launcher_view::now_ms();
-                let drives = busk.write().tick(at);
+                // Ticked on a copy, written back only when it changed: a
+                // tick with nothing due re-renders nobody.
+                let mut ticked = busk.peek().clone();
+                let drives = ticked.tick(at);
+                if ticked != *busk.peek() {
+                    busk.set(ticked.clone());
+                }
                 if !drives.is_empty() {
-                    let now = busk.peek().clone();
-                    drive(&screen, &now, drives);
+                    drive(&screen, &ticked, drives);
                 }
                 // AUTO's Plan mode: the song's plan, on the transport.
                 if busk.peek().auto && busk.peek().plan_mode {
@@ -658,21 +725,34 @@ pub fn use_clock(screen: Screen, busk: Signal<Busk>) {
                     continue;
                 }
                 // AUTO thinks five times a second: it reads the whole desk.
+                // AUTO reads the desk as the pages have it (made once per
+                // change of the show or of what's live).
                 if busk.peek().auto && busk.peek().hold.is_none() && ticks % 5 == 0 {
-                    let mut desk = crate::launcher::phone_desk(&screen);
+                    // Off Ignition's tabs AUTO still plays: the desk made here.
+                    let desk = desk.peek().clone().unwrap_or_else(|| {
+                        let mut desk = crate::launcher::phone_desk(&screen);
+                        fill(&screen, &mut desk);
+                        desk
+                    });
                     if desk.groups.is_empty() {
                         continue;
                     }
-                    fill(&screen, &mut desk);
                     let acts = {
-                        let mut now = busk.write();
+                        let now = busk.peek();
+                        let mut planner = now.planner.clone();
                         let looks: Vec<String> = desk.looks.iter().map(|l| l.name.clone()).collect();
                         let playing = now.look.clone();
                         let (hits, builds, fills) = (desk.choices_at(FxKind::Hit, playing.as_deref(), now.energy), desk.choices_at(FxKind::Build, playing.as_deref(), now.energy), desk.choices_at(FxKind::Fill, playing.as_deref(), now.energy));
                         let section = section_at(&screen);
                         let heard = Heard { now: at, beat: now.beat, bpm: now.bpm, section, look: playing.as_deref(), energy: now.energy, looks: &looks, hits: &hits, builds: &builds, fills: &fills };
                         let roll = (at / 997.0).fract();
-                        now.planner.tick(&heard, roll)
+                        let acts = planner.tick(&heard, roll);
+                        let changed = planner != now.planner;
+                        drop(now);
+                        if changed {
+                            busk.write().planner = planner;
+                        }
+                        acts
                     };
                     let queue_only = acts.iter().all(|a| matches!(a, Act::Queue { .. }));
                     if !acts.is_empty() && !queue_only {
@@ -728,7 +808,11 @@ fn play_plan(screen: &Screen, mut busk: Signal<Busk>) {
         return;
     }
     let energy = busk.peek().energy;
-    let acts = busk.write().plan.tick(&clock, energy);
+    let mut plan = busk.peek().plan.clone();
+    let acts = plan.tick(&clock, energy);
+    if plan != busk.peek().plan {
+        busk.write().plan = plan;
+    }
     if !acts.is_empty() {
         plan_acts(screen, busk, acts, clock.beats_per_bar);
     }
