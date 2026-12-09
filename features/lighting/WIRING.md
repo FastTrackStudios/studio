@@ -177,6 +177,13 @@ the groove's ring, the ending, next-beat landings and AUTO.
   colour, effect, gobo or position) switches at the midpoint. A column
   plays one entry and the desk evaluator has no blend of two palettes, so
   a true colour mix or a crossfade of two effects is a switch for now.
+- **Energy is also the intensity**: below a look's first step
+  `Look::state` scales its intensity and FX columns by `energy / first.at`
+  (`playback::intensity`), so 0 is dark and nudging up fades the first
+  step in; a library look's hits fade with it
+  (`library_looks::intensity_at` in `strength_at`), and the Live page's
+  Energy fader reads `Glow 45%` there (`PhoneLook::label`). No look has a
+  black step: black, blue and walk-in are holds.
 - **Library looks**: the Looks page lists Ignition's factory looks
   (`ignition_library::Library::shared()`); a tap seeds one onto the desk
   when it has no look of its name (`launcher_model::library_looks::seed`:

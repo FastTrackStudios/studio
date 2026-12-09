@@ -31,7 +31,8 @@ hand-picked effects per section moving glimmer → bump → blast by hand.
 | 80–82 | Peak Chaos | 0.8, `dtla jitter build` over 12 beats | | the build into Drive To LA |
 
 Preset: **Nights Out** (back Turquoise, accent Magenta, front Cool White, hit
-Open White). The hang's continuous `glow`/`ember` effects (`dtla glow` is one)
+Open White). The hang has no black step: bars 1–28 are the Black Out hold,
+and an energy under Glow's 0.2 would fade Glow in from dark. The hang's continuous `glow`/`ember` effects (`dtla glow` is one)
 are the "little glows"; as energy rises the look's hit palette moves from
 glimmer/radio/bloom (light) to soft and colour bumps (medium) to flash/blast
 (heavy) **without anyone choosing**.

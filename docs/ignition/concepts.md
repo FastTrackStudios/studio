@@ -81,8 +81,9 @@ recital songs; what makes a song itself is its colour preset and its few
 intent cues. A look named "Red Chorus" can't be used for a blue chorus;
 "Driving Chorus" can.
 
-**Example.** [Cinematic Hang](REFERENCE.md#cinematic-hang): Black · Glow ·
-Bloom · Bright · Slam; back lamps glowing on their own cycles from Glow;
+**Example.** [Cinematic Hang](REFERENCE.md#cinematic-hang): Glow (at 0.2) ·
+Bloom · Bright · Slam, the fader fading Glow to dark below it; back lamps
+glowing on their own cycles from Glow;
 hits are glimmers until 0.6, then soft bumps and colour bumps, a flash or blast
 only at the very top.
 
@@ -90,9 +91,20 @@ only at the very top.
 
 **Spec.** One big fader, 0 to 1, **is** the intensity of the look (the grand
 master survives only as a small offset). The look's steps sit along it at
-their `at`; between steps it tweens.
+their `at`; from the first step up it tweens between them. **Below the first
+step the whole look fades**: the first step's levels, its continuous effects
+and its hits scale by `energy / first.at`, to dark at 0. Fader at 0 is dark;
+nudging it up fades the first step in. So a look's steps never include a
+black or off step: Black Out, Blue Out and Walk-in are **holds**, never energy
+steps (the library test refuses a step that lights nothing or is named
+Black/Off/Dark). A look whose first step sits at 0 has no fade below it. The
+busk's Energy fader reads the step it is at, and below the first one the first
+step and how much of it (`Glow 45%`). A plan's energy values mean the same:
+`0` is dark, a ramp from 0 fades the look in.
 
-**Intent.** The busker thinks in "bigger / smaller", not in levels per group.
+**Intent.** The busker thinks in "bigger / smaller", not in levels per group;
+one fader takes a look from nothing to its peak, and dark is a hold of its own,
+not a place on a look.
 
 ### Focus
 
