@@ -104,6 +104,15 @@ state pump thread). To tell which stage lost it:
   block first: reading `state()` right after an `execute` and writing it
   back later undoes that `execute`.
 
+## Devices, modes and roles: docs/devices-and-modes.md
+
+Anything that touches what opening a setlist loads, the engine mode (Control ·
+Synced · Follow · Full), loading Signal or Ignition on demand, or a show run
+over several machines (roles Tracks · Signal · Lights · Control, one phone
+controlling them all, routing, failover): read
+[`docs/devices-and-modes.md`](docs/devices-and-modes.md) first. It marks what
+is built and what is only designed. Every product follows it.
+
 ## Lighting: start at docs/ignition
 
 Programming a light show, or changing what Ignition plays: read
