@@ -454,7 +454,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             autosaves: options.path.is_none(),
             ..studio::signal_live::Plan::default()
         });
-        hub.borrow_mut().signal_live()?;
+        hub.borrow_mut().load_signal_live()?;
     }
     // On a real clock, the engine takes in what the windows send on a
     // thread of its own: the frames don't wait while it reads a change.

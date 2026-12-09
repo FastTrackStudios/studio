@@ -484,19 +484,35 @@ impl Hub {
         self.signal_live = crate::signal_live::Rig::planned(plan);
     }
 
-    /// Signal Live on this engine, started now if it wasn't.
-    ///
-    /// # Errors
-    ///
-    /// Why it didn't start (said once, not tried again).
     /// Signal Live when it's playing already: asking never starts it (Home's
     /// switches show the rig that plays, else the profile unplugged).
     pub fn signal_live_playing(&self) -> Option<crate::signal_live::Started> {
         self.signal_live.playing()
     }
 
-    pub fn signal_live(&mut self) -> Result<crate::signal_live::Started, String> {
-        self.signal_live.started(&self.engine)
+    /// Signal's Load: the rig on this engine, started now if it isn't
+    /// playing. Nothing else starts it.
+    ///
+    /// # Errors
+    ///
+    /// Why it didn't start (tried again on the next press).
+    pub fn load_signal_live(&mut self) -> Result<crate::signal_live::Started, String> {
+        self.signal_live.load(&self.engine)
+    }
+
+    /// Signal's Unload: the rig off this engine, back to a controller.
+    ///
+    /// # Errors
+    ///
+    /// The project refused the rig track's removal.
+    pub fn unload_signal_live(&mut self) -> Result<(), String> {
+        self.signal_live.unload(&self.engine)
+    }
+
+    /// The rig's planned profile and why its last Load failed, for
+    /// Signal shown as a controller; never starts it.
+    pub fn signal_live_unplugged(&self) -> (signal_performance::Profile, Option<String>) {
+        (self.signal_live.unplugged_profile(), self.signal_live.failed())
     }
 
     /// Signal Live on `track`, whose Signal fx holds a profile already;

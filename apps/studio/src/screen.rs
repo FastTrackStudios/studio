@@ -1975,36 +1975,116 @@ fn catalog() -> Catalog {
 }
 
 /// Signal Live: on the selected track when its Signal fx holds a profile
-/// (a session's rig, opened from the mixer or the arrangement), else the
-/// rig on this window's engine (started the first time it's shown, unless
-/// `studio signal` started it). Its whole screen, editing through this
-/// window; with no engine here (a window joined to another's), or a rig
-/// that didn't start, why not.
+/// (a session's rig, opened from the mixer or the arrangement), else
+/// Signal on this window's engine: a controller showing the profile
+/// unplugged until Load is pressed (`docs/devices-and-modes.md`, section
+/// 3), then the rig until Unload (`studio signal` presses Load at launch).
+/// Its whole screen, editing through this window; with no engine here (a
+/// window joined to another's), why not.
 #[component]
 fn SignalLivePanel() -> Element {
     let screen: Screen = use_context();
     let selected = screen.timeline.read().presence.tracks.first().copied();
     let track = selected.filter(|track| studio_engine::rig::profile_on(&screen.project.read(), *track).is_some());
-    let key = format!("{track:?}");
-    rsx! { SignalLiveOn { key: "{key}", track } }
+    // Load and Unload count up: the screen made again from the hub.
+    let pressed = use_signal(|| 0_u32);
+    let key = format!("{track:?}-{}", pressed());
+    rsx! { SignalLiveOn { key: "{key}", track, pressed } }
 }
 
+/// What Signal Live shows in a window.
+enum SignalShown {
+    /// A session track's rig, or the rig Load started: played.
+    Rig { live: Rc<Live>, loaded_here: bool },
+    /// No rig on this engine: the profile unplugged, and why the last Load
+    /// failed, if it did.
+    Controller { live: Rc<Live>, profile: String, failed: Option<String> },
+    Unavailable(String),
+}
+
+type Live = signal_live_view::Live;
+
+const SIGNAL_BAR: &str = "display:flex; align-items:center; gap:12px; padding:6px 12px; background:#111318; border-bottom:1px solid #23262d; color:#9aa0aa; font-size:12px;";
+const SIGNAL_BUTTON: &str = "padding:4px 12px; border-radius:6px; border:1px solid #3a3f4a; background:#1b1e25; color:#e6e8ec; font-size:12px; cursor:pointer;";
+
 #[component]
-fn SignalLiveOn(track: Option<track::TrackId>) -> Element {
+fn SignalLiveOn(track: Option<track::TrackId>, pressed: Signal<u32>) -> Element {
     let screen: Screen = use_context();
-    let started = use_hook(|| {
+    let shown = use_hook(|| {
         let Some(hub) = &screen.platform.hub else {
-            return Err("Signal Live plays on this computer's engine: this window has none".to_owned());
+            return Rc::new(SignalShown::Unavailable("Signal Live plays on this computer's engine: this window has none".to_owned()));
         };
-        let started = match track {
-            Some(track) => hub.borrow_mut().signal_live_on(track).ok_or_else(|| "that track's rig isn't playing".to_owned()),
-            None => hub.borrow_mut().signal_live(),
+        let live = |started: crate::signal_live::Started| Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms));
+        let shown = match track {
+            Some(track) => match hub.borrow_mut().signal_live_on(track) {
+                Some(started) => SignalShown::Rig { live: live(started), loaded_here: false },
+                None => SignalShown::Unavailable("that track's rig isn't playing".to_owned()),
+            },
+            None => {
+                let playing = hub.borrow().signal_live_playing();
+                match playing {
+                    Some(started) => SignalShown::Rig { live: live(started), loaded_here: true },
+                    None => {
+                        let (profile, failed) = hub.borrow().signal_live_unplugged();
+                        SignalShown::Controller {
+                            profile: profile.name.clone(),
+                            live: Rc::new(Live::unplugged(profile)),
+                            failed,
+                        }
+                    }
+                }
+            }
         };
-        started.map(|started| Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms)))
+        Rc::new(shown)
     });
-    match started {
-        Ok(live) => rsx! { signal_live_view::SignalLive { live: signal_live_view::LiveRef(live) } },
-        Err(why) => rsx! {
+    let press = {
+        let screen = screen.clone();
+        move |load: bool| {
+            let Some(hub) = &screen.platform.hub else { return };
+            // A failed Load is kept by the rig and said on the screen made again.
+            let done = if load { hub.borrow_mut().load_signal_live().map(drop) } else { hub.borrow_mut().unload_signal_live() };
+            if let (Err(why), false) = (done, load) {
+                let mut refused = screen.refused;
+                refused.set(Some(why));
+            }
+            let mut pressed = pressed;
+            pressed += 1;
+        }
+    };
+    match &*shown {
+        SignalShown::Rig { live, loaded_here: false } => rsx! { signal_live_view::SignalLive { live: signal_live_view::LiveRef(live.clone()) } },
+        SignalShown::Rig { live, loaded_here: true } => {
+            let press = press.clone();
+            rsx! {
+                div { "data-signal-rig": "loaded", style: "flex:1; display:flex; flex-direction:column; min-width:0; min-height:0;",
+                    div { style: SIGNAL_BAR,
+                        span { style: "flex:1;", "Rig loaded on this computer" }
+                        button { "data-signal-unload": "", style: SIGNAL_BUTTON, onclick: move |_| press(false), "Unload rig" }
+                    }
+                    div { style: "flex:1; display:flex; min-width:0; min-height:0;",
+                        signal_live_view::SignalLive { live: signal_live_view::LiveRef(live.clone()) }
+                    }
+                }
+            }
+        }
+        SignalShown::Controller { live, profile, failed } => {
+            let press = press.clone();
+            rsx! {
+                div { "data-signal-live": "controller", style: "flex:1; display:flex; flex-direction:column; min-width:0; min-height:0;",
+                    div { style: SIGNAL_BAR,
+                        span { style: "flex:1;", "Controller · no rig on this computer" }
+                        button { "data-signal-load": "", style: SIGNAL_BUTTON, onclick: move |_| press(true), "Load rig: {profile}" }
+                    }
+                    if let Some(why) = failed {
+                        div { "data-signal-live": "unavailable", style: "padding:8px 12px; color:#f59e0b; font-size:12px;", "Signal Live didn't start: {why}" }
+                    }
+                    div { style: "flex:1; display:flex; min-width:0; min-height:0;",
+                        signal_live_view::SignalLive { live: signal_live_view::LiveRef(live.clone()) }
+                    }
+                }
+            }
+        }
+        SignalShown::Unavailable(why) => rsx! {
             div { "data-signal-live": "unavailable", style: "flex:1; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center;",
                 "Signal Live didn't start: {why}"
             }
