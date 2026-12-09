@@ -1,5 +1,5 @@
 //! Where the app opens: Home, or what its launch arguments ask for
-//! (`--place`, `--setlist`, `--tab`, `--song`): a person's last place
+//! (`--place`, `--setlist`, `--tab`, `--song`, `--realtime`): a person's last place
 //! another day, and today the simulator's shots
 //! (`xcrun simctl launch … --setlist "Sunday Morning" --tab lights`).
 
@@ -15,6 +15,8 @@ pub struct Opening {
     pub tab: Option<Tab>,
     /// The song Chart and Lyrics show, from 1.
     pub song: Option<usize>,
+    /// Realtime: no set planned (busking), over Home.
+    pub realtime: bool,
 }
 
 /// A place by the name the pill says, any case.
@@ -44,6 +46,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Opening, String> 
                 opening.place = Some(place_named(&name).ok_or_else(|| format!("no place {name}: Home, Sessions, Setlists or Signal"))?);
             }
             "--setlist" => opening.setlist = Some(value()?),
+            "--realtime" => opening.realtime = true,
             "--tab" => {
                 let name = value()?;
                 opening.tab = Some(tab_named(&name).ok_or_else(|| format!("no setlist tab {name}"))?);
@@ -56,7 +59,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Opening, String> 
             other if other.starts_with("-NS") || other.starts_with("-Apple") => {
                 let _ = args.next();
             }
-            other => return Err(format!("{other}: not a launch argument (--place, --setlist, --tab, --song)")),
+            other => return Err(format!("{other}: not a launch argument (--place, --setlist, --tab, --song, --realtime)")),
         }
     }
     Ok(opening)
@@ -67,6 +70,10 @@ impl Opening {
     /// name (None when it asked for none, or the folders have none of that
     /// name: then its place, else Home).
     pub fn at(&self, setlist: Option<SetlistId>) -> Where {
+        if self.realtime {
+            let at = Where::at(Place::Home).push(Opened::Realtime);
+            return self.tab.map_or_else(|| at.clone(), |tab| at.show_tab(tab));
+        }
         let place = self.place.unwrap_or(if setlist.is_some() { Place::Setlists } else { Place::Home });
         let Some(id) = setlist else { return Where::at(place) };
         let mut at = Where::at(place).push(Opened::Setlist(id));
@@ -95,14 +102,21 @@ mod tests {
 
     #[test]
     fn a_setlists_tab_and_song_open_over_setlists() {
-        let opening = parse(args("--setlist Sunday_Morning --tab lights --song 2")).unwrap();
+        let opening = parse(args("--setlist Sunday_Morning --tab ignition --song 2")).unwrap();
         assert_eq!(opening.setlist.as_deref(), Some("Sunday Morning"));
         let id = SetlistId("sunday".into());
         let at = opening.at(Some(id.clone()));
         assert_eq!(at.place, Place::Setlists);
         assert_eq!(at.top(), Some(&Opened::Setlist(id)));
-        assert_eq!(at.tab(), Some(Tab::Lights));
+        assert_eq!(at.tab(), Some(Tab::Ignition));
         assert_eq!(at.song, 1, "song 2 is the second, from 0");
+    }
+
+    #[test]
+    fn realtime_opens_over_home_on_ignition() {
+        let at = parse(args("--realtime")).unwrap().at(None);
+        assert_eq!((at.place, at.top(), at.tab()), (Place::Home, Some(&Opened::Realtime), Some(Tab::Ignition)));
+        assert_eq!(parse(args("--realtime --tab looks")).unwrap().at(None).tab(), Some(Tab::Looks));
     }
 
     #[test]

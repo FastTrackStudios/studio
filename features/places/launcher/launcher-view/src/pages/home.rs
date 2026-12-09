@@ -6,7 +6,7 @@
 use dioxus::prelude::*;
 use launcher_model::{Launcher, Press, SetlistCard, days_of, when_words};
 
-use crate::chrome::{NewProject, PlaceBar};
+use crate::chrome::{NewProject, OpenRealtime, PlaceBar};
 use crate::icons::{I, Icon};
 use crate::look;
 use crate::pieces::{Cal, Cover, MON, Page, Picture};
@@ -38,7 +38,12 @@ pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> E
     let listed = |n: usize| next.as_ref().is_some_and(|next| next.at == n) || coming.iter().any(|(at, _, _)| *at == n);
     let shelf_sets: Vec<(usize, &SetlistCard)> = home.loose().filter(|(n, _)| !listed(*n)).collect();
     let nothing = next.is_none() && home.recent.is_empty() && home.setlists.is_empty() && home.shows.is_empty() && home.records.is_empty();
-    let tools = (!phone).then(|| rsx! { NewProject { on_press } });
+    let tools = Some(rsx! {
+        OpenRealtime { on_press }
+        if !phone {
+            NewProject { on_press }
+        }
+    });
     rsx! {
         Page {
             PlaceBar { phone, on_press, tools }

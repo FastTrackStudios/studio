@@ -76,6 +76,9 @@ impl Recording {
 /// Where the lights come from now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lights {
+    /// A look held by hand (a free session: nothing synced), over
+    /// everything else.
+    Held,
     /// What arrives on the wire: once anything has, it's all that's shown.
     Live,
     /// The recording, until something arrives.
@@ -84,28 +87,53 @@ pub enum Lights {
     Dark,
 }
 
-/// Which lights to show: the wire's once it has said anything, else the
-/// recording if there is one.
+/// Which lights to show: a held look over all; the wire's once it has
+/// said anything; else the recording if there is one.
 #[must_use]
-pub fn lights(live_seen: bool, recorded: bool) -> Lights {
-    match (live_seen, recorded) {
-        (true, _) => Lights::Live,
-        (false, true) => Lights::Recorded,
-        (false, false) => Lights::Dark,
+pub fn lights(held: bool, live_seen: bool, recorded: bool) -> Lights {
+    match (held, live_seen, recorded) {
+        (true, _, _) => Lights::Held,
+        (false, true, _) => Lights::Live,
+        (false, false, true) => Lights::Recorded,
+        (false, false, false) => Lights::Dark,
     }
 }
 
+/// A held look's bytes, set and cleared by the app (a free session's), read
+/// by [`play`] each tick.
+pub type Held = Arc<std::sync::Mutex<Option<Vec<(u16, u16, u8)>>>>;
+
+/// A held look's bytes as whole frames, by universe: every other byte 0.
+#[must_use]
+pub fn held_frames(bytes: &[(u16, u16, u8)]) -> std::collections::BTreeMap<u16, [u8; UNIVERSE_LEN]> {
+    let mut frames = std::collections::BTreeMap::new();
+    for (universe, channel, level) in bytes {
+        let frame = frames.entry(*universe).or_insert([0; UNIVERSE_LEN]);
+        if let Some(byte) = frame.get_mut(usize::from(*channel)) {
+            *byte = *level;
+        }
+    }
+    frames
+}
+
 /// Plays `recording` into `stage` at its rate while `live` (what the wire
-/// writes) has had nothing, and `live`'s frames once it has; until `stop`.
-/// What it shows now is in `showing`.
-pub fn play(stage: DmxUniverses, live: DmxUniverses, recording: Option<Recording>, stop: Arc<AtomicBool>, showing: Arc<std::sync::Mutex<Lights>>) -> std::thread::JoinHandle<()> {
+/// writes) has had nothing, and `live`'s frames once it has, unless a look
+/// is `held`; until `stop`. What it shows now is in `showing`.
+pub fn play(stage: DmxUniverses, live: DmxUniverses, recording: Option<Recording>, held: Held, stop: Arc<AtomicBool>, showing: Arc<std::sync::Mutex<Lights>>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let began = Instant::now();
         let tick = Duration::from_secs(1) / recording.as_ref().map_or(40, |recording| recording.hz);
         while !stop.load(Ordering::Relaxed) {
             let heard = live.snapshot();
-            let now = lights(!heard.is_empty(), recording.is_some());
+            let look = held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+            let now = lights(look.is_some(), !heard.is_empty(), recording.is_some());
             match (now, &recording) {
+                (Lights::Held, _) => {
+                    // Only the look: each universe it touches written whole, once.
+                    for (universe, levels) in held_frames(look.as_deref().unwrap_or_default()) {
+                        stage.write_universe(universe, &levels);
+                    }
+                }
                 (Lights::Live, _) => {
                     for (universe, levels) in &heard {
                         stage.write_universe(*universe, levels);

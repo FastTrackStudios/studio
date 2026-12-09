@@ -213,7 +213,7 @@ fn App(windowed: bool, width: f64) -> Element {
         Does::Go(next) => {
             let setlist = next.stack.iter().rev().find_map(|opened| match opened {
                 Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
-                Opened::Session(_) | Opened::Show(_) => None,
+                Opened::Session(_) | Opened::Show(_) | Opened::Realtime => None,
             });
             match setlist {
                 Some(id) if order.peek().as_ref().map(|order| &order.id) != Some(&id) => {

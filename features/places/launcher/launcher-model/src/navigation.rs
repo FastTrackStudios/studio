@@ -51,16 +51,42 @@ pub enum Opened {
     Notes(SetlistId),
     /// A show: its setlists, its meetings or its night's order.
     Show(EventId),
+    /// Realtime: a session with no set planned, for busking: today the
+    /// Lights set alone, on the rig as it is, synced to no set, recording
+    /// or wire.
+    Realtime,
 }
 
 /// A tab inside a detail page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
-    Setlist,
+    /// A setlist's own page: its running order.
+    Overview,
+    /// Its notes, venue and times.
+    Notes,
     Chart,
     Lyrics,
-    /// The set's lights: the 3D stage, lit as the set plays.
-    Lights,
+    /// Session's main page: the song's arrangement.
+    Session,
+    Mixer,
+    /// The session's effects: its chains and plugins.
+    SessionFx,
+    /// Signal's main page: the rig the song plays through.
+    Signal,
+    Switches,
+    Macros,
+    /// The rigs and presets to pick from.
+    Browser,
+    /// Ignition's main page: the stage, what's up now, the master.
+    Ignition,
+    /// Whole states fired at once, and the palettes under them.
+    Looks,
+    /// The lights' effects: chases, strobe, movement, their speed.
+    LightFx,
+    /// The groups and fixtures, set by hand.
+    Rig,
+    /// A programmed show's cue list (a dedicated show's, in Rig's place).
+    Cues,
     /// Not a page: opens the More sheet.
     More,
     Album,
@@ -70,27 +96,145 @@ pub enum Tab {
 impl Tab {
     pub fn name(self) -> &'static str {
         match self {
-            Tab::Setlist => "Setlist",
+            Tab::Overview => "Overview",
+            Tab::Notes => "Notes",
             Tab::Chart => "Chart",
             Tab::Lyrics => "Lyrics",
-            Tab::Lights => "Lights",
+            Tab::Session => "Session",
+            Tab::Mixer => "Mixer",
+            Tab::SessionFx | Tab::LightFx => "FX",
+            Tab::Signal => "Signal",
+            Tab::Switches => "Switches",
+            Tab::Macros => "Macros",
+            Tab::Browser => "Browser",
+            Tab::Ignition => "Ignition",
+            Tab::Looks => "Looks",
+            Tab::Rig => "Rig",
+            Tab::Cues => "Cues",
             Tab::More => "More",
             Tab::Album => "Album",
             Tab::Review => "Review",
         }
     }
+
+    /// The set it's in, on the pill.
+    pub fn set(self) -> Option<TabSet> {
+        match self {
+            Tab::Overview | Tab::Notes | Tab::Chart | Tab::Lyrics => Some(TabSet::Overview),
+            Tab::Session | Tab::Mixer | Tab::SessionFx => Some(TabSet::Session),
+            Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser => Some(TabSet::Signal),
+            Tab::Ignition | Tab::Looks | Tab::LightFx | Tab::Rig | Tab::Cues => Some(TabSet::Ignition),
+            Tab::More | Tab::Album | Tab::Review => None,
+        }
+    }
+
+    /// One of Ignition's tabs: the stage's feed above it.
+    pub fn is_lights(self) -> bool {
+        self.set() == Some(TabSet::Ignition)
+    }
+
+    /// The first of its set, its main page: drawn in the set's colour.
+    pub fn leads(self) -> bool {
+        self.set().is_some_and(|set| set.tabs(false).first() == Some(&self))
+    }
 }
 
-const SETLIST_TABS: [Tab; 5] = [Tab::Setlist, Tab::Chart, Tab::Lyrics, Tab::Lights, Tab::More];
+/// The pill's sets of tabs, swiped between (rarely switched, so a swipe,
+/// not a press), each a part of Studio: the set itself, the session it
+/// plays, the players' rigs, the lights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TabSet {
+    Overview,
+    Session,
+    Signal,
+    Ignition,
+}
+
+/// Each set's colour, its main tab drawn in it: Overview none, Session
+/// blue, Signal green, Ignition orange.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Accent {
+    Blue,
+    Green,
+    Orange,
+}
+
+impl TabSet {
+    pub fn name(self) -> &'static str {
+        match self {
+            TabSet::Overview => "Overview",
+            TabSet::Session => "Session",
+            TabSet::Signal => "Signal",
+            TabSet::Ignition => "Ignition",
+        }
+    }
+
+    /// Its tabs, its main page first. Ignition's last is Cues on a
+    /// dedicated show (`cued`), else the Rig.
+    pub fn tabs(self, cued: bool) -> &'static [Tab] {
+        match (self, cued) {
+            (TabSet::Overview, _) => &[Tab::Overview, Tab::Notes, Tab::Chart, Tab::Lyrics],
+            (TabSet::Session, _) => &[Tab::Session, Tab::Mixer, Tab::SessionFx],
+            (TabSet::Signal, _) => &[Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser],
+            (TabSet::Ignition, false) => &[Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig],
+            (TabSet::Ignition, true) => &[Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Cues],
+        }
+    }
+
+    /// Its colour.
+    pub fn accent(self) -> Option<Accent> {
+        match self {
+            TabSet::Overview => None,
+            TabSet::Session => Some(Accent::Blue),
+            TabSet::Signal => Some(Accent::Green),
+            TabSet::Ignition => Some(Accent::Orange),
+        }
+    }
+}
+
+const SETLIST_TABS: [Tab; 17] = [
+    Tab::Overview,
+    Tab::Notes,
+    Tab::Chart,
+    Tab::Lyrics,
+    Tab::Session,
+    Tab::Mixer,
+    Tab::SessionFx,
+    Tab::Signal,
+    Tab::Switches,
+    Tab::Macros,
+    Tab::Browser,
+    Tab::Ignition,
+    Tab::Looks,
+    Tab::LightFx,
+    Tab::Rig,
+    Tab::Cues,
+    Tab::More,
+];
 const SESSION_TABS: [Tab; 2] = [Tab::Album, Tab::Review];
+const REALTIME_TABS: [Tab; 6] = [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::Cues, Tab::More];
+const SETLIST_SETS: [TabSet; 4] = [TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition];
+const REALTIME_SETS: [TabSet; 1] = [TabSet::Ignition];
 
 impl Opened {
-    /// Its tabs, the first its own page. Notes has none.
+    /// Every tab it has, the first its own page. Notes has none.
     pub fn tabs(&self) -> &'static [Tab] {
         match self {
             Opened::Setlist(_) => &SETLIST_TABS,
             Opened::Session(_) => &SESSION_TABS,
+            Opened::Realtime => &REALTIME_TABS,
             Opened::Notes(_) | Opened::Show(_) => &[],
+        }
+    }
+
+    /// The pill's sets it has, swiped between: a setlist's four; Realtime's
+    /// Ignition alone (no set: nothing for the others yet); none for the
+    /// rest (their tabs are the pill as they are).
+    pub fn sets(&self) -> &'static [TabSet] {
+        match self {
+            Opened::Setlist(_) => &SETLIST_SETS,
+            Opened::Realtime => &REALTIME_SETS,
+            Opened::Session(_) | Opened::Notes(_) | Opened::Show(_) => &[],
         }
     }
 
@@ -99,7 +243,7 @@ impl Opened {
         match self {
             Opened::Setlist(_) => Some("Listen"),
             Opened::Session(_) => Some("Play the latest versions"),
-            Opened::Notes(_) | Opened::Show(_) => None,
+            Opened::Notes(_) | Opened::Show(_) | Opened::Realtime => None,
         }
     }
 
@@ -109,6 +253,7 @@ impl Opened {
         match self {
             Opened::Setlist(_) | Opened::Notes(_) | Opened::Show(_) => Place::Setlists,
             Opened::Session(_) => Place::Sessions,
+            Opened::Realtime => Place::Home,
         }
     }
 }
@@ -117,7 +262,8 @@ impl Opened {
 /// it on that screen, but Notes, which is a page here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum More {
-    Arrangement,
+    /// The session: its arrangement (Session's blue).
+    Session,
     Mixer,
     LightingVisualizer,
     LightingCues,
@@ -126,7 +272,7 @@ pub enum More {
 
 /// Every item of the More sheet, in order.
 pub const MORE: [More; 5] = [
-    More::Arrangement,
+    More::Session,
     More::Mixer,
     More::LightingVisualizer,
     More::LightingCues,
@@ -136,7 +282,7 @@ pub const MORE: [More; 5] = [
 impl More {
     pub fn name(self) -> &'static str {
         match self {
-            More::Arrangement => "Arrangement",
+            More::Session => "Session",
             More::Mixer => "Mixer",
             More::LightingVisualizer => "Lighting visualizer",
             More::LightingCues => "Lighting cue list",
@@ -276,6 +422,43 @@ impl Where {
             tab: (Some(tab) != first).then_some(tab),
             sheet: false,
             ..self.clone()
+        }
+    }
+
+    /// The pill's set showing: the tab's, else the top's first set.
+    pub fn set(&self) -> Option<TabSet> {
+        let top = self.top()?;
+        self.tab().and_then(Tab::set).filter(|set| top.sets().contains(set)).or_else(|| top.sets().first().copied())
+    }
+
+    /// The pill on `set`, on its main tab. A set the top hasn't changes
+    /// nothing.
+    #[must_use]
+    pub fn show_set(&self, set: TabSet) -> Where {
+        match (self.top(), set.tabs(false).first()) {
+            (Some(top), Some(&main)) if top.sets().contains(&set) => self.show_tab(main),
+            _ => self.clone(),
+        }
+    }
+
+    /// The pill swiped `by` sets on (left, 1: the next), held at the first
+    /// and the last.
+    #[must_use]
+    pub fn swipe_set(&self, by: isize) -> Where {
+        let Some(top) = self.top() else { return self.clone() };
+        let sets = top.sets();
+        let Some(now) = self.set().and_then(|set| sets.iter().position(|each| *each == set)) else { return self.clone() };
+        let next = now.saturating_add_signed(by).min(sets.len().saturating_sub(1));
+        self.show_set(sets[next])
+    }
+
+    /// What the pill shows: the set's tabs and More; for what has no sets,
+    /// its own tabs.
+    pub fn pill(&self, cued: bool) -> Vec<Tab> {
+        let Some(top) = self.top() else { return Vec::new() };
+        match self.set() {
+            Some(set) => set.tabs(cued).iter().copied().chain(top.tabs().contains(&Tab::More).then_some(Tab::More)).collect(),
+            None => top.tabs().to_vec(),
         }
     }
 

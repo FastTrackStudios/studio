@@ -25,10 +25,22 @@ pub fn place_icon(place: Place) -> I {
 /// A tab's icon.
 pub fn tab_icon(tab: Tab) -> I {
     match tab {
-        Tab::Setlist => I::Setlist,
+        Tab::Overview => I::Setlist,
+        Tab::Notes => I::Pencil,
         Tab::Chart => I::Chart,
         Tab::Lyrics => I::Type,
-        Tab::Lights => I::Bulb,
+        Tab::Session => I::Layers,
+        Tab::Mixer => I::Sliders,
+        Tab::SessionFx => I::Loop,
+        Tab::Signal => I::Rig,
+        Tab::Switches => I::Pads,
+        Tab::Macros => I::Tuner,
+        Tab::Browser => I::Library,
+        Tab::Ignition => I::Bulb,
+        Tab::Looks => I::Hash,
+        Tab::LightFx => I::Wave,
+        Tab::Rig => I::Grip,
+        Tab::Cues => I::Cues,
         Tab::More => I::More,
         Tab::Album => I::Disc,
         Tab::Review => I::Message,
@@ -38,7 +50,7 @@ pub fn tab_icon(tab: Tab) -> I {
 /// A More item's icon.
 pub fn more_icon(more: More) -> I {
     match more {
-        More::Arrangement => I::Layers,
+        More::Session => I::Layers,
         More::Mixer => I::Sliders,
         More::LightingVisualizer => I::Bulb,
         More::LightingCues => I::Cues,
@@ -59,6 +71,22 @@ pub fn PlaceBar(phone: bool, on_press: EventHandler<Press>, #[props(default)] to
             Bar { tools }
         },
         (false, None) => VNode::empty(),
+    }
+}
+
+/// Realtime: a session with no set planned, for busking (the Home bar's
+/// button).
+#[component]
+pub fn OpenRealtime(on_press: EventHandler<Press>) -> Element {
+    rsx! {
+        button {
+            class: "ln-rig",
+            "data-home-press": "realtime",
+            title: "Realtime: no set planned, for busking (the lights today)",
+            onclick: move |_| on_press.call(Press::Realtime),
+            Icon { name: I::Bulb, size: 18 }
+            span { "Realtime" }
+        }
     }
 }
 
@@ -90,7 +118,7 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
             (Some(id.clone()), show)
         }
         Some(Opened::Show(id)) => (None, Some(id.clone())),
-        Some(Opened::Session(_)) | None => (None, None),
+        Some(Opened::Session(_) | Opened::Realtime) | None => (None, None),
     };
     let loose: Vec<(usize, launcher_model::SetlistCard)> = home.loose().map(|(n, card)| (n, card.clone())).collect();
     let at_place = at.stack.is_empty();
@@ -194,21 +222,53 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
     }
 }
 
-/// The foot: a detail page's tabs and its round primary button; on a
-/// phone at a place, the places and New project; on Chart and Lyrics, the
-/// transport over them. Nothing at a desktop's place.
+/// How far the pill is dragged before it swipes to another set, px.
+pub const SWIPE: f64 = 40.0;
+
+/// The sets a drag `dx` px across the pill moves: left (negative) the
+/// next, right the one before, a short one none.
+#[must_use]
+pub fn swipe_by(dx: f64) -> isize {
+    if dx <= -SWIPE {
+        1
+    } else if dx >= SWIPE {
+        -1
+    } else {
+        0
+    }
+}
+
+/// A set's main tab's class: drawn in its set's colour.
+pub fn lead_class(tab: Tab) -> &'static str {
+    use launcher_model::navigation::Accent;
+    match tab.set().filter(|_| tab.leads()).and_then(launcher_model::navigation::TabSet::accent) {
+        Some(Accent::Blue) => "tab fav lead blue",
+        Some(Accent::Green) => "tab fav lead green",
+        Some(Accent::Orange) => "tab fav lead orange",
+        None => "tab fav",
+    }
+}
+
+/// The foot: a detail page's tabs and its round primary button (a
+/// setlist's: the set showing of its four, swiped between, its dots over
+/// the pill); on a phone at a place, the places and New project; on Chart
+/// and Lyrics, the transport over them. Nothing at a desktop's place.
+/// `cued`: the set is a dedicated show (Ignition's Cues for its Rig).
 #[component]
-pub fn Foot(at: Where, phone: bool, #[props(default)] playing: bool, #[props(default)] guide: bool, on_press: EventHandler<Press>) -> Element {
+pub fn Foot(at: Where, phone: bool, #[props(default)] cued: bool, #[props(default)] playing: bool, #[props(default)] guide: bool, on_press: EventHandler<Press>) -> Element {
     let transport = matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics));
+    let sets = at.top().map(launcher_model::navigation::Opened::sets).unwrap_or_default();
+    let set = at.set();
+    let mut swipe_from = use_signal(|| None::<f64>);
     let (tabs, primary): (Vec<(String, I, bool, Press, &'static str)>, Option<(&str, I, &str, Press)>) = match at.top() {
         Some(top) if !top.tabs().is_empty() => {
             let showing = at.tab();
-            let tabs = top
-                .tabs()
-                .iter()
-                .map(|&tab| {
+            let tabs = at
+                .pill(cued)
+                .into_iter()
+                .map(|tab| {
                     let on = showing == Some(tab) || (tab == Tab::More && at.sheet);
-                    (tab.name().to_owned(), tab_icon(tab), on, Press::Tab(tab), "tab")
+                    (tab.name().to_owned(), tab_icon(tab), on, Press::Tab(tab), lead_class(tab))
                 })
                 .collect();
             let primary = top.primary().map(|label| (label, I::Play, "primary", Press::Primary));
@@ -218,7 +278,7 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] playing: bool, #[props(def
         None if phone => {
             let tabs = PLACES
                 .iter()
-                .map(|&place| (place.name().to_owned(), place_icon(place), at.place == place, Press::Place(place), "place"))
+                .map(|&place| (place.name().to_owned(), place_icon(place), at.place == place, Press::Place(place), "tab fav place"))
                 .collect();
             (tabs, Some(("New project", I::Plus, "new-project-round", Press::NewProject)))
         }
@@ -250,15 +310,38 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] playing: bool, #[props(def
                     }
                 }
             }
+            if sets.len() > 1 {
+                div { class: "ln-setdots", "data-home-sets": "",
+                    for each in sets.iter().copied() {
+                        button {
+                            key: "{each.name()}",
+                            class: if Some(each) == set { "ln-setdot on" } else { "ln-setdot" },
+                            "data-home-set": "{each.name()}",
+                            title: "{each.name()}",
+                            onclick: move |_| on_press.call(Press::Set(each)),
+                        }
+                    }
+                }
+            }
             div { class: "ln-footrow",
                 if !tabs.is_empty() {
                     div { class: "tabs ln-tabs", "data-home-pill": "",
-                        for (label , icon , on , press , kind) in tabs {
+                        // Swiped sideways: the next set (left) or the one before.
+                        onmousedown: move |event: MouseEvent| swipe_from.set(Some(event.client_coordinates().x)),
+                        onmouseup: move |event: MouseEvent| {
+                            if let Some(x) = swipe_from.take() {
+                                let by = swipe_by(event.client_coordinates().x - x);
+                                if by != 0 {
+                                    on_press.call(Press::Swipe(by));
+                                }
+                            }
+                        },
+                        for (label , icon , on , press , class) in tabs {
                             button {
-                                key: "{label}",
-                                class: "tab fav",
-                                "data-home-tab": if kind == "tab" { label.clone() } else { String::new() },
-                                "data-home-place": if kind == "place" { label.clone() } else { String::new() },
+                                key: "{label}{class}",
+                                class,
+                                "data-home-tab": if class.contains("place") { String::new() } else { label.clone() },
+                                "data-home-place": if class.contains("place") { label.clone() } else { String::new() },
                                 "aria-current": if on { "page" } else { "false" },
                                 onclick: move |_| on_press.call(press.clone()),
                                 Icon { name: icon, size: 20 }
@@ -293,7 +376,8 @@ pub fn MoreSheet(on_press: EventHandler<Press>) -> Element {
             for more in MORE {
                 button {
                     key: "{more.name()}",
-                    class: "mi big",
+                    // Session in its blue, as the pill's Session.
+                    class: if more == More::Session { "mi big lead blue" } else { "mi big" },
                     "data-home-more": more.name(),
                     onclick: move |_| on_press.call(Press::More(more)),
                     span { class: "ic", Icon { name: more_icon(more), size: 19 } }

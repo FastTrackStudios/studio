@@ -33,6 +33,7 @@ mod look;
 mod pages {
     pub mod detail;
     pub mod home;
+    pub mod lights;
     pub mod sessions;
     pub mod set;
     pub mod shows;
@@ -56,6 +57,7 @@ use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongShee
 use chrome::{Foot, MoreSheet, Sidebar};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 use pages::home::{HomeView, SignalView};
+pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
 use pages::shows::{SetlistsView, ShowView};
 
 /// At this width and under, the Launcher is a phone's: the places a pill
@@ -120,8 +122,9 @@ pub fn page_width(width: f64) -> f64 {
 /// The Launcher: `home` what every place lists, `at` where it is, and what
 /// the page on top shows, read by the app as it's opened: `order` a
 /// setlist's running order, `session` a session's facts, `song` the song
-/// on Chart or Lyrics, `page` its chart or lyrics, or on Lights the set's
-/// 3D stage (the app's to draw).
+/// on Chart or Lyrics, `page` its chart or lyrics, or on an Ignition tab
+/// (a `LightsView`: the stage's feed and that tab's controls; the app's to
+/// draw).
 /// `width` is the page's, for a phone's layout or a desktop's. Every press
 /// goes to `on_does`.
 #[component]
@@ -170,9 +173,17 @@ pub fn LauncherPage(
         (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => rsx! {
             SongView { song: song(), page: page.clone(), on_press }
         },
-        // The set's lights: the app's page (the 3D stage), the whole stage area.
-        (Some(Opened::Setlist(_)), Some(Tab::Lights)) => rsx! {
-            div { "data-home-lights": "", style: "position:absolute; inset:0; display:flex;", {page.clone()} }
+        // Ignition's tabs: the app's page (a `LightsView`: the stage's feed
+        // and that tab's controls), the whole stage area.
+        (Some(Opened::Setlist(_)), Some(tab)) if tab.is_lights() => rsx! {
+            div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
+        },
+        (Some(Opened::Realtime), _) => rsx! {
+            div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
+        },
+        (Some(Opened::Setlist(_)), Some(Tab::Notes)) => rsx! { NotesView { order: order(), on_press } },
+        (Some(Opened::Setlist(_)), Some(tab @ (Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Signal | Tab::Switches | Tab::Macros))) => rsx! {
+            PartView { tab }
         },
         (Some(Opened::Setlist(_)), _) => rsx! {
             pages::set::SetView { order: order(), today: listed.today, phone, on_press }
@@ -203,7 +214,7 @@ pub fn LauncherPage(
                 div { class: "content", "data-form": form,
                     main { class: "stage", {shown} }
                 }
-                Foot { at: here.clone(), phone, playing, guide, on_press }
+                Foot { at: here.clone(), phone, cued: order.read().as_ref().is_some_and(|order| order.cued), playing, guide, on_press }
             }
             if phone && here.drawer {
                 div { class: "scrim ln-scrim", onclick: move |_| on_press.call(Press::Drawer(false)) }

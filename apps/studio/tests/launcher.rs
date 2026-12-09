@@ -165,6 +165,7 @@ fn order(folder: Option<String>) -> launcher_model::RunningOrder {
         venue: String::new(),
         notes: String::new(),
         rows: vec![row(1, "Lantern", folder), row(2, "Gone", None)],
+        cued: false,
         facts: launcher_model::SetFacts::default(),
     }
 }

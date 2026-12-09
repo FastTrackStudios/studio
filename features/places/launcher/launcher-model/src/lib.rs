@@ -591,6 +591,9 @@ pub struct RunningOrder {
     pub venue: String,
     pub notes: String,
     pub rows: Vec<Row>,
+    /// A dedicated show (its kind is Show): Ignition's last tab is its
+    /// Cues, not the Rig.
+    pub cued: bool,
     /// Its kind in words ("Show"), date, place and times, how many songs it
     /// wants and its colour: the set page's head.
     pub facts: SetFacts,
@@ -739,6 +742,7 @@ pub fn running_order(resolved: &Resolved, library: &song::Library) -> RunningOrd
         venue,
         notes: details.notes.trim().to_owned(),
         rows,
+        cued: details.kind == Kind::Show,
         facts: SetFacts {
             kind: kind_words(details.kind).to_owned(),
             date: details.date,
@@ -1182,6 +1186,12 @@ pub enum Press {
     /// Listening: the guide (click, count-ins, cues) heard with the
     /// references, or not.
     Guide,
+    /// Realtime: a session with no set planned, for busking.
+    Realtime,
+    /// The pill on this set of tabs (its dot).
+    Set(crate::navigation::TabSet),
+    /// The pill swiped this many sets on (left, 1: the next).
+    Swipe(isize),
 }
 
 /// What a press does: for the app to do, or where Home goes.
@@ -1226,7 +1236,7 @@ pub enum Does {
 pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed: Press) -> Does {
     let setlist = match at.top() {
         Some(Opened::Setlist(id)) => Some(id.clone()),
-        Some(Opened::Session(_) | Opened::Notes(_) | Opened::Show(_)) | None => None,
+        Some(Opened::Session(_) | Opened::Notes(_) | Opened::Show(_) | Opened::Realtime) | None => None,
     };
     let play = |from: Option<EntryId>, on: Option<More>| {
         setlist
@@ -1268,7 +1278,7 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
                 None => Does::Nothing,
             },
             Some(Opened::Session(path)) => Does::Open(path.clone()),
-            Some(Opened::Notes(_) | Opened::Show(_)) | None => Does::Nothing,
+            Some(Opened::Notes(_) | Opened::Show(_) | Opened::Realtime) | None => Does::Nothing,
         },
         Press::Back => Does::Go(at.pop()),
         Press::Place(place) => Does::Go(at.show_place(place)),
@@ -1289,6 +1299,9 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::Step(by) => Does::Go(at.step_song(by, songs.len())),
         Press::PlaySong => listen(at.song, at.clone()),
         Press::Guide => Does::Guide,
+        Press::Realtime => Does::Go(at.push(Opened::Realtime)),
+        Press::Set(set) => Does::Go(at.show_set(set)),
+        Press::Swipe(by) => Does::Go(at.swipe_set(by)),
         Press::OpenSet => match play(None, None) {
             Does::PlaySetlist { setlist, from, on, .. } => Does::PlaySetlist { setlist, from, on, full: true },
             other => other,

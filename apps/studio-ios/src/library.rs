@@ -300,7 +300,7 @@ pub fn lyrics_of(page: &chart::ChartPage) -> lyrics_view::view::Words {
 pub fn setlist_of(stack: &[Opened]) -> Option<SetlistId> {
     stack.iter().rev().find_map(|opened| match opened {
         Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
-        Opened::Session(_) | Opened::Show(_) => None,
+        Opened::Session(_) | Opened::Show(_) | Opened::Realtime => None,
     })
 }
 

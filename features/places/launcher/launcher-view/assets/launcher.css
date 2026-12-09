@@ -127,6 +127,7 @@
 .ln-drawer { transform: none; }
 
 /* The page's head and New project */
+.ln-rig { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 14px; margin-right: 8px; border-radius: 12px; background: var(--surface); border: 1px solid var(--rule); color: var(--ink-2); font-size: 15px; font-weight: 650; }
 .ln-new { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-size: 15px; font-weight: 700; }
 .ln-new:hover { filter: brightness(1.08); }
 .ln-new kbd { font: 600 12px var(--font); padding: 3px 7px; border-radius: 7px; background: rgba(0,0,0,.16); }
@@ -219,3 +220,33 @@
 /* The More sheet */
 .ln-sheet { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; width: min(100%, 520px); z-index: 22; }
 .ln-sheet .mi:hover { background: var(--active); }
+
+/* A setlist's Lights tab, as a phone's video page with its comments: the
+   stage's feed across the top, the controls a sheet under it */
+.ln-lights { position: absolute; inset: 0; display: flex; flex-direction: column; background: #000; }
+.ln-lights-feed { flex: none; position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; overflow: hidden; }
+.ln-viz-settings { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: flex-end; gap: 10px; padding: 10px 12px; background: linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,0)); }
+.ln-viz-set { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; background: rgba(0,0,0,.45); color: #fff; }
+.ln-controls { flex: 1 1 0px; min-height: 0; display: flex; flex-direction: column; background: var(--sheet); border-radius: 18px 18px 0 0; border-top: 1px solid var(--rule); }
+.ln-ctl-handle { flex: none; align-self: center; width: 40px; height: 5px; margin: 8px 0 4px; border-radius: 3px; background: #4a4a52; }
+.ln-ctl-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 6px 12px 10px 20px; border-bottom: 1px solid var(--rule); }
+.ln-ctl-title { margin: 0; font-size: 22px; font-weight: 750; color: var(--ink); }
+.ln-ctl-tools { display: flex; gap: 6px; }
+.ln-ctl-tool { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 20px; color: var(--ink-2); background: transparent; }
+.ln-ctl-body { flex: 1 1 0px; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 120px; }
+.ln-ctl-row.on { color: var(--ink); border-color: var(--rule); }
+.ln-ctl-row { justify-content: space-between; }
+.ln-ctl-soon { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.ln-part { display: flex; flex-direction: column; gap: 8px; padding: 24px 20px 120px; }
+/* The pill's sets, a dot each over it; each set's main tab in its colour */
+.ln-setdots { display: flex; justify-content: center; gap: 8px; pointer-events: auto; }
+.ln-setdot { width: 7px; height: 7px; padding: 0; border-radius: 4px; background: #3a3a42; }
+.ln-setdot.on { background: var(--ink); }
+.ln-tabs .tab.lead.blue, .ln-sheet .mi.lead.blue { color: #5b9dff; }
+.ln-tabs .tab.lead.green { color: #4fd17a; }
+.ln-tabs .tab.lead.orange { color: #ff9a3c; }
+.ln-tabs .tab.lead.blue[aria-current="page"] { background: rgba(91,157,255,.18); }
+.ln-tabs .tab.lead.green[aria-current="page"] { background: rgba(79,209,122,.18); }
+.ln-tabs .tab.lead.orange[aria-current="page"] { background: rgba(255,154,60,.18); }
+.ln-ctl-status { margin: 0 2px; font-size: 12px; color: var(--ink-3); }
+.ln-ctl-row { height: 44px; display: flex; align-items: center; padding: 0 14px; border-radius: 12px; background: var(--surface); border: 1px solid #1d1d22; color: var(--ink-3); font-size: 14px; }
