@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "a soft patch travelling through a line of sharp gobos over four bars — bridges and outros",
+	kind = "continuous",
+	weight = "light",
+	tags = { "beam", "focus", "texture" },
 	recipe = {
 		steps = {
 			{

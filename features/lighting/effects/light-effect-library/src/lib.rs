@@ -11,6 +11,12 @@
 //! return {
 //!   family = "intensity",
 //!   about  = "one point of light travelling across the wash once a bar",
+//!   -- What Ignition's live actions pick it by (docs/ignition): its kind
+//!   -- (hit, fill, build, stop, ending, transition, move, continuous), its
+//!   -- weight (light, medium, heavy) and free tags. Optional: `song`, the
+//!   -- show it was written for, and `not_portable`, why it only reads
+//!   -- right on one rig.
+//!   kind = "continuous", weight = "medium", tags = { "chase", "chorus" },
 //!   -- What a programmer can turn, with its range and its default.
 //!   params = { size = { default = 0.8, min = 0, max = 1 } },
 //!   -- Phaser data the show's own evaluator plays (declarative): a table,
@@ -118,6 +124,33 @@ pub struct Effect {
     pub matricks: Option<MatricksRef>,
     /// It is a MAtricks preset (only `matricks`), not an effect.
     pub preset: bool,
+    /// What Ignition's live actions pick it as: `hit`, `fill`, `build`,
+    /// `stop`, `ending`, `transition`, `move` or `continuous` (empty: not said).
+    pub kind: String,
+    /// How much it adds: `light`, `medium` or `heavy` (empty: not said).
+    pub weight: String,
+    /// Free words a live palette selects on (`glimmer`, `strobe`, `back`…).
+    pub tags: Vec<String>,
+    /// The show it was written for, if it was.
+    pub song: Option<String>,
+    /// Why it only reads right on one rig (room metres, group names, lamp
+    /// counts); `None`: it names roles only.
+    pub not_portable: Option<String>,
+}
+
+impl Effect {
+    /// Every word a live palette may select it by: its kind, its weight and
+    /// its tags, each once.
+    #[must_use]
+    pub fn selectable_tags(&self) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for word in [&self.kind, &self.weight].into_iter().chain(self.tags.iter()) {
+            if !word.is_empty() && !all.contains(word) {
+                all.push(word.clone());
+            }
+        }
+        all
+    }
 }
 
 /// A MAtricks preset by name, or written out.

@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "every beam dipping and lifting a little every half bar — choruses, the rig nodding along",
+	kind = "move",
+	weight = "light",
+	tags = { "beams", "beat" },
 	recipe = {
 		steps = {
 			{

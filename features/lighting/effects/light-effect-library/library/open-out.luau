@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the wash filling from the centre to both edges over two bars — a chorus arriving, symmetric rigs",
+	kind = "transition",
+	weight = "medium",
+	tags = { "fill-up", "centre-out", "section-change" },
 	recipe = {
 		steps = {
 			{

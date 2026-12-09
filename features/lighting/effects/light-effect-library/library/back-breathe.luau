@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the back wall swelling gently over four bars under everything else — verses, felt not seen",
+	kind = "continuous",
+	weight = "light",
+	tags = { "breathe", "back", "verse", "ambient" },
 	recipe = {
 		steps = {
 			{

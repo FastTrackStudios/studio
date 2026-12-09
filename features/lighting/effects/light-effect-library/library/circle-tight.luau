@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "a small quick circle round the focus every two bars — choruses, busier than circle",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "circle", "chorus" },
 	recipe = {
 		steps = {
 			{

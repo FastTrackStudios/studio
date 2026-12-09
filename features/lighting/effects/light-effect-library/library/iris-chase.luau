@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "a pinched iris travelling along the rig, each beam snapping open as the next closes, once a bar — choruses",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "beam", "iris", "chase" },
 	recipe = {
 		steps = {
 			{

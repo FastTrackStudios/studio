@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "a strobing beam travelling along the rig once a bar, the rest steady — last choruses",
+	kind = "fill",
+	weight = "heavy",
+	tags = { "strobe", "chase" },
 	recipe = {
 		steps = {
 			{

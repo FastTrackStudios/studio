@@ -2,6 +2,9 @@
 return {
 	family = "strip",
 	about = "two comets leaving the centre of the bars for both ends and coming back — choruses, symmetric",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "bars", "comet", "symmetric" },
 	recipe = {
 		steps = {
 			{

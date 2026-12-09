@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "gold, amber, red and pink walking along the wash like a sunset over four bars — outros and warm bridges",
+	kind = "continuous",
+	weight = "light",
+	tags = { "colour", "warm", "chase" },
 	recipe = {
 		steps = {
 			{ apply = { { Color = "Gold" } }, ease = "Linear", transition = 0, width = 1 },

@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "sky, blue, lavender and cyan walking along the wash like ice over four bars — intros and cool bridges",
+	kind = "continuous",
+	weight = "light",
+	tags = { "colour", "cool", "chase" },
 	recipe = {
 		steps = {
 			{ apply = { { Color = "Sky" } }, ease = "Linear", transition = 0, width = 1 },

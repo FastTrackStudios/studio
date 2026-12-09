@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "a burst of light leaving the centre of the bars for both ends and gone — hits and downbeats",
+	kind = "hit",
+	weight = "medium",
+	tags = { "burst", "bars", "centre-out" },
 	recipe = {
 		steps = {
 			{

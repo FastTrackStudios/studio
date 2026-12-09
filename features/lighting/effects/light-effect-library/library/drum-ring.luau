@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams circling a metre round the drummer, spread so they chase each other round the kit every two bars — drum breaks",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "drums", "circle" },
 	recipe = {
 		steps = {
 			{

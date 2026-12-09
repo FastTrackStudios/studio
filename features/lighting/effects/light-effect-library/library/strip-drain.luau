@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the bars emptying from one end over a bar and staying dark — the end of a section",
+	kind = "stop",
+	weight = "light",
+	tags = { "bars", "drain", "stop-fx" },
 	recipe = {
 		steps = {
 			{

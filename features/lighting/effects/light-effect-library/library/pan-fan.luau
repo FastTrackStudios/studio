@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "the beams fanning apart from the centre and closing again every two bars — choruses, symmetric rigs",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "fan", "symmetric" },
 	recipe = {
 		steps = {
 			{

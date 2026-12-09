@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the whole wash swelling and settling together once a bar — choruses, the rig breathing with the beat",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "pulse", "beat", "chorus" },
 	recipe = {
 		steps = {
 			{

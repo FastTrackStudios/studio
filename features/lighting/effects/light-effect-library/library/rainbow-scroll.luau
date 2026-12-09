@@ -2,6 +2,9 @@
 return {
 	family = "strip",
 	about = "red, green and blue bands scrolling along the bars every two bars — party choruses and outros",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "colour", "rainbow", "bars", "party" },
 	recipe = {
 		steps = {
 			{ apply = { { Color = "Red" } }, ease = "Linear", transition = 0, width = 1 },

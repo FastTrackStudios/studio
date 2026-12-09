@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the beams dropping from high and dim onto their focus at full over a bar — a chorus landing",
+	kind = "transition",
+	weight = "medium",
+	tags = { "beams", "landing", "mover-pop" },
 	recipe = {
 		steps = {
 			{

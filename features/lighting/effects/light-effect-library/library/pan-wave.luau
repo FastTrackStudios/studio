@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams swinging side to side in sequence so a wave rolls along the truss every two bars — pre-choruses",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "wave" },
 	recipe = {
 		steps = {
 			{

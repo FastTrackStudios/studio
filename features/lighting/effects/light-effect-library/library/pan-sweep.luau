@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "all the beams sweeping one way together and snapping back every two bars — choruses, one wall of light moving",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "sweep" },
 	recipe = {
 		steps = {
 			{

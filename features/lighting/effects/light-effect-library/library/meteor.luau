@@ -2,6 +2,9 @@
 return {
 	family = "strip",
 	about = "comets falling through the bars from scattered places every half bar — drops and last choruses",
+	kind = "fill",
+	weight = "medium",
+	tags = { "bars", "comet", "meteor" },
 	recipe = {
 		steps = {
 			{

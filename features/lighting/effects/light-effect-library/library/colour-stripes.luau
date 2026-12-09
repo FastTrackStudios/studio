@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "the wash striped in pairs of each palette colour, the stripes swapping every two bars — choruses",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "colour", "stripes", "chorus" },
 	recipe = {
 		steps = {
 			{

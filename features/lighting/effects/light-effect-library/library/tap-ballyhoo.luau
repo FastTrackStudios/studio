@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "the ballyhoo on tap tempo — busking a set with no track running",
+	kind = "move",
+	weight = "heavy",
+	tags = { "beams", "tap", "chaos" },
 	recipe = {
 		steps = {
 			{

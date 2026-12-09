@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the key light flickering unevenly like a television on a face, every fixture at its own rate — intros and spoken sections",
+	kind = "continuous",
+	weight = "light",
+	tags = { "flicker", "key", "radio" },
 	recipe = {
 		steps = {
 			{

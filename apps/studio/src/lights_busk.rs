@@ -65,7 +65,8 @@ fn kind_of(kind: FxKind) -> playback::FxKind {
     }
 }
 
-/// The effect library's effects, by name, with their family: an
+/// The effect library's effects, by name, with the words a live palette
+/// selects them by (their Ignition tags, else their family): an
 /// `effect_library.list_effect_files` read (none where nothing serves it).
 fn library(screen: &Screen) -> Vec<(String, String)> {
     let read = screen.read_action(actions::Action::EffectLibrary(effect_library::EffectLibraryAction::ListEffectFiles));
@@ -75,7 +76,13 @@ fn library(screen: &Screen) -> Vec<(String, String)> {
         .map(|all| {
             all.iter()
                 .filter(|each| each.get("plays").and_then(serde_json::Value::as_bool) != Some(false))
-                .filter_map(|each| Some((each.get("name")?.as_str()?.to_owned(), each.get("family").and_then(|f| f.as_str()).unwrap_or_default().to_lowercase())))
+                .filter_map(|each| {
+                    // The file's own Ignition tags (kind, weight, tags), else its family's words.
+                    let own: Vec<&str> = each.get("tags").and_then(|t| t.as_array()).map(|t| t.iter().filter_map(|w| w.as_str()).collect()).unwrap_or_default();
+                    let family = || each.get("family").and_then(|f| f.as_str()).unwrap_or_default().to_lowercase();
+                    let words = if own.is_empty() { family() } else { own.join(" ") };
+                    Some((each.get("name")?.as_str()?.to_owned(), words))
+                })
                 .collect()
         })
         .unwrap_or_default()

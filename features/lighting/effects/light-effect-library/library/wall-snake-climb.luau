@@ -2,6 +2,9 @@
 return {
 	family = "matrix",
 	about = "the same snake weaving up the columns instead of across the rows — reads as a climb on a rig with height, as a slow chase on one without",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "matrix", "snake", "climb" },
 	recipe = {
 		apply = {
 			Canvas = {

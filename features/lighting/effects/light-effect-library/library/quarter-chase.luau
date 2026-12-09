@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "every fourth light on in turn across the whole width, once a bar — driving choruses, keeps the stage covered",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "chase", "quarters" },
 	recipe = {
 		steps = {
 			{

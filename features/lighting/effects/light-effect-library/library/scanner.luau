@@ -2,6 +2,9 @@
 return {
 	family = "strip",
 	about = "a comet running to the end of the bars and back, never jumping — verses and breakdowns",
+	kind = "continuous",
+	weight = "light",
+	tags = { "bars", "comet" },
 	recipe = {
 		steps = {
 			{

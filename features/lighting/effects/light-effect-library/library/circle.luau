@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "every beam drawing a slow, wide circle round its focus over four bars — verses, motion that is not an effect",
+	kind = "move",
+	weight = "light",
+	tags = { "beams", "circle", "verse" },
 	recipe = {
 		steps = {
 			{

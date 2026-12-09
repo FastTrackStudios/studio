@@ -2,6 +2,9 @@
 return {
 	family = "matrix",
 	about = "the same rain twice as fast with more columns and a shorter tail — a downpour, for a drop or a breakdown's last bar",
+	kind = "fill",
+	weight = "heavy",
+	tags = { "matrix", "rain" },
 	recipe = {
 		apply = {
 			Canvas = {

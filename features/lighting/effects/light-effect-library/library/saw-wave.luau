@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "a ramp of light sliding along the wash and snapping back every two bars — post-choruses, harder than wave",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "wave" },
 	recipe = {
 		steps = {
 			{

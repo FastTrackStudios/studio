@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "circles spread round the rig so the beams turn like spokes of a wheel — choruses and outros",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "circle", "chorus" },
 	recipe = {
 		steps = {
 			{

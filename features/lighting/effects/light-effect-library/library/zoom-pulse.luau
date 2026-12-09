@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "every beam opening and closing together once a bar — choruses, the beams breathing with the beat",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "beam", "zoom", "beat" },
 	recipe = {
 		steps = {
 			{

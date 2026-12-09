@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the hot colour sweeping along the bars with the deep colour behind it and dark behind that — a section change",
+	kind = "transition",
+	weight = "medium",
+	tags = { "colour", "wipe", "section-change" },
 	recipe = {
 		steps = {
 			{

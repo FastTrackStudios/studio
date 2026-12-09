@@ -2,6 +2,9 @@
 return {
 	family = "strip",
 	about = "the bars lifting a little on every beat under the wash — verses that want a pulse without motion",
+	kind = "continuous",
+	weight = "light",
+	tags = { "pulse", "bars", "beat" },
 	recipe = {
 		steps = {
 			{

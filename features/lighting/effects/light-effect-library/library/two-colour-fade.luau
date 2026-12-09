@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "the whole wash crossfading between the palette's two colours every two bars — verses and bridges",
+	kind = "continuous",
+	weight = "light",
+	tags = { "colour", "fade" },
 	recipe = {
 		steps = {
 			{ apply = { { Color = "Deep" } }, ease = "Linear", transition = 1, width = 1 },

@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "one half of the stage in each palette colour, the halves swapping every two bars — post-choruses and bridges",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "colour", "split", "sides" },
 	recipe = {
 		steps = {
 			{

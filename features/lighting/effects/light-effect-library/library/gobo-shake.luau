@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "the gobo wheel jittering at the edge of its slot so the pattern shivers — drops and breakdowns",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "beam", "gobo", "texture" },
 	recipe = {
 		steps = {
 			{

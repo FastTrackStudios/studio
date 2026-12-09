@@ -2,6 +2,9 @@
 return {
 	family = "strip",
 	about = "every fourth pixel lit and running along the bars once a bar — choruses, the pixel chase",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "bars", "chase" },
 	recipe = {
 		steps = {
 			{

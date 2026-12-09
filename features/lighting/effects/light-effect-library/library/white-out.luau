@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the whole stage to full white for a bar, then released — the last hit of the song, once",
+	kind = "ending",
+	weight = "heavy",
+	tags = { "final", "white", "blast" },
 	recipe = {
 		steps = {
 			{

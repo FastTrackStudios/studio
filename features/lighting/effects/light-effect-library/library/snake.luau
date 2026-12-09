@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "a single light running to the end of the wash and back every half bar — breakdowns and intros",
+	kind = "continuous",
+	weight = "light",
+	tags = { "chase", "snake" },
 	recipe = {
 		steps = {
 			{

@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "warm and cool white trading on odds and evens every four bars — verses that want colour without colour",
+	kind = "continuous",
+	weight = "light",
+	tags = { "colour", "white", "odd-even" },
 	recipe = {
 		steps = {
 			{ apply = { { Color = "Warm" } }, ease = "Linear", transition = 0, width = 1 },

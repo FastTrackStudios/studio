@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the chase at twice the pace, a point of light crossing every half bar — last choruses and drops",
+	kind = "fill",
+	weight = "heavy",
+	tags = { "chase", "eighths" },
 	recipe = {
 		steps = {
 			{

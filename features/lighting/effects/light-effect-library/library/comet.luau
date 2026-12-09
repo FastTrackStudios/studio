@@ -2,6 +2,9 @@
 return {
 	family = "strip",
 	about = "a bright head with a fading tail streaking along the bars once a bar — pre-choruses and choruses",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "bars", "chase", "comet" },
 	recipe = {
 		steps = {
 			{

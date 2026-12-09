@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "odd and even beams trading between two gobos every two bars — bridges and intros that want texture",
+	kind = "continuous",
+	weight = "light",
+	tags = { "beam", "gobo", "texture" },
 	recipe = {
 		steps = {
 			{

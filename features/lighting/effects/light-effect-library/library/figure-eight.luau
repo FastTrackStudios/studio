@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "every beam tracing a figure of eight over four bars — verses and bridges, lazier than a circle",
+	kind = "move",
+	weight = "light",
+	tags = { "beams", "figure-eight" },
 	recipe = {
 		steps = {
 			{

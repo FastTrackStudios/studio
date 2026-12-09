@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the wash filling light by light over a bar and staying full — a chorus that arrives rather than cuts",
+	kind = "transition",
+	weight = "medium",
+	tags = { "fill-up", "swell", "section-change" },
 	recipe = {
 		steps = {
 			{

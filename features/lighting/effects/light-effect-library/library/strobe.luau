@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the wash flashing hard on and off at eighths — peaks only, a few bars at a time",
+	kind = "fill",
+	weight = "heavy",
+	tags = { "strobe" },
 	recipe = {
 		steps = {
 			{ apply = { { Dimmer = 1 } }, ease = "Linear", transition = 0, width = 1 },

@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams roaming the room in a loop that never quite repeats — choruses and last choruses",
+	kind = "move",
+	weight = "heavy",
+	tags = { "beams", "chorus", "chaos" },
 	recipe = {
 		steps = {
 			{

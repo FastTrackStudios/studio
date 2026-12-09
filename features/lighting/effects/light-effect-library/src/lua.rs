@@ -470,6 +470,14 @@ fn declare(lua: &Lua, name: &str, text: &str) -> mlua::Result<Declared> {
         phaser,
         matricks,
         preset: !plays,
+        kind: table.raw_get::<Option<String>>("kind")?.unwrap_or_default(),
+        weight: table.raw_get::<Option<String>>("weight")?.unwrap_or_default(),
+        tags: match table.raw_get::<Value>("tags")? {
+            Value::Nil => Vec::new(),
+            value => lua.from_value(value)?,
+        },
+        song: table.raw_get::<Option<String>>("song")?,
+        not_portable: table.raw_get::<Option<String>>("not_portable")?,
     };
     Ok((effect, recipe, frame))
 }

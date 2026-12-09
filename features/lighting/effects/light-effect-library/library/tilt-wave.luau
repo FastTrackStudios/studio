@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams rising and falling in sequence so a wave rolls along the truss every two bars — pre-choruses and bridges",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "wave" },
 	recipe = {
 		steps = {
 			{

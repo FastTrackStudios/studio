@@ -2,6 +2,9 @@
 return {
 	family = "matrix",
 	about = "one soft bar crossing the wash bottom to top — the simplest thing a wall can do that a row cannot",
+	kind = "continuous",
+	weight = "light",
+	tags = { "matrix", "wipe" },
 	recipe = {
 		apply = {
 			Canvas = {

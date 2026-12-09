@@ -10,7 +10,7 @@
 //!
 //! | action | what it does |
 //! |---|---|
-//! | `list_effect_files` | every effect: name, family, note, kind, params, its last error |
+//! | `list_effect_files` | every effect: name, family, note, kind, params, Ignition tags, portability, its last error |
 //! | `read_effect_file` | one effect's source |
 //! | `create_effect_file` | a new effect (refused if the name is taken) |
 //! | `update_effect_file` | a new version of one (shipped or the user's) |
@@ -91,6 +91,13 @@ pub struct EffectSummary {
     /// The params a programmer can turn.
     #[serde(default)]
     pub params: Vec<String>,
+    /// What Ignition's live palettes select it by: its kind, its weight
+    /// and its own tags (docs/ignition). Empty: the file says none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Why it only reads right on one rig; absent: it names roles only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_portable: Option<String>,
     /// The last load that failed, if the newest edit didn't load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,

@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "odds and evens trading places every half bar — verses that want a pulse without travel",
+	kind = "continuous",
+	weight = "light",
+	tags = { "pulse", "odd-even", "verse" },
 	recipe = {
 		steps = {
 			{

@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "one point of light travelling across every layer of the rig every two bars — last choruses, the biggest chase there is",
+	kind = "continuous",
+	weight = "heavy",
+	tags = { "chase", "all" },
 	recipe = {
 		steps = {
 			{

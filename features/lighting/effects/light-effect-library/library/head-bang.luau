@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams snapping up and falling back, odds against evens, once a bar — heavy choruses and drops",
+	kind = "move",
+	weight = "heavy",
+	tags = { "beams", "beat", "drop" },
 	recipe = {
 		steps = {
 			{

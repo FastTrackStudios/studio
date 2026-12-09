@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "two quick lifts and a rest every two bars — intros, breakdowns and anything tense",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "pulse", "tension" },
 	recipe = {
 		steps = {
 			{

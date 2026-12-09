@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "one swell of light rolling across the back wall and bars and gone — cymbal swells and section changes",
+	kind = "hit",
+	weight = "light",
+	tags = { "bloom", "swell", "back", "bars", "cymbal" },
 	recipe = {
 		steps = {
 			{

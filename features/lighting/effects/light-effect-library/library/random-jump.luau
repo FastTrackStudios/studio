@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams snapping to new positions one at a time in a scattered order — drops and breakdowns",
+	kind = "move",
+	weight = "heavy",
+	tags = { "beams", "chaos" },
 	recipe = {
 		steps = {
 			{

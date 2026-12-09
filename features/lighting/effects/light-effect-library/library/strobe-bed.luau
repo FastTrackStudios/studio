@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "a slow shutter strobe swelling in and fading out of the look every two bars — bridges that want tension without a flash",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "strobe", "tension" },
 	recipe = {
 		steps = {
 			{

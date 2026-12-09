@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "odd beams tilting up as even beams tilt down while a pan wave rolls along the truss every two bars — choruses, blades crossing",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "cross" },
 	recipe = {
 		steps = {
 			{

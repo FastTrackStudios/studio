@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the whole wash swelling slowly over four bars — verses and bridges, movement without being busy",
+	kind = "continuous",
+	weight = "light",
+	tags = { "breathe", "ambient", "verse" },
 	recipe = {
 		steps = {
 			{

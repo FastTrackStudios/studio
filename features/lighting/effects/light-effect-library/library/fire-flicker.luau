@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the wash guttering like firelight, every fixture at its own rate — under an amber look in intros and bridges",
+	kind = "continuous",
+	weight = "light",
+	tags = { "flicker", "fire", "warm" },
 	recipe = {
 		steps = {
 			{

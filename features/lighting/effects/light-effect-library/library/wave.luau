@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "a soft wave of light passing along the wash every two bars — pre-choruses and outros",
+	kind = "continuous",
+	weight = "light",
+	tags = { "wave" },
 	recipe = {
 		steps = {
 			{

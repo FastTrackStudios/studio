@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "the beams grazing slowly across the crowd and back over four bars — last choruses and outros",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "audience", "outro" },
 	recipe = {
 		steps = {
 			{

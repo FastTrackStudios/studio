@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "the palette's two colours trading places on odds and evens once a bar — breakdowns and post-choruses",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "colour", "odd-even" },
 	recipe = {
 		steps = {
 			{ apply = { { Color = "Deep" } }, ease = "Linear", transition = 0, width = 1 },

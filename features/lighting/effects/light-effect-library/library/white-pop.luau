@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "a brief white flash through whatever colour the wash is in, once a bar — choruses, the cheapest accent there is",
+	kind = "hit",
+	weight = "light",
+	tags = { "flash", "white", "colour" },
 	recipe = {
 		steps = {
 			{

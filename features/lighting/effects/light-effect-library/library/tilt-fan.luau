@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams lifting from the centre outward and settling back over four bars — bridges and pre-choruses",
+	kind = "move",
+	weight = "light",
+	tags = { "beams", "fan" },
 	recipe = {
 		steps = {
 			{

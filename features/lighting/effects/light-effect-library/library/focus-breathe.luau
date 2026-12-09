@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "gobos drifting in and out of sharpness together over four bars — intros and bridges, texture rather than motion",
+	kind = "continuous",
+	weight = "light",
+	tags = { "beam", "focus", "texture" },
 	recipe = {
 		steps = {
 			{

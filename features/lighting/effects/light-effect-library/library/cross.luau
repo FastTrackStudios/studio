@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "odd beams swinging one way as even beams swing the other, crossing every two bars — choruses",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "cross", "chorus" },
 	recipe = {
 		steps = {
 			{

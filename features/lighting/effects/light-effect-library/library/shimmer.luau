@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "a tiny fast flicker across the wash like light on water — intros and ambient verses, barely there",
+	kind = "continuous",
+	weight = "light",
+	tags = { "flicker", "glimmer", "ambient" },
 	recipe = {
 		steps = {
 			{

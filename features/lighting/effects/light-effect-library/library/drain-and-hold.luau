@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the wash going out light by light over a bar and staying dark — the end of a section, a breakdown arriving",
+	kind = "stop",
+	weight = "light",
+	tags = { "drain", "stop-fx" },
 	recipe = {
 		steps = {
 			{

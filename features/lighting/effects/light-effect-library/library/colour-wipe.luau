@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the hot colour sweeping across the wash over a bar and staying — a section change that wants to be seen arriving",
+	kind = "transition",
+	weight = "medium",
+	tags = { "colour", "wipe", "section-change" },
 	recipe = {
 		steps = {
 			{

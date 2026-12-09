@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the whole stage cut to black for an instant and straight back — accents on a full stage where a bump has nowhere to go",
+	kind = "hit",
+	weight = "medium",
+	tags = { "negative", "cut" },
 	recipe = {
 		steps = {
 			{

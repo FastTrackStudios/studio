@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "the two colour chase on tap tempo — busking a set with no track running",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "colour", "tap" },
 	recipe = {
 		steps = {
 			{ apply = { { Color = "Deep" } }, ease = "Linear", transition = 0, width = 1 },

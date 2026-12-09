@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "beams snapping wide and closing slowly, odds against evens, once a bar — drops and heavy choruses",
+	kind = "continuous",
+	weight = "heavy",
+	tags = { "beam", "zoom", "drop" },
 	recipe = {
 		steps = {
 			{

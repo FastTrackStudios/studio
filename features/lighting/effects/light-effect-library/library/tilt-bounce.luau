@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams dropping hard and bouncing back like a ball every half bar — drops and breakdowns",
+	kind = "move",
+	weight = "heavy",
+	tags = { "beams", "bounce", "drop" },
 	recipe = {
 		steps = {
 			{

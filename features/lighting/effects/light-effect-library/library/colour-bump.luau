@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the wash flushing hot for a moment and settling back to its colour — hits in a section that is already bright",
+	kind = "hit",
+	weight = "medium",
+	tags = { "colour-bump", "colour", "wash" },
 	recipe = {
 		steps = {
 			{

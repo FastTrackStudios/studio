@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "everything strobing hard for one bar, then stopping — the drop, twice a song at most",
+	kind = "hit",
+	weight = "heavy",
+	tags = { "strobe", "blast", "drop" },
 	recipe = {
 		steps = {
 			{

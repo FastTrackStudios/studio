@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams lit as they sweep one way and dark on the way back, so light only ever travels one direction — choruses",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "sweep" },
 	recipe = {
 		steps = {
 			{

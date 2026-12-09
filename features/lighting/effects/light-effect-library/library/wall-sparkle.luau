@@ -2,6 +2,9 @@
 return {
 	family = "matrix",
 	about = "cells lighting at random across the wall and fading — a texture, not a move; safe under a verse",
+	kind = "continuous",
+	weight = "light",
+	tags = { "matrix", "sparkle", "glimmer" },
 	recipe = {
 		apply = {
 			Canvas = {

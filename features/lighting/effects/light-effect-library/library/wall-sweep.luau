@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "every beam sweeping a three metre line across its aim and back every two bars — choruses, a wall of beams that stays a wall",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "sweep" },
 	recipe = {
 		steps = {
 			{

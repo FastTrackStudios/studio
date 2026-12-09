@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "every beam tracing a box, corner to corner, every two bars — choruses that want a harder shape than a circle",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "box" },
 	recipe = {
 		steps = {
 			{

@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "the spectrum laid along the wash and rolling across it over four bars — outros and party choruses",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "colour", "rainbow", "party" },
 	recipe = {
 		steps = {
 			{

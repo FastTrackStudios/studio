@@ -99,6 +99,8 @@ impl FolderLibrary {
             family: effect.family.clone(),
             about: effect.about.clone(),
             params: effect.params.keys().cloned().collect(),
+            tags: effect.selectable_tags(),
+            not_portable: effect.not_portable.clone(),
             error: library.errors().find(|e| e.effect == effect.name).map(ToString::to_string),
             plays: true,
         }
@@ -118,6 +120,8 @@ impl FolderLibrary {
                 family: String::new(),
                 about: String::new(),
                 params: Vec::new(),
+                tags: Vec::new(),
+                not_portable: None,
                 error: Some(e.to_string()),
                 plays: false,
             });

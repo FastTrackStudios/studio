@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "single beams bursting into strobe for a moment in a scattered order — drops, sparse enough to stay a surprise",
+	kind = "fill",
+	weight = "medium",
+	tags = { "strobe", "beam", "sparkle" },
 	recipe = {
 		steps = {
 			{

@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "the look leaning warmer then cooler around its own colour over four bars — verses, felt not seen",
+	kind = "continuous",
+	weight = "light",
+	tags = { "colour", "drift", "verse" },
 	recipe = {
 		steps = {
 			{

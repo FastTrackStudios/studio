@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "every beam drawing a two metre circle on the floor round its aim over four bars, the same size at any venue — verses",
+	kind = "move",
+	weight = "light",
+	tags = { "beams", "circle" },
 	recipe = {
 		steps = {
 			{
