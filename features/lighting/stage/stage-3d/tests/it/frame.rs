@@ -2,8 +2,8 @@
 //! with no network.
 
 use serde_json::json;
-use stage_viz::DmxUniverses;
-use stage_viz::dmx::frame_from_json;
+use stage_3d::DmxUniverses;
+use stage_3d::dmx::frame_from_json;
 
 fn bytes(first: &[u8]) -> Vec<u8> {
     let mut levels = vec![0_u8; 512];

@@ -22,14 +22,84 @@
 /// Norco (nine) and Riverside with room for a couple of profile spots.
 pub const SHADOW_BUDGET: usize = 12;
 
-/// `SHADOW_BUDGET`, or `IGNITION_SHADOW_BUDGET`'s say — the same dial
-/// for comparing on a given GPU.
+/// `budget` (the quality's `shadow_maps`), or `IGNITION_SHADOW_BUDGET`'s
+/// say — the same dial for comparing on a given GPU.
 #[must_use]
-pub fn shadow_budget_setting() -> usize {
+pub fn shadow_budget_setting(budget: usize) -> usize {
     std::env::var("IGNITION_SHADOW_BUDGET")
         .ok()
         .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(SHADOW_BUDGET)
+        .unwrap_or(budget)
+}
+
+/// Where a picture of the stage is shown, which decides what it may spend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    /// A desktop's window or Studio's pane: a discrete or desktop GPU, a
+    /// display's rate.
+    Desk,
+    /// A phone's Lights tab: a phone's GPU, drawn in the app's own process
+    /// beside its pages, on a battery.
+    Phone,
+}
+
+/// What a picture of the stage spends: the renderer's dials, how much of
+/// its host's pixels it renders, and how often.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spend {
+    pub quality: crate::app::RenderQuality,
+    /// The picture's size as a share of the pixels it's shown on (1 every
+    /// pixel; the host scales it up).
+    pub scale: f32,
+    /// The most pictures a second.
+    pub fps: u32,
+}
+
+impl Spend {
+    /// What a picture on `screen` spends.
+    ///
+    /// A phone's is the coarsest tier and less: no shadow maps (the beams
+    /// still cut the air; nothing is cut out of them), the cheapest beam
+    /// pass (`Potato`'s twelve steps: `beams::tier_for` makes that the low
+    /// tier, no gobo in the air, no occluders), none of the screen-space
+    /// passes, half the pixels each way, thirty a second. The deferred
+    /// prepasses stay: the deck is a deferred material.
+    #[must_use]
+    pub fn on(screen: Screen) -> Spend {
+        match screen {
+            Screen::Desk => Spend { quality: crate::app::RenderQuality::live(), scale: 1.0, fps: 60 },
+            Screen::Phone => Spend {
+                quality: crate::app::RenderQuality {
+                    shadow_maps: 0,
+                    taa: false,
+                    ssr: false,
+                    ssao: false,
+                    dof: false,
+                    ..crate::app::RenderQuality::preset(crate::app::Preset::Potato)
+                },
+                scale: 0.5,
+                fps: 30,
+            },
+        }
+    }
+
+    /// The picture's size for a host `shown` pixels across and down: the
+    /// share [`Spend::scale`] says, rounded down to even, never under 16.
+    #[must_use]
+    pub fn picture_size(&self, shown: (u32, u32)) -> (u32, u32) {
+        let side = |pixels: u32| {
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "a screen's pixels, scaled by a share of one")]
+            let scaled = (pixels as f32 * self.scale.clamp(0.05, 1.0)) as u32;
+            (scaled & !1).max(16)
+        };
+        (side(shown.0), side(shown.1))
+    }
+
+    /// The least time between two pictures.
+    #[must_use]
+    pub fn frame_time(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(1) / self.fps.max(1)
+    }
 }
 
 /// Which of `candidates` get a shadow map: the `budget` brightest by

@@ -1,0 +1,65 @@
+//! Studio on a phone: the Launcher's phone layout (Home's places, a
+//! setlist's Setlist, Chart, Lyrics and Lights tabs in the pill at the
+//! foot), drawn by Blitz in one window, reading the songs and setlists in
+//! the app's own folder (`library`), with the 3D stage drawn in this
+//! process on the Lights tab (`lights`).
+//!
+//! `ios/build.sh sim|device` builds it for the simulator or a phone; on a
+//! desktop it runs in a window too (`cargo run -p studio-ios`), which is
+//! how it's developed.
+
+mod app;
+#[cfg(target_os = "ios")]
+mod ios_scene;
+mod library;
+mod lights;
+mod opening;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    // First, so everything after it is traced.
+    let _telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
+        Ok(telemetry) => telemetry,
+        Err(why) => {
+            eprintln!("{why}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let opening = match opening::parse(std::env::args().skip(1)) {
+        Ok(opening) => opening,
+        Err(why) => {
+            tracing::error!(error = %why, "studio-ios: launch arguments");
+            opening::Opening::default()
+        }
+    };
+    let folders = library::Folders::in_root(&library_root());
+    match library::give_made_up(&folders, app::today_days()) {
+        Ok(true) => tracing::info!(folder = %folders.setlists.display(), "studio-ios: an empty folder given the made-up library"),
+        Ok(false) => {}
+        Err(why) => tracing::warn!(error = %why, "studio-ios: the made-up library wasn't written"),
+    }
+    let resources = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+    let stage = lights::StageFiles::find(resources.as_deref());
+    // iOS 27 stops an app that doesn't adopt scenes: the delegate Info.plist
+    // names is registered before UIKit looks it up.
+    #[cfg(target_os = "ios")]
+    ios_scene::register();
+    app::launch(app::Given { folders, stage, opening });
+    ExitCode::SUCCESS
+}
+
+/// Where the songs and setlists are: `STUDIO_IOS_LIBRARY`, else the app's
+/// Documents (what the Files app shows of it), else on a desktop
+/// `<data>/studio-ios`.
+fn library_root() -> PathBuf {
+    if let Some(root) = std::env::var_os("STUDIO_IOS_LIBRARY") {
+        return PathBuf::from(root);
+    }
+    if cfg!(target_os = "ios") {
+        // An iOS app's HOME is its own container.
+        return std::env::var_os("HOME").map_or_else(|| PathBuf::from("Documents"), |home| PathBuf::from(home).join("Documents"));
+    }
+    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("studio-ios")
+}

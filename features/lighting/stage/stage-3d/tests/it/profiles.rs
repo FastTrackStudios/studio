@@ -2,8 +2,8 @@
 //! 138 patches finds one: without them every fixture draws as its
 //! category's box.
 
-use stage_viz::Venue;
-use stage_viz::gdtf_geometry::GdtfLibrary;
+use stage_3d::Venue;
+use stage_3d::gdtf_geometry::GdtfLibrary;
 
 #[test]
 fn every_fixture_room_138_patches_draws_from_a_profile() {

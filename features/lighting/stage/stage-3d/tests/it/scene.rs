@@ -7,12 +7,12 @@
 
 use bevy::prelude::*;
 use fixture::Attribute;
-use stage_viz::camera::{CameraSources, ProgrammeView};
-use stage_viz::spawn::{
+use stage_3d::camera::{CameraSources, ProgrammeView};
+use stage_3d::spawn::{
     BeamEmitter, DmxRes, EmitterState, Fixture, GdtfLibraryRes, LiveDmx, VenueRes, VizSettings,
     resolve_live_dmx, spawn_venue, update_live_fixtures,
 };
-use stage_viz::{DmxUniverses, Venue};
+use stage_3d::{DmxUniverses, Venue};
 use std::collections::BTreeSet;
 
 fn room138() -> Venue {
@@ -42,19 +42,19 @@ fn scene(venue: Venue, dmx: &DmxUniverses) -> App {
             screen_content: None,
             canvas_content: std::collections::HashMap::default(),
             canvas_focus: std::collections::HashMap::default(),
-            assets_dir: stage_viz::app::default_assets_dir(),
+            assets_dir: stage_3d::app::default_assets_dir(),
         })
         .insert_resource(GdtfLibraryRes(None))
         .insert_resource(ProgrammeView {
             target: Handle::default(),
-            size: stage_viz::camera::SOURCE_SIZE,
+            size: stage_3d::camera::SOURCE_SIZE,
             host_wants: false,
             canvas_wants: false,
             camera: None,
         })
         .init_resource::<CameraSources>()
         .init_resource::<LiveDmx>()
-        .init_resource::<stage_viz::haze::HazeLevel>()
+        .init_resource::<stage_3d::haze::HazeLevel>()
         .add_systems(Startup, spawn_venue)
         .add_systems(Update, (resolve_live_dmx, update_live_fixtures).chain());
     app
@@ -232,10 +232,10 @@ fn a_still_frames_every_fixture_of_the_rig() {
     let rig: Vec<Vec3> = venue.fixtures.iter().filter(|f| f.patched).map(|f| f.position.to_vec3()).collect();
     let (width, height) = (1600.0_f32, 1000.0_f32);
     let room = venue.bounds();
-    let (eye, look, fov) = stage_viz::ViewPreset::frame_rig(&rig, room, width / height).expect("a rig");
+    let (eye, look, fov) = stage_3d::ViewPreset::frame_rig(&rig, room, width / height).expect("a rig");
     assert!(eye.x > room.0.x && eye.x < room.1.x && eye.y > room.0.y && eye.y < room.1.y, "the eye {eye:?} inside the room {room:?}");
     assert!(eye.z - room.0.z > 1.5 && eye.z - room.0.z < 3.5, "about standing height: {eye:?}");
-    let on: Vec<(f32, f32, f32)> = rig.iter().map(|p| stage_viz::ViewPreset::project(eye, look, fov, width / height, *p).expect("in front of the eye")).collect();
+    let on: Vec<(f32, f32, f32)> = rig.iter().map(|p| stage_3d::ViewPreset::project(eye, look, fov, width / height, *p).expect("in front of the eye")).collect();
     for (point, (x, y, _)) in rig.iter().zip(&on) {
         assert!(x.abs() <= 1.0 && y.abs() <= 1.0, "{point:?} out of the view at ({x:.2}, {y:.2})");
     }
@@ -255,7 +255,7 @@ fn a_still_frames_every_fixture_of_the_rig() {
             .fixtures
             .iter()
             .filter(|f| f.patched && f.name.starts_with(name))
-            .map(|f| stage_viz::ViewPreset::project(eye, look, fov, width / height, f.position.to_vec3()).expect("in front").0)
+            .map(|f| stage_3d::ViewPreset::project(eye, look, fov, width / height, f.position.to_vec3()).expect("in front").0)
             .collect();
         assert!(xs.len() >= 4, "{name}'s pars in the rig");
         xs.iter().sum::<f32>() / xs.len() as f32
@@ -282,9 +282,9 @@ fn a_fixture_moved_in_the_venue_files_moves_in_the_view() {
     let venue = Venue::load(&dir).unwrap();
     let index = venue.fixtures.iter().position(|f| f.patched && f.cell != Some(0)).unwrap();
     let mut app = scene(venue, &DmxUniverses::default());
-    app.insert_resource(stage_viz::controls::VenueDir(Some(dir.clone())))
-        .insert_resource(stage_viz::venue_watch::WatchEvery(std::time::Duration::ZERO))
-        .add_systems(Update, stage_viz::venue_watch::venue_watch);
+    app.insert_resource(stage_3d::controls::VenueDir(Some(dir.clone())))
+        .insert_resource(stage_3d::venue_watch::WatchEvery(std::time::Duration::ZERO))
+        .add_systems(Update, stage_3d::venue_watch::venue_watch);
     app.update();
     let path = dir.join("fixtures.json");
     let mut records: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();

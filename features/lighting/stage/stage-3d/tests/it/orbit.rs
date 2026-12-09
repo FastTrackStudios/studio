@@ -1,8 +1,8 @@
 //! The panel's camera arithmetic (old Studio's pane tests, unchanged).
 
 use bevy::math::Vec3;
-use stage_viz::CameraState;
-use stage_viz::orbit::Orbit;
+use stage_3d::CameraState;
+use stage_3d::orbit::Orbit;
 
 fn close(a: Vec3, b: Vec3) -> bool {
     (a - b).length() < 1e-3

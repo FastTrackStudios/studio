@@ -21,3 +21,19 @@ fn a_sections_colour_is_its_kinds() {
     assert_eq!(section_hue("Verse 1"), section_hue("Verse 2"));
     assert_ne!(section_hue("Verse"), section_hue("Chorus"));
 }
+
+#[test]
+fn every_setlist_tab_has_its_own_icon_and_lights_is_the_stages() {
+    use launcher_model::navigation::{More, Opened, Tab};
+    let tabs = Opened::Setlist(setlist::SetlistId("s".into())).tabs();
+    let icons: Vec<String> = tabs.iter().map(|tab| format!("{:?}", crate::chrome::tab_icon(*tab))).collect();
+    let mut distinct = icons.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), tabs.len(), "{icons:?}");
+    assert_eq!(
+        format!("{:?}", crate::chrome::tab_icon(Tab::Lights)),
+        format!("{:?}", crate::chrome::more_icon(More::LightingVisualizer)),
+        "the 3D stage's, as More's visualizer has it"
+    );
+}

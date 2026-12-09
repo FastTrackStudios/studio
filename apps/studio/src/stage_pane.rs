@@ -136,7 +136,7 @@ pub fn StagePane(instance: String) -> Element {
 /// widget's element always in the same place (its attribute hands the
 /// widget over once: an element made again would be blank).
 #[component]
-fn StageLive(instance: String, venue: PathBuf, universes: Vec<u16>) -> Element {
+pub fn StageLive(instance: String, venue: PathBuf, universes: Vec<u16>) -> Element {
     let screen: Screen = use_context();
     let port = sacn_port();
     let session = host::session(KEY, &program(&venue, &universes, port));

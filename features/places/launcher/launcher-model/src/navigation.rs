@@ -59,6 +59,8 @@ pub enum Tab {
     Setlist,
     Chart,
     Lyrics,
+    /// The set's lights: the 3D stage, lit as the set plays.
+    Lights,
     /// Not a page: opens the More sheet.
     More,
     Album,
@@ -71,6 +73,7 @@ impl Tab {
             Tab::Setlist => "Setlist",
             Tab::Chart => "Chart",
             Tab::Lyrics => "Lyrics",
+            Tab::Lights => "Lights",
             Tab::More => "More",
             Tab::Album => "Album",
             Tab::Review => "Review",
@@ -78,7 +81,7 @@ impl Tab {
     }
 }
 
-const SETLIST_TABS: [Tab; 4] = [Tab::Setlist, Tab::Chart, Tab::Lyrics, Tab::More];
+const SETLIST_TABS: [Tab; 5] = [Tab::Setlist, Tab::Chart, Tab::Lyrics, Tab::Lights, Tab::More];
 const SESSION_TABS: [Tab; 2] = [Tab::Album, Tab::Review];
 
 impl Opened {
