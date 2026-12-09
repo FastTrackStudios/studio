@@ -22,7 +22,7 @@ use track::TrackId;
 use crate::studio::Studio;
 
 /// The profile Signal Live opens when none is named.
-pub const PROFILE: &str = "Worship Bass";
+pub const PROFILE: &str = "Worship Guitar";
 
 /// How the rig starts: which profile, which of the engine's inputs it
 /// hears (none: the setup's interface's instrument input), where Signal's
@@ -210,8 +210,8 @@ pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Started, String> {
         footswitch,
         device: engine.device_name(),
         block: engine.device_status().config.map_or(0, |config| config.block_frames),
+        starter: studio_engine::rig::starter_named(&home, &profile.name),
         loaded: profile,
-        starter: studio_engine::rig::starter_in(&home),
         autosaves: plan.autosaves,
     })
 }
@@ -266,7 +266,7 @@ impl Rig {
             footswitch,
             device: engine.device_name(),
             block: engine.device_status().config.map_or(0, |config| config.block_frames),
-            starter: studio_engine::rig::starter_in(&home),
+            starter: studio_engine::rig::starter_named(&home, &loaded.name),
             loaded,
             autosaves: false,
         })

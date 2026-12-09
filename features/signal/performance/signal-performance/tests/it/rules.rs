@@ -1,6 +1,6 @@
 //! What each press and action does.
 
-use signal_performance::{Outcome, PatchId, PerformAction, PerformError, Playing, Profile, StackId, Switch, worship_bass};
+use signal_performance::{Outcome, PatchId, PerformAction, PerformError, Playing, Profile, StackId, Switch, worship_bass, worship_guitar};
 
 /// Where the starter's captures are, made up.
 const CAPTURES: &str = "/signal/captures";
@@ -188,4 +188,55 @@ fn an_old_profile_is_filled_in_and_nothing_it_has_changes() {
     let comp = flame.patches[0].chain.macros.iter().find(|knob| knob.name == "Comp").unwrap();
     assert!((comp.value.get() - 25.0 / 36.0).abs() < 1e-6, "the knob starts at his value");
     assert!(!old.fill_in(), "nothing more to fill");
+}
+
+#[test]
+fn worship_guitar_validates() {
+    let profile = worship_guitar(CAPTURES);
+    assert_eq!(profile.validate(), Ok(()));
+    assert_eq!(profile.name, "Worship Guitar");
+    let names: Vec<&str> = profile.stacks.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Clean", "Crunch", "Drive", "Lead", "Ambient"]);
+    let patches: Vec<&str> = profile.stacks.iter().flat_map(|s| &s.patches).map(|p| p.name.as_str()).collect();
+    assert_eq!(
+        patches,
+        ["Clean", "Clean Verb", "Clean Dry", "Crunch", "Crunch Dotted", "Drive", "Drive Dotted", "Lead", "Lead Quarter", "Ambient", "Swells"]
+    );
+    for patch in profile.stacks.iter().flat_map(|s| &s.patches) {
+        let chain = &patch.chain;
+        let blocks = &chain.lanes[0].blocks;
+        assert!(blocks.iter().any(|b| b.id == "boost" && b.bypass), "{}: the boost, off", patch.name);
+        assert!(
+            blocks.iter().filter_map(|b| b.state.as_deref()).all(|state| state.starts_with(CAPTURES)),
+            "{}: its amp under the captures",
+            patch.name
+        );
+        assert!((12..=15).contains(&chain.macros.len()), "{}: {} macros", patch.name, chain.macros.len());
+        for knob in &chain.macros {
+            assert!((0.0..=1.0).contains(&knob.value.get()), "{} {}", patch.name, knob.name);
+            for target in &knob.targets {
+                assert!(blocks.iter().any(|b| b.id == target.block), "{} {}: no block {}", patch.name, knob.name, target.block);
+                assert!(target.min.is_finite() && target.max.is_finite() && target.min != target.max, "{} {}", patch.name, knob.name);
+            }
+        }
+    }
+    let clean = &profile.stacks[0].patches[0].chain;
+    let names: Vec<&str> = clean.macros.iter().map(|knob| knob.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Input", "Gate", "Pre-Comp", "Drive", "Gain", "Tone", "Comp", "Mod", "Boost", "Delay", "Space", "Width", "Output"]
+    );
+    let delay = clean.macros.iter().find(|knob| knob.name == "Delay").unwrap();
+    assert!((delay.value.get() - 0.5).abs() < 1e-6, "a wet knob rests in the middle");
+}
+
+#[test]
+fn the_guitar_hold_row_boosts_tunes_and_taps() {
+    let mut profile = worship_guitar(CAPTURES);
+    assert_eq!(profile.apply(PerformAction::Hold { switch: 0 }), Ok(Outcome::Toggle { block: "boost".into() }));
+    assert_eq!(profile.apply(PerformAction::Hold { switch: 1 }), Ok(Outcome::Tuner));
+    assert_eq!(profile.apply(PerformAction::Hold { switch: 4 }), Ok(Outcome::Tap));
+    assert_eq!(profile.apply(tap(0)), Ok(Outcome::Play(playing("clean", "clean-verb"))), "Clean again: its next patch");
+    let moved = profile.set_macro("Tone", 1.0).unwrap();
+    assert_eq!(moved, vec![("ampeq".to_owned(), "gain_2".to_owned(), 6.0), ("ampeq".to_owned(), "gain_1".to_owned(), -4.0)]);
 }

@@ -51,12 +51,21 @@ struct Knob {
 /// A knob's colour and reading, by its name (the rig set them before).
 fn look(id: &str) -> (&'static str, &'static str) {
     match id {
+        // Old Studio's guitar macro bar's colours (its `macros.rs`).
         "gate" => ("#94A3B8", "level"),
-        "comp" => ("#E5E7EB", "level"),
-        "pitch" => ("#a78bfa", "level"),
-        "drive" => ("#ef4444", "level"),
-        "boost" => ("#f97316", "level"),
-        "delay" | "reverb" | "space" => ("#3B82F6", "wet"),
+        "pre-comp" | "pre comp" | "comp" => ("#E5E7EB", "level"),
+        "pitch" => ("#FACC15", "level"),
+        "drive" => ("#F97316", "level"),
+        "gain" => ("#D6B36A", "relative"),
+        "tone" => ("#22C55E", "relative"),
+        "mod" => ("#7DD3FC", "wet"),
+        "motion" => ("#34D399", "level"),
+        "boost" => ("#FAFAF9", "level"),
+        "delay" => ("#3B82F6", "wet"),
+        "reverb" => ("#8B5CF6", "wet"),
+        "space" => ("#6366F1", "wet"),
+        "width" => ("#A3E635", "relative"),
+        // Input, Output and anything else.
         _ => ("#6B7280", "relative"),
     }
 }
