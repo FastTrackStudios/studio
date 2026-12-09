@@ -59,6 +59,20 @@ pub fn mode(following: &Following) -> Mode {
     }
 }
 
+/// The mode now as the device modes name it (Control · Synced · Follow ·
+/// Full, `docs/devices-and-modes.md`): Remote Ableton and Detached are
+/// settings inside Follow and Full, the Reference toggle rides in both.
+pub fn device_mode(following: &Following, hearing: Hearing) -> launcher_model::device_mode::DeviceMode {
+    use launcher_model::device_mode::{DeviceMode, LinkMode as Link};
+    let link = match mode(following) {
+        Mode::Local => Link::Local,
+        Mode::Follow => Link::FollowAbleton,
+        Mode::Remote => Link::RemoteAbleton,
+        Mode::Detached => Link::Detached,
+    };
+    DeviceMode::from_link(link, hearing.is_reference())
+}
+
 /// The dot's colour: green, amber, red, grey.
 pub fn dot(health: Health) -> &'static str {
     match health {
@@ -402,6 +416,18 @@ mod tests {
         assert_eq!(mode(&Following { role: Role::Follow, ..remote() }), Mode::Follow);
         assert_eq!(mode(&Following { detached: true, ..remote() }), Mode::Detached);
         assert_eq!(Mode::Detached.label(), "Detached");
+    }
+
+    #[test]
+    fn the_device_mode_now() {
+        use launcher_model::device_mode::Mode as Device;
+        let now = |following: &Following, hearing| device_mode(following, hearing);
+        assert_eq!(now(&Following::default(), Hearing::Stems).mode, Device::Full);
+        let controlled = now(&remote(), Hearing::Reference);
+        assert_eq!((controlled.mode, controlled.control_ableton, controlled.reference), (Device::Follow, true, true));
+        let detached = now(&Following { detached: true, ..remote() }, Hearing::Stems);
+        assert_eq!((detached.mode, detached.keep_ableton_link), (Device::Full, true));
+        assert_eq!(now(&Following { role: Role::Follow, ..remote() }, Hearing::Stems).mode, Device::Follow);
     }
 
     #[test]
