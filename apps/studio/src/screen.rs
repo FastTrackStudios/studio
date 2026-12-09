@@ -2593,7 +2593,7 @@ fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<()
 /// selected): its lanes, faces, browser and presets; with the engine here,
 /// what its taps hear between the blocks (`live`).
 #[component]
-fn SignalPanelHere() -> Element {
+pub(crate) fn SignalPanelHere() -> Element {
     let screen: Screen = use_context();
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
@@ -2786,7 +2786,7 @@ pub fn MixerPanelHere() -> Element {
 /// actions through the one `execute`, its pointer our presence, and the
 /// pointers of everyone else over the same track drawn in it.
 #[component]
-fn MidiEditorPanel() -> Element {
+pub(crate) fn MidiEditorPanel() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.midi_editor);
     // Everyone else's pointer over this item's track, at its tick: a memo,

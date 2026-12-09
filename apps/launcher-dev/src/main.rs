@@ -235,6 +235,7 @@ fn App(windowed: bool, width: f64, #[props(default)] ignition: Option<String>) -
                     let resolved = store.resolve(id).ok();
                     order.set(resolved.map(|resolved| {
                         let mut order = launcher_model::running_order(&resolved, &store.library());
+                        order.teams = launcher_model::teams(&resolved.setlist, &store.setlists());
                         // Each song's art, as Studio finds it.
                         for row in &mut order.rows {
                             if let launcher_model::RowKind::Song { folder: Some(folder), .. } = &row.what {

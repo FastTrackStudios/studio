@@ -505,6 +505,7 @@ pub fn running_order(engine: &Engine, id: &SetlistId, setlists: Option<&Path>) -
     let store = engine.setlist_store()?;
     let resolved = store.resolve(id.clone()).ok()?;
     let mut order = launcher_model::running_order(&resolved, &store.library());
+    order.teams = launcher_model::teams(&resolved.setlist, &store.setlists());
     for row in &mut order.rows {
         if let RowKind::Song {
             key,
@@ -1133,12 +1134,18 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
             };
         }
         // The rig's switches need no song read.
-        (_, Some(Tab::Switches)) => return rsx! { HomeRig { macros: false } },
-        (_, Some(Tab::Macros)) => return rsx! { HomeRig { macros: true } },
+        (_, Some(Tab::Signal)) => return rsx! { HomeRig { page: RigPage::Profile } },
+        (_, Some(Tab::Switches)) => return rsx! { HomeRig { page: RigPage::Switches } },
+        (_, Some(Tab::Macros)) => return rsx! { HomeRig { page: RigPage::Macros } },
+        (_, Some(Tab::Browser)) => return rsx! { HomeRig { page: RigPage::Browser } },
         // The song's session as the engine has it loaded: its arrangement,
         // its mixer, clear of the pill.
         (_, Some(Tab::Session)) => return rsx! { div { "data-home-session": "arrangement", style: "flex:1; min-width:0; display:flex; padding-bottom:96px;", crate::screen::ArrangementHere { tcp: Some(PHONE_TRACK_PANEL) } } },
         (_, Some(Tab::Mixer)) => return rsx! { div { "data-home-session": "mixer", style: "flex:1; min-width:0; display:flex; padding-bottom:96px;", crate::screen::MixerPanelHere {} } },
+        // The selected track's effect chain (the first track's when none
+        // is), as the Signal pane has it; the MIDI item selected, edited.
+        (_, Some(Tab::SessionFx)) => return rsx! { div { "data-home-session": "fx", style: "flex:1; min-width:0; display:flex; padding-bottom:96px;", crate::screen::SignalPanelHere {} } },
+        (_, Some(Tab::Editor)) => return rsx! { div { "data-home-session": "editor", style: "flex:1; min-width:0; display:flex; padding-bottom:96px;", crate::screen::MidiEditorPanel {} } },
         _ => {}
     }
     let Some(read) = read else { return rsx! {} };
@@ -1224,6 +1231,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
             | Tab::Session
             | Tab::Mixer
             | Tab::SessionFx
+            | Tab::Editor
             | Tab::Signal
             | Tab::Switches
             | Tab::Macros
@@ -1243,10 +1251,22 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
     }
 }
 
-/// Signal on Home, upright as a phone holds it: its switches, or its macros
-/// with the switches cut down under them, filling the page above the pill.
+/// Which of Signal's pages [`HomeRig`] shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RigPage {
+    /// The profile loaded, its stacks and patches (Perform's sidebar).
+    Profile,
+    Switches,
+    /// The macros, the switches cut down under them.
+    Macros,
+    /// Patches, profiles and captures to pick from.
+    Browser,
+}
+
+/// Signal on Home, upright as a phone holds it: the profile, its switches,
+/// its macros or the browser, filling the page above the pill.
 #[component]
-fn HomeRig(macros: bool) -> Element {
+fn HomeRig(page: RigPage) -> Element {
     let screen: Screen = use_context();
     // The rig when it's playing (Home never starts it: that puts its track
     // on the engine); else the profile it keeps, unplugged. The switches
@@ -1257,10 +1277,11 @@ fn HomeRig(macros: bool) -> Element {
     });
     rsx! {
         div { "data-home-switches": "", style: "position:absolute; inset:0; display:flex; padding:12px 12px 96px; box-sizing:border-box;",
-            if macros {
-                signal_live_view::SignalMacros { live: signal_live_view::LiveRef(live) }
-            } else {
-                signal_live_view::SignalSwitches { live: signal_live_view::LiveRef(live) }
+            match page {
+                RigPage::Profile => rsx! { signal_live_view::SignalProfile { live: signal_live_view::LiveRef(live) } },
+                RigPage::Switches => rsx! { signal_live_view::SignalSwitches { live: signal_live_view::LiveRef(live) } },
+                RigPage::Macros => rsx! { signal_live_view::SignalMacros { live: signal_live_view::LiveRef(live) } },
+                RigPage::Browser => rsx! { signal_live_view::SignalBrowser { live: signal_live_view::LiveRef(live) } },
             }
         }
     }

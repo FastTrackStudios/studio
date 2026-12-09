@@ -265,11 +265,14 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element 
             | Tab::Session
             | Tab::Mixer
             | Tab::SessionFx
+            | Tab::Editor
             | Tab::Signal
             | Tab::Switches
             | Tab::Macros
             | Tab::Browser
             | Tab::Ignition
+            | Tab::LightMacros
+            | Tab::LightColours
             | Tab::Looks
             | Tab::LightFx
             | Tab::Rig
