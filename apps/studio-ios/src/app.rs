@@ -119,6 +119,10 @@ fn Phone(given: Given) -> Element {
         }
     });
     use_context_provider(StageSlot::default);
+    // The link to the lights machine's Ignition: kept with the window, so
+    // it stays up from tab to tab.
+    let root = given.folders.songs.parent().map_or_else(|| given.folders.songs.clone(), Path::to_path_buf);
+    crate::link::use_lights_link(root);
     let folders = Rc::new(given.folders.clone());
     let read = {
         let folders = folders.clone();
@@ -214,7 +218,17 @@ fn LightsTab(files: StageFiles, shown: (u32, u32), tab: Tab, realtime: bool) -> 
     let slot: StageSlot = use_context();
     let stage = use_hook(|| slot.get_or_start(&files, shown));
     use_context_provider(|| stage.clone());
-    rsx! { lights::LightsPage { tab, realtime } }
+    // Ignition's pages drive the lights machine's busk over the link; with
+    // no link set up yet, the connect sheet over them.
+    let link: crate::link::LightsLink = use_context();
+    crate::link::use_remote_console(&link);
+    let sheet = !link.configured() || (link.sheet)();
+    rsx! {
+        lights::LightsPage { tab, realtime }
+        if sheet {
+            crate::link::ConnectSheet {}
+        }
+    }
 }
 
 /// The page under a song's head: its engraved chart, or its lyrics, from

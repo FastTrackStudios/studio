@@ -227,12 +227,25 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool) -> Eleme
         let stage = stage.clone();
         move || CustomWidgetAttr::new(StageWidget { stage, gpu: None, texture: None, shown: 0 })
     });
+    // The lights machine's desk and what the pages ask of it, over the link.
+    let link: Option<crate::link::LightsLink> = try_use_context();
+    let desk = link.as_ref().and_then(|link| (link.desk)());
+    let asking = link.clone();
+    let on_light = move |ask: launcher_model::live_fx::LightAsk| {
+        if let Some(link) = &asking {
+            link.ask(ask);
+        }
+    };
+    let venue = stage.as_ref().as_ref().ok().map(|stage| stage.venue_name.clone());
     rsx! {
         launcher_view::LightsView {
             feed: rsx! { object { "data": widget, style: "position:absolute; inset:0; width:100%; height:100%; display:block;" } },
             tab,
             status: said(),
             on_feed,
+            on_light: link.is_some().then(|| EventHandler::new(on_light)),
+            desk,
+            venue,
         }
     }
 }

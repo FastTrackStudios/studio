@@ -13,6 +13,7 @@ mod app;
 mod ios_scene;
 mod library;
 mod lights;
+mod link;
 mod opening;
 
 use std::path::PathBuf;

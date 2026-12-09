@@ -20145,6 +20145,7 @@ dependencies = [
  "dirs",
  "fontique 0.12.0",
  "futures-timer",
+ "ignition-link",
  "kurbo 0.13.1",
  "launcher-model",
  "launcher-view",

@@ -19,6 +19,9 @@ telemetry = { workspace = true, features = ["setup"] }
 # Home: what it shows and what a press does, and its page.
 launcher-model.workspace = true
 launcher-view.workspace = true
+# Ignition driven on the lights machine: the Console's presses there, its
+# busk and desk back (over the assembly's lights link).
+ignition-link.workspace = true
 # The setlists and songs, through the store the assembly names.
 setlist.workspace = true
 studio-ios-assembly.workspace = true
