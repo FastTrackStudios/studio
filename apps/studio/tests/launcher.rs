@@ -167,6 +167,7 @@ fn order(folder: Option<String>) -> launcher_model::RunningOrder {
         rows: vec![row(1, "Lantern", folder), row(2, "Gone", None)],
         cued: false,
         facts: launcher_model::SetFacts::default(),
+        teams: Vec::new(),
     }
 }
 

@@ -893,3 +893,9 @@ fn teams_are_the_sets_band_then_its_nights_crew_by_name() {
     assert_eq!((seen[3].0, seen[3].2.clone()), ("Crew", vec!["bo"]), "the night's crew; someone not among the people by their key");
     assert_eq!(seen.len(), 4);
 }
+
+#[test]
+fn overviews_pill_is_overview_teams_chart_and_lyrics_and_nothing_says_setlist() {
+    let names: Vec<&str> = on_sunday().pill(false).into_iter().map(Tab::name).collect();
+    assert_eq!(names, ["Overview", "Teams", "Chart", "Lyrics"], "the set's own page is Overview");
+}

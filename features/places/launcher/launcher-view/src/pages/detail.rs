@@ -55,7 +55,8 @@ pub fn SongView(
     let Some(song) = song else {
         return rsx! {
             Page {
-                Bar { back: back(on_press), title: "Setlist".to_string() }
+                // Its tab's name: the set's own page is Overview, never "Setlist".
+                Bar { back: back(on_press), title: "Chart and Lyrics".to_string() }
                 div { class: "body",
                     Say { icon: I::Chart, title: "No songs in this set", text: "A setlist with songs shows each one's chart and lyrics here." }
                 }
