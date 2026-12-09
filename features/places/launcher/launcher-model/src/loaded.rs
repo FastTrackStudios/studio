@@ -19,7 +19,11 @@ pub enum Loaded {
     /// A project of its own, no set over it.
     Project,
     /// A setlist, on its song `current`, `playing` or not.
-    Set { setlist: SetlistId, current: Option<EntryId>, playing: bool },
+    Set {
+        setlist: SetlistId,
+        current: Option<EntryId>,
+        playing: bool,
+    },
 }
 
 impl Loaded {
@@ -76,7 +80,9 @@ pub enum Play {
 #[must_use]
 pub fn play(loaded: &Loaded, setlist: &SetlistId, entry: EntryId) -> Play {
     match loaded {
-        Loaded::Set { setlist: open, current, .. } if open == setlist => {
+        Loaded::Set {
+            setlist: open, current, ..
+        } if open == setlist => {
             if *current == Some(entry) {
                 Play::Here
             } else {
@@ -100,7 +106,11 @@ mod tests {
     }
 
     fn on(setlist: SetlistId, current: u64, playing: bool) -> Loaded {
-        Loaded::Set { setlist, current: Some(EntryId(current)), playing }
+        Loaded::Set {
+            setlist,
+            current: Some(EntryId(current)),
+            playing,
+        }
     }
 
     #[test]
@@ -128,7 +138,11 @@ mod tests {
     #[test]
     fn another_song_of_the_loaded_set_is_gone_to_only_while_stopped() {
         assert_eq!(browse(&on(sunday(), 1, false), &sunday(), EntryId(4)), Browse::GoTo(EntryId(4)));
-        assert_eq!(browse(&on(sunday(), 1, true), &sunday(), EntryId(4)), Browse::Read, "the song playing isn't moved");
+        assert_eq!(
+            browse(&on(sunday(), 1, true), &sunday(), EntryId(4)),
+            Browse::Read,
+            "the song playing isn't moved"
+        );
     }
 
     #[test]

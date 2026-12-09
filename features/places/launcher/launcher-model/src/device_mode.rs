@@ -76,12 +76,26 @@ impl DeviceMode {
     /// toggle `reference`.
     #[must_use]
     pub fn from_link(link: LinkMode, reference: bool) -> DeviceMode {
-        let full = DeviceMode { mode: Mode::Full, reference, ..DeviceMode::default() };
+        let full = DeviceMode {
+            mode: Mode::Full,
+            reference,
+            ..DeviceMode::default()
+        };
         match link {
             LinkMode::Local => full,
-            LinkMode::Detached => DeviceMode { keep_ableton_link: true, ..full },
-            LinkMode::FollowAbleton => DeviceMode { mode: Mode::Follow, ..full },
-            LinkMode::RemoteAbleton => DeviceMode { mode: Mode::Follow, control_ableton: true, ..full },
+            LinkMode::Detached => DeviceMode {
+                keep_ableton_link: true,
+                ..full
+            },
+            LinkMode::FollowAbleton => DeviceMode {
+                mode: Mode::Follow,
+                ..full
+            },
+            LinkMode::RemoteAbleton => DeviceMode {
+                mode: Mode::Follow,
+                control_ableton: true,
+                ..full
+            },
         }
     }
 
@@ -125,14 +139,27 @@ mod tests {
         assert_eq!(DeviceMode::from_link(LinkMode::Local, false).mode, Mode::Full);
         assert_eq!(DeviceMode::from_link(LinkMode::FollowAbleton, false).mode, Mode::Follow);
         let remote = DeviceMode::from_link(LinkMode::RemoteAbleton, false);
-        assert_eq!((remote.mode, remote.control_ableton), (Mode::Follow, true), "Remote Ableton: a setting inside Follow");
+        assert_eq!(
+            (remote.mode, remote.control_ableton),
+            (Mode::Follow, true),
+            "Remote Ableton: a setting inside Follow"
+        );
         let detached = DeviceMode::from_link(LinkMode::Detached, false);
-        assert_eq!((detached.mode, detached.keep_ableton_link), (Mode::Full, true), "Detached: a setting inside Full");
+        assert_eq!(
+            (detached.mode, detached.keep_ableton_link),
+            (Mode::Full, true),
+            "Detached: a setting inside Full"
+        );
     }
 
     #[test]
     fn the_reference_toggle_rides_in_follow_and_full() {
-        for link in [LinkMode::Local, LinkMode::FollowAbleton, LinkMode::RemoteAbleton, LinkMode::Detached] {
+        for link in [
+            LinkMode::Local,
+            LinkMode::FollowAbleton,
+            LinkMode::RemoteAbleton,
+            LinkMode::Detached,
+        ] {
             assert!(DeviceMode::from_link(link, true).hears_references());
             assert!(!DeviceMode::from_link(link, false).hears_references());
         }
@@ -140,7 +167,12 @@ mod tests {
 
     #[test]
     fn every_link_mode_comes_back_as_it_went() {
-        for link in [LinkMode::Local, LinkMode::FollowAbleton, LinkMode::RemoteAbleton, LinkMode::Detached] {
+        for link in [
+            LinkMode::Local,
+            LinkMode::FollowAbleton,
+            LinkMode::RemoteAbleton,
+            LinkMode::Detached,
+        ] {
             for reference in [false, true] {
                 assert_eq!(DeviceMode::from_link(link, reference).link(), Some((link, reference)));
             }
@@ -149,10 +181,17 @@ mod tests {
 
     #[test]
     fn synced_hears_references_and_control_opens_no_audio() {
-        let synced = DeviceMode { mode: Mode::Synced, ..DeviceMode::default() };
+        let synced = DeviceMode {
+            mode: Mode::Synced,
+            ..DeviceMode::default()
+        };
         assert!(synced.hears_references() && synced.opens_audio());
         assert_eq!(synced.link(), Some((LinkMode::Local, true)));
-        let control = DeviceMode { mode: Mode::Control, reference: true, ..DeviceMode::default() };
+        let control = DeviceMode {
+            mode: Mode::Control,
+            reference: true,
+            ..DeviceMode::default()
+        };
         assert!(!control.opens_audio() && !control.hears_references());
         assert_eq!(control.link(), None, "not built yet");
     }
