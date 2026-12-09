@@ -1,0 +1,300 @@
+//! What frames every page of the Launcher: a place's bar, the sidebar (a
+//! phone's drawer), the foot (a detail page's tabs and its round button,
+//! a phone's places), the More sheet; and the rail down a project's
+//! window back to the Launcher.
+
+use dioxus::prelude::*;
+use launcher_model::navigation::{MORE, More, Opened, PLACES, Place, Tab, Where};
+use launcher_model::{Launcher, Press};
+
+use crate::icons::{I, Icon};
+use crate::look;
+use crate::pieces::Bar;
+use crate::{NEW_PROJECT_KEY, RAIL_WIDTH};
+
+/// A place's icon.
+pub fn place_icon(place: Place) -> I {
+    match place {
+        Place::Home => I::Home,
+        Place::Sessions => I::Disc,
+        Place::Setlists => I::Setlist,
+        Place::Signal => I::Rig,
+    }
+}
+
+/// A tab's icon.
+pub fn tab_icon(tab: Tab) -> I {
+    match tab {
+        Tab::Setlist => I::Setlist,
+        Tab::Chart => I::Chart,
+        Tab::Lyrics => I::Type,
+        Tab::More => I::More,
+        Tab::Album => I::Disc,
+        Tab::Review => I::Message,
+    }
+}
+
+/// A More item's icon.
+pub fn more_icon(more: More) -> I {
+    match more {
+        More::Arrangement => I::Layers,
+        More::Mixer => I::Sliders,
+        More::LightingVisualizer => I::Bulb,
+        More::LightingCues => I::Cues,
+        More::Notes => I::Pencil,
+    }
+}
+
+/// A place's bar: its title big; on a phone the drawer's button first.
+#[component]
+pub fn PlaceBar(
+    title: String,
+    phone: bool,
+    on_press: EventHandler<Press>,
+    #[props(default = VNode::empty())] tools: Element,
+) -> Element {
+    if phone {
+        rsx! {
+            Bar { menu: EventHandler::new(move |()| on_press.call(Press::Drawer(true))), title, tools }
+        }
+    } else {
+        rsx! {
+            Bar { title, tools }
+        }
+    }
+}
+
+/// New project, as a button that says its key.
+#[component]
+pub fn NewProject(on_press: EventHandler<Press>) -> Element {
+    rsx! {
+        button {
+            class: "ln-new",
+            "data-home-press": "new-project",
+            title: "An empty project, no tracks, in your songs' folder ({NEW_PROJECT_KEY} anywhere)",
+            onclick: move |_| on_press.call(Press::NewProject),
+            Icon { name: I::Plus, size: 18, w: 2.2 }
+            span { "New project" }
+            kbd { "{NEW_PROJECT_KEY}" }
+        }
+    }
+}
+
+/// The places with their counts, the setlists under them, and the project
+/// open: down the left on a desktop, in the drawer on a phone.
+#[component]
+pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Element {
+    let showing = match at.stack.first() {
+        Some(Opened::Setlist(id) | Opened::Notes(id)) => Some(id.clone()),
+        Some(Opened::Session(_)) | None => None,
+    };
+    let at_place = at.stack.is_empty();
+    rsx! {
+        div { class: "ln-brand",
+            span { class: "mark", "S" }
+            span { class: "nm",
+                b { "Studio" }
+                span { "Launcher" }
+            }
+        }
+        div { class: "scroll",
+            div { class: "sidetabs",
+                for place in PLACES {
+                    {
+                        let count = home.count(place).map(|n| n.to_string()).unwrap_or_default();
+                        let on = at.place == place;
+                        rsx! {
+                            button {
+                                key: "{place.name()}",
+                                class: "sidetab",
+                                "data-home-place": place.name(),
+                                "aria-current": if on && at_place { "page" } else if on { "true" } else { "false" },
+                                onclick: move |_| on_press.call(Press::Place(place)),
+                                Icon { name: place_icon(place), size: 19 }
+                                span { "{place.name()}" }
+                                span { class: "n", "{count}" }
+                            }
+                        }
+                    }
+                }
+            }
+            if home.setlists.iter().any(|card| !card.studio) {
+                div { class: "sidehead", "Setlists" }
+            }
+            for (n , card) in home.setlists.iter().enumerate().filter(|(_, card)| !card.studio).take(8) {
+                button {
+                    key: "{card.id.0}",
+                    class: "siderow",
+                    "data-home-side-setlist": "{card.name}",
+                    "aria-current": "{showing.as_ref() == Some(&card.id)}",
+                    onclick: move |_| on_press.call(Press::Setlist(n)),
+                    span { class: "sw", style: "--h:{look::str_hue(&card.name)}" }
+                    span { class: "lbl", "{card.name}" }
+                    span { class: "nt", "{card.songs}" }
+                }
+            }
+            if let Some(project) = &home.project {
+                div { class: "sidehead", "Open" }
+                button {
+                    class: "siderow",
+                    "data-home-press": "project",
+                    title: "Back into {project}",
+                    onclick: move |_| on_press.call(Press::Project),
+                    span { class: "ic", Icon { name: I::Open, size: 18 } }
+                    span { class: "lbl", "{project}" }
+                }
+            }
+        }
+    }
+}
+
+/// The foot: a detail page's tabs and its round primary button; on a
+/// phone at a place, the places and New project; on Chart and Lyrics, the
+/// transport over them. Nothing at a desktop's place.
+#[component]
+pub fn Foot(at: Where, phone: bool, on_press: EventHandler<Press>) -> Element {
+    let transport = matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics));
+    let (tabs, primary): (Vec<(String, I, bool, Press, &'static str)>, Option<(&str, I, &str, Press)>) = match at.top() {
+        Some(top) if !top.tabs().is_empty() => {
+            let showing = at.tab();
+            let tabs = top
+                .tabs()
+                .iter()
+                .map(|&tab| {
+                    let on = showing == Some(tab) || (tab == Tab::More && at.sheet);
+                    (tab.name().to_owned(), tab_icon(tab), on, Press::Tab(tab), "tab")
+                })
+                .collect();
+            let primary = top.primary().map(|label| (label, I::Play, "primary", Press::Primary));
+            (tabs, primary)
+        }
+        Some(_) => (Vec::new(), None),
+        None if phone => {
+            let tabs = PLACES
+                .iter()
+                .map(|&place| (place.name().to_owned(), place_icon(place), at.place == place, Press::Place(place), "place"))
+                .collect();
+            (tabs, Some(("New project", I::Plus, "new-project-round", Press::NewProject)))
+        }
+        None => (Vec::new(), None),
+    };
+    if tabs.is_empty() && primary.is_none() && !transport {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "ln-foot", "data-home-foot": "",
+            if transport {
+                div { class: "ln-transport", "data-home-transport": "",
+                    button { class: "ln-tr", "data-home-press": "previous", title: "The song before", onclick: move |_| on_press.call(Press::Step(-1)),
+                        Icon { name: I::SkipBack, size: 20 }
+                    }
+                    button { class: "ln-tr play", "data-home-press": "play-song", title: "Play the set from this song", onclick: move |_| on_press.call(Press::PlaySong),
+                        Icon { name: I::Play, size: 22 }
+                    }
+                    button { class: "ln-tr", "data-home-press": "next", title: "The song after", onclick: move |_| on_press.call(Press::Step(1)),
+                        Icon { name: I::Skip, size: 20 }
+                    }
+                }
+            }
+            div { class: "ln-footrow",
+                if !tabs.is_empty() {
+                    div { class: "tabs ln-tabs", "data-home-pill": "",
+                        for (label , icon , on , press , kind) in tabs {
+                            button {
+                                key: "{label}",
+                                class: "tab fav",
+                                "data-home-tab": if kind == "tab" { label.clone() } else { String::new() },
+                                "data-home-place": if kind == "place" { label.clone() } else { String::new() },
+                                "aria-current": if on { "page" } else { "false" },
+                                onclick: move |_| on_press.call(press.clone()),
+                                Icon { name: icon, size: 20 }
+                                span { "{label}" }
+                            }
+                        }
+                    }
+                }
+                if let Some((label, icon, name, press)) = primary {
+                    button {
+                        class: "round prim ln-prim",
+                        "data-home-press": name,
+                        title: "{label}",
+                        aria_label: "{label}",
+                        onclick: move |_| on_press.call(press.clone()),
+                        Icon { name: icon, size: 22, w: 2.2 }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The More sheet, up from the foot, over a scrim that closes it.
+#[component]
+pub fn MoreSheet(on_press: EventHandler<Press>) -> Element {
+    rsx! {
+        div { class: "scrim ln-scrim", onclick: move |_| on_press.call(Press::Back) }
+        div { class: "bsheet ln-sheet", "data-home-more-sheet": "",
+            div { class: "grab" }
+            div { class: "bhead", b { "More for this set" } }
+            for more in MORE {
+                button {
+                    key: "{more.name()}",
+                    class: "mi big",
+                    "data-home-more": more.name(),
+                    onclick: move |_| on_press.call(Press::More(more)),
+                    span { class: "ic", Icon { name: more_icon(more), size: 19 } }
+                    span { "{more.name()}" }
+                }
+            }
+        }
+    }
+}
+
+/// The rail's own sheet: it's drawn in a project's window, where the
+/// Launcher's sheets aren't.
+const RAIL_STYLE: &str = "
+.ln-rail { flex: none; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 8px; background: #0e0e11; border-right: 1px solid #2b2b31; box-sizing: border-box; font-family: \"Instrument Sans\", system-ui, sans-serif; }
+.ln-railb { width: 52px; height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 12px; color: #8b8b94; background: none; border: 0; padding: 0; cursor: pointer; font-size: 10px; font-weight: 650; }
+.ln-railb:hover { background: rgba(255,255,255,.06); color: #f4f4f5; }
+.ln-railb[aria-current=\"page\"] { background: rgba(45,212,191,.13); color: #f4f4f5; }
+.ln-railb span { max-width: 48px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ln-railb svg { display: block; }
+";
+
+/// The places down a project's window's left: the Launcher, lit when
+/// `at_home`; and the project open, named `project`, when there is one,
+/// lit when not at the Launcher.
+#[component]
+pub fn PlaceRail(
+    at_home: ReadSignal<bool>,
+    project: ReadSignal<Option<String>>,
+    on_home: EventHandler<()>,
+    on_project: EventHandler<()>,
+) -> Element {
+    let home = at_home();
+    rsx! {
+        style { {RAIL_STYLE} }
+        nav { class: "ln-rail", "data-place-rail": "", style: "width:{RAIL_WIDTH}px;",
+            button {
+                class: "ln-railb",
+                "data-place": "home",
+                title: "Launcher: new project, sessions, setlists, signal",
+                "aria-current": if home { "page" } else { "false" },
+                onclick: move |_| on_home.call(()),
+                Icon { name: I::Home, size: 22 }
+                span { "Launcher" }
+            }
+            if let Some(name) = project() {
+                button {
+                    class: "ln-railb",
+                    "data-place": "project",
+                    title: "{name}",
+                    "aria-current": if home { "false" } else { "page" },
+                    onclick: move |_| on_project.call(()),
+                    Icon { name: I::Disc, size: 22 }
+                    span { "{name}" }
+                }
+            }
+        }
+    }
+}

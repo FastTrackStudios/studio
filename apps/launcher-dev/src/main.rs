@@ -21,6 +21,25 @@ use setlist_files::{FolderStore, Folders};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("dump") {
+        // What the Launcher would list, as text: for a quick look at the data.
+        let listed = listed(&store());
+        for card in &listed.sessions {
+            println!("{} :: {:?} | {:?} | tags {:?} | sets {:?} | {:?} {:?} {:?} | saved {} | art {}", card.path, card.title, card.artist, card.tags, card.sets, card.stage, card.key, card.length, card.saved, card.art.is_some());
+        }
+        let store = store();
+        let library = store.library();
+        let ids: Vec<String> = library.songs().map(|placed| format!("{:?}", placed.song.id)).take(3).collect();
+        println!("library ids e.g. {ids:?}");
+        for set in store.setlists().setlists() {
+            let first = set.entries.first().map(|e| format!("{:?}", e.piece));
+            println!("set {:?} kind {:?}: {} entries, first {first:?}", set.name, set.details.kind, set.entries.len());
+        }
+        for record in &listed.records {
+            println!("record {:?} {} tracks {:?}", record.name, record.tracks, record.stages);
+        }
+        return;
+    }
     if args.first().map(String::as_str) == Some("shot") {
         std::process::exit(shot(&args[1..]));
     }
@@ -48,8 +67,19 @@ fn listed(store: &FolderStore) -> Launcher {
     let library = store.library();
     let setlists = launcher_model::setlist_cards(&all);
     let root = folders.songs.display().to_string();
+    // When a session was last saved: its `<folder>/<name>.session`'s time.
+    let saved = |path: &str| {
+        // As Studio finds it (`studio::launcher::session_file`): the folder's `.session`.
+        let file = std::fs::read_dir(path).ok().and_then(|entries| {
+            entries.flatten().map(|entry| entry.path()).find(|p| p.is_file() && p.extension().is_some_and(|ext| ext == "session"))
+        });
+        file.and_then(|file| std::fs::metadata(file).ok())
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |since| since.as_millis() as i64)
+    };
     let song_art = |folder: &str| art_in(&Path::new(folder).join("Media"), None).or_else(|| art_in(Path::new(folder), None));
-    let sessions = launcher_model::library_sessions(&library, &all, &root, |_| 0, song_art);
+    let sessions = launcher_model::library_sessions(&library, &all, &root, saved, song_art);
     let records = launcher_model::record_cards(&setlists, &all, &library, |name| art_in(&folders.setlists, Some(name)));
     Launcher {
         setlists,
@@ -99,12 +129,17 @@ fn shot(args: &[String]) -> i32 {
             return 1;
         };
         now += 50.0;
+        window.move_to(at, false, now);
+        eprintln!("launcher-dev shot: {} at {at:?}, cursor {}", pair[1], window.cursor());
+        now += 50.0;
         window.down(at, now);
         now += 50.0;
         window.up(at, now);
         now += 400.0;
         window.settle(now);
     }
+    // Let transitions and animations finish before the picture.
+    window.settle(now + 1000.0);
     for (text, glyph) in window.missing_glyphs() {
         eprintln!("launcher-dev shot: no glyph for {glyph:?} in {text:?}");
     }
@@ -165,6 +200,10 @@ fn App(windowed: bool, width: f64) -> Element {
     let width = use_memo(move || surface() / scale());
     rsx! {
         launcher_view::LauncherPage { home, at, order, session, song, width, page: rsx! {}, on_does }
+        // A shot is one frame: a page's way in would be caught at its start.
+        if !windowed {
+            style { ".page {{ animation: none !important; }}" }
+        }
     }
 }
 

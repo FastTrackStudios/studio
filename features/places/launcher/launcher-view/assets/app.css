@@ -64,9 +64,9 @@
 .window { position: absolute; inset: 0; display: flex; }
 .content { position: relative; flex: 1 1 0px; min-height: 0; height: 100%; display: flex; flex-direction: column; background: var(--desk); }
 .content .stage { flex: 1 1 0px; min-height: 0; }
-/* A desktop: the pages keep a readable measure; back and forward are
-   the top bar's. */
-.content[data-form="desktop"] .page { left: 50%; right: auto; width: min(100%, 860px); transform: translateX(-50%); animation: none; }
+/* A desktop: the pages fill the content area (no fixed measure); back
+   and forward are the top bar's. */
+.content[data-form="desktop"] .page { animation: none; }
 .content[data-form="desktop"] .bar { height: 64px; padding-top: 8px; }
 .content[data-form="desktop"] .bar .back { display: none; }
 .content[data-form="desktop"] .bar .small { font-size: 26px; }
@@ -142,7 +142,6 @@
 
 /* ── Setlists as documents (2026-11-22) ─────────────────────────────── */
 /* A desktop's set page: the running order and the inspector beside it. */
-.content[data-form="desktop"] .page:has(.setbody.wide) { width: min(100%, 1180px); }
 .setgrid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; align-items: start; }
 .inspector { position: sticky; top: 0; background: var(--surface); border: 1px solid #1d1d22; border-radius: 14px; padding: 14px; min-height: 200px; }
 .insp-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; color: var(--ink-3); padding: 28px 10px; }
