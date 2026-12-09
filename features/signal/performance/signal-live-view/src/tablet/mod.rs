@@ -24,7 +24,7 @@ mod routing;
 mod routing_canvas;
 #[allow(dead_code)]
 mod shell;
-mod sidebar;
+pub mod sidebar;
 #[allow(dead_code)]
 mod switches;
 #[allow(dead_code)]

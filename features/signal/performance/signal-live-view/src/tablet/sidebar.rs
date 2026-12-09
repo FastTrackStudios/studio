@@ -16,6 +16,25 @@ use super::marks::ProfileIcon;
 use super::tokens::*;
 use crate::adapter::Rig;
 
+/// Where the rig plays, as the sidebar says it under the profile's name,
+/// with Load or Unload beside it: the app's, given as a context
+/// ([`RigHere`]); none: nothing said (a track's rig, played where it is).
+#[derive(Debug, Clone, PartialEq)]
+pub enum RigState {
+    /// Started here by Load: Unload stops it.
+    Loaded,
+    /// No rig on this computer: the profile shown unplugged, a controller;
+    /// Load starts it here. Why the last Load failed, if it did.
+    Controller { failed: Option<String> },
+}
+
+/// The rig's state and the press that loads (true) or unloads it.
+#[derive(Clone, PartialEq)]
+pub struct RigHere {
+    pub state: RigState,
+    pub on_load: EventHandler<bool>,
+}
+
 #[component]
 pub fn ProfileView() -> Element {
     let rig = use_context::<Rig>();
@@ -24,6 +43,7 @@ pub fn ProfileView() -> Element {
     let count = profile.stacks.len();
     let patches: usize = profile.stacks.iter().map(|stack| stack.patches.len()).sum();
     let colour = name_colour(&name).to_string();
+    let here = try_use_context::<RigHere>();
     rsx! {
         section { style: "position: relative; height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: {SHEET}; font-family: {FONT}; color: {INK};",
             div { style: "flex: 1; min-height: 0; display: flex; flex-direction: column; background: {ROW_ON};",
@@ -34,6 +54,9 @@ pub fn ProfileView() -> Element {
                         span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{name}" }
                         span { style: "font-size: 13px; color: {INK_3};", "{count} stacks · {patches} patches" }
                     }
+                }
+                if let Some(here) = here {
+                    RigRow { here }
                 }
                 div { style: "flex: 1; min-height: 0; overflow-y: scroll;",
                     div { style: "position: relative; padding: 0 0 8px 0;",
@@ -147,6 +170,40 @@ fn StackPatches(stack: Stack, cursor: usize) -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Load's and Unload's look.
+fn rig_button() -> String {
+    format!("flex-shrink: 0; height: 36px; padding: 0 14px; border-radius: {R}; border: 1px solid {RULE_STRONG}; background: {FILL}; color: {INK}; font-family: {FONT}; font-size: 14px; font-weight: 650; cursor: pointer;")
+}
+
+/// Under the profile: where its rig plays, and Load or Unload.
+#[component]
+fn RigRow(here: RigHere) -> Element {
+    let (said, button, load) = match &here.state {
+        RigState::Loaded => ("Rig loaded on this computer", "Unload rig", false),
+        RigState::Controller { .. } => ("Controller · no rig on this computer", "Load rig", true),
+    };
+    let failed = match &here.state {
+        RigState::Controller { failed: Some(why) } => Some(why.clone()),
+        RigState::Loaded | RigState::Controller { failed: None } => None,
+    };
+    let on_load = here.on_load;
+    rsx! {
+        div { "data-signal-rig-row": if load { "controller" } else { "loaded" }, style: "flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 10px 16px; border-bottom: 1px solid {RULE};",
+            div { style: "display: flex; align-items: center; gap: 10px;",
+                span { style: "flex: 1; min-width: 0; font-size: 13px; color: {INK_2};", "{said}" }
+                if load {
+                    button { "data-signal-load": "", style: rig_button(), onclick: move |_| on_load.call(true), "{button}" }
+                } else {
+                    button { "data-signal-unload": "", style: rig_button(), onclick: move |_| on_load.call(false), "{button}" }
+                }
+            }
+            if let Some(why) = failed {
+                span { "data-signal-live": "unavailable", style: "font-size: 12px; color: #f59e0b;", "Signal Live didn't start: {why}" }
             }
         }
     }

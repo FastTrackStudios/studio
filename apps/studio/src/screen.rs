@@ -1993,102 +1993,96 @@ fn SignalLivePanel() -> Element {
 }
 
 /// What Signal Live shows in a window.
-enum SignalShown {
+pub(crate) enum SignalShown {
     /// A session track's rig, or the rig Load started: played.
     Rig { live: Rc<Live>, loaded_here: bool },
     /// No rig on this engine: the profile unplugged, and why the last Load
     /// failed, if it did.
-    Controller { live: Rc<Live>, profile: String, failed: Option<String> },
+    Controller { live: Rc<Live>, failed: Option<String> },
     Unavailable(String),
+}
+
+impl SignalShown {
+    /// The rig, played or unplugged, if there's one to show.
+    pub(crate) fn live(&self) -> Option<Rc<Live>> {
+        match self {
+            SignalShown::Rig { live, .. } | SignalShown::Controller { live, .. } => Some(live.clone()),
+            SignalShown::Unavailable(_) => None,
+        }
+    }
+
+    /// What the sidebar says of it under the profile, with Load or Unload:
+    /// none for a track's rig (it plays where it is).
+    pub(crate) fn state(&self) -> Option<signal_live_view::RigState> {
+        match self {
+            SignalShown::Rig { loaded_here: true, .. } => Some(signal_live_view::RigState::Loaded),
+            SignalShown::Controller { failed, .. } => Some(signal_live_view::RigState::Controller { failed: failed.clone() }),
+            SignalShown::Rig { loaded_here: false, .. } | SignalShown::Unavailable(_) => None,
+        }
+    }
 }
 
 type Live = signal_live_view::Live;
 
-const SIGNAL_BAR: &str = "display:flex; align-items:center; gap:12px; padding:6px 12px; background:#111318; border-bottom:1px solid #23262d; color:#9aa0aa; font-size:12px;";
-const SIGNAL_BUTTON: &str = "padding:4px 12px; border-radius:6px; border:1px solid #3a3f4a; background:#1b1e25; color:#e6e8ec; font-size:12px; cursor:pointer;";
+/// What Signal Live shows on `track` (its rig), or with none: the rig Load
+/// started here, else the profile unplugged (a controller).
+pub(crate) fn signal_shown(screen: &Screen, track: Option<track::TrackId>) -> SignalShown {
+    let Some(hub) = &screen.platform.hub else {
+        return SignalShown::Unavailable("Signal Live plays on this computer's engine: this window has none".to_owned());
+    };
+    let live = |started: crate::signal_live::Started| Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms));
+    match track {
+        Some(track) => match hub.borrow_mut().signal_live_on(track) {
+            Some(started) => SignalShown::Rig { live: live(started), loaded_here: false },
+            None => SignalShown::Unavailable("that track's rig isn't playing".to_owned()),
+        },
+        None => {
+            let playing = hub.borrow().signal_live_playing();
+            match playing {
+                Some(started) => SignalShown::Rig { live: live(started), loaded_here: true },
+                None => {
+                    let (profile, failed) = hub.borrow().signal_live_unplugged();
+                    SignalShown::Controller { live: Rc::new(Live::unplugged(profile)), failed }
+                }
+            }
+        }
+    }
+}
+
+/// The rig loaded here (true) or unloaded, and `pressed` counted on, so
+/// what shows it is made again. A failed Load is kept by the rig and said
+/// on the screen made again; a failed Unload is refused.
+pub(crate) fn signal_load(screen: &Screen, load: bool, mut pressed: Signal<u32>) {
+    let Some(hub) = &screen.platform.hub else { return };
+    let done = if load { hub.borrow_mut().load_signal_live().map(drop) } else { hub.borrow_mut().unload_signal_live() };
+    if let (Err(why), false) = (done, load) {
+        let mut refused = screen.refused;
+        refused.set(Some(why));
+    }
+    pressed += 1;
+}
 
 #[component]
 fn SignalLiveOn(track: Option<track::TrackId>, pressed: Signal<u32>) -> Element {
     let screen: Screen = use_context();
-    let shown = use_hook(|| {
-        let Some(hub) = &screen.platform.hub else {
-            return Rc::new(SignalShown::Unavailable("Signal Live plays on this computer's engine: this window has none".to_owned()));
-        };
-        let live = |started: crate::signal_live::Started| Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms));
-        let shown = match track {
-            Some(track) => match hub.borrow_mut().signal_live_on(track) {
-                Some(started) => SignalShown::Rig { live: live(started), loaded_here: false },
-                None => SignalShown::Unavailable("that track's rig isn't playing".to_owned()),
-            },
-            None => {
-                let playing = hub.borrow().signal_live_playing();
-                match playing {
-                    Some(started) => SignalShown::Rig { live: live(started), loaded_here: true },
-                    None => {
-                        let (profile, failed) = hub.borrow().signal_live_unplugged();
-                        SignalShown::Controller {
-                            profile: profile.name.clone(),
-                            live: Rc::new(Live::unplugged(profile)),
-                            failed,
-                        }
-                    }
-                }
-            }
-        };
-        Rc::new(shown)
-    });
-    let press = {
+    let shown = use_hook(|| Rc::new(signal_shown(&screen, track)));
+    // Load and Unload are the sidebar's, under the profile.
+    if let Some(state) = shown.state() {
         let screen = screen.clone();
-        move |load: bool| {
-            let Some(hub) = &screen.platform.hub else { return };
-            // A failed Load is kept by the rig and said on the screen made again.
-            let done = if load { hub.borrow_mut().load_signal_live().map(drop) } else { hub.borrow_mut().unload_signal_live() };
-            if let (Err(why), false) = (done, load) {
-                let mut refused = screen.refused;
-                refused.set(Some(why));
-            }
-            let mut pressed = pressed;
-            pressed += 1;
-        }
-    };
-    match &*shown {
-        SignalShown::Rig { live, loaded_here: false } => rsx! { signal_live_view::SignalLive { live: signal_live_view::LiveRef(live.clone()) } },
-        SignalShown::Rig { live, loaded_here: true } => {
-            let press = press.clone();
-            rsx! {
-                div { "data-signal-rig": "loaded", style: "flex:1; display:flex; flex-direction:column; min-width:0; min-height:0;",
-                    div { style: SIGNAL_BAR,
-                        span { style: "flex:1;", "Rig loaded on this computer" }
-                        button { "data-signal-unload": "", style: SIGNAL_BUTTON, onclick: move |_| press(false), "Unload rig" }
-                    }
-                    div { style: "flex:1; display:flex; min-width:0; min-height:0;",
-                        signal_live_view::SignalLive { live: signal_live_view::LiveRef(live.clone()) }
-                    }
-                }
-            }
-        }
-        SignalShown::Controller { live, profile, failed } => {
-            let press = press.clone();
-            rsx! {
-                div { "data-signal-live": "controller", style: "flex:1; display:flex; flex-direction:column; min-width:0; min-height:0;",
-                    div { style: SIGNAL_BAR,
-                        span { style: "flex:1;", "Controller · no rig on this computer" }
-                        button { "data-signal-load": "", style: SIGNAL_BUTTON, onclick: move |_| press(true), "Load rig: {profile}" }
-                    }
-                    if let Some(why) = failed {
-                        div { "data-signal-live": "unavailable", style: "padding:8px 12px; color:#f59e0b; font-size:12px;", "Signal Live didn't start: {why}" }
-                    }
-                    div { style: "flex:1; display:flex; min-width:0; min-height:0;",
-                        signal_live_view::SignalLive { live: signal_live_view::LiveRef(live.clone()) }
-                    }
-                }
-            }
-        }
-        SignalShown::Unavailable(why) => rsx! {
+        use_context_provider(|| signal_live_view::RigHere { state, on_load: EventHandler::new(move |load| signal_load(&screen, load, pressed)) });
+    }
+    match (&*shown, shown.live()) {
+        (SignalShown::Unavailable(why), _) => rsx! {
             div { "data-signal-live": "unavailable", style: "flex:1; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center;",
                 "Signal Live didn't start: {why}"
             }
         },
+        (now, Some(live)) => rsx! {
+            div { "data-signal-live": if matches!(now, SignalShown::Controller { .. }) { "controller" } else { "rig" }, style: "flex:1; display:flex; min-width:0; min-height:0;",
+                signal_live_view::SignalLive { live: signal_live_view::LiveRef(live) }
+            }
+        },
+        (SignalShown::Rig { .. } | SignalShown::Controller { .. }, None) => rsx! {},
     }
 }
 

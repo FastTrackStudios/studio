@@ -1271,14 +1271,25 @@ enum RigPage {
 /// its macros or the browser, filling the page above the pill.
 #[component]
 fn HomeRig(page: RigPage) -> Element {
+    // Made again after each Load or Unload: the rig as it is then.
+    let pressed = use_signal(|| 0_u32);
+    rsx! { HomeRigNow { key: "{pressed}", page, pressed } }
+}
+
+/// [`HomeRig`] as the rig is now: when it's playing here (Home never
+/// starts it on its own: that puts its track on the engine), else the
+/// profile unplugged, a controller, with Load in the sidebar (the Signal
+/// tab's page).
+#[component]
+fn HomeRigNow(page: RigPage, pressed: Signal<u32>) -> Element {
     let screen: Screen = use_context();
-    // The rig when it's playing (Home never starts it: that puts its track
-    // on the engine); else the profile it keeps, unplugged. The switches
-    // are there either way.
-    let live = use_hook(|| match screen.platform.hub.as_ref().and_then(|hub| hub.borrow().signal_live_playing()) {
-        Some(started) => std::rc::Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms)),
-        None => unplugged(),
-    });
+    let shown = use_hook(|| std::rc::Rc::new(crate::screen::signal_shown(&screen, None)));
+    if let Some(state) = shown.state() {
+        let screen = screen.clone();
+        use_context_provider(|| signal_live_view::RigHere { state, on_load: EventHandler::new(move |load| crate::screen::signal_load(&screen, load, pressed)) });
+    }
+    // No engine in this window: the profile Signal Live keeps, unplugged.
+    let live = shown.live().unwrap_or_else(unplugged);
     rsx! {
         div { "data-home-switches": "", style: "position:absolute; inset:0; display:flex; padding:12px 12px 96px; box-sizing:border-box;",
             match page {
