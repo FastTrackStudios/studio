@@ -288,6 +288,10 @@ pub enum LightAsk {
     KindTags { kind: FxKind, tags: Vec<String> },
     /// The colour presets, in order: each a name and its colour palettes.
     Presets(Vec<(String, Vec<String>)>),
+    /// A look of Ignition's library on the desk (seeded from the library
+    /// through the venue's roles where the desk has none of its name) and
+    /// played, by its id.
+    FromLibrary(String),
     /// AUTO: its queued look now (GO in auto).
     AutoGo,
     /// AUTO: another pick for the next look.

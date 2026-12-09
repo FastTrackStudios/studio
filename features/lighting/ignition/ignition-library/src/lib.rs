@@ -56,6 +56,22 @@ impl Library {
         Library::read(FILES.iter().copied())
     }
 
+    /// The factory library, read once and shared: its files are in the
+    /// binary and never change (a file that doesn't read leaves it out;
+    /// the tests hold that to none).
+    #[must_use]
+    pub fn shared() -> &'static Library {
+        // layout:allow(static) the factory files are in the binary and never change: read once, like an include_str!
+        static SHARED: std::sync::OnceLock<Library> = std::sync::OnceLock::new();
+        SHARED.get_or_init(|| Library::factory().unwrap_or_default())
+    }
+
+    /// The look of this name (its `name`, not its id), and its id.
+    #[must_use]
+    pub fn look_named(&self, name: &str) -> Option<(&str, &Look)> {
+        self.looks.iter().find(|(_, look)| look.name == name).map(|(id, look)| (id.as_str(), look))
+    }
+
     /// The factory library's version.
     #[must_use]
     pub fn version(&self) -> &str {

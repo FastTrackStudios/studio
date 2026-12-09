@@ -40,6 +40,10 @@ midi-item.workspace = true
 midi-conventions.workspace = true
 
 [dev-dependencies]
+# A library look seeded onto a real desk and played (tests/it/library_looks.rs).
+launcher-model.workspace = true
+ignition-library.workspace = true
+light-effect-library.workspace = true
 # Out of the Black as presses of a desk.
 desk-items.workspace = true
 # The hit items, read (tests: their notes, their role).

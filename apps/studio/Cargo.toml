@@ -238,6 +238,8 @@ setlist-import.workspace = true
 setlist-bar.workspace = true
 # Home: New project, the recent projects, the setlists (#985).
 launcher-model.workspace = true
+# Ignition's factory library: looks seeded onto the desk, plans.
+ignition-library.workspace = true
 launcher-view.workspace = true
 # `studio follow-table`: an outside player's set read into the table
 # following it reads (#1158), and given to the engine with its setlist.

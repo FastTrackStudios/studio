@@ -76,6 +76,8 @@ fn library(screen: &Screen) -> Vec<(String, String)> {
         .map(|all| {
             all.iter()
                 .filter(|each| each.get("plays").and_then(serde_json::Value::as_bool) != Some(false))
+                // A song's old name for a library effect never plays live.
+                .filter(|each| each.get("alias").is_none_or(serde_json::Value::is_null))
                 .filter_map(|each| {
                     // The file's own Ignition tags (kind, weight, tags), else its family's words.
                     let own: Vec<&str> = each.get("tags").and_then(|t| t.as_array()).map(|t| t.iter().filter_map(|w| w.as_str()).collect()).unwrap_or_default();
@@ -136,6 +138,119 @@ pub fn fill(screen: &Screen, desk: &mut PhoneDesk) {
         show.presets.iter().map(|p| ColourPreset { name: p.name.clone(), colours: p.colours.iter().map(|c| (c.clone(), swatch(c))).collect() }).collect()
     };
     desk.points = focus_points(palettes).into_iter().map(|(name, _)| name).collect();
+    desk.library_looks = launcher_model::library_looks::listed(ignition_library::Library::shared());
+}
+
+/// The paired venue's groups for each profile role it binds.
+pub fn role_bindings(screen: &Screen) -> std::collections::BTreeMap<String, Vec<String>> {
+    fn groups(selection: &patch::Selection) -> Vec<String> {
+        match selection {
+            patch::Selection::Group(name) => vec![name.clone()],
+            patch::Selection::Union(all) => all.iter().flat_map(groups).collect(),
+            _ => Vec::new(),
+        }
+    }
+    let project = screen.project.read();
+    let rig = show_import::pairing::rig(&project);
+    rig.patch.bindings().roles.iter().map(|(role, selection)| (role.clone(), groups(selection))).filter(|(_, g)| !g.is_empty()).collect()
+}
+
+/// A library look on the desk and playing (`LightAsk::FromLibrary`): seeded
+/// from the library through the venue's roles where the desk has no look
+/// of its name (the effects its continuous layer needs added to the desk
+/// first), its default colour preset written in, then landed as a person's
+/// press would (GO MODE holds it like any look).
+fn from_library(screen: &Screen, mut busk: Signal<Busk>, id: &str) {
+    use launcher_model::library_looks::seed;
+    let library = ignition_library::Library::shared();
+    let Some(look) = library.looks.get(id) else { return };
+    let roles = launcher_model::library_looks::role_groups(library, &role_bindings(screen));
+    let desk = || {
+        let mut desk = crate::launcher::phone_desk(screen);
+        fill(screen, &mut desk);
+        desk
+    };
+    let mut now = desk();
+    let mut seeded = seed(library, id, &now, &roles, None);
+    if now.look_named(&look.name).is_none() {
+        if let Some(missing) = seeded.as_ref().map(|s| s.missing.clone()).filter(|m| !m.is_empty()) {
+            for (column, effect) in missing {
+                add_effect_entry(screen, column, &effect);
+            }
+            now = desk();
+            seeded = seed(library, id, &now, &roles, None);
+        }
+        if let Some(seeded) = &seeded {
+            add_look(screen, seeded);
+        }
+    }
+    if let Some(preset) = seeded.as_ref().and_then(|s| s.preset.as_deref()).and_then(|p| library.presets.get(p)) {
+        library_preset(screen, preset);
+    }
+    let focus = seeded.as_ref().map_or(busk.peek().focus, |s| s.focus);
+    let at = launcher_view::now_ms();
+    if busk.peek().auto {
+        let bpm = busk.peek().bpm;
+        busk.write().planner.manual(at, bpm);
+    }
+    let mut drives = busk.write().press(BuskPress::Change { change: Change::Look(Some(look.name.clone())), at });
+    drives.extend(busk.write().press(BuskPress::Change { change: Change::Focus(focus), at }));
+    let state = busk.peek().clone();
+    drive(screen, &state, drives);
+}
+
+/// A seeded library look stored on the desk (one undo step).
+fn add_look(screen: &Screen, seeded: &launcher_model::library_looks::Seeded) {
+    let project = screen.project.peek().clone();
+    let id = project.show.desk.looks.iter().map(|l| l.id.0).max().map_or(1, |most| most + 1);
+    let cells = seeded
+        .cells
+        .iter()
+        .map(|cell| playback::LookCell {
+            energy: cell.step,
+            focus: focus_of(cell.focus),
+            columns: cell
+                .columns
+                .iter()
+                .map(|c| playback::CellColumn { column: ColumnId(c.column), live: vec![EntryId(c.entry)], params: playback::Params { level: c.level.unwrap_or(1.0), ..playback::Params::default() } })
+                .collect(),
+        })
+        .collect();
+    let look = playback::Look {
+        id: LookId(id),
+        name: seeded.name.clone(),
+        cells,
+        fx: seeded.fx.iter().map(|(kind, include, exclude)| playback::FxOverride { kind: kind_of(*kind), include: include.clone(), exclude: exclude.clone() }).collect(),
+        steps: seeded.steps.iter().map(|s| playback::EnergyStep { id: s.id, name: s.name.clone(), at: s.at }).collect(),
+    };
+    screen.run_action(actions::Action::Desk(DeskAction::AddLook { look, index: usize::MAX }));
+}
+
+/// A library colour preset written into the `Live` scheme: its back,
+/// accent, front and hit into the scheme's Primary, Secondary, Tertiary
+/// and Accent slots (where it has them; else its slots in order), played.
+fn library_preset(screen: &Screen, preset: &ignition_library::Preset) {
+    use launcher_model::library_looks::scheme_slot;
+    let project = screen.project.peek().clone();
+    let palettes = &project.show.palettes;
+    let Some(base) = palettes.scheme.as_deref().and_then(|name| palettes.scheme_named(name)).or_else(|| palettes.schemes.first()) else { return };
+    let mut steps = Vec::new();
+    if palettes.scheme_named(LIVE_SCHEME).is_none() {
+        steps.push(actions::Action::Palette(palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: LIVE_SCHEME.to_owned(), slots: base.slots.clone(), meta: base.meta.clone() } }));
+    }
+    let named = ["back", "accent", "front", "hit"].iter().any(|slot| base.slots.contains_key(scheme_slot(slot)));
+    let order: Vec<&String> = base.slots.keys().collect();
+    for (n, slot) in ["back", "accent", "front", "hit"].iter().enumerate() {
+        let Some(colour) = preset.slots.get(*slot) else { continue };
+        let target = if named { base.slots.contains_key(scheme_slot(slot)).then(|| scheme_slot(slot).to_owned()) } else { order.get(n).map(|s| (*s).clone()) };
+        if let Some(target) = target {
+            steps.push(actions::Action::Palette(palette::PaletteAction::SetSchemeSlot { scheme: LIVE_SCHEME.to_owned(), slot: target, colour: Some(colour.clone()) }));
+        }
+    }
+    if palettes.scheme.as_deref() != Some(LIVE_SCHEME) {
+        steps.push(actions::Action::Palette(palette::PaletteAction::SetScheme { scheme: Some(LIVE_SCHEME.to_owned()) }));
+    }
+    screen.run_actions(steps);
 }
 
 fn kind_back(kind: playback::FxKind) -> Option<FxKind> {
@@ -192,32 +307,42 @@ fn run_fx(screen: &Screen, runs: Vec<FxRun>) {
         match run {
             FxRun::Press(one) => press(screen, one),
             FxRun::Add { column, effect } => {
-                let project = screen.project.peek().clone();
-                let palettes = &project.show.palettes;
-                let found = palettes.palettes.iter().find(|p| matches!(&p.body, palette::Body::Fx(fx) if fx.effect == effect)).map(|p| p.name.clone());
-                let mut steps = Vec::new();
-                let name = found.unwrap_or_else(|| {
-                    steps.push(actions::Action::Palette(palette::PaletteAction::AddPalette {
-                        palette: palette::Palette::new(effect.clone(), palette::Body::Fx(palette::Fx { effect: effect.clone(), ..palette::Fx::default() })),
-                    }));
-                    effect.clone()
-                });
-                let Some(into) = project.show.desk.column(ColumnId(column)) else { continue };
-                let id = into.entries.iter().map(|e| e.id.0).max().map_or(1, |most| most + 1);
-                let entry = playback::Entry {
-                    id: EntryId(id),
-                    name: if into.entries.iter().any(|e| e.name == effect) { format!("{effect} {id}") } else { effect.clone() },
-                    content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Fx, name } },
-                    mode: playback::Mode::Latch,
-                    releases_all: false,
-                    tags: Vec::new(),
-                };
-                steps.push(actions::Action::Desk(DeskAction::AddDeskEntry { column: ColumnId(column), entry, index: usize::MAX }));
-                screen.run_actions(steps);
-                let _ = screen.run_playback(PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(id) });
+                if let Some(id) = add_effect_entry(screen, column, &effect) {
+                    let _ = screen.run_playback(PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(id) });
+                }
             }
         }
     }
+}
+
+/// A library effect added to `column` as an entry (an FX palette for it
+/// when the show has none, and the entry: one undo step), not selected:
+/// the entry's number.
+fn add_effect_entry(screen: &Screen, column: u32, effect: &str) -> Option<u32> {
+    let effect = effect.to_owned();
+    let project = screen.project.peek().clone();
+    let palettes = &project.show.palettes;
+    let found = palettes.palettes.iter().find(|p| matches!(&p.body, palette::Body::Fx(fx) if fx.effect == effect)).map(|p| p.name.clone());
+    let mut steps = Vec::new();
+    let name = found.unwrap_or_else(|| {
+        steps.push(actions::Action::Palette(palette::PaletteAction::AddPalette {
+            palette: palette::Palette::new(effect.clone(), palette::Body::Fx(palette::Fx { effect: effect.clone(), ..palette::Fx::default() })),
+        }));
+        effect.clone()
+    });
+    let into = project.show.desk.column(ColumnId(column))?;
+    let id = into.entries.iter().map(|e| e.id.0).max().map_or(1, |most| most + 1);
+    let entry = playback::Entry {
+        id: EntryId(id),
+        name: if into.entries.iter().any(|e| e.name == effect) { format!("{effect} {id}") } else { effect.clone() },
+        content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Fx, name } },
+        mode: playback::Mode::Latch,
+        releases_all: false,
+        tags: Vec::new(),
+    };
+    steps.push(actions::Action::Desk(DeskAction::AddDeskEntry { column: ColumnId(column), entry, index: usize::MAX }));
+    screen.run_actions(steps);
+    Some(id)
 }
 
 /// The saved look of `name`, by number.
@@ -340,6 +465,7 @@ pub fn ask(screen: &Screen, mut busk: Signal<Busk>, open: Option<Callback<Tab>>,
             };
             act(screen, busk, acts);
         }
+        LightAsk::FromLibrary(id) => from_library(screen, busk, &id),
         LightAsk::Open(tab) => {
             if let Some(open) = open {
                 open.call(tab);

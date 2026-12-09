@@ -1,0 +1,146 @@
+//! A look of Ignition's library on a real desk (docs/ignition, "Looks"):
+//! Cinematic Hang seeded onto Room 138's starting desk through the venue's
+//! roles, recalled as the busk does (`playback.recall_look`), read back as
+//! the stage reads the wire: the back up with the energy, the faces only
+//! with focus.
+
+use std::sync::Arc;
+
+use ignition_library::Library;
+use launcher_model::busk::Focus;
+use launcher_model::desk::{DeskColumn, DeskEntry, DeskGroup, Family, PhoneDesk, Whose};
+use launcher_model::library_looks::{role_groups, seed};
+use palette::{Body, PaletteKind, Target};
+use playback::{CellColumn, ColumnId, Content, EntryId, Live, LookCell, LookId, Owner, Params, PlaybackAction};
+use show_cook::Stage;
+use show_cook::live_items::{ItemLights, PlayingItems};
+use time::SampleRate;
+
+use crate::pilot::{of_group, room};
+
+const DESK: (item::ItemId, track::TrackId) = (item::ItemId(u64::MAX), track::TrackId(u64::MAX));
+
+/// The desk as the phone shows it (what `apps/studio`'s `phone_desk`
+/// makes): each group's columns, each entry's level, colour name or effect.
+fn phone(project: &project::ProjectState) -> PhoneDesk {
+    let palettes = &project.show.palettes;
+    let mut desk = PhoneDesk::default();
+    for column in &project.show.desk.columns {
+        let Some(Target::Group(group)) = &column.target else { continue };
+        let family = match column.family {
+            playback::Family::Intensity => Family::Level,
+            playback::Family::Colour => Family::Colour,
+            playback::Family::Fx => Family::Fx,
+            _ => continue,
+        };
+        let entries = column
+            .entries
+            .iter()
+            .map(|e| {
+                let (level, effect, off) = match &e.content {
+                    Content::Off => (None, None, true),
+                    Content::Palette { palette } => match palettes.get(palette.kind, &palette.name).map(|p| &p.body) {
+                        Some(Body::Intensity(i)) if palette.kind == PaletteKind::Intensity => (Some(i.level as f32), None, false),
+                        Some(Body::Fx(fx)) => (None, Some(fx.effect.clone()), false),
+                        _ => (None, None, false),
+                    },
+                    _ => (None, None, false),
+                };
+                DeskEntry { id: e.id.0, name: e.name.clone(), swatch: Vec::new(), flash: false, live: false, held: false, off, level, effect, tags: e.tags.clone() }
+            })
+            .collect();
+        let made = DeskColumn { id: column.id.0, name: column.name.clone(), family, whose: Whose::Show, locked: false, active: false, level: 1.0, rate: 1.0, size: 1.0, phase: 0.0, entries };
+        match desk.groups.iter_mut().find(|g| &g.name == group) {
+            Some(g) => g.columns.push(made),
+            None => desk.groups.push(DeskGroup { name: group.clone(), columns: vec![made] }),
+        }
+    }
+    desk.library = light_effect_library::Library::shipped().effects().filter(|e| e.alias.is_none()).map(|e| (e.name.clone(), e.selectable_tags())).collect();
+    desk
+}
+
+/// The venue's bindings, profile role → its groups.
+fn bindings(project: &project::ProjectState) -> std::collections::BTreeMap<String, Vec<String>> {
+    project
+        .patch
+        .bindings()
+        .roles
+        .iter()
+        .filter_map(|(role, selection)| match selection {
+            patch::Selection::Group(name) => Some((role.clone(), vec![name.clone()])),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the rig shows at 2 s with `live` on the desk.
+fn shown(project: &project::ProjectState, live: &Live) -> Vec<stage_picture::Reading> {
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let played = desk_items::played(&[], &project.show.desk, live, &project.show.palettes, &tempo, DESK);
+    let stage = Arc::new(Stage::from_project(&project.patch, &project.fixtures, &project.show));
+    let mut lights = ItemLights::build(&PlayingItems { stage, lists: &show_cook::items::Lists::default(), items: &played, tempo: &tempo, rate: SampleRate::constant(48_000), hz: 40, hand: None });
+    let mut frame = Vec::new();
+    for k in 0..=80 {
+        frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0).levels.to_vec();
+    }
+    let numbers = lights.evaluate_at(80, time::Seconds(2.0), 0.0).numbers;
+    stage_picture::readings(&project.patch, &project.fixtures, |u| numbers.iter().position(|n| *n == u && u != 0).map(|i| &frame[i]))
+}
+
+fn focus_of(focus: Focus) -> playback::Focus {
+    match focus {
+        Focus::Dark => playback::Focus::Dark,
+        Focus::Silhouette => playback::Focus::Silhouette,
+        Focus::Ambient => playback::Focus::Ambient,
+        Focus::Lead => playback::Focus::Lead,
+        Focus::All => playback::Focus::All,
+    }
+}
+
+#[test]
+fn a_library_look_seeded_onto_room_138_plays_by_energy_and_focus() {
+    let room = room();
+    let library = Library::shared();
+    let roles = role_groups(library, &bindings(&room));
+    assert!(roles.contains_key("key") && roles.contains_key("back"), "{roles:?}");
+    let seeded = seed(library, "cinematic-hang", &phone(&room), &roles, None).unwrap();
+    // As the busk stores it (apps/studio lights_busk::add_look).
+    let look = playback::Look {
+        id: LookId(1),
+        name: seeded.name.clone(),
+        cells: seeded
+            .cells
+            .iter()
+            .map(|cell| LookCell {
+                energy: cell.step,
+                focus: focus_of(cell.focus),
+                columns: cell.columns.iter().map(|c| CellColumn { column: ColumnId(c.column), live: vec![EntryId(c.entry)], params: Params { level: c.level.unwrap_or(1.0), ..Params::default() } }).collect(),
+            })
+            .collect(),
+        fx: Vec::new(),
+        steps: seeded.steps.iter().map(|s| playback::EnergyStep { id: s.id, name: s.name.clone(), at: s.at }).collect(),
+    };
+    let lit = room.apply(&project::ProjectAction::Desk(playback::DeskAction::AddLook { look, index: 0 })).unwrap();
+    let recall = |energy: f32, focus: f32| {
+        let by = Owner::Hand { by: "busk".into() };
+        let live = Live::default().apply(&lit.show.desk, &PlaybackAction::RecallLook { look: LookId(1), energy, focus, fade: None }, &by, 0.0).unwrap();
+        shown(&lit, &live)
+    };
+    let level = |read: &[stage_picture::Reading], group: &str| of_group(&lit, read, group).iter().map(|r| r.fixture.intensity).fold(0.0_f32, f32::max);
+    let back = roles["back"][0].clone();
+    let key = roles["key"][0].clone();
+    // Black: nothing of the look lit.
+    let black = recall(0.0, 1.0);
+    assert!(level(&black, &back) < 0.05, "black: the back out ({})", level(&black, &back));
+    // Slam at All: the back full, the faces lit.
+    let slam = recall(1.0, 1.0);
+    assert!(level(&slam, &back) > 0.6, "slam: the back up ({})", level(&slam, &back));
+    assert!(level(&slam, &key) > 0.3, "slam at All: faces lit ({})", level(&slam, &key));
+    // Slam in the dark: the back still up, the faces dark.
+    let dark = recall(1.0, 0.0);
+    assert!(level(&dark, &back) > 0.6 && level(&dark, &key) < 0.05, "dark: back {} key {}", level(&dark, &back), level(&dark, &key));
+    // Glow sits between.
+    let glow = recall(0.25, 0.0);
+    let (g, s) = (level(&glow, &back), level(&slam, &back));
+    assert!(g > 0.05 && g < s, "glow: the back low ({g} under {s})");
+}

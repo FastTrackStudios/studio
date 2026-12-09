@@ -17,6 +17,9 @@ song.workspace = true
 # The recent projects' file.
 serde.workspace = true
 serde_json.workspace = true
+# Ignition's factory library: the looks a busk seeds its desk from, their
+# palettes by energy, the roles, and a song's plan's format.
+ignition-library.workspace = true
 
 [dev-dependencies]
 song-key.workspace = true

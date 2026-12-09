@@ -10912,6 +10912,7 @@ dependencies = [
 name = "launcher-model"
 version = "0.1.0"
 dependencies = [
+ "ignition-library",
  "serde",
  "serde_json",
  "setlist",
@@ -18545,7 +18546,10 @@ dependencies = [
  "drum-hits",
  "fixture",
  "flate2",
+ "ignition-library",
  "item",
+ "launcher-model",
+ "light-effect-library",
  "light-fixture",
  "light-frames",
  "light-patch",
@@ -19722,6 +19726,7 @@ dependencies = [
  "headless-window",
  "history",
  "hound",
+ "ignition-library",
  "item",
  "jiff 0.2.46",
  "key-bindings",

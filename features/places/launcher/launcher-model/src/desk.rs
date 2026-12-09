@@ -164,6 +164,8 @@ pub struct PhoneDesk {
     /// Whether the presets are the desk's own (else made from the
     /// colours: [`presets_from`]).
     pub own_presets: bool,
+    /// Ignition's library looks, to seed the desk's from.
+    pub library_looks: Vec<crate::library_looks::LibraryLook>,
 }
 
 /// A colour preset: its name and its colours, each a colour palette's name

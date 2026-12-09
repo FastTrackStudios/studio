@@ -18,6 +18,7 @@ pub mod busk;
 pub mod desk;
 pub mod gesture;
 pub mod ignition;
+pub mod library_looks;
 pub mod live_fx;
 pub mod looks;
 pub mod macros;
@@ -26,6 +27,8 @@ pub mod navigation;
 mod tests;
 #[cfg(test)]
 mod tests_live;
+#[cfg(test)]
+mod tests_library;
 
 use navigation::{More, Opened, Place, Tab, Where};
 

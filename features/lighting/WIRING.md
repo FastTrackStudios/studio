@@ -177,6 +177,19 @@ the groove's ring, the ending, next-beat landings and AUTO.
   colour, effect, gobo or position) switches at the midpoint. A column
   plays one entry and the desk evaluator has no blend of two palettes, so
   a true colour mix or a crossfade of two effects is a switch for now.
+- **Library looks**: the Looks page lists Ignition's factory looks
+  (`ignition_library::Library::shared()`); a tap seeds one onto the desk
+  when it has no look of its name (`launcher_model::library_looks::seed`:
+  each step at Dark, Silhouette, Ambient and All, each role's groups,
+  found through the venue's bindings and the library's fallback chains,
+  given the level entry nearest its level with the column's master making
+  it exact, its colour from the role's preset slot (the entry named the
+  colour, else the scheme slot it's written into), and the look's
+  continuous effects from their step on, added to the group's FX column
+  first where it has no entry for them), writes the look's default preset
+  into the `Live` scheme, and lands it at its default focus as a person's
+  press (`lights_busk::from_library`). Tested on Room 138's desk
+  (`show-import` `tests/it/library_looks.rs`).
 - **Walk-in, blue out, black out**: the saved look of that name, else
   made from the desk by data (`PhoneDesk::hold_presses`: the washes' warmest
   colour at 35% and a breathing effect where one is named so; the bluest

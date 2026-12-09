@@ -3,7 +3,9 @@
 //! five focus steps down (a cell recorded, tweened over, or empty), Record
 //! and Clear on the cell picked, its steps added, renamed, moved and taken
 //! away, and the tags it adds to or leaves out of each live FX palette.
-//! Set the stage on Macros and FX, come here, pick a cell, Record.
+//! Set the stage on Macros and FX, come here, pick a cell, Record; or
+//! take a look from Ignition's library, seeded onto the desk from what
+//! each role does in it.
 
 use dioxus::prelude::*;
 use launcher_model::busk::{Change, Focus};
@@ -32,6 +34,7 @@ pub fn PhoneLooks(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
     let look = |id: u32| desk.looks.iter().find(|each| each.id == id).cloned();
     let open = editing().and_then(look).or_else(|| now.look.as_deref().and_then(|name| desk.look_named(name)).cloned());
     let taken = desk.looks.clone();
+    let library = desk.library_looks.clone();
     rsx! {
         div { class: "lk", "data-looks": "{desk.looks.len()}",
             div { class: "lk-list",
@@ -56,6 +59,26 @@ pub fn PhoneLooks(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
                 button { class: "lk-new", "data-look-press": "new", onclick: move |_| on_light.call(LightAsk::Look(LookPress::New(new_name(&taken)))),
                     Icon { name: I::Plus, size: 18 }
                     "New look"
+                }
+                // Ignition's library: a tap puts one on the desk (seeded
+                // through the venue's roles) and plays it.
+                if library.iter().any(|l| desk.look_named(&l.name).is_none()) {
+                    p { class: "lk-none", "From the library" }
+                }
+                for each in library.iter().filter(|l| desk.look_named(&l.name).is_none()).cloned() {
+                    {
+                        let id = each.id.clone();
+                        rsx! {
+                            div { key: "lib-{each.id}", class: "lk-item",
+                                button { class: "lk-play", "data-library-look": "{each.id}", title: "{each.intent}",
+                                    onclick: move |_| on_light.call(LightAsk::FromLibrary(id.clone())),
+                                    span { class: "lk-lamp" }
+                                    span { class: "lk-name", "{each.name}" }
+                                    span { class: "lk-count", if each.hold { "hold" } else { "library" } }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if let Some(look) = open {
