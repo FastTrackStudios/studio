@@ -67,6 +67,10 @@
 .ag .t1 { font-size: 15.5px; font-weight: 650; }
 .ag.ln-unplanned { opacity: .65; cursor: default; }
 .ln-setmark { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: oklch(.3 .07 var(--h, 260)); color: oklch(.85 .1 var(--h, 260)); }
+/* Next up's art: the set's, else its series' */
+.nuart { flex: none; width: 64px; height: 64px; border-radius: 12px; overflow: hidden; background: #000; }
+.nuart .picture, .nuart .cover { width: 100% !important; height: 100% !important; border-radius: 0; box-shadow: none; }
+
 /* A series' date: its day, then its order */
 .ln-night { display: flex; flex-direction: column; gap: 4px; }
 .ln-night + .ln-night { margin-top: 18px; padding-top: 18px; border-top: 1px solid #1c1c21; }

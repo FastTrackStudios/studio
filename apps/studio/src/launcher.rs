@@ -182,7 +182,11 @@ pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Launch
     let store = engine.setlist_store();
     let all = store.as_ref().map(|store| store.setlists()).unwrap_or_default();
     let library = store.as_ref().map(|store| store.library()).unwrap_or_default();
-    let setlists = launcher_model::setlist_cards(&all);
+    let mut setlists = launcher_model::setlist_cards(&all);
+    // A setlist's own art: `<its name>.png` (or .jpg…) in the setlists' folder.
+    for card in &mut setlists {
+        card.art = art_in(&places.setlists, Some(&card.name));
+    }
     // Sessions: the library's songs, each with its art (`Media/cover.*`, else
     // its folder's) and the tags its sets give it; else the songs' folder.
     let root = places.songs.display().to_string();

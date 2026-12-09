@@ -78,7 +78,11 @@ fn listed(store: &FolderStore) -> Launcher {
     let folders = store.folders().clone();
     let all = store.setlists();
     let library = store.library();
-    let setlists = launcher_model::setlist_cards(&all);
+    let mut setlists = launcher_model::setlist_cards(&all);
+    // A setlist's own art: `<its name>.png` (or .jpg…) in the setlists' folder.
+    for card in &mut setlists {
+        card.art = art_in(&folders.setlists, Some(&card.name));
+    }
     let root = folders.songs.display().to_string();
     // When a session was last saved: its `<folder>/<name>.session`'s time.
     let saved = |path: &str| {

@@ -113,9 +113,9 @@ fn Planned(have: usize, want: u32) -> Element {
     }
 }
 
-/// A show's art, else a cover from its name.
+/// A series' or setlist's art, else a cover from its name.
 #[component]
-fn Art(name: String, art: Option<String>) -> Element {
+pub(crate) fn Art(name: String, art: Option<String>) -> Element {
     match art {
         Some(src) => rsx! { Picture { src } },
         None => rsx! { Cover { title: name.clone(), hue: look::str_hue(&name) } },
@@ -224,7 +224,7 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
                                         class: "showc",
                                         "data-home-setlist": "{card.name}",
                                         onclick: move |_| on_press.call(Press::Setlist(n)),
-                                        span { class: "showart", Cover { title: card.name.clone(), hue: look::str_hue(&card.name) } }
+                                        span { class: "showart", Art { name: card.name.clone(), art: card.art.clone() } }
                                         span { class: "mid",
                                             span { class: "t1", "{card.name}" }
                                             span { class: "s1", "{card.detail} · {songs_words(card.songs)}" }

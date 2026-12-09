@@ -10,6 +10,7 @@ use crate::chrome::{NewProject, PlaceBar};
 use crate::icons::{I, Icon};
 use crate::look;
 use crate::pieces::{Cal, Cover, MON, Page, Picture};
+use crate::pages::shows::Art;
 use crate::songs_words;
 
 /// How many sets after the next one Home lists.
@@ -50,7 +51,7 @@ pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> E
                             style: "--h:{look::str_hue(&next.name)}",
                             onclick: move |_| on_press.call(Press::Setlist(next.at)),
                             span { class: "nutop",
-                                Cover { title: next.name.clone(), size: 64, hue: look::str_hue(&next.name) }
+                                span { class: "nuart", Art { name: next.name.clone(), art: home.setlist_art(&home.setlists[next.at]) } }
                                 span { class: "mid",
                                     span { class: "nuk", "{next.when}" }
                                     span { class: "nut", "{next.name}" }
@@ -129,7 +130,7 @@ pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> E
                                 class: "shelfi",
                                 "data-home-setlist": "{card.name}",
                                 onclick: move |_| on_press.call(Press::Setlist(n)),
-                                span { class: "sc", Cover { title: card.name.clone(), hue: look::str_hue(&card.name) } }
+                                span { class: "sc", Art { name: card.name.clone(), art: card.art.clone() } }
                                 span { class: "t1", "{card.name}" }
                                 span { class: "s1", "{songs_words(card.songs)}" }
                             }

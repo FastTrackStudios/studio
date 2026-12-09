@@ -127,6 +127,8 @@ pub struct SetlistCard {
     pub org: Option<OrgId>,
     /// I'm in its lineup, or its date's crew ([`scope_cards`]).
     pub with_me: bool,
+    /// Its own art (a poster, a photo), as an image URL: the app finds it.
+    pub art: Option<String>,
 }
 
 /// A show as Setlists lists it: a name its setlists are grouped under. A
@@ -481,6 +483,7 @@ pub fn setlist_cards(setlists: &Setlists) -> Vec<SetlistCard> {
             night: set.details.event.clone(),
             org: set.details.event.as_ref().and_then(|event| setlists.org_of(event)).cloned(),
             with_me: false,
+            art: None,
         })
         .collect()
 }
@@ -1089,6 +1092,13 @@ impl Launcher {
     /// organization's, those its setlists play.
     pub fn session_here(&self, card: &SessionCard) -> bool {
         self.scope.is_none() || self.setlists.iter().filter(|set| self.setlist_here(set)).any(|set| card.sets.contains(&set.name))
+    }
+
+    /// The art `card` shows: its own, else its series'.
+    pub fn setlist_art(&self, card: &SetlistCard) -> Option<String> {
+        card.art
+            .clone()
+            .or_else(|| self.shows.iter().find(|show| card.show.as_ref() == Some(&show.id)).and_then(|show| show.art.clone()))
     }
 
     /// The name of whose things show: the organization's, else mine.
