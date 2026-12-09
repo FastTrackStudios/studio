@@ -21,7 +21,7 @@
   "steps": [
     {
       "name": "Groove",
-      "at": 0,
+      "at": 0.2,
       "picture": "drums felt on back and floor",
       "levels": {
         "key": 0.7,
@@ -32,7 +32,7 @@
     },
     {
       "name": "Push",
-      "at": 0.5,
+      "at": 0.6,
       "picture": "drums seen everywhere",
       "levels": {
         "key": 0.8,

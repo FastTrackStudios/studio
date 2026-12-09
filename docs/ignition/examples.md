@@ -25,10 +25,10 @@ hand-picked effects per section moving glimmer → bump → blast by hand.
 | 29–50 | **Cinematic Hang** | 0.25 → 0.75, a step every 4 bars | dark | Glow → Bloom → Bright: "brighter, brighter and brighter" |
 | 51–54 | Cinematic Hang | 1 (Slam), a `blast` on 51.1 | dark | "really bright here. Hits." |
 | 55–58 | Cinematic Hang | 0.55 | dark | the simmer |
-| 59–65 | Riff Hammer | 0.6, hits pinned to `flash` | dark | "pulsing with the bass" |
+| 59–65 | Riff Hammer | 0.68, hits pinned to `flash` | dark | "pulsing with the bass" |
 | 66 | Black Out, `mover-pop` on the beams at 66.2 | | | "cut, two, three, four" |
-| 67–79 | Peak Chaos | 1 → 0.6, a white strobe fill on 67.1 | dark | the band in; "go crazy" |
-| 80–82 | Peak Chaos | 0.8, `dtla jitter build` over 12 beats | | the build into Drive To LA |
+| 67–79 | Peak Chaos | 1 → 0.68, a white strobe fill on 67.1 | dark | the band in; "go crazy" |
+| 80–82 | Peak Chaos | 0.84, `dtla jitter build` over 12 beats | | the build into Drive To LA |
 
 Preset: **Nights Out** (back Turquoise, accent Magenta, front Cool White, hit
 Open White). The hang has no black step: bars 1–28 are the Black Out hold,
@@ -49,18 +49,20 @@ the `LX: hit` markers. Eleven cues instead of 417 clips, none naming a tower.
 
 | Section | Look | Energy | Focus | Timed |
 |---|---|---|---|---|
-| Intro | Riff Hammer | 0.3 | silhouette | hits pinned to `back-stab` (keep the silhouette) |
-| Verse 1 | Groove Drive | 0.1 | lead | preset Cool |
-| Pre-Chorus | Groove Drive | 0.3 → 0.9 | all | a 4-beat `riser` build a bar before the end |
-| Chorus 1 | Driving Chorus | 0.2 | all | a `hard` hit on 1.1 |
-| Verse 2 | Groove Drive | 0.4 | lead | preset Cool |
-| Chorus 2 | Driving Chorus | 0.5 | all | a `hard` hit on 1.1 |
-| Bridge | Open Space | 0 → 0.6 | ambient | a Stop on the bridge's last bar, beat 3 |
-| Chorus 3 | Payoff Wash | 0.9 | all | a `max` hit on 1.1 |
-| Outro | Ember Fade | 0.8 → 0 | silhouette | the Ending with a `final` crash |
+| Intro | Riff Hammer | 0.44 | silhouette | hits pinned to `back-stab` (keep the silhouette) |
+| Verse 1 | Groove Drive | 0.28 | lead | preset Cool |
+| Pre-Chorus | Groove Drive | 0.44 → 0.92 | all | a 4-beat `riser` build a bar before the end |
+| Chorus 1 | Driving Chorus | 0.36 | all | a `hard` hit on 1.1 |
+| Verse 2 | Groove Drive | 0.52 | lead | preset Cool |
+| Chorus 2 | Driving Chorus | 0.6 | all | a `hard` hit on 1.1 |
+| Bridge | Open Space | 0.2 → 0.68 | ambient | a Stop on the bridge's last bar, beat 3 |
+| Chorus 3 | Payoff Wash | 0.92 | all | a `max` hit on 1.1 |
+| Outro | Ember Fade | 0.84 → 0.2 | silhouette | the Ending with a `final` crash |
 
-**Why it reads well:** energy leaves headroom (chorus 1 at 0.2 of Driving
-Chorus, chorus 3 a different look at 0.9); focus changes tell the story
+**Why it reads well:** energy leaves headroom (chorus 1 at 0.36 of Driving
+Chorus, between Chorus at 0.2 and Bigger at 0.6; chorus 3 a different look
+at 0.92); every look's first step is at 0.2, so a value under it fades that
+step in from dark and `0` is dark; focus changes tell the story
 (silhouette intro, the singer in verses, the band in choruses); the colour
 changes only where the song does (Cool verses over the Warm song). To use it:
 copy, rename sections to the song's regions, set the preset, change only what

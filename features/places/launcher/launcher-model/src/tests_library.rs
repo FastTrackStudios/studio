@@ -142,6 +142,10 @@ fn hits_follow_the_looks_bands_and_strength_curve() {
     assert!(strength_at(hang, 0.1) < at_glow * 0.5 + 1e-6 && strength_at(hang, 0.1) > 0.0);
     assert_eq!(intensity_at(hang, 0.2), 1.0);
     assert_eq!(intensity_at(hang, 0.8), 1.0);
+    // Every look fades in from dark, not only the hang: Groove at 0.2.
+    let (_, groove) = library.look_named("Groove Drive").unwrap_or_else(|| panic!("no look"));
+    assert_eq!((intensity_at(groove, 0.0), intensity_at(groove, 0.1), intensity_at(groove, 0.2)), (0.0, 0.5, 1.0));
+    assert_eq!(strength_at(groove, 0.0), 0.0);
 }
 
 #[test]
@@ -303,9 +307,9 @@ mod plan {
             _ => None,
         });
         let (energy, focus) = first.unwrap_or_else(|| panic!("no look: {drives:?}"));
-        assert!((energy - 0.3).abs() < 1e-6 && (focus - Focus::Silhouette.at()).abs() < 1e-6, "{energy} {focus}");
+        assert!((energy - 0.44).abs() < 1e-6 && (focus - Focus::Silhouette.at()).abs() < 1e-6, "{energy} {focus}");
         assert_eq!(busk.look.as_deref(), Some("Groove Drive"), "the pre-chorus's look");
-        assert!(busk.energy > 0.75, "the ramp moved the fader (0.3 to 0.9, 13 of 16 beats in): {}", busk.energy);
+        assert!(busk.energy > 0.75, "the ramp moved the fader (0.44 to 0.92, 13 of 16 beats in): {}", busk.energy);
         assert!(drives.iter().any(|d| matches!(d, Drive::Build { item, .. } if *item == FxItem::Effect("riser".into()))), "{drives:?}");
     }
 }

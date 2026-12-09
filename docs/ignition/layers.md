@@ -36,10 +36,10 @@ per section, by the song's region name or by bars:
   "about": "what the song is, in a line",
   "preset": "warm",
   "sections": [
-    { "section": "Verse 1", "look": "groove-drive", "energy": 0.1, "focus": "lead", "preset": "cool" },
-    { "section": "Pre-Chorus", "look": "groove-drive", "energy": { "from": 0.3, "to": 0.9 }, "focus": "all",
+    { "section": "Verse 1", "look": "groove-drive", "energy": 0.28, "focus": "lead", "preset": "cool" },
+    { "section": "Pre-Chorus", "look": "groove-drive", "energy": { "from": 0.44, "to": 0.92 }, "focus": "all",
       "timed": [ { "at": "-1.1", "action": "build", "length_beats": 4, "fx": { "tags": ["riser"] } } ] },
-    { "section": "Chorus 1", "look": "driving-chorus", "energy": 0.2,
+    { "section": "Chorus 1", "look": "driving-chorus", "energy": 0.36,
       "timed": [ { "at": "1.1", "action": "hit", "strength": "hard" } ] }
   ]
 }

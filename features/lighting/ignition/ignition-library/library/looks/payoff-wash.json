@@ -21,7 +21,7 @@
   "steps": [
     {
       "name": "Warm",
-      "at": 0,
+      "at": 0.2,
       "picture": "everything on, warm",
       "levels": {
         "key": 0.8,
@@ -34,7 +34,7 @@
     },
     {
       "name": "Full",
-      "at": 0.5,
+      "at": 0.6,
       "picture": "everything at full",
       "levels": {
         "key": 0.9,

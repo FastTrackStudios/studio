@@ -21,7 +21,7 @@
   "steps": [
     {
       "name": "Wild",
-      "at": 0,
+      "at": 0.2,
       "picture": "stutter and fast beams",
       "levels": {
         "back": 0.8,
@@ -32,7 +32,7 @@
     },
     {
       "name": "Crazy",
-      "at": 0.5,
+      "at": 0.6,
       "picture": "scattered eighths, beams on ballyhoo",
       "levels": {
         "back": 1,

@@ -21,7 +21,7 @@
   "steps": [
     {
       "name": "Talk",
-      "at": 0,
+      "at": 0.2,
       "picture": "faces and room lit",
       "levels": {
         "key": 1,

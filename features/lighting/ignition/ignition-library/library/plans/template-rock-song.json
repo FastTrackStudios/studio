@@ -6,7 +6,7 @@
     {
       "section": "Intro",
       "look": "riff-hammer",
-      "energy": 0.3,
+      "energy": 0.44,
       "focus": "silhouette",
       "fx": {
         "hit": {
@@ -19,7 +19,7 @@
     {
       "section": "Verse 1",
       "look": "groove-drive",
-      "energy": 0.1,
+      "energy": 0.28,
       "focus": "lead",
       "preset": "cool"
     },
@@ -27,8 +27,8 @@
       "section": "Pre-Chorus",
       "look": "groove-drive",
       "energy": {
-        "from": 0.3,
-        "to": 0.9
+        "from": 0.44,
+        "to": 0.92
       },
       "focus": "all",
       "timed": [
@@ -47,7 +47,7 @@
     {
       "section": "Chorus 1",
       "look": "driving-chorus",
-      "energy": 0.2,
+      "energy": 0.36,
       "focus": "all",
       "timed": [
         {
@@ -60,14 +60,14 @@
     {
       "section": "Verse 2",
       "look": "groove-drive",
-      "energy": 0.4,
+      "energy": 0.52,
       "focus": "lead",
       "preset": "cool"
     },
     {
       "section": "Chorus 2",
       "look": "driving-chorus",
-      "energy": 0.5,
+      "energy": 0.6,
       "focus": "all",
       "timed": [
         {
@@ -81,8 +81,8 @@
       "section": "Bridge",
       "look": "open-space",
       "energy": {
-        "from": 0,
-        "to": 0.6
+        "from": 0.2,
+        "to": 0.68
       },
       "focus": "ambient",
       "timed": [
@@ -95,7 +95,7 @@
     {
       "section": "Chorus 3",
       "look": "payoff-wash",
-      "energy": 0.9,
+      "energy": 0.92,
       "focus": "all",
       "timed": [
         {
@@ -109,8 +109,8 @@
       "section": "Outro",
       "look": "ember-fade",
       "energy": {
-        "from": 0.8,
-        "to": 0
+        "from": 0.84,
+        "to": 0.2
       },
       "focus": "silhouette",
       "timed": [

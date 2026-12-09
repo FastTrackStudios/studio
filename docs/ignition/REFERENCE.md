@@ -2,7 +2,7 @@
 
 > Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
-> **Factory library version 2026.12.09.4** · 12 looks, 3 holds · 27 colour presets · 253 effects (253 venue-portable) and 26 song aliases · 12 roles · 3 example venues · 2 plans · 2 cue files
+> **Factory library version 2026.12.09.5** · 12 looks, 3 holds · 27 colour presets · 253 effects (253 venue-portable) and 26 song aliases · 12 roles · 3 example venues · 2 plans · 2 cue files
 
 Files: looks, presets, roles, venues, plans and cues are `features/lighting/ignition/ignition-library/library/`; effects are `features/lighting/effects/light-effect-library/library/`. Status words: **wired** (the engine plays it today), **data** (stored and checked, documented, not yet read by the engine).
 
@@ -167,7 +167,7 @@ Include: glimmer, bloom, radio. Exclude: strobe, chaos.
 
 **Avoid.** Front-lighting hits: every hit stays on the back (back stab, mover pop). Never a blast that lights faces.
 
-| Role | Does | Slot | Embers (0) | Drive (0.5) | Slam (1) |
+| Role | Does | Slot | Embers (0.2) | Drive (0.6) | Slam (1) |
 |---|---|---|---|---|---|
 | key | off (focus clipped to Silhouette) | front | · | · | · |
 | wash | off or very low | accent | · | · | · |
@@ -223,7 +223,7 @@ Include: silhouette-safe, back-stab, mover-pop, lightning. Exclude: all, key, bl
 
 **Avoid.** Verses: it spends the chorus's energy too early.
 
-| Role | Does | Slot | Chorus (0) | Bigger (0.5) | Biggest (1) |
+| Role | Does | Slot | Chorus (0.2) | Bigger (0.6) | Biggest (1) |
 |---|---|---|---|---|---|
 | key | 80–90%, Front slot | front | 0.8 | 0.85 | 0.9 |
 | wash | Accent slot, on the beat | accent | 0.7 | 0.85 | 1 |
@@ -278,7 +278,7 @@ Hit strength by energy: 0→0.55, 1→1.
 
 **Avoid.** Anything that needs to grow: this look only goes down.
 
-| Role | Does | Slot | Coals (0) | Sparkle (0.5) | Glow (1) |
+| Role | Does | Slot | Coals (0.2) | Sparkle (0.6) | Glow (1) |
 |---|---|---|---|---|---|
 | key | low on the lead or off | front | · | · | · |
 | wash | off | accent | · | · | · |
@@ -329,7 +329,7 @@ Include: ember, sparkle, fade. Exclude: strobe, blast, flash, chaos.
 
 **Avoid.** A section with no drums: nothing to follow.
 
-| Role | Does | Slot | Groove (0) | Push (0.5) | Drive (1) |
+| Role | Does | Slot | Groove (0.2) | Push (0.6) | Drive (1) |
 |---|---|---|---|---|---|
 | key | on (Front slot) | front | 0.7 | 0.8 | 0.9 |
 | wash | Back slot, pushed by the kick | accent | 0.4 | 0.6 | 0.8 |
@@ -385,7 +385,7 @@ Include: drums. Exclude: chaos.
 
 **Avoid.** Music that needs a look.
 
-| Role | Does | Slot | Talk (0) |
+| Role | Does | Slot | Talk (0.2) |
 |---|---|---|---|
 | key | full, white (Front slot) | front | 1 |
 | wash | the song's colour, low | accent | 0.3 |
@@ -435,7 +435,7 @@ Include: none. Exclude: strobe, chaos, blast, blinder.
 
 **Avoid.** Big hits; if the verse has a groove, use Groove Drive at its lowest step instead.
 
-| Role | Does | Slot | Bare (0) | Close (0.5) | Lifted (1) |
+| Role | Does | Slot | Bare (0.2) | Close (0.6) | Lifted (1) |
 |---|---|---|---|---|---|
 | key | warm on the lead (Front slot), the rest low | front | 0.6 | 0.8 | 1 |
 | wash | low, Back slot | accent | · | 0.25 | 0.4 |
@@ -488,7 +488,7 @@ Include: none. Exclude: strobe, blast, chaos, blinder.
 
 **Avoid.** Driving sections: nothing here follows the beat.
 
-| Role | Does | Slot | Hush (0) | Search (0.5) | Open (1) |
+| Role | Does | Slot | Hush (0.2) | Search (0.6) | Open (1) |
 |---|---|---|---|---|---|
 | key | down, ambient at most | front | · | · | · |
 | wash | low | accent | · | · | 0.3 |
@@ -543,7 +543,7 @@ Include: searchlight. Exclude: strobe, chaos.
 
 **Avoid.** Early in a song: once everything is on, nothing is left to grow into.
 
-| Role | Does | Slot | Warm (0) | Full (0.5) | Flow (1) |
+| Role | Does | Slot | Warm (0.2) | Full (0.6) | Flow (1) |
 |---|---|---|---|---|---|
 | key | full, Front slot | front | 0.8 | 0.9 | 1 |
 | wash | full, flowing colour | accent | 0.7 | 0.9 | 1 |
@@ -599,7 +599,7 @@ Include: none. Exclude: chaos, stutter.
 
 **Avoid.** More than a few bars at a time, or twice in a row: it stops meaning anything.
 
-| Role | Does | Slot | Wild (0) | Crazy (0.5) | Strobe (1) |
+| Role | Does | Slot | Wild (0.2) | Crazy (0.6) | Strobe (1) |
 |---|---|---|---|---|---|
 | key | per focus, often dark | front | · | · | · |
 | wash | stuttering | accent | 0.7 | 0.9 | 1 |
@@ -654,7 +654,7 @@ Include: chaos, strobe, stutter. Exclude: none.
 
 **Avoid.** Soft sections; anything without a hard riff.
 
-| Role | Does | Slot | Pump (0) | Hammer (0.5) | Wall (1) |
+| Role | Does | Slot | Pump (0.2) | Hammer (0.6) | Wall (1) |
 |---|---|---|---|---|---|
 | key | on, Front slot | front | 0.6 | 0.7 | 0.8 |
 | wash | pumping with the bass | accent | · | · | · |
@@ -710,7 +710,7 @@ Include: riff. Exclude: none.
 
 **Avoid.** Long sections: a still stage reads as a mistake after a few bars.
 
-| Role | Does | Slot | Low (0) | Mid (0.5) | Full (1) |
+| Role | Does | Slot | Low (0.2) | Mid (0.6) | Full (1) |
 |---|---|---|---|---|---|
 | key | per focus | front | · | · | · |
 | wash | held at the look's level, Back slot | accent | 0.2 | 0.5 | 1 |

@@ -21,7 +21,7 @@
   "steps": [
     {
       "name": "Pump",
-      "at": 0,
+      "at": 0.2,
       "picture": "the riff on the back",
       "levels": {
         "key": 0.6,
@@ -31,7 +31,7 @@
     },
     {
       "name": "Hammer",
-      "at": 0.5,
+      "at": 0.6,
       "picture": "the riff everywhere",
       "levels": {
         "key": 0.7,

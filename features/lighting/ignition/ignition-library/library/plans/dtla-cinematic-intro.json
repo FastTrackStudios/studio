@@ -57,7 +57,7 @@
         65
       ],
       "look": "riff-hammer",
-      "energy": 0.6,
+      "energy": 0.68,
       "focus": "dark",
       "fx": {
         "hit": {
@@ -99,7 +99,7 @@
       "look": "peak-chaos",
       "energy": {
         "from": 1,
-        "to": 0.6
+        "to": 0.68
       },
       "focus": "dark",
       "timed": [
@@ -122,7 +122,7 @@
         82
       ],
       "look": "peak-chaos",
-      "energy": 0.8,
+      "energy": 0.84,
       "timed": [
         {
           "at": "80.1",

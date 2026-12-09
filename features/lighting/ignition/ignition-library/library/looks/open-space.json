@@ -21,7 +21,7 @@
   "steps": [
     {
       "name": "Hush",
-      "at": 0,
+      "at": 0.2,
       "picture": "almost nothing, beams barely moving",
       "levels": {
         "back": 0.2,
@@ -30,7 +30,7 @@
     },
     {
       "name": "Search",
-      "at": 0.5,
+      "at": 0.6,
       "picture": "beams searching the room",
       "levels": {
         "back": 0.35,

@@ -21,7 +21,7 @@
   "steps": [
     {
       "name": "Coals",
-      "at": 0,
+      "at": 0.2,
       "picture": "a few lamps glowing at the foot",
       "levels": {
         "back": 0.15,
@@ -30,7 +30,7 @@
     },
     {
       "name": "Sparkle",
-      "at": 0.5,
+      "at": 0.6,
       "picture": "embers with sparkles over them",
       "levels": {
         "back": 0.3,

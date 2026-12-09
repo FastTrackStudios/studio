@@ -97,7 +97,9 @@ and its hits scale by `energy / first.at`, to dark at 0. Fader at 0 is dark;
 nudging it up fades the first step in. So a look's steps never include a
 black or off step: Black Out, Blue Out and Walk-in are **holds**, never energy
 steps (the library test refuses a step that lights nothing or is named
-Black/Off/Dark). A look whose first step sits at 0 has no fade below it. The
+Black/Off/Dark). Every library look's first step sits at 0.2 (its other
+steps spread over 0.2 to 1), so every look fades from dark at 0; the library
+test refuses a look whose first step is under 0.15. The
 busk's Energy fader reads the step it is at, and below the first one the first
 step and how much of it (`Glow 45%`). A plan's energy values mean the same:
 `0` is dark, a ramp from 0 fades the look in.

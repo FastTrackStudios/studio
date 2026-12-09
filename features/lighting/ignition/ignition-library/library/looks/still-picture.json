@@ -21,7 +21,7 @@
   "steps": [
     {
       "name": "Low",
-      "at": 0,
+      "at": 0.2,
       "picture": "a dim held picture",
       "levels": {
         "back": 0.3,
@@ -30,7 +30,7 @@
     },
     {
       "name": "Mid",
-      "at": 0.5,
+      "at": 0.6,
       "picture": "the picture at half",
       "levels": {
         "back": 0.6,

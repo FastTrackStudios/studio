@@ -146,3 +146,18 @@ fn no_look_has_a_black_or_off_energy_step() {
     }
     assert!(bad.is_empty(), "{bad:#?}");
 }
+
+#[test]
+fn every_energy_look_fades_in_from_dark() {
+    // The energy fader is also the intensity: 0 is dark and nudging up
+    // fades the first step in, so no look's first step sits at 0 (the
+    // holds stand still and have no fade).
+    let library = Library::factory().unwrap_or_else(|e| panic!("{e:?}"));
+    for (id, look) in &library.looks {
+        if look.kind != "look" {
+            continue;
+        }
+        let first = look.steps.first().map_or(0.0, |s| s.at);
+        assert!(first >= 0.15, "{id}: first step at {first}, so it has no fade from dark");
+    }
+}

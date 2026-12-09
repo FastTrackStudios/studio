@@ -21,7 +21,7 @@
   "steps": [
     {
       "name": "Bare",
-      "at": 0,
+      "at": 0.2,
       "picture": "the lead and a dim back",
       "levels": {
         "key": 0.6,
@@ -30,7 +30,7 @@
     },
     {
       "name": "Close",
-      "at": 0.5,
+      "at": 0.6,
       "picture": "the lead, a warm back drifting",
       "levels": {
         "key": 0.8,

@@ -21,7 +21,7 @@
   "steps": [
     {
       "name": "Embers",
-      "at": 0,
+      "at": 0.2,
       "picture": "deep low back light, shapes barely there",
       "levels": {
         "back": 0.3,
@@ -31,7 +31,7 @@
     },
     {
       "name": "Drive",
-      "at": 0.5,
+      "at": 0.6,
       "picture": "back up and moving",
       "levels": {
         "back": 0.7,
