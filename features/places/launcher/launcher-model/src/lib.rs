@@ -12,6 +12,7 @@
 //! Pure: the app reads the files and the setlist store, hands the values
 //! here, and does what [`press`] says.
 
+pub mod address;
 pub mod busk;
 pub mod desk;
 pub mod ignition;
@@ -1303,6 +1304,7 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
             ),
             None => Does::Nothing,
         },
+        Press::More(More::Rig) => Does::Go(at.show_tab(Tab::Rig)),
         Press::More(more) => play(None, Some(more)),
         Press::Step(by) => Does::Go(at.step_song(by, songs.len())),
         Press::PlaySong => listen(at.song, at.clone()),

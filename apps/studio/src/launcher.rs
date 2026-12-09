@@ -443,6 +443,10 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
     let desk = phone_desk(&screen);
     let pressing = screen.clone();
     let on_desk = move |press: launcher_model::desk::DeskPress| desk_press(&pressing, press);
+    // The rig's addresses (the paired venue's, else the session's own).
+    let patch = (tab == Tab::Rig).then(|| phone_patch(&screen));
+    let addressing = screen.clone();
+    let on_address = move |press: launcher_model::address::AddressPress| address_press(&addressing, press);
     let at = f64::from((screen.playhead)());
     let asking = screen.clone();
     let on_ask = move |ask: Ask| match ask {
@@ -452,7 +456,7 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
         Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) })),
     };
     rsx! {
-        launcher_view::LightsView { tab, shows, at, on_ask, start, visualizer, desk: Some(desk), on_desk, feed, status }
+        launcher_view::LightsView { tab, shows, at, on_ask, start, visualizer, desk: Some(desk), on_desk, patch, on_address, feed, status }
     }
 }
 
@@ -649,7 +653,7 @@ pub fn screenset_of(more: Option<More>) -> &'static str {
         None | Some(More::Session | More::Notes) => PROJECT,
         Some(More::Mixer) => crate::studio::MIXER_ALONE,
         Some(More::LightingVisualizer) => crate::studio::STAGE,
-        Some(More::LightingCues) => crate::studio::IGNITION,
+        Some(More::LightingCues | More::Rig) => crate::studio::IGNITION,
     }
 }
 
@@ -815,6 +819,9 @@ pub fn LauncherPanel() -> Element {
     // The groups picked on the phone's desk, kept from Looks to FX.
     let picked = use_signal(|| vec![0usize]);
     use_context_provider(|| launcher_view::Picked(picked));
+    // Whether the Rig tab shows the addresses or the desk.
+    let mut rig_addresses = use_signal(|| false);
+    use_context_provider(|| launcher_view::RigAddresses(rig_addresses));
     let width = use_memo(move || {
         let body = match (viewport, given) {
             (Some(crate::screen::Viewport(size)), _) => size().0,
@@ -879,6 +886,7 @@ pub fn LauncherPanel() -> Element {
         use_hook(move || {
             if let Ok(asked) = std::env::var("STUDIO_LAUNCHER_AT") {
                 ignition_start.set(ignition_asked(&asked));
+                rig_addresses.set(asked.contains("rig=addresses"));
                 if let Some(next) = starting_at(&asked) {
                     go(next);
                 }
@@ -903,6 +911,7 @@ pub fn LauncherPanel() -> Element {
                     }
                     seen.clone_from(&asked);
                     ignition_start.set(ignition_asked(&asked));
+                    rig_addresses.set(asked.contains("rig=addresses"));
                     if let Some(next) = starting_at(asked.trim()) {
                         go(next);
                     }
@@ -1222,6 +1231,67 @@ mod starting {
 /// The mode `asked` puts Ignition's first tab in (`ignition=auto`), if any.
 fn ignition_asked(asked: &str) -> Option<launcher_model::ignition::Mode> {
     asked.split(',').find_map(|part| part.trim().strip_prefix("ignition=")).and_then(launcher_model::ignition::Mode::named)
+}
+
+/// The rig's patch as the Address page shows it: the paired venue's, else
+/// the session's own.
+fn phone_patch(screen: &Screen) -> launcher_model::address::PhonePatch {
+    use launcher_model::address::{PatchedFixture, PhonePatch};
+    let project = screen.project.read();
+    let venue = show_import::pairing::venue(&project);
+    let (patch, library, place) = match &venue {
+        Some(venue) => (&venue.patch, &venue.fixtures, venue.name.clone()),
+        None => (&project.patch, &project.fixtures, "this session".to_owned()),
+    };
+    let rig = patch.rig_read(library);
+    let mut fixtures: Vec<PatchedFixture> = Vec::new();
+    for fixture in rig.fixtures {
+        let addresses: Vec<(u16, u16)> = fixture.addresses.iter().map(|address| (address.universe, address.start_channel)).collect();
+        // A lamp of a fixture patched lamp by lamp: one row with the
+        // fixture's other lamps at its address.
+        if fixture.cell.is_some()
+            && !addresses.is_empty()
+            && let Some(whole) = fixtures.iter_mut().find(|each| each.addresses == addresses && (each.kind == fixture.fixture_type || each.kind.starts_with(&format!("{} ", fixture.fixture_type))))
+        {
+            whole.lamps.push(fixture.chan);
+            whole.name = shared_words(&whole.name, &fixture.name);
+            continue;
+        }
+        fixtures.push(PatchedFixture {
+            chan: fixture.chan,
+            name: fixture.name,
+            kind: if fixture.mode.is_empty() { fixture.fixture_type } else { format!("{} {}", fixture.fixture_type, fixture.mode) },
+            footprint: fixture.footprint.unwrap_or(fixture.channels.len() as u16).max(1),
+            addresses,
+            groups: fixture.groups,
+            lamps: Vec::new(),
+        });
+    }
+    PhonePatch { venue: place, fixtures }
+}
+
+/// The words two names start with ("Tower 1 Light 1", "Tower 1 Light 2":
+/// "Tower 1"); the first when they share none.
+fn shared_words(one: &str, other: &str) -> String {
+    let shared: Vec<&str> = one.split_whitespace().zip(other.split_whitespace()).take_while(|(a, b)| a == b).map(|(a, _)| a).collect();
+    let words = if shared.last().is_some_and(|word| ["Light", "Lamp", "Cell"].contains(word)) { &shared[..shared.len() - 1] } else { &shared[..] };
+    if words.is_empty() { one.to_owned() } else { words.join(" ") }
+}
+
+/// A press on the Address page, as the engine's patch action (a paired
+/// session's goes to its venue's files).
+fn address_press(screen: &Screen, press: launcher_model::address::AddressPress) {
+    use launcher_model::address::AddressPress;
+    use patch::{DmxAddress, PatchAction};
+    let (chan, addresses) = match press {
+        AddressPress::Set { chan, universe, start } => (chan, vec![DmxAddress { universe, start_channel: start }]),
+        AddressPress::Unpatch { chan } => (chan, Vec::new()),
+    };
+    // A fixture patched lamp by lamp moves every lamp's record together.
+    let lamps = phone_patch(screen).fixture(chan).map(|fixture| fixture.lamps.clone()).unwrap_or_default();
+    for chan in std::iter::once(chan).chain(lamps) {
+        screen.run_action(actions::Action::Patch(PatchAction::SetAddresses { chan, addresses: addresses.clone(), force: true }));
+    }
 }
 
 /// Whether Ignition's tabs show the visualizer, Home's to keep.

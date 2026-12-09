@@ -776,3 +776,28 @@ fn groups_gather_under_their_family_with_the_head_on_main() {
         ]
     );
 }
+
+fn rig_fixture(chan: u32, footprint: u16, at: Option<(u16, u16)>) -> crate::address::PatchedFixture {
+    crate::address::PatchedFixture { chan, name: format!("F{chan}"), kind: "Par · 8ch".into(), footprint, addresses: at.into_iter().collect(), groups: Vec::new(), lamps: Vec::new() }
+}
+
+#[test]
+fn the_address_page_finds_overlaps_and_the_next_free_channel() {
+    use crate::address::{Draft, PhonePatch, Slot};
+    let patch = PhonePatch {
+        venue: "Room".into(),
+        fixtures: vec![rig_fixture(1, 8, Some((1, 1))), rig_fixture(2, 8, Some((1, 9))), rig_fixture(3, 4, Some((1, 15))), rig_fixture(4, 6, None), rig_fixture(5, 2, Some((2, 1)))],
+    };
+    assert_eq!(patch.universes(), vec![(1, 3), (2, 1)]);
+    assert_eq!(patch.unpatched().len(), 1);
+    assert_eq!(patch.conflicts(), vec![(1, 2, 3)], "2 runs 9-16, 3 starts at 15");
+    let slots = patch.slots(1);
+    assert_eq!(slots[0], Slot::Taken { chan: 1, first: true });
+    assert_eq!(slots[14], Slot::Clash);
+    assert_eq!(slots[18], Slot::Free);
+    assert_eq!(patch.clashes(4, 1, 5), vec![1, 2]);
+    assert_eq!(patch.next_free(4, 1), Some(19), "past 3's 15-18");
+    assert_eq!(patch.next_free(3, 1), Some(17), "3 itself lifted: 17-20 after 2");
+    assert_eq!(Draft { universe: 1, start: 510 }.start_by(5, 8).start, 505, "a footprint of 8 ends at 512");
+    assert_eq!(Draft { universe: 1, start: 1 }.universe_by(-1).universe, 1);
+}

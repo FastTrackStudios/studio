@@ -54,6 +54,7 @@ pub fn more_icon(more: More) -> I {
         More::Mixer => I::Sliders,
         More::LightingVisualizer => I::Bulb,
         More::LightingCues => I::Cues,
+        More::Rig => I::Grip,
         More::Notes => I::Pencil,
     }
 }

@@ -95,6 +95,12 @@ pub fn LightsView(
     /// Told each press on the desk.
     #[props(default)]
     on_desk: Option<EventHandler<DeskPress>>,
+    /// The rig's addresses (Rig's other half); none: not here.
+    #[props(default)]
+    patch: Option<launcher_model::address::PhonePatch>,
+    /// Told each press on the addresses.
+    #[props(default)]
+    on_address: Option<EventHandler<launcher_model::address::AddressPress>>,
     /// Told the busk's controls each time a press changes them.
     #[props(default)]
     on_busk: Option<EventHandler<Busk>>,
@@ -124,7 +130,7 @@ pub fn LightsView(
                     }
                 }
             }
-            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, shows, at, on_ask, on_busk, start, desk, on_desk }
+            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, shows, at, on_ask, on_busk, start, desk, on_desk, patch, on_address }
         }
     }
 }
@@ -167,6 +173,8 @@ pub fn LightControls(
     #[props(default)] start: Option<Mode>,
     #[props(default)] desk: Option<PhoneDesk>,
     #[props(default)] on_desk: Option<EventHandler<DeskPress>>,
+    #[props(default)] patch: Option<launcher_model::address::PhonePatch>,
+    #[props(default)] on_address: Option<EventHandler<launcher_model::address::AddressPress>>,
 ) -> Element {
     // The Cues tab (a dedicated show's): the show's cue list, stepped.
     let busking = tab == Tab::Ignition || tab == Tab::Cues;
@@ -176,6 +184,8 @@ pub fn LightControls(
             on_desk.call(press);
         }
     });
+    // The Rig tab has a page when there's a rig, desk or no desk.
+    let desk = if tab == Tab::Rig && desk.is_none() && patch.is_some() { Some(PhoneDesk::default()) } else { desk };
     if let (Some(desk), Tab::Looks | Tab::LightFx | Tab::Rig) = (desk, tab) {
         let outputs: Vec<(String, bool)> = OUTPUTS.iter().map(|(name, works)| ((*name).to_owned(), *works)).collect();
         return rsx! {
@@ -187,7 +197,7 @@ pub fn LightControls(
                     match tab {
                         Tab::Looks => rsx! { crate::pages::desk::PhoneLooks { desk, press: desk_press } },
                         Tab::LightFx => rsx! { crate::pages::desk::PhoneFx { desk, press: desk_press } },
-                        _ => rsx! { crate::pages::desk::PhoneRig { desk, press: desk_press, outputs } },
+                        _ => rsx! { crate::pages::desk::PhoneRig { desk, press: desk_press, outputs, patch, on_address } },
                     }
                 }
             }

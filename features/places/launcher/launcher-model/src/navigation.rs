@@ -267,15 +267,19 @@ pub enum More {
     Mixer,
     LightingVisualizer,
     LightingCues,
+    /// The rig: its groups and every fixture's DMX address (a page here,
+    /// for when a show's Cues have Rig's place in the pill).
+    Rig,
     Notes,
 }
 
 /// Every item of the More sheet, in order.
-pub const MORE: [More; 5] = [
+pub const MORE: [More; 6] = [
     More::Session,
     More::Mixer,
     More::LightingVisualizer,
     More::LightingCues,
+    More::Rig,
     More::Notes,
 ];
 
@@ -286,6 +290,7 @@ impl More {
             More::Mixer => "Mixer",
             More::LightingVisualizer => "Lighting visualizer",
             More::LightingCues => "Lighting cue list",
+            More::Rig => "Rig and addresses",
             More::Notes => "Notes",
         }
     }

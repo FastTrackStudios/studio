@@ -333,11 +333,48 @@ fn Choices(label: &'static str, options: Vec<(f32, &'static str)>, value: f32, p
     }
 }
 
-/// The Rig tab: the whole rig lit as it is now, what's been taken from the
-/// show and the one press that gives it all back, the desk made again from
-/// the rig, and where the lights go.
+/// Whether the Rig tab shows the addresses (else the desk), kept by the
+/// launcher so it stays as it was.
+#[derive(Clone, Copy)]
+pub struct RigAddresses(pub Signal<bool>);
+
+/// The Rig tab, in two halves: the desk (the whole rig lit as it is, what's
+/// taken from the show, where the lights go) and every fixture's address.
 #[component]
-pub fn PhoneRig(desk: PhoneDesk, press: Callback<DeskPress>, outputs: Vec<(String, bool)>) -> Element {
+pub fn PhoneRig(
+    desk: PhoneDesk,
+    press: Callback<DeskPress>,
+    outputs: Vec<(String, bool)>,
+    #[props(default)] patch: Option<launcher_model::address::PhonePatch>,
+    #[props(default)] on_address: Option<EventHandler<launcher_model::address::AddressPress>>,
+) -> Element {
+    let own = use_signal(|| false);
+    let mut addresses = try_use_context::<RigAddresses>().map_or(own, |shown| shown.0);
+    let address_press = use_callback(move |one| {
+        if let Some(on_address) = on_address {
+            on_address.call(one);
+        }
+    });
+    let Some(patch) = patch else {
+        return rsx! { RigDesk { desk, press, outputs } };
+    };
+    let on = addresses();
+    rsx! {
+        div { class: "dk-seg", role: "tablist",
+            button { class: "dk-seg-btn", role: "tab", "aria-selected": if on { "false" } else { "true" }, "data-rig-part": "desk", onclick: move |_| addresses.set(false), "Desk" }
+            button { class: "dk-seg-btn", role: "tab", "aria-selected": if on { "true" } else { "false" }, "data-rig-part": "addresses", onclick: move |_| addresses.set(true), "Addresses" }
+        }
+        if on {
+            crate::pages::address::PhoneAddresses { patch, press: address_press }
+        } else {
+            RigDesk { desk, press, outputs }
+        }
+    }
+}
+
+/// The Rig tab's desk half.
+#[component]
+fn RigDesk(desk: PhoneDesk, press: Callback<DeskPress>, outputs: Vec<(String, bool)>) -> Element {
     let taken = desk.taken();
     let columns: usize = desk.groups.iter().map(|group| group.columns.len()).sum();
     rsx! {

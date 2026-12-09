@@ -33,6 +33,7 @@ Looks | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=looks,song=2
 Lights FX | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=ignition,tab=fx,song=2
 Cues | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=cues,song=2
 Rig | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=rig,song=2
+Rig · Addresses | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=rig,song=2,rig=addresses
 
 ## Realtime · nothing planned
 Realtime · Auto | realtime,tab=ignition,ignition=auto
