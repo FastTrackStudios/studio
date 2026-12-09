@@ -93,6 +93,33 @@ pub fn SignalMacros(live: LiveRef) -> Element {
     }
 }
 
+/// The sidebar for a phone held upright: the profile loaded, every stack
+/// and the patch it plays, a tap to play one ([`sidebar::ProfileView`],
+/// Perform's sidebar), filling what it's put in.
+#[component]
+pub fn SignalProfile(live: LiveRef) -> Element {
+    rsx! {
+        PhoneRig { live,
+            div { "data-signal-live": "profile", style: "flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden;",
+                sidebar::ProfileView {}
+            }
+        }
+    }
+}
+
+/// The browser for a phone: patches, profiles and captures, searched
+/// across ([`browser::Browser`], Perform's), filling what it's put in.
+#[component]
+pub fn SignalBrowser(live: LiveRef) -> Element {
+    rsx! {
+        PhoneRig { live,
+            div { "data-signal-live": "browser", style: "flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden;",
+                browser::Browser { on_close: None }
+            }
+        }
+    }
+}
+
 /// A phone page's rig: the rig as Signal Live's screen has it (its context,
 /// ticking) and the macros' drags forwarded from here.
 #[component]
