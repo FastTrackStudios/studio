@@ -25,3 +25,6 @@ dioxus-native.workspace = true
 headless-window.workspace = true
 # Art as data: URLs, as Studio reads it.
 base64.workspace = true
+# Ignition's page alone: its library's looks and presets, a venue's palettes.
+ignition-library.workspace = true
+serde_json.workspace = true
