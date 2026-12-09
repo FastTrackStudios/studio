@@ -116,8 +116,8 @@ chmod +x "$APP/Contents/MacOS/stage-viz"
 # lighting_data::root() looks in an installed app: Contents/Resources.
 mkdir -p "$APP/Contents/Resources/lighting-data"
 cp -R "$ROOT/features/lighting/shared/lighting-data/data" "$APP/Contents/Resources/lighting-data/data"
-# The 3D stage's models (people, props), where stage-viz looks beside its program.
-cp -R "$ROOT/apps/stage-viz/assets" "$APP/Contents/Resources/stage-viz-assets"
+# The 3D stage's models (people, props, fixture meshes), where stage_3d::app::default_assets_dir looks in an installed app.
+cp -R "$ROOT/features/lighting/stage/stage-3d/assets" "$APP/Contents/Resources/stage-viz-assets"
 
 # Only what every Mac has: nothing from /nix/store.
 bash "$SCRIPT_DIR/macos-libs.sh" guard "$APP/Contents/MacOS/$bin"
