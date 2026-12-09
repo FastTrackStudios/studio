@@ -7,22 +7,25 @@ Home | place=home
 Setlists | place=setlists
 Setlist | setlist=13a9966d-5745-4ac8-8842-09285f27aafd
 
-## Overview
+## Overview · round button More (Chart and Lyrics: the guide)
+# Every shot shows the foot: the set's four tabs, the round button, the
+# set's dots under the pill.
 Overview | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=overview,song=2
-Notes | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=notes,song=2
+Teams (+ add people top right) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=teams,song=2
 Chart | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=chart,song=2
 Lyrics | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=lyrics,song=2
 
-## Session
-Session | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=session,song=2
+## Session · blue, round button More
+Session (the arrangement) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=session,song=2
 Mixer | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=mixer,song=2
-Session FX | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=session,tab=fx,song=2
+Session FX (the track's chain) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=session,tab=fx,song=2
+Editor (the MIDI item selected) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=editor,song=2
 
-## Signal
-Signal | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=signal,song=2
+## Signal · green, round button More
+Signal (the profile: stacks and patches) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=signal,song=2
 Switches | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=switches,song=2
-Macros | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=macros,song=2
-Browser | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=browser,song=2
+Macros | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=signal,tab=macros,song=2
+Browser (patches, profiles, captures) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=browser,song=2
 
 ## Ignition · a song with a show
 # The busk's states (a cell picked on Looks, a fill held, an energy queued,
