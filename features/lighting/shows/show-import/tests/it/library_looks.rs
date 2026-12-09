@@ -131,9 +131,13 @@ fn a_library_look_seeded_onto_room_138_plays_by_energy_and_focus() {
     let level = |read: &[stage_picture::Reading], group: &str| of_group(&lit, read, group).iter().map(|r| r.fixture.intensity).fold(0.0_f32, f32::max);
     let back = roles["back"][0].clone();
     let key = roles["key"][0].clone();
-    // Black: nothing of the look lit.
+    // Energy 0: dark (no black step: the fader is also the intensity, and
+    // below Glow, the first step, the whole look fades).
     let black = recall(0.0, 1.0);
-    assert!(level(&black, &back) < 0.05, "black: the back out ({})", level(&black, &back));
+    assert!(level(&black, &back) < 0.05, "0: the back out ({})", level(&black, &back));
+    let (at_glow, half) = (recall(0.2, 1.0), recall(0.1, 1.0));
+    let (g, h) = (level(&at_glow, &back), level(&half, &back));
+    assert!(g > 0.05 && (h - g / 2.0).abs() < 0.03, "half of Glow's place: half its level ({h} of {g})");
     // Slam at All: the back full, the faces lit.
     let slam = recall(1.0, 1.0);
     assert!(level(&slam, &back) > 0.6, "slam: the back up ({})", level(&slam, &back));

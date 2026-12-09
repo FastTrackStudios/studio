@@ -16,7 +16,13 @@
 //!   effects is a switch for now.
 //!
 //! A step not recorded is tweened over: the fader reads the recorded steps
-//! either side. Past the first or the last, that one. FOCUS is a fader
+//! either side. Past the last, that one.
+//!
+//! **Energy is also the intensity** (the owner's): below the look's FIRST
+//! step the whole look fades, its intensities and effects scaled by
+//! `energy / first.at` ([`intensity`]), to dark at 0. So a look never has a
+//! black step of its own (Black Out, Blue Out, Walk-in are holds); a look
+//! whose first step sits at 0 has no fade below it. FOCUS is a fader
 //! too, over five steps ([`Focus`]): the same tween between the recorded
 //! focus steps either side ([`Look::state`]).
 
@@ -91,6 +97,20 @@ impl Look {
     /// focus. None: nothing recorded.
     #[must_use]
     pub fn state(&self, steps: &[EnergyStep], energy: f32, focus: f32, desk: &Desk) -> Option<Vec<CellColumn>> {
+        let mut columns = self.focused(steps, energy, focus, desk)?;
+        let scale = intensity(steps, energy);
+        if scale < 1.0 {
+            for each in &mut columns {
+                if desk.column(each.column).is_some_and(|c| matches!(c.family, Family::Intensity | Family::Fx)) {
+                    each.params.level *= scale;
+                }
+            }
+        }
+        Some(columns)
+    }
+
+    /// [`Look::state`] before the fade below the first step.
+    fn focused(&self, steps: &[EnergyStep], energy: f32, focus: f32, desk: &Desk) -> Option<Vec<CellColumn>> {
         let recorded: Vec<Focus> = Focus::ALL.into_iter().filter(|each| self.cells.iter().any(|cell| cell.focus == *each)).collect();
         let (first, last) = (*recorded.first()?, *recorded.last()?);
         let focus = focus.clamp(0.0, 1.0);
@@ -107,6 +127,16 @@ impl Look {
         let (a, b) = (LookCell { energy: 0, focus: lo, columns: at(lo)? }, LookCell { energy: 0, focus: hi, columns: at(hi)? });
         Some(tween(&Span { lower: &a, upper: &b, t }, desk))
     }
+}
+
+/// How much of a look plays at `energy` on its `steps`: below the first
+/// step, `energy / first.at` (0 at 0: dark); from the first step on, all
+/// of it. A look whose first step is at 0, or with no steps, plays whole.
+#[must_use]
+pub fn intensity(steps: &[EnergyStep], energy: f32) -> f32 {
+    let first = steps.iter().map(|step| step.at).fold(f32::INFINITY, f32::min);
+    let energy = energy.clamp(0.0, 1.0);
+    if first.is_finite() && first > 0.0 && energy < first { energy / first } else { 1.0 }
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {

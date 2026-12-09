@@ -91,6 +91,19 @@ impl PhoneLook {
         self.steps.iter().min_by(|a, b| (a.at - energy).abs().total_cmp(&(b.at - energy).abs()))
     }
 
+    /// What the energy fader reads at `energy`: the nearest step's name;
+    /// below the first step (the fader is also the intensity: the look
+    /// fades to dark at 0), the first step and how much of it, `Glow 45%`.
+    #[must_use]
+    pub fn label(&self, energy: f32) -> String {
+        let Some(first) = self.steps.iter().min_by(|a, b| a.at.total_cmp(&b.at)) else { return String::new() };
+        let fade = intensity(&self.steps, energy);
+        if fade < 1.0 {
+            return format!("{} {}%", first.name, (fade * 100.0).round());
+        }
+        self.nearest(energy).map(|step| step.name.clone()).unwrap_or_default()
+    }
+
     /// Its steps with one more named `name`, all evenly along the fader.
     #[must_use]
     pub fn step_added(&self, name: &str) -> Vec<Step> {
@@ -136,6 +149,16 @@ impl PhoneLook {
         steps.swap(n, other);
         steps
     }
+}
+
+/// How much of a look plays at `energy` on its `steps` (the desk's rule,
+/// `playback::intensity`): below the first step `energy / first.at`, dark
+/// at 0; from the first step on, all of it.
+#[must_use]
+pub fn intensity(steps: &[Step], energy: f32) -> f32 {
+    let first = steps.iter().map(|step| step.at).fold(f32::INFINITY, f32::min);
+    let energy = energy.clamp(0.0, 1.0);
+    if first.is_finite() && first > 0.0 && energy < first { energy / first } else { 1.0 }
 }
 
 /// `steps` in their order, evenly along the fader.

@@ -466,3 +466,31 @@ fn a_songs_plan_and_cues_are_kept_with_the_desk() {
     assert!(planned.apply(&DeskAction::SetIgnitionPlan { plan: String::new() }).unwrap().plan.is_empty());
     assert!(!Desk { plan: "{}".into(), ..Desk::default() }.is_empty(), "a desk holding only a plan is kept");
 }
+
+/// docs/ignition/concepts.md, "Energy": the fader is also the intensity.
+/// Below the look's first step its intensities and effects fade to dark at
+/// 0; from the first step on it plays as recorded. A colour stays.
+#[test]
+fn below_the_first_step_the_look_fades_to_dark() {
+    let mut desk = desk();
+    let fx = Column { entries: vec![entry(1, "Glow", Content::Palette { palette: PaletteRef { kind: PaletteKind::Fx, name: "Glow".into() } })], ..Column::new(ColumnId(9), "Back FX", Some(Target::Role("Back".into())), Family::Fx) };
+    desk = desk.apply(&DeskAction::AddColumn { column: fx, index: 9 }).unwrap();
+    let steps = vec![step(0, "Glow", 0.2), step(1, "Slam", 1.0)];
+    let glow = LookCell { columns: vec![cell(0, Focus::All, 1, 1.0).columns[0].clone(), CellColumn { column: ColumnId(9), live: vec![EntryId(1)], params: Params { level: 0.8, ..Params::default() } }], ..cell(0, Focus::All, 1, 1.0) };
+    let look = Look { cells: vec![glow], steps: steps.clone(), ..Look::new(SET, "Set") };
+    let fx_at = |energy: f32| look.state(&steps, energy, 1.0, &desk).unwrap().iter().find(|c| c.column == ColumnId(9)).map_or(-1.0, |c| c.params.level);
+    let colour_at = |energy: f32| look.state(&steps, energy, 1.0, &desk).unwrap().iter().find(|c| c.column == WASH).map_or(-1.0, |c| c.params.level);
+    assert_eq!(fx_at(0.0), 0.0, "0 is dark");
+    assert!((fx_at(0.1) - 0.4).abs() < 1e-6, "half the first step: half its level");
+    assert!((fx_at(0.2) - 0.8).abs() < 1e-6, "at the first step: as recorded");
+    assert!((fx_at(0.6) - 0.8).abs() < 1e-6, "above it: unchanged");
+    assert!((colour_at(0.1) - 1.0).abs() < 1e-6, "a colour isn't an intensity");
+    assert_eq!(intensity(&steps, 0.05), 0.25);
+    assert_eq!(intensity(&[step(0, "Low", 0.0)], 0.0), 1.0, "a first step at 0: no fade");
+    assert_eq!(intensity(&[], 0.0), 1.0);
+    // Recalled at 0: the effect is there, dark.
+    let on = with_look_on(&desk, &[]).apply(&DeskAction::SetLookSteps { look: SET, steps: steps.clone() }).unwrap();
+    let on = on.apply(&DeskAction::RecordLookCell { look: SET, cell: look.cells[0].clone() }).unwrap();
+    let live = Live::default().apply(&on, &PlaybackAction::RecallLook { look: SET, energy: 0.0, focus: Focus::All.at(), fade: None }, &hand(), 0.0).unwrap();
+    assert_eq!(live.columns[&ColumnId(9)].params.level, 0.0);
+}

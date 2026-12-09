@@ -7,7 +7,7 @@ use ignition_library::Library;
 
 use crate::busk::Focus;
 use crate::desk::{DeskColumn, DeskEntry, DeskGroup, Family, PhoneDesk, Whose};
-use crate::library_looks::{band_at, hit_groups, hit_roles, in_band, role_groups, seed, strength_at};
+use crate::library_looks::{band_at, hit_groups, hit_roles, in_band, intensity_at, role_groups, seed, strength_at};
 use crate::live_fx::{FxItem, FxKind, Tagged};
 
 fn entry(id: u32, name: &str, level: Option<f32>, off: bool, effect: Option<&str>) -> DeskEntry {
@@ -77,31 +77,29 @@ fn a_library_look_seeds_a_desk_look_through_the_roles() {
     let seeded = seed(library, "cinematic-hang", &desk, &roles, None).unwrap_or_else(|| panic!("no look"));
     assert_eq!(seeded.name, "Cinematic Hang");
     let names: Vec<&str> = seeded.steps.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["Black", "Glow", "Bloom", "Bright", "Slam"]);
-    assert_eq!(seeded.cells.len(), 5 * 4, "each step at dark, silhouette, ambient and all");
+    assert_eq!(names, ["Glow", "Bloom", "Bright", "Slam"], "no black step: the fader fades Glow to dark below it");
+    assert!((seeded.steps[0].at - 0.2).abs() < 1e-6);
+    assert_eq!(seeded.cells.len(), 4 * 4, "each step at dark, silhouette, ambient and all");
     assert_eq!(seeded.focus, Focus::Dark.at(), "it opens dark");
     assert_eq!(seeded.preset.as_deref(), Some("night"));
     let cell = |step: u8, focus: Focus| seeded.cells.iter().find(|c| c.step == step && c.focus == focus).unwrap_or_else(|| panic!("no cell"));
     let level_of = |step: u8, focus: Focus, column: u32| cell(step, focus).columns.iter().find(|c| c.column == column).map(|c| (c.entry, c.level));
-    // Black: the back's level column is out.
-    assert_eq!(level_of(0, Focus::All, 11), Some((4, None)), "Wall Bars off at Black");
     // Glow: the back (Wall Bars, 11) at 0.3 = Low (0.25) nearest, mastered up.
-    let (entry, level) = level_of(1, Focus::All, 11).unwrap_or_default();
+    let (entry, level) = level_of(0, Focus::All, 11).unwrap_or_default();
     assert_eq!(entry, 1);
     assert!((level.unwrap_or_default() * 0.25 - 0.3).abs() < 0.26, "{level:?}");
     // The key (Tree Faces, 21): never in the dark; at Slam and All, lit.
-    assert_eq!(level_of(4, Focus::Dark, 21), Some((4, None)));
-    assert!(level_of(4, Focus::All, 21).is_some());
+    assert_eq!(level_of(3, Focus::Dark, 21), Some((4, None)));
+    assert!(level_of(3, Focus::All, 21).is_some());
     // Silhouette lifts the back from Glow on.
-    let (lifted, master) = level_of(1, Focus::Silhouette, 11).unwrap_or_default();
+    let (lifted, master) = level_of(0, Focus::Silhouette, 11).unwrap_or_default();
     assert_eq!((lifted, master.map(|m| (m * 100.0).round())), (2, Some(100.0)), "back at half in silhouette");
     // Colour from the role's slot of the look's preset (Night).
     assert!(cell(2, Focus::All).columns.iter().any(|c| c.column == 12 && c.entry == 4), "Night's back, Deep Blue, by name");
     // A colour the desk has no entry for: the scheme slot it's written to.
     assert!(cell(2, Focus::All).columns.iter().any(|c| c.column == 32 && c.entry == 2), "the wash's accent (Amber): Secondary");
-    // The continuous glow runs on the back from Glow, not at Black.
-    assert!(cell(1, Focus::All).columns.iter().any(|c| c.column == 13 && c.entry == 1));
-    assert!(!cell(0, Focus::All).columns.iter().any(|c| c.column == 13));
+    // The continuous glow runs on the back from Glow, its first step.
+    assert!(cell(0, Focus::All).columns.iter().any(|c| c.column == 13 && c.entry == 1));
     assert!(seeded.missing.is_empty(), "{:?}", seeded.missing);
     // Its palettes become the desk look's include and exclude.
     let include = seeded.fx.iter().find(|(k, _, _)| *k == FxKind::Hit).map(|(_, i, _)| i.clone()).unwrap_or_default();
@@ -135,8 +133,15 @@ fn hits_follow_the_looks_bands_and_strength_curve() {
     assert_eq!(names(0.2), ["glimmer"], "low: a glimmer");
     assert_eq!(names(0.7), ["soft bump"], "the middle: a soft bump");
     assert_eq!(names(1.0), ["blast"], "the top: a blast");
-    assert!((strength_at(hang, 0.0) - 0.15).abs() < 1e-6 && (strength_at(hang, 1.0) - 1.0).abs() < 1e-6);
+    assert!((strength_at(hang, 1.0) - 1.0).abs() < 1e-6);
     assert!(strength_at(hang, 0.25) > 0.15 && strength_at(hang, 0.25) < 0.35);
+    // Below Glow (0.2) the hit fades with the look: dark at 0, half at 0.1.
+    assert_eq!(strength_at(hang, 0.0), 0.0);
+    let at_glow = strength_at(hang, 0.2);
+    assert!((intensity_at(hang, 0.1) - 0.5).abs() < 1e-6);
+    assert!(strength_at(hang, 0.1) < at_glow * 0.5 + 1e-6 && strength_at(hang, 0.1) > 0.0);
+    assert_eq!(intensity_at(hang, 0.2), 1.0);
+    assert_eq!(intensity_at(hang, 0.8), 1.0);
 }
 
 #[test]

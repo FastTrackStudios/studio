@@ -353,10 +353,25 @@ pub fn in_band(look: &Look, kind: FxKind, energy: f32, choices: &[Tagged]) -> Ve
     if picked.is_empty() { choices.to_vec() } else { picked }
 }
 
-/// A hit's strength at `energy` on `look`'s `hit_strength` curve
-/// (`[energy, strength]` points, straight between them; 1 with none).
+/// How much of library look `look` plays at `energy`: below its first
+/// step it fades, `energy / first.at`, to dark at 0 (the energy fader is
+/// also the intensity, docs/ignition/concepts.md "Energy"); from the first
+/// step on, all of it.
+#[must_use]
+pub fn intensity_at(look: &Look, energy: f32) -> f32 {
+    let steps: Vec<Step> = look.steps.iter().map(|s| Step { id: 0, name: s.name.clone(), at: s.at }).collect();
+    crate::looks::intensity(&steps, energy)
+}
+
+/// A hit's strength at `energy`: `look`'s `hit_strength` curve
+/// (`[energy, strength]` points, straight between them; 1 with none),
+/// faded with the look below its first step ([`intensity_at`]).
 #[must_use]
 pub fn strength_at(look: &Look, energy: f32) -> f32 {
+    curve_at(look, energy) * intensity_at(look, energy)
+}
+
+fn curve_at(look: &Look, energy: f32) -> f32 {
     let curve = &look.hit_strength;
     let (Some(first), Some(last)) = (curve.first(), curve.last()) else { return 1.0 };
     if energy <= first[0] {

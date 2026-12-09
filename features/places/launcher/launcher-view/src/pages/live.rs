@@ -144,6 +144,8 @@ pub fn MainBusk(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
         Some(look) if !look.steps.is_empty() => look.steps.iter().map(|step| (step.at, step.name.clone())).collect(),
         _ => launcher_model::looks::evenly(&desk.levels()).into_iter().map(|step| (step.at, step.name)).collect(),
     };
+    // The fader is also the intensity: below the look's first step, `Glow 45%`.
+    let energy_reads = look.as_ref().map(|look| look.label(now.energy)).filter(|reads| !reads.is_empty());
     let foci: Vec<(f32, String)> = Focus::ALL.iter().map(|f| (f.at(), f.name().to_owned())).collect();
     let look_name = now.pending.look.clone().unwrap_or(now.look.clone()).unwrap_or_else(|| "No look".to_owned());
     let auto_next = (now.auto && !now.plan_mode).then(|| now.planner.next.as_ref().map(|(look, _)| look.clone())).flatten();
@@ -193,7 +195,7 @@ pub fn MainBusk(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
                     }
                 }
             }
-            Fader { label: "Energy", value: now.energy, queued: now.pending.energy, marks, set: move |v| change(send, Change::Energy(v)) }
+            Fader { label: "Energy", value: now.energy, queued: now.pending.energy, marks, reading: energy_reads, set: move |v| change(send, Change::Energy(v)) }
             div { class: "lv-focus-row",
                 Fader { label: "Focus", value: now.focus, queued: now.pending.focus, marks: foci, set: move |v| change(send, Change::Focus(v)) }
                 LeadPicker { points: desk.points.clone(), leads: now.pending.leads.clone().unwrap_or(now.leads.clone()), queued: now.pending.leads.is_some(), send }
@@ -225,9 +227,11 @@ pub fn MainBusk(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
 const PLACES: u16 = 20;
 
 /// A fader across the page, 0 to 1: its marks named along it, the value
-/// lit, a value waiting (GO MODE) ringed. Pressed or dragged across.
+/// lit, a value waiting (GO MODE) ringed, what it reads (`Glow 45%`) by
+/// its label. Pressed or dragged across.
 #[component]
-fn Fader(label: &'static str, value: f32, queued: Option<f32>, marks: Vec<(f32, String)>, set: EventHandler<f32>) -> Element {
+fn Fader(label: &'static str, value: f32, queued: Option<f32>, marks: Vec<(f32, String)>, set: EventHandler<f32>, #[props(default)] reading: Option<String>) -> Element {
+    let named = reading.as_ref().map_or_else(|| label.to_owned(), |reads| format!("{label} · {reads}"));
     let mut dragging = use_signal(|| false);
     let fill = (value.clamp(0.0, 1.0) * 100.0).round();
     rsx! {
@@ -254,7 +258,7 @@ fn Fader(label: &'static str, value: f32, queued: Option<f32>, marks: Vec<(f32, 
                 }
             }
             div { class: "lv-fader-marks",
-                span { class: "lv-fader-label", "{label}" }
+                span { class: "lv-fader-label", "data-live-reading": reading.clone().unwrap_or_default(), "{named}" }
                 for (at , name) in marks {
                     span { key: "{name}", class: if (at - value).abs() < 0.13 { "lv-mark on" } else { "lv-mark" }, style: "left:{(at * 100.0).round()}%;", "{name}" }
                 }
