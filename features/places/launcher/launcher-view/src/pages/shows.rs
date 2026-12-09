@@ -144,7 +144,7 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
                                                 onclick: move |_| on_press.call(Press::Show(n)),
                                                 span { class: "evlogo",
                                                     Ring { have, want: show.size, size: 84 }
-                                                    Art { name: show.name.clone(), art: show.art.clone() }
+                                                    span { class: "evart", Art { name: show.name.clone(), art: show.art.clone() } }
                                                 }
                                                 span { class: "t1", "{show.name}" }
                                                 span { class: "s1",
