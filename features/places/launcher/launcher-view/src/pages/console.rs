@@ -225,8 +225,9 @@ pub fn Console(
         .map(|hold| {
             let hold = *hold;
             use_callback(move |()| {
+                let on = busk.peek().hold != Some(hold);
                 send.call(BuskPress::Hold(hold));
-                let words = if busk.peek().hold == Some(hold) { format!("{} on", hold_word(hold)) } else { "Holds off: the look is back".to_owned() };
+                let words = if on { format!("{} on", hold_word(hold)) } else { "Holds off: the look is back".to_owned() };
                 say.call((words, false));
             })
         })
@@ -380,10 +381,12 @@ pub fn Console(
                         }
                         span { class: "cn-dd", "▾" }
                     }
-                    button { class: if now.talking { "cn-cell cn-talk s4 on" } else { "cn-cell cn-talk s4" }, "data-console-press": "talking",
+                    button { class: if now.talking { "cn-cell cn-talk s4 on" } else { "cn-cell cn-talk s4" }, "data-console-press": "talking", "data-console-on": "{now.talking}",
                         onclick: move |_| {
+                            // Said from before the press: on a phone the busk comes back later.
+                            let on = !busk.peek().talking;
                             send.call(BuskPress::Talking);
-                            say.call((if busk.peek().talking { "Talking on" } else { "Talking off" }.to_owned(), false));
+                            say.call((if on { "Talking on" } else { "Talking off" }.to_owned(), false));
                         },
                         span { class: if now.talking { "cn-led on" } else { "cn-led" } }
                         "Talking"
@@ -424,10 +427,11 @@ pub fn Console(
                         }
                     }
                     div { class: "cn-autocol s4",
-                        button { class: if now.auto { "cn-key cn-autok on" } else { "cn-key cn-autok" }, "data-console-press": "auto",
+                        button { class: if now.auto { "cn-key cn-autok on" } else { "cn-key cn-autok" }, "data-console-press": "auto", "data-console-on": "{now.auto}",
                             onclick: move |_| {
+                                let mut b = busk.peek().clone();
                                 send.call(BuskPress::Auto);
-                                let b = busk.peek().clone();
+                                b.auto = !b.auto;
                                 say.call((if b.auto { format!("Auto on ({})", if b.plan_mode { "plan" } else { "improvise" }) } else { "Auto off".to_owned() }, false));
                             },
                             span { class: if now.auto { "cn-led on" } else { "cn-led" } }

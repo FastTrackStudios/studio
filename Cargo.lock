@@ -10919,10 +10919,13 @@ name = "launcher-dev"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "carrier",
+ "carrier-fake",
  "dioxus",
  "dioxus-native",
  "headless-window",
  "ignition-library",
+ "ignition-link",
  "jiff 0.2.46",
  "launcher-model",
  "launcher-view",

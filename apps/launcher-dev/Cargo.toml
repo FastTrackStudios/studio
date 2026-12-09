@@ -28,3 +28,9 @@ base64.workspace = true
 # Ignition's page alone: its library's looks and presets, a venue's palettes.
 ignition-library.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+# The phone's Console against a lights machine in the test (`tests/phone_link.rs`).
+carrier.workspace = true
+carrier-fake.workspace = true
+ignition-link.workspace = true
