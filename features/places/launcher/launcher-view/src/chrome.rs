@@ -33,6 +33,7 @@ pub fn tab_icon(tab: Tab) -> I {
         Tab::Session => I::Layers,
         Tab::Mixer => I::Sliders,
         Tab::SessionFx => I::Loop,
+        Tab::Editor => I::Keys,
         Tab::Signal => I::Rig,
         Tab::Switches => I::Pads,
         Tab::Macros => I::Tuner,

@@ -194,9 +194,9 @@ pub fn LauncherPage(
         (Some(Opened::Setlist(_)), Some(tab)) if tab.is_lights() => rsx! {
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
         },
-        // Signal's switches and the Session's arrangement and mixer: the
-        // app's page, the whole stage area.
-        (Some(Opened::Setlist(_)), Some(Tab::Switches | Tab::Macros | Tab::Session | Tab::Mixer)) => rsx! {
+        // Signal's pages and the Session's (its arrangement, mixer, FX and
+        // editor): the app's page, the whole stage area.
+        (Some(Opened::Setlist(_)), Some(Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser | Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Editor)) => rsx! {
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
         },
         (Some(Opened::Realtime), _) => rsx! {
@@ -204,9 +204,6 @@ pub fn LauncherPage(
         },
         (Some(Opened::Setlist(_)), Some(Tab::Notes)) => rsx! { NotesView { order: order(), on_press } },
         (Some(Opened::Setlist(_)), Some(Tab::Teams)) => rsx! { pages::detail::TeamsView { order: order(), on_press } },
-        (Some(Opened::Setlist(_)), Some(tab @ (Tab::SessionFx | Tab::Signal))) => rsx! {
-            PartView { tab }
-        },
         (Some(Opened::Setlist(_)), _) => rsx! {
             pages::set::SetView { order: order(), today: listed.today, phone, on_press }
         },

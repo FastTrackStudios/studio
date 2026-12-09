@@ -46,6 +46,7 @@ pub fn sections(tab: Tab) -> &'static [&'static str] {
         | Tab::Session
         | Tab::Mixer
         | Tab::SessionFx
+        | Tab::Editor
         | Tab::Signal
         | Tab::Switches
         | Tab::Macros

@@ -750,3 +750,13 @@
 .cp-colour { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 12px; background: #141418; color: #9a9aa3; font-size: 12px; font-weight: 750; text-align: left; }
 .cp-colour.on { background: #26262c; color: #fff; outline: 2px solid #ededf0; }
 .cp-colour-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Teams: a group's head, then a row a position: its name, who, notes. */
+.ln-team { display: flex; flex-direction: column; border-radius: 16px; background: var(--surface); border: 1px solid #1d1d22; overflow: hidden; }
+.ln-teamhead { padding: 12px 16px 6px; font-size: 12px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.ln-teamrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 16px; border-top: 1px solid #1d1d22; }
+.ln-teampos { flex: 0 0 110px; font-weight: 650; color: var(--ink); font-size: 15px; }
+.ln-teamwho { flex: 1 1 140px; display: flex; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.ln-person { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); font-size: 15px; }
+.ln-teamopen { color: var(--ink-3); font-style: italic; }
+.ln-teamnote { flex: none; color: var(--ink-3); font-size: 13px; }

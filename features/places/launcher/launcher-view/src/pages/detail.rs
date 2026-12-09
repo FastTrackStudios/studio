@@ -3,7 +3,7 @@
 //! and Review, a setlist's Notes.
 
 use dioxus::prelude::*;
-use launcher_model::{Press, RunningOrder, SessionFacts, SongSheet, section_colour, section_short};
+use launcher_model::{LineupRow, Press, RunningOrder, SessionFacts, SongSheet, section_colour, section_short};
 
 use crate::count_words;
 use crate::icons::{I, Icon};
@@ -199,11 +199,17 @@ pub fn NotesView(order: Option<RunningOrder>, on_press: EventHandler<Press>) -> 
     }
 }
 
-/// A setlist's Teams: the people playing it. On no phone yet: what it
-/// will show, and "+ add people" in the bar (the app's to do).
+/// A setlist's Teams: who's on, position by position, the set's band
+/// and vocals, then its night's crew. "+ add people" is in the bar (the
+/// app's to do), as every page's actions are.
 #[component]
 pub fn TeamsView(order: Option<RunningOrder>, on_press: EventHandler<Press>) -> Element {
-    let name = order.map(|order| order.name).unwrap_or_default();
+    let (name, teams) = order.map(|order| (order.name, order.teams)).unwrap_or_default();
+    let groups: Vec<(&'static str, Vec<LineupRow>)> = ["Band", "Crew"]
+        .into_iter()
+        .map(|group| (group, teams.iter().filter(|row| row.group == group).cloned().collect::<Vec<_>>()))
+        .filter(|(_, rows)| !rows.is_empty())
+        .collect();
     rsx! {
         Page {
             Bar {
@@ -217,7 +223,37 @@ pub fn TeamsView(order: Option<RunningOrder>, on_press: EventHandler<Press>) -> 
                 },
             }
             div { class: "body", "data-home-teams": "",
-                Say { icon: I::Users, title: "Teams", text: "The people playing this set, by team, show here. Add people with + in the bar." }
+                if groups.is_empty() {
+                    Say { icon: I::Users, title: "No one on this set yet", text: "Its band and vocals, and its night's crew, show here once its lineup has them. Add people with + in the bar." }
+                }
+                div { class: "ln-page",
+                    for (group , rows) in groups {
+                        div { key: "{group}", class: "ln-team",
+                            div { class: "ln-teamhead", "{group}" }
+                            for (n , row) in rows.into_iter().enumerate() {
+                                div { key: "{n}", class: "ln-teamrow", "data-home-team": "{row.position}",
+                                    span { class: "ln-teampos", "{row.position}" }
+                                    span { class: "ln-teamwho",
+                                        if row.people.is_empty() {
+                                            span { class: "ln-teamopen", "Open" }
+                                        }
+                                        for (k , person) in row.people.iter().enumerate() {
+                                            span { key: "{k}", class: "ln-person",
+                                                span { class: "ln-scopemark", style: "--h:{look::str_hue(person)}", "{person.chars().next().unwrap_or('?')}" }
+                                                span { "{person}" }
+                                            }
+                                        }
+                                    }
+                                    if row.songs > 0 || !row.monitor.is_empty() {
+                                        span { class: "ln-teamnote",
+                                            {[(row.songs > 0).then(|| count_words(row.songs, "song", "songs")), Some(row.monitor.clone()).filter(|m| !m.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" · ")}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
