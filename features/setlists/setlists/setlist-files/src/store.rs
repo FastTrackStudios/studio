@@ -313,6 +313,7 @@ impl FolderStore {
             if let Some(id) = slug(&name) {
                 let song = Song {
                     id: SongId(id),
+                    artist: old::artist_of(&name),
                     ..Song::titled(&title)
                 };
                 out.push((Placed { folder: place, song }, None));

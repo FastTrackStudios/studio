@@ -210,10 +210,19 @@ pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Launch
 /// (`session_history::HISTORY`, as `setlist-files` names it too).
 const HISTORY: &str = ".session-history";
 
-/// A session folder's own file: `<folder>/<folder's name>.session`.
+/// A session folder's own file: `<folder>/<folder's name>.session`, else
+/// the folder's one `.session` (a `Title - Artist` folder holds
+/// `Title.session`); the first when there's no file yet.
 pub fn session_file(folder: &Path) -> Option<PathBuf> {
     let name = folder.file_name()?.to_string_lossy();
-    Some(folder.join(format!("{name}.session")))
+    let named = folder.join(format!("{name}.session"));
+    if named.is_file() {
+        return Some(named);
+    }
+    let found = std::fs::read_dir(folder)
+        .ok()
+        .and_then(|entries| entries.flatten().map(|entry| entry.path()).find(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "session")));
+    Some(found.unwrap_or(named))
 }
 
 /// The session folders in `songs` (each a folder holding its own

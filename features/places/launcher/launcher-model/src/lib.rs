@@ -523,6 +523,9 @@ pub struct SessionCard {
     pub key: Option<String>,
     /// Its art (a `data:` URL), when it has some.
     pub art: Option<String>,
+    /// The sets that play it (shows, services, rehearsals), by name, in
+    /// the setlists' order; studio work is in its tags.
+    pub sets: Vec<String>,
 }
 
 /// Studio work as Sessions shows it: an album, an EP, a single being made.
@@ -542,7 +545,9 @@ pub struct RecordCard {
 /// with those `setlists` give it: a show, a service or a rehearsal gives
 /// `live`; studio work gives `studio` and its own name. `root` is the
 /// songs' folder; `saved` and `art` read a session folder's last save and
-/// art (the app's, from the disk). By title.
+/// art (the app's, from the disk). By title. A set's song is the
+/// library's by id, else by title (any case): a set names a song by its
+/// session's id where the library knows it by its folder.
 pub fn library_sessions(
     library: &song::Library,
     setlists: &Setlists,
@@ -550,16 +555,30 @@ pub fn library_sessions(
     saved: impl Fn(&str) -> i64,
     art: impl Fn(&str) -> Option<String>,
 ) -> Vec<SessionCard> {
+    let titled: BTreeMap<String, &song::SongId> = library.songs().map(|placed| (placed.song.title.to_lowercase(), &placed.song.id)).collect();
     let mut given: BTreeMap<song::SongId, Vec<String>> = BTreeMap::new();
+    let mut played: BTreeMap<song::SongId, Vec<String>> = BTreeMap::new();
     for set in setlists.setlists() {
         let tags: Vec<String> = match set.details.kind {
             Kind::Studio => ["studio".to_owned()].into_iter().chain(song::tag(&set.name)).collect(),
             Kind::Template => Vec::new(),
             Kind::Service | Kind::Rehearsal | Kind::Show => vec!["live".to_owned()],
         };
+        let live = matches!(set.details.kind, Kind::Service | Kind::Rehearsal | Kind::Show);
         for entry in &set.entries {
-            if let Piece::Song { song, .. } = &entry.piece {
+            if let Piece::Song { song, title, .. } = &entry.piece {
+                let song = match library.get(song) {
+                    Some(_) => song.clone(),
+                    None => match titled.get(&title.to_lowercase()) {
+                        Some(id) => (*id).clone(),
+                        None => continue,
+                    },
+                };
                 given.entry(song.clone()).or_default().extend(tags.iter().cloned());
+                let sets = played.entry(song).or_default();
+                if live && !sets.contains(&set.name) {
+                    sets.push(set.name.clone());
+                }
             }
         }
     }
@@ -584,6 +603,7 @@ pub fn library_sessions(
                 stage: placed.song.stage,
                 length: placed.song.length,
                 key: placed.song.key.map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" })),
+                sets: played.get(&placed.song.id).cloned().unwrap_or_default(),
                 path,
             })
         })
