@@ -370,7 +370,7 @@ fn a_setlists_pill_swipes_through_overview_session_signal_and_ignition() {
     assert_eq!(at.pill(false), [Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics], "Overview's More is its round button");
     let session = at.swipe_set(1);
     assert_eq!(showing(&session), (Some(Tab::Session), Some(TabSet::Session)), "the next set, on its main page");
-    assert_eq!(session.pill(false), [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::More]);
+    assert_eq!(session.pill(false), [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor], "four tabs: its round button is More");
     let signal = session.swipe_set(1);
     assert_eq!(signal.pill(false), [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser], "Signal's More is its round button");
     let ignition = signal.swipe_set(1);
@@ -420,7 +420,11 @@ fn each_tab_has_its_round_button_the_default_more() {
     assert_eq!(round(Tab::Overview), Some(Round::More));
     assert_eq!(round(Tab::Teams), Some(Round::More));
     assert_eq!((round(Tab::Chart), round(Tab::Lyrics)), (Some(Round::Guide), Some(Round::Guide)));
-    assert_eq!(round(Tab::Session), Some(Round::Play));
+    for tab in [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor] {
+        assert_eq!(round(tab), Some(Round::More), "{tab:?}: Session's is More");
+    }
+    let album = Where::at(Place::Sessions).push(Opened::Session("/a".into()));
+    assert_eq!(album.round(), Some(Round::Play), "a session's Album: play its latest versions");
     for tab in [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser] {
         assert_eq!(round(tab), Some(Round::More), "{tab:?}: Signal's is More");
     }
@@ -430,10 +434,11 @@ fn each_tab_has_its_round_button_the_default_more() {
     let does = |tab: Tab| press(&home(), &at.show_tab(tab), None, Press::Round);
     assert_eq!(does(Tab::Overview), Does::Go(Where { sheet: true, ..at.show_tab(Tab::Overview) }), "More: the sheet up");
     assert_eq!(does(Tab::Chart), Does::Guide);
-    assert_eq!(does(Tab::Session), press(&home(), &at, None, Press::Primary), "Play: the set");
+    assert_eq!(does(Tab::Editor), Does::Go(Where { sheet: true, ..at.show_tab(Tab::Editor) }), "Session: More");
+    assert_eq!(press(&home(), &album, None, Press::Round), Does::Open("/a".into()), "Play: the latest versions");
     assert_eq!(does(Tab::Signal), Does::Go(Where { sheet: true, ..at.show_tab(Tab::Signal) }), "Signal: More");
     assert_eq!(does(Tab::Looks), Does::LightingSettings, "Ignition's pages: Lighting settings, no play");
-    assert!(!TabSet::Overview.has_more() && !TabSet::Signal.has_more() && TabSet::Session.has_more() && TabSet::Ignition.has_more());
+    assert!(!TabSet::Overview.has_more() && !TabSet::Signal.has_more() && !TabSet::Session.has_more() && TabSet::Ignition.has_more());
     assert_eq!(Where::at(Place::Home).round(), None, "a place has its own");
     assert_eq!(at.push(Opened::Notes(sunday())).round(), None, "Notes: none");
     assert_eq!(press(&home(), &at, None, Press::AddPeople), Does::AddPeople);
@@ -863,4 +868,28 @@ fn the_address_page_finds_overlaps_and_the_next_free_channel() {
     assert_eq!(patch.next_free(3, 1), Some(17), "3 itself lifted: 17-20 after 2");
     assert_eq!(Draft { universe: 1, start: 510 }.start_by(5, 8).start, 505, "a footprint of 8 ends at 512");
     assert_eq!(Draft { universe: 1, start: 1 }.universe_by(-1).universe, 1);
+}
+
+#[test]
+fn teams_are_the_sets_band_then_its_nights_crew_by_name() {
+    use people::Person;
+    use setlist::{Event, EventId, Lineup, Player, Position};
+    let mut sunday = set("sunday", "Sunday", Kind::Service, None, 3);
+    let mut keys = Position::held("keys", "ana");
+    keys.songs = vec![EntryId(2)];
+    sunday.details.lineup = Lineup {
+        positions: vec![Position::held("vocals", "ana"), keys, Position { holders: Vec::new(), ..Position::held("drums", "x") }],
+        players: vec![Player { person: setlist::PersonKey::new("ana"), monitor: "IEM 1".into(), notes: String::new() }],
+    };
+    sunday.details.event = Some(EventId("night".into()));
+    let mut night = Event::named("night", "Sunday night");
+    night.crew = Lineup { positions: vec![Position::held("foh", "bo")], players: Vec::new() };
+    let setlists = Setlists::from_parts([sunday.clone()], [night]).with_people([Person::named("ana", "Ana Ruiz")], []);
+    let rows = crate::teams(&sunday, &setlists);
+    let seen: Vec<(&str, &str, Vec<&str>, usize, &str)> = rows.iter().map(|row| (row.group, row.position.as_str(), row.people.iter().map(String::as_str).collect(), row.songs, row.monitor.as_str())).collect();
+    assert_eq!(seen[0], ("Band", "Vocals", vec!["Ana Ruiz"], 0, "IEM 1"), "by name, with their monitor");
+    assert_eq!((seen[1].1, seen[1].3), ("Keys", 1), "on one song");
+    assert!(seen[2].2.is_empty(), "an open seat");
+    assert_eq!((seen[3].0, seen[3].2.clone()), ("Crew", vec!["bo"]), "the night's crew; someone not among the people by their key");
+    assert_eq!(seen.len(), 4);
 }

@@ -73,6 +73,8 @@ pub enum Tab {
     Mixer,
     /// The session's effects: its chains and plugins.
     SessionFx,
+    /// The clip open: its notes (MIDI), edited.
+    Editor,
     /// Signal's main page: the rig the song plays through.
     Signal,
     Switches,
@@ -111,6 +113,7 @@ impl Tab {
             Tab::Lyrics => "Lyrics",
             Tab::Session => "Session",
             Tab::Mixer => "Mixer",
+            Tab::Editor => "Editor",
             Tab::SessionFx | Tab::LightFx => "FX",
             Tab::Signal => "Signal",
             Tab::Switches => "Switches",
@@ -131,7 +134,7 @@ impl Tab {
     pub fn set(self) -> Option<TabSet> {
         match self {
             Tab::Overview | Tab::Teams | Tab::Chart | Tab::Lyrics => Some(TabSet::Overview),
-            Tab::Session | Tab::Mixer | Tab::SessionFx => Some(TabSet::Session),
+            Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Editor => Some(TabSet::Session),
             Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser => Some(TabSet::Signal),
             Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => Some(TabSet::Ignition),
             Tab::Notes | Tab::More | Tab::Album | Tab::Review => None,
@@ -143,9 +146,21 @@ impl Tab {
     pub fn round(self) -> Round {
         match self {
             Tab::Chart | Tab::Lyrics => Round::Guide,
-            Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Album | Tab::Review => Round::Play,
+            // A session's Album and Review: play its latest versions.
+            Tab::Album | Tab::Review => Round::Play,
             Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => Round::LightingSettings,
-            Tab::Overview | Tab::Teams | Tab::Notes | Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser | Tab::More => Round::More,
+            Tab::Overview
+            | Tab::Teams
+            | Tab::Notes
+            | Tab::Session
+            | Tab::Mixer
+            | Tab::SessionFx
+            | Tab::Editor
+            | Tab::Signal
+            | Tab::Switches
+            | Tab::Macros
+            | Tab::Browser
+            | Tab::More => Round::More,
         }
     }
 
@@ -222,7 +237,7 @@ impl TabSet {
     pub fn tabs(self, _cued: bool) -> &'static [Tab] {
         match self {
             TabSet::Overview => &[Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics],
-            TabSet::Session => &[Tab::Session, Tab::Mixer, Tab::SessionFx],
+            TabSet::Session => &[Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor],
             TabSet::Signal => &[Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser],
             TabSet::Ignition => &[Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx],
         }
@@ -250,7 +265,7 @@ impl TabSet {
     }
 }
 
-const SETLIST_TABS: [Tab; 19] = [
+const SETLIST_TABS: [Tab; 20] = [
     Tab::Overview,
     Tab::Teams,
     Tab::Chart,
@@ -258,6 +273,7 @@ const SETLIST_TABS: [Tab; 19] = [
     Tab::Session,
     Tab::Mixer,
     Tab::SessionFx,
+    Tab::Editor,
     Tab::Signal,
     Tab::Switches,
     Tab::Macros,

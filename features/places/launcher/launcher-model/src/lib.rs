@@ -618,6 +618,45 @@ pub struct RunningOrder {
     /// Its kind in words ("Show"), date, place and times, how many songs it
     /// wants and its colour: the set page's head.
     pub facts: SetFacts,
+    /// Who's on: the set's band and vocals, then its night's crew
+    /// ([`teams`]; none until it's read with the people).
+    pub teams: Vec<LineupRow>,
+}
+
+/// One position of a lineup, as Teams shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LineupRow {
+    /// "Band" (the set's lineup) or "Crew" (its night's).
+    pub group: &'static str,
+    /// What it's called: "Guitar 2", "Vocals", "FOH".
+    pub position: String,
+    /// Who holds it, by name, in running order (empty: an open seat).
+    pub people: Vec<String>,
+    /// The songs it's played on, when not every song (0: all set).
+    pub songs: usize,
+    /// The first holder's monitor ("IEM 3"), when given.
+    pub monitor: String,
+}
+
+/// Who's on in `set`: its lineup's positions, then its night's crew (in
+/// `setlists`), each holder by name (else their key).
+pub fn teams(set: &Setlist, setlists: &Setlists) -> Vec<LineupRow> {
+    let named = |key: &PersonKey| setlists.person(key).map_or_else(|| key.0.clone(), |person| person.name.clone());
+    let rows = |group: &'static str, lineup: &setlist::Lineup| -> Vec<LineupRow> {
+        lineup
+            .positions
+            .iter()
+            .map(|position| LineupRow {
+                group,
+                position: position.name(),
+                people: position.holders.iter().map(|holder| named(&holder.person)).collect(),
+                songs: position.songs.len(),
+                monitor: position.holders.first().and_then(|holder| lineup.player(&holder.person)).map(|player| player.monitor.clone()).unwrap_or_default(),
+            })
+            .collect()
+    };
+    let crew = set.details.event.as_ref().and_then(|event| setlists.event(event)).map(|event| rows("Crew", &event.crew)).unwrap_or_default();
+    rows("Band", &set.details.lineup).into_iter().chain(crew).collect()
 }
 
 /// A setlist's facts as its page's head shows them.
@@ -774,6 +813,7 @@ pub fn running_order(resolved: &Resolved, library: &song::Library) -> RunningOrd
             hue: details.colour.map_or_else(|| text_hue(&set.name), colour_hue),
             art: None,
         },
+        teams: Vec::new(),
     }
 }
 

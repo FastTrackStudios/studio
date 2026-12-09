@@ -22,4 +22,6 @@ serde_json.workspace = true
 ignition-library.workspace = true
 
 [dev-dependencies]
+# A person's name for Teams' test.
+people.workspace = true
 song-key.workspace = true

@@ -10915,6 +10915,7 @@ name = "launcher-model"
 version = "0.1.0"
 dependencies = [
  "ignition-library",
+ "people",
  "serde",
  "serde_json",
  "setlist",
