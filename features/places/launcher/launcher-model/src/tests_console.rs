@@ -4,6 +4,13 @@ use crate::busk::{Busk, BuskPress, Change, Crossfade, GoMode, View};
 use crate::console::{Action, Controls, MasterFader, Steps, badge_held, beat_in_bar, dragged, fire, go_words, masters_warning, meter_of, release, ring_beats, ring_of, stepped, tag_of};
 use crate::live_fx::{FxItem, Tagged};
 
+/// A busk as it starts, then changed by `change` (its taps are its own).
+fn with(change: impl FnOnce(&mut Busk)) -> Busk {
+    let mut busk = Busk::default();
+    change(&mut busk);
+    busk
+}
+
 fn tagged(name: &str) -> Tagged {
     Tagged { item: FxItem::Effect(name.into()), tags: vec!["hit".into()] }
 }
@@ -16,35 +23,41 @@ fn played(busk: &mut Busk, presses: Vec<BuskPress>) {
 
 #[test]
 fn the_badge_cycles_live_queued_blind_and_back_forgets_what_waits() {
-    let mut busk = Busk { hold: None, ..Busk::default() };
-    played(&mut busk, badge_held(busk.view));
+    let mut busk = with(|busk| { busk.hold = None; });
+    let presses = badge_held(busk.view);
+    played(&mut busk, presses);
     assert_eq!((busk.view, busk.go), (View::Queued, GoMode::Queued));
     busk.press(BuskPress::Change { change: Change::Energy(0.9), at: 0.0 });
     assert_eq!(busk.pending.count(), 1, "queued: the energy waits for GO");
-    played(&mut busk, badge_held(busk.view));
+    let presses = badge_held(busk.view);
+    played(&mut busk, presses);
     assert_eq!((busk.view, busk.go), (View::Blind, GoMode::Queued));
     assert_eq!(busk.pending.count(), 1, "blind keeps what waits");
-    played(&mut busk, badge_held(busk.view));
+    let presses = badge_held(busk.view);
+    played(&mut busk, presses);
     assert_eq!((busk.view, busk.go), (View::Live, GoMode::Immediate));
     assert!(busk.pending.is_empty(), "back to live: what waited is forgotten");
 }
 
 #[test]
 fn an_executor_fires_what_it_shows_and_letting_go_ends_it() {
-    let mut busk = Busk { hold: None, ..Busk::default() };
+    let mut busk = with(|busk| { busk.hold = None; });
     let controls = Controls::default();
-    played(&mut busk, fire(Action::Hit, &busk, Some(tagged("glimmer")), &controls, None, &[], 0.0));
+    let presses = fire(Action::Hit, &busk, Some(tagged("glimmer")), &controls, None, &[], 0.0);
+    played(&mut busk, presses);
     assert_eq!(busk.hit, Some(FxItem::Effect("glimmer".into())));
-    played(&mut busk, release(Action::Hit, &busk, &controls, None, 10.0));
+    let presses = release(Action::Hit, &busk, &controls, None, 10.0);
+    played(&mut busk, presses);
     assert_eq!(busk.hit, None);
 }
 
 #[test]
 fn a_hit_in_blind_auditions_and_its_release_does_nothing() {
-    let mut busk = Busk { hold: None, view: View::Blind, ..Busk::default() };
+    let mut busk = with(|busk| { busk.hold = None; busk.view = View::Blind; });
     let controls = Controls::default();
     let palette = vec![tagged("a"), tagged("b")];
-    played(&mut busk, fire(Action::Hit, &busk, Some(tagged("a")), &controls, None, &palette, 0.0));
+    let presses = fire(Action::Hit, &busk, Some(tagged("a")), &controls, None, &palette, 0.0);
+    played(&mut busk, presses);
     assert_eq!(busk.audition, Some(FxItem::Effect("a".into())));
     assert_eq!(busk.hit, None, "nothing goes to the rig");
     assert!(release(Action::Hit, &busk, &controls, None, 1.0).is_empty());
@@ -52,11 +65,13 @@ fn a_hit_in_blind_auditions_and_its_release_does_nothing() {
 
 #[test]
 fn a_fill_let_go_lands_the_energy_set_for_after() {
-    let mut busk = Busk { hold: None, energy: 0.3, ..Busk::default() };
+    let mut busk = with(|busk| { busk.hold = None; busk.energy = 0.3; });
     let controls = Controls { fill_after: 0.85, ..Controls::default() };
-    played(&mut busk, fire(Action::Fill, &busk, Some(tagged("chase")), &controls, None, &[], 0.0));
+    let presses = fire(Action::Fill, &busk, Some(tagged("chase")), &controls, None, &[], 0.0);
+    played(&mut busk, presses);
     assert!(busk.fill.is_some());
-    played(&mut busk, release(Action::Fill, &busk, &controls, None, 1.0));
+    let presses = release(Action::Fill, &busk, &controls, None, 1.0);
+    played(&mut busk, presses);
     assert!(busk.fill.is_none());
     assert!((busk.energy - 0.85).abs() < 1e-6);
 }
@@ -64,11 +79,13 @@ fn a_fill_let_go_lands_the_energy_set_for_after() {
 #[test]
 fn a_build_by_hand_starts_at_its_strength_and_with_a_length_runs_on_its_own() {
     let controls = Controls { build: 0.8, ..Controls::default() };
-    let mut busk = Busk { hold: None, ..Busk::default() };
-    played(&mut busk, fire(Action::Build, &busk, Some(tagged("rise")), &controls, None, &[], 0.0));
+    let mut busk = with(|busk| { busk.hold = None; });
+    let presses = fire(Action::Build, &busk, Some(tagged("rise")), &controls, None, &[], 0.0);
+    played(&mut busk, presses);
     assert!((busk.build.as_ref().map_or(0.0, |b| b.strength) - 0.8).abs() < 1e-6);
-    let mut timed = Busk { hold: None, build_length: Some(4.0), ..Busk::default() };
-    played(&mut timed, fire(Action::Build, &timed, Some(tagged("rise")), &controls, None, &[], 0.0));
+    let mut timed = with(|busk| { busk.hold = None; busk.build_length = Some(4.0); });
+    let presses = fire(Action::Build, &timed, Some(tagged("rise")), &controls, None, &[], 0.0);
+    played(&mut timed, presses);
     assert!(timed.build.as_ref().is_some_and(|b| b.running()));
 }
 
@@ -76,7 +93,7 @@ fn a_build_by_hand_starts_at_its_strength_and_with_a_length_runs_on_its_own() {
 fn the_ending_crashes_only_when_crash_is_on() {
     let crash = Some(tagged("blast"));
     let off = Controls { crash: false, ..Controls::default() };
-    let busk = Busk { hold: None, ..Busk::default() };
+    let busk = with(|busk| { busk.hold = None; });
     let presses = release(Action::Ending, &busk, &off, crash.clone(), 0.0);
     assert_eq!(presses, vec![BuskPress::EndingUp { final_hit: None, at: 0.0 }]);
     let on = Controls::default();
@@ -112,13 +129,13 @@ fn the_ring_and_meter_round_trip() {
     assert!((ring_of(ring_beats(0.8)) - 0.8).abs() < 1e-5);
     assert_eq!(meter_of(4.0), 0);
     assert_eq!(meter_of(7.0), 3);
-    let busk = Busk { beat: Some(0.0), bpm: 120.0, beats_a_bar: 3.0, ..Busk::default() };
+    let busk = with(|busk| { busk.beat = Some(0.0); busk.bpm = 120.0; busk.beats_a_bar = 3.0; });
     assert_eq!(beat_in_bar(&busk, 500.0 * 4.0 + 10.0), 1);
 }
 
 #[test]
 fn a_downbeat_moves_beat_one_and_the_meter_sets_the_bar() {
-    let mut busk = Busk { hold: None, go: GoMode::NextBeat, ..Busk::default() };
+    let mut busk = with(|busk| { busk.hold = None; busk.go = GoMode::NextBeat; });
     busk.press(BuskPress::Downbeat(1000.0));
     busk.press(BuskPress::Meter(3.0));
     assert_eq!(busk.next_downbeat(1100.0), Some(1000.0 + 3.0 * 500.0));
@@ -126,12 +143,12 @@ fn a_downbeat_moves_beat_one_and_the_meter_sets_the_bar() {
 
 #[test]
 fn what_a_person_presses_under_auto_is_theirs_until_follow_plan() {
-    let mut busk = Busk { hold: None, auto: true, plan_mode: true, ..Busk::default() };
+    let mut busk = with(|busk| { busk.hold = None; busk.auto = true; busk.plan_mode = true; });
     busk.press(BuskPress::Change { change: Change::Energy(0.7), at: 0.0 });
     assert!(busk.taken.energy && !busk.taken.look);
     busk.press(BuskPress::FollowPlan);
     assert!(!busk.taken.any());
-    let mut by_hand = Busk { hold: None, auto: false, ..Busk::default() };
+    let mut by_hand = with(|busk| { busk.hold = None; busk.auto = false; });
     by_hand.press(BuskPress::Change { change: Change::Energy(0.7), at: 0.0 });
     assert!(!by_hand.taken.any(), "without AUTO nothing is taken");
 }
@@ -153,9 +170,9 @@ fn the_masters_say_what_is_off_and_stop_where_the_engine_does() {
 
 #[test]
 fn go_says_what_waits_else_autos_next_else_nothing() {
-    let busk = Busk { hold: None, auto: false, ..Busk::default() };
+    let busk = with(|busk| { busk.hold = None; busk.auto = false; });
     assert_eq!(go_words(&busk, |_| String::new()), (false, String::new(), "Nothing queued".to_owned()));
-    let mut queued = Busk { hold: None, auto: false, go: GoMode::Queued, ..Busk::default() };
+    let mut queued = with(|busk| { busk.hold = None; busk.auto = false; busk.go = GoMode::Queued; });
     queued.press(BuskPress::Change { change: Change::Energy(0.8), at: 0.0 });
     queued.press(BuskPress::Change { change: Change::Focus(1.0), at: 0.0 });
     assert_eq!(go_words(&queued, |_| "Bright".to_owned()), (true, "2 changes waiting".to_owned(), "Bright · All".to_owned()));
