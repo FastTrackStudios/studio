@@ -10,11 +10,10 @@ return {
 	weight = "light",
 	tags = { "diagonal", "wave", "towers" },
 	song = "Heart Isn't Ready",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { depth = { default = 0.3, min = 0, max = 1 }, bars = { default = 2, min = 0.5, max = 8 } },
 	frame = function(ctx, f, p)
-		local h = math.clamp((f.z - 0.5) / 1.0, 0, 1)
-		local x = (f.x + 3.6) / 7.2
+		local h = f.height
+		local x = (f.side + 1) / 2
 		local d = (x + h) / 2                                  -- 0 bottom left .. 1 top right
 		local ph = (ctx.beats / (4 * p.bars) - d) % 1
 		local s = 0.5 + 0.5 * math.cos(2 * math.pi * ph)

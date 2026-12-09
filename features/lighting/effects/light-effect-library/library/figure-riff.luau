@@ -21,7 +21,6 @@ return {
 	weight = "heavy",
 	tags = { "riff", "sixteenths" },
 	song = "Figure It Out",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { offset = { default = 0, min = 0, max = 7 }, floor = { default = 0.25, min = 0, max = 1 }, whiten = { default = 0.6, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
 		local pos = ((ctx.beats - p.offset) % 8) * 4             -- sixteenths into the two bars
@@ -31,9 +30,9 @@ return {
 			local hit = if s < 16 then A[s] else B[s - 16]
 			if hit then
 				local t = (pos - math.floor(pos)) + back              -- sixteenths since it
-				local tower = ORDER[s] % 4
-				local at = if f.x < -2.8 then 0 elseif f.x < -0.6 then 1 elseif f.x < 1.7 then 2 else 3  -- towers at x -3.6, -2.05, 0.75, 2.59
-				local mine = at == tower or f.z < 0.4                  -- the wall and floor take every hit
+				local tower = ORDER[s] % math.max(1, f.columns)
+				local at = f.column                                     -- columns from stage right
+				local mine = at == tower or f.height < 0.2              -- the lowest lamps take every hit
 				if mine and t < 1.5 then
 					local v = hit * (1 - t / 1.5) ^ 1.5
 					level = math.max(level, v)

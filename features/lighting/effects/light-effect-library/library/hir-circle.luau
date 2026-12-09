@@ -11,10 +11,9 @@ return {
 	weight = "medium",
 	tags = { "circle", "bars", "floor", "riser" },
 	song = "Heart Isn't Ready",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { beats = { default = 16, min = 1, max = 64 }, fast = { default = 8, min = 1, max = 16 } },
 	frame = function(ctx, f, p)
-		local a = (math.atan2(f.y - 0.1, f.x + 0.6) / (2 * math.pi)) % 1
+		local a = (math.atan2(f.depth * 2 - 1, f.side) / (2 * math.pi)) % 1
 		local b = ctx.beats
 		-- laps so far: rate rises linearly from 1/4 to fast/4 laps a beat
 		local laps = (b + (p.fast - 1) * b * b / (2 * p.beats)) / 4

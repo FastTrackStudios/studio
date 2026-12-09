@@ -9,10 +9,9 @@ return {
 	weight = "light",
 	tags = { "ripple", "floor", "wave" },
 	song = "Heart Isn't Ready",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { depth = { default = 0.5, min = 0, max = 1 }, bars = { default = 2, min = 0.5, max = 8 } },
 	frame = function(ctx, f, p)
-		local x = (f.x + 3.6) / 7.2
+		local x = (f.side + 1) / 2
 		local s = 0.5 + 0.5 * math.sin(2 * math.pi * (x * 2 - ctx.beats / (4 * p.bars)))
 		return { Dimmer = { rel = -p.depth * (1 - s) }, ["ColorAdd.White"] = { rel = math.max(0, s - 0.75) * 1.2 } }
 	end,

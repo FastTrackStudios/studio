@@ -8,10 +8,9 @@ return {
 	weight = "heavy",
 	tags = { "beams", "pairs", "chaos" },
 	song = "Not Too Much Longer",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { size = { default = 35, min = 0, max = 90 }, bars = { default = 1, min = 0.25, max = 8 } },
 	frame = function(ctx, f, p)
-		local side = if f.x < -0.6 then -1 else 1
+		local side = if f.side < 0 then -1 else 1
 		local a = 2 * math.pi * ((ctx.beats / (4 * p.bars)) % 1) + (if f.index % 2 == 0 then 0 else math.pi)
 		local lunge = math.clamp(1 - ((ctx.beats % 2) * 1.5), 0, 1) ^ 2
 		return {

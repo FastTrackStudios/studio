@@ -12,11 +12,10 @@ return {
 	weight = "medium",
 	tags = { "quarters", "pairs" },
 	song = "Sleeptalker",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { floor = { default = 0.3, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
 		local beat = math.floor(ctx.beats + 0.001)
-		local outer = math.abs(f.x + 0.6) > 1.8               -- towers 1 and 4
+		local outer = math.abs(f.side) > 0.6               -- towers 1 and 4
 		local mine = (beat % 2 == 0) == outer
 		local level = p.floor
 		if mine then level = math.max(level, decay(ctx.beat_phase)) end

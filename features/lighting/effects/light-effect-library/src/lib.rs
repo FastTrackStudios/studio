@@ -14,8 +14,8 @@
 //!   -- What Ignition's live actions pick it by (docs/ignition): its kind
 //!   -- (hit, fill, build, stop, ending, transition, move, continuous), its
 //!   -- weight (light, medium, heavy) and free tags. Optional: `song`, the
-//!   -- show it was written for, and `not_portable`, why it only reads
-//!   -- right on one rig.
+//!   -- show it was written for, `not_portable`, why it only reads right
+//!   -- on one rig, and `alias`, the effect it is another name for.
 //!   kind = "continuous", weight = "medium", tags = { "chase", "chorus" },
 //!   -- What a programmer can turn, with its range and its default.
 //!   params = { size = { default = 0.8, min = 0, max = 1 } },
@@ -25,7 +25,11 @@
 //!   -- Or, for what a step table can't say, a function the runtime calls
 //!   -- every frame for every fixture, with the clock, the music, the
 //!   -- audio and drum hits, and the fixture's place, groups and
-//!   -- capabilities, returning attribute values.
+//!   -- capabilities, returning attribute values. Places are read
+//!   -- normalised among the fixtures it plays on (`f.side` −1..1 across,
+//!   -- `f.height` 0..1, `f.depth` 0..1, `f.rank`, `f.column`/`f.columns`,
+//!   -- `f.row`/`f.rows`: [`places`]), never in metres (`f.x`, `f.y`,
+//!   -- `f.z` are there, and tie an effect to one room).
 //!   frame = function(ctx, fixture, p) return { Dimmer = 1 } end,
 //! }
 //! ```
@@ -50,6 +54,7 @@ mod frame;
 mod lua;
 pub mod matricks;
 pub mod phaser;
+pub mod places;
 pub mod shipped;
 
 use std::collections::BTreeMap;
@@ -133,6 +138,10 @@ pub struct Effect {
     pub tags: Vec<String>,
     /// The show it was written for, if it was.
     pub song: Option<String>,
+    /// The library effect it is another name for (`alias = "kick floor"`):
+    /// a song's old name kept so its sessions still play, with that song's
+    /// settings as its defaults. Live palettes never pick an alias.
+    pub alias: Option<String>,
     /// Why it only reads right on one rig (room metres, group names, lamp
     /// counts); `None`: it names roles only.
     pub not_portable: Option<String>,
@@ -144,6 +153,9 @@ impl Effect {
     #[must_use]
     pub fn selectable_tags(&self) -> Vec<String> {
         let mut all: Vec<String> = Vec::new();
+        if self.alias.is_some() {
+            return all;
+        }
         for word in [&self.kind, &self.weight].into_iter().chain(self.tags.iter()) {
             if !word.is_empty() && !all.contains(word) {
                 all.push(word.clone());

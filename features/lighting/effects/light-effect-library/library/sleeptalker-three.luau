@@ -16,15 +16,14 @@ return {
 	weight = "medium",
 	tags = { "threes", "climb", "snare" },
 	song = "Sleeptalker",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { offset = { default = 0, min = 0, max = 2 }, whiten = { default = 0.7, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
 		local c = (ctx.beats - p.offset) % 3
 		local k1, k2, k3 = decay(c, 0.7), decay(c - 0.75, 0.7), decay(c - 1.5, 0.5)
 		local snare = decay(c - 2, 0.9)
 		local level
-		if f.z > 0.4 then
-			local h = math.clamp((f.z - 0.5) / 1.0, 0, 1)    -- 0 bottom .. 1 top
+		if f.height >= 0.2 then
+			local h = f.height    -- 0 bottom .. 1 top
 			local band = if h < 0.34 then k1 elseif h < 0.67 then k2 else k3
 			level = math.max(0.12, band, snare)
 		else

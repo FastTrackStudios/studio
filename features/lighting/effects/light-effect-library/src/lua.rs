@@ -13,6 +13,7 @@ use fixture::Attribute;
 use crate::frame::{Fixture, Frame, FrameValue, attribute, attribute_name};
 use crate::matricks::{Cell, Matricks};
 use crate::phaser::Phaser;
+use crate::places::{Place, key, places};
 use crate::{Effect, EffectError, Limits, MatricksRef, Param};
 
 /// The time one call may run to, read by the interrupt at every call and
@@ -66,6 +67,9 @@ struct Inputs {
     fixtures: Vec<FixtureTable>,
     attributes: BTreeMap<String, Attribute>,
     written: Vec<(String, Attribute)>,
+    /// The selection's places ([`crate::places`]) and what they were
+    /// worked out from: again only when the selection moves.
+    places: (u64, Vec<Place>),
 }
 
 /// `ctx` and the tables in it, kept: each kit piece's hit table by its
@@ -168,7 +172,11 @@ impl Loaded {
         let ctx = self.ctx(frame)?;
         let params = self.params_kept(params)?;
         let lua = &self.lua;
-        let Inputs { fixtures: tables, attributes, .. } = &mut self.inputs;
+        let Inputs { fixtures: tables, attributes, places: kept_places, .. } = &mut self.inputs;
+        let now = key(fixtures);
+        if kept_places.0 != now || kept_places.1.len() != fixtures.len() {
+            *kept_places = (now, places(fixtures));
+        }
         for (k, (fixture, cell)) in fixtures.iter().zip(cells).enumerate() {
             if tables.get(k).is_none_or(|t| !t.is_for(fixture)) {
                 let made = FixtureTable::new(lua, fixture)?;
@@ -184,6 +192,15 @@ impl Loaded {
             table.raw_set("x", fixture.place[0])?;
             table.raw_set("y", fixture.place[1])?;
             table.raw_set("z", fixture.place[2])?;
+            let place = kept_places.1.get(k).copied().unwrap_or_default();
+            table.raw_set("side", place.side)?;
+            table.raw_set("height", place.height)?;
+            table.raw_set("depth", place.depth)?;
+            table.raw_set("rank", place.rank)?;
+            table.raw_set("column", place.column)?;
+            table.raw_set("columns", place.columns)?;
+            table.raw_set("row", place.row)?;
+            table.raw_set("rows", place.rows)?;
             table.raw_set("unit", cell.unit)?;
             table.raw_set("units", cell.units)?;
             for (i, g) in cell.grid.iter().enumerate() {
@@ -477,6 +494,7 @@ fn declare(lua: &Lua, name: &str, text: &str) -> mlua::Result<Declared> {
             value => lua.from_value(value)?,
         },
         song: table.raw_get::<Option<String>>("song")?,
+        alias: table.raw_get::<Option<String>>("alias")?,
         not_portable: table.raw_get::<Option<String>>("not_portable")?,
     };
     Ok((effect, recipe, frame))

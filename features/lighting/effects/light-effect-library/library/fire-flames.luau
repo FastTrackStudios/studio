@@ -10,11 +10,10 @@ return {
 	weight = "medium",
 	tags = { "fire", "flicker", "towers" },
 	song = "Fire",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { height = { default = 0.6, min = 0, max = 1 }, scale = { default = 1, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
-		local h = math.clamp((f.z - 0.45) / 1.08, 0, 1)           -- 0 bottom lamp, 1 top
-		local tower = math.floor((f.x + 4) * 2)                      -- a seed per tower
+		local h = f.height           -- 0 bottom lamp, 1 top
+		local tower = f.column                      -- a seed per tower
 		local s1, s2, s3 = seed(tower), seed(tower + 7), seed(tower + 13)
 		local t = ctx.secs
 		local breathe = 0.5 + 0.5 * math.cos(2 * math.pi * ((ctx.beats / 2) % 1))   -- up on the half bar

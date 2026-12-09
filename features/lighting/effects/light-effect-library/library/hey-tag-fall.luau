@@ -8,10 +8,7 @@
 local HITS = { 0, 0.75, 1.5, 2.25, 3 }
 
 local function row(f): number
-	for r = 1, 6 do
-		if f.groups["Tower Row " .. r] then return r end
-	end
-	return 0
+	return f.rows - f.row
 end
 
 return {
@@ -21,7 +18,6 @@ return {
 	weight = "medium",
 	tags = { "fall", "towers", "figure" },
 	song = "Hey!",
-	not_portable = "picks lamps by room138 group names (Tower 1–4, Tower Row n)",
 	params = { fill = { default = 0, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
 		local b = ctx.beats

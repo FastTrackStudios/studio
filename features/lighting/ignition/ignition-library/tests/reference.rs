@@ -172,18 +172,19 @@ fn esc(text: &str) -> String {
 fn reference(library: &Library, effects: &[Effect]) -> String {
     let mut o = String::new();
     let looks = library.looks.values().filter(|l| l.kind == "look").count();
-    let portable = effects.iter().filter(|e| e.not_portable.is_none()).count();
+    let aliases = effects.iter().filter(|e| e.alias.is_some()).count();
+    let portable = effects.iter().filter(|e| e.not_portable.is_none() && e.alias.is_none()).count();
     let _ = writeln!(o, "# Ignition library reference\n");
     let _ = writeln!(
         o,
         "> Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; \
          don't edit it, edit the files. The guide is [README.md](README.md).\n>\n\
-         > **Factory library version {}** · {looks} looks, {} holds · {} colour presets · {} effects ({portable} venue-portable) · \
+         > **Factory library version {}** · {looks} looks, {} holds · {} colour presets · {} effects ({portable} venue-portable) and {aliases} song aliases · \
          {} roles · {} example venues · {} plans · {} cue files\n",
         library.version(),
         library.looks.len() - looks,
         library.presets.len(),
-        effects.len(),
+        effects.len() - aliases,
         library.roles.len(),
         library.venues.len(),
         library.plans.len(),
@@ -304,7 +305,7 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
     }
     for kind in KINDS {
         let _ = writeln!(o, "\n### {kind}\n\n| Effect | Weight | Tags | Family | Plays as | Song | Portable | About |\n|---|---|---|---|---|---|---|---|");
-        for e in effects.iter().filter(|e| e.kind == kind) {
+        for e in effects.iter().filter(|e| e.kind == kind && e.alias.is_none()) {
             let plays = if e.recipe.is_some() { "recipe" } else { "per frame" };
             let portable = e.not_portable.as_ref().map_or_else(|| "yes".to_owned(), |why| format!("**not yet**: {}", esc(why)));
             let _ = writeln!(
@@ -318,6 +319,16 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
                 esc(&e.about)
             );
         }
+    }
+
+    let _ = writeln!(
+        o,
+        "\n### Aliases\n\nA song's old name for a library effect, kept so its sessions still play: the effect with that song's \
+         settings as defaults. Live palettes never pick an alias; new shows use the effect's own name.\n\n\
+         | Alias | Is | Song |\n|---|---|---|"
+    );
+    for e in effects.iter().filter(|e| e.alias.is_some()) {
+        let _ = writeln!(o, "| {} | {} | {} |", e.name, e.alias.as_deref().unwrap_or_default(), e.song.as_deref().unwrap_or_default());
     }
 
     let _ = writeln!(o, "\n## Example venues (data)\n\n| Venue | Has | Lacks | Strobe ceiling | About |\n|---|---|---|---|---|");

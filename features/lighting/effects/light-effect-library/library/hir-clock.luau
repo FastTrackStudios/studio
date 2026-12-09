@@ -8,10 +8,9 @@ return {
 	weight = "light",
 	tags = { "tick", "sides" },
 	song = "Heart Isn't Ready",
-	not_portable = "picks lamps by room138 group names (Tower 1–4, Tower Row n)",
 	frame = function(ctx, f, p)
-		local left = f.groups["Tower 1"] == true
-		local right = f.groups["Tower 4"] == true
+		local left = f.column == 0
+		local right = f.column == f.columns - 1
 		local beat = math.floor(ctx.beats)
 		local ph = ctx.beats - beat
 		local on = (left and beat % 2 == 0) or (right and beat % 2 == 1)

@@ -27,7 +27,6 @@ return {
 	weight = "heavy",
 	tags = { "chaos", "eighths", "clap" },
 	song = "DTLA Cinematic Intro",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	frame = function(ctx, f, p)
 		local e = math.floor(ctx.beats * 2)
 		local lvl = if noise(f.chan + 99, e) < 0.55 then 1 else 0.25
@@ -37,7 +36,7 @@ return {
 			local t = (ctx.bar_phase * 4 - 2) % 4                  -- 0 on beat 3
 			clap = math.clamp(1 - t * 2, 0, 1)
 		end
-		local h = math.clamp((f.z - 0.4) / 1.1, 0, 1)
+		local h = f.height
 		local w = math.clamp(clap * 1.6 - (1 - h), 0, 1)
 		return {
 			["ColorAdd.White"] = { rel = w },

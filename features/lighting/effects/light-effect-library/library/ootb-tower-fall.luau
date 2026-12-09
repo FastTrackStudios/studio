@@ -8,11 +8,10 @@ return {
 	weight = "heavy",
 	tags = { "fall", "towers", "gravity", "riff" },
 	song = "Out Of The Black",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { depth = { default = 0.9, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
 		-- the band's height, 1 at the top lamp (z 1.5 m) to 0 at the bottom (0.5 m)
-		local h = math.clamp((f.z - 0.5) / 1.0, 0, 1)
+		local h = f.height
 		local front = 1 - ctx.beat_phase      -- where the light is now: top at the beat, bottom by its end
 		local d = math.abs(h - front)
 		local lit = math.clamp(1 - d * 3, 0, 1)

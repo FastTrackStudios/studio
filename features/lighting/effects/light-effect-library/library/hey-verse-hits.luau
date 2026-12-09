@@ -6,10 +6,7 @@
 local HITS = { 0, 0.75, 1.5 }
 
 local function tower(f): number
-	for t = 1, 4 do
-		if f.groups["Tower " .. t] then return t end
-	end
-	return 0
+	return f.column + 1
 end
 
 return {
@@ -19,12 +16,11 @@ return {
 	weight = "medium",
 	tags = { "figure", "towers", "gold" },
 	song = "Hey!",
-	not_portable = "picks lamps by room138 group names (Tower 1–4, Tower Row n)",
 	params = { gold = { default = 0.8, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
 		local b = ctx.beats
 		local t = tower(f)
-		local outer = t == 1 or t == 4
+		local outer = t == 1 or t == f.columns
 		local lit = 0
 		if b >= HITS[3] then
 			lit = math.clamp(1 - (b - HITS[3]) / 2.5, 0, 1) -- all four, fading through the held 4

@@ -34,10 +34,16 @@ moving heads are both beams and movers).
 Sides (left/right/centre), zones (upstage/downstage, outer/inner, top/bottom,
 odd/even) and orders (left-to-right, centre-out, bottom-to-top, around) are
 worked out from each fixture's placed position, so a show never says "Tower 1"
-or "x > 1.2 m". Effects that need places should read normalised coordinates
-(designed: `f.side` −1..1, `f.height` 0..1, `f.rank`/`f.count`); the effects
-that read room metres, group names or lamp counts today are marked **not
-portable yet** in the [reference](REFERENCE.md), with why.
+or "x > 1.2 m". Effects that need places read normalised coordinates among
+the fixtures they play on (`light_effect_library::places`): `f.side` −1..1
+across (stage right −1), `f.height` and `f.depth` 0..1, `f.rank` in order
+across, `f.column`/`f.columns` (fixtures within 30 cm across stand in one
+column: a tower, a truss position) and `f.row`/`f.rows` (within 5 cm in
+height: a row of a tower). "The top of the towers" is `f.height`, "tower 1"
+is `f.column == 0`, "the outer towers" is `math.abs(f.side) > 0.6`; on a rig
+of two trusses of eight they mean the same thing. An effect that still had to
+read metres, group names or lamp counts would be marked **not portable** in
+the [reference](REFERENCE.md), with why; none in the factory library does.
 
 ## Fallbacks
 

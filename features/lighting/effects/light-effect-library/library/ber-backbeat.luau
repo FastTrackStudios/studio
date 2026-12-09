@@ -5,8 +5,7 @@
 -- of 2 and 4 off the bar, so a quiet snare still lands and a loud one hits harder.
 
 local function tower(f): number
-	for t = 1, 4 do if f.groups["Tower " .. t] then return t end end
-	return 0
+	return f.column + 1
 end
 
 return {
@@ -16,7 +15,6 @@ return {
 	weight = "medium",
 	tags = { "drums", "snare", "backbeat", "back" },
 	song = "Berenstein",
-	not_portable = "picks lamps by room138 group names (Tower 1–4, Tower Row n)",
 	params = { bed = { default = 0.3, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
 		local beat = ctx.bar_phase * 4                          -- 0..4 through the bar

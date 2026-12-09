@@ -3,10 +3,7 @@
 -- odd and even towers on alternate beats, and the beats alternate green and
 -- gold (a yellow push over the green look on beats 2 and 4).
 local function tower(f): number
-	for t = 1, 4 do
-		if f.groups["Tower " .. t] then return t end
-	end
-	return 0
+	return f.column + 1
 end
 
 return {
@@ -16,12 +13,11 @@ return {
 	weight = "medium",
 	tags = { "beat", "odd-even", "towers" },
 	song = "Hey!",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig; picks lamps by room138 group names (Tower 1–4, Tower Row n)",
 	params = { depth = { default = 0.75, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
 		local beat = math.floor(ctx.beats)
 		local ph = ctx.beats - beat
-		local h = math.clamp((f.z - 0.5) / 1.0, 0, 1)     -- 0 at the bottom lamp, 1 at the top
+		local h = f.height     -- 0 at the bottom lamp, 1 at the top
 		local front = math.clamp(ph * 2.5, 0, 1)            -- up to the top by 0.4 of the beat
 		local lit = math.clamp(1 - math.max(0, h - front) * 4, 0, 1) * (1 - ph * 0.6)
 		local t = tower(f)

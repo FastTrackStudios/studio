@@ -53,7 +53,9 @@ Every field the engine can't read yet is stored anyway and marked **data**.
 |---|---|
 | Effects: Luau files, hot reload, user folder over factory | **wired** |
 | Effects' `kind`, `weight`, `tags` select the busk's Hit/Fill/Build/Stop/Ending FX (`list_effect_files` answers them; the busk's palettes match on them, else on the family) | **wired** |
-| Effects' `not_portable` (why one only reads right on one rig) | **wired** in `list_effect_files`; shown in the reference |
+| Effects' places, normalised (`f.side` −1..1, `f.height`/`f.depth` 0..1, `f.rank`, `f.column`/`f.columns`, `f.row`/`f.rows`, among the fixtures an effect plays on) | **wired** (`light_effect_library::places`); every library effect reads these, none reads metres or group names |
+| Effects' `not_portable` (why one only reads right on one rig) | **wired** in `list_effect_files`; shown in the reference (no factory effect carries it now) |
+| Effect aliases (`alias`: a song's old name for a merged effect, with that song's settings) | **wired**: sessions naming the old name play the merged effect; live palettes never pick an alias |
 | The busk: looks as energy × focus cells, walk-in/blue/black out, live FX by tags, Stop/Stop Groove, Ending, masters, Colour Presets, Live/Queued/Blind, GO/BACK, AUTO | **wired** (see `features/lighting/WIRING.md`, "Ignition's live busk") |
 | Library looks (by role, steps with role levels, focus, default preset, palettes per energy band, include/exclude) | **data**: a look is recorded on the desk by hand today; seeding desk looks from library looks is next |
 | Energy-relative hit bands and the hit-strength curve | **data**: today a press picks at random among the effects whose tags the palette selects, at any weight |

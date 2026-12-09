@@ -10,13 +10,12 @@ return {
 	weight = "medium",
 	tags = { "sweep", "downbeat" },
 	song = "For You",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { bars = { default = 2, min = 1, max = 8 }, depth = { default = 0.45, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
 		local len = 4 * p.bars
 		local n = math.floor(ctx.beats / len)
 		local t = (ctx.beats % len)                         -- beats since the chord change
-		local x = (f.x + 3.6) / 7.2
+		local x = (f.side + 1) / 2
 		if n % 2 == 1 then x = 1 - x end
 		local front = t / 1.5                               -- across the stage in a beat and a half
 		local d = front - x

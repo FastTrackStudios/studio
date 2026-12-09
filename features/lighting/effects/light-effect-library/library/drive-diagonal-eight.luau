@@ -10,11 +10,10 @@ return {
 	weight = "light",
 	tags = { "beams", "figure-eight" },
 	song = "Drive To LA",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { bars = { default = 2, min = 0.5, max = 8 }, pan = { default = 35, min = 0, max = 90 }, tilt = { default = 18, min = 0, max = 60 } },
 	frame = function(ctx, f, p)
 		local a = 2 * math.pi * ctx.beats / (4 * p.bars)
-		local side = if f.x < -0.6 then 1 else -1
+		local side = if f.side < 0 then 1 else -1
 		local skew = if f.index % 2 == 0 then 0 else 0.6               -- not quite in step
 		return {
 			Pan = { rel = side * p.pan * math.sin(a + skew) },

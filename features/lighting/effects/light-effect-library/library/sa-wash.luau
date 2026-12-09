@@ -9,10 +9,9 @@ return {
 	weight = "light",
 	tags = { "wave", "ambient" },
 	song = "She's American",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { depth = { default = 0.55, min = 0, max = 1 }, bars = { default = 2, min = 0.5, max = 8 } },
 	frame = function(ctx, f, p)
-		local ph = ctx.beats / (4 * p.bars) - (f.x + 4) / 8
+		local ph = ctx.beats / (4 * p.bars) - (f.side + 1) / 2
 		local s = 0.5 + 0.5 * math.sin(2 * math.pi * ph)
 		return { Dimmer = { rel = -p.depth * (1 - s) } }
 	end,

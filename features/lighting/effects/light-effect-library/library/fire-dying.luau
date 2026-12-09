@@ -10,11 +10,10 @@ return {
 	weight = "light",
 	tags = { "fade", "fire", "outro" },
 	song = "Fire",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { beats = { default = 16, min = 1, max = 64 } },
 	frame = function(ctx, f, p)
 		local q = math.clamp(ctx.beats / p.beats, 0, 1)
-		local h = math.clamp((f.z - 0.2) / 1.4, 0, 1)
+		local h = f.height
 		local life = math.clamp(1 - q * (1 + 0.6 * h), 0, 1) ^ 1.6
 		local s = seed(f.chan)
 		local gutter = 1 - (0.15 + 0.5 * q) * (0.5 + 0.5 * math.sin(2 * math.pi * (ctx.secs * (2 + 3 * s) + s)))

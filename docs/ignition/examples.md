@@ -106,9 +106,7 @@ example venues (`library/venues/`):
 | house (Talking) | **unmapped**: a finding | House |
 
 What changes between them: only which lamps do each job, and the strobe
-ceiling. What a person does per venue: bind its groups to roles once. What
-still needs work on the room138 effects: the ones marked **not portable yet**
-in the reference (they read the towers' metres or group names) play only
-there; on the club rig the show falls back to the portable effects their tags
-match (a `fall`/`towers` effect becomes any `riff` effect the look's palette
-picks) until they are rewritten on normalised coordinates.
+ceiling. What a person does per venue: bind its groups to roles once. The
+room138 effects (tower falls, climbs, snakes, the clock) read normalised
+places, so on the club rig `ootb tower fall` falls down the back truss by
+height and a "tower 1" figure plays on its stage-right column.

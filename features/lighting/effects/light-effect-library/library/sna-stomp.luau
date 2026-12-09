@@ -9,11 +9,10 @@ return {
 	weight = "heavy",
 	tags = { "stomp", "sides", "white", "quarters" },
 	song = "Seven Nation Army",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { base = { default = 0.55, min = 0, max = 1 }, flash = { default = 0.33, min = 0.1, max = 1 } },
 	frame = function(ctx, f, p)
 		local beat = math.floor(ctx.beats + 0.001)
-		local right = f.x < -0.6
+		local right = f.side < 0
 		local mine = (beat % 2 == 0) == right
 		local v = if mine then math.clamp(1 - ctx.beat_phase / p.flash, 0, 1) else 0
 		local level = p.base + (1 - p.base) * v

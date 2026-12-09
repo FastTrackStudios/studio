@@ -22,7 +22,6 @@ return {
 	weight = "medium",
 	tags = { "snap", "white", "crack" },
 	song = "She's American",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	frame = function(ctx, f, p)
 		local snap
 		local sn, cl = level(ctx, "snare"), level(ctx, "clap")
@@ -30,7 +29,7 @@ return {
 			local t = (ctx.bar_phase * 4 + 1) % 2                     -- 0 on 2 and 4
 			snap = math.clamp(1 - t * 2, 0, 1)
 		end
-		local h = math.clamp((f.z - 0.4) / 1.15, 0, 1)                -- 1 at the top lamp
+		local h = f.height                -- 1 at the top lamp
 		local w = math.clamp(snap * 1.5 - (1 - h), 0, 1)
 		return { ["ColorAdd.White"] = { rel = w }, Dimmer = { rel = w } }
 	end,

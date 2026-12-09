@@ -5,19 +5,19 @@
 -- Rides the look's level (relative).
 return {
 	family = "intensity",
-	about = "one lamp lit at a time, stepping through the tower matrix on every eighth — a synth line",
+	about = "one lamp lit at a time, stepping through the columns (down one, up the next) on every eighth — a synth line",
 	kind = "continuous",
 	weight = "medium",
 	tags = { "walker", "eighths" },
 	song = "Drive To LA",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { glow = { default = 0.06, min = 0, max = 0.5 } },
 	frame = function(ctx, f, p)
-		local tower = if f.x < -2.8 then 0 elseif f.x < -0.6 then 1 elseif f.x < 1.7 then 2 else 3  -- left to right
-		local row = math.clamp(math.floor((1.62 - f.z) / 0.2133 + 0.5), 0, 5)   -- 0 top .. 5 bottom
-		local pos = tower * 6 + (if tower % 2 == 0 then row else 5 - row)
-		local step = math.floor(ctx.beats * 2) % 24
-		local tail = (step - pos) % 24
+		local tower = f.column                 -- columns from stage right
+		local row = f.rows - 1 - f.row          -- 0 at the top
+		local pos = tower * f.rows + (if tower % 2 == 0 then row else f.rows - 1 - row)
+		local cells = math.max(1, f.columns * f.rows)
+		local step = math.floor(ctx.beats * 2) % cells
+		local tail = (step - pos) % cells
 		local level = if tail == 0 then 1 elseif tail == 1 then 0.25 else p.glow
 		return { Dimmer = { rel = level - 1 } }
 	end,

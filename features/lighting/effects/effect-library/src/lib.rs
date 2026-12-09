@@ -98,6 +98,10 @@ pub struct EffectSummary {
     /// Why it only reads right on one rig; absent: it names roles only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_portable: Option<String>,
+    /// The library effect it is another name for (a song's old name, kept
+    /// so its sessions play); live palettes never pick it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
     /// The last load that failed, if the newest edit didn't load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,

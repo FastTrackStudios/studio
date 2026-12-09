@@ -8,11 +8,10 @@ return {
 	weight = "medium",
 	tags = { "colour", "wave", "diagonal" },
 	song = "Hey!",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { bars = { default = 1, min = 0.25, max = 8 } },
 	frame = function(ctx, f, p)
-		local h = math.clamp((f.z - 0.5) / 1.0, 0, 1)
-		local x = (f.x + 3.6) / 7.2
+		local h = f.height
+		local x = (f.side + 1) / 2
 		local ph = (ctx.beats / (4 * p.bars) - (x + h) * 0.5) % 1
 		local s = 0.5 - 0.5 * math.cos(ph * 2 * math.pi)  -- 0 green .. 1 bright
 		return {

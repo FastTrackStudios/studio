@@ -17,11 +17,10 @@ return {
 	weight = "light",
 	tags = { "wave", "towers", "kick" },
 	song = "Not Too Much Longer",
-	not_portable = "reads room positions in metres (f.x/f.y/f.z) measured on the room138 rig",
 	params = { bars = { default = 2, min = 0.25, max = 8 }, depth = { default = 0.6, min = 0, max = 1 }, scale = { default = 1, min = 0, max = 1 } },
 	frame = function(ctx, f, p)
-		local h = math.clamp((f.z - 0.45) / 1.08, 0, 1)
-		local phase = ctx.beats / (4 * p.bars) - 0.8 * h - 0.15 * (f.x + 4)
+		local h = f.height
+		local phase = ctx.beats / (4 * p.bars) - 0.8 * h - 0.5 * (f.side + 1)
 		local wave = (0.5 + 0.5 * math.sin(2 * math.pi * phase)) ^ 1.5
 		local kick = hit(ctx, "kick") or 0
 		local level = math.clamp((1 - p.depth) + p.depth * wave + 0.25 * kick * wave, 0, 1)

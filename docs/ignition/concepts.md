@@ -48,8 +48,10 @@ run walks it: `left-to-right`, `centre-out`, `outside-in`, `bottom-to-top`,
 fixture positions, never from names. Stage **points** are the venue's focus
 points (`Vocal`, `Drums`, `Audience`): a `lead` focus or a `move` aims at
 them by name. Effects that need places read normalised fixture coordinates
-(designed: `f.side` −1..1, `f.height` 0..1, `f.rank`/`f.count`), never metres
-or lamp counts.
+among the fixtures they play on (wired: `f.side` −1..1 across from stage
+right, `f.height` and `f.depth` 0..1, `f.rank` in order across,
+`f.column`/`f.columns` and `f.row`/`f.rows` from stage right and from the
+bottom), never metres, group names or lamp counts.
 
 **Intent.** A "fall down the towers" or "stage right on 1 and 3" must read on
 a rig with different heights, widths and counts.
@@ -144,8 +146,18 @@ with the clock, drum hits, sections and audio. Every library effect says
 
 `weight` is `light`, `medium` or `heavy`: how much it adds. `tags` are free
 words a palette selects on (`glimmer`, `back`, `strobe`, `drums`,
-`silhouette-safe`…). Optional: `song` (written for one show) and
-`not_portable` (why it only reads right on one rig).
+`silhouette-safe`…). Optional: `song` (written for one show),
+`not_portable` (why it only reads right on one rig) and `alias` (a song's old
+name for a library effect: the effect with that song's settings as its
+defaults, kept so the song's sessions still play; live palettes never pick an
+alias, new shows name the effect itself).
+
+**One effect per function.** When two effects do the same thing for two
+songs, they are one effect named by what it does (`kick floor`, `snare
+crack`, `beam rise`), with parameters for what differed; each song's old name
+stays as an alias. The shared body is a module (`_kick-floor.luau`) the
+effect and its aliases call: `return use("kick floor")({ song = "Fire", white
+= 0.6, tint = 0, alias = "kick floor" })`.
 
 **Intent.** Live buttons are *semantic*: Hit means "the right hit for this
 look at this energy", found by tags, so new effects join the busk just by

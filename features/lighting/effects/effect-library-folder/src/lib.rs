@@ -101,6 +101,7 @@ impl FolderLibrary {
             params: effect.params.keys().cloned().collect(),
             tags: effect.selectable_tags(),
             not_portable: effect.not_portable.clone(),
+            alias: effect.alias.clone(),
             error: library.errors().find(|e| e.effect == effect.name).map(ToString::to_string),
             plays: true,
         }
@@ -122,6 +123,7 @@ impl FolderLibrary {
                 params: Vec::new(),
                 tags: Vec::new(),
                 not_portable: None,
+                alias: None,
                 error: Some(e.to_string()),
                 plays: false,
             });

@@ -299,3 +299,62 @@ fn attribute_names_round_trip() {
         assert_eq!(frame::attribute(&frame::attribute_name(&attr)), attr);
     }
 }
+
+/// Every shipped per-frame effect plays on rigs of other shapes and
+/// sizes than the one it was written on (docs/ignition/venues.md): four
+/// columns of six, two of eight far wider, one lamp, a flat line.
+#[test]
+fn every_frame_effect_plays_on_any_rig() {
+    // Time isn't what's tested: a loaded test machine mustn't trip the budget.
+    let mut library = Library::new(Limits { frame: Duration::from_secs(1), load: Duration::from_secs(5), ..Limits::default() });
+    assert!(library.load_all(shipped::FILES.iter().copied()).is_empty());
+    let can = [Attribute::Dimmer, Attribute::Pan, Attribute::Tilt];
+    let rig = |columns: &[f32], rows: &[f32]| -> Vec<Fixture<'static>> {
+        let count = columns.len() * rows.len();
+        let mut out = Vec::new();
+        for x in columns {
+            for z in rows {
+                let index = out.len();
+                out.push(Fixture { chan: 1 + u32::try_from(index).unwrap_or(0), index, count, place: [*x, 2.0, *z], groups: &[], can: &[] });
+            }
+        }
+        out
+    };
+    let rigs = [
+        rig(&[-3.6, -2.05, 0.75, 2.59], &[0.46, 0.67, 0.88, 1.1, 1.31, 1.52]),
+        rig(&[-9.0, 9.0], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]),
+        rig(&[0.0], &[3.0]),
+        rig(&[-4.0, -2.0, 0.0, 2.0, 4.0], &[6.0]),
+    ];
+    let hits = [Hit { piece: "snare", level: 0.8, since: 0.1, strength: 0.8, next: 1.0, next_strength: 0.5 }];
+    let names: Vec<String> = library.effects().filter(|e| e.per_frame && e.phaser.is_none()).map(|e| e.name.clone()).collect();
+    assert!(names.len() > 40, "{} per-frame effects", names.len());
+    let mut out = Vec::new();
+    for fixtures in &rigs {
+        let fixtures: Vec<Fixture<'_>> = fixtures.iter().map(|f| Fixture { can: &can, ..*f }).collect();
+        for name in &names {
+            for beats in [0.0, 1.3, 7.9] {
+                let frame = Frame { beats, bar_phase: (beats / 4.0) % 1.0, beat_phase: beats % 1.0, tempo: 120.0, hits: &hits, ..Frame::default() };
+                library.frame(name, &frame, &fixtures, None, &BTreeMap::new(), &mut out).unwrap_or_else(|e| panic!("{name} on {} fixtures: {e}", fixtures.len()));
+                assert!(out.iter().all(|v| v.value.is_finite()), "{name}: {out:?}");
+            }
+        }
+    }
+}
+
+/// An alias plays the effect it names with its song's settings, and no
+/// live palette picks it.
+#[test]
+fn an_alias_is_the_merged_effect_with_its_song_settings() {
+    let library = Library::shipped();
+    let merged = library.effect("kick floor").unwrap_or_else(|| panic!("no kick floor"));
+    let alias = library.effect("fire kick floor").unwrap_or_else(|| panic!("no fire kick floor"));
+    assert_eq!(alias.alias.as_deref(), Some("kick floor"));
+    assert_eq!(alias.song.as_deref(), Some("Fire"));
+    assert!(alias.selectable_tags().is_empty() && !merged.selectable_tags().is_empty());
+    assert!((alias.params["white"].default - 0.6).abs() < 1e-6 && (merged.params["white"].default - 0.8).abs() < 1e-6);
+    for effect in library.effects().filter(|e| e.alias.is_some()) {
+        let target = effect.alias.as_deref().unwrap_or_default();
+        assert!(library.effect(target).is_some_and(|t| t.alias.is_none()), "{}: alias of {target:?}, which isn't an effect", effect.name);
+    }
+}
