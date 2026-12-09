@@ -1,9 +1,17 @@
-//! `studio gallery`: every page of a list shot in the running Studio, for
-//! looking at the app whole (its cohesion, each page's variations) and
-//! showing it to someone. Home goes to each page through the file it
-//! follows (`STUDIO_LAUNCHER_FOLLOW`, the words of `STUDIO_LAUNCHER_AT`),
-//! the window is looked at (`studio.look`, the window's own presented
-//! frame), and the shots are laid out on one contact sheet and a page.
+//! `studio gallery`: every page of a list shot, for looking at the app
+//! whole (its cohesion, each page's variations) and showing it to
+//! someone. The gallery starts a Studio of its own, headless and offline
+//! (no window, no sound card, no lights, nobody's running Studio touched),
+//! goes to each page through the file Home follows (`STUDIO_LAUNCHER_FOLLOW`,
+//! the words of `STUDIO_LAUNCHER_AT`), draws it at a phone's size
+//! (`studio.look`, drawn from its state), and lays the shots out on one
+//! contact sheet and a page, then stops that Studio.
+//!
+//! `--windowed` does the same in a real window (its presented frame), to
+//! check the headless shots are the window's: `--compare <folder>` says,
+//! page by page, how many pixels differ from another run's. `--running`
+//! shoots a Studio already running instead (started with
+//! `STUDIO_LAUNCHER_FOLLOW` set to `--follow`'s file).
 //!
 //! A list (`apps/studio/gallery/*.txt`) is one page a line, `name | where`,
 //! `## heading` starting a group, `#` a comment:
@@ -72,13 +80,21 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 /// What `studio gallery --help` says.
 pub const HELP: &str = "studio gallery: every page of a list shot in the running Studio, laid out on a contact sheet
 
-  studio gallery [<list.txt>] [--out <folder>] [--wait <ms>] [--follow <file>] [--columns N] [--only <word>]
+  studio gallery [<list.txt>] [--out <folder>] [--size WxH] [--windowed | --running] [--compare <folder>]
+                 [--wait <ms>] [--follow <file>] [--columns N] [--only <word>]
 
   <list.txt>   the pages, `name | where` a line, `## heading` a group (default apps/studio/gallery/phone.txt)
-  --out        where the shots, sheet.png and index.html go (default target/gallery/<list>)
+  --out        where the shots, sheet.png and index.html go (default target/gallery/<list>,
+               <list>-windowed with --windowed)
+  --size       the window's size, logical px (default 402x874, a phone's)
+  (default)    a Studio of its own, headless and offline, drawn at --size, stopped at the end
+  --windowed   a Studio of its own in a real window of --size (its presented frame): to check
+               the headless shots are what the window shows
+  --running    the Studio already running (newest, or --socket <path>), started with
+               STUDIO_LAUNCHER_FOLLOW=<--follow's file>
+  --compare    another run's folder: each page's differing pixels, and the pages that differ
   --wait       how long a page has to settle before its shot, ms (default 2500)
-  --follow     the file Home follows (default $TMPDIR/studio-home-at); start Studio with
-               STUDIO_LAUNCHER_FOLLOW=<that file>
+  --follow     with --running, the file Home follows (default $TMPDIR/studio-home-at)
   --columns    the sheet's columns (default 6)
   --only       just the pages whose name or group has this word
 ";
@@ -110,18 +126,46 @@ fn run(args: &[String]) -> Result<(), String> {
         return Err(format!("{} lists no pages", list.display()));
     }
     let stem = list.file_stem().map_or_else(|| "gallery".to_owned(), |stem| stem.to_string_lossy().into_owned());
-    let out = flag(args, "--out").map_or_else(|| PathBuf::from("target/gallery").join(&stem), PathBuf::from);
+    let suffix = if args.iter().any(|arg| arg == "--windowed") { "-windowed" } else { "" };
+    let out = flag(args, "--out").map_or_else(|| PathBuf::from("target/gallery").join(format!("{stem}{suffix}")), PathBuf::from);
     std::fs::create_dir_all(&out).map_err(|why| format!("{}: {why}", out.display()))?;
     let wait = flag(args, "--wait").and_then(|ms| ms.parse().ok()).unwrap_or(2500);
-    let follow = flag(args, "--follow").map_or_else(default_follow, PathBuf::from);
     let columns = flag(args, "--columns").and_then(|n| n.parse().ok()).unwrap_or(6usize).max(1);
-    let windows = Windows::new(connect(&which(args))?);
+    let size = flag(args, "--size").as_deref().map_or(Ok(PHONE), size_of)?;
+    let mode = if args.iter().any(|arg| arg == "--running") {
+        Mode::Running
+    } else if args.iter().any(|arg| arg == "--windowed") {
+        Mode::Windowed
+    } else {
+        Mode::Headless
+    };
+    // A Studio of its own follows a file of its own: never the one a
+    // running Studio may follow.
+    let (follow, own) = match mode {
+        Mode::Running => (flag(args, "--follow").map_or_else(default_follow, PathBuf::from), None),
+        Mode::Headless | Mode::Windowed => {
+            let follow = std::env::temp_dir().join(format!("studio-gallery-at-{}", std::process::id()));
+            std::fs::write(&follow, &pages[0].at).map_err(|why| format!("{}: {why}", follow.display()))?;
+            let own = Own::start(mode, &follow, size)?;
+            (follow, Some(own))
+        }
+    };
+    let client = match &own {
+        Some(own) => own.client.clone(),
+        None => connect(&which(args))?,
+    };
+    let windows = Windows::new(client);
+    // Headless, the window's drawn at the size asked; windowed, it's its own.
+    let asked = match mode {
+        Mode::Headless => json!({ "picture": true, "width": size.0, "height": size.1 }),
+        Mode::Windowed | Mode::Running => json!({ "picture": true }),
+    };
     let mut shot = Vec::new();
     for (n, page) in pages.iter().enumerate() {
         std::fs::write(&follow, &page.at).map_err(|why| format!("{}: {why}", follow.display()))?;
         std::thread::sleep(Duration::from_millis(wait));
         let file = out.join(format!("{:02}-{}.png", n + 1, slug(&page.name)));
-        match look(&windows, &file) {
+        match look(&windows, &asked, &file) {
             Ok(()) => {
                 println!("{:>2}/{} {} → {}", n + 1, pages.len(), page.name, file.display());
                 shot.push((page.clone(), file));
@@ -129,17 +173,163 @@ fn run(args: &[String]) -> Result<(), String> {
             Err(why) => eprintln!("{:>2}/{} {}: {why}", n + 1, pages.len(), page.name),
         }
     }
+    drop(windows);
+    if let Some(own) = own {
+        own.stop();
+        let _ = std::fs::remove_file(&follow);
+    }
     let sheet = out.join("sheet.png");
     contact_sheet(&shot, columns, &sheet)?;
     std::fs::write(out.join("index.html"), index(&stem, &shot)).map_err(|why| why.to_string())?;
     println!("sheet: {}\npage: {}", sheet.display(), out.join("index.html").display());
+    if let Some(other) = flag(args, "--compare") {
+        return compare(&out, Path::new(&other), &shot);
+    }
     Ok(())
 }
 
+/// A phone's size, logical px: the gallery's own.
+const PHONE: (u32, u32) = (402, 874);
+
+/// `402x874`.
+fn size_of(text: &str) -> Result<(u32, u32), String> {
+    text.split_once('x')
+        .and_then(|(width, height)| Some((width.trim().parse().ok()?, height.trim().parse().ok()?)))
+        .ok_or_else(|| format!("--size {text}: WIDTHxHEIGHT, as 402x874"))
+}
+
+/// Which Studio is shot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Its own, headless: each page drawn from its state.
+    Headless,
+    /// Its own, in a window: each page's presented frame.
+    Windowed,
+    /// One already running.
+    Running,
+}
+
+/// A Studio the gallery started, and its control connection.
+struct Own {
+    child: std::process::Child,
+    client: std::sync::Arc<agent_socket::Client>,
+}
+
+impl Own {
+    /// This program, on Home (no session, no setlist), offline (no sound
+    /// card), with no lights sent anywhere and no crowd, following `follow`;
+    /// headless, or in a window of `size`. Attached to once its control
+    /// socket answers.
+    fn start(mode: Mode, follow: &Path, size: (u32, u32)) -> Result<Own, String> {
+        let me = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|why| why.to_string())?;
+        let mut command = std::process::Command::new(me);
+        if mode == Mode::Headless {
+            command.args(["--headless", "--keep"]);
+        }
+        command
+            .arg("--offline")
+            .env("STUDIO_LAUNCHER_FOLLOW", follow)
+            .env("STUDIO_WINDOW_SIZE", format!("{}x{}", size.0, size.1))
+            .env("STUDIO_CONTROL", format!("studio-gallery-{}", std::process::id()))
+            .env_remove("STUDIO_LAUNCHER_AT")
+            .env_remove("STUDIO_CROWD")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        let mut child = command.spawn().map_err(|why| format!("starting a Studio for the gallery: {why}"))?;
+        let socket = agent_socket::runtime_path().join(format!("control-{}.sock", child.id()));
+        let until = std::time::Instant::now() + Duration::from_secs(90);
+        while std::time::Instant::now() < until {
+            if let Ok(client) = connect(&agent_socket::Which::Socket(socket.clone())) {
+                eprintln!("studio gallery: a {} Studio of its own, process {}", if mode == Mode::Headless { "headless" } else { "windowed" }, child.id());
+                return Ok(Own { child, client });
+            }
+            if let Ok(Some(status)) = child.try_wait() {
+                return Err(format!("the gallery's Studio ended before it answered ({status})"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        Err(format!("the gallery's Studio (process {}) didn't open its control socket within 90 s", child.id()))
+    }
+
+    /// Stopped as Ctrl-C stops it (its sockets and lock taken away), killed
+    /// if it hasn't ended within ten seconds.
+    fn stop(mut self) {
+        drop(self.client);
+        if let Ok(pid) = i32::try_from(self.child.id()) {
+            // SAFETY: a signal to the process this gallery started and still holds.
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+        }
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while std::time::Instant::now() < until {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// How `a` and `b` differ: pixels whose colour is off by more than a
+/// shade (anti-aliasing aside), or a size that isn't the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Difference {
+    Same,
+    Pixels(usize),
+    Size((usize, usize), (usize, usize)),
+}
+
+fn difference(a: &Rgba, b: &Rgba) -> Difference {
+    if (a.width, a.height) != (b.width, b.height) {
+        return Difference::Size((a.width, a.height), (b.width, b.height));
+    }
+    let off = a.pixels.chunks(4).zip(b.pixels.chunks(4)).filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 8)).count();
+    if off == 0 { Difference::Same } else { Difference::Pixels(off) }
+}
+
+/// Each page shot here against the same file in `other`, said; an error
+/// when any differs.
+fn compare(here: &Path, other: &Path, shot: &[(Page, PathBuf)]) -> Result<(), String> {
+    let mut differ = 0;
+    for (page, file) in shot {
+        let Some(name) = file.file_name() else { continue };
+        let theirs = other.join(name);
+        let said = match (read_png(file), read_png(&theirs)) {
+            (Ok(mine), Ok(theirs)) => match difference(&mine, &theirs) {
+                Difference::Same => "the same".to_owned(),
+                Difference::Pixels(n) => {
+                    differ += 1;
+                    format!("{n} pixels differ ({:.2}%)", n as f64 * 100.0 / (mine.width * mine.height) as f64)
+                }
+                Difference::Size(mine, theirs) => {
+                    differ += 1;
+                    format!("{}x{} here, {}x{} there", mine.0, mine.1, theirs.0, theirs.1)
+                }
+            },
+            (_, Err(why)) => {
+                differ += 1;
+                format!("not in {}: {why}", other.display())
+            }
+            (Err(why), _) => format!("unread: {why}"),
+        };
+        println!("{}: {said}", page.name);
+    }
+    if differ == 0 {
+        println!("every page the same as {}", other.display());
+        Ok(())
+    } else {
+        Err(format!("{differ} of {} pages differ from {} (here: {})", shot.len(), other.display(), here.display()))
+    }
+}
+
 /// The window as it is now, written to `file`.
-fn look(windows: &Windows, file: &Path) -> Result<(), String> {
+fn look(windows: &Windows, asked: &Value, file: &Path) -> Result<(), String> {
     use architect_surface::Surface as _;
-    let seen = windows.call("studio.look", json!({ "picture": true })).map_err(|fault| fault.to_string())?;
+    let seen = windows.call("studio.look", asked.clone()).map_err(|fault| fault.to_string())?;
     let data = seen.get("_images").and_then(|images| images[0]["data"].as_str()).ok_or("the look came back without a picture")?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|why| why.to_string())?;
     std::fs::write(file, bytes).map_err(|why| format!("{}: {why}", file.display()))
@@ -255,5 +445,21 @@ mod tests {
         assert_eq!(pages.len(), 2);
         assert_eq!((pages[0].group.as_str(), pages[0].name.as_str(), pages[0].at.as_str()), ("Ignition", "Synced", "setlist=a,tab=ignition,ignition=synced"));
         assert_eq!(super::slug("Ignition · Synced"), "ignition-synced");
+    }
+
+    #[test]
+    fn a_size_is_width_by_height_and_a_phone_by_default() {
+        assert_eq!(super::size_of("402x874"), Ok((402, 874)));
+        assert!(super::size_of("402").is_err());
+    }
+
+    #[test]
+    fn two_shots_differ_by_their_pixels_past_a_shade_or_their_size() {
+        use super::{Difference, Rgba, difference};
+        let picture = |shade: u8| Rgba { width: 2, height: 1, pixels: vec![shade, 0, 0, 255, 10, 10, 10, 255] };
+        assert_eq!(difference(&picture(100), &picture(104)), Difference::Same, "anti-aliasing aside");
+        assert_eq!(difference(&picture(100), &picture(200)), Difference::Pixels(1));
+        let wide = Rgba { width: 1, height: 2, pixels: vec![0; 8] };
+        assert_eq!(difference(&picture(0), &wide), Difference::Size((2, 1), (1, 2)));
     }
 }

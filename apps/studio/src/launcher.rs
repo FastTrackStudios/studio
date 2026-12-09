@@ -1000,7 +1000,11 @@ pub fn LauncherPanel() -> Element {
     {
         let mut go = go.clone();
         use_hook(move || {
-            if let Ok(asked) = std::env::var("STUDIO_LAUNCHER_AT") {
+            // The file followed, as it says now, else STUDIO_LAUNCHER_AT: a
+            // window drawn anew (a headless look) opens where it was asked.
+            let followed = std::env::var_os("STUDIO_LAUNCHER_FOLLOW").and_then(|file| std::fs::read_to_string(file).ok()).filter(|asked| !asked.trim().is_empty());
+            if let Some(asked) = followed.or_else(|| std::env::var("STUDIO_LAUNCHER_AT").ok()) {
+                let asked = asked.trim().to_owned();
                 ignition_start.set(ignition_asked(&asked));
                 rig_addresses.set(asked.contains("rig=addresses") || test_asked(&asked).is_some());
                 rig_test.set(test_asked(&asked));
@@ -1349,8 +1353,16 @@ fn starting_at(asked: &str) -> Option<Where> {
         Some(set) => [TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition].into_iter().filter(|each| each.name().eq_ignore_ascii_case(set)).collect(),
         None => vec![TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition],
     };
-    // A dedicated show's tabs too (Cues in place of Rig).
-    let tab = field("tab").and_then(|asked| sets.iter().flat_map(|set| set.tabs(false).iter().chain(set.tabs(true)).copied()).find(|tab| tab.name().eq_ignore_ascii_case(asked)));
+    // Any tab a setlist has, the More sheet's too (Colour Presets, Cues,
+    // Rig): of the set asked when one is.
+    let tab = field("tab").and_then(|asked| {
+        Opened::Setlist(SetlistId(String::new()))
+            .tabs()
+            .iter()
+            .copied()
+            .filter(|tab| tab.set().is_none_or(|set| sets.contains(&set)))
+            .find(|tab| tab.name().eq_ignore_ascii_case(asked))
+    });
     if asked.split(',').next().is_some_and(|first| first.trim() == "realtime") {
         return Some(Where { tab, ..Where::at(Place::Setlists).push(Opened::Realtime) });
     }
@@ -1377,6 +1389,18 @@ mod starting {
         assert_eq!(at.top(), Some(&Opened::Setlist(SetlistId("abc".into()))));
         assert_eq!((at.tab(), at.song), (Some(Tab::Chart), 3));
         assert!(super::starting_at("tab=chart").is_none());
+    }
+
+    #[test]
+    fn home_opens_on_a_tab_from_more_and_on_the_set_asked() {
+        let tab = |asked: &str| super::starting_at(asked).and_then(|at| at.tab());
+        assert_eq!(tab("setlist=a,tab=colour presets"), Some(Tab::LightColours));
+        assert_eq!(tab("setlist=a,tab=cues"), Some(Tab::Cues));
+        assert_eq!(tab("setlist=a,tab=rig"), Some(Tab::Rig));
+        assert_eq!(tab("setlist=a,tab=fx"), Some(Tab::SessionFx), "FX unasked: Session's");
+        assert_eq!(tab("setlist=a,set=ignition,tab=fx"), Some(Tab::LightFx));
+        assert_eq!(tab("setlist=a,set=ignition,tab=macros"), Some(Tab::LightMacros));
+        assert_eq!(tab("setlist=a,tab=editor"), Some(Tab::Editor));
     }
 }
 

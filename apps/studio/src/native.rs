@@ -42,7 +42,7 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, first_frame: Box<dyn F
     TITLES.with(|all| *all.borrow_mut() = titles);
     let config = app_shell_native::Config {
         title: first,
-        size: (1440.0, 900.0),
+        size: window_size(),
         app_id: Some("studio".into()),
         // The main window paints itself to a file when asked (`shot
         // <path.png>`, app-shell's socket, this user's alone): what an
@@ -52,6 +52,18 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, first_frame: Box<dyn F
         ..app_shell_native::Config::default()
     };
     app_shell_native::launch(main_window, popout, config);
+}
+
+/// The window's size: `STUDIO_WINDOW_SIZE` (`402x874`, a phone's, for
+/// `studio gallery --windowed`), else 1440 by 900.
+fn window_size() -> (f64, f64) {
+    std::env::var("STUDIO_WINDOW_SIZE")
+        .ok()
+        .and_then(|size| {
+            let (width, height) = size.split_once('x')?;
+            Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
+        })
+        .unwrap_or((1440.0, 900.0))
 }
 
 /// The main window's shot socket's name (app-shell's control).
