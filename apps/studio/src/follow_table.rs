@@ -153,7 +153,7 @@ fn session_view(songs: &std::path::Path, id: &str, title: &str) -> Option<arrang
                     .then(|| folder.join(format!("{name}.session")))
             })?
     };
-    let project = session_text::from_text(&std::fs::read_to_string(file).ok()?).ok()?;
+    let project = session_text::from_text(&session_text::light_show::read_whole(&file).ok()?).ok()?;
     let items = project
         .items
         .all()

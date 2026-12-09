@@ -164,6 +164,10 @@ struct Folder {
     kept: Vec<u8>,
     /// Why the last write to the history failed, until one succeeds.
     failed: Option<String>,
+    /// The light show the song plays, kept in its own file
+    /// (`Ignition/<name>.ignition`, `session_text::light_show`); none
+    /// when the song's text holds its lighting itself.
+    show: Option<String>,
 }
 
 /// How a folder was opened.
@@ -199,6 +203,8 @@ pub enum SessionError {
     Refused { path: String, why: ProjectError },
     #[error("{path} is a song old Studio saved: import it into a new session folder (it is left as it is)")]
     OldStudio { path: String },
+    #[error("`{name}` can't be a light show's name: give it a name that's a file name")]
+    ShowName { name: String },
 }
 
 /// Whether `folder` holds a song old Studio saved, which a session must
@@ -231,6 +237,39 @@ fn shown(path: &Path) -> String {
 
 fn file_error(path: &Path) -> impl FnOnce(std::io::Error) -> SessionError + '_ {
     move |why| SessionError::File { path: shown(path), why }
+}
+
+/// `text` written to `file` beside it then moved over it, so a crash never
+/// leaves half a file.
+fn write_whole(file: &Path, text: &str) -> Result<(), SessionError> {
+    let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let partial = file.with_file_name(format!(".{name}.partial"));
+    fs::write(&partial, text).map_err(file_error(&partial))?;
+    fs::rename(&partial, file).map_err(file_error(file))
+}
+
+/// A song's text made whole (`session_text::light_show::whole`).
+fn song_text(file: &Path, raw: &str) -> Result<(Option<String>, String), SessionError> {
+    session_text::light_show::whole(file, raw).map_err(unread)
+}
+
+fn unread(why: session_text::light_show::Unread) -> SessionError {
+    use session_text::light_show::Unread;
+    match why {
+        Unread::File { path, why } => SessionError::File { path: shown(&path), why },
+        Unread::Text { path, error } => SessionError::Text { path: shown(&path), error },
+    }
+}
+
+/// A song's text file read whole: the song with the light show it plays.
+/// What anything reading a song's `.session` without opening it reads.
+///
+/// # Errors
+///
+/// A file that isn't there or doesn't read, or a show file that isn't
+/// session text.
+pub fn read_text(file: &Path) -> Result<String, SessionError> {
+    session_text::light_show::read_whole(file).map_err(unread)
 }
 
 fn history_error(path: &Path) -> impl FnOnce(StoreError) -> SessionError + '_ {
@@ -492,15 +531,24 @@ impl SessionHistory {
             kept: doc.version(),
             store,
             failed: None,
+            show: None,
         };
         let text_file = folder.text_file();
         let text = match fs::read_to_string(&text_file) {
-            Ok(text) => Some(text),
+            Ok(text) => {
+                let (show, text) = song_text(&text_file, &text)?;
+                folder.show = show;
+                Some(text)
+            }
             Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
             Err(why) => return Err(SessionError::File { path: shown(&text_file), why }),
         };
         let last_save = folder.store.last_save().map_err(history_error(&history))?;
+        // A show named whose file isn't here (not synced yet, moved): the
+        // history's lighting stands, never taken away by its absence.
+        let show_missing = folder.show.as_ref().is_some_and(|name| !session_text::light_show::file(&folder.path, name).exists());
         let opened = match (had_history, text) {
+            (true, Some(_)) if show_missing => Opened::History,
             (true, Some(text)) if last_save.is_some_and(|save| save.hash == hash_of(&text)) => Opened::History,
             (_, Some(text)) => {
                 let actions = session_text::import(&text, &doc.state()).map_err(|error| SessionError::Text {
@@ -562,6 +610,54 @@ impl SessionHistory {
     /// The text file the open folder saves to.
     pub fn text_file(&self) -> Option<PathBuf> {
         self.inner().folder.as_ref().map(Folder::text_file)
+    }
+
+    /// The light show the song plays from its own file, if it does, and
+    /// every show in its `Ignition/` folder.
+    pub fn light_shows(&self) -> Option<(Option<String>, Vec<String>)> {
+        let inner = self.inner();
+        let folder = inner.folder.as_ref()?;
+        Some((folder.show.clone(), session_text::light_show::shows(&folder.path)))
+    }
+
+    /// Play the light show `name`: its file's lighting in place of the
+    /// song's, as one undo step, and the song saved naming it. A name with
+    /// no file yet keeps the lighting the song has and saves it under that
+    /// name (a new show, or the song's own lighting given a file). Gives
+    /// how many actions it took.
+    #[tracing::instrument(skip(self))]
+    pub fn choose_light_show(&self, name: &str) -> Result<usize, SessionError> {
+        let name = name.trim();
+        if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+            return Err(SessionError::ShowName { name: name.to_owned() });
+        }
+        let count = {
+            let mut inner = self.inner();
+            let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
+            let show_file = session_text::light_show::file(&folder.path, name);
+            let state = inner.doc.state();
+            let actions = match fs::read_to_string(&show_file) {
+                Ok(show) => {
+                    let (song, _) = session_text::light_show::split(&state);
+                    let text = |error| SessionError::Text { path: shown(&show_file), error };
+                    let joined = session_text::light_show::join(&session_text::to_text(&song), &show).map_err(text)?;
+                    session_text::import(&joined, &state).map_err(text)?
+                }
+                Err(why) if why.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                Err(why) => return Err(SessionError::File { path: shown(&show_file), why }),
+            };
+            if !actions.is_empty() {
+                inner.doc.execute_all(&actions).map_err(|why| SessionError::Refused { path: shown(&show_file), why })?;
+            }
+            let Inner { doc, folder, .. } = &mut *inner;
+            let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
+            folder.keep(doc);
+            folder.show = Some(name.to_owned());
+            actions.len()
+        };
+        self.changed();
+        self.save()?;
+        Ok(count)
     }
 
     /// Run actions as one step, kept in the history as it happens.
@@ -655,17 +751,33 @@ impl SessionHistory {
     #[tracing::instrument(skip(self))]
     pub fn save(&self) -> Result<PathBuf, SessionError> {
         let mut inner = self.inner();
-        let text = session_text::to_text(&inner.doc.state());
+        let state = inner.doc.state();
         let Inner { doc, folder, .. } = &mut *inner;
         let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
         folder.keep(doc);
         folder.check()?;
         let file = folder.text_file();
-        // Written beside it then moved over it, so a crash never leaves half a file.
-        let partial = folder.path.join(format!(".{}.{EXTENSION}.partial", folder.name));
-        fs::write(&partial, &text).map_err(file_error(&partial))?;
-        fs::rename(&partial, &file).map_err(file_error(&file))?;
-        folder.note_save(&text)?;
+        // The song's text and, when it plays a show of its own file, the
+        // show's; the two joined are what the history's save point notes.
+        let (text, joined) = match &folder.show {
+            Some(name) => {
+                let (song, show) = session_text::light_show::split(&state);
+                let (song, show) = (session_text::to_text(&song), session_text::to_text(&show));
+                let show_file = session_text::light_show::file(&folder.path, name);
+                if let Some(dir) = show_file.parent() {
+                    fs::create_dir_all(dir).map_err(file_error(dir))?;
+                }
+                write_whole(&show_file, &show)?;
+                let joined = session_text::light_show::join(&song, &show).map_err(|error| SessionError::Text { path: shown(&show_file), error })?;
+                (session_text::light_show::choosing(&song, name), joined)
+            }
+            None => {
+                let text = session_text::to_text(&state);
+                (text.clone(), text)
+            }
+        };
+        write_whole(&file, &text)?;
+        folder.note_save(&joined)?;
         // The history file whole on disk, its log emptied, as of the save.
         folder.store.checkpoint().map_err(history_error(&folder.path.join(HISTORY)))?;
         self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -677,7 +789,7 @@ impl SessionHistory {
     /// counts as saved. Gives how many actions it took.
     #[tracing::instrument(skip(self), fields(file = %file.display()))]
     pub fn import(&self, file: &Path) -> Result<usize, SessionError> {
-        let text = fs::read_to_string(file).map_err(file_error(file))?;
+        let text = read_text(file)?;
         let count = {
             let mut inner = self.inner();
             let actions = session_text::import(&text, &inner.doc.state()).map_err(|error| SessionError::Text {

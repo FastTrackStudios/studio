@@ -25,6 +25,7 @@
 //! (`timeline`: the playhead, the selection, the zoom) are never saved.
 
 mod diff;
+pub mod light_show;
 mod mirror;
 mod read;
 mod words;

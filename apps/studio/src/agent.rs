@@ -582,7 +582,7 @@ fn session_text_in(folder: &std::path::Path) -> Result<(PathBuf, project::Projec
             }
         }
     };
-    let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why}", file.display()))?;
+    let text = session_text::light_show::read_whole(&file).map_err(|why| why.to_string())?;
     let project = session_text::from_text(&text).map_err(|why| format!("{}: {why}", file.display()))?;
     Ok((file, project))
 }

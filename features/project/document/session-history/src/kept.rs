@@ -382,6 +382,7 @@ impl SessionHistory {
                 store,
                 kept: kept_version,
                 failed: None,
+                show: None,
             });
             for step in inner.kept.history.steps().iter().map(|step| step.revision).collect::<Vec<_>>() {
                 inner.keep_step(step);
@@ -577,6 +578,11 @@ impl ProjectFiles for SessionHistory {
             ProjectFileAction::ImportOldSession { .. } => {
                 return Err(ProjectFileError::NotYet {
                     why: "importing an old song is the engine's: run it there".into(),
+                });
+            }
+            ProjectFileAction::ChooseLightShow { .. } => {
+                return Err(ProjectFileError::NotYet {
+                    why: "choosing a light show is the engine's: run it there".into(),
                 });
             }
         };

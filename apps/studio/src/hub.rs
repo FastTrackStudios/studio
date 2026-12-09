@@ -665,7 +665,7 @@ fn outline_of(folder: &std::path::Path) -> Option<setlist_bar::model::Outline> {
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .find(|path| path.extension().is_some_and(|e| e == "session"))?;
-    let text = std::fs::read_to_string(&file).ok()?;
+    let text = session_text::light_show::read_whole(&file).ok()?;
     let actions = session_text::import(&text, &project::ProjectState::default()).ok()?;
     let project = project::ProjectState::default().apply_all(&actions).ok()?;
     setlist_bar::model::outline(&project)

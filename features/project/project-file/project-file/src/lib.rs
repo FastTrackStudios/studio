@@ -301,7 +301,7 @@ impl ProjectFile {
                 song.unsaved = false;
                 song.versions.push(version);
             }
-            ProjectFileAction::BackupSession { .. } | ProjectFileAction::CheckSavedSession { .. } => {
+            ProjectFileAction::BackupSession { .. } | ProjectFileAction::CheckSavedSession { .. } | ProjectFileAction::ChooseLightShow { .. } => {
                 self.saved_song()?;
             }
             ProjectFileAction::ImportOldSession { from, to } => {
@@ -647,6 +647,15 @@ pub enum ProjectFileAction {
     /// ([`ProjectFileError::OldSession`]): importing is a choice. Answers an
     /// [`ImportReport`].
     ImportOldSession { from: String, to: String },
+    /// Play the light show `name` (its file `Ignition/<name>.ignition` in
+    /// the song's folder) in place of the one the song plays, as one undo
+    /// step, and save the song naming it. A name with no file yet keeps the
+    /// song's lighting and saves it as that show. With no name, changes
+    /// nothing. Answers the show played and every show the song has.
+    ChooseLightShow {
+        #[serde(default)]
+        name: Option<String>,
+    },
 }
 
 /// What importing an old song came to.

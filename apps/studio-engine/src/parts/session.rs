@@ -65,6 +65,26 @@ impl Engine {
                 self.record_change(request.by, vec![action.name().to_string()], None);
                 Ok(answer(serde_json::to_value(project_file::FileDone::Imported(report))))
             }
+            // The song's light shows are files in its folder (`Ignition/`):
+            // chosen here, where the open session is.
+            Action::ProjectFile(project_file::ProjectFileAction::ChooseLightShow { name }) => {
+                let refused = |why: session_history::SessionError| {
+                    Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                        path: self.session.folder().map(|folder| folder.display().to_string()).unwrap_or_default(),
+                        why: why.to_string(),
+                    })
+                };
+                let actions = match name {
+                    Some(name) => {
+                        let actions = self.session.choose_light_show(name).map_err(refused)?;
+                        self.record_change(request.by, vec![action.name().to_string()], None);
+                        actions
+                    }
+                    None => 0,
+                };
+                let (show, shows) = self.session.light_shows().ok_or_else(|| refused(session_history::SessionError::NoFolder))?;
+                Ok(Some(serde_json::json!({ "show": show, "shows": shows, "actions": actions })))
+            }
             Action::ProjectFile(
                 project_file::ProjectFileAction::OpenSession { path: Some(path), .. } | project_file::ProjectFileAction::NewSession(project_file::NewSong { from: Some(path), .. }),
             ) if old_session::find(Path::new(path)).is_some() => {
@@ -300,6 +320,10 @@ pub enum OpenError {
     OldSession { path: String, format: String },
     #[error("importing {path}: {why}")]
     OldSessionUnread { path: String, why: old_session::OpenError },
+    /// Importing a song into its own folder moves the old files into its
+    /// `Backups/` first; that move failed (or one was there already).
+    #[error("keeping the old song's {path} in Backups/: {why}")]
+    KeepingOld { path: String, why: std::io::Error },
 }
 
 /// Every action there is, as the command line and MCP list them: its

@@ -234,7 +234,7 @@ pub(crate) fn from_session(state: &ProjectState) -> serde_json::Value {
 pub(crate) fn analyse_folder(folder: &Path) -> Result<&'static str, String> {
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
-    let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why}", file.display()))?;
+    let text = session_text::light_show::read_whole(&file).map_err(|why| why.to_string())?;
     let state = session_text::from_text(&text).map_err(|why| why.to_string())?;
     let key = content_key(&state);
     let kept = render_engine::analyze::file_of(&folder.display().to_string(), &name);

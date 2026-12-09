@@ -2893,3 +2893,47 @@ fn who_wrote_a_point_is_written_and_read_back() {
     assert_eq!(from_text(&text), Ok(written.clone()));
     assert!(import(&text, &song()).is_ok_and(|actions| !actions.is_empty()));
 }
+
+#[test]
+fn a_light_show_file_takes_the_lighting_and_joining_gives_the_song_back() {
+    use crate::light_show::{choosing, chosen, join, split};
+    let text = "version 1\ntempo {bpm 120, signature 4/4}\ntracks (\n    {id 1, name Drums}\n    {id 2, name Lights}\n)\nitems (\n    {id 10, track 1, kind audio, at 0, length 2, data {source \"kick.wav\"}}\n    {id 11, track 2, kind lighting, at 0, length 2}\n)\n";
+    let lit = from_text(text).expect("the song reads").apply_all(&lighting_actions()).expect("lit");
+    let (song, show) = split(&lit);
+    assert!(song.tracks.get(TrackId(2)).is_none() && song.tracks.get(TrackId(1)).is_some());
+    assert!(show.tracks.get(TrackId(2)).is_some() && show.tracks.get(TrackId(1)).is_none());
+    assert_eq!(show.items.all().len(), 1);
+    assert_eq!(show.show, lit.show);
+    assert_eq!(song.show, show::ShowDocument::default());
+    let song_text = to_text(&song);
+    let joined = join(&song_text, &to_text(&show)).expect("joins");
+    assert_eq!(from_text(&joined).expect("the joined song reads"), lit);
+    let named = choosing(&song_text, "Recital 2026");
+    assert!(named.contains("\nlight-show \"Recital 2026\"\n"));
+    assert_eq!(chosen(&named), (Some("Recital 2026".to_string()), song_text));
+}
+
+#[test]
+fn a_folder_holding_only_the_shows_tracks_goes_with_them() {
+    let text = "version 1\ntempo {bpm 120, signature 4/4}\ntracks (\n    {id 1, name Drums}\n    {id 2, name Ignition}\n    {id 3, name Looks, parent 2}\n)\nitems (\n    {id 10, track 1, kind audio, at 0, length 2, data {source \"kick.wav\"}}\n    {id 11, track 3, kind lighting, at 0, length 2}\n)\n";
+    let song = from_text(text).expect("the song reads");
+    let (rest, show) = crate::light_show::split(&song);
+    assert!(show.tracks.get(TrackId(2)).is_some() && show.tracks.get(TrackId(3)).is_some());
+    assert!(rest.tracks.get(TrackId(2)).is_none() && rest.tracks.get(TrackId(1)).is_some());
+    let joined = crate::light_show::join(&to_text(&rest), &to_text(&show)).expect("joins");
+    assert_eq!(from_text(&joined).expect("reads"), song);
+}
+
+#[test]
+fn what_is_in_the_ignition_folder_is_the_shows_midi_and_all() {
+    let text = "version 1\ntempo {bpm 120, signature 4/4}\ntracks (\n    {id 1, name Drums}\n    {id 2, name Ignition}\n    {id 3, name Looks, parent 2}\n    {id 4, name \"Drum hits\", parent 2}\n    {id 5, name Kick, parent 4}\n)\nitems (\n    {id 10, track 1, kind audio, at 0, length 2, data {source \"kick.wav\"}}\n    {id 11, track 3, kind lighting, at 0, length 2}\n    {id 12, track 5, kind midi, at 0, length 2}\n)\nsignal-chains (\n    {owner {track 1}, name \"track 1\", bypass true, inputs 2, lanes ({name \"Main\", blocks (), gain_db 0, input (0 1), mute false, output 0}), outputs 2}\n    {owner {track 2}, name \"track 2\", bypass true, inputs 2, lanes ({name \"Main\", blocks (), gain_db 0, input (0 1), mute false, output 0}), outputs 2}\n    {owner {track 3}, name \"track 3\", bypass true, inputs 2, lanes ({name \"Main\", blocks (), gain_db 0, input (0 1), mute false, output 0}), outputs 2}\n    {owner {track 4}, name \"track 4\", bypass true, inputs 2, lanes ({name \"Main\", blocks (), gain_db 0, input (0 1), mute false, output 0}), outputs 2}\n    {owner {track 5}, name \"track 5\", bypass true, inputs 2, lanes ({name \"Main\", blocks (), gain_db 0, input (0 1), mute false, output 0}), outputs 2}\n)\n";
+    let song = from_text(text).expect("the song reads");
+
+    // Every track with a chain of its own, as an imported song has them.
+    assert_eq!(song.effects.chains().len(), 5);
+    let (rest, show) = crate::light_show::split(&song);
+    assert_eq!(rest.tracks.all().len(), 1);
+    assert_eq!(show.tracks.all().len(), 4);
+    let joined = crate::light_show::join(&to_text(&rest), &to_text(&show)).expect("joins");
+    assert_eq!(from_text(&joined).expect("reads"), song);
+}

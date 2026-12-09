@@ -489,7 +489,7 @@ fn lighting_timeline(project: &ProjectState, plays: &project_graph::Plays) -> Ve
 fn prepare_song(media: &media_store::FileStore, folder: &Path, reference: setlist::Hearing) -> (usize, usize) {
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
-    let Some(song) = std::fs::read_to_string(&file).ok().and_then(|text| session_text::from_text(&text).ok()) else {
+    let Some(song) = session_text::light_show::read_whole(&file).ok().and_then(|text| session_text::from_text(&text).ok()) else {
         return (0, 0);
     };
     let song = match reference.is_reference().then(|| set_performance::heard_by_reference(&song, |kind| kind == audio_item::KIND, reference.guide())).flatten() {
@@ -538,6 +538,9 @@ fn copy_lighting(source: &ProjectState, open: &Path, set: &setlist::Resolved) ->
             let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
             let done = (|| -> Result<&'static str, String> {
                 let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why} (open the song once and save it)", file.display()))?;
+                if let (Some(show), _) = session_text::light_show::chosen(&text) {
+                    return Err(format!("it plays the light show \"{show}\" from its own file: choose a show for it instead"));
+                }
                 let song = session_text::from_text(&text).map_err(|why| why.to_string())?;
                 let actions = song.lighting_actions_from(source);
                 if actions.is_empty() {
