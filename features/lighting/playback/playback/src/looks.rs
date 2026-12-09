@@ -130,8 +130,29 @@ pub struct FxOverride {
     pub exclude: Vec<FxItem>,
 }
 
+/// What STOP does while held: the stage dark, or held as it is. Either
+/// way it all comes back exactly on letting go
+/// ([`PlaybackAction::Freeze`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StopMode {
+    #[default]
+    Blackout,
+    Freeze,
+}
+
+/// A colour theme: an ordered set of colour palettes (by name) the
+/// scheme's slots take in turn, so looks that name a slot (primary,
+/// secondary, accent) recolour with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Theme {
+    pub name: String,
+    #[serde(default)]
+    pub colours: Vec<String>,
+}
+
 /// A saved look: its name, the cells recorded, its changes to the live FX
-/// palettes.
+/// palettes, its own STOP.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Look {
     pub id: LookId,
@@ -140,13 +161,16 @@ pub struct Look {
     pub cells: Vec<LookCell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fx: Vec<FxOverride>,
+    /// Its STOP; none: the desk's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<StopMode>,
 }
 
 impl Look {
     /// A look of this name with nothing recorded.
     #[must_use]
     pub fn new(id: LookId, name: impl Into<String>) -> Look {
-        Look { id, name: name.into(), cells: Vec::new(), fx: Vec::new() }
+        Look { id, name: name.into(), cells: Vec::new(), fx: Vec::new(), stop: None }
     }
 
     /// The cell recorded at exactly `energy` and `focus`.
@@ -170,6 +194,12 @@ impl Desk {
     #[must_use]
     pub fn energy_levels(&self) -> Vec<String> {
         if self.energies.is_empty() { ENERGIES.iter().map(|name| String::from(*name)).collect() } else { self.energies.clone() }
+    }
+
+    /// What STOP does while `look` plays: its own, else the desk's.
+    #[must_use]
+    pub fn stop_mode(&self, look: Option<LookId>) -> StopMode {
+        look.and_then(|id| self.look(id)).and_then(|look| look.stop).unwrap_or(self.stop)
     }
 
     /// The global palette of `kind`.
@@ -282,6 +312,17 @@ impl Desk {
                     fx.sort_by_key(|each| each.kind);
                 }
             }
+            DeskAction::SetStop { look: None, mode } => next.stop = mode.unwrap_or_default(),
+            DeskAction::SetStop { look: Some(look), mode } => {
+                let at = self.look_at(*look)?;
+                next.looks[at].stop = *mode;
+            }
+            DeskAction::SetThemes { themes } => {
+                if themes.iter().any(|theme| theme.name.trim().is_empty()) {
+                    return Err(PlaybackError::NoName);
+                }
+                next.themes = themes.clone();
+            }
             DeskAction::SetEnergies { names } => {
                 if names.iter().any(|name| name.trim().is_empty()) {
                     return Err(PlaybackError::NoName);
@@ -299,6 +340,12 @@ impl Desk {
         let mut out = Vec::new();
         if self.energies != to.energies {
             out.push(DeskAction::SetEnergies { names: to.energies.clone() });
+        }
+        if self.stop != to.stop {
+            out.push(DeskAction::SetStop { look: None, mode: Some(to.stop) });
+        }
+        if self.themes != to.themes {
+            out.push(DeskAction::SetThemes { themes: to.themes.clone() });
         }
         for kind in FxKind::ALL {
             if self.fx_palette(kind) != to.fx_palette(kind) {

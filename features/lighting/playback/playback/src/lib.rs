@@ -48,7 +48,7 @@ mod looks;
 #[cfg(test)]
 mod tests;
 
-pub use looks::{CellColumn, ENERGIES, Focus, FxItem, FxKind, FxOverride, LiveFx, Look, LookCell, LookId};
+pub use looks::{CellColumn, ENERGIES, Focus, FxItem, FxKind, FxOverride, LiveFx, Look, LookCell, LookId, StopMode, Theme};
 
 use alloc::{
     collections::BTreeMap,
@@ -225,6 +225,16 @@ pub struct Desk {
     /// The live FX palettes, one a kind at most ([`Desk::effective_fx`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live_fx: Vec<LiveFx>,
+    /// What STOP does, unless a look says ([`Desk::stop_mode`]).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub stop: StopMode,
+    /// The colour themes, in order; none: made from the palettes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub themes: Vec<Theme>,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// A column's fields besides its entries, changed together.
@@ -283,6 +293,16 @@ pub enum DeskAction {
         #[serde(default)]
         exclude: Vec<FxItem>,
     },
+    /// What STOP does: the desk's (no look), or `look`'s own (none: the
+    /// desk's again).
+    SetStop {
+        #[serde(default)]
+        look: Option<LookId>,
+        #[serde(default)]
+        mode: Option<StopMode>,
+    },
+    /// The colour themes, in order (none: made from the palettes).
+    SetThemes { themes: Vec<Theme> },
 }
 
 /// Why a desk or playback action was refused.
@@ -458,7 +478,9 @@ impl Desk {
             | DeskAction::ClearLookCell { .. }
             | DeskAction::SetEnergies { .. }
             | DeskAction::SetLiveFx { .. }
-            | DeskAction::SetLookFx { .. } => self.apply_look(&mut next, action)?,
+            | DeskAction::SetLookFx { .. }
+            | DeskAction::SetStop { .. }
+            | DeskAction::SetThemes { .. } => self.apply_look(&mut next, action)?,
         }
         Ok(next)
     }
@@ -484,7 +506,7 @@ impl Desk {
     /// Nothing on it: no column, no look, the levels as they come.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty()
+        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty() && self.stop == StopMode::default() && self.themes.is_empty()
     }
 }
 
@@ -619,6 +641,16 @@ pub enum PlaybackAction {
         energy: u8,
         #[serde(default)]
         focus: Focus,
+    },
+    /// The whole stage held as it is now, every fixture's bytes as last
+    /// sent (strobes closed), its intensity scaled by `level` (0: dark, 1:
+    /// as it was); pressed again, the same snapshot at the new level. None:
+    /// let go, everything as the show and the desk have it (nothing under
+    /// it changed). STOP, STOP GROOVE's ringing decay. The engine's, laid
+    /// over the outlet as a fixture under test is.
+    Freeze {
+        #[serde(default)]
+        level: Option<f32>,
     },
     /// Fixture `chan` held at `values` (an attribute at its value, as a
     /// cue writes it: 0 to 1, pan and tilt in degrees) and `raw` (a
@@ -806,7 +838,8 @@ impl Live {
                 next.recall(desk, cell, by, since);
             }
             // A test isn't a press on the desk: `Tests::apply` holds it.
-            PlaybackAction::TestFixture { .. } | PlaybackAction::ReleaseTest { .. } => {}
+            // Nor is a freeze: the engine holds it over the outlet.
+            PlaybackAction::TestFixture { .. } | PlaybackAction::ReleaseTest { .. } | PlaybackAction::Freeze { .. } => {}
         }
         next.columns.retain(|_, state| *state != ColumnState::default());
         Ok(next)

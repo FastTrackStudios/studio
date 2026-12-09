@@ -363,6 +363,10 @@ pub struct Engine {
     /// The fixtures under test (`playback.test_fixture`): held above the
     /// show, as bytes laid over the outlet's frame, until released.
     fixture_tests: Mutex<playback::Tests>,
+    /// The stage frozen (`playback.freeze`): every fixture's bytes as they
+    /// were when it froze and the level its intensity is held at, laid
+    /// over the outlet's frame under the fixtures under test.
+    frozen: Mutex<Option<(Vec<parts::lighting::Frozen>, f32)>>,
     /// The steps taken through `run`, in order, that undo takes back: a
     /// paired session's rig edits are the venue's files, outside the
     /// document's history, so undo reaches them here
@@ -852,6 +856,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         paired: Mutex::new(None),
         drums_moved: Mutex::new(None),
         fixture_tests: Mutex::default(),
+        frozen: Mutex::new(None),
         venue_steps: Mutex::default(),
         songs_seen: warmed(opens_at_start),
         midi_clock: midi_ports::Clock::monotonic(),

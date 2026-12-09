@@ -286,7 +286,7 @@ fn a_look_is_named_once_and_recorded_cell_by_cell() {
 
 #[test]
 fn an_empty_cell_plays_the_nearest_energy_then_the_other_focus() {
-    let look = Look { id: SET, name: "Set".into(), fx: vec![], cells: vec![cell(0, Focus::Band, 1, 0.3), cell(3, Focus::Band, 2, 1.0), cell(2, Focus::Lead, 1, 0.7)] };
+    let look = Look { id: SET, name: "Set".into(), fx: vec![], stop: None, cells: vec![cell(0, Focus::Band, 1, 0.3), cell(3, Focus::Band, 2, 1.0), cell(2, Focus::Lead, 1, 0.7)] };
     assert_eq!(look.cell(0, Focus::Band), Some(&cell(0, Focus::Band, 1, 0.3)), "recorded");
     assert_eq!(look.cell(1, Focus::Band).map(|c| c.energy), Some(0), "nearest");
     assert_eq!(look.cell(2, Focus::Band).map(|c| c.energy), Some(3), "nearest");
@@ -353,4 +353,23 @@ fn a_looks_live_fx_are_the_global_palette_with_its_own_changes() {
     assert!(cleared.live_fx.is_empty() && !cleared.is_empty());
     let made = desk.actions().iter().try_fold(Desk::default(), |desk, action| desk.apply(action)).unwrap();
     assert_eq!(made, desk, "made by its own actions");
+}
+
+#[test]
+fn stop_is_the_desks_unless_a_look_says_and_themes_are_kept_in_order() {
+    let desk = with_look();
+    assert_eq!(desk.stop_mode(Some(SET)), StopMode::Blackout, "dark by default");
+    let frozen = desk.apply(&DeskAction::SetStop { look: Some(SET), mode: Some(StopMode::Freeze) }).unwrap();
+    assert_eq!((frozen.stop_mode(Some(SET)), frozen.stop_mode(None)), (StopMode::Freeze, StopMode::Blackout));
+    let all = frozen.apply(&DeskAction::SetStop { look: None, mode: Some(StopMode::Freeze) }).unwrap().apply(&DeskAction::SetStop { look: Some(SET), mode: Some(StopMode::Blackout) }).unwrap();
+    assert_eq!((all.stop_mode(Some(SET)), all.stop_mode(None)), (StopMode::Blackout, StopMode::Freeze));
+    let themes = vec![Theme { name: "Warm".into(), colours: vec!["Amber".into(), "Red".into()] }, Theme { name: "Cool".into(), colours: vec!["Blue".into()] }];
+    let themed = all.apply(&DeskAction::SetThemes { themes: themes.clone() }).unwrap();
+    assert_eq!(themed.themes, themes);
+    assert_eq!(all.apply(&DeskAction::SetThemes { themes: vec![Theme { name: " ".into(), colours: vec![] }] }), Err(PlaybackError::NoName));
+    let made = themed.actions().iter().try_fold(Desk::default(), |desk, action| desk.apply(action)).unwrap();
+    assert_eq!(made, themed);
+    // A freeze is the engine's: the desk's state stays as it was.
+    let live = press(&Live::default(), PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &hand());
+    assert_eq!(press(&live, PlaybackAction::Freeze { level: Some(0.0) }, &hand()), live);
 }

@@ -85,10 +85,31 @@ impl Engine {
             Action::Playback(press) if playback::Tests::tests(press) => {
                 let mut tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner);
                 let next = tests.apply(press).map_err(Refusal::Playback)?;
-                let (held, strobes) = held_bytes(&show_import::pairing::rig(&self.project.state()), &next);
-                self.lights.hold(held, strobes);
+                self.hold_output(&next);
                 *tests = next.clone();
                 Ok(answer(serde_json::to_value(next)))
+            }
+            // The stage frozen (STOP, STOP GROOVE): the bytes last sent
+            // held over the outlet, intensity at the level asked; nothing
+            // of the show or the desk changes under it, so letting go puts
+            // back exactly what plays.
+            Action::Playback(playback::PlaybackAction::Freeze { level }) => {
+                if let Some(level) = level
+                    && !(0.0..=1.0).contains(level)
+                {
+                    return Err(Refusal::Playback(playback::PlaybackError::ParamOutOfRange { param: playback::Param::Level, value: *level }));
+                }
+                {
+                    let mut frozen = self.frozen.lock().unwrap_or_else(PoisonError::into_inner);
+                    *frozen = match (level, frozen.take()) {
+                        (None, _) => None,
+                        (Some(level), Some((bytes, _))) => Some((bytes, *level)),
+                        (Some(level), None) => Some((self.freeze_now(), *level)),
+                    };
+                }
+                let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                self.hold_output(&tests);
+                Ok(answer(Ok(serde_json::json!({ "frozen": level }))))
             }
             Action::PlaybackRead(playback::PlaybackRead::FixtureTests) => Ok(answer(serde_json::to_value(self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone()))),
             Action::Playback(press) => {
@@ -599,6 +620,68 @@ fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> (
     (held, strobes)
 }
 
+/// One byte of a frozen stage: where it goes, what it was, whether it's
+/// an intensity (a dimmer, or a colour emitter of a fixture with none) the
+/// freeze's level scales.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Frozen {
+    universe: u16,
+    channel: u16,
+    byte: u8,
+    scales: bool,
+}
+
+/// `bytes` at `level`: each intensity scaled.
+fn frozen_at(bytes: &[Frozen], level: f32) -> Vec<(u16, u16, u8)> {
+    bytes.iter().map(|b| (b.universe, b.channel, if b.scales { (f32::from(b.byte) * level).round().clamp(0.0, 255.0) as u8 } else { b.byte })).collect()
+}
+
+/// Every patched fixture's footprint in `sent` as bytes to hold: strobes
+/// closed (a frozen stage doesn't flash), each intensity marked.
+fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) -> Vec<Frozen> {
+    let mut out = Vec::new();
+    for patched in rig.patch.fixtures() {
+        let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else { continue };
+        let map = &mode.channels;
+        let dimmed = map.channels.iter().any(|(_, attr)| *attr == fixture::Attribute::Dimmer);
+        let closed = fixture_test::strobes_closed(map);
+        let footprint = map.footprint.max(map.channels.iter().map(|(o, _)| o + 1).max().unwrap_or(0));
+        for address in &patched.addresses {
+            let Some(universe) = sent.universe(address.universe) else { continue };
+            for offset in 0..footprint {
+                let channel = address.start_channel.saturating_sub(1).saturating_add(offset);
+                let Some(byte) = universe.get(usize::from(channel)) else { continue };
+                let attr = map.channels.iter().find(|(o, _)| *o == offset).map(|(_, attr)| attr);
+                let scales = match attr {
+                    Some(fixture::Attribute::Dimmer) => true,
+                    Some(fixture::Attribute::ColorAdd { .. }) => !dimmed,
+                    _ => false,
+                };
+                let byte = closed.iter().find(|(o, _)| *o == offset).map_or(*byte, |(_, b)| *b);
+                out.push(Frozen { universe: address.universe, channel, byte, scales });
+            }
+        }
+    }
+    out
+}
+
+impl Engine {
+    /// The stage as last sent, frozen.
+    fn freeze_now(&self) -> Vec<Frozen> {
+        let Some(sent) = self.lights() else { return Vec::new() };
+        freeze_bytes(&show_import::pairing::rig(&self.project.state()), &sent)
+    }
+
+    /// What's held over the outlet: the frozen stage at its level, then
+    /// the fixtures under test over it.
+    fn hold_output(&self, tests: &playback::Tests) {
+        let (tested, strobes) = held_bytes(&show_import::pairing::rig(&self.project.state()), tests);
+        let mut held = self.frozen.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|(bytes, level)| frozen_at(bytes, *level)).unwrap_or_default();
+        held.extend(tested);
+        self.lights.hold(held, strobes);
+    }
+}
+
 /// One step taken through [`Engine::run`]: the document's, or a paired
 /// session's rig edit (the venue's files as they were before it, and the
 /// venue's folder).
@@ -794,5 +877,18 @@ fn watch_effect_library(mix: &std::sync::Weak<Mutex<Mix>>, project: &ProjectRef,
         if !library.0.poll().is_empty() {
             effect_library_changed(&mix, project);
         }
+    }
+}
+
+#[cfg(test)]
+mod freezing {
+    use super::{Frozen, frozen_at};
+
+    #[test]
+    fn a_frozen_stage_scales_its_intensities_and_holds_the_rest() {
+        let bytes = [Frozen { universe: 1, channel: 0, byte: 200, scales: true }, Frozen { universe: 1, channel: 1, byte: 90, scales: false }];
+        assert_eq!(frozen_at(&bytes, 1.0), vec![(1, 0, 200), (1, 1, 90)], "held as it was");
+        assert_eq!(frozen_at(&bytes, 0.5), vec![(1, 0, 100), (1, 1, 90)], "dimmer halved, pan where it was");
+        assert_eq!(frozen_at(&bytes, 0.0), vec![(1, 0, 0), (1, 1, 90)], "dark");
     }
 }

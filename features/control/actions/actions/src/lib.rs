@@ -1697,6 +1697,8 @@ actions! {
         SetEnergies "set_energies" Changes,
         SetLiveFx "set_live_fx" Changes,
         SetLookFx "set_look_fx" Changes,
+        SetStop "set_stop" Changes,
+        SetThemes "set_themes" Changes,
     }
     VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {
         SetLeveledItem "set_leveled_item" Changes,
@@ -1959,6 +1961,7 @@ actions! {
         LockColumn "lock_column" Changes,
         ReleaseAll "release_all" Changes,
         RecallLook "recall_look" Changes,
+        Freeze "freeze" Changes,
         TestFixture "test_fixture" Changes,
         ReleaseTest "release_test" Changes,
     }
