@@ -344,6 +344,9 @@ pub struct SongRead {
     pub none: Option<String>,
     /// The song as its file has it (its sections and tempo for the bar).
     pub project: project::ProjectState,
+    /// It has a light show programmed (an `.ignition` file in its folder):
+    /// Ignition's page is the show's, not the busk's.
+    pub programmed: bool,
 }
 
 /// Song `n` of `order`'s songs, read from its session's file.
@@ -394,6 +397,7 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
         venue: crate::stage_pane::wanted(&project),
         none,
         project,
+        programmed: !session_text::light_show::shows(Path::new(folder)).is_empty(),
     })
 }
 
@@ -852,12 +856,26 @@ pub fn LauncherPanel() -> Element {
     let guide = screen.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().hearing().guide());
     let page = if matches!(at.read().top(), Some(Opened::Realtime)) {
         // Realtime here: no set, so no song's venue to show yet.
-        rsx! {
-            launcher_view::LightsView {
-                feed: rsx! {},
-                tab: at.read().tab().unwrap_or(Tab::Ignition),
-                status: "Realtime: no set planned. On a desktop the stage shows a song's paired venue; Realtime's own rig is coming.".to_owned(),
-            }
+        let tab = at.read().tab().unwrap_or(Tab::Ignition);
+        match crate::stage_pane::venue_named(crate::stage_pane::REALTIME_VENUE) {
+            Some((venue, universes)) => rsx! {
+                launcher_view::LightsView {
+                    tab,
+                    feed: rsx! {
+                        div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
+                            crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
+                        }
+                    },
+                    status: format!("Realtime · {} · no set planned", crate::stage_pane::REALTIME_VENUE),
+                }
+            },
+            None => rsx! {
+                launcher_view::LightsView {
+                    tab,
+                    feed: rsx! {},
+                    status: format!("Realtime: venue {} isn't here", crate::stage_pane::REALTIME_VENUE),
+                }
+            },
         }
     } else {
         sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live)
@@ -943,6 +961,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
                 rsx! {
                     launcher_view::LightsView {
                         tab,
+                        programmed: read.programmed,
                         feed: rsx! {
                             div { "data-home-stage": "", style: "position:absolute; inset:0;",
                                 crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone() }
@@ -955,6 +974,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
             None => rsx! {
                 launcher_view::LightsView {
                     tab,
+                    programmed: read.programmed,
                     feed: rsx! {},
                     status: format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title),
                 }
@@ -1056,6 +1076,9 @@ pub fn starts_on_launcher(path: Option<&Path>, setlists: &[String], stage_desk: 
 /// `tab=chart|lyrics|setlist` and `song=N` (its place among the set's
 /// songs), comma-separated. Anything else: none.
 fn starting_at(asked: &str) -> Option<Where> {
+    if asked.trim() == "realtime" {
+        return Some(Where::at(launcher_model::navigation::Place::Setlists).push(Opened::Realtime));
+    }
     let field = |name: &str| asked.split(',').find_map(|part| part.trim().strip_prefix(name)?.strip_prefix('='));
     let setlist = field("setlist")?;
     // Any tab of the pill's sets, by its name ("chart", "ignition", "fx" is

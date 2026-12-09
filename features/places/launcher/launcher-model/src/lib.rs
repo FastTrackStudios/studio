@@ -12,6 +12,7 @@
 //! Pure: the app reads the files and the setlist store, hands the values
 //! here, and does what [`press`] says.
 
+pub mod busk;
 pub mod navigation;
 #[cfg(test)]
 mod tests;

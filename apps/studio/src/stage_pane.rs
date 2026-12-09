@@ -63,6 +63,20 @@ pub fn wanted(project: &project::ProjectState) -> Option<(PathBuf, Vec<u16>)> {
     Some((venue.dir.clone(), universes))
 }
 
+/// Studio's venue `name` (its folder and universes), read with Studio's
+/// own profile: what Realtime's stage shows, with no song to pair one.
+#[must_use]
+pub fn venue_named(name: &str) -> Option<(PathBuf, Vec<u16>)> {
+    let venue = show_import::pairing::read(name, "").ok()?;
+    let mut universes: Vec<u16> = venue.patch.fixtures().flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe)).collect();
+    universes.sort_unstable();
+    universes.dedup();
+    Some((venue.dir.clone(), universes))
+}
+
+/// The venue Realtime lights: the rehearsal room's.
+pub const REALTIME_VENUE: &str = "room138-cbu";
+
 /// The viewer's program for `venue`, lit on `port`.
 #[must_use]
 pub fn program(venue: &std::path::Path, universes: &[u16], port: u16) -> Program {

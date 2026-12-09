@@ -9,6 +9,7 @@
 //! whole height) and shows it again.
 
 use dioxus::prelude::*;
+use launcher_model::busk::{Busk, BuskPress, Energy, Out};
 use launcher_model::navigation::Tab;
 
 use crate::icons::{I, Icon};
@@ -69,7 +70,19 @@ pub fn settings_after_press(showing: bool) -> bool {
 /// `on_feed` is told when the feed is hidden (false) or shown again: a
 /// hidden feed's stage needn't draw.
 #[component]
-pub fn LightsView(feed: Element, tab: Tab, status: String, #[props(default)] on_feed: Option<EventHandler<bool>>) -> Element {
+pub fn LightsView(
+    feed: Element,
+    tab: Tab,
+    status: String,
+    #[props(default)] on_feed: Option<EventHandler<bool>>,
+    /// A show is programmed (its cues play): Ignition's page is the show's.
+    /// Else (Realtime, a set with no show) it's the busk's controls.
+    #[props(default)]
+    programmed: bool,
+    /// Told the busk's controls each time a press changes them.
+    #[props(default)]
+    on_busk: Option<EventHandler<Busk>>,
+) -> Element {
     let mut settings = use_signal(|| false);
     let mut shown = use_signal(|| true);
     let toggle = move |()| {
@@ -90,7 +103,7 @@ pub fn LightsView(feed: Element, tab: Tab, status: String, #[props(default)] on_
                     }
                 }
             }
-            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle }
+            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, programmed, on_busk }
         }
     }
 }
@@ -116,8 +129,28 @@ pub fn VisualizerSettings() -> Element {
 /// sections (empty: to be designed; Ignition's output says where the
 /// lights go).
 #[component]
-pub fn LightControls(tab: Tab, status: String, feed_shown: bool, on_toggle_feed: EventHandler<()>) -> Element {
+pub fn LightControls(
+    tab: Tab,
+    status: String,
+    feed_shown: bool,
+    on_toggle_feed: EventHandler<()>,
+    #[props(default)] programmed: bool,
+    #[props(default)] on_busk: Option<EventHandler<Busk>>,
+) -> Element {
+    let busking = tab == Tab::Ignition && !programmed;
     let toggle_title = if feed_shown { "Hide the visualizer" } else { "Show the visualizer" };
+    if busking {
+        // A performance surface: no head, no words about it, the handle
+        // alone hiding or showing the stage above.
+        return rsx! {
+            section { class: "bk-surface", "data-lights-controls": "{tab.name()}",
+                button { class: "bk-handle", title: toggle_title, "data-lights-press": "feed", onclick: move |_| on_toggle_feed.call(()),
+                    span {}
+                }
+                BuskControls { on_busk }
+            }
+        };
+    }
     rsx! {
         section { class: "ln-controls", "data-lights-controls": "{tab.name()}",
             div { class: "ln-ctl-handle" }
@@ -151,6 +184,84 @@ pub fn LightControls(tab: Tab, status: String, feed_shown: bool, on_toggle_feed:
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The busk's controls (Ignition with no show programmed), a surface of
+/// pads: the auto mode and talking across the top, the energy lever (a
+/// fader snapping to its four stops), the stage put out blue or black and
+/// the sections stepped by hand as four pads, and the tapped tempo with its
+/// halving and doubling.
+#[component]
+pub fn BuskControls(#[props(default)] on_busk: Option<EventHandler<Busk>>) -> Element {
+    let mut busk = use_signal(Busk::default);
+    let started = use_hook(std::time::Instant::now);
+    let mut press = move |press: BuskPress| {
+        busk.write().press(press);
+        if let Some(on_busk) = on_busk {
+            on_busk.call(busk.read().clone());
+        }
+    };
+    let now = busk.read().clone();
+    let on = |lit: bool| if lit { "true" } else { "false" };
+    let stop = Energy::ALL.iter().position(|energy| *energy == now.energy).unwrap_or(1);
+    // The thumb's centre: each stop the middle of its quarter.
+    let thumb = 12.5 + 25.0 * stop as f64;
+    rsx! {
+        div { class: "bk", "data-lights-busk": "",
+            div { class: "bk-top",
+                button { class: "bk-auto", "aria-pressed": on(now.auto), "data-busk-press": "auto", onclick: move |_| press(BuskPress::Auto),
+                    span { class: "bk-switch", span { class: "bk-knob" } }
+                    span { class: "bk-word", "Auto" }
+                }
+                button { class: "bk-talk", "aria-pressed": on(now.talking), "data-busk-press": "talking", onclick: move |_| press(BuskPress::Talking),
+                    Icon { name: I::Mic, size: 18 }
+                    span { class: "bk-word", "Talking" }
+                }
+            }
+            div { class: if now.auto { "bk-lever" } else { "bk-lever idle" }, "data-busk-lever": "{now.energy.name()}",
+                div { class: "bk-track",
+                    div { class: "bk-fill e{stop}", style: "width:{thumb}%;" }
+                    div { class: "bk-thumb e{stop}", style: "left:{thumb}%;" }
+                    for energy in Energy::ALL {
+                        button { key: "{energy.name()}", class: "bk-stop", title: "{energy.name()}", "data-busk-energy": "{energy.name()}",
+                            onclick: move |_| press(BuskPress::Energy(energy)),
+                        }
+                    }
+                }
+                div { class: "bk-ticks",
+                    for (n , energy) in Energy::ALL.into_iter().enumerate() {
+                        span { key: "{energy.name()}", class: if n == stop { "bk-tick on e{n}" } else { "bk-tick" }, "{energy.name()}" }
+                    }
+                }
+            }
+            div { class: "bk-pads",
+                button { class: "bk-pad bk-blue", "aria-pressed": on(now.out == Some(Out::Blue)), "data-busk-press": "blue-out", onclick: move |_| press(BuskPress::Out(Out::Blue)),
+                    span { class: "bk-dot" }
+                    span { class: "bk-pad-word", "Blue out" }
+                }
+                button { class: "bk-pad bk-black", "aria-pressed": on(now.out == Some(Out::Black)), "data-busk-press": "black-out", onclick: move |_| press(BuskPress::Out(Out::Black)),
+                    span { class: "bk-dot" }
+                    span { class: "bk-pad-word", "Black out" }
+                }
+                button { class: "bk-pad bk-step", "data-busk-press": "section-back", onclick: move |_| press(BuskPress::Section(-1)),
+                    Icon { name: I::SectionBack, size: 26 }
+                    span { class: "bk-pad-word", "Previous" }
+                }
+                button { class: "bk-pad bk-step", "data-busk-press": "section-forward", onclick: move |_| press(BuskPress::Section(1)),
+                    Icon { name: I::SectionForward, size: 26 }
+                    span { class: "bk-pad-word", "Next" }
+                }
+            }
+            div { class: "bk-tempo",
+                button { class: "bk-x", title: "Half the tempo", "data-busk-press": "half", onclick: move |_| press(BuskPress::Half), "÷2" }
+                button { class: "bk-tap", "data-busk-press": "tap", onclick: move |_| press(BuskPress::Tap(started.elapsed().as_secs_f64() * 1000.0)),
+                    span { class: "bk-bpm", "{now.bpm.round()}" }
+                    span { class: "bk-unit", "Tap · BPM" }
+                }
+                button { class: "bk-x", title: "Double the tempo", "data-busk-press": "double", onclick: move |_| press(BuskPress::Double), "×2" }
             }
         }
     }

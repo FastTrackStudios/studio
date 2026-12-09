@@ -612,3 +612,48 @@ fn mine_lists_my_own_and_what_im_in_an_orgs_lists_all_of_it() {
     // Not knowing who I am, everything's mine.
     assert!(Launcher::default().show_here(&not_mine));
 }
+
+#[test]
+fn busking_presses_toggle_put_out_and_set_the_lever() {
+    use crate::busk::{Busk, BuskPress, Energy, Out};
+    let mut busk = Busk::default();
+    assert!(busk.auto && !busk.talking && busk.out.is_none() && busk.energy == Energy::Standard);
+    busk.press(BuskPress::Auto);
+    busk.press(BuskPress::Talking);
+    assert!(!busk.auto && busk.talking);
+    busk.press(BuskPress::Out(Out::Blue));
+    assert_eq!(busk.out, Some(Out::Blue));
+    busk.press(BuskPress::Out(Out::Black));
+    assert_eq!(busk.out, Some(Out::Black), "black over blue");
+    busk.press(BuskPress::Out(Out::Black));
+    assert_eq!(busk.out, None, "pressed again, the stage comes back");
+    busk.press(BuskPress::Energy(Energy::Crazy));
+    assert_eq!(busk.energy, Energy::Crazy);
+    busk.press(BuskPress::Section(1));
+    busk.press(BuskPress::Section(1));
+    busk.press(BuskPress::Section(-1));
+    assert_eq!(busk.section, 1);
+}
+
+#[test]
+fn a_tapped_tempo_averages_the_taps_and_halves_or_doubles_within_bounds() {
+    use crate::busk::{Busk, BuskPress};
+    let mut busk = Busk::default();
+    for at in [0.0, 500.0, 1_000.0, 1_500.0] {
+        busk.press(BuskPress::Tap(at));
+    }
+    assert!((busk.bpm - 120.0).abs() < 1e-9, "{}", busk.bpm);
+    // A pause starts a new count: one tap alone changes nothing.
+    busk.press(BuskPress::Tap(10_000.0));
+    assert!((busk.bpm - 120.0).abs() < 1e-9);
+    busk.press(BuskPress::Tap(10_750.0));
+    assert!((busk.bpm - 80.0).abs() < 1e-9, "{}", busk.bpm);
+    busk.press(BuskPress::Double);
+    assert!((busk.bpm - 160.0).abs() < 1e-9);
+    busk.press(BuskPress::Double);
+    assert!((busk.bpm - 240.0).abs() < 1e-9, "never past the fastest");
+    for _ in 0..4 {
+        busk.press(BuskPress::Half);
+    }
+    assert!((busk.bpm - 40.0).abs() < 1e-9, "never under the slowest");
+}
