@@ -19753,6 +19753,7 @@ dependencies = [
  "history",
  "hound",
  "ignition-library",
+ "ignition-link",
  "item",
  "jiff 0.2.46",
  "key-bindings",

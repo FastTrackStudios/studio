@@ -396,6 +396,8 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
     }
     let mut desk = crate::launcher::phone_desk(screen);
     fill(screen, &mut desk);
+    // Song cues switched in this batch: their locks are laid even under All.
+    let switched = drives.iter().any(|d| matches!(d, Drive::SongCues(_)));
     // Talking on: laid over the stage again after anything that set it.
     let relay = busk.talking && drives.iter().any(|d| d.replaces_stage() || *d == Drive::Talking(true));
     for one in drives {
@@ -458,10 +460,33 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
             // takes the stage off the route). An audition has no preview
             // evaluation to draw it yet (WIRING.md).
             Drive::View(_) | Drive::Audition(_) => {}
+            // Laid on below, once, over whatever the others took.
+            Drive::SongCues(_) => {}
         }
     }
     if relay {
         talking(screen, busk, &desk, true);
+    }
+    if switched || busk.cues != launcher_model::busk::SongCues::All {
+        song_cues(screen, busk.cues);
+    }
+}
+
+/// What the busk holds on the desk locked against the song's next press,
+/// or let be, as Song cues say (`playback::Live::locks_for`): after every
+/// drive under Hits or Off, so a look recalled then is the busk's until
+/// handed back; on switching to All, let be, so the song takes each column
+/// back at its next cue (a lock pressed by hand under All is left alone).
+fn song_cues(screen: &Screen, cues: launcher_model::busk::SongCues) {
+    use launcher_model::busk::SongCues;
+    let cues = match cues {
+        SongCues::All => playback::SongCues::All,
+        SongCues::Hits => playback::SongCues::Hits,
+        SongCues::Off => playback::SongCues::Off,
+    };
+    let locks = screen.desk_live().locks_for(&screen.project.peek().show.desk, cues);
+    for lock in locks {
+        let _ = screen.run_playback(lock);
     }
 }
 
@@ -651,8 +676,95 @@ pub fn use_ignition(screen: Screen, shown: Memo<bool>) -> Signal<Busk> {
     use_context_provider(|| DeskLive(live));
     let desk = use_desk(screen.clone(), shown, live);
     use_context_provider(|| ShownDesk(desk));
-    use_clock(screen, busk, desk, live, shown);
+    use_clock(screen.clone(), busk, desk, live, shown);
+    use_lights_link(screen, busk, live);
     busk
+}
+
+/// The lights' link, opened once for the process: a relay on the local
+/// network a phone joins with this machine's pass (`studio_assembly::
+/// lights_link`). Only where there's an engine, and not with
+/// `STUDIO_LIGHTS_LINK=0`; its port is `STUDIO_LIGHTS_PORT`, else 47710;
+/// its pass kept in `<data>/studio/lights-link.pass`.
+fn lights_link(screen: &Screen) -> Option<&'static studio_assembly::LightsLink> {
+    // layout:allow(static) one relay per process: a remounted Ignition finds it again
+    static LINK: std::sync::OnceLock<Option<studio_assembly::LightsLink>> = std::sync::OnceLock::new();
+    if screen.platform.hub.is_none() || std::env::var("STUDIO_LIGHTS_LINK").is_ok_and(|on| on == "0") {
+        return None;
+    }
+    LINK.get_or_init(|| {
+        let file = crate::library::platform().data_dir?.join("studio").join("lights-link.pass");
+        let port = std::env::var("STUDIO_LIGHTS_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(studio_assembly::LIGHTS_PORT);
+        match studio_assembly::lights_link(&file, port, ignition_link::DESK) {
+            Ok(link) => {
+                tracing::info!(port = link.port, "studio: the lights' link is open to the local network");
+                Some(link)
+            }
+            Err(why) => {
+                tracing::warn!(port, error = %why, "studio: the lights' link didn't open; no phone can drive Ignition");
+                None
+            }
+        }
+    })
+    .as_ref()
+}
+
+/// A phone's Ignition, served (`ignition-link`): what it presses pressed on
+/// this busk and driven as the Console's own presses are, what it asks done
+/// as the pages' asks are, and this busk and desk sent back. The Console's
+/// chip says the pass and how many phones are on. The lights never wait on
+/// a phone: one that drops is only gone from the count.
+fn use_lights_link(screen: Screen, busk: Signal<Busk>, live: Signal<playback::Live>) {
+    let mut chip = use_signal(|| None::<(String, String)>);
+    use_context_provider(|| launcher_view::LinkChip(chip, None));
+    use_future(move || {
+        let screen = screen.clone();
+        let mut busk = busk;
+        async move {
+            let Some(link) = lights_link(&screen) else { return };
+            let mut host = ignition_link::DeskHost::new(link.carrier.clone());
+            let mut desk_sent = f64::NEG_INFINITY;
+            loop {
+                futures_timer::Delay::new(std::time::Duration::from_millis(20)).await;
+                let now = launcher_view::now_ms();
+                let mut pressed = false;
+                for heard in host.poll(now) {
+                    pressed = true;
+                    match heard {
+                        ignition_link::Heard::Press { press, .. } => {
+                            let drives = busk.write().press(press);
+                            if !drives.is_empty() {
+                                ask(&screen, busk, None, LightAsk::Drives(drives));
+                            }
+                        }
+                        ignition_link::Heard::Ask { ask: asked, .. } => ask(&screen, busk, None, asked),
+                    }
+                }
+                if pressed {
+                    refresh_live(&screen, live);
+                }
+                host.publish_busk(&busk.peek(), now);
+                if host.controllers() > 0 && (host.wants_desk() || now - desk_sent >= 1_000.0) {
+                    let mut desk = crate::launcher::phone_desk(&screen);
+                    fill(&screen, &mut desk);
+                    host.publish_desk(&desk);
+                    desk_sent = now;
+                }
+                let phones = host.controllers();
+                let shown = Some((
+                    match phones {
+                        0 => format!("Phone pass {}", link.pass),
+                        1 => format!("{} · 1 phone", link.pass),
+                        n => format!("{} · {n} phones", link.pass),
+                    },
+                    if phones > 0 { "green" } else { "grey" }.to_owned(),
+                ));
+                if *chip.peek() != shown {
+                    chip.set(shown);
+                }
+            }
+        }
+    });
 }
 
 /// The phone desk while `shown`: its live parts ([`fill`]: the paired

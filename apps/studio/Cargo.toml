@@ -243,6 +243,8 @@ setlist-bar.workspace = true
 launcher-model.workspace = true
 # Ignition's factory library: looks seeded onto the desk, plans.
 ignition-library.workspace = true
+# Ignition driven from a phone: its presses in, the busk and desk out.
+ignition-link.workspace = true
 launcher-view.workspace = true
 # `studio follow-table`: an outside player's set read into the table
 # following it reads (#1158), and given to the engine with its setlist.
