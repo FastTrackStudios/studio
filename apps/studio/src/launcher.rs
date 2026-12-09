@@ -878,7 +878,9 @@ pub fn LauncherPanel() -> Element {
                     listed.set(read());
                 }
                 // A song's chart or lyrics: its set loaded there, as the session shows it.
-                if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics | Tab::Session | Tab::Mixer | Tab::Ignition))
+                // Every Ignition tab plays the open song's show (its desk, rig
+                // and addresses), so each loads it, not only the first.
+                if next.tab().is_some_and(|tab| matches!(tab, Tab::Chart | Tab::Lyrics | Tab::Session | Tab::Mixer) || tab.is_lights())
                     && let Some(order) = order.peek().as_ref()
                     && let Some(row) = order.songs().get(next.song)
                     && row.what.is_here()
@@ -1080,9 +1082,10 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
                 let name = venue.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
                 // Testing a fixture on the Rig tab: the stage close on it.
                 let close_up = (tab == Tab::Rig)
-                    .then(|| try_use_context::<launcher_view::RigTest>().and_then(|launcher_view::RigTest(chan)| chan()))
+                    // Not hooks: this runs inside LauncherPanel's render, on some tabs only.
+                    .then(|| try_consume_context::<launcher_view::RigTest>().and_then(|launcher_view::RigTest(chan)| chan()))
                     .flatten()
-                    .and_then(|chan| try_use_context::<Screen>().and_then(|screen| tested_fixture(&screen, chan)))
+                    .and_then(|chan| try_consume_context::<Screen>().and_then(|screen| tested_fixture(&screen, chan)))
                     .and_then(|fixture| fixture.close_up());
                 rsx! {
                     IgnitionHere {
