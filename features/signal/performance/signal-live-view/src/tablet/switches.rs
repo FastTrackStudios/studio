@@ -318,6 +318,70 @@ pub fn PhoneSwitches() -> Element {
     }
 }
 
+/// The ten switches small, under something else on a phone (the macros):
+/// both rows of five, each a rounded tile with one word (the part a stack
+/// plays, a toggle's name, the tempo), lit in its colour when it plays.
+/// Pressed as the full switches are.
+#[component]
+pub fn MiniSwitches() -> Element {
+    let rig = use_context::<Rig>();
+    let profile = rig.profile.read().clone();
+    let held = (*rig.pressed.read()).map(|press| press.switch);
+    let at = |row: &[Switch], n: usize| row.get(n).cloned().unwrap_or(Switch::Empty);
+    rsx! {
+        div { "data-signal-switches": "mini",
+            style: "display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: 36px 48px; gap: 6px;",
+            for n in 0..5usize {
+                MiniTile { key: "h{n}", no: n as u32 + 6, switch: at(&profile.switches.hold, n), place: Place { switch: n, hold: true }, down: false }
+            }
+            for n in 0..5usize {
+                MiniTile { key: "m{n}", no: n as u32 + 1, switch: at(&profile.switches.main, n), place: Place { switch: n, hold: false }, down: held == Some(n) }
+            }
+        }
+    }
+}
+
+/// One small switch: its colour, lit or dimmed, and one word.
+#[component]
+fn MiniTile(no: u32, switch: Switch, place: Place, down: bool) -> Element {
+    let rig = use_context::<Rig>();
+    let profile = rig.profile.read().clone();
+    let (word, colour, lit): (String, String, bool) = match &switch {
+        Switch::Empty => (String::new(), "#1a1a1f".to_owned(), false),
+        Switch::Stack(id) => match TileStack::of(&profile, id) {
+            Some(stack) => {
+                let part = stack.patches.get(stack.position).cloned().filter(|part| !part.is_empty()).unwrap_or_else(|| stack.name.clone());
+                (part, stack.colour.clone(), stack.is_active)
+            }
+            None => (String::new(), "#1a1a1f".to_owned(), false),
+        },
+        Switch::TapTempo => (format!("{} bpm", profile.tempo_bpm.round() as u32), "#3f3f46".to_owned(), true),
+        Switch::Toggle { name, patch_block } => {
+            let on = profile.playing_patch().chain.lanes.iter().flat_map(|lane| &lane.blocks).any(|block| &block.id == patch_block && !block.bypass);
+            let bg = if name.eq_ignore_ascii_case("boost") { BOOST_BG } else { FX_BG };
+            (name.clone(), bg.to_owned(), on)
+        }
+        Switch::Tuner => ("Tuner".to_owned(), "#facc15".to_owned(), rig.tuner.read().shown),
+    };
+    let bg = if lit { colour.clone() } else { dim(&colour, 0.22) };
+    let ink = if lit { ink_on(&colour).to_owned() } else { IDLE_INK.to_owned() };
+    let ring = if lit || down { "box-shadow: inset 0 0 0 2px rgba(255,255,255,.85);" } else { "" };
+    let (on_down, on_up, on_leave, on_click) = pressing(&rig, place);
+    rsx! {
+        button {
+            "aria-pressed": "{lit}",
+            "aria-label": "Switch {no}: {word}",
+            style: "position: relative; min-width: 0; overflow: hidden; border: none; border-radius: 9px; padding: 0 4px; display: flex; align-items: center; justify-content: center; background: {bg}; color: {ink}; font-family: {FONT}; font-size: 12px; font-weight: 750; white-space: nowrap; cursor: pointer; {ring}",
+            onclick: move |e| on_click.call(e),
+            onpointerdown: move |e| on_down.call(e),
+            onpointerup: move |e| on_up.call(e),
+            onpointerleave: move |e| on_leave.call(e),
+            span { style: "position: absolute; top: 2px; left: 5px; font-size: 9px; font-weight: 650; opacity: 0.55;", "{no}" }
+            span { style: "overflow: hidden; max-width: 100%;", "{word}" }
+        }
+    }
+}
+
 /// One switch, drawn as the old tablet drew its kind.
 #[component]
 fn Tile(no: u32, switch: Switch, place: Place, compact: bool, gig: bool, down: bool) -> Element {

@@ -185,14 +185,14 @@ pub fn LauncherPage(
         },
         // Signal's switches: the app's page (the rig's, upright), the whole
         // stage area.
-        (Some(Opened::Setlist(_)), Some(Tab::Switches)) => rsx! {
+        (Some(Opened::Setlist(_)), Some(Tab::Switches | Tab::Macros)) => rsx! {
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
         },
         (Some(Opened::Realtime), _) => rsx! {
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
         },
         (Some(Opened::Setlist(_)), Some(Tab::Notes)) => rsx! { NotesView { order: order(), on_press } },
-        (Some(Opened::Setlist(_)), Some(tab @ (Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Signal | Tab::Macros))) => rsx! {
+        (Some(Opened::Setlist(_)), Some(tab @ (Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Signal))) => rsx! {
             PartView { tab }
         },
         (Some(Opened::Setlist(_)), _) => rsx! {

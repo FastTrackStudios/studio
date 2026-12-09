@@ -71,10 +71,32 @@ pub fn SignalLive(live: LiveRef) -> Element {
 }
 
 /// The rig's switches alone, for a phone held upright
-/// ([`switches::PhoneSwitches`]): the rig as Signal Live's screen has it
-/// (its context, ticking), the switches filling what they're put in.
+/// ([`switches::PhoneSwitches`]), filling what they're put in.
 #[component]
 pub fn SignalSwitches(live: LiveRef) -> Element {
+    rsx! {
+        PhoneRig { live, switches::PhoneSwitches {} }
+    }
+}
+
+/// The macros for a phone held upright ([`macros::PhoneMacros`]), the
+/// switches cut down under them (both rows, in reach while turning).
+#[component]
+pub fn SignalMacros(live: LiveRef) -> Element {
+    rsx! {
+        PhoneRig { live,
+            div { style: "flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px;",
+                macros::PhoneMacros {}
+                switches::MiniSwitches {}
+            }
+        }
+    }
+}
+
+/// A phone page's rig: the rig as Signal Live's screen has it (its context,
+/// ticking) and the macros' drags forwarded from here.
+#[component]
+fn PhoneRig(live: LiveRef, children: Element) -> Element {
     let rig = use_context_provider(|| Rig::new(live.0.clone()));
     use_future(move || {
         let rig = rig.clone();
@@ -85,7 +107,15 @@ pub fn SignalSwitches(live: LiveRef) -> Element {
             }
         }
     });
-    rsx! { switches::PhoneSwitches {} }
+    let bus = signal_widgets::drag_bus::DragBus::provide();
+    rsx! {
+        div { style: "flex: 1; min-width: 0; min-height: 0; display: flex;",
+            onpointermove: move |e| bus.root_move(&e),
+            onpointerup: move |_| bus.root_up(),
+            onpointercancel: move |_| bus.root_up(),
+            {children}
+        }
+    }
 }
 
 #[component]

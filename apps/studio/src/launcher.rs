@@ -911,7 +911,8 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
             };
         }
         // The rig's switches need no song read.
-        (_, Some(Tab::Switches)) => return rsx! { HomeSwitches {} },
+        (_, Some(Tab::Switches)) => return rsx! { HomeRig { macros: false } },
+        (_, Some(Tab::Macros)) => return rsx! { HomeRig { macros: true } },
         _ => {}
     }
     let Some(read) = read else { return rsx! {} };
@@ -1003,11 +1004,10 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
     }
 }
 
-/// Signal's switches on Home, upright as a phone holds them: the rig on
-/// this Studio's engine (started here as the Signal Live screen starts it,
-/// the profile it keeps), its ten switches filling the page above the pill.
+/// Signal on Home, upright as a phone holds it: its switches, or its macros
+/// with the switches cut down under them, filling the page above the pill.
 #[component]
-fn HomeSwitches() -> Element {
+fn HomeRig(macros: bool) -> Element {
     let screen: Screen = use_context();
     // The rig when it's playing (Home never starts it: that puts its track
     // on the engine); else the profile it keeps, unplugged. The switches
@@ -1018,7 +1018,11 @@ fn HomeSwitches() -> Element {
     });
     rsx! {
         div { "data-home-switches": "", style: "position:absolute; inset:0; display:flex; padding:12px 12px 96px; box-sizing:border-box;",
-            signal_live_view::SignalSwitches { live: signal_live_view::LiveRef(live) }
+            if macros {
+                signal_live_view::SignalMacros { live: signal_live_view::LiveRef(live) }
+            } else {
+                signal_live_view::SignalSwitches { live: signal_live_view::LiveRef(live) }
+            }
         }
     }
 }
