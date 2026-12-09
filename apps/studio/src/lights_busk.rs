@@ -429,8 +429,10 @@ pub fn use_clock(screen: Screen, busk: Signal<Busk>) {
         let screen = screen.clone();
         let mut busk = busk;
         async move {
+            let mut ticks: u32 = 0;
             loop {
                 futures_timer::Delay::new(std::time::Duration::from_millis(40)).await;
+                ticks = ticks.wrapping_add(1);
                 if !ticking(&busk.peek()) {
                     continue;
                 }
@@ -440,7 +442,8 @@ pub fn use_clock(screen: Screen, busk: Signal<Busk>) {
                     let now = busk.peek().clone();
                     drive(&screen, &now, drives);
                 }
-                if busk.peek().auto && busk.peek().hold.is_none() {
+                // AUTO thinks five times a second: it reads the whole desk.
+                if busk.peek().auto && busk.peek().hold.is_none() && ticks % 5 == 0 {
                     let mut desk = crate::launcher::phone_desk(&screen);
                     if desk.groups.is_empty() {
                         continue;
