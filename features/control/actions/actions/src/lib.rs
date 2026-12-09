@@ -1700,6 +1700,8 @@ actions! {
         SetEffectTags "set_effect_tags" Changes,
         SetColourPresets "set_colour_presets" Changes,
         SetLookSteps "set_look_steps" Changes,
+        SetIgnitionPlan "set_ignition_plan" Changes,
+        SetIgnitionCues "set_ignition_cues" Changes,
     }
     VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {
         SetLeveledItem "set_leveled_item" Changes,

@@ -416,6 +416,11 @@ pub struct Busk {
     pub history: Vec<Committed>,
     /// AUTO's planner: its queued next look.
     pub planner: crate::auto::Auto,
+    /// AUTO follows the song's plan (its session's), not the planner's
+    /// picks: AUTO's Plan mode.
+    pub plan_mode: bool,
+    /// The song's plan, played.
+    pub plan: crate::plan_player::PlanPlayer,
     /// The saved look playing, by name.
     pub look: Option<String>,
     /// When a state press lands.
@@ -482,6 +487,8 @@ impl Default for Busk {
             masters: Masters::default(),
             history: Vec::new(),
             planner: crate::auto::Auto::default(),
+            plan_mode: false,
+            plan: crate::plan_player::PlanPlayer::default(),
             look: None,
             go: GoMode::Immediate,
             pending: Pending::default(),
@@ -517,6 +524,10 @@ impl Default for Busk {
 #[derive(Debug, Clone, PartialEq)]
 pub enum BuskPress {
     Auto,
+    /// AUTO's mode: the song's plan, or the planner's picks.
+    PlanMode,
+    /// Follow plan: what a person took goes back to the plan.
+    FollowPlan,
     Talking,
     /// Walk-in, blue or black out; pressed again, the stage comes back.
     Hold(Hold),
@@ -626,6 +637,11 @@ impl Busk {
         let mut out = Vec::new();
         match press {
             BuskPress::Auto => self.auto = !self.auto,
+            BuskPress::PlanMode => {
+                self.plan_mode = !self.plan_mode;
+                self.plan.follow();
+            }
+            BuskPress::FollowPlan => self.plan.follow(),
             BuskPress::Talking => self.talking = !self.talking,
             BuskPress::Hold(hold) if self.hold == Some(hold) => {
                 self.hold = None;

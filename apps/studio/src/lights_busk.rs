@@ -139,6 +139,8 @@ pub fn fill(screen: &Screen, desk: &mut PhoneDesk) {
     };
     desk.points = focus_points(palettes).into_iter().map(|(name, _)| name).collect();
     desk.library_looks = launcher_model::library_looks::listed(ignition_library::Library::shared());
+    desk.plan.clone_from(&show.plan);
+    desk.cues.clone_from(&show.cues);
 }
 
 /// The paired venue's groups for each profile role it binds.
@@ -161,9 +163,31 @@ pub fn role_bindings(screen: &Screen) -> std::collections::BTreeMap<String, Vec<
 /// first), its default colour preset written in, then landed as a person's
 /// press would (GO MODE holds it like any look).
 fn from_library(screen: &Screen, mut busk: Signal<Busk>, id: &str) {
-    use launcher_model::library_looks::seed;
     let library = ignition_library::Library::shared();
     let Some(look) = library.looks.get(id) else { return };
+    let seeded = library_look_on_desk(screen, id);
+    if let Some(preset) = seeded.as_ref().and_then(|s| s.preset.as_deref()).and_then(|p| library.presets.get(p)) {
+        library_preset(screen, preset);
+    }
+    let focus = seeded.as_ref().map_or(busk.peek().focus, |s| s.focus);
+    let at = launcher_view::now_ms();
+    if busk.peek().auto {
+        let bpm = busk.peek().bpm;
+        busk.write().planner.manual(at, bpm);
+    }
+    let mut drives = busk.write().press(BuskPress::Change { change: Change::Look(Some(look.name.clone())), at });
+    drives.extend(busk.write().press(BuskPress::Change { change: Change::Focus(focus), at }));
+    let state = busk.peek().clone();
+    drive(screen, &state, drives);
+}
+
+/// Library look `id` on the desk: seeded through the venue's roles and
+/// added when the desk has no look of its name (the effects its
+/// continuous layer needs added first). What it seeds, either way.
+fn library_look_on_desk(screen: &Screen, id: &str) -> Option<launcher_model::library_looks::Seeded> {
+    use launcher_model::library_looks::seed;
+    let library = ignition_library::Library::shared();
+    let look = library.looks.get(id)?;
     let roles = launcher_model::library_looks::role_groups(library, &role_bindings(screen));
     let desk = || {
         let mut desk = crate::launcher::phone_desk(screen);
@@ -184,19 +208,7 @@ fn from_library(screen: &Screen, mut busk: Signal<Busk>, id: &str) {
             add_look(screen, seeded);
         }
     }
-    if let Some(preset) = seeded.as_ref().and_then(|s| s.preset.as_deref()).and_then(|p| library.presets.get(p)) {
-        library_preset(screen, preset);
-    }
-    let focus = seeded.as_ref().map_or(busk.peek().focus, |s| s.focus);
-    let at = launcher_view::now_ms();
-    if busk.peek().auto {
-        let bpm = busk.peek().bpm;
-        busk.write().planner.manual(at, bpm);
-    }
-    let mut drives = busk.write().press(BuskPress::Change { change: Change::Look(Some(look.name.clone())), at });
-    drives.extend(busk.write().press(BuskPress::Change { change: Change::Focus(focus), at }));
-    let state = busk.peek().clone();
-    drive(screen, &state, drives);
+    seeded
 }
 
 /// A seeded library look stored on the desk (one undo step).
@@ -366,6 +378,12 @@ fn look_id(screen: &Screen, name: &str) -> Option<LookId> {
 
 /// What the busk asks, done: each [`Drive`] as the engine's actions.
 pub fn drive(screen: &Screen, busk: &Busk, drives: Vec<Drive>) {
+    drive_with(screen, busk, drives, None);
+}
+
+/// [`drive`], a hit or fill placed and sized by `shape` (an intent cue's
+/// roles and strength) rather than by the look.
+fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(Vec<String>, f32)>) {
     if drives.is_empty() {
         return;
     }
@@ -392,7 +410,7 @@ pub fn drive(screen: &Screen, busk: &Busk, drives: Vec<Drive>) {
                 }
             }
             Drive::Release => press(screen, DeskPress::ReleaseAll),
-            Drive::Hit { item, down } | Drive::Fill { item, down } => match shaped(screen, busk) {
+            Drive::Hit { item, down } | Drive::Fill { item, down } => match shape.cloned().or_else(|| shaped(screen, busk)) {
                 // A library look's hit: on the roles the energy and focus
                 // reach, as strong as its curve says at the energy.
                 Some((groups, strength)) => {
@@ -600,6 +618,13 @@ pub fn use_clock(screen: Screen, busk: Signal<Busk>) {
                     let now = busk.peek().clone();
                     drive(&screen, &now, drives);
                 }
+                // AUTO's Plan mode: the song's plan, on the transport.
+                if busk.peek().auto && busk.peek().plan_mode {
+                    if ticks % 2 == 0 {
+                        play_plan(&screen, busk);
+                    }
+                    continue;
+                }
                 // AUTO thinks five times a second: it reads the whole desk.
                 if busk.peek().auto && busk.peek().hold.is_none() && ticks % 5 == 0 {
                     let mut desk = crate::launcher::phone_desk(&screen);
@@ -625,4 +650,112 @@ pub fn use_clock(screen: Screen, busk: Signal<Busk>) {
             }
         }
     });
+}
+
+
+/// Where the song is, for the plan: its beat and bar at the playhead, the
+/// meter, its sections (regions) in beats and bars. None when the
+/// transport isn't playing.
+fn plan_clock(screen: &Screen) -> Option<launcher_model::plan_player::Clock> {
+    use launcher_model::plan_player::{Clock, Section};
+    if !screen.transport.peek().playing {
+        return None;
+    }
+    let seconds = f64::from(*screen.playhead.peek());
+    let project = screen.project.peek();
+    let tempo = &project.tempo;
+    let at = |s: f64| {
+        let place = tempo.bar_at(time::Seconds(s));
+        let bpb = f64::from(tempo.signature_at(time::Seconds(s)).numerator.max(1));
+        (tempo.beats_at(time::Seconds(s)).0, f64::from(place.bar) + (f64::from(place.beat - 1) + place.fraction) / bpb)
+    };
+    let (beat, bar) = at(seconds);
+    let sections = progress_view_model::sections(&project.marks)
+        .iter()
+        .map(|region| {
+            let ((start, start_bar), (end, end_bar)) = (at(region.start), at(region.end));
+            Section { name: region.name.clone(), start, end, start_bar, end_bar }
+        })
+        .collect();
+    let beats_per_bar = f64::from(tempo.signature_at(time::Seconds(seconds)).numerator.max(1));
+    Some(Clock { beat, bar, beats_per_bar, sections })
+}
+
+/// AUTO's Plan mode, one tick: the song's plan (made again when the
+/// session's changes) at the transport, its acts pressed as a person would.
+fn play_plan(screen: &Screen, mut busk: Signal<Busk>) {
+    let Some(clock) = plan_clock(screen) else { return };
+    let (plan, cues) = {
+        let project = screen.project.peek();
+        (project.show.desk.plan.clone(), project.show.desk.cues.clone())
+    };
+    if busk.peek().plan.source != (plan.clone(), cues.clone()) {
+        busk.write().plan = launcher_model::plan_player::PlanPlayer::new(&plan, &cues);
+    }
+    if !busk.peek().plan.plays() {
+        return;
+    }
+    let energy = busk.peek().energy;
+    let acts = busk.write().plan.tick(&clock, energy);
+    if !acts.is_empty() {
+        plan_acts(screen, busk, acts, clock.beats_per_bar);
+    }
+}
+
+/// The plan's acts as the busk's own presses (so a person's override
+/// them): a library look seeded onto the desk first, a preset written into
+/// the scheme, an action's FX from what the plan pins or the look's band,
+/// placed and sized by its target and strength when it has them.
+fn plan_acts(screen: &Screen, mut busk: Signal<Busk>, acts: Vec<launcher_model::plan_player::PlanAct>, beats_per_bar: f64) {
+    use launcher_model::library_looks::{hit_groups, hit_roles, role_groups, strength_at};
+    use launcher_model::plan_player::{PlanAct, as_presses, kind_of};
+    let at = launcher_view::now_ms();
+    let library = ignition_library::Library::shared();
+    for act in acts {
+        let mut palette = Vec::new();
+        let mut shape = None;
+        match &act {
+            PlanAct::Look { look, .. } if library.looks.contains_key(look) => drop(library_look_on_desk(screen, look)),
+            PlanAct::Preset { preset, variant } => {
+                if let Some(mut chosen) = library.presets.get(preset).cloned() {
+                    if let Some(slots) = variant.as_ref().and_then(|v| chosen.variants.get(v)).cloned() {
+                        chosen.slots.extend(slots);
+                    }
+                    library_preset(screen, &chosen);
+                }
+            }
+            PlanAct::Action { action, fx, strength, target, .. } => {
+                let mut desk = crate::launcher::phone_desk(screen);
+                fill(screen, &mut desk);
+                let now = busk.peek().clone();
+                // The FX the plan pins: by name, or those carrying its tags.
+                let pinned = fx.as_ref().and_then(|fx| match &fx.name {
+                    Some(name) => Some(vec![launcher_model::live_fx::Tagged { item: FxItem::Effect(name.clone()), tags: Vec::new() }]),
+                    None => {
+                        let tagged: Vec<_> = desk.candidates().into_iter().filter(|c| c.tags.iter().any(|t| fx.tags.contains(t))).collect();
+                        (!tagged.is_empty()).then_some(tagged)
+                    }
+                });
+                palette = pinned.unwrap_or_else(|| desk.choices_at(kind_of(action), now.look.as_deref(), now.energy));
+                if target.is_some() || strength.is_some() {
+                    let roles = role_groups(library, &role_bindings(screen));
+                    let reach: Vec<&str> = match target {
+                        Some(t) if t.roles.iter().any(|r| r == "all") => library.roles.iter().map(|r| r.id.as_str()).filter(|r| !t.except.iter().any(|e| e == r) && *r != "house").collect(),
+                        Some(t) => t.roles.iter().map(String::as_str).filter(|r| !t.except.iter().any(|e| e == r)).collect(),
+                        None => hit_roles(now.energy, launcher_model::busk::Focus::nearest(now.focus)),
+                    };
+                    let level = strength.unwrap_or_else(|| library.look_named(now.look.as_deref().unwrap_or_default()).map_or(1.0, |(_, l)| strength_at(l, now.energy)));
+                    shape = Some((hit_groups(&roles, &reach), level));
+                }
+            }
+            _ => {}
+        }
+        let presses = as_presses(&act, &busk.peek(), &palette, at, beats_per_bar);
+        let mut drives = Vec::new();
+        for press in presses {
+            drives.extend(busk.write().press(press));
+        }
+        let state = busk.peek().clone();
+        drive_with(screen, &state, drives, shape.as_ref());
+    }
 }

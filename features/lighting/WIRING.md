@@ -201,6 +201,14 @@ the groove's ring, the ending, next-beat landings and AUTO.
   else their library family); flashed, selected or, for a library effect
   a column hasn't, added to it (one undo step) and selected. A build's and
   a swell's strength is their columns' level and size.
+- **AUTO's Plan mode** (a song whose session holds a plan or cues,
+  `desk.plan`/`desk.cues`, written by `studio plan`): the busk's clock
+  reads the transport (the beat and bar at the playhead, the regions in
+  beats) and `launcher_model::plan_player` says what to press; each act is
+  the busk's own press (`plan_player::as_presses`), so a person's press
+  overrides it. A library look is seeded onto the desk first, a preset
+  written into the `Live` scheme; a cue's roles and strength place and size
+  its hit (`drive_with`).
 - **Energy-relative hits** (a library look playing): each action's
   choices are its palette's band at the energy (`PhoneDesk::choices_at`);
   the pad shows the next FX and a press fires exactly it

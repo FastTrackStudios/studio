@@ -237,6 +237,15 @@ pub struct Desk {
     /// The colour presets, in order; none: made from the palettes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<ColourPreset>,
+    /// The song's Ignition plan (docs/ignition/layers.md, "The plan"): its
+    /// JSON, `ignition_library::Plan`; empty: none. The busk's Plan mode
+    /// plays it: section by section, the same presses a person makes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub plan: String,
+    /// The song's intent cues (docs/ignition/layers.md, "Intent cues"): its
+    /// JSON, `ignition_library::Cues`; empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cues: String,
 }
 
 
@@ -301,6 +310,10 @@ pub enum DeskAction {
     SetEffectTags { effect: String, tags: Vec<String> },
     /// The colour presets, in order (none: made from the palettes).
     SetColourPresets { presets: Vec<ColourPreset> },
+    /// The song's Ignition plan, its JSON (empty: none).
+    SetIgnitionPlan { plan: String },
+    /// The song's intent cues, their JSON (empty: none).
+    SetIgnitionCues { cues: String },
     /// `look`'s energy steps (none: the desk's levels, evenly); cells of a
     /// step gone go with it.
     SetLookSteps { look: LookId, steps: Vec<EnergyStep> },
@@ -483,6 +496,11 @@ impl Desk {
             | DeskAction::SetEffectTags { .. }
             | DeskAction::SetColourPresets { .. }
             | DeskAction::SetLookSteps { .. } => self.apply_look(&mut next, action)?,
+            // Kept as given: what writes it reads it first
+            // (`ignition_library::Plan`, `Cues`), and a player refuses
+            // nothing on reading (a plan that doesn't read plays nothing).
+            DeskAction::SetIgnitionPlan { plan } => next.plan = String::from(plan.trim()),
+            DeskAction::SetIgnitionCues { cues } => next.cues = String::from(cues.trim()),
         }
         Ok(next)
     }
@@ -508,7 +526,7 @@ impl Desk {
     /// Nothing on it: no column, no look, the levels as they come.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty() && self.effect_tags.is_empty() && self.presets.is_empty()
+        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty() && self.effect_tags.is_empty() && self.presets.is_empty() && self.plan.is_empty() && self.cues.is_empty()
     }
 }
 

@@ -146,7 +146,9 @@ pub fn MainBusk(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
     };
     let foci: Vec<(f32, String)> = Focus::ALL.iter().map(|f| (f.at(), f.name().to_owned())).collect();
     let look_name = now.pending.look.clone().unwrap_or(now.look.clone()).unwrap_or_else(|| "No look".to_owned());
-    let auto_next = now.auto.then(|| now.planner.next.as_ref().map(|(look, _)| look.clone())).flatten();
+    let auto_next = (now.auto && !now.plan_mode).then(|| now.planner.next.as_ref().map(|(look, _)| look.clone())).flatten();
+    // AUTO's Plan mode, where the song's session has a plan or cues.
+    let has_plan = !desk.plan.is_empty() || !desk.cues.is_empty();
     let marks_count = |look: &launcher_model::looks::PhoneLook| look.steps.len();
     rsx! {
         div { class: "lv", "data-live-main": "",
@@ -161,6 +163,14 @@ pub fn MainBusk(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
                     Icon { name: I::ChevRight, size: 16 }
                 }
                 button { class: "lv-auto", "aria-pressed": if now.auto { "true" } else { "false" }, "data-busk-press": "auto", onclick: move |_| send.call(BuskPress::Auto), "Auto" }
+                if has_plan {
+                    button { class: "lv-auto", title: "AUTO plays the song's plan", "aria-pressed": if now.plan_mode { "true" } else { "false" }, "data-busk-press": "plan-mode",
+                        onclick: move |_| send.call(BuskPress::PlanMode), "Plan"
+                    }
+                    if now.plan_mode && now.auto {
+                        button { class: "lv-reroll", title: "What you took goes back to the plan", "data-busk-press": "follow-plan", onclick: move |_| send.call(BuskPress::FollowPlan), "Follow plan" }
+                    }
+                }
             }
             div { class: "lv-row",
                 button { class: "lv-back", disabled: now.history.is_empty(), "data-live-press": "back", onclick: move |_| change(send, Change::Back),

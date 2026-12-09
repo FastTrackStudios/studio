@@ -23,6 +23,7 @@ pub mod live_fx;
 pub mod looks;
 pub mod macros;
 pub mod navigation;
+pub mod plan_player;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

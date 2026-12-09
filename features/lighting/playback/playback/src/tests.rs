@@ -453,3 +453,16 @@ fn with_look_on(desk: &Desk, cells: &[LookCell]) -> Desk {
     }
     desk
 }
+
+/// The song's Ignition plan and cues are kept with the desk, made again by
+/// its actions, and cleared by an empty one.
+#[test]
+fn a_songs_plan_and_cues_are_kept_with_the_desk() {
+    let desk = with_look();
+    let planned = desk.apply(&DeskAction::SetIgnitionPlan { plan: " {\"song\":\"s\"} ".into() }).unwrap().apply(&DeskAction::SetIgnitionCues { cues: "{\"cues\":[]}".into() }).unwrap();
+    assert_eq!((planned.plan.as_str(), planned.cues.as_str()), ("{\"song\":\"s\"}", "{\"cues\":[]}"));
+    let made = planned.actions().iter().try_fold(Desk::default(), |desk, action| desk.apply(action)).unwrap();
+    assert_eq!(made, planned);
+    assert!(planned.apply(&DeskAction::SetIgnitionPlan { plan: String::new() }).unwrap().plan.is_empty());
+    assert!(!Desk { plan: "{}".into(), ..Desk::default() }.is_empty(), "a desk holding only a plan is kept");
+}

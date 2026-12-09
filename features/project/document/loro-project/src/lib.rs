@@ -129,6 +129,9 @@ const DESK_LIVE_FX: &str = "desk-live-fx";
 /// The desk's library effects' tags and its colour presets, a value each.
 const DESK_EFFECT_TAGS: &str = "desk-effect-tags";
 const DESK_COLOUR_PRESETS: &str = "desk-colour-presets";
+/// The song's Ignition plan and intent cues, a value each (their JSON).
+const DESK_PLAN: &str = "desk-plan";
+const DESK_CUES: &str = "desk-cues";
 /// The show's palettes, a record each by `kind/name`, and their order; the
 /// schemes and the one in use stay the one `palettes` value.
 const PALETTE_RECORDS: &str = "palette-records";
@@ -869,10 +872,12 @@ fn read_desk(doc: &LoroDoc) -> playback::Desk {
     let live_fx: Vec<playback::LiveFx> = song_value(doc, DESK_LIVE_FX).unwrap_or_default();
     let effect_tags: Vec<playback::EffectTags> = song_value(doc, DESK_EFFECT_TAGS).unwrap_or_default();
     let presets: Vec<playback::ColourPreset> = song_value(doc, DESK_COLOUR_PRESETS).unwrap_or_default();
+    let plan: String = song_value(doc, DESK_PLAN).unwrap_or_default();
+    let cues: String = song_value(doc, DESK_CUES).unwrap_or_default();
     if columns.is_empty() && looks.is_empty() {
-        return playback::Desk { energies, live_fx, effect_tags, presets, ..song_value(doc, DESK).unwrap_or_default() };
+        return playback::Desk { energies, live_fx, effect_tags, presets, plan, cues, ..song_value(doc, DESK).unwrap_or_default() };
     }
-    playback::Desk { columns: in_order(&read_list(doc, DESK_ORDER), columns), looks: in_order(&read_list(doc, DESK_LOOK_ORDER), looks), energies, live_fx, effect_tags, presets }
+    playback::Desk { columns: in_order(&read_list(doc, DESK_ORDER), columns), looks: in_order(&read_list(doc, DESK_LOOK_ORDER), looks), energies, live_fx, effect_tags, presets, plan, cues }
 }
 
 /// The desk as column records: a changed column field by field, its order.
@@ -892,6 +897,8 @@ fn write_desk(doc: &LoroDoc, before: &playback::Desk, after: &playback::Desk) ->
     write_song_value(doc, DESK_LIVE_FX, &before.live_fx, &after.live_fx)?;
     write_song_value(doc, DESK_EFFECT_TAGS, &before.effect_tags, &after.effect_tags)?;
     write_song_value(doc, DESK_COLOUR_PRESETS, &before.presets, &after.presets)?;
+    write_song_value(doc, DESK_PLAN, &before.plan, &after.plan)?;
+    write_song_value(doc, DESK_CUES, &before.cues, &after.cues)?;
     let keyed = |desk: &playback::Desk| -> BTreeMap<String, Fields> { desk.columns.iter().map(|c| (c.id.0.to_string(), fields_of(c))).collect() };
     let was = if records.is_empty() { BTreeMap::new() } else { keyed(before) };
     write_records(&records, &was, &keyed(after))?;
@@ -2427,10 +2434,13 @@ mod desk_records {
             ProjectAction::Desk(DeskAction::SetLookFx { look: LookId(1), kind: playback::FxKind::Fill, include: vec![], exclude: vec!["strobe".into()] }),
             ProjectAction::Desk(DeskAction::SetEffectTags { effect: "chase".into(), tags: vec!["fill".into()] }),
             ProjectAction::Desk(DeskAction::SetColourPresets { presets: vec![playback::ColourPreset { name: "Warm".into(), colours: vec!["Amber".into()] }] }),
+            ProjectAction::Desk(DeskAction::SetIgnitionPlan { plan: r#"{"song":"s","about":"a","preset":"warm","sections":[]}"#.into() }),
+            ProjectAction::Desk(DeskAction::SetIgnitionCues { cues: r#"{"song":"s","about":"a","cues":[]}"#.into() }),
         ])
         .unwrap();
         *doc.seen.lock().unwrap() = None;
         let read = doc.state().show.desk;
+        assert!(read.plan.contains("\"preset\":\"warm\"") && read.cues.contains("\"cues\""), "the song's plan and cues kept: {} {}", read.plan, read.cues);
         assert_eq!(read.looks.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Verse", "Walk-in"], "in order");
         assert_eq!(read.look(LookId(1)).unwrap().cells, vec![cell]);
         assert_eq!(read.energy_levels(), ["Low", "Mid", "High"]);

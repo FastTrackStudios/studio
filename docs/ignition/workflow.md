@@ -46,14 +46,15 @@ where a random pick from the look's palette would be wrong.
 
 ### 6. Write it down as a plan
 
-`plans/<song>.json` in the [plan format](layers.md#the-plan). Start from
-`plans/template-rock-song.json`.
+A plan file in the [plan format](layers.md#the-plan), starting from the
+library's `plans/template-rock-song.json`; write it into the song's session
+(step 8).
 
 ### 7. Intent cues for what's left
 
 Only what the plan can't say: chart hits that aren't on every beat, stab
 patterns (as one `follow` rule, not one cue a stab), cuts, one-off moves.
-Each by role, strength (relative), colour slot. `cues/<song>.json` in the
+Each by role, strength (relative), colour slot. A cue file in the
 [cue format](layers.md#intent-cues).
 
 ### 8. Check it
@@ -72,11 +73,16 @@ hit type, a tag) goes into the library, named by function, with its intent,
 tags and portability, and the reference regenerated, the version bumped and a
 PR opened ([how](README.md#promoting-an-item)). Never leave it as a one-off.
 
-## Playing it today
+## Putting it in the song and playing it
 
-Plans and cues are data until their player lands. Until then, realise the
-plan with what is wired:
-
+- **Into the song:** `studio plan <plan.json> --cues <cues.json> --song
+  "<title>"` reads each file as its format (refusing one that doesn't read)
+  and writes it into that song's session, open or not, leaving an open song
+  elsewhere as it is. An empty file clears it.
+- **Played:** on the phone, AUTO with **Plan** on (beside Auto, where the
+  song has a plan): the plan's looks, energy, presets and timed presses, and
+  the cues at their bars, as the transport plays. Press anything to take it
+  over; **Follow plan** hands it back.
 - **Busked:** record each look's cells on the desk (Ignition's Looks page, or
   `desk.record_look_cell`), set the Colour Presets, tag palettes; play it from
   the phone, with AUTO.

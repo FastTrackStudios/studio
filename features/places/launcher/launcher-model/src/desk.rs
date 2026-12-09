@@ -166,6 +166,10 @@ pub struct PhoneDesk {
     pub own_presets: bool,
     /// Ignition's library looks, to seed the desk's from.
     pub library_looks: Vec<crate::library_looks::LibraryLook>,
+    /// The song's Ignition plan and intent cues (the session's desk), their
+    /// JSON: what AUTO's Plan mode plays.
+    pub plan: String,
+    pub cues: String,
 }
 
 /// A colour preset: its name and its colours, each a colour palette's name

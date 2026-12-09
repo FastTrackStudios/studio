@@ -389,6 +389,12 @@ impl Desk {
         if self.presets != to.presets {
             out.push(DeskAction::SetColourPresets { presets: to.presets.clone() });
         }
+        if self.plan != to.plan {
+            out.push(DeskAction::SetIgnitionPlan { plan: to.plan.clone() });
+        }
+        if self.cues != to.cues {
+            out.push(DeskAction::SetIgnitionCues { cues: to.cues.clone() });
+        }
         for kind in FxKind::ALL {
             if self.fx_palette(kind) != to.fx_palette(kind) {
                 out.push(DeskAction::SetLiveFx { kind, tags: to.fx_palette(kind) });

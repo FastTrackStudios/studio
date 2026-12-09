@@ -8,6 +8,7 @@
 //! studio do <action> [field=value…] [--json '{…}'] [--window <n>] [song=<title|entry|folder>]
 //! studio do read.describe_action name=<action>   an action's argument schema
 //! studio script <file.luau | -> [--args '{…}'] [--song <title|entry|folder>]   Luau, one undo step
+//! studio plan [<plan.json>] [--cues <cues.json>] [--song <title|entry|folder>]   a song's Ignition plan and cues into its session
 //! studio look [--out picture.png] [--window <n>] [--width 1440] [--height 900]
 //! ```
 //!
@@ -447,6 +448,70 @@ pub fn script(args: &[String]) -> i32 {
         }
     }
     act(&rest)
+}
+
+/// `studio plan [<plan.json>] [--cues <cues.json>] [--song <title | entry
+/// | folder>] [--socket <path>]`: a song's Ignition plan and intent cues
+/// (docs/ignition/layers.md) written into its session's desk
+/// (`desk.set_ignition_plan`, `desk.set_ignition_cues`), each read as the library's format
+/// first (a file that doesn't read is refused, nothing written). With
+/// `--song` the song named, open or not: an open song elsewhere is left as
+/// it is. `-` for a file reads stdin; an empty file clears it.
+pub fn plan(args: &[String]) -> i32 {
+    let usage = "studio plan [<plan.json | ->] [--cues <cues.json | ->] [--song <title | entry | folder>] [--socket <path>]";
+    let read = |file: &str| -> Result<String, String> {
+        if file == "-" {
+            let mut text = String::new();
+            std::io::stdin().read_to_string(&mut text).map(|_| text).map_err(|why| format!("stdin: {why}"))
+        } else {
+            std::fs::read_to_string(file).map_err(|why| format!("{file}: {why}"))
+        }
+    };
+    let plan_file = args.first().filter(|name| !name.starts_with("--")).cloned();
+    let cues_file = flag(args, "--cues");
+    if plan_file.is_none() && cues_file.is_none() {
+        eprintln!("{usage}");
+        return exit::REFUSED;
+    }
+    // Each file read as its format, and written compact (or cleared).
+    let mut writes: Vec<(&str, &str, String)> = Vec::new();
+    for (file, action, field) in [(plan_file, "desk.set_ignition_plan", "plan"), (cues_file, "desk.set_ignition_cues", "cues")] {
+        let Some(file) = file else { continue };
+        let text = match read(&file) {
+            Ok(text) => text,
+            Err(why) => {
+                eprintln!("studio plan: {why}");
+                return exit::REFUSED;
+            }
+        };
+        let compact = if text.trim().is_empty() {
+            Ok(String::new())
+        } else if field == "plan" {
+            serde_json::from_str::<ignition_library::Plan>(&text).map_err(|e| e.to_string()).and_then(|p| serde_json::to_string(&p).map_err(|e| e.to_string()))
+        } else {
+            serde_json::from_str::<ignition_library::Cues>(&text).map_err(|e| e.to_string()).and_then(|c| serde_json::to_string(&c).map_err(|e| e.to_string()))
+        };
+        match compact {
+            Ok(json) => writes.push((action, field, json)),
+            Err(why) => {
+                eprintln!("studio plan: {file} isn't a {field} file (docs/ignition/layers.md): {why}");
+                return exit::REFUSED;
+            }
+        }
+    }
+    for (action, field, json) in writes {
+        let mut rest = vec![action.to_owned(), "--json".to_owned(), json!({ field: json }).to_string()];
+        for name in ["--song", "--socket", "--session", "--window"] {
+            if let Some(value) = flag(args, name) {
+                rest.extend([name.to_owned(), value]);
+            }
+        }
+        let code = act(&rest);
+        if code != 0 {
+            return code;
+        }
+    }
+    0
 }
 
 fn answer_without_pictures(mut answer: Value) -> Value {

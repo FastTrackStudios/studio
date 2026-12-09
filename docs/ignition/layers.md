@@ -16,13 +16,19 @@ effects, role-slot presets and venue-independent targets to ~95%. What's left
 (about 300 cues over 18 songs) is genuinely song-specific, and as intent it
 still plays on any venue and adapts when the library improves.
 
-Both formats are **data, not yet wired**: the tests parse and check every file
-(`ignition_library::format::{Plan, Cues}`), the player is still to be built.
+Both live **in the song's session** (its desk's `plan` and `cues`, their
+JSON), never in the library: the library's `plans/` and `cues/` are examples
+of the formats. Write them into a song with `studio plan <plan.json> --cues
+<cues.json> --song "<title>"` (each file read as its format first; the song
+named, open or not, and an open song elsewhere left as it is), or
+`desk.set_ignition_plan` / `desk.set_ignition_cues`. AUTO's **Plan** mode plays
+them (`launcher_model::plan_player`; what plays and what doesn't yet is the
+guide's status table).
 
 ## The plan
 
-A file `plans/<song>.json` (or, later, stored with the song). One entry per
-section, by the song's region name or by bars:
+The song's plan (written from a file like `plans/<song>.json`). One entry
+per section, by the song's region name or by bars:
 
 ```json
 {
@@ -50,15 +56,24 @@ section, by the song's region name or by bars:
 | `fx` | per action (`hit`, `fill`, …): `{tags}` or `{name}` | pins what an action fires here instead of a random pick |
 | `timed` | presses at a time: `at` (`bar.beat` in the section; `-1.1` = a bar before its end; `end`), `action` (hit, fill, build, stop, stop-groove, ending), `length_beats`, `strength`, `target`, `fx` | builds into the next section, stops, the downbeat hit |
 
-**How it plays** (designed): the plan fires *the same presses the busker
-would* (recall look at energy and focus, set preset, Hit…), so anything it
-does can be overridden by hand. A manual press detaches that parameter from
-the plan until the next section or "Follow plan". The plan's next look shows
-as Queued; AUTO follows the plan where there is one.
+**How it plays** (wired, AUTO's Plan mode): the player follows the
+transport (the song's regions and bars) and fires *the same presses the
+busker would*: as a section starts, its look (a library look seeded onto the
+desk where it has none of its name) lands at its energy and focus, the
+song's preset (or the section's, or a variant of the song's) is written into
+the `Live` scheme; a ramp moves the energy fader as the section goes; each
+timed action presses Hit, Build, Fill, Stop, Stop Groove or Ending, with its
+pinned FX (by name or tags) or the look's band pick, held for its length.
+So anything it does can be overridden by hand: a person's energy is theirs
+until the next section (the ramp lets it be), a look or focus they press
+stays theirs until the next section (the plan only sets them as one
+starts), and **Follow plan** gives everything back. Played from earlier (a
+seek, a loop) it plays again from there.
 
 ## Intent cues
 
-A file `cues/<song>.json` (later: stored with the song). One cue per moment:
+The song's intent cues (written from a file like `cues/<song>.json`). One
+cue per moment:
 
 ```json
 { "id": "stabs",

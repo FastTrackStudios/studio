@@ -171,3 +171,136 @@ fn the_next_fx_shown_is_the_band_pick_a_press_fires() {
     // A look not from the library: the whole palette.
     assert_eq!(desk.choices_at(FxKind::Hit, Some("Verse"), 0.2).len(), 3);
 }
+
+mod plan {
+    use crate::busk::{Focus, Hold};
+    use crate::plan_player::{Clock, PlanAct, PlanPlayer, Section};
+    use ignition_library::Library;
+
+    /// A song of the template plan's sections, 4/4: Intro 4 bars, Verse 1
+    /// 8, Pre-Chorus 4, Chorus 1 8.
+    fn sections() -> Vec<Section> {
+        let mut at = 0.0;
+        [("Intro", 4.0), ("Verse 1", 8.0), ("Pre-Chorus", 4.0), ("Chorus 1", 8.0)]
+            .iter()
+            .map(|(name, bars)| {
+                let start = at;
+                at += bars * 4.0;
+                Section { name: (*name).to_owned(), start, end: at, start_bar: start / 4.0 + 1.0, end_bar: at / 4.0 + 1.0 }
+            })
+            .collect()
+    }
+
+    fn clock(beat: f64) -> Clock {
+        Clock { beat, bar: beat / 4.0 + 1.0, beats_per_bar: 4.0, sections: sections() }
+    }
+
+    fn template() -> String {
+        serde_json::to_string(&Library::shared().plans["template-rock-song"]).unwrap_or_default()
+    }
+
+    /// Played beat by beat (a quarter at a time) from `from` to `to`, the
+    /// energy following what it sends unless `held` (a person holding it).
+    fn play(player: &mut PlanPlayer, from: f64, to: f64, held: Option<f32>) -> Vec<(f64, PlanAct)> {
+        let mut energy = held.unwrap_or(0.0);
+        let mut out = Vec::new();
+        let mut beat = from;
+        while beat <= to {
+            for act in player.tick(&clock(beat), energy) {
+                match (&act, held) {
+                    (PlanAct::Energy(e) | PlanAct::Look { energy: e, .. }, None) => energy = *e,
+                    _ => {}
+                }
+                out.push((beat, act));
+            }
+            beat += 0.25;
+        }
+        out
+    }
+
+    #[test]
+    fn a_plan_presses_each_sections_look_preset_ramp_and_timed_actions() {
+        let mut player = PlanPlayer::new(&template(), "");
+        let acts = play(&mut player, 0.0, 70.0, None);
+        let looks: Vec<(f64, &str, f32)> = acts.iter().filter_map(|(at, a)| match a {
+            PlanAct::Look { name, energy, .. } => Some((*at, name.as_str(), *energy)),
+            _ => None,
+        }).collect();
+        assert_eq!(looks.iter().map(|(at, n, _)| (*at, *n)).collect::<Vec<_>>(), [(0.0, "Riff Hammer"), (16.0, "Groove Drive"), (48.0, "Groove Drive"), (64.0, "Driving Chorus")]);
+        // The intro in silhouette, the song's preset Warm; the verse Cool.
+        assert!(acts.iter().any(|(at, a)| *at == 0.0 && matches!(a, PlanAct::Look { focus: Some(f), .. } if (*f - Focus::Silhouette.at()).abs() < 1e-6)));
+        assert!(acts.iter().any(|(at, a)| *at == 0.0 && *a == PlanAct::Preset { preset: "warm".into(), variant: None }));
+        assert!(acts.iter().any(|(at, a)| *at == 16.0 && *a == PlanAct::Preset { preset: "cool".into(), variant: None }));
+        // The pre-chorus ramps 0.3 → 0.9 across its bars.
+        let ramp: Vec<f32> = acts.iter().filter(|(at, _)| (48.0..64.0).contains(at)).filter_map(|(_, a)| if let PlanAct::Energy(e) = a { Some(*e) } else { None }).collect();
+        assert!(ramp.len() > 5 && ramp.windows(2).all(|w| w[1] > w[0]) && *ramp.last().unwrap_or(&0.0) > 0.8, "{ramp:?}");
+        // A riser build a bar before its end; the chorus's downbeat hit.
+        assert!(acts.iter().any(|(at, a)| *at == 60.0 && matches!(a, PlanAct::Action { action, fx: Some(fx), .. } if action == "build" && fx.tags == ["riser"])));
+        assert!(acts.iter().any(|(at, a)| *at == 64.0 && matches!(a, PlanAct::Action { action, .. } if action == "hit")));
+    }
+
+    #[test]
+    fn a_persons_energy_is_theirs_until_the_next_section() {
+        let mut player = PlanPlayer::new(&template(), "");
+        play(&mut player, 0.0, 50.0, None);
+        // Someone pulls the pre-chorus down to 0.1: the ramp lets it be.
+        let held = play(&mut player, 50.25, 63.75, Some(0.1));
+        assert!(!held.iter().any(|(_, a)| matches!(a, PlanAct::Energy(_))), "{held:?}");
+        // The chorus is the plan's again.
+        let next = play(&mut player, 64.0, 64.0, Some(0.1));
+        assert!(next.iter().any(|(_, a)| matches!(a, PlanAct::Look { name, .. } if name == "Driving Chorus")));
+    }
+
+    #[test]
+    fn intent_cues_fire_at_their_bars_and_follow_the_beat_in_their_sections() {
+        let cues = r#"{"song":"t","about":"t","cues":[
+            {"id":"stop","when":{"at":"3.3"},"what":"blackout","duration_beats":2},
+            {"id":"stabs","when":{"at":["5.1","5.1.5"]},"what":"stab","strength":"max","target":{"roles":["back"]}},
+            {"id":"fall","when":{"follow":{"beat":true,"sections":["Pre-Chorus"]}},"what":"pattern","target":{"roles":["towers"]}}
+        ]}"#;
+        let mut player = PlanPlayer::new("", cues);
+        let acts = play(&mut player, 0.0, 70.0, None);
+        assert!(acts.contains(&(10.0, PlanAct::Hold { hold: Hold::BlackOut, beats: 2.0 })));
+        assert!(acts.contains(&(12.0, PlanAct::Unhold(Hold::BlackOut))));
+        let stabs: Vec<f64> = acts.iter().filter(|(_, a)| matches!(a, PlanAct::Action { id, strength: Some(s), .. } if id == "stabs" && (*s - 1.0).abs() < 1e-6)).map(|(at, _)| *at).collect();
+        assert_eq!(stabs, [16.0, 16.5]);
+        let falls = acts.iter().filter(|(_, a)| matches!(a, PlanAct::Action { id, .. } if id == "fall")).count();
+        assert_eq!(falls, 16, "every beat of the pre-chorus");
+        // Played again from the top (a loop): the cues fire again.
+        let again = play(&mut player, 0.0, 12.0, None);
+        assert!(again.iter().any(|(_, a)| matches!(a, PlanAct::Hold { .. })));
+    }
+
+    /// The plan drives the busk with a person's presses: the look lands at
+    /// its energy and focus (a drive to the desk), the build presses Build.
+    #[test]
+    fn a_plan_drives_the_busk_through_a_persons_presses() {
+        use crate::busk::{Busk, Drive};
+        use crate::live_fx::{FxItem, Tagged};
+        use crate::plan_player::as_presses;
+        let mut player = PlanPlayer::new(&template(), "");
+        let mut busk = Busk::default();
+        busk.hold = None;
+        let riser = vec![Tagged { item: FxItem::Effect("riser".into()), tags: vec!["build".into(), "riser".into()] }];
+        let mut drives = Vec::new();
+        let mut beat = 0.0;
+        while beat <= 61.0 {
+            let energy = busk.energy;
+            for act in player.tick(&clock(beat), energy) {
+                for press in as_presses(&act, &busk, &riser, beat * 500.0, 4.0) {
+                    drives.extend(busk.press(press));
+                }
+            }
+            beat += 0.25;
+        }
+        let first = drives.iter().find_map(|d| match d {
+            Drive::Look { look, energy, focus, .. } if look == "Riff Hammer" => Some((*energy, *focus)),
+            _ => None,
+        });
+        let (energy, focus) = first.unwrap_or_else(|| panic!("no look: {drives:?}"));
+        assert!((energy - 0.3).abs() < 1e-6 && (focus - Focus::Silhouette.at()).abs() < 1e-6, "{energy} {focus}");
+        assert_eq!(busk.look.as_deref(), Some("Groove Drive"), "the pre-chorus's look");
+        assert!(busk.energy > 0.75, "the ramp moved the fader (0.3 to 0.9, 13 of 16 beats in): {}", busk.energy);
+        assert!(drives.iter().any(|d| matches!(d, Drive::Build { item, .. } if *item == FxItem::Effect("riser".into()))), "{drives:?}");
+    }
+}

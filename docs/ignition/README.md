@@ -63,7 +63,10 @@ Every field the engine can't read yet is stored anyway and marked **data**.
 | Role vocabulary: `towers`, `blinders`, `strobe` | **wired**: profile roles (`Towers`, `Blinders`, `Strobe`) a venue binds; Room 138 binds `Towers` to its tower lamps |
 | Fallback chains between roles | **wired** for the chains the profile declares (`Towers`, `Blinders`, `Strobe`: a show naming one a venue lacks plays on its fallback, `show_import::pairing`); the rest are **data** (`ignition_library::resolve`), and a name with no binding and no fallback is an `unmapped` finding |
 | Venue strobe ceiling | **wired** (a venue's `safety.json`) |
-| Per-song plans, intent cues, the per-venue override | **data** (formats checked by the tests; the player is to be built) |
+| Per-song plans and intent cues stored in the song's session (the desk's `plan` and `cues`; `studio plan`, `desk.set_ignition_plan`/`set_ignition_cues`) | **wired** |
+| AUTO's Plan mode: sections by region name or bars, each section's look (seeded from the library), energy (and ramps), focus, preset (and variants), timed actions with pinned FX, held lengths, a person's override until the next section, Follow plan | **wired** (`launcher_model::plan_player`, `lights_busk::play_plan`) |
+| Intent cues at `bar.beat` times and `follow` rules on the beat or every n bars in named sections: hits and stabs (by role, at their strength), blackouts for their beats, stops, builds, swells; `move` and `pattern` fire an effect of their tags on their roles | **wired** |
+| Intent cues' `follow` on drum pieces or markers, `order`/`side`/`zone`/`points` targets, per-attribute `timing`, `cut-except` as a cut (it plays as a hit on its roles), cue modes (All / Hits only / Off) and the per-venue override | **data** |
 | Factory/user layering of looks and presets, update report, stale overrides, findings for removed items | **data**: pure functions in `ignition_library::layers`; the effect folder already layers factory and user |
 | Talking as a focus | the page's toggle is **wired**, its light is **data** (the House / Talking look) |
 

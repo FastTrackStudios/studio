@@ -233,8 +233,8 @@ next section blind while hitting the current one live.
 
 **Spec.** A planner that busks like a person: it reads the tempo, the song's
 sections at the playhead and the looks and palettes, and queues the next look;
-GO takes it, Reroll picks another. A per-song plan, when there is one, is what
-AUTO follows (designed: [layers.md](layers.md)).
+GO takes it, Reroll picks another. AUTO's **Plan** mode follows the song's
+plan and cues instead, where the session has them ([layers.md](layers.md)).
 
 **Intent.** The phone can run a show nobody programmed, and a programmed show
 stays overridable press by press.

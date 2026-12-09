@@ -260,6 +260,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(("look", rest)) => std::process::exit(studio::agent::look(rest)),
         Some(("gallery", rest)) => std::process::exit(studio::gallery::gallery(rest)),
         Some(("script", rest)) => std::process::exit(studio::agent::script(rest)),
+        Some(("plan", rest)) => std::process::exit(studio::agent::plan(rest)),
         Some(("light-set", rest)) => std::process::exit(studio::agent::light_set(rest)),
         // The splash another Studio started while it opens a session (`splash.rs`).
         #[cfg(feature = "window")]
