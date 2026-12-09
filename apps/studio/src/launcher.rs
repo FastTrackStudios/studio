@@ -515,12 +515,11 @@ pub fn running_order(engine: &Engine, id: &SetlistId, setlists: Option<&Path>) -
             ..
         } = &mut row.what
             && (key.is_none() || tempo.is_none() || length.is_none())
-            && let Ok(project) = read_session(Path::new(folder))
+            && let Some(chart) = chart_facts(Path::new(folder), &row.title)
         {
-            let page = chart_editing::page(&project, &row.title);
-            *key = key.take().or_else(|| page.key.clone());
-            *tempo = tempo.or(page.tempo);
-            *length = length.or_else(|| song_length(&page));
+            *key = key.take().or(chart.key);
+            *tempo = tempo.or(chart.tempo);
+            *length = length.or(chart.length);
         }
         if let RowKind::Song { folder: Some(folder), .. } = &row.what {
             let folder = Path::new(folder);
@@ -531,6 +530,35 @@ pub fn running_order(engine: &Engine, id: &SetlistId, setlists: Option<&Path>) -
     span.record("songs", order.songs().len());
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
     Some(order)
+}
+
+/// The key, tempo and length a song's chart says.
+#[derive(Clone)]
+struct ChartFacts {
+    key: Option<String>,
+    tempo: Option<f64>,
+    length: Option<f64>,
+}
+
+/// The chart facts of the session in `folder`, read once per version of
+/// its file: a whole session reads in seconds, and Home asks on every open.
+fn chart_facts(folder: &Path, title: &str) -> Option<ChartFacts> {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    type Version = (Option<std::time::SystemTime>, u64);
+    static READ: LazyLock<Mutex<HashMap<PathBuf, (Version, ChartFacts)>>> = LazyLock::new(Default::default);
+    let file = session_file(folder)?;
+    let version = std::fs::metadata(&file).map_or((None, 0), |meta| (meta.modified().ok(), meta.len()));
+    if let Some((at, facts)) = READ.lock().ok()?.get(&file)
+        && *at == version
+    {
+        return Some(facts.clone());
+    }
+    let project = read_session(folder).ok()?;
+    let page = chart_editing::page(&project, title);
+    let facts = ChartFacts { key: page.key.clone(), tempo: page.tempo, length: song_length(&page) };
+    READ.lock().ok()?.insert(file, (version, facts.clone()));
+    Some(facts)
 }
 
 /// The image files art is read from, by extension, and their types.

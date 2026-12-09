@@ -146,7 +146,9 @@ fn run(args: &[String]) -> Result<(), String> {
         Mode::Headless | Mode::Windowed => {
             let follow = std::env::temp_dir().join(format!("studio-gallery-at-{}", std::process::id()));
             std::fs::write(&follow, &pages[0].at).map_err(|why| format!("{}: {why}", follow.display()))?;
-            let own = Own::start(mode, &follow, size)?;
+            let starting = std::time::Instant::now();
+            let own = Own::start(mode, &follow, size, &out.join("studio.log"))?;
+            eprintln!("studio gallery: started in {:.1} s", starting.elapsed().as_secs_f64());
             (follow, Some(own))
         }
     };
@@ -165,9 +167,10 @@ fn run(args: &[String]) -> Result<(), String> {
         std::fs::write(&follow, &page.at).map_err(|why| format!("{}: {why}", follow.display()))?;
         std::thread::sleep(Duration::from_millis(wait));
         let file = out.join(format!("{:02}-{}.png", n + 1, slug(&page.name)));
+        let looking = std::time::Instant::now();
         match look(&windows, &asked, &file) {
             Ok(()) => {
-                println!("{:>2}/{} {} → {}", n + 1, pages.len(), page.name, file.display());
+                println!("{:>2}/{} {} → {} (looked at in {:.1} s)", n + 1, pages.len(), page.name, file.display(), looking.elapsed().as_secs_f64());
                 shot.push((page.clone(), file));
             }
             Err(why) => eprintln!("{:>2}/{} {}: {why}", n + 1, pages.len(), page.name),
@@ -220,7 +223,8 @@ impl Own {
     /// card), with no lights sent anywhere and no crowd, following `follow`;
     /// headless, or in a window of `size`. Attached to once its control
     /// socket answers.
-    fn start(mode: Mode, follow: &Path, size: (u32, u32)) -> Result<Own, String> {
+    fn start(mode: Mode, follow: &Path, size: (u32, u32), log: &Path) -> Result<Own, String> {
+        let log = std::fs::File::create(log).map_err(|why| format!("{}: {why}", log.display()))?;
         let me = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|why| why.to_string())?;
         let mut command = std::process::Command::new(me);
         if mode == Mode::Headless {
@@ -235,7 +239,8 @@ impl Own {
             .env_remove("STUDIO_CROWD")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
+            // What it says, kept beside the shots (studio.log).
+            .stderr(log);
         let mut child = command.spawn().map_err(|why| format!("starting a Studio for the gallery: {why}"))?;
         let socket = agent_socket::runtime_path().join(format!("control-{}.sock", child.id()));
         let until = std::time::Instant::now() + Duration::from_secs(90);
