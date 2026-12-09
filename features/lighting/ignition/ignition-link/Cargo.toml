@@ -1,0 +1,21 @@
+[package]
+name = "ignition-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Ignition driven from another device: the Console's presses carried to the machine with the lights, and what its busk shows carried back, over any carrier"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The bytes between the devices.
+carrier.workspace = true
+# What travels: the busk's presses and state, the phone desk, the pages' asks.
+launcher-model.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+carrier-fake.workspace = true
