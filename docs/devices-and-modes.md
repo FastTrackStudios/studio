@@ -8,10 +8,11 @@ at once, and what happens when a machine drops. Every product needs this
 doc, not a proposal for one product.
 
 **Status: mostly designed, little built.** Each section says what exists
-today, with file paths. Anything marked **(guess)** is my proposal and still
-needs the owner's decision. The owner's decisions themselves are not marked:
-those are the flow, the four modes, load on demand, several machines per show,
-the Devices view, and one phone controlling every machine.
+today, with file paths; **(built)** marks what this design has landed.
+Anything marked **(guess)** is a proposal that still needs the owner's
+decision. The owner's decisions themselves are not marked: those are the
+flow, the four modes, load on demand, several machines per show, the Devices
+view, one phone controlling every machine, and the decisions in section 10.
 
 ---
 
@@ -43,10 +44,10 @@ what a *device* does.
 | Conformance | `carrier-conformance` (`suite!`): delivery to the right peer, join/leave heard, too-large refused | Tests for the new things: reconnect, a peer silently lost, latency reported. |
 | Session host | `features/session/session/session-host/src/lib.rs`: one device's copy of the document on **one** `Link`, presence heartbeat, `PRESENCE_TIMEOUT_MS` = 6 s (`session/src/lib.rs:57`), `DeviceKind` Desktop · Browser · Phone · Engine | Show roles. Routing commands to another device. |
 | Old cross-machine carrier (read-only) | Old Studio `features/engine/engine/src/collab.rs` (iroh, ticket `fts-session:<endpoint>/<set>`, ephemeral key per share, `architect::iroh_link::bind_endpoint`), `features/engine/host/src/remote.rs` (`EngineAddr`: `ws://…/vox` or `fts-engine:<id>`, 20 s dial timeout). daw-lite `examples/daw-lite/crates/gossip-link/src/lib.rs` (iroh-gossip, `Reach::Internet` / `Reach::Local` with relays off) in rust-best-practices. | Nothing ported: `Cargo.lock` here has no iroh. The pinned architect (`lean-0.1.1+`) may not ship `iroh_link` **(guess, check)**. |
-| Transport modes | `apps/studio/src/link_mode.rs`: Local · Follow Ableton · Remote Ableton · Detached, plus a Reference toggle (`setlist::Hearing`). `transport-link` (`Source::Studio`, `Lock`, `Following`), `transport-sync` (clock estimate, drift correction, `Follower`), `ableton-remote` | The Control and Synced modes. Following another Studio over the network: `Source::Studio` exists as a value, but no carrier carries it yet **(guess, check)**. |
+| Transport modes | `apps/studio/src/link_mode.rs`: Local · Follow Ableton · Remote Ableton · Detached, plus a Reference toggle (`setlist::Hearing`). `transport-link` (`Source::Studio`, `Lock`, `Following`), `transport-sync` (clock estimate, drift correction, `Follower`), `ableton-remote`. **(built)** The four modes as a value, `launcher_model::device_mode::DeviceMode`, read from today's selector by `link_mode::device_mode` | The Control and Synced modes running, and the switch on screen. Following another Studio over the network: `Source::Studio` exists as a value, but no carrier carries it yet **(guess, check)**. |
 | Reference audio | Engine reference mode: `Hearing::Reference` loads only each song's reference tracks (`apps/studio-engine/tests/reference_mode.rs`). The choice is saved with the setlist. | Being used as the Synced mode's sound. |
-| Opening a setlist | `apps/studio/src/launcher.rs:664` `play_setlist` → `PerformAction::OpenSetlist` (loads the song **into the engine**). `leave_setlist` (`:672`) **closes the setlist when a project is opened from Home**. | A light open that loads no engine. A loaded set kept while browsing: today, opening a project closes it, which breaks decision 1. |
-| Signal | `apps/studio/src/signal_live.rs`: the rig is a track on Studio's own engine and **starts the first time the Signal Live screenset is shown** (line 7). Sidebar: `features/signal/performance/signal-live-view/src/tablet/sidebar.rs`. | The rig must not load by default: loading it becomes its own step. Signal as a controller of a rig on another machine. |
+| Opening a setlist | `apps/studio/src/launcher.rs` `play_setlist` → `PerformAction::OpenSetlist` (loads the song **into the engine**). **(built)** Loaded vs Browsing: `launcher_model::loaded` (`Loaded`, `browse`, `play`), used by `launcher::browse_song` and `launcher::play_from`. Looking at another set's chart, lyrics or pages reads it from its files; the song playing isn't moved; only a play press replaces the loaded set; a recent project pressed while a set is loaded is shown, and its page's Play opens it. `leave_setlist` now runs only on an explicit project open. | A light open that loads no engine: with nothing loaded, the first set looked at still opens in the engine. |
+| Signal | `apps/studio/src/signal_live.rs`: the rig is a track on Studio's own engine. **(built)** Signal starts as a controller: the Signal Live screenset shows the planned profile unplugged with **Load rig**; `Rig::load` puts the rig on the engine, `Rig::unload` takes the track Load added out again (`apps/studio/src/screen.rs`, `SignalLiveOn`). `studio signal` presses Load at launch. Sidebar: `features/signal/performance/signal-live-view/src/tablet/sidebar.rs`. | Load and the profile choice in the Signal tab's sidebar (today the bar over the screen). Signal as a controller of a rig on another machine. |
 | Ignition / DMX | `features/lighting/dmx-out/*`: outputs (sACN, Art-Net, USB), a rate limiter, and the `dmx-outlet` processor, which holds the last frame on stop (`OnStop::Hold`). `stage-link/src/route.rs` routes universes to the 3D viewer. | Sending DMX only from the Lights device. Running the visualizer everywhere else. |
 | Events and venues | `features/setlists/setlists/setlist/src/event.rs:111` `Event` with `venue: VenueRef` ("the venue owns its rig and rooms"). | A place to keep the show's device map. |
 | Devices UI | `apps/studio/src/devices.rs` is the MIDI and control-surface tick (it has nothing to do with this doc's devices). | A Devices view, health chips, and the mode switch. |
@@ -67,10 +68,14 @@ Device ─┬─ Loaded       what this device has open to play
         └─ Show         the devices, their roles, and one link per device
 ```
 
-**Loaded.** `None`, or `{ setlist, entry, song }`. Opening a setlist sets it,
-and opening a *different* setlist replaces it. Nothing else changes it:
-browsing other songs, other setlists, Home or a project on its own leaves it
-alone. Because Loaded is part of the show, opening a setlist on one device
+**Loaded.** `None`, or `{ setlist, entry, song }`. Opening a setlist sets
+it, and opening a *different* setlist replaces it. Nothing else changes it:
+browsing other songs, other setlists, Home or a project's page leaves it
+alone. (Pressing Play on a project opens that project in the engine, which
+today holds one thing, so it closes the set; a recent project pressed while
+a set is loaded only shows the project's page.) **(Built on one device:**
+`launcher_model::loaded`, `Loaded` = Nothing · Project · Set, with `browse`
+and `play`.**)** Because Loaded is part of the show, opening a setlist on one device
 moves the whole show to it. The person needs Leader or Member to do that
 (`Session::allows`).
 
@@ -89,30 +94,25 @@ roles, or Signal and Ignition. The table shows what each mode loads:
 | **Follow** | as Full, or as Synced if references are chosen | as chosen | follows Ableton (today's Follow Ableton) |
 | **Full** | whole audio and video engine | the stems | its own transport, or leads the show |
 
-There are two readings of Synced:
+**Synced** (decided by default; the owner hasn't objected) plays the
+references, kept in time with the show's clock. That clock is the Tracks
+holder's transport when the show has one (via `transport-sync`'s `Follower`
+with `Source::Studio`), and the device's own clock when it doesn't. A
+listener at home and a singer's in-ear monitor at the gig use the same mode.
 
-- **A.** It plays the references in time with the set.
-- **B.** It follows another Studio.
-
-**Recommendation (guess):** combine them. Synced plays the references (A),
-kept in time with the show's clock. That clock is the Tracks holder's
-transport when the show has one (B, via `transport-sync`'s `Follower` with
-`Source::Studio`), and the device's own clock when it doesn't. A listener at
-home and a singer's in-ear monitor at the gig then use the same mode. If the
-owner wants B alone, Synced becomes "follow another Studio's transport with no
-sound", which is the same as Control with a playhead.
-
-Today's link modes map onto the new ones like this **(guess)**:
+**Remote Ableton and Detached are settings inside the other modes, not modes
+of their own** (owner). Today's link modes map onto the new ones like this
+**(built** as `DeviceMode::from_link` and `DeviceMode::link`**)**:
 
 - Local → Full.
 - Follow Ableton → Follow.
-- Remote Ableton → Follow, with a "control Ableton" switch in Follow's menu.
-- Detached → Full, with a "keep the Ableton link" switch.
-- The Reference toggle stays in the Follow and Full menus.
+- Remote Ableton → Follow, with "control Ableton" on (`control_ableton`).
+- Detached → Full, with "keep the Ableton link" on (`keep_ableton_link`).
+- The Reference toggle stays in the Follow and Full menus (`reference`).
 
 **Products.** `signal: Off | Controller | Rig(profile)` and `ignition: bool`.
 
-- Signal becomes `Controller` when its tab is first opened. That loads only
+- **(built on one machine)** Signal becomes `Controller` when its tab is first opened. That loads only
   the sidebar and view state, which mirror the Signal holder. It becomes
   `Rig(profile)` only when the user picks a rig and presses Load in the Signal
   tab. A device with a loaded rig takes the Signal role, or offers to if
@@ -194,7 +194,8 @@ role. Each set's first tab shows its holder:
 - The rig keeps sounding.
 - Every device shows the dropped role red: "Lights · voyager ● lost 4 s".
 - Another device can take the role from the Devices view, or from the red
-  chip itself. Taking it asks once.
+  chip itself. Taking it asks once. **A dropped role is taken over only by a
+  press, never automatically** (owner).
 
 ---
 
@@ -269,8 +270,8 @@ document link. A show's links are a map.
 - **Invite = pass.** `fts-show:<endpoint id>/<show id>/<pass>`. The pass is 32
   random bytes, kept as `socket-carrier`'s door keeps it: never logged, hidden
   in `Debug`. It works **once per device**: it admits a device to the show,
-  and from then on the device's key is what lets it back in. Expiry: 24 h,
-  or "until revoked" **(guess)**.
+  and from then on the device's key is what lets it back in. **It lasts
+  until revoked** (decided by default; the owner hasn't objected).
 - **Who may do what.** Device keys admit machines. The session's
   Leader/Member/Guest admits people. A Guest's device can listen and read but
   holds no role and sends no commands. Taking over a role needs Member or
@@ -280,13 +281,14 @@ document link. A show's links are a map.
 
 **LAN vs relay.**
 
+- **Gigs are LAN-only by default, with a relay as an option** (decided by
+  default; the owner hasn't objected).
 - At a gig the default is `Reach::Local`: direct addresses only, found by mDNS
   on the LAN (iroh's local discovery, feature name to check) and by the
   addresses saved in the device map. No outside server is contacted.
 - `Reach::Internet` uses the relay. It is for a remote reviewer, a controller
   off-site, or a network that blocks direct connections. Each show has a
-  switch in Devices for it, plus an optional self-hosted relay URL
-  **(guess)**.
+  switch in Devices for it, plus an optional self-hosted relay URL.
 - The OTLP tunnel and the rehearsal setup stay as they are.
 
 **Browsers.** Old Studio reached the engine from a browser over a WebSocket
@@ -339,6 +341,8 @@ presence's 6 s):
 
 **Taking over a role.** The rules:
 
+- **Only on a press, never automatically** (owner): a dropped role stays red
+  until someone takes it.
 - Any device that can do the role may take it: a Member presses **Take over**
   in Devices.
 - If the old holder is still Up, it hands the role over, which lets a show
@@ -347,8 +351,10 @@ presence's 6 s):
 - Each role has a **term number**. Taking a role raises it. A device that
   returns with an older term becomes a standby and doesn't take the role back
   by itself. This stops two machines both sending DMX.
-- A Lights standby sends nothing on DMX. Optionally it could send at a lower
-  sACN priority as a hot backup **(guess, later)**.
+- A Lights standby sends nothing on DMX.
+- **Planned (a later goal, owner): full redundancy**, such as a hot standby
+  for lights sending at a lower sACN priority, so a dropped Lights holder is
+  covered without a gap. Not in the first steps.
 - A new Tracks holder starts where the show's clock says the song is, at the
   next bar **(guess)**.
 
@@ -365,7 +371,7 @@ holders' live state.
 | What | Where |
 |---|---|
 | This device's key and name | Studio's data folder, `0600` |
-| The show's device map: devices (key, name, kind, last address), which roles each held, term numbers | **With the event** (`setlist::Event`), or with the setlist when it has no event **(guess)**. It is a document field, synced like other setlist data. |
+| The show's device map: devices (key, name, kind, last address), which roles each held, term numbers | **With the event** (`setlist::Event`), falling back to the setlist when it has no event (decided by default; the owner hasn't objected). It is a document field, synced like other setlist data. |
 | Rig specifics: DMX universes, node addresses, fixtures, patch, audio interface for the room | **The venue** (`VenueRef`). A show names roles and devices, never a venue's outputs. Lights reads its outputs from the venue on its own machine. |
 | Each device's mode for a show | Locally on that device, per event **(guess)**. Not in the document, because the phone and the ops-mac want different modes. |
 | Which rig profile was loaded on the Signal holder | With the show's device map, so a restart reloads it **(guess)**. Never loaded by default on any other device. |
@@ -384,17 +390,25 @@ Each step is small, lands alone, and has its own test.
    `route(action_kind) → Here | There(key) | Nobody` rule.
    *Test:* unit tests, including two devices taking the same role with
    different terms.
-2. **Loaded vs Browsing.** Stop `leave_setlist` from closing the loaded set.
+2. **Loaded vs Browsing.** **(built:** browsing never replaces the loaded
+   set; `launcher_model::loaded`, `tests/launcher.rs`
+   `browsing_another_set_leaves_the_loaded_set_and_only_play_replaces_it`.
+   The light open is still to do.**)** Stop `leave_setlist` from closing the loaded set.
    Split "open setlist" into a light open (document and light data) and the
    engine load.
    *Test:* in `apps/studio/tests/launcher.rs`, open a set, browse a project,
    come back, and the set is still loaded with the engine untouched.
-3. **Mode switch.** Add a `Mode` (Control · Synced · Follow · Full) that
+3. **Mode switch.** **(value built:** `launcher_model::device_mode`, mapped
+   from today's selector by `link_mode::device_mode`; no switch on screen,
+   Control and Synced not running yet.**)** Add a `Mode` (Control · Synced · Follow · Full) that
    replaces `link_mode::Mode`. Control opens no audio device. Synced is
    `Hearing::Reference` plus the follower. Move the toolbar control to the
    Session page.
    *Test:* pure mapping tests, plus engine reference mode run offline.
-4. **Load on demand.** Signal starts as `Controller` on first open and never
+4. **Load on demand.** **(Signal built:** controller until Load, Unload
+   takes the rig off; `tests/layout.rs`
+   `signal_live_is_a_controller_until_load_and_unload_takes_the_rig_off`.
+   Ignition's outputs gated by the Lights role: still to do.**)** Signal starts as `Controller` on first open and never
    loads a rig until Load is pressed (changes `signal_live.rs`). Ignition's
    outputs are gated by the Lights role.
    *Test:* opening the Signal tab creates no rig track. A device without Lights
@@ -430,10 +444,10 @@ Each step is small, lands alone, and has its own test.
 - **The engine is in-process today:** the hub holds `Arc<Engine>`, so routing
   means every page must act through an action, never a direct engine call.
   This is the largest refactor.
-- **Phones:** iOS suspends networking in the background, so a phone controller
-  must reconnect fast and never hold a role other than Control
-  **(guess: the owner's tab sets note says a phone may send DMX itself; then
-  it holds Lights and must stay in the foreground)**.
+- **Phones:** iOS suspends networking in the background, so a phone
+  controller must reconnect fast. **A phone may hold Lights and send DMX
+  itself** (owner), typically as a backup: while it holds Lights it stays in
+  the foreground, and the app warns that leaving it drops the lights.
 - **iroh version:** this repo has none, and the pinned architect may lack
   `iroh_link`. Bringing it in has a build-time cost; measure it with
   `cargo xtask layout`.
@@ -442,15 +456,26 @@ Each step is small, lands alone, and has its own test.
 
 ---
 
-## 10. Open questions for the owner
+## 10. Decisions
 
-1. Synced: the combined meaning (references, in time with the show's clock
-   when there is one), or B alone?
-2. Do Remote Ableton and Detached become settings inside Follow and Full?
-3. Should the device map live on the event (falling back to the setlist)?
-4. When a role holder drops, should another device take over automatically,
-   or always on a press? The recommendation is on a press, never automatic.
-5. Should Lights keep a hot standby (a second sACN source at lower priority)?
-6. Does an invite expire after 24 h, or last until revoked? Should LAN-only
-   be the default at gigs?
-7. May a phone hold Lights (sending DMX itself), or only Control?
+The owner's (2026-12-09):
+
+1. **Remote Ableton and Detached are settings inside the other modes**
+   (Follow and Full), not modes of their own.
+2. **A dropped role is taken over only by a press**, never automatically.
+3. **Full redundancy** (such as a hot standby for lights) is a later goal:
+   planned, not in the first steps.
+4. **A phone may hold Lights and send DMX itself**, typically as a backup.
+   It stays in the foreground while it does, and is warned.
+
+Decided by default (the doc's recommendation; the owner hasn't objected):
+
+5. **Synced** plays the references in time with the show when there is one,
+   on its own clock otherwise.
+6. **The device map lives on the event**, falling back to the setlist.
+7. **Invites last until revoked.**
+8. **Gigs are LAN-only by default**, with a relay as an option.
+
+Still open (smaller guesses in the text): how long before a link counts as
+lost (2 s proposed), whether each device's mode is kept per event, and
+whether the last loaded set is offered again at start.
