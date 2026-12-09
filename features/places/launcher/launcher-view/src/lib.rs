@@ -139,6 +139,12 @@ pub fn page_width(width: f64) -> f64 {
 /// draw).
 /// `width` is the page's, for a phone's layout or a desktop's. Every press
 /// goes to `on_does`.
+/// In a window drawn still (a headless look, a gallery's shot): pages
+/// shown as they rest, their ways in (slides, fades) at their end. A drawn
+/// frame doesn't advance animations, so it would catch each at its start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Still;
+
 #[component]
 pub fn LauncherPage(
     home: Signal<Launcher>,
@@ -220,6 +226,11 @@ pub fn LauncherPage(
         style { {HOME_STYLE} }
         style { {LAUNCHER_STYLE} }
         style { {SESSIONS_STYLE} }
+        // Drawn still (a look drawn from state): every way in at its end,
+        // as the window shows it once it's settled.
+        if try_use_context::<Still>().is_some() {
+            style { "*, *::before, *::after {{ animation: none !important; transition: none !important; }}" }
+        }
         div {
             class: "ln",
             "data-home": "",

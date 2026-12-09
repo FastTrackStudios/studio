@@ -388,7 +388,9 @@ fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, a
         let _ = title;
         VirtualDom::new(crate::screen::App)
     };
-    let vdom = vdom.with_root_context(shown).with_root_context(crate::screen::WindowSize(width, height));
+    // Still: a drawn frame doesn't advance animations, so the Launcher's
+    // pages show as they rest, as the window does once it's settled.
+    let vdom = vdom.with_root_context(shown).with_root_context(crate::screen::WindowSize(width, height)).with_root_context(launcher_view::Still);
     let mut drawn = headless_window::Headless::new(vdom, (width, height), 0.0);
     drawn.frame_cost(0.0);
     drawn.settle(0.0);
@@ -399,6 +401,10 @@ fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, a
     drawn.settle(0.0);
     drawn.in_runtime(|| handles.redraw());
     drawn.settle(0.0);
+    // What the window finishes on threads of its own (a chart's pages,
+    // engraved and painted apart) taken in, as the window has it by the
+    // time anyone looks.
+    drawn.settle_until_quiet(0.0, Duration::from_millis(400), Duration::from_secs(2));
     let tree = [handles.geometry.borrow().clone(), handles.mixer_geometry.borrow().clone(), handles.midi_geometry.borrow().clone()]
         .into_iter()
         .flatten()

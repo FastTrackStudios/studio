@@ -94,15 +94,34 @@ impl Headless {
     }
 
     /// Run what's due (handlers, spawned tasks, re-renders) and lay out
-    /// again, until nothing changes.
-    pub fn settle(&mut self, now_ms: f64) {
+    /// again, until nothing changes. Whether anything ran.
+    pub fn settle(&mut self, now_ms: f64) -> bool {
         self.now_ms = now_ms;
+        let mut any = false;
         for _ in 0..8 {
             let worked = self.document.poll(None);
             self.document.inner_mut().resolve(now_ms);
+            any |= worked;
             if !worked {
                 break;
             }
+        }
+        any
+    }
+
+    /// Settled again and again in real time until nothing has run for
+    /// `quiet`, or `most` has passed: what a page finishes on a thread of
+    /// its own (a chart's engraving) arrives before the picture.
+    pub fn settle_until_quiet(&mut self, now_ms: f64, quiet: std::time::Duration, most: std::time::Duration) {
+        let began = std::time::Instant::now();
+        let mut last_work = began;
+        while began.elapsed() < most {
+            if self.settle(now_ms) {
+                last_work = std::time::Instant::now();
+            } else if last_work.elapsed() >= quiet {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 
