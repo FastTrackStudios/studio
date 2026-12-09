@@ -389,7 +389,7 @@ impl blitz_dom::Widget for PaneWidget {
         if self.gpu.is_none() {
             self.can_create_surfaces(ctx);
         }
-        let Some((device, queue, adapter)) = &self.gpu else { return scene };
+        let Some((device, queue, adapter)) = &self.gpu else { return offscreen(&self.importer, width, height, scale) };
         #[expect(clippy::cast_possible_truncation, reason = "a display's scale")]
         let Some(frame) = self.importer.borrow_mut().paint(device, queue, adapter, (width, height, scale as f32)) else { return scene };
         let id = match self.registered.iter().find(|(texture, _)| *texture == frame.texture) {
@@ -419,4 +419,78 @@ impl blitz_dom::Widget for PaneWidget {
         );
         scene
     }
+}
+
+/// A pane painted with no GPU (a window drawn from its state on the CPU,
+/// `studio look` headless): the viewer's frames imported on a device of
+/// this thread's own and read back, drawn as an image. Empty with no GPU
+/// at all, or before the first frame.
+fn offscreen(importer: &std::rc::Rc<std::cell::RefCell<Importer>>, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+    use anyrender::PaintScene as _;
+    type Gpu = Option<(wgpu::Device, wgpu::Queue, architect_process_view::wire::Adapter)>;
+    thread_local! {
+        static GPU: std::cell::OnceCell<Gpu> = const { std::cell::OnceCell::new() };
+    }
+    let mut scene = anyrender::Scene::new();
+    let pixels = GPU.with(|gpu| {
+        let (device, queue, adapter) = gpu
+            .get_or_init(|| {
+                let instance = wgpu::Instance::default();
+                let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+                let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+                Some((device, queue, architect_process_view::gpu::adapter_info(&adapter)))
+            })
+            .as_ref()?;
+        #[expect(clippy::cast_possible_truncation, reason = "a display's scale")]
+        let size = (width, height, scale as f32);
+        // The first look at a viewer only says hello: wait for its first
+        // frame (a shot is taken once, not watched as a window is).
+        let until = std::time::Instant::now() + FIRST_FRAME;
+        let frame = loop {
+            let frame = importer.borrow_mut().paint(device, queue, adapter, size);
+            let session = importer.borrow().session().snapshot();
+            if frame.is_some() || session.frames > 0 || matches!(session.status, Status::Stopped(_)) || std::time::Instant::now() >= until {
+                break frame;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }?;
+        read_back(device, queue, &frame.texture, frame.width, frame.height).map(|rgba| (rgba, frame.width, frame.height))
+    });
+    let Some((rgba, w, h)) = pixels else { return scene };
+    let image = peniko::ImageData { data: peniko::Blob::new(Arc::new(rgba)), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: w, height: h };
+    let brush = peniko::ImageBrush::new(image);
+    scene.fill(
+        peniko::Fill::NonZero,
+        kurbo::Affine::IDENTITY,
+        anyrender::Paint::Image(brush.as_ref()),
+        Some(kurbo::Affine::scale(1.0 / scale)),
+        &kurbo::Rect::new(0.0, 0.0, f64::from(w) / scale, f64::from(h) / scale),
+    );
+    scene
+}
+
+/// How long a pane drawn headless waits for its viewer's first frame.
+const FIRST_FRAME: Duration = Duration::from_secs(8);
+
+/// `texture`'s RGBA8 pixels, rows packed.
+fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, width: u32, height: u32) -> Option<Vec<u8>> {
+    let row = width * 4;
+    let padded = row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("stage read back"), size: u64::from(padded * height), usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(height) } },
+        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
+    let slice = buffer.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+    let mapped = slice.get_mapped_range().ok()?;
+    let mut rgba = Vec::with_capacity((row * height) as usize);
+    for line in mapped.chunks(padded as usize) {
+        rgba.extend_from_slice(&line[..row as usize]);
+    }
+    Some(rgba)
 }

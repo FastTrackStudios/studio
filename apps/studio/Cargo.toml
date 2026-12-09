@@ -198,6 +198,9 @@ transport-bar.workspace = true
 progress-view.workspace = true
 # The window's frame timer.
 futures-timer.workspace = true
+# A GPU device of its own for the 3D pane drawn headless (stage_pane.rs), and
+# for its paint path's test (tests/layout.rs, ignored).
+pollster.workspace = true
 # Which fixtures light a lead point (Ignition's busk).
 light-patch.workspace = true
 # The effect library's effects, listed for the FX page.
@@ -268,8 +271,6 @@ fontique = { workspace = true, optional = true }
 # A fixture under test's attributes (tests/lights.rs).
 fixture.workspace = true
 architect-surface = { workspace = true, features = ["testing"] }
-# A GPU device for the 3D pane's paint path (tests/layout.rs, ignored).
-pollster.workspace = true
 # Who a lane plays on (`palette::Target`), in the setlist show's test.
 palette.workspace = true
 # The song progress bar's model, read in a test of a show's part on it.

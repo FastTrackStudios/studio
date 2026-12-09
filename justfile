@@ -154,6 +154,14 @@ studio-fast path="" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio {{path}} {{args}}
 
+# Every phone page shot headless by Studio itself (apps/studio/gallery/phone.txt; `--windowed` to check against a real
+# window, `--only <word>`, `--help`), with the window's libraries so the 3D stage draws.
+phone-gallery *args="":
+    cargo build --profile release-fast -p studio -p stage-viz
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio gallery {{args}}
+
 # The golden bench's script on your screen: the golden session (a fresh copy in
 # target/golden-open/unbreakable) in a real window, playing, its view moved one
 # step a presented frame (scroll, zoom, rows zoom, deep zoom, fast pans back and
