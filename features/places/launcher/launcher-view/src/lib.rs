@@ -32,6 +32,7 @@ mod icons;
 mod look;
 mod pages {
     pub mod address;
+    pub mod colours;
     pub mod desk;
     pub mod detail;
     pub mod fixture_test;

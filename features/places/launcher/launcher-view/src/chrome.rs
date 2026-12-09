@@ -40,6 +40,8 @@ pub fn tab_icon(tab: Tab) -> I {
         Tab::Looks => I::Hash,
         Tab::LightFx => I::Wave,
         Tab::Rig => I::Grip,
+        Tab::LightMacros => I::Sliders,
+        Tab::LightColours => I::Layers,
         Tab::Cues => I::Cues,
         Tab::More => I::More,
         Tab::Album => I::Disc,
@@ -55,6 +57,7 @@ pub fn more_icon(more: More) -> I {
         More::LightingVisualizer => I::Bulb,
         More::LightingCues => I::Cues,
         More::Rig => I::Grip,
+        More::ColourPresets => I::Layers,
         More::Notes => I::Pencil,
     }
 }

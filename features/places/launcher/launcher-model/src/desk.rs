@@ -158,6 +158,12 @@ pub struct PhoneDesk {
     /// The venue's stage points (its focus points), by name: where lead
     /// can be.
     pub points: Vec<String>,
+    /// The show's colour palettes: name and swatch (what a colour preset
+    /// is made of).
+    pub colours: Vec<(String, String)>,
+    /// Whether the presets are the desk's own (else made from the
+    /// colours: [`presets_from`]).
+    pub own_presets: bool,
 }
 
 /// A colour preset: its name and its colours, each a colour palette's name

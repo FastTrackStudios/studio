@@ -1314,6 +1314,7 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::More(More::Rig) => Does::Go(at.show_tab(Tab::Rig)),
         // The cue list is a page of Ignition's here (Cues left the pill).
         Press::More(More::LightingCues) => Does::Go(at.show_tab(Tab::Cues)),
+        Press::More(More::ColourPresets) => Does::Go(at.show_tab(Tab::LightColours)),
         Press::More(more) => play(None, Some(more)),
         Press::Step(by) => Does::Go(at.step_song(by, songs.len())),
         Press::PlaySong => listen(at.song, at.clone()),

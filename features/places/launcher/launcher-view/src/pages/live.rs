@@ -19,6 +19,7 @@ use launcher_model::busk::{Busk, BuskPress, CROSSFADES, Change, Focus, GoMode, H
 use launcher_model::desk::PhoneDesk;
 use launcher_model::gesture::{Dock, Gesture, Release};
 use launcher_model::live_fx::{FxKind, LENGTHS, LightAsk, Tagged, pick};
+use launcher_model::navigation::Tab;
 
 use crate::icons::{I, Icon};
 
@@ -94,22 +95,37 @@ pub fn StatusBar(on_light: Callback<LightAsk>) -> Element {
     }
 }
 
-/// The feed's switch: what the stage view draws.
+/// The feed's chips, top right: what the stage view draws (Live, Queued,
+/// Blind) and when a state change lands (GO MODE). Global across the
+/// Ignition tabs.
 #[component]
 pub fn ViewSwitch(on_light: Callback<LightAsk>) -> Element {
     let busk = use_busk();
     let send = use_send(on_light);
-    let view = busk.read().view;
+    let (view, mode) = (busk.read().view, busk.read().go);
     rsx! {
-        div { class: "lv-view", "data-live-view": "{view.name()}",
+        div { class: "lv-chips", "data-live-view": "{view.name()}", "data-live-go": "{mode.name()}",
             onclick: move |event| event.stop_propagation(),
-            for each in View::ALL {
-                button { key: "{each.name()}", class: "lv-view-b", "aria-pressed": if each == view { "true" } else { "false" },
-                    onclick: move |event| {
-                        event.stop_propagation();
-                        send.call(BuskPress::View(each));
-                    },
-                    "{each.name()}"
+            div { class: "lv-chipset",
+                for each in View::ALL {
+                    button { key: "{each.name()}", class: "lv-chip v{each.name().to_lowercase()}", "aria-pressed": if each == view { "true" } else { "false" },
+                        onclick: move |event| {
+                            event.stop_propagation();
+                            send.call(BuskPress::View(each));
+                        },
+                        "{each.name()}"
+                    }
+                }
+            }
+            div { class: "lv-chipset",
+                for each in GoMode::ALL {
+                    button { key: "{each.name()}", class: "lv-chip", "aria-pressed": if each == mode { "true" } else { "false" },
+                        onclick: move |event| {
+                            event.stop_propagation();
+                            send.call(BuskPress::SetGoMode(each));
+                        },
+                        "{each.name()}"
+                    }
                 }
             }
         }
@@ -129,25 +145,43 @@ pub fn MainBusk(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
         _ => launcher_model::looks::evenly(&desk.levels()).into_iter().map(|step| (step.at, step.name)).collect(),
     };
     let foci: Vec<(f32, String)> = Focus::ALL.iter().map(|f| (f.at(), f.name().to_owned())).collect();
+    let look_name = now.pending.look.clone().unwrap_or(now.look.clone()).unwrap_or_else(|| "No look".to_owned());
+    let auto_next = now.auto.then(|| now.planner.next.as_ref().map(|(look, _)| look.clone())).flatten();
+    let marks_count = |look: &launcher_model::looks::PhoneLook| look.steps.len();
     rsx! {
         div { class: "lv", "data-live-main": "",
             div { class: "lv-row",
-                LookPicker { desk: desk.clone(), look: now.look.clone(), queued: now.pending.look.clone(), send }
-                GoModes { mode: now.go, send }
+                button { class: "lv-lookchip", "data-queued": if now.pending.look.is_some() { "true" } else { "false" }, "data-live-look": "{look_name}",
+                    onclick: move |_| on_light.call(LightAsk::Open(Tab::Looks)),
+                    span { class: "lv-lookchip-label", "Look" }
+                    span { class: "lv-pick-name", "{look_name}" }
+                    if let Some(look) = &look {
+                        span { class: "lv-lookchip-steps", "{marks_count(look)} steps" }
+                    }
+                    Icon { name: I::ChevRight, size: 16 }
+                }
+                button { class: "lv-auto", "aria-pressed": if now.auto { "true" } else { "false" }, "data-busk-press": "auto", onclick: move |_| send.call(BuskPress::Auto), "Auto" }
             }
             div { class: "lv-row",
                 button { class: "lv-back", disabled: now.history.is_empty(), "data-live-press": "back", onclick: move |_| change(send, Change::Back),
                     Icon { name: I::Undo, size: 18 }
                     "Back"
                 }
-                button { class: "lv-gobtn", disabled: now.pending.is_empty(), "data-live-press": "go", "data-live-pending": "{now.pending.count()}",
-                    onclick: move |_| send.call(BuskPress::Go),
-                    "GO"
-                    if !now.pending.is_empty() {
-                        span { class: "lv-go-count", "{now.pending.count()}" }
+                if auto_next.is_some() && now.pending.is_empty() {
+                    button { class: "lv-gobtn auto", "data-live-press": "auto-go", onclick: move |_| on_light.call(LightAsk::AutoGo),
+                        span { class: "lv-go-word", "GO" }
+                        span { class: "lv-go-next", "Auto: next → {auto_next.clone().unwrap_or_default()}" }
+                    }
+                    button { class: "lv-reroll", "data-live-press": "reroll", onclick: move |_| on_light.call(LightAsk::Reroll), "New pick" }
+                } else {
+                    button { class: "lv-gobtn", disabled: now.pending.is_empty(), "data-live-press": "go", "data-live-pending": "{now.pending.count()}",
+                        onclick: move |_| send.call(BuskPress::Go),
+                        span { class: "lv-go-word", "GO" }
+                        if !now.pending.is_empty() {
+                            span { class: "lv-go-count", "{now.pending.count()}" }
+                        }
                     }
                 }
-                button { class: "lv-auto", "aria-pressed": if now.auto { "true" } else { "false" }, "data-busk-press": "auto", onclick: move |_| send.call(BuskPress::Auto), "Auto" }
             }
             Fader { label: "Energy", value: now.energy, queued: now.pending.energy, marks, set: move |v| change(send, Change::Energy(v)) }
             div { class: "lv-focus-row",
@@ -156,10 +190,10 @@ pub fn MainBusk(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
             }
             ActionBlock { desk: desk.clone(), on_light }
             div { class: "lv-row",
-                PresetRow { presets: desk.presets.iter().map(|t| t.name.clone()).collect::<Vec<_>>(), busk: now.clone(), send }
+                PresetRow { presets: desk.presets.clone(), busk: now.clone(), send, on_light }
                 Tempo { busk: now.clone(), send }
             }
-            div { class: "lv-row",
+            div { class: "lv-row lv-holds",
                 for (n , hold) in Hold::ALL.into_iter().enumerate() {
                     button { key: "{hold.name()}", class: "bk-out h{n}", "aria-pressed": if now.hold == Some(hold) { "true" } else { "false" }, "data-busk-hold": "{hold.name()}",
                         onclick: move |_| send.call(BuskPress::Hold(hold)),
@@ -169,61 +203,10 @@ pub fn MainBusk(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
                 }
                 button { class: "lv-talk", "aria-pressed": if now.talking { "true" } else { "false" }, "data-busk-press": "talking", onclick: move |_| send.call(BuskPress::Talking),
                     Icon { name: I::Mic, size: 16 }
+                    "Talking"
                 }
             }
             MastersStrip { busk: now.clone(), send }
-        }
-    }
-}
-
-/// The look playing, picked from a list.
-#[component]
-fn LookPicker(desk: PhoneDesk, look: Option<String>, queued: Option<Option<String>>, send: Callback<BuskPress>) -> Element {
-    let mut open = use_signal(|| false);
-    let shown = queued.clone().unwrap_or(look.clone()).unwrap_or_else(|| "No look".to_owned());
-    rsx! {
-        div { class: "lv-picker",
-            button { class: "lv-pick", "data-queued": if queued.is_some() { "true" } else { "false" }, "data-live-look": "{shown}", onclick: move |_| open.set(!open()),
-                span { class: "lv-pick-name", "{shown}" }
-                Icon { name: I::ChevDown, size: 16 }
-            }
-            if open() {
-                div { class: "lv-menu", "data-live-looks": "{desk.looks.len()}",
-                    for each in desk.looks.iter() {
-                        {
-                            let name = each.name.clone();
-                            rsx! {
-                                button { key: "{each.id}", class: if look.as_deref() == Some(name.as_str()) { "lv-menu-i on" } else { "lv-menu-i" },
-                                    onclick: move |_| {
-                                        open.set(false);
-                                        change(send, Change::Look(Some(name.clone())));
-                                    },
-                                    "{each.name}"
-                                }
-                            }
-                        }
-                    }
-                    if desk.looks.is_empty() {
-                        span { class: "lv-menu-none", "No looks saved yet: make one on Looks." }
-                    }
-                    button { class: "lv-menu-i", onclick: move |_| { open.set(false); change(send, Change::Look(None)); }, "No look" }
-                }
-            }
-        }
-    }
-}
-
-/// GO MODE as three segments.
-#[component]
-fn GoModes(mode: GoMode, send: Callback<BuskPress>) -> Element {
-    rsx! {
-        div { class: "lv-modes", "data-live-go": "{mode.name()}",
-            for each in GoMode::ALL {
-                button { key: "{each.name()}", class: "lv-modes-b", "aria-pressed": if each == mode { "true" } else { "false" },
-                    onclick: move |_| send.call(BuskPress::SetGoMode(each)),
-                    "{each.name()}"
-                }
-            }
         }
     }
 }
@@ -306,18 +289,22 @@ fn LeadPicker(points: Vec<String>, leads: Vec<String>, queued: bool, send: Callb
     }
 }
 
-/// The colour preset and NEXT colour.
+/// The colour preset now, its colour and the next as swatches (the chip
+/// opens Colour Presets), and NEXT.
 #[component]
-fn PresetRow(presets: Vec<String>, busk: Busk, send: Callback<BuskPress>) -> Element {
+fn PresetRow(presets: Vec<launcher_model::desk::ColourPreset>, busk: Busk, send: Callback<BuskPress>, on_light: Callback<LightAsk>) -> Element {
     let at = busk.pending.preset.unwrap_or(busk.preset);
-    let name = presets.get(at).cloned().unwrap_or_else(|| "No preset".to_owned());
-    let next = if presets.is_empty() { 0 } else { (at + 1) % presets.len() };
+    let preset = presets.get(at).cloned();
+    let name = preset.as_ref().map_or_else(|| "No preset".to_owned(), |p| p.name.clone());
+    let swatch = |n: usize| preset.as_ref().filter(|p| !p.colours.is_empty()).map(|p| p.colours[n % p.colours.len()].1.clone());
+    let (now_colour, next_colour) = (swatch(busk.colour), swatch(busk.colour + 1 + busk.pending.next_colours));
     rsx! {
         div { class: "lv-preset-row",
-            button { class: "lv-preset", disabled: presets.is_empty(), "data-queued": if busk.pending.preset.is_some() { "true" } else { "false" }, "data-live-press": "preset",
-                onclick: move |_| change(send, Change::Preset(next)),
+            button { class: "lv-preset", "data-queued": if busk.pending.preset.is_some() { "true" } else { "false" }, "data-live-preset": "{name}",
+                onclick: move |_| on_light.call(LightAsk::Open(Tab::LightColours)),
+                span { class: "lv-swatch", style: "background:{now_colour.clone().unwrap_or_else(|| \"#26262c\".to_owned())};" }
+                span { class: "lv-swatch next", style: "background:{next_colour.clone().unwrap_or_else(|| \"#26262c\".to_owned())};" }
                 span { class: "lv-pick-name", "{name}" }
-                Icon { name: I::ChevDown, size: 14 }
             }
             button { class: "lv-next", disabled: presets.is_empty(), "data-queued": if busk.pending.next_colours > 0 { "true" } else { "false" }, "data-live-press": "next-colour",
                 onclick: move |_| change(send, Change::NextColour),
@@ -340,6 +327,15 @@ fn Tempo(busk: Busk, send: Callback<BuskPress>) -> Element {
             button { class: "lv-time", "aria-pressed": if busk.time == TimeScale::Double { "true" } else { "false" }, "data-live-press": "double-time", onclick: move |_| send.call(BuskPress::Time(TimeScale::Double)), "×2" }
         }
     }
+}
+
+/// The masters strip for a page of its own (Macros).
+#[component]
+pub fn MastersRow(on_light: Callback<LightAsk>) -> Element {
+    let busk = use_busk();
+    let send = use_send(on_light);
+    let now = busk.read().clone();
+    rsx! { MastersStrip { busk: now, send } }
 }
 
 /// The masters: collapsed to their values; a tap opens the four faders.
@@ -492,7 +488,8 @@ pub fn ActionBlock(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
     rsx! {
         div { class: "lv-actions", "data-live-actions": "",
             onpointermove: move |event: PointerEvent| {
-                if let Some(held) = *pressing.peek()
+                let now = *pressing.peek();
+                if let Some(held) = now
                     && held.pointer == event.pointer_id()
                     && !held.gesture.locked()
                 {

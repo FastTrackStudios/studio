@@ -9,6 +9,7 @@
 
 use dioxus::prelude::*;
 use launcher_model::desk::{DeskEntry, DeskGroup, DeskParam, DeskPress, Family, Hold, PhoneDesk};
+use launcher_model::live_fx::LightAsk;
 
 use crate::icons::{I, Icon};
 
@@ -18,8 +19,6 @@ const RATES: [(f32, &str); 5] = [(0.25, "¼"), (0.5, "½"), (1.0, "1×"), (2.0, 
 const SPREADS: [(f32, &str); 4] = [(0.0, "Together"), (90.0, "Chase"), (180.0, "Odd/even"), (360.0, "Fan")];
 /// The steps of a level or a size.
 const STEPS: u8 = 10;
-/// What the Looks tab paints, in order.
-const LOOKS: [Family; 6] = [Family::Level, Family::Colour, Family::Position, Family::Beam, Family::Look, Family::Special];
 /// What the FX tab paints.
 const FX: [Family; 2] = [Family::Fx, Family::Hit];
 
@@ -47,34 +46,116 @@ pub(crate) fn NoDesk(press: Callback<DeskPress>) -> Element {
     }
 }
 
-/// The Looks tab: pick groups, paint their level, colour, position or beam.
+/// The FX tab: what's running (each stopped or nudged: rate, size,
+/// spread), then the picked groups' effects, from the show's desk or the
+/// effect library (a library effect a group's column hasn't is added to
+/// it, one undo step), and their hits. A selection is state: it lands as
+/// GO MODE says.
 #[component]
-pub fn PhoneLooks(desk: PhoneDesk, press: Callback<DeskPress>) -> Element {
-    let picked = use_picked();
-    let family = use_signal(|| Family::Colour);
-    if desk.groups.is_empty() {
-        return rsx! { NoDesk { press } };
-    }
-    let of = groups_with(&desk, &LOOKS);
-    rsx! {
-        Picker { desk: desk.clone(), of, picked }
-        Paint { desk, picked: picked(), families: LOOKS.to_vec(), family, press }
-    }
-}
-
-/// The FX tab: pick groups, run their effects (rate, spread, size) or flash
-/// their hits.
-#[component]
-pub fn PhoneFx(desk: PhoneDesk, press: Callback<DeskPress>) -> Element {
+pub fn PhoneFx(desk: PhoneDesk, press: Callback<DeskPress>, on_light: Callback<LightAsk>) -> Element {
     let picked = use_picked();
     let family = use_signal(|| Family::Fx);
+    let mut source = use_signal(|| false);
+    let busk = crate::pages::live::use_busk();
+    let gate = use_callback(move |presses: Vec<DeskPress>| {
+        let mut busk = busk;
+        let drives = busk.write().press(launcher_model::busk::BuskPress::Change { change: launcher_model::busk::Change::Desk(presses), at: crate::pages::live::now_ms() });
+        if !drives.is_empty() {
+            on_light.call(LightAsk::Drives(drives));
+        }
+    });
     if desk.groups.is_empty() {
         return rsx! { NoDesk { press } };
     }
     let of = groups_with(&desk, &FX);
+    let chosen = picked();
     rsx! {
+        Running { desk: desk.clone(), press }
         Picker { desk: desk.clone(), of, picked }
-        Paint { desk, picked: picked(), families: FX.to_vec(), family, press }
+        div { class: "dk-seg", role: "tablist",
+            button { class: "dk-seg-btn", "aria-selected": if source() { "false" } else { "true" }, "data-fx-source": "show", onclick: move |_| source.set(false), "The show's" }
+            button { class: "dk-seg-btn", "aria-selected": if source() { "true" } else { "false" }, "data-fx-source": "library", onclick: move |_| source.set(true), "Library" }
+        }
+        if source() {
+            Library { desk: desk.clone(), chosen, on_light }
+        } else {
+            Paint { desk, picked: picked(), families: FX.to_vec(), family, press, gate: Some(gate) }
+        }
+    }
+}
+
+/// Every effect running: its group and name, stopped, or nudged.
+#[component]
+fn Running(desk: PhoneDesk, press: Callback<DeskPress>) -> Element {
+    let running = desk.running();
+    let count = running.len();
+    if running.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "fx-running", "data-fx-running": "{count}",
+            span { class: "lk-label", "Running" }
+            for each in running {
+                div { key: "{each.column}", class: "fx-run",
+                    div { class: "fx-run-head",
+                        span { class: "fx-run-lamp" }
+                        span { class: "fx-run-name", "{each.name}" }
+                        span { class: "fx-run-group", "{each.group}" }
+                        button { class: "fx-stop", "data-fx-stop": "{each.group}", onclick: move |_| press.call(DeskPress::Release { column: each.column }), Icon { name: I::X, size: 16 } }
+                    }
+                    div { class: "fx-nudges",
+                        Nudge { word: "Rate", shown: format!("{:.2}×", each.rate), down: DeskPress::Param { column: each.column, param: DeskParam::Rate, value: (each.rate / 2.0).max(0.125) }, up: DeskPress::Param { column: each.column, param: DeskParam::Rate, value: (each.rate * 2.0).min(8.0) }, press }
+                        Nudge { word: "Size", shown: format!("{:.0}%", each.size * 100.0), down: DeskPress::Param { column: each.column, param: DeskParam::Size, value: (each.size - 0.1).max(0.0) }, up: DeskPress::Param { column: each.column, param: DeskParam::Size, value: (each.size + 0.1).min(1.0) }, press }
+                        Nudge { word: "Spread", shown: format!("{:.0}°", each.phase), down: DeskPress::Param { column: each.column, param: DeskParam::Phase, value: (each.phase - 45.0).max(0.0) }, up: DeskPress::Param { column: each.column, param: DeskParam::Phase, value: (each.phase + 45.0).min(360.0) }, press }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A parameter nudged down or up.
+#[component]
+fn Nudge(word: &'static str, shown: String, down: DeskPress, up: DeskPress, press: Callback<DeskPress>) -> Element {
+    rsx! {
+        div { class: "fx-nudge",
+            button { class: "fx-nudge-b", onclick: move |_| press.call(down), Icon { name: I::ChevLeft, size: 16 } }
+            span { class: "fx-nudge-words", span { class: "fx-nudge-word", "{word}" } span { class: "fx-nudge-value", "{shown}" } }
+            button { class: "fx-nudge-b", onclick: move |_| press.call(up), Icon { name: I::ChevRight, size: 16 } }
+        }
+    }
+}
+
+/// The effect library: each effect and its tags (edited by typing), run
+/// on the picked groups.
+#[component]
+fn Library(desk: PhoneDesk, chosen: Vec<usize>, on_light: Callback<LightAsk>) -> Element {
+    let mut tagging = use_signal(|| None::<String>);
+    rsx! {
+        div { class: "fx-library", "data-fx-library": "{desk.library.len()}",
+            if desk.library.is_empty() {
+                p { class: "lk-none", "The effect library is empty here." }
+            }
+            for (effect , tags) in desk.library.clone() {
+                div { key: "{effect}", class: "fx-lib",
+                    button { class: "fx-lib-run", disabled: chosen.is_empty(), "data-fx-effect": "{effect}",
+                        onclick: { let (desk, chosen, effect) = (desk.clone(), chosen.clone(), effect.clone()); move |_| on_light.call(LightAsk::Fx(desk.library_run(&chosen, &effect))) },
+                        span { class: "fx-lib-name", "{effect}" }
+                        span { class: "fx-lib-tags", {tags.join(" · ")} }
+                    }
+                    if tagging().as_deref() == Some(effect.as_str()) {
+                        input { class: "lk-input", value: tags.join(", "),
+                            onchange: { let effect = effect.clone(); move |event: FormEvent| {
+                                tagging.set(None);
+                                on_light.call(LightAsk::Tags { item: launcher_model::live_fx::FxItem::Effect(effect.clone()), tags: launcher_model::live_fx::tags_typed(&event.value()) });
+                            } },
+                        }
+                    } else {
+                        button { class: "lk-edit", title: "Tags", onclick: { let effect = effect.clone(); move |_| tagging.set(Some(effect.clone())) }, Icon { name: I::Tag, size: 16 } }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -154,7 +235,7 @@ fn GroupTile(group: DeskGroup, on: bool, onclick: Option<EventHandler<MouseEvent
 /// What the picked groups are painted with: a family at a time, who has
 /// it, and its palettes.
 #[component]
-fn Paint(desk: PhoneDesk, picked: Vec<usize>, families: Vec<Family>, family: Signal<Family>, press: Callback<DeskPress>) -> Element {
+fn Paint(desk: PhoneDesk, picked: Vec<usize>, families: Vec<Family>, family: Signal<Family>, press: Callback<DeskPress>, #[props(default)] gate: Option<Callback<Vec<DeskPress>>>) -> Element {
     let offered = desk.families(&picked, &families);
     let Some(&first) = offered.first() else {
         return rsx! {
@@ -187,9 +268,13 @@ fn Paint(desk: PhoneDesk, picked: Vec<usize>, families: Vec<Family>, family: Sig
             (entry, select, down, up)
         })
         .collect();
-    let send = move |all: &[DeskPress]| {
-        for one in all {
-            press.call(*one);
+    // A selection lands as GO MODE says when gated; the rest at once.
+    let send = move |all: &[DeskPress]| match gate {
+        Some(gate) if all.iter().all(|one| matches!(one, DeskPress::Select { .. })) => gate.call(all.to_vec()),
+        _ => {
+            for one in all {
+                press.call(*one);
+            }
         }
     };
     let (lock_ids, back_ids, level_ids, rate_ids, spread_ids, size_ids, fx_level_ids) =

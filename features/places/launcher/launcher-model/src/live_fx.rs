@@ -286,6 +286,8 @@ pub enum LightAsk {
     Tags { item: FxItem, tags: Vec<String> },
     /// The tags the desk's palette of `kind` selects.
     KindTags { kind: FxKind, tags: Vec<String> },
+    /// The colour presets, in order: each a name and its colour palettes.
+    Presets(Vec<(String, Vec<String>)>),
     /// AUTO: its queued look now (GO in auto).
     AutoGo,
     /// AUTO: another pick for the next look.

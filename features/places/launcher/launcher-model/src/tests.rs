@@ -367,6 +367,8 @@ fn a_setlists_pill_swipes_through_overview_session_signal_and_ignition() {
     assert_eq!(ignition.pill(true), ignition.pill(false), "a dedicated show's Cues are in More too");
     let Does::Go(cues) = press(&home(), &ignition, None, Press::More(More::LightingCues)) else { panic!("goes") };
     assert_eq!(cues.tab(), Some(Tab::Cues), "More's cue list is Ignition's Cues page");
+    let Does::Go(colours) = press(&home(), &ignition, None, Press::More(More::ColourPresets)) else { panic!("goes") };
+    assert_eq!((colours.tab(), colours.set()), (Some(Tab::LightColours), Some(TabSet::Ignition)), "Colour Presets, under the feed");
     assert_eq!(ignition.swipe_set(1), ignition, "held at the last");
     assert_eq!(at.swipe_set(-1), at, "held at the first");
     assert_eq!(ignition.swipe_set(-3), at, "back to Overview: its first tab");

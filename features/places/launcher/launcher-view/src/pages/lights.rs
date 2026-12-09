@@ -9,9 +9,10 @@
 //! whole height) and shows it again.
 
 use dioxus::prelude::*;
-use launcher_model::busk::{Busk, BuskPress, Energy, Hold};
+use launcher_model::busk::{BuskPress, Hold};
 use launcher_model::desk::{DeskPress, PhoneDesk};
-use launcher_model::ignition::{Ask, Colour, Cue, Fx, Ignition, IgnitionPress, Listen, Look, MASTER_STEPS, Mode, Shows};
+use launcher_model::ignition::{Ask, Cue, Ignition, IgnitionPress, MASTER_STEPS, Mode, Shows};
+use launcher_model::live_fx::LightAsk;
 use launcher_model::navigation::Tab;
 
 use crate::icons::{I, Icon};
@@ -32,6 +33,8 @@ pub fn sections(tab: Tab) -> &'static [&'static str] {
     match tab {
         Tab::Ignition => &["Output", "Now", "Master", "Blackout and flash", "Tap tempo"],
         Tab::Looks => &["Looks", "Color", "Position", "Beam"],
+        Tab::LightMacros => &["Groups", "Colour", "FX", "Dimmer", "Position", "Beam"],
+        Tab::LightColours => &["Colour Presets"],
         Tab::LightFx => &["Chases", "Strobe", "Movement", "Speed"],
         Tab::Rig => &["Groups", "Fixtures"],
         Tab::Cues => &["Cue list"],
@@ -101,9 +104,10 @@ pub fn LightsView(
     /// Told each press on the addresses.
     #[props(default)]
     on_address: Option<EventHandler<launcher_model::address::AddressPress>>,
-    /// Told the busk's controls each time a press changes them.
+    /// Told what Ignition's live pages ask: the busk's drives, a look
+    /// recorded, effects run, tags, a page opened.
     #[props(default)]
-    on_busk: Option<EventHandler<Busk>>,
+    on_light: Option<EventHandler<LightAsk>>,
     /// The fixture the Rig tab tests, read by the app; none: not testing.
     #[props(default)]
     tested: Option<fixture_test::TestedFixture>,
@@ -117,6 +121,12 @@ pub fn LightsView(
 ) -> Element {
     let mut settings = use_signal(|| false);
     let own = use_signal(|| true);
+    let light = use_callback(move |ask: LightAsk| {
+        if let Some(on_light) = on_light {
+            on_light.call(ask);
+        }
+    });
+    let lit = on_light.is_some();
     let mut shown = visualizer.unwrap_or(own);
     let toggle = move |()| {
         let now = !shown();
@@ -131,12 +141,15 @@ pub fn LightsView(
             if shown() {
                 div { class: "ln-lights-feed", "data-lights-feed": "", onclick: move |_| settings.set(settings_after_press(settings())),
                     {feed}
+                    if lit {
+                        crate::pages::live::ViewSwitch { on_light: light }
+                    }
                     if settings() {
                         VisualizerSettings {}
                     }
                 }
             }
-            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, shows, at, on_ask, on_busk, start, desk, on_desk, patch, on_address, tested, on_test }
+            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, shows, at, on_ask, on_light, start, desk, on_desk, patch, on_address, tested, on_test }
         }
     }
 }
@@ -175,7 +188,7 @@ pub fn LightControls(
     #[props(default)] shows: Shows,
     #[props(default)] at: f64,
     #[props(default)] on_ask: Option<EventHandler<Ask>>,
-    #[props(default)] on_busk: Option<EventHandler<Busk>>,
+    #[props(default)] on_light: Option<EventHandler<LightAsk>>,
     #[props(default)] start: Option<Mode>,
     #[props(default)] desk: Option<PhoneDesk>,
     #[props(default)] on_desk: Option<EventHandler<DeskPress>>,
@@ -192,19 +205,27 @@ pub fn LightControls(
             on_desk.call(press);
         }
     });
+    let light = use_callback(move |ask: LightAsk| {
+        if let Some(on_light) = on_light {
+            on_light.call(ask);
+        }
+    });
     // The Rig tab has a page when there's a rig, desk or no desk.
     let desk = if tab == Tab::Rig && desk.is_none() && patch.is_some() { Some(PhoneDesk::default()) } else { desk };
-    if let (Some(desk), Tab::Looks | Tab::LightFx | Tab::Rig) = (desk, tab) {
+    if let (Some(desk), Tab::Looks | Tab::LightFx | Tab::Rig | Tab::LightMacros | Tab::LightColours) = (desk.clone(), tab) {
         let outputs: Vec<(String, bool)> = OUTPUTS.iter().map(|(name, works)| ((*name).to_owned(), *works)).collect();
         return rsx! {
             section { class: "bk-surface", "data-lights-controls": "{tab.name()}",
                 button { class: "bk-handle", title: toggle_title_of(feed_shown), "data-lights-press": "feed", onclick: move |_| on_toggle_feed.call(()),
                     span {}
                 }
+                crate::pages::live::StatusBar { on_light: light }
                 div { class: "bk", "data-desk-tab": "{tab.name()}",
                     match tab {
-                        Tab::Looks => rsx! { crate::pages::desk::PhoneLooks { desk, press: desk_press } },
-                        Tab::LightFx => rsx! { crate::pages::desk::PhoneFx { desk, press: desk_press } },
+                        Tab::Looks => rsx! { crate::pages::looks::PhoneLooks { desk, on_light: light } },
+                        Tab::LightFx => rsx! { crate::pages::desk::PhoneFx { desk, press: desk_press, on_light: light } },
+                        Tab::LightMacros => rsx! { crate::pages::macros::PhoneMacros { desk, press: desk_press, on_light: light } },
+                        Tab::LightColours => rsx! { crate::pages::colours::PhoneColours { desk, on_light: light } },
                         _ => rsx! { crate::pages::desk::PhoneRig { desk, press: desk_press, outputs, patch, on_address, tested, on_test } },
                     }
                 }
@@ -220,7 +241,8 @@ pub fn LightControls(
                 button { class: "bk-handle", title: toggle_title, "data-lights-press": "feed", onclick: move |_| on_toggle_feed.call(()),
                     span {}
                 }
-                IgnitionControls { shows, at, on_ask, on_busk, start }
+                crate::pages::live::StatusBar { on_light: light }
+                IgnitionControls { shows, at, on_ask, on_light: light, start, desk: desk.clone().unwrap_or_default() }
             }
         };
     }
@@ -271,8 +293,11 @@ pub fn IgnitionControls(
     shows: Shows,
     #[props(default)] at: f64,
     #[props(default)] on_ask: Option<EventHandler<Ask>>,
-    #[props(default)] on_busk: Option<EventHandler<Busk>>,
+    on_light: Callback<LightAsk>,
     #[props(default)] start: Option<Mode>,
+    /// The show's desk, the busk plays it.
+    #[props(default)]
+    desk: PhoneDesk,
 ) -> Element {
     let begun = move |shows: &Shows| {
         let mut ig = Ignition::new(shows.clone());
@@ -290,13 +315,9 @@ pub fn IgnitionControls(
     }
     let mut picking = use_signal(|| false);
     let press = use_callback(move |press: IgnitionPress| {
-        let busked = matches!(press, IgnitionPress::Busk(_));
         let ask = ig.write().press(press);
         if let (Some(ask), Some(on_ask)) = (ask, on_ask) {
             on_ask.call(ask);
-        }
-        if busked && let Some(on_busk) = on_busk {
-            on_busk.call(ig.read().busk.clone());
         }
     });
     let now = ig.read().clone();
@@ -357,120 +378,21 @@ pub fn IgnitionControls(
                         }
                     }
                 },
-                Mode::Auto | Mode::Manual => rsx! {
-                    div { class: "bk-top",
-                        button { class: "bk-auto", "aria-pressed": if now.busk.auto { "true" } else { "false" }, "data-busk-press": "auto", onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Auto)),
-                            span { class: "bk-switch", span { class: "bk-knob" } }
-                            span { class: "bk-word", "Auto" }
-                        }
-                        button { class: "bk-talk", "aria-pressed": if now.busk.talking { "true" } else { "false" }, "data-busk-press": "talking", onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Talking)),
-                            Icon { name: I::Mic, size: 18 }
-                            span { class: "bk-word", "Talking" }
-                        }
-                    }
+                // Busking: the main page, everything a full show needs.
+                Mode::Auto | Mode::Manual => rsx! {},
+            }
+            match mode {
+                Mode::Manual | Mode::Auto => rsx! { crate::pages::live::MainBusk { desk, on_light } },
+                Mode::Cues => rsx! {
+                    Holds { on_light }
+                    CuesPage { ig: now.clone(), press }
+                },
+                Mode::Synced => rsx! {
+                    Holds { on_light }
+                    SyncedPage { ig: now.clone(), at, press }
                 },
             }
-            Holds { ig: now.clone(), press }
-            match mode {
-                Mode::Manual => rsx! { ManualPage { ig: now.clone(), press } },
-                Mode::Auto => rsx! { AutoPage { ig: now.clone(), press } },
-                Mode::Cues => rsx! { CuesPage { ig: now.clone(), press } },
-                Mode::Synced => rsx! { SyncedPage { ig: now.clone(), at, press } },
-            }
         }
-    }
-}
-
-/// By hand: a colour, a look in it, an effect to the tempo, the strobe
-/// while held, the master and the tempo.
-#[component]
-fn ManualPage(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
-    let (lit, on_look, on_fx, strobe, hex) = (ig.colour, ig.look, ig.fx, ig.strobe, ig.colour.hex());
-    rsx! {
-        div { class: "ig-colours",
-            for colour in Colour::ALL {
-                button { key: "{colour.name()}", class: "ig-colour", title: "{colour.name()}", "aria-pressed": if lit == colour { "true" } else { "false" },
-                    "data-ignition-colour": "{colour.name()}",
-                    onclick: move |_| press.call(IgnitionPress::Colour(colour)),
-                    span { class: "ig-colour-chip", style: "background:{colour.hex()};" }
-                }
-            }
-        }
-        div { class: "ig-looks",
-            for look in Look::ALL {
-                button { key: "{look.name()}", class: "ig-look", "aria-pressed": if on_look == look { "true" } else { "false" }, "data-ignition-look": "{look.name()}",
-                    style: "--c:{hex};",
-                    onclick: move |_| press.call(IgnitionPress::Look(look)),
-                    span { class: "ig-look-lamp" }
-                    "{look.name()}"
-                }
-            }
-        }
-        div { class: "ig-fx-row",
-            div { class: "ig-fx",
-                for fx in Fx::ALL {
-                    button { key: "{fx.name()}", class: "ig-fx-b", "aria-pressed": if on_fx == Some(fx) { "true" } else { "false" }, "data-ignition-fx": "{fx.name()}",
-                        onclick: move |_| press.call(IgnitionPress::Fx(fx)),
-                        "{fx.name()}"
-                    }
-                }
-            }
-            button { class: "ig-strobe", "aria-pressed": if strobe { "true" } else { "false" }, "data-ignition-press": "strobe",
-                onpointerdown: move |_| press.call(IgnitionPress::Strobe(true)),
-                onpointerup: move |_| press.call(IgnitionPress::Strobe(false)),
-                onpointerleave: move |_| press.call(IgnitionPress::Strobe(false)),
-                "Strobe"
-            }
-        }
-        Master { ig: ig.clone(), press }
-        Tempo { ig, press }
-    }
-}
-
-/// Auto: what it listens to, the energy lever, the sections stepped, the tempo.
-#[component]
-fn AutoPage(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
-    let stop = Energy::ALL.iter().position(|energy| *energy == ig.busk.energy).unwrap_or(1);
-    // The thumb's centre: each stop the middle of its quarter.
-    let thumb = 12.5 + 25.0 * stop as f64;
-    let (heard, energy_name) = (ig.listen, ig.busk.energy.name());
-    rsx! {
-        div { class: "ig-listen",
-            span { class: "ig-label", "Listening to" }
-            for listen in Listen::ALL {
-                button { key: "{listen.name()}", class: "ig-chip", "aria-pressed": if heard == listen { "true" } else { "false" }, "data-ignition-listen": "{listen.name()}",
-                    onclick: move |_| press.call(IgnitionPress::Listen(listen)),
-                    "{listen.name()}"
-                }
-            }
-        }
-        div { class: "bk-lever", "data-busk-lever": "{energy_name}",
-            div { class: "bk-track",
-                div { class: "bk-fill e{stop}", style: "width:{thumb}%;" }
-                div { class: "bk-thumb e{stop}", style: "left:{thumb}%;" }
-                for energy in Energy::ALL {
-                    button { key: "{energy.name()}", class: "bk-stop", title: "{energy.name()}", "data-busk-energy": "{energy.name()}",
-                        onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Energy(energy))),
-                    }
-                }
-            }
-            div { class: "bk-ticks",
-                for (n , energy) in Energy::ALL.into_iter().enumerate() {
-                    span { key: "{energy.name()}", class: if n == stop { "bk-tick on e{n}" } else { "bk-tick" }, "{energy.name()}" }
-                }
-            }
-        }
-        div { class: "bk-pads",
-            button { class: "bk-pad bk-step", "data-busk-press": "section-back", onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Section(-1))),
-                Icon { name: I::SectionBack, size: 30 }
-                span { class: "bk-pad-word", "Previous" }
-            }
-            button { class: "bk-pad bk-step", "data-busk-press": "section-forward", onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Section(1))),
-                Icon { name: I::SectionForward, size: 30 }
-                span { class: "bk-pad-word", "Next" }
-            }
-        }
-        Tempo { ig, press }
     }
 }
 
@@ -615,31 +537,23 @@ fn Master(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
     }
 }
 
-/// The tapped tempo, halved and doubled.
+/// The stage held (walk-in, blue or black out) over a show: rare, so slim
+/// chips, lit when on.
 #[component]
-fn Tempo(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
-    let started = use_hook(std::time::Instant::now);
-    rsx! {
-        div { class: "bk-tempo",
-            button { class: "bk-x", title: "Half the tempo", "data-busk-press": "half", onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Half)), "½" }
-            button { class: "bk-tap", "data-busk-press": "tap", onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Tap(started.elapsed().as_secs_f64() * 1000.0))),
-                span { class: "bk-bpm", "{ig.busk.bpm.round()}" }
-                span { class: "bk-unit", "Tap · BPM" }
-            }
-            button { class: "bk-x", title: "Double the tempo", "data-busk-press": "double", onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Double)), "×2" }
-        }
-    }
-}
-
-/// The stage held (walk-in, blue or black out), over any of the four:
-/// rare, so slim chips, lit when on.
-#[component]
-fn Holds(ig: Ignition, press: Callback<IgnitionPress>) -> Element {
+fn Holds(on_light: Callback<LightAsk>) -> Element {
+    let busk = crate::pages::live::use_busk();
+    let held = busk.read().hold;
     rsx! {
         div { class: "bk-outs",
             for (n , hold) in Hold::ALL.into_iter().enumerate() {
-                button { key: "{hold.name()}", class: "bk-out h{n}", "aria-pressed": if ig.busk.hold == Some(hold) { "true" } else { "false" }, "data-busk-hold": "{hold.name()}",
-                    onclick: move |_| press.call(IgnitionPress::Busk(BuskPress::Hold(hold))),
+                button { key: "{hold.name()}", class: "bk-out h{n}", "aria-pressed": if held == Some(hold) { "true" } else { "false" }, "data-busk-hold": "{hold.name()}",
+                    onclick: move |_| {
+                        let mut busk = busk;
+                        let drives = busk.write().press(BuskPress::Hold(hold));
+                        if !drives.is_empty() {
+                            on_light.call(LightAsk::Drives(drives));
+                        }
+                    },
                     span { class: "bk-dot" }
                     "{hold.name()}"
                 }

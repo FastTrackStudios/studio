@@ -13,7 +13,7 @@ use launcher_model::macros::{Row, page_of, pages, step};
 
 use crate::icons::{I, Icon};
 use crate::pages::desk::{Picked, gradient};
-use crate::pages::live::{LiveDeck, now_ms, use_busk};
+use crate::pages::live::{ActionBlock, MastersRow, now_ms, use_busk};
 
 /// The picked groups: the shared ones when the launcher keeps them.
 fn use_picked() -> Signal<Vec<usize>> {
@@ -52,7 +52,8 @@ pub fn PhoneMacros(desk: PhoneDesk, press: Callback<DeskPress>, on_light: Callba
                     },
                 }
             }
-            LiveDeck { desk, on_light }
+            ActionBlock { desk: desk.clone(), on_light }
+            MastersRow { on_light }
         }
     }
 }

@@ -86,6 +86,9 @@ pub enum Tab {
     Looks,
     /// The lights' effects: chases, strobe, movement, their speed.
     LightFx,
+    /// The colour presets: browsed, picked, edited (from the main page's
+    /// colour chip, and More).
+    LightColours,
     /// The groups and fixtures, set by hand.
     Rig,
     /// A programmed show's cue list (a dedicated show's, in Rig's place).
@@ -113,6 +116,7 @@ impl Tab {
             Tab::Ignition => "Ignition",
             Tab::Looks => "Looks",
             Tab::Rig => "Rig",
+            Tab::LightColours => "Colour Presets",
             Tab::Cues => "Cues",
             Tab::More => "More",
             Tab::Album => "Album",
@@ -126,7 +130,7 @@ impl Tab {
             Tab::Overview | Tab::Notes | Tab::Chart | Tab::Lyrics => Some(TabSet::Overview),
             Tab::Session | Tab::Mixer | Tab::SessionFx => Some(TabSet::Session),
             Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser => Some(TabSet::Signal),
-            Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::Rig | Tab::Cues => Some(TabSet::Ignition),
+            Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => Some(TabSet::Ignition),
             Tab::More | Tab::Album | Tab::Review => None,
         }
     }
@@ -194,7 +198,7 @@ impl TabSet {
     }
 }
 
-const SETLIST_TABS: [Tab; 18] = [
+const SETLIST_TABS: [Tab; 19] = [
     Tab::Overview,
     Tab::Notes,
     Tab::Chart,
@@ -210,12 +214,13 @@ const SETLIST_TABS: [Tab; 18] = [
     Tab::LightMacros,
     Tab::Looks,
     Tab::LightFx,
+    Tab::LightColours,
     Tab::Rig,
     Tab::Cues,
     Tab::More,
 ];
 const SESSION_TABS: [Tab; 2] = [Tab::Album, Tab::Review];
-const REALTIME_TABS: [Tab; 7] = [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::Cues, Tab::More];
+const REALTIME_TABS: [Tab; 8] = [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::LightColours, Tab::Rig, Tab::Cues, Tab::More];
 const SETLIST_SETS: [TabSet; 4] = [TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition];
 const REALTIME_SETS: [TabSet; 1] = [TabSet::Ignition];
 
@@ -273,16 +278,19 @@ pub enum More {
     /// The rig: its groups and every fixture's DMX address (a page here,
     /// for when a show's Cues have Rig's place in the pill).
     Rig,
+    /// The lights' colour presets (a page of Ignition's).
+    ColourPresets,
     Notes,
 }
 
 /// Every item of the More sheet, in order.
-pub const MORE: [More; 6] = [
+pub const MORE: [More; 7] = [
     More::Session,
     More::Mixer,
     More::LightingVisualizer,
     More::LightingCues,
     More::Rig,
+    More::ColourPresets,
     More::Notes,
 ];
 
@@ -294,6 +302,7 @@ impl More {
             More::LightingVisualizer => "Lighting visualizer",
             More::LightingCues => "Lighting cue list",
             More::Rig => "Rig and addresses",
+            More::ColourPresets => "Colour Presets",
             More::Notes => "Notes",
         }
     }
