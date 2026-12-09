@@ -32,7 +32,7 @@
     },
     {
       "id": "towers",
-      "profile_role": null,
+      "profile_role": "Towers",
       "about": "Vertical stacks of lamps upstage (a matrix with height).",
       "intent": "Falls, climbs and staircases read on them; most rigs have none, so everything written for towers must also read on Back.",
       "fallback": [
@@ -91,7 +91,7 @@
     },
     {
       "id": "blinders",
-      "profile_role": null,
+      "profile_role": "Blinders",
       "about": "Blinders facing the audience.",
       "intent": "The top of a hit or an ending; never more than a few a song.",
       "fallback": [
@@ -101,7 +101,7 @@
     },
     {
       "id": "strobe",
-      "profile_role": null,
+      "profile_role": "Strobe",
       "about": "Dedicated strobes.",
       "intent": "Peaks only; capped by the venue's strobe ceiling.",
       "fallback": [

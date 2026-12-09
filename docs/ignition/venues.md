@@ -49,7 +49,13 @@ the [reference](REFERENCE.md), with why; none in the factory library does.
 
 When a venue has nothing for a role, it plays as the first role in its
 fallback chain the venue does have (`library/roles.json`,
-`ignition_library::resolve`):
+`ignition_library::resolve`). The engine follows the chains the default
+profile declares (a profile role's `fallback`): today `Towers` → `Back`,
+`Blinders` → `Audience` → `Wash`, `Strobe` → `Wash` → `Back`. A show naming
+one of them on a venue that leaves it unbound plays on the fallback's
+fixtures and says so (an `unmapped` finding with `fallback: "role Wash (for
+Strobe)"`, `show_import::pairing`); the other roles' chains are the
+library's, followed by `resolve` and the reference, not yet by the engine:
 
 | Role | Falls back to | Why |
 |---|---|---|

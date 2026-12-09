@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.09.2",
+  "version": "2026.12.09.3",
   "items": {
     "cues/dtla-cinematic-intro": "5246726579bf9b9d",
     "cues/out-of-the-black": "fd3c3794f7bbbb96",
@@ -333,7 +333,7 @@
     "preset/warm": "b285f1247b779b8e",
     "preset/white": "891e3532008fca1c",
     "preset/worst-part-of-you": "155302220a550d83",
-    "roles": "96eec028271989e1",
+    "roles": "01d92290a1dcbda2",
     "venue/club-rig": "d4ba44efe0b95121",
     "venue/outdoor-rig": "e3ca9769767fbe60",
     "venue/room138-mobile-rig": "4bcf06233693e918"

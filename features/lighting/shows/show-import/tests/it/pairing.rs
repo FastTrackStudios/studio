@@ -165,13 +165,20 @@ fn one_show_plays_on_two_venues_and_says_what_doesnt_map() {
         walk(target, &mut named);
     };
     elsewhere.show.desk.columns.iter().filter_map(|c| c.target.as_ref()).for_each(&mut add);
-    let want: std::collections::BTreeSet<String> = named.iter().filter(|n| !groups.contains(n) && !roles.contains(n)).cloned().collect();
-    let by_role: std::collections::BTreeSet<String> = named.iter().filter(|n| !groups.contains(n) && roles.contains(n)).cloned().collect();
+    // A role Riverside leaves unbound plays as its fallback (the profile's
+    // chains), so it isn't dark either.
+    let falls_back = |n: &String| n == "Towers" && roles.iter().any(|r| r == "Back");
+    let want: std::collections::BTreeSet<String> = named.iter().filter(|n| !groups.contains(n) && !roles.contains(n) && !falls_back(n)).cloned().collect();
+    let by_role: std::collections::BTreeSet<String> = named.iter().filter(|n| !groups.contains(n) && (roles.contains(n) || falls_back(n))).cloned().collect();
     let unmapped: std::collections::BTreeSet<String> = rig.unmapped.iter().filter(|u| u.kind == "group" && u.fallback.is_none()).map(|u| u.name.clone()).collect();
     let fell_back: std::collections::BTreeSet<String> = rig.unmapped.iter().filter(|u| u.kind == "group" && u.fallback.is_some()).map(|u| u.name.clone()).collect();
     assert_eq!(unmapped, want, "exactly the groups Riverside lacks");
     assert_eq!(fell_back, by_role, "a group Riverside binds as a role plays as it");
-    assert!(want.contains("Wall Bars") && want.contains("Towers"), "{want:?}");
+    assert!(want.contains("Wall Bars"), "{want:?}");
+    // Towers: a profile role Riverside leaves unbound, played as its
+    // fallback (Back), never dark.
+    let towers = rig.unmapped.iter().find(|u| u.kind == "group" && u.name == "Towers");
+    assert_eq!(towers.and_then(|u| u.fallback.as_deref()), Some("role Back (for Towers)"), "{:#?}", rig.unmapped);
     assert!(!rig.unmapped.iter().any(|u| u.name == "Movers"), "Riverside has movers");
     // The desk names groups, never channel numbers (the towers' lamps by
     // the group holding them): nothing unmapped by number.
@@ -403,4 +410,22 @@ fn the_safety_fixtures_are_the_venues() {
     assert_eq!(rig.safety.protected[0].target, patch::Selection::Group("Movers".into()));
     assert!((rig.safety.venue_ceiling_hz - 8.0).abs() < f32::EPSILON);
     assert_eq!(rig.safety.strobe, paired.safety.strobe, "the show's own strobe rule");
+}
+
+/// A role the profile adds (Strobe, Blinders, Towers) that a venue leaves
+/// unbound plays as the first role of its fallback chain the venue binds:
+/// Room 138 has no strobes, so a desk column on Strobe plays its wash.
+#[test]
+fn a_role_the_venue_lacks_plays_as_its_fallback() {
+    let (song, _) = song();
+    let (paired, _) = migrated(&song, "room138-cbu");
+    let column = playback::Column::new(playback::ColumnId(9_001), "Strobe level", Some(palette::Target::Role("Strobe".into())), playback::Family::Intensity);
+    let with = paired.apply(&project::ProjectAction::Desk(playback::DeskAction::AddColumn { column, index: usize::MAX })).unwrap();
+    let rig = pairing::rig(&with);
+    let strobe = rig.unmapped.iter().find(|u| u.kind == "role" && u.name == "Strobe");
+    assert_eq!(strobe.and_then(|u| u.fallback.as_deref()), Some("role Wash (for Strobe)"), "{:#?}", rig.unmapped);
+    let bindings = rig.patch.bindings();
+    assert_eq!(bindings.roles.get("Strobe"), bindings.roles.get("Wash"));
+    // Room 138 binds Towers itself (its tower lamps): no finding.
+    assert!(!rig.unmapped.iter().any(|u| u.name == "Towers"), "{:#?}", rig.unmapped);
 }

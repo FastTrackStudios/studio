@@ -27,8 +27,7 @@ pairing itself: `features/lighting/WIRING.md`, "A session and its venue".)
 [reference](REFERENCE.md#roles)): **key** (faces), **wash**, **back**,
 **towers**, **bars**, **floor**, **beams**, **movers**, **audience**,
 **blinders**, **strobe**, **house**. Each maps to a profile role a venue binds
-(`Key`, `Wash`, `Back`…) or is *proposed* (towers, blinders, strobe: not in
-the profile yet, so a venue reaches them through fallbacks). Each has a
+(`Key`, `Wash`, `Back`, `Towers`, `Blinders`, `Strobe`…). Each has a
 fallback chain: towers → back; beams → movers → back; blinders → audience →
 wash; strobe → wash → back (a dimmer flash, within the strobe ceiling).
 

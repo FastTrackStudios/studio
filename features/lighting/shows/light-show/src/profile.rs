@@ -83,6 +83,11 @@ pub struct Role {
     /// is data rather than a comment.
     #[serde(default)]
     pub about: String,
+    /// The roles it plays as on a venue that leaves it unbound, the first
+    /// bound one winning (`Towers` → `Back`; `Strobe` → `Wash`, `Back`):
+    /// a show written for a role a room lacks still plays there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallback: Vec<String>,
 }
 
 impl Role {
@@ -93,6 +98,7 @@ impl Role {
             kind,
             required: true,
             about: about.into(),
+            fallback: Vec::new(),
         }
     }
 
@@ -103,6 +109,7 @@ impl Role {
             kind,
             required: false,
             about: about.into(),
+            fallback: Vec::new(),
         }
     }
 }

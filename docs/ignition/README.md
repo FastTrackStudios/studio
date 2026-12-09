@@ -60,8 +60,8 @@ Every field the engine can't read yet is stored anyway and marked **data**.
 | Library looks (by role, steps with role levels, focus, default preset, palettes per energy band, include/exclude) | **data**: a look is recorded on the desk by hand today; seeding desk looks from library looks is next |
 | Energy-relative hit bands and the hit-strength curve | **data**: today a press picks at random among the effects whose tags the palette selects, at any weight |
 | Colour presets with role slots and section variants | **data**: the busk's presets are the show's own or made from its colours |
-| Role vocabulary: `towers`, `blinders`, `strobe` | **data** (proposed roles; they play through their fallbacks) |
-| Fallback chains between roles | **data** (`ignition_library::resolve`); the engine resolves a missing role or group name to an `unmapped` finding |
+| Role vocabulary: `towers`, `blinders`, `strobe` | **wired**: profile roles (`Towers`, `Blinders`, `Strobe`) a venue binds; Room 138 binds `Towers` to its tower lamps |
+| Fallback chains between roles | **wired** for the chains the profile declares (`Towers`, `Blinders`, `Strobe`: a show naming one a venue lacks plays on its fallback, `show_import::pairing`); the rest are **data** (`ignition_library::resolve`), and a name with no binding and no fallback is an `unmapped` finding |
 | Venue strobe ceiling | **wired** (a venue's `safety.json`) |
 | Per-song plans, intent cues, the per-venue override | **data** (formats checked by the tests; the player is to be built) |
 | Factory/user layering of looks and presets, update report, stale overrides, findings for removed items | **data**: pure functions in `ignition_library::layers`; the effect folder already layers factory and user |

@@ -53,6 +53,9 @@ pub struct Venue {
     /// Its safety (`safety.json`, where it has one): the fixtures held to
     /// a level and its cap on a strobe's rate.
     pub safety: VenueSafety,
+    /// The profile's fallback chains: a role it leaves unbound plays as the
+    /// first of these it binds (`Towers` → `Back`).
+    pub role_fallbacks: BTreeMap<String, Vec<String>>,
 }
 
 /// A venue's part of the safety rules: who's protected, and its strobe
@@ -165,7 +168,38 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
         Ok(text) => serde_json::from_str(&text).map_err(|why| fail(format!("safety.json: {why}")))?,
         Err(_) => VenueSafety::default(),
     };
-    Ok(Venue { dir: dir.to_path_buf(), name, fixtures, patch, palettes, colours, library, notes, unknown, safety })
+    let role_fallbacks = role_fallbacks(&text);
+    Ok(Venue { dir: dir.to_path_buf(), name, fixtures, patch, palettes, colours, library, notes, unknown, safety, role_fallbacks })
+}
+
+/// A profile's roles' fallback chains, by role (those with one).
+fn role_fallbacks(profile: &str) -> BTreeMap<String, Vec<String>> {
+    #[derive(serde::Deserialize)]
+    struct Roles {
+        #[serde(default)]
+        roles: Vec<light_show::profile::Role>,
+    }
+    serde_json::from_str::<Roles>(profile)
+        .map(|p| p.roles.into_iter().filter(|r| !r.fallback.is_empty()).map(|r| (r.name, r.fallback)).collect())
+        .unwrap_or_default()
+}
+
+/// The first role `role`'s chain reaches that `bound` has (breadth first,
+/// each role once), and what it is bound to.
+fn through_fallback<'b>(role: &str, chains: &BTreeMap<String, Vec<String>>, bound: &'b BTreeMap<String, Selection>) -> Option<(String, &'b Selection)> {
+    let mut queue: std::collections::VecDeque<&String> = chains.get(role).map(|c| c.iter().collect()).unwrap_or_default();
+    let mut seen: Vec<&str> = vec![role];
+    while let Some(next) = queue.pop_front() {
+        if seen.contains(&next.as_str()) {
+            continue;
+        }
+        if let Some(selection) = bound.get(next) {
+            return Some((next.clone(), selection));
+        }
+        seen.push(next);
+        queue.extend(chains.get(next).into_iter().flatten());
+    }
+    None
 }
 
 /// Whether `palette` is in a venue's terms, never a session's: a focus
@@ -246,7 +280,7 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
     if show.library.is_empty() {
         show.library = venue.library.clone();
     }
-    let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project, &venue.palettes);
+    let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project, &venue.palettes, &venue.role_fallbacks);
     show.palettes.palettes.extend(palettes);
     let safety = light_safety::SafetyRules {
         protected: venue.safety.protected.clone(),
@@ -364,11 +398,18 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
 /// it lacks but binds as a role (that role's fixtures), and a position
 /// palette for each position name it lacks that's one of its focus roles;
 /// what stays unmapped.
-fn fallbacks(patch: &Patch, show: &show::ShowDocument, project: &ProjectState, offered: &[Palette]) -> (Patch, Vec<Palette>, Vec<Unmapped>) {
+fn fallbacks(
+    patch: &Patch,
+    show: &show::ShowDocument,
+    project: &ProjectState,
+    offered: &[Palette],
+    chains: &BTreeMap<String, Vec<String>>,
+) -> (Patch, Vec<Palette>, Vec<Unmapped>) {
     let mut found: BTreeMap<(&'static str, String), (BTreeSet<String>, Option<String>)> = BTreeMap::new();
     let mut groups: Vec<Group> = patch.groups().to_vec();
     let mut palettes: Vec<Palette> = Vec::new();
-    let bindings = patch.bindings();
+    let mut bindings = patch.bindings().clone();
+    let bound = bindings.roles.clone();
     let chans_of = |selection: &Selection, groups: &[Group]| -> Option<Vec<ChanId>> {
         match selection {
             Selection::Group(name) => groups.iter().find(|g| &g.name == name).map(|g| g.chans.clone()),
@@ -379,15 +420,28 @@ fn fallbacks(patch: &Patch, show: &show::ShowDocument, project: &ProjectState, o
     for (kind, name, user) in names(project, show) {
         let fallback = match kind {
             "group" if groups.iter().any(|g| g.name == name) => continue,
-            "group" => match bindings.roles.get(&name).and_then(|selection| chans_of(selection, &groups)) {
+            "group" => match bound.get(&name).and_then(|selection| chans_of(selection, &groups)) {
                 Some(chans) => {
                     groups.push(Group { name: name.clone(), chans });
                     Some(format!("role {name}"))
                 }
+                // A role this venue lacks, played as its fallback's.
+                None => match through_fallback(&name, chains, &bound).and_then(|(via, selection)| Some((via, chans_of(selection, &groups)?))) {
+                    Some((via, chans)) => {
+                        groups.push(Group { name: name.clone(), chans });
+                        Some(format!("role {via} (for {name})"))
+                    }
+                    None => None,
+                },
+            },
+            "role" if bound.contains_key(&name) => continue,
+            "role" => match through_fallback(&name, chains, &bound) {
+                Some((via, selection)) => {
+                    bindings.roles.insert(name.clone(), selection.clone());
+                    Some(format!("role {via} (for {name})"))
+                }
                 None => None,
             },
-            "role" if bindings.roles.contains_key(&name) => continue,
-            "role" => None,
             "fixtures" if name.parse::<ChanId>().is_ok_and(|chan| patch.get(chan).is_some()) => continue,
             "fixtures" => None,
             "position" if palettes.iter().any(|p| p.name == name) => continue,
@@ -429,7 +483,7 @@ fn fallbacks(patch: &Patch, show: &show::ShowDocument, project: &ProjectState, o
         }
     }
     let rebuilt = Patch::from_parts(patch.venue.clone(), patch.fixtures().cloned(), groups, patch.focus_points().iter().cloned());
-    let rebuilt = rebuilt.set_bindings(bindings).unwrap_or_else(|_| patch.clone());
+    let rebuilt = rebuilt.set_bindings(&bindings).unwrap_or_else(|_| patch.clone());
     let unmapped = found.into_iter().map(|((kind, name), (users, fallback))| Unmapped { kind, name, used_by: users.into_iter().collect(), fallback }).collect();
     (rebuilt, palettes, unmapped)
 }

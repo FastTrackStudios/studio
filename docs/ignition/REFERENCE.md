@@ -2,7 +2,7 @@
 
 > Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
-> **Factory library version 2026.12.09.2** · 12 looks, 3 holds · 27 colour presets · 253 effects (253 venue-portable) and 26 song aliases · 12 roles · 3 example venues · 2 plans · 2 cue files
+> **Factory library version 2026.12.09.3** · 12 looks, 3 holds · 27 colour presets · 253 effects (253 venue-portable) and 26 song aliases · 12 roles · 3 example venues · 2 plans · 2 cue files
 
 Files: looks, presets, roles, venues, plans and cues are `features/lighting/ignition/ignition-library/library/`; effects are `features/lighting/effects/light-effect-library/library/`. Status words: **wired** (the engine plays it today), **data** (stored and checked, documented, not yet read by the engine).
 
@@ -13,14 +13,14 @@ Files: looks, presets, roles, venues, plans and cues are `features/lighting/igni
 | **key** | `Key` | Faces, from the front: who is singing or playing is seen. | Without it the audience can't see the band; no colour elsewhere substitutes. | wash |
 | **wash** | `Wash` | The main colourable surface on stage: the mood. | Where a busker spends most of the night; carries the Back or Accent slot. | back → key |
 | **back** | `Back` | Anything behind the band: back wall, cyc, upstage pars, the back of towers. | Separation from the background; the layer silhouettes and dark looks live on. | towers → bars → wash |
-| **towers** | *(proposed)* | Vertical stacks of lamps upstage (a matrix with height). | Falls, climbs and staircases read on them; most rigs have none, so everything written for towers must also read on Back. | back |
+| **towers** | `Towers` | Vertical stacks of lamps upstage (a matrix with height). | Falls, climbs and staircases read on them; most rigs have none, so everything written for towers must also read on Back. | back |
 | **bars** | `Bars` | Pixel bars and battens: wall bars, upstage battens. | The accent layer, where soft charted hits land. | floor → back |
 | **floor** | `Floor` | Uplight and strips along the stage edge. | Kick drum and bass live here; it lifts the band from below. | bars → key |
 | **beams** | `Beams` | Hard-edged movers, beams in haze. | Shape and motion over the room; parked or slow in quiet looks. | movers → back |
 | **movers** | `Movers` | Anything that pans and tilts (wash or spot movers). | Motion and lead aim; where beams are missing they play the beam parts. | beams → back |
 | **audience** | `Audience` | Audience wash and light on the room. | Opens the show to the room for big moments and talking. | house → wash |
-| **blinders** | *(proposed)* | Blinders facing the audience. | The top of a hit or an ending; never more than a few a song. | audience → wash |
-| **strobe** | *(proposed)* | Dedicated strobes. | Peaks only; capped by the venue's strobe ceiling. | wash → back |
+| **blinders** | `Blinders` | Blinders facing the audience. | The top of a hit or an ending; never more than a few a song. | audience → wash |
+| **strobe** | `Strobe` | Dedicated strobes. | Peaks only; capped by the venue's strobe ceiling. | wash → back |
 | **house** | `House Lights` | The house lights. | Walk-in, talking and the end of the night. | — (a finding) |
 
 ## Looks (data)

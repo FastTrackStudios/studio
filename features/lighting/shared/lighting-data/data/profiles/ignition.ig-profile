@@ -20965,6 +20965,35 @@
       "required": false
     },
     {
+      "about": "Vertical stacks of lamps upstage, a matrix with height: where falls, climbs and staircases read. Most rigs have none, so whatever is written for towers must also read on Back, which plays it there.",
+      "fallback": [
+        "Back"
+      ],
+      "kind": "Group",
+      "name": "Towers",
+      "required": false
+    },
+    {
+      "about": "Blinders facing the audience: the top of a hit or an ending, never more than a few a song. Where a room has none, its audience wash takes the flash, else its wash in white.",
+      "fallback": [
+        "Audience",
+        "Wash"
+      ],
+      "kind": "Group",
+      "name": "Blinders",
+      "required": false
+    },
+    {
+      "about": "Dedicated strobes, for peaks only, capped by the venue's strobe ceiling. Where a room has none, the wash flashes its dimmer instead, else the back.",
+      "fallback": [
+        "Wash",
+        "Back"
+      ],
+      "kind": "Group",
+      "name": "Strobe",
+      "required": false
+    },
+    {
       "about": "The drum special.",
       "kind": "Group",
       "name": "Drums",
