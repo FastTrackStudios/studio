@@ -159,6 +159,12 @@ fn SwitchNo(no: u32, ink: String) -> Element {
     }
 }
 
+/// Where a performer tile's label starts, px: clear of its switch's
+/// number, which takes a digit more from 10 on.
+fn label_left(no: u32) -> u32 {
+    if no >= 10 { 33 } else { 26 }
+}
+
 /// A tile's preset line: the Core preset and its variation, without the
 /// picks added on top ("Deluxe + AC30 · Clean + Amp EQ" → "Deluxe + AC30 ·
 /// Clean") — the tile has room for the one thing it loads.
@@ -288,6 +294,30 @@ pub fn TouchSwitches(
     }
 }
 
+/// The switches on a phone held upright: five rows, top to bottom the
+/// board's switches 1 to 5 left to right; in each, the switch (wide, where
+/// the toe lands) beside its hold layer (narrow: the foot's hold, "up" from
+/// the toe), as the board's two rows turned on their side. Drawn as the
+/// performer screen's tiles (rounded, 8 px apart), they fill the height
+/// they're given.
+#[component]
+pub fn PhoneSwitches() -> Element {
+    let rig = use_context::<Rig>();
+    let profile = rig.profile.read().clone();
+    let held = (*rig.pressed.read()).map(|press| press.switch);
+    let at = |row: &[Switch], n: usize| row.get(n).cloned().unwrap_or(Switch::Empty);
+    rsx! {
+        div { "data-signal-switches": "phone",
+            style: "flex: 1; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box; display: grid; \
+                    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: repeat(5, minmax(0, 1fr)); gap: {GIG_GAP}px;",
+            for n in 0..5usize {
+                Tile { key: "m{n}", no: n as u32 + 1, switch: at(&profile.switches.main, n), place: Place { switch: n, hold: false }, compact: false, gig: true, down: held == Some(n) }
+                Tile { key: "h{n}", no: n as u32 + 6, switch: at(&profile.switches.hold, n), place: Place { switch: n, hold: true }, compact: false, gig: true, down: false }
+            }
+        }
+    }
+}
+
 /// One switch, drawn as the old tablet drew its kind.
 #[component]
 fn Tile(no: u32, switch: Switch, place: Place, compact: bool, gig: bool, down: bool) -> Element {
@@ -343,7 +373,7 @@ fn StackTile(
     let radius = if gig { 8 } else { 0 };
     let direction = pick(compact && !gig, ROW, COLUMN);
     let name_size = if gig { 18.0 } else { name_px(&part, compact) };
-    let stack_at = if gig { "left: 26px;" } else { "left: 24px;" };
+    let stack_at = if gig { format!("left: {}px;", label_left(no)) } else { "left: 24px;".to_owned() };
     let (on_down, on_up, on_leave, on_click) = pressing(&rig, place);
     rsx! {
         button {
@@ -401,7 +431,7 @@ fn FnTile(
                 onpointerleave: move |e| on_leave.call(e),
                 if lit { LitRing { radius: 8 } }
                 SwitchNo { no, ink: ink.clone() }
-                span { style: "position: absolute; top: 5px; left: 26px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; color: {ink}; opacity: 0.85;", "{title}" }
+                span { style: "position: absolute; top: 5px; left: {label_left(no)}px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; color: {ink}; opacity: 0.85;", "{title}" }
                 span { style: "font-size: 18px; font-weight: 750; white-space: nowrap; overflow: hidden; max-width: 100%; color: {ink};", "{subtitle}" }
             }
         };
@@ -472,7 +502,7 @@ fn TapTempo(no: u32, bpm: u32, place: Place, #[props(default)] compact: bool, #[
             if beat() { LitRing { radius: pick(gig, 8, 0) } }
             SwitchNo { no, ink: INK.to_string() }
             if gig {
-                span { style: "position: absolute; top: 5px; left: 26px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; opacity: 0.85;", "TAP" }
+                span { style: "position: absolute; top: 5px; left: {label_left(no)}px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; opacity: 0.85;", "TAP" }
                 span { style: "font-size: 18px; font-weight: 750; font-variant-numeric: tabular-nums;", "{tempo} bpm" }
             } else {
                 span { style: "font-size: {pick(compact, 16, 20)}px; font-weight: 700;", "Tap Tempo" }

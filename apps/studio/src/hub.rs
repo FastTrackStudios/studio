@@ -489,6 +489,12 @@ impl Hub {
     /// # Errors
     ///
     /// Why it didn't start (said once, not tried again).
+    /// Signal Live when it's playing already: asking never starts it (Home's
+    /// switches show the rig that plays, else the profile unplugged).
+    pub fn signal_live_playing(&self) -> Option<crate::signal_live::Started> {
+        self.signal_live.playing()
+    }
+
     pub fn signal_live(&mut self) -> Result<crate::signal_live::Started, String> {
         self.signal_live.started(&self.engine)
     }

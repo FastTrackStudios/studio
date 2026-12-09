@@ -272,6 +272,15 @@ impl Rig {
         })
     }
 
+    /// The rig when it's playing already; never starts it.
+    #[must_use]
+    pub fn playing(&self) -> Option<Started> {
+        match &self.started {
+            Some(Ok(started)) => Some(started.clone()),
+            _ => None,
+        }
+    }
+
     /// Whether it has started.
     #[must_use]
     pub fn is_started(&self) -> bool {

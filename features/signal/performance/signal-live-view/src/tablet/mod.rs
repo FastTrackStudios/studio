@@ -70,6 +70,24 @@ pub fn SignalLive(live: LiveRef) -> Element {
     }
 }
 
+/// The rig's switches alone, for a phone held upright
+/// ([`switches::PhoneSwitches`]): the rig as Signal Live's screen has it
+/// (its context, ticking), the switches filling what they're put in.
+#[component]
+pub fn SignalSwitches(live: LiveRef) -> Element {
+    let rig = use_context_provider(|| Rig::new(live.0.clone()));
+    use_future(move || {
+        let rig = rig.clone();
+        async move {
+            loop {
+                futures_timer::Delay::new(Duration::from_millis(100)).await;
+                rig.tick();
+            }
+        }
+    });
+    rsx! { switches::PhoneSwitches {} }
+}
+
 #[component]
 fn Root(live: LiveRef) -> Element {
     let rig = use_context_provider(|| Rig::new(live.0.clone()));

@@ -892,6 +892,8 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
                 }
             };
         }
+        // The rig's switches need no song read.
+        (_, Some(Tab::Switches)) => return rsx! { HomeSwitches {} },
         _ => {}
     }
     let Some(read) = read else { return rsx! {} };
@@ -981,6 +983,32 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
     }
 }
 
+/// Signal's switches on Home, upright as a phone holds them: the rig on
+/// this Studio's engine (started here as the Signal Live screen starts it,
+/// the profile it keeps), its ten switches filling the page above the pill.
+#[component]
+fn HomeSwitches() -> Element {
+    let screen: Screen = use_context();
+    // The rig when it's playing (Home never starts it: that puts its track
+    // on the engine); else the profile it keeps, unplugged. The switches
+    // are there either way.
+    let live = use_hook(|| match screen.platform.hub.as_ref().and_then(|hub| hub.borrow().signal_live_playing()) {
+        Some(started) => std::rc::Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms)),
+        None => unplugged(),
+    });
+    rsx! {
+        div { "data-home-switches": "", style: "position:absolute; inset:0; display:flex; padding:12px 12px 96px; box-sizing:border-box;",
+            signal_live_view::SignalSwitches { live: signal_live_view::LiveRef(live) }
+        }
+    }
+}
+
+/// The profile Signal Live keeps, with no engine under it.
+fn unplugged() -> std::rc::Rc<signal_live_view::Live> {
+    let (_, profile) = studio_engine::rig::open_profile(&studio_engine::rig::home(), crate::signal_live::PROFILE);
+    std::rc::Rc::new(signal_live_view::Live::unplugged(profile))
+}
+
 /// The places rail down a project's window's left, in a window with Home:
 /// Home, and the project open (back into it on the screenset it opens on).
 /// At Home it gives way to Home's own sidebar.
@@ -1030,11 +1058,11 @@ pub fn starts_on_launcher(path: Option<&Path>, setlists: &[String], stage_desk: 
 fn starting_at(asked: &str) -> Option<Where> {
     let field = |name: &str| asked.split(',').find_map(|part| part.trim().strip_prefix(name)?.strip_prefix('='));
     let setlist = field("setlist")?;
-    let tab = match field("tab") {
-        Some("chart") => Some(Tab::Chart),
-        Some("lyrics") => Some(Tab::Lyrics),
-        _ => None,
-    };
+    // Any tab of the pill's sets, by its name ("chart", "ignition", "fx" is
+    // Session's).
+    use launcher_model::navigation::TabSet;
+    let sets = [TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition];
+    let tab = field("tab").and_then(|asked| sets.iter().flat_map(|set| set.tabs(false).iter().copied()).find(|tab| tab.name().eq_ignore_ascii_case(asked)));
     let song = field("song").and_then(|n| n.parse().ok()).unwrap_or(0);
     Some(Where {
         tab,
