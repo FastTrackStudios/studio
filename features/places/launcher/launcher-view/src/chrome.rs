@@ -81,10 +81,17 @@ pub fn NewProject(on_press: EventHandler<Press>) -> Element {
 /// open: down the left on a desktop, in the drawer on a phone.
 #[component]
 pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Element {
-    let showing = match at.stack.first() {
-        Some(Opened::Setlist(id) | Opened::Notes(id)) => Some(id.clone()),
-        Some(Opened::Session(_)) | None => None,
+    // What the sidebar lights: the show open, or the setlist open (its
+    // show, when it's in one).
+    let (showing, show_on) = match at.stack.first() {
+        Some(Opened::Setlist(id) | Opened::Notes(id)) => {
+            let show = home.setlists.iter().find(|card| &card.id == id).and_then(|card| card.show.clone());
+            (Some(id.clone()), show)
+        }
+        Some(Opened::Show(id)) => (None, Some(id.clone())),
+        Some(Opened::Session(_)) | None => (None, None),
     };
+    let loose: Vec<(usize, launcher_model::SetlistCard)> = home.loose().map(|(n, card)| (n, card.clone())).collect();
     let at_place = at.stack.is_empty();
     rsx! {
         div { class: "ln-brand",
@@ -115,10 +122,22 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
                     }
                 }
             }
-            if home.setlists.iter().any(|card| !card.studio) {
+            if !home.shows.is_empty() || !loose.is_empty() {
                 div { class: "sidehead", "Setlists" }
             }
-            for (n , card) in home.setlists.iter().enumerate().filter(|(_, card)| !card.studio).take(8) {
+            for (n , show) in home.shows.iter().enumerate() {
+                button {
+                    key: "{show.id.0}",
+                    class: "siderow",
+                    "data-home-side-show": "{show.name}",
+                    "aria-current": "{show_on.as_ref() == Some(&show.id)}",
+                    onclick: move |_| on_press.call(Press::Show(n)),
+                    span { class: "sw", style: "--h:{look::str_hue(&show.name)}" }
+                    span { class: "lbl", "{show.name}" }
+                    span { class: "nt", "{show.setlists.len()}" }
+                }
+            }
+            for (n , card) in loose.iter().cloned() {
                 button {
                     key: "{card.id.0}",
                     class: "siderow",

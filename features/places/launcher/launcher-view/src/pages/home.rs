@@ -35,9 +35,8 @@ pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> E
     coming.sort_by_key(|(_, _, date)| days_of(*date));
     coming.truncate(COMING);
     let listed = |n: usize| next.as_ref().is_some_and(|next| next.at == n) || coming.iter().any(|(at, _, _)| *at == n);
-    let shelf_sets: Vec<(usize, &SetlistCard)> =
-        home.setlists.iter().enumerate().filter(|(n, card)| !card.studio && !listed(*n)).collect();
-    let nothing = next.is_none() && home.recent.is_empty() && home.setlists.is_empty() && home.records.is_empty();
+    let shelf_sets: Vec<(usize, &SetlistCard)> = home.loose().filter(|(n, _)| !listed(*n)).collect();
+    let nothing = next.is_none() && home.recent.is_empty() && home.setlists.is_empty() && home.shows.is_empty() && home.records.is_empty();
     let tools = (!phone).then(|| rsx! { NewProject { on_press } });
     rsx! {
         Page {
@@ -107,6 +106,23 @@ pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> E
                                 span { class: "s1", "Project" }
                             }
                         }
+                        for (n , show) in home.shows.iter().enumerate() {
+                            button {
+                                key: "w{show.id.0}",
+                                class: "shelfi",
+                                "data-home-show": "{show.name}",
+                                onclick: move |_| on_press.call(Press::Show(n)),
+                                span { class: "sc",
+                                    if let Some(src) = show.art.clone() {
+                                        Picture { src }
+                                    } else {
+                                        Cover { title: show.name.clone(), hue: look::str_hue(&show.name) }
+                                    }
+                                }
+                                span { class: "t1", "{show.name}" }
+                                span { class: "s1", "{show.setlists.len()} sets" }
+                            }
+                        }
                         for (n , card) in shelf_sets {
                             button {
                                 key: "s{card.id.0}",
@@ -140,48 +156,6 @@ pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> E
                                 }
                             }
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// A setlist as a tile: its cover, name, when and how many songs.
-#[component]
-fn SetlistTile(n: usize, name: String, detail: String, songs: usize, on_press: EventHandler<Press>) -> Element {
-    let hue = look::str_hue(&name);
-    rsx! {
-        button {
-            class: "ln-set",
-            "data-home-setlist": "{name}",
-            onclick: move |_| on_press.call(Press::Setlist(n)),
-            span { class: "ln-set-art", Cover { title: name.clone(), hue } }
-            span { class: "ln-ct",
-                b { "{name}" }
-                span { "{detail}" }
-                span { class: "dim", "{songs_words(songs)}" }
-            }
-        }
-    }
-}
-
-/// Setlists: every setlist that isn't studio work.
-#[component]
-pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> Element {
-    let shown: Vec<(usize, _)> = home.setlists.iter().enumerate().filter(|(_, card)| !card.studio).collect();
-    rsx! {
-        Page {
-            PlaceBar { phone, on_press }
-            div { class: "body",
-                if shown.is_empty() {
-                    div { class: "ln-empty",
-                        p { "No setlists in {home.setlists_folder}." }
-                    }
-                }
-                div { class: "ln-grid ln-sets", "data-home-list": "all-setlists",
-                    for (n , card) in shown {
-                        SetlistTile { key: "{card.id.0}", n, name: card.name.clone(), detail: card.detail.clone(), songs: card.songs, on_press }
                     }
                 }
             }

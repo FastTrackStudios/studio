@@ -167,10 +167,10 @@ pub fn unix_ms() -> i64 {
         .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// Today's date, as Home says it (UTC: a day's last hours west of
-/// Greenwich read as the next day; no time zone is read yet).
+/// Today's date in this computer's time zone, as Home says it.
 pub fn today() -> setlist::Date {
-    launcher_model::date_of(unix_ms().div_euclid(86_400_000))
+    let now = jiff::Zoned::now();
+    launcher_model::date_of((now.timestamp().as_second() + i64::from(now.offset().seconds())).div_euclid(86_400))
 }
 
 /// What Home lists now: `project` the project open in the window, by name.
@@ -193,9 +193,11 @@ pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Launch
     let song_art = |folder: &str| art_in(&Path::new(folder).join("Media"), None).or_else(|| art_in(Path::new(folder), None));
     let sessions = if library.is_empty() { sessions(&places.songs) } else { launcher_model::library_sessions(&library, &all, &root, saved, song_art) };
     let records = launcher_model::record_cards(&setlists, &all, &library, |name| art_in(&places.setlists, Some(name)));
+    let shows = launcher_model::show_cards(&all, &setlists, |name| art_in(&places.setlists, Some(name)));
     Launcher {
         recent: places.recents().list().to_vec(),
         setlists: setlists.clone(),
+        shows,
         sessions,
         records,
         signal: signal_list(&engine.presets(), &places.presets),
@@ -653,7 +655,7 @@ pub fn LauncherPanel() -> Element {
                 let was = at.peek().clone();
                 let setlist = match next.stack.iter().rev().find_map(|opened| match opened {
                     Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
-                    Opened::Session(_) => None,
+                    Opened::Session(_) | Opened::Show(_) => None,
                 }) {
                     Some(id) => id,
                     None => {

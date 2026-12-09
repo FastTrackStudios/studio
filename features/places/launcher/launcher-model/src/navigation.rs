@@ -8,7 +8,7 @@
 //! Studio): [`Where::show_place`] (`showTab`), [`Where::push`],
 //! [`Where::pop`], [`Where::show_tab`] (`setView`).
 
-use setlist::SetlistId;
+use setlist::{EventId, SetlistId};
 
 /// The places, in the sidebar and the phone's tab pill.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -49,6 +49,8 @@ pub enum Opened {
     Session(String),
     /// A setlist's notes, venue and times.
     Notes(SetlistId),
+    /// A show: its setlists, its meetings or its night's order.
+    Show(EventId),
 }
 
 /// A tab inside a detail page.
@@ -85,7 +87,7 @@ impl Opened {
         match self {
             Opened::Setlist(_) => &SETLIST_TABS,
             Opened::Session(_) => &SESSION_TABS,
-            Opened::Notes(_) => &[],
+            Opened::Notes(_) | Opened::Show(_) => &[],
         }
     }
 
@@ -94,7 +96,7 @@ impl Opened {
         match self {
             Opened::Setlist(_) => Some("Play the set"),
             Opened::Session(_) => Some("Play the latest versions"),
-            Opened::Notes(_) => None,
+            Opened::Notes(_) | Opened::Show(_) => None,
         }
     }
 
@@ -102,7 +104,7 @@ impl Opened {
     /// one of (the drawer, Signal).
     pub fn place(&self) -> Place {
         match self {
-            Opened::Setlist(_) | Opened::Notes(_) => Place::Setlists,
+            Opened::Setlist(_) | Opened::Notes(_) | Opened::Show(_) => Place::Setlists,
             Opened::Session(_) => Place::Sessions,
         }
     }

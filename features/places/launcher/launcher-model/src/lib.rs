@@ -21,7 +21,7 @@ use navigation::{More, Opened, Place, Tab, Where};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use setlist::{Availability, Date, EntryId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, TimeOfDay};
+use setlist::{Availability, Date, EntryId, EventId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, SlotItem, TimeOfDay};
 
 /// How many projects [`Recents`] keeps.
 pub const MAX_RECENT: usize = 12;
@@ -118,6 +118,102 @@ pub struct SetlistCard {
     pub starts: Option<String>,
     /// Studio work (an album, an EP): Sessions shows it, not Setlists.
     pub studio: bool,
+    /// The show it's one of: a meeting of a recurring one, or a set of a
+    /// night's order. Setlists lists it under its show, not alone.
+    pub show: Option<EventId>,
+}
+
+/// A show as Setlists lists it: a name its setlists are grouped under. A
+/// recurring one (a church's Sunday, a youth night) meets on its weekdays,
+/// each meeting a setlist; a one-off (a recital, a jam night) has an order
+/// of slots, each holding sets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShowCard {
+    pub id: EventId,
+    pub name: String,
+    /// The weekdays it meets (0 Sunday), when it recurs.
+    pub recurs: Option<Vec<u8>>,
+    /// How many songs a meeting's setlist wants (0: no count).
+    pub size: u32,
+    pub date: Option<Date>,
+    pub starts: Option<String>,
+    pub venue: String,
+    /// Its setlists, as places in [`Launcher::setlists`], soonest first.
+    pub setlists: Vec<usize>,
+    /// A one-off's order: each slot's time and what's in it.
+    pub slots: Vec<ShowSlot>,
+    /// Its art (a logo, a poster), as an image URL.
+    pub art: Option<String>,
+}
+
+/// A stretch of a show's night.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShowSlot {
+    /// "18:30–19:00", or empty.
+    pub when: String,
+    pub items: Vec<SlotCard>,
+}
+
+/// What's in a slot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlotCard {
+    /// A setlist, at this place in [`Launcher::setlists`].
+    Set(usize),
+    /// A set coming with no setlist yet ("Band 2b").
+    Open(String),
+    /// Not a set: a switch over, an intermission.
+    Item(String),
+}
+
+/// Every show in `setlists`, its setlists found among `cards` (as
+/// [`setlist_cards`] made them); `art` a show's by its name. Recurring
+/// shows first, by name; then one-offs by date.
+pub fn show_cards(setlists: &Setlists, cards: &[SetlistCard], art: impl Fn(&str) -> Option<String>) -> Vec<ShowCard> {
+    let at = |id: &SetlistId| cards.iter().position(|card| &card.id == id);
+    let mut shows: Vec<ShowCard> = setlists
+        .events()
+        .filter(|event| event.of.is_none())
+        .map(|event| ShowCard {
+            id: event.id.clone(),
+            name: event.name.clone(),
+            recurs: event.recurs.as_ref().map(|recurs| recurs.days.clone()),
+            size: event.recurs.as_ref().map_or(0, |recurs| recurs.size),
+            date: event.date,
+            starts: time_words(event.starts),
+            venue: event.venue.shown(),
+            setlists: cards
+                .iter()
+                .enumerate()
+                .filter(|(_, card)| card.show.as_ref() == Some(&event.id))
+                .map(|(n, _)| n)
+                .collect(),
+            slots: event
+                .order
+                .iter()
+                .map(|slot| ShowSlot {
+                    when: match (time_words(slot.starts), time_words(slot.ends)) {
+                        (Some(from), Some(to)) => format!("{from}–{to}"),
+                        (Some(from), None) => from,
+                        _ => String::new(),
+                    },
+                    items: slot
+                        .items
+                        .iter()
+                        .filter_map(|item| match item {
+                            SlotItem::Set { setlist } => at(setlist).map(SlotCard::Set),
+                            SlotItem::Open { name } => Some(SlotCard::Open(name.clone())),
+                            SlotItem::Item { title, .. } => Some(SlotCard::Item(title.clone())),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            art: art(&event.name),
+        })
+        .collect();
+    shows.sort_by(|a, b| {
+        (a.recurs.is_none(), a.date.map(days_of), a.name.to_lowercase()).cmp(&(b.recurs.is_none(), b.date.map(days_of), b.name.to_lowercase()))
+    });
+    shows
 }
 
 /// Days since 1970-01-01 of `date` (Howard Hinnant's `days_from_civil`).
@@ -238,6 +334,7 @@ pub fn setlist_cards(setlists: &Setlists) -> Vec<SetlistCard> {
             date: set.details.date,
             starts: time_words(set.details.starts),
             studio: set.details.kind == Kind::Studio,
+            show: set.details.event.clone(),
         })
         .collect()
 }
@@ -777,6 +874,8 @@ pub fn section_colour(name: &str) -> u8 {
 pub struct Launcher {
     pub recent: Vec<Recent>,
     pub setlists: Vec<SetlistCard>,
+    /// The shows the setlists are grouped under ([`show_cards`]).
+    pub shows: Vec<ShowCard>,
     pub sessions: Vec<SessionCard>,
     /// The studio work among the setlists: Sessions' records.
     pub records: Vec<RecordCard>,
@@ -805,6 +904,15 @@ pub struct NextUp {
 }
 
 impl Launcher {
+    /// The setlists in no show, but studio work: listed alone, each its
+    /// own show, with their places in [`Launcher::setlists`].
+    pub fn loose(&self) -> impl Iterator<Item = (usize, &SetlistCard)> {
+        self.setlists
+            .iter()
+            .enumerate()
+            .filter(|(_, card)| !card.studio && card.show.as_ref().is_none_or(|show| !self.shows.iter().any(|known| &known.id == show)))
+    }
+
     /// Nothing opened lately and no setlists: Home says how to start.
     pub fn is_empty(&self) -> bool {
         self.recent.is_empty() && self.setlists.is_empty()
@@ -836,7 +944,7 @@ impl Launcher {
         match place {
             Place::Home => None,
             Place::Sessions => Some(self.sessions.len()),
-            Place::Setlists => Some(self.setlists.iter().filter(|card| !card.studio).count()),
+            Place::Setlists => Some(self.shows.len() + self.loose().count()),
             Place::Signal => Some(self.signal.rigs.len() + self.signal.presets.len()),
         }
     }
@@ -850,6 +958,8 @@ pub enum Press {
     Recent(usize),
     /// The setlist card at this place in the list.
     Setlist(usize),
+    /// The show at this place in [`Launcher::shows`].
+    Show(usize),
     /// The session at this place in Sessions' list.
     Session(usize),
     /// A song of the running order showing.
@@ -900,7 +1010,7 @@ pub enum Does {
 pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed: Press) -> Does {
     let setlist = match at.top() {
         Some(Opened::Setlist(id)) => Some(id.clone()),
-        Some(Opened::Session(_) | Opened::Notes(_)) | None => None,
+        Some(Opened::Session(_) | Opened::Notes(_) | Opened::Show(_)) | None => None,
     };
     let play = |from: Option<EntryId>, on: Option<More>| {
         setlist
@@ -915,6 +1025,10 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
             .setlists
             .get(n)
             .map_or(Does::Nothing, |card| Does::Go(at.push(Opened::Setlist(card.id.clone())))),
+        Press::Show(n) => home
+            .shows
+            .get(n)
+            .map_or(Does::Nothing, |show| Does::Go(at.push(Opened::Show(show.id.clone())))),
         Press::Session(n) => home
             .sessions
             .get(n)
@@ -926,7 +1040,7 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::Primary => match at.top() {
             Some(Opened::Setlist(_)) => play(None, None),
             Some(Opened::Session(path)) => Does::Open(path.clone()),
-            Some(Opened::Notes(_)) | None => Does::Nothing,
+            Some(Opened::Notes(_) | Opened::Show(_)) | None => Does::Nothing,
         },
         Press::Back => Does::Go(at.pop()),
         Press::Place(place) => Does::Go(at.show_place(place)),

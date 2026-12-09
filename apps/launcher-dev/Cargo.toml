@@ -10,6 +10,7 @@ description = "The Launcher's pages alone, without the engine, for `dx serve`: t
 kind = "app"
 
 [dependencies]
+jiff.workspace = true
 # The pages and what they show.
 launcher-model.workspace = true
 launcher-view.workspace = true

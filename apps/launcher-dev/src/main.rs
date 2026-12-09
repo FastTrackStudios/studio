@@ -94,8 +94,10 @@ fn listed(store: &FolderStore) -> Launcher {
     let song_art = |folder: &str| art_in(&Path::new(folder).join("Media"), None).or_else(|| art_in(Path::new(folder), None));
     let sessions = launcher_model::library_sessions(&library, &all, &root, saved, song_art);
     let records = launcher_model::record_cards(&setlists, &all, &library, |name| art_in(&folders.setlists, Some(name)));
+    let shows = launcher_model::show_cards(&all, &setlists, |name| art_in(&folders.setlists, Some(name)));
     Launcher {
         setlists,
+        shows,
         sessions,
         records,
         songs_folder: root,
@@ -105,9 +107,10 @@ fn listed(store: &FolderStore) -> Launcher {
     }
 }
 
+/// Today, in days since 1970, in this computer's time zone.
 fn today() -> i64 {
-    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-    ms.div_euclid(86_400_000)
+    let now = jiff::Zoned::now();
+    (now.timestamp().as_second() + i64::from(now.offset().seconds())).div_euclid(86_400)
 }
 
 fn first_place() -> Place {
@@ -193,7 +196,7 @@ fn App(windowed: bool, width: f64) -> Element {
         Does::Go(next) => {
             let setlist = next.stack.iter().rev().find_map(|opened| match opened {
                 Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
-                Opened::Session(_) => None,
+                Opened::Session(_) | Opened::Show(_) => None,
             });
             match setlist {
                 Some(id) if order.peek().as_ref().map(|order| &order.id) != Some(&id) => {

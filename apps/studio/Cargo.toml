@@ -244,6 +244,7 @@ show-import.workspace = true
 light-fixture.workspace = true
 flate2 = "1"
 time.workspace = true
+jiff.workspace = true
 song.workspace = true
 session-text.workspace = true
 

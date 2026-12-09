@@ -32,6 +32,8 @@ assembly-token-limit = 48000
 contract-allow = ["architect", "schemars", "serde", "thiserror"]
 
 [workspace.dependencies]
+# The computer's time zone, for what day it is here.
+jiff = "0.2"
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 ableton = { path = "features/project/import/ableton" }
 ableton-remote = { path = "features/session/transport-link/ableton-remote" }

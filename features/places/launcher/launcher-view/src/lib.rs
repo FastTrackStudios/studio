@@ -35,6 +35,7 @@ mod pages {
     pub mod home;
     pub mod sessions;
     pub mod set;
+    pub mod shows;
 }
 mod pieces;
 
@@ -54,7 +55,8 @@ use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongShee
 
 use chrome::{Foot, MoreSheet, Sidebar};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
-use pages::home::{HomeView, SetlistsView, SignalView};
+use pages::home::{HomeView, SignalView};
+use pages::shows::{SetlistsView, ShowView};
 
 /// At this width and under, the Launcher is a phone's: the places a pill
 /// at the foot, the sidebar a drawer.
@@ -166,6 +168,7 @@ pub fn LauncherPage(
         },
         (Some(Opened::Session(_)), _) => rsx! { AlbumView { facts: session(), on_press } },
         (Some(Opened::Notes(_)), _) => rsx! { NotesView { order: order(), on_press } },
+        (Some(Opened::Show(id)), _) => rsx! { ShowView { home: listed.clone(), id: id.clone(), on_press } },
     };
     rsx! {
         style { {STYLE} }
