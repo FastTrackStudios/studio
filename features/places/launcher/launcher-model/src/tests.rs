@@ -236,6 +236,17 @@ fn sessions_are_listed_the_latest_saved_first() {
     assert_eq!(home().count(Place::Home), None);
 }
 
+/// A set loaded: a recent project pressed is looked at, its page's Play
+/// opening it; the loaded set stays (docs/devices-and-modes.md, Loaded).
+#[test]
+fn a_recent_project_pressed_with_a_set_loaded_is_only_looked_at() {
+    let at = Where::default();
+    let loaded = Launcher { set_loaded: Some(sunday()), ..home() };
+    let looked = Where::default().push(Opened::Session("/songs/A".into()));
+    assert_eq!(press(&loaded, &at, None, Press::Recent(0)), Does::Go(looked.clone()));
+    assert_eq!(press(&loaded, &looked, None, Press::Primary), Does::Open("/songs/A".into()), "Play opens it");
+}
+
 #[test]
 fn every_press_at_a_place() {
     let at = Where::default();

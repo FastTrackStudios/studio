@@ -17,10 +17,12 @@ pub mod auto;
 pub mod busk;
 pub mod console;
 pub mod desk;
+pub mod device_mode;
 pub mod gesture;
 pub mod ignition;
 pub mod library_looks;
 pub mod live_fx;
+pub mod loaded;
 pub mod looks;
 pub mod macros;
 pub mod navigation;
@@ -1059,6 +1061,9 @@ pub struct Launcher {
     /// The project open in the window, by name, when there is one: the
     /// sidebar offers to go back into it.
     pub project: Option<String>,
+    /// The setlist loaded on this device, when one is: a recent project
+    /// pressed then is shown, not opened over it ([`loaded`]).
+    pub set_loaded: Option<SetlistId>,
     /// Today, for what's next up and the title's date.
     pub today: Option<Date>,
     /// Who I am, by name, when the config says and they're among the
@@ -1289,7 +1294,15 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
     };
     match pressed {
         Press::NewProject => Does::NewProject,
-        Press::Recent(n) => home.recent.get(n).map_or(Does::Nothing, |recent| Does::Open(recent.path.clone())),
+        // A set loaded: the project is looked at, not opened over it; its
+        // page's Play opens it.
+        Press::Recent(n) => home.recent.get(n).map_or(Does::Nothing, |recent| {
+            if home.set_loaded.is_some() {
+                Does::Go(at.push(Opened::Session(recent.path.clone())))
+            } else {
+                Does::Open(recent.path.clone())
+            }
+        }),
         Press::Setlist(n) => home
             .setlists
             .get(n)
