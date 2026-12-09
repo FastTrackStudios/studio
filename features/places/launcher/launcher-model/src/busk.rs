@@ -390,6 +390,22 @@ const TAP_GAP_MS: f64 = 2_000.0;
 /// The taps a tempo is averaged over, at most.
 const TAPS_KEPT: usize = 5;
 
+/// What a person took from AUTO's plan (pressed while AUTO plays): the
+/// Console marks it "you", Follow plan gives it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Taken {
+    pub look: bool,
+    pub energy: bool,
+    pub focus: bool,
+}
+
+impl Taken {
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.look || self.energy || self.focus
+    }
+}
+
 /// The busk's controls as they stand.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Busk {
@@ -423,6 +439,8 @@ pub struct Busk {
     pub plan_mode: bool,
     /// The song's plan, played.
     pub plan: crate::plan_player::PlanPlayer,
+    /// What a person took from AUTO since it last followed the plan.
+    pub taken: Taken,
     /// The saved look playing, by name.
     pub look: Option<String>,
     /// When a state press lands.
@@ -465,6 +483,8 @@ pub struct Busk {
     pub bpm: f64,
     /// When the last tap fell (the beat's phase); none: never tapped.
     pub beat: Option<f64>,
+    /// Beats a bar, for the downbeat (the meter).
+    pub beats_a_bar: f64,
     /// The section the auto mode is on, stepped by hand.
     pub section: i64,
     /// What's to happen on time (the ending's steps), soonest first.
@@ -491,6 +511,7 @@ impl Default for Busk {
             planner: crate::auto::Auto::default(),
             plan_mode: false,
             plan: crate::plan_player::PlanPlayer::default(),
+            taken: Taken::default(),
             look: None,
             go: GoMode::Immediate,
             pending: Pending::default(),
@@ -514,6 +535,7 @@ impl Default for Busk {
             time: TimeScale::Normal,
             bpm: 120.0,
             beat: None,
+            beats_a_bar: BEATS_A_BAR,
             section: 0,
             due: Vec::new(),
             taps: Vec::new(),
@@ -587,6 +609,10 @@ pub enum BuskPress {
     Time(TimeScale),
     /// A tap, at this many milliseconds on the app's clock.
     Tap(f64),
+    /// DOWNBEAT: beat one is now, the tempo as it is.
+    Downbeat(f64),
+    /// The meter: beats a bar.
+    Meter(f64),
     Double,
     Half,
     /// The section after (1) or before (-1).
@@ -659,8 +685,12 @@ impl Busk {
             BuskPress::PlanMode => {
                 self.plan_mode = !self.plan_mode;
                 self.plan.follow();
+                self.taken = Taken::default();
             }
-            BuskPress::FollowPlan => self.plan.follow(),
+            BuskPress::FollowPlan => {
+                self.plan.follow();
+                self.taken = Taken::default();
+            }
             BuskPress::Talking => {
                 self.talking = !self.talking;
                 out.push(Drive::Talking(self.talking));
@@ -680,17 +710,17 @@ impl Busk {
                 self.hold = Some(hold);
                 out.push(Drive::Hold { hold, fade: 0.0 });
             }
-            BuskPress::Change { change, at } => match (self.go, self.next_downbeat(at)) {
-                (GoMode::Immediate, _) | (GoMode::NextBeat, None) => {
+            BuskPress::Change { change, at } => match (self.took(&change), self.go, self.next_downbeat(at)) {
+                ((), GoMode::Immediate, _) | ((), GoMode::NextBeat, None) => {
                     let mut now = Pending::default();
                     now.add(change);
                     out.extend(self.land(now, true));
                 }
-                (GoMode::NextBeat, Some(downbeat)) => {
+                ((), GoMode::NextBeat, Some(downbeat)) => {
                     self.pending.add(change);
                     self.pending_at = Some(downbeat);
                 }
-                (GoMode::Queued, _) => self.pending.add(change),
+                ((), GoMode::Queued, _) => self.pending.add(change),
             },
             BuskPress::SetGoMode(mode) => {
                 self.go = mode;
@@ -886,6 +916,8 @@ impl Busk {
                 out.push(Drive::Speed(by));
             }
             BuskPress::Tap(at) => self.tap(at),
+            BuskPress::Downbeat(at) => self.beat = Some(at),
+            BuskPress::Meter(beats) => self.beats_a_bar = beats.max(1.0),
             BuskPress::Double => self.bpm = (self.bpm * 2.0).min(FASTEST_BPM),
             BuskPress::Half => self.bpm = (self.bpm / 2.0).max(SLOWEST_BPM),
             BuskPress::Section(by) => self.section += by,
@@ -950,7 +982,7 @@ impl Busk {
     #[must_use]
     pub fn next_downbeat(&self, now: f64) -> Option<f64> {
         let origin = self.beat?;
-        let bar = self.beat_ms() * BEATS_A_BAR;
+        let bar = self.beat_ms() * self.beats_a_bar;
         let bars = ((now - origin) / bar).floor() + 1.0;
         Some(origin + bars * bar)
     }
@@ -960,6 +992,20 @@ impl Busk {
     #[must_use]
     pub fn ending_on(&self) -> bool {
         self.ending.is_some()
+    }
+
+    /// A person's state press while AUTO plays: what it changes is theirs
+    /// until Follow plan.
+    fn took(&mut self, change: &Change) {
+        if !self.auto {
+            return;
+        }
+        match change {
+            Change::Look(_) | Change::Back => self.taken.look = true,
+            Change::Energy(_) => self.taken.energy = true,
+            Change::Focus(_) | Change::Leads(_) => self.taken.focus = true,
+            Change::Preset(_) | Change::NextColour | Change::Desk(_) => {}
+        }
     }
 
     /// `drive` at `at`, in time order.

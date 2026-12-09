@@ -15,6 +15,7 @@
 pub mod address;
 pub mod auto;
 pub mod busk;
+pub mod console;
 pub mod desk;
 pub mod gesture;
 pub mod ignition;
@@ -31,6 +32,8 @@ mod tests;
 mod tests_live;
 #[cfg(test)]
 mod tests_library;
+#[cfg(test)]
+mod tests_console;
 
 use navigation::{More, Opened, Place, Tab, Where};
 
