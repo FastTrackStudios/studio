@@ -1950,6 +1950,8 @@ actions! {
         SetColumnParam "set_column_param" Changes,
         LockColumn "lock_column" Changes,
         ReleaseAll "release_all" Changes,
+        TestFixture "test_fixture" Changes,
+        ReleaseTest "release_test" Changes,
     }
     ShowImport("show_import", show::ShowImportStep, show::ShowImportStep) {
         PairVenue "pair_venue" Changes,
@@ -1971,6 +1973,7 @@ actions! {
     }
     PlaybackRead("playback_read", playback::PlaybackRead, playback::PlaybackRead) {
         DeskState "desk_state" Reads,
+        FixtureTests "fixture_tests" Reads,
     }
     LightingItemRead("lighting_item_read", lighting_item::LightingItemRead, lighting_item::LightingItemRead) {
         Unreachable "unreachable" Reads,

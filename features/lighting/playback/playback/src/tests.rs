@@ -205,3 +205,46 @@ fn a_press_takes_the_column_from_the_playhead_and_the_timeline_from_nowhere() {
     let all = by_hand.apply(&desk(), &PlaybackAction::ReleaseAll, &hand(), 20.0).unwrap();
     assert!(all.columns.get(&WASH).is_none_or(|state| state.since.is_none()));
 }
+
+fn tested(chan: fixture::ChanId, dimmer: f32) -> PlaybackAction {
+    PlaybackAction::TestFixture { chan, values: vec![(fixture::Attribute::Dimmer, dimmer), (fixture::Attribute::Pan, 0.0)], raw: vec![(5, 200)] }
+}
+
+#[test]
+fn a_fixture_under_test_is_held_at_what_the_last_press_said() {
+    let held = Tests::default().apply(&tested(7, 1.0)).unwrap().apply(&tested(7, 0.5)).unwrap();
+    let test = &held.fixtures[&7];
+    assert_eq!(test.values, vec![(fixture::Attribute::Dimmer, 0.5), (fixture::Attribute::Pan, 0.0)]);
+    assert_eq!(test.raw, vec![(5, 200)]);
+}
+
+#[test]
+fn a_release_gives_one_fixture_back_or_every_one() {
+    let held = Tests::default().apply(&tested(1, 1.0)).unwrap().apply(&tested(2, 1.0)).unwrap();
+    let one = held.apply(&PlaybackAction::ReleaseTest { chan: Some(1) }).unwrap();
+    assert_eq!(one.fixtures.keys().copied().collect::<Vec<_>>(), vec![2]);
+    assert!(held.apply(&PlaybackAction::ReleaseTest { chan: None }).unwrap().fixtures.is_empty());
+}
+
+#[test]
+fn a_test_value_that_isnt_a_number_is_refused() {
+    let bad = PlaybackAction::TestFixture { chan: 3, values: vec![(fixture::Attribute::Zoom, f32::NAN)], raw: vec![] };
+    assert!(matches!(Tests::default().apply(&bad), Err(PlaybackError::TestValue { chan: 3, .. })));
+}
+
+#[test]
+fn a_test_is_not_a_press_on_the_desk_and_a_press_is_not_a_test() {
+    let live = Live::default();
+    assert_eq!(live.apply(&desk(), &tested(1, 1.0), &Owner::Hand { by: "me".into() }, 0.0).unwrap(), live);
+    let held = Tests::default().apply(&tested(1, 1.0)).unwrap();
+    assert_eq!(held.apply(&PlaybackAction::ReleaseAll).unwrap(), held);
+    assert!(Tests::tests(&tested(1, 1.0)) && !Tests::tests(&PlaybackAction::ReleaseAll));
+}
+
+#[test]
+fn a_test_reads_from_its_name() {
+    let press: PlaybackAction = serde_json::from_str(r#"{"action": "test_fixture", "chan": 4, "values": [["Dimmer", 1.0]]}"#).unwrap();
+    assert_eq!(press, PlaybackAction::TestFixture { chan: 4, values: vec![(fixture::Attribute::Dimmer, 1.0)], raw: vec![] });
+    let release: PlaybackAction = serde_json::from_str(r#"{"action": "release_test"}"#).unwrap();
+    assert_eq!(release, PlaybackAction::ReleaseTest { chan: None });
+}

@@ -12,6 +12,8 @@ kind = "contract"
 [dependencies]
 # What an entry plays and who a column plays on.
 palette.workspace = true
+# A fixture under test: its number and attributes.
+fixture.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

@@ -172,6 +172,8 @@ screen-surface.workspace = true
 screen-surface-view.workspace = true
 patch.workspace = true
 playback.workspace = true
+# The fixture tester's model (a fixture of the rig read for testing).
+fixture-test.workspace = true
 lighting-item.workspace = true
 show.workspace = true
 # The signal chain screen and the mixer strip's faces.
@@ -257,6 +259,8 @@ session-text.workspace = true
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+# A fixture under test's attributes (tests/lights.rs).
+fixture.workspace = true
 architect-surface = { workspace = true, features = ["testing"] }
 # A GPU device for the 3D pane's paint path (tests/layout.rs, ignored).
 pollster.workspace = true

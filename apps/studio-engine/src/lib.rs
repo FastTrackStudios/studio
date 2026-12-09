@@ -360,6 +360,9 @@ pub struct Engine {
     /// items (`show_import::drum_markers`; read with
     /// `lighting_item_read.drum_hits`'s `opened`).
     drums_moved: Mutex<Option<show_import::drum_markers::Migration>>,
+    /// The fixtures under test (`playback.test_fixture`): held above the
+    /// show, as bytes laid over the outlet's frame, until released.
+    fixture_tests: Mutex<playback::Tests>,
     /// The steps taken through `run`, in order, that undo takes back: a
     /// paired session's rig edits are the venue's files, outside the
     /// document's history, so undo reaches them here
@@ -848,6 +851,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         recorder,
         paired: Mutex::new(None),
         drums_moved: Mutex::new(None),
+        fixture_tests: Mutex::default(),
         venue_steps: Mutex::default(),
         songs_seen: warmed(opens_at_start),
         midi_clock: midi_ports::Clock::monotonic(),

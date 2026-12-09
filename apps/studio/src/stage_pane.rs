@@ -80,12 +80,35 @@ pub const REALTIME_VENUE: &str = "room138-cbu";
 /// The viewer's program for `venue`, lit on `port`.
 #[must_use]
 pub fn program(venue: &std::path::Path, universes: &[u16], port: u16) -> Program {
-    let most = universes.iter().max().copied().unwrap_or(1).max(1);
-    Program::new(program_path())
-        .args(["--process-view".to_owned(), "--venue".to_owned(), venue.display().to_string(), "--sacn-port".to_owned(), port.to_string(), "--max-universe".to_owned(), most.to_string()])
-        // Another venue is another program: the session starts it again.
-        .stamp(venue.display().to_string())
+    close_program(venue, universes, port, None)
 }
+
+/// The viewer's program for `venue`, lit on `port`, its camera at
+/// `close_up` (eye and the point looked at, metres) when given: the
+/// fixture tester's view of one fixture.
+#[must_use]
+pub fn close_program(venue: &std::path::Path, universes: &[u16], port: u16, close_up: Option<([f32; 3], [f32; 3])>) -> Program {
+    let most = universes.iter().max().copied().unwrap_or(1).max(1);
+    let mut args = vec!["--process-view".to_owned(), "--venue".to_owned(), venue.display().to_string(), "--sacn-port".to_owned(), port.to_string(), "--max-universe".to_owned(), most.to_string()];
+    let point = |p: [f32; 3]| format!("{},{},{}", p[0], p[1], p[2]);
+    if let Some((eye, look)) = close_up {
+        args.extend(["--eye".to_owned(), point(eye), "--look".to_owned(), point(look), "--fov".to_owned(), CLOSE_FOV.to_string()]);
+    }
+    // Another venue (or another close-up) is another program: the session
+    // starts it again.
+    let stamp = match close_up {
+        Some((eye, look)) => format!("{} {} {}", venue.display(), point(eye), point(look)),
+        None => venue.display().to_string(),
+    };
+    Program::new(program_path()).args(args).stamp(stamp)
+}
+
+/// The fixture tester's viewer: one of its own, so the stage's wide pane
+/// and a close-up never restart each other.
+pub const CLOSE_KEY: &str = "stage 3d close-up";
+
+/// The close-up's field of view, degrees: one fixture and its beam.
+pub const CLOSE_FOV: f32 = 40.0;
 
 /// The viewer's session: one per Studio, whichever panes show it. A pane
 /// remounted (the window resized or made fullscreen, the layout rebuilt,
@@ -150,24 +173,30 @@ pub fn StagePane(instance: String) -> Element {
 /// widget's element always in the same place (its attribute hands the
 /// widget over once: an element made again would be blank).
 #[component]
-pub fn StageLive(instance: String, venue: PathBuf, universes: Vec<u16>) -> Element {
+pub fn StageLive(instance: String, venue: PathBuf, universes: Vec<u16>, #[props(default)] close_up: Option<([f32; 3], [f32; 3])>) -> Element {
     let screen: Screen = use_context();
     let port = sacn_port();
-    let session = host::session(KEY, &program(&venue, &universes, port));
+    let close = close_up.is_some();
+    let key = if close { CLOSE_KEY } else { KEY };
+    let session = host::session(key, &close_program(&venue, &universes, port, close_up));
     if let Some(hub) = &screen.platform.hub {
         hub.borrow_mut().route_stage(&instance, Some((port, universes.clone())));
     }
-    use_hook(|| {
+    use_hook(move || {
         reaper();
-        SHOWN.fetch_add(1, Ordering::SeqCst);
-        host::unpark(KEY);
+        if !close {
+            SHOWN.fetch_add(1, Ordering::SeqCst);
+        }
+        host::unpark(key);
     });
     let dropped = (screen.platform.hub.clone(), instance.clone());
     use_drop(move || {
         if let Some(hub) = &dropped.0 {
             hub.borrow_mut().route_stage(&dropped.1, None);
         }
-        if SHOWN.fetch_sub(1, Ordering::SeqCst) == 1 {
+        if close {
+            host::park(CLOSE_KEY);
+        } else if SHOWN.fetch_sub(1, Ordering::SeqCst) == 1 {
             host::park(KEY);
         }
     });

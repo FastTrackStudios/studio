@@ -31,6 +31,14 @@
 //! A column no lane of the timeline plays is the hand's until released:
 //! there's nothing to give it back to. A release gives it back at once.
 //! The desk evaluator (`desk-items`) plays the rule.
+//!
+//! **A fixture under test** ([`Tests`], [`PlaybackAction::TestFixture`],
+//! [`PlaybackAction::ReleaseTest`]): one fixture's channels held at raw
+//! values (by attribute, and by byte where a channel is set by hand)
+//! above everything the show and the desk send, until it's released, so
+//! the light and the stage drawn from the same bytes can be compared. The
+//! engine lays them over the frame the outlet hands out; the rule here is
+//! what's held.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -45,6 +53,7 @@ use alloc::{
     vec::Vec,
 };
 
+use fixture::{Attribute, ChanId};
 use palette::{PaletteKind, PaletteRef, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -271,6 +280,8 @@ pub enum PlaybackError {
     PinnedColumn { column: u32 },
     #[error("{param:?} of {value} is outside its range")]
     ParamOutOfRange { param: Param, value: f32 },
+    #[error("fixture {chan} can't be tested at {what}: a value is a finite number")]
+    TestValue { chan: ChanId, what: String },
 }
 
 impl Desk {
@@ -539,6 +550,73 @@ pub enum PlaybackAction {
     LockColumn { column: ColumnId, on: bool },
     /// Every column but the protected released.
     ReleaseAll,
+    /// Fixture `chan` held at `values` (an attribute at its value, as a
+    /// cue writes it: 0 to 1, pan and tilt in degrees) and `raw` (a
+    /// channel's offset from its address at a byte, over its attribute's)
+    /// above the show, until released. Each press says the whole of what's
+    /// held: it replaces the one before.
+    TestFixture {
+        chan: ChanId,
+        #[serde(default)]
+        values: Vec<(Attribute, f32)>,
+        #[serde(default)]
+        raw: Vec<(u16, u8)>,
+    },
+    /// Fixture `chan` given back to the show; none: every fixture under test.
+    ReleaseTest {
+        #[serde(default)]
+        chan: Option<ChanId>,
+    },
+}
+
+/// One fixture under test: what it's held at.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct FixtureTest {
+    /// Each attribute's value, as a cue writes it.
+    #[serde(default)]
+    pub values: Vec<(Attribute, f32)>,
+    /// A channel's byte by its offset from the fixture's address, over
+    /// whatever its attribute's value makes it.
+    #[serde(default)]
+    pub raw: Vec<(u16, u8)>,
+}
+
+/// Every fixture under test, by number: the engine's, never stored.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Tests {
+    #[serde(default)]
+    pub fixtures: BTreeMap<ChanId, FixtureTest>,
+}
+
+impl Tests {
+    /// What `action` makes of the fixtures under test; a desk press leaves
+    /// them as they are.
+    ///
+    /// # Errors
+    /// [`PlaybackError::TestValue`] for a value that isn't a finite number.
+    pub fn apply(&self, action: &PlaybackAction) -> Result<Tests, PlaybackError> {
+        let mut next = self.clone();
+        match action {
+            PlaybackAction::TestFixture { chan, values, raw } => {
+                if let Some((attr, value)) = values.iter().find(|(_, value)| !value.is_finite()) {
+                    return Err(PlaybackError::TestValue { chan: *chan, what: alloc::format!("{attr:?} = {value}") });
+                }
+                next.fixtures.insert(*chan, FixtureTest { values: values.clone(), raw: raw.clone() });
+            }
+            PlaybackAction::ReleaseTest { chan: Some(chan) } => {
+                next.fixtures.remove(chan);
+            }
+            PlaybackAction::ReleaseTest { chan: None } => next.fixtures.clear(),
+            _ => {}
+        }
+        Ok(next)
+    }
+
+    /// Whether `action` is a test's, not a press on the desk.
+    #[must_use]
+    pub const fn tests(action: &PlaybackAction) -> bool {
+        matches!(action, PlaybackAction::TestFixture { .. } | PlaybackAction::ReleaseTest { .. })
+    }
 }
 
 /// A show made presses of a desk (#1149): the engine's, as it reads every
@@ -570,6 +648,8 @@ pub enum DeskConvert {
 pub enum PlaybackRead {
     /// Every column's state ([`Live`]).
     DeskState,
+    /// Every fixture under test ([`Tests`]).
+    FixtureTests,
 }
 
 impl Live {
@@ -650,6 +730,8 @@ impl Live {
                 next.columns.entry(*id).or_default().locked = *on;
             }
             PlaybackAction::ReleaseAll => next.release_all(desk),
+            // A test isn't a press on the desk: `Tests::apply` holds it.
+            PlaybackAction::TestFixture { .. } | PlaybackAction::ReleaseTest { .. } => {}
         }
         next.columns.retain(|_, state| *state != ColumnState::default());
         Ok(next)

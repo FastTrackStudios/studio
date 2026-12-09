@@ -150,3 +150,48 @@ fn a_lighting_item_moved_in_the_arrangement_plays_from_where_it_went() {
     let not_yet = spot(&at_after(3.0, moved_later));
     assert!(not_yet.1 < before.1 || not_yet.0 != before.0, "at 3 s the moved item isn't playing: {not_yet:?} against {before:?}");
 }
+
+/// The fixture tester through the engine: at 5 s the red plays on Par 1;
+/// `playback.test_fixture` holds it blue above the show at once and while
+/// the show plays on (the stage reads what the wire gets), the other pars
+/// still the show's; `playback.release_test` gives it back to the red.
+#[test]
+fn a_fixture_under_test_is_held_above_the_show_until_released() {
+    use fixture::{Attribute, ColorChannel};
+    let golden = view_fixtures::golden::golden().project;
+    let engine = engine(&golden).expect("the engine opens golden");
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let mut rendered = Vec::new();
+    let mut render = |seconds: f64| {
+        let mut left = (seconds * 48_000.0) as u64;
+        while left > 0 {
+            let step = left.min(4_800);
+            engine.render_into(step, &mut rendered).unwrap();
+            left -= step;
+        }
+    };
+    let stage = || {
+        let lights = engine.lights().expect("golden has lights");
+        let project = engine.project.state();
+        stage_picture::picture(&project.patch, &project.fixtures, |n| lights.universe(n))
+    };
+    let colour = |picture: &stage_picture::StagePicture, name: &str| picture.fixtures.iter().find(|f| f.name == name).map(|f| f.colour).unwrap();
+    let press = |action: playback::PlaybackAction| engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::Playback(action) });
+    render(5.0);
+    let red = colour(&stage(), "Par 1");
+    assert!(red[0] > 200 && red[2] < 60, "the timeline's red: {red:?}");
+    let chan = stage().fixtures.iter().find(|f| f.name == "Par 1").map(|f| f.chan).unwrap();
+    let emitter = |channel, value| (Attribute::ColorAdd { channel }, value);
+    let values = vec![(Attribute::Dimmer, 1.0), emitter(ColorChannel::Red, 0.0), emitter(ColorChannel::Green, 0.0), emitter(ColorChannel::Blue, 1.0), emitter(ColorChannel::White, 0.0)];
+    press(playback::PlaybackAction::TestFixture { chan, values, raw: Vec::new() }).expect("a test holds");
+    let blue = colour(&stage(), "Par 1");
+    assert!(blue[2] > 200 && blue[0] < 60, "held blue above the show's red: {blue:?}");
+    render(0.5);
+    let still = colour(&stage(), "Par 1");
+    assert!(still[2] > 200 && still[0] < 60, "held while the show plays on: {still:?}");
+    let other = colour(&stage(), "Par 2");
+    assert!(other[0] > 200 && other[2] < 60, "the other pars the show's: {other:?}");
+    press(playback::PlaybackAction::ReleaseTest { chan: Some(chan) }).unwrap();
+    let back = colour(&stage(), "Par 1");
+    assert!(back[0] > 200 && back[2] < 60, "released: the show's red again: {back:?}");
+}

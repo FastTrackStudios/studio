@@ -85,3 +85,19 @@ fn a_press_on_the_feed_shows_the_visualizers_settings_and_another_hides_them() {
     let names: Vec<&str> = SETTINGS.iter().map(|(name, _)| *name).collect();
     assert_eq!(names, ["View", "Quality", "Haze", "Settings"]);
 }
+
+/// The fixture tester's pad: its corners are pan's and tilt's ends (tilt
+/// up at the top), its middle the centre, and a value put back where it
+/// was pressed.
+#[test]
+fn the_pad_maps_its_corners_to_the_ends_and_back() {
+    use crate::pages::fixture_test::{PAD, pad_place, pad_point};
+    use fixture_test::{PAN_HALF, TILT_HALF};
+    assert_eq!(pad_point(0.0, 0.0), (-PAN_HALF, TILT_HALF));
+    assert_eq!(pad_point(PAD, PAD), (PAN_HALF, -TILT_HALF));
+    assert_eq!(pad_point(PAD / 2.0, PAD / 2.0), (0.0, 0.0));
+    assert_eq!(pad_point(-40.0, PAD * 3.0), (-PAN_HALF, -TILT_HALF), "kept on the pad");
+    let (pan, tilt) = pad_point(PAD * 0.25, PAD * 0.75);
+    let (left, top) = pad_place(pan, tilt);
+    assert!((left - 25.0).abs() < 0.01 && (top - 75.0).abs() < 0.01, "{left} {top}");
+}

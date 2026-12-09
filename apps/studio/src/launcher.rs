@@ -447,6 +447,12 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
     let patch = (tab == Tab::Rig).then(|| phone_patch(&screen));
     let addressing = screen.clone();
     let on_address = move |press: launcher_model::address::AddressPress| address_press(&addressing, press);
+    // The fixture the Rig tab tests (the Address editor's Test): read from
+    // the rig, its presses the engine's (`playback.test_fixture`).
+    let testing = try_use_context::<launcher_view::RigTest>().and_then(|launcher_view::RigTest(chan)| chan());
+    let tested = (tab == Tab::Rig).then_some(testing).flatten().and_then(|chan| tested_fixture(&screen, chan));
+    let testing_screen = screen.clone();
+    let on_test = move |press: playback::PlaybackAction| testing_screen.run_action(actions::Action::Playback(press));
     let at = f64::from((screen.playhead)());
     let asking = screen.clone();
     let on_ask = move |ask: Ask| match ask {
@@ -456,7 +462,7 @@ fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element,
         Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) })),
     };
     rsx! {
-        launcher_view::LightsView { tab, shows, at, on_ask, start, visualizer, desk: Some(desk), on_desk, patch, on_address, feed, status }
+        launcher_view::LightsView { tab, shows, at, on_ask, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status }
     }
 }
 
@@ -822,6 +828,9 @@ pub fn LauncherPanel() -> Element {
     // Whether the Rig tab shows the addresses or the desk.
     let mut rig_addresses = use_signal(|| false);
     use_context_provider(|| launcher_view::RigAddresses(rig_addresses));
+    // The fixture the Rig tab tests, if one is: the feed closes on it.
+    let mut rig_test = use_signal(|| None::<u32>);
+    use_context_provider(|| launcher_view::RigTest(rig_test));
     let width = use_memo(move || {
         let body = match (viewport, given) {
             (Some(crate::screen::Viewport(size)), _) => size().0,
@@ -886,7 +895,8 @@ pub fn LauncherPanel() -> Element {
         use_hook(move || {
             if let Ok(asked) = std::env::var("STUDIO_LAUNCHER_AT") {
                 ignition_start.set(ignition_asked(&asked));
-                rig_addresses.set(asked.contains("rig=addresses"));
+                rig_addresses.set(asked.contains("rig=addresses") || test_asked(&asked).is_some());
+                rig_test.set(test_asked(&asked));
                 if let Some(next) = starting_at(&asked) {
                     go(next);
                 }
@@ -911,7 +921,8 @@ pub fn LauncherPanel() -> Element {
                     }
                     seen.clone_from(&asked);
                     ignition_start.set(ignition_asked(&asked));
-                    rig_addresses.set(asked.contains("rig=addresses"));
+                    rig_addresses.set(asked.contains("rig=addresses") || test_asked(&asked).is_some());
+                    rig_test.set(test_asked(&asked));
                     if let Some(next) = starting_at(asked.trim()) {
                         go(next);
                     }
@@ -1067,13 +1078,19 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool)
         Some(tab) if tab.is_lights() => match &read.venue {
             Some((venue, universes)) => {
                 let name = venue.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                // Testing a fixture on the Rig tab: the stage close on it.
+                let close_up = (tab == Tab::Rig)
+                    .then(|| try_use_context::<launcher_view::RigTest>().and_then(|launcher_view::RigTest(chan)| chan()))
+                    .flatten()
+                    .and_then(|chan| try_use_context::<Screen>().and_then(|screen| tested_fixture(&screen, chan)))
+                    .and_then(|fixture| fixture.close_up());
                 rsx! {
                     IgnitionHere {
                         tab,
                         shows: read.shows.clone(),
                         feed: rsx! {
                             div { "data-home-stage": "", style: "position:absolute; inset:0;",
-                                crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone() }
+                                crate::stage_pane::StageLive { key: "{close_up:?}", instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone(), close_up }
                             }
                         },
                         status: format!("{name} · this Studio's lights"),
@@ -1226,6 +1243,26 @@ mod starting {
         assert_eq!((at.tab(), at.song), (Some(Tab::Chart), 3));
         assert!(super::starting_at("tab=chart").is_none());
     }
+}
+
+/// The fixture `asked` opens the Rig tab's tester on (`test=<chan>`), if any.
+fn test_asked(asked: &str) -> Option<u32> {
+    asked.split(',').find_map(|part| part.trim().strip_prefix("test=")).and_then(|chan| chan.trim().parse().ok())
+}
+
+/// Fixture `chan` of the rig (the paired venue's, else the session's), read
+/// for the tester: none when it isn't there or its type isn't known.
+pub fn tested_fixture(screen: &Screen, chan: u32) -> Option<fixture_test::TestedFixture> {
+    let project = screen.project.read();
+    let rig = show_import::pairing::rig(&project);
+    fixture_test::TestedFixture::of(&rig.patch, &rig.fixtures, &rig.show.palettes.palettes, chan)
+}
+
+/// Every fixture of the rig that can be tested.
+pub fn tested_rig(screen: &Screen) -> Vec<fixture_test::TestedFixture> {
+    let project = screen.project.read();
+    let rig = show_import::pairing::rig(&project);
+    fixture_test::TestedFixture::rig(&rig.patch, &rig.fixtures, &rig.show.palettes.palettes)
 }
 
 /// The mode `asked` puts Ignition's first tab in (`ignition=auto`), if any.

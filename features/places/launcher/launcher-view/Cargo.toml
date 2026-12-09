@@ -12,5 +12,9 @@ kind = "ui"
 [dependencies]
 # What Home shows and what a press does.
 launcher-model.workspace = true
+# The fixture tester: its model and the press that holds a fixture.
+fixture-test.workspace = true
+playback.workspace = true
+fixture.workspace = true
 setlist.workspace = true
 dioxus.workspace = true

@@ -79,6 +79,17 @@ impl Engine {
             // A press on the show's desk (#1149): the contract's rule over what's
             // pressed now, by whoever pressed it; the lights have it from
             // the next frame (the desk is played as one more item).
+            // A fixture under test (the fixture tester): held above the show
+            // and the desk, as bytes over the outlet's frame, from the next
+            // frame the outlet hands out; no build.
+            Action::Playback(press) if playback::Tests::tests(press) => {
+                let mut tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner);
+                let next = tests.apply(press).map_err(Refusal::Playback)?;
+                self.lights.hold(held_bytes(&show_import::pairing::rig(&self.project.state()), &next));
+                *tests = next.clone();
+                Ok(answer(serde_json::to_value(next)))
+            }
+            Action::PlaybackRead(playback::PlaybackRead::FixtureTests) => Ok(answer(serde_json::to_value(self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone()))),
             Action::Playback(press) => {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let desk = self.project.state().show.desk.clone();
@@ -563,6 +574,25 @@ impl Engine {
         dmx_outlet::forward_once(&self.lights, &self.dmx, at);
         offered
     }
+}
+
+/// Every fixture under test as bytes: (universe, channel from 0, byte) at
+/// each of its addresses, every channel of its footprint, through its mode
+/// on `rig` (the paired venue's, else the session's). A fixture not in the
+/// rig, or of an unknown mode, holds nothing.
+fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> Vec<(u16, u16, u8)> {
+    let mut held = Vec::new();
+    for (chan, test) in &tests.fixtures {
+        let Some(patched) = rig.patch.get(*chan) else { continue };
+        let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else { continue };
+        let bytes = fixture_test::bytes(&mode.channels, &mode.rest, test);
+        for address in &patched.addresses {
+            for (offset, byte) in &bytes {
+                held.push((address.universe, address.start_channel.saturating_sub(1).saturating_add(*offset), *byte));
+            }
+        }
+    }
+    held
 }
 
 /// One step taken through [`Engine::run`]: the document's, or a paired

@@ -7893,6 +7893,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fixture-test"
+version = "0.1.0"
+dependencies = [
+ "dmx-encode",
+ "fixture",
+ "palette 0.1.0",
+ "patch",
+ "playback",
+]
+
+[[package]]
 name = "flacenc"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10903,7 +10914,10 @@ name = "launcher-view"
 version = "0.1.0"
 dependencies = [
  "dioxus",
+ "fixture",
+ "fixture-test",
  "launcher-model",
+ "playback",
  "setlist",
 ]
 
@@ -15309,6 +15323,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 name = "playback"
 version = "0.1.0"
 dependencies = [
+ "fixture",
  "palette 0.1.0",
  "schemars",
  "serde",
@@ -19685,6 +19700,8 @@ dependencies = [
  "effect-chains",
  "face",
  "face-form",
+ "fixture",
+ "fixture-test",
  "flate2",
  "fontique 0.12.0",
  "fts-audio-ui",
@@ -19893,6 +19910,7 @@ dependencies = [
  "eq-engine",
  "event-report",
  "fixture",
+ "fixture-test",
  "gate",
  "gate-engine",
  "golden-prepare",

@@ -151,6 +151,10 @@ pub const STAGE: &str = "Stage";
 /// over the lighting timeline.
 pub const IGNITION: &str = "Ignition";
 
+/// The window's own screenset for testing a fixture of the rig channel by
+/// channel against the stage (`fixture_test_pane`).
+pub const FIXTURE_TEST: &str = "Fixture Test";
+
 /// The window's own screenset for playing live: Signal Live, the bass rig
 /// on this engine (the profile, the block view, the switches, the tuner).
 pub const SIGNAL_LIVE: &str = "Signal Live";
@@ -237,7 +241,12 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 11),
             name: Some(crate::launcher::LAUNCHER.into()),
         })
-        .expect("Home is a new name and a new id");
+        .expect("Home is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 12),
+            name: Some(FIXTURE_TEST.into()),
+        })
+        .expect("Fixture Test is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours

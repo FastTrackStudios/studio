@@ -202,6 +202,12 @@ fn Editor(patch: PhonePatch, chan: u32, press: Callback<AddressPress>) -> Elemen
                     }
                 }
             }
+            if let Some(crate::pages::desk::RigTest(mut testing)) = try_use_context::<crate::pages::desk::RigTest>() {
+                button { class: "ad-test", "data-address-press": "test", onclick: move |_| testing.set(Some(chan)),
+                    Icon { name: I::Bulb, size: 18 }
+                    "Test"
+                }
+            }
             if was.is_some() {
                 button { class: "ad-unpatch", "data-address-press": "unpatch", onclick: move |_| press.call(AddressPress::Unpatch { chan }), "Take it off the wire" }
             }

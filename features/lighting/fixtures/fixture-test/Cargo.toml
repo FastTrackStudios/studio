@@ -1,0 +1,20 @@
+[package]
+name = "fixture-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "One fixture tested channel by channel: its controls grouped by attribute, what each is held at, home, and the bytes its mode puts on the wire"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# Its channels, its type's wheel, where it hangs, the beam palettes naming gobo slots.
+fixture.workspace = true
+patch.workspace = true
+palette.workspace = true
+# What's held: the test press and its rule.
+playback.workspace = true
+# Attribute values to bytes, as the show's output makes them.
+dmx-encode.workspace = true

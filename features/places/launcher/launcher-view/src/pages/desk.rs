@@ -338,6 +338,11 @@ fn Choices(label: &'static str, options: Vec<(f32, &'static str)>, value: f32, p
 #[derive(Clone, Copy)]
 pub struct RigAddresses(pub Signal<bool>);
 
+/// The fixture the Rig tab tests (the Address editor's Test), kept by the
+/// app so it can light the stage's feed close on it; none: not testing.
+#[derive(Clone, Copy)]
+pub struct RigTest(pub Signal<Option<u32>>);
+
 /// The Rig tab, in two halves: the desk (the whole rig lit as it is, what's
 /// taken from the show, where the lights go) and every fixture's address.
 #[component]
@@ -347,8 +352,27 @@ pub fn PhoneRig(
     outputs: Vec<(String, bool)>,
     #[props(default)] patch: Option<launcher_model::address::PhonePatch>,
     #[props(default)] on_address: Option<EventHandler<launcher_model::address::AddressPress>>,
+    /// The fixture being tested, read by the app; none: not testing.
+    #[props(default)]
+    tested: Option<fixture_test::TestedFixture>,
+    /// Told each press of the tester (a test held, a release).
+    #[props(default)]
+    on_test: Option<EventHandler<playback::PlaybackAction>>,
 ) -> Element {
     let own = use_signal(|| false);
+    let test_press = use_callback(move |press| {
+        if let Some(on_test) = on_test {
+            on_test.call(press);
+        }
+    });
+    let testing = try_use_context::<RigTest>().map(|RigTest(chan)| chan);
+    if let (Some(mut testing), Some(fixture)) = (testing, tested)
+        && testing() == Some(fixture.chan)
+    {
+        return rsx! {
+            crate::pages::fixture_test::FixtureTester { key: "{fixture.chan}", fixture, on_test: test_press, on_close: move |()| testing.set(None) }
+        };
+    }
     let mut addresses = try_use_context::<RigAddresses>().map_or(own, |shown| shown.0);
     let address_press = use_callback(move |one| {
         if let Some(on_address) = on_address {

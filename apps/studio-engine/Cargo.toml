@@ -146,6 +146,8 @@ dmx-outlet.workspace = true
 lights.workspace = true
 # The desk's presses (`playback.*`, #1149 step 3).
 playback.workspace = true
+# A fixture under test as bytes (`playback.test_fixture`).
+fixture-test.workspace = true
 stage-picture.workspace = true
 base64.workspace = true
 dmx-out.workspace = true

@@ -151,6 +151,7 @@ face = { path = "features/ui/kit/face" }
 face-form = { path = "features/ui/kit/face-form" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 fixture = { path = "features/lighting/fixtures/fixture" }
+fixture-test = { path = "features/lighting/fixtures/fixture-test" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fts-theme = { path = "features/ui/themes/fts" }
 gate = { path = "features/dsp/dynamics/gate" }

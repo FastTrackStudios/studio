@@ -104,6 +104,12 @@ pub fn LightsView(
     /// Told the busk's controls each time a press changes them.
     #[props(default)]
     on_busk: Option<EventHandler<Busk>>,
+    /// The fixture the Rig tab tests, read by the app; none: not testing.
+    #[props(default)]
+    tested: Option<fixture_test::TestedFixture>,
+    /// Told each press of the fixture tester.
+    #[props(default)]
+    on_test: Option<EventHandler<playback::PlaybackAction>>,
     /// Whether the visualizer shows, kept by the app so it stays as it was
     /// from one Ignition tab to the next; none: this page's own.
     #[props(default)]
@@ -130,7 +136,7 @@ pub fn LightsView(
                     }
                 }
             }
-            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, shows, at, on_ask, on_busk, start, desk, on_desk, patch, on_address }
+            LightControls { tab, status, feed_shown: shown(), on_toggle_feed: toggle, shows, at, on_ask, on_busk, start, desk, on_desk, patch, on_address, tested, on_test }
         }
     }
 }
@@ -175,6 +181,8 @@ pub fn LightControls(
     #[props(default)] on_desk: Option<EventHandler<DeskPress>>,
     #[props(default)] patch: Option<launcher_model::address::PhonePatch>,
     #[props(default)] on_address: Option<EventHandler<launcher_model::address::AddressPress>>,
+    #[props(default)] tested: Option<fixture_test::TestedFixture>,
+    #[props(default)] on_test: Option<EventHandler<playback::PlaybackAction>>,
 ) -> Element {
     // The Cues tab (a dedicated show's): the show's cue list, stepped.
     let busking = tab == Tab::Ignition || tab == Tab::Cues;
@@ -197,7 +205,7 @@ pub fn LightControls(
                     match tab {
                         Tab::Looks => rsx! { crate::pages::desk::PhoneLooks { desk, press: desk_press } },
                         Tab::LightFx => rsx! { crate::pages::desk::PhoneFx { desk, press: desk_press } },
-                        _ => rsx! { crate::pages::desk::PhoneRig { desk, press: desk_press, outputs, patch, on_address } },
+                        _ => rsx! { crate::pages::desk::PhoneRig { desk, press: desk_press, outputs, patch, on_address, tested, on_test } },
                     }
                 }
             }

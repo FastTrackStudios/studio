@@ -1957,6 +1957,7 @@ fn catalog() -> Catalog {
         kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Center, Chrome::Bare, |_| rsx! { LyricsPanel {} }),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
         kind("3d stage", "3D stage", "3D", Place::Center, Chrome::Bare, |instance| rsx! { crate::stage_pane::StagePane { instance: instance.to_string() } }),
+        kind("fixture test", "Fixture test", "TEST", Place::Center, Chrome::Bare, |_| rsx! { crate::fixture_test_pane::FixtureTestPanel {} }),
         kind("cue editor", "Cue editor", "CUE", Place::Center, Chrome::Bare, |_| rsx! { CueEditorPanel {} }),
         kind("desk", "Desk", "DESK", Place::Center, Chrome::Bare, |_| rsx! { DeskPanel {} }),
         kind("signal live", "Signal Live", "LIVE", Place::Center, Chrome::Bare, |_| rsx! { SignalLivePanel {} }),
@@ -2027,7 +2028,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 17] = [
+pub const LAYOUTS: [(&str, Holds); 18] = [
     // 1: Performance, old Studio's lighting screen: the lighting surface
     // (`surface_pane`, a screen surface: the desk by hand, its masters, the
     // rig live) under the progress bar.
@@ -2150,6 +2151,18 @@ pub const LAYOUTS: [(&str, Holds); 17] = [
             under: None,
             track_panel: None,
             beside: Some(("cue editor", CUE_EDITOR_WIDTH)),
+        },
+    ),
+    // By name: the fixture tester, the whole window: one fixture of the
+    // rig, close on the stage, channel by channel.
+    (
+        crate::studio::FIXTURE_TEST,
+        Holds {
+            transport: false,
+            centre: "fixture test",
+            under: None,
+            track_panel: None,
+            beside: None,
         },
     ),
     // By name: Signal Live, the bass rig on this engine, the whole window

@@ -34,6 +34,7 @@ mod pages {
     pub mod address;
     pub mod desk;
     pub mod detail;
+    pub mod fixture_test;
     pub mod home;
     pub mod lights;
     pub mod sessions;
@@ -59,7 +60,8 @@ use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongShee
 use chrome::{Foot, MoreSheet, Sidebar};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 use pages::home::{HomeView, SignalView};
-pub use pages::desk::{Picked, RigAddresses};
+pub use pages::desk::{Picked, RigAddresses, RigTest};
+pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
 use pages::shows::{SetlistsView, ShowView};
 

@@ -27,6 +27,13 @@
 //! `max_hz`, an unchanged one at least `keepalive_hz`). Where it sends is
 //! set at any time ([`Target`]): nothing, the in-memory fake in tests, or
 //! Art-Net and sACN (`dmx-artnet`) when an output is configured.
+//!
+//! **Held bytes** ([`Source::hold`]): a fixture under test (`playback`'s
+//! `Tests`) is a few channels held at bytes above everything, laid over
+//! the universes each time the control side reads them
+//! ([`Source::lights`]), so the wire, the stage's sACN and every read of
+//! the lights agree, the transport playing or stopped. Nothing of it is on
+//! the audio thread or the lighting tick.
 
 use std::{
     sync::{
@@ -254,7 +261,30 @@ impl Target {
 /// a new one, which is given the on-stop rule the last one had. Cheap to
 /// clone.
 #[derive(Clone, Default)]
-pub struct Source(Arc<RwLock<(Option<DmxOutletController>, OnStop)>>);
+pub struct Source(Arc<RwLock<(Option<DmxOutletController>, OnStop)>>, Arc<RwLock<Vec<(u16, u16, u8)>>>);
+
+impl Lights {
+    /// `held` (universe, channel from 0, byte) laid over these levels: a
+    /// universe not here takes a free slot; one past [`MAX_UNIVERSES`], or
+    /// a channel past 512, is left out.
+    pub fn hold(&mut self, held: &[(u16, u16, u8)]) {
+        for (universe, channel, byte) in held.iter().copied().filter(|(universe, _, _)| *universe != 0) {
+            let slot = match self.numbers.iter().position(|n| *n == universe) {
+                Some(slot) => slot,
+                None => match self.numbers.iter().position(|n| *n == 0) {
+                    Some(free) => {
+                        self.numbers[free] = universe;
+                        free
+                    }
+                    None => continue,
+                },
+            };
+            if let Some(level) = self.levels[slot].get_mut(usize::from(channel)) {
+                *level = byte;
+            }
+        }
+    }
+}
 
 impl Source {
     pub fn set(&self, outlet: Option<DmxOutletController>) {
@@ -275,10 +305,24 @@ impl Source {
         }
     }
 
-    /// The universes the current outlet last published.
+    /// The universes the current outlet last published, with the held
+    /// bytes over them (only those, when no outlet plays).
     #[must_use]
     pub fn lights(&self) -> Option<Lights> {
-        self.0.read().unwrap_or_else(PoisonError::into_inner).0.as_ref().map(DmxOutletController::lights)
+        let published = self.0.read().unwrap_or_else(PoisonError::into_inner).0.as_ref().map(DmxOutletController::lights);
+        let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
+        if held.is_empty() {
+            return published;
+        }
+        let mut lights = published.unwrap_or_default();
+        lights.hold(&held);
+        Some(lights)
+    }
+
+    /// From now on `held` (universe, channel from 0, byte) is laid over
+    /// what the outlet publishes, above every player; empty: nothing held.
+    pub fn hold(&self, held: Vec<(u16, u16, u8)>) {
+        *self.1.write().unwrap_or_else(PoisonError::into_inner) = held;
     }
 }
 

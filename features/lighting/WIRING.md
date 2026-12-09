@@ -23,6 +23,27 @@ crates. Done and gone from here (round 6 of the showcase work, on
   stays out of the engine until a song's cue list plays by its places as
   well as by hand.
 
+## A fixture under test (the fixture tester)
+
+`playback.test_fixture` / `playback.release_test` (`playback::Tests`, the
+rule; `fixture-test`, the model and the bytes) hold one fixture's channels
+above everything: its whole footprint, each attribute through its mode
+(curves, 16-bit pan and tilt), a byte set by hand over that. The engine
+keeps the tests (never in the document) and hands their bytes to the
+outlet's `Source::hold`, which lays them over every frame the control side
+reads (`Source::lights`): the DMX forwarding, the stage's sACN route, the
+stage picture and `lights_read` all get the same bytes, the transport
+playing or stopped. Nothing is built and nothing runs on the audio thread
+or the lighting tick. A held fixture passes the safety clamp (it's laid
+over after it, as a park of a DMX channel is): it's a technician's test.
+The bytes are worked out when a test is pressed: a fixture moved to a new
+address while held keeps its old one until the next press.
+
+On screen: the Fixture Test screenset (`studio --screenset "Fixture
+Test"`), and on the phone the Address editor's Test (Rig, Addresses), the
+feed then a stage-viz close on it (`stage_pane::CLOSE_KEY`, started with
+`--eye`/`--look`).
+
 ## A session and its venue (#1149, the owner: "pair any session with any venue with minimal adjustments")
 
 A session is a show; a venue is a room with a rig in it. The session is
