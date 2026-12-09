@@ -503,7 +503,7 @@ pub fn Console(
                                     let nx = if running { action.playing(&now) } else { next[slot(action) as usize].as_ref().map(|t| t.item.name().to_owned()) };
                                     let nx = match action {
                                         Action::Groove => Some(format!("Ring {} beats", now.groove_beats)),
-                                        Action::Hit if now.view == View::Blind => Some(now.audition.as_ref().map_or_else(|| "Audition".to_owned(), |i| i.name().to_owned())),
+                                        Action::Hit if now.view == View::Blind => now.audition.as_ref().map(|i| i.name().to_owned()).or(nx),
                                         _ => nx,
                                     };
                                     let start = start.clone();

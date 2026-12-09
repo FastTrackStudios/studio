@@ -28,12 +28,17 @@ Browser | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=browser,song=2
 # The busk's states (a cell picked on Looks, a fill held, an energy queued,
 # Blind) are made by presses: shoot the page, then press on it (the
 # `data-live-*` attributes name every control) before the next shot.
+# The Console's (the main page): an action's controls `[data-console-sel=BUILD]`
+# (then `[data-console-press=latch]`, `[data-console-act=BUILD]`), Hit's grid
+# `[data-console-sel=HIT]`, Stop `[data-console-sel=STOP]`, Ending
+# `[data-console-sel=ENDING]`, Masters `[data-console-press=masters]`, the
+# badge held `[data-console-press=badge]` (Queued, then Blind).
 Ignition · Synced | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=synced
 Ignition · Cue list | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=cues
 Ignition · Taken over, auto | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=auto
 Ignition · Taken over, manual | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=manual
-Ignition · Busk (main page, walk-in) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=manual
-Ignition · Busk, Auto | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=auto
+Ignition · Console (main page, walk-in) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=manual
+Ignition · Console, Auto | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=auto
 Macros | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=ignition,tab=macros,song=2
 Looks | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=looks,song=2
 Colour Presets | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=colour presets,song=2
