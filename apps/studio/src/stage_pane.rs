@@ -19,8 +19,11 @@
 //! stage under a line saying why, with Restart.
 
 use std::path::PathBuf;
+#[cfg(not(target_os = "ios"))]
+use std::sync::Arc;
+use std::sync::OnceLock;
+#[cfg(not(target_os = "ios"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 #[cfg(not(target_os = "ios"))]
@@ -78,26 +81,16 @@ pub fn sacn_port(key: &str) -> u16 {
 /// The first port viewers hear on when the system gives none.
 const FALLBACK_PORT: u16 = 15_568;
 
-/// What a session's stage shows: its paired venue's folder and the
-/// universes its patch uses, resolved as the engine resolves it.
+/// What a session's stage shows: [`launcher_home::venue_of`].
 #[must_use]
 pub fn wanted(project: &project::ProjectState) -> Option<(PathBuf, Vec<u16>)> {
-    let venue = show_import::pairing::venue(project)?;
-    let mut universes: Vec<u16> = venue.patch.fixtures().flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe)).collect();
-    universes.sort_unstable();
-    universes.dedup();
-    Some((venue.dir.clone(), universes))
+    launcher_home::venue_of(project)
 }
 
-/// Studio's venue `name` (its folder and universes), read with Studio's
-/// own profile: what Realtime's stage shows, with no song to pair one.
+/// A venue by name: [`launcher_home::venue_named`].
 #[must_use]
 pub fn venue_named(name: &str) -> Option<(PathBuf, Vec<u16>)> {
-    let venue = show_import::pairing::read(name, "").ok()?;
-    let mut universes: Vec<u16> = venue.patch.fixtures().flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe)).collect();
-    universes.sort_unstable();
-    universes.dedup();
-    Some((venue.dir.clone(), universes))
+    launcher_home::venue_named(name)
 }
 
 /// The venue Realtime lights: the rehearsal room's.

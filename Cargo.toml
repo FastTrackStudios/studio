@@ -182,6 +182,7 @@ ignition-engine = { path = "features/lighting/ignition/ignition-engine" }
 ignition-library = { path = "features/lighting/ignition/ignition-library" }
 ignition-link = { path = "features/lighting/ignition/ignition-link" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
+launcher-home = { path = "features/places/launcher/launcher-home" }
 launcher-model = { path = "features/places/launcher/launcher-model" }
 audio-session = { path = "features/platform/audio-session/audio-session" }
 audio-session-fake = { path = "features/platform/audio-session/audio-session-fake" }

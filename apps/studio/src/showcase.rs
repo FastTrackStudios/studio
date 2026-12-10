@@ -203,7 +203,7 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
         };
         let config = studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file).map_err(|why| why.to_string())?;
         engine.open_library(&config);
-        return Ok(crate::launcher::Places { songs, setlists, recent_file: None, presets: config.presets.clone(), locks: crate::launcher::FolderLocks::default(), person: None });
+        return Ok(crate::launcher::Places { home: launcher_home::Places { songs, setlists, recent_file: None, presets: config.presets.clone(), person: None }, locks: crate::launcher::FolderLocks::default() });
     }
     let root = session_folder()?;
     let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
@@ -233,7 +233,7 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
         use setlist::SetlistStore as _;
         let store = engine.setlist_store().ok_or("the library opened no setlists")?;
         let sunday = store.setlists().setlists().find(|set| set.name == "Sunday Morning").map(|set| set.id.clone()).ok_or("no Sunday Morning")?;
-        let today = launcher_model::days_of(crate::launcher::today());
+        let today = launcher_model::days_of(launcher_home::today());
         let details = setlist::Details {
             kind: setlist::Kind::Service,
             date: Some(launcher_model::date_of(today + 5)),
@@ -254,7 +254,7 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
         // Best effort: a folder left behind is only disk.
         let _ = std::fs::remove_dir_all(scratch);
     }
-    Ok(crate::launcher::Places { songs, setlists, recent_file: Some(root.join(crate::launcher::RECENT_FILE)), presets: config.presets.clone(), locks: crate::launcher::FolderLocks::default(), person: None })
+    Ok(crate::launcher::Places { home: launcher_home::Places { songs, setlists, recent_file: Some(root.join(launcher_home::RECENT_FILE)), presets: config.presets.clone(), person: None }, locks: crate::launcher::FolderLocks::default() })
 }
 
 /// Where a window's caption signal is put once its root has made it.

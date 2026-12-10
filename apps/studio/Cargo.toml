@@ -250,6 +250,7 @@ setlist-import.workspace = true
 setlist-bar.workspace = true
 # Home: New project, the recent projects, the setlists (#985).
 launcher-model.workspace = true
+launcher-home.workspace = true
 # Ignition's factory library: looks seeded onto the desk, plans.
 ignition-library.workspace = true
 # Ignition driven from a phone: its presses in, the busk and desk out.

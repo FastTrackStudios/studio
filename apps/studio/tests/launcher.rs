@@ -17,12 +17,14 @@ const NEW_PROJECT_MS: f64 = 300.0;
 
 fn places(root: &std::path::Path) -> Places {
     Places {
-        songs: root.join("Songs"),
-        setlists: root.join("Setlists"),
-        recent_file: Some(root.join("recent.json")),
-        presets: root.join("Presets"),
+        home: launcher_home::Places {
+            songs: root.join("Songs"),
+            setlists: root.join("Setlists"),
+            recent_file: Some(root.join("recent.json")),
+            presets: root.join("Presets"),
+            person: None,
+        },
         locks: home::FolderLocks::default(),
-        person: None,
     }
 }
 
@@ -91,7 +93,7 @@ fn with_nothing_home_offers_to_start_and_says_where() {
     let root = tempfile::tempdir().expect("a folder");
     let places = places(root.path());
     let hub = hub();
-    let shown = home::home(&places, hub.engine(), None);
+    let shown = launcher_home::home(&places, hub.engine().setlist_store().as_deref(), &hub.engine().presets(), None);
     assert!(shown.is_empty());
     assert_eq!(shown.songs_folder, places.songs.display().to_string());
 }
@@ -113,13 +115,13 @@ fn a_new_project_is_in_sessions_and_its_facts_read_from_its_file() {
     let places = places(root.path());
     let mut hub = hub();
     let made = home::new_project(&mut hub, &places, 0.0).expect("a new project");
-    let listed = home::sessions(&places.songs);
+    let listed = launcher_home::sessions(&places.songs);
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0].title, "Untitled");
-    let facts = home::session_facts(&made);
+    let facts = launcher_home::session_facts(&made);
     assert_eq!(facts.unread, None, "an empty session reads");
     assert!(facts.sections.is_empty());
-    let gone = home::session_facts(&root.path().join("Gone"));
+    let gone = launcher_home::session_facts(&root.path().join("Gone"));
     assert!(gone.unread.is_some(), "a folder not there says so");
 }
 
@@ -175,7 +177,7 @@ fn order(folder: Option<String>) -> launcher_model::RunningOrder {
 fn a_songs_chart_and_lyrics_are_read_from_its_session_file_alone() {
     let root = tempfile::tempdir().expect("a folder");
     let folder = song_folder(root.path());
-    let read = home::read_song(&order(Some(folder.display().to_string())), 0).expect("the first song");
+    let read = launcher_home::read_song(&order(Some(folder.display().to_string())), 0).expect("the first song");
     assert_eq!(read.none, None);
     assert_eq!((read.sheet.number, read.sheet.of), (1, 2));
     assert_eq!(read.sheet.key.as_deref(), Some("G"));
@@ -191,7 +193,7 @@ fn a_songs_chart_and_lyrics_are_read_from_its_session_file_alone() {
         .filter_map(|bar| bar.lyric.clone())
         .collect();
     assert!(sung.contains("Light the"), "the lyrics: {sung}");
-    let facts = home::session_facts(&folder);
+    let facts = launcher_home::session_facts(&folder);
     assert!(facts.lyrics);
     assert_eq!(facts.key.as_deref(), Some("G"));
 }
@@ -199,14 +201,14 @@ fn a_songs_chart_and_lyrics_are_read_from_its_session_file_alone() {
 #[test]
 fn a_song_not_on_this_machine_or_without_a_chart_says_why() {
     let root = tempfile::tempdir().expect("a folder");
-    let read = home::read_song(&order(None), 1).expect("the second song");
+    let read = launcher_home::read_song(&order(None), 1).expect("the second song");
     assert_eq!(read.none.as_deref(), Some("Gone isn't on this machine"));
     let broken = root.path().join("Broken");
     std::fs::create_dir_all(&broken).expect("a folder");
     std::fs::write(broken.join("Broken.session"), "not a session").expect("written");
-    let read = home::read_song(&order(Some(broken.display().to_string())), 0).expect("the first song");
+    let read = launcher_home::read_song(&order(Some(broken.display().to_string())), 0).expect("the first song");
     assert!(read.none.is_some(), "a session that doesn't read says so");
-    assert!(home::read_song(&order(None), 5).is_none(), "no such song");
+    assert!(launcher_home::read_song(&order(None), 5).is_none(), "no such song");
 }
 
 #[test]
@@ -245,16 +247,16 @@ fn art_is_read_from_a_songs_folder_and_from_beside_a_setlist() {
     let (song, setlists) = (root.path().join("Songs/One"), root.path().join("Setlists"));
     std::fs::create_dir_all(&song).expect("a song");
     std::fs::create_dir_all(&setlists).expect("setlists");
-    assert_eq!(home::art_in(&song, None), None, "no image, no art: a cover is generated");
+    assert_eq!(launcher_home::art_in(&song, None), None, "no image, no art: a cover is generated");
     // A song's only image is its art; with several, the one named cover.
     std::fs::write(song.join("front.png"), b"one").expect("an image");
-    assert_eq!(home::art_in(&song, None).as_deref(), Some("data:image/png;base64,b25l"));
+    assert_eq!(launcher_home::art_in(&song, None).as_deref(), Some("data:image/png;base64,b25l"));
     std::fs::write(song.join("Cover.jpg"), b"two").expect("its cover");
-    assert_eq!(home::art_in(&song, None).as_deref(), Some("data:image/jpeg;base64,dHdv"));
+    assert_eq!(launcher_home::art_in(&song, None).as_deref(), Some("data:image/jpeg;base64,dHdv"));
     // A setlist's is beside its file, named as it is.
-    assert_eq!(home::art_in(&setlists, Some("Sunday")), None);
+    assert_eq!(launcher_home::art_in(&setlists, Some("Sunday")), None);
     std::fs::write(setlists.join("Sunday.png"), b"one").expect("its art");
-    assert_eq!(home::art_in(&setlists, Some("Sunday")).as_deref(), Some("data:image/png;base64,b25l"));
+    assert_eq!(launcher_home::art_in(&setlists, Some("Sunday")).as_deref(), Some("data:image/png;base64,b25l"));
 }
 
 /// An engine with two setlists, "sunday" and "friday", of songs 1–2 and

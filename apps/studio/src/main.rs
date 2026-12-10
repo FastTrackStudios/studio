@@ -398,7 +398,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     if joining.is_none()
         && let Some(folder) = &folder
     {
-        places.note(folder, studio::launcher::unix_ms());
+        places.note(folder, launcher_home::unix_ms());
     }
     // Reference mode, asked for (`--reference`, or `reference true` in the
     // config file): before any song or setlist opens, so none
@@ -713,7 +713,7 @@ fn new_project_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Re
     };
     let config = studio_config::load(env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
     std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
-    let folder = studio::launcher::new_project_folder(&config.songs, wanted);
+    let folder = launcher_home::new_project_folder(&config.songs, wanted);
     Ok(std::iter::once(folder.display().to_string()).chain(rest.iter().cloned()).collect())
 }
 
