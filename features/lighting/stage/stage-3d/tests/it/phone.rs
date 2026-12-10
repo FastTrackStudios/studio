@@ -110,3 +110,16 @@ fn a_readbacks_padded_rows_are_packed_and_another_sizes_skipped() {
     assert_eq!((rgba[0], rgba[40]), (1, 2));
     assert_eq!(packed(&padded, (12, 3)), None, "read back before a resize");
 }
+
+/// The stage draws the next frame into a slot that is neither the newest
+/// (the host's next to show) nor held by the host's GPU; with every slot
+/// busy it waits rather than clear one being read.
+#[test]
+fn the_stage_never_draws_into_a_slot_the_host_still_reads() {
+    use stage_3d::offscreen::{SLOTS, next_slot};
+    assert_eq!(SLOTS, 4);
+    assert_eq!(next_slot(1, Some(0), |_| false), Some(1), "its turn, when free");
+    assert_eq!(next_slot(1, Some(1), |_| false), Some(2), "not the newest");
+    assert_eq!(next_slot(1, Some(3), |slot| slot == 1 || slot == 2), Some(0), "past the held ones");
+    assert_eq!(next_slot(0, Some(3), |slot| slot != 3), None, "all busy: wait");
+}

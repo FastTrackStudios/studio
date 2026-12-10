@@ -74,10 +74,37 @@ impl Steps {
     }
 }
 
-/// How many textures the stage draws into in turn: the newest finished
-/// one is shown while the next is drawn, and one more is spare, so a
-/// texture is drawn into again only two frames after it was shown.
-pub const SLOTS: usize = 3;
+/// How many textures the stage draws into in turn. The host holds each it
+/// samples until its GPU has finished with it ([`Offscreen::hold`]): the
+/// frame it's drawing and the one before (still on the GPU), at most; with
+/// the newest finished one that leaves a fourth to draw into.
+pub const SLOTS: usize = 4;
+
+/// The slot to draw the next frame into, from `from` on: not the newest
+/// finished one (`latest`, the host's next to show) and not one the host
+/// holds. None: every slot is busy (wait).
+#[must_use]
+pub fn next_slot(from: usize, latest: Option<usize>, held: impl Fn(usize) -> bool) -> Option<usize> {
+    (0..SLOTS).map(|n| (from + n) % SLOTS).find(|slot| Some(*slot) != latest && !held(*slot))
+}
+
+/// A host's hold on a slot's texture: the stage doesn't draw into it again
+/// until every hold on it is dropped. A host drops it once its GPU work
+/// that samples the texture is done (`wgpu::Queue::on_submitted_work_done`):
+/// without it the stage, on its own queue, cleared and redrew a texture the
+/// host's frame was still reading (a band of black over the picture).
+pub struct SlotHold {
+    shared: Arc<Shared>,
+    slot: usize,
+}
+
+impl Drop for SlotHold {
+    fn drop(&mut self) {
+        if let Some(held) = self.shared.held.get(self.slot) {
+            held.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
 
 /// A finished frame of the stage on the GPU: the texture (of the stage's
 /// own device) holding it, which of the [`SLOTS`] that is, and its size.
@@ -106,6 +133,8 @@ struct Shared {
     stop: AtomicBool,
     /// Nobody's looking: the thread draws nothing until shown again.
     paused: AtomicBool,
+    /// The host's holds on each slot ([`SlotHold`]).
+    held: [std::sync::atomic::AtomicU32; SLOTS],
 }
 
 /// The stage, drawing on its own thread until dropped.
@@ -139,6 +168,15 @@ impl Offscreen {
             .spawn(move || draw_textures(&config, dmx, gdtf, spend, &on_thread))
             .ok();
         Offscreen { shared, thread }
+    }
+
+    /// A hold on `slot`'s texture while the host's GPU samples it.
+    #[must_use]
+    pub fn hold(&self, slot: usize) -> SlotHold {
+        if let Some(held) = self.shared.held.get(slot) {
+            held.fetch_add(1, Ordering::AcqRel);
+        }
+        SlotHold { shared: self.shared.clone(), slot }
     }
 
     /// The newest finished frame, for a stage started with
@@ -264,7 +302,13 @@ fn draw_textures(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary
         }
         last = Instant::now();
         #[expect(clippy::cast_possible_truncation, reason = "a frame's number modulo a few slots")]
-        let slot = (number % SLOTS as u64) as usize;
+        let from = (number % SLOTS as u64) as usize;
+        let latest = shared.latest_gpu.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|picture| picture.slot);
+        let Some(slot) = next_slot(from, latest, |slot| shared.held.get(slot).is_some_and(|held| held.load(Ordering::Acquire) > 0)) else {
+            // Every slot shown or still on the host's GPU: a moment.
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            continue;
+        };
         let Some(texture) = slots.get(slot).cloned() else { continue };
         headless.set_view(view_of(&texture, size));
         // Drawn and finished on the GPU (not pipelined; the poll waits).
