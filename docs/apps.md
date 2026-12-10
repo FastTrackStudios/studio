@@ -117,6 +117,23 @@ today the engine's `transport_link`), the busk, sACN, the stage, the lights
 link. Its one layout exception, `ignition → studio` (app on app), is the
 transition, listed by `cargo xtask layout`.
 
+The Session app is the same kind of binary (`apps/session`, package
+`session-app` since the contract crate is `session`; `Product::Session`):
+every place but the rigs, the pill's Overview and Session sets, track
+audio, and the **show link** hosted (`features/session/transport-link/show-link`,
+the first cut of `show-feed-session`). Session publishes a `Cue` (the
+setlist entry and a `ShowPosition` stamped in its clock) on a change, at
+most every 20 ms, and every 250 ms regardless, over a `lan-carrier` relay
+on `STUDIO_SHOW_PORT` (47711) behind `<data>/studio/show-link.pass`.
+Ignition started with `--follow-session <host>[:port]` (`--session-pass`,
+or `STUDIO_SHOW_PASS`, else this machine's pass) dials it, keeps the
+clock offset from its pings, and steers its own engine with
+`show_link::steer`: the song first, then play or stop, a seek when out by
+more than 40 ms playing or 5 ms stopped. It replaces `--follow-ableton`
+for that launch. `apps/session/tests/follow.rs` runs both headless on the
+recital (each with its own library copy: a song open in one holds its
+history's lock).
+
 Order:
 1. Ignition desktop app (Saturday): runs headless in tests (the recital
    opened, Ableton's position followed, the show lit from its sidecar, a

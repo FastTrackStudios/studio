@@ -135,6 +135,13 @@ struct Options {
     /// (`--follow-ableton <host>`): Studio Link told to send here, again
     /// until Live is heard.
     follow_ableton: Option<String>,
+    /// Follow the Session app at this address (`--follow-session
+    /// <host>[:port]`): its song and place, over the show link. Ableton
+    /// isn't followed then.
+    follow_session: Option<String>,
+    /// The Session app's show-link pass (`--session-pass`; else
+    /// `STUDIO_SHOW_PASS`, else this machine's).
+    session_pass: Option<String>,
 }
 
 impl Options {
@@ -157,6 +164,8 @@ impl Options {
             stage_without: Vec::new(),
             reference: false,
             follow_ableton: None,
+            follow_session: None,
+            session_pass: None,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -189,6 +198,12 @@ impl Options {
                 "--follow-ableton" => {
                     options.follow_ableton = Some(args.next().cloned().ok_or("--follow-ableton takes Live's address or name (127.0.0.1 for Live on this machine)")?);
                 }
+                "--follow-session" => {
+                    options.follow_session = Some(args.next().cloned().ok_or("--follow-session takes the Session app's address, and its port if not 47711")?);
+                }
+                "--session-pass" => {
+                    options.session_pass = Some(args.next().cloned().ok_or("--session-pass takes the Session app's show-link pass")?);
+                }
                 "--setlist" => {
                     options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
                 }
@@ -206,7 +221,7 @@ impl Options {
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--session-pass <pass>] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -231,6 +246,10 @@ pub enum Product {
     /// the set's Ignition tab (the Console and the stage), sACN out, the
     /// lights link hosted.
     Ignition,
+    /// Session: the coordinator. Setlists, songs, charts, the timeline
+    /// and its playback, and the show link hosted: where its set plays,
+    /// sent to the apps that follow it (Ignition's `--follow-session`).
+    Session,
 }
 
 impl Product {
@@ -239,6 +258,7 @@ impl Product {
         match self {
             Product::Studio => "Studio",
             Product::Ignition => "Ignition",
+            Product::Session => "Session",
         }
     }
 
@@ -246,7 +266,7 @@ impl Product {
     /// the same name wins: `--follow-ableton <host>`, `--screenset`).
     pub fn defaults(self) -> Vec<String> {
         match self {
-            Product::Studio => Vec::new(),
+            Product::Studio | Product::Session => Vec::new(),
             Product::Ignition => ["--null", "--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
         }
     }
@@ -257,6 +277,7 @@ pub fn app() -> launcher_model::navigation::App {
     match product() {
         Product::Studio => launcher_model::navigation::App::Studio,
         Product::Ignition => launcher_model::navigation::App::Ignition,
+        Product::Session => launcher_model::navigation::App::Session,
     }
 }
 
@@ -305,7 +326,12 @@ pub fn main_as(product: Product) -> ExitCode {
         }
     }
     // First, so everything after it is traced.
-    let _telemetry = match telemetry::setup::init(if product == Product::Ignition { "ignition" } else { env!("CARGO_PKG_NAME") }) {
+    let service = match product {
+        Product::Studio => env!("CARGO_PKG_NAME"),
+        Product::Ignition => "ignition",
+        Product::Session => "session",
+    };
+    let _telemetry = match telemetry::setup::init(service) {
         Ok(telemetry) => telemetry,
         Err(why) => {
             eprintln!("{why}");
@@ -504,8 +530,21 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let _devices = crate::devices::start(&engine);
     // Following Live, asked for: Studio Link told to send its transport
     // here, again every few seconds until it's heard (Live may open later).
-    if let Some(host) = options.follow_ableton.clone().filter(|_| joining.is_none()) {
+    // Following the Session app instead, asked for: its song and place.
+    if let Some(address) = options.follow_session.clone().filter(|_| joining.is_none()) {
+        let pass = crate::show_follow::pass(options.session_pass.clone().or_else(|| env("STUDIO_SHOW_PASS")), crate::show_follow::pass_file(crate::library::platform().data_dir).as_deref())?;
+        crate::show_follow::follow(engine.clone(), &address, &pass)?;
+    } else if let Some(host) = options.follow_ableton.clone().filter(|_| joining.is_none()) {
         follow_ableton(engine.clone(), host);
+    }
+    // The Session app hosts the show link: where its set plays, for the
+    // apps that follow it.
+    if product() == Product::Session
+        && joining.is_none()
+        && env("STUDIO_SHOW_LINK").as_deref() != Some("0")
+        && let Some(file) = crate::show_follow::pass_file(crate::library::platform().data_dir)
+    {
+        crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env))?;
     }
     // This process's own numbers: nobody else's person, device or engine
     // is the same, in this session or one it joins.

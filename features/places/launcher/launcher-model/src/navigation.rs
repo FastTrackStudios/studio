@@ -400,12 +400,14 @@ pub struct Where {
     pub app: App,
 }
 
-/// The app Home is part of (docs/apps.md): Studio has every set; Ignition
-/// only the set's Overview and the lights.
+/// The app Home is part of (docs/apps.md): Studio has every set; Session
+/// the set's Overview and its timeline (the coordinator); Ignition the
+/// Overview and the lights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum App {
     #[default]
     Studio,
+    Session,
     Ignition,
 }
 
@@ -414,25 +416,37 @@ impl App {
     pub fn name(self) -> &'static str {
         match self {
             App::Studio => "Studio",
+            App::Session => "Session",
             App::Ignition => "Ignition",
         }
     }
 
-    /// The places it has: Ignition, Home and the setlists (no sessions of
-    /// its own, no rigs).
+    /// The places it has: Session every one but the rigs (Signal's);
+    /// Ignition, Home and the setlists (no sessions of its own, no rigs).
     pub fn places(self) -> Vec<Place> {
-        PLACES.into_iter().filter(|place| self == App::Studio || matches!(place, Place::Home | Place::Setlists)).collect()
+        PLACES
+            .into_iter()
+            .filter(|place| match self {
+                App::Studio => true,
+                App::Session => *place != Place::Signal,
+                App::Ignition => matches!(place, Place::Home | Place::Setlists),
+            })
+            .collect()
     }
 
     /// Whether it makes projects (Home's New project).
     pub fn makes_projects(self) -> bool {
-        self == App::Studio
+        match self {
+            App::Studio | App::Session => true,
+            App::Ignition => false,
+        }
     }
 
     /// Whether its pill has `set`.
     pub fn has(self, set: TabSet) -> bool {
         match self {
             App::Studio => true,
+            App::Session => matches!(set, TabSet::Overview | TabSet::Session),
             App::Ignition => matches!(set, TabSet::Overview | TabSet::Ignition),
         }
     }

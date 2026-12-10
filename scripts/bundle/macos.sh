@@ -27,7 +27,7 @@
 #   PROFILE     cargo profile (default release-fast, the justfile's release build)
 #   KEYCHAIN / KEYCHAIN_PW   the build keychain, unlocked when KEYCHAIN_PW is set
 #   NOTARIZE    1 (default) notarize + staple; 0 signs only (NOT distributable)
-#   APP         studio (default) or ignition: which app's apps/<app>/Dioxus.toml
+#   APP         studio (default), ignition or session: which app's apps/<app>/Dioxus.toml
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -43,9 +43,11 @@ NOTARIZE="${NOTARIZE:-1}"
 KEYCHAIN="${KEYCHAIN:-fts-build.keychain}"
 APP="${APP:-studio}"
 case "$APP" in
-    studio) Name=Studio ;;
-    ignition) Name=Ignition ;;
-    *) echo "ERROR: APP is studio or ignition, not $APP" >&2; exit 1 ;;
+    studio) Name=Studio; programs="studio stage-viz" ;;
+    ignition) Name=Ignition; programs="ignition stage-viz" ;;
+    # No 3D stage: the lights are Ignition's.
+    session) Name=Session; programs="session" ;;
+    *) echo "ERROR: APP is studio, ignition or session, not $APP" >&2; exit 1 ;;
 esac
 dx="$(find_dx)"
 mkdir -p "$OUT_DIR" "$ROOT/target/bundle"
@@ -65,14 +67,14 @@ echo "=== $Name $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==
 
 # ── What dx bundles but doesn't make ───────────────────────────────────────
 libs="$(bash "$ROOT/scripts/desktop/macos-libs.sh" config)"
-build_stage_viz "$PROFILE" "$triple" --config "$libs"
+[ "$APP" = session ] || build_stage_viz "$PROFILE" "$triple" --config "$libs"
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD_NO/" apps/$APP/bundle/Info.plist.in > target/bundle/Info.plist
 plutil -lint target/bundle/Info.plist >/dev/null
 
 # ── dx bundle ──────────────────────────────────────────────────────────────
 # DX_NO_RUSTC_WRAPPER: a patched dx then leaves rustc to kache (old Studio's
 # nix/modules/dx-no-rustc-wrapper.patch); others ignore it.
-(cd "apps/$APP" && DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform macos --renderer native \
+(cd "apps/$APP" && DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform macos --renderer native --bin "$APP" \
     --target "$triple" --profile "$PROFILE" --package-types macos --package-types dmg \
     --cargo-args="--config $libs")
 made="$ROOT/target/dx/$APP/bundle/macos/macos"
@@ -81,7 +83,7 @@ dmg="$(find "$made" -maxdepth 1 -name "${Name}_*.dmg" | head -1)"
 [ -d "$app" ] && [ -f "$dmg" ] || { echo "ERROR: dx made no $Name.app and .dmg in $made" >&2; exit 1; }
 
 # ── Checks dx doesn't make ─────────────────────────────────────────────────
-for program in "$APP" stage-viz; do
+for program in $programs; do
     [ "$(/usr/bin/lipo -archs "$app/Contents/MacOS/$program")" = arm64 ] \
         || { echo "ERROR: $program is not an arm64 Mach-O" >&2; exit 1; }
     otool -L "$app/Contents/MacOS/$program" | awk 'NR>1' | grep '/nix/store/' >&2 \

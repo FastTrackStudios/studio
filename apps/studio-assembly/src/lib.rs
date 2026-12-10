@@ -363,6 +363,15 @@ pub fn dial_lights(address: &str, me: u64, pass: &str) -> Result<LightsDial, Str
     Ok(LightsDial { link })
 }
 
+/// The pass kept at `pass_file` (minted there, `0600`, the first time):
+/// what a link on this machine is dialled with.
+///
+/// # Errors
+/// It can't be read or kept.
+pub fn link_pass(pass_file: &Path) -> io::Result<String> {
+    lan_carrier::Pass::load_or_mint(pass_file).map(|pass| pass.reveal())
+}
+
 /// Whether `typed` is a lights pass (the words why not).
 ///
 /// # Errors

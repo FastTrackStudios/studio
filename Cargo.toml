@@ -190,6 +190,7 @@ audio-session-ios = { path = "features/platform/audio-session/audio-session-ios"
 audio-session-none = { path = "features/platform/audio-session/audio-session-none" }
 crash-report = { path = "features/platform/crash-report/crash-report" }
 library-bundle = { path = "features/setlists/library/library-bundle" }
+show-link = { path = "features/session/transport-link/show-link" }
 stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }

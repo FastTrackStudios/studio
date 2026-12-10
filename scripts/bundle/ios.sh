@@ -60,12 +60,14 @@ enter_dev_shell "$@"
 
 mode="${1:-sim}"
 # Which app (docs/apps.md): studio (default; app.fasttrackstudio.studio.rewrite)
-# or ignition (apps/ignition's `ignition-ios`; app.fasttrackstudio.ignition).
+# ignition (apps/ignition's `ignition-ios`; app.fasttrackstudio.ignition) or
+# session (apps/session's `session-ios`; app.fasttrackstudio.session).
 APP="${APP:-studio}"
 case "$APP" in
     studio) bundle_id_default=app.fasttrackstudio.studio.rewrite ;;
     ignition) bundle_id_default=app.fasttrackstudio.ignition ;;
-    *) echo "APP is studio or ignition, not $APP" >&2; exit 2 ;;
+    session) bundle_id_default=app.fasttrackstudio.session ;;
+    *) echo "APP is studio, ignition or session, not $APP" >&2; exit 2 ;;
 esac
 # The proxies' tool, built for this Mac before the iOS compilers take over.
 if [ -n "${LIBRARY:-}" ]; then

@@ -378,6 +378,16 @@ fn ignitions_pill_has_only_the_overview_and_the_lights() {
 }
 
 #[test]
+fn sessions_pill_has_the_overview_and_the_timeline_and_no_rigs() {
+    use crate::navigation::{App, TabSet};
+    let at = Where { app: App::Session, ..on_sunday() };
+    assert_eq!(at.sets(), [TabSet::Overview, TabSet::Session]);
+    assert_eq!(at.show_set(TabSet::Ignition), at, "the lights are Ignition's");
+    assert_eq!(App::Session.places(), [Place::Home, Place::Sessions, Place::Setlists], "the rigs are Signal's");
+    assert!(App::Session.makes_projects());
+}
+
+#[test]
 fn a_setlists_pill_swipes_through_overview_session_signal_and_ignition() {
     use crate::navigation::TabSet;
     let at = on_sunday();

@@ -1,0 +1,59 @@
+# Session's app build: `dx bundle` makes the macOS .app/.dmg from this file,
+# through `APP=session just bundle-macos` (scripts/bundle/macos.sh):
+#
+#   target/desktop/Session-<v>-macos-arm64.{dmg,zip}, signed, notarized, stapled
+#
+# What ships: `session` (the window, the engine in process: Studio's library
+# launched as Session, docs/apps.md). No 3D stage: the lights are Ignition's.
+
+[application]
+name = "Session"
+
+[bundle]
+identifier = "app.fasttrackstudio.session.mac"
+publisher = "FastTrackStudios"
+category = "Music"
+copyright = "© FastTrackStudios"
+short_description = "Session: the setlists, the songs and the show's timeline"
+icon = ["../../scripts/desktop/icon-1024.png"]
+# Paths are from apps/session (dx runs here). The lighting data: a session's
+# own lighting items are read with it (shown, not played).
+resources = ["../../features/lighting/shared/lighting-data"]
+
+[bundle.macos]
+minimum_system_version = "13.0"
+signing_identity = "Developer ID Application: CODY JAMES WRIGHT (28C2G63DA7)"
+entitlements = "bundle/macos.entitlements"
+hardened_runtime = true
+# bundle/Info.plist.in with this build's version and number (macos.sh).
+info_plist_path = "../../target/bundle/Info.plist"
+
+# ── The iPhone app (the `phone` feature) ─────────────────────────────────
+# `APP=session just bundle-ios sim|device` (scripts/bundle/ios.sh) builds
+# `session-ios` from this file and sets its identifier to
+# app.fasttrackstudio.session after dx ([bundle]'s is the Mac app's).
+
+[ios]
+deployment_target = "16.0"
+
+[ios.plist]
+CFBundlePackageType = "APPL"
+MinimumOSVersion = "16.0"
+UILaunchScreen = {}
+UIUserInterfaceStyle = "Dark"
+# The show link: Ignition and Signal on the venue's network follow it.
+NSLocalNetworkUsageDescription = "Session keeps Ignition and Signal on your network on its song and place."
+# The set keeps playing with the screen locked or another app up.
+UIBackgroundModes = ["audio"]
+ITSAppUsesNonExemptEncryption = false
+CADisableMinimumFrameDurationOnPhone = true
+# Songs and setlists in the Files app (Documents).
+UIFileSharingEnabled = true
+LSSupportsOpeningDocumentsInPlace = true
+
+# The UIScene lifecycle, with Studio's phone's own scene delegate
+# (apps/studio/src/phone/ios_scene.rs).
+[ios.plist.UIApplicationSceneManifest]
+UIApplicationSupportsMultipleScenes = false
+[ios.plist.UIApplicationSceneManifest.UISceneConfigurations]
+UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default", UISceneDelegateClassName = "StudioSceneDelegate" }]

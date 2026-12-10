@@ -18780,6 +18780,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-app"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "libc",
+ "serde_json",
+ "studio",
+ "tempfile",
+]
+
+[[package]]
 name = "session-conformance"
 version = "0.1.0"
 dependencies = [
@@ -19234,6 +19245,17 @@ dependencies = [
  "thiserror 2.0.21",
  "time 0.1.0",
  "track",
+]
+
+[[package]]
+name = "show-link"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "carrier-fake",
+ "serde",
+ "serde_json",
+ "show-position",
 ]
 
 [[package]]
@@ -20585,6 +20607,8 @@ dependencies = [
  "setlist-import",
  "show",
  "show-import",
+ "show-link",
+ "show-position",
  "showcase-kit",
  "signal",
  "signal-live-view",

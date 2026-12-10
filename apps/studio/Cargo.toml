@@ -267,6 +267,9 @@ launcher-home.workspace = true
 ignition-library.workspace = true
 # Ignition driven from a phone: its presses in, the busk and desk out.
 ignition-link.workspace = true
+# Session's place to Ignition: the coordinator's show link (`show_follow`).
+show-link.workspace = true
+show-position.workspace = true
 launcher-view.workspace = true
 # `studio follow-table`: an outside player's set read into the table
 # following it reads (#1158), and given to the engine with its setlist.

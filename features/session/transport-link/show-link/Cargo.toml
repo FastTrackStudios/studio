@@ -1,0 +1,21 @@
+[package]
+name = "show-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The coordinator's position to the domain apps: Session publishes where its set is playing, Ignition (and Signal) follow it, over a session carrier"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The bytes between the devices.
+carrier.workspace = true
+# What travels: where the set is (song, seconds, playing, when).
+show-position.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+carrier-fake.workspace = true
