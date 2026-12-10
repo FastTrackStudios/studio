@@ -2,6 +2,7 @@
 // written by `cargo run -p studio-web-engine --example fixture`).
 // `run.mjs` calls each of `window.tests` and reads what it returns.
 import { StudioEngine, HttpRangeMedia, DriveMedia } from '../dist/studio-engine.js';
+import { SignalRig } from '/signal/signal_rig.js';
 
 const fixture = new URL('../dist/fixture/', location.href);
 const log = (line) => (document.getElementById('log').textContent += line + '\n');
@@ -83,6 +84,48 @@ async function nulls(media) {
 }
 
 Object.assign(window.tests, {
+  /**
+   * Signal's real rig ('signal-rig', apps/signal-web) mounted in the
+   * engine's graph as docs/web.md says: a tone through an EQ with +4 dB of
+   * output gain, into input 2, heard through the armed track. Against the
+   * tone straight into input 2: 4 dB louder.
+   */
+  async signal() {
+    const project = await (await fetch(new URL('input.json', fixture))).json();
+    const rigJson = {
+      patches: [['a/a', { inputs: 2, outputs: 2, name: 'a', lanes: [{
+        name: 'Main', input: [0, 1], output: 0, gain_db: 0, mute: false,
+        blocks: [{ id: 'x', bypass: false, kind: { signal: 'eq' }, params: { output_gain: 4.0 } }],
+      }] }]],
+      playing: 'a/a',
+    };
+    const heard = async (withRig) => {
+      const context = new OfflineAudioContext({ numberOfChannels: 2, length: 24000, sampleRate: 48000 });
+      const engine = await open(context);
+      const refused = await engine.load(project);
+      if (refused) throw new Error(JSON.stringify(refused));
+      const tone = new OscillatorNode(context, { frequency: 220 });
+      let loaded = null;
+      if (withRig) {
+        const rig = await SignalRig.create({ base: '/signal/', context, connect: false });
+        tone.connect(rig.node); // useInput('mic') in a page; resume() isn't for an offline context
+        loaded = await rig.load(rigJson, async () => null);
+        engine.mountSignal(rig, 2);
+      } else {
+        tone.connect(engine.input(2));
+      }
+      tone.start();
+      const rendered = await context.startRendering();
+      engine.close();
+      return { rms: rms(rendered.getChannelData(0).subarray(9600)), loaded };
+    };
+    const dry = await heard(false);
+    const wet = await heard(true);
+    const gainDb = 20 * Math.log10(wet.rms / dry.rms);
+    log(`signal: dry ${dry.rms}, through the rig ${wet.rms} (${gainDb.toFixed(2)} dB)`);
+    return { ok: Math.abs(gainDb - 4) < 0.5, gainDb, dryRms: dry.rms, wetRms: wet.rms, loaded: wet.loaded };
+  },
+
 
   /** Synced: follows a leader over a WebSocket (serve.mjs's fake one, its clock 7 s off). */
   async follows() {

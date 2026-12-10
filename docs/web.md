@@ -150,7 +150,8 @@ page (main thread)                 Workers (2)                    AudioWorklet (
 cargo test -p studio-web-engine     # natively: null against the desktop engine, streaming, mixer, inputs, follow
 web/engine/build.sh                 # the module
 cargo run -p studio-web-engine --example fixture -- web/engine/dist/fixture   # into an empty folder
-node web/engine/test/run.mjs        # Chromium headless: offline null (HTTP and Drive), input, follow, live transport
+cargo build -p signal-web --target wasm32-unknown-unknown --release   # Signal's module, for the rig test
+node web/engine/test/run.mjs        # Chromium headless: offline null (HTTP and Drive), input, Signal's rig, follow, live transport
 ```
 
 ## Signal

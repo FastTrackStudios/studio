@@ -11,6 +11,13 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+// Signal's worklet beside the engine (its js/ and the module cargo built),
+// for the test that mounts a rig: `/signal/…`.
+const repo = resolve(root, '../..');
+const signal = {
+  js: join(repo, 'apps/signal-web/js'),
+  wasm: join(repo, 'target/wasm32-unknown-unknown/release/signal_web.wasm'),
+};
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.wav': 'audio/wav', '.f32': 'application/octet-stream', '.png': 'image/png' };
 
 export const isolation = {
@@ -35,9 +42,11 @@ export function serve(port = 0) {
     }
     const signed = /^\/studio\/api\/m\/([\w-]+)$/.exec(pathname);
     if (signed) pathname = `/dist/fixture/${Buffer.from(signed[1], 'base64url').toString()}`;
-    const path = normalize(join(root, pathname));
+    let path = normalize(join(root, pathname));
+    if (pathname === '/signal/signal_web.wasm') path = signal.wasm;
+    else if (pathname.startsWith('/signal/')) path = normalize(join(signal.js, pathname.slice('/signal/'.length)));
     try {
-      if (!path.startsWith(root)) throw new Error('outside');
+      if (!path.startsWith(root) && !path.startsWith(signal.js) && path !== signal.wasm) throw new Error('outside');
       const info = await stat(path);
       if (!info.isFile()) throw new Error('not a file');
       headers['Content-Type'] = types[extname(path)] ?? 'application/octet-stream';
