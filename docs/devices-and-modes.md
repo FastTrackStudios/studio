@@ -276,14 +276,17 @@ the round trip and the clock offset.
   link before its window appears, so with the macOS firewall on, "Do you
   want the application “Studio” to accept incoming network connections?"
   shows while the splash is up, never mid-show. Press **Allow**. macOS keys
-  the answer to the app's signature, and an ad-hoc-signed build gets a new
-  one each time, so the question comes back after every `swap.sh`. Answer it
-  at the first launch after a swap, before the show. To allow a build
-  without the prompt, run:
+  the answer to the app's signature. Builds from `just bundle-macos` are
+  Developer ID signed, so the answer carries over to later builds. An
+  ad-hoc or unsigned build gets a new signature each time and asks again
+  after each install, so answer it at the first launch after installing,
+  before the show. To allow a build without the prompt, run:
   `sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add /Applications/Studio.app && sudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp /Applications/Studio.app`.
   A link turned on mid-show from the chip's menu can ask then, if the build
   was never allowed. Pressing Deny means no phone can reach it: allow Studio
-  in System Settings → Network → Firewall → Options.
+  in System Settings → Network → Firewall → Options. The app isn't
+  sandboxed, so listening needs no entitlement. The local-network usage
+  string (`apps/studio/bundle/Info.plist.in`) names the phone link.
 - **Phone.** The Ignition tab is the Console, sending through the link
   (`apps/studio-ios/src/link.rs`). Its chip reads "Lights · voyager ● 12 ms"
   (amber when late, red when lost or the pass is wrong); tapping it opens the

@@ -23,6 +23,6 @@
     <key>NSHumanReadableCopyright</key><string>© FastTrackStudios</string>
     <key>NSMicrophoneUsageDescription</key><string>Studio plays your rigs and records your sessions: it listens to your audio interface's inputs.</string>
     <key>NSBluetoothAlwaysUsageDescription</key><string>Studio listens to Bluetooth MIDI footswitches and controllers.</string>
-    <key>NSLocalNetworkUsageDescription</key><string>Studio sends the lighting as sACN to consoles and viewers on your network.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Studio sends the lighting as sACN to consoles and viewers on your network, and lets a phone on your network drive the lights.</string>
 </dict>
 </plist>
