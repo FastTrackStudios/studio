@@ -18811,6 +18811,7 @@ dependencies = [
  "tracing",
  "tuner-dsp",
  "vello",
+ "web-time",
 ]
 
 [[package]]
@@ -18874,6 +18875,33 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "signal-rig-link"
+version = "0.1.0"
+dependencies = [
+ "amp-sim",
+ "comp",
+ "delay",
+ "drum-trigger",
+ "eq",
+ "gate",
+ "limiter",
+ "modulation",
+ "nam",
+ "parameters",
+ "pitch",
+ "plugin-host",
+ "reverb",
+ "saturation",
+ "serde",
+ "serde_json",
+ "signal",
+ "signal-performance",
+ "signal-performance-conformance",
+ "transient",
+ "unison",
 ]
 
 [[package]]
@@ -18944,6 +18972,41 @@ dependencies = [
  "plugin-host",
  "signal",
  "track",
+]
+
+[[package]]
+name = "signal-web"
+version = "0.1.0"
+dependencies = [
+ "amp-sim",
+ "amp-sim-engine",
+ "audio",
+ "comp-engine",
+ "delay-engine",
+ "drum-trigger-engine",
+ "effect-slot",
+ "eq-engine",
+ "gate-engine",
+ "limiter-engine",
+ "modulation-engine",
+ "nam-engine",
+ "parameters",
+ "pitch-engine",
+ "plugin-host",
+ "processor",
+ "project-graph",
+ "reverb-engine",
+ "saturation-engine",
+ "serde",
+ "serde_json",
+ "signal",
+ "signal-dsp",
+ "signal-engine",
+ "signal-performance",
+ "signal-rig-link",
+ "time 0.1.0",
+ "transient-engine",
+ "unison-engine",
 ]
 
 [[package]]
@@ -20078,6 +20141,7 @@ dependencies = [
  "signal-performance",
  "signal-performance-conformance",
  "signal-performance-store",
+ "signal-rig-link",
  "signal-view-model",
  "song",
  "song-key",

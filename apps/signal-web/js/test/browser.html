@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>signal-web: pending</title>
+<pre id="out">running</pre>
+<script type="module">
+// The rig in a real browser: the 'signal-rig' worklet in an
+// OfflineAudioContext, a fixture's profile loaded through the port, its
+// input played through it, the live changes made at their frames (the
+// context suspended there), and the output compared with the native
+// engine's. The result goes in the title and #out (browser.sh reads them).
+//
+// ?case=<fixture folder name> (default: profile), served beside
+// signal_web.wasm, the js/ files and fixtures/<case>/.
+
+const out = document.getElementById('out');
+const say = (title, text) => { document.title = `signal-web: ${title}`; out.textContent = text; };
+const name = new URLSearchParams(location.search).get('case') ?? 'profile';
+const floats = async (url) => new Float32Array(await (await fetch(url)).arrayBuffer());
+
+try {
+  const base = `fixtures/${name}/`;
+  const c = await (await fetch(base + 'case.json')).json();
+  const input = await floats(base + 'input.f32');
+  const want = [await floats(base + 'left.f32'), await floats(base + 'right.f32')];
+  const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: input.length, sampleRate: c.rate });
+  const module = await WebAssembly.compile(await (await fetch('signal_web.wasm')).arrayBuffer());
+  await ctx.audioWorklet.addModule('signal_processor.js');
+  const node = new AudioWorkletNode(ctx, 'signal-rig', {
+    numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 1, channelCountMode: 'explicit',
+    processorOptions: { wasm: module },
+  });
+  let next = 1;
+  const waiting = new Map();
+  node.port.onmessage = (e) => { const w = waiting.get(e.data.reply); waiting.delete(e.data.reply); e.data.error === undefined ? w.resolve(e.data.value) : w.reject(new Error(e.data.error)); };
+  const ask = (msg) => new Promise((resolve, reject) => { const reply = next++; waiting.set(reply, { resolve, reject }); node.port.postMessage({ ...msg, reply }); });
+
+  const t0 = performance.now();
+  for (const [path, file] of Object.entries(c.files)) await ask({ asset: { path, bytes: await (await fetch(base + file)).arrayBuffer() } });
+  const loaded = await ask({ command: { load: { rig: c.rig } } });
+  const loadMs = performance.now() - t0;
+
+  const buffer = ctx.createBuffer(1, input.length, c.rate);
+  buffer.copyToChannel(input, 0);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(node).connect(ctx.destination);
+  source.start(0);
+  // Each change at the first quantum at or after its frame, as natively.
+  for (const { frame, command } of c.changes) {
+    const at = Math.ceil(frame / 128) * 128;
+    ctx.suspend(at / c.rate).then(async () => { await ask({ command }); ctx.resume(); });
+  }
+  const r0 = performance.now();
+  const rendered = await ctx.startRendering();
+  const renderMs = performance.now() - r0;
+  const stats = await ask({ stats: true }).catch(() => ({}));
+
+  let diff = 0, peak = 0;
+  for (let ch = 0; ch < 2; ch++) {
+    const got = rendered.getChannelData(ch);
+    for (let i = 0; i < input.length; i++) { diff = Math.max(diff, Math.abs(got[i] - want[ch][i])); peak = Math.max(peak, Math.abs(want[ch][i])); }
+  }
+  const diffDb = diff > 0 ? 20 * Math.log10(diff) : -Infinity;
+  const audioMs = (input.length / c.rate) * 1000;
+  const ok = diffDb < -90 && peak > 1e-4;
+  say(ok ? 'pass' : 'fail', JSON.stringify({
+    case: name, patches: loaded.patches, diffDb, peak, loadMs: Math.round(loadMs),
+    renderMs: Math.round(renderMs), audioMs, realtimeShare: renderMs / audioMs, worklet: stats,
+    userAgent: navigator.userAgent, isolated: globalThis.crossOriginIsolated ?? false,
+  }));
+} catch (e) {
+  say('error', String(e?.stack ?? e));
+}
+</script>

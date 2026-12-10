@@ -298,6 +298,9 @@ studio-mcp.workspace = true
 # apps join it (tests/served.rs, #1149).
 lighting-lens.workspace = true
 architect-surface.workspace = true
+# The browser rig's changes, as messages (tests/web_fixtures.rs: this engine's
+# renders, which the browser's wasm build is held to).
+signal-rig-link.workspace = true
 # The live rig's promises, kept by the rig started on the engine (tests/signal_live.rs).
 signal-performance-conformance.workspace = true
 # The open bench (`examples/golden_open.rs`): the golden session opened as the app opens a session folder.
