@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use drive_access::{ByteRange, Change, DocPath, DriveAccess, DriveError, Entry, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
+use drive_access::{ByteRange, Change, Comment, DocPath, DriveAccess, DriveError, Entry, Level, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
 
 /// Told each change under `folder` of `org`.
 struct Subscriber {
@@ -20,6 +20,7 @@ struct State {
     orgs: Vec<OrgId>,
     files: BTreeMap<(OrgId, DocPath), Vec<u8>>,
     shares: BTreeMap<ShareLink, Shared>,
+    comments: BTreeMap<(ShareLink, DocPath), Vec<Comment>>,
     subscribers: BTreeMap<u64, Subscriber>,
     next: u64,
 }
@@ -165,6 +166,50 @@ impl DriveAccess for FakeDrive {
     async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError> {
         self.state.borrow().shares.get(link).cloned().ok_or_else(|| DriveError::NotFound { path: link.token.clone() })
     }
+
+    async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {
+        let now = {
+            let state = self.state.borrow();
+            if !state.orgs.contains(org) {
+                return Err(DriveError::Denied);
+            }
+            state.files.get(&(org.clone(), path.clone())).map(|bytes| hash_of(bytes))
+        };
+        if now.as_deref() != base {
+            return Err(DriveError::Conflict { path: path.0.clone(), now });
+        }
+        let hash = hash_of(&bytes);
+        self.put(org, path, bytes);
+        Ok(hash)
+    }
+
+    async fn comments(&self, link: &ShareLink, path: &DocPath) -> Result<Vec<Comment>, DriveError> {
+        self.shared_file(link, path)?;
+        Ok(self.state.borrow().comments.get(&(link.clone(), path.clone())).cloned().unwrap_or_default())
+    }
+
+    async fn comment(&self, link: &ShareLink, path: &DocPath, name: &str, body: &str, at_ms: Option<i64>) -> Result<String, DriveError> {
+        if self.shared_file(link, path)? < Level::Comment {
+            return Err(DriveError::Denied);
+        }
+        let mut state = self.state.borrow_mut();
+        let said = state.comments.entry((link.clone(), path.clone())).or_default();
+        let id = format!("c{}", said.len() + 1);
+        said.push(Comment { id: id.clone(), by: format!("{name} (guest)"), body: body.to_owned(), at_ms, created: 0, resolved: false });
+        Ok(id)
+    }
+}
+
+impl FakeDrive {
+    /// `path` as one of `link`'s files: the link's level.
+    fn shared_file(&self, link: &ShareLink, path: &DocPath) -> Result<Level, DriveError> {
+        let state = self.state.borrow();
+        let shared = state.shares.get(link).ok_or_else(|| DriveError::NotFound { path: link.token.clone() })?;
+        match shared.files.iter().any(|file| &file.path == path) {
+            true => Ok(shared.level),
+            false => Err(DriveError::NotFound { path: path.0.clone() }),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -187,6 +232,21 @@ mod tests {
             bytes.push(b'\n');
             touching.put(org, path, bytes);
         }));
+    }
+
+    #[test]
+    fn a_comment_link_takes_notes_on_its_files_only() {
+        let drive = FakeDrive::new();
+        let org = OrgId("o".into());
+        let path = DocPath::new("Studio/Songs/A/Media/mix.ogg").unwrap();
+        let link = ShareLink { org: org.clone(), token: "c".into() };
+        let file = drive_access::SharedFile { part: "mix".into(), label: String::new(), path: path.clone(), size: 0 };
+        let shared = Shared { org, project: drive_access::Project { id: "p".into(), name: "A".into() }, level: Level::Comment, person: None, expires: None, files: vec![file] };
+        drive.share(link.clone(), shared);
+        pollster::block_on(drive.comment(&link, &path, "Ava", "Louder vocals", Some(42_000))).unwrap();
+        let said = pollster::block_on(drive.comments(&link, &path)).unwrap();
+        assert_eq!((said[0].by.as_str(), said[0].at_ms), ("Ava (guest)", Some(42_000)));
+        assert!(pollster::block_on(drive.comment(&link, &DocPath::new("Elsewhere/x").unwrap(), "Ava", "x", None)).is_err());
     }
 
     #[test]

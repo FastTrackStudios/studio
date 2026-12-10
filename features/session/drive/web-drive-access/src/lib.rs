@@ -7,8 +7,10 @@
 //! | [`list`](DriveAccess::list) | `GET /tree?space=&path=` |
 //! | [`read`](DriveAccess::read), [`range`](DriveAccess::range) | `GET /tree/file?space=&path=` (`Range`) |
 //! | [`media_url`](DriveAccess::media_url) | `POST /media/sign?space=` `{"hash"}` → `/m/{token}` |
-//! | [`subscribe`](DriveAccess::subscribe) | `/tree` polled (Drive's `/sync` socket is next: `docs/web.md`) |
+//! | [`subscribe`](DriveAccess::subscribe) | the org's tree document (`{org}/drive:files`) over `/sync` (`drive-client`); a share link's folder polled |
+//! | [`write`](DriveAccess::write) | `PUT /blobs/{hash}`, then the file's hash set in the tree document over `/sync` ([`tree`]) |
 //! | [`open_share`](DriveAccess::open_share) | `GET /s/{space}/{token}/grant`; its files then by `/s/{space}/{token}/file?part=&path=` |
+//! | [`comments`](DriveAccess::comments), [`comment`](DriveAccess::comment) | `GET`, `POST /s/{space}/{token}/comments` |
 //!
 //! Signed in ([`sign_in`]), each request carries the access token as
 //! `Authorization: Bearer`, refreshed first when it's about to run out; the
@@ -18,22 +20,26 @@
 //! workspace's checks build it natively) and every call says Drive can't be
 //! reached.
 
+#[cfg(target_arch = "wasm32")]
+mod live;
 pub mod sign_in;
+pub mod tree;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use drive_access::{
-    ByteRange, Change, DocPath, DriveAccess, DriveError, Entry, Level, Listing, OnChange, OrgId, Project, Session, ShareLink, Shared, SharedFile, SignIn, SignedUrl,
-    Subscription,
+    ByteRange, Change, Comment, DocPath, DriveAccess, DriveError, Entry, Level, Listing, OnChange, OrgId, Project, Session, ShareLink, Shared, SharedFile, SignIn,
+    SignedUrl, Subscription,
 };
 use serde::Deserialize;
 
 /// How long before a token runs out it's refreshed, in milliseconds.
 const FRESH_MS: f64 = 60_000.0;
 
-/// How often a subscribed folder is listed again, in milliseconds.
+/// How often a share link's subscribed folder is listed again, in
+/// milliseconds (a signed-in page is told over `/sync` instead).
 pub const POLL_MS: u32 = 5000;
 
 /// Drive's API, and how this page reaches it.
@@ -43,12 +49,43 @@ pub struct WebDrive {
     base: String,
     /// The share link this page was opened with, and each of its files' part.
     share: Option<(ShareLink, Rc<RefCell<BTreeMap<DocPath, String>>>)>,
+    /// Drive's `/sync`, once something needs it.
+    #[cfg(target_arch = "wasm32")]
+    live: Rc<RefCell<Option<live::Live>>>,
 }
 
 impl WebDrive {
     /// Drive's API at `base` (no trailing `/`), opened through `share` if given.
     pub fn new(base: &str, share: Option<ShareLink>) -> WebDrive {
-        WebDrive { base: base.trim_end_matches('/').to_owned(), share: share.map(|link| (link, Rc::default())) }
+        WebDrive {
+            base: base.trim_end_matches('/').to_owned(),
+            share: share.map(|link| (link, Rc::default())),
+            #[cfg(target_arch = "wasm32")]
+            live: Rc::default(),
+        }
+    }
+
+    /// Drive's `/sync`, connected the first time it's asked for, with the
+    /// page's token (the newest, each time).
+    #[cfg(target_arch = "wasm32")]
+    async fn live(&self) -> live::Live {
+        let token = sign_in::fresh_token(FRESH_MS).await;
+        if let Some(live) = self.live.borrow().clone() {
+            live.set_token(token);
+            return live;
+        }
+        let page = web_sys::window().and_then(|window| window.location().origin().ok()).unwrap_or_default();
+        let live = live::Live::connect(sync_url(&self.base, &page), token);
+        *self.live.borrow_mut() = Some(live.clone());
+        live
+    }
+
+    /// A share link's part for `path`, and the link.
+    fn shared_part(&self, link: &ShareLink, path: &DocPath) -> String {
+        match &self.share {
+            Some((mine, parts)) if mine == link => parts.borrow().get(path).cloned().unwrap_or_default(),
+            _ => String::new(),
+        }
     }
 
     /// The URL of `route` (beginning `/`).
@@ -71,6 +108,20 @@ impl WebDrive {
         let (url, what) = (self.url(route), what.to_owned());
         async move { net::fetch("GET", url, None, range, sign_in::fresh_token(FRESH_MS).await, what).await }
     }
+
+    /// `method` `route` with a JSON `body`, its answer's bytes.
+    fn send_json(&self, method: &'static str, route: &str, body: String, what: &str) -> impl Future<Output = Result<Vec<u8>, DriveError>> + 'static {
+        let (url, what) = (self.url(route), what.to_owned());
+        async move { net::fetch(method, url, Some((body.into_bytes(), "application/json")), None, sign_in::fresh_token(FRESH_MS).await, what).await }
+    }
+}
+
+/// Drive's `/sync` beside its API at `base` (`/studio/api` on the page
+/// `page`'s origin, or a whole URL), as a WebSocket URL.
+pub fn sync_url(base: &str, page: &str) -> String {
+    let whole = if base.starts_with("http://") || base.starts_with("https://") { base.to_owned() } else { format!("{}{base}", page.trim_end_matches('/')) };
+    let socket = whole.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
+    format!("{}/sync", socket.trim_end_matches('/'))
 }
 
 /// `text` percent-encoded for a query value or one part of a URL path.
@@ -98,6 +149,7 @@ fn refused(status: u16, what: &str) -> DriveError {
         401 | 403 => DriveError::Denied,
         404 => DriveError::NotFound { path: what.to_owned() },
         410 => DriveError::Expired,
+        409 => DriveError::Conflict { path: what.to_owned(), now: None },
         other => DriveError::Unexpected { why: format!("status {other} for {what}") },
     }
 }
@@ -254,13 +306,76 @@ impl DriveAccess for WebDrive {
     async fn media_url(&self, org: &OrgId, hash: &str) -> Result<SignedUrl, DriveError> {
         let body = serde_json::json!({ "hash": hash }).to_string();
         let url = self.url(&format!("/media/sign?space={}", encode(&org.0)));
-        let signed: SignedUrl = parsed(&net::fetch("POST", url, Some(body), None, sign_in::fresh_token(FRESH_MS).await, hash.to_owned()).await?)?;
+        let signed: SignedUrl = parsed(&net::fetch("POST", url, Some((body.into_bytes(), "application/json")), None, sign_in::fresh_token(FRESH_MS).await, hash.to_owned()).await?)?;
         // Drive's URL is relative to its API's base.
         let url = if signed.url.starts_with('/') { self.url(&signed.url) } else { signed.url };
         Ok(SignedUrl { url, ..signed })
     }
 
-    fn subscribe(&self, org: &OrgId, folder: &DocPath, mut changed: OnChange) -> Subscription {
+    async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError> {
+        self.open_share_here(link).await
+    }
+
+    fn subscribe(&self, org: &OrgId, folder: &DocPath, changed: OnChange) -> Subscription {
+        // Signed in: told over /sync as any device changes the tree.
+        #[cfg(target_arch = "wasm32")]
+        if self.share.is_none() {
+            let (drive, org, folder) = (self.clone(), org.clone(), folder.clone());
+            let held: Rc<RefCell<Option<Subscription>>> = Rc::default();
+            let stopped = Rc::new(std::cell::Cell::new(false));
+            let (holding, stopping) = (held.clone(), stopped.clone());
+            wasm_bindgen_futures::spawn_local(async move {
+                let live = drive.live().await;
+                if !stopping.get() {
+                    *holding.borrow_mut() = Some(live.subscribe(&org, &folder, changed));
+                }
+            });
+            return Subscription::new(move || {
+                stopped.set(true);
+                held.borrow_mut().take();
+            });
+        }
+        self.poll(org, folder, changed)
+    }
+
+    async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {
+        // A share link writes nothing yet (Drive's "not built yet" 2).
+        if self.share.is_some() {
+            return Err(DriveError::Denied);
+        }
+        let hash = tree::hash_of(&bytes);
+        let size = bytes.len() as u64;
+        // The bytes first: the tree only ever names a blob Drive holds.
+        net::fetch("PUT", self.url(&format!("/blobs/{hash}")), Some((bytes, "application/octet-stream")), None, sign_in::fresh_token(FRESH_MS).await, path.0.clone()).await?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.live().await.put(org, path, size, &hash, base).await?;
+            Ok(hash)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (org, size, base);
+            Err(DriveError::Unreachable { why: "only a browser reaches Drive's /sync this way".into() })
+        }
+    }
+
+    async fn comments(&self, link: &ShareLink, path: &DocPath) -> Result<Vec<Comment>, DriveError> {
+        let part = self.shared_part(link, path);
+        let route = format!("/s/{}/{}/comments?part={}&path={}", encode(&link.org.0), encode(&link.token), encode(&part), encode(path.as_str()));
+        Ok(parsed::<Threads>(&self.get(&route, None, path.as_str()).await?)?.into())
+    }
+
+    async fn comment(&self, link: &ShareLink, path: &DocPath, name: &str, body: &str, at_ms: Option<i64>) -> Result<String, DriveError> {
+        let part = self.shared_part(link, path);
+        let route = format!("/s/{}/{}/comments", encode(&link.org.0), encode(&link.token));
+        let note = serde_json::json!({ "part": part, "path": path.as_str(), "name": name, "body": body, "at_ms": at_ms }).to_string();
+        Ok(parsed::<Said>(&self.send_json("POST", &route, note, path.as_str()).await?)?.id)
+    }
+}
+
+impl WebDrive {
+    /// `folder` listed again every [`POLL_MS`], what changed told.
+    fn poll(&self, org: &OrgId, folder: &DocPath, mut changed: OnChange) -> Subscription {
         let (drive, org, folder) = (self.clone(), org.clone(), folder.clone());
         let told_org = org.clone();
         let mut last: Option<Listing> = None;
@@ -278,7 +393,8 @@ impl DriveAccess for WebDrive {
         })
     }
 
-    async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError> {
+    /// What `link` opens, its files' parts kept when it's this page's link.
+    async fn open_share_here(&self, link: &ShareLink) -> Result<Shared, DriveError> {
         let route = format!("/s/{}/{}/grant", encode(&link.org.0), encode(&link.token));
         let shared: Shared = parsed::<Grant>(&self.get(&route, None, "share link").await?)?.into();
         if let Some((mine, parts)) = &self.share
@@ -288,6 +404,40 @@ impl DriveAccess for WebDrive {
         }
         Ok(shared)
     }
+}
+
+/// `GET /s/{space}/{token}/comments`, as Drive answers it.
+#[derive(Deserialize)]
+struct Threads {
+    #[serde(default)]
+    threads: Vec<Thread>,
+}
+
+#[derive(Deserialize)]
+struct Thread {
+    id: String,
+    #[serde(default)]
+    by: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    created: i64,
+    #[serde(default)]
+    resolved: bool,
+    #[serde(default)]
+    at: Option<i64>,
+}
+
+impl From<Threads> for Vec<Comment> {
+    fn from(threads: Threads) -> Vec<Comment> {
+        threads.threads.into_iter().map(|thread| Comment { id: thread.id, by: thread.by, body: thread.body, at_ms: thread.at, created: thread.created, resolved: thread.resolved }).collect()
+    }
+}
+
+/// `POST /s/{space}/{token}/comments`'s answer.
+#[derive(Deserialize)]
+struct Said {
+    id: String,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -307,20 +457,20 @@ mod net {
     }
 
     /// `method` `url` (a `range` of it, a JSON `body`), its body's bytes, or the refusal.
-    pub async fn fetch(method: &str, url: String, body: Option<String>, range: Option<ByteRange>, bearer: Option<String>, what: String) -> Result<Vec<u8>, DriveError> {
+    pub async fn fetch(method: &str, url: String, body: Option<(Vec<u8>, &'static str)>, range: Option<ByteRange>, bearer: Option<String>, what: String) -> Result<Vec<u8>, DriveError> {
         let init = web_sys::RequestInit::new();
         init.set_method(method);
         init.set_credentials(web_sys::RequestCredentials::SameOrigin);
-        if let Some(body) = &body {
-            init.set_body(&wasm_bindgen::JsValue::from_str(body));
+        if let Some((bytes, _)) = &body {
+            init.set_body(&js_sys::Uint8Array::from(bytes.as_slice()).into());
         }
         let request = web_sys::Request::new_with_str_and_init(&url, &init).map_err(unreachable)?;
         let headers = request.headers();
         if let Some(range) = range {
             headers.set("Range", &format!("bytes={}-{}", range.start, range.end - 1)).map_err(unreachable)?;
         }
-        if body.is_some() {
-            headers.set("Content-Type", "application/json").map_err(unreachable)?;
+        if let Some((_, kind)) = &body {
+            headers.set("Content-Type", kind).map_err(unreachable)?;
         }
         if let Some(token) = bearer {
             headers.set("Authorization", &format!("Bearer {token}")).map_err(unreachable)?;
@@ -375,7 +525,7 @@ mod net {
 
     use drive_access::{ByteRange, DriveError, Subscription};
 
-    pub async fn fetch(_method: &str, _url: String, _body: Option<String>, _range: Option<ByteRange>, _bearer: Option<String>, _what: String) -> Result<Vec<u8>, DriveError> {
+    pub async fn fetch(_method: &str, _url: String, _body: Option<(Vec<u8>, &'static str)>, _range: Option<ByteRange>, _bearer: Option<String>, _what: String) -> Result<Vec<u8>, DriveError> {
         Err(DriveError::Unreachable { why: "only a browser reaches Drive this way".into() })
     }
 
@@ -438,6 +588,18 @@ mod tests {
         assert!(top.entries.iter().all(|entry| entry.dir));
         let songs = shared_listing(&files, &BTreeMap::new(), DocPath::new("Songs").as_ref());
         assert_eq!(songs.entries[0].path.as_str(), "Songs/A");
+    }
+
+    #[test]
+    fn sync_is_beside_the_api_on_the_pages_origin() {
+        assert_eq!(sync_url("/studio/api", "https://next.fasttrackstudio.app"), "wss://next.fasttrackstudio.app/studio/api/sync");
+        assert_eq!(sync_url("http://127.0.0.1:8096", "http://localhost:8080"), "ws://127.0.0.1:8096/sync");
+    }
+
+    #[test]
+    fn drives_comments_read_as_the_contracts() {
+        let said: Vec<Comment> = serde_json::from_str::<Threads>(r#"{"threads":[{"id":"c1","by":"Ava (guest)","created":5,"body":"Louder","resolved":false,"version":"v","at":42000,"replies":[]}],"version":"v"}"#).unwrap().into();
+        assert_eq!((said[0].at_ms, said[0].by.as_str()), (Some(42000), "Ava (guest)"));
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! What Studio reads from Drive where it can't see Drive's files on a disk
 //! (a browser): who is signed in and their orgs, a folder of the org's
 //! Drive tree listed, a file read (whole or a byte range), a signed URL for
-//! media, told when a folder changes, and a share link opened. Drive owns
+//! media, told when a folder changes, a file written, a share link opened
+//! and its comments read and added. Drive owns
 //! the storage and who may read what; Studio only asks. The wire form is
 //! Drive's (`docs/web.md` in the Drive repo); Studio's `docs/web.md` says
 //! how the web app uses it.
@@ -18,7 +19,9 @@
 //! as listed; a range is exactly those bytes (clipped at the end, empty
 //! past it); a missing file or org is refused; a change under a subscribed
 //! folder is told until the subscription is dropped; a share link opens
-//! its own files and an unknown one is refused.
+//! its own files and an unknown one is refused; a write reads back and is
+//! told, and a write made over another version than the file's is refused
+//! ([`DriveError::Conflict`]) and changes nothing.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -185,6 +188,23 @@ pub struct Shared {
     pub files: Vec<SharedFile>,
 }
 
+/// A note on a shared file, from someone holding the link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Comment {
+    pub id: String,
+    /// Who wrote it, as Drive says it (`Ava (guest)`).
+    pub by: String,
+    pub body: String,
+    /// When in the file it's about, ms (none: the whole file).
+    #[serde(default)]
+    pub at_ms: Option<i64>,
+    /// When it was written, ms since the epoch.
+    #[serde(default)]
+    pub created: i64,
+    #[serde(default)]
+    pub resolved: bool,
+}
+
 /// Why Drive didn't give what was asked.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
@@ -199,6 +219,14 @@ pub enum DriveError {
     Unreachable { why: String },
     #[error("Drive answered something unexpected: {why}")]
     Unexpected { why: String },
+    /// A write made over another version than the file's: someone else
+    /// changed it (or made it) first. Read it again and redo the edit.
+    #[error("{path} changed elsewhere first")]
+    Conflict {
+        path: String,
+        /// Its hash now (none: it isn't there).
+        now: Option<String>,
+    },
 }
 
 /// Told each change, on the page's one thread.
@@ -250,6 +278,23 @@ pub trait DriveAccess {
 
     /// What `link` opens; its files then read through this same service.
     async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError>;
+
+    /// `path` is `bytes` now, if it is still at `base` (its hash as listed
+    /// or last written here; none: it must not be there yet). Its new hash.
+    /// Subscribers to its folder are told, here and on every device.
+    ///
+    /// # Errors
+    ///
+    /// [`DriveError::Conflict`] when it isn't at `base`; refused when
+    /// nobody is signed in (a share link writes nothing yet).
+    async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError>;
+
+    /// The notes on `path`, one of `link`'s files.
+    async fn comments(&self, link: &ShareLink, path: &DocPath) -> Result<Vec<Comment>, DriveError>;
+
+    /// A note on `path`, one of `link`'s files, by `name`, at `at_ms` into
+    /// it (none: the whole file). Its id.
+    async fn comment(&self, link: &ShareLink, path: &DocPath, name: &str, body: &str, at_ms: Option<i64>) -> Result<String, DriveError>;
 }
 
 #[cfg(test)]

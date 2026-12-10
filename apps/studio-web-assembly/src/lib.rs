@@ -4,7 +4,7 @@
 //! and Signal's rig in the page's worklet reached by messages
 //! (`signal-rig-link`).
 
-use drive_access::{ByteRange, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
+use drive_access::{ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
 
 pub use drive_access_fake::FakeDrive;
 pub use setlist_files::{Files, Folders, MemoryFiles};
@@ -68,6 +68,18 @@ impl DriveAccess for AnyDrive {
 
     async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError> {
         either!(self, drive => drive.open_share(link).await)
+    }
+
+    async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {
+        either!(self, drive => drive.write(org, path, bytes, base).await)
+    }
+
+    async fn comments(&self, link: &ShareLink, path: &DocPath) -> Result<Vec<Comment>, DriveError> {
+        either!(self, drive => drive.comments(link, path).await)
+    }
+
+    async fn comment(&self, link: &ShareLink, path: &DocPath, name: &str, body: &str, at_ms: Option<i64>) -> Result<String, DriveError> {
+        either!(self, drive => drive.comment(link, path, name, body, at_ms).await)
     }
 }
 

@@ -104,4 +104,35 @@ pub async fn every_promise<D: DriveAccess>(drive: &D, fixture: &Fixture, touch: 
     }
     let unknown = ShareLink { org: org.clone(), token: "not-a-link".into() };
     assert!(drive.open_share(&unknown).await.is_err(), "an unknown link is refused");
+    if shared.level == Level::View {
+        let file = &shared.files[0].path;
+        assert!(drive.comment(link, file, "Ava", "Lovely", None).await.is_err(), "a view-only link takes no comments");
+    }
+
+    writes(drive, org).await;
+}
+
+/// A write reads back and is told; one over another version is refused
+/// and changes nothing; one made over what's there wins.
+async fn writes<D: DriveAccess>(drive: &D, org: &OrgId) {
+    let file = path("Studio/Setlists/Written.setlist");
+    let folder = path("Studio/Setlists");
+    let told = Rc::new(RefCell::new(Vec::<Change>::new()));
+    let telling = told.clone();
+    let _subscription = drive.subscribe(org, &folder, Box::new(move |change| telling.borrow_mut().push(change)));
+    let first = drive.write(org, &file, b"version 1\nname Written\n".to_vec(), None).await.expect("a new file is written");
+    assert_eq!(drive.read(org, &file).await.expect("it reads"), b"version 1\nname Written\n", "a write reads back");
+    let listed = drive.list(org, Some(&folder)).await.expect("its folder lists");
+    assert_eq!(listed.entries.iter().find(|entry| entry.path == file).and_then(|entry| entry.hash.clone()), Some(first.clone()), "listed with the hash the write gave");
+    assert!(told.borrow().iter().any(|change| change.path == file && change.hash.as_ref() == Some(&first)), "a write is told: {:?}", told.borrow());
+
+    let again = drive.write(org, &file, b"x".to_vec(), None).await;
+    assert!(matches!(&again, Err(DriveError::Conflict { now: Some(now), .. }) if *now == first), "a new file over one there is refused: {again:?}");
+    let stale = drive.write(org, &file, b"x".to_vec(), Some("not-its-hash")).await;
+    assert!(matches!(stale, Err(DriveError::Conflict { .. })), "a write over another version is refused");
+    assert_eq!(drive.read(org, &file).await.expect("it reads"), b"version 1\nname Written\n", "a refused write changes nothing");
+
+    let second = drive.write(org, &file, b"version 1\nname Rewritten\n".to_vec(), Some(&first)).await.expect("a write over what's there");
+    assert_ne!(second, first, "a new version, a new hash");
+    assert_eq!(drive.read(org, &file).await.expect("it reads"), b"version 1\nname Rewritten\n");
 }

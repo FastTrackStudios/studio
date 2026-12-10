@@ -1,0 +1,157 @@
+//! Drive's `/sync` from the page: one `drive-client` connection, opened
+//! the first time a folder is subscribed to or a file written, signed in
+//! with the page's token. The org's tree document (`{org}/drive:files`)
+//! is opened over it; each change to it (from any device) is told to the
+//! subscribers of the folders it touched, and a write edits it
+//! ([`crate::tree::put_file`]) and commits.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use drive_access::{Change, DocPath, DriveError, OnChange, OrgId, Subscription};
+use futures_util::StreamExt as _;
+
+use crate::tree;
+
+/// How long a write waits for the tree to arrive from the node, ms.
+const SYNC_WAIT_MS: u32 = 15_000;
+
+struct Subscriber {
+    org: OrgId,
+    folder: DocPath,
+    /// The folder as last told: path → hash.
+    last: BTreeMap<String, String>,
+    /// `last` is the node's: until then the first listing is the start, not a change.
+    primed: bool,
+    told: OnChange,
+}
+
+#[derive(Default)]
+struct Subscribers {
+    each: BTreeMap<u64, Subscriber>,
+    next: u64,
+}
+
+/// The connection and who's told what.
+#[derive(Clone)]
+pub struct Live {
+    drive: drive_client::Drive,
+    subscribers: Rc<RefCell<Subscribers>>,
+}
+
+impl std::fmt::Debug for Live {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Live")
+    }
+}
+
+impl Live {
+    /// Connected to `url`, signed in with `token`; its events told as they come.
+    pub fn connect(url: String, token: Option<String>) -> Live {
+        let (drive, mut events) = drive_client::Drive::connect_with(Some(url), token);
+        let live = Live { drive, subscribers: Rc::default() };
+        let telling = live.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            while let Some(event) = events.next().await {
+                if let drive_client::Event::Changed(doc) = event {
+                    telling.tell(&doc);
+                }
+            }
+        });
+        live
+    }
+
+    /// A fresh token, from the next handshake on.
+    pub fn set_token(&self, token: Option<String>) {
+        self.drive.set_token(token);
+    }
+
+    /// Each subscriber of `doc`'s org told what changed in its folder.
+    fn tell(&self, doc: &str) {
+        let Some(org) = doc.strip_suffix("/drive:files") else { return };
+        let tree_doc = self.drive.open(doc);
+        // Told outside the borrow: a subscriber may read or write.
+        let mut told: Vec<(u64, Vec<Change>)> = Vec::new();
+        {
+            let mut subscribers = self.subscribers.borrow_mut();
+            for (number, each) in subscribers.each.iter_mut().filter(|(_, each)| each.org.0 == org) {
+                let now = tree::files_in(&tree_doc, each.folder.as_str());
+                let changes: Vec<Change> = tree::changed(&each.last, &now)
+                    .into_iter()
+                    .filter_map(|(path, hash)| Some(Change { org: each.org.clone(), path: DocPath::new(&path)?, gone: hash.is_none(), hash: hash.filter(|hash| !hash.is_empty()) }))
+                    .collect();
+                each.last = now;
+                let primed = std::mem::replace(&mut each.primed, self.drive.is_synced(doc));
+                if primed && !changes.is_empty() {
+                    told.push((*number, changes));
+                }
+            }
+        }
+        for (number, changes) in told {
+            // Taken out to call, put back after (unless dropped meanwhile).
+            let Some(mut each) = self.subscribers.borrow_mut().each.remove(&number) else { continue };
+            for change in changes {
+                (each.told)(change);
+            }
+            self.subscribers.borrow_mut().each.insert(number, each);
+        }
+    }
+
+    /// Each change in `folder` of `org`, until dropped.
+    pub fn subscribe(&self, org: &OrgId, folder: &DocPath, told: OnChange) -> Subscription {
+        let doc_id = tree::files_doc(&org.0);
+        let doc = self.drive.open(&doc_id);
+        self.drive.hold(&doc_id);
+        // What's there now is the start: only later changes are told.
+        let primed = self.drive.is_synced(&doc_id);
+        let last = tree::files_in(&doc, folder.as_str());
+        let number = {
+            let mut subscribers = self.subscribers.borrow_mut();
+            subscribers.next += 1;
+            let number = subscribers.next;
+            subscribers.each.insert(number, Subscriber { org: org.clone(), folder: folder.clone(), last, primed, told });
+            number
+        };
+        let (subscribers, drive) = (Rc::downgrade(&self.subscribers), self.drive.clone());
+        Subscription::new(move || {
+            if let Some(subscribers) = subscribers.upgrade() {
+                subscribers.borrow_mut().each.remove(&number);
+            }
+            drive.let_go(&doc_id);
+        })
+    }
+
+    /// `org`'s tree, once the node's copy has arrived.
+    async fn synced(&self, org: &OrgId) -> Result<(String, loro::LoroDoc), DriveError> {
+        let doc_id = tree::files_doc(&org.0);
+        let doc = self.drive.open(&doc_id);
+        let mut waited = 0;
+        while !self.drive.is_synced(&doc_id) {
+            if waited >= SYNC_WAIT_MS {
+                return Err(DriveError::Unreachable { why: "Drive's tree didn't arrive over /sync".into() });
+            }
+            drive_client::sleep(50).await;
+            waited += 50;
+        }
+        Ok((doc_id, doc))
+    }
+
+    /// The file at `path` set to `size` bytes hashing to `hash` (its blob
+    /// already put), if it's still at `base`.
+    pub async fn put(&self, org: &OrgId, path: &DocPath, size: u64, hash: &str, base: Option<&str>) -> Result<(), DriveError> {
+        let (doc_id, doc) = self.synced(org).await?;
+        let now = js_sys::Date::now() as i64;
+        tree::put_file(&doc, path.as_str(), size, hash, base, now).map_err(|conflict| DriveError::Conflict { path: path.0.clone(), now: conflict.now })?;
+        self.drive.commit(&doc_id);
+        // This page's own subscribers hear it as any device's change.
+        self.tell(&doc_id);
+        Ok(())
+    }
+
+    /// A file's hash in the tree as this page holds it (none: not there).
+    pub async fn hash(&self, org: &OrgId, path: &DocPath) -> Result<Option<String>, DriveError> {
+        let (_, doc) = self.synced(org).await?;
+        Ok(tree::resolve(&doc, path.as_str()).filter(|found| !found.dir).map(|found| found.hash))
+    }
+}
