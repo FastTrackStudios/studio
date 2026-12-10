@@ -23,39 +23,127 @@ plays its show against that timeline, Signal its patch changes; neither is a
 thin receiver of cues. Only Session plays the tracks: Ignition and Signal
 load no track audio.
 
-## The coordination contract
+## One shared session (owner, 2026-12-10)
 
-One contract crate, `features/session/coordination/show-feed` (contract,
-`no_std`), so the coordinator can change without the domain apps noticing:
+All three apps join **the same session**. One shared base serves every app,
+each app adds its own layer on top, and each stays independent: it runs,
+plays and edits on its own, and what changes in the shared base changes
+everywhere.
 
-- **Session publishes** the setlist and the song open (`setlist::SetlistId`,
-  `EntryId`, the song's session folder), the position
-  (`show-position::ShowPosition`: song, seconds, playing, and *when*, in the
-  sender's clock, projected to now on arrival), the tempo map and section
-  starts as the session has them (so a domain app that has the session
-  agrees on bars and beats), and the device map (which device holds Tracks,
-  Lights, Signal).
-- **A domain app sends back** its health (the lock, the round trip), what it
-  holds (Lights · Signal), and its own summary (Ignition: the busk's look,
-  energy, Live/Queued/Blind; Signal: the profile and patch playing). It
-  never moves Session's transport except through Session's own actions
-  (`ShowAction`), as a controller.
-- **Service:** `trait ShowFeed` (`#[architect::service(fake)]`): the latest
-  [`ShowPosition`], the song open, and a subscription; `send(Report)`.
+**The base, shared by every app** (per song, and the setlist that orders the
+songs):
 
-Implementations, chosen by each app's assembly:
+- the **Reference**: the song's reference audio (which file, its hash, where
+  a device gets it);
+- **sections and song structure**: the regions and their names;
+- the **tempo map** (bars and beats follow from it) and the **markers**.
 
-| implementation | feeds from | for |
+**Layers on top of the base**, each a document of its own in the same
+session:
+
+| layer | written by | holds |
 |---|---|---|
-| `show-feed-ableton` | Ableton Live through Studio Link (`transport-link`, `ableton-remote`, `midi-sync::osc`), as Follow does today | Saturday's Ignition; any app following Live |
-| `show-feed-session` | the Session app over the session's carrier (`session-link`, `lan-carrier`) | the family together |
-| `show-feed-local` | the app's own transport (no coordinator) | standalone rehearsal |
-| `show-feed-fake` | a test's positions | every domain app's tests |
+| Session | Session | audio and MIDI items, tracks, buses, sends, routing: everything else a track has |
+| Ignition | Ignition (shown in Session) | the song's lighting: its show, today `<song>/Ignition/<show>.ignition` or embedded in the session |
+| Signal | Session drives it, Signal plays it | patch changes and automation of Signal's parameters, and the chains' state (see Signal and DSP below) |
 
-Existing links keep their jobs: `ignition-link` (DeskHost/DeskLink) is how
-a controller drives an Ignition app's busk from another device;
-`signal-rig-link` is how Session reaches a rig in another process or on
-another machine.
+An app holds the base and the layers it uses: Session holds all of them,
+since it is where a song is put together; Ignition holds the base and the
+lighting layer; Signal holds the base and the Signal layer. **Ignition holds
+only its lighting layer**: everything else it shows (the tempo map, the
+sections, the markers, the reference) comes from the shared base.
+
+**Live structure sync.** A section moved or a tempo point changed in one app
+is one change to the base. It reaches every app and device in the session,
+and each app's own engine and pages follow it. Edits are local first: an app
+with no one else around (or offline) edits its own copy, and copies merge
+when they meet again. An app opened alone is a session of one.
+
+**Built from what exists, no new protocol** (the style guide's
+*collaboration/one-session-every-device* and *local-first documents*):
+
+| piece | crate | its job here |
+|---|---|---|
+| the documents | Loro, as `project-document` / `loro-project` do | the base and each layer, each its own document; every edit an action, stored by diffing |
+| the base's values and actions | `tempo-map`, `marker` (contracts that exist), and a new `song-base` contract for the reference and the base as a whole | the base's rules |
+| keeping copies identical | `sync` (+ `sync-conformance`) | updates out and in as bytes; a late joiner and a lost update are one case |
+| frames on a carrier | `session-link` (frames already tag the document they're of) | the base and each layer travel on one link |
+| who is here | `session` (people, devices, presence, roles), `session-host` | each app is a participant; devices and their show roles (`docs/devices-and-modes.md`) |
+| the carriers | `lan-carrier`, `socket-carrier`, `loopback-carrier`, `carrier-fake` | between machines, between processes, in tests |
+| the transport | `transport` (presence-like state, never saved), `transport-sync` (clock estimate, drift) | where the show is playing, each app's engine locked to it |
+
+**The transport is shared state of the session, not a feed.** Where the show
+plays (song, seconds, playing, rate, stamped in the sender's clock) is
+session state like presence: not saved, sent when it changes and on a
+heartbeat. Any participant may move it if its role allows (Control, the
+Tracks holder); every app's own engine follows it. Today's `show-link`
+(`ShowHost`/`ShowLink`, Session → Ignition, one way) is the first cut: its
+clock offset from pings goes to `transport-sync`, its `steer` rule stays a
+pure function, and its messages become `session-link` frames, so joining the
+session is all an app does to follow it. Following Ableton (`--follow-ableton`)
+becomes a source of the same state: the participant that hears Live moves
+the session's transport.
+
+**On disk** nothing changes yet: a song's `.session` holds the base and
+Session's layer, its lighting is in its sidecar or embedded, as today. On
+open, the file is read into the base and the layers; each app saves only
+what it holds.
+
+**Crates that follow from this.** The core every app depends on: the base
+(`song-base`, `tempo-map`, `marker`, their document), `sync`,
+`session-link`, `session`, `transport`, `transport-sync`, the carriers. Each
+app's domain is its own feature crates on top: Session's tracks, items,
+mixer and routing; Ignition's lighting; Signal's chains. No app depends on
+another app's domain crates, and none on an app crate.
+
+## Signal and DSP (owner, 2026-12-10)
+
+**Session has no DSP of its own** beyond summing and routing: tracks, buses,
+sends, the mix graph. **Everything that processes sound is Signal.**
+
+**Signal embeds in a Session track like an effect plugin**, CLAP-style: an
+insert on a track that Session hosts in process, its state saved in the
+session. **Signal can also be a device of its own** (another machine, or
+the Signal app on its own) that Session controls and syncs through the
+shared session, as Ignition joins it.
+
+So Signal is **one processing core behind a contract, with two hostings**.
+What exists already, and where each piece goes:
+
+| piece | exists today | in this design |
+|---|---|---|
+| the chain's values and actions | `signal` (contract: blocks, modules, layers, presets, macros, what an instance saves) | the contract both hostings serve |
+| the processing core | `signal-dsp` (library: lanes of blocks split sample-accurately, the lock-free graph swap, macros), `signal-engine` (one processor owning a chain) | **the** core: the same processor in a track insert and on a Signal device |
+| a track's inserts | `effect-chains` (contract: "the project's effects as signal chains, one per owner"); the engine's effect nodes (`studio-engine` `mix.effects`) | a track's insert *is* a Signal chain: Session's mixer calls the Signal processor, and owns no DSP |
+| plug-ins | `clap_host` + `plugin_instance` (`Engine::host_plugins(folders)`; CLAP plug-ins as blocks, `BlockKind`) | a hosted plug-in is a block in a Signal chain, hosted by Signal's core |
+| the live rig | `signal-performance` (contract: profiles, patches, footswitches), `signal-performance-store`, `signal-live-view` | Signal the app: the rig as a performer plays it |
+| a rig reached by messages | `signal-rig-link` (Signal's screen controlling a rig in an AudioWorklet or on another machine) | the remote hosting's control path, under the shared session |
+| show roles | `docs/devices-and-modes.md`: Tracks · Signal · Lights · Control, one holder each | the Signal device is the Signal role's holder |
+
+**Hosting 1, in process (a track insert).** Session's engine runs the Signal
+processor on the track's audio thread, as a plug-in host would. Its state
+(the chain, its presets and macros) is in the Signal layer of the session,
+keyed by the track and insert. Its parameters and automation are Session's
+lanes on that track. This is how `signal_live.rs` already runs the rig on a
+track; that becomes the general case for every insert.
+
+**Hosting 2, remote (a device in the shared session).** The Signal device
+joins the session, holds the base and the Signal layer, and runs the same
+processor on its own audio interface. The track in Session that hosts it
+holds an insert that names the remote device instead of processing: Session
+sends no audio to it; the device hears its own instrument. Parameters,
+patch changes and automation are written in the Signal layer (from Session
+or from the device) and the device's engine plays them against the shared
+transport, as Ignition plays its lighting. `signal-rig-link` carries what
+isn't document state (the tuner, meters, a footswitch press).
+
+**What the crate extraction does with this.** Session's mixer keeps gain,
+pan, sum, sends and routing; every effect node moves behind the Signal
+contract (in-process hosting). Plug-in hosting (`clap_host`,
+`plugin_instance`) belongs to Signal's core. The Signal app is the core, its
+rig and its pages, with an assembly per platform; Session depends on the
+Signal *contract* and the in-process hosting's assembly feature, never on
+the Signal app.
 
 **Signal inside Session** is a compiled-in module, not dynamic loading: its
 UI crates (`signal-view`, `signal-live-view`) mount as a page of Session,
@@ -72,12 +160,12 @@ implementations, and one thin binary package whose platform is a feature.
 
 ```
 features/<area>/…                         shared feature crates (contracts, libraries, ui, impls)
-features/session/coordination/show-feed   the coordination contract (+ -ableton, -session, -local, -fake)
+features/session/song-base/…              the shared base: song-base (contract), its document, on tempo-map and marker
 features/places/session-app               ui: Session's pages and routing (from apps/studio's launcher, screen)
 features/lighting/ignition/ignition-app   ui: Ignition's pages and routing (Console, Looks, FX, Rig, stage feed slot)
 features/signal/signal-app                ui: Signal's pages (profiles, rig, switches, tuner)
 
-apps/session-assembly   features desktop | mobile | web: the engine, storage, stage feed, audio session, show-feed
+apps/session-assembly   features desktop | mobile | web: the engine, storage, stage feed, audio session, joining the shared session
 apps/ignition-assembly  features desktop | mobile | web
 apps/signal-assembly    features desktop | mobile | web
 apps/session            thin binary: `main` per platform (cfg), Dioxus.toml (bundle ids, macOS/iOS/web sections)
@@ -94,7 +182,8 @@ Per platform, what each assembly names:
 | storage (`setlist::SetlistStore`, a song's files) | `setlist-files` | `setlist-files` over Documents + `library-bundle` | Drive over HTTP |
 | DMX out (Ignition) | `dmx-artnet` (sACN, Art-Net, USB) | `dmx-artnet` (sACN), a backup holder | none: drives a lights machine over `ignition-link` |
 | 3D stage feed (Ignition) | `stage-feed-viewer` (stage-viz process) | `stage-feed-inprocess` (Metal textures) | `stage-feed-inprocess` (WebGPU), later |
-| show feed | `-ableton` / `-session` / `-local` | `-session` / `-local` | `-session` |
+| joining the session (carrier) | `lan-carrier`, `socket-carrier` | `lan-carrier` | a WebSocket carrier |
+| Signal hosting | in process (track insert) or remote | in process or remote | remote, or in process in the AudioWorklet |
 | audio session | `audio-session-none` | `audio-session-ios` | `audio-session-none` |
 | crash reports | `crash-report` | `crash-report` | the console |
 
@@ -112,7 +201,7 @@ assemblies, ui, libraries and contracts, never on another app.
 Saturday (2026-12-12) is a thin binary over that library with Ignition's
 launch profile (`studio::launch::main_as(Product::Ignition)`): the recital's
 sessions and sidecars loaded, no track audio (`--null`, reference mode), its
-timeline locked to Ableton through the link (show-feed-ableton's job,
+timeline locked to Ableton through the link (Ableton as the source of the session's transport,
 today the engine's `transport_link`), the busk, sACN, the stage, the lights
 link. Its one layout exception, `ignition → studio` (app on app), is the
 transition, listed by `cargo xtask layout`.
@@ -121,7 +210,7 @@ The Session app is the same kind of binary (`apps/session`, package
 `session-app` since the contract crate is `session`; `Product::Session`):
 every place but the rigs, the pill's Overview and Session sets, track
 audio, and the **show link** hosted (`features/session/transport-link/show-link`,
-the first cut of `show-feed-session`). Session publishes a `Cue` (the
+the first cut of the shared transport, see One shared session). Session publishes a `Cue` (the
 setlist entry and a `ShowPosition` stamped in its clock) on a change, at
 most every 20 ms, and every 250 ms regardless, over a `lan-carrier` relay
 on `STUDIO_SHOW_PORT` (47711) behind `<data>/studio/show-link.pass`.
@@ -134,18 +223,24 @@ for that launch. `apps/session/tests/follow.rs` runs both headless on the
 recital (each with its own library copy: a song open in one holds its
 history's lock).
 
-Order:
-1. Ignition desktop app (Saturday): runs headless in tests (the recital
-   opened, Ableton's position followed, the show lit from its sidecar, a
-   busk press, sACN on the universe), a notarized macOS bundle from
-   airlock, staged on Voyager beside Studio (`studio-builds/ignition-<commit>`,
-   `~/Desktop/Ignition Recital.command`), never installed over Studio.
-2. `show-feed` (contract, `-ableton`, `-fake`) out of the engine's
-   transport link; Ignition's pages into `ignition-app`, its assembly
-   `ignition-assembly`; the `ignition → studio` dependency gone.
-3. Session as its app (`session-app`, `session-assembly`, `apps/session`),
-   `show-feed-session`; then Signal (`signal-app`, inside Session as a page).
-4. Mobile: iOS Ignition first (the phone's in-process stage, the lights
-   link), then Session and Signal; web for each from its assembly's `web`
-   feature (studio-web's Drive and AudioWorklet engine become
-   `session-assembly`'s web implementations).
+Order (owner, 2026-12-10):
+1. **Done:** the Ignition desktop app for Saturday (headless tests on both
+   show forms, notarized, staged on Voyager); iOS Ignition in the
+   Simulator; the Session app on desktop with the first cut of the shared
+   transport (`show-link`, `apps/session/tests/follow.rs`).
+2. The App Store Connect records and icons: each app's existing record
+   (`app.fasttrackstudio.{ignition,session,signal}`), its icons, in its
+   Dioxus.toml for iOS and macOS.
+3. TestFlight, internal groups only: Ignition iOS, then Session iOS once
+   proven in the Simulator, then Signal.
+4. Signal as a proper small-crate app: its core behind the contract, its
+   rig and pages, an assembly per platform; desktop, then inside Session
+   (the in-process hosting), then iOS; the remote hosting through the
+   shared session.
+5. The crate extraction around the shared session: the base (`song-base`
+   and its document), the transport as session state (show-link folded
+   into `session-link` and `transport-sync`), each app's domain in its own
+   feature crates, an assembly per app and platform; Ignition and Session
+   off the `studio` crate. The layout count reported as it drops (489 →
+   492 with Session; 444 before the split).
+6. Web for all three, from each assembly's `web` feature.
