@@ -279,6 +279,12 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
         run.run_for(Duration::from_millis(600));
     }
 
+    // On a phone, a song paired with no venue shows the rehearsal room's
+    // stage, as the iPhone app did, never "No venue".
+    if cfg!(feature = "phone") {
+        assert!(run.has("[data-home-stage]"), "Ignition shows a stage on the phone, paired or not");
+    }
+
     run.step = "a session of its own";
     if run.playing() {
         run.harness.transport(transport::TransportAction::Stop).expect("stopped");

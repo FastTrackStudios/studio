@@ -804,6 +804,18 @@ pub fn LauncherPanel() -> Element {
     }
 }
 
+/// The venue Ignition shows for a song paired with none: on a phone, the
+/// rehearsal room ([`crate::stage_pane::REALTIME_VENUE`], the one the
+/// stage's recording was made in), as the iPhone app showed; elsewhere none (the page says to pair one).
+/// None while the song is still being read: the stage keeps the first venue
+/// it starts on, so it waits for the song's own.
+fn unpaired_venue(loading: bool) -> Option<(PathBuf, Vec<u16>)> {
+    if loading || !cfg!(feature = "phone") {
+        return None;
+    }
+    crate::stage_pane::venue_named(crate::stage_pane::REALTIME_VENUE)
+}
+
 /// Whether a setlist's running order reads each song's chart when it
 /// opens, for the key, tempo and length its `.song` doesn't say. Not on a
 /// phone: its Overview shows at once from the set and the `.song` files,
@@ -929,7 +941,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
         }
         // Ignition's tabs: the stage-viz pane in the 16:9 feed (it renders
         // at the pane's size), the tab's controls under it.
-        Some(tab) if tab.is_lights() => match &read.venue {
+        Some(tab) if tab.is_lights() => match &read.venue.clone().or_else(|| unpaired_venue(read.loading)) {
             Some((venue, universes)) => {
                 let name = venue.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
                 // Testing a fixture on the Rig tab: the stage close on it.
@@ -959,7 +971,11 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                     tab,
                     shows: read.shows.clone(),
                     feed: rsx! {},
-                    status: format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title),
+                    status: if read.loading {
+                        format!("Loading {}…", read.sheet.title)
+                    } else {
+                        format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title)
+                    },
                 }
             },
         },
