@@ -21,8 +21,6 @@ name = "it"
 path = "tests/it/main.rs"
 
 [dependencies]
-# Where spans and metrics go: one setup function, called first in `main`.
-telemetry = { workspace = true, features = ["setup"] }
 # What a byte of a fixture means (Attribute, ChannelMap, Curve).
 fixture.workspace = true
 # Where a fixture is on the wire and in the room (DmxAddress, Placement).
@@ -58,7 +56,6 @@ bevy = { workspace = true, features = [
     "bevy_clipboard",
     "webgl2",
     "custom_cursor",
-    "sysinfo_plugin",
     "webp",
     "jpeg",
     "png",
@@ -68,9 +65,6 @@ bevy = { workspace = true, features = [
     "default_font",
     "pbr_clustered_decals",
     "bevy_curve",
-    "multi_threaded",
-    "x11",
-    "wayland",
 ] }
 wgpu.workspace = true
 tracing.workspace = true
@@ -87,15 +81,29 @@ image = { version = "0.25.6", default-features = false, features = ["png"] }
 # A recording of the wire played while nothing live arrives (`recording`): the
 # goldens' zlib.
 flate2 = "1"
-# Live DMX in: what the engine's outlet sends.
+
+# Natively: live DMX in (what the engine's outlet sends), threads for Bevy's
+# task pools, a window on X11 or Wayland, and spans and metrics set up as
+# every program's. A browser has no sockets, one thread here, and its own
+# canvas (below).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+telemetry = { workspace = true, features = ["setup"] }
 sacn = "0.11.1"
 artnet_protocol = "0.4.4"
+bevy = { workspace = true, features = ["multi_threaded", "sysinfo_plugin", "x11", "wayland"] }
 
 # Studio's pane: an architect process view (`--process-view`), the guest's
 # ring of frames. Desktops only: iOS runs no second process, and the guest's
-# socket and shared memory aren't built there.
-[target.'cfg(not(target_os = "ios"))'.dependencies]
+# socket and shared memory aren't built there (nor in a browser).
+[target.'cfg(not(any(target_os = "ios", target_arch = "wasm32")))'.dependencies]
 architect-process-view = { workspace = true, features = ["guest-frames"] }
+
+# In a browser (studio-web's Ignition tabs): Bevy on WebGPU in a canvas of
+# the page's (WebGL 2 when the browser has no WebGPU adapter), the browser's
+# random numbers, and its clock.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { workspace = true, features = ["webgpu"] }
+getrandom = { workspace = true, features = ["wasm_js"] }
 
 [dev-dependencies]
 # The pane's input, as Studio sends it (tests/it/controls.rs).

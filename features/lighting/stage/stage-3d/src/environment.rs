@@ -295,8 +295,17 @@ impl Plugin for EnvironmentSourcePlugin {
         );
     }
 
+    /// In a browser the model folder is a URL, fetched.
     #[cfg(target_arch = "wasm32")]
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        use bevy::asset::io::AssetSourceBuilder;
+        use bevy::asset::io::wasm::HttpWasmAssetReader;
+        let Some(dir) = self.0.clone() else { return };
+        app.register_asset_source(
+            SOURCE,
+            AssetSourceBuilder::new(move || Box::new(HttpWasmAssetReader::new(dir.clone()))),
+        );
+    }
 }
 
 /// glTF is Y-up and the venue is Z-up: the model's root carries the turn,

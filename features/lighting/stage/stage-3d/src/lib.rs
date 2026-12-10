@@ -47,7 +47,7 @@ pub mod haze_texture;
 pub(crate) mod num;
 pub mod obj_mesh;
 pub mod orbit;
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
 pub mod process_view;
 pub mod offscreen;
 pub mod recording;
@@ -56,10 +56,16 @@ pub mod props;
 pub mod spawn;
 pub mod venue;
 pub mod venue_layer;
+// A browser has no venue folder to watch: its venue came from Drive.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod venue_watch;
 pub mod view;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 
-pub use app::{Grade, Headless, Input, RenderQuality, VizConfig, run};
+pub use app::{Grade, Headless, Input, RenderQuality, VizConfig};
+#[cfg(not(target_arch = "wasm32"))]
+pub use app::run;
 pub use camera::{
     ActiveCamera, CameraCommand, CameraPreset, CameraSetup, CameraState, CameraTarget, Cameras,
 };

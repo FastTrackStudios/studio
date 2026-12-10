@@ -404,7 +404,17 @@ fn first_beam_photometry(g: &Geometry) -> Option<BeamPhotometry> {
 /// If the file can't be opened, isn't a valid GDTF zip, or names a mode
 /// that doesn't exist in it.
 pub fn import_geometry(path: &Path, mode_name: Option<&str>) -> anyhow::Result<GdtfFixture> {
-    let file = File::open(path)?;
+    import_geometry_from(path, File::open(path)?, mode_name)
+}
+
+/// [`import_geometry`] over the file's bytes from anywhere (a browser's
+/// fetch): `path` is still the name its models are addressed by
+/// (`gdtf://`, which [`crate::gdtf_assets::hold_archive`] answers).
+///
+/// # Errors
+///
+/// As [`import_geometry`], less opening the file.
+pub fn import_geometry_from<R: std::io::Read + std::io::Seek + 'static>(path: &Path, file: R, mode_name: Option<&str>) -> anyhow::Result<GdtfFixture> {
     let mut gdtf =
         GdtfFile::new(file).map_err(|e| anyhow::anyhow!("failed to parse GDTF file: {e}"))?;
     let GdtfFile {
@@ -945,6 +955,39 @@ impl GdtfLibrary {
             }
         }
         Ok(Self { by_type, aliases })
+    }
+
+    /// The library from files in memory (a browser's, fetched from Drive):
+    /// each `.gdtf` by the path it is addressed by and its bytes, held for
+    /// the `gdtf://` source too, and `aliases.json`'s text. A file that
+    /// doesn't parse is skipped, as [`GdtfLibrary::load_dir`] does; later
+    /// files replace earlier ones of the same type.
+    #[must_use]
+    pub fn from_archives(files: Vec<(std::path::PathBuf, Vec<u8>)>, aliases: Option<&str>) -> Self {
+        let mut by_type = HashMap::new();
+        for (path, bytes) in files {
+            let bytes: std::sync::Arc<[u8]> = bytes.into();
+            match import_geometry_from(&path, std::io::Cursor::new(bytes.clone()), None) {
+                Ok(fixture) => {
+                    by_type.insert(normalize(&fixture.fixture_type_name), fixture);
+                    crate::gdtf_assets::hold_archive(path, bytes);
+                }
+                Err(e) => tracing::warn!(path = %path.display(), error = %e, "stage-viz: GDTF skipped"),
+            }
+        }
+        let (aliases, display_scale) = aliases
+            .and_then(|text| {
+                parse_aliases(text)
+                    .inspect_err(|e| tracing::warn!(error = %e, "stage-viz: aliases ignored"))
+                    .ok()
+            })
+            .unwrap_or_default();
+        for (name, factor) in display_scale {
+            if let Some(fixture) = by_type.get_mut(&name) {
+                fixture.root.scale_by(factor);
+            }
+        }
+        Self { by_type, aliases }
     }
 
     /// The workspace's own library: `data/gdtf` relative to the current

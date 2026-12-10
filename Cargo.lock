@@ -19863,6 +19863,7 @@ dependencies = [
  "fixture",
  "flate2",
  "gdtf",
+ "getrandom 0.3.4",
  "gltf",
  "image",
  "light-beams",

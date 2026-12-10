@@ -108,25 +108,52 @@ impl GdtfZipReader {
             return Err(AssetReaderError::NotFound(path.to_path_buf()));
         };
         let io = |e: std::io::Error| AssetReaderError::Io(std::sync::Arc::new(e));
+        if let Some(bytes) = held(&archive) {
+            return read_from(std::io::Cursor::new(bytes), &archive, &entry, path);
+        }
         let file = std::fs::File::open(&archive).map_err(io)?;
-        let mut zip = zip::ZipArchive::new(file)
-            .map_err(|e| io(std::io::Error::other(format!("{}: {e}", archive.display()))))?;
-        let mut item = match zip.by_name(&entry) {
-            Ok(item) => item,
-            Err(zip::result::ZipError::FileNotFound) => {
-                return Err(AssetReaderError::NotFound(path.to_path_buf()));
-            }
-            Err(e) => return Err(io(std::io::Error::other(format!("{entry}: {e}")))),
-        };
-        // Widening a size hint: on a 32-bit target a zip entry could in
-        // principle overflow `usize`, but this is only a `with_capacity`
-        // hint, so falling back to no pre-reservation rather than an
-        // audited-but-wrong cast is the safe answer — `read_to_end` below
-        // still grows the buffer to fit whatever the entry actually is.
-        let mut bytes = Vec::with_capacity(usize::try_from(item.size()).unwrap_or(0));
-        item.read_to_end(&mut bytes).map_err(io)?;
-        Ok(bytes)
+        read_from(file, &archive, &entry, path)
     }
+}
+
+/// Archives held in memory (a browser's, fetched), by the absolute path
+/// their models are addressed by; looked up before the disk.
+fn archives() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<[u8]>>> {
+    static HELD: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<[u8]>>>> = std::sync::OnceLock::new();
+    HELD.get_or_init(std::sync::Mutex::default)
+}
+
+/// Holds `bytes` as the archive at `path` (absolute: `/gdtf/x.gdtf`), so
+/// `gdtf://` serves its models with no file on disk.
+pub fn hold_archive(path: PathBuf, bytes: std::sync::Arc<[u8]>) {
+    let path = if path.is_absolute() { path } else { Path::new("/").join(path) };
+    archives().lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path, bytes);
+}
+
+fn held(archive: &Path) -> Option<std::sync::Arc<[u8]>> {
+    archives().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(archive).cloned()
+}
+
+/// One entry of an open archive, read whole.
+fn read_from<R: std::io::Read + std::io::Seek>(file: R, archive: &Path, entry: &str, path: &Path) -> Result<Vec<u8>, AssetReaderError> {
+    let io = |e: std::io::Error| AssetReaderError::Io(std::sync::Arc::new(e));
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|e| io(std::io::Error::other(format!("{}: {e}", archive.display()))))?;
+    let mut item = match zip.by_name(entry) {
+        Ok(item) => item,
+        Err(zip::result::ZipError::FileNotFound) => {
+            return Err(AssetReaderError::NotFound(path.to_path_buf()));
+        }
+        Err(e) => return Err(io(std::io::Error::other(format!("{entry}: {e}")))),
+    };
+    // Widening a size hint: on a 32-bit target a zip entry could in
+    // principle overflow `usize`, but this is only a `with_capacity`
+    // hint, so falling back to no pre-reservation rather than an
+    // audited-but-wrong cast is the safe answer — `read_to_end` below
+    // still grows the buffer to fit whatever the entry actually is.
+    let mut bytes = Vec::with_capacity(usize::try_from(item.size()).unwrap_or(0));
+    item.read_to_end(&mut bytes).map_err(io)?;
+    Ok(bytes)
 }
 
 impl AssetReader for GdtfZipReader {

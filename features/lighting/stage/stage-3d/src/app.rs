@@ -21,6 +21,7 @@ use crate::spawn::{
 };
 use crate::view::ViewPreset;
 use crate::{DmxUniverses, Venue};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::dmx;
 use bevy::app::SubApps;
 use bevy::asset::{AssetPlugin, RenderAssetUsages};
@@ -35,10 +36,13 @@ use bevy::render::render_resource::{
     Extent3d, PollType, TextureDimension, TextureFormat, TextureUsages,
 };
 use bevy::render::renderer::RenderDevice;
+#[cfg(not(target_arch = "wasm32"))]
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
-use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Where the frames that light the rig come from.
@@ -1107,7 +1111,6 @@ impl Plugin for VizPlugin {
                     .chain(),
             )
             .add_systems(Startup, spawn_venue)
-            .add_systems(Update, crate::venue_watch::venue_watch)
             .add_systems(Startup, crate::environment::spawn_environment)
             .add_systems(
                 Update,
@@ -1137,6 +1140,8 @@ impl Plugin for VizPlugin {
                 PostUpdate,
                 update_beams.after(bevy::transform::TransformSystems::Propagate),
             );
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_systems(Update, crate::venue_watch::venue_watch);
     }
 }
 
@@ -1144,6 +1149,7 @@ impl Plugin for VizPlugin {
 /// is closed; or, for a still, waits for the first frame to arrive and
 /// renders it. The wire is the only input, what the viewer shows is what
 /// was sent; or a frame given (`Input::frame`), which is all it shows.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run(config: VizConfig, input: &Input, gdtf: Option<GdtfLibrary>) {
     let dmx = DmxUniverses::new();
     match &input.frame {
@@ -1165,6 +1171,7 @@ pub fn run(config: VizConfig, input: &Input, gdtf: Option<GdtfLibrary>) {
 }
 
 /// Whether a frame arrives within `wait`. (An app may read the clock.)
+#[cfg(not(target_arch = "wasm32"))]
 fn wait_for_dmx(dmx: &DmxUniverses, wait: std::time::Duration) -> bool {
     let began = std::time::Instant::now();
     while began.elapsed() < wait {
@@ -1176,7 +1183,9 @@ fn wait_for_dmx(dmx: &DmxUniverses, wait: std::time::Duration) -> bool {
     !dmx.snapshot().is_empty()
 }
 
-/// Starts the listeners' threads: sACN and Art-Net, into `dmx`.
+/// Starts the listeners' threads: sACN and Art-Net, into `dmx`. A browser
+/// has no sockets: there the page hands the frames in.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn start_input(venue: &Venue, input: &Input, dmx: &DmxUniverses) {
     dmx::spawn_sacn_listener(dmx.clone(), input.max_universe, input.sacn_port);
     dmx::spawn_artnet_listener(dmx.clone(), dmx::artnet_universes(venue), input.artnet_port);
@@ -1185,6 +1194,7 @@ pub fn start_input(venue: &Venue, input: &Input, dmx: &DmxUniverses) {
 /// `IGNITION_FULLSCREEN=1`: borderless fullscreen on display
 /// `IGNITION_MONITOR` (an index, 0 the first; else the current one). Else a
 /// window.
+#[cfg(not(target_arch = "wasm32"))]
 fn window_mode() -> bevy::window::WindowMode {
     use bevy::window::{MonitorSelection, WindowMode};
     if !std::env::var("IGNITION_FULLSCREEN").is_ok_and(|v| v == "1") {
@@ -1197,6 +1207,7 @@ fn window_mode() -> bevy::window::WindowMode {
     WindowMode::BorderlessFullscreen(monitor)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn run_windowed(
     config: VizConfig,
     dmx: DmxUniverses,
@@ -1413,6 +1424,7 @@ impl Headless {
 
 /// No window, no winit — an offscreen image target, the loop pumped by
 /// hand, and the GPU polled between frames.
+#[cfg(not(target_arch = "wasm32"))]
 fn run_snapshot(
     config: VizConfig,
     dmx: DmxUniverses,

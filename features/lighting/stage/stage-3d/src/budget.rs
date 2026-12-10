@@ -41,6 +41,9 @@ pub enum Screen {
     /// A phone's Lights tab: a phone's GPU, drawn in the app's own process
     /// beside its pages, on a battery.
     Phone,
+    /// A browser tab (studio-web's Ignition tabs): the phone's dials, at
+    /// three quarters of the canvas's pixels each way, thirty a second.
+    Browser,
 }
 
 /// What a picture of the stage spends: the renderer's dials, how much of
@@ -80,6 +83,7 @@ impl Spend {
                 scale: 0.5,
                 fps: 30,
             },
+            Screen::Browser => Spend { scale: 0.75, ..Spend::on(Screen::Phone) },
         }
     }
 
