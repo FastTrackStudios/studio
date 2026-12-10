@@ -305,6 +305,11 @@ pub fn section_step(starts: &[f64], at: f64, by: isize, end: f64) -> f64 {
     }
 }
 
+/// The phone's own effects, beside its songs: `<Documents>/Lighting/Effects`.
+fn effects_folder(folders: &Folders) -> std::path::PathBuf {
+    folders.songs.parent().unwrap_or(&folders.songs).join("Lighting").join("Effects")
+}
+
 /// The engine as `opened` says, the folders open as its setlists.
 fn start(folders: &Folders, opened: Opened) -> Result<Engine, String> {
     let config = Config {
@@ -317,6 +322,10 @@ fn start(folders: &Folders, opened: Opened) -> Result<Engine, String> {
     let engine = studio_engine::start(config).map_err(|why| format!("the sound didn't start: {why}"))?;
     engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).map_err(|why| why.to_string())?;
     engine.open_setlists(setlist_files::Folders { songs: folders.songs.clone(), setlists: folders.setlists.clone() });
+    // The effect library (the shipped effects, in the program, with the
+    // phone's own `Lighting/Effects` over them), as desktop Studio opens
+    // it: without it every look is colour only, no movement.
+    engine.open_effect_library(&effects_folder(folders));
     Ok(engine)
 }
 
@@ -389,6 +398,22 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(10), "{what}: {now:?}");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    /// The phone's engine serves the shipped effect library, as desktop
+    /// Studio's does: Ignition's looks find their movement in it.
+    #[test]
+    fn the_engine_serves_the_shipped_effect_library() {
+        let root = tempfile::tempdir().unwrap();
+        let (folders, _, _) = library_with_a_reference(root.path());
+        let phone = PhoneEngine::new(folders, Output::Null);
+        let engine = phone.engine().unwrap();
+        let listed = engine
+            .run(actions::Request { by: session::Author::LOCAL, action: actions::Action::EffectLibrary(effect_library::EffectLibraryAction::ListEffectFiles) })
+            .unwrap()
+            .expect("the effect library answers");
+        let count = listed.as_array().map_or(0, Vec::len);
+        assert!(count > 100, "the shipped effects are listed, not {count}");
     }
 
     #[test]
