@@ -1247,6 +1247,7 @@ dependencies = [
  "theme",
  "timeline-editing",
  "tracing",
+ "web-canvas",
  "web-time",
  "wgpu 30.0.2",
 ]
@@ -12765,6 +12766,7 @@ dependencies = [
  "peniko 0.6.1",
  "theme",
  "tracing",
+ "web-canvas",
  "web-time",
 ]
 
@@ -24023,6 +24025,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "02a7fcadcbd0f12cd098f64637c46d9b4195f36490cb5ad2ffa2f4e867d15abb"
 dependencies = [
  "copypatch",
+]
+
+[[package]]
+name = "web-canvas"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "anyrender_vello_cpu",
+ "blitz-dom",
+ "dioxus",
+ "getrandom 0.2.17",
+ "getrandom 0.3.4",
+ "kurbo 0.13.1",
+ "stylo",
+ "uuid",
+ "wasm-bindgen",
+ "web-sys",
+ "wgpu 30.0.2",
 ]
 
 [[package]]

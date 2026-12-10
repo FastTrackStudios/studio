@@ -36,6 +36,11 @@ bytemuck = { workspace = true, features = ["derive"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique.workspace = true
 
+
+# In a browser: each widget in a canvas of its own, painted on the CPU.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-canvas.workspace = true
+
 [dev-dependencies]
 # The instanced shader checked as wgpu checks it, with no GPU (instanced.rs).
 naga = { version = "30", features = ["wgsl-in"] }
