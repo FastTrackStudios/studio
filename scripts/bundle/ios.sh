@@ -24,6 +24,8 @@
 #       copied session pointed at it (`library-proxies`); encoded proxies are
 #       kept in target/ios-proxies, so a rebuild doesn't encode them again.
 #       Other tracks' audio stays off the phone until Drive syncs it.
+#   PROXIES=0|1  encode those reference proxies (default 1; 0 for Ignition,
+#       which plays no audio: its sessions go in without them).
 #   MEDIA_MAP=<from>=<to>  where the sessions' audio is on this Mac, when
 #       not where the sessions say (the recital's sessions name voyager's
 #       `/Volumes/dev-drive/Ableton/...`): each source starting with <from>
@@ -69,8 +71,10 @@ case "$APP" in
     session) bundle_id_default=app.fasttrackstudio.session ;;
     *) echo "APP is studio, ignition or session, not $APP" >&2; exit 2 ;;
 esac
+# Ignition plays no audio: no reference proxies unless asked.
+if [ "$APP" = ignition ]; then proxies="${PROXIES:-0}"; else proxies="${PROXIES:-1}"; fi
 # The proxies' tool, built for this Mac before the iOS compilers take over.
-if [ -n "${LIBRARY:-}" ]; then
+if [ -n "${LIBRARY:-}" ] && [ "$proxies" = 1 ]; then
     cargo build -q -p studio-ios-assembly --bin library-proxies >&2
     proxies_tool="$ROOT/target/debug/library-proxies"
 fi
@@ -149,7 +153,9 @@ if [ -n "${LIBRARY:-}" ]; then
             find "$song/Ignition" -maxdepth 1 -type f -name '*.ignition' -exec cp {} "$app/library/Songs/$name/Ignition/" \;
         fi
     done
-    # Each song's reference audio, as a small proxy beside its session.
+    # Each song's reference audio, as a small proxy beside its session
+    # (in the copy above: the tool never touches LIBRARY itself).
+    if [ "$proxies" = 1 ]; then
     cache="$ROOT/target/ios-proxies"
     mkdir -p "$cache"
     missing=0
@@ -172,6 +178,9 @@ if [ -n "${LIBRARY:-}" ]; then
         cp "$cache/$key.m4a" "$folder/$proxy"
     done < <("$proxies_tool" "$app/library")
     echo "reference proxies: $(find "$app/library" -name '*.m4a' | wc -l | tr -d ' ') ($(du -sh "$app/library" | cut -f1) library), $missing missing" >&2
+    else
+        echo "no reference proxies (PROXIES=0): $(du -sh "$app/library" | cut -f1) library" >&2
+    fi
 fi
 
 plist="$app/Info.plist"
