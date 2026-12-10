@@ -1,0 +1,51 @@
+[package]
+name = "studio-web-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Studio's playback engine for a browser: the project's graph, run in an AudioWorklet"
+
+[package.metadata.style]
+kind = "assembly"
+
+[lib]
+# `cdylib`: the module the worklet instantiates (built for wasm32 by
+# `web/engine/build.sh`); `rlib`: the same engine, natively, for its tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The project, as values, and the actions that edit it.
+project.workspace = true
+track.workspace = true
+item.workspace = true
+mixer.workspace = true
+routing.workspace = true
+automation.workspace = true
+curve.workspace = true
+signal.workspace = true
+# The graph: described from the project, run on the calling thread.
+graph.workspace = true
+graph-engine.workspace = true
+project-graph.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+# What plays: the transport, the click, the faders, the meters, audio items.
+transport.workspace = true
+transport-engine.workspace = true
+metronome.workspace = true
+strip-fader.workspace = true
+strip-meter.workspace = true
+audio-item.workspace = true
+audio-item-player.workspace = true
+media.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# The desktop engine: what the web engine must sound like (the null test).
+studio-engine.workspace = true
+hound.workspace = true
+tempfile = "3.8"

@@ -20274,6 +20274,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-web-engine"
+version = "0.1.0"
+dependencies = [
+ "audio",
+ "audio-item",
+ "audio-item-player",
+ "automation",
+ "curve",
+ "graph",
+ "graph-engine",
+ "hound",
+ "item",
+ "media",
+ "metronome",
+ "mixer",
+ "processor",
+ "project",
+ "project-graph",
+ "routing",
+ "serde",
+ "serde_json",
+ "signal",
+ "strip-fader",
+ "strip-meter",
+ "studio-engine",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "track",
+ "transport",
+ "transport-engine",
+]
+
+[[package]]
 name = "stylo"
 version = "0.22.0"
 source = "git+https://github.com/nicoburns/stylo?rev=78734bf554bb40af9dc11c0eedbe724f6055697c#78734bf554bb40af9dc11c0eedbe724f6055697c"
