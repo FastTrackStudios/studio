@@ -168,7 +168,7 @@ fn Phone(given: Given) -> Element {
             ));
             corners.set(true);
             spawn(async move {
-                futures_timer::Delay::new(std::time::Duration::from_secs(8)).await;
+                futures_timer::Delay::new(std::time::Duration::from_secs(15)).await;
                 corners.set(false);
             });
         }
