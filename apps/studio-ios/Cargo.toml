@@ -58,6 +58,8 @@ futures-timer.workspace = true
 # setlist player, the transport, the mixer, Signal's rig.
 studio-engine.workspace = true
 setlist-files.workspace = true
+# Where the lighting goes: Ignition's stage in this process.
+dmx-out.workspace = true
 transport.workspace = true
 actions.workspace = true
 session.workspace = true

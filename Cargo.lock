@@ -20672,6 +20672,7 @@ dependencies = [
  "dioxus-native",
  "dioxus-native-dom",
  "dirs",
+ "dmx-out",
  "fontique 0.12.0",
  "futures-timer",
  "hound",

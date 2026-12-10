@@ -9,6 +9,13 @@
 //! (the same folders `library` reads) and plays the set with its own
 //! setlist player: opening a setlist, going to a song, playing through
 //! with roll-on, as desktop Home's Listen and Play do (`studio::launcher`).
+//!
+//! One engine for the whole app, a context (`phone_pages::use_engine`):
+//! every page that needs it takes `PhoneEngine` from the context and asks
+//! [`PhoneEngine::engine`] (started then if it isn't). Ignition's local
+//! busk does the same: the desk's presses and playback through the engine's
+//! actions (`Engine::run`, `playback.*`), its lighting out to the in-process
+//! stage through [`PhoneEngine::send_lights_to`] (kept across a restart).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -58,6 +65,9 @@ pub struct PhoneEngine {
     folders: Rc<Folders>,
     output: Output,
     running: Rc<RefCell<Option<(Arc<Engine>, Opened)>>>,
+    /// Where the lighting outlet's DMX goes (Ignition's stage), put back
+    /// on the engine when it starts again.
+    lights: Rc<RefCell<Option<dmx_out::DmxOutRef>>>,
 }
 
 impl PartialEq for PhoneEngine {
@@ -70,7 +80,7 @@ impl PhoneEngine {
     /// The engine for `folders`, not started: it plays through the sound
     /// card (`Output::Null` in tests).
     pub fn new(folders: Folders, output: Output) -> PhoneEngine {
-        PhoneEngine { folders: Rc::new(folders), output, running: Rc::default() }
+        PhoneEngine { folders: Rc::new(folders), output, running: Rc::default(), lights: Rc::default() }
     }
 
     /// The engine if it's started; never starts it.
@@ -110,6 +120,9 @@ impl PhoneEngine {
         let opened = Opened { inputs, output: self.output };
         let engine = Arc::new(start(&self.folders, opened)?);
         tracing::info!(device = %engine.device_name(), inputs, "studio-ios: the engine started in this process");
+        if let Some(out) = self.lights.borrow().clone() {
+            engine.set_dmx_out(Some(out));
+        }
         if let Some(Now { setlist: Some(setlist), entry, .. }) = now
             && let Err(why) = open_set(&engine, &setlist, entry)
         {
@@ -117,6 +130,16 @@ impl PhoneEngine {
         }
         *self.running.borrow_mut() = Some((engine.clone(), opened));
         Ok(engine)
+    }
+
+    /// The lighting outlet's DMX sent to `out` (Ignition's in-process
+    /// stage), now and after any restart; none stops it. Doesn't start the
+    /// engine: it takes it when it does.
+    pub fn send_lights_to(&self, out: Option<dmx_out::DmxOutRef>) {
+        self.lights.borrow_mut().clone_from(&out);
+        if let Some(engine) = self.started() {
+            engine.set_dmx_out(out);
+        }
     }
 
     /// Where the set is now; nothing playing when the engine isn't started.
