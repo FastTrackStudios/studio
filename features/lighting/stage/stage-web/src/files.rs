@@ -105,6 +105,10 @@ pub struct StageFiles {
     pub recording: Option<Recording>,
     /// Where the room's model is served, when the venue has one.
     pub model: Option<String>,
+    /// The venue's documents as read, by path (`venues/<venue>/fixtures.json`),
+    /// and the profile's: what Ignition's engine reads the venue from.
+    pub texts: std::collections::BTreeMap<String, String>,
+    pub profile: Option<String>,
 }
 
 /// The venue `venue` and what it needs, read through `reader`.
@@ -117,7 +121,8 @@ pub struct StageFiles {
 pub async fn load(reader: &StageReader, venue: &str) -> Result<StageFiles, String> {
     let dir = format!("venues/{venue}");
     let file = |name: &str| format!("{dir}/{name}");
-    let manifest: serde_json::Value = reader.optional(&file("venue.ig-venue")).await.and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default();
+    let manifest_text = reader.optional(&file("venue.ig-venue")).await;
+    let manifest: serde_json::Value = manifest_text.as_deref().and_then(|raw| serde_json::from_str(raw).ok()).unwrap_or_default();
     let profile_name = manifest.get("profile").and_then(serde_json::Value::as_str).unwrap_or("ignition").to_ascii_lowercase();
     let files = VenueFiles {
         fixtures: reader.text(&file("fixtures.json")).await?,
@@ -133,6 +138,20 @@ pub async fn load(reader: &StageReader, venue: &str) -> Result<StageFiles, Strin
         layer: None,
     };
     let mut built = Venue::from_files(&files).map_err(|why| format!("the venue {venue} doesn't read: {why}"))?;
+    let mut texts = std::collections::BTreeMap::new();
+    for (name, text) in [
+        ("venue.ig-venue", manifest_text.as_ref()),
+        ("fixtures.json", Some(&files.fixtures)),
+        ("groups.json", files.groups.as_ref()),
+        ("palettes.json", files.palettes.as_ref()),
+        ("profile.json", files.profile.as_ref()),
+        ("areas.json", files.areas.as_ref()),
+    ] {
+        if let Some(text) = text {
+            texts.insert(file(name), text.clone());
+        }
+    }
+    let profile = files.profile_document.clone();
     let mut model = None;
     if let Some(raw) = reader.optional(&file("environment.json")).await {
         match stage_3d::environment::Environment::from_json(&raw) {
@@ -162,7 +181,7 @@ pub async fn load(reader: &StageReader, venue: &str) -> Result<StageFiles, Strin
         }
     };
     let name = manifest.get("name").and_then(serde_json::Value::as_str).unwrap_or(venue).to_owned();
-    Ok(StageFiles { name, venue: built, gdtf, cameras, look: look(&manifest), recording, model })
+    Ok(StageFiles { name, venue: built, gdtf, cameras, look: look(&manifest), recording, model, texts, profile })
 }
 
 /// The fixture profiles `gdtf/index.json` names, fetched together.

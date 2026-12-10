@@ -484,6 +484,7 @@ web-engine:
 # as lighting-data's data/ (what Drive's Studio/Lighting/ holds), with
 # gdtf/index.json naming the profiles (a folder can't be listed over HTTP).
 web-stage:
+    rm -rf target/dx/stage-page/release/web/public
     cd apps/stage-page && dx bundle --platform web -p stage-page --release
     rm -rf apps/studio-web/public/stage && mkdir -p apps/studio-web/public/stage/data/venues apps/studio-web/public/stage/data/profiles apps/studio-web/public/stage/data/goldens
     cp -r target/dx/stage-page/release/web/public/. apps/studio-web/public/stage/

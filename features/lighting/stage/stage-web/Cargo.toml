@@ -17,6 +17,13 @@ tracing.workspace = true
 futures-util.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# Ignition's engine, run in this page (src/ignition.rs): the desk, the busk,
+# the effect library's Luau (luau-web).
+ignition-engine.workspace = true
+launcher-model.workspace = true
+playback.workspace = true
+light-effect-library.workspace = true
+lighting-data.workspace = true
 dioxus = { workspace = true, features = ["web"] }
 bevy.workspace = true
 wasm-bindgen = "0.2.127"

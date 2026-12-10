@@ -277,6 +277,16 @@ async function run() {
         ?? await js(`({ ...${host}?.dataset })`);
       await js(`clearInterval(window.__posting)`);
       check(`${label}: the host's frames light it`, fed?.fed === "engine" && +fed.lit >= 512, fed ? `${fed.fed}, ${fed.lit} channel(s) up` : "");
+      // Ignition's engine in the stage's page (the desk, the busk, the
+      // effect library's Luau on wasm): a busk press makes it, and it lights
+      // the stage once the host's frames have run out.
+      await wait(2500);
+      await js(`document.getElementById("ignition-stage-frame").contentWindow.postMessage({ busk: { Hold: "BlueOut" } }, "*")`);
+      const busked = await until(`(() => { const d = ${host}?.dataset; return d?.ignition && (d.ignition.startsWith("failed") || (d.fed === "engine" && +d.lit > 0 && +d.lit < 512)) && { ...d }; })()`, 60000)
+        ?? await js(`({ ...${host}?.dataset })`);
+      check(`${label}: Ignition's busk lights it (desk, busk and Luau in the page)`, busked?.ignition?.startsWith("ready") && busked.fed === "engine" && +busked.lit > 0, busked ? `${busked.ignition}; ${busked.fed}, ${busked.lit} channel(s) up` : "");
+      await wait(1500);
+      await shot(`${label}-ignition`);
 
       for (const [tab, view] of [["session", "Arrangement"], ["mixer", "Mixer"]]) {
         await open(`?fixture&setlist=Sunday%20Morning&tab=${tab}&song=2`, width, height);

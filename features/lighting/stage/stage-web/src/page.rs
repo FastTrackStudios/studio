@@ -103,6 +103,7 @@ fn step() -> String {
     let (lit, channels) = FEED.with(|feed| {
         let mut feed = feed.borrow_mut();
         let Some(feed) = feed.as_mut() else { return (Lit::Dark, 0) };
+        crate::ignition::step(now);
         let lit = feed.step(now, SONG.get());
         let channels: usize = feed.stage.snapshot().values().map(|levels| levels.iter().filter(|level| **level > 0).count()).sum();
         (lit, channels)
@@ -120,7 +121,7 @@ fn step() -> String {
 }
 
 /// Sets an attribute on the host element.
-fn mark(name: &str, value: &str) {
+pub(crate) fn mark(name: &str, value: &str) {
     if let Some(host) = web_sys::window().and_then(|window| window.document()).and_then(|document| document.get_element_by_id(HOST)) {
         if host.get_attribute(name).as_deref() != Some(value) {
             let _ = host.set_attribute(name, value);
@@ -150,6 +151,7 @@ async fn start(reader: &StageReader, venue: &str) -> Result<(), String> {
     webgpu().await?;
     let files = files::load(reader, venue).await?;
     VENUE_NAME.with(|name| *name.borrow_mut() = files.name.clone());
+    crate::ignition::keep(venue, files.texts.clone(), files.profile.clone());
     let spend = stage_3d::budget::Spend::on(stage_3d::budget::Screen::Browser);
     let stage = stage_3d::DmxUniverses::new();
     let mut config = stage_3d::VizConfig { cameras: files.cameras, ..stage_3d::VizConfig::headless(files.venue, 1280, 720) };
@@ -260,6 +262,9 @@ fn listen(url: &str) {
 fn listen_to_host() {
     let heard = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
         let data = event.data();
+        if crate::ignition::heard(&data) {
+            return;
+        }
         if let Ok(buffer) = data.clone().dyn_into::<js_sys::ArrayBuffer>() {
             let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
             let now = web_sys::window().and_then(|window| window.performance()).map_or(0.0, |performance| performance.now());

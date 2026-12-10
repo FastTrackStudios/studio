@@ -9,12 +9,18 @@
 //!   over a WebSocket, or the song's show while the set just plays.
 //! - [`page`] (wasm32 only): the `Stage` component, the stage started once
 //!   a page and its canvas moved into whichever tab shows it.
+//! - `ignition` (wasm32 only): Ignition's engine (the desk, the busk, the
+//!   effect library's Luau) run in the page, the stage's source once the
+//!   holding page presses something.
 //!
-//! The crate is reached from studio-web only through one lazy component
-//! (`IgnitionStage`), so wasm-split puts it, `stage-3d` and Bevy in a chunk
-//! of their own, fetched when an Ignition tab first opens.
+//! The crate is built into its own page (apps/stage-page), which studio-web
+//! shows in a frame from one lazy component (`IgnitionStage`): Bevy can't
+//! share a wasm with studio-web's Frame views (docs/web.md), and the shell
+//! downloads none of this until an Ignition tab opens.
 
 pub mod feed;
 pub mod files;
+#[cfg(target_arch = "wasm32")]
+mod ignition;
 #[cfg(target_arch = "wasm32")]
 pub mod page;
