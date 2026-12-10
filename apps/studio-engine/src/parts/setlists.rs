@@ -115,6 +115,7 @@ impl Engine {
             ready: ready.clone(),
             rate: self.config.rate.hz(),
             loading: self.loading.clone(),
+            prepare_set: self.config.prepare_set,
         };
         let performer = Arc::new(Performer::new(stage, store.clone()));
         *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists { store, performer, ready });
@@ -587,6 +588,8 @@ pub(crate) struct SetStage {
     pub(crate) rate: u32,
     /// The load a song's opening reports into (`read.get_load`).
     pub(crate) loading: crate::load_feed::Feed,
+    /// Whether every song is made ready ahead ([`crate::Config::prepare_set`]).
+    pub(crate) prepare_set: bool,
 }
 
 impl set_performance::Engine for SetStage {
@@ -600,6 +603,13 @@ impl set_performance::Engine for SetStage {
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
         self.loading.session(folder, loading::Opening::SetlistSong, || self.session.open(folder)).map_err(|why| why.to_string())?;
+        if !self.prepare_set {
+            // Only the songs in play kept: the files of those left behind
+            // (the one before, once its players are gone) let go, and the
+            // song left isn't built again to keep.
+            self.streamed.0.forget_unplayed();
+            return Ok(());
+        }
         // The song left: its lights built again from it as it was left (an
         // edit while it played), replacing the copy kept.
         if let Some(outgoing) = outgoing.filter(|outgoing| outgoing.as_path() != folder) {
@@ -678,6 +688,8 @@ impl set_performance::Engine for SetStage {
     }
 
     fn prepare(&self, folders: &[std::path::PathBuf]) {
+        // Not ahead: what the set before made ready dropped all the same.
+        let folders = if self.prepare_set { folders } else { &[] };
         prepare(&self.session, &self.streamed, &self.lighting, &self.mix, &self.ready, folders);
     }
 

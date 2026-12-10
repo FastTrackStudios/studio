@@ -94,3 +94,26 @@ fn a_streamed_file_is_made_ready_by_opening_its_window() {
     assert!(std::sync::Arc::ptr_eq(&first, &again), "the window made ready, handed over");
     assert_eq!(store.streamed().0, opened, "nothing opened when it plays");
 }
+
+/// A store keeping only the songs in play (a phone's): the files of a song
+/// left behind are let go once nothing plays them, and those still playing
+/// stay.
+#[test]
+fn files_nothing_plays_are_let_go_and_those_playing_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let (one, two) = (root.path().join("One"), root.path().join("Two"));
+    song(&one, false);
+    song(&two, true);
+    let store = FileStore::new(SampleRate::constant(48_000));
+    store.set_folder(one.display().to_string());
+    store.load("Media/a.ogg".into()).unwrap();
+    store.set_folder(two.display().to_string());
+    store.load("Media/a.ogg".into()).unwrap();
+    let playing = store.audio("Media/a.ogg".into()).expect("song two's, held");
+    assert_eq!(store.forget_unplayed(), 1, "song one's let go");
+    assert!(store.audio("Media/a.ogg".into()).is_some(), "song two's still playing: kept");
+    store.set_folder(one.display().to_string());
+    assert!(store.audio("Media/a.ogg".into()).is_none(), "song one's gone");
+    drop(playing);
+    assert_eq!(store.forget_unplayed(), 1, "song two's too, once nothing plays it");
+}

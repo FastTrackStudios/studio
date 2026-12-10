@@ -43,8 +43,10 @@ fn record_panics() {
     });
 }
 
+/// Every panic but the stage's own on a machine with no GPU (a test box's:
+/// a phone always has one).
 fn panics() -> Vec<String> {
-    PANICS.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    PANICS.lock().unwrap_or_else(PoisonError::into_inner).iter().filter(|panic| !panic.contains("Unable to find a GPU")).cloned().collect()
 }
 
 /// `from`'s files copied into `to`, but dot files (a session's history).
@@ -260,6 +262,13 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
         run.tap("[data-home-press=play-the-set]");
         run.run_for(Duration::from_millis(1500));
     }
+    // The phone build makes no song of the set ready ahead: a set's worth,
+    // each one's references decoded whole and its lights built, grew the
+    // TestFlight build 1796931749 by gigabytes and iOS stopped it.
+    if !studio::PREPARE_SET {
+        let ready = run.harness.engine.setlist_ready().expect("a set open");
+        assert_eq!((ready.songs, ready.loaded), (0, 0), "no song made ready ahead on the phone: {ready:?}");
+    }
     run.step = "Chart and Lyrics while the set plays";
     run.go(&at("chart", 0));
     run.go(&at("lyrics", 0));
@@ -294,4 +303,58 @@ fn the_phones_recital_never_panics_on_the_made_up_set() {
         let (folders, setlist) = library(root.path(), Some(Path::new(&recital)));
         drive(root.path(), &folders, &setlist);
     }
+}
+
+/// This process's resident memory, MB (Linux; 0 elsewhere).
+fn resident_mb() -> f64 {
+    let pages = std::fs::read_to_string("/proc/self/statm").ok().and_then(|text| text.split_whitespace().nth(1)?.parse::<f64>().ok());
+    pages.map_or(0.0, |pages| pages * 4096.0 / 1_048_576.0)
+}
+
+/// A phone is stopped for its memory (iOS's jetsam: no crash report, no
+/// crash file) long before a song ends if playing grows it: the
+/// TestFlight build 1796931749 grew ~60 MB a second playing the recital
+/// and was killed. On the recital (`STUDIO_IOS_RECITAL`), the phone's
+/// window and engine (`--features phone`) play and hold their memory, song
+/// after song. The process's memory: run alone
+/// (`-- --ignored --test-threads=1 holds_its_memory`).
+#[test]
+#[ignore = "measures the whole process's memory: run alone"]
+fn playing_the_recital_holds_its_memory() {
+    let Some(recital) = std::env::var_os("STUDIO_IOS_RECITAL") else {
+        eprintln!("STUDIO_IOS_RECITAL unset: no recital to play");
+        return;
+    };
+    let root = tempfile::tempdir().expect("a folder");
+    let (folders, setlist) = library(root.path(), Some(Path::new(&recital)));
+    let mut run = Run::open(root.path(), &folders, &setlist);
+    run.step = "the recital playing";
+    run.until("the first song's chart", Duration::from_secs(30), |run| run.has("[data-home-chart]") || run.has("[data-home-sheet-none]"));
+    run.tap("[data-home-press=play-song]");
+    run.until("playing", Duration::from_secs(30), |run| run.harness.engine.played.state().playing);
+    run.run_for(Duration::from_secs(2));
+    let start = resident_mb();
+    let mut most = start;
+    for n in 0..15 {
+        run.run_for(Duration::from_secs(1));
+        most = most.max(resident_mb());
+        eprintln!("playing {n}s: {:.0} MB ({:+.0})", resident_mb(), resident_mb() - start);
+    }
+    assert!(most - start < 150.0, "playing the recital grew {:.0} MB in 15 s", most - start);
+    // Song after song: each one's memory let go for the next's, so the
+    // second four songs add nothing to what the first four took.
+    run.step = "song after song";
+    let mut after = Vec::new();
+    for _ in 0..8 {
+        run.tap("[data-home-press=next]");
+        let mut most = 0.0_f64;
+        for _ in 0..4 {
+            run.run_for(Duration::from_secs(1));
+            most = most.max(resident_mb());
+        }
+        eprintln!("a song on: {most:.0} MB ({:+.0})", most - start);
+        after.push(most);
+    }
+    let (four, eight) = (after[3], after[7]);
+    assert!(eight - four < 100.0, "songs 5 to 8 grew the recital {:.0} MB more than songs 1 to 4 had ({:.0} MB)", eight - four, four - start);
 }

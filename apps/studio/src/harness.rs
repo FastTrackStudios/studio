@@ -204,7 +204,7 @@ impl Harness {
         NOW_MS.with(|now| now.set(0.0));
         // What the windows' thread does, counted (with `crate::counts::Counting` installed).
         crate::counts::watch_this_thread();
-        let engine = studio_engine::start(Config { output: Output::Offline, capacity: 8192, ..Config::default() }).map_err(|why| format!("the engine: {why}"))?;
+        let engine = studio_engine::start(Config { output: Output::Offline, capacity: 8192, prepare_set: crate::PREPARE_SET, ..Config::default() }).map_err(|why| format!("the engine: {why}"))?;
         engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
         engine.open(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
         let engine = Arc::new(engine);

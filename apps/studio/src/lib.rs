@@ -16,6 +16,12 @@
 //! - [`screen`]: the window, drawn from signals that each change only when
 //!   their value does, and [`meter`]: how it's performing.
 
+/// Whether the engine makes a set's songs ready ahead (each one's
+/// references decoded whole, its lights built). Off on a phone: only the
+/// song playing in memory; a set's worth made ready grew the phone by
+/// gigabytes and iOS stopped it (TestFlight 1796931749).
+pub const PREPARE_SET: bool = !cfg!(feature = "phone");
+
 #[cfg(feature = "showcase")]
 pub mod bench;
 #[cfg(feature = "showcase")]

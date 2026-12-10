@@ -123,16 +123,23 @@ pub fn started(exporting: bool, flush: impl FnOnce()) {
     // The show the app was built with (`just bundle-ios`'s LIBRARY), first:
     // given on first launch, and made current when a newer build brings more.
     if let Some(bundled) = resources.as_deref().map(|folder| folder.join("library")) {
-        match library_bundle::refresh_bundled(&folders, &bundled) {
-            Ok(done) if done.wrote() || done.kept > 0 => tracing::info!(
-                folder = %folders.songs.display(),
-                copied = done.copied,
-                updated = done.updated,
-                set_aside = done.set_aside,
-                kept = done.kept,
-                "phone: the show the app was built with, given to its folder"
-            ),
-            Ok(_) => {}
+        let stamp = crash_report::stamp(std::time::SystemTime::now());
+        match library_bundle::refresh_bundled(&folders, &bundled, &stamp) {
+            Ok(done) => {
+                if done.wrote() {
+                    tracing::info!(
+                        folder = %folders.songs.display(),
+                        copied = done.copied,
+                        updated = done.updated,
+                        kept_user = done.kept_user,
+                        removed = done.removed,
+                        "phone: the factory library made the bundle's"
+                    );
+                }
+                for why in &done.failed {
+                    tracing::warn!(error = %why, "phone: a factory file wasn't made the bundle's; the next launch tries again");
+                }
+            }
             Err(why) => tracing::warn!(error = %why, "phone: the bundled show wasn't given"),
         }
     }

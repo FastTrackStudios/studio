@@ -767,6 +767,7 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
         // takes effect at the next start). The graph grows to fit any
         // session, so the default room is enough to start with.
         buffer_guard: Some(studio_engine::BufferGuard::default()),
+        prepare_set: studio::PREPARE_SET,
         ..Config::default()
     };
     let config = match interface {
