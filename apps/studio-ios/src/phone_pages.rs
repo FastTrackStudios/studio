@@ -70,6 +70,32 @@ pub fn listen_from(phone: &PhoneEngine, order: Option<&RunningOrder>, song: usiz
     }
 }
 
+/// `STUDIO_IOS_PROBE=play` (where no finger can press: a build machine's
+/// simulator, a desktop run): `press` (Chart's Play, as the transport
+/// presses it) two seconds after the window opens, then where the engine
+/// is said every half second for twenty: the song, its position, whether
+/// it plays, the device it plays on. Off unless set.
+pub fn use_play_probe(phone: &PhoneEngine, press: Callback<()>) {
+    let phone = phone.clone();
+    use_future(move || {
+        let phone = phone.clone();
+        async move {
+            if std::env::var("STUDIO_IOS_PROBE").ok().as_deref() != Some("play") {
+                return;
+            }
+            futures_timer::Delay::new(Duration::from_secs(2)).await;
+            tracing::info!("studio-ios probe: Chart's Play pressed");
+            press.call(());
+            for _ in 0..40 {
+                futures_timer::Delay::new(Duration::from_millis(500)).await;
+                let now = phone.now();
+                let (device, status) = phone.started().map(|engine| (engine.device_name(), format!("{:?}", engine.device_status()))).unwrap_or_default();
+                tracing::info!(seconds = now.seconds, playing = now.playing, entry = ?now.entry, %device, %status, "studio-ios probe: where the engine is");
+            }
+        }
+    });
+}
+
 /// The song the Chart or Lyrics tab shows, moved to the song playing when
 /// the set shown is the one loaded and it moved on (desktop Home follows
 /// the song playing the same way): `playing`, the song playing's place

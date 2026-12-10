@@ -18,7 +18,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use launcher_model::navigation::{Opened, Tab, Where};
+use launcher_model::navigation::{Opened, Place, Tab, Where};
 use launcher_model::{Does, RunningOrder, SessionFacts, SongSheet};
 
 use crate::library::{self, Folders, SongRead};
@@ -258,6 +258,40 @@ fn Phone(given: Given) -> Element {
             }
         }
     });
+    // The now-playing bar: the song the engine has, read again only when
+    // it loads another.
+    let loaded_key = use_memo(move || {
+        let now = now.read();
+        now.setlist.clone().zip(now.entry)
+    });
+    let loaded = use_memo({
+        let folders = folders.clone();
+        move || loaded_key().and_then(|(setlist, entry)| library::Loaded::read(&folders, &setlist, entry).map(|loaded| (setlist, loaded)))
+    });
+    let now_playing = loaded.read().as_ref().map(|(_, loaded)| {
+        let now = now.read();
+        launcher_view::NowPlaying { title: loaded.title.clone(), line: loaded.line(now.seconds), playing: now.playing, seconds: now.seconds, length: loaded.length }
+    });
+    let on_now = EventHandler::new({
+        let (phone, mut go) = (phone.clone(), go.clone());
+        move |press: launcher_view::NowPress| {
+            let done = match press {
+                launcher_view::NowPress::Toggle => phone.toggle(),
+                launcher_view::NowPress::Previous => phone.step_song(-1),
+                launcher_view::NowPress::Next => phone.step_song(1),
+                launcher_view::NowPress::Open => {
+                    if let Some((setlist, loaded)) = loaded.peek().clone() {
+                        go(Where { tab: Some(Tab::Chart), song: loaded.song, ..Where::at(Place::Setlists).push(Opened::Setlist(setlist)) });
+                    }
+                    Ok(())
+                }
+            };
+            if let Err(why) = done {
+                tracing::warn!(error = %why, ?press, "studio-ios: a now-playing press was refused");
+                said.set(Some(why));
+            }
+        }
+    });
     let on_does = {
         let phone = phone.clone();
         move |does: Does| match does {
@@ -272,6 +306,14 @@ fn Phone(given: Given) -> Element {
             Does::Nothing => {}
         }
     };
+    // `STUDIO_IOS_PROBE=play`: Chart's Play pressed by the app itself.
+    crate::phone_pages::use_play_probe(&phone, Callback::new({
+        let mut on_does = on_does.clone();
+        move |()| {
+            let does = launcher_model::press(&listed.peek(), &at.peek(), order.peek().as_ref(), launcher_model::Press::PlaySong);
+            on_does(does);
+        }
+    }));
     // The song Ignition shows: the phone's engine on it (unless playing).
     let showing = library::setlist_of(&at.read().stack).map(|id| {
         let entry = order.read().as_ref().filter(|order| order.id == id).and_then(|order| order.songs().get(at.read().song).map(|row| row.entry));
@@ -302,7 +344,7 @@ fn Phone(given: Given) -> Element {
             // The foot's dots go down into the home indicator's band (`--ln-dots-room`, launcher.css).
             style: "position:absolute; inset:0; background:#000; display:flex; flex-direction:column; --ln-dots-room: {dots_room(frame().bottom)}px;",
             div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
-                launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
+                launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, now: now_playing, on_now }
             }
             if let Some(words) = said() {
                 div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:#24262c; color:#dfe2e8; font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }

@@ -50,12 +50,20 @@ fn main() -> ExitCode {
     };
     let folders = library::Folders::in_root(&library_root());
     let resources = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
-    // The show the app was built with (`just bundle-ios`'s LIBRARY), first.
+    // The show the app was built with (`just bundle-ios`'s LIBRARY), first:
+    // given on first launch, and made current when a newer build brings more.
     if let Some(bundled) = resources.as_deref().map(|folder| folder.join("library")) {
-        match library::give_bundled(&folders, &bundled) {
-            Ok(true) => tracing::info!(folder = %folders.setlists.display(), "studio-ios: an empty folder given the show the app was built with"),
-            Ok(false) => {}
-            Err(why) => tracing::warn!(error = %why, "studio-ios: the bundled show wasn't copied"),
+        match library::refresh_bundled(&folders, &bundled) {
+            Ok(done) if done.wrote() || done.kept > 0 => tracing::info!(
+                folder = %folders.songs.display(),
+                copied = done.copied,
+                updated = done.updated,
+                set_aside = done.set_aside,
+                kept = done.kept,
+                "studio-ios: the show the app was built with, given to its folder"
+            ),
+            Ok(_) => {}
+            Err(why) => tracing::warn!(error = %why, "studio-ios: the bundled show wasn't given"),
         }
     }
     match library::give_made_up(&folders, app::today_days()) {

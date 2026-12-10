@@ -277,6 +277,94 @@ fn slide_class(from: Option<TabSet>, to: Option<TabSet>, sets: &[TabSet]) -> &'s
     }
 }
 
+/// The song the engine has, as the now-playing bar shows it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NowPlaying {
+    pub title: String,
+    /// The section playing and where it plays from ("Chorus · JT's Senior
+    /// Recital"), as desktop Studio's bar says it.
+    pub line: String,
+    pub playing: bool,
+    /// Seconds in, and the song's length (none: not known).
+    pub seconds: f64,
+    pub length: Option<f64>,
+}
+
+impl NowPlaying {
+    /// How far through the song, 0 to 1.
+    pub fn through(&self) -> f64 {
+        self.length.filter(|length| *length > 0.0).map_or(0.0, |length| (self.seconds / length).clamp(0.0, 1.0))
+    }
+
+    /// "1:05 / 3:40", or "1:05" with no length.
+    pub fn clock(&self) -> String {
+        let time = |seconds: f64| {
+            let whole = seconds.max(0.0).floor() as u64;
+            format!("{}:{:02}", whole / 60, whole % 60)
+        };
+        match self.length {
+            Some(length) => format!("{} / {}", time(self.seconds), time(length)),
+            None => time(self.seconds),
+        }
+    }
+}
+
+/// A press on the now-playing bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NowPress {
+    /// The song's title: its chart.
+    Open,
+    /// Play or pause.
+    Toggle,
+    /// The song before (its start first, when into it), or after.
+    Previous,
+    Next,
+}
+
+/// Whether the now-playing bar shows at `at`: a phone's places, and the
+/// Overview set's tabs but Chart and Lyrics (their transport takes its
+/// place, as in the design).
+pub fn shows_now_playing(at: &Where) -> bool {
+    match at.top() {
+        None => true,
+        Some(Opened::Setlist(_) | Opened::Notes(_)) => at.set() == Some(TabSet::Overview) && !matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics)),
+        Some(_) => false,
+    }
+}
+
+/// Now playing, over the pill (the design's `.np`): the song, its section
+/// and set, the time, the song before, play or pause, the song after, and
+/// how far through as a line along its foot.
+#[component]
+fn NowPlayingBar(now: NowPlaying, on_now: EventHandler<NowPress>) -> Element {
+    let through = now.through() * 100.0;
+    let clock = now.clock();
+    rsx! {
+        div { class: "np ln-np", "data-home-now-playing": "",
+            button { class: "npmain", "data-home-press": "now-playing", title: "Its chart", onclick: move |_| on_now.call(NowPress::Open),
+                span { class: "ln-npart", Icon { name: I::Disc, size: 20 } }
+                span { class: "mid",
+                    span { class: "t1", "data-home-now-title": "", "{now.title}" }
+                    span { class: "s1", "{now.line}" }
+                }
+            }
+            span { class: "ln-npclock", "data-home-now-clock": "", "{clock}" }
+            button { class: "npb", "data-home-press": "now-previous", aria_label: "The song before", onclick: move |_| on_now.call(NowPress::Previous),
+                Icon { name: I::SkipBack, size: 20, w: 2.0 }
+            }
+            button { class: "npb", "data-home-press": "now-toggle", aria_label: if now.playing { "Pause" } else { "Play" }, onclick: move |_| on_now.call(NowPress::Toggle),
+                Icon { name: if now.playing { I::Pause } else { I::Play }, size: 20, w: 2.0 }
+            }
+            button { class: "npb", "data-home-press": "now-next", aria_label: "The song after", onclick: move |_| on_now.call(NowPress::Next),
+                Icon { name: I::Skip, size: 20, w: 2.0 }
+            }
+            span { class: "npprog",
+                i { style: "width:{through}%; transition:none;" }
+            }
+        }
+    }
+}
+
 /// The foot: a detail page's tabs and its tab's round button (a
 /// setlist's: the set showing of its four, swiped between with a finger
 /// or the pointer, its dots under the pill, in the window's bottom band); on
@@ -284,8 +372,20 @@ fn slide_class(from: Option<TabSet>, to: Option<TabSet>, sets: &[TabSet]) -> &'s
 /// the transport over them. Nothing at a desktop's place. `cued`: the set
 /// is a dedicated show (Ignition's Cues for its Rig).
 #[component]
-pub fn Foot(at: Where, phone: bool, #[props(default)] cued: bool, #[props(default)] playing: bool, #[props(default)] guide: bool, on_press: EventHandler<Press>) -> Element {
+pub fn Foot(
+    at: Where,
+    phone: bool,
+    #[props(default)] cued: bool,
+    #[props(default)] playing: bool,
+    #[props(default)] guide: bool,
+    /// The song the engine has, for the now-playing bar.
+    #[props(default)]
+    now: Option<NowPlaying>,
+    #[props(default)] on_now: Option<EventHandler<NowPress>>,
+    on_press: EventHandler<Press>,
+) -> Element {
     let transport = matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics));
+    let now = now.filter(|_| phone && !transport && shows_now_playing(&at)).zip(on_now);
     let sets = at.top().map(launcher_model::navigation::Opened::sets).unwrap_or_default();
     let set = at.set();
     let mut swipe_from = use_signal(|| None::<f64>);
@@ -336,12 +436,15 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] cued: bool, #[props(defaul
         }
         None => (Vec::new(), None),
     };
-    if tabs.is_empty() && round.is_none() && !transport {
+    if tabs.is_empty() && round.is_none() && !transport && now.is_none() {
         return rsx! {};
     }
     let at_place = at.top().is_none();
     rsx! {
         div { class: "ln-foot", "data-home-foot": "",
+            if let Some((now, on_now)) = now {
+                NowPlayingBar { now, on_now }
+            }
             if transport {
                 // The song before, the section before, play, the section
                 // after, the song after.

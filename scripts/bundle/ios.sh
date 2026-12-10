@@ -12,8 +12,9 @@
 #   LIBRARY=<folder>  a show's `Songs/` and `Setlists/` (Studio's data
 #       folder, e.g. a copy of voyager:/Volumes/dev-drive/studio-data/recital)
 #       copied into the .app's `library/` (each song's .song, .session and
-#       analysis; never its history): the app copies it into its own folder
-#       on first launch when that has no setlists. Read only: the source is
+#       analysis; never its history): the app gives it to its own folder on
+#       first launch, and a newer build's library updates what it gave and
+#       the phone hasn't changed (`library::refresh_bundled`). Read only: the source is
 #       never written. Each song's reference audio (what the phone's engine
 #       plays: the set heard by its references) is encoded small, AAC at
 #       PROXY_KBPS (128), as `Proxies/<n>.m4a` in the song's folder, and the
@@ -37,7 +38,7 @@
 #     for each iOS target the Xcode SDK's clang (written into target/bin-ios);
 #   - the stage's files (`lights::StageFiles::bundled`), the lighting data
 #     Ignition's engine reads (`lighting_data::root`) and LIBRARY's show
-#     (`library::give_bundled`): dx 0.8.0-alpha.3 puts no `resources` in an
+#     (`library::refresh_bundled`): dx 0.8.0-alpha.3 puts no `resources` in an
 #     iOS app, so they are copied in after it;
 #   - BUILD_NO / MARKETING_VER, when set, as CFBundleVersion /
 #     CFBundleShortVersionString (dx writes the crate's version for both);
@@ -109,7 +110,7 @@ for part in "$data"/*; do
     [ "$(basename "$part")" = gdtf ] || cp -R "$part" "$app/lighting-data/data/"
 done
 
-# The show the app opens on (`library::give_bundled`), when LIBRARY names one.
+# The show the app opens on (`library::refresh_bundled`), when LIBRARY names one.
 rm -rf "$app/library"
 if [ -n "${LIBRARY:-}" ]; then
     [ -d "$LIBRARY/Setlists" ] || { echo "LIBRARY=$LIBRARY has no Setlists folder" >&2; exit 1; }

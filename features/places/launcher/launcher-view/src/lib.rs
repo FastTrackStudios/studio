@@ -64,6 +64,7 @@ use launcher_model::navigation::{Opened, Place, Tab, Where};
 use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongSheet};
 
 use chrome::{Foot, MoreSheet, Sidebar};
+pub use chrome::{NowPlaying, NowPress, shows_now_playing};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 use pages::home::{HomeView, SignalView};
 pub use pages::desk::{Picked, RigAddresses, RigTest};
@@ -167,6 +168,12 @@ pub fn LauncherPage(
     /// its sections as a strip.
     #[props(default)]
     progress: Option<Element>,
+    /// The song the engine has: the now-playing bar over the pill on a
+    /// phone's places and Overview tabs; its presses to `on_now`.
+    #[props(default)]
+    now: Option<NowPlaying>,
+    #[props(default)]
+    on_now: Option<EventHandler<NowPress>>,
 ) -> Element {
     let on_press = EventHandler::new(move |press: Press| {
         let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
@@ -246,7 +253,7 @@ pub fn LauncherPage(
                 div { class: "content", "data-form": form,
                     main { class: "stage", {shown} }
                 }
-                Foot { at: here.clone(), phone, cued: order.read().as_ref().is_some_and(|order| order.cued), playing, guide, on_press }
+                Foot { at: here.clone(), phone, cued: order.read().as_ref().is_some_and(|order| order.cued), playing, guide, now, on_now, on_press }
             }
             if phone && here.drawer {
                 div { class: "scrim ln-scrim", onclick: move |_| on_press.call(Press::Drawer(false)) }

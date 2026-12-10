@@ -157,3 +157,29 @@ mod foot {
         assert!(dots.1 >= with.1 + with.3, "the dots are under the pill, not beside or over it: {dots:?} vs {with:?}");
     }
 }
+
+#[test]
+fn now_playing_shows_at_a_phone_s_places_and_the_overview_tabs_but_chart_and_lyrics() {
+    use crate::shows_now_playing;
+    use launcher_model::navigation::{Opened, Place, Tab, Where};
+    use setlist::SetlistId;
+    let set = Where::at(Place::Setlists).push(Opened::Setlist(SetlistId("set".into())));
+    assert!(shows_now_playing(&Where::at(Place::Home)));
+    assert!(shows_now_playing(&set), "the setlist's first tab: Overview");
+    assert!(shows_now_playing(&Where { tab: Some(Tab::Teams), ..set.clone() }));
+    for tab in [Tab::Chart, Tab::Lyrics] {
+        assert!(!shows_now_playing(&Where { tab: Some(tab), ..set.clone() }), "{tab:?}: its transport takes the bar's place");
+    }
+    for tab in [Tab::Session, Tab::Signal, Tab::Ignition] {
+        assert!(!shows_now_playing(&Where { tab: Some(tab), ..set.clone() }), "{tab:?}: another set's page");
+    }
+}
+
+#[test]
+fn now_playing_says_the_time_and_how_far_through() {
+    let now = crate::NowPlaying { seconds: 65.4, length: Some(220.0), ..crate::NowPlaying::default() };
+    assert_eq!(now.clock(), "1:05 / 3:40");
+    assert!((now.through() - 65.4 / 220.0).abs() < 1e-9);
+    let unknown = crate::NowPlaying { seconds: 5.0, ..crate::NowPlaying::default() };
+    assert_eq!((unknown.clock().as_str(), unknown.through()), ("0:05", 0.0));
+}

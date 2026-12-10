@@ -296,8 +296,10 @@ the round trip and the clock offset.
   `LIBRARY=<folder>` (a copy of a Studio data folder's `Songs/` and
   `Setlists/`, e.g. `rsync -a voyager:/Volumes/dev-drive/studio-data/recital/
   /tmp/recital/`, read only) and bundles each song's `.song`, `.session` and
-  analysis; on first launch, with no setlists yet, the app copies them into
-  its Documents (`library::give_bundled`). `VENUE=<folder>` replaces the
+  analysis and reference proxies; the app gives them to its Documents on
+  first launch, and a later build's newer copy updates the files it gave
+  and the phone hasn't changed, adds what's missing (proxies), keeps what
+  the phone changed (`library::refresh_bundled`, its record `.bundled`). `VENUE=<folder>` replaces the
   stage's venue (default `room138-cbu`). Later changes go over Finder's file
   sharing (drag `Songs`/`Setlists` into the app's Documents).
 - **The phone plays and edits the set itself.** iOS runs no second process,

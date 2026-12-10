@@ -215,6 +215,38 @@ impl PhoneEngine {
         Ok(engine)
     }
 
+    /// The now-playing bar's play: the set loaded paused, or on again
+    /// where it was (as Listen on the song loaded).
+    ///
+    /// # Errors
+    ///
+    /// Nothing is loaded, or the transport refused.
+    pub fn toggle(&self) -> Result<(), String> {
+        let setlist = self.now().setlist.ok_or("nothing is loaded")?;
+        self.listen(&setlist, None)
+    }
+
+    /// The now-playing bar's song before (`by` < 0) or after, playing on
+    /// when it was; back, to the song's start first when a few seconds in.
+    ///
+    /// # Errors
+    ///
+    /// Nothing is loaded, or there's no song there.
+    pub fn step_song(&self, by: isize) -> Result<(), String> {
+        const RESTART_AFTER: f64 = 3.0;
+        let engine = self.started().ok_or("nothing is loaded")?;
+        let now = now_of(&engine);
+        if by < 0 && now.seconds > RESTART_AFTER {
+            return self.transport(TransportAction::Seek { seconds: 0.0 });
+        }
+        let action = if by < 0 { PerformAction::PreviousSong } else { PerformAction::NextSong };
+        engine.perform(action).map_err(|why| why.to_string())?;
+        if now.playing {
+            engine.perform(PerformAction::PlaySetlist).map_err(|why| why.to_string())?;
+        }
+        Ok(())
+    }
+
     /// The guide heard with the references, or not.
     ///
     /// # Errors
@@ -410,6 +442,71 @@ mod tests {
         phone.load_song(&id, entries[1]).unwrap();
         assert_eq!(phone.now().song_in(&order), Some(1));
         assert!(Arc::ptr_eq(&engine, &phone.engine().unwrap()), "one engine, kept");
+    }
+
+    /// The reference proxies the bundle makes are AAC in MP4 (`afconvert`
+    /// in scripts/bundle/ios.sh): media-store's AAC fixture, half a second
+    /// of tone at 0.5.
+    const TONE_M4A: &[u8] = include_bytes!("../../../features/project/media/media-store/tests/fixtures/tone.m4a");
+
+    #[test]
+    fn a_bundled_song_s_m4a_proxy_given_to_the_app_s_folder_is_found_there_decoded_and_heard() {
+        // The bundle: the made-up library, its first song's reference
+        // playing `Proxies/1.m4a` (as `library-proxies` points it), the
+        // tone back to back for twenty seconds.
+        let (built, app) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let bundle = Folders::in_root(built.path());
+        library::give_made_up(&bundle, 20_000).unwrap();
+        let folder = bundle.songs.join(library::MADE_UP[0].0);
+        std::fs::create_dir_all(folder.join("Proxies")).unwrap();
+        std::fs::write(folder.join("Proxies/1.m4a"), TONE_M4A).unwrap();
+        let mut project = library::read_session(&folder).unwrap();
+        let track = track::TrackId(9_001);
+        project.apply_mut(&project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Reference") })).unwrap();
+        for n in 0..40_u64 {
+            let mut item = item::Item::new(item::ItemId(9_001 + n), track, "audio", n as f64 * 0.5, 0.5);
+            item.data.insert("source".into(), item::KindValue::Text("Proxies/1.m4a".into()));
+            project.apply_mut(&project::ProjectAction::Item(item::ItemAction::AddItem { item })).unwrap();
+        }
+        std::fs::write(library::session_file(&folder).unwrap(), session_text::to_text(&project)).unwrap();
+
+        // The phone: given the bundle, plays the set from its own folder.
+        let folders = Folders::in_root(app.path());
+        let done = library::refresh_bundled(&folders, built.path()).unwrap();
+        assert!(done.copied > 0, "{done:?}");
+        let mine = folders.songs.join(library::MADE_UP[0].0);
+        assert_eq!(std::fs::read(mine.join("Proxies/1.m4a")).unwrap(), TONE_M4A, "the proxy, beside the session in the app's folder");
+        let id = library::setlist_named(&folders, library::MADE_UP_SET).unwrap();
+        let phone = PhoneEngine::new(folders, Output::Null);
+        phone.listen(&id, None).unwrap();
+        wait(&phone, "playing", |now| now.playing && now.seconds > 0.2);
+        let engine = phone.started().unwrap();
+        assert_eq!(engine.session_folder().as_deref(), Some(mine.as_path()), "the app's copy, not the bundle's");
+        let started = Instant::now();
+        while engine.device_heard().unwrap().loudest() < 0.2 {
+            assert!(started.elapsed() < Duration::from_secs(10), "the m4a proxy is decoded and heard");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn the_now_playing_bar_pauses_plays_on_and_steps_between_songs() {
+        let root = tempfile::tempdir().unwrap();
+        let (folders, id, _) = library_with_a_reference(root.path());
+        let order = library::running_order(&folders, &id).unwrap();
+        let phone = PhoneEngine::new(folders, Output::Null);
+        assert!(phone.toggle().is_err(), "nothing loaded: nothing to play");
+        phone.listen(&id, None).unwrap();
+        wait(&phone, "playing", |now| now.playing && now.seconds > 0.2);
+        phone.toggle().unwrap();
+        let paused = wait(&phone, "paused", |now| !now.playing);
+        phone.toggle().unwrap();
+        wait(&phone, "on again", |now| now.playing && now.seconds > paused.seconds);
+        phone.step_song(1).unwrap();
+        let next = wait(&phone, "the next song, playing", |now| now.song_in(&order) == Some(1) && now.playing);
+        assert!(next.seconds < 3.0, "from its start: {next:?}");
+        phone.step_song(-1).unwrap();
+        wait(&phone, "the song before", |now| now.song_in(&order) == Some(0));
     }
 
     #[test]

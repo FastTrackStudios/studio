@@ -46,41 +46,225 @@ pub fn session_file(folder: &Path) -> Option<PathBuf> {
     Some(folder.join(format!("{name}.session")))
 }
 
-/// The library the app was built with (`just bundle-ios`'s `LIBRARY`: a
-/// show's `Songs` and `Setlists`, copied into the .app's `library`),
-/// copied into `folders` when there are no setlists there yet: the phone
-/// opens on the show's set, its charts and lyrics. Whether it copied it.
+/// What [`refresh_bundled`] did to the app's copy of the bundled library.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Refreshed {
+    /// Files the folders hadn't: copied in (a first launch: all of them).
+    pub copied: usize,
+    /// Files the folders had as an older bundle gave them: the newer one.
+    pub updated: usize,
+    /// Files copied by an app that kept no record (before this one) and
+    /// unlike the bundle's: the phone's copy set aside beside it
+    /// (`<file>.before-update`), the bundle's in its place.
+    pub set_aside: usize,
+    /// Files changed on the phone since the bundle gave them: kept.
+    pub kept: usize,
+}
+
+impl Refreshed {
+    /// Whether anything was written.
+    pub fn wrote(&self) -> bool {
+        self.copied + self.updated + self.set_aside > 0
+    }
+}
+
+/// The record of what the bundle gave: in the folders' root, hidden from
+/// the Files app (a dot file).
+fn bundled_record(folders: &Folders) -> PathBuf {
+    folders.songs.with_file_name(".bundled")
+}
+
+/// What the bundled library gives, made current in `folders`: the library
+/// the app was built with (`just bundle-ios`'s `LIBRARY`: a show's `Songs`
+/// and `Setlists`, each song's reference proxies beside its session, copied
+/// into the .app's `library`). Nothing happens while the bundle is the one
+/// last given (the record says which).
+///
+/// A newer bundle (another build) is given file by file, and the record
+/// keeps each file's fingerprint as given:
+/// - a file the folders haven't (a proxy a later build added, a new song):
+///   copied;
+/// - a file as the bundle last gave it, untouched since: the new one;
+/// - a file changed on the phone since it was given: kept (its proxies
+///   still arrive beside it);
+/// - a file copied before there was a record (builds before this one gave
+///   the library once, never again) that differs: the phone's copy set
+///   aside as `<file>.before-update`, the bundle's in its place.
+///
+/// The person's own songs and setlists (not in the bundle) are never
+/// touched.
 ///
 /// # Errors
 ///
-/// A folder or file couldn't be copied (the words).
-pub fn give_bundled(folders: &Folders, bundled: &Path) -> Result<bool, String> {
-    let has_any = std::fs::read_dir(&folders.setlists).is_ok_and(|mut entries| entries.next().is_some());
-    if has_any || !bundled.join("Setlists").is_dir() {
-        return Ok(false);
+/// A folder or file couldn't be read or written (the words).
+pub fn refresh_bundled(folders: &Folders, bundled: &Path) -> Result<Refreshed, String> {
+    if !bundled.join("Setlists").is_dir() {
+        return Ok(Refreshed::default());
     }
-    for (from, to) in [(bundled.join("Songs"), &folders.songs), (bundled.join("Setlists"), &folders.setlists)] {
-        copy_tree(&from, to).map_err(|why| format!("{} → {}: {why}", from.display(), to.display()))?;
+    let files = bundled_files(bundled).map_err(|why| format!("{}: {why}", bundled.display()))?;
+    let print = files.iter().fold(Fnv::new(), |mut all, (relative, _, print)| {
+        all.write(relative.as_bytes());
+        all.write(&print.to_le_bytes());
+        all
+    });
+    let record_file = bundled_record(folders);
+    let record = Record::read(&record_file);
+    if record.bundle == Some(print.0) {
+        return Ok(Refreshed::default());
     }
-    Ok(true)
+    let mut done = Refreshed::default();
+    let mut given = Record { bundle: Some(print.0), files: Vec::new() };
+    for (relative, from, print) in files {
+        let to = destination(folders, &relative);
+        let had = record.print_of(&relative);
+        let now = fingerprint(&to).ok();
+        match (now, had) {
+            (None, _) => done.copied += 1,
+            (Some(now), _) if now == print => {}
+            (Some(now), Some(had)) if now == had => done.updated += 1,
+            (Some(_), Some(had)) => {
+                done.kept += 1;
+                given.files.push((relative, had));
+                continue;
+            }
+            (Some(_), None) => {
+                let name = to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                let aside = to.with_file_name(format!("{name}.before-update"));
+                std::fs::rename(&to, &aside).map_err(|why| format!("{} → {}: {why}", to.display(), aside.display()))?;
+                done.set_aside += 1;
+            }
+        }
+        if now != Some(print) {
+            if let Some(parent) = to.parent() {
+                std::fs::create_dir_all(parent).map_err(|why| format!("{}: {why}", parent.display()))?;
+            }
+            std::fs::copy(&from, &to).map_err(|why| format!("{} → {}: {why}", from.display(), to.display()))?;
+        }
+        given.files.push((relative, print));
+    }
+    given.write(&record_file).map_err(|why| format!("{}: {why}", record_file.display()))?;
+    Ok(done)
 }
 
-/// `from`'s files and folders, copied into `to` (made where missing).
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    if !from.is_dir() {
-        return Ok(());
+/// Where a bundled file (`Songs/…` or `Setlists/…`) goes in `folders`.
+fn destination(folders: &Folders, relative: &str) -> PathBuf {
+    match relative.split_once('/') {
+        Some(("Setlists", rest)) => folders.setlists.join(rest),
+        Some((_, rest)) => folders.songs.join(rest),
+        None => folders.songs.join(relative),
     }
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let (path, into) = (entry.path(), to.join(entry.file_name()));
-        if path.is_dir() {
-            copy_tree(&path, &into)?;
-        } else {
-            std::fs::copy(&path, &into)?;
+}
+
+/// Every file of the bundle's `Songs` and `Setlists`: its path from the
+/// bundle (`/`-separated), where it is, its fingerprint; in path order.
+fn bundled_files(bundled: &Path) -> std::io::Result<Vec<(String, PathBuf, u64)>> {
+    fn walk(folder: &Path, relative: &str, into: &mut Vec<(String, PathBuf, u64)>) -> std::io::Result<()> {
+        if !folder.is_dir() {
+            return Ok(());
+        }
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let (path, relative) = (entry.path(), format!("{relative}/{name}"));
+            if path.is_dir() {
+                walk(&path, &relative, into)?;
+            } else {
+                into.push((relative, path.clone(), fingerprint(&path)?));
+            }
+        }
+        Ok(())
+    }
+    let mut files = Vec::new();
+    for part in ["Songs", "Setlists"] {
+        walk(&bundled.join(part), part, &mut files)?;
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(files)
+}
+
+/// A file's fingerprint, the same from build to build (FNV-1a): its length
+/// and its bytes; of a large file (a proxy), its first 256 KiB and last
+/// 64 KiB, so a launch doesn't read every proxy whole.
+fn fingerprint(file: &Path) -> std::io::Result<u64> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    const HEAD: u64 = 256 * 1024;
+    const TAIL: u64 = 64 * 1024;
+    let mut opened = std::fs::File::open(file)?;
+    let length = opened.metadata()?.len();
+    let mut print = Fnv::new();
+    print.write(&length.to_le_bytes());
+    let mut bytes = Vec::new();
+    if length <= HEAD + TAIL {
+        opened.read_to_end(&mut bytes)?;
+        print.write(&bytes);
+    } else {
+        (&mut opened).take(HEAD).read_to_end(&mut bytes)?;
+        opened.seek(SeekFrom::End(-i64::try_from(TAIL).unwrap_or(0)))?;
+        opened.read_to_end(&mut bytes)?;
+        print.write(&bytes);
+    }
+    Ok(print.0)
+}
+
+/// FNV-1a, 64 bits: a hash that stays the same across Rust versions.
+struct Fnv(u64);
+
+impl Fnv {
+    fn new() -> Fnv {
+        Fnv(0xcbf2_9ce4_8422_2325)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 ^= u64::from(*byte);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
         }
     }
-    Ok(())
+}
+
+/// What the bundle last gave: its fingerprint, and each file's as given.
+/// A text file: `bundle <hex>`, then `<hex>\t<path>` a line.
+#[derive(Debug, Default)]
+struct Record {
+    bundle: Option<u64>,
+    files: Vec<(String, u64)>,
+}
+
+impl Record {
+    /// The record in `file`; an empty one when there's none (an app before
+    /// this one copied the library, or none did).
+    fn read(file: &Path) -> Record {
+        let Ok(text) = std::fs::read_to_string(file) else { return Record::default() };
+        let mut record = Record::default();
+        for line in text.lines() {
+            if let Some(hex) = line.strip_prefix("bundle ") {
+                record.bundle = u64::from_str_radix(hex.trim(), 16).ok();
+            } else if let Some((hex, path)) = line.split_once('\t')
+                && let Ok(print) = u64::from_str_radix(hex, 16)
+            {
+                record.files.push((path.to_owned(), print));
+            }
+        }
+        record
+    }
+
+    fn print_of(&self, relative: &str) -> Option<u64> {
+        self.files.iter().find(|(path, _)| path == relative).map(|(_, print)| *print)
+    }
+
+    fn write(&self, file: &Path) -> std::io::Result<()> {
+        let mut text = format!("bundle {:016x}\n", self.bundle.unwrap_or_default());
+        for (path, print) in &self.files {
+            text.push_str(&format!("{print:016x}\t{path}\n"));
+        }
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(file, text)
+    }
 }
 
 /// The made-up library written into `folders` when there are no setlists
@@ -338,6 +522,44 @@ pub fn lyrics_of(page: &chart::ChartPage) -> lyrics_view::view::Words {
     lyrics_view::view::Words::from_page(lines, sections, page.title.clone(), None)
 }
 
+/// The song the engine has loaded, as the now-playing bar names it: its
+/// title, its place among the set's songs, the set's name, its sections'
+/// starts and its length, read from its session.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Loaded {
+    pub title: String,
+    pub song: usize,
+    pub set: String,
+    pub sections: Vec<(f64, String)>,
+    pub length: Option<f64>,
+}
+
+impl Loaded {
+    /// Song `entry` of setlist `id` in `folders`.
+    pub fn read(folders: &Folders, id: &SetlistId, entry: setlist::EntryId) -> Option<Loaded> {
+        let order = running_order(folders, id)?;
+        let song = order.songs().iter().position(|row| row.entry == entry)?;
+        let read = read_song(&order, song)?;
+        let mut sections: Vec<(f64, String)> = read
+            .page
+            .sections
+            .iter()
+            .filter_map(|section| section.bars.iter().flat_map(|bar| bar.plays.iter().map(|(start, _)| *start)).reduce(f64::min).map(|start| (start, section.name.clone())))
+            .collect();
+        sections.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let length = song_length(&read.page).or_else(|| Some(read.project.end()).filter(|end| *end > 0.0));
+        Some(Loaded { title: read.sheet.title, song, set: order.name.clone(), sections, length })
+    }
+
+    /// The bar's line `seconds` in: the section playing and the set.
+    pub fn line(&self, seconds: f64) -> String {
+        match self.sections.iter().rev().find(|(start, _)| *start <= seconds + 1e-6) {
+            Some((_, section)) => format!("{section} · {}", self.set),
+            None => self.set.clone(),
+        }
+    }
+}
+
 /// The setlist a `where` shows, if it shows one.
 pub fn setlist_of(stack: &[Opened]) -> Option<SetlistId> {
     stack.iter().rev().find_map(|opened| match opened {
@@ -398,6 +620,19 @@ mod tests {
     }
 
     #[test]
+    fn the_song_loaded_is_named_with_its_set_and_the_section_playing() {
+        let (_root, folders) = made_up();
+        let id = setlist_named(&folders, MADE_UP_SET).unwrap();
+        let order = running_order(&folders, &id).unwrap();
+        let loaded = Loaded::read(&folders, &id, order.songs()[1].entry).unwrap();
+        assert_eq!((loaded.title.as_str(), loaded.song, loaded.set.as_str()), ("Paper Boats", 1, MADE_UP_SET));
+        assert!(loaded.length.is_some_and(|length| length > 0.0), "{loaded:?}");
+        let (start, name) = loaded.sections.last().cloned().expect("sections");
+        assert_eq!(loaded.line(start + 0.5), format!("{name} · {MADE_UP_SET}"));
+        assert_eq!(Loaded { set: "Set".into(), ..Loaded::default() }.line(3.0), "Set", "no sections: the set");
+    }
+
+    #[test]
     fn a_song_not_on_the_phone_says_so() {
         let (_root, folders) = made_up();
         std::fs::remove_dir_all(folders.songs.join("Paper Boats")).unwrap();
@@ -411,20 +646,96 @@ mod tests {
 mod bundled_tests {
     use super::*;
 
+    /// A bundle: Fire's session (as `session`), its proxy when `proxy`, and
+    /// the recital's setlist.
+    fn bundle(at: &Path, session: &str, proxy: Option<&[u8]>) {
+        std::fs::create_dir_all(at.join("Songs/Fire")).expect("made");
+        std::fs::create_dir_all(at.join("Setlists")).expect("made");
+        std::fs::write(at.join("Songs/Fire/Fire.session"), session).expect("written");
+        std::fs::write(at.join("Setlists/Recital.setlist"), "../Songs/Fire\n").expect("written");
+        if let Some(proxy) = proxy {
+            std::fs::create_dir_all(at.join("Songs/Fire/Proxies")).expect("made");
+            std::fs::write(at.join("Songs/Fire/Proxies/1.m4a"), proxy).expect("written");
+        }
+    }
+
+    fn read(file: PathBuf) -> String {
+        std::fs::read_to_string(&file).unwrap_or_else(|why| panic!("{}: {why}", file.display()))
+    }
+
     #[test]
-    fn a_bundled_show_is_copied_into_an_empty_folder_once_and_never_over_what_is_there() {
-        let (bundle, root) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
-        std::fs::create_dir_all(bundle.path().join("Songs/Fire")).expect("made");
-        std::fs::create_dir_all(bundle.path().join("Setlists")).expect("made");
-        std::fs::write(bundle.path().join("Songs/Fire/Fire.session"), "session").expect("written");
-        std::fs::write(bundle.path().join("Setlists/Recital.setlist"), "../Songs/Fire\n").expect("written");
+    fn a_first_launch_is_given_the_bundle_and_the_same_bundle_again_changes_nothing() {
+        let (built, root) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
+        bundle(built.path(), "source \"Proxies/1.m4a\"", Some(b"aac"));
         let folders = Folders::in_root(root.path());
-        assert_eq!(give_bundled(&folders, bundle.path()), Ok(true));
-        assert!(folders.songs.join("Fire/Fire.session").is_file());
-        assert!(folders.setlists.join("Recital.setlist").is_file());
-        std::fs::write(folders.setlists.join("Recital.setlist"), "kept").expect("edited on the phone");
-        assert_eq!(give_bundled(&folders, bundle.path()), Ok(false), "setlists there: left alone");
-        assert_eq!(std::fs::read_to_string(folders.setlists.join("Recital.setlist")).expect("there"), "kept");
-        assert_eq!(give_bundled(&Folders::in_root(&root.path().join("none")), &root.path().join("no bundle")), Ok(false));
+        let done = refresh_bundled(&folders, built.path()).expect("given");
+        assert_eq!((done.copied, done.updated, done.set_aside, done.kept), (3, 0, 0, 0));
+        assert_eq!(read(folders.songs.join("Fire/Proxies/1.m4a")), "aac");
+        assert_eq!(read(folders.setlists.join("Recital.setlist")), "../Songs/Fire\n");
+        std::fs::write(folders.setlists.join("Recital.setlist"), "edited on the phone").expect("written");
+        assert_eq!(refresh_bundled(&folders, built.path()), Ok(Refreshed::default()), "the bundle given already: nothing");
+        assert_eq!(read(folders.setlists.join("Recital.setlist")), "edited on the phone");
+        let none = Folders::in_root(&root.path().join("none"));
+        assert_eq!(refresh_bundled(&none, &root.path().join("no bundle")), Ok(Refreshed::default()));
+    }
+
+    #[test]
+    fn a_library_an_older_app_copied_without_proxies_is_brought_up_to_the_bundle_its_copy_set_aside() {
+        // What the owner's phone has: the library a build with no proxies
+        // copied once, with no record of it.
+        let (built, root) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
+        let folders = Folders::in_root(root.path());
+        std::fs::create_dir_all(folders.songs.join("Fire")).expect("made");
+        std::fs::create_dir_all(&folders.setlists).expect("made");
+        std::fs::write(folders.songs.join("Fire/Fire.session"), "source \"/Volumes/dev-drive/Mix.wav\"").expect("written");
+        std::fs::write(folders.setlists.join("Recital.setlist"), "../Songs/Fire\n").expect("written");
+        std::fs::create_dir_all(folders.songs.join("Mine")).expect("made");
+        std::fs::write(folders.songs.join("Mine/Mine.session"), "my own").expect("written");
+        bundle(built.path(), "source \"Proxies/1.m4a\"", Some(b"aac"));
+        let done = refresh_bundled(&folders, built.path()).expect("given");
+        assert_eq!((done.copied, done.updated, done.set_aside, done.kept), (1, 0, 1, 0), "{done:?}");
+        assert_eq!(read(folders.songs.join("Fire/Fire.session")), "source \"Proxies/1.m4a\"", "the session plays the proxy now");
+        assert_eq!(read(folders.songs.join("Fire/Proxies/1.m4a")), "aac");
+        assert_eq!(read(folders.songs.join("Fire/Fire.session.before-update")), "source \"/Volumes/dev-drive/Mix.wav\"", "the phone's copy kept");
+        assert_eq!(read(folders.songs.join("Mine/Mine.session")), "my own", "a song not in the bundle: untouched");
+        assert!(!folders.setlists.join("Recital.setlist.before-update").exists(), "the same setlist: nothing set aside");
+    }
+
+    #[test]
+    fn a_newer_bundle_updates_what_it_gave_keeps_what_the_phone_changed_and_still_brings_its_proxies() {
+        let (built, root) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
+        let folders = Folders::in_root(root.path());
+        bundle(built.path(), "v1", None);
+        refresh_bundled(&folders, built.path()).expect("given");
+        // A newer build: the session and the setlist changed, a proxy added.
+        bundle(built.path(), "v2 source \"Proxies/1.m4a\"", Some(b"aac"));
+        std::fs::write(built.path().join("Setlists/Recital.setlist"), "../Songs/Fire\n../Songs/Fire\n").expect("written");
+        // The phone changed the setlist meanwhile.
+        std::fs::write(folders.setlists.join("Recital.setlist"), "mine").expect("written");
+        let done = refresh_bundled(&folders, built.path()).expect("given");
+        assert_eq!((done.copied, done.updated, done.set_aside, done.kept), (1, 1, 0, 1), "{done:?}");
+        assert_eq!(read(folders.songs.join("Fire/Fire.session")), "v2 source \"Proxies/1.m4a\"");
+        assert_eq!(read(folders.songs.join("Fire/Proxies/1.m4a")), "aac");
+        assert_eq!(read(folders.setlists.join("Recital.setlist")), "mine", "the phone's edit kept");
+        // And kept by the next build too, though the record moved on.
+        std::fs::write(built.path().join("Setlists/Recital.setlist"), "v3").expect("written");
+        let done = refresh_bundled(&folders, built.path()).expect("given");
+        assert_eq!(done.kept, 1, "{done:?}");
+        assert_eq!(read(folders.setlists.join("Recital.setlist")), "mine");
+    }
+
+    #[test]
+    fn a_large_file_s_fingerprint_reads_its_ends_and_tells_a_change_there() {
+        let root = tempfile::tempdir().expect("a folder");
+        let file = root.path().join("big.m4a");
+        let mut bytes = vec![7_u8; 1024 * 1024];
+        std::fs::write(&file, &bytes).expect("written");
+        let was = fingerprint(&file).expect("read");
+        bytes[1024 * 1024 - 10] = 8;
+        std::fs::write(&file, &bytes).expect("written");
+        assert_ne!(fingerprint(&file).expect("read"), was);
+        bytes.push(0);
+        std::fs::write(&file, &bytes).expect("written");
+        assert_ne!(fingerprint(&file).expect("read"), was, "its length too");
     }
 }
