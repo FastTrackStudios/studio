@@ -90,6 +90,9 @@ struct Frame {
     bottom: f64,
 }
 
+/// An iPhone's page, when there's no window to measure (a headless test).
+const PHONE: Frame = Frame { width: 402.0, height: 874.0, scale: 1.0, bottom: 0.0 };
+
 fn frame_of(window: &dyn dioxus_native::winit::window::Window) -> Frame {
     let scale = window.scale_factor().max(1.0);
     let size = window.surface_size();
@@ -115,7 +118,10 @@ impl PartialEq for Given {
 
 #[component]
 fn Phone(given: Given) -> Element {
-    let window = dioxus_native::use_window();
+    // The window, from dioxus-native: none in a headless test (the page
+    // laid out at an iPhone's size). Whether there is one never changes,
+    // so the hooks below run in the same order every render.
+    let window = use_hook(try_consume_context::<std::sync::Arc<dyn dioxus_native::winit::window::Window>>);
     // iOS: winit's window, handed to the app's scene (`ios_scene`).
     // Its view, for the layout log (0 off a phone).
     #[allow(unused_mut)]
@@ -133,11 +139,10 @@ fn Phone(given: Given) -> Element {
     }
     let mut frame = use_signal({
         let window = window.clone();
-        move || frame_of(&*window)
+        move || window.as_deref().map_or(PHONE, frame_of)
     });
-    dioxus_native::use_window_event({
-        let window = window.clone();
-        move |event, _| {
+    if let Some(window) = window.clone() {
+        dioxus_native::use_window_event(move |event, _| {
             use dioxus_native::winit::event::WindowEvent;
             if matches!(event, WindowEvent::SurfaceResized(_) | WindowEvent::ScaleFactorChanged { .. }) {
                 let now = frame_of(&*window);
@@ -146,8 +151,8 @@ fn Phone(given: Given) -> Element {
                     frame.set(now);
                 }
             }
-        }
-    });
+        });
+    }
     use_context_provider(StageSlot::default);
     // The link to a lights machine's Ignition, closed until asked for:
     // kept with the window, so once up it stays up from tab to tab.
@@ -175,7 +180,7 @@ fn Phone(given: Given) -> Element {
             crate::layout_log::say(&format!(
                 "{:?} opened: {}; {}; page {:.1}x{:.1} pt, bottom inset {:.1} pt",
                 at.peek().tab(),
-                crate::layout_log::window_facts(&*window),
+                window.as_deref().map(crate::layout_log::window_facts).unwrap_or_default(),
                 crate::layout_log::view_facts(ui_view),
                 frame.peek().width,
                 frame.peek().height,
@@ -284,6 +289,8 @@ fn Phone(given: Given) -> Element {
         }
     });
     crate::bench::use_tab_swaps(at, go.clone());
+    #[cfg(test)]
+    tests::hand_over(at, go.clone(), phone.clone());
     // A page's tile that names a library (the Look tile, the colour tile)
     // opens its tab, as the tab bar would.
     let open = use_callback({
@@ -311,9 +318,13 @@ fn Phone(given: Given) -> Element {
             {
                 loader.show(playing);
             }
-            if now.playing
-                && let Some(next) = crate::phone_pages::follow(&at.peek(), playing)
-            {
+            // Where to go, read and its borrow of `at` let go of before
+            // `go` writes it: in an `if let`'s condition the borrow lived
+            // through the body, and `go` panicked (AlreadyBorrowed: the
+            // app's abort as soon as the set played on to another song).
+            let next = if now.playing { crate::phone_pages::follow(&at.peek(), playing) } else { None };
+            drop(now);
+            if let Some(next) = next {
                 go(next);
             }
         }
@@ -360,7 +371,8 @@ fn Phone(given: Given) -> Element {
                 launcher_view::NowPress::Previous => phone.step_song_soon(-1),
                 launcher_view::NowPress::Next => phone.step_song_soon(1),
                 launcher_view::NowPress::Open => {
-                    if let Some((setlist, loaded)) = loaded.peek().clone() {
+                    let loaded = loaded.peek().clone();
+                    if let Some((setlist, loaded)) = loaded {
                         go(Where { tab: Some(Tab::Chart), song: loaded.song, ..Where::at(Place::Setlists).push(Opened::Setlist(setlist)) });
                     }
                     Ok(())
@@ -650,3 +662,7 @@ pub fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, playhea
         | None => rsx! {},
     }
 }
+
+#[cfg(test)]
+#[path = "app_tests.rs"]
+mod tests;

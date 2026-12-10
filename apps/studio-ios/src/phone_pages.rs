@@ -25,7 +25,8 @@ const IDLE_EVERY: Duration = Duration::from_millis(250);
 pub fn use_engine(folders: &Folders) -> (PhoneEngine, Signal<Now>) {
     let phone = use_context_provider({
         let folders = folders.clone();
-        move || PhoneEngine::new(folders, Output::SoundCard)
+        // Tests play on no sound card, keeping time as one would.
+        move || PhoneEngine::new(folders, if cfg!(test) { Output::Null } else { Output::SoundCard })
     });
     use_context_provider(crate::rig::PhoneRig::default);
     let mut now = use_signal(Now::default);
