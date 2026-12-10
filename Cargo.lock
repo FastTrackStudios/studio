@@ -10398,6 +10398,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-engine"
+version = "0.1.0"
+dependencies = [
+ "desk-items",
+ "effect-library-folder",
+ "fixture",
+ "item",
+ "launcher-model",
+ "light-effect-library",
+ "light-fixture",
+ "light-safety",
+ "light-show",
+ "lighting-data",
+ "palette 0.1.0",
+ "patch",
+ "playback",
+ "serde_json",
+ "show",
+ "show-cook",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
 name = "ignition-library"
 version = "0.1.0"
 dependencies = [
@@ -11459,10 +11485,12 @@ dependencies = [
  "light-patch",
  "light-show",
  "lighting-data",
+ "luau-web",
  "mlua",
  "serde",
  "serde_json",
  "show-cook",
+ "web-time",
 ]
 
 [[package]]
@@ -12169,6 +12197,13 @@ dependencies = [
  "serde_json",
  "serde_repr",
  "url",
+]
+
+[[package]]
+name = "luau-web"
+version = "0.1.0"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -19949,8 +19984,12 @@ dependencies = [
  "dioxus",
  "futures-channel",
  "futures-util",
+ "ignition-engine",
  "js-sys",
+ "launcher-model",
+ "light-effect-library",
  "lighting-data",
+ "playback",
  "pollster",
  "serde_json",
  "stage-3d",

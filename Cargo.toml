@@ -175,6 +175,7 @@ history = { path = "features/project/history/history" }
 history-conformance = { path = "features/project/history/history-conformance" }
 history-fake = { path = "features/project/history/history-fake" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
+ignition-engine = { path = "features/lighting/ignition/ignition-engine" }
 ignition-library = { path = "features/lighting/ignition/ignition-library" }
 ignition-link = { path = "features/lighting/ignition/ignition-link" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
@@ -221,8 +222,8 @@ loading-view = { path = "features/project/loading/loading-view" }
 logic = { path = "features/project/import/logic" }
 loopback-carrier = { path = "features/session/carriers/loopback-carrier" }
 loro-project = { path = "features/project/document/loro-project" }
-lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 luau-web = { path = "features/lighting/effects/luau-web" }
+lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
 lyrics-view = { path = "features/music/lyrics/lyrics-view" }
 mackie-control = { path = "features/control/control-surfaces/mackie-control" }

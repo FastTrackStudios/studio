@@ -88,6 +88,23 @@ fn read(path: &Path) -> Result<String, Error> {
     })
 }
 
+/// How a venue's files are read: a file's text, `None` when it isn't
+/// there. The disk's ([`read_file`]) or a venue held in memory.
+pub type ReadFile<'a> = dyn Fn(&Path) -> Option<std::io::Result<String>> + 'a;
+
+/// The disk's [`ReadFile`].
+#[must_use]
+pub fn read_file(path: &Path) -> Option<std::io::Result<String>> {
+    path.is_file().then(|| std::fs::read_to_string(path))
+}
+
+fn read_with(read: &ReadFile<'_>, path: &Path) -> Result<Option<String>, Error> {
+    read(path).transpose().map_err(|source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
 fn parse<T: for<'de> Deserialize<'de>>(path: &Path, raw: &str) -> Result<T, Error> {
     serde_json::from_str(raw).map_err(|source| Error::Json {
         path: path.to_path_buf(),
@@ -542,11 +559,20 @@ impl VenueManifest {
     /// `VENUE_MANIFEST_FILE` exists in `dir` but cannot be read or does
     /// not parse as a `VenueManifest`.
     pub fn load_dir(dir: &Path) -> Result<Self, Error> {
+        Self::load_from(dir, &read_file)
+    }
+
+    /// [`load_dir`](Self::load_dir) through `read` (a venue in memory).
+    ///
+    /// # Errors
+    ///
+    /// As [`load_dir`](Self::load_dir).
+    pub fn load_from(dir: &Path, read: &ReadFile<'_>) -> Result<Self, Error> {
         let path = dir.join(VENUE_MANIFEST_FILE);
-        if !path.is_file() {
+        let Some(text) = read_with(read, &path)? else {
             return Ok(Self::default());
-        }
-        let manifest: Self = parse(&path, &read(&path)?)?;
+        };
+        let manifest: Self = parse(&path, &text)?;
         check_version(&path, manifest.version, VENUE_MANIFEST_VERSION)?;
         Ok(manifest)
     }
@@ -623,19 +649,31 @@ pub fn venue_binding_from_str(binding: Option<&str>, areas: Option<&str>) -> Res
 /// binding falls back to its defaults.
 // r[impl default.norco-is-the-proof] - data-defined: data/venues/norco/profile.json binds Norco to the roles; tests/profile_binding.rs holds it
 pub fn load_venue_binding(dir: &Path) -> Result<VenueProfile, Error> {
-    let manifest = VenueManifest::load_dir(dir)?;
+    load_venue_binding_from(dir, &read_file)
+}
+
+/// [`load_venue_binding`] through `read` (a file's text, `None` when it
+/// isn't there): a venue held in memory (a browser's, read from Drive),
+/// `dir` only naming its files.
+///
+/// # Errors
+///
+/// As [`load_venue_binding`].
+pub fn load_venue_binding_from(dir: &Path, read: &ReadFile<'_>) -> Result<VenueProfile, Error> {
+    let manifest = VenueManifest::load_from(dir, read)?;
     let binding_path = manifest.file(dir, "profile");
-    let mut binding: VenueProfile = if binding_path.is_file() {
-        parse(&binding_path, &read(&binding_path)?)?
-    } else {
-        VenueProfile::default()
+    let mut binding: VenueProfile = match read_with(read, &binding_path)? {
+        Some(text) => parse(&binding_path, &text)?,
+        None => VenueProfile::default(),
     };
     if binding.profile.is_empty() {
         binding.profile.clone_from(&manifest.profile);
     }
     let areas_path = manifest.file(dir, "areas");
-    if binding.areas.is_empty() && areas_path.is_file() {
-        let areas: AreasFile = parse(&areas_path, &read(&areas_path)?)?;
+    if binding.areas.is_empty()
+        && let Some(text) = read_with(read, &areas_path)?
+    {
+        let areas: AreasFile = parse(&areas_path, &text)?;
         binding.areas = areas.areas;
     }
     Ok(binding)

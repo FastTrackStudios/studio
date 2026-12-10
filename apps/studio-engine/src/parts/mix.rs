@@ -1256,37 +1256,9 @@ fn loaded_as(block: &signal::Block, hosting: Option<&effects::Hosting>, owner: e
     (stage, format!("{name} on {on}"))
 }
 
-/// The effect library's recipes, bundles and MAtricks presets laid over
-/// `stage`'s. The library is authoritative for its own effects: a show's
-/// copy of one by the same name (saved with the show, or imported) gives
-/// way to the library's, so editing a library file changes every show
-/// that plays it. What the show carries under names the library hasn't
-/// plays as the show has it.
-pub(crate) fn lay_library(stage: &mut show_cook::Stage, library: &light_effect_library::Library, last_good: &effect_library_folder::show::LastGood) {
-    for (name, recipe) in library.recipes() {
-        stage.profile.effects.insert(name, recipe);
-    }
-    for (name, note) in library.notes() {
-        stage.profile.effect_notes.insert(name, note);
-    }
-    for (name, bundle) in library.bundles().unwrap_or_default() {
-        stage.profile.bundles.insert(name, bundle);
-    }
-    for (name, preset) in library.trick_presets() {
-        stage.trick_presets.insert(name, preset);
-    }
-    // A per-frame library effect has no recipe: the show's recipe of its
-    // name is not what plays either.
-    for effect in library.effects().filter(|e| e.per_frame) {
-        stage.profile.effects.remove(&effect.name);
-    }
-    // Per-frame effects (`frame` and `phaser` files) play through the
-    // library's runtime, every frame.
-    let per_frame = effect_library_folder::show::per_frame(library, last_good);
-    if !per_frame.is_empty() {
-        stage.per_frame = Some(Arc::new(per_frame));
-    }
-}
+/// The effect library laid over a stage: `effect_library_folder::show::lay`
+/// (the web's Ignition engine lays it the same way).
+pub(crate) use effect_library_folder::show::lay as lay_library;
 
 #[cfg(test)]
 mod tests {

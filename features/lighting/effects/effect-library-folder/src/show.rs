@@ -17,6 +17,38 @@ use show_cook::per_frame::{MusicAt, PerFrameAt, PerFrameClip, PerFrameEffects, P
 use light_effect_library::matricks::{FromTo, Matricks};
 use light_effect_library::{Audio, Fixture, Frame, FrameValue, Hit, Library, Limits, MatricksRef, Section};
 
+/// The effect library's recipes, bundles and MAtricks presets laid over
+/// `stage`'s. The library is authoritative for its own effects: a show's
+/// copy of one by the same name (saved with the show, or imported) gives
+/// way to the library's, so editing a library file changes every show
+/// that plays it. What the show carries under names the library hasn't
+/// plays as the show has it.
+pub fn lay(stage: &mut show_cook::Stage, library: &Library, last_good: &LastGood) {
+    for (name, recipe) in library.recipes() {
+        stage.profile.effects.insert(name, recipe);
+    }
+    for (name, note) in library.notes() {
+        stage.profile.effect_notes.insert(name, note);
+    }
+    for (name, bundle) in library.bundles().unwrap_or_default() {
+        stage.profile.bundles.insert(name, bundle);
+    }
+    for (name, preset) in library.trick_presets() {
+        stage.trick_presets.insert(name, preset);
+    }
+    // A per-frame library effect has no recipe: the show's recipe of its
+    // name is not what plays either.
+    for effect in library.effects().filter(|e| e.per_frame) {
+        stage.profile.effects.remove(&effect.name);
+    }
+    // Per-frame effects (`frame` and `phaser` files) play through the
+    // library's runtime, every frame.
+    let per_frame = per_frame(library, last_good);
+    if !per_frame.is_empty() {
+        stage.per_frame = Some(Arc::new(per_frame));
+    }
+}
+
 /// Each per-frame effect's last good frame, kept across every build of
 /// the lights (and every stage made again) that shares it: a script error
 /// after a rebuild still gives the frame before it.
