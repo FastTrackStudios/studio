@@ -1,5 +1,5 @@
 # Studio on the web: `dx bundle --platform web -p studio-web --release`
-# (`just web`), served as it is from target/dx/studio-web/release/web/public
+# (`just bundle-web`), served as it is from target/dx/studio-web/release/web/public
 # with a config.json beside index.html (docs/web.md).
 [application]
 name = "studio-web"

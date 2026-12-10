@@ -463,7 +463,7 @@ studio-connect-ableton-windows:
 
 # Studio on the web (docs/web.md): Signal's rig module beside the page,
 # then `dx bundle`; served from target/dx/studio-web/release/web/public.
-web: web-signal
+bundle-web: web-signal
     cd apps/studio-web && dx bundle --platform web -p studio-web --release
 
 # Signal's browser rig (apps/signal-web) copied to the page's public/signal/.

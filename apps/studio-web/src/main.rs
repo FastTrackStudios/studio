@@ -1,6 +1,6 @@
 //! Studio in a browser: the Launcher's pages read from Drive (or the
 //! made-up library), Chart and Lyrics following where the set is playing.
-//! `dx serve -p studio-web` while working on it, `just web` to bundle it;
+//! `dx serve -p studio-web` while working on it, `just bundle-web` to bundle it;
 //! `docs/web.md` says what it reads and how it's served.
 
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "natively only the tests run: the page is the browser's"))]

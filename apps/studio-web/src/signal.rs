@@ -18,7 +18,7 @@ use studio_web_assembly::LinkedRig;
 use crate::library::Library;
 
 /// Where Signal's browser rig is served: `apps/signal-web`'s module and
-/// scripts, copied beside the page (`just web`).
+/// scripts, copied beside the page (`just bundle-web`).
 pub const SIGNAL_BASE: &str = "/studio/signal/";
 
 /// Drive's folder for the files a profile names (captures, cabinet IRs).

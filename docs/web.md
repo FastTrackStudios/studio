@@ -216,14 +216,14 @@ In the dev shell (dx 0.8.0-alpha.3, wasm-bindgen, wasm-opt and a C
 toolchain for wasm, from devenv-fleet's `dioxus` module):
 
 ```sh
-just web          # Signal's rig module beside the page, then dx bundle --release
+just bundle-web   # Signal's rig module beside the page, then dx bundle --release
 just web-serve    # dx serve: the made-up library, hot reload
 just web-check    # the headless browser check (tests/web/check.mjs)
 ```
 
 `dx bundle` writes `target/dx/studio-web/release/web/public/`: the page,
-its wasm (wasm-opt `z`, brotli and gzip beside each file:
-`apps/studio-web/Dioxus.toml`) and `signal/` (Signal's rig, copied in by
+its wasm (wasm-opt `z`, a brotli copy beside each of its files:
+`apps/studio-web/Dioxus.toml`; `signal/` isn't precompressed) and `signal/` (Signal's rig, copied in by
 `just web-signal`). The page's `base_path` is `studio`: the deploy serves
 that folder at `/studio/`, every path that isn't a file answered with
 `index.html` (a share link's `/studio/s/<org>/<token>`, the sign-in's
@@ -243,6 +243,18 @@ the harness and the headless check.
 `Cross-Origin-Embedder-Policy: require-corp` on every page (the audio
 engine's shared memory), as Drive's `docs/web.md` sets them. Drive's API
 is on the same origin, so its answers need no CORP header.
+
+**Sizes** (2026-12-09, `just bundle-web`):
+
+| File | Raw | Brotli | Gzip -9 |
+|---|---|---|---|
+| the page's wasm (Launcher, Chart's engraver, Lyrics, Signal's pages) | 18.0 MB | 5.6 MB | 7.7 MB |
+| its JS glue | 62 KB | 12 KB | |
+| `signal/signal_web.wasm` (the rig; fetched only on Load) | 6.9 MB | | 2.1 MB |
+
+Signal's pages added 0.35 MB raw (0.1 MB brotli) to the page. Most of
+the page is the chart engraver and fonts; splitting it off with dx's
+`wasm-split` until Chart opens is the next size step.
 
 ### Opening a page
 
