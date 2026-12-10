@@ -49,6 +49,8 @@ pub mod lights_link;
 pub mod hosted;
 pub mod hub;
 pub mod keys;
+/// The program: arguments, the engine, the windows ([`launch::main`]).
+pub mod launch;
 pub mod library;
 pub mod link_mode;
 pub mod live;

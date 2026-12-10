@@ -31,7 +31,7 @@ use std::{
 
 use dioxus::prelude::*;
 use serde_json::{Value, json};
-use studio::screen::{App, Platform, Screen};
+use crate::screen::{App, Platform, Screen};
 use studio_engine::Engine;
 use transport::Transport as _;
 

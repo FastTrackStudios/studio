@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Studio for iPhone (apps/studio with the `phone` feature, docs/one-app.md):
+# Studio for iPhone (apps/studio's `studio-ios`: `studio` with the `phone` feature,
+# under the iPhone app's name, docs/one-app.md):
 # `dx bundle --platform ios` (apps/studio/Dioxus.toml's [ios] and
 # [ios.plist], which hold the Info.plist keys), plus what dx doesn't do. `just bundle-ios sim|device`.
 #
@@ -92,9 +93,10 @@ export CXX_aarch64_apple_ios_sim="$bin_ios/clang++-iphonesimulator"
 
 cd "$ROOT/apps/studio"
 DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform ios --renderer native --target "$target" \
-    --package-types ios --features phone ${flags[@]+"${flags[@]}"} >&2
+    --package-types ios --bin studio-ios --features phone ${flags[@]+"${flags[@]}"} >&2
 
-out="$ROOT/target/dx/studio/$profile/ios"
+# Where TestFlight's signing (airlock's sign.sh) takes the .app from.
+out="$ROOT/target/dx/studio-ios/$profile/ios"
 app="$(find "$out" -maxdepth 1 -name '*.app' -type d | head -1)"
 [ -n "$app" ] || { echo "no .app under $out" >&2; exit 1; }
 

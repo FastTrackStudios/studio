@@ -13,6 +13,13 @@ kind = "app"
 name = "studio"
 path = "src/main.rs"
 
+# Studio on a phone: the same program with the `phone` feature, under the
+# iPhone app's own name (its dx output and TestFlight's signing as they were).
+[[bin]]
+name = "studio-ios"
+path = "src/bin/studio-ios.rs"
+required-features = ["phone"]
+
 # Scripted people in Studio's windows, filmed (`just showcase`).
 [[bin]]
 name = "studio-showcase"

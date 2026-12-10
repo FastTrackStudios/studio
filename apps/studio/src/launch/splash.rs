@@ -27,7 +27,7 @@ use std::{
 
 use loading::{Opening, Progress};
 use serde::{Deserialize, Serialize};
-use studio::{hub::Hub, screen::Platform};
+use crate::{hub::Hub, screen::Platform};
 use studio_engine::{Engine, load_feed::Feed};
 
 /// One line the splash reads.
@@ -177,10 +177,10 @@ impl Following {
     }
 }
 
-/// Every window given the project before any is shown (`studio::opening`).
+/// Every window given the project before any is shown (`crate::opening`).
 pub fn catch_up(platforms: &[Platform], hub: &Rc<RefCell<Hub>>, engine: &Engine, now_ms: fn() -> f64, within: Duration) {
     let studios: Vec<_> = platforms.iter().map(|platform| platform.studio.clone()).collect();
-    studio::opening::catch_up(&studios, hub, engine, now_ms, within, || {});
+    crate::opening::catch_up(&studios, hub, engine, now_ms, within, || {});
 }
 
 /// The load of `name` begun on `engine`, when the app opens one at start.
