@@ -218,8 +218,14 @@ impl Screen {
     }
 
     /// A read's answer.
+    ///
+    /// A read changes nothing, so nothing is followed: it's read from
+    /// memos and while the project is borrowed (`busk::fill`), where
+    /// `follow` setting the project signal panicked (already borrowed).
     pub fn read_action(&self, action: Action) -> Option<serde_json::Value> {
-        self.request(action).ok().flatten()
+        let engine = self.running()?;
+        let name = action.name().to_string();
+        engine.run(Request { by: BY, action }).inspect_err(|why| tracing::debug!(action = %name, error = %why, "studio-ios: refused")).ok().flatten()
     }
 
     /// What's live on the show's desk, as the engine has it.
