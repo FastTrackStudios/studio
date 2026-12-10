@@ -1,5 +1,5 @@
 //! Where the app opens: Home, or what its launch arguments ask for
-//! (`--place`, `--setlist`, `--tab`, `--song`, `--realtime`): a person's last place
+//! (`--place`, `--setlist`, `--tab`, `--song`, `--realtime`, `--listen`): a person's last place
 //! another day, and today the simulator's shots
 //! (`xcrun simctl launch … --setlist "Sunday Morning" --tab lights`).
 
@@ -17,6 +17,8 @@ pub struct Opening {
     pub song: Option<usize>,
     /// Realtime: no set planned (busking), over Home.
     pub realtime: bool,
+    /// Listen from the song shown as soon as it opens (as its Play press).
+    pub listen: bool,
 }
 
 /// A place by the name the pill says, any case.
@@ -47,6 +49,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Opening, String> 
             }
             "--setlist" => opening.setlist = Some(value()?),
             "--realtime" => opening.realtime = true,
+            "--listen" => opening.listen = true,
             "--tab" => {
                 let name = value()?;
                 opening.tab = Some(tab_named(&name).ok_or_else(|| format!("no setlist tab {name}"))?);
@@ -59,7 +62,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Opening, String> 
             other if other.starts_with("-NS") || other.starts_with("-Apple") => {
                 let _ = args.next();
             }
-            other => return Err(format!("{other}: not a launch argument (--place, --setlist, --tab, --song, --realtime)")),
+            other => return Err(format!("{other}: not a launch argument (--place, --setlist, --tab, --song, --realtime, --listen)")),
         }
     }
     Ok(opening)

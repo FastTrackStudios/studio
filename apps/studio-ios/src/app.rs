@@ -194,6 +194,15 @@ fn Phone(given: Given) -> Element {
             }
         }
     });
+    // `--listen`: the set heard from the song shown, once opened.
+    use_hook({
+        let (phone, listen) = (phone.clone(), given.opening.listen);
+        move || {
+            if listen {
+                crate::phone_pages::listen_from(&phone, order.peek().as_ref(), at.peek().song);
+            }
+        }
+    });
     let on_does = {
         let phone = phone.clone();
         move |does: Does| match does {

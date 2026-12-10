@@ -61,6 +61,15 @@ pub fn act(phone: &PhoneEngine, does: &Does) -> Option<Option<String>> {
     Some(done.err().inspect(|why| tracing::warn!(error = %why, "studio-ios: a press that plays was refused")))
 }
 
+/// Listen from song `song` of `order` (the launch's `--listen`).
+pub fn listen_from(phone: &PhoneEngine, order: Option<&RunningOrder>, song: usize) {
+    let Some(order) = order else { return };
+    let from = order.songs().get(song).map(|row| row.entry);
+    if let Err(why) = phone.listen(&order.id, from) {
+        tracing::warn!(error = %why, "studio-ios: --listen was refused");
+    }
+}
+
 /// The song the Chart or Lyrics tab shows, moved to the song playing when
 /// the set shown is the one loaded and it moved on (desktop Home follows
 /// the song playing the same way): `playing`, the song playing's place
