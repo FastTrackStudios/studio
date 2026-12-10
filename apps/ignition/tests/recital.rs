@@ -1,12 +1,18 @@
 //! Ignition as it runs Saturday, headless: the recital opened, Ableton's
 //! position followed (a Live made here, answering as Studio Link does),
-//! each song's sidecar show lighting the stage, the busk pressed over the
+//! each song's light show lighting the stage, the busk pressed over the
 //! lights' link, and sACN out on universe 1.
 //!
-//! The recital's library is the owner's and big, so it is named, not kept
-//! in the repo: `IGNITION_RECITAL=<folder with Songs/ and Setlists/>`. A
-//! copy is made; nothing in the folder is changed. Without it the test
-//! says so and passes.
+//! A song's show comes in one of two forms, and Ignition plays both as
+//! Studio does: in a sidecar (`Ignition/<name>.ignition`, named by the
+//! session's `light-show` line) or embedded in the session itself (its
+//! lighting items and `venue`, as Voyager's sessions have it).
+//!
+//! The recital's libraries are the owner's, so they are named, not kept in
+//! the repo, each a folder with Songs/ and Setlists/:
+//! `IGNITION_RECITAL` (sidecar shows), `IGNITION_RECITAL_EMBEDDED`
+//! (embedded). A copy is made; nothing in the folder is changed. Without
+//! one, its test says so and passes.
 
 use std::{
     net::{Ipv4Addr, SocketAddr, UdpSocket},
@@ -109,20 +115,35 @@ impl Drop for Running {
     }
 }
 
-fn library() -> Option<PathBuf> {
-    let Some(folder) = std::env::var_os("IGNITION_RECITAL") else {
-        eprintln!("IGNITION_RECITAL isn't set: the recital isn't played");
+fn library(variable: &str) -> Option<PathBuf> {
+    let Some(folder) = std::env::var_os(variable) else {
+        eprintln!("{variable} isn't set: that recital isn't played");
         return None;
     };
     Some(PathBuf::from(folder))
 }
 
 #[test]
-fn ignition_follows_live_through_the_recital_lights_it_and_busks_over_the_link() {
-    let Some(recital) = library() else { return };
+fn ignition_follows_live_through_the_recital_with_sidecar_shows_lights_it_and_busks_over_the_link() {
+    if let Some(recital) = library("IGNITION_RECITAL") {
+        follow_light_and_busk(&recital);
+    }
+}
+
+#[test]
+fn ignition_follows_live_through_the_recital_with_embedded_shows_lights_it_and_busks_over_the_link() {
+    if let Some(recital) = library("IGNITION_RECITAL_EMBEDDED") {
+        follow_light_and_busk(&recital);
+    }
+}
+
+/// The recital in `recital` opened, Live followed from beat 40 (before
+/// DTLA Cinematic Intro's show comes in) to 200 (lit), and Black out
+/// pressed over the lights' link.
+fn follow_light_and_busk(recital: &Path) {
     let base = tempfile::tempdir().expect("a folder");
     let copy = base.path().join("library");
-    copy_tree(&recital, &copy);
+    copy_tree(recital, &copy);
     let (data, config, runtime) = (base.path().join("data"), base.path().join("config"), base.path().join("run"));
     for folder in [&data, &config, &runtime] {
         std::fs::create_dir_all(folder).expect("made");
