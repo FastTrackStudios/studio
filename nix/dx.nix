@@ -1,0 +1,28 @@
+# dx (dioxus-cli) at the version of the dioxus crate in Cargo.lock
+# (0.8.0-alpha.3): dx writes the asset!() table into the binary it builds,
+# and only the matching version can. nixpkgs' recipe with its source moved
+# to the crates.io release, as Drive builds it (drive/nix/dx.nix): the same
+# hashes, so the same store path. The fleet's dx (devenv-fleet/dioxus) is
+# 0.8.0-alpha.0; drop this override once the fleet moves to alpha.3.
+{
+  dioxus-cli,
+  fetchCrate,
+  rustPlatform,
+}:
+dioxus-cli.overrideAttrs (
+  final: _: {
+    version = "0.8.0-alpha.3";
+    src = fetchCrate {
+      pname = "dioxus-cli";
+      inherit (final) version;
+      hash = "sha256-n1Lk9eCjr1vGqvCDbrOmbU7TTvdcGdx/chRsj4Z3a+Q=";
+    };
+    cargoDeps = rustPlatform.fetchCargoVendor {
+      inherit (final) src;
+      name = "dioxus-cli-${final.version}-vendor";
+      hash = "sha256-nqGrW0Sf7DWdrSXSKcSl+FlO+1NY4uZA7G7G4AGItuw=";
+    };
+    doCheck = false;
+    doInstallCheck = false;
+  }
+)

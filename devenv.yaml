@@ -13,6 +13,10 @@ inputs:
         follows: nixpkgs
     overlays:
       - default
+  # dx, binaryen and wasm-bindgen for the web app (devenv-fleet/dioxus),
+  # at pins.json's nixpkgs-dx revision.
+  nixpkgs-dx:
+    url: github:NixOS/nixpkgs/d99b013d5d1931ad77fe3912ed218170dec5d9a4
   devenv-fleet:
     url: github:FastTrackStudios/devenv-fleet/8d18c794bb627377415af2aae3f067d136f6ddfd
     flake: false
@@ -21,3 +25,7 @@ imports:
   # Not devenv-fleet/telemetry: it runs Teley, and this workspace exports
   # to the host's collector on :4318 (which forwards to OpenObserve).
   - devenv-fleet/rust
+  # The web app (apps/studio-web): dx, binaryen (wasm-opt), wasm-bindgen-cli
+  # at Cargo.lock's version, and clang for C in wasm crates (tree-sitter's
+  # grammars under the chart editor), set for the wasm target only.
+  - devenv-fleet/dioxus

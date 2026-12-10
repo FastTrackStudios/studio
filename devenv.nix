@@ -9,7 +9,7 @@
 # reads STUDIO_WINDOW_LIBRARY_PATH but `just studio`), never as `packages`:
 # a package's dev output would join PKG_CONFIG_PATH, which alsa-sys's
 # build script watches, and every crate above it would miss.
-{ pkgs, lib, ... }:
+{ pkgs, lib, inputs, ... }:
 let
   linux = pkgs.stdenv.isLinux;
   # What the window loads at run time (dlopen), not at build time: winit's
@@ -29,8 +29,13 @@ let
     libxrandr
     libxcb
   ]);
+  pkgsDx = import inputs.nixpkgs-dx { inherit (pkgs.stdenv) system; };
 in
 {
+  # The web app is built with `dx bundle --platform web`: dx must be the
+  # version of the dioxus crate in Cargo.lock (nix/dx.nix).
+  fleet.dioxus.package = pkgsDx.callPackage ./nix/dx.nix { };
+
   # The sound card (features/engine/devices/sound-card) is cpal, which links
   # ALSA on Linux and finds it with pkg-config. Today's Studio adds the same.
   packages = with pkgs; [ pkg-config ] ++ lib.optionals linux [ alsa-lib alsa-lib.dev ];
