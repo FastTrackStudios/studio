@@ -9,10 +9,11 @@ use std::{
         Arc, Mutex, PoisonError, Weak,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use dioxus::prelude::*;
+use web_time::Instant;
 use parameters::{Normalized, Parameter};
 use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Profile, ProfileDocument, RigFiles, StackId};
 use tuner_dsp::{self as pitch, TunerReading};
@@ -68,14 +69,19 @@ impl Live {
 
 /// The tuner's listening, off the screen's thread: while it's shown, ten
 /// times a second, the instrument's latest frames read for their pitch.
+/// A browser has no thread for it: there the reading is taken when the
+/// screen asks (it asks ten times a second).
 #[derive(Clone)]
 pub struct Tuner {
     shown: Arc<AtomicBool>,
     latest: Arc<Mutex<Option<TunerReading>>>,
+    #[cfg(target_arch = "wasm32")]
+    rig: (Weak<dyn LiveRig>, u32),
 }
 
 impl Tuner {
     /// Starts its thread, listening to `rig` at `rate` while the rig is there.
+    #[cfg(not(target_arch = "wasm32"))]
     fn start(rig: Weak<dyn LiveRig>, rate: u32) -> Self {
         let tuner = Tuner { shown: Arc::new(AtomicBool::new(false)), latest: Arc::new(Mutex::new(None)) };
         let (shown, latest) = (tuner.shown.clone(), tuner.latest.clone());
@@ -95,6 +101,12 @@ impl Tuner {
         tuner
     }
 
+    /// Listening to `rig` at `rate`, read when the screen asks.
+    #[cfg(target_arch = "wasm32")]
+    fn start(rig: Weak<dyn LiveRig>, rate: u32) -> Self {
+        Tuner { shown: Arc::new(AtomicBool::new(false)), latest: Arc::new(Mutex::new(None)), rig: (rig, rate) }
+    }
+
     fn show(&self, shown: bool) {
         self.shown.store(shown, Relaxed);
         if !shown {
@@ -103,8 +115,16 @@ impl Tuner {
     }
 
     /// The reading since the last take, if any.
+    #[cfg(not(target_arch = "wasm32"))]
     fn take(&self) -> Option<TunerReading> {
         self.latest.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    /// The reading now, while it's shown.
+    #[cfg(target_arch = "wasm32")]
+    fn take(&self) -> Option<TunerReading> {
+        let rig = self.rig.0.upgrade()?;
+        self.shown.load(Relaxed).then(|| pitch::read(&rig.heard(), self.rig.1 as f32, pitch::BASS_FLOOR_HZ))
     }
 }
 

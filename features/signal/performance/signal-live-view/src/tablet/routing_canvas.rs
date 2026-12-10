@@ -168,8 +168,90 @@ pub fn RoutingCanvas(
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = (modules, selected, fold, fit, focus, on_pick);
-        rsx! { div {} }
+        let _ = (fold, fit, focus);
+        dom::grid(modules, selected, on_pick)
+    }
+}
+
+/// The grid in a browser: the same modules and cells as DOM boxes (no
+/// cables, faces or art: those are the native canvas's), a tap picking a
+/// block or a module.
+#[cfg(target_arch = "wasm32")]
+mod dom {
+    use super::*;
+
+    fn cells(item: &CanvasItem) -> Vec<CanvasCell> {
+        match item {
+            CanvasItem::Col(c) => c.clone(),
+            CanvasItem::Lanes(c) => c.iter().map(|(_, c)| c.clone()).collect(),
+            CanvasItem::Merge(c, into) => c.iter().chain([into]).map(|(_, c)| c.clone()).collect(),
+        }
+    }
+
+    pub(super) fn grid(modules: Vec<CanvasModule>, selected: Option<CanvasSel>, on_pick: EventHandler<CanvasPick>) -> Element {
+        rsx! {
+            div {
+                style: "display: flex; gap: 14px; align-items: flex-start; padding: 16px; height: 100%; overflow: auto; box-sizing: border-box;",
+                onclick: move |_| on_pick.call(CanvasPick::Clear),
+                for module in modules {
+                    {
+                        let picked = selected == Some(CanvasSel::Module(module.name.clone()));
+                        let border = if module.bare { "transparent".to_string() } else { module.colour.clone() };
+                        let width = if picked { 2 } else { 1 };
+                        let (name, ids) = (module.name.clone(), module.ids());
+                        rsx! {
+                            div {
+                                key: "{module.name}",
+                                style: "display: flex; flex-direction: column; gap: 8px; padding: 8px; border: {width}px solid {border}; border-radius: 10px;",
+                                if !module.bare {
+                                    div {
+                                        style: "font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: {module.colour}; cursor: pointer;",
+                                        onclick: move |e: MouseEvent| {
+                                            e.stop_propagation();
+                                            on_pick.call(CanvasPick::Module(name.clone(), ids.clone()));
+                                        },
+                                        "{module.name}"
+                                    }
+                                }
+                                div { style: "display: flex; gap: 8px;",
+                                    for (n, item) in module.items.iter().enumerate() {
+                                        div { key: "{n}", style: "display: flex; flex-direction: column; gap: 8px;",
+                                            for cell in cells(item) {
+                                                Cell { key: "{cell.id}", picked: selected == Some(CanvasSel::Block(cell.id.clone())), cell, on_pick }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[component]
+    fn Cell(cell: CanvasCell, picked: bool, on_pick: EventHandler<CanvasPick>) -> Element {
+        let opacity = if cell.lit { "1" } else { ".4" };
+        let width = if picked { 3 } else { 1 };
+        let style = if cell.empty { "dashed" } else { "solid" };
+        let id = cell.id.clone();
+        rsx! {
+            div {
+                style: "width: 96px; min-height: 64px; padding: 6px 8px; box-sizing: border-box; border: {width}px {style} {cell.colour}; border-radius: 8px; opacity: {opacity}; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between;",
+                onclick: move |e: MouseEvent| {
+                    e.stop_propagation();
+                    on_pick.call(CanvasPick::Block(id.clone()));
+                },
+                div { style: "font-size: 10px; text-transform: uppercase; color: {cell.colour};", "{cell.kind}" }
+                div { style: "font-size: 13px; font-weight: 600;", "{cell.name}" }
+                if let Some(value) = &cell.value {
+                    div { style: "font-size: 12px;", "{value}" }
+                } else if !cell.sub.is_empty() {
+                    div { style: "font-size: 10px; opacity: .7; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;", "{cell.sub}" }
+                }
+            }
+        }
     }
 }
 

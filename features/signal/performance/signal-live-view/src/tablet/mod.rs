@@ -43,6 +43,7 @@ use crate::adapter::{Live, Rig};
 /// Where the routing grid looks for its block faces' manifest
 /// (`rig-faces/faces.json`): `SIGNAL_FRAME_DIR`, else nowhere (no faces:
 /// every block wears its glyph).
+#[cfg(not(target_arch = "wasm32"))]
 fn faces_dir() -> std::path::PathBuf {
     std::env::var_os("SIGNAL_FRAME_DIR").map_or_else(std::path::PathBuf::new, Into::into)
 }

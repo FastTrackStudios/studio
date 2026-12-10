@@ -1,7 +1,9 @@
 //! What the screen decides without touching anything: tap tempo, and
 //! whether a press was a tap or a hold.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use signal_performance::Outcome;
 
