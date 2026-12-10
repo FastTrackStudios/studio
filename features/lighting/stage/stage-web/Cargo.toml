@@ -1,0 +1,30 @@
+[package]
+name = "stage-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The 3D stage in a browser: the venue read from Drive (or the made-up library), drawn by stage-3d on WebGPU in Ignition's tabs, lit by this page's lighting engine, a remote Studio's frames, or the song's show"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The stage itself, and what it reads.
+stage-3d.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+futures-util.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+dioxus = { workspace = true, features = ["web"] }
+bevy.workspace = true
+wasm-bindgen = "0.2.127"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3.104"
+futures-channel = "0.3.34"
+web-sys = { version = "0.3.104", features = ["Location", "Window", "Document", "Element", "HtmlCanvasElement", "Navigator", "Performance", "WebSocket", "MessageEvent", "BinaryType"] }
+
+[dev-dependencies]
+lighting-data.workspace = true
+pollster.workspace = true

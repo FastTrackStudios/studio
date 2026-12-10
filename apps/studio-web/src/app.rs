@@ -348,7 +348,10 @@ pub fn Studio(ready: Ready) -> Element {
             _ => rsx! {},
         },
         Some(tab @ (Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser)) => rsx! { crate::signal::SignalTab { tab, library: library.clone() } },
-        Some(tab) if tab.is_lights() => rsx! { crate::lights::LightsTab { tab, realtime: matches!(at.read().top(), Some(Opened::Realtime)), width: width() } },
+        Some(tab) if tab.is_lights() => {
+            let song = (shows_playing && seconds() >= 0.0).then(|| seconds());
+            rsx! { crate::lights::LightsTab { tab, realtime: matches!(at.read().top(), Some(Opened::Realtime)), width: width(), library: library.clone(), seconds: song } }
+        }
         Some(Tab::Chart | Tab::Lyrics) => match chart() {
             Some(read) => rsx! { crate::sheet::SheetPage { tab: tab.unwrap_or(Tab::Chart), read, width: launcher_view::page_width(width()), seconds, on_seek: seek } },
             None => rsx! {},

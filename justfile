@@ -463,7 +463,7 @@ studio-connect-ableton-windows:
 
 # Studio on the web (docs/web.md): Signal's rig module beside the page,
 # then `dx bundle`; served from target/dx/studio-web/release/web/public.
-bundle-web: web-signal web-engine
+bundle-web: web-signal web-engine web-stage
     cd apps/studio-web && dx bundle --platform web -p studio-web --release
 
 # Signal's browser rig (apps/signal-web) copied to the page's public/signal/.
@@ -478,8 +478,24 @@ web-engine:
     mkdir -p apps/studio-web/public/engine
     cp web/engine/dist/studio-web-engine.wasm web/engine/dist/*.js apps/studio-web/public/engine/
 
+# Ignition's stage (apps/stage-page, its own wasm, bundled by dx) beside the
+# page's (stage/), with the stage's own meshes (stage/meshes/) and, for the
+# made-up library, Room 138, its profiles and its recording laid out
+# as lighting-data's data/ (what Drive's Studio/Lighting/ holds), with
+# gdtf/index.json naming the profiles (a folder can't be listed over HTTP).
+web-stage:
+    cd apps/stage-page && dx bundle --platform web -p stage-page --release
+    rm -rf apps/studio-web/public/stage && mkdir -p apps/studio-web/public/stage/data/venues apps/studio-web/public/stage/data/profiles apps/studio-web/public/stage/data/goldens
+    cp -r target/dx/stage-page/release/web/public/. apps/studio-web/public/stage/
+    cp -r features/lighting/stage/stage-3d/assets apps/studio-web/public/stage/meshes
+    cp -r features/lighting/shared/lighting-data/data/venues/room138-cbu apps/studio-web/public/stage/data/venues/
+    cp -r features/lighting/shared/lighting-data/data/gdtf apps/studio-web/public/stage/data/gdtf
+    cp features/lighting/shared/lighting-data/data/profiles/ignition.ig-profile apps/studio-web/public/stage/data/profiles/
+    cp features/lighting/shared/lighting-data/data/goldens/out-of-the-black.frames.zz apps/studio-web/public/stage/data/goldens/
+    cd apps/studio-web/public/stage/data/gdtf && find . -name '*.gdtf' | sed 's|^\./||' | sort | jq -R . | jq -s . > index.json
+
 # The page while working on it, the made-up library (`?fixture`).
-web-serve: web-signal web-engine
+web-serve: web-signal web-engine web-stage
     cd apps/studio-web && dx serve --platform web -p studio-web
 
 # The bundle in headless Chrome: Home, a set, Chart, Lyrics following, a link, sign-in.

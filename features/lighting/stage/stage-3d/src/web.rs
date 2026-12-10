@@ -41,8 +41,9 @@ pub struct WebTarget {
 }
 
 /// Starts the stage `config` says in `target`'s canvas, lit by `dmx`,
-/// spending what `spend` says. Returns at once: the browser drives it.
-pub fn run_web(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, target: &WebTarget) {
+/// spending what `spend` says, with whatever `host` adds to the app (a
+/// system that counts pictures). Returns at once: the browser drives it.
+pub fn run_web(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, target: &WebTarget, host: impl FnOnce(&mut App)) {
     let config = VizConfig { quality: spend.quality, assets_dir: target.assets.clone(), venue_dir: None, ..config };
     let quality = config.quality.for_rig(&config.venue, gdtf.as_ref());
     let spec = CameraSpec::new(&config, quality);
@@ -83,5 +84,6 @@ pub fn run_web(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, 
         .add_systems(Startup, move |mut commands: Commands, mut curves: ResMut<Assets<AutoExposureCompensationCurve>>| {
             spawn_camera(&mut commands, &mut curves, spec);
         });
+    host(&mut app);
     app.run();
 }

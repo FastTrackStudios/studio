@@ -409,6 +409,7 @@ stage-3d = { path = "features/lighting/stage/stage-3d" }
 stage-link = { path = "features/lighting/stage/stage-link" }
 stage-picture = { path = "features/lighting/stage/stage-picture" }
 stage-view = { path = "features/lighting/stage/stage-view" }
+stage-web = { path = "features/lighting/stage/stage-web" }
 streaming-store = { path = "features/project/media/streaming-store" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }
