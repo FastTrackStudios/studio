@@ -102,28 +102,42 @@ the assemblies and the binaries, not the engine; an edit in
 
 ## Order (each step compiles; desktop tests green)
 
-1. **Done:** the phone runs through the desktop's wiring (one Launcher, Hub,
-   busk, pages); studio-ios's copies deleted; `Does::Open/Project/NewProject`
-   work on the phone. Interim: the iOS app is `apps/studio` built with the
-   `phone` feature, its platform parts in `apps/studio/src/phone`.
-2. The phone's platform parts out into their crates: `audio-session`,
-   `audio-session-ios`, `audio-session-none`, `crash-report`,
+1. **Done** (b1711c0ea, 5e2b10886): the phone runs through the desktop's
+   wiring (one Launcher, Hub, busk, pages); studio-ios's copies deleted;
+   `Does::Open/Project/NewProject` work on the phone. Interim: the iOS app
+   is `apps/studio` built with the `phone` feature (`scripts/bundle/ios.sh`,
+   `--features phone`; the bundle id set after dx, as before), its
+   bootstrap in `apps/studio/src/phone`.
+2. **Done** (e0e01cc4f): the phone's platform parts in their crates:
+   `audio-session` (+ `-ios`, `-none`, `-fake`), `crash-report`,
    `library-bundle`, `stage-feed-inprocess`; `studio-assembly` picks them.
-3. `launcher-home` out of `launcher.rs` (and studio-web's `library.rs` onto it).
+3. **Done for the desktop and phone** (8db77e5b3): `launcher-home` out of
+   `launcher.rs`, taking the setlist store and presets instead of the
+   engine. studio-web's `library.rs` onto it: next (its reads go through
+   Drive, so they want a contract first).
 4. `home-actions` + `studio-hub`, then `launcher-panel`: the web's Home on
    the same panel, its engine behind `HomeActions`.
 5. `lights-busk`, `now-playing`, then `studio-screen` in parts; the binaries
    thin, `apps/studio-ios` a binary of its own again.
 
+Alongside:
+- The stage feed (78b555426, be94019cf): rw/ios-stage-fps folded into
+  `stage-feed-inprocess`: a drag moves the camera (`hand.rs`), each picture
+  wakes the page and draws a frame (made 60 / shown 60 a second, from 1,
+  measured headless on battleship), `STUDIO_STAGE_FPS=1` says the rate.
+- The phone's whole-window recital as a desktop test
+  (`cargo test -p studio --features showcase --test phone`, 0a6b29dc5).
+
 ## Left
 
+- The web (steps 3-4 for studio-web): not started. `dx bundle` for web and
+  studio-web's tests were not touched by this branch.
 - The phone's off-thread song reads (`song_loader`): the desktop reads a
   song's chart when it's shown; a large set opens slower on the phone until
   `launcher-home` gets the loader.
 - The phone driving another machine's Ignition (`link.rs`, the connect
   sheet): not ported; the phone busks locally, its default.
 - `--listen` at launch, the bench probes (`bench.rs`), the play probe.
-</content>
-</invoke>
-<invoke name="mcp__news_decade__shift_Bash">
-<parameter name="command">cd /run/media/Development/t3-worktrees/rewrite/one-app && git add docs/one-app.md && PREK_ALLOW_NO_CONFIG=1 git commit -qm "docs(one-app): the layout in small crates — shared features, platform implementations, an assembly per app, thin binaries" && git log --oneline -1; tail -2 /tmp/one-app-test-phone.log
+- The stage feed's rate on a real iPhone: measured on Linux (60/60) and in
+  the simulator (shown equals made; the simulator's GPU makes ~1/s), not on
+  a device.
