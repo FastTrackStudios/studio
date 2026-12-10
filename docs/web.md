@@ -4,7 +4,7 @@ Shared notes for the web port's parallel work. Each part keeps its own
 section; the interfaces between parts are written here first. The plan:
 `/run/media/Development/tmp/studio-web-plan.md`.
 
-- **The web app shell** (`apps/studio-web`, branch `rw/web-app`): its section.
+- **The web app shell** (`apps/studio-web`, branch `rw/web-app`): below.
 - **The web audio engine** (branch `rw/web-audio`): its section.
 - **Signal** (branch `rw/web-signal`): below.
 
@@ -188,6 +188,220 @@ node web/engine/test/run.mjs        # Chromium headless: offline null (HTTP and 
 node web/engine/test/run.mjs --shot 'views/?view=arrangement' arrangement.png --size 1600x900   # the views page, shot
 node web/engine/test/run.mjs --shot 'views/?view=mixer' mixer.png --size 1600x900
 ```
+
+## The web app shell (`apps/studio-web`)
+
+Studio's own pages in a browser: the same Launcher (Home, Sessions,
+Setlists, a setlist's Overview, Teams, Chart and Lyrics, the tab sets
+and the foot) that the phone and the desktop draw, from the same crates,
+in Dioxus on the web. Its files come from Drive. Where the set is playing
+comes from whatever plays it.
+
+```
+ Browser, next.fasttrackstudio.app/studio/  (apps/studio-web, dioxus-web)
+   ├─ Launcher pages ── launcher-view / launcher-model (as on the phone)
+   ├─ the set's files ── setlist-files' store over MemoryFiles
+   │                     └─ DriveAccess ── web-drive-access ── HTTP ──────────┐
+   ├─ Chart, Lyrics, progress ── a ShowPlayer (ClockPlayer · web audio engine │
+   │                             · RemotePlayer: another device)             │
+   ├─ Signal's tab ── signal-live-view over a LinkedRig ── the worklet's port │
+   └─ Ignition's stage ── stage-3d on WebGPU (not built yet: below)          │
+                                                                             │
+ Drive (the VPS, same origin, /studio/api) ◄─────────────────────────────────┘
+```
+
+### Building and serving
+
+In the dev shell (dx 0.8.0-alpha.3, wasm-bindgen, wasm-opt and a C
+toolchain for wasm, from devenv-fleet's `dioxus` module):
+
+```sh
+just web          # Signal's rig module beside the page, then dx bundle --release
+just web-serve    # dx serve: the made-up library, hot reload
+just web-check    # the headless browser check (tests/web/check.mjs)
+```
+
+`dx bundle` writes `target/dx/studio-web/release/web/public/`: the page,
+its wasm (wasm-opt `z`, brotli and gzip beside each file:
+`apps/studio-web/Dioxus.toml`) and `signal/` (Signal's rig, copied in by
+`just web-signal`). The page's `base_path` is `studio`: the deploy serves
+that folder at `/studio/`, every path that isn't a file answered with
+`index.html` (a share link's `/studio/s/<org>/<token>`, the sign-in's
+`/studio/auth/callback`), with a `config.json` beside it:
+
+```json
+{ "drive": "/studio/api", "callback": "/studio/auth/callback" }
+```
+
+(`callback` is that by default.) With no `config.json`, or with
+`?fixture`, the page shows the made-up library: keyflow's own fixture
+charts as three songs, one setlist, a made-up lineup and a share link
+(`/studio/s/made-up/sunday-view?fixture`). It needs no server: that is
+the harness and the headless check.
+
+**Headers**: `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` on every page (the audio
+engine's shared memory), as Drive's `docs/web.md` sets them. Drive's API
+is on the same origin, so its answers need no CORP header.
+
+### Opening a page
+
+| URL (under `/studio/`) | Opens |
+|---|---|
+| `` | Sign in if nobody is; then Home, the org Drive names as `default` |
+| `?org=<id>` | Home, that org |
+| `s/<org>/<token>`, `?share=<org>/<token>` | the setlist a share link opens, at its level |
+| `…&setlist=<name>&tab=<tab>&song=<n>` | a setlist's tab (`overview`, `teams`, `chart`, `lyrics`, `signal`, `ignition`, …), song `n` from 1 |
+| `…&place=<Home, Sessions, Setlists, Signal>` | that place |
+| `…&follow=wss://…` | following the device that plays the set (Players) |
+| `…&fixture` | the made-up library, whatever the deploy says |
+
+The same words as the phone's launch arguments (`studio-ios`'s `opening`).
+
+### Drive (`drive-access`)
+
+The page reads Drive through the `drive-access` contract:
+`DriveAccess`, spoken to Drive's API by `web-drive-access` and held in
+memory by `drive-access-fake`. **The API is Drive's**, proposed in the
+Drive repo's `docs/web.md` (branch `web/drive-server`); the two pages are
+kept in step. What the page uses of it:
+
+| `DriveAccess` | Drive's route (base `/studio/api`) |
+|---|---|
+| `session()` | `GET /orgs`: `{signed_in, who, orgs, default, auth:{issuer, client_id}}` |
+| `list(org, folder)` | `GET /tree?space=ORG&path=FOLDER`: one level, each entry's `logical` path, `dir`, `size`, `hash` |
+| `read`, `range` | `GET /tree/file?space=ORG&path=…`, `Range: bytes=a-b` (416 reads as empty) |
+| `media_url(org, hash)` | `POST /media/sign?space=ORG` `{"hash"}` → `{url: "/m/TOKEN", expires}`; the page gets `/studio/api/m/TOKEN`, streamed by `<audio>` or a worker with no token |
+| `subscribe(org, folder)` | `/tree` listed again every 5 s, changed hashes told (next: Drive's `/sync` socket, below) |
+| `open_share(link)` | `GET /s/{space}/{token}/grant`; the link's files then read by `GET /s/{space}/{token}/file?part=&path=` |
+
+**Sign-in** (`web-drive-access::sign_in`, ported from Drive's own web
+app): fts-auth (`auth.fasttrackstudio.app`) with PKCE, the `drive`
+client, back to `https://next.fasttrackstudio.app/studio/auth/callback`.
+The tokens are kept under Drive's app's `localStorage` key and its
+`drive_token` cookie, so one sign-in on the origin serves Drive and
+Studio. Each request carries `Authorization: Bearer`, refreshed a minute
+before it runs out. When `/orgs` says `signed_in: false` the page shows
+Sign in.
+
+**Paths.** Studio's files are under `Studio/` in an org's Drive tree,
+the layout Studio reads on a disk (`setlist-files`):
+`Studio/Songs/<song>/<name>.song|.session|Media/…` and
+`Studio/Setlists/…` (`.setlist`, `.event`, `People/<key>.person`,
+`Teams/<id>.team`, `<name>.org`). On opening the page lists
+`Studio/` a level at a time and reads every file under `Studio/Setlists/`
+and every `.song`, in parallel; a song's `.session` when its setlist
+opens. Signal's files (captures, cabinet IRs) are read from
+`Studio/Signal/<path as the profile names it>` when its rig loads. The
+page doesn't write yet (edits come with typed Drive documents, M4).
+
+**A share link** opens the setlist among its files (the first
+`.setlist`). **Asked of Drive** (its "not built yet" 1): a link over
+Drive-tree folders whose grant lists each file by its tree path
+(`Studio/Setlists/…`, `Studio/Songs/…`), the setlist and what it
+references; the page then reads them as it reads a signed-in org.
+
+**`drive-client`** (Drive's `/sync` over Loro, builds for wasm) is the
+next step for live changes: open `{org}/drive:files`, tell what changed
+under `Studio/`. Not used yet because on wasm it needs getrandom 0.3's
+backend cfg (`--cfg getrandom_backend="wasm_js"`, which Drive sets in its
+`.cargo/config.toml`); here that is one more flag in
+`[target.wasm32-unknown-unknown] rustflags`, which kache keys on: a
+fleet-wide change, for the owner.
+
+**What every implementation promises** is `drive-access-conformance`: a
+folder lists its files and folders with their sizes; a file reads back
+as listed; a range is exactly those bytes; a missing file or org is
+refused; a change under a subscribed folder is told until the
+subscription is dropped; a share link opens its own files and an unknown
+one is refused. `drive-access-fake` passes it. Drive's node could run it
+against itself through `web-drive-access` natively once that has a
+native `fetch`.
+
+### Players: where the set is (`show-position`)
+
+Chart lights the bar playing and follows it. Lyrics lights the line
+sung. The progress bar shows where the song is. The transport (Play and
+Pause, the round Guide button, the section steps) moves it. All of them
+go through one `ShowPlayer` (the `show-position` contract):
+
+```rust
+pub trait ShowPlayer {
+    fn act(&self, action: &ShowAction) -> Result<(), ShowError>;
+    fn position(&self) -> ShowPosition;
+}
+```
+
+`ShowPosition` is the song (`{setlist id, song index}`), seconds into it,
+playing or not, the rate, the guide, and when that was true (`stamp`, ms
+on the page's clock). The page asks every animation frame and draws
+`position.at(now)`, so it must be cheap. `ShowAction`s are `play_from`,
+`cue`, `play`, `pause`, `seek`, `guide` and `ended` (roll-on to the next
+song); `ShowPosition::apply` is their rule.
+
+| Player | Its position from | Status |
+|---|---|---|
+| `ClockPlayer` | the clock alone: a set read along with, no sound | in, the default |
+| the web audio engine (rw/web-audio) | the AudioWorklet's clock: frames played, stamped with when they reach the speakers | **to implement `ShowPlayer`**; the page takes it in place of `ClockPlayer` when the engine loads |
+| `RemotePlayer` | another device holding Tracks, over its show link | in: positions in, actions out |
+
+**For the audio engine**: `act` starts, stops, seeks and switches songs
+(`PlayFrom`/`Cue` name the song by the setlist's id and its index in
+`RunningOrder::songs()`); `position` is the last block's, stamped with
+when it reaches the speakers (render time plus the context's output
+latency). The page rolls on itself (`Ended` at the song's length) unless
+the engine does first.
+
+**Following another device** (`?follow=wss://…`): the device publishes
+its `ShowPosition` as JSON at every change and once a second while
+playing; a follower sends `ShowAction`s as JSON
+(`{"do": "seek", "seconds": 42.0}`). M1 takes a position as of its
+arrival; `transport-sync`'s clock estimate closes the gap when the
+browser plays audio too (M2). The route
+(`WS /studio/api/orgs/{org}/show/{setlist}`, relayed from the device) is
+the session work's (`docs/devices-and-modes.md`).
+
+### Signal's tab, mounted
+
+Signal, Switches, Macros and Browser show `signal-live-view`'s pages as
+desktop Studio's Home does: the starter profile (the worship guitar)
+unplugged, a controller, with **Load rig** in the sidebar. Load imports
+`/studio/signal/signal_rig.js`, makes the rig (`SignalRig.create`, its own
+context until the audio engine hands one over), takes the audio
+interface (`useInput('mic')`) and loads the profile, each capture read
+from Drive; the pages then play a `LinkedRig` (`Live::held`), its calls
+posted to the node about 30 times a second, the rig's state asked 3
+times a second and its frames (the tuner's) 10. Unload stops it. Not yet:
+the profile from the session (a `ProfileDocument` over Drive) and saving
+(`RigFiles` over Drive).
+
+### Checked in a browser (`tests/web/check.mjs`)
+
+Headless Chrome over the DevTools protocol, no npm: the bundle served
+under `/studio/` by Node's own server, at a phone's width (390) and a
+desktop's (1440): Home lists the set; Overview its songs; Teams its
+people; Chart engraves its pages on screen with its transport; Play
+lights the bar; Lyrics follows the song as it plays, the Guide round
+button toggles, section-forward seeks, Pause holds the place; a share
+link opens its set; Ignition's tab renders; Signal's tab shows the
+profile, Load starts the rig (a made-up microphone) and Unload stops it;
+and with a stub Drive where nobody is signed in, Sign in goes to the
+issuer with an S256 challenge, back to `/studio/auth/callback`.
+Screenshots of each go to a folder it names.
+
+### Not built yet
+
+- **Ignition's stage** (stage-3d on WebGPU, playing the song's cooked
+  show): the Lights tab shows Ignition's pages with no stage under them.
+  stage-3d doesn't build for wasm (sACN and Art-Net sockets,
+  `architect-process-view`, Bevy's native window features).
+- **Effects in Luau**: mlua's Luau doesn't build for
+  `wasm32-unknown-unknown` (no C/C++ standard library: `string.h`,
+  `<algorithm>`, `<climits>`). A show's programmed lighting needs none
+  (cooked ahead); busking's effects do.
+- Live changes over Drive's `/sync`, writes, the session's profile for
+  Signal, and loading Signal's pages only when its tab opens (they are
+  in the page's wasm now).
 
 ## Signal
 

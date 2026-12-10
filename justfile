@@ -460,3 +460,22 @@ studio-connect-ableton-mac:
 studio-connect-ableton-windows:
     rustup target add x86_64-pc-windows-msvc
     cargo build --release -p studio-connect-ableton --target x86_64-pc-windows-msvc
+
+# Studio on the web (docs/web.md): Signal's rig module beside the page,
+# then `dx bundle`; served from target/dx/studio-web/release/web/public.
+web: web-signal
+    cd apps/studio-web && dx bundle --platform web -p studio-web --release
+
+# Signal's browser rig (apps/signal-web) copied to the page's public/signal/.
+web-signal:
+    cargo build -q -p signal-web --target wasm32-unknown-unknown --release
+    mkdir -p apps/studio-web/public/signal
+    cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal-web/js/signal_rig.js apps/signal-web/js/signal_processor.js apps/signal-web/js/signal_module.js apps/studio-web/public/signal/
+
+# The page while working on it, the made-up library (`?fixture`).
+web-serve: web-signal
+    cd apps/studio-web && dx serve --platform web -p studio-web
+
+# The bundle in headless Chrome: Home, a set, Chart, Lyrics following, a link, sign-in.
+web-check:
+    node tests/web/check.mjs target/dx/studio-web/release/web/public
