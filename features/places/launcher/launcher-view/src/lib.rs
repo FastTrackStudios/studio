@@ -184,6 +184,8 @@ pub fn LauncherPage(
     // Whose things show: the organization's picked, else mine.
     let listed = Launcher { scope: here.org.clone(), ..home.read().clone() };
     let form = if phone { "phone" } else { "desktop" };
+    // The now-playing bar over the pill: the pages leave it room.
+    let with_now = phone && now.is_some() && on_now.is_some() && shows_now_playing(&here);
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
             Place::Home => rsx! { HomeView { home: listed.clone(), phone, on_press } },
@@ -244,6 +246,7 @@ pub fn LauncherPage(
             class: "ln",
             "data-home": "",
             "data-home-width": form,
+            "data-home-now": if with_now { "on" } else { "" },
             if !phone {
                 nav { class: "ln-side", "data-home-sidebar": "",
                     Sidebar { home: listed.clone(), at: here.clone(), on_press }

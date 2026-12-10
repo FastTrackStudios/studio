@@ -2,7 +2,8 @@
 //! reload) while the pages are worked on. The library and the setlists are
 //! read from their folders (`LAUNCHER_SONGS`, `LAUNCHER_SETLISTS`; else
 //! `~/Drive/Studio/Songs` and `Setlists`); `LAUNCHER_PLACE` (home, sessions,
-//! setlists, signal) opens it there. What a press would do in Studio (open
+//! setlists, signal) opens it there; `LAUNCHER_NOW_PLAYING` shows the
+//! now-playing bar. What a press would do in Studio (open
 //! a session, make a project) is printed instead.
 //!
 //! ```sh
@@ -257,8 +258,17 @@ fn App(windowed: bool, width: f64, #[props(default)] ignition: Option<String>) -
         does => eprintln!("launcher-dev: Studio would do {does:?}"),
     };
     let width = use_memo(move || surface() / scale());
+    // `LAUNCHER_NOW_PLAYING="Title|Section · Set|seconds|length"`: the
+    // now-playing bar as the phone shows it while a song is loaded.
+    let now = std::env::var("LAUNCHER_NOW_PLAYING").ok().map(|given| {
+        let mut parts = given.split('|');
+        let mut text = || parts.next().unwrap_or_default().to_owned();
+        let (title, line, seconds, length) = (text(), text(), text(), text());
+        launcher_view::NowPlaying { title, line, playing: true, seconds: seconds.parse().unwrap_or(0.0), length: length.parse().ok() }
+    });
+    let on_now = EventHandler::new(|press: launcher_view::NowPress| eprintln!("launcher-dev: now playing {press:?}"));
     rsx! {
-        launcher_view::LauncherPage { home, at, order, session, song, width, on_does,
+        launcher_view::LauncherPage { home, at, order, session, song, width, on_does, now, on_now,
             page: match (&ignition, at.read().tab()) {
                 (Some(state), Some(tab)) if tab == launcher_model::navigation::Tab::Ignition => rsx! { ignition::DevIgnition { state: state.clone() } },
                 _ => rsx! {},

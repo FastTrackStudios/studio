@@ -74,7 +74,8 @@ pub fn listen_from(phone: &PhoneEngine, order: Option<&RunningOrder>, song: usiz
 /// simulator, a desktop run): `press` (Chart's Play, as the transport
 /// presses it) two seconds after the window opens, then where the engine
 /// is said every half second for twenty: the song, its position, whether
-/// it plays, the device it plays on. Off unless set.
+/// it plays, the device it plays on and the frames it has played, and the
+/// master's peak (what's heard). Off unless set.
 pub fn use_play_probe(phone: &PhoneEngine, press: Callback<()>) {
     let phone = phone.clone();
     use_future(move || {
@@ -89,8 +90,21 @@ pub fn use_play_probe(phone: &PhoneEngine, press: Callback<()>) {
             for _ in 0..40 {
                 futures_timer::Delay::new(Duration::from_millis(500)).await;
                 let now = phone.now();
-                let (device, status) = phone.started().map(|engine| (engine.device_name(), format!("{:?}", engine.device_status()))).unwrap_or_default();
-                tracing::info!(seconds = now.seconds, playing = now.playing, entry = ?now.entry, %device, %status, "studio-ios probe: where the engine is");
+                let Some(engine) = phone.started() else {
+                    tracing::info!("studio-ios probe: no engine");
+                    continue;
+                };
+                let (status, master) = (engine.device_status(), engine.levels().master());
+                tracing::info!(
+                    seconds = now.seconds,
+                    playing = now.playing,
+                    entry = ?now.entry,
+                    device = %engine.device_name(),
+                    frames = status.frames,
+                    xruns = status.xruns,
+                    peak = master.peak_left.max(master.peak_right),
+                    "studio-ios probe: where the engine is"
+                );
             }
         }
     });
