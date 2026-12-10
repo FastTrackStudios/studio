@@ -505,3 +505,8 @@ web-serve: web-signal web-engine web-stage
 # The bundle in headless Chrome: Home, a set, Chart, Lyrics following, a link, sign-in.
 web-check:
     node tests/web/check.mjs target/dx/studio-web/release/web/public
+
+# The same check against a throwaway Drive node on a spare port (18196):
+# opens from it, then a setlist put from outside shows up live over /sync.
+web-check-drive:
+    tests/web/drive-fixture.sh target/dx/studio-web/release/web/public

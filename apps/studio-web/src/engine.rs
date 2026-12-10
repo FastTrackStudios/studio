@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-pub use launcher_model::device_mode::Mode;
+use launcher_model::device_mode::Mode;
 use project::ProjectAction;
 use show_position::{ShowAction, ShowError, ShowPlayer, ShowPosition, SongOf};
 

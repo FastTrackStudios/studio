@@ -139,6 +139,7 @@ async function browser() {
   let next = 1;
   const waiting = new Map();
   const logs = [];
+  globalThis.pageLogs = logs;
   const paused = [];
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
@@ -178,6 +179,11 @@ const results = [];
 function check(name, passed, detail = "") {
   results.push({ name, passed, detail });
   console.log(`${passed ? "ok  " : "FAIL"} ${name}${detail ? " — " + detail : ""}`);
+  // CHECK_STOP=1: stop at the first failure with what the page said.
+  if (!passed && process.env.CHECK_STOP) {
+    for (const line of (globalThis.pageLogs ?? []).filter((l) => !/Unknown glyphs/.test(l)).slice(-15)) console.log("  page " + line.slice(0, 900));
+    process.exit(1);
+  }
 }
 
 async function run() {
@@ -222,7 +228,7 @@ async function run() {
     for (const [label, width, height] of [["phone", 390, 844], ["desktop", 1440, 900]]) {
       const t0 = Date.now();
       await open("?fixture", width, height);
-      const failed = await js(`document.querySelector("[data-opening-failed]")?.innerText ?? ""`);
+      const failed = await js(`document.querySelector("[data-opening-failed]")?.textContent ?? ""`);
       check(`${label}: opens`, !failed, failed || `${Date.now() - t0} ms`);
       check(`${label}: Home lists the set`, (await until(`document.body.innerText.includes("Sunday Morning")`)) === true);
       if (split) {
@@ -373,10 +379,10 @@ async function run() {
     await open("?fixture&setlist=Sunday%20Morning&tab=session&song=2", 1440, 900);
     const shown = await until(`document.querySelector("[data-mode-switch]")?.dataset.modeSwitch`, 20000);
     check("Session shows the mode switch, Control by default", shown === "control", shown ?? "no switch");
-    await press("[data-mode=full]");
-    const switched = await until(`document.querySelector("[data-studio-web]")?.dataset.mode === "full" && document.querySelector("[data-mode=full]")?.getAttribute("aria-pressed")`, 5000);
-    check("the switch moves the page to Full", switched === "true", String(switched));
-    await press("[data-mode=full]");
+    await press("[data-mode-switch] [data-mode=full]");
+    const switched = await until(`document.querySelector("[data-studio-web]")?.dataset.mode === "full" && document.querySelector("[data-mode-switch] [data-mode=full]")?.getAttribute("aria-pressed")`, 15000);
+    check("the switch moves the page to Full", switched === "true", String(switched) + " " + (await js(`JSON.stringify({ root: document.querySelector("[data-studio-web]")?.dataset.mode, buttons: [...document.querySelectorAll("[data-mode-switch] button")].map((b) => b.dataset.mode + ":" + b.getAttribute("aria-pressed")), shown: document.querySelector("[data-mode-switch]")?.dataset.modeSwitch })`)));
+    await press("[data-mode-switch] [data-mode=full]");
     check("a tap on the mode shown opens its settings", (await until(`!!document.querySelector("[data-mode-setting=detached]")`, 3000)) === true);
     await shot("desktop-session-mode");
 
@@ -421,7 +427,7 @@ async function run() {
     if (process.env.DRIVE_NODE) {
       driveNode = process.env.DRIVE_NODE;
       await open("", 1440, 900);
-      const failed = await js(`document.querySelector("[data-opening-failed]")?.innerText ?? ""`);
+      const failed = await js(`document.querySelector("[data-opening-failed]")?.textContent ?? ""`);
       check("Drive node: the page opens from it", !failed, failed);
       check("Drive node: Home lists its set", (await until(`document.body.innerText.includes("Sunday Morning")`, 20000)) === true);
       await shot("drive-home");

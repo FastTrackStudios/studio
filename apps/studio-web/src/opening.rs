@@ -27,7 +27,7 @@ pub struct Opening {
     pub follow: Option<String>,
     /// How much engine this page starts with (`?mode=synced|follow|full`;
     /// Control: none), until the Session page's switch says otherwise.
-    pub mode: crate::engine::Mode,
+    pub mode: launcher_model::device_mode::Mode,
 }
 
 impl Default for Opening {
@@ -43,7 +43,7 @@ impl Default for Opening {
             fixture: false,
             follow: None,
             // A page opens hearing nothing: listening is a choice.
-            mode: crate::engine::Mode::Control,
+            mode: launcher_model::device_mode::Mode::Control,
         }
     }
 }

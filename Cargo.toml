@@ -477,9 +477,6 @@ tuner-dsp = { path = "features/signal/performance/tuner-dsp" }
 unison = { path = "features/dsp/pitch/unison" }
 unison-engine = { path = "features/dsp/pitch/unison-engine" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
-# printpdf with its JS API behind a feature: its wasm exports kept the
-# Session chunk in the web page's first download (vendor/printpdf/FTS-PATCH.md).
-printpdf = { path = "vendor/printpdf" }
 video = { path = "foundation/video" }
 video-decoder = { path = "features/items/video/video-decoder" }
 video-decoder-conformance = { path = "features/items/video/video-decoder-conformance" }
@@ -697,6 +694,9 @@ dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b7060
 # today's Studio patches it to its vendored copy, which adds wide x86 registers
 # with bit-for-bit the same output (FTS-PATCH.md in that folder).
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
+# printpdf with its JS API behind a feature: its wasm exports kept the
+# Session chunk in the web page's first download (vendor/printpdf/FTS-PATCH.md).
+printpdf = { path = "vendor/printpdf" }
 dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 # nice-plug-dioxus at `fts-baseview-03` is written against baseview 0.3.3.
 baseview = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.6.1" }

@@ -35,6 +35,7 @@ pub enum Chunk {
     Ignition(crate::lights::LightsTabProps),
 }
 
+#[cfg(feature = "split")]
 impl Chunk {
     /// The chunk's name, as the page's root says it once loaded (`data-chunk-<name>`).
     pub fn name(&self) -> &'static str {

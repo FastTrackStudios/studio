@@ -179,7 +179,7 @@ pub fn save_soon(library: &Library, told: impl Fn(Result<Saved, DriveError>) + '
         return;
     }
     let library = library.clone();
-    dioxus::prelude::spawn(async move {
+    spawn(async move {
         while library.again.replace(false) {
             let saved = save(&library).await;
             told(saved);
@@ -234,7 +234,7 @@ pub fn watch(library: &Library, changed: impl Fn() + 'static) -> Vec<Subscriptio
                         return;
                     }
                     let (library, changed) = (library.clone(), changed.clone());
-                    dioxus::prelude::spawn(async move {
+                    spawn(async move {
                         if reread(&library, &change.path).await.is_ok() {
                             changed();
                         }
@@ -243,6 +243,15 @@ pub fn watch(library: &Library, changed: impl Fn() + 'static) -> Vec<Subscriptio
             )
         })
         .collect()
+}
+
+/// `work` run on its own. Drive's callbacks come from outside Dioxus, so
+/// in the browser it goes to the page's executor, not Dioxus's `spawn`.
+fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(work);
+    #[cfg(not(target_arch = "wasm32"))]
+    dioxus::prelude::spawn(work);
 }
 
 /// Each song of `order` whose session isn't read yet, fetched.

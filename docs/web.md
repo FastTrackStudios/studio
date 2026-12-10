@@ -56,8 +56,16 @@ media (JS, on the page)                                → web/engine/js/studio-
   as a bearer). The decoders then range-read `/studio/api/m/{token}` on the
   app's own origin and need no token. URLs are signed again on a `load`
   within 5 minutes of expiring. Drive owns S3/R2; Studio never talks to
-  object storage. **Open:** how an item's `source` names its proxy (a
-  BLAKE3 hash, or a location and path). The web app decides, with Drive.
+  object storage.
+- **An item's `source`** (proposed to Drive, built): the path of its
+  media from the song's folder, as the desktop writes it
+  (`Media/drums.wav`, the proxy the desktop renders there). Loading a
+  session, the page names each item's media by its Drive tree path
+  (`Studio/Songs/<song>/Media/drums.wav`: `engine::media_id`), and
+  `DriveMedia`'s `source(id)` signs `{hash}`: the hash Drive lists for
+  that tree file. With plain ranges (the made-up library) the id is the
+  file's name under the media URL. Not `{location, path}`: that names an
+  original in an indexed folder (tier C), which the web doesn't play.
 - **Fixture:** `HttpRangeMedia(base)`: plain range requests under a base
   URL, as any static server answers them.
 - **Documents** (setlists, the session's `ProjectState`) are the web app's:
@@ -222,6 +230,7 @@ toolchain for wasm, from devenv-fleet's `dioxus` module):
 just bundle-web   # Signal's rig and the engine beside the page, then dx bundle --release
 just web-serve    # dx serve: the made-up library, hot reload
 just web-check    # the headless browser check (tests/web/check.mjs)
+just web-check-drive  # the same against a throwaway Drive node (tests/web/drive-fixture.sh)
 ```
 
 `dx bundle` writes `target/dx/studio-web/release/web/public/`: the page,
@@ -248,21 +257,96 @@ the harness and the headless check.
 engine's shared memory), as Drive's `docs/web.md` sets them. Drive's API
 is on the same origin, so its answers need no CORP header.
 
-**Sizes** (2026-12-09, `just bundle-web`):
+**Sizes** (2026-12-09, `just bundle-web`): see "The page in chunks"
+below for the split and its numbers. Before the split, one file:
 
 | File | Raw | Brotli | Gzip -9 |
 |---|---|---|---|
-| the page's wasm (Launcher, Chart's engraver, Lyrics, Signal's pages, the arrangement and mixer) | 33.5 MB | 10.2 MB | 14.0 MB |
-| its JS glue | 62 KB | 12 KB | |
+| the page's wasm (everything) | 33.5 MB | 10.2 MB | 14.0 MB |
+| its JS glue | 65 KB | 13 KB | 15 KB |
 | `signal/signal_web.wasm` (the rig; fetched only on Load) | 6.9 MB | | 2.1 MB |
 | `engine/studio-web-engine.wasm` (fetched only in a mode that hears) | 6.6 MB | | 1.9 MB |
 
-Before the arrangement and the mixer the page was 18.0 MB (5.6 MB
-brotli): the views (Frame, vello_cpu, timeline-view, mixer-view) nearly
-double it, and Signal's pages add 0.35 MB. A listener reading charts
-needs none of the views, so splitting them (and Signal's pages, and the
-chart engraver until Chart opens) off with dx's `wasm-split` is the next
-size step.
+### The page in chunks (`src/split.rs`)
+
+`just bundle-web` builds with the `split` feature and `dx bundle
+--wasm-split` (dx makes the release profile `lto = true`, `debug = true`
+for it; wasm-opt strips the names after). The first download is the
+shell, Home, Overview, Teams, Chart, Lyrics and Drive's client. Each tab set
+below is its own `.wasm` under `assets/`, fetched the first time one of
+its tabs opens:
+
+| Chunk | Tabs | Holds |
+|---|---|---|
+| `session` | Session, Mixer, Editor, FX | view-shell, timeline-view, mixer-view, Frame, web-canvas |
+| `signal` | Signal, Switches, Macros, Browser | signal-live-view's pages, the rig's link |
+| `ignition` | every `Tab::is_lights` tab, Realtime | the Lights pages (launcher-view's `LightsView`), the desk and busk, the stage |
+
+The audio engine (`engine/`) and Signal's rig (`signal/signal_web.wasm`)
+were already their own files, fetched only in a mode that hears and on
+Load. `tests/web/check.mjs` checks that Home and Chart fetch no chunk
+and that each tab set's chunk arrives when its tab opens
+(`data-chunk-<name>` on the page's root once it's in).
+
+Sizes (2026-12-09, `just bundle-web`; brotli is the `.br` dx writes):
+
+| File | Raw | Brotli | Gzip -9 |
+|---|---|---|---|
+| **first download** before: the page's wasm, everything | 33.5 MB | 10.2 MB | 14.0 MB |
+| **first download** now: the page's wasm | 21.2 MB | 6.03 MB | 8.42 MB |
+| its JS glue (both) | 70 KB | 14 KB | 16 KB |
+| `session` chunk | 9.23 MB | 2.50 MB | 3.50 MB |
+| `ignition` chunk | 1.58 MB | 326 KB | 439 KB |
+| `signal` chunk | 597 KB | 156 KB | 192 KB |
+| the loader's shared chunk (`chunk_0_split`) and each chunk's stub | < 1 KB | | |
+
+The first download is 41% smaller (brotli). What it still carries is
+mostly the Chart: the engraver with printpdf's layout, usvg and the
+SMuFL font. Ignition's chunk holds the Lights pages and the stage's
+frame; the stage itself (Bevy, Ignition's engine, Luau) is its own page
+(`stage/`, apps/stage-page), fetched by that frame, so it is in neither.
+
+**The pattern, for a tab set's code** (Ignition's desk and busk
+included): wasm-split moves into a chunk every function reachable
+from that chunk's entry and from nowhere else.
+
+1. The tab set has one component the app renders, its props a
+   `#[component]` struct (`LightsTabProps`).
+2. `split.rs` has a `Chunk` variant for it, an entry fn
+   (`ignition_entry(props) -> Element`, which only mounts the component)
+   and a loader: `wasm_split::lazy_loader!(extern "ignition" fn
+   ignition_entry(props: LightsTabProps) -> Element)`.
+3. `app.rs` renders `split::Split { chunk: Chunk::Ignition(props) }`,
+   never the component itself. Anything the component calls (the stage,
+   the busk, Luau) lands in its chunk as long as nothing on Home, Chart
+   or Lyrics calls it too: code shared with the first download stays in
+   it, and code two chunks share goes to a shared chunk fetched with
+   either.
+4. A new chunk: a `Chunk` variant, an entry, a loader with its own
+   module name, a `data-chunk-<name>` check in `check.mjs`.
+
+Without `split` (`dx serve`, native tests) each entry is a plain call.
+
+**What keeps code in the first download** (found with a call-graph dump
+of wasm-split's input): every wasm export is a root. printpdf 0.8.2
+exports its JS API (`Pdf_*`) on every wasm build, and through it the
+HTML layout, usvg and image decoders that Session's views share, so
+`vendor/printpdf` gates that module behind a `wasm-api` feature
+(`FTS-PATCH.md` there). LLVM also merges functions with identical
+bodies: an entry merged with a closure the first download calls is
+itself first-download code, so each entry marks its chunk first, which
+keeps its body unique. A new export (a `#[wasm_bindgen]` fn, an
+`#[export_name]`) in a crate a chunk uses has the same effect: check the
+chunk sizes after adding one.
+
+**Data the first download keeps**: wasm-split zeroes, in the first
+download, every piece of data only a chunk uses. wasm-ld merges string
+sections, Rust's `format!` templates among them, and shares their
+tails, so zeroing a chunk's template can empty the end of one the first
+download uses: its `format!` then writes nothing (seen as "Studio
+couldn't open: " with no reason). `apps/studio-web/build.rs` links the
+split build at `-O0`, where wasm-ld merges no strings (the code is still
+optimised by LTO), for this binary's link only.
 
 ### Opening a page
 
@@ -273,7 +357,7 @@ size step.
 | `s/<org>/<token>`, `?share=<org>/<token>` | the setlist a share link opens, at its level |
 | `…&setlist=<name>&tab=<tab>&song=<n>` | a setlist's tab (`overview`, `teams`, `chart`, `lyrics`, `signal`, `ignition`, …), song `n` from 1 |
 | `…&place=<Home, Sessions, Setlists, Signal>` | that place |
-| `…&mode=<control, synced, follow, full>` | how much engine this page runs (Players); Control, the default, fetches none |
+| `…&mode=<control, synced, follow, full>` | how much engine the page starts with (the Session page's switch changes it); Control, the default, fetches none |
 | `…&follow=wss://…` | following the device that plays the set (Players) |
 | `…&fixture` | the made-up library, whatever the deploy says |
 
@@ -293,8 +377,10 @@ kept in step. What the page uses of it:
 | `list(org, folder)` | `GET /tree?space=ORG&path=FOLDER`: one level, each entry's `logical` path, `dir`, `size`, `hash` |
 | `read`, `range` | `GET /tree/file?space=ORG&path=…`, `Range: bytes=a-b` (416 reads as empty) |
 | `media_url(org, hash)` | `POST /media/sign?space=ORG` `{"hash"}` → `{url: "/m/TOKEN", expires}`; the page gets `/studio/api/m/TOKEN`, streamed by `<audio>` or a worker with no token |
-| `subscribe(org, folder)` | `/tree` listed again every 5 s, changed hashes told (next: Drive's `/sync` socket, below) |
+| `subscribe(org, folder)` | signed in: the org's tree document `{org}/drive:files` over `/sync` (`drive-client`), each change from any device told; a share link: `/tree` listed again every 5 s |
+| `write(org, path, bytes, base)` | `PUT /blobs/{hash}` (BLAKE3), then the file's `size`/`hash` set in `{org}/drive:files` over `/sync` (`web-drive-access::tree`) |
 | `open_share(link)` | `GET /s/{space}/{token}/grant`; the link's files then read by `GET /s/{space}/{token}/file?part=&path=` |
+| `comments(link, path)`, `comment(…)` | `GET`, `POST /s/{space}/{token}/comments` |
 
 **Sign-in** (`web-drive-access::sign_in`, ported from Drive's own web
 app): fts-auth (`auth.fasttrackstudio.app`) with PKCE, the `drive`
@@ -313,8 +399,24 @@ the layout Studio reads on a disk (`setlist-files`):
 `Studio/` a level at a time and reads every file under `Studio/Setlists/`
 and every `.song`, in parallel; a song's `.session` when its setlist
 opens. Signal's files (captures, cabinet IRs) are read from
-`Studio/Signal/<path as the profile names it>` when its rig loads. The
-page doesn't write yet (edits come with typed Drive documents, M4).
+`Studio/Signal/<path as the profile names it>` when its rig loads.
+
+**Writes.** The page writes Studio's files as the desktop writes them
+to a disk: a setlist edit through the setlist store, an arrangement or
+mixer edit through the song's `.session` (`session-text`), saved soon
+after each edit (`library::save_soon`). Each changed file is written over
+the version the page read (its hash as listed): Drive's write is the
+blob, then the file's hash set in the tree document. A write made over
+another version is refused (`DriveError::Conflict`): the page reads that
+file again and says so ("changed elsewhere first"); the edit is not
+written over one it didn't see. Two writes that cross on the wire (each
+checked against its own copy of the tree) both reach the node and Loro
+keeps the later; the other page is then told the file changed and reads
+it again. `library::watch` reads again every file another device changes
+under `Studio/Setlists` and each song's folder, and the page shows it.
+A share link writes nothing yet (Drive's "not built yet" 2).
+**Comments** on a link's files (`comments`, `comment`) are in the
+contract and Drive's client; no page shows them yet.
 
 **A share link** opens the setlist among its files (the first
 `.setlist`). **Asked of Drive** (its "not built yet" 1): a link over
@@ -322,13 +424,12 @@ Drive-tree folders whose grant lists each file by its tree path
 (`Studio/Setlists/…`, `Studio/Songs/…`), the setlist and what it
 references; the page then reads them as it reads a signed-in org.
 
-**`drive-client`** (Drive's `/sync` over Loro, builds for wasm) is the
-next step for live changes: open `{org}/drive:files`, tell what changed
-under `Studio/`. Not used yet because on wasm it needs getrandom 0.3's
-backend cfg (`--cfg getrandom_backend="wasm_js"`, which Drive sets in its
-`.cargo/config.toml`); here that is one more flag in
-`[target.wasm32-unknown-unknown] rustflags`, which kache keys on: a
-fleet-wide change, for the owner.
+**`drive-client`** (Drive's `/sync` over Loro, a git dependency at
+Drive's `main`) is wasm-only in `web-drive-access`. On wasm it needs
+getrandom 0.3's backend cfg, `--cfg getrandom_backend="wasm_js"`, set in
+`.cargo/config.toml`'s `[target.wasm32-unknown-unknown]` table only (as
+Drive's own config does): native builds' flags, and kache's keys for
+them, are unchanged.
 
 **What every implementation promises** is `drive-access-conformance`: a
 folder lists its files and folders with their sizes; a file reads back
@@ -363,7 +464,7 @@ song); `ShowPosition::apply` is their rule.
 | Player | Its position from | Status |
 |---|---|---|
 | `ClockPlayer` | the clock alone: a set read along with, no sound | in, the default |
-| `EnginePlayer` (`src/engine.rs`) | the web audio engine's playhead (`StudioEngine.playhead()`), once open and the song's session loaded | in: `?mode=synced|follow|full` |
+| `EnginePlayer` (`src/engine.rs`) | the web audio engine's playhead (`StudioEngine.playhead()`), once open and the song's session loaded | in: Synced, Follow, Full (the switch, or `?mode=`) |
 | `RemotePlayer` | another device holding Tracks, over its show link | in: positions in, actions out (Control with `?follow=`) |
 
 **The engine, mounted** (`EnginePlayer`): only in a mode that hears.
@@ -378,11 +479,16 @@ song it holds, else the `ClockPlayer` it keeps for the song and the
 guide. With `?follow=` the engine follows that show link
 (`engine.follow(url)`). The views' project edits go to the engine's copy
 too (`engine.act`). The page's root says `data-engine="open"` (or
-`failed: …`). Not yet: an item's `source` naming its proxy (Drive and
-the web app to settle: `{hash}` by default), Signal's rig mounted into
-the engine's graph (`engine.mountSignal`: Signal's tab makes its own
-context today), and the mode on the Session page (desktop's selector
-isn't in launcher-view yet: the URL word stands in).
+`failed: …`, `closed`).
+
+**The mode switch** (`launcher_view::ModeSwitch`, over launcher-model's
+`DeviceMode`; shared with the phone and the desktop): Control · Synced ·
+Follow · Full in the Session tabs' top-right corner; a tap on the mode
+shown opens its settings (Follow's Remote Ableton, Full's Detached, the
+references). `src/players.rs` makes each mode's player and carries the
+set over (song, place, guide, playing on); the engine of a mode left is
+stopped and its context closed. The page's root says `data-mode`.
+`?mode=` picks the first mode.
 
 **Following another device** (`?follow=wss://…`): the device publishes
 its `ShowPosition` as JSON at every change and once a second while
@@ -414,9 +520,15 @@ context until the audio engine hands one over), takes the audio
 interface (`useInput('mic')`) and loads the profile, each capture read
 from Drive; the pages then play a `LinkedRig` (`Live::held`), its calls
 posted to the node about 30 times a second, the rig's state asked 3
-times a second and its frames (the tuner's) 10. Unload stops it. Not yet:
-the profile from the session (a `ProfileDocument` over Drive) and saving
-(`RigFiles` over Drive).
+times a second and its frames (the tuner's) 10. Unload stops it. In a
+mode that hears, Load opens the engine (if it isn't) and makes the rig
+in the engine's context, mounted with `engine.mountSignal(rig, 2)`; a
+track of the page's own ("Signal", input channel 2, armed, monitoring
+on) is added to each session the engine loads, so the rig is heard
+through its fader, sends and routing (`data-signal-mounted` on the
+page's root). In Control the rig plays in its own context, as before.
+Not yet: the profile from the session (a `ProfileDocument` over Drive)
+and saving (`RigFiles` over Drive).
 
 ### Ignition's stage, its engine, Luau
 
@@ -526,17 +638,27 @@ Ignition's engine in the page after a busk press; Signal's tab shows the
 profile, Load starts the rig (a made-up microphone) and Unload stops it;
 Session and Mixer paint the desktop's views into canvases; with
 `?mode=full`, Play opens the web audio engine and Lyrics follows its
-clock (Control fetches no engine);
+clock (Control fetches no engine); the Session page's mode switch starts
+on Control, Full takes when pressed and its settings sheet opens; in
+Full, Signal's Load mounts the rig on input 2 of an opened engine; Home
+and Chart fetch no split chunk, and Ignition, Session and Signal each
+fetch theirs on first open (`data-chunk-<name>`);
 and with a stub Drive where nobody is signed in, Sign in goes to the
 issuer with an S256 challenge, back to `/studio/auth/callback`.
 Screenshots of each go to a folder it names.
 
+`tests/web/drive-fixture.sh` runs the same check against a real Drive
+node: it starts `drive-node` on a spare port (18196 by default) in a
+temporary folder, puts the made-up library into its tree, serves the
+page with `/studio/api` proxied to it (HTTP and `/sync`'s WebSocket),
+opens the library from it, then puts a new setlist from outside and
+checks that the page shows it without a reload.
+
 ### Not built yet
 
 - Ignition's: see "Ignition's stage, its engine, Luau" above.
-- Live changes over Drive's `/sync`, writes, the session's profile for
-  Signal, and loading Signal's pages only when its tab opens (they are
-  in the page's wasm now).
+- The session's profile for Signal; a page for comments; guest writes
+  through `edit` links (Drive's).
 
 ## Signal
 

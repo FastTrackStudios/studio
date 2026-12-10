@@ -234,9 +234,13 @@ pub fn Studio(ready: Ready) -> Element {
         move || go(start.clone())
     });
     // What another device changes on Drive, read again and shown.
+    // Drive's changes and saves land in drive-client's callbacks, outside
+    // Dioxus: each enters the page's runtime before it touches a signal.
+    let runtime = dioxus::core::Runtime::current();
     let refresh = {
-        let (store, read_shown) = (store.clone(), read_shown.clone());
+        let (store, read_shown, runtime) = (store.clone(), read_shown.clone(), runtime.clone());
         move || {
+            let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
             let (mut listed, mut order) = (listed, order);
             listed.set(library::home(&store, today));
             let id = order.peek().as_ref().map(|order| order.id.clone());
@@ -255,19 +259,19 @@ pub fn Studio(ready: Ready) -> Element {
     // An edit saved to Drive: written over the version read, or (changed
     // elsewhere first) read again and said.
     let keep_session = {
-        let (library, refresh) = (library.clone(), refresh.clone());
+        let (library, refresh, runtime) = (library.clone(), refresh.clone(), runtime.clone());
         move |file: std::path::PathBuf| -> crate::session_view::Keep {
-            let (library, refresh) = (library.clone(), refresh.clone());
+            let (library, refresh, runtime) = (library.clone(), refresh.clone(), runtime.clone());
             Rc::new(move |project: &project::ProjectState| {
                 library.store.files().fill(&file, session_text::to_text(project));
-                let refresh = refresh.clone();
-                library::save_soon(&library, move |saved| match (saved, said) {
-                    (Ok(saved), mut said) if !saved.conflicts.is_empty() => {
+                let (refresh, runtime) = (refresh.clone(), runtime.clone());
+                library::save_soon(&library, move |saved| match (saved, said, dioxus::core::RuntimeGuard::new(runtime.clone())) {
+                    (Ok(saved), mut said, _inside) if !saved.conflicts.is_empty() => {
                         said.set(Some("Changed elsewhere first: read again from Drive. Make the edit again.".to_owned()));
                         refresh();
                     }
-                    (Ok(_), _) => {}
-                    (Err(why), mut said) => said.set(Some(format!("Not saved to Drive: {why}"))),
+                    (Ok(_), _, _inside) => {}
+                    (Err(why), mut said, _inside) => said.set(Some(format!("Not saved to Drive: {why}"))),
                 });
             })
         }
