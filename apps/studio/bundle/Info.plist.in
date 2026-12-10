@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Studio's Info.plist for `dx bundle` (apps/studio/Dioxus.toml's
+     info_plist_path): scripts/bundle/macos.sh writes it to
+     target/bundle/Info.plist with @VERSION@ and @BUILD@ filled in. dx's own
+     carries none of the usage descriptions, and without them macOS stops
+     Studio the first time it opens the audio interface's inputs. -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>English</string>
+    <key>CFBundleName</key><string>Studio</string>
+    <key>CFBundleDisplayName</key><string>Studio</string>
+    <key>CFBundleIdentifier</key><string>app.fasttrackstudio.studio.mac</string>
+    <key>CFBundleExecutable</key><string>studio</string>
+    <key>CFBundleIconFile</key><string>Studio.icns</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+    <key>CFBundleVersion</key><string>@BUILD@</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+    <key>NSHumanReadableCopyright</key><string>© FastTrackStudios</string>
+    <key>NSMicrophoneUsageDescription</key><string>Studio plays your rigs and records your sessions: it listens to your audio interface's inputs.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>Studio listens to Bluetooth MIDI footswitches and controllers.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Studio sends the lighting as sACN to consoles and viewers on your network.</string>
+</dict>
+</plist>

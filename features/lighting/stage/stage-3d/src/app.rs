@@ -136,12 +136,13 @@ pub struct VizConfig {
 #[must_use]
 pub fn default_assets_dir() -> String {
     // In an installed app: `<program's folder>/../Resources/stage-viz-assets`
-    // (macOS's Contents/Resources), when it is there; else the checkout's.
-    let bundled = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.canonicalize().ok())
-        .and_then(|exe| exe.parent().map(|folder| folder.join("../Resources/stage-viz-assets")))
-        .filter(|folder| folder.is_dir());
+    // (macOS's Contents/Resources) or `../lib/Studio/stage-viz-assets`
+    // (Linux's /usr/lib/Studio), when it is there; else the checkout's.
+    let folder = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok()).and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+    let bundled = ["../Resources/stage-viz-assets", "../lib/Studio/stage-viz-assets"]
+        .into_iter()
+        .filter_map(|inside| folder.as_ref().map(|folder| folder.join(inside)))
+        .find(|candidate| candidate.is_dir());
     bundled.map_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/assets").to_string(), |folder| folder.to_string_lossy().into_owned())
 }
 

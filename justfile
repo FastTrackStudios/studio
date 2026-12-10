@@ -426,6 +426,23 @@ studio-connect-ableton:
     cargo build --release -p studio-connect-ableton
     @echo "target/release/studio-connect-ableton"
 
+# The app builds: `dx bundle` on every platform, configured in each app's
+# Dioxus.toml (apps/studio, apps/studio-ios); scripts/bundle/ adds only what
+# dx doesn't do. The Mac's: target/desktop/Studio-<v>-macos-arm64.{dmg,zip},
+# signed, notarized and stapled (NOTARIZE=0 signs only). On airlock.
+bundle-macos:
+    bash scripts/bundle/macos.sh
+
+# target/desktop/Studio-<v>-linux-<arch>.{AppImage,deb}
+bundle-linux:
+    bash scripts/bundle/linux.sh
+
+# The iPhone app: `sim` (debug, for the simulator) or `device` (release,
+# signed by whoever installs it). Prints the .app's path. LIBRARY=<folder>
+# bundles a show (its Songs/ and Setlists/), VENUE=<folder> the stage's venue.
+bundle-ios mode="sim":
+    bash scripts/bundle/ios.sh {{mode}}
+
 # On a Mac: Apple silicon and Intel in one file, target/studio-connect-ableton/studio-connect-ableton-macos.zip
 studio-connect-ableton-mac:
     rustup target add aarch64-apple-darwin x86_64-apple-darwin

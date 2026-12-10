@@ -51,12 +51,12 @@ main() {
     mkdir -p target/desktop target/tmp
     out="$tree/target/desktop"
 
-    # ── Studio, titled Studio, signed + notarized + stapled (dmg and zip) ──
-    # The build tree's own macos.sh: it finds the tree it builds from its
-    # own path (rewrite carries it since f7e87959bc).
+    # ── Studio, signed + notarized + stapled (dmg and zip) ─────────────────
+    # The build tree's own `just bundle-macos` (`dx bundle`, configured in
+    # apps/studio/Dioxus.toml; scripts/bundle/macos.sh).
     local desktop="$tree/scripts/desktop"
-    [ -f "$desktop/macos.sh" ] || { echo "$ref has no scripts/desktop/macos.sh" >&2; exit 1; }
-    TITLE=Studio OUT_DIR="$out" bash "$desktop/macos.sh"
+    [ -f "$tree/scripts/bundle/macos.sh" ] || { echo "$ref has no scripts/bundle/macos.sh (just bundle-macos)" >&2; exit 1; }
+    OUT_DIR="$out" just bundle-macos
     local version zip
     version="$(awk '/^\[workspace.package\]/{p=1;next} /^\[/{p=0} p && /^version *=/{gsub(/[" ]/,"",$0); sub(/version=/,"",$0); print; exit}' Cargo.toml)"
     zip="$out/Studio-${VERSION:-$version}-macos-arm64.zip"
