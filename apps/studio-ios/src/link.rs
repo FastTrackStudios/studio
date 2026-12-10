@@ -94,7 +94,17 @@ pub struct LightsLink {
     pub chip: Signal<Option<(String, String)>>,
     /// The connect sheet is up.
     pub sheet: Signal<bool>,
+    /// When this phone last pressed (its clock, ms), and whether the
+    /// lights machine has sent a busk since that wasn't shown: what it
+    /// sends back while a finger moves is a press or two behind.
+    pressed_at: Rc<std::cell::Cell<f64>>,
+    behind: Rc<std::cell::Cell<bool>>,
 }
+
+/// How long after this phone's last press what the lights machine sends
+/// back waits to be shown: a fader dragged shows the finger, not the echo
+/// of where it was a round trip ago.
+const HOLD_ECHO_MS: f64 = 250.0;
 
 impl LightsLink {
     /// Whether settings are there (the Ignition tab shows the Console, else
@@ -123,12 +133,20 @@ impl LightsLink {
 
     /// A press, to the lights machine (refused while it's away: said on
     /// the chip, never queued).
+    ///
+    /// Shown at once: the press is applied to the busk shown here too (as
+    /// the lights machine will apply it), so a fader follows the finger in
+    /// the frame it moves instead of a round trip and a poll later.
     pub fn press(&self, press: BuskPress) {
-        if let Some(open) = self.open.borrow().as_ref()
-            && let Err(why) = open.desk.press(press)
-        {
+        let Some(open) = self.open.borrow().as_ref().map(|open| open.desk.press(press.clone())) else { return };
+        if let Err(why) = open {
             tracing::debug!(error = %why, "studio-ios: a press didn't reach the lights");
+            return;
         }
+        self.pressed_at.set(here_ms());
+        let mut busk = self.busk;
+        // What it drives is the lights machine's to send; this is the picture.
+        drop(busk.write().press(press));
     }
 
     /// An ask, to the lights machine.
@@ -168,7 +186,7 @@ pub fn use_lights_link(root: PathBuf) -> LightsLink {
     let sheet = use_signal(|| false);
     let link = use_hook(|| {
         let opened = Settings::read(&root).and_then(|settings| open(&settings).inspect_err(|why| tracing::warn!(error = %why, "studio-ios: the kept lights link didn't open")).ok());
-        LightsLink { root: root.clone(), open: Rc::new(RefCell::new(opened)), busk, desk, chip, sheet }
+        LightsLink { root: root.clone(), open: Rc::new(RefCell::new(opened)), busk, desk, chip, sheet, pressed_at: Rc::default(), behind: Rc::default() }
     });
     use_context_provider(|| link.clone());
     let polled = link.clone();
@@ -187,10 +205,16 @@ pub fn use_lights_link(root: PathBuf) -> LightsLink {
                 };
                 let now = here_ms();
                 let changed = open.desk.poll(now);
-                if changed.busk
-                    && let Some(now) = open.desk.busk()
+                link.behind.set(link.behind.get() || changed.busk);
+                // Pressed just now: what comes back waits (`HOLD_ECHO_MS`).
+                if link.behind.get()
+                    && now - link.pressed_at.get() >= HOLD_ECHO_MS
+                    && let Some(sent) = open.desk.busk()
                 {
-                    busk.set(now.clone());
+                    link.behind.set(false);
+                    if *busk.peek() != *sent {
+                        busk.set(sent.clone());
+                    }
                 }
                 if changed.desk {
                     desk.set(open.desk.desk().cloned());

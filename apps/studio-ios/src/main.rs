@@ -9,6 +9,7 @@
 //! how it's developed.
 
 mod app;
+mod bench;
 mod frames;
 #[cfg(target_os = "ios")]
 mod ios_scene;

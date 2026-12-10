@@ -122,7 +122,8 @@ fn Phone(given: Given) -> Element {
     // The link to the lights machine's Ignition: kept with the window, so
     // it stays up from tab to tab.
     let root = given.folders.songs.parent().map_or_else(|| given.folders.songs.clone(), Path::to_path_buf);
-    crate::link::use_lights_link(root);
+    let link = crate::link::use_lights_link(root);
+    crate::bench::use_energy_sweep(link.busk);
     let folders = Rc::new(given.folders.clone());
     let read = {
         let folders = folders.clone();
@@ -171,6 +172,7 @@ fn Phone(given: Given) -> Element {
             at.set(next);
         }
     };
+    crate::bench::use_tab_swaps(at, go.clone());
     // Where the launch asked to open, once.
     use_hook({
         let mut go = go.clone();
