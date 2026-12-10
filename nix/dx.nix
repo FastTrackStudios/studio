@@ -22,6 +22,12 @@ dioxus-cli.overrideAttrs (
       name = "dioxus-cli-${final.version}-vendor";
       hash = "sha256-nqGrW0Sf7DWdrSXSKcSl+FlO+1NY4uZA7G7G4AGItuw=";
     };
+    # DX_NO_RUSTC_WRAPPER=1 (scripts/bundle/*.sh set it): base builds run plain
+    # cargo, so the dev shell's RUSTC_WRAPPER (kache) caches every crate and
+    # dx bundles share artifacts with `cargo build`. Without it dx puts its
+    # own rustc wrapper in front and every bundle compiles from scratch.
+    # Old Studio's patch (nix/modules/dx-no-rustc-wrapper.patch), as is.
+    patches = [ ./dx-no-rustc-wrapper.patch ];
     doCheck = false;
     doInstallCheck = false;
   }
