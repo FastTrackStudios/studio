@@ -123,6 +123,23 @@ pub fn follow(at: &Where, playing: Option<usize>) -> Option<Where> {
     (song != at.song).then(|| Where { song, ..at.clone() })
 }
 
+/// Where the song `read` shows is, seconds: the engine's place when it
+/// has that song of that setlist, else none.
+pub fn here(read: Option<&SongRead>, order: Option<&RunningOrder>, now: &Now) -> Option<f64> {
+    let entry = read.and_then(|read| read.entry);
+    let setlist = order.map(|order| &order.id);
+    (entry.is_some() && entry == now.entry && setlist.is_some() && setlist == now.setlist.as_ref()).then_some(now.seconds)
+}
+
+/// The song `read` shows to `seconds` (loading it first when another plays).
+pub fn seek(phone: &PhoneEngine, read: Option<&SongRead>, order: Option<&RunningOrder>, seconds: f64) {
+    let (Some(entry), Some(setlist)) = (read.and_then(|read| read.entry), order.map(|order| order.id.clone())) else { return };
+    let done = phone.load_song(&setlist, entry).and_then(|_| phone.transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) }));
+    if let Err(why) = done {
+        tracing::warn!(error = %why, "studio-ios: a seek was refused");
+    }
+}
+
 /// The song bar on Chart and Lyrics: the arrangement's (`progress_view`,
 /// the desktop's and the web's), following the engine when it has this
 /// song, else at its start; a press on it seeks there (loading the song).
@@ -130,20 +147,9 @@ pub fn follow(at: &Where, playing: Option<usize>) -> Option<Where> {
 pub fn SongProgress(chart: Signal<Option<SongRead>>, order: Signal<Option<RunningOrder>>, now: Signal<Now>) -> Element {
     let phone: PhoneEngine = use_context();
     let project = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
-    let here = use_memo(move || {
-        let (chart, order, now) = (chart.read(), order.read(), now.read());
-        let entry = chart.as_ref().and_then(|read| read.entry);
-        let setlist = order.as_ref().map(|order| &order.id);
-        (entry.is_some() && entry == now.entry && setlist.is_some() && setlist == now.setlist.as_ref()).then_some(now.seconds)
-    });
+    let here = use_memo(move || here(chart.read().as_ref(), order.read().as_ref(), &now.read()));
     let playhead = use_memo(move || here().unwrap_or(0.0) as f32);
-    let on_seek = Callback::new(move |seconds: f64| {
-        let (Some(entry), Some(setlist)) = (chart.peek().as_ref().and_then(|read| read.entry), order.peek().as_ref().map(|order| order.id.clone())) else { return };
-        let done = phone.load_song(&setlist, entry).and_then(|_| phone.transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) }));
-        if let Err(why) = done {
-            tracing::warn!(error = %why, "studio-ios: the song bar's seek was refused");
-        }
-    });
+    let on_seek = Callback::new(move |seconds: f64| seek(&phone, chart.peek().as_ref(), order.peek().as_ref(), seconds));
     rsx! {
         progress_view::ProgressBar { project, playhead, on_seek, height: "2.25rem".to_owned(), compact: true }
     }
@@ -151,9 +157,9 @@ pub fn SongProgress(chart: Signal<Option<SongRead>>, order: Signal<Option<Runnin
 
 /// The page under the Launcher for `tab`, but Ignition's (the app's own):
 /// none for the Launcher's own pages.
-pub fn page(tab: Option<Tab>, at: &Where, order: Option<&RunningOrder>, read: Option<&SongRead>, width: f64, phone: &PhoneEngine) -> Element {
+pub fn page(tab: Option<Tab>, at: &Where, order: Option<&RunningOrder>, read: Option<&SongRead>, width: f64, phone: &PhoneEngine, playhead: f64, onseek: EventHandler<f64>) -> Element {
     match PhonePage::of(tab) {
-        PhonePage::Chart | PhonePage::Lyrics => crate::app::sheet_page(tab, read, width),
+        PhonePage::Chart | PhonePage::Lyrics => crate::app::sheet_page(tab, read, width, playhead, onseek),
         PhonePage::Session(page) => {
             let song = order.and_then(|order| order.songs().get(at.song).map(|row| (order.id.clone(), row.entry)));
             match song {

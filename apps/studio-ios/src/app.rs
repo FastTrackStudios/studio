@@ -333,7 +333,15 @@ fn Phone(given: Given) -> Element {
                 showing: showing.clone(),
             }
         },
-        _ => crate::phone_pages::page(tab, &at.read(), order.read().as_ref(), chart.read().as_ref(), launcher_view::page_width(width()), &phone),
+        _ => {
+            // Chart and Lyrics follow the engine when it has the song shown; a pressed bar seeks there.
+            let playhead = crate::phone_pages::here(chart.read().as_ref(), order.read().as_ref(), &now.read()).unwrap_or(-1.0);
+            let onseek = EventHandler::new({
+                let phone = phone.clone();
+                move |seconds: f64| crate::phone_pages::seek(&phone, chart.peek().as_ref(), order.peek().as_ref(), seconds)
+            });
+            crate::phone_pages::page(tab, &at.read(), order.read().as_ref(), chart.read().as_ref(), launcher_view::page_width(width()), &phone, playhead, onseek)
+        }
     };
     // The song bar on Chart and Lyrics: the arrangement's, following the engine.
     let progress = Some(rsx! { crate::phone_pages::SongProgress { chart, order, now } });
@@ -447,7 +455,7 @@ fn RemoteLights(tab: Tab, realtime: bool) -> Element {
 
 /// The page under a song's head: its engraved chart, or its lyrics, from
 /// its `.session`; or why there's none (Studio's `home::sheet_page`).
-pub fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element {
+pub fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, playhead: f64, onseek: EventHandler<f64>) -> Element {
     let Some(read) = read else { return rsx! {} };
     #[expect(clippy::cast_possible_truncation, reason = "a page's width in pixels")]
     let width = width as f32;
@@ -467,6 +475,8 @@ pub fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Elem
                         page: read.page.clone(),
                         execute: Callback::new(|_: chart::ChartAction| Err("the phone shows the chart; change it in Studio".to_owned())),
                         width: Some(width),
+                        playhead,
+                        onseek: Some(onseek),
                         reading: true,
                         bleed: true,
                     }
@@ -479,7 +489,7 @@ pub fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Elem
                 div { "data-home-lyrics": "", style: "position:relative; width:{width}px; height:520px; border-radius:8px; overflow:hidden;",
                     lyrics_view::view::LyricsView {
                         words: library::lyrics_of(&read.page),
-                        at: -1.0,
+                        at: playhead,
                         start_size: Some((f64::from(width), 520.0)),
                         empty: format!("No lyrics in {}'s chart.", read.sheet.title),
                     }
