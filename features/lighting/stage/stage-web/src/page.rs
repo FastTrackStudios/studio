@@ -6,7 +6,8 @@
 //! renderer reads them on its own frame), and the host element says what
 //! it's doing for the page and the check: `data-stage` (`starting`,
 //! `drawn`, or `failed: …`), `data-pictures` (pictures drawn so far) and
-//! `data-lit` (channels above zero).
+//! `data-lit` (channels above zero) and `data-fed` (`engine`, `remote`,
+//! `show` or `dark`: what lights it).
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -110,6 +111,7 @@ fn step() -> String {
     let pictures = PICTURES.load(Ordering::Relaxed);
     mark("data-pictures", &pictures.to_string());
     mark("data-lit", &channels.to_string());
+    mark("data-fed", lit.key());
     if pictures > 0 {
         mark("data-stage", "drawn");
     }

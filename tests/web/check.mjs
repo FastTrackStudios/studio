@@ -75,7 +75,11 @@ async function browser() {
   const profile = await mkdtemp(join(tmpdir(), "studio-web-chrome-"));
   const chrome = spawn(await chromePath(), [
     "--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
-    "--no-first-run", "--enable-unsafe-webgpu", "--use-angle=swiftshader", "--hide-scrollbars",
+    "--no-first-run", "--enable-unsafe-webgpu", "--use-angle=swiftshader",
+    // WebGPU on SwiftShader's Vulkan: without these Dawn loses the device
+    // after a frame or two ("A valid external Instance reference no longer
+    // exists") and Ignition's stage stops drawing.
+    "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--enable-unsafe-swiftshader", "--hide-scrollbars",
     // Signal's Load: a made-up microphone, allowed, and audio that starts unasked.
     "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   ], { stdio: ["ignore", "ignore", "pipe"] });
@@ -251,7 +255,28 @@ async function run() {
       await open("?fixture&setlist=Sunday%20Morning&tab=ignition&song=2", width, height);
       const lights = await until(`!!document.querySelector("iframe, canvas, [data-home-lights], [data-lights]")`, 15000);
       check(`${label}: Lights tab renders`, lights === true);
+      // Ignition's stage: its own page in a frame (Bevy on WebGPU); it says
+      // what it drew on its host element. Needs --enable-unsafe-webgpu.
+      const host = `document.getElementById("ignition-stage-frame")?.contentDocument?.getElementById("ignition-stage-host")`;
+      const stage = await until(`(() => { const h = ${host}; const s = h?.dataset.stage; return (s === "drawn" || s?.startsWith("failed")) && { ...h.dataset }; })()`, 120000);
+      // It goes on drawing (a lost device stops at the first pictures).
+      const later = stage?.stage === "drawn" ? await until(`(() => { const n = +${host}?.dataset.pictures; return n >= ${+stage.pictures + 3} && n; })()`, 30000) : null;
+      check(`${label}: the stage draws, and goes on`, !!later, stage ? `${stage.stage}, ${stage.pictures} → ${later ?? "stuck"} picture(s)` : "no stage");
+      check(`${label}: the song's show lights it`, stage?.fed === "show" && +stage.lit > 0, stage ? `${stage.fed}, ${stage.lit} channel(s) up` : "");
+      await wait(1500);
       await shot(`${label}-lights`);
+      // Frames the host posts (this page's Ignition) light it instead.
+      // Posted on an interval: the stage reads them on its next animation
+      // frame, late on a software GPU.
+      await js(`(() => {
+        const frame = document.getElementById("ignition-stage-frame");
+        const wire = new Uint8Array(514); wire[0] = 1; wire.fill(255, 2);
+        window.__posting = setInterval(() => frame.contentWindow.postMessage(wire.buffer.slice(0), "*"), 50);
+      })()`);
+      const fed = await until(`(() => { const d = ${host}?.dataset; return d?.fed === "engine" && +d.lit >= 512 && { ...d }; })()`, 15000)
+        ?? await js(`({ ...${host}?.dataset })`);
+      await js(`clearInterval(window.__posting)`);
+      check(`${label}: the host's frames light it`, fed?.fed === "engine" && +fed.lit >= 512, fed ? `${fed.fed}, ${fed.lit} channel(s) up` : "");
 
       for (const [tab, view] of [["session", "Arrangement"], ["mixer", "Mixer"]]) {
         await open(`?fixture&setlist=Sunday%20Morning&tab=${tab}&song=2`, width, height);

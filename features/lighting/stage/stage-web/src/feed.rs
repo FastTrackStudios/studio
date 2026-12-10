@@ -34,6 +34,17 @@ pub enum Lit {
 }
 
 impl Lit {
+    /// Its name in the page's `data-fed` mark.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Lit::Engine => "engine",
+            Lit::Remote => "remote",
+            Lit::Show => "show",
+            Lit::Dark => "dark",
+        }
+    }
+
     /// The words the tab shows.
     #[must_use]
     pub const fn words(self) -> &'static str {
