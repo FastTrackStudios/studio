@@ -19827,6 +19827,7 @@ dependencies = [
  "key-sequence",
  "keyboard-focus",
  "kurbo 0.13.1",
+ "lan-carrier",
  "launcher-model",
  "launcher-view",
  "libc",

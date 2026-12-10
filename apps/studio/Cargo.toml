@@ -35,6 +35,10 @@ required-features = ["showcase"]
 name = "harness"
 required-features = ["showcase"]
 
+[[test]]
+name = "lights_link"
+required-features = ["showcase"]
+
 [features]
 default = ["window"]
 # The window on screen (app-shell on dioxus-native, Blitz): `just studio`.
@@ -295,6 +299,8 @@ dioxus-ssr.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).
 carrier-fake.workspace = true
 mixer.workspace = true
+# A phone joining the lights' link, as the phone's own link does (tests/lights_link.rs).
+lan-carrier.workspace = true
 # The regions the progress test plays through.
 marker.workspace = true
 # A take recorded in one studio, seen in the other (tests/recording_together.rs,

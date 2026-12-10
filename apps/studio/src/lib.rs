@@ -39,6 +39,7 @@ pub mod devices;
 #[cfg(feature = "window")]
 pub mod launcher;
 pub mod lights_busk;
+pub mod lights_link;
 pub mod hosted;
 pub mod hub;
 pub mod keys;

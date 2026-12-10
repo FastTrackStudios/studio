@@ -615,11 +615,22 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 splash.close();
             }
         });
+        // This Studio runs the lights: the phone's link opened now, at
+        // launch (macOS asks about incoming connections while the splash is
+        // up, not mid-show), and hosted whatever the window shows. A joined
+        // window drives another Studio's lights; it hosts nothing.
+        if joining.is_none()
+            && let Some(settings) = studio::lights_link::LinkSettings::of_this_machine(studio::library::platform().data_dir, env)
+        {
+            studio::lights_link::configure(settings);
+        }
         #[cfg(feature = "window")]
         {
             let maximized = options.maximized || options.screenset.as_deref().is_some_and(|set| set.trim().eq_ignore_ascii_case(studio::studio::VENUE));
             native::run(platforms, titles, maximized, first_frame);
         }
+        // Quit: the phones' link stopped with the windows.
+        studio::lights_link::unconfigure();
         #[cfg(not(feature = "window"))]
         let _ = (titles, first_frame);
         Ok(())

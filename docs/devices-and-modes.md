@@ -254,11 +254,36 @@ trait, LAN-only by default, with a pass instead of device keys. Over it,
 (on change, at most every 50 ms, and every second regardless). Pings measure
 the round trip and the clock offset.
 
-- **Lights machine.** Studio hosts it while the launcher's lights panel is
-  mounted (`apps/studio/src/lights_busk.rs`, `use_lights_link`), on
-  `STUDIO_LIGHTS_PORT` (default 47710); `STUDIO_LIGHTS_LINK=0` turns it off.
-  The pass is kept in `<data dir>/studio/lights-link.pass` and shown on the
-  Console's link chip ("PASS · 1 phone").
+- **Lights machine.** A desktop Studio with its own engine (not a joined
+  window, not headless) hosts it from launch to quit, whatever its window
+  shows: Home, the Venue screenset the recital launcher opens, a session,
+  with or without an Ignition tab, and across song changes
+  (`apps/studio/src/lights_link.rs`, served from the window's root by
+  `lights_busk::use_window_ignition`). One host per Studio: the first
+  window serves it, another takes over if that one closes. The busk a phone
+  presses is the window's one busk, the one the Console presses, so a
+  change on either shows on both. Port `STUDIO_LIGHTS_PORT` (default
+  47710). The pass is kept in `<data dir>/studio/lights-link.pass`.
+- **Its chip and setting.** The window bar shows a "Lights link" chip
+  beside the mode selector on every screenset ("Phone pass …", then
+  "… · 1 phone"; "Phone link off"; red "Phone link down" when the port is
+  taken). The Console's chip says the same. Pressing the bar's chip opens
+  its menu: pass, port, phones, and "Turn the phone link off/on". The
+  setting is on unless turned off; off is kept as
+  `<data dir>/studio/lights-link.off` (delete it to turn it back on), and
+  `STUDIO_LIGHTS_LINK=0` turns it off for one launch.
+- **macOS: allow incoming connections once, at launch.** Studio opens the
+  link before its window appears, so with the macOS firewall on, "Do you
+  want the application “Studio” to accept incoming network connections?"
+  shows while the splash is up, never mid-show. Press **Allow**. macOS keys
+  the answer to the app's signature, and an ad-hoc-signed build gets a new
+  one each time, so the question comes back after every `swap.sh`. Answer it
+  at the first launch after a swap, before the show. To allow a build
+  without the prompt, run:
+  `sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add /Applications/Studio.app && sudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp /Applications/Studio.app`.
+  A link turned on mid-show from the chip's menu can ask then, if the build
+  was never allowed. Pressing Deny means no phone can reach it: allow Studio
+  in System Settings → Network → Firewall → Options.
 - **Phone.** The Ignition tab is the Console, sending through the link
   (`apps/studio-ios/src/link.rs`). Its chip reads "Lights · voyager ● 12 ms"
   (amber when late, red when lost or the pass is wrong); tapping it opens the

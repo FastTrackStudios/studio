@@ -959,7 +959,7 @@ pub fn LauncherPanel() -> Element {
     // The busk, one for every Ignition tab (its GO MODE and stage view
     // global across them), on walk-in until someone plays; its clock.
     let on_lights = use_memo(move || at.read().tab().is_some_and(Tab::is_lights));
-    let busk = crate::lights_busk::use_ignition(screen.clone(), on_lights);
+    let busk = crate::lights_busk::use_shown(screen.clone(), on_lights);
     // BLIND, the one part of the busk the page itself shows: the page
     // re-renders when it changes, not on every change of the busk.
     let blind = use_memo(move || busk.read().view == launcher_model::busk::View::Blind);

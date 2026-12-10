@@ -203,6 +203,10 @@ pub struct Screen {
     pub link_menu: Signal<bool>,
     /// The link's follow offset, ms (`transport_link.set_follow_offset`).
     pub link_offset: Signal<f64>,
+    /// The lights' link as the window bar's chip shows it (the Console's
+    /// too), and whether its menu is open (`lights_link`).
+    pub lights_chip: Signal<crate::lights_link::Chip>,
+    pub lights_menu: Signal<bool>,
     pub perf: Signal<Option<Perf>>,
     /// What the arrangement costs, taken into each report.
     pub arrangement: timeline_view::ArrangementMeter,
@@ -379,6 +383,8 @@ impl Screen {
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
             link_offset: Signal::new(0.0),
+            lights_chip: Signal::new(None),
+            lights_menu: Signal::new(false),
             transport: Signal::new(Shown {
                 playing: false,
                 looping: false,
@@ -1738,6 +1744,10 @@ pub fn App() -> Element {
         }
     });
 
+    // Ignition's busk and the lights' link, for the window whatever it
+    // shows: a phone can drive the lights with no Ignition tab open.
+    crate::lights_busk::use_window_ignition(screen.clone());
+
     let starting = screen.studio().borrow().workspace().clone();
     let sets = use_signal(move || screensets(&starting));
     let class = use_window_class();
@@ -1835,6 +1845,8 @@ pub fn App() -> Element {
             PerfLine {}
             // An open inside the window, over everything while it runs.
             crate::opening::OpeningOver {}
+            // The lights link's menu, as the mode selector's.
+            crate::lights_link::Menu { chip: screen.lights_chip, open: screen.lights_menu }
             // The mode selector's menu, over everything at the top right
             // (the bar's slot would clip it).
             crate::link_mode::Menu {
@@ -1892,10 +1904,13 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
                     playhead: screen.playhead,
                     left_at: screen.left_at,
                     navigator: screen.navigator,
-                    width: width - crate::link_mode::FACE_WIDTH,
+                    width: width - crate::link_mode::FACE_WIDTH - if screen.lights_chip.read().is_some() { crate::lights_link::CHIP_WIDTH } else { 0.0 },
                     on_perform,
                 }
             }
+            // Whether phones can drive the lights (the pass, how many are
+            // on): on every screenset, Home and Venue too.
+            crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
             // The mode selector, at the bar's right end (old Studio's
             // Stems | Reference switch's place).
             // Not on Home: the mode is a session's.

@@ -677,94 +677,55 @@ pub fn use_ignition(screen: Screen, shown: Memo<bool>) -> Signal<Busk> {
     let desk = use_desk(screen.clone(), shown, live);
     use_context_provider(|| ShownDesk(desk));
     use_clock(screen.clone(), busk, desk, live, shown);
-    use_lights_link(screen, busk, live);
+    // The lights' link, served from here while this window holds it; the
+    // Console's chip and the window bar's say how it stands.
+    let chip = screen.lights_chip;
+    use_context_provider(|| launcher_view::LinkChip(chip, None));
+    crate::lights_link::use_host(screen, busk, live, chip);
     busk
 }
 
-/// The lights' link, opened once for the process: a relay on the local
-/// network a phone joins with this machine's pass (`studio_assembly::
-/// lights_link`). Only where there's an engine, and not with
-/// `STUDIO_LIGHTS_LINK=0`; its port is `STUDIO_LIGHTS_PORT`, else 47710;
-/// its pass kept in `<data>/studio/lights-link.pass`.
-fn lights_link(screen: &Screen) -> Option<&'static studio_assembly::LightsLink> {
-    // layout:allow(static) one relay per process: a remounted Ignition finds it again
-    static LINK: std::sync::OnceLock<Option<studio_assembly::LightsLink>> = std::sync::OnceLock::new();
-    if screen.platform.hub.is_none() || std::env::var("STUDIO_LIGHTS_LINK").is_ok_and(|on| on == "0") {
-        return None;
-    }
-    LINK.get_or_init(|| {
-        let file = crate::library::platform().data_dir?.join("studio").join("lights-link.pass");
-        let port = std::env::var("STUDIO_LIGHTS_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(studio_assembly::LIGHTS_PORT);
-        match studio_assembly::lights_link(&file, port, ignition_link::DESK) {
-            Ok(link) => {
-                tracing::info!(port = link.port, "studio: the lights' link is open to the local network");
-                Some(link)
-            }
-            Err(why) => {
-                tracing::warn!(port, error = %why, "studio: the lights' link didn't open; no phone can drive Ignition");
-                None
-            }
-        }
-    })
-    .as_ref()
+/// Whether an Ignition tab is open in this window, told to its root by
+/// the launcher: the root's busk ([`use_window_ignition`]) reads what's
+/// live and makes the pages' desk only then.
+#[derive(Clone, Copy)]
+pub struct IgnitionShown(pub Signal<bool>, pub Signal<Busk>);
+
+/// Ignition for a window, at its root ([`crate::screen::App`]): one busk
+/// whatever the window shows (Home, the Venue screenset, a session) and
+/// across song changes: the one the Console presses, the one a phone
+/// drives over the lights' link, its clock (AUTO plays on with no
+/// Ignition tab open). The launcher's tabs say when they're shown
+/// ([`use_shown`]).
+pub fn use_window_ignition(screen: Screen) -> Signal<Busk> {
+    let shown = use_signal(|| false);
+    let showing = use_memo(move || shown());
+    let busk = use_ignition(screen, showing);
+    use_context_provider(|| IgnitionShown(shown, busk));
+    busk
 }
 
-/// A phone's Ignition, served (`ignition-link`): what it presses pressed on
-/// this busk and driven as the Console's own presses are, what it asks done
-/// as the pages' asks are, and this busk and desk sent back. The Console's
-/// chip says the pass and how many phones are on. The lights never wait on
-/// a phone: one that drops is only gone from the count.
-fn use_lights_link(screen: Screen, busk: Signal<Busk>, live: Signal<playback::Live>) {
-    let mut chip = use_signal(|| None::<(String, String)>);
-    use_context_provider(|| launcher_view::LinkChip(chip, None));
-    use_future(move || {
-        let screen = screen.clone();
-        let mut busk = busk;
-        async move {
-            let Some(link) = lights_link(&screen) else { return };
-            let mut host = ignition_link::DeskHost::new(link.carrier.clone());
-            let mut desk_sent = f64::NEG_INFINITY;
-            loop {
-                futures_timer::Delay::new(std::time::Duration::from_millis(20)).await;
-                let now = launcher_view::now_ms();
-                let mut pressed = false;
-                for heard in host.poll(now) {
-                    pressed = true;
-                    match heard {
-                        ignition_link::Heard::Press { press, .. } => {
-                            let drives = busk.write().press(press);
-                            if !drives.is_empty() {
-                                ask(&screen, busk, None, LightAsk::Drives(drives));
-                            }
-                        }
-                        ignition_link::Heard::Ask { ask: asked, .. } => ask(&screen, busk, None, asked),
-                    }
+/// The window's busk for the launcher, its tabs `shown` or not told to the
+/// root (and not, once the launcher goes); Ignition of the launcher's own
+/// where nothing above it has one (a page mounted alone).
+pub fn use_shown(screen: Screen, shown: Memo<bool>) -> Signal<Busk> {
+    match try_use_context::<IgnitionShown>() {
+        Some(IgnitionShown(mut told, busk)) => {
+            use_effect(move || {
+                let now = shown();
+                if *told.peek() != now {
+                    told.set(now);
                 }
-                if pressed {
-                    refresh_live(&screen, live);
+            });
+            use_drop(move || {
+                if *told.peek() {
+                    told.set(false);
                 }
-                host.publish_busk(&busk.peek(), now);
-                if host.controllers() > 0 && (host.wants_desk() || now - desk_sent >= 1_000.0) {
-                    let mut desk = crate::launcher::phone_desk(&screen);
-                    fill(&screen, &mut desk);
-                    host.publish_desk(&desk);
-                    desk_sent = now;
-                }
-                let phones = host.controllers();
-                let shown = Some((
-                    match phones {
-                        0 => format!("Phone pass {}", link.pass),
-                        1 => format!("{} · 1 phone", link.pass),
-                        n => format!("{} · {n} phones", link.pass),
-                    },
-                    if phones > 0 { "green" } else { "grey" }.to_owned(),
-                ));
-                if *chip.peek() != shown {
-                    chip.set(shown);
-                }
-            }
+            });
+            busk
         }
-    });
+        None => use_ignition(screen, shown),
+    }
 }
 
 /// The phone desk while `shown`: its live parts ([`fill`]: the paired
