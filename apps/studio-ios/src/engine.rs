@@ -1,0 +1,402 @@
+//! Studio's engine in this process (`studio-engine`, the one the desktop
+//! runs): iOS runs no second process, so the phone plays and edits the set
+//! itself. Load on demand (`docs/devices-and-modes.md`): nothing starts
+//! until a press plays the set, opens a Session tab or loads Signal's rig.
+//! The phone plays locally by default: the set heard by its references
+//! (the bundled proxies; `scripts/bundle/ios.sh`), its own transport.
+//!
+//! The engine opens the app's `Songs/` and `Setlists/` as its setlists
+//! (the same folders `library` reads) and plays the set with its own
+//! setlist player: opening a setlist, going to a song, playing through
+//! with roll-on, as desktop Home's Listen and Play do (`studio::launcher`).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use launcher_model::RunningOrder;
+use setlist::{EntryId, Hearing, PerformAction, SetPerformer as _, SetlistId};
+use studio_engine::{Config, Engine, EngineAction, Output};
+use transport::{Transport as _, TransportAction};
+
+use crate::library::Folders;
+
+/// Where the set is now, as the engine has it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Now {
+    /// The setlist open, and the song entry loaded.
+    pub setlist: Option<SetlistId>,
+    pub entry: Option<EntryId>,
+    pub playing: bool,
+    /// Seconds into the song loaded.
+    pub seconds: f64,
+    /// Heard with the guide.
+    pub guide: bool,
+}
+
+impl Now {
+    /// The loaded song's place among `order`'s songs, when `order` is the setlist open.
+    pub fn song_in(&self, order: &RunningOrder) -> Option<usize> {
+        (self.setlist.as_ref() == Some(&order.id)).then_some(())?;
+        let entry = self.entry?;
+        order.songs().iter().position(|row| row.entry == entry)
+    }
+}
+
+/// How the engine was opened: what a restart keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opened {
+    /// Input channels (the rig's instrument): none until Signal's Load
+    /// asks, so listening never asks for the microphone.
+    pub inputs: u16,
+    pub output: Output,
+}
+
+/// The engine, started on first use and kept. Cheap to clone (a handle).
+#[derive(Clone)]
+pub struct PhoneEngine {
+    folders: Rc<Folders>,
+    output: Output,
+    running: Rc<RefCell<Option<(Arc<Engine>, Opened)>>>,
+}
+
+impl PartialEq for PhoneEngine {
+    fn eq(&self, other: &PhoneEngine) -> bool {
+        Rc::ptr_eq(&self.running, &other.running)
+    }
+}
+
+impl PhoneEngine {
+    /// The engine for `folders`, not started: it plays through the sound
+    /// card (`Output::Null` in tests).
+    pub fn new(folders: Folders, output: Output) -> PhoneEngine {
+        PhoneEngine { folders: Rc::new(folders), output, running: Rc::default() }
+    }
+
+    /// The engine if it's started; never starts it.
+    pub fn started(&self) -> Option<Arc<Engine>> {
+        self.running.borrow().as_ref().map(|(engine, _)| engine.clone())
+    }
+
+    /// The engine, started now if it isn't (the audio session set for
+    /// playback first, on a phone).
+    ///
+    /// # Errors
+    ///
+    /// The sound card didn't open.
+    pub fn engine(&self) -> Result<Arc<Engine>, String> {
+        self.with_inputs(0)
+    }
+
+    /// The engine with at least `inputs` input channels: started with
+    /// them, or started again with them (the set reopened on the song it
+    /// was on, stopped), for Signal's rig.
+    ///
+    /// # Errors
+    ///
+    /// The sound card didn't open.
+    pub fn with_inputs(&self, inputs: u16) -> Result<Arc<Engine>, String> {
+        let was = self.running.borrow().clone();
+        if let Some((engine, opened)) = &was
+            && opened.inputs >= inputs
+        {
+            return Ok(engine.clone());
+        }
+        let now = was.as_ref().map(|(engine, _)| now_of(engine));
+        // The old engine's sound card closed before the new one opens.
+        drop(self.running.borrow_mut().take());
+        drop(was);
+        crate::audio_session::activate(inputs > 0);
+        let opened = Opened { inputs, output: self.output };
+        let engine = Arc::new(start(&self.folders, opened)?);
+        tracing::info!(device = %engine.device_name(), inputs, "studio-ios: the engine started in this process");
+        if let Some(Now { setlist: Some(setlist), entry, .. }) = now
+            && let Err(why) = open_set(&engine, &setlist, entry)
+        {
+            tracing::warn!(error = %why, "studio-ios: the set wasn't opened again after the engine restarted");
+        }
+        *self.running.borrow_mut() = Some((engine.clone(), opened));
+        Ok(engine)
+    }
+
+    /// Where the set is now; nothing playing when the engine isn't started.
+    pub fn now(&self) -> Now {
+        self.started().map(|engine| now_of(&engine)).unwrap_or_default()
+    }
+
+    /// Listen (`Does::Listen`): the set heard by its references from
+    /// `from` (else its first song); the song playing paused, on again
+    /// when paused. Opens the set when it isn't the one loaded.
+    ///
+    /// # Errors
+    ///
+    /// The engine didn't start, or the setlist player refused (the words).
+    pub fn listen(&self, setlist: &SetlistId, from: Option<EntryId>) -> Result<(), String> {
+        let engine = self.engine()?;
+        let now = now_of(&engine);
+        let same_set = now.setlist.as_ref() == Some(setlist);
+        let same_song = same_set && (from.is_none() || from == now.entry);
+        if !engine.hearing().is_reference() {
+            engine.hear(Hearing::Reference).map_err(|why| why.to_string())?;
+        }
+        if same_song {
+            let action = if now.playing { TransportAction::Stop } else { TransportAction::Play };
+            return engine.execute(EngineAction::Transport(action)).map_err(|why| why.to_string());
+        }
+        if same_set {
+            let entry = from.ok_or("no song to go to")?;
+            engine.perform(PerformAction::GoToSong { entry }).map_err(|why| why.to_string())?;
+        } else {
+            open_set(&engine, setlist, from)?;
+        }
+        engine.perform(PerformAction::PlaySetlist).map_err(|why| why.to_string())
+    }
+
+    /// Play the set (`Does::PlaySetlist`): opened from `from` and played;
+    /// `full`, every track heard, as made (only what's on the phone sounds),
+    /// else by its references.
+    ///
+    /// # Errors
+    ///
+    /// As [`PhoneEngine::listen`].
+    pub fn play_set(&self, setlist: &SetlistId, from: Option<EntryId>, full: bool) -> Result<(), String> {
+        let engine = self.engine()?;
+        let now = now_of(&engine);
+        if now.setlist.as_ref() != Some(setlist) {
+            open_set(&engine, setlist, from)?;
+        } else if let Some(entry) = from.filter(|entry| Some(*entry) != now.entry) {
+            engine.perform(PerformAction::GoToSong { entry }).map_err(|why| why.to_string())?;
+        }
+        let by = if full { Hearing::Stems } else { Hearing::Reference };
+        if engine.hearing() != by {
+            engine.hear(by).map_err(|why| why.to_string())?;
+        }
+        engine.perform(PerformAction::PlaySetlist).map_err(|why| why.to_string())
+    }
+
+    /// The set loaded on `entry` of `setlist` without playing: a Session
+    /// tab opening the song shown in the engine. Nothing changes when it's
+    /// loaded already.
+    ///
+    /// # Errors
+    ///
+    /// As [`PhoneEngine::listen`].
+    pub fn load_song(&self, setlist: &SetlistId, entry: EntryId) -> Result<Arc<Engine>, String> {
+        let engine = self.engine()?;
+        let now = now_of(&engine);
+        if now.setlist.as_ref() != Some(setlist) {
+            open_set(&engine, setlist, Some(entry))?;
+        } else if now.entry != Some(entry) {
+            engine.perform(PerformAction::GoToSong { entry }).map_err(|why| why.to_string())?;
+        }
+        Ok(engine)
+    }
+
+    /// The guide heard with the references, or not.
+    ///
+    /// # Errors
+    ///
+    /// The setlist player refused.
+    pub fn toggle_guide(&self) -> Result<(), String> {
+        let Some(engine) = self.started() else { return Ok(()) };
+        let by = if engine.hearing().guide() { Hearing::Reference } else { Hearing::ReferenceWithGuide };
+        engine.hear(by).map_err(|why| why.to_string())
+    }
+
+    /// A transport action on the song loaded (the views' and the bar's).
+    ///
+    /// # Errors
+    ///
+    /// No engine yet, or the transport refused.
+    pub fn transport(&self, action: TransportAction) -> Result<(), String> {
+        let engine = self.started().ok_or("nothing is loaded")?;
+        engine.execute(EngineAction::Transport(action)).map_err(|why| why.to_string())
+    }
+
+    /// The song playing to the section before (`by` < 0) or after: the
+    /// arrangement's Back and Forward (a section's start, or the one before
+    /// when just past it).
+    ///
+    /// # Errors
+    ///
+    /// As [`PhoneEngine::transport`].
+    pub fn step_section(&self, by: isize) -> Result<(), String> {
+        let engine = self.started().ok_or("nothing is loaded")?;
+        let project = project::Project::state(&*engine.project);
+        let at = now_of(&engine).seconds;
+        let mut starts: Vec<f64> = project.marks.regions().iter().map(|region| region.start).collect();
+        starts.sort_by(f64::total_cmp);
+        let seconds = section_step(&starts, at, by, project.end());
+        self.transport(TransportAction::Seek { seconds })
+    }
+}
+
+/// Where a step of `by` sections from `at` lands, given the sections'
+/// `starts`: back, to the start of the section `at` is in (or the one
+/// before when within a second of its start); forward, to the next start
+/// (the song's `end` past the last).
+pub fn section_step(starts: &[f64], at: f64, by: isize, end: f64) -> f64 {
+    const JUST_PAST: f64 = 1.0;
+    if by < 0 {
+        let before: Vec<f64> = starts.iter().copied().filter(|start| *start <= at).collect();
+        match before.as_slice() {
+            [] => 0.0,
+            [.., previous, last] if at - last < JUST_PAST => *previous,
+            [.., last] if at - last < JUST_PAST => 0.0,
+            [.., last] => *last,
+        }
+    } else {
+        starts.iter().copied().find(|start| *start > at + 1e-6).unwrap_or(end)
+    }
+}
+
+/// The engine as `opened` says, the folders open as its setlists.
+fn start(folders: &Folders, opened: Opened) -> Result<Engine, String> {
+    let config = Config {
+        output: opened.output,
+        inputs: opened.inputs,
+        // A phone's buffer: what iOS gives a playback session by default.
+        block_frames: 512,
+        ..Config::default()
+    };
+    let engine = studio_engine::start(config).map_err(|why| format!("the sound didn't start: {why}"))?;
+    engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).map_err(|why| why.to_string())?;
+    engine.open_setlists(setlist_files::Folders { songs: folders.songs.clone(), setlists: folders.setlists.clone() });
+    Ok(engine)
+}
+
+/// `setlist` opened on `engine` from `from`, heard as the engine hears now.
+fn open_set(engine: &Engine, setlist: &SetlistId, from: Option<EntryId>) -> Result<(), String> {
+    let _span = tracing::info_span!("studio_ios.open_set", setlist = %setlist.0).entered();
+    let open = engine.performer().and_then(|performer| performer.performance()).is_some();
+    if open {
+        engine.perform(PerformAction::CloseSetlist).map_err(|why| why.to_string())?;
+    }
+    engine.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from }).map_err(|why| why.to_string())
+}
+
+/// Where `engine`'s set is now.
+fn now_of(engine: &Engine) -> Now {
+    let performance = engine.performer().and_then(|performer| performer.performance());
+    let state = engine.transport.state();
+    let seconds = state.rate.seconds(state.position_at(engine.transport.now())).0.max(0.0);
+    Now {
+        setlist: performance.as_ref().map(|performance| performance.setlist.clone()),
+        entry: performance.as_ref().map(|performance| performance.current),
+        playing: state.playing,
+        seconds,
+        guide: engine.hearing().guide(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library;
+    use launcher_model::RowKind;
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    /// The made-up library, its first song given a `Reference` track
+    /// playing `Proxies/1.wav` (a bundled proxy, by the song's folder), one
+    /// level all through. The folders, the setlist and that song's folder.
+    fn library_with_a_reference(root: &Path) -> (Folders, SetlistId, PathBuf) {
+        let folders = Folders::in_root(root);
+        library::give_made_up(&folders, 20_000).unwrap();
+        let id = library::setlist_named(&folders, library::MADE_UP_SET).unwrap();
+        let order = library::running_order(&folders, &id).unwrap();
+        let RowKind::Song { folder: Some(folder), .. } = &order.songs()[0].what else { panic!("the first song is on this phone") };
+        let folder = PathBuf::from(folder);
+        let wav = folder.join("Proxies/1.wav");
+        std::fs::create_dir_all(wav.parent().unwrap()).unwrap();
+        let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let mut writer = hound::WavWriter::create(&wav, spec).unwrap();
+        (0..48_000 * 20).for_each(|_| writer.write_sample(0.25_f32).unwrap());
+        writer.finalize().unwrap();
+        let mut project = library::read_session(&folder).unwrap();
+        let track = track::TrackId(9_001);
+        project.apply_mut(&project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Reference") })).unwrap();
+        let mut item = item::Item::new(item::ItemId(9_001), track, "audio", 0.0, 20.0);
+        item.data.insert("source".into(), item::KindValue::Text("Proxies/1.wav".into()));
+        project.apply_mut(&project::ProjectAction::Item(item::ItemAction::AddItem { item })).unwrap();
+        std::fs::write(library::session_file(&folder).unwrap(), session_text::to_text(&project)).unwrap();
+        (folders, id, folder)
+    }
+
+    /// Waits (a few seconds at most) for `until` to hold of where the set is.
+    fn wait(phone: &PhoneEngine, what: &str, until: impl Fn(&Now) -> bool) -> Now {
+        let started = Instant::now();
+        loop {
+            let now = phone.now();
+            if until(&now) {
+                return now;
+            }
+            assert!(started.elapsed() < Duration::from_secs(10), "{what}: {now:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn listen_plays_the_set_in_this_process_its_position_advances_and_its_reference_is_heard() {
+        let root = tempfile::tempdir().unwrap();
+        let (folders, id, _) = library_with_a_reference(root.path());
+        let order = library::running_order(&folders, &id).unwrap();
+        let phone = PhoneEngine::new(folders, Output::Null);
+        assert!(phone.started().is_none(), "nothing starts until it's used");
+        phone.listen(&id, None).unwrap();
+        let now = wait(&phone, "playing, past the start", |now| now.playing && now.seconds > 0.3);
+        assert_eq!(now.song_in(&order), Some(0), "the set's first song");
+        let engine = phone.started().expect("started by Listen");
+        assert!(engine.hearing().is_reference(), "the phone listens by the references");
+        let started = Instant::now();
+        while engine.device_heard().unwrap().loudest() < 0.2 {
+            assert!(started.elapsed() < Duration::from_secs(10), "the reference proxy, by the song's folder, is heard");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        // Listen again: paused; again: on from where it was.
+        phone.listen(&id, None).unwrap();
+        let paused = wait(&phone, "paused", |now| !now.playing);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!((phone.now().seconds - paused.seconds).abs() < 0.05, "paused stays put");
+        phone.listen(&id, None).unwrap();
+        wait(&phone, "on again", |now| now.playing && now.seconds > paused.seconds + 0.1);
+
+        // The song bar's seek, and a section's skip.
+        phone.transport(TransportAction::Stop).unwrap();
+        wait(&phone, "stopped", |now| !now.playing);
+        phone.transport(TransportAction::Seek { seconds: 7.5 }).unwrap();
+        wait(&phone, "sought", |now| (now.seconds - 7.5).abs() < 0.05);
+        phone.step_section(-1).unwrap();
+        wait(&phone, "back a section", |now| now.seconds < 7.5);
+    }
+
+    #[test]
+    fn a_session_tab_loads_the_song_without_playing_and_the_next_song_replaces_it() {
+        let root = tempfile::tempdir().unwrap();
+        let (folders, id, folder) = library_with_a_reference(root.path());
+        let order = library::running_order(&folders, &id).unwrap();
+        let phone = PhoneEngine::new(folders, Output::Null);
+        let entries: Vec<EntryId> = order.songs().iter().map(|row| row.entry).collect();
+        let engine = phone.load_song(&id, entries[0]).unwrap();
+        let now = phone.now();
+        assert_eq!((now.song_in(&order), now.playing), (Some(0), false));
+        assert_eq!(engine.session_folder().as_deref(), Some(folder.as_path()), "the song's own session, in the engine");
+        let tracks = project::Project::state(&*engine.project).tracks.all().iter().any(|track| track.name == "Reference");
+        assert!(tracks, "the session as its file has it");
+        phone.load_song(&id, entries[1]).unwrap();
+        assert_eq!(phone.now().song_in(&order), Some(1));
+        assert!(Arc::ptr_eq(&engine, &phone.engine().unwrap()), "one engine, kept");
+    }
+
+    #[test]
+    fn back_goes_to_the_section_s_start_or_the_one_before_just_past_it_and_forward_to_the_next() {
+        let starts = [0.0, 10.0, 30.0];
+        assert_eq!(section_step(&starts, 15.0, -1, 60.0), 10.0);
+        assert_eq!(section_step(&starts, 10.4, -1, 60.0), 0.0);
+        assert_eq!(section_step(&starts, 0.2, -1, 60.0), 0.0);
+        assert_eq!(section_step(&starts, 15.0, 1, 60.0), 30.0);
+        assert_eq!(section_step(&starts, 31.0, 1, 60.0), 60.0, "past the last: the end");
+        assert_eq!(section_step(&[], 5.0, -1, 60.0), 0.0);
+    }
+}

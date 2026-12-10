@@ -3,9 +3,10 @@
 //! desktop Studio's Launcher reads them (`studio::launcher`); a song's
 //! chart or lyrics, or the set's 3D stage, under it.
 //!
-//! A press that would open or play something in an engine (New project, a
-//! session, Play the set) says the phone has none: those are a desktop
-//! Studio's.
+//! What plays and edits runs in this process (`engine`): Listen, Play the
+//! set, the guide and a section's skip on the engine, the Session tabs
+//! over it, the Signal tabs over its rig (`phone_pages`). Load on demand:
+//! nothing starts until it's used.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -124,6 +125,8 @@ fn Phone(given: Given) -> Element {
     let root = given.folders.songs.parent().map_or_else(|| given.folders.songs.clone(), Path::to_path_buf);
     let link = crate::link::use_lights_link(root);
     crate::bench::use_energy_sweep(link.busk);
+    // The engine and the rig, in this process: started when first used.
+    let (phone, now) = crate::phone_pages::use_engine(&given.folders);
     let folders = Rc::new(given.folders.clone());
     let read = {
         let folders = folders.clone();
@@ -178,12 +181,32 @@ fn Phone(given: Given) -> Element {
         let mut go = go.clone();
         move || go(start.clone())
     });
-    let on_does = move |does: Does| match does {
-        Does::Go(next) => go.clone()(next),
-        Does::NewProject | Does::Open(_) | Does::PlaySetlist { .. } | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::Project | Does::LightingSettings | Does::AddPeople => {
-            said.set(Some("Playing and editing are a desktop Studio's: this phone reads the set.".to_owned()));
+    // Chart and Lyrics follow the song playing.
+    use_effect({
+        let mut go = go.clone();
+        move || {
+            let now = now.read();
+            let playing = order.peek().as_ref().and_then(|order| now.song_in(order));
+            if now.playing
+                && let Some(next) = crate::phone_pages::follow(&at.peek(), playing)
+            {
+                go(next);
+            }
         }
-        Does::Nothing => {}
+    });
+    let on_does = {
+        let phone = phone.clone();
+        move |does: Does| match does {
+            Does::Go(next) => go.clone()(next),
+            Does::PlaySetlist { .. } | Does::Listen { .. } | Does::Guide | Does::Section(_) => {
+                if let Some(Some(why)) = crate::phone_pages::act(&phone, &does) {
+                    said.set(Some(why));
+                }
+            }
+            Does::NewProject | Does::Open(_) | Does::Project => said.set(Some("A session on its own isn't on the phone yet: open its setlist, and its Session tabs.".to_owned())),
+            Does::LightingSettings | Does::AddPeople => said.set(Some("Not yet on the phone.".to_owned())),
+            Does::Nothing => {}
+        }
     };
     let shown = frame();
     let tab = at.read().tab();
@@ -198,14 +221,17 @@ fn Phone(given: Given) -> Element {
                 realtime: matches!(at.read().top(), Some(Opened::Realtime)),
             }
         },
-        _ => sheet_page(tab, chart.read().as_ref(), launcher_view::page_width(width())),
+        _ => crate::phone_pages::page(tab, &at.read(), order.read().as_ref(), chart.read().as_ref(), launcher_view::page_width(width()), &phone),
     };
+    // The song bar on Chart and Lyrics: the arrangement's, following the engine.
+    let progress = Some(rsx! { crate::phone_pages::SongProgress { chart, order, now } });
+    let (playing, guide) = (now.read().playing, now.read().guide);
     rsx! {
         div {
             // winit's view on iOS is laid out inside the safe area already: no padding of our own.
             style: "position:absolute; inset:0; background:#000; display:flex; flex-direction:column;",
             div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
-                launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does }
+                launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
             }
             if let Some(words) = said() {
                 div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:#24262c; color:#dfe2e8; font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
@@ -235,7 +261,7 @@ fn LightsTab(files: StageFiles, shown: (u32, u32), tab: Tab, realtime: bool) -> 
 
 /// The page under a song's head: its engraved chart, or its lyrics, from
 /// its `.session`; or why there's none (Studio's `home::sheet_page`).
-fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element {
+pub fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64) -> Element {
     let Some(read) = read else { return rsx! {} };
     #[expect(clippy::cast_possible_truncation, reason = "a page's width in pixels")]
     let width = width as f32;

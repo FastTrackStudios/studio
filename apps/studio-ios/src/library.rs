@@ -263,6 +263,10 @@ pub struct SongRead {
     /// Why there's no chart: the song isn't on this phone, or its session
     /// didn't read, or it has none.
     pub none: Option<String>,
+    /// Its setlist entry, and its session as the file has it (the progress
+    /// bar's sections and length while the engine has another song).
+    pub entry: Option<setlist::EntryId>,
+    pub project: project::ProjectState,
 }
 
 /// Song `n` of `order`'s songs, read from its session's file.
@@ -271,12 +275,13 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
     let row = songs.get(n)?;
     let RowKind::Song { key, folder, .. } = &row.what else { return None };
     let mut sheet = SongSheet { number: n + 1, of: songs.len(), title: row.title.clone(), key: key.clone(), ..SongSheet::default() };
+    let entry = Some(row.entry);
     let Some(folder) = folder else {
-        return Some(SongRead { sheet, none: Some(format!("{} isn't on this phone", row.title)), ..SongRead::default() });
+        return Some(SongRead { sheet, none: Some(format!("{} isn't on this phone", row.title)), entry, ..SongRead::default() });
     };
     let project = match read_session(Path::new(folder)) {
         Ok(project) => project,
-        Err(why) => return Some(SongRead { sheet, none: Some(why), ..SongRead::default() }),
+        Err(why) => return Some(SongRead { sheet, none: Some(why), entry, ..SongRead::default() }),
     };
     let page = chart_editing::page(&project, &row.title);
     let text = chart_editing::chart_source(&project, &row.title).map(|text| titled(&text, &row.title));
@@ -284,7 +289,7 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
     sheet.tempo = page.tempo;
     sheet.sections = page.sections.iter().map(|section| (section.name.clone(), section.bars.len())).collect();
     let none = text.is_none().then(|| format!("{} has no chart yet", row.title));
-    Some(SongRead { sheet, page, text: text.unwrap_or_default(), none })
+    Some(SongRead { sheet, page, text: text.unwrap_or_default(), none, entry, project })
 }
 
 /// `text` with its placeholder title ("Chart", "Song") made `song`'s

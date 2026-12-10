@@ -52,8 +52,30 @@ wgpu.workspace = true
 wgpu_context.workspace = true
 peniko.workspace = true
 kurbo.workspace = true
-# The Lights caption's clock.
+# The Lights caption's clock; the engine's position read as it plays.
 futures-timer.workspace = true
+# Studio's engine in this process (iOS runs no second process): the
+# setlist player, the transport, the mixer, Signal's rig.
+studio-engine.workspace = true
+setlist-files.workspace = true
+transport.workspace = true
+actions.workspace = true
+session.workspace = true
+comping.workspace = true
+# Which page each tab shows: the table desktop Home routes by too.
+# The Session tabs: the desktop's arrangement, mixer, effect chain and
+# MIDI editor (view-shell's Shell, as the web app's Session tabs).
+view-shell.workspace = true
+timeline.workspace = true
+timeline-view-model.workspace = true
+# The Signal tabs: Signal Live's pages over the rig.
+signal-live-view.workspace = true
+signal-performance.workspace = true
+track.workspace = true
+# A reference track and its item, made in the engine's tests.
+item.workspace = true
+# Chart's and Lyrics' song bar: the arrangement's.
+progress-view.workspace = true
 tracing.workspace = true
 # The venue's look (`venue.ig-venue`).
 serde_json.workspace = true
@@ -69,6 +91,9 @@ objc2-metal = { version = "0.3.2", default-features = false, features = ["std", 
 # The UIScene lifecycle iOS 27 requires (`ios_scene`): the objc2 winit is
 # built on.
 [target.'cfg(target_os = "ios")'.dependencies]
+# The audio session the engine plays in (`audio_session`).
+objc2-avf-audio = { version = "0.3.2", features = ["AVAudioSession", "AVAudioSessionTypes"] }
+objc2-foundation = { version = "0.3.2", features = ["NSError", "NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
@@ -77,3 +102,5 @@ fontique.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+# A reference proxy written for the engine's tests.
+hound.workspace = true

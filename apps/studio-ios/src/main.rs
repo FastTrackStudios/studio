@@ -9,7 +9,9 @@
 //! how it's developed.
 
 mod app;
+mod audio_session;
 mod bench;
+mod engine;
 mod frames;
 #[cfg(target_os = "ios")]
 mod ios_scene;
@@ -17,6 +19,9 @@ mod library;
 mod lights;
 mod link;
 mod opening;
+mod phone_pages;
+mod rig;
+mod session_views;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

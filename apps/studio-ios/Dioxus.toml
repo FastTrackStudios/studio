@@ -31,6 +31,12 @@ UILaunchScreen = {}
 UIUserInterfaceStyle = "Dark"
 # The desktop engine's sACN, sent to this phone on the venue's network.
 NSLocalNetworkUsageDescription = "Studio shows the lights your desktop Studio sends to this phone on your network."
+# The set keeps playing with the screen locked or another app up (the
+# engine runs in this process; src/audio_session.rs).
+UIBackgroundModes = ["audio"]
+# Signal's rig hears the instrument through the microphone or an audio
+# interface, asked only when Load is pressed.
+NSMicrophoneUsageDescription = "Signal plays your instrument through its rig: it listens to the microphone or your audio interface's input."
 # No crypto beyond the system's: no export-compliance documents.
 ITSAppUsesNonExemptEncryption = false
 # ProMotion phones draw at 120 Hz: without this key iOS holds an iPhone app's
