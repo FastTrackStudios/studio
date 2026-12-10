@@ -10,7 +10,7 @@
   rustPlatform,
 }:
 dioxus-cli.overrideAttrs (
-  final: _: {
+  final: prev: {
     version = "0.8.0-alpha.3";
     src = fetchCrate {
       pname = "dioxus-cli";
@@ -28,6 +28,13 @@ dioxus-cli.overrideAttrs (
     # own rustc wrapper in front and every bundle compiles from scratch.
     # Old Studio's patch (nix/modules/dx-no-rustc-wrapper.patch), as is.
     patches = [ ./dx-no-rustc-wrapper.patch ];
+    # --wasm-split's call graph read call_indirect type indices as symbols, so
+    # a split whose entry sat among the first symbols kept all its code in
+    # the page's first download (docs/web.md, "The page in chunks"). The
+    # splitter is a vendored crate: patched in the vendor copy.
+    postPatch = (prev.postPatch or "") + ''
+      patch -p1 -d "$cargoDepsCopy/source-registry-0/wasm-split-cli-0.8.0-alpha.3" < ${./wasm-split-type-relocs.patch}
+    '';
     doCheck = false;
     doInstallCheck = false;
   }

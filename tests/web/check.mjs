@@ -16,7 +16,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createServer, request as httpRequest } from "node:http";
 import { connect as tcpConnect } from "node:net";
-import { readFile, mkdir, writeFile, readdir, mkdtemp, rm } from "node:fs/promises";
+import { readFile, mkdir, writeFile, readdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join, extname, normalize } from "node:path";
 import { homedir, tmpdir } from "node:os";
@@ -223,6 +223,19 @@ async function run() {
   // modules are served elsewhere (engine/, signal/).
   const chunks = () => js(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => /\\/assets\\/.*\\.wasm$/.test(p) && !/_bg-/.test(p)).map((p) => p.split("/").pop())`);
   const split = await (async () => { try { return (await readdir(join(root, "assets"))).some((f) => f.endsWith(".wasm") && !/_bg-/.test(f)); } catch { return false; } })();
+  // Each tab set's chunk holds its code: a split that moves nothing still
+  // loads (an empty chunk), so the files the page's JS names are weighed.
+  // A chunk under 100 KB means its code stayed in the first download.
+  if (split) {
+    const index = await readFile(join(root, "index.html"), "utf8");
+    const glue = index.match(/studio-web-dxh[0-9a-f]+\.js/)?.[0];
+    const named = glue ? [...new Set((await readFile(join(root, "assets", glue), "utf8")).match(/module_\d+_\w+?_entry-dxh[0-9a-f]+\.wasm/g) ?? [])] : [];
+    for (const file of named) {
+      const bytes = (await stat(join(root, "assets", file))).size;
+      check(`the ${file.replace(/^module_\d+_|_entry-.*$/g, "")} chunk holds its code`, bytes > 100_000, `${Math.round(bytes / 1024)} KB`);
+    }
+    check("the page names its chunks", named.length >= 3, named.join(", "));
+  }
 
   try {
     for (const [label, width, height] of [["phone", 390, 844], ["desktop", 1440, 900]]) {

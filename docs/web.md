@@ -293,12 +293,12 @@ Sizes (2026-12-09, `just bundle-web`; brotli is the `.br` dx writes):
 | File | Raw | Brotli | Gzip -9 |
 |---|---|---|---|
 | **first download** before: the page's wasm, everything | 33.5 MB | 10.2 MB | 14.0 MB |
-| **first download** now: the page's wasm | 21.2 MB | 6.04 MB | 8.42 MB |
+| **first download** now: the page's wasm | 21.2 MB | 6.03 MB | 8.42 MB |
 | its JS glue (both) | 70 KB | 14 KB | 16 KB |
-| `session` chunk | 9.23 MB | 2.50 MB | 3.50 MB |
-| `ignition` chunk | 1.58 MB | 328 KB | 440 KB |
+| `session` chunk | 9.20 MB | 2.49 MB | 3.49 MB |
+| `ignition` chunk | 1.58 MB | 328 KB | 442 KB |
 | `LazyIgnitionStage` (the stage's frame: `#[component(lazy)] IgnitionStage` in `lights.rs`) | 7 KB | 4 KB | 4 KB |
-| `signal` chunk | 588 KB | 152 KB | 188 KB |
+| `signal` chunk | 585 KB | 152 KB | 188 KB |
 | the loader's shared chunk (`chunk_0_split`) and each chunk's stub | < 1 KB | | |
 
 The first download is 41% smaller (brotli). What it still carries is
@@ -339,6 +339,14 @@ itself first-download code, so each entry marks its chunk first, which
 keeps its body unique. A new export (a `#[wasm_bindgen]` fn, an
 `#[export_name]`) in a crate a chunk uses has the same effect: check the
 chunk sizes after adding one.
+
+**dx's splitter, patched** (`nix/wasm-split-type-relocs.patch`, applied by
+`nix/dx.nix`): wasm-split read a `call_indirect`'s type-index relocation as
+a symbol index, so every indirect call of type N "called" symbol N. When a
+chunk's entry export landed among the first symbols (it did, after an
+unrelated change elsewhere), all code reached every chunk and the split
+moved nothing, while every page still worked. `check.mjs` weighs each
+chunk the page's JS names (over 100 KB each) so that shows as a failure.
 
 **Data the first download keeps**: wasm-split zeroes, in the first
 download, every piece of data only a chunk uses. wasm-ld merges string
