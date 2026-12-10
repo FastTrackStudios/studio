@@ -17,6 +17,7 @@ use std::sync::Arc;
 use anyrender::PaintScene as _;
 use anyrender::recording::RenderCommand;
 use dioxus::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
 use dioxus_native_dom::CustomWidgetAttr;
 use kurbo::{Affine, Rect};
 use theme::pages::{Pages, Values};
@@ -566,10 +567,22 @@ pub fn Canvas(
             }
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
     let widget = use_hook({
         let (shared, aim, meter, size, resized) = (sheet.0.clone(), aim.clone(), meter.clone(), size.clone(), resized.clone());
         move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { sheet: shared, aim, meter, painter: Painter::new(), kept: None, size, resized, moved: None }))
     });
+    // In a browser, in a canvas of its own (`web_canvas`), painted on the CPU.
+    #[cfg(target_arch = "wasm32")]
+    let widget = use_hook({
+        let (shared, aim, meter, size, resized) = (sheet.0.clone(), aim.clone(), meter.clone(), size.clone(), resized.clone());
+        move || web_canvas::Hosted::new(Widget { sheet: shared, aim, meter, painter: Painter::new(), kept: None, size, resized, moved: None })
+    });
+    #[cfg(target_arch = "wasm32")]
+    return rsx! {
+        web_canvas::WidgetCanvas { widget, style: "display:block; pointer-events:none; {style}" }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     rsx! {
         object {
             "data-editor-canvas": "",

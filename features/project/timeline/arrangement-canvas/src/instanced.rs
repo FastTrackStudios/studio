@@ -1192,7 +1192,7 @@ impl Instanced {
                 self.pending += 1;
                 continue;
             }
-            let reading = (!kept).then(std::time::Instant::now);
+            let reading = (!kept).then(web_time::Instant::now);
             let chunk = self.columns.chunk(wave, level, n);
             if let Some(reading) = reading {
                 self.reading += reading.elapsed().as_secs_f64();

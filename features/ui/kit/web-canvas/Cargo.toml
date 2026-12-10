@@ -34,3 +34,14 @@ getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 # Frame validates its shaders with `wgpu::naga`, there only with a wgpu-core
 # backend: WebGL2.
 wgpu = { workspace = true, features = ["webgl", "wgsl"] }
+
+# The example page (examples/views.rs): the views over a fixture desk.
+[dev-dependencies]
+view-shell.workspace = true
+view-fixtures.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+dioxus = { workspace = true, features = ["web", "launch"] }
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3.104", features = ["Window", "Location", "Performance", "console"] }

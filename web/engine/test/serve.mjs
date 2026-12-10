@@ -14,11 +14,13 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 // Signal's worklet beside the engine (its js/ and the module cargo built),
 // for the test that mounts a rig: `/signal/…`.
 const repo = resolve(root, '../..');
+// The session's views page (web-canvas's example, built by dx): `/views/…`.
+const views = process.env.VIEWS_DIR ?? join(repo, 'target/dx/views/release/web/public');
 const signal = {
   js: join(repo, 'apps/signal-web/js'),
   wasm: join(repo, 'target/wasm32-unknown-unknown/release/signal_web.wasm'),
 };
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.wav': 'audio/wav', '.f32': 'application/octet-stream', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.wav': 'audio/wav', '.f32': 'application/octet-stream', '.png': 'image/png', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
 
 export const isolation = {
   'Cross-Origin-Opener-Policy': 'same-origin',
@@ -43,10 +45,13 @@ export function serve(port = 0) {
     const signed = /^\/studio\/api\/m\/([\w-]+)$/.exec(pathname);
     if (signed) pathname = `/dist/fixture/${Buffer.from(signed[1], 'base64url').toString()}`;
     let path = normalize(join(root, pathname));
+    // dx's page asks for its bundle at the root: `/assets/…`.
+    if (pathname.startsWith('/assets/')) path = normalize(join(views, pathname));
+    if (pathname.startsWith('/views/')) path = normalize(join(views, pathname.slice('/views/'.length) || 'index.html'));
     if (pathname === '/signal/signal_web.wasm') path = signal.wasm;
     else if (pathname.startsWith('/signal/')) path = normalize(join(signal.js, pathname.slice('/signal/'.length)));
     try {
-      if (!path.startsWith(root) && !path.startsWith(signal.js) && path !== signal.wasm) throw new Error('outside');
+      if (!path.startsWith(root) && !path.startsWith(signal.js) && !path.startsWith(views) && path !== signal.wasm) throw new Error('outside');
       const info = await stat(path);
       if (!info.isFile()) throw new Error('not a file');
       headers['Content-Type'] = types[extname(path)] ?? 'application/octet-stream';

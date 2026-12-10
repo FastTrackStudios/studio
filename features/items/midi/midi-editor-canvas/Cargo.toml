@@ -26,5 +26,9 @@ peniko.workspace = true
 web-time.workspace = true
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
+# In a browser: the widget in a canvas of its own, painted on the CPU.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-canvas.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique.workspace = true

@@ -46,7 +46,9 @@ pub fn WidgetCanvas(widget: Hosted, #[props(default)] style: String) -> Element 
     }
     rsx! {
         canvas {
-            style: "{style}",
+            // A canvas is 300×150 unless told; Blitz's `object` filled its
+            // box. The widget's own style, after, still says otherwise.
+            style: "width:100%; height:100%; {style}",
             onmounted: move |event| {
                 #[cfg(target_arch = "wasm32")]
                 if let Some(canvas) = paint::canvas_of(&event.data()) {
@@ -127,6 +129,9 @@ mod paint {
             }
             let Some((cpu, _)) = renderer.as_mut() else { return };
             pixels.resize(size.0 as usize * size.1 as usize * 4, 0);
+            // The renderer keeps what it was given until reset: without, each
+            // frame draws over the last.
+            cpu.reset();
             cpu.render(|painter| painter.append_scene(scene.clone(), kurbo::Affine::IDENTITY), &mut pixels);
             if let Some(context) = canvas.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())
                 && let Ok(image) = web_sys::ImageData::new_with_u8_clamped_array_and_sh(Clamped(&pixels), size.0, size.1)

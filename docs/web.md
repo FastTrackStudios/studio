@@ -144,6 +144,39 @@ page (main thread)                 Workers (2)                    AudioWorklet (
   the Session's mode needs sound (Synced / Follow / Full). A listener who
   only reads charts never fetches it.
 
+### The arrangement and the mixer (web audio)
+
+The desktop's own views, the same code: `timeline-view` (the arrangement,
+its editing included) and `mixer-view` build for `wasm32` and run under
+dioxus-web.
+
+- **Where they paint:** each Blitz widget is drawn into a `<canvas>` by
+  `features/ui/kit/web-canvas`, which `arrangement-canvas` and `mixer-canvas`
+  use on wasm32 in place of their `<object>`s (old Studio's `web_canvas`,
+  #701). That means the arrangement's three layers (the lanes, the track
+  panel, what moves) and the mixer's strips. Each is painted every animation
+  frame, at the canvas's size in device pixels, on the CPU (vello_cpu), and
+  only when its scene changed.
+- **Gestures:** the views' gestures are DOM handlers around the canvases
+  (the widgets take no events). dioxus-web runs them as they are, so moving
+  and trimming items, the edit cursor, selection, the wheel and keys work as
+  on the desktop.
+- **To build for wasm32:** what web-canvas brings in. That is uuid `js`,
+  getrandom `wasm_js` (0.3) and `js` (0.2) for Frame's documents, and wgpu
+  `webgl` (Frame reads `wgpu::naga`). A wasm app gets these by depending on
+  `timeline-view` / `mixer-view`, with nothing of its own.
+- **Mounting in apps/studio-web:** render view-shell's `Shell` (or the
+  views' own components) with a `view_shell::Host` in context, as
+  `features/ui/kit/web-canvas/examples/views.rs` does. Its `Source` is the
+  session: a `view_fixtures::Desk` in the example, the app's session
+  document in Studio.
+- **Building the example:** `dx build --platform web -p web-canvas --example views --release`.
+  It needs wasm-bindgen 0.2.127 (the lock's). A newer `wasm-bindgen` on
+  PATH stops dx, so leave it off PATH and dx fetches its own.
+- **Left:** GPU painting (vello_gpu on WebGL2, as old Studio did) where the
+  CPU is too slow for a big session; the instanced items (wgpu) on WebGL2;
+  waveforms from Drive's peaks (`Host::with_peaks`).
+
 #### Tests
 
 ```sh
@@ -152,6 +185,8 @@ web/engine/build.sh                 # the module
 cargo run -p studio-web-engine --example fixture -- web/engine/dist/fixture   # into an empty folder
 cargo build -p signal-web --target wasm32-unknown-unknown --release   # Signal's module, for the rig test
 node web/engine/test/run.mjs        # Chromium headless: offline null (HTTP and Drive), input, Signal's rig, follow, live transport
+node web/engine/test/run.mjs --shot 'views/?view=arrangement' arrangement.png --size 1600x900   # the views page, shot
+node web/engine/test/run.mjs --shot 'views/?view=mixer' mixer.png --size 1600x900
 ```
 
 ## Signal

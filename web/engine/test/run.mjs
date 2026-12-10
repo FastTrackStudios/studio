@@ -1,6 +1,8 @@
 // Run the web engine's browser tests in a headless Chromium, over the
 // DevTools protocol (no test framework: Node's own WebSocket).
-//   node web/engine/test/run.mjs [test…] [--shot page.html out.png]
+//   node web/engine/test/run.mjs [test…] [--shot page.html out.png [--size WxH] [--drag x0,y0,x1,y1]]
+//   (`views/…`: the session's views page, web-canvas's example; the shot
+//   waits for its canvases to paint and reports what they drew)
 // Chromium: $CHROME, else Playwright's headless shell under ~/.cache.
 // Prints one JSON line per test and exits non-zero if any failed.
 import { spawn } from 'node:child_process';
@@ -86,6 +88,30 @@ async function page(browser, url, { width = 1280, height = 800 } = {}) {
 const args = process.argv.slice(2);
 const shotAt = args.indexOf('--shot');
 const shot = shotAt >= 0 ? args.splice(shotAt, 3).slice(1) : null;
+const dragAt = args.indexOf('--drag');
+const drag = dragAt >= 0 ? args.splice(dragAt, 2)[1].split(',').map(Number) : null;
+const sizeAt = args.indexOf('--size');
+const [width, height] = sizeAt >= 0 ? args.splice(sizeAt, 2)[1].split('x').map(Number) : [1280, 800];
+
+/** The views page painted: every widget canvas sized and drawn on, twice over a second apart. */
+const viewsPainted = `new Promise((done) => {
+  const drawn = () => [...document.querySelectorAll('canvas')].map((canvas) => {
+    if (!canvas.width || !canvas.height) return { size: [0, 0], inked: 0 };
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let inked = 0;
+    for (let k = 3; k < pixels.length; k += 4 * 7) if (pixels[k] > 0) inked++;
+    return { size: [canvas.width, canvas.height], inked: inked / (pixels.length / (4 * 7)) };
+  });
+  const began = performance.now();
+  const check = () => {
+    const canvases = drawn();
+    if ((canvases.length && canvases[0].inked > 0.05) || performance.now() - began > 30000) {
+      return setTimeout(() => { const c = drawn(); window.facts = { ok: c.length > 0 && c[0].inked > 0.05, canvases: c }; done(); }, 1000);
+    }
+    setTimeout(check, 100);
+  };
+  check();
+})`;
 const server = await serve();
 leader(server);
 const base = `http://127.0.0.1:${server.address().port}/`;
@@ -94,8 +120,18 @@ let failed = false;
 try {
   if (shot) {
     const [path, out] = shot;
-    const tab = await page(browser, base + path);
-    await tab.evaluate('window.ready ?? Promise.resolve()');
+    const tab = await page(browser, base + path, { width, height });
+    await tab.evaluate(path.startsWith('views/') ? viewsPainted : 'window.ready ?? Promise.resolve()', 45000);
+    if (drag) {
+      // A mouse drag, as a person makes one: down, moves, up.
+      const [x0, y0, x1, y1] = drag;
+      const mouse = (type, x, y, buttons) => tab.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 });
+      await mouse('mouseMoved', x0, y0, 0);
+      await mouse('mousePressed', x0, y0, 1);
+      for (let k = 1; k <= 10; k++) await mouse('mouseMoved', x0 + ((x1 - x0) * k) / 10, y0 + ((y1 - y0) * k) / 10, 1);
+      await mouse('mouseReleased', x1, y1, 0);
+      await new Promise((done) => setTimeout(done, 1000));
+    }
     const { data } = await tab.send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(out, Buffer.from(data, 'base64'));
     const facts = await tab.evaluate('window.facts ?? null');
@@ -117,8 +153,11 @@ try {
     }
   }
 } finally {
-  const logs = browser.events.filter((e) => e.method === 'Runtime.exceptionThrown' || (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error'));
-  for (const e of logs) console.error('page:', JSON.stringify(e.params).slice(0, 600));
+  const logs = browser.events.filter((e) => e.method === 'Runtime.exceptionThrown' || (e.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(e.params.type)));
+  for (const e of logs) {
+    const said = e.params.args?.map((a) => a.value ?? a.description).join(' ') ?? e.params.exceptionDetails?.exception?.description;
+    console.error('page:', String(said ?? JSON.stringify(e.params)).slice(0, 1500));
+  }
   browser.close();
   server.close();
 }
