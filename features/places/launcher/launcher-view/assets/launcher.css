@@ -204,7 +204,9 @@
 .ln-where { display: flex; gap: 8px; align-items: center; color: var(--ink-2); font-size: 14px; }
 
 /* The foot: the transport, then the tabs and the round button */
-.ln-foot { position: absolute; left: 12px; right: 12px; bottom: 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; z-index: 4; }
+/* --ln-foot-low: how far over the window's foot it sits; a phone laid out to
+   its bottom edge sets it low, in the home indicator's band (app.rs). */
+.ln-foot { position: absolute; left: 12px; right: 12px; bottom: var(--ln-foot-low, 14px); display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; z-index: 4; }
 .ln-foot > * { pointer-events: auto; }
 .ln[data-home-now="on"] .content[data-form="phone"] .body { padding-bottom: 190px; }
 .ln-foot .ln-np { margin: 0; height: 58px; box-sizing: border-box; width: 100%; max-width: 520px; background: var(--pill); }

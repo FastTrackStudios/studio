@@ -38,6 +38,19 @@ thread_local! {
     static GIVEN: RefCell<Option<Given>> = const { RefCell::new(None) };
 }
 
+/// A phone's page laid out to the screen's bottom edge, the home
+/// indicator's band included (Blitz's `BLITZ_SAFE_AREA_BOTTOM=0`): the foot
+/// sits low in the band (`FOOT_LOW`), as iOS's own bars do, and the band's
+/// height goes to the page. The top inset (the clock, the island) stays.
+/// Call first thing in `main`, before any thread starts; a launch that sets
+/// it keeps its own.
+pub fn to_the_bottom_edge() {
+    if cfg!(target_os = "ios") && std::env::var_os("BLITZ_SAFE_AREA_BOTTOM").is_none() {
+        // SAFETY: first thing in `main`, before any thread is started.
+        unsafe { std::env::set_var("BLITZ_SAFE_AREA_BOTTOM", "0") };
+    }
+}
+
 /// Open the window on `given`, and run until it's closed.
 pub fn launch(given: Given) {
     GIVEN.with(|slot| *slot.borrow_mut() = Some(given));
@@ -348,9 +361,10 @@ fn Phone(given: Given) -> Element {
     let (playing, guide) = (now.read().playing, now.read().guide);
     rsx! {
         div {
-            // winit's view on iOS is laid out inside the safe area already: no padding of our own.
-            // The foot's dots go down into the home indicator's band (`--ln-dots-room`, launcher.css).
-            style: "position:absolute; inset:0; background:#000; display:flex; flex-direction:column; --ln-dots-room: {dots_room(frame().bottom)}px;",
+            // Laid out inside the safe area at the top, to the screen's edge at the bottom
+            // (`to_the_bottom_edge`): the foot sits low in the home indicator's band and its
+            // dots under it (`--ln-foot-low`, `--ln-dots-room`, launcher.css).
+            style: "position:absolute; inset:0; background:#000; display:flex; flex-direction:column; {foot_vars(frame().bottom)}",
             div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
                 launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, now: now_playing, on_now }
             }
@@ -375,11 +389,18 @@ const CORNERS: [(&str, &str); 4] = [
     ("bottom-right", "bottom:0; right:0; border-bottom-width:3px; border-right-width:3px;"),
 ];
 
-/// How far under the foot its dots go, logical pixels: the foot's margin
-/// (14) and down into the home indicator's band, a third of the way, above
-/// the indicator itself. No band (a desktop, the web): just under the pill.
-pub fn dots_room(bottom_inset: f64) -> f64 {
-    if bottom_inset <= 0.0 { 12.0 } else { (14.0 + bottom_inset / 3.0 + 3.5).round() }
+/// How far over the screen's bottom edge the foot's pill sits on a phone
+/// with a home indicator, logical pixels: low in the indicator's band, as
+/// iOS's own bars (T3 Code's composer) do. Its dots go under it, in this.
+pub const FOOT_LOW: f64 = 8.0;
+
+/// The foot's place, as the launcher's CSS variables: with a home
+/// indicator's band (`bottom_inset`, the page laid out over it),
+/// [`FOOT_LOW`] over the edge, the dots under the pill; without one (a
+/// desktop, the web), the launcher's own (14 over the edge, the dots 12
+/// under the pill).
+pub fn foot_vars(bottom_inset: f64) -> String {
+    if bottom_inset <= 0.0 { "--ln-dots-room: 12px;".to_owned() } else { format!("--ln-foot-low: {FOOT_LOW}px; --ln-dots-room: {FOOT_LOW}px;") }
 }
 
 /// An Ignition tab: the stage, started on first show, and the pages over

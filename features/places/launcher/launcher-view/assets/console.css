@@ -42,9 +42,10 @@
 .cn.v-queued .cn-edge { box-shadow: inset 0 0 0 3px var(--queue), inset 0 0 28px rgba(255,204,51,.22); }
 .cn.v-blind .cn-edge { box-shadow: inset 0 0 0 3px var(--blind), inset 0 0 28px rgba(91,157,255,.25); }
 
-/* the stage view: 16:9, the feed under the strip */
-.cn .cn-stage { position: relative; height: 226px; flex: none; background: #020203; overflow: hidden; border-bottom: 1px solid var(--hair); }
-.cn.nostage .cn-stage { height: 48px; }
+/* the stage view: 16:9, the feed under the strip. On a short screen it
+   gives up height (to 120px, the feed cropped) before the controls do. */
+.cn .cn-stage { position: relative; flex: 0 1 226px; min-height: 120px; background: #020203; overflow: hidden; border-bottom: 1px solid var(--hair); }
+.cn.nostage .cn-stage { flex-basis: 48px; min-height: 48px; }
 .cn .cn-feed { position: absolute; inset: 0; }
 .cn .cn-strip { position: absolute; left: 0; right: 0; top: 0; height: 48px; display: flex; align-items: center; gap: 8px; padding: 12px 14px 0 22px; background: linear-gradient(rgba(0,0,0,.8), rgba(0,0,0,0)); }
 .cn .cn-venue { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0; font-family: "JetBrains Mono", monospace; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; text-shadow: 0 1px 3px #000; white-space: nowrap; }
@@ -72,7 +73,12 @@
 @keyframes cn-arm { from { width: 0; } to { width: 100%; } }
 
 /* the control grid: the fader column, three executor columns */
-.cn .cn-ctl { flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; background: var(--hair); min-height: 0; }
+/* Its height is what the stage leaves, never less than its rows' least: the
+   Look, Focus and GO rows (36 + 36 + 58), the main area with its action
+   tiles at a thumb's 56 (164 + 56 + 56 + 3 hairlines), the holds (42), five
+   hairlines, and the foot's room. Said outright: Blitz takes an automatic
+   minimum from the tiles' words, not their floor. */
+.cn .cn-ctl { flex: 1 1 0px; min-height: calc(456px + var(--ln-foot-low, 14px) + 62px); position: relative; display: flex; flex-direction: column; gap: 1px; background: var(--hair); }
 .cn .cn-grid { display: grid; grid-template-columns: 112px 1fr 1fr 1fr; gap: 1px; background: var(--hair); flex: none; }
 .cn .s12 { grid-column: 1 / 3; } .cn .s34 { grid-column: 3 / 5; } .cn .s13 { grid-column: 1 / 4; }
 .cn .s1 { grid-column: 1 / 2; } .cn .s23 { grid-column: 2 / 4; } .cn .s3 { grid-column: 3 / 4; } .cn .s4 { grid-column: 4 / 5; } .cn .s24 { grid-column: 2 / 5; }
@@ -115,7 +121,11 @@
 .cn .cn-follow { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; border-top: 1px solid var(--hair); background: var(--amber); color: var(--amber-ink); font-family: "JetBrains Mono", monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .08em; text-align: center; }
 
 /* main: the energy fader | the panel over the executors */
-.cn .cn-main { flex: 1 1 auto; min-height: 0; position: relative; }
+/* The main area takes what the fixed rows leave: the action tiles shrink
+   to fit, to a thumb's 56px (their words clipped), and never run on over
+   the holds (Blackout, Blue out). Not their words' height: two lines of
+   "Stop Groove" made each 110px and pushed the holds under the foot. */
+.cn .cn-main { flex: 1 1 0px; min-height: 0; position: relative; grid-template-rows: minmax(0, 1fr); }
 .cn .cn-energy { background: var(--bg); display: flex; flex-direction: column; position: relative; }
 .cn .cn-ehead { height: 46px; flex: none; padding: 7px 10px 0; display: flex; flex-direction: column; gap: 3px; border-bottom: 1px solid var(--hair); }
 .cn .cn-erow { display: flex; align-items: baseline; justify-content: space-between; }
@@ -138,7 +148,7 @@
 .cn .cn-cap span.c { height: 2px; background: var(--amber); }
 .cn .cn-scale0 { position: absolute; left: 6px; bottom: 6px; font-family: "JetBrains Mono", monospace; font-size: 9px; color: var(--faint); }
 
-.cn .cn-right { display: grid; grid-template-rows: 164px 1fr; grid-template-columns: 1fr; gap: 1px; background: var(--hair); min-width: 0; }
+.cn .cn-right { display: grid; grid-template-rows: 164px minmax(0, 1fr); min-height: 0; grid-template-columns: 1fr; gap: 1px; background: var(--hair); min-width: 0; }
 .cn .cn-panel { background: var(--bg); position: relative; min-width: 0; }
 .cn .cn-pb { position: absolute; inset: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; background: var(--hair); }
 .cn .cn-pb > * { flex: none; }
@@ -197,8 +207,8 @@
 .cn .cn-hits .rnd { grid-column: span 2; font-family: "JetBrains Mono", monospace; letter-spacing: .08em; }
 
 /* the six executors */
-.cn .cn-execs { display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 1px; background: var(--hair); min-height: 0; }
-.cn .cn-act { background: var(--ac-bg); position: relative; display: flex; flex-direction: column; justify-content: flex-start; padding: 34px 10px 12px; gap: 4px; overflow: hidden; }
+.cn .cn-execs { display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: minmax(56px, 1fr) minmax(56px, 1fr); gap: 1px; background: var(--hair); min-height: 0; }
+.cn .cn-act { background: var(--ac-bg); position: relative; min-height: 0; display: flex; flex-direction: column; justify-content: flex-start; padding: 34px 10px 12px; gap: 4px; overflow: hidden; }
 .cn .cn-act:active { background: var(--ac-down); }
 .cn .cn-act.active { background: var(--ac-on); }
 .cn .cn-ledbar { position: absolute; left: 10px; top: 13px; display: flex; gap: 6px; align-items: center; }
@@ -220,7 +230,9 @@
 .cn .cn-holds { height: 42px; }
 .cn .cn-hk { background: var(--p1); display: flex; align-items: center; gap: 7px; padding: 0 9px; font-size: 12.5px; font-weight: 700; position: relative; overflow: hidden; white-space: nowrap; }
 .cn .cn-hk.on { background: var(--p2); color: #fff; box-shadow: inset 0 -2px 0 var(--c); }
-.cn .cn-footspace { height: 92px; flex: none; background: var(--bg); }
+/* the foot's room: the pill (54px) where the foot sits (--ln-foot-low, the
+   launcher's) and a gap over it */
+.cn .cn-footspace { height: calc(var(--ln-foot-low, 14px) + 62px); flex: none; background: var(--bg); }
 
 /* the masters: a desk page over the main area */
 .cn .cn-masters { position: absolute; inset: 0; z-index: 6; background: var(--bg); display: grid; grid-template-columns: 1fr 138px; gap: 1px; }

@@ -328,7 +328,6 @@ pub fn Console(
     let arming = state.arming.map(|(k, _)| k);
     let cur_step = steps.current(energy);
     let fade = steps.fade();
-    let stage_h = if feed_shown { 226 } else { 48 };
     let warn = masters_warning(&now, &now.cues.name().to_lowercase());
 
     rsx! {
@@ -634,38 +633,39 @@ pub fn Console(
                         }
                     }
                 }
-                div { class: "cn-footspace" }
-            }
-            if state.focus_pop {
-                div { class: "cn-pop", style: "top:{stage_h + 75}px;", "data-console-pop": "focus",
-                    for (n , each) in Focus::ALL.into_iter().enumerate() {
-                        button { key: "{each.name()}", class: if each == focus { "cn-opt on" } else { "cn-opt" },
-                            onclick: move |_| {
-                                change.call(Change::Focus(each.at()));
-                                say.call((format!("Focus {}", each.name()), false));
-                                if each != Focus::Lead {
-                                    ui.write().focus_pop = false;
-                                }
-                            },
-                            span { class: "n", "{n + 1}" }
-                            "{each.name()}"
+                // Under the Look and Focus rows, wherever the stage leaves them.
+                if state.focus_pop {
+                    div { class: "cn-pop", style: "top:75px;", "data-console-pop": "focus",
+                        for (n , each) in Focus::ALL.into_iter().enumerate() {
+                            button { key: "{each.name()}", class: if each == focus { "cn-opt on" } else { "cn-opt" },
+                                onclick: move |_| {
+                                    change.call(Change::Focus(each.at()));
+                                    say.call((format!("Focus {}", each.name()), false));
+                                    if each != Focus::Lead {
+                                        ui.write().focus_pop = false;
+                                    }
+                                },
+                                span { class: "n", "{n + 1}" }
+                                "{each.name()}"
+                            }
                         }
-                    }
-                    div { class: "cn-where",
-                        span { class: "cn-k", "Where is lead" }
-                        div { class: "cn-pts",
-                            for point in desk.points.clone() {
-                                {
-                                    let on = leads.contains(&point);
-                                    let next: Vec<String> = if on { leads.iter().filter(|p| **p != point).cloned().collect() } else { leads.iter().cloned().chain(std::iter::once(point.clone())).collect() };
-                                    rsx! {
-                                        button { key: "{point}", class: if on { "on" } else { "" }, onclick: move |_| change.call(Change::Leads(next.clone())), "{point}" }
+                        div { class: "cn-where",
+                            span { class: "cn-k", "Where is lead" }
+                            div { class: "cn-pts",
+                                for point in desk.points.clone() {
+                                    {
+                                        let on = leads.contains(&point);
+                                        let next: Vec<String> = if on { leads.iter().filter(|p| **p != point).cloned().collect() } else { leads.iter().cloned().chain(std::iter::once(point.clone())).collect() };
+                                        rsx! {
+                                            button { key: "{point}", class: if on { "on" } else { "" }, onclick: move |_| change.call(Change::Leads(next.clone())), "{point}" }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+                div { class: "cn-footspace" }
             }
             if state.venue_pop {
                 div { class: "cn-pop", style: "top:50px;", "data-console-pop": "venue",
