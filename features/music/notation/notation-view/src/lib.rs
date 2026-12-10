@@ -370,7 +370,7 @@ pub fn EngravedPage(
                     style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px;",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
-                            Sheet { key: "{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()) }
+                            Sheet { key: "{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
                         }
                     }
                     if let Some(rect) = playing {
@@ -590,24 +590,45 @@ impl Found {
 /// One page's picture, placed: a widget the renderer asks for the page
 /// each frame, handed the finished recording (encoded once, on the thread
 /// that painted it). A new picture is a new page (the view keys it so).
+/// In a browser (no Blitz widgets) page `n` of `engraved` is its own SVG,
+/// on a white sheet.
 #[component]
-fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>) -> Element {
-    let widget = use_hook(|| {
+fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>, engraved: Same<Arc<Engraved>>, n: usize) -> Element {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = picture;
+        let svg = engraved.0.pages.get(n).map(|page| page.svg.clone()).unwrap_or_default();
         PAGES_PLACED.with(|placed| placed.set(placed.get() + 1));
-        dioxus_native_dom::CustomWidgetAttr::new(Page(picture.0.clone()))
-    });
-    rsx! {
-        object {
-            "data": widget.clone(),
-            "data-page": "",
-            style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; display:block; pointer-events:none;",
+        rsx! {
+            div {
+                "data-page": "{n}",
+                style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; display:block; pointer-events:none; background:#fff; line-height:0;",
+                dangerous_inner_html: svg,
+            }
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (engraved, n);
+        let widget = use_hook(|| {
+            PAGES_PLACED.with(|placed| placed.set(placed.get() + 1));
+            dioxus_native_dom::CustomWidgetAttr::new(Page(picture.0.clone()))
+        });
+        rsx! {
+            object {
+                "data": widget.clone(),
+                "data-page": "",
+                style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; display:block; pointer-events:none;",
+            }
         }
     }
 }
 
 /// A page as Blitz draws it: its recording, by reference.
+#[cfg(not(target_arch = "wasm32"))]
 struct Page(Picture);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl blitz_dom::Widget for Page {
     fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, _width: u32, _height: u32, scale: f64) -> anyrender::Scene {
         use anyrender::PaintScene as _;

@@ -20,3 +20,6 @@ setlist.workspace = true
 dioxus.workspace = true
 # The Console's guarded presses, flash and beat: short timers.
 futures-timer.workspace = true
+# The busk's clock: std's natively, `performance` and `Date` in a browser
+# (std's panics there).
+web-time.workspace = true

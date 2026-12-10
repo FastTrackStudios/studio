@@ -59,13 +59,13 @@ pub fn set_clock_offset(offset: f64) {
 /// machine's, on a controller: [`set_clock_offset`]).
 #[must_use]
 pub fn now_ms() -> f64 {
-    let here = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64() * 1000.0);
+    let here = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64() * 1000.0);
     here + f64::from_bits(CLOCK_OFFSET.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// A number 0 to 1 that differs press to press.
 fn roll() -> f64 {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.subsec_nanos());
+    let nanos = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |since| since.subsec_nanos());
     f64::from(nanos.wrapping_mul(2_654_435_761) % 10_000) / 10_000.0
 }
 
