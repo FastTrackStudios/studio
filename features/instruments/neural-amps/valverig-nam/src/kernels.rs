@@ -133,9 +133,16 @@ pub(crate) fn fused() -> bool {
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
-        true
+        BASELINE_FUSED
     }
 }
+
+/// Whether the target's baseline has the fused instruction (so the kernels
+/// fuse without asking the CPU). Not x86-64 (asked at run time), and not
+/// wasm32: wasm has no fused multiply-add, and `mul_add` there is a call
+/// into libm's software `fmaf` per multiply-accumulate, several times
+/// slower than the model's whole budget in a browser.
+pub(crate) const BASELINE_FUSED: bool = !cfg!(any(target_arch = "x86_64", target_arch = "wasm32"));
 
 /// Four lanes of `acc[k] = acc[k] + w[k] * x`, fused by `FUSE`, as one
 /// vector operation where the target has one.
@@ -209,7 +216,7 @@ macro_rules! fused_dispatch {
                 // SAFETY: `fused()` reported the CPU has FMA and AVX.
                 return unsafe { $fma$(::<$($g),+>)?($($arg),*) };
             }
-            $body::<$($($g,)+)? { !cfg!(target_arch = "x86_64") }>($($arg),*)
+            $body::<$($($g,)+)? { BASELINE_FUSED }>($($arg),*)
         }
 
         #[cfg(target_arch = "x86_64")]

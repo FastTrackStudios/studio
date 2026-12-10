@@ -27,6 +27,18 @@ Measured on a Ryzen 9 9950X3D, blocks of 512 at 48 kHz, the rig's own
 captures: an eight-channel A2 capture 445 -> 270 ns a frame, a sixteen-
 channel standard WaveNet 1043 -> 552.
 
+## wasm32: unfused
+
+Upstream fuses on every target but x86-64, taking the fused instruction to
+be in the baseline there. wasm has none: `f32::mul_add` is a call into
+libm's software `fmaf` for each multiply-accumulate. `kernels::BASELINE_FUSED`
+is false on wasm32 too, so the browser runs the unfused kernels: a
+standard WaveNet capture 3191 -> 142 µs a 128-frame quantum in node with
+`+simd128` (`apps/signal-web/js/test/bench.mjs`). Its output then differs
+from a fused x86 machine's by the rounding of fusing (-115 dBFS on a real
+capture, `apps/signal-web` null tests), as an unfused x86 CPU's does.
+Native targets are unchanged.
+
 ## Tests
 
 In the fork's checkout (all of upstream's tests, plus): the fused path's

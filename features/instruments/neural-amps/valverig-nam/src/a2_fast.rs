@@ -272,7 +272,7 @@ impl A2Fast {
             // SAFETY: `fused()` reported the CPU has FMA and AVX.
             return unsafe { self.block_fma(n) };
         }
-        self.block_c::<{ !cfg!(target_arch = "x86_64") }>(n)
+        self.block_c::<{ crate::kernels::BASELINE_FUSED }>(n)
     }
 
     #[inline(always)]
