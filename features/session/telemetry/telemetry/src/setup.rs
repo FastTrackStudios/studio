@@ -122,6 +122,23 @@ fn exporting(sdk_disabled: Option<&str>) -> bool {
     !sdk_disabled.is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
 }
 
+impl Telemetry {
+    /// Whether spans go anywhere: a collector answered at start.
+    pub fn exporting(&self) -> bool {
+        self.export.is_some()
+    }
+
+    /// Send what's queued now rather than with the next batch: for spans
+    /// that must not wait (a crash report, when the app may go down again).
+    pub fn flush(&self) {
+        if let Some((traces, _)) = &self.export {
+            if let Err(why) = traces.force_flush() {
+                tracing::debug!(error = %why, "telemetry: flush failed");
+            }
+        }
+    }
+}
+
 impl Drop for Telemetry {
     fn drop(&mut self) {
         if let Some((traces, metrics)) = self.export.take() {

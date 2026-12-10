@@ -13,6 +13,7 @@ mod app;
 mod audio_session;
 mod bench;
 mod busk;
+mod crash;
 mod engine;
 mod frames;
 mod here;
@@ -33,14 +34,21 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     pace_to_display();
     no_layers_on_a_phone();
+    // A panic written to Documents before anything can raise one.
+    crash::catch_panics(library_root());
+    crash::collector_from_bundle();
     // First, so everything after it is traced.
-    let _telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
+    let telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
         Ok(telemetry) => telemetry,
         Err(why) => {
             eprintln!("{why}");
             return ExitCode::FAILURE;
         }
     };
+    // What crashed on earlier launches, sent now, before this one can.
+    if crash::report(&library_root(), telemetry.exporting()) > 0 {
+        telemetry.flush();
+    }
     let opening = match opening::parse(std::env::args().skip(1)) {
         Ok(opening) => opening,
         Err(why) => {

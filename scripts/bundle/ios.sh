@@ -28,6 +28,11 @@
 #       left out (that song plays silent on the phone).
 #   VENUE=<folder>    the venue the 3D stage shows, instead of the
 #       checkout's room138-cbu (e.g. Voyager's edited copy).
+#   OTLP_ENDPOINT=<url>  the OTLP/HTTP collector the phone sends its
+#       telemetry and earlier launches' crash reports to (`crash`), written
+#       as Info.plist's StudioOtlpEndpoint. Unset: none, nothing exported.
+#       The phone must reach it (e.g. a tailnet address); a launch's
+#       OTEL_EXPORTER_OTLP_ENDPOINT still wins.
 #
 # Prints the .app's path last. On a Mac with Xcode.
 #
@@ -149,6 +154,8 @@ fi
 plist="$app/Info.plist"
 [ -z "${BUILD_NO:-}" ] || /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NO" "$plist"
 [ -z "${MARKETING_VER:-}" ] || /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VER" "$plist"
+/usr/libexec/PlistBuddy -c "Delete :StudioOtlpEndpoint" "$plist" 2>/dev/null || true
+[ -z "${OTLP_ENDPOINT:-}" ] || /usr/libexec/PlistBuddy -c "Add :StudioOtlpEndpoint string $OTLP_ENDPOINT" "$plist"
 plutil -lint "$plist" >/dev/null
 
 if [ "$target" = aarch64-apple-ios-sim ]; then
