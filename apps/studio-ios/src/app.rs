@@ -36,7 +36,14 @@ thread_local! {
 pub fn launch(given: Given) {
     GIVEN.with(|slot| *slot.borrow_mut() = Some(given));
     let attributes = dioxus_native::WindowAttributes::default().with_title("Studio").with_surface_size(dioxus_native::LogicalSize::new(390.0, 844.0));
-    dioxus_native::launch_cfg(root, Vec::new(), vec![Box::new(dioxus_native::Config::new().with_window_attributes(attributes))]);
+    let mut configs: Vec<Box<dyn std::any::Any>> = vec![Box::new(dioxus_native::Config::new().with_window_attributes(attributes))];
+    // The 3D stage draws on the window's own device (`lights`): it is asked
+    // for what Bevy needs of one, the adapter's features and limits.
+    if let Some((features, limits)) = stage_3d::shared_gpu::SharedGpu::wants() {
+        configs.push(Box::new(features));
+        configs.push(Box::new(limits));
+    }
+    dioxus_native::launch_cfg(root, Vec::new(), configs);
 }
 
 /// Today, in days since 1970 (UTC, as desktop Home says it).

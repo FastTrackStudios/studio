@@ -115,7 +115,9 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     config.venue_dir = Some(files.venue.clone());
     look(&files.venue, &mut config);
     let venue_name = files.name.clone();
-    Ok(Stage { offscreen: Offscreen::start(config, stage, gdtf, spend, shown), lights, held, house, venue_name })
+    // Drawn on the window's own device once its widget lends it: the picture
+    // never leaves the GPU.
+    Ok(Stage { offscreen: Offscreen::start_shared(config, stage, gdtf, spend, shown), lights, held, house, venue_name })
 }
 
 /// The venue's own look (`venue.ig-venue`'s `look`: haze, exposure,
@@ -225,7 +227,7 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool) -> Eleme
     });
     let widget = use_hook({
         let stage = stage.clone();
-        move || CustomWidgetAttr::new(StageWidget { stage, gpu: None, texture: None, shown: 0 })
+        move || CustomWidgetAttr::new(StageWidget { stage, lent: false, texture: None, shown: 0 })
     });
     // The lights machine's desk and what the pages ask of it, over the link.
     let link: Option<crate::link::LightsLink> = try_use_context();
@@ -250,14 +252,16 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool) -> Eleme
     }
 }
 
-/// The stage's pictures, each written into a texture of the window's own
-/// device and drawn filling the widget.
+/// The stage's pictures: the texture the stage draws into on the window's
+/// own device (lent to it on the first paint), drawn filling the widget.
+/// Nothing is copied: the renderer samples the stage's texture.
 struct StageWidget {
     stage: Rc<Result<Stage, String>>,
-    gpu: Option<(wgpu::Device, wgpu::Queue)>,
-    /// The texture the renderer holds for us, its id and size.
-    texture: Option<(wgpu::Texture, anyrender::ResourceId, (u32, u32))>,
-    /// The number of the picture last written.
+    /// The window's device has been lent to the stage.
+    lent: bool,
+    /// The stage's texture as the renderer holds it, and which one.
+    texture: Option<(wgpu::Texture, anyrender::ResourceId)>,
+    /// The number of the frame last drawn.
     shown: u64,
 }
 
@@ -269,20 +273,24 @@ impl StageWidget {
 
 impl blitz_dom::Widget for StageWidget {
     fn can_create_surfaces(&mut self, render_ctx: &mut dyn anyrender::RenderContext) {
+        if self.lent {
+            return;
+        }
         if let Some(ctx) = render_ctx.renderer_specific_context()
             && let Ok(handle) = ctx.downcast::<wgpu_context::DeviceHandle>()
+            && let Some(offscreen) = self.offscreen()
         {
-            self.gpu = Some((handle.device.clone(), handle.queue.clone()));
+            offscreen.lend(stage_3d::shared_gpu::SharedGpu { instance: handle.instance.clone(), adapter: handle.adapter.clone(), device: handle.device.clone(), queue: handle.queue.clone() });
+            self.lent = true;
         }
     }
 
     fn destroy_surfaces(&mut self) {
-        self.gpu = None;
         self.texture = None;
     }
 
     fn requires_redraw(&self) -> bool {
-        self.offscreen().and_then(Offscreen::latest).is_some_and(|picture| picture.number != self.shown)
+        self.offscreen().and_then(Offscreen::latest_gpu).is_some_and(|picture| picture.number != self.shown)
     }
 
     fn needs_redraw(&self) -> bool {
@@ -292,41 +300,19 @@ impl blitz_dom::Widget for StageWidget {
     fn paint(&mut self, ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, _scale: f64) -> anyrender::Scene {
         use anyrender::PaintScene as _;
         let mut scene = anyrender::Scene::new();
-        if self.gpu.is_none() {
-            self.can_create_surfaces(ctx);
-        }
+        self.can_create_surfaces(ctx);
         let Some(offscreen) = self.offscreen() else { return scene };
         offscreen.show_at((width, height));
-        let Some(picture) = offscreen.latest() else { return scene };
-        let Some((device, queue)) = &self.gpu else { return scene };
-        let size = (picture.width, picture.height);
-        if self.texture.as_ref().is_none_or(|(_, _, had)| *had != size) {
-            if let Some((_, id, _)) = self.texture.take() {
+        let Some(picture) = offscreen.latest_gpu() else { return scene };
+        if self.texture.as_ref().is_none_or(|(had, _)| *had != picture.texture) {
+            if let Some((_, id)) = self.texture.take() {
                 ctx.unregister_resource(id);
             }
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("stage-3d picture"),
-                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
-            let Ok(id) = ctx.try_register_custom_resource(Box::new(texture.clone())) else { return scene };
-            self.texture = Some((texture, id, size));
+            let Ok(id) = ctx.try_register_custom_resource(Box::new(picture.texture.clone())) else { return scene };
+            self.texture = Some((picture.texture.clone(), id));
         }
-        let Some((texture, id, _)) = &self.texture else { return scene };
-        if picture.number != self.shown {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                &picture.rgba,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: Some(size.1) },
-                wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-            );
-            self.shown = picture.number;
-        }
+        let Some((_, id)) = &self.texture else { return scene };
+        self.shown = picture.number;
         // The picture (a share of the widget's pixels) stretched over the
         // widget. A widget's scene is in the device's pixels: its layer's
         // texture is the box's physical size.
@@ -335,7 +321,7 @@ impl blitz_dom::Widget for StageWidget {
             peniko::Fill::NonZero,
             kurbo::Affine::IDENTITY,
             anyrender::Paint::Resource(peniko::ImageBrush { image: *id, sampler: peniko::ImageSampler::default() }),
-            Some(kurbo::Affine::scale_non_uniform(w / f64::from(size.0), h / f64::from(size.1))),
+            Some(kurbo::Affine::scale_non_uniform(w / f64::from(picture.width), h / f64::from(picture.height))),
             &kurbo::Rect::new(0.0, 0.0, w, h),
         );
         scene

@@ -1298,6 +1298,30 @@ impl Headless {
         dmx: DmxUniverses,
             gdtf: Option<GdtfLibrary>,
     ) -> Self {
+        Self::assemble(config, dmx, gdtf, None, None)
+    }
+
+    /// The app drawing on `gpu` (another renderer's device: a window's)
+    /// into `view`, a texture that renderer owns and draws from as it is:
+    /// no picture copied back to the CPU. `view`'s size is `config`'s.
+    #[must_use]
+    pub fn build_shared(
+        config: VizConfig,
+        dmx: DmxUniverses,
+        gdtf: Option<GdtfLibrary>,
+        gpu: &crate::shared_gpu::SharedGpu,
+        view: bevy::render::texture::ManualTextureView,
+    ) -> Self {
+        Self::assemble(config, dmx, gdtf, Some(gpu), Some(view))
+    }
+
+    fn assemble(
+        config: VizConfig,
+        dmx: DmxUniverses,
+        gdtf: Option<GdtfLibrary>,
+        gpu: Option<&crate::shared_gpu::SharedGpu>,
+        view: Option<bevy::render::texture::ManualTextureView>,
+    ) -> Self {
         let quality = config.quality.for_rig(&config.venue, gdtf.as_ref());
         let spec = CameraSpec::new(&config, quality);
         let (width, height) = (config.width, config.height);
@@ -1327,6 +1351,10 @@ impl Headless {
                     // have not finished compiling, and a snapshot can catch
                     // a scene mid-warm-up.
                     synchronous_pipeline_compilation: true,
+                    render_creation: gpu.map_or_else(
+                        || RenderPlugin::default().render_creation,
+                        crate::shared_gpu::SharedGpu::render_creation,
+                    ),
                     ..default()
                 })
                 .set(TaskPoolPlugin {
@@ -1343,23 +1371,16 @@ impl Headless {
             gdtf: Mutex::new(gdtf),
         });
 
-        let mut target = Image::new_uninit(
-            Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            TextureDimension::D2,
-            TextureFormat::Rgba8UnormSrgb,
-            RenderAssetUsages::RENDER_WORLD,
-        );
-        // COPY_SRC: Studio's pane reads every frame back (`process_view`).
-        target.texture_descriptor.usage |= TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC;
-        let target: RenderTarget = app
-            .world_mut()
-            .resource_mut::<Assets<Image>>()
-            .add(target)
-            .into();
+        let target: RenderTarget = match view {
+            Some(view) => {
+                let handle = bevy::camera::ManualTextureViewHandle(0);
+                app.world_mut()
+                    .resource_mut::<bevy::render::texture::ManualTextureViews>()
+                    .insert(handle, view);
+                RenderTarget::TextureView(handle)
+            }
+            None => image_target(&mut app, width, height),
+        };
 
         let camera_target = target.clone();
         app.add_systems(
@@ -1420,6 +1441,24 @@ impl Headless {
             .expect("offscreen target is an image")
             .clone()
     }
+}
+
+/// The offscreen image a headless app draws into, read back by whoever
+/// wants its pixels.
+fn image_target(app: &mut App, width: u32, height: u32) -> RenderTarget {
+    let mut target = Image::new_uninit(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    // COPY_SRC: Studio's pane reads every frame back (`process_view`).
+    target.texture_descriptor.usage |= TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC;
+    app.world_mut().resource_mut::<Assets<Image>>().add(target).into()
 }
 
 /// No window, no winit — an offscreen image target, the loop pumped by
