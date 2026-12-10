@@ -11,10 +11,11 @@ section; the interfaces between parts are written here first. The plan:
 ## The web audio engine
 
 **Status:** the web engine plays the fixture multitrack session in
-Chromium. It nulls against the desktop engine's render (offline), and it
-streams, seeks, loops and mutes live. The data-access trait below is a
-proposal: its fixture form exists, and Drive's form does not yet.
-
+Chromium, bit for bit against the desktop engine's render (offline), with
+its media from plain range requests or through Drive's signed URLs. Live,
+it streams, seeks, loops and mutes, follows another device's transport over
+a WebSocket (Synced/Follow), and hears the page's sound (a Signal rig, a
+microphone) through armed tracks.
 
 ### Serving (what the VPS must send)
 
@@ -29,8 +30,8 @@ proxied `/studio/api`:
 | `Accept-Ranges` | `bytes`, and answer `Range` with `206` | the decoders read media a chunk at a time |
 | `Content-Type` for `.wasm` | `application/wasm` | `WebAssembly.compileStreaming` |
 
-`web/engine/test/serve.mjs` does all of this in about sixty lines, and the
-tests use it. Without isolation, everything still plays. Only
+Drive's node sends all of this for `/studio/api` (Drive's `docs/web.md`).
+`web/engine/test/serve.mjs` does it too, and the tests use it. Without isolation, everything still plays. Only
 `engine.playhead()` falls back to the last port report (about every 21 ms).
 
 ### Data access (shared: web app + web audio)
@@ -40,19 +41,25 @@ charts and the engine all read through it, and so do the decoders, which
 run in a Worker and need plain data.
 
 ```text
-MediaAccess (JS, plain data, sent to workers)        → web/engine/js/studio-engine.js
-  access(): { kind: 'http', base }                   fixture: HttpRangeMedia(base)
-            { kind: 'drive', node, token }           Drive: /studio/api/fetch, a share-link capability   (to do)
-  a media id = an audio item's `source`, resolved against `base`
-  reads: HTTP Range on base + id → 206
+media (JS, on the page)                                → web/engine/js/studio-engine.js
+  prepare(ids)?   async, before load: e.g. sign each file
+  access()        plain data, sent to the decoder workers:
+    { kind: 'http', base }   HttpRangeMedia(base): Range on base + id → 206           (the fixture)
+    { kind: 'urls', urls }   DriveMedia({ api, space, source }): Range on urls[id] → 206   (Drive)
+  a media id = an audio item's `source`
 ```
 
-- **Fixture (now):** `HttpRangeMedia(base)`: plain range requests under a
-  base URL, as any static server answers them.
-- **Drive (next):** the same shape against Drive's node
-  (`/studio/api/fetch?doc=…&range=…`). Its capability token comes from the
-  share link or the sign-in. Drive owns S3/R2 (owner, 2026-12-09); Studio
-  never talks to object storage.
+- **Drive:** `DriveMedia` signs each file once with
+  `POST /studio/api/media/sign?space=ORG` (`{hash}` or `{location, path}`:
+  `source(id)` turns an item's `source` into that body, `{hash}` by
+  default), with the page's sign-in (the `drive_token` cookie, or `token`
+  as a bearer). The decoders then range-read `/studio/api/m/{token}` on the
+  app's own origin and need no token. URLs are signed again on a `load`
+  within 5 minutes of expiring. Drive owns S3/R2; Studio never talks to
+  object storage. **Open:** how an item's `source` names its proxy (a
+  BLAKE3 hash, or a location and path). The web app decides, with Drive.
+- **Fixture:** `HttpRangeMedia(base)`: plain range requests under a base
+  URL, as any static server answers them.
 - **Documents** (setlists, the session's `ProjectState`) are the web app's:
   the engine takes the project as JSON (`{"load": <ProjectState>}`). Who
   fetches it, and how edits sync back (session documents), is the app's
@@ -75,16 +82,22 @@ page (main thread)                 Workers (2)                    AudioWorklet (
   - `project-graph` describes the graph and `graph-engine` runs it;
   - the transport, the click, each track's trim, pre-FX and fader, its
     sends, the meters, and an `audio-item-player` per track.
-  - Effects are passed by (the Signal agent owns DSP on the web). MIDI,
-    lighting, video items and inputs are not made yet.
+  - each armed, monitored track's input (`device-input`, as the desktop
+    makes it), fed by the worklet's 8 input channels;
+  - Synced/Follow (`src/follow.rs`): `transport-sync`'s clock estimator and
+    follower, against the engine's own clock (frames rendered).
+  - Effects are passed by (on the web, a rig is Signal's, below). MIDI,
+    lighting and video items are not made yet.
 - **The module:** `web/engine/build.sh` builds `dist/studio-web-engine.wasm`
   with no imports, so the worklet instantiates it with `{}` and needs no
   wasm-bindgen glue. The build runs in its own workspace (`web/engine/`),
   with a copy of architect made wasm-safe by `web/engine/architect-wasm.patch`:
   - no state-pump thread (state is published in place);
-  - no `Instant` (blocks run untimed).
+  - no `Instant` (blocks run untimed);
+  - `web-time` (transport-sync's clock on wasm) shimmed by a clock that never
+    moves (`web/engine/shims/web-time`): the engine never reads it.
 
-  Both panic on `wasm32-unknown-unknown`. **Asked of architect:** take the
+  The first two panic on `wasm32-unknown-unknown`. **Asked of architect:** take the
   patch. Then the `[patch]` and the separate workspace can go.
 - **Media:** every file streams. `WebMedia` keeps decoded chunks of 16,384
   frames, at most 32 per file. A window's read that misses a chunk asks for
@@ -94,20 +107,50 @@ page (main thread)                 Workers (2)                    AudioWorklet (
   desktop.
 - **Commands:** `{"transport": TransportAction}`, `{"project": ProjectAction}`
   (any edit the desktop's project takes: mixer, items, tracks, routing,
-  tempo), `{"load": ProjectState}`.
+  tempo), `{"load": ProjectState}`, `{"clock": {sent, there, answered, received}}`,
+  `{"follow": {seconds, at_micros, playing, rate} | null}`.
+- **Signal's rig in the graph:** the page makes the rig in the engine's
+  context and mounts it where its track would be:
+
+  ```js
+  const rig = await SignalRig.create({ base: '/signal/', context: engine.context, connect: false });
+  await rig.useInput('mic');
+  engine.mountSignal(rig, 2);   // the rig's output into input channel 2
+  ```
+
+  A track whose strip has `input: {audio: {channel: 2}}`, armed, with
+  monitoring on (or auto while stopped), hears the rig through its fader,
+  sends and routing, as on the desktop. `engine.input(ch)` is the same
+  door for any AudioNode. An input channel is one channel, as the desktop's
+  is, so a stereo rig is mixed to mono there. **Left:** stereo inputs (a
+  pair of channels per track).
+- **The show link (Synced/Follow):** `engine.follow(url)` opens a WebSocket
+  (`ShowLink`). `link.close()` lets go. The messages, as JSON text:
+
+  | Direction | Message | Meaning |
+  |---|---|---|
+  | page → show | `{type:'ping', t1}` | 10 a second. `t1`: the engine's clock (the context's time), µs |
+  | show → page | `{type:'pong', t1, t2, t3}` | `t2`, `t3`: the show's clock on receipt and on reply, µs |
+  | show → page | `{type:'position', seconds, at_micros, playing, rate}` | the leader's transport: at `seconds` when the show's clock read `at_micros` |
+
+  The relay (the Tracks holder, through Drive's node or the app's server)
+  answers pings in the show's clock and forwards the leader's position.
+  Who runs it is the web app's and Drive's to settle. `serve.mjs` has a
+  fake one (`/show`, its clock 7 s off) for the test.
 - **Mounting in apps/studio-web:** serve `web/engine/dist/` and
   `import { StudioEngine, HttpRangeMedia } from '/engine/studio-engine.js'`
-  (or call it through `wasm_bindgen(module = …)` from Rust). Load it only when
+  (or call it through `wasm_bindgen(module = …)` from Rust). Use
+`DriveMedia` in place of `HttpRangeMedia` for Drive. Load it only when
   the Session's mode needs sound (Synced / Follow / Full). A listener who
   only reads charts never fetches it.
 
 #### Tests
 
 ```sh
-cargo test -p studio-web-engine                                    # natively: null against the desktop engine, streaming, mixer
-web/engine/build.sh                                                # the module
-cargo run -p studio-web-engine --example fixture -- web/engine/dist/fixture
-node web/engine/test/run.mjs                                       # Chromium headless: offline null + live transport
+cargo test -p studio-web-engine     # natively: null against the desktop engine, streaming, mixer, inputs, follow
+web/engine/build.sh                 # the module
+cargo run -p studio-web-engine --example fixture -- web/engine/dist/fixture   # into an empty folder
+node web/engine/test/run.mjs        # Chromium headless: offline null (HTTP and Drive), input, follow, live transport
 ```
 
 ## Signal
