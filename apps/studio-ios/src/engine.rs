@@ -696,6 +696,89 @@ mod tests {
         assert_eq!(section_step(&[], 5.0, -1, 60.0), 0.0);
     }
 
+    /// A copy of the real show `STUDIO_IOS_RECITAL` names (its `Songs/`
+    /// and `Setlists/`, as `scripts/bundle/ios.sh` bundles them: each
+    /// song's `Ignition/` show folder too), or none.
+    fn recital_copy() -> Option<(tempfile::TempDir, Folders)> {
+        fn copy(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for entry in std::fs::read_dir(from).unwrap().flatten() {
+                let name = entry.file_name();
+                if name.to_string_lossy().starts_with('.') || ["Peaks", "Backups", "Media"].iter().any(|skip| name == *skip) {
+                    continue;
+                }
+                if entry.path().is_dir() { copy(&entry.path(), &to.join(&name)) } else { std::fs::copy(entry.path(), to.join(&name)).map(drop).unwrap() }
+            }
+        }
+        let Some(from) = std::env::var_os("STUDIO_IOS_RECITAL") else {
+            eprintln!("STUDIO_IOS_RECITAL unset: no real show to play");
+            return None;
+        };
+        let root = tempfile::tempdir().unwrap();
+        let folders = Folders::in_root(root.path());
+        copy(&Path::new(&from).join("Songs"), &folders.songs);
+        copy(&Path::new(&from).join("Setlists"), &folders.setlists);
+        Some((root, folders))
+    }
+
+    /// The phone's engine on the recital's DTLA Cinematic Intro, played
+    /// from `from` seconds by its references with nothing linked, its
+    /// lighting to a stage's universes: the highest byte seen within a few
+    /// seconds of playing.
+    fn lit_on_the_phone(folders: Folders, from: f64) -> u8 {
+        let id = library::setlist_named(&folders, "JT's Senior Recital").expect("the recital's setlist");
+        let order = library::running_order(&folders, &id).unwrap();
+        let entry = order.songs().iter().find(|row| row.title == "DTLA Cinematic Intro").expect("DTLA Cinematic Intro in the set").entry;
+        let phone = PhoneEngine::new(folders, Output::Null);
+        let live = stage_3d::DmxUniverses::new();
+        phone.send_lights_to(Some(Arc::new(crate::here::StageOut::new(live.clone()))));
+        let engine = phone.load_song(&id, entry).unwrap();
+        engine.hear(Hearing::Reference).unwrap();
+        phone.transport(TransportAction::Seek { seconds: from }).unwrap();
+        phone.transport(TransportAction::Play).unwrap();
+        let started = Instant::now();
+        let mut most = 0;
+        while started.elapsed() < Duration::from_secs(4) {
+            most = most.max(live.snapshot().values().flat_map(|levels| levels.iter().copied()).max().unwrap_or(0));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(phone.now().playing && phone.now().seconds > from, "it played on: {:?}", phone.now());
+        let project = project::Project::state(&*engine.project);
+        let lit_items = project.items.all().iter().filter(|item| item.kind == "lighting").count();
+        let lit_channels: usize = live.snapshot().values().map(|levels| levels.iter().filter(|v| **v > 0).count()).sum();
+        eprintln!("lighting items {lit_items}, desk columns {}, cue lists {}, lit channels now {lit_channels}, most {most}", project.show.desk.columns.len(), project.show.lists.len());
+        most
+    }
+
+    /// The desktop's recital show on the phone: DTLA Cinematic Intro's
+    /// programmed show (its `Ignition/Recital 2026.ignition`, which its
+    /// session names) plays on the phone's own engine, standalone, and
+    /// reaches the stage. A minute in (it's dark by design until ~0:42).
+    /// Without its show folder (what the bundle used to leave behind) the
+    /// stage stays dark.
+    #[test]
+    fn a_recital_song_s_light_show_plays_on_the_phone_s_stage() {
+        // Without its show folder (what the bundle used to leave behind):
+        // nothing to play, the stage dark. A copy of its own.
+        let Some((_bare, folders)) = recital_copy() else { return };
+        let song = folders.songs.join("DTLA Cinematic Intro");
+        std::fs::remove_dir_all(song.join("Ignition")).unwrap();
+        assert_eq!(lit_on_the_phone(folders, 60.0), 0, "no show folder: nothing to play");
+        // With it: the programmed show lights the stage.
+        let Some((_root, folders)) = recital_copy() else { return };
+        let song = folders.songs.join("DTLA Cinematic Intro");
+        assert!(song.join("Ignition/Recital 2026.ignition").is_file(), "the show's file, beside the session");
+        let files = [song.join("DTLA Cinematic Intro.session"), song.join("Ignition/Recital 2026.ignition")];
+        let before: Vec<Vec<u8>> = files.iter().map(|file| std::fs::read(file).unwrap()).collect();
+        assert!(lit_on_the_phone(folders, 60.0) > 0, "the programmed show lights the phone's stage at 1:00");
+        // Played, nothing changed: the files stay the bundle's, so a newer
+        // build's show still replaces them (`library::refresh_bundled`).
+        std::thread::sleep(Duration::from_secs(2));
+        for (file, was) in files.iter().zip(&before) {
+            assert!(std::fs::read(file).unwrap() == *was, "{} rewritten by playing it", file.display());
+        }
+    }
+
     #[test]
     fn a_play_pressed_loads_off_the_window_s_thread_and_where_the_set_is_never_waits() {
         let root = tempfile::tempdir().unwrap();

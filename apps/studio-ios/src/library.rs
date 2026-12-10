@@ -376,6 +376,10 @@ pub fn sessions(songs: &Path) -> Vec<SessionCard> {
 pub fn read_session(folder: &Path) -> Result<ProjectState, String> {
     let file = session_file(folder).ok_or_else(|| format!("{} isn't a session folder", folder.display()))?;
     let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why}", file.display()))?;
+    // A song that plays a light show from its own file names it on a
+    // `light-show` line, which the session reader doesn't know: read
+    // without it (the show's lighting is the engine's, not Chart's).
+    let (_, text) = session_text::light_show::chosen(&text);
     session_text::from_text(&text).map_err(|why| why.to_string())
 }
 
@@ -621,6 +625,29 @@ mod tests {
         for (song, _) in MADE_UP {
             assert!(session_file(&folders.songs.join(song)).unwrap().is_file(), "{song}");
         }
+    }
+
+    /// A song that plays a light show from its own file (the recital's:
+    /// `light-show "Recital 2026"` by its `version` line, the show in
+    /// `Ignition/`) reads for Chart and the Overview like any other, and
+    /// the bundle carries its show folder to the phone's.
+    #[test]
+    fn a_song_naming_its_light_show_reads_and_its_show_comes_with_the_bundle() {
+        let (_root, folders) = made_up();
+        let folder = folders.songs.join(MADE_UP[0].0);
+        let file = session_file(&folder).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, session_text::light_show::choosing(&text, "Recital 2026")).unwrap();
+        let read = read_session(&folder).expect("a session naming its show reads");
+        assert!(chart_editing::chart_source(&read, MADE_UP[0].0).is_some(), "its chart is there");
+        assert_eq!(session_facts(&folder).unread, None);
+
+        let phone = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(folder.join("Ignition")).unwrap();
+        std::fs::write(session_text::light_show::file(&folder, "Recital 2026"), "version 1\n").unwrap();
+        let mine = Folders::in_root(phone.path());
+        refresh_bundled(&mine, folders.songs.parent().unwrap()).unwrap();
+        assert!(session_text::light_show::file(&mine.songs.join(MADE_UP[0].0), "Recital 2026").is_file(), "the show's file, given to the phone's folder");
     }
 
     #[test]

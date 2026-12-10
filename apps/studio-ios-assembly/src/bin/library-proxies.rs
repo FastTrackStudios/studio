@@ -59,7 +59,9 @@ fn point(folder: &Path) -> Result<BTreeMap<String, String>, String> {
         return Ok(BTreeMap::new());
     }
     let text = std::fs::read_to_string(&file).map_err(|why| why.to_string())?;
-    let project = session_text::from_text(&text).map_err(|why| why.to_string())?;
+    // Read without its `light-show` line (a show in a file of its own);
+    // the line stays in the text rewritten.
+    let project = session_text::from_text(&session_text::light_show::chosen(&text).1).map_err(|why| why.to_string())?;
     let proxies = proxies_of(&project);
     let pointed = repoint(&text, &proxies);
     if pointed != text {
@@ -131,5 +133,21 @@ mod tests {
         assert!(pointed.contains("/Volumes/x/Kick.wav"), "the drums aren't the reference: left as they were");
         let again = session_text::from_text(&pointed).expect("the rewritten session reads");
         assert!(proxies_of(&again).is_empty(), "pointed already: nothing more to do");
+    }
+
+    /// A song that plays its light show from its own file names it on a
+    /// `light-show` line: its reference still found and pointed, the line kept.
+    #[test]
+    fn a_song_naming_its_light_show_is_pointed_and_keeps_naming_it() {
+        let song = std::env::temp_dir().join(format!("library-proxies-{}", std::process::id())).join("Fire");
+        std::fs::create_dir_all(&song).expect("made");
+        let file = song.join("Fire.session");
+        std::fs::write(&file, session_text::light_show::choosing(&session(), "Recital 2026")).expect("written");
+        let proxies = point(&song).expect("the session reads");
+        assert_eq!(proxies.len(), 1, "the reference's source");
+        let pointed = std::fs::read_to_string(&file).expect("read");
+        assert!(pointed.contains("source \"Proxies/1.m4a\""));
+        assert_eq!(session_text::light_show::chosen(&pointed).0.as_deref(), Some("Recital 2026"), "still names its show");
+        let _ = std::fs::remove_dir_all(song.parent().expect("its folder"));
     }
 }

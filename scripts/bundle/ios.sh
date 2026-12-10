@@ -11,8 +11,9 @@
 #
 #   LIBRARY=<folder>  a show's `Songs/` and `Setlists/` (Studio's data
 #       folder, e.g. a copy of voyager:/Volumes/dev-drive/studio-data/recital)
-#       copied into the .app's `library/` (each song's .song, .session and
-#       analysis; never its history): the app gives it to its own folder on
+#       copied into the .app's `library/` (each song's .song, .session,
+#       analysis and light shows, `Ignition/*.ignition`; never its
+#       history): the app gives it to its own folder on
 #       first launch, and a newer build's library updates what it gave and
 #       the phone hasn't changed (`library::refresh_bundled`). Read only: the source is
 #       never written. Each song's reference audio (what the phone's engine
@@ -127,6 +128,13 @@ if [ -n "${LIBRARY:-}" ]; then
         name="$(basename "$song")"
         mkdir -p "$app/library/Songs/$name"
         find "$song" -maxdepth 1 -type f \( -name '*.session' -o -name '*.song' -o -name '*.analysis.json' \) -exec cp {} "$app/library/Songs/$name/" \;
+        # Its light shows (`Ignition/<name>.ignition`, the one its session's
+        # `light-show` line names joined in when the engine opens it): the
+        # programmed show the phone's stage plays. Backups (`*.bak-*`) stay.
+        if [ -d "$song/Ignition" ]; then
+            mkdir -p "$app/library/Songs/$name/Ignition"
+            find "$song/Ignition" -maxdepth 1 -type f -name '*.ignition' -exec cp {} "$app/library/Songs/$name/Ignition/" \;
+        fi
     done
     # Each song's reference audio, as a small proxy beside its session.
     cache="$ROOT/target/ios-proxies"
