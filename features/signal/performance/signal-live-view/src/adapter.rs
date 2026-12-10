@@ -752,4 +752,10 @@ impl Live {
         let rig: Arc<dyn LiveRig> = Arc::new(Unplugged { patches, playing });
         Live::new(rig, Rc::new(Held(std::cell::RefCell::new(profile.clone()))), Arc::new(NoFiles), None, "Not running".to_owned(), 0, profile.clone(), profile)
     }
+    /// `profile` playing on `rig` (a browser's worklet, through a link),
+    /// kept in memory: no session holds it, no files are saved.
+    #[must_use]
+    pub fn held(rig: Arc<dyn LiveRig>, device: String, profile: Profile) -> Live {
+        Live::new(rig, Rc::new(Held(std::cell::RefCell::new(profile.clone()))), Arc::new(NoFiles), None, device, 128, profile.clone(), profile)
+    }
 }
