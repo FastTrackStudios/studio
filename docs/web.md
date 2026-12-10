@@ -207,7 +207,8 @@ comes from whatever plays it.
    ├─ Session, Mixer ── view-shell's Shell (web-canvas) over the song's session│
    ├─ the engine (Synced/Follow/Full) ── StudioEngine + DriveMedia, /engine/  │
    ├─ Signal's tab ── signal-live-view over a LinkedRig ── the worklet's port │
-   └─ Ignition's stage ── stage-3d on WebGPU (not built yet: below)          │
+   └─ Ignition's stage ── its own page in a frame (stage/): stage-3d on      │
+                          WebGPU, Ignition's engine, Luau                    │
                                                                              │
  Drive (the VPS, same origin, /studio/api) ◄─────────────────────────────────┘
 ```
@@ -417,6 +418,100 @@ times a second and its frames (the tuner's) 10. Unload stops it. Not yet:
 the profile from the session (a `ProfileDocument` over Drive) and saving
 (`RigFiles` over Drive).
 
+### Ignition's stage, its engine, Luau
+
+The Lights tab draws the venue in 3D under Ignition's pages: **its own
+page** (`apps/stage-page`, bundled by dx into `stage/` beside the app,
+`just web-stage`) in a frame the lazy `IgnitionStage` component
+(`apps/studio-web/src/lights.rs`) makes. The shell downloads none of it
+until a Lights tab opens.
+
+**Why a page of its own.** Bevy forces wgpu's
+`fragile-send-sync-non-atomic-wasm` on wasm, and anyrender_vello (Frame:
+the arrangement and the mixer) doesn't build with it (its
+`WasmNotSendSync` ignores the feature). One wasm can't hold both, so the
+stage is a second wasm, not a wasm-split chunk of the first. (Check them
+one package at a time: `cargo check -p studio-web -p stage-page
+--target wasm32-unknown-unknown` unifies their features and fails.)
+
+**What it reads** (`stage-web`'s `files`): with `?org=` and a Drive,
+`Studio/Lighting/` in that org's tree, laid out as lighting-data's `data/`
+(`venues/<venue>/…`, `profiles/<p>.ig-profile`, `gdtf/…`, the recording);
+the room's model from `/tree/file?space=ORG&path=Studio/Lighting/venues/<venue>/model`.
+Without, the made-up library's copy beside the page (`stage/data/`, Room
+138, its profiles and recording). GDTF archives are held in memory
+(`GdtfLibrary::from_archives`); with none, each fixture draws its
+category's mesh. The stage's own meshes are `stage/meshes/`.
+
+**What lights it** (`stage-web`'s `feed`), first that applies:
+
+1. Ignition's engine in the page (below), once the holding page presses
+   something; or DMX frames the holding page posts: an `ArrayBuffer` of
+   `[u16 LE universe][512 levels]`, repeated, held 2 s;
+2. a remote Studio's frames over a WebSocket (`?lights=wss://…`, the same
+   wire), held 2 s;
+3. the song's show: the recording, at the song's seconds (the holding page
+   posts `{song: seconds}`, `null` when nothing plays); M1's stand-in for
+   the song's cooked show.
+
+The host element says what it's doing: `data-stage` (`starting`, `drawn`,
+`failed: …`), `data-pictures`, `data-lit` (channels up), `data-fed`
+(`engine`, `remote`, `show`, `dark`), `data-ignition`.
+
+**Ignition's engine** (`ignition-engine`, run by `stage-web`'s
+`ignition`): the venue the stage read (`Rig::read` through a reader: the
+same files, no folder), the shipped effect library laid over it
+(`effect_library_folder::show::lay`, the desktop's), a desk made from the
+rig (`desk_items::starting_desk_needing`), what's pressed on it
+(`playback::Live::apply`) and the busk (`launcher_model::busk`), evaluated
+by `show_cook::live_items` at 40 Hz on the page's clock. The holding page
+posts `{busk: <BuskPress>}` or `{press: <PlaybackAction>}` (JSON values);
+opening puts up the walk-in as the desktop does. The busk's drives are
+done as `apps/studio`'s `lights_busk` does them for what reaches the desk:
+holds, looks, release, hits, fills, builds, speed, the Macros page's
+presses, the masters. Not yet: colour presets, lead points, the talking
+light, freeze, song cues, the library looks' energy shaping, the pages
+themselves wired to post (they run on the desktop engine's actions today),
+a song's lighting items under the desk.
+
+**Luau in the browser** (`luau-web`): mlua's Luau built for
+`wasm32-unknown-unknown` with C++ exceptions as wasm exception handling
+(every browser since 2022): libc++abi's runtime (LLVM 18, vendored, one
+cast: `luau-web/cxx/FTS-PATCH.md`) and a wasm unwinder built by its build
+script, libc++ 18 and wasi-libc from the dev shell (`devenv.nix`:
+`CXX`/`CXXFLAGS`/`CXXSTDLIB_wasm32_unknown_unknown`, `LUAU_WEB_LIBCXX`,
+`LUAU_WEB_LIBC`), WASI's calls answered in Rust (the module imports
+nothing), C++'s constructors run once by `luau_web::ready()` (an
+`_initialize` export makes lld build a reactor rather than wrap every
+export). `light-effect-library` takes `web-time`'s clock on wasm. A
+script's errors, `pcall` and errors raised from Rust behave as natively.
+
+**WebGPU only.** Bevy's `webgpu` feature overrides `webgl2`; a WebGL2
+fallback is a second build of the stage page, not done. Chrome, Edge and
+Safari 26 have WebGPU; Firefox on Windows. Without it the tab says so
+(`data-stage="failed: …"`).
+
+**Sizes** (2026-12-09, `just bundle-web`): none of it is in the page's
+wasm (33.5 MB, 10.2 MB brotli, as before); a Lights tab fetches
+
+| File | Raw | Brotli | Gzip -9 |
+|---|---|---|---|
+| `stage/`'s wasm (Bevy, stage-3d, Ignition's engine, Luau, Studio's fixture types) | 50.8 MB | 8.8 MB | 13.7 MB |
+| its JS glue | 184 KB | 26 KB | |
+| `stage/meshes/` (the stage's own) | 3.4 MB | | |
+| `stage/data/` (the made-up library's Room 138, GDTF, profile, recording) | 11 MB | | |
+
+The engine and Luau add 1.0 MB brotli to the stage alone (7.8 MB); the
+wasm is 40.7 MB of code and 9.2 MB of data.
+
+**In the headless check** Chrome needs `--enable-unsafe-webgpu
+--use-angle=swiftshader --enable-features=Vulkan --use-vulkan=swiftshader
+--enable-unsafe-swiftshader`: without SwiftShader's Vulkan, Dawn loses the
+device after a picture or two ("A valid external Instance reference no
+longer exists") and Bevy stops. SwiftShader draws about a picture a
+second at the browser's budget (`Screen::Browser`: the phone's dials at
+0.75 scale, 30 fps).
+
 ### Checked in a browser (`tests/web/check.mjs`)
 
 Headless Chrome over the DevTools protocol, no npm: the bundle served
@@ -425,7 +520,9 @@ desktop's (1440): Home lists the set; Overview its songs; Teams its
 people; Chart engraves its pages on screen with its transport; Play
 lights the bar; Lyrics follows the song as it plays, the Guide round
 button toggles, section-forward seeks, Pause holds the place; a share
-link opens its set; Ignition's tab renders; Signal's tab shows the
+link opens its set; Ignition's tab renders, its stage draws and goes on
+drawing, lit by the song's show, by frames the holding page posts and by
+Ignition's engine in the page after a busk press; Signal's tab shows the
 profile, Load starts the rig (a made-up microphone) and Unload stops it;
 Session and Mixer paint the desktop's views into canvases; with
 `?mode=full`, Play opens the web audio engine and Lyrics follows its
@@ -436,14 +533,7 @@ Screenshots of each go to a folder it names.
 
 ### Not built yet
 
-- **Ignition's stage** (stage-3d on WebGPU, playing the song's cooked
-  show): the Lights tab shows Ignition's pages with no stage under them.
-  stage-3d doesn't build for wasm (sACN and Art-Net sockets,
-  `architect-process-view`, Bevy's native window features).
-- **Effects in Luau**: mlua's Luau doesn't build for
-  `wasm32-unknown-unknown` (no C/C++ standard library: `string.h`,
-  `<algorithm>`, `<climits>`). A show's programmed lighting needs none
-  (cooked ahead); busking's effects do.
+- Ignition's: see "Ignition's stage, its engine, Luau" above.
 - Live changes over Drive's `/sync`, writes, the session's profile for
   Signal, and loading Signal's pages only when its tab opens (they are
   in the page's wasm now).
