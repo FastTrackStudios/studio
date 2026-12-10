@@ -261,7 +261,9 @@
    and no room taken: the pill and round button sit where they would with
    no dots. Each dot is its column's background, drawn at the column's foot:
    the column starts inside the page (Blitz culls a box wholly below it, and
-   the band is). Each set's main tab in its colour. */
+   the band is), and a phone's page clips nothing at its foot, or the band
+   would stay empty. Each set's main tab in its colour. */
+.ln[data-home-width="phone"] { overflow: visible; }
 .ln-setdots { position: absolute; left: 0; right: 0; top: 100%; height: var(--ln-dots-room, 12px); display: flex; justify-content: center; gap: 12px; pointer-events: none; }
 .ln-setdot { width: 7px; height: 100%; background: radial-gradient(circle closest-side, #3a3a42 85%, transparent 100%) center bottom / 7px 7px no-repeat; }
 .ln-setdot.on { background-image: radial-gradient(circle closest-side, var(--ink) 85%, transparent 100%); }
