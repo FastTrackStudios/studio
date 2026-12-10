@@ -41,7 +41,7 @@ thread_local! {
 /// Open the window on `given`, and run until it's closed.
 pub fn launch(given: Given) {
     GIVEN.with(|slot| *slot.borrow_mut() = Some(given));
-    let attributes = dioxus_native::WindowAttributes::default().with_title("Studio").with_surface_size(dioxus_native::LogicalSize::new(390.0, 844.0));
+    let attributes = dioxus_native::WindowAttributes::default().with_title("Studio").with_surface_size(dioxus_native::LogicalSize::new(402.0, 874.0));
     dioxus_native::launch_cfg(root, Vec::new(), vec![Box::new(dioxus_native::Config::new().with_window_attributes(attributes))]);
 }
 

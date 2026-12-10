@@ -115,7 +115,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a#562958b04bb19dd906f3d2ee5158112d111e052a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -355,6 +355,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -724,7 +725,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a#562958b04bb19dd906f3d2ee5158112d111e052a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -907,7 +908,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb 0.13.2",
 ]
@@ -2873,7 +2874,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-time",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3596,7 +3597,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a#562958b04bb19dd906f3d2ee5158112d111e052a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -3607,7 +3608,7 @@ dependencies = [
  "color",
  "cssparser 0.38.0",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -3647,7 +3648,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a#562958b04bb19dd906f3d2ee5158112d111e052a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -3658,7 +3659,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a#562958b04bb19dd906f3d2ee5158112d111e052a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -3670,7 +3671,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a#562958b04bb19dd906f3d2ee5158112d111e052a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -3692,7 +3693,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a#562958b04bb19dd906f3d2ee5158112d111e052a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -3705,6 +3706,9 @@ dependencies = [
  "data-url",
  "futures-util",
  "keyboard-types",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
  "rfd",
  "tracing",
  "wasm-bindgen",
@@ -3716,7 +3720,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a#562958b04bb19dd906f3d2ee5158112d111e052a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -4748,7 +4752,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5680,7 +5684,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a#562958b04bb19dd906f3d2ee5158112d111e052a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
 
 [[package]]
 name = "delay"
@@ -6643,7 +6647,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6712,7 +6716,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.7.4",
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -6723,7 +6727,7 @@ checksum = "ad5208a115eaba24916f7456929832e310a81518c641f93fee4f89aa93aa3675"
 dependencies = [
  "cfg-if",
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7751,7 +7755,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10727,7 +10731,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi",
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -13920,7 +13924,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -14070,7 +14074,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 2.0.2",
+ "proc-macro-crate 1.3.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -16779,7 +16783,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -17916,7 +17920,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -17975,7 +17979,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -21101,7 +21105,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=562958b04bb19dd906f3d2ee5158112d111e052a#562958b04bb19dd906f3d2ee5158112d111e052a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052c45f14e8b4ef28fad4706d48#bf561e637ffa6052c45f14e8b4ef28fad4706d48"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
@@ -21855,10 +21859,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -21911,7 +21915,7 @@ version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8c27177b12a6399ffc08b98f76f7c9a1f4fe9fc967c784c5a071fa8d93cf7e1"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -21930,7 +21934,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix 1.1.6",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -25545,7 +25549,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
