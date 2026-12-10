@@ -10,57 +10,69 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use drive_access::{ByteRange, Change, DocPath, DriveAccess, DriveError, Level, Org, OrgId, ShareToken, Shared};
+use drive_access::{ByteRange, Change, DocPath, DriveAccess, DriveError, Level, OrgId, Project, ShareLink, Shared, SharedFile};
 
-/// What an implementation is seeded with before [`every_promise`].
+/// What an implementation is seeded with before [`every_promise`]: an
+/// org signed in to, its files, and a share link.
 #[derive(Debug, Clone)]
 pub struct Fixture {
-    pub org: Org,
-    /// Each file and its bytes.
+    pub org: OrgId,
     pub files: Vec<(DocPath, Vec<u8>)>,
-    /// A share link and what it opens.
-    pub share: (ShareToken, Shared),
+    pub share: (ShareLink, Shared),
 }
 
 fn path(text: &str) -> DocPath {
-    DocPath::new(text).expect("the fixture's paths are inside the folder")
+    DocPath::new(text).expect("the fixture's paths are inside the tree")
 }
 
-/// A small org: a setlist, a song, and media to read by range.
+/// A setlist, a song and its media in `Studio/`, and a link to the setlist.
 pub fn fixture() -> Fixture {
-    let org = Org { id: OrgId("band".into()), name: "The Band".into() };
+    let org = OrgId("band".into());
     let media: Vec<u8> = (0..4096_u32).map(|n| (n % 251) as u8).collect();
+    let setlist = b"version 1\nname Sunday\n".to_vec();
     Fixture {
-        files: vec![
-            (path("Setlists/Sunday.setlist"), b"version 1\nname Sunday\n".to_vec()),
-            (path("Songs/Paper Boats/Paper Boats.song"), b"version 1\ntitle \"Paper Boats\"\n".to_vec()),
-            (path("Songs/Paper Boats/Media/mix.ogg"), media),
-        ],
         share: (
-            ShareToken("view-sunday".into()),
-            Shared { org: org.clone(), setlist: path("Setlists/Sunday.setlist"), level: Level::View, expires: None },
+            ShareLink { org: org.clone(), token: "view-sunday".into() },
+            Shared {
+                org: org.clone(),
+                project: Project { id: "sunday".into(), name: "Sunday".into() },
+                level: Level::View,
+                person: None,
+                expires: None,
+                files: vec![SharedFile { part: "set".into(), label: "Set".into(), path: path("Studio/Setlists/Sunday.setlist"), size: setlist.len() as u64 }],
+            },
         ),
+        files: vec![
+            (path("Studio/Setlists/Sunday.setlist"), setlist),
+            (path("Studio/Songs/Paper Boats/Paper Boats.song"), b"version 1\ntitle \"Paper Boats\"\n".to_vec()),
+            (path("Studio/Songs/Paper Boats/Media/mix.ogg"), media),
+        ],
         org,
     }
 }
 
-/// Every promise, over `drive` seeded with `fixture`. `touch` writes one of
-/// the fixture's files anew (the same bytes do), so a change is told.
+/// Every promise, over `drive` seeded with `fixture`; `touch` rewrites a
+/// file (so subscribers are told).
 ///
 /// # Panics
 ///
-/// A promise isn't kept: the message says which.
+/// At the first promise broken, saying which.
 pub async fn every_promise<D: DriveAccess>(drive: &D, fixture: &Fixture, touch: impl Fn(&OrgId, &DocPath)) {
-    let org = &fixture.org.id;
-    let orgs = drive.orgs().await.expect("the orgs list");
-    assert!(orgs.contains(&fixture.org), "the seeded org is listed: {orgs:?}");
+    let org = &fixture.org;
+    let session = drive.session().await.expect("the session");
+    assert!(session.signed_in && session.orgs.contains(org), "the seeded org is signed in to: {session:?}");
 
-    let listing = drive.list(org).await.expect("the org lists");
+    let top = drive.list(org, None).await.expect("the top lists");
+    assert!(top.entries.iter().any(|entry| entry.dir && entry.path.as_str() == "Studio"), "the top has Studio/: {top:?}");
     for (path, bytes) in &fixture.files {
-        let entry = listing.entries.iter().find(|entry| &entry.path == path).unwrap_or_else(|| panic!("{path:?} is listed"));
-        assert_eq!(entry.size, bytes.len() as u64, "{path:?}: its size");
+        let (folder, _) = path.as_str().rsplit_once('/').expect("the fixture's files are in folders");
+        let listing = drive.list(org, DocPath::new(folder).as_ref()).await.expect("a folder lists");
+        let entry = listing.entries.iter().find(|entry| &entry.path == path).unwrap_or_else(|| panic!("{path:?} is listed in {folder}"));
+        assert!(!entry.dir && entry.size == bytes.len() as u64, "{path:?}: a file, its size");
         assert_eq!(&drive.read(org, path).await.expect("a listed file reads"), bytes, "{path:?} reads back as written");
     }
+    let songs = drive.list(org, Some(&path("Studio/Songs"))).await.expect("a folder of folders lists");
+    assert!(songs.entries.iter().any(|entry| entry.dir && entry.path.as_str() == "Studio/Songs/Paper Boats"), "folders are listed as folders: {songs:?}");
 
     let (media, bytes) = fixture.files.iter().max_by_key(|(_, bytes)| bytes.len()).expect("the fixture has files");
     let len = bytes.len() as u64;
@@ -69,14 +81,15 @@ pub async fn every_promise<D: DriveAccess>(drive: &D, fixture: &Fixture, touch: 
     assert_eq!(range(len - 5, len + 100).await.expect("a range past the end"), bytes[(len - 5) as usize..], "clipped at the end");
     assert!(range(len + 1, len + 10).await.expect("a range after the end").is_empty(), "empty past the end");
 
-    let missing = DocPath::new("Songs/Nobody/Nobody.song").expect("a path");
+    let missing = path("Studio/Songs/Nobody/Nobody.song");
     assert!(matches!(drive.read(org, &missing).await, Err(DriveError::NotFound { .. })), "a file not there is refused");
-    assert!(drive.list(&OrgId("nobody-s-org".into())).await.is_err(), "an org not there is refused");
+    assert!(drive.list(&OrgId("nobody-s-org".into()), None).await.is_err(), "an org not there is refused");
 
     let told = Rc::new(RefCell::new(Vec::<Change>::new()));
     let telling = told.clone();
-    let subscription = drive.subscribe(org, Box::new(move |change| telling.borrow_mut().push(change)));
     let touched = &fixture.files[0].0;
+    let folder = path(touched.as_str().rsplit_once('/').expect("in a folder").0);
+    let subscription = drive.subscribe(org, &folder, Box::new(move |change| telling.borrow_mut().push(change)));
     touch(org, touched);
     assert!(told.borrow().iter().any(|change| &change.path == touched && !change.gone), "a change is told: {:?}", told.borrow());
     drop(subscription);
@@ -84,7 +97,11 @@ pub async fn every_promise<D: DriveAccess>(drive: &D, fixture: &Fixture, touch: 
     touch(org, touched);
     assert_eq!(told.borrow().len(), before, "nothing is told once the subscription is dropped");
 
-    let (token, shared) = &fixture.share;
-    assert_eq!(&drive.open_share(token).await.expect("the share link opens"), shared, "a link opens its own setlist");
-    assert!(drive.open_share(&ShareToken("not-a-link".into())).await.is_err(), "an unknown link is refused");
+    let (link, shared) = &fixture.share;
+    assert_eq!(&drive.open_share(link).await.expect("the share link opens"), shared, "a link opens its own files");
+    for file in &shared.files {
+        assert!(drive.read(&link.org, &file.path).await.is_ok(), "a link's file reads: {file:?}");
+    }
+    let unknown = ShareLink { org: org.clone(), token: "not-a-link".into() };
+    assert!(drive.open_share(&unknown).await.is_err(), "an unknown link is refused");
 }

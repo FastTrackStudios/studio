@@ -1,28 +1,39 @@
-//! Drive in memory: an organization's Studio folder as bytes by path,
-//! share links, and changes told to subscribers. For the web app's harness
-//! (a set to show with no server) and for tests.
+//! Drive in memory: an org's tree as bytes by path (its folders are the
+//! paths' own), share links, and changes told to subscribers. For the web
+//! app's harness (a set to show with no server) and for tests.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use drive_access::{ByteRange, Change, DocPath, DriveAccess, DriveError, Entry, Listing, OnChange, Org, OrgId, ShareToken, Shared, Subscription};
+use drive_access::{ByteRange, Change, DocPath, DriveAccess, DriveError, Entry, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
+
+/// Told each change under `folder` of `org`.
+struct Subscriber {
+    org: OrgId,
+    folder: DocPath,
+    changed: Rc<RefCell<OnChange>>,
+}
 
 #[derive(Default)]
 struct State {
-    orgs: Vec<Org>,
-    /// Each file's bytes and revision.
-    files: BTreeMap<(OrgId, DocPath), (Vec<u8>, u64)>,
-    shares: BTreeMap<String, Shared>,
-    /// Who's told what changes, by a number of their own.
-    subscribers: BTreeMap<u64, (OrgId, Rc<RefCell<OnChange>>)>,
+    orgs: Vec<OrgId>,
+    files: BTreeMap<(OrgId, DocPath), Vec<u8>>,
+    shares: BTreeMap<ShareLink, Shared>,
+    subscribers: BTreeMap<u64, Subscriber>,
     next: u64,
 }
 
-/// Drive in memory. Clones share it.
+/// Drive in memory; clones share it.
 #[derive(Clone, Default)]
 pub struct FakeDrive {
     state: Rc<RefCell<State>>,
+}
+
+/// A file's hash here: FNV-1a, hex (Drive's is BLAKE3; any changing hash keeps the promises).
+pub fn hash_of(bytes: &[u8]) -> String {
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3));
+    format!("{hash:016x}")
 }
 
 impl FakeDrive {
@@ -30,69 +41,87 @@ impl FakeDrive {
         FakeDrive::default()
     }
 
-    /// `org` can be opened.
-    pub fn add_org(&self, org: Org) {
+    /// `org`, signed in to.
+    pub fn add_org(&self, org: OrgId) {
         let mut state = self.state.borrow_mut();
         if !state.orgs.contains(&org) {
             state.orgs.push(org);
         }
     }
 
-    /// `bytes` written to `path` in `org`, and the change told.
+    /// `path` of `org` is `bytes` now; subscribers are told.
     pub fn put(&self, org: &OrgId, path: &DocPath, bytes: impl Into<Vec<u8>>) {
-        let revision = {
-            let mut state = self.state.borrow_mut();
-            state.next += 1;
-            let revision = state.next;
-            state.files.insert((org.clone(), path.clone()), (bytes.into(), revision));
-            revision
-        };
-        self.tell(Change { org: org.clone(), path: path.clone(), revision, gone: false });
+        let bytes = bytes.into();
+        let hash = hash_of(&bytes);
+        self.state.borrow_mut().files.insert((org.clone(), path.clone()), bytes);
+        self.tell(Change { org: org.clone(), path: path.clone(), hash: Some(hash), gone: false });
     }
 
-    /// `path` removed from `org`, and the change told.
+    /// `path` of `org` is gone; subscribers are told.
     pub fn remove(&self, org: &OrgId, path: &DocPath) {
         let removed = self.state.borrow_mut().files.remove(&(org.clone(), path.clone()));
-        if let Some((_, revision)) = removed {
-            self.tell(Change { org: org.clone(), path: path.clone(), revision, gone: true });
+        if removed.is_some() {
+            self.tell(Change { org: org.clone(), path: path.clone(), hash: None, gone: true });
         }
     }
 
-    /// Share link `token` opens `shared`.
-    pub fn share(&self, token: &ShareToken, shared: Shared) {
-        self.state.borrow_mut().shares.insert(token.0.clone(), shared);
+    /// `link` opens `shared`.
+    pub fn share(&self, link: ShareLink, shared: Shared) {
+        self.state.borrow_mut().shares.insert(link, shared);
     }
 
     fn tell(&self, change: Change) {
         // Told outside the borrow: a subscriber may read or write.
-        let told: Vec<Rc<RefCell<OnChange>>> =
-            self.state.borrow().subscribers.values().filter(|(org, _)| *org == change.org).map(|(_, changed)| changed.clone()).collect();
+        let parent = change.path.as_str().rsplit_once('/').and_then(|(folder, _)| DocPath::new(folder));
+        let told: Vec<Rc<RefCell<OnChange>>> = self
+            .state
+            .borrow()
+            .subscribers
+            .values()
+            .filter(|each| each.org == change.org && parent.as_ref() == Some(&each.folder))
+            .map(|each| each.changed.clone())
+            .collect();
         for changed in told {
             (changed.borrow_mut())(change.clone());
         }
     }
 
     fn file(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
-        self.state.borrow().files.get(&(org.clone(), path.clone())).map(|(bytes, _)| bytes.clone()).ok_or_else(|| DriveError::NotFound { path: path.0.clone() })
+        self.state.borrow().files.get(&(org.clone(), path.clone())).cloned().ok_or_else(|| DriveError::NotFound { path: path.0.clone() })
     }
 }
 
 impl DriveAccess for FakeDrive {
-    async fn orgs(&self) -> Result<Vec<Org>, DriveError> {
-        Ok(self.state.borrow().orgs.clone())
+    async fn session(&self) -> Result<Session, DriveError> {
+        let orgs = self.state.borrow().orgs.clone();
+        Ok(Session { signed_in: true, who: Some("someone".into()), default: orgs.first().cloned(), orgs, sign_in: None })
     }
 
-    async fn list(&self, org: &OrgId) -> Result<Listing, DriveError> {
+    async fn list(&self, org: &OrgId, folder: Option<&DocPath>) -> Result<Listing, DriveError> {
         let state = self.state.borrow();
-        if !state.orgs.iter().any(|one| one.id == *org) {
+        if !state.orgs.contains(org) {
             return Err(DriveError::NotFound { path: org.0.clone() });
         }
-        let entries = state
-            .files
-            .iter()
-            .filter(|((of, _), _)| of == org)
-            .map(|((_, path), (bytes, revision))| Entry { path: path.clone(), size: bytes.len() as u64, revision: *revision })
-            .collect();
+        let prefix = folder.map(|folder| format!("{}/", folder.as_str())).unwrap_or_default();
+        let mut folders = BTreeSet::new();
+        let mut entries = Vec::new();
+        for ((of, path), bytes) in &state.files {
+            let Some(rest) = path.as_str().strip_prefix(&prefix).filter(|_| of == org) else { continue };
+            match rest.split_once('/') {
+                Some((name, _)) => {
+                    folders.insert(name.to_owned());
+                }
+                None => entries.push(Entry { path: path.clone(), dir: false, size: bytes.len() as u64, hash: Some(hash_of(bytes)) }),
+            }
+        }
+        if entries.is_empty() && folders.is_empty() && folder.is_some() {
+            return Err(DriveError::NotFound { path: prefix });
+        }
+        for name in folders {
+            if let Some(path) = DocPath::new(&format!("{prefix}{name}")) {
+                entries.push(Entry { path, dir: true, size: 0, hash: None });
+            }
+        }
         Ok(Listing { entries })
     }
 
@@ -108,12 +137,21 @@ impl DriveAccess for FakeDrive {
         Ok(bytes.get(start..end.max(start)).unwrap_or_default().to_vec())
     }
 
-    fn subscribe(&self, org: &OrgId, changed: OnChange) -> Subscription {
+    async fn media_url(&self, org: &OrgId, hash: &str) -> Result<SignedUrl, DriveError> {
+        let state = self.state.borrow();
+        let found = state.files.iter().any(|((of, _), bytes)| of == org && hash_of(bytes) == hash);
+        match found {
+            true => Ok(SignedUrl { url: format!("/m/fake-{hash}"), expires: u64::MAX }),
+            false => Err(DriveError::NotFound { path: hash.to_owned() }),
+        }
+    }
+
+    fn subscribe(&self, org: &OrgId, folder: &DocPath, changed: OnChange) -> Subscription {
         let number = {
             let mut state = self.state.borrow_mut();
             state.next += 1;
             let number = state.next;
-            state.subscribers.insert(number, (org.clone(), Rc::new(RefCell::new(changed))));
+            state.subscribers.insert(number, Subscriber { org: org.clone(), folder: folder.clone(), changed: Rc::new(RefCell::new(changed)) });
             number
         };
         let state = Rc::downgrade(&self.state);
@@ -124,8 +162,8 @@ impl DriveAccess for FakeDrive {
         })
     }
 
-    async fn open_share(&self, token: &ShareToken) -> Result<Shared, DriveError> {
-        self.state.borrow().shares.get(&token.0).cloned().ok_or(DriveError::Denied)
+    async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError> {
+        self.state.borrow().shares.get(link).cloned().ok_or_else(|| DriveError::NotFound { path: link.token.clone() })
     }
 }
 
@@ -139,13 +177,14 @@ mod tests {
         let drive = FakeDrive::new();
         drive.add_org(fixture.org.clone());
         for (path, bytes) in &fixture.files {
-            drive.put(&fixture.org.id, path, bytes.clone());
+            drive.put(&fixture.org, path, bytes.clone());
         }
-        drive.share(&fixture.share.0, fixture.share.1.clone());
+        drive.share(fixture.share.0.clone(), fixture.share.1.clone());
         let touching = drive.clone();
         let files = fixture.files.clone();
         pollster::block_on(drive_access_conformance::every_promise(&drive, &fixture, move |org, path| {
-            let bytes = files.iter().find(|(each, _)| each == path).map(|(_, bytes)| bytes.clone()).unwrap_or_default();
+            let mut bytes = files.iter().find(|(each, _)| each == path).map(|(_, bytes)| bytes.clone()).unwrap_or_default();
+            bytes.push(b'\n');
             touching.put(org, path, bytes);
         }));
     }
@@ -154,12 +193,12 @@ mod tests {
     fn a_removed_file_is_told_gone_and_reads_no_more() {
         let drive = FakeDrive::new();
         let org = OrgId("o".into());
-        drive.add_org(Org { id: org.clone(), name: "O".into() });
-        let path = DocPath::new("Setlists/a.setlist").unwrap();
+        drive.add_org(org.clone());
+        let path = DocPath::new("Studio/Setlists/a.setlist").unwrap();
         drive.put(&org, &path, b"x".to_vec());
         let told = Rc::new(RefCell::new(Vec::new()));
         let telling = told.clone();
-        let _kept = drive.subscribe(&org, Box::new(move |change| telling.borrow_mut().push(change)));
+        let _kept = drive.subscribe(&org, &DocPath::new("Studio/Setlists").unwrap(), Box::new(move |change| telling.borrow_mut().push(change)));
         drive.remove(&org, &path);
         assert!(told.borrow()[0].gone);
         assert!(pollster::block_on(drive.read(&org, &path)).is_err());

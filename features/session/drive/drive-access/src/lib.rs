@@ -1,26 +1,25 @@
 //! What Studio reads from Drive where it can't see Drive's files on a disk
-//! (a browser): an organization's Studio folder listed and read, media read
-//! by byte range, told when something changes, and a share link opened.
-//! Drive owns the storage (documents, the object store behind media, who
-//! may read what); Studio only asks. The wire form, for the server Drive
-//! runs, is `docs/web.md`.
+//! (a browser): who is signed in and their orgs, a folder of the org's
+//! Drive tree listed, a file read (whole or a byte range), a signed URL for
+//! media, told when a folder changes, and a share link opened. Drive owns
+//! the storage and who may read what; Studio only asks. The wire form is
+//! Drive's (`docs/web.md` in the Drive repo); Studio's `docs/web.md` says
+//! how the web app uses it.
 //!
-//! - [`DriveAccess`]: the service. `web-drive-access` speaks it over HTTP
-//!   and a WebSocket; `drive-access-fake` keeps it in memory (the harness,
-//!   tests).
-//! - Paths ([`DocPath`]) are inside an organization's Studio folder, the
-//!   same two folders Studio reads on a computer: `Songs/…` and
-//!   `Setlists/…` (`setlist-files`' layout), `/`-separated, never `..`.
-//! - A share link ([`ShareToken`]) opens one setlist (and what it
-//!   references) at a [`Level`]: the token goes with every request instead
-//!   of a sign-in.
+//! - [`DriveAccess`]: the service. `web-drive-access` speaks it over HTTP;
+//!   `drive-access-fake` keeps it in memory (the harness, tests).
+//! - Paths ([`DocPath`]) are logical paths in an org's Drive tree
+//!   (`Studio/Setlists/Sunday.setlist`), `/`-separated, never `..`.
+//! - A share link ([`ShareLink`]: the org and a token) opens a project's
+//!   files at a [`Level`], for a person (their parts) or everyone.
 //!
-//! **What every implementation promises** (`drive-access-conformance`):
-//! the listing holds every file with its size; a file reads back as
-//! listed; a range is exactly those bytes (clipped at the end, empty past
-//! it); a path outside the folder or not there is refused, never guessed;
-//! a change is told to whoever is subscribed, and not after they stop; a
-//! share link opens its own setlist only, and an unknown token is refused.
+//! **What every implementation promises** (`drive-access-conformance`): a
+//! folder lists its files and folders with their sizes; a file reads back
+//! as listed; a range is exactly those bytes (clipped at the end, empty
+//! past it); a missing file or org is refused; a change under a subscribed
+//! folder is told until the subscription is dropped; a share link opens
+//! its own files and an unknown one is refused.
+
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -32,27 +31,43 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
-/// An organization's id, as Drive names it.
+/// An organization: Drive calls it a space.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct OrgId(pub String);
 
-/// An organization this person (or this share link) can open.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Org {
-    pub id: OrgId,
-    pub name: String,
+/// Who this page is to Drive, and where to sign in.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Session {
+    pub signed_in: bool,
+    /// The account, when signed in.
+    #[serde(default)]
+    pub who: Option<String>,
+    /// The orgs this account reads.
+    #[serde(default)]
+    pub orgs: Vec<OrgId>,
+    /// The one to open when none is asked for.
+    #[serde(default)]
+    pub default: Option<OrgId>,
+    /// The issuer to sign in with (none: this Drive has no sign-in).
+    #[serde(default)]
+    pub sign_in: Option<SignIn>,
 }
 
-/// A file's path inside an organization's Studio folder: `Songs/…` or
-/// `Setlists/…`.
+/// An OIDC issuer and this app's client there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignIn {
+    pub issuer: String,
+    pub client_id: String,
+}
+
+/// A logical path in an org's Drive tree.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct DocPath(pub String);
 
 impl DocPath {
-    /// `path`, if it's a path inside the folder: relative, `/`-separated,
-    /// no empty, `.` or `..` part.
+    /// `path` when it is inside the tree: relative, no empty, `.` or `..` part.
     pub fn new(path: &str) -> Option<DocPath> {
         let fine = !path.is_empty() && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..");
         fine.then(|| DocPath(path.into()))
@@ -61,37 +76,62 @@ impl DocPath {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// `name` inside this folder.
+    pub fn join(&self, name: &str) -> Option<DocPath> {
+        DocPath::new(&alloc::format!("{}/{name}", self.0))
+    }
+
+    /// Whether this is `folder` or inside it.
+    pub fn is_in(&self, folder: &DocPath) -> bool {
+        self.0 == folder.0 || self.0.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('/'))
+    }
 }
 
-/// A file in the listing.
+/// One thing in a folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub path: DocPath,
-    /// Bytes.
+    /// A folder (its size is 0).
+    #[serde(default)]
+    pub dir: bool,
+    #[serde(default)]
     pub size: u64,
-    /// Drive's revision of it: a different one, different contents.
-    pub revision: u64,
+    /// The content's hash (BLAKE3 hex on Drive): changes when the file does.
+    #[serde(default)]
+    pub hash: Option<String>,
 }
 
-/// An organization's Studio folder, listed.
+/// A folder's entries, one level.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Listing {
     pub entries: Vec<Entry>,
 }
 
-/// Bytes `start..end` of a file (`end` exclusive).
+/// Bytes `start..end` of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ByteRange {
     pub start: u64,
     pub end: u64,
 }
 
-/// A file changed (written, or `gone`).
+/// A URL a browser streams media from with no token of its own (an
+/// `<audio>`, a worker), good until `expires` (seconds since the epoch).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedUrl {
+    pub url: String,
+    pub expires: u64,
+}
+
+/// A file under a subscribed folder that changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
     pub org: OrgId,
     pub path: DocPath,
-    pub revision: u64,
+    /// Its new hash (none: unknown, or gone).
+    #[serde(default)]
+    pub hash: Option<String>,
+    /// It was removed.
     #[serde(default)]
     pub gone: bool,
 }
@@ -105,24 +145,47 @@ pub enum Level {
     Edit,
 }
 
-/// A share link's token: the last part of its URL.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ShareToken(pub String);
-
-/// What a share link opens.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Shared {
-    pub org: Org,
-    /// The setlist's file.
-    pub setlist: DocPath,
-    pub level: Level,
-    /// When it stops working, seconds since 1970; none: until revoked.
-    #[serde(default)]
-    pub expires: Option<u64>,
+/// A share link: `/s/{org}/{token}`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct ShareLink {
+    pub org: OrgId,
+    pub token: String,
 }
 
-/// Why Drive said no.
+/// A project a link shares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+}
+
+/// One of a link's files: its path in its part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedFile {
+    pub part: String,
+    #[serde(default)]
+    pub label: String,
+    pub path: DocPath,
+    #[serde(default)]
+    pub size: u64,
+}
+
+/// What a link opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shared {
+    pub org: OrgId,
+    pub project: Project,
+    pub level: Level,
+    /// The person the link is for (their parts); none: everyone's.
+    #[serde(default)]
+    pub person: Option<String>,
+    /// Seconds since the epoch, after which the link is gone.
+    #[serde(default)]
+    pub expires: Option<u64>,
+    pub files: Vec<SharedFile>,
+}
+
+/// Why Drive didn't give what was asked.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum DriveError {
@@ -138,14 +201,13 @@ pub enum DriveError {
     Unexpected { why: String },
 }
 
-/// Told each change, until its [`Subscription`] is dropped.
+/// Told each change, on the page's one thread.
 pub type OnChange = Box<dyn FnMut(Change)>;
 
-/// A subscription: dropped, nothing more is told.
+/// Changes keep coming until this is dropped.
 pub struct Subscription(Option<Box<dyn FnOnce()>>);
 
 impl Subscription {
-    /// `stop` runs when it's dropped.
     pub fn new(stop: impl FnOnce() + 'static) -> Subscription {
         Subscription(Some(Box::new(stop)))
     }
@@ -165,28 +227,29 @@ impl core::fmt::Debug for Subscription {
     }
 }
 
-/// Studio's files on Drive, from somewhere that can't see them on a disk.
-/// Single-threaded (a browser's): futures needn't be `Send`.
+/// Drive, as Studio reads it from a browser. Single-threaded: a page.
 #[allow(async_fn_in_trait, reason = "used generically, on one thread")]
 pub trait DriveAccess {
-    /// The organizations this person (or link) can open.
-    async fn orgs(&self) -> Result<Vec<Org>, DriveError>;
+    /// Who is signed in, their orgs, and where to sign in.
+    async fn session(&self) -> Result<Session, DriveError>;
 
-    /// Everything in `org`'s Studio folder.
-    async fn list(&self, org: &OrgId) -> Result<Listing, DriveError>;
+    /// `folder`'s entries, one level (`None`: the tree's top).
+    async fn list(&self, org: &OrgId, folder: Option<&DocPath>) -> Result<Listing, DriveError>;
 
-    /// A file's bytes, whole (a document: a setlist, a song, a session).
+    /// A file, whole.
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError>;
 
-    /// Part of a file (media: audio, a venue's model), clipped at its end.
+    /// Bytes of a file: clipped at its end, empty past it.
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError>;
 
-    /// `changed` is told each change in `org` until the subscription is
-    /// dropped.
-    fn subscribe(&self, org: &OrgId, changed: OnChange) -> Subscription;
+    /// A signed URL for the media with content `hash`.
+    async fn media_url(&self, org: &OrgId, hash: &str) -> Result<SignedUrl, DriveError>;
 
-    /// What share link `token` opens.
-    async fn open_share(&self, token: &ShareToken) -> Result<Shared, DriveError>;
+    /// Each change to a file in `folder` (one level), until dropped.
+    fn subscribe(&self, org: &OrgId, folder: &DocPath, changed: OnChange) -> Subscription;
+
+    /// What `link` opens; its files then read through this same service.
+    async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError>;
 }
 
 #[cfg(test)]
@@ -194,11 +257,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_path_is_inside_the_folder_or_refused() {
-        assert_eq!(DocPath::new("Setlists/Recital.setlist").unwrap().as_str(), "Setlists/Recital.setlist");
+    fn a_path_is_inside_the_tree_or_refused() {
+        assert_eq!(DocPath::new("Studio/Setlists/Recital.setlist").unwrap().as_str(), "Studio/Setlists/Recital.setlist");
         for bad in ["", "/Songs/a", "Songs//a", "Songs/../../etc", "./Songs", "Songs/"] {
             assert_eq!(DocPath::new(bad), None, "{bad}");
         }
+        let studio = DocPath::new("Studio").unwrap();
+        assert!(DocPath::new("Studio/Songs").unwrap().is_in(&studio));
+        assert!(!DocPath::new("Studious").unwrap().is_in(&studio));
+        assert_eq!(studio.join("Songs").unwrap().as_str(), "Studio/Songs");
     }
 
     #[test]
@@ -213,7 +280,8 @@ mod tests {
     fn errors_and_levels_have_their_wire_names() {
         assert_eq!(serde_json::to_string(&DriveError::Denied).unwrap(), r#"{"error":"denied"}"#);
         assert_eq!(serde_json::to_string(&Level::View).unwrap(), r#""view""#);
-        let shared: Shared = serde_json::from_str(r#"{"org":{"id":"cbu","name":"CBU"},"setlist":"Setlists/Recital.setlist","level":"view"}"#).unwrap();
-        assert_eq!(shared.expires, None);
+        let shared: Shared =
+            serde_json::from_str(r#"{"org":"cbu","project":{"id":"p1","name":"Recital"},"level":"view","files":[{"part":"charts","path":"Setlists/Recital.setlist"}]}"#).unwrap();
+        assert_eq!((shared.expires, shared.files[0].size), (None, 0));
     }
 }
