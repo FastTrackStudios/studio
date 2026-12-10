@@ -8,6 +8,108 @@ section; the interfaces between parts are written here first. The plan:
 - **The web audio engine** (branch `rw/web-audio`): its section.
 - **Signal** (branch `rw/web-signal`): below.
 
+## The web audio engine
+
+**Status:** the web engine plays the fixture multitrack session in
+Chromium. It nulls against the desktop engine's render (offline), and it
+streams, seeks, loops and mutes live. The data-access trait below is a
+proposal: its fixture form exists, and Drive's form does not yet.
+
+
+### Serving (what the VPS must send)
+
+Send these on **every** response from the app's origin, including the
+proxied `/studio/api`:
+
+| Header | Value | Why |
+|---|---|---|
+| `Cross-Origin-Opener-Policy` | `same-origin` | `SharedArrayBuffer` (the engine's shared playhead; later, threaded wasm) |
+| `Cross-Origin-Embedder-Policy` | `require-corp` (or `credentialless`) | the same |
+| `Cross-Origin-Resource-Policy` | `same-origin` | same-origin media and modules pass COEP |
+| `Accept-Ranges` | `bytes`, and answer `Range` with `206` | the decoders read media a chunk at a time |
+| `Content-Type` for `.wasm` | `application/wasm` | `WebAssembly.compileStreaming` |
+
+`web/engine/test/serve.mjs` does all of this in about sixty lines, and the
+tests use it. Without isolation, everything still plays. Only
+`engine.playhead()` falls back to the last port report (about every 21 ms).
+
+### Data access (shared: web app + web audio)
+
+Every byte a web Studio reads goes through one small interface. Pages,
+charts and the engine all read through it, and so do the decoders, which
+run in a Worker and need plain data.
+
+```text
+MediaAccess (JS, plain data, sent to workers)        → web/engine/js/studio-engine.js
+  access(): { kind: 'http', base }                   fixture: HttpRangeMedia(base)
+            { kind: 'drive', node, token }           Drive: /studio/api/fetch, a share-link capability   (to do)
+  a media id = an audio item's `source`, resolved against `base`
+  reads: HTTP Range on base + id → 206
+```
+
+- **Fixture (now):** `HttpRangeMedia(base)`: plain range requests under a
+  base URL, as any static server answers them.
+- **Drive (next):** the same shape against Drive's node
+  (`/studio/api/fetch?doc=…&range=…`). Its capability token comes from the
+  share link or the sign-in. Drive owns S3/R2 (owner, 2026-12-09); Studio
+  never talks to object storage.
+- **Documents** (setlists, the session's `ProjectState`) are the web app's:
+  the engine takes the project as JSON (`{"load": <ProjectState>}`). Who
+  fetches it, and how edits sync back (session documents), is the app's
+  side of the contract.
+
+### The web engine (web audio)
+
+```text
+page (main thread)                 Workers (2)                    AudioWorklet (audio thread)
+ StudioEngine ── describe/chunk ──▶ decoder-worker.js             engine-processor.js
+   load(project) ◀── described ───   range fetch + WAV decode      studio-web-engine.wasm
+   play/stop/seek/loop/tempo/act      (resample to the engine)     ├ graph-engine (no workers)
+   onReport / playhead() ◀───────────────────── report ─────────── ├ transport, click, faders, sends, meters
+        │◀────────────── wants [id, chunk] ─────────────────────── ├ audio item players (media::Window)
+        └──────── land (chunk, transferred) ──────────────────────▶ └ WebMedia: chunks → windows
+```
+
+- **Crate:** `apps/studio-web-engine` (assembly). It is the desktop's playback
+  path wired the same way:
+  - `project-graph` describes the graph and `graph-engine` runs it;
+  - the transport, the click, each track's trim, pre-FX and fader, its
+    sends, the meters, and an `audio-item-player` per track.
+  - Effects are passed by (the Signal agent owns DSP on the web). MIDI,
+    lighting, video items and inputs are not made yet.
+- **The module:** `web/engine/build.sh` builds `dist/studio-web-engine.wasm`
+  with no imports, so the worklet instantiates it with `{}` and needs no
+  wasm-bindgen glue. The build runs in its own workspace (`web/engine/`),
+  with a copy of architect made wasm-safe by `web/engine/architect-wasm.patch`:
+  - no state-pump thread (state is published in place);
+  - no `Instant` (blocks run untimed).
+
+  Both panic on `wasm32-unknown-unknown`. **Asked of architect:** take the
+  patch. Then the `[patch]` and the separate workspace can go.
+- **Media:** every file streams. `WebMedia` keeps decoded chunks of 16,384
+  frames, at most 32 per file. A window's read that misses a chunk asks for
+  it, and every read also asks for the three chunks after it. The page
+  fetches and decodes those, then lands them. A chunk that arrives late
+  plays as silence and counts an underrun, as a slow disk does on the
+  desktop.
+- **Commands:** `{"transport": TransportAction}`, `{"project": ProjectAction}`
+  (any edit the desktop's project takes: mixer, items, tracks, routing,
+  tempo), `{"load": ProjectState}`.
+- **Mounting in apps/studio-web:** serve `web/engine/dist/` and
+  `import { StudioEngine, HttpRangeMedia } from '/engine/studio-engine.js'`
+  (or call it through `wasm_bindgen(module = …)` from Rust). Load it only when
+  the Session's mode needs sound (Synced / Follow / Full). A listener who
+  only reads charts never fetches it.
+
+#### Tests
+
+```sh
+cargo test -p studio-web-engine                                    # natively: null against the desktop engine, streaming, mixer
+web/engine/build.sh                                                # the module
+cargo run -p studio-web-engine --example fixture -- web/engine/dist/fixture
+node web/engine/test/run.mjs                                       # Chromium headless: offline null + live transport
+```
+
 ## Signal
 
 Signal on the web is two things, loaded only when Signal's tab is opened

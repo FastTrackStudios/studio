@@ -1,0 +1,100 @@
+// The web engine in a browser, on the fixture session (dist/fixture/,
+// written by `cargo run -p studio-web-engine --example fixture`).
+// `run.mjs` calls each of `window.tests` and reads what it returns.
+import { StudioEngine, HttpRangeMedia } from '../dist/studio-engine.js';
+
+const fixture = new URL('../dist/fixture/', location.href);
+const log = (line) => (document.getElementById('log').textContent += line + '\n');
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function session() {
+  const project = await (await fetch(new URL('project.json', fixture))).json();
+  const reference = new Float32Array(await (await fetch(new URL('reference.f32', fixture))).arrayBuffer());
+  return { project, reference };
+}
+
+async function open(context) {
+  return StudioEngine.open({ context, media: new HttpRangeMedia(fixture), dist: new URL('../dist/', location.href) });
+}
+
+function rms(samples) {
+  return Math.sqrt(samples.reduce((sum, s) => sum + s * s, 0) / samples.length);
+}
+
+window.tests = {
+  /** The worklet's samples, rendered offline, against the desktop engine's. */
+  async offline() {
+    const { project, reference } = await session();
+    const frames = reference.length / 2;
+    const context = new OfflineAudioContext({ numberOfChannels: 2, length: frames, sampleRate: 48000 });
+    const engine = await open(context);
+    const refused = await engine.load(project);
+    if (refused) return { ok: false, why: refused };
+    await engine.prefetch();
+    await engine.play();
+    const began = performance.now();
+    const rendered = await context.startRendering();
+    const took = performance.now() - began;
+    const [left, right] = [rendered.getChannelData(0), rendered.getChannelData(1)];
+    let worst = 0, at = 0;
+    for (let k = 0; k < frames; k++) {
+      const d = Math.max(Math.abs(left[k] - reference[2 * k]), Math.abs(right[k] - reference[2 * k + 1]));
+      if (d > worst) [worst, at] = [d, k];
+    }
+    const loud = reference.reduce((most, s) => Math.max(most, Math.abs(s)), 0);
+    log(`offline: worst difference ${worst} at frame ${at}; ${frames} frames in ${took.toFixed(0)} ms`);
+    engine.close();
+    return { ok: worst < 1e-5 && loud > 0.1, worst, at, loud, frames, renderMs: took, realtimeFactor: frames / 48 / took, failures: engine.failures };
+  },
+
+  /** Live: plays, streams in time, seeks, loops and stops. */
+  async realtime() {
+    const { project, reference } = await session();
+    const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+    await context.resume();
+    const engine = await open(context);
+    const refused = await engine.load(project);
+    if (refused) return { ok: false, why: refused };
+    const checks = {};
+    await engine.play();
+    await wait(1500);
+    const playing = engine.report;
+    checks.plays = playing.transport.playing && playing.seconds > 1.0 && playing.seconds < 2.0;
+    const tapped = await engine.tap(12000);
+    checks.sounds = rms(tapped.left) > 0.01;
+    checks.inTime = engine.report.underruns === 0;
+    await engine.seek(3.0);
+    await wait(200);
+    checks.seeks = engine.report.seconds >= 3.0 && engine.report.seconds < 3.5;
+    await engine.loop(1.0, 1.5);
+    await engine.seek(1.0);
+    await wait(1200);
+    checks.loops = engine.report.seconds >= 1.0 && engine.report.seconds < 1.5;
+    await engine.stop();
+    await wait(100);
+    checks.stops = !engine.report.transport.playing;
+    // The mixer: every strip muted is silence (after the fader's ramp).
+    await engine.loop(0, 4, false);
+    await engine.play();
+    await engine.act({ action: 'mute_all', muted: true });
+    await wait(100);
+    const muted = await engine.tap(4800);
+    checks.mutes = rms(muted.left) < 1e-5;
+    const report = engine.report;
+    const shared = engine.playhead();
+    log(`realtime: ${JSON.stringify(checks)}; base latency ${context.baseLatency}, output latency ${context.outputLatency}`);
+    engine.close();
+    await context.close();
+    return {
+      ok: Object.values(checks).every(Boolean),
+      checks,
+      underruns: report.underruns,
+      isolated: crossOriginIsolated,
+      sharedPlayhead: shared,
+      baseLatency: context.baseLatency,
+      outputLatency: context.outputLatency,
+      referenceRms: rms(reference),
+    };
+  },
+};
+log('ready');
