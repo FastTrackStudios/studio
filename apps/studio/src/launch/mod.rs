@@ -252,6 +252,14 @@ impl Product {
     }
 }
 
+/// The app Home is part of, for its pill's sets.
+pub fn app() -> launcher_model::navigation::App {
+    match product() {
+        Product::Studio => launcher_model::navigation::App::Studio,
+        Product::Ignition => launcher_model::navigation::App::Ignition,
+    }
+}
+
 // layout:allow(static) which app this process is, set once by its `main` before anything reads it
 static PRODUCT: OnceLock<Product> = OnceLock::new();
 // layout:allow(static) where Home opens as the app's launch asks (`STUDIO_LAUNCHER_AT`'s words), set once before the window
@@ -288,6 +296,11 @@ pub fn main_as(product: Product) -> ExitCode {
     #[cfg(feature = "phone")]
     {
         args = crate::phone::prepare(args);
+        // Ignition plays no track audio: the timeline on the null device's
+        // clock, the lights its own.
+        if product == Product::Ignition {
+            args.push("--null".to_owned());
+        }
     }
     // First, so everything after it is traced.
     let _telemetry = match telemetry::setup::init(if product == Product::Ignition { "ignition" } else { env!("CARGO_PKG_NAME") }) {

@@ -29,3 +29,33 @@ entitlements = "bundle/macos.entitlements"
 hardened_runtime = true
 # bundle/Info.plist.in with this build's version and number (macos.sh).
 info_plist_path = "../../target/bundle/Info.plist"
+
+# ── The iPhone app (the `phone` feature) ─────────────────────────────────
+# `APP=ignition just bundle-ios sim|device` (scripts/bundle/ios.sh) builds
+# `ignition-ios` from this file and sets its identifier to
+# app.fasttrackstudio.ignition after dx ([bundle]'s is the Mac app's). As
+# Studio's phone (apps/studio/Dioxus.toml), dx puts no `resources` in an iOS
+# app: ios.sh copies the stage's files, the lighting data and the library in.
+
+[ios]
+deployment_target = "16.0"
+
+[ios.plist]
+CFBundlePackageType = "APPL"
+MinimumOSVersion = "16.0"
+UILaunchScreen = {}
+UIUserInterfaceStyle = "Dark"
+# The lights' link to a desktop Ignition, and its sACN, on the venue's network.
+NSLocalNetworkUsageDescription = "Ignition links to the Ignition on your lights computer and shows the lights it sends on your network."
+ITSAppUsesNonExemptEncryption = false
+CADisableMinimumFrameDurationOnPhone = true
+# Songs and setlists in the Files app (Documents).
+UIFileSharingEnabled = true
+LSSupportsOpeningDocumentsInPlace = true
+
+# The UIScene lifecycle, with Studio's phone's own scene delegate
+# (apps/studio/src/phone/ios_scene.rs).
+[ios.plist.UIApplicationSceneManifest]
+UIApplicationSupportsMultipleScenes = false
+[ios.plist.UIApplicationSceneManifest.UISceneConfigurations]
+UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default", UISceneDelegateClassName = "StudioSceneDelegate" }]

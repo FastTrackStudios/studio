@@ -59,6 +59,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 enter_dev_shell "$@"
 
 mode="${1:-sim}"
+# Which app (docs/apps.md): studio (default; app.fasttrackstudio.studio.rewrite)
+# or ignition (apps/ignition's `ignition-ios`; app.fasttrackstudio.ignition).
+APP="${APP:-studio}"
+case "$APP" in
+    studio) bundle_id_default=app.fasttrackstudio.studio.rewrite ;;
+    ignition) bundle_id_default=app.fasttrackstudio.ignition ;;
+    *) echo "APP is studio or ignition, not $APP" >&2; exit 2 ;;
+esac
 # The proxies' tool, built for this Mac before the iOS compilers take over.
 if [ -n "${LIBRARY:-}" ]; then
     cargo build -q -p studio-ios-assembly --bin library-proxies >&2
@@ -91,12 +99,12 @@ export CXX_aarch64_apple_ios="$bin_ios/clang++-iphoneos"
 export CC_aarch64_apple_ios_sim="$bin_ios/clang-iphonesimulator"
 export CXX_aarch64_apple_ios_sim="$bin_ios/clang++-iphonesimulator"
 
-cd "$ROOT/apps/studio"
+cd "$ROOT/apps/$APP"
 DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform ios --renderer native --target "$target" \
-    --package-types ios --bin studio-ios --features phone ${flags[@]+"${flags[@]}"} >&2
+    --package-types ios --bin "$APP-ios" --features phone ${flags[@]+"${flags[@]}"} >&2
 
 # Where TestFlight's signing (airlock's sign.sh) takes the .app from.
-out="$ROOT/target/dx/studio-ios/$profile/ios"
+out="$ROOT/target/dx/$APP-ios/$profile/ios"
 app="$(find "$out" -maxdepth 1 -name '*.app' -type d | head -1)"
 [ -n "$app" ] || { echo "no .app under $out" >&2; exit 1; }
 
@@ -171,7 +179,7 @@ plist="$app/Info.plist"
 [ -z "${OTLP_ENDPOINT:-}" ] || /usr/libexec/PlistBuddy -c "Add :StudioOtlpEndpoint string $OTLP_ENDPOINT" "$plist"
 # The phone's identifier ([bundle]'s is the Mac app's): beside old Studio's
 # on the same phone. TestFlight's upload signs it as the existing record.
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${IOS_BUNDLE_ID:-app.fasttrackstudio.studio.rewrite}" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${IOS_BUNDLE_ID:-$bundle_id_default}" "$plist"
 plutil -lint "$plist" >/dev/null
 
 if [ "$target" = aarch64-apple-ios-sim ]; then

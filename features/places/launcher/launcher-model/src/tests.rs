@@ -362,6 +362,19 @@ fn each_kind_has_its_tabs_and_its_primary() {
 }
 
 #[test]
+fn ignitions_pill_has_only_the_overview_and_the_lights() {
+    use crate::navigation::{App, TabSet};
+    let at = Where { app: App::Ignition, ..on_sunday() };
+    assert_eq!(at.sets(), [TabSet::Overview, TabSet::Ignition]);
+    let lights = at.swipe_set(1);
+    assert_eq!((lights.tab(), lights.set()), (Some(Tab::Ignition), Some(TabSet::Ignition)), "the next set is the lights");
+    assert_eq!(lights.swipe_set(1).set(), Some(TabSet::Ignition), "held at the last");
+    assert_eq!(at.show_set(TabSet::Session), at, "a set the app hasn't changes nothing");
+    assert_eq!(at.show_tab(Tab::Signal), at, "nor does a tab of one");
+    assert_eq!(on_sunday().sets().len(), 4, "Studio has all four");
+}
+
+#[test]
 fn a_setlists_pill_swipes_through_overview_session_signal_and_ignition() {
     use crate::navigation::TabSet;
     let at = on_sunday();

@@ -386,12 +386,12 @@ pub fn Foot(
 ) -> Element {
     let transport = matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics));
     let now = now.filter(|_| phone && !transport && shows_now_playing(&at)).zip(on_now);
-    let sets = at.top().map(launcher_model::navigation::Opened::sets).unwrap_or_default();
+    let sets = at.sets();
     let set = at.set();
     let mut swipe_from = use_signal(|| None::<f64>);
     // The set showing before, for the way the next slides in.
     let mut was = use_signal(|| set);
-    let slide = slide_class(*was.peek(), set, sets);
+    let slide = slide_class(*was.peek(), set, &sets);
     if *was.peek() != set {
         was.set(set);
     }

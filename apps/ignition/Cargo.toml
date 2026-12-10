@@ -13,11 +13,19 @@ kind = "app"
 name = "ignition"
 path = "src/main.rs"
 
+[[bin]]
+name = "ignition-ios"
+path = "src/bin/ignition-ios.rs"
+required-features = ["phone"]
+
 [features]
 default = ["window"]
 # The window on screen (Blitz). Studio's library needs it to build today, so
 # headless is `--headless` on this same build (its tests run so).
 window = ["studio/window"]
+# The iPhone app (`ignition-ios`, scripts/bundle/ios.sh with APP=ignition):
+# Studio's phone build launched as Ignition.
+phone = ["studio/phone"]
 
 [dependencies]
 # For now, all of it: Studio's library launched as Ignition. The transition

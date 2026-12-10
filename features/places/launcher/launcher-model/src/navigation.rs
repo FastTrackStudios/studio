@@ -396,6 +396,27 @@ pub struct Where {
     /// The tab last shown in each set, for the session: a set swiped (or
     /// its dot pressed) back to opens on it.
     pub last: Vec<Tab>,
+    /// Which app Home is in: the sets its pill has (Ignition: lighting).
+    pub app: App,
+}
+
+/// The app Home is part of (docs/apps.md): Studio has every set; Ignition
+/// only the set's Overview and the lights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum App {
+    #[default]
+    Studio,
+    Ignition,
+}
+
+impl App {
+    /// Whether its pill has `set`.
+    pub fn has(self, set: TabSet) -> bool {
+        match self {
+            App::Studio => true,
+            App::Ignition => matches!(set, TabSet::Overview | TabSet::Ignition),
+        }
+    }
 }
 
 impl Where {
@@ -503,7 +524,8 @@ impl Where {
     #[must_use]
     pub fn show_tab(&self, tab: Tab) -> Where {
         let Some(top) = self.top() else { return self.clone() };
-        if !top.tabs().contains(&tab) {
+        // Nor one of a set this app hasn't (Ignition's Session, Signal).
+        if !top.tabs().contains(&tab) || tab.set().is_some_and(|set| !self.app.has(set)) {
             return self.clone();
         }
         if tab == Tab::More {
@@ -531,10 +553,15 @@ impl Where {
         self.last.iter().copied().find(|tab| tab.set() == Some(set) && top.tabs().contains(tab))
     }
 
-    /// The pill's set showing: the tab's, else the top's first set.
+    /// The pill's sets: the top's that this app has.
+    pub fn sets(&self) -> Vec<TabSet> {
+        self.top().map(|top| top.sets().iter().copied().filter(|set| self.app.has(*set)).collect()).unwrap_or_default()
+    }
+
+    /// The pill's set showing: the tab's, else the first set.
     pub fn set(&self) -> Option<TabSet> {
-        let top = self.top()?;
-        self.tab().and_then(Tab::set).filter(|set| top.sets().contains(set)).or_else(|| top.sets().first().copied())
+        let sets = self.sets();
+        self.tab().and_then(Tab::set).filter(|set| sets.contains(set)).or_else(|| sets.first().copied())
     }
 
     /// The pill on `set`, on the tab last shown in it, else its main tab:
@@ -542,7 +569,7 @@ impl Where {
     #[must_use]
     pub fn show_set(&self, set: TabSet) -> Where {
         match self.top() {
-            Some(top) if top.sets().contains(&set) => self.show_tab(self.last_in(set).unwrap_or(set.main())),
+            Some(_) if self.sets().contains(&set) => self.show_tab(self.last_in(set).unwrap_or(set.main())),
             _ => self.clone(),
         }
     }
@@ -551,8 +578,7 @@ impl Where {
     /// and the last.
     #[must_use]
     pub fn swipe_set(&self, by: isize) -> Where {
-        let Some(top) = self.top() else { return self.clone() };
-        let sets = top.sets();
+        let sets = self.sets();
         let Some(now) = self.set().and_then(|set| sets.iter().position(|each| *each == set)) else { return self.clone() };
         let next = now.saturating_add_signed(by).min(sets.len().saturating_sub(1));
         self.show_set(sets[next])

@@ -520,7 +520,9 @@ pub fn LauncherPanel() -> Element {
         }
     };
     let mut listed = use_signal(read.clone());
-    let mut at = use_signal(Where::default);
+    // In this process's app (Ignition: the Overview and the lights' sets
+    // alone), kept on every move (`go`).
+    let mut at = use_signal(|| Where { app: crate::launch::app(), ..Where::default() });
     let mut order = use_signal(|| None::<RunningOrder>);
     let mut session = use_signal(|| None::<SessionFacts>);
     let mut song = use_signal(|| None::<SongSheet>);
@@ -570,6 +572,7 @@ pub fn LauncherPanel() -> Element {
         let (screen, loader) = (screen.clone(), loader.clone());
         move |next: Where| {
                 let was = at.peek().clone();
+                let next = Where { app: was.app, ..next };
                 let setlist = next.stack.iter().rev().find_map(|opened| match opened {
                     Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
                     Opened::Session(_) | Opened::Show(_) | Opened::Realtime => None,
