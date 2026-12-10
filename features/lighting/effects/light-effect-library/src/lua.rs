@@ -3,7 +3,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use light_show::Recipe;
 use mlua::{FromLua, Function, Lua, LuaSerdeExt, Table, Value, VmState};
@@ -375,6 +379,7 @@ impl FixtureTable {
 /// A fresh state: Luau's own library less what reaches outside, `use`
 /// for the library's modules, the budget's interrupt, read-only globals.
 fn sandbox(modules: &BTreeMap<String, String>, budget: &Arc<Budget>, limits: Limits) -> mlua::Result<Lua> {
+    luau_web_ready();
     let lua = Lua::new();
     lua.set_memory_limit(limits.memory)?;
     let watch = budget.clone();
@@ -533,4 +538,10 @@ fn fault(name: &str, error: &mlua::Error, budget: &Budget) -> EffectError {
         message,
         over_budget,
     }
+}
+
+/// In a browser, Luau's C++ constructors run before the first state.
+fn luau_web_ready() {
+    #[cfg(target_arch = "wasm32")]
+    luau_web::ready();
 }

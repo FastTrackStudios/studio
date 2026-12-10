@@ -30,6 +30,12 @@ let
     libxcb
   ]);
   pkgsDx = import inputs.nixpkgs-dx { inherit (pkgs.stdenv) system; };
+  # C++ in the browser's wasm (Luau, for the lighting effects on the web):
+  # libc++ 18 (the wasm clang's version) and wasi-libc, built for wasm.
+  # luau-web (features/lighting/effects) links them with its own C++
+  # exception runtime; every variable below is the wasm target's only.
+  wasm = pkgs.pkgsCross.wasi32;
+  wasmClang = pkgs.llvmPackages_18.clang-unwrapped;
 in
 {
   # The web app is built with `dx bundle --platform web`: dx must be the
@@ -46,6 +52,20 @@ in
     OPENSSL_LIB_DIR = "${lib.getLib pkgs.openssl}/lib";
     OPENSSL_INCLUDE_DIR = "${lib.getDev pkgs.openssl}/include";
     OPENSSL_NO_VENDOR = "1";
+    # Read only by the `cc` crate compiling C++ for wasm32 (luau0-src) and by
+    # luau-web's build script, so no other crate's kache key moves.
+    CXX_wasm32_unknown_unknown = "${wasmClang}/bin/clang++";
+    CXXFLAGS_wasm32_unknown_unknown = lib.concatStringsSep " " [
+      "-nostdinc++"
+      "-isystem ${lib.getDev wasm.llvmPackages_18.libcxx}/include/c++/v1"
+      "-isystem ${lib.getDev wasm.wasilibc}/include/wasm32-wasip1"
+      "-isystem ${wasmClang.lib}/lib/clang/${lib.versions.major wasmClang.version}/include"
+      "-fexceptions"
+      "-fwasm-exceptions"
+    ];
+    CXXSTDLIB_wasm32_unknown_unknown = "c++";
+    LUAU_WEB_LIBCXX = "${wasm.llvmPackages_18.libcxx}/lib";
+    LUAU_WEB_LIBC = "${wasm.wasilibc}/lib/wasm32-wasip1";
   } // lib.optionalAttrs linux {
     # Put on the library path by `just studio` only (never the whole
     # shell's: rustc and the linker would see it too).

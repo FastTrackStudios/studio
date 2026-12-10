@@ -222,6 +222,7 @@ logic = { path = "features/project/import/logic" }
 loopback-carrier = { path = "features/session/carriers/loopback-carrier" }
 loro-project = { path = "features/project/document/loro-project" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
+luau-web = { path = "features/lighting/effects/luau-web" }
 lyrics = { path = "features/music/lyrics/lyrics" }
 lyrics-view = { path = "features/music/lyrics/lyrics-view" }
 mackie-control = { path = "features/control/control-surfaces/mackie-control" }
