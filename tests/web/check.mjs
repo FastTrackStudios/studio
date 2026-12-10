@@ -37,11 +37,22 @@ const types = {
   ".png": "image/png", ".woff2": "font/woff2", ".ttf": "font/ttf",
 };
 
-// The bundle as a static site; any path that isn't a file is the app (a
-// share link's /s/<token>).
+// What the stub Drive says: `null`, no config.json (the made-up library);
+// else a config.json and an `/orgs` with nobody signed in.
+let drive = null;
+
+// The bundle as a static site under /studio/ (its base path); any path
+// that isn't a file is the app (a share link's /studio/s/<org>/<token>).
 function serve() {
   const server = createServer(async (req, res) => {
-    const path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(/^(\.\.[/\\])+/, "");
+    const url = new URL(req.url, "http://x");
+    if (drive && url.pathname === "/studio/config.json") {
+      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ drive: "/studio/api" }));
+    }
+    if (drive && url.pathname === "/studio/api/orgs") {
+      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(drive.orgs));
+    }
+    const path = normalize(decodeURIComponent(url.pathname).replace(/^\/studio/, "")).replace(/^(\.\.[/\\])+/, "");
     let file = join(root, path);
     if (!existsSync(file) || path.endsWith("/")) file = join(root, "index.html");
     try {
@@ -80,12 +91,15 @@ async function browser() {
   let next = 1;
   const waiting = new Map();
   const logs = [];
+  const paused = [];
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
     if (message.id && waiting.has(message.id)) {
       const { ok, fail } = waiting.get(message.id);
       waiting.delete(message.id);
       message.error ? fail(new Error(message.error.message)) : ok(message.result);
+    } else if (message.method === "Fetch.requestPaused") {
+      paused.push(message.params);
     } else if (message.method === "Runtime.exceptionThrown") {
       logs.push("exception: " + (message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text));
     } else if (message.method === "Runtime.consoleAPICalled" && (message.params.type === "error" || /panick/.test(JSON.stringify(message.params.args)))) {
@@ -109,7 +123,7 @@ async function browser() {
     if (chrome.exitCode === null) chrome.kill("SIGKILL");
     await rm(profile, { recursive: true, force: true });
   };
-  return { page, logs, close };
+  return { page, logs, paused, close };
 }
 
 const results = [];
@@ -122,7 +136,7 @@ async function run() {
   await mkdir(shots, { recursive: true });
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}`;
-  const { page, logs, close } = await browser();
+  const { page, logs, paused, close } = await browser();
   const js = async (expression) => {
     const { result, exceptionDetails } = await page("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
@@ -143,8 +157,8 @@ async function run() {
   };
   const open = async (query, width, height) => {
     await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
-    await page("Page.navigate", { url: `${base}/${query}` });
-    return until(`document.querySelector("[data-studio-web]") || document.querySelector("[data-opening-failed]")`, 60000)
+    await page("Page.navigate", { url: `${base}/studio/${query}` });
+    return until(`document.querySelector("[data-studio-web]") || document.querySelector("[data-opening-failed]") || document.querySelector("[data-sign-in]")`, 60000)
       .then(() => until(`!document.querySelector("[data-opening]")`, 60000));
   };
   const text = () => js(`document.body.innerText`);
@@ -215,11 +229,32 @@ async function run() {
       check(`${label}: pausing holds the place`, Math.abs((await at()) - paused) < 0.25, `at ${paused}`);
       await shot(`${label}-lyrics`);
 
+      await open("s/made-up/sunday-view?fixture", width, height);
+      const shared = await until(`document.querySelector("[data-note]")?.innerText`, 15000);
+      check(`${label}: a share link opens its set`, /shared with you · view only/.test(shared ?? "") && (await text()).includes("Paper Boats"), shared ?? "no note");
+      await shot(`${label}-shared`);
+
       await open("?fixture&setlist=Sunday%20Morning&tab=ignition&song=2", width, height);
       const lights = await until(`!!document.querySelector("iframe, canvas, [data-home-lights], [data-lights]")`, 15000);
       check(`${label}: Lights tab renders`, lights === true);
       await shot(`${label}-lights`);
     }
+    drive = { orgs: { signed_in: false, auth: { issuer: "https://auth.example", client_id: "drive" }, orgs: [], default: "" } };
+    await open("", 390, 844);
+    const button = await until(`document.querySelector("[data-sign-in] button")?.innerText`, 15000);
+    check("Drive with nobody signed in: the Sign in page", button === "Sign in", button ?? "none");
+    await page("Fetch.enable", { patterns: [{ urlPattern: "https://auth.example/*" }] });
+    await js(`document.querySelector("[data-sign-in] button").click()`);
+    const end = Date.now() + 5000;
+    while (!paused.length && Date.now() < end) await wait(100);
+    const asked = paused[0]?.request.url ?? "";
+    if (paused[0]) await page("Fetch.failRequest", { requestId: paused[0].requestId, errorReason: "Aborted" });
+    await page("Fetch.disable");
+    const wanted = new URL(asked || "about:blank");
+    const pkce = wanted.pathname === "/oauth2/authorize" && wanted.searchParams.get("client_id") === "drive" && wanted.searchParams.get("code_challenge_method") === "S256"
+      && wanted.searchParams.get("redirect_uri") === `${base}/studio/auth/callback` && (wanted.searchParams.get("code_challenge") ?? "").length === 43;
+    check("Sign in goes to the issuer with PKCE, back to /studio/auth/callback", pkce, asked.slice(0, 160));
+    drive = null;
   } finally {
     for (const line of logs.filter((l) => !l.startsWith("exception: RuntimeError: unreachable")).slice(0, 12)) console.log("  page " + line);
     await close();

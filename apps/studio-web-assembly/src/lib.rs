@@ -2,11 +2,11 @@
 //! (`web-drive-access`) or held in memory (`drive-access-fake`, the made-up
 //! library), and the setlist store over files in memory (`setlist-files`).
 
-use drive_access::{ByteRange, DocPath, DriveAccess, DriveError, Listing, OnChange, Org, OrgId, ShareToken, Shared, Subscription};
+use drive_access::{ByteRange, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
 
 pub use drive_access_fake::FakeDrive;
 pub use setlist_files::{Files, Folders, MemoryFiles};
-pub use web_drive_access::WebDrive;
+pub use web_drive_access::{WebDrive, sign_in};
 
 /// The setlist store the page runs: the org's folders, in memory.
 pub type Store = setlist_files::FolderStore<MemoryFiles>;
@@ -17,7 +17,7 @@ pub fn store(folders: Folders, files: MemoryFiles) -> Store {
 }
 
 /// Drive's API at `base`, through share link `share` if given.
-pub fn web_drive(base: &str, share: Option<ShareToken>) -> WebDrive {
+pub fn web_drive(base: &str, share: Option<ShareLink>) -> WebDrive {
     WebDrive::new(base, share)
 }
 
@@ -28,47 +28,43 @@ pub enum AnyDrive {
     Fake(FakeDrive),
 }
 
-impl DriveAccess for AnyDrive {
-    async fn orgs(&self) -> Result<Vec<Org>, DriveError> {
-        match self {
-            AnyDrive::Web(drive) => drive.orgs().await,
-            AnyDrive::Fake(drive) => drive.orgs().await,
+/// One call on whichever drive this is.
+macro_rules! either {
+    ($self:ident, $drive:ident => $call:expr) => {
+        match $self {
+            AnyDrive::Web($drive) => $call,
+            AnyDrive::Fake($drive) => $call,
         }
+    };
+}
+
+impl DriveAccess for AnyDrive {
+    async fn session(&self) -> Result<Session, DriveError> {
+        either!(self, drive => drive.session().await)
     }
 
-    async fn list(&self, org: &OrgId) -> Result<Listing, DriveError> {
-        match self {
-            AnyDrive::Web(drive) => drive.list(org).await,
-            AnyDrive::Fake(drive) => drive.list(org).await,
-        }
+    async fn list(&self, org: &OrgId, folder: Option<&DocPath>) -> Result<Listing, DriveError> {
+        either!(self, drive => drive.list(org, folder).await)
     }
 
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
-        match self {
-            AnyDrive::Web(drive) => drive.read(org, path).await,
-            AnyDrive::Fake(drive) => drive.read(org, path).await,
-        }
+        either!(self, drive => drive.read(org, path).await)
     }
 
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {
-        match self {
-            AnyDrive::Web(drive) => drive.range(org, path, range).await,
-            AnyDrive::Fake(drive) => drive.range(org, path, range).await,
-        }
+        either!(self, drive => drive.range(org, path, range).await)
     }
 
-    fn subscribe(&self, org: &OrgId, changed: OnChange) -> Subscription {
-        match self {
-            AnyDrive::Web(drive) => drive.subscribe(org, changed),
-            AnyDrive::Fake(drive) => drive.subscribe(org, changed),
-        }
+    async fn media_url(&self, org: &OrgId, hash: &str) -> Result<SignedUrl, DriveError> {
+        either!(self, drive => drive.media_url(org, hash).await)
     }
 
-    async fn open_share(&self, token: &ShareToken) -> Result<Shared, DriveError> {
-        match self {
-            AnyDrive::Web(drive) => drive.open_share(token).await,
-            AnyDrive::Fake(drive) => drive.open_share(token).await,
-        }
+    fn subscribe(&self, org: &OrgId, folder: &DocPath, changed: OnChange) -> Subscription {
+        either!(self, drive => drive.subscribe(org, folder, changed))
+    }
+
+    async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError> {
+        either!(self, drive => drive.open_share(link).await)
     }
 }
 
@@ -79,9 +75,9 @@ mod tests {
     #[test]
     fn either_drive_is_reached_through_the_one_type() {
         let fake = FakeDrive::new();
-        fake.add_org(Org { id: OrgId("o".into()), name: "O".into() });
-        assert_eq!(pollster::block_on(AnyDrive::Fake(fake).orgs()).unwrap().len(), 1);
-        assert!(pollster::block_on(AnyDrive::Web(web_drive("/api", None)).orgs()).is_err(), "natively there's no fetch");
+        fake.add_org(OrgId("o".into()));
+        assert_eq!(pollster::block_on(AnyDrive::Fake(fake).session()).unwrap().orgs.len(), 1);
+        assert!(pollster::block_on(AnyDrive::Web(web_drive("/api", None)).session()).is_err(), "natively there's no fetch");
         let store = store(Folders { songs: "/d/Songs".into(), setlists: "/d/Setlists".into() }, MemoryFiles::default());
         assert!(setlist::SetlistStore::setlists(&store).setlists().next().is_none());
     }

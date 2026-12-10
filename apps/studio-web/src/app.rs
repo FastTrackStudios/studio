@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use drive_access::{DriveAccess as _, OrgId, ShareToken};
+use drive_access::{DriveAccess as _, Level, OrgId, ShareLink, SignIn};
 use launcher_model::navigation::{Opened, Tab, Where};
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use show_position::{ShowAction, ShowPlayer, SongOf};
@@ -32,42 +32,89 @@ impl PartialEq for Ready {
     }
 }
 
+/// Why the page didn't open.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Refused {
+    /// Nobody is signed in: sign in with this issuer, back to `callback`.
+    SignIn { issuer: SignIn, callback: String },
+    /// Anything else, in words.
+    Said(String),
+}
+
+impl From<String> for Refused {
+    fn from(words: String) -> Refused {
+        Refused::Said(words)
+    }
+}
+
+impl From<&str> for Refused {
+    fn from(words: &str) -> Refused {
+        Refused::Said(words.to_owned())
+    }
+}
+
+impl From<drive_access::DriveError> for Refused {
+    fn from(why: drive_access::DriveError) -> Refused {
+        Refused::Said(why.to_string())
+    }
+}
+
 /// The library `opening` asks for, opened.
 ///
 /// # Errors
 ///
-/// Drive refused or couldn't be reached, or the link opens nothing (the words).
-pub async fn open(opening: Opening) -> Result<Ready, String> {
+/// Nobody signed in, Drive refused or couldn't be reached, or the link
+/// opens nothing.
+pub async fn open(opening: Opening) -> Result<Ready, Refused> {
     let config = match opening.fixture {
         true => None,
         false => browser::config().await,
     };
+    let link = opening.share.clone().map(|(org, token)| ShareLink { org: OrgId(org), token });
     let (drive, mut note) = match &config {
-        Some(config) => (AnyDrive::Web(studio_web_assembly::web_drive(&config.drive, opening.share.clone().map(ShareToken))), None),
+        Some(config) => {
+            // The issuer coming back: the code traded, the page goes back where it began.
+            if studio_web_assembly::sign_in::is_callback(&config.callback) {
+                studio_web_assembly::sign_in::finish(&config.callback).await?;
+                return Err("Signed in: going back…".into());
+            }
+            (AnyDrive::Web(studio_web_assembly::web_drive(&config.drive, link.clone())), None)
+        }
         None => (AnyDrive::Fake(fixture::drive(browser::today_days())?), Some("The made-up library: no Drive is configured here.".to_owned())),
     };
-    let (org, shared) = match &opening.share {
-        Some(token) => {
-            let shared = drive.open_share(&ShareToken(token.clone())).await.map_err(|why| why.to_string())?;
-            (shared.org.id.clone(), Some(shared))
+    let (org, shared) = match &link {
+        Some(link) => {
+            let shared = drive.open_share(link).await?;
+            (shared.org.clone(), Some(shared))
         }
         None => {
-            let orgs = drive.orgs().await.map_err(|why| why.to_string())?;
+            let session = drive.session().await?;
+            if !session.signed_in {
+                return Err(match (session.sign_in, &config) {
+                    (Some(issuer), Some(config)) => Refused::SignIn { issuer, callback: config.callback.clone() },
+                    _ => "Drive here has no sign-in: open a share link".into(),
+                });
+            }
             let org = match &opening.org {
-                Some(wanted) => orgs.into_iter().find(|org| org.id.0 == *wanted || org.name == *wanted),
-                None => orgs.into_iter().next(),
+                Some(wanted) => session.orgs.iter().find(|org| org.0 == *wanted).cloned(),
+                None => session.default.clone().or_else(|| session.orgs.first().cloned()),
             };
-            (org.ok_or("no organization to open")?.id, None)
+            (org.ok_or("no organization to open")?, None)
         }
     };
-    let library = library::open(drive, OrgId(org.0)).await.map_err(|why| why.to_string())?;
+    let library = library::open(drive, org).await?;
     let setlist = match (&shared, &opening.setlist) {
-        (Some(shared), _) => Some(library::setlist_at(&library.store, &shared.setlist).ok_or("the link's setlist isn't there")?),
+        (Some(shared), _) => Some(library::shared_setlist(&library.store, shared).ok_or("the link's setlist isn't there")?),
         (None, Some(name)) => library::setlist_named(&library.store, name),
         (None, None) => None,
     };
     if let Some(shared) = &shared {
-        note = Some(format!("Shared with you by {} · {:?}", shared.org.name, shared.level).replace("View", "view only"));
+        let level = match shared.level {
+            Level::View => "view only",
+            Level::Comment => "can comment",
+            Level::Edit => "can edit",
+        };
+        note = Some(format!("{} · shared with you · {level}", shared.project.name));
     }
     let player: Rc<dyn ShowPlayer> = match opening.follow.as_deref() {
         #[cfg(target_arch = "wasm32")]
@@ -302,7 +349,21 @@ pub fn App() -> Element {
         None => rsx! {
             div { "data-opening": "", style: "position:fixed; inset:0; background:#000; color:#9aa0aa; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif;", "Opening Studio…" }
         },
-        Some(Err(why)) => rsx! {
+        Some(Err(Refused::SignIn { issuer, callback })) => {
+            let (issuer, callback) = (issuer.clone(), callback.clone());
+            rsx! {
+                div { "data-sign-in": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; flex-direction:column; gap:18px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
+                    div { style: "font-size:22px; font-weight:700;", "Studio" }
+                    div { style: "color:#9aa0aa;", "Sign in to open your setlists." }
+                    button {
+                        style: "padding:12px 28px; border-radius:999px; border:0; background:#2dd4bf; color:#04211d; font:600 15px system-ui, sans-serif; cursor:pointer;",
+                        onclick: move |_| studio_web_assembly::sign_in::begin(&issuer, &callback),
+                        "Sign in"
+                    }
+                }
+            }
+        }
+        Some(Err(Refused::Said(why))) => rsx! {
             div { "data-opening-failed": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "Studio couldn't open: {why}" }
         },
         Some(Ok(ready)) => rsx! { Studio { ready: ready.clone() } },

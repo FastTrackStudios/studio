@@ -9,6 +9,9 @@ asset_dir = "public"
 
 [web.app]
 title = "Studio"
+# Served under /studio/ (next.fasttrackstudio.app/studio/), beside Drive's
+# API at /studio/api and the sign-in's callback at /studio/auth/callback.
+base_path = "studio"
 
 [web.watcher]
 watch_path = ["src", "public"]

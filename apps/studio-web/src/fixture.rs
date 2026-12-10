@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use drive_access::{DocPath, Level, Org, OrgId, ShareToken, Shared};
+use drive_access::{Level, OrgId, Project, ShareLink, Shared, SharedFile};
 use project::ProjectState;
 use setlist::SetlistStore as _;
 use studio_web_assembly::{FakeDrive, Files as _, MemoryFiles};
@@ -22,12 +22,14 @@ pub const MADE_UP: [(&str, &str); 3] = [
 pub const MADE_UP_SET: &str = "Sunday Morning";
 
 /// The made-up org.
-pub fn org() -> Org {
-    Org { id: OrgId("made-up".into()), name: "Made-up Band".into() }
+pub fn org() -> OrgId {
+    OrgId("made-up".into())
 }
 
-/// The share link that opens the made-up set.
-pub const SHARE: &str = "sunday-view";
+/// The share link that opens the made-up set (`/s/made-up/sunday-view`).
+pub fn share() -> ShareLink {
+    ShareLink { org: org(), token: "sunday-view".into() }
+}
 
 /// A song whose chart is `text`, laid out as a project (studio-ios's `library::charted`).
 ///
@@ -90,12 +92,15 @@ pub fn drive(today: i64) -> Result<FakeDrive, String> {
     let drive = FakeDrive::new();
     let org = org();
     drive.add_org(org.clone());
+    let mut files = Vec::new();
     for (path, _) in store.files().listed() {
         let (Some(doc), Ok(text)) = (crate::library::doc_path(&path), store.files().read(&path)) else { continue };
-        drive.put(&org.id, &doc, text.into_bytes());
+        files.push(SharedFile { part: "set".into(), label: MADE_UP_SET.into(), path: doc.clone(), size: text.len() as u64 });
+        drive.put(&org, &doc, text.into_bytes());
     }
-    let setlist = store.load().setlist_files.values().next().and_then(|file| crate::library::doc_path(Path::new(&file.path))).ok_or("the set has a file")?;
-    drive.share(&ShareToken(SHARE.into()), Shared { org, setlist: DocPath(setlist.0), level: Level::View, expires: None });
+    store.load().setlist_files.values().next().and_then(|file| crate::library::doc_path(Path::new(&file.path))).ok_or("the set has a file")?;
+    let project = Project { id: "sunday-morning".into(), name: MADE_UP_SET.into() };
+    drive.share(share(), Shared { org, project, level: Level::View, person: None, expires: None, files });
     Ok(drive)
 }
 
@@ -107,7 +112,7 @@ mod tests {
     #[test]
     fn the_made_up_library_opens_with_its_set_songs_charts_and_team() {
         let drive = drive(20_000).unwrap();
-        let library = pollster::block_on(crate::library::open(studio_web_assembly::AnyDrive::Fake(drive.clone()), org().id)).unwrap();
+        let library = pollster::block_on(crate::library::open(studio_web_assembly::AnyDrive::Fake(drive.clone()), org())).unwrap();
         let home = crate::library::home(&library.store, launcher_model::date_of(20_000));
         assert_eq!(home.setlists.iter().map(|card| card.name.as_str()).collect::<Vec<_>>(), [MADE_UP_SET]);
         let id = crate::library::setlist_named(&library.store, MADE_UP_SET).unwrap();
@@ -123,7 +128,7 @@ mod tests {
             assert_eq!(read.none, None, "{}", read.sheet.title);
             assert!(read.length.is_some_and(|length| length > 0.0), "{}: how long it plays", read.sheet.title);
         }
-        let shared = pollster::block_on(drive.open_share(&ShareToken(SHARE.into()))).unwrap();
-        assert_eq!(crate::library::setlist_at(&library.store, &shared.setlist), Some(id));
+        let shared = pollster::block_on(drive.open_share(&share())).unwrap();
+        assert_eq!(crate::library::shared_setlist(&library.store, &shared), Some(id));
     }
 }

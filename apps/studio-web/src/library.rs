@@ -1,5 +1,5 @@
-//! The songs and setlists as a browser reads them: an organization's
-//! Studio folder listed from Drive, its setlists' and songs' files fetched
+//! The songs and setlists as a browser reads them: an org's `Studio/`
+//! folder of the Drive tree listed from Drive, its setlists' and songs' files fetched
 //! into memory, and the same setlist store desktop Studio runs over them
 //! (`setlist-files`). A song's session is fetched when its set opens. The
 //! rest is studio-ios's `library`, read from memory instead of a disk.
@@ -17,24 +17,47 @@ use studio_web_assembly::{AnyDrive, Files as _, Store};
 /// Where the org's folder sits in the store's paths.
 const ROOT: &str = "/drive";
 
+/// Studio's folder in an org's Drive tree.
+pub const STUDIO: &str = "Studio";
+
 /// The store's folders: `Songs/` and `Setlists/` of the org's Studio folder.
 pub fn folders() -> studio_web_assembly::Folders {
     studio_web_assembly::Folders { songs: PathBuf::from(ROOT).join("Songs"), setlists: PathBuf::from(ROOT).join("Setlists") }
 }
 
-/// A store path's place in the org's folder.
+/// A store path's place in the Drive tree.
 pub fn doc_path(path: &Path) -> Option<DocPath> {
-    DocPath::new(&path.strip_prefix(ROOT).ok()?.to_string_lossy())
+    DocPath::new(&format!("{STUDIO}/{}", path.strip_prefix(ROOT).ok()?.to_string_lossy()))
 }
 
-fn store_path(path: &DocPath) -> PathBuf {
-    PathBuf::from(ROOT).join(path.as_str())
+/// A Drive tree path's place in the store (none: outside Studio's folder).
+fn store_path(path: &DocPath) -> Option<PathBuf> {
+    Some(PathBuf::from(ROOT).join(path.as_str().strip_prefix(STUDIO)?.strip_prefix('/')?))
 }
 
 /// Whether a file's text comes with the listing (else when it's opened):
 /// the setlists' folder (setlists, events, people, teams) and song files.
 fn read_first(path: &DocPath) -> bool {
-    path.as_str().starts_with("Setlists/") || path.as_str().ends_with(".song")
+    path.as_str().starts_with("Studio/Setlists/") || path.as_str().ends_with(".song")
+}
+
+/// Every file under `folder`, a level of folders listed at a time.
+async fn walk(drive: &AnyDrive, org: &OrgId, folder: DocPath) -> Result<Vec<drive_access::Entry>, DriveError> {
+    let mut files = Vec::new();
+    let mut level = vec![folder];
+    while !level.is_empty() {
+        let listings = futures_util::future::join_all(level.iter().map(|folder| drive.list(org, Some(folder)))).await;
+        level = Vec::new();
+        for listing in listings {
+            for entry in listing?.entries {
+                match entry.dir {
+                    true => level.push(entry.path),
+                    false => files.push(entry),
+                }
+            }
+        }
+    }
+    Ok(files)
 }
 
 /// A library open: where it came from, and its store.
@@ -57,8 +80,9 @@ impl PartialEq for Library {
 ///
 /// Drive refused, or couldn't be reached.
 pub async fn open(drive: AnyDrive, org: OrgId) -> Result<Library, DriveError> {
-    let listing = drive.list(&org).await?;
-    let reads = listing.entries.iter().filter(|entry| read_first(&entry.path)).map(|entry| {
+    let studio = DocPath::new(STUDIO).expect("Studio's folder is a path");
+    let listed = walk(&drive, &org, studio).await?;
+    let reads = listed.iter().filter(|entry| read_first(&entry.path)).map(|entry| {
         let (drive, org, path) = (drive.clone(), org.clone(), entry.path.clone());
         async move { (path.clone(), drive.read(&org, &path).await) }
     });
@@ -66,7 +90,7 @@ pub async fn open(drive: AnyDrive, org: OrgId) -> Result<Library, DriveError> {
     for (path, bytes) in futures_util::future::join_all(reads).await {
         read.insert(path, String::from_utf8_lossy(&bytes?).into_owned());
     }
-    let files = listing.entries.iter().map(|entry| (store_path(&entry.path), read.remove(&entry.path)));
+    let files = listed.iter().filter_map(|entry| Some((store_path(&entry.path)?, read.remove(&entry.path))));
     let store = studio_web_assembly::store(folders(), studio_web_assembly::MemoryFiles::new(files));
     Ok(Library { drive, org, store: Rc::new(store) })
 }
@@ -181,8 +205,13 @@ pub fn setlist_named(store: &Store, name: &str) -> Option<SetlistId> {
 /// The setlist whose file is `path` (what a share link opens).
 pub fn setlist_at(store: &Store, path: &DocPath) -> Option<SetlistId> {
     let loaded = store.load();
-    let wanted = store_path(path);
+    let wanted = store_path(path)?;
     loaded.setlist_files.iter().find(|(_, file)| file.path == wanted).map(|(id, _)| id.clone())
+}
+
+/// The setlist a share link opens: the first `.setlist` among its files.
+pub fn shared_setlist(store: &Store, shared: &drive_access::Shared) -> Option<SetlistId> {
+    shared.files.iter().filter(|file| file.path.as_str().ends_with(".setlist")).find_map(|file| setlist_at(store, &file.path))
 }
 
 /// A song of a set as Chart and Lyrics show it.
@@ -313,9 +342,10 @@ mod tests {
     fn paths_go_between_the_store_and_drive() {
         let file = folders().songs.join("Paper Boats/Paper Boats.session");
         let path = doc_path(&file).unwrap();
-        assert_eq!(path.as_str(), "Songs/Paper Boats/Paper Boats.session");
-        assert_eq!(store_path(&path), file);
-        assert!(read_first(&DocPath::new("Setlists/People/jt.person").unwrap()));
+        assert_eq!(path.as_str(), "Studio/Songs/Paper Boats/Paper Boats.session");
+        assert_eq!(store_path(&path), Some(file));
+        assert_eq!(store_path(&DocPath::new("Elsewhere/a").unwrap()), None);
+        assert!(read_first(&DocPath::new("Studio/Setlists/People/jt.person").unwrap()));
         assert!(!read_first(&path), "a session is read when its set opens");
     }
 }

@@ -3,11 +3,21 @@
 
 use dioxus::prelude::*;
 
+/// Where the page is served: `Dioxus.toml`'s `base_path`.
+pub const APP: &str = "/studio";
+
 /// The deploy's settings, `config.json` beside the page.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct Config {
     /// Drive's API: `/studio/api`.
     pub drive: String,
+    /// Where the issuer comes back to (a path): `/studio/auth/callback`.
+    #[serde(default = "callback")]
+    pub callback: String,
+}
+
+fn callback() -> String {
+    format!("{APP}/auth/callback")
 }
 
 /// The deploy's `config.json`, if it has one (none: the made-up library).
@@ -16,7 +26,7 @@ pub async fn config() -> Option<Config> {
     {
         use wasm_bindgen::JsCast as _;
         let window = web_sys::window()?;
-        let response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str("config.json")).await.ok()?;
+        let response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(&format!("{APP}/config.json"))).await.ok()?;
         let response: web_sys::Response = response.dyn_into().ok()?;
         if !response.ok() {
             return None;

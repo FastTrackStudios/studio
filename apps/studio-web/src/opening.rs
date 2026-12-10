@@ -1,7 +1,7 @@
 //! Where the page opens: Home, or what its URL asks for. studio-ios's
 //! launch arguments as query words (`?setlist=Sunday Morning&tab=chart&song=2`),
-//! plus how the library is reached: a share link (`/s/<token>`, or
-//! `?share=<token>`), an organization (`?org=`), the made-up library
+//! plus how the library is reached: a share link (`/s/<org>/<token>`, or
+//! `?share=<org>/<token>`), an organization (`?org=`), the made-up library
 //! (`?fixture`), and another device to follow (`?follow=wss://…`).
 
 use launcher_model::navigation::{Opened, Place, Tab, Where};
@@ -17,8 +17,8 @@ pub struct Opening {
     /// The song Chart and Lyrics show, from 1.
     pub song: Option<usize>,
     pub realtime: bool,
-    /// A share link's token.
-    pub share: Option<String>,
+    /// A share link: its org and token.
+    pub share: Option<(String, String)>,
     /// An organization, by id or name (else the first).
     pub org: Option<String>,
     /// The made-up library, whatever the deploy says.
@@ -61,15 +61,21 @@ fn decoded(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// What a page's `path` (`/s/<token>`) and `query` (without its `?`) ask for.
+/// `<org>/<token>`, each part decoded.
+fn share_named(link: &str) -> Option<(String, String)> {
+    let (org, token) = link.split_once('/')?;
+    (!org.is_empty() && !token.is_empty() && !token.contains('/')).then(|| (decoded(org), decoded(token)))
+}
+
+/// What a page's `path` (`/s/<org>/<token>`) and `query` (without its `?`) ask for.
 ///
 /// # Errors
 ///
 /// A word that names nothing (the words).
 pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
     let mut opening = Opening::default();
-    if let Some(token) = path.trim_end_matches('/').rsplit_once("/s/").map(|(_, token)| token).filter(|token| !token.is_empty() && !token.contains('/')) {
-        opening.share = Some(decoded(token));
+    if let Some((_, link)) = path.trim_end_matches('/').rsplit_once("/s/") {
+        opening.share = share_named(link);
     }
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (key, value) = pair.split_once('=').map_or((pair, String::new()), |(key, value)| (key, decoded(value)));
@@ -79,7 +85,7 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
             "tab" => opening.tab = Some(tab_named(&value).ok_or_else(|| format!("no setlist tab {value}"))?),
             "song" => opening.song = Some(value.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(|| format!("song={value}: a song's number, from 1"))?),
             "realtime" => opening.realtime = true,
-            "share" => opening.share = Some(value),
+            "share" => opening.share = Some(share_named(&value).ok_or_else(|| format!("share={value}: a link's <org>/<token>"))?),
             "org" => opening.org = Some(value),
             "fixture" => opening.fixture = true,
             "follow" => opening.follow = Some(value),
@@ -144,10 +150,13 @@ mod tests {
 
     #[test]
     fn a_share_link_is_its_path_or_its_word() {
-        assert_eq!(parse("/s/ab%2Bc", "").unwrap().share.as_deref(), Some("ab+c"));
-        assert_eq!(parse("/studio/s/tok/", "").unwrap().share.as_deref(), Some("tok"));
-        assert_eq!(parse("/", "share=tok&fixture").unwrap(), Opening { share: Some("tok".into()), fixture: true, ..Opening::default() });
+        let link = |org: &str, token: &str| Some((org.to_owned(), token.to_owned()));
+        assert_eq!(parse("/s/cbu/ab%2Bc", "").unwrap().share, link("cbu", "ab+c"));
+        assert_eq!(parse("/studio/s/cbu/tok/", "").unwrap().share, link("cbu", "tok"));
+        assert_eq!(parse("/", "share=cbu/tok&fixture").unwrap(), Opening { share: link("cbu", "tok"), fixture: true, ..Opening::default() });
         assert_eq!(parse("/songs/x", "").unwrap().share, None);
+        assert_eq!(parse("/s/tok", "").unwrap().share, None, "a link names its org");
+        assert!(parse("/", "share=tok").is_err());
     }
 
     #[test]
