@@ -131,9 +131,9 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
     let me = home.me.clone().unwrap_or_else(|| "Me".to_owned());
     rsx! {
         div { class: "ln-brand",
-            span { class: "mark", "S" }
+            span { class: "mark", "{&at.app.name()[..1]}" }
             span { class: "nm",
-                b { "Studio" }
+                b { "{at.app.name()}" }
                 span { "Launcher" }
             }
         }

@@ -410,6 +410,14 @@ pub enum App {
 }
 
 impl App {
+    /// Its name, as its brand shows it.
+    pub fn name(self) -> &'static str {
+        match self {
+            App::Studio => "Studio",
+            App::Ignition => "Ignition",
+        }
+    }
+
     /// Whether its pill has `set`.
     pub fn has(self, set: TabSet) -> bool {
         match self {
