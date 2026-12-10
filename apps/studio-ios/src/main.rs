@@ -83,9 +83,11 @@ fn library_root() -> PathBuf {
 }
 
 /// Frames for a page update (a fader dragged, a tab opened) at the screen's
-/// rate: Blitz paces them to `FTS_MAX_FPS`, 30 on iOS unless it's set, so a
-/// drag moved at 30 on a 120 Hz phone. 120 (ProMotion; a 60 Hz screen draws
-/// each at its next refresh); a launch that sets it keeps its own.
+/// rate. Blitz paces them to `FTS_MAX_FPS`; unset, it now uses the screen's
+/// own rate on iOS (it used to be 30, so a drag moved at 30 on a 120 Hz
+/// phone). Kept anyway: it pins 120 (ProMotion; a 60 Hz screen draws each at
+/// its next refresh) should the screen's rate read as unknown (Blitz then
+/// takes 60), and a launch that sets it keeps its own.
 fn pace_to_display() {
     if std::env::var_os("FTS_MAX_FPS").is_none() {
         // SAFETY: first thing in `main`, before any thread is started.
