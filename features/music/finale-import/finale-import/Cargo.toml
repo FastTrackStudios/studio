@@ -17,7 +17,9 @@ pdf = ["engraver/pdf"]
 [dependencies]
 chord-chart = { workspace = true, features = ["serde"] }
 keyflow-lang = { workspace = true, features = ["musicxml"] }
-engraver = { workspace = true, features = ["svg"] }
+# Its `svg` tier only (its default adds `pdf`, which drags the azul stack
+# that doesn't compile for iOS): `pdf` below asks for that.
+engraver = { workspace = true, default-features = false, features = ["svg"] }
 tracing.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 serde = { version = "1.0", features = ["derive"] }
