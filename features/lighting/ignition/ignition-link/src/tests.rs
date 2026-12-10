@@ -187,8 +187,8 @@ fn the_chip_says_who_and_how_well() {
 
 #[test]
 fn a_busk_travels_in_a_few_kilobytes() {
-    let bytes = encode(&ToController::Busk(Box::new(Busk::default())));
+    let bytes = encode(&ToController::Busk(Box::default()));
     assert!(bytes.len() < 16 * 1024, "{} bytes", bytes.len());
     let back: ToController = serde_json::from_slice(&bytes).expect("reads back");
-    assert_eq!(back, ToController::Busk(Box::new(Busk::default())));
+    assert_eq!(back, ToController::Busk(Box::default()));
 }

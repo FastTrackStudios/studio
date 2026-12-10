@@ -202,14 +202,20 @@ fn serve(stream: TcpStream, serial: u64, key: [u8; 32], table: &Table, traffic: 
             let _ = stale.stream.shutdown(Shutdown::Both);
         }
         table.retain(|joined| joined.peer != me);
+        // The introductions below are counted before the newcomer hears
+        // ACCEPT, so a joiner never settles ahead of them.
+        for _ in 0..table.len() * 2 {
+            traffic.wrote();
+        }
         if write_frame(&mut newcomer, None, ACCEPT, 0, 0, &[]).is_err() {
+            for _ in 0..table.len() * 2 {
+                traffic.read();
+            }
             return;
         }
         for joined in table.iter_mut() {
             // Each hears of the other; a write that fails is a peer leaving.
-            traffic.wrote();
             let _ = write_frame(&mut joined.stream, Some(&mut joined.seal), JOINED, me.0, 0, &[]);
-            traffic.wrote();
             let _ = write_frame(&mut newcomer, Some(&mut to_peer), JOINED, joined.peer.0, 0, &[]);
         }
         let Ok(stream) = newcomer.try_clone() else { return };
@@ -232,16 +238,16 @@ fn serve(stream: TcpStream, serial: u64, key: [u8; 32], table: &Table, traffic: 
         }
     }
     let _ = newcomer.shutdown(Shutdown::Both);
-    traffic.read();
     // Gone: everyone left hears it, unless a newer connection of the same
-    // peer has taken its place.
+    // peer has taken its place. The close counts as read only after those
+    // words are counted as written, so nothing settles in between.
     let mut table = guard(table);
-    if !table.iter().any(|joined| joined.serial == serial) {
-        return;
+    if table.iter().any(|joined| joined.serial == serial) {
+        table.retain(|joined| joined.serial != serial);
+        for joined in table.iter_mut() {
+            traffic.wrote();
+            let _ = write_frame(&mut joined.stream, Some(&mut joined.seal), LEFT, me.0, 0, &[]);
+        }
     }
-    table.retain(|joined| joined.serial != serial);
-    for joined in table.iter_mut() {
-        traffic.wrote();
-        let _ = write_frame(&mut joined.stream, Some(&mut joined.seal), LEFT, me.0, 0, &[]);
-    }
+    traffic.read();
 }
