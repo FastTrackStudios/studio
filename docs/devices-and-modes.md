@@ -41,6 +41,7 @@ what a *device* does.
 |---|---|---|
 | Carrier contract | `features/session/carriers/carrier/src/lib.rs`: `Carrier` (send to a peer or to everyone, receive events), `Network` (share/connect), `Invite` (pass hidden in `Debug`), `Connection` (Alone · Sharing · Joined: **one** connection), `ConnectionStatus` | Per-peer health and latency. More than one connection at a time. Invites that reach beyond this machine (`CarrierError::NotLoopback`). |
 | Local carriers | `loopback-carrier` (127.0.0.1 relay), `socket-carrier` (Unix socket, `0600` folder, same-user check, 32-byte pass handed over by a ticket file: `door.rs`, `relay.rs`, `network.rs`), `carrier-fake` | A carrier between machines. |
+| LAN carrier **(built)** | `features/session/carriers/lan-carrier`: a TCP relay one machine hosts (port 47710) and peers that join it with a **pass** (12 Crockford characters, `XXXX-XXXX-XXXX`, kept `0600`). The door is a challenge both ways (keyed BLAKE3 from the pass; a relay that doesn't know the pass is caught too), and every frame carries a seal over its direction and sequence. `Reach::Lan` (default) answers only private, loopback, link-local and Tailscale addresses. Pings every second; 3 s of silence drops a peer. `Link` rejoins with backoff (0.5/1/2/5 s) and stops on a wrong pass. Tests: conformance, wrong pass, impostor relay, LAN-only, rejoin after a cut and after a relay restart. | Encryption (frames are sealed, not hidden). More than one show on a relay. |
 | Conformance | `carrier-conformance` (`suite!`): delivery to the right peer, join/leave heard, too-large refused | Tests for the new things: reconnect, a peer silently lost, latency reported. |
 | Session host | `features/session/session/session-host/src/lib.rs`: one device's copy of the document on **one** `Link`, presence heartbeat, `PRESENCE_TIMEOUT_MS` = 6 s (`session/src/lib.rs:57`), `DeviceKind` Desktop · Browser · Phone · Engine | Show roles. Routing commands to another device. |
 | Old cross-machine carrier (read-only) | Old Studio `features/engine/engine/src/collab.rs` (iroh, ticket `fts-session:<endpoint>/<set>`, ephemeral key per share, `architect::iroh_link::bind_endpoint`), `features/engine/host/src/remote.rs` (`EngineAddr`: `ws://…/vox` or `fts-engine:<id>`, 20 s dial timeout). daw-lite `examples/daw-lite/crates/gossip-link/src/lib.rs` (iroh-gossip, `Reach::Internet` / `Reach::Local` with relays off) in rust-best-practices. | Nothing ported: `Cargo.lock` here has no iroh. The pinned architect (`lean-0.1.1+`) may not ship `iroh_link` **(guess, check)**. |
@@ -242,6 +243,46 @@ shows the show's remembered devices, including those not here today.
 ---
 
 ## 6. Network
+
+**(built, for the lights) `lan-carrier` stands in for iroh.** The phone's
+Ignition drives the lights machine over it: there is no iroh in `Cargo.lock`,
+cross-compiling it for iOS was a risk, and the Senior Recital (2026-12-12)
+needed a link within three days. It is a small TCP relay behind the `Carrier`
+trait, LAN-only by default, with a pass instead of device keys. Over it,
+`features/lighting/ignition/ignition-link` carries Ignition: presses
+(`BuskPress`) and light asks go up, and the busk and the phone's desk come back
+(on change, at most every 50 ms, and every second regardless). Pings measure
+the round trip and the clock offset.
+
+- **Lights machine.** Studio hosts it while the launcher's lights panel is
+  mounted (`apps/studio/src/lights_busk.rs`, `use_lights_link`), on
+  `STUDIO_LIGHTS_PORT` (default 47710); `STUDIO_LIGHTS_LINK=0` turns it off.
+  The pass is kept in `<data dir>/studio/lights-link.pass` and shown on the
+  Console's link chip ("PASS · 1 phone").
+- **Phone.** The Ignition tab is the Console, sending through the link
+  (`apps/studio-ios/src/link.rs`). Its chip reads "Lights · voyager ● 12 ms"
+  (amber when late, red when lost or the pass is wrong); tapping it opens the
+  connect sheet: the machine's name and the pass, remembered in
+  `<Documents>/.lights-link`.
+- **The show on the phone.** `apps/studio-ios/ios/build.sh` takes
+  `LIBRARY=<folder>` (a copy of a Studio data folder's `Songs/` and
+  `Setlists/`, e.g. `rsync -a voyager:/Volumes/dev-drive/studio-data/recital/
+  /tmp/recital/`, read only) and bundles each song's `.song`, `.session` and
+  analysis; on first launch, with no setlists yet, the app copies them into
+  its Documents (`library::give_bundled`). `VENUE=<folder>` replaces the
+  stage's venue (default `room138-cbu`). Later changes go over Finder's file
+  sharing (drag `Songs`/`Setlists` into the app's Documents).
+- **Song cues.** The Console's masters page sets how the programmed show and
+  the busk share the lights: **All** (the song's next press takes back a
+  column the busk holds), **Hits** (only hit cues take it back), **Off** (the
+  busk keeps what it holds until released). **Back to song** lets go of
+  everything at once: talking off, look and holds cleared, auto off, cues back
+  to All. (`launcher_model::busk::SongCues`, `playback::Live::locks_for`.)
+- **The lights never wait on the phone.** A dropped phone changes nothing on
+  the lights machine: the busk keeps its state, and the phone rejoins on its
+  own.
+
+The iroh plan below still stands for show links between Studios.
 
 **Port the iroh carrier as a new `iroh-carrier` crate** in
 `features/session/carriers/`, next to `socket-carrier`. It implements
