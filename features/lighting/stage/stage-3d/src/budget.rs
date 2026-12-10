@@ -61,29 +61,20 @@ pub struct Spend {
 impl Spend {
     /// What a picture on `screen` spends.
     ///
-    /// A phone's is the coarsest tier and less: no shadow maps (the beams
-    /// still cut the air; nothing is cut out of them), the cheapest beam
-    /// pass (`Potato`'s twelve steps: `beams::tier_for` makes that the low
-    /// tier, no gobo in the air, no occluders), none of the screen-space
-    /// passes, half the pixels each way, thirty a second. The deferred
-    /// prepasses stay: the deck is a deferred material.
+    /// A phone's: the low tier (TAA on, so an edge doesn't crawl; twenty
+    /// steps a shaft, a finer froxel grid) less its costliest passes (no
+    /// shadow maps, no screen-space passes), three quarters of the pixels
+    /// each way, sixty a second. It was the potato tier at half the pixels
+    /// and thirty: soft (stretched twice each way, no AA) and choppy beside
+    /// a 120 Hz page. The deferred prepasses stay: the deck is a deferred
+    /// material. A browser keeps what the phone had (`Screen::Browser`).
     #[must_use]
     pub fn on(screen: Screen) -> Spend {
+        let lean = |preset| crate::app::RenderQuality { shadow_maps: 0, ssr: false, ssao: false, dof: false, ..crate::app::RenderQuality::preset(preset) };
         match screen {
             Screen::Desk => Spend { quality: crate::app::RenderQuality::live(), scale: 1.0, fps: 60 },
-            Screen::Phone => Spend {
-                quality: crate::app::RenderQuality {
-                    shadow_maps: 0,
-                    taa: false,
-                    ssr: false,
-                    ssao: false,
-                    dof: false,
-                    ..crate::app::RenderQuality::preset(crate::app::Preset::Potato)
-                },
-                scale: 0.5,
-                fps: 30,
-            },
-            Screen::Browser => Spend { scale: 0.75, ..Spend::on(Screen::Phone) },
+            Screen::Phone => Spend { quality: lean(crate::app::Preset::Low), scale: 0.75, fps: 60 },
+            Screen::Browser => Spend { quality: crate::app::RenderQuality { taa: false, ..lean(crate::app::Preset::Potato) }, scale: 0.75, fps: 30 },
         }
     }
 

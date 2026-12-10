@@ -16,18 +16,26 @@ fn a_phone_spends_less_than_a_desk_on_every_dial() {
     assert!(phone.quality.fog_steps < desk.quality.fog_steps, "cheaper beams");
     assert_eq!(stage_3d::beams::tier_for(phone.quality.fog_steps), stage_3d::air::BeamTier::Low, "the low beam tier: no gobo in the air, no occluders");
     let q = phone.quality;
-    assert!(!q.taa && !q.ssr && !q.ssao && !q.dof && !q.msaa, "no screen-space pass");
+    assert!(q.taa, "anti-aliased: a stretched picture's edges don't crawl");
+    assert!(!q.ssr && !q.ssao && !q.dof && !q.msaa, "no costly screen-space pass");
     assert!(q.deferred, "the deck is a deferred material: without the prepasses it isn't drawn");
-    assert!(phone.scale < desk.scale && phone.fps < desk.fps);
-    assert_eq!(phone.fps, 30);
-    assert_eq!(phone.frame_time(), Duration::from_secs(1) / 30);
+    assert!(phone.scale < desk.scale);
+    assert_eq!(phone.fps, 60, "beside a 120 Hz page, not thirty");
+    assert_eq!(phone.frame_time(), Duration::from_secs(1) / 60);
 }
 
 #[test]
-fn a_phones_picture_is_half_its_tab_each_way_even_and_never_tiny() {
+fn a_browser_keeps_the_old_phone_spend() {
+    let browser = Spend::on(Screen::Browser);
+    assert_eq!((browser.scale, browser.fps, browser.quality.taa), (0.75, 30, false));
+    assert!(browser.quality.fog_steps < Spend::on(Screen::Phone).quality.fog_steps);
+}
+
+#[test]
+fn a_phones_picture_is_three_quarters_of_its_tab_each_way_even_and_never_tiny() {
     let phone = Spend::on(Screen::Phone);
-    // An iPhone's tab at 3x: 390 x 600 points.
-    assert_eq!(phone.picture_size((1170, 1800)), (584, 900));
+    // An iPhone's stage at 3x: 402 x 226 points.
+    assert_eq!(phone.picture_size((1206, 678)), (904, 508));
     assert_eq!(phone.picture_size((3, 5)), (16, 16), "a tab not laid out yet still gets a picture");
     assert_eq!(Spend::on(Screen::Desk).picture_size((1170, 1800)), (1170, 1800));
 }
