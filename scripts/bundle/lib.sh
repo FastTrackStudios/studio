@@ -4,8 +4,11 @@
 # scripts only add what dx doesn't do. dx is dioxus-cli 0.8.0-alpha.3, the
 # version of the dioxus the workspace locks. The rewrite's dev shell carries
 # none (a `dx` on PATH may be another program: airlock's is deno's), so:
-# $DX if set; else `dx` on PATH when it is that dioxus-cli; else one in the
-# nix store (old Studio's and keyflow's dev shells hold one there).
+# $DX if set; else the patched one the host keeps a gcroot to
+# (~/.local/state/gcroots/dx-<version>-patched: the one kache's wrapper
+# works with; an unpatched dx compiles everything from scratch); else `dx`
+# on PATH when it is that dioxus-cli; else one in the nix store (old
+# Studio's and keyflow's dev shells hold one there; maybe unpatched).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DX_VERSION="0.8.0-alpha.3"
@@ -22,9 +25,11 @@ enter_dev_shell() {
 # The dx to bundle with, on stdout.
 find_dx() {
     local candidate
-    for candidate in "${DX:-}" "$(command -v dx || true)" /nix/store/*-dioxus-cli-"$DX_VERSION"/bin/dx; do
+    local patched="$HOME/.local/state/gcroots/dx-$DX_VERSION-patched/bin/dx"
+    for candidate in "${DX:-}" "$patched" "$(command -v dx || true)" /nix/store/*-dioxus-cli-"$DX_VERSION"/bin/dx; do
         [ -n "$candidate" ] && [ -x "$candidate" ] || continue
         if "$candidate" --version 2>/dev/null | grep -q "^dioxus $DX_VERSION"; then
+            case "$candidate" in "${DX:-}" | "$patched") ;; *) echo "warning: $candidate may be an unpatched dx (no gcroot at $patched): kache won't be used" >&2 ;; esac
             echo "$candidate"
             return 0
         fi
