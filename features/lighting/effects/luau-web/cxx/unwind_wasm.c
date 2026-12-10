@@ -53,3 +53,11 @@ void *_Unwind_GetLanguageSpecificData(struct _Unwind_Context *context) {
 }
 
 _Unwind_Ptr _Unwind_GetRegionStart(struct _Unwind_Context *context) { (void)context; return 0; }
+
+// Set by a constructor of this object's: whether the module's constructors
+// have run (luau_web::ready reads it). Bevy's reflection runs them once
+// itself (bevy_reflect's auto-register on wasm); running them again runs
+// Luau's twice, which loops.
+int luau_web_constructed = 0;
+
+__attribute__((constructor)) static void luau_web_mark_constructed(void) { luau_web_constructed = 1; }

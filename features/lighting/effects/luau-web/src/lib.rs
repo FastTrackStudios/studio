@@ -8,7 +8,8 @@
 //!   dev shell.
 //! - The C library's calls out (WASI: writes, seeks, the clock) are
 //!   answered here, so the module imports nothing a page can't give.
-//! - C++'s static constructors run once, from [`ready`]. Defining
+//! - C++'s static constructors run once, from [`ready`] (unless something
+//!   ran them already: Bevy's reflection does, on wasm). Defining
 //!   `_initialize` makes the linker build a library module (a WASI
 //!   "reactor") instead of wrapping every export in constructor and
 //!   destructor calls; the destructors would flush C's stdio on every call.
@@ -27,15 +28,25 @@ mod wasm {
 
     unsafe extern "C" {
         fn __wasm_call_ctors();
+        /// Set by a constructor of cxx/unwind_wasm.c's: the constructors ran.
+        static luau_web_constructed: i32;
     }
 
     static CONSTRUCTED: Once = Once::new();
 
-    /// The reactor's entry: C++'s static constructors, once.
+    /// The reactor's entry: the module's static constructors, unless they
+    /// have run (Bevy's reflection runs them itself, once, when an app is
+    /// made: bevy_reflect's auto-register on wasm). Run twice, Luau's loop.
     #[unsafe(no_mangle)]
     pub extern "C" fn _initialize() {
-        // SAFETY: the linker's constructor list, run exactly once.
-        CONSTRUCTED.call_once(|| unsafe { __wasm_call_ctors() });
+        CONSTRUCTED.call_once(|| {
+            // SAFETY: a plain int, written only by a constructor.
+            let ran = unsafe { core::ptr::read_volatile(&raw const luau_web_constructed) } != 0;
+            if !ran {
+                // SAFETY: the linker's constructor list, not yet run.
+                unsafe { __wasm_call_ctors() }
+            }
+        });
     }
 
     /// C's `clock()` (Luau's `os.clock`): a browser's wasm has no process
