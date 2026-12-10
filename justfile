@@ -66,6 +66,16 @@ studio path="" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/debug/studio {{path}} {{args}}
 
+# A plain `cargo run -p studio-ios` finds no Wayland, Vulkan or fontconfig
+# (no window, or one with no fonts): they're the window's libraries
+# (devenv.nix), given only here. `--realtime`, `--setlist <name>`, `--tab <tab>`.
+# The iPhone app on this desktop, at the phone's size, with its fonts
+studio-ios *args="":
+    cargo build -p studio-ios
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/debug/studio-ios {{args}}
+
 # The owner's Merry and Bright setlist made Studio's own (read only from his vault; written to `to`):
 # every song's .rpp a session, its media played where it is, the library's songs and the setlist.
 # `just setlist-import --charts` also lays each song's .kf (and .lrc) into its session.

@@ -653,11 +653,46 @@ fn ticking(busk: &Busk) -> bool {
 #[derive(Clone, Copy)]
 pub struct OpenTab(pub Callback<Tab>);
 
-/// The look Realtime opens on: the library's first look as the Looks page
-/// lists it (not a hold, not an overlay), by id. Picked from the library's
-/// data, so a library that changes changes it.
+/// The look Realtime opens on, by id: the library's first look as the Looks
+/// page lists it (not a hold, not an overlay) whose own focus opens on All,
+/// so the whole rig answers the first press; else its first look. Picked
+/// from the library's data, so a library that changes changes it.
 pub fn opening_look(library: &ignition_library::Library) -> Option<String> {
-    launcher_model::library_looks::listed(library).into_iter().find(|look| !look.hold && !look.overlay).map(|look| look.id)
+    let looks: Vec<_> = launcher_model::library_looks::listed(library).into_iter().filter(|look| !look.hold && !look.overlay).collect();
+    let opens_on_all = |id: &str| library.looks.get(id).and_then(|look| look.focus.get("default")).is_some_and(|focus| focus == "all");
+    looks.iter().find(|look| opens_on_all(&look.id)).or(looks.first()).map(|look| look.id.clone())
+}
+
+/// The Ignition profile's colours, as colour palettes: what a session with
+/// no colours of its own (Realtime on a venue alone) colours with, the
+/// names the library's presets use.
+fn profile_colours() -> Vec<palette::Palette> {
+    let profile: serde_json::Value = serde_json::from_str(lighting_data::IGNITION_PROFILE).unwrap_or_default();
+    let colours = profile.get("colors").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
+    colours
+        .into_iter()
+        .filter_map(|mut colour| {
+            let name = colour.as_object_mut()?.remove("name")?.as_str()?.to_owned();
+            let colour: palette::Colour = serde_json::from_value(colour).ok()?;
+            Some(palette::Palette::new(name, palette::Body::Colour(colour)))
+        })
+        .collect()
+}
+
+/// A session's colours when it has none: the profile's colour palettes, and
+/// a `Live` scheme played whose slots are look `look`'s default preset's.
+fn colours_for(look: Option<&str>) -> Vec<actions::Action> {
+    use launcher_model::library_looks::scheme_slot;
+    let library = ignition_library::Library::shared();
+    let preset = look.and_then(|id| library.looks.get(id)).and_then(|look| library.presets.get(&look.default_preset));
+    let mut steps: Vec<actions::Action> = profile_colours().into_iter().map(|palette| actions::Action::Palette(palette::PaletteAction::AddPalette { palette })).collect();
+    let slots = ["back", "accent", "front", "hit"]
+        .iter()
+        .filter_map(|slot| Some((scheme_slot(slot).to_owned(), preset?.slots.get(*slot)?.clone())))
+        .collect();
+    steps.push(actions::Action::Palette(palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: LIVE_SCHEME.to_owned(), slots, meta: palette::Meta::default() } }));
+    steps.push(actions::Action::Palette(palette::PaletteAction::SetScheme { scheme: Some(LIVE_SCHEME.to_owned()) }));
+    steps
 }
 
 /// How long Realtime's lighting item runs: a long night.
@@ -665,7 +700,8 @@ const REALTIME_SECONDS: f64 = 12.0 * 60.0 * 60.0;
 
 /// Realtime, ready to busk at once on the phone's engine (started): a
 /// lighting track for the desk to play through when the session has none,
-/// the stage's venue paired when the session has none, a desk made from its
+/// the stage's venue paired when the session has none, the profile's colours
+/// and a scheme of the look's preset when it has none, a desk made from its
 /// rig when the session has none, and (nothing playing yet) the library's
 /// opening look landed at the busk's energy and the look's focus, its
 /// colour preset with it. Each step only when it's missing, so opening
@@ -674,10 +710,17 @@ pub fn realtime_ready(screen: &Screen, busk: Signal<Busk>, venue: &str) {
     if !screen.started() {
         return;
     }
-    let (paired, has_desk, lit) = {
+    let (paired, has_desk, lit, coloured) = {
         let project = screen.project.peek();
-        (!project.show.venue.is_empty(), !project.show.desk.columns.is_empty(), project.items.all().iter().any(|item| item.kind == lighting_item::KIND))
+        let palettes = &project.show.palettes;
+        (
+            !project.show.venue.is_empty(),
+            !project.show.desk.columns.is_empty(),
+            project.items.all().iter().any(|item| item.kind == lighting_item::KIND),
+            !palettes.schemes.is_empty() || palettes.palettes.iter().any(|p| matches!(p.body, palette::Body::Colour(_))),
+        )
     };
+    let look = opening_look(ignition_library::Library::shared());
     if !lit {
         // The engine plays the desk through a lighting track's item: an
         // empty one, so the desk's columns reach the stage.
@@ -695,13 +738,17 @@ pub fn realtime_ready(screen: &Screen, busk: Signal<Busk>, venue: &str) {
     if !paired {
         screen.run_action(actions::Action::Show(show::ShowAction::SetShowVenue { venue: venue.to_owned() }));
     }
+    // Colours before the desk, so it's made with their columns.
+    if !coloured {
+        screen.run_actions(colours_for(look.as_deref()));
+    }
     if !has_desk {
         screen.run_action(actions::Action::DeskConvert(playback::DeskConvert::DeskFromRig));
     }
     if busk.peek().look.is_some() {
         return;
     }
-    if let Some(id) = opening_look(ignition_library::Library::shared()) {
+    if let Some(id) = look {
         from_library(screen, busk, &id);
     }
 }
@@ -1133,6 +1180,7 @@ mod tests {
     fn Window(phone: crate::engine::PhoneEngine, out: Out) -> Element {
         let screen = crate::here::use_here(phone.clone());
         let busk = use_signal(Busk::default);
+        use_context_provider(|| launcher_view::BuskShared(busk));
         let mut at = use_signal(|| Where::at(Place::Home).push(Opened::Realtime));
         let open = use_callback(move |tab: Tab| {
             let next = at.peek().show_tab(tab);
@@ -1207,6 +1255,10 @@ mod tests {
             assert_eq!(busk.peek().hold, None, "no walk-in hold over it: GO, energy and the actions act at once");
             let project = screen.project.peek().clone();
             assert!(!project.show.desk.columns.is_empty(), "a desk made from the venue's rig");
+            let mut desk = phone_desk(&screen);
+            fill(&screen, &mut desk);
+            assert!(!desk.presets.is_empty(), "colours to busk with: the colour tile names a preset");
+            assert_eq!(project.show.palettes.scheme.as_deref(), Some(LIVE_SCHEME), "the look's preset plays in the Live scheme");
             assert!(project.show.desk.look_named(&name).is_some(), "the look seeded onto the desk");
             let lit = screen.desk_live().columns.values().filter(|c| !c.live.is_empty() || !c.held.is_empty()).count();
             assert!(lit > 0, "the look is live on the desk");
