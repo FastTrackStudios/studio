@@ -4,6 +4,7 @@
 # what dx doesn't do. `just bundle-ios sim|device`.
 #
 #   sim       a debug .app for the simulator, signed ad hoc
+#   sim-release  the same, built release: the stage at its real speed
 #   device    a release .app for a phone, signed by whoever installs it
 #             (a development profile for the phone, as old Studio's
 #             deploy-iphone.sh does)
@@ -54,8 +55,9 @@ if [ -n "${LIBRARY:-}" ]; then
 fi
 case "$mode" in
     sim) target=aarch64-apple-ios-sim; profile=debug; flags=() ;;
+    sim-release) target=aarch64-apple-ios-sim; profile=release; flags=(--release) ;;
     device) target=aarch64-apple-ios; profile=release; flags=(--release) ;;
-    *) echo "usage: $0 sim|device" >&2; exit 2 ;;
+    *) echo "usage: $0 sim|sim-release|device" >&2; exit 2 ;;
 esac
 dx="$(find_dx)"
 
@@ -148,7 +150,7 @@ plist="$app/Info.plist"
 [ -z "${MARKETING_VER:-}" ] || /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VER" "$plist"
 plutil -lint "$plist" >/dev/null
 
-if [ "$mode" = sim ]; then
+if [ "$target" = aarch64-apple-ios-sim ]; then
     codesign --force --sign - --timestamp=none "$app" >/dev/null
 fi
 echo "$app"

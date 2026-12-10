@@ -70,6 +70,18 @@ fn slot(action: Action) -> u8 {
     Action::ALL.iter().position(|a| *a == action).unwrap_or(0) as u8
 }
 
+/// `data`'s length along its axis into `sizes` at `key`, once laid out.
+fn measure_track(mut sizes: Signal<BTreeMap<&'static str, f64>>, key: &'static str, data: std::rc::Rc<MountedData>, vertical: bool) {
+    spawn(async move {
+        if let Ok(rect) = data.get_client_rect().await {
+            let length = if vertical { rect.size.height } else { rect.size.width };
+            if length >= model::TRACK_MIN && sizes.peek().get(key) != Some(&length) {
+                sizes.write().insert(key, length);
+            }
+        }
+    });
+}
+
 /// What's shown: in Live the room, else the room with what waits.
 fn shown_energy(busk: &Busk) -> f32 {
     if busk.view == View::Live { busk.energy } else { busk.pending.energy.unwrap_or(busk.energy) }
@@ -137,16 +149,21 @@ pub fn Console(
             }
         }
     });
-    // Sizes measured, for the relative drags.
-    let mut sizes = use_signal(BTreeMap::<&'static str, f64>::new);
+    // Sizes measured, for the relative drags: at mount (before layout on
+    // Blitz, a size of 0, not believed: `model::track_length`) and again at
+    // every press, so a fader's first drag has its track's real length.
+    let sizes = use_signal(BTreeMap::<&'static str, f64>::new);
+    let mut tracks = use_signal(BTreeMap::<&'static str, (std::rc::Rc<MountedData>, bool)>::new);
     let measure = move |key: &'static str, vertical: bool| {
         move |event: MountedEvent| {
             let data = event.data();
-            spawn(async move {
-                if let Ok(rect) = data.get_client_rect().await {
-                    sizes.write().insert(key, if vertical { rect.size.height } else { rect.size.width });
-                }
-            });
+            tracks.write().insert(key, (data.clone(), vertical));
+            measure_track(sizes, key, data, vertical);
+        }
+    };
+    let remeasure = move |_: PointerEvent| {
+        for (key, (data, vertical)) in tracks.peek().clone() {
+            measure_track(sizes, key, data, vertical);
         }
     };
 
@@ -252,7 +269,7 @@ pub fn Console(
             let x = event.client_coordinates().x;
             match drag.on {
                 Dragged::Energy => {
-                    let h = sizes.peek().get("energy").copied().unwrap_or(ENERGY_TRACK);
+                    let h = model::track_length(sizes.peek().get("energy").copied(), ENERGY_TRACK);
                     let v = dragged(drag.from, drag.at, y, h);
                     if (v - shown_energy(&busk.peek())).abs() > 1e-4 {
                         change.call(Change::Energy(v));
@@ -261,14 +278,14 @@ pub fn Console(
                     }
                 }
                 Dragged::Main(n) => {
-                    let w = sizes.peek().get("enc").copied().unwrap_or(ENC_WIDTH);
+                    let w = model::track_length(sizes.peek().get("enc").copied(), ENC_WIDTH);
                     let v = dragged(drag.from, -drag.at, -x, w);
                     main_set(Action::ALL[n as usize], v, ui, send);
                 }
                 Dragged::Master(n) => {
                     let fader = MasterFader::ALL[n as usize];
                     let (lo, hi, _) = fader.range();
-                    let h = sizes.peek().get("master").copied().unwrap_or(MASTER_TRACK);
+                    let h = model::track_length(sizes.peek().get("master").copied(), MASTER_TRACK);
                     let mut v = (drag.from - ((y - drag.at) / h) as f32 * (hi - lo)).clamp(lo, hi);
                     if fader == MasterFader::Fade {
                         v = v.round();
@@ -309,6 +326,7 @@ pub fn Console(
     rsx! {
         style { {STYLE} }
         div { class: "{root}", "data-console": "", "data-console-view": "{now.view.name()}",
+            onpointerdown: remeasure,
             onpointermove: dragging,
             onpointerup: end_drag,
             onpointerleave: end_drag,

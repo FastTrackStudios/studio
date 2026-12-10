@@ -318,6 +318,19 @@ pub fn dragged(from: f32, y0: f64, y: f64, height: f64) -> f32 {
     (f64::from(from) - (y - y0) / height.max(1.0)).clamp(0.0, 1.0) as f32
 }
 
+/// The shortest track a measure is believed: shorter, it was taken before
+/// the page was laid out (a size of 0).
+pub const TRACK_MIN: f64 = 8.0;
+
+/// A fader's track length for [`dragged`]: what was `measured`, unless it
+/// was measured before layout (none, or under [`TRACK_MIN`]), then the
+/// design's `fallback`. A track read as 0 made every pixel of a drag the
+/// whole fader: it jumped between 0 and 100.
+#[must_use]
+pub fn track_length(measured: Option<f64>, fallback: f64) -> f64 {
+    measured.filter(|length| *length >= TRACK_MIN).unwrap_or(fallback)
+}
+
 /// The holds' words, as the Console names them.
 #[must_use]
 pub fn hold_word(hold: Hold) -> &'static str {

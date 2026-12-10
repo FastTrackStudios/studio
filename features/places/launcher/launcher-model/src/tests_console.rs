@@ -1,7 +1,7 @@
 //! The Console's gestures as plain values.
 
 use crate::busk::{Busk, BuskPress, Change, Crossfade, GoMode, View};
-use crate::console::{Action, Controls, MasterFader, Steps, badge_held, beat_in_bar, dragged, fire, go_words, masters_warning, meter_of, release, ring_beats, ring_of, stepped, tag_of};
+use crate::console::{Action, Controls, MasterFader, Steps, badge_held, beat_in_bar, dragged, fire, go_words, masters_warning, meter_of, release, ring_beats, ring_of, stepped, tag_of, track_length};
 use crate::live_fx::{FxItem, Tagged};
 
 /// A busk as it starts, then changed by `change` (its taps are its own).
@@ -176,4 +176,17 @@ fn go_says_what_waits_else_autos_next_else_nothing() {
     queued.press(BuskPress::Change { change: Change::Energy(0.8), at: 0.0 });
     queued.press(BuskPress::Change { change: Change::Focus(1.0), at: 0.0 });
     assert_eq!(go_words(&queued, |_| "Bright".to_owned()), (true, "2 changes waiting".to_owned(), "Bright · All".to_owned()));
+}
+
+/// A finger dragging Energy's track (271 px) slowly up from Chill passes
+/// through the levels between, even when the track was measured at mount,
+/// before layout (0 px): that measure isn't believed.
+#[test]
+fn a_slow_drag_passes_through_the_levels_between_even_measured_before_layout() {
+    for measured in [None, Some(0.0), Some(271.0)] {
+        let height = track_length(measured, 271.0);
+        let levels: Vec<i32> = [0.0, -27.1, -81.3, -135.5, -189.7].iter().map(|dy| (dragged(0.33, 500.0, 500.0 + dy, height) * 100.0).round() as i32).collect();
+        assert_eq!(levels, vec![33, 43, 63, 83, 100], "measured {measured:?}");
+    }
+    assert_eq!(track_length(Some(3.0), 300.0), 300.0, "a sliver is a measure before layout");
 }
