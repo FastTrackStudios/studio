@@ -112,3 +112,48 @@ fn the_mode_switchs_settings_ride_inside_their_mode() {
     assert!(detached.keep_ableton_link && detached.mode == Mode::Full, "Detached is a setting of Full");
     assert_eq!(crate::with_setting(follow, "nonsense", true), follow);
 }
+
+
+/// The phone's foot, laid out.
+mod foot {
+    use dioxus::prelude::*;
+
+    /// The foot alone, as a phone's page has it, at `at`.
+    #[component]
+    fn FootAt(at: launcher_model::navigation::Where) -> Element {
+        rsx! {
+            style { {crate::STYLE} }
+            style { {crate::APP_STYLE} }
+            style { {crate::HOME_STYLE} }
+            style { {crate::LAUNCHER_STYLE} }
+            div { class: "ln", "data-home": "", "data-home-width": "phone", style: "position:absolute; inset:0;",
+                div { class: "ln-main", style: "position:absolute; inset:0;",
+                    crate::chrome::Foot { at, phone: true, on_press: move |_| {} }
+                }
+            }
+        }
+    }
+
+    /// Where the pill and the dots are, laid out at a phone's size.
+    fn foot_at(at: launcher_model::navigation::Where) -> ((f32, f32, f32, f32), Option<(f32, f32, f32, f32)>) {
+        let vdom = VirtualDom::new_with_props(FootAt, FootAtProps { at });
+        let mut window = headless_window::Headless::new(vdom, (402, 874), 0.0);
+        window.settle(0.0);
+        window.settle(500.0);
+        let pill = window.find("[data-home-pill]").expect("the pill");
+        (pill, window.find("[data-home-sets]"))
+    }
+
+    #[test]
+    fn the_pill_sits_where_it_would_with_no_dots() {
+        use launcher_model::navigation::{Opened, Place, Tab, Where};
+        let opened = |opened: Opened| Where { stack: vec![opened], tab: Some(Tab::Ignition), ..Where::at(Place::Setlists) };
+        // A setlist has four sets, so dots; Realtime has Ignition's alone, so none.
+        let (with, dots) = foot_at(opened(Opened::Setlist(setlist::SetlistId("sunday".into()))));
+        let (without, none) = foot_at(opened(Opened::Realtime));
+        let dots = dots.expect("a setlist's foot has its sets' dots");
+        assert!(none.is_none(), "Realtime's foot has no dots");
+        assert_eq!((with.1, with.3), (without.1, without.3), "the pill's top and height: the same with dots and without");
+        assert!(dots.1 >= with.1 + with.3, "the dots are under the pill, not beside or over it: {dots:?} vs {with:?}");
+    }
+}

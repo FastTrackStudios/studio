@@ -445,6 +445,8 @@ impl blitz_dom::Widget for StageWidget {
         if !self.said.0 {
             self.said.0 = true;
             tracing::info!(width, height, gpu = self.gpu.is_some(), "studio-ios: the stage's widget paints");
+            let picture = self.offscreen().and_then(Offscreen::latest_gpu).map(|picture| (picture.slot, picture.width, picture.height));
+            crate::layout_log::say(&format!("stage widget's first paint: {width}x{height} px (its content box), gpu {}, newest picture (slot, w, h) {picture:?}", self.gpu.is_some()));
         }
         let Some((device, queue)) = self.gpu.clone() else {
             self.say_nothing("no GPU device from the renderer");

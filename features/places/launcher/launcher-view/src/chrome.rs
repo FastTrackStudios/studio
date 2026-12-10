@@ -279,7 +279,7 @@ fn slide_class(from: Option<TabSet>, to: Option<TabSet>, sets: &[TabSet]) -> &'s
 
 /// The foot: a detail page's tabs and its tab's round button (a
 /// setlist's: the set showing of its four, swiped between with a finger
-/// or the pointer, its dots under the pill, each a press to that set); on
+/// or the pointer, its dots under the pill, in the window's bottom band); on
 /// a phone at a place, the places and New project; on Chart and Lyrics,
 /// the transport over them. Nothing at a desktop's place. `cued`: the set
 /// is a dedicated show (Ignition's Cues for its Rig).
@@ -411,18 +411,15 @@ pub fn Foot(at: Where, phone: bool, #[props(default)] cued: bool, #[props(defaul
                     }
                 }
             }
-            // The sets' dots, under the pill: each a press to its set.
+            // The sets' dots, at the window's bottom under the pill: which
+            // set shows (the pill is swiped between them), taking no room.
             if sets.len() > 1 {
-                div { class: "ln-setdots", "data-home-sets": "",
+                div { class: "ln-setdots", "data-home-sets": "", aria_hidden: "true",
                     for each in sets.iter().copied() {
-                        button {
+                        span {
                             key: "{each.name()}",
                             class: if Some(each) == set { "ln-setdot on" } else { "ln-setdot" },
                             "data-home-set": "{each.name()}",
-                            title: "{each.name()}",
-                            aria_label: "{each.name()}",
-                            onclick: move |_| on_press.call(Press::Set(each)),
-                            span { class: "ln-dot" }
                         }
                     }
                 }

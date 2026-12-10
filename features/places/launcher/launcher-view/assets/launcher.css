@@ -256,11 +256,15 @@
 .ln-ctl-row { justify-content: space-between; }
 .ln-ctl-soon { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .ln-part { display: flex; flex-direction: column; gap: 8px; padding: 24px 20px 120px; }
-/* The pill's sets, a dot each over it; each set's main tab in its colour */
-.ln-setdots { display: flex; justify-content: center; gap: 0; margin-top: -6px; margin-bottom: -6px; pointer-events: auto; }
-.ln-setdot { display: flex; align-items: center; justify-content: center; width: 19px; height: 19px; padding: 0; background: transparent; border: 0; }
-.ln-setdot .ln-dot { width: 7px; height: 7px; border-radius: 4px; background: #3a3a42; }
-.ln-setdot.on .ln-dot { background: var(--ink); }
+/* The pill's sets, a dot each, under it at the window's very bottom (a
+   phone: in the home indicator's band, --ln-dots-room deep). Not presses
+   and no room taken: the pill and round button sit where they would with
+   no dots. Each dot is its column's background, drawn at the column's foot:
+   the column starts inside the page (Blitz culls a box wholly below it, and
+   the band is). Each set's main tab in its colour. */
+.ln-setdots { position: absolute; left: 0; right: 0; top: 100%; height: var(--ln-dots-room, 12px); display: flex; justify-content: center; gap: 12px; pointer-events: none; }
+.ln-setdot { width: 7px; height: 100%; background: radial-gradient(circle closest-side, #3a3a42 85%, transparent 100%) center bottom / 7px 7px no-repeat; }
+.ln-setdot.on { background-image: radial-gradient(circle closest-side, var(--ink) 85%, transparent 100%); }
 /* A set's tabs slide in from the way it was swiped. */
 .ln-slide-next { animation: ln-slide-next 180ms ease-out; }
 .ln-slide-back { animation: ln-slide-back 180ms ease-out; }

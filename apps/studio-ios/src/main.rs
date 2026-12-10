@@ -16,6 +16,7 @@ mod busk;
 mod engine;
 mod frames;
 mod here;
+mod layout_log;
 #[cfg(target_os = "ios")]
 mod ios_scene;
 mod library;
@@ -31,6 +32,7 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     pace_to_display();
+    no_layers_on_a_phone();
     // First, so everything after it is traced.
     let _telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
         Ok(telemetry) => telemetry,
@@ -63,6 +65,7 @@ fn main() -> ExitCode {
     }
     let stage = lights::StageFiles::find(resources.as_deref());
     frames::watch();
+    layout_log::begin();
     // iOS 27 stops an app that doesn't adopt scenes: the delegate Info.plist
     // names is registered before UIKit looks it up.
     #[cfg(target_os = "ios")]
@@ -95,5 +98,22 @@ fn pace_to_display() {
     if std::env::var_os("FTS_MAX_FPS").is_none() {
         // SAFETY: first thing in `main`, before any thread is started.
         unsafe { std::env::set_var("FTS_MAX_FPS", "120") };
+    }
+}
+
+/// No composited layers on a phone: Blitz draws the stage's picture into
+/// the page instead. Its layers are placed and clipped in the page's
+/// coordinates less the safe area's offset (`blitz-paint`'s
+/// `Compositing::place` and `lift` get the screen's clip, the layer its
+/// window rect), so under a notch the stage's layer was cut one top inset
+/// short (the black bar under the picture) and content lifted over it was
+/// clipped short of the foot (the black bar over the tab pill). Only the
+/// page with the stage has a layer, so only it showed it; the Simulator
+/// doesn't composite, so it never did. Until Blitz offsets those clips, a
+/// launch that sets `FTS_NO_COMPOSITE` keeps its own.
+fn no_layers_on_a_phone() {
+    if cfg!(target_os = "ios") && std::env::var_os("FTS_NO_COMPOSITE").is_none() {
+        // SAFETY: first thing in `main`, before any thread is started.
+        unsafe { std::env::set_var("FTS_NO_COMPOSITE", "1") };
     }
 }

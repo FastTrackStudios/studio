@@ -65,12 +65,14 @@ impl StageSlot {
     }
 }
 
-/// The window's size, logical pixels, and its scale.
+/// The window's size, logical pixels, its scale, and the safe area's
+/// bottom inset (logical: the home indicator's band, under the page).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct Frame {
     width: f64,
     height: f64,
     scale: f64,
+    bottom: f64,
 }
 
 fn frame_of(window: &dyn dioxus_native::winit::window::Window) -> Frame {
@@ -80,6 +82,7 @@ fn frame_of(window: &dyn dioxus_native::winit::window::Window) -> Frame {
         width: f64::from(size.width) / scale,
         height: f64::from(size.height) / scale,
         scale,
+        bottom: f64::from(window.safe_area().bottom) / scale,
     }
 }
 
@@ -99,13 +102,18 @@ impl PartialEq for Given {
 fn Phone(given: Given) -> Element {
     let window = dioxus_native::use_window();
     // iOS: winit's window, handed to the app's scene (`ios_scene`).
+    // Its view, for the layout log (0 off a phone).
+    #[allow(unused_mut)]
+    let mut ui_view = 0_usize;
     #[cfg(target_os = "ios")]
     {
         let handle = dioxus_native::use_raw_window_handle();
-        use_hook(move || {
+        ui_view = use_hook(move || {
             if let dioxus_native::winit::raw_window_handle::RawWindowHandle::UiKit(view) = handle {
                 crate::ios_scene::window_created(view.ui_view);
+                return view.ui_view.as_ptr() as usize;
             }
+            0
         });
     }
     let mut frame = use_signal({
@@ -119,6 +127,7 @@ fn Phone(given: Given) -> Element {
             if matches!(event, WindowEvent::SurfaceResized(_) | WindowEvent::ScaleFactorChanged { .. }) {
                 let now = frame_of(&*window);
                 if *frame.peek() != now {
+                    crate::layout_log::say(&format!("resized: {}; {}", crate::layout_log::window_facts(&*window), crate::layout_log::view_facts(ui_view)));
                     frame.set(now);
                 }
             }
@@ -138,6 +147,32 @@ fn Phone(given: Given) -> Element {
     let here = crate::here::use_here(phone.clone());
     let mut at = use_signal(Where::default);
     let on_ignition = use_memo(move || at.read().tab().is_some_and(Tab::is_lights));
+    // The page with the stage opened: what the window measures, to the
+    // layout log, and the window's corners marked for a few seconds (the
+    // page reaching them or not).
+    let mut corners = use_signal(|| false);
+    use_effect({
+        let window = window.clone();
+        move || {
+            if !on_ignition() {
+                return;
+            }
+            crate::layout_log::say(&format!(
+                "{:?} opened: {}; {}; page {:.1}x{:.1} pt, bottom inset {:.1} pt",
+                at.peek().tab(),
+                crate::layout_log::window_facts(&*window),
+                crate::layout_log::view_facts(ui_view),
+                frame.peek().width,
+                frame.peek().height,
+                frame.peek().bottom
+            ));
+            corners.set(true);
+            spawn(async move {
+                futures_timer::Delay::new(std::time::Duration::from_secs(8)).await;
+                corners.set(false);
+            });
+        }
+    });
     crate::busk::use_ignition(here.clone(), on_ignition);
     let read = {
         let folders = folders.clone();
@@ -264,15 +299,37 @@ fn Phone(given: Given) -> Element {
     rsx! {
         div {
             // winit's view on iOS is laid out inside the safe area already: no padding of our own.
-            style: "position:absolute; inset:0; background:#000; display:flex; flex-direction:column;",
+            // The foot's dots go down into the home indicator's band (`--ln-dots-room`, launcher.css).
+            style: "position:absolute; inset:0; background:#000; display:flex; flex-direction:column; --ln-dots-room: {dots_room(frame().bottom)}px;",
             div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
                 launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
             }
             if let Some(words) = said() {
                 div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:#24262c; color:#dfe2e8; font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
             }
+            if corners() {
+                for (key , place) in CORNERS {
+                    div { key: "{key}", "data-corner": key, style: "position:absolute; {place} width:24px; height:24px; border:0 solid #ff00ff; pointer-events:none; z-index:50;" }
+                }
+            }
         }
     }
+}
+
+/// The window's corners, marked when the stage's page opens: each an L in
+/// magenta, its two sides on the page's edges.
+const CORNERS: [(&str, &str); 4] = [
+    ("top-left", "top:0; left:0; border-top-width:3px; border-left-width:3px;"),
+    ("top-right", "top:0; right:0; border-top-width:3px; border-right-width:3px;"),
+    ("bottom-left", "bottom:0; left:0; border-bottom-width:3px; border-left-width:3px;"),
+    ("bottom-right", "bottom:0; right:0; border-bottom-width:3px; border-right-width:3px;"),
+];
+
+/// How far under the foot its dots go, logical pixels: the foot's margin
+/// (14) and down into the home indicator's band, a third of the way, above
+/// the indicator itself. No band (a desktop, the web): just under the pill.
+pub fn dots_room(bottom_inset: f64) -> f64 {
+    if bottom_inset <= 0.0 { 12.0 } else { (14.0 + bottom_inset / 3.0 + 3.5).round() }
 }
 
 /// An Ignition tab: the stage, started on first show, and the pages over
@@ -282,7 +339,10 @@ fn Phone(given: Given) -> Element {
 #[component]
 fn LightsTab(files: StageFiles, shown: (u32, u32), tab: Tab, realtime: bool, showing: Option<(setlist::SetlistId, Option<setlist::EntryId>)>) -> Element {
     let slot: StageSlot = use_context();
-    let stage = use_hook(|| slot.get_or_start(&files, shown));
+    let stage = use_hook(|| {
+        crate::layout_log::say(&format!("stage tab {tab:?}: the stage's box {}x{} px", shown.0, shown.1));
+        slot.get_or_start(&files, shown)
+    });
     use_context_provider(|| stage.clone());
     let link: crate::link::LightsLink = use_context();
     let here: crate::here::Screen = use_context();

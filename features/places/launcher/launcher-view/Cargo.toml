@@ -23,3 +23,7 @@ futures-timer.workspace = true
 # The busk's clock: std's natively, `performance` and `Date` in a browser
 # (std's panics there).
 web-time.workspace = true
+
+[dev-dependencies]
+# The foot laid out by Blitz with no screen (`tests::the_pill_sits_where_it_would_with_no_dots`).
+headless-window.workspace = true
