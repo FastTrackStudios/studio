@@ -25,6 +25,16 @@ rustflags = [
   "-C", "target-cpu=x86-64-v3",
 ]
 
+# The browser (signal-web's worklet, studio-web): wasm's 128-bit SIMD, which
+# every browser has had since 2023 (Safari 16.4). A NAM capture runs five
+# times faster with it (apps/signal-web/js/test/bench.mjs: 734 µs a quantum
+# without, 142 µs with). Frame pointers as everywhere.
+[target.wasm32-unknown-unknown]
+rustflags = [
+  "-C", "force-frame-pointers=yes",
+  "-C", "target-feature=+simd128",
+]
+
 # Git dependencies (architect) fetch through the git CLI, with its credentials.
 [net]
 git-fetch-with-cli = true
