@@ -186,6 +186,16 @@ fn Phone(given: Given) -> Element {
         }
     };
     crate::bench::use_tab_swaps(at, go.clone());
+    // A page's tile that names a library (the Look tile, the colour tile)
+    // opens its tab, as the tab bar would.
+    let open = use_callback({
+        let mut go = go.clone();
+        move |tab: Tab| {
+            let next = at.peek().show_tab(tab);
+            go(next);
+        }
+    });
+    use_context_provider(|| crate::busk::OpenTab(open));
     // Where the launch asked to open, once.
     use_hook({
         let mut go = go.clone();
@@ -276,10 +286,12 @@ fn LightsTab(files: StageFiles, shown: (u32, u32), tab: Tab, realtime: bool, sho
     use_context_provider(|| stage.clone());
     let link: crate::link::LightsLink = use_context();
     let here: crate::here::Screen = use_context();
+    let busk = use_context::<launcher_view::BuskShared>().0;
     let linked = (link.linked)();
     {
         let (here, stage) = (here.clone(), stage.clone());
-        use_effect(use_reactive((&showing, &linked), move |(showing, linked)| {
+        let venue = files.venue.to_string_lossy().into_owned();
+        use_effect(use_reactive((&showing, &linked, &realtime), move |(showing, linked, realtime)| {
             if let Ok(stage) = stage.as_ref() {
                 here.attach(&stage.live);
             }
@@ -290,6 +302,12 @@ fn LightsTab(files: StageFiles, shown: (u32, u32), tab: Tab, realtime: bool, sho
             }
             match &showing {
                 Some((setlist, entry)) => here.show_song(setlist, *entry),
+                // Realtime: ready to busk at once, on the stage's venue.
+                None if realtime => {
+                    if here.start() {
+                        crate::busk::realtime_ready(&here, busk, &venue);
+                    }
+                }
                 None => {
                     here.start();
                 }

@@ -182,10 +182,11 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool, local: b
         // The stage didn't start: the feed empty, the controls saying why.
         Err(why) => return rsx! { launcher_view::LightsView { feed: rsx! {}, tab, status: why.clone() } },
     };
-    // Realtime holds the house look; a set's tabs let it go. Set on every
-    // render: Realtime and a set share the one stage.
+    // Realtime over the wire holds the house look; the phone's own engine
+    // (`local`) busks Realtime on the stage, and a set's tabs let it go. Set
+    // on every render: Realtime and a set share the one stage.
     if let Ok(stage) = stage.as_ref() {
-        let want = realtime.then(|| stage.house.clone());
+        let want = (realtime && !local).then(|| stage.house.clone());
         let mut held = stage.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if held.is_some() != want.is_some() {
             *held = want;
@@ -248,10 +249,11 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool, local: b
     let busk = try_use_context::<launcher_view::BuskShared>().map_or(own, |shared| shared.0);
     let desk = if local { shown_desk.and_then(|crate::busk::ShownDesk(desk)| desk()) } else { link.as_ref().and_then(|link| (link.desk)()) };
     let asking = link.clone();
+    let open: Option<crate::busk::OpenTab> = try_use_context();
     let on_light = move |ask: launcher_model::live_fx::LightAsk| {
         if local {
             if let Some(here) = &here {
-                crate::busk::ask(here, busk, None, ask);
+                crate::busk::ask(here, busk, open.map(|crate::busk::OpenTab(open)| open), ask);
                 if let Some(crate::busk::DeskLive(live)) = desk_live {
                     crate::busk::refresh_live(here, live);
                 }

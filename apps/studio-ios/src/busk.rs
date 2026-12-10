@@ -647,6 +647,65 @@ fn ticking(busk: &Busk) -> bool {
     busk.auto || busk.build.as_ref().is_some_and(|b| b.running()) || busk.groove.is_some() || !busk.due.is_empty() || busk.pending_at.is_some()
 }
 
+/// The window's way to another Ignition tab: what a page's tile asks
+/// (`LightAsk::Open`: the Look tile, Looks; the colour tile, Colour Presets)
+/// done as the tab bar's press would. Given by the window.
+#[derive(Clone, Copy)]
+pub struct OpenTab(pub Callback<Tab>);
+
+/// The look Realtime opens on: the library's first look as the Looks page
+/// lists it (not a hold, not an overlay), by id. Picked from the library's
+/// data, so a library that changes changes it.
+pub fn opening_look(library: &ignition_library::Library) -> Option<String> {
+    launcher_model::library_looks::listed(library).into_iter().find(|look| !look.hold && !look.overlay).map(|look| look.id)
+}
+
+/// How long Realtime's lighting item runs: a long night.
+const REALTIME_SECONDS: f64 = 12.0 * 60.0 * 60.0;
+
+/// Realtime, ready to busk at once on the phone's engine (started): a
+/// lighting track for the desk to play through when the session has none,
+/// the stage's venue paired when the session has none, a desk made from its
+/// rig when the session has none, and (nothing playing yet) the library's
+/// opening look landed at the busk's energy and the look's focus, its
+/// colour preset with it. Each step only when it's missing, so opening
+/// Realtime again changes nothing a person did.
+pub fn realtime_ready(screen: &Screen, busk: Signal<Busk>, venue: &str) {
+    if !screen.started() {
+        return;
+    }
+    let (paired, has_desk, lit) = {
+        let project = screen.project.peek();
+        (!project.show.venue.is_empty(), !project.show.desk.columns.is_empty(), project.items.all().iter().any(|item| item.kind == lighting_item::KIND))
+    };
+    if !lit {
+        // The engine plays the desk through a lighting track's item: an
+        // empty one, so the desk's columns reach the stage.
+        let (track, id) = {
+            let project = screen.project.peek();
+            let track = project.tracks.all().iter().map(|t| t.id.0).max().map_or(1, |most| most + 1);
+            let id = project.items.all().iter().map(|i| i.id.0).max().map_or(1, |most| most + 1);
+            (track::TrackId(track), item::ItemId(id))
+        };
+        screen.run_actions(vec![
+            actions::Action::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Lights") }),
+            actions::Action::Item(item::ItemAction::AddItem { item: lighting_item::LightingItem::default().item(id, track, 0.0, REALTIME_SECONDS) }),
+        ]);
+    }
+    if !paired {
+        screen.run_action(actions::Action::Show(show::ShowAction::SetShowVenue { venue: venue.to_owned() }));
+    }
+    if !has_desk {
+        screen.run_action(actions::Action::DeskConvert(playback::DeskConvert::DeskFromRig));
+    }
+    if busk.peek().look.is_some() {
+        return;
+    }
+    if let Some(id) = opening_look(ignition_library::Library::shared()) {
+        from_library(screen, busk, &id);
+    }
+}
+
 /// What's live on the show's desk, as the engine last said: read again
 /// by the busk's clock and after each press, set only when it changed.
 #[derive(Clone, Copy)]
@@ -1045,4 +1104,140 @@ pub fn desk_press(screen: &Screen, press: launcher_model::desk::DeskPress) {
         DeskPress::RefreshDesk => return screen.run_action(actions::Action::DeskConvert(DeskConvert::RefreshDesk)),
     };
     let _ = screen.run_playback(action);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use launcher_model::navigation::{Opened, Place, Where};
+
+    use super::*;
+
+    /// What the window hands the test once mounted: the phone's Ignition,
+    /// its busk and where the window is.
+    #[derive(Clone)]
+    struct Out(Rc<RefCell<Option<(Screen, Signal<Busk>, Signal<Where>, crate::engine::PhoneEngine)>>>);
+
+    impl PartialEq for Out {
+        fn eq(&self, other: &Out) -> bool {
+            Rc::ptr_eq(&self.0, &other.0)
+        }
+    }
+
+    /// Ignition's page in Realtime as the phone wires it: the console's
+    /// asks done by [`ask`], a tab opened by the window's [`OpenTab`] (the
+    /// tab bar's `show_tab`).
+    #[component]
+    fn Window(phone: crate::engine::PhoneEngine, out: Out) -> Element {
+        let screen = crate::here::use_here(phone.clone());
+        let busk = use_signal(Busk::default);
+        let mut at = use_signal(|| Where::at(Place::Home).push(Opened::Realtime));
+        let open = use_callback(move |tab: Tab| {
+            let next = at.peek().show_tab(tab);
+            at.set(next);
+        });
+        use_context_provider(|| OpenTab(open));
+        use_hook(|| *out.0.borrow_mut() = Some((screen.clone(), busk, at, phone.clone())));
+        let OpenTab(open) = use_context();
+        let asking = screen.clone();
+        let on_light = move |asked: LightAsk| ask(&asking, busk, Some(open), asked);
+        let tab = at.read().tab().unwrap_or(Tab::Ignition);
+        rsx! {
+            launcher_view::LightsView { feed: rsx! {}, tab, status: String::new(), desk: Some(PhoneDesk::default()), on_light: EventHandler::new(on_light) }
+        }
+    }
+
+    fn window(root: &std::path::Path) -> (headless_window::Headless, Out) {
+        let folders = crate::library::Folders::in_root(root);
+        std::fs::create_dir_all(&folders.songs).expect("songs");
+        std::fs::create_dir_all(&folders.setlists).expect("setlists");
+        let phone = crate::engine::PhoneEngine::new(folders, studio_engine::Output::Null);
+        let out = Out(Rc::new(RefCell::new(None)));
+        let vdom = VirtualDom::new_with_props(Window, WindowProps { phone, out: out.clone() });
+        let mut window = headless_window::Headless::new(vdom, (402, 874), 0.0);
+        window.settle(10.0);
+        (window, out)
+    }
+
+    #[test]
+    fn the_look_and_colour_tiles_open_their_pages() {
+        let root = tempfile::tempdir().expect("a folder");
+        let (mut window, out) = window(root.path());
+        let (_, _, at, _) = out.0.borrow().clone().expect("mounted");
+        for (tile, page, t) in [("look", Tab::Looks, 20.0), ("colour", Tab::LightColours, 100.0)] {
+            // Back on Ignition's main page, then a tap on the tile.
+            window.in_runtime(|| {
+                let mut at = at;
+                let main = at.peek().show_tab(Tab::Ignition);
+                at.set(main);
+            });
+            window.settle(t);
+            let press = window.middle(&format!("[data-console-press={tile}]")).unwrap_or_else(|| panic!("the {tile} tile"));
+            window.down(press, t + 10.0);
+            window.up(press, t + 20.0);
+            window.settle(t + 40.0);
+            assert_eq!(window.in_runtime(|| at.peek().tab()), Some(page), "a tap on the {tile} tile opens its page");
+        }
+    }
+
+    #[test]
+    fn a_setlists_ignition_has_the_tiles_pages_too() {
+        let at = Where::at(Place::Setlists).push(Opened::Setlist(setlist::SetlistId("set".into()))).show_tab(Tab::Ignition);
+        assert_eq!(at.show_tab(Tab::Looks).tab(), Some(Tab::Looks));
+        assert_eq!(at.show_tab(Tab::LightColours).tab(), Some(Tab::LightColours));
+    }
+
+    #[test]
+    fn realtime_opens_ready_to_busk_on_the_stage() {
+        let root = tempfile::tempdir().expect("a folder");
+        let (mut window, out) = window(root.path());
+        let (screen, busk, _, phone) = out.0.borrow().clone().expect("mounted");
+        let venue = lighting_data::root().join("data/venues").join(crate::lights::VENUE);
+        let live = stage_3d::DmxUniverses::new();
+        let look = opening_look(ignition_library::Library::shared()).expect("the library has a look");
+        let name = ignition_library::Library::shared().looks[&look].name.clone();
+        window.in_runtime(|| {
+            screen.attach(&live);
+            assert!(screen.start(), "the engine runs: {:?}", screen.said.peek());
+            realtime_ready(&screen, busk, &venue.to_string_lossy());
+            assert!(screen.started(), "the engine is running");
+            assert_eq!(busk.peek().look.as_deref(), Some(name.as_str()), "the library's opening look plays");
+            assert_eq!(busk.peek().hold, None, "no walk-in hold over it: GO, energy and the actions act at once");
+            let project = screen.project.peek().clone();
+            assert!(!project.show.desk.columns.is_empty(), "a desk made from the venue's rig");
+            assert!(project.show.desk.look_named(&name).is_some(), "the look seeded onto the desk");
+            let lit = screen.desk_live().columns.values().filter(|c| !c.live.is_empty() || !c.held.is_empty()).count();
+            assert!(lit > 0, "the look is live on the desk");
+            // Ready again (another open): nothing a person did is undone.
+            let columns = project.show.desk.columns.len();
+            realtime_ready(&screen, busk, &venue.to_string_lossy());
+            assert_eq!(screen.project.peek().show.desk.columns.len(), columns, "the desk isn't made twice");
+        });
+        // The engine lights the stage: its clock plays (`Output::Null`
+        // keeps time as a sound card would) and its lights are offered, as
+        // the forwarding thread does on the phone.
+        let engine = phone.started().expect("running");
+        let lit = (0..150).any(|n| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            engine.send_lights(10.0 + f64::from(n));
+            live.snapshot().values().any(|levels| levels.iter().any(|v| *v > 0))
+        });
+        assert!(lit, "the stage gets light from the phone's engine");
+        // The energy fader, all the way up: the stage changes at once.
+        let before = live.snapshot();
+        window.in_runtime(|| {
+            let mut busk = busk;
+            let drives = busk.write().press(BuskPress::Change { change: Change::Energy(1.0), at: launcher_view::now_ms() });
+            let now = busk.peek().clone();
+            drive(&screen, &now, drives);
+        });
+        let moved = (150..300).any(|n| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            engine.send_lights(10.0 + f64::from(n));
+            live.snapshot() != before
+        });
+        assert!(moved, "the energy fader changes the stage");
+    }
 }
