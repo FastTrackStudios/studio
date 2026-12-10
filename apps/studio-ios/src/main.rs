@@ -9,6 +9,7 @@
 //! how it's developed.
 
 mod app;
+mod frames;
 #[cfg(target_os = "ios")]
 mod ios_scene;
 mod library;
@@ -51,6 +52,7 @@ fn main() -> ExitCode {
         Err(why) => tracing::warn!(error = %why, "studio-ios: the made-up library wasn't written"),
     }
     let stage = lights::StageFiles::find(resources.as_deref());
+    frames::watch();
     // iOS 27 stops an app that doesn't adopt scenes: the delegate Info.plist
     // names is registered before UIKit looks it up.
     #[cfg(target_os = "ios")]

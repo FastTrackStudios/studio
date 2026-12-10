@@ -33,6 +33,9 @@ UIUserInterfaceStyle = "Dark"
 NSLocalNetworkUsageDescription = "Studio shows the lights your desktop Studio sends to this phone on your network."
 # No crypto beyond the system's: no export-compliance documents.
 ITSAppUsesNonExemptEncryption = false
+# ProMotion phones draw at 120 Hz: without this key iOS holds an iPhone app's
+# frames (CADisplayLink's and CAMetalLayer's) to 60.
+CADisableMinimumFrameDurationOnPhone = true
 # Songs and setlists in the Files app (Documents).
 UIFileSharingEnabled = true
 LSSupportsOpeningDocumentsInPlace = true
