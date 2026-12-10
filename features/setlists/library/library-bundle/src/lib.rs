@@ -1,7 +1,8 @@
 //! The phone's songs and setlists: files in the app's own folder (Drive
 //! isn't mounted on iOS), `Songs/` and `Setlists/` in its Documents, which
-//! Home reads as it reads a desktop's (`launcher`). Here: what the app was
-//! built with given to that folder ([`refresh_bundled`]).
+//! Home reads as it reads a desktop's. Here: what the app was built with
+//! given to that folder ([`refresh_bundled`]), and the made-up library an
+//! empty folder is given ([`give_made_up`]).
 //!
 //! A phone with nothing in its folder is given a made-up library to show:
 //! keyflow's own fixture charts (never anyone's real music) laid out as
@@ -15,9 +16,9 @@ use setlist::SetlistStore;
 
 /// The songs of the made-up library, each with its chart (lyrics in two).
 pub const MADE_UP: [(&str, &str); 3] = [
-    ("Steady Ground", include_str!("../../../../features/music/keyflow/keyflow-lang/fixtures/charts/steady-ground.kf")),
-    ("Paper Boats", include_str!("../../../../features/music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf")),
-    ("Harbor Lights", include_str!("../../../../features/music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf")),
+    ("Steady Ground", include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/steady-ground.kf")),
+    ("Paper Boats", include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf")),
+    ("Harbor Lights", include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf")),
 ];
 
 /// The made-up setlist's name.
@@ -265,14 +266,15 @@ impl Record {
 }
 
 /// The made-up library written into `folders` when there are no setlists
-/// there yet; `today` (days since 1970) dates its setlist five days on.
-/// Whether it wrote it.
+/// there yet; `today` (days since 1970) dates its setlist five days on,
+/// through `store` (the setlist store over `folders`, which reads what was
+/// written). Whether it wrote it.
 ///
 /// # Errors
 ///
 /// A folder or file couldn't be written, or a chart didn't lay out (the
 /// words).
-pub fn give_made_up(folders: &Folders, today: i64) -> Result<bool, String> {
+pub fn give_made_up(folders: &Folders, today: i64, store: &dyn SetlistStore) -> Result<bool, String> {
     let has_any = std::fs::read_dir(&folders.setlists).is_ok_and(|mut entries| entries.next().is_some());
     if has_any {
         return Ok(false);
@@ -290,7 +292,6 @@ pub fn give_made_up(folders: &Folders, today: i64) -> Result<bool, String> {
         .collect();
     let file = folders.setlists.join(format!("{MADE_UP_SET}.setlist"));
     std::fs::write(&file, set).map_err(|why| format!("{}: {why}", file.display()))?;
-    let store = studio_assembly::setlist_store(folders.songs.clone(), folders.setlists.clone());
     let id = store.setlists().setlists().find(|set| set.name == MADE_UP_SET).map(|set| set.id.clone()).ok_or("the made-up setlist didn't read")?;
     let details = setlist::Details {
         kind: setlist::Kind::Service,
@@ -321,9 +322,8 @@ pub fn charted(text: &str, title: &str) -> Result<ProjectState, String> {
     ProjectState::default().apply_all(&applied.actions).map_err(|why| format!("{title}: {why:?}"))
 }
 
-/// The setlist called `name`, if the folders have one.
-pub fn setlist_named(folders: &Folders, name: &str) -> Option<setlist::SetlistId> {
-    let store = studio_assembly::setlist_store(folders.songs.clone(), folders.setlists.clone());
+/// The setlist called `name`, if `store` has one.
+pub fn setlist_named(store: &dyn SetlistStore, name: &str) -> Option<setlist::SetlistId> {
     store.setlists().setlists().find(|set| set.name == name).map(|set| set.id.clone())
 }
 
@@ -335,12 +335,19 @@ mod tests {
     fn an_empty_folder_is_given_the_made_up_library_once() {
         let root = tempfile::tempdir().unwrap();
         let folders = Folders::in_root(root.path());
-        assert!(give_made_up(&folders, 20_000).unwrap(), "an empty folder is given it");
-        assert!(!give_made_up(&folders, 20_000).unwrap(), "a folder with setlists keeps its own");
+        // The store over the folders, as it reads the setlist just written.
+        let store = setlist_fake::MemoryStore::new();
+        let id = setlist::SetlistId("sunday".into());
+        store.execute(setlist::SetlistAction::CreateSetlist { id: id.clone(), name: MADE_UP_SET.into(), details: setlist::Details::default() }).unwrap();
+        assert!(give_made_up(&folders, 20_000, &store).unwrap(), "an empty folder is given it");
+        assert!(!give_made_up(&folders, 20_000, &store).unwrap(), "a folder with setlists keeps its own");
         for (song, _) in MADE_UP {
             assert!(session_file(&folders.songs.join(song)).unwrap().is_file(), "{song}");
         }
-        assert!(setlist_named(&folders, MADE_UP_SET).is_some(), "its setlist reads");
+        assert!(folders.setlists.join(format!("{MADE_UP_SET}.setlist")).is_file());
+        assert_eq!(setlist_named(&store, MADE_UP_SET), Some(id.clone()));
+        let dated = store.setlists().setlists().find(|set| set.id == id).map(|set| set.details.venue.clone());
+        assert_eq!(dated.as_deref(), Some("Chapel"), "its details set through the store");
     }
 }
 

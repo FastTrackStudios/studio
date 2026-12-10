@@ -209,6 +209,6 @@ mod tests {
             .map(|file| std::fs::read_to_string(file).unwrap())
             .find(|report| field(report, "message") == "the test's own panic")
             .expect("the panic was written");
-        assert!(field(&report, "location").contains("crash.rs"), "{report}");
+        assert!(field(&report, "location").contains("crash-report"), "{report}");
     }
 }

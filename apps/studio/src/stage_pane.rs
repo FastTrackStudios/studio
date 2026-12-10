@@ -246,7 +246,12 @@ pub fn StageLive(
 #[component]
 fn PhoneStage(instance: String, venue: PathBuf, universes: Vec<u16>, blind: bool) -> Element {
     let screen: Screen = use_context();
-    let port = crate::phone::stage::port_or(sacn_port(KEY));
+    let port = stage_feed_inprocess::port_or(sacn_port(KEY));
+    // The feed's box: the window's width at 16:9, in the device's pixels.
+    let shown = use_hook(|| {
+        let (width, scale) = crate::phone::window_width();
+        ((width * scale) as u32, (launcher_view::feed_height(width) * scale) as u32)
+    });
     if let Some(hub) = &screen.platform.hub {
         hub.borrow_mut().route_stage(&instance, (!blind).then(|| (port, universes.clone())));
     }
@@ -256,7 +261,7 @@ fn PhoneStage(instance: String, venue: PathBuf, universes: Vec<u16>, blind: bool
             hub.borrow_mut().route_stage(&dropped.1, None);
         }
     });
-    rsx! { crate::phone::stage::StageFeed { venue, port, blind } }
+    rsx! { stage_feed_inprocess::StageFeed { venue, port, shown, blind } }
 }
 
 #[cfg(not(target_os = "ios"))]

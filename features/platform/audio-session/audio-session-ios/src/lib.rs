@@ -3,18 +3,22 @@
 //! background: `UIBackgroundModes` audio, Dioxus.toml), or PlayAndRecord
 //! with the speaker as the default route for Signal's rig (the instrument
 //! in from the phone's microphone or an audio interface; Measurement
-//! mode, so iOS doesn't process what comes in). Off a phone, nothing.
+//! mode, so iOS doesn't process what comes in). Built off iOS it refuses:
+//! there's no AVAudioSession.
 
-/// The session set for playback, or for playing and recording when
-/// `recording`, and made active. A refusal is logged: the engine opens
-/// the sound card anyway (it plays, maybe not in silent mode).
-pub fn activate(recording: bool) {
-    #[cfg(target_os = "ios")]
-    if let Err(why) = ios::activate(recording) {
-        tracing::warn!(error = %why, recording, "studio-ios: the audio session wasn't set");
+use audio_session::{AudioSession, AudioSessionError, Use};
+
+/// AVAudioSession's shared instance.
+#[derive(Debug, Default)]
+pub struct IosAudioSession;
+
+impl AudioSession for IosAudioSession {
+    fn activate(&self, wanted: Use) -> Result<(), AudioSessionError> {
+        #[cfg(target_os = "ios")]
+        return ios::activate(wanted == Use::Recording).map_err(AudioSessionError);
+        #[cfg(not(target_os = "ios"))]
+        Err(AudioSessionError(format!("no AVAudioSession off iOS ({wanted:?})")))
     }
-    #[cfg(not(target_os = "ios"))]
-    let _ = recording;
 }
 
 #[cfg(target_os = "ios")]
@@ -42,7 +46,7 @@ mod ios {
             session.setCategory_mode_options_error(category, mode, options).map_err(|why| why.localizedDescription().to_string())?;
             session.setActive_error(true).map_err(|why| why.localizedDescription().to_string())?;
         }
-        tracing::info!(recording, "studio-ios: the audio session is active");
+        tracing::info!(recording, "the audio session is active");
         Ok(())
     }
 }

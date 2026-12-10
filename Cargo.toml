@@ -183,6 +183,13 @@ ignition-library = { path = "features/lighting/ignition/ignition-library" }
 ignition-link = { path = "features/lighting/ignition/ignition-link" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
 launcher-model = { path = "features/places/launcher/launcher-model" }
+audio-session = { path = "features/platform/audio-session/audio-session" }
+audio-session-fake = { path = "features/platform/audio-session/audio-session-fake" }
+audio-session-ios = { path = "features/platform/audio-session/audio-session-ios" }
+audio-session-none = { path = "features/platform/audio-session/audio-session-none" }
+crash-report = { path = "features/platform/crash-report/crash-report" }
+library-bundle = { path = "features/setlists/library/library-bundle" }
+stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }

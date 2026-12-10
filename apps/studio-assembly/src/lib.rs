@@ -271,6 +271,18 @@ pub fn setlist_store(songs: PathBuf, setlists: PathBuf) -> impl setlist::Setlist
     setlist_files::FolderStore::new(setlist_files::Folders { songs, setlists })
 }
 
+// ── the platform ────────────────────────────────────────────────────────
+
+/// This platform's audio session: AVAudioSession on iOS; none to set on a
+/// desktop.
+#[must_use]
+pub fn audio_session() -> audio_session::AudioSessionRef {
+    #[cfg(target_os = "ios")]
+    return Arc::new(audio_session_ios::IosAudioSession);
+    #[cfg(not(target_os = "ios"))]
+    Arc::new(audio_session_none::NoAudioSession)
+}
+
 // ── between machines: the lights' link ──────────────────────────────────
 
 /// The port the lights' link listens on unless told another.

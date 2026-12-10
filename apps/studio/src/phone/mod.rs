@@ -20,15 +20,11 @@
 #[cfg(all(target_os = "ios", not(feature = "phone")))]
 compile_error!("Studio on iOS is built with the `phone` feature (scripts/bundle/ios.sh)");
 
-pub mod audio_session;
-pub mod bundled;
-pub mod crash;
 pub mod frames;
 #[cfg(target_os = "ios")]
 pub mod ios_scene;
 pub mod layout_log;
 pub mod opening;
-pub mod stage;
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -96,7 +92,7 @@ pub fn prepare(args: Vec<String>) -> Vec<String> {
         // A phone-sized window, wherever it runs.
         default_env("STUDIO_WINDOW_SIZE", &format!("{}x{}", SCREEN.0, SCREEN.1));
         let root = library_root();
-        let folders = bundled::Folders::in_root(&root);
+        let folders = library_bundle::Folders::in_root(&root);
         default_env(studio_config::ENV_SONGS, &folders.songs.to_string_lossy());
         default_env(studio_config::ENV_SETLISTS, &folders.setlists.to_string_lossy());
         // The set heard by its references (the bundled proxies): a phone
@@ -104,8 +100,8 @@ pub fn prepare(args: Vec<String>) -> Vec<String> {
         default_env(studio_config::ENV_REFERENCE, "true");
     }
     // A panic written to Documents before anything can raise one.
-    crash::catch_panics(library_root());
-    crash::collector_from_bundle();
+    crash_report::catch_panics(library_root());
+    crash_report::collector_from_bundle();
     let opening = opening::parse(args).unwrap_or_else(|why| {
         eprintln!("studio: launch arguments: {why}");
         opening::Opening::default()
@@ -119,15 +115,15 @@ pub fn prepare(args: Vec<String>) -> Vec<String> {
 /// open worked out.
 pub fn started(exporting: bool, flush: impl FnOnce()) {
     let root = library_root();
-    if crash::report(&root, exporting) > 0 {
+    if crash_report::report(&root, exporting) > 0 {
         flush();
     }
-    let folders = bundled::Folders::in_root(&root);
+    let folders = library_bundle::Folders::in_root(&root);
     let resources = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
     // The show the app was built with (`just bundle-ios`'s LIBRARY), first:
     // given on first launch, and made current when a newer build brings more.
     if let Some(bundled) = resources.as_deref().map(|folder| folder.join("library")) {
-        match bundled::refresh_bundled(&folders, &bundled) {
+        match library_bundle::refresh_bundled(&folders, &bundled) {
             Ok(done) if done.wrote() || done.kept > 0 => tracing::info!(
                 folder = %folders.songs.display(),
                 copied = done.copied,
@@ -140,7 +136,8 @@ pub fn started(exporting: bool, flush: impl FnOnce()) {
             Err(why) => tracing::warn!(error = %why, "phone: the bundled show wasn't given"),
         }
     }
-    match bundled::give_made_up(&folders, today_days()) {
+    let store = studio_assembly::setlist_store(folders.songs.clone(), folders.setlists.clone());
+    match library_bundle::give_made_up(&folders, today_days(), &store) {
         Ok(true) => tracing::info!(folder = %folders.setlists.display(), "phone: an empty folder given the made-up library"),
         Ok(false) => {}
         Err(why) => tracing::warn!(error = %why, "phone: the made-up library wasn't written"),
@@ -148,7 +145,7 @@ pub fn started(exporting: bool, flush: impl FnOnce()) {
     // Where the launch asked to open: its setlist found by name now the
     // library is there.
     if let Some(opening) = OPENING.get().filter(|opening| **opening != opening::Opening::default()) {
-        let setlist = opening.setlist.as_deref().and_then(|name| bundled::setlist_named(&folders, name));
+        let setlist = opening.setlist.as_deref().and_then(|name| library_bundle::setlist_named(&store, name));
         let _ = STARTING.set(opening.at(setlist));
     }
     frames::watch();

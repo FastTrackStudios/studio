@@ -365,9 +365,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let splash = loading.as_deref().and_then(splash::Splash::spawn);
     // A joined window's engine stays silent: the host plays. It finds the
     // session's media where the host does, in the host's folder.
-    // A phone's audio session, set before the sound card opens.
-    #[cfg(feature = "phone")]
-    studio::phone::audio_session::activate(interface.is_some());
+    // The platform's audio session, set before the sound card opens (a
+    // phone's AVAudioSession; nothing on a desktop).
+    let wanted = if interface.is_some() { audio_session::Use::Recording } else { audio_session::Use::Playing };
+    if let Err(why) = studio_assembly::audio_session().activate(wanted) {
+        tracing::warn!(error = %why, "the engine opens the sound card anyway");
+    }
     let engine = Arc::new(start(
         if joining.is_some() { Output::Offline } else { options.output },
         // Always the sender (a joined window too): the 3D stage's viewer

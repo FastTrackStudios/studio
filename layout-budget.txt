@@ -29,6 +29,10 @@
   44 audio-item
    3 audio-item-document
    3 audio-item-player
+   6 audio-session
+   0 audio-session-fake
+   3 audio-session-ios
+   3 audio-session-none
   67 automation
    2 automation-conformance
    0 automation-lane
@@ -62,6 +66,7 @@
   14 components
    9 control-surface
    0 cradle-mix
+   1 crash-report
  140 curve
    0 daslight
   38 delay
@@ -154,6 +159,7 @@
    0 keyflow-lsp
    0 kf
   13 level-scale
+   1 library-bundle
   25 light-arena
    1 light-beams
   24 light-colour
@@ -365,6 +371,7 @@
    1 sound-space
   14 sound-tags
  110 spelling
+   1 stage-feed-inprocess
    1 stage-link
   11 stage-picture
    2 stage-view

@@ -1,0 +1,31 @@
+[package]
+name = "stage-feed-inprocess"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The 3D stage drawn in the app's own process (a phone runs no second process): one stage, lit by the engine's sACN on a loopback port, its pictures drawn by a Blitz widget on the window's device"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+stage-3d.workspace = true
+lighting-data.workspace = true
+dioxus.workspace = true
+dioxus-native-dom.workspace = true
+blitz-dom.workspace = true
+anyrender.workspace = true
+wgpu.workspace = true
+wgpu_context.workspace = true
+peniko.workspace = true
+kurbo.workspace = true
+futures-timer.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+# The stage's Metal textures taken into the window's device as they are
+# (`gpu::import`): the objc2-metal wgpu-hal is built on.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6.4"
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLTexture", "MTLResource"] }

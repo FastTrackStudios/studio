@@ -1657,6 +1657,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-session"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "audio-session-fake"
+version = "0.1.0"
+dependencies = [
+ "audio-session",
+]
+
+[[package]]
+name = "audio-session-ios"
+version = "0.1.0"
+dependencies = [
+ "audio-session",
+ "objc2-avf-audio",
+ "objc2-foundation 0.3.2",
+ "tracing",
+]
+
+[[package]]
+name = "audio-session-none"
+version = "0.1.0"
+dependencies = [
+ "audio-session",
+]
+
+[[package]]
 name = "auth-client"
 version = "0.1.0"
 source = "git+https://github.com/FastTrackStudios/auth?rev=39f4bf2d8eb438fe4773a753314d643603885374#39f4bf2d8eb438fe4773a753314d643603885374"
@@ -5233,6 +5264,15 @@ dependencies = [
 [[package]]
 name = "cradle-mix"
 version = "0.1.0"
+
+[[package]]
+name = "crash-report"
+version = "0.1.0"
+dependencies = [
+ "objc2-foundation 0.3.2",
+ "tempfile",
+ "tracing",
+]
 
 [[package]]
 name = "crc"
@@ -11549,6 +11589,19 @@ name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
+name = "library-bundle"
+version = "0.1.0"
+dependencies = [
+ "chart-apply",
+ "launcher-model",
+ "project",
+ "session-text",
+ "setlist",
+ "setlist-fake",
+ "tempfile",
+]
 
 [[package]]
 name = "libredox"
@@ -20060,6 +20113,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "stage-feed-inprocess"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "futures-timer",
+ "kurbo 0.13.1",
+ "lighting-data",
+ "objc2 0.6.5",
+ "objc2-metal 0.3.2",
+ "peniko 0.6.1",
+ "serde_json",
+ "stage-3d",
+ "tracing",
+ "wgpu 30.0.2",
+ "wgpu_context",
+]
+
+[[package]]
 name = "stage-link"
 version = "0.1.0"
 dependencies = [
@@ -20370,6 +20444,7 @@ dependencies = [
  "audio-device",
  "audio-files",
  "audio-item",
+ "audio-session",
  "base64 0.22.1",
  "blitz-dom",
  "blitz-shell",
@@ -20380,6 +20455,7 @@ dependencies = [
  "chart-apply",
  "chart-editing",
  "comping",
+ "crash-report",
  "desk-view",
  "dioxus",
  "dioxus-native",
@@ -20417,9 +20493,9 @@ dependencies = [
  "launcher-model",
  "launcher-view",
  "libc",
+ "library-bundle",
  "light-fixture",
  "light-patch",
- "lighting-data",
  "lighting-item",
  "lighting-item-view",
  "lighting-lens",
@@ -20440,9 +20516,7 @@ dependencies = [
  "mixer-view-model",
  "notation-view",
  "objc2 0.6.5",
- "objc2-avf-audio",
  "objc2-foundation 0.3.2",
- "objc2-metal 0.3.2",
  "objc2-ui-kit 0.3.2",
  "palette 0.1.0",
  "patch",
@@ -20479,7 +20553,7 @@ dependencies = [
  "signal-view",
  "signal-view-model",
  "song",
- "stage-3d",
+ "stage-feed-inprocess",
  "stage-link",
  "stage-picture",
  "stage-view",
@@ -20520,6 +20594,9 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "arrangement-canvas",
+ "audio-session",
+ "audio-session-ios",
+ "audio-session-none",
  "carrier",
  "item",
  "lan-carrier",

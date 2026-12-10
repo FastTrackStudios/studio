@@ -197,7 +197,7 @@ fn stage_on(venue: &Path, port: u16, shown: (u32, u32)) -> (u16, Rc<Result<Stage
         }
         let resources = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
         let files = StageFiles { name: venue.file_stem().map_or_else(|| VENUE.to_owned(), |name| name.to_string_lossy().into_owned()), venue: venue.to_path_buf(), ..StageFiles::find(resources.as_deref()) };
-        crate::phone::layout_log::say(&format!("the stage started on {}: {}x{} px", files.name, shown.0, shown.1));
+        tracing::info!(venue = %files.name, width = shown.0, height = shown.1, "the stage started");
         let stage = Rc::new(start(&files, port, shown));
         *slot = Some((venue.to_path_buf(), port, stage.clone()));
         (port, stage)
@@ -213,12 +213,10 @@ pub fn port_or(port: u16) -> u16 {
 /// The 3D stage in this process, filling its box: the phone's
 /// `stage_pane::StageLive`. Drawn while any feed shows it.
 #[component]
-pub fn StageFeed(venue: PathBuf, port: u16, #[props(default)] blind: bool) -> Element {
-    let shown = use_hook(|| {
-        // The feed's box: the window's width at 16:9, in the device's pixels.
-        let (width, scale) = crate::phone::window_width();
-        ((width * scale) as u32, (launcher_view::feed_height(width) * scale) as u32)
-    });
+///
+/// `shown`: the feed's box in the device's pixels, what the stage first
+/// renders at (it follows the box once laid out).
+pub fn StageFeed(venue: PathBuf, port: u16, shown: (u32, u32), #[props(default)] blind: bool) -> Element {
     let (_, stage) = use_hook(|| stage_on(&venue, port, shown));
     let stage = match stage.as_ref() {
         Ok(_) => stage,
@@ -386,7 +384,7 @@ impl blitz_dom::Widget for StageWidget {
             self.said.0 = true;
             tracing::info!(width, height, gpu = self.gpu.is_some(), "phone: the stage's widget paints");
             let picture = self.offscreen().and_then(Offscreen::latest_gpu).map(|picture| (picture.slot, picture.width, picture.height));
-            crate::phone::layout_log::say(&format!("stage widget's first paint: {width}x{height} px (its content box), gpu {}, newest picture (slot, w, h) {picture:?}", self.gpu.is_some()));
+            tracing::info!(width, height, gpu = self.gpu.is_some(), picture = ?picture, "the stage widget's first paint");
         }
         let Some((device, queue)) = self.gpu.clone() else {
             self.say_nothing("no GPU device from the renderer");

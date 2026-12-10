@@ -1,0 +1,13 @@
+[package]
+name = "audio-session-none"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The audio session where there's none to set (a desktop, a browser): every activation is done"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+audio-session.workspace = true

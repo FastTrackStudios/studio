@@ -50,7 +50,7 @@ window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fon
 # only a phone has (`src/phone`): the 3D stage drawn in this process, the
 # library given to its Documents, iOS's scene and audio session. Required on
 # iOS (scripts/bundle/ios.sh); `just studio-phone` on a desktop.
-phone = ["window", "dep:stage-3d", "dep:lighting-data", "dep:chart-apply", "dep:objc2", "dep:objc2-metal"]
+phone = ["window", "dep:stage-feed-inprocess", "dep:library-bundle", "dep:crash-report"]
 # The showcase: windows headless on the CPU, run from scripts, filmed.
 showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:tracing-subscriber"]
 
@@ -275,26 +275,23 @@ jiff.workspace = true
 song.workspace = true
 session-text.workspace = true
 
-# The phone's 3D stage, drawn in this process (`phone::stage`), and its
-# files; the made-up library's songs laid out from their charts.
-stage-3d = { workspace = true, optional = true }
-lighting-data = { workspace = true, optional = true }
-chart-apply = { workspace = true, optional = true }
+# The phone's 3D stage, drawn in this process; the library the app was
+# built with; its crash files (`phone`'s bootstrap).
+stage-feed-inprocess = { workspace = true, optional = true }
+library-bundle = { workspace = true, optional = true }
+crash-report = { workspace = true, optional = true }
+# The engine's audio session, set before the sound card opens (the
+# assembly's, per platform).
+audio-session.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }
 
-# The phone's stage textures taken into the window's device as they are
-# (`phone::stage::gpu::import`): the objc2-metal wgpu-hal is built on.
-[target.'cfg(target_vendor = "apple")'.dependencies]
-objc2 = { version = "0.6.4", optional = true }
-objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLTexture", "MTLResource"], optional = true }
-
-# iOS: the UIScene lifecycle iOS 27 requires (`phone::ios_scene`) and the
-# audio session the engine plays in (`phone::audio_session`).
+# iOS: the UIScene lifecycle iOS 27 requires (`phone::ios_scene`, the
+# phone's bootstrap).
 [target.'cfg(target_os = "ios")'.dependencies]
-objc2-avf-audio = { version = "0.3.2", features = ["AVAudioSession", "AVAudioSessionTypes"] }
-objc2-foundation = { version = "0.3.2", features = ["NSBundle", "NSError", "NSString"] }
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]

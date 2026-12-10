@@ -1,0 +1,19 @@
+[package]
+name = "crash-report"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Crashes that reach us with no one doing anything: a panic written to a file in the app's folder as it happens, sent as a span on the next launch; the collector an app bundle names"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+tracing.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-foundation = { version = "0.3.2", features = ["NSBundle", "NSString"] }
+
+[dev-dependencies]
+tempfile = "3"
