@@ -297,6 +297,12 @@ impl blitz_dom::Widget for StageWidget {
         self.requires_redraw()
     }
 
+    /// The stage's texture fills the widget: drawn as a layer over the page
+    /// kept, so a new frame of the stage repaints it alone, not the page.
+    fn composite_texture(&self) -> Option<anyrender::ResourceId> {
+        self.texture.as_ref().map(|(_, id)| *id)
+    }
+
     fn paint(&mut self, ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, _scale: f64) -> anyrender::Scene {
         use anyrender::PaintScene as _;
         let mut scene = anyrender::Scene::new();

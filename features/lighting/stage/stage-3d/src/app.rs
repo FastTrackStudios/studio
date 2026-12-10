@@ -1425,6 +1425,14 @@ impl Headless {
             .expect("polling the render device");
     }
 
+    /// One frame, not waited for: on a device another renderer shares (a
+    /// window's), a blocking poll holds the device while the GPU works, and
+    /// the window's own frames wait behind it. Whoever steps paces itself
+    /// on the queue ([`wgpu::Queue::on_submitted_work_done`]).
+    pub fn step_unwaited(&mut self) {
+        self.subapps.update();
+    }
+
     /// The main world, to read what was spawned and what it shows.
     pub fn world_mut(&mut self) -> &mut World {
         self.subapps.main.world_mut()

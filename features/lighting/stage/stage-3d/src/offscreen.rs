@@ -256,6 +256,10 @@ fn draw_shared(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>,
     let config = VizConfig { width: size.0, height: size.1, quality: spend.quality, ..config.clone() };
     let mut headless = Headless::build_shared(config, dmx, gdtf, &gpu, view);
     let span = tracing::info_span!("stage_3d.offscreen", width = size.0, height = size.1, fps = spend.fps, gpu = "shared").entered();
+    // The last frame's GPU work is done; the time from one frame's start to
+    // its work done is the step's.
+    let done = Arc::new(AtomicBool::new(true));
+    let mut gpu_started = Instant::now();
     let mut last = Instant::now().checked_sub(spend.frame_time()).unwrap_or_else(Instant::now);
     let mut number = 0;
     while !shared.stop.load(Ordering::Relaxed) {
@@ -277,9 +281,21 @@ fn draw_shared(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>,
         if !wait.is_zero() {
             std::thread::sleep(wait);
         }
+        // The last frame's GPU work not done yet: no new frame on top of it
+        // (the GPU would fall behind, and the window's frames with it).
+        if !done.load(Ordering::Acquire) {
+            // Non-blocking: it runs the callbacks of work done, nothing else.
+            let _ = gpu.device.poll(wgpu::PollType::Poll);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            continue;
+        }
+        let ms = gpu_started.elapsed().as_secs_f64() * 1e3;
         last = Instant::now();
-        headless.step();
-        let ms = last.elapsed().as_secs_f64() * 1e3;
+        headless.step_unwaited();
+        done.store(false, Ordering::Release);
+        let flag = done.clone();
+        gpu.queue.on_submitted_work_done(move || flag.store(true, Ordering::Release));
+        gpu_started = last;
         number += 1;
         *shared.latest_gpu.lock().unwrap_or_else(PoisonError::into_inner) = Some(GpuPicture { texture: texture.clone(), width: size.0, height: size.1, number });
         let mut steps = shared.steps.lock().unwrap_or_else(PoisonError::into_inner);

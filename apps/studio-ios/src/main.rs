@@ -21,6 +21,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    pace_to_display();
     // First, so everything after it is traced.
     let _telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
         Ok(telemetry) => telemetry,
@@ -73,4 +74,15 @@ fn library_root() -> PathBuf {
         return std::env::var_os("HOME").map_or_else(|| PathBuf::from("Documents"), |home| PathBuf::from(home).join("Documents"));
     }
     dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("studio-ios")
+}
+
+/// Frames for a page update (a fader dragged, a tab opened) at the screen's
+/// rate: Blitz paces them to `FTS_MAX_FPS`, 30 on iOS unless it's set, so a
+/// drag moved at 30 on a 120 Hz phone. 120 (ProMotion; a 60 Hz screen draws
+/// each at its next refresh); a launch that sets it keeps its own.
+fn pace_to_display() {
+    if std::env::var_os("FTS_MAX_FPS").is_none() {
+        // SAFETY: first thing in `main`, before any thread is started.
+        unsafe { std::env::set_var("FTS_MAX_FPS", "120") };
+    }
 }
