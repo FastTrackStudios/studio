@@ -488,7 +488,7 @@ pub fn LauncherPanel() -> Element {
                 ..{
                     let hub = hub.borrow();
                     let store = hub.engine().setlist_store();
-                    home(places, store.as_deref(), &hub.engine().presets(), project_name(&screen))
+                    home(&launcher_home::files::Disk, places, store.as_deref(), &hub.engine().presets(), project_name(&screen))
                 }
             },
             _ => Launcher::default(),
@@ -550,6 +550,7 @@ pub fn LauncherPanel() -> Element {
                     order.set(screen.platform.hub.as_ref().and_then(|hub| {
                         let store = hub.borrow().engine().setlist_store()?;
                         running_order(
+                            &launcher_home::files::Disk,
                             &*store,
                             &setlist,
                             screen.platform.home.as_ref().map(|places| places.setlists.as_path()),
@@ -559,13 +560,13 @@ pub fn LauncherPanel() -> Element {
                 if let Some(Opened::Session(path)) = next.top()
                     && was.top() != next.top()
                 {
-                    session.set(Some(session_facts(Path::new(path))));
+                    session.set(Some(session_facts(&launcher_home::files::Disk, Path::new(path))));
                 }
                 // Chart, Lyrics and Ignition's tabs: the song read from its file when it changes.
                 if next.tab().is_some_and(|tab| matches!(tab, Tab::Chart | Tab::Lyrics) || tab.is_lights())
                     && (song.peek().is_none() || was.song != next.song || was.top() != next.top())
                 {
-                    let read = order.peek().as_ref().and_then(|order| read_song(order, next.song));
+                    let read = order.peek().as_ref().and_then(|order| read_song(&launcher_home::files::Disk, order, next.song));
                     song.set(read.as_ref().map(|read| read.sheet.clone()));
                     chart.set(read);
                 }

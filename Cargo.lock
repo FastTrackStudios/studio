@@ -11399,6 +11399,7 @@ dependencies = [
  "signal",
  "studio-config",
  "tracing",
+ "web-time",
 ]
 
 [[package]]
@@ -20948,6 +20949,7 @@ dependencies = [
  "futures-util",
  "item",
  "js-sys",
+ "launcher-home",
  "launcher-model",
  "launcher-view",
  "lyrics-view",

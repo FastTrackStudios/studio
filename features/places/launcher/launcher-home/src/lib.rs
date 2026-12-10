@@ -16,6 +16,10 @@ use launcher_model::{Launcher, Recents, RowKind, RunningOrder, SessionCard, Sess
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore};
 
+pub mod files;
+
+use files::SongFiles;
+
 /// The recent projects' file's name, in Studio's data folder.
 pub const RECENT_FILE: &str = "recent.json";
 
@@ -95,28 +99,24 @@ pub fn today() -> setlist::Date {
 
 /// What Home lists now: `project` the project open in the window, by name.
 #[must_use]
-pub fn home<S: SetlistStore + ?Sized>(places: &Places, store: Option<&S>, presets: &signal::Presets, project: Option<String>) -> Launcher {
+pub fn home<S: SetlistStore + ?Sized>(files: &dyn SongFiles, places: &Places, store: Option<&S>, presets: &signal::Presets, project: Option<String>) -> Launcher {
     let all = store.as_ref().map(|store| store.setlists()).unwrap_or_default();
     let library = store.as_ref().map(|store| store.library()).unwrap_or_default();
     let mut setlists = launcher_model::setlist_cards(&all);
     // A setlist's own art: `<its name>.png` (or .jpg…) in the setlists' folder.
     for card in &mut setlists {
-        card.art = art_in(&places.setlists, Some(&card.name));
+        card.art = art_in(files, &places.setlists, Some(&card.name));
     }
     // Sessions: the library's songs, each with its art (`Media/cover.*`, else
     // its folder's) and the tags its sets give it; else the songs' folder.
     let root = places.songs.display().to_string();
     let saved = |path: &str| {
-        session_file(Path::new(path))
-            .and_then(|file| std::fs::metadata(file).ok())
-            .and_then(|meta| meta.modified().ok())
-            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+        session_file(files, Path::new(path)).and_then(|file| files.version(&file)).map_or(0, |(at, _)| at)
     };
-    let song_art = |folder: &str| art_in(&Path::new(folder).join("Media"), None).or_else(|| art_in(Path::new(folder), None));
-    let sessions = if library.is_empty() { sessions(&places.songs) } else { launcher_model::library_sessions(&library, &all, &root, saved, song_art) };
-    let records = launcher_model::record_cards(&setlists, &all, &library, |name| art_in(&places.setlists, Some(name)));
-    let shows = launcher_model::show_cards(&all, &setlists, |name| art_in(&places.setlists, Some(name)));
+    let song_art = |folder: &str| art_in(files, &Path::new(folder).join("Media"), None).or_else(|| art_in(files, Path::new(folder), None));
+    let sessions = if library.is_empty() { sessions(files, &places.songs) } else { launcher_model::library_sessions(&library, &all, &root, saved, song_art) };
+    let records = launcher_model::record_cards(&setlists, &all, &library, |name| art_in(files, &places.setlists, Some(name)));
+    let shows = launcher_model::show_cards(&all, &setlists, |name| art_in(files, &places.setlists, Some(name)));
     Launcher {
         recent: places.recents().list().to_vec(),
         setlists: setlists.clone(),
@@ -140,35 +140,24 @@ const HISTORY: &str = ".session-history";
 /// A session folder's own file: `<folder>/<folder's name>.session`, else
 /// the folder's one `.session` (a `Title - Artist` folder holds
 /// `Title.session`); the first when there's no file yet.
-pub fn session_file(folder: &Path) -> Option<PathBuf> {
+pub fn session_file(files: &dyn SongFiles, folder: &Path) -> Option<PathBuf> {
     let name = folder.file_name()?.to_string_lossy();
     let named = folder.join(format!("{name}.session"));
-    if named.is_file() {
+    if files.is_file(&named) {
         return Some(named);
     }
-    let found = std::fs::read_dir(folder)
-        .ok()
-        .and_then(|entries| entries.flatten().map(|entry| entry.path()).find(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "session")));
+    let found = files.entries(folder).into_iter().find(|path| path.extension().is_some_and(|ext| ext == "session") && files.is_file(path));
     Some(found.unwrap_or(named))
 }
 
 /// The session folders in `songs` (each a folder holding its own
 /// `.session`, or the history of one not saved yet), the latest saved
 /// first.
-pub fn sessions(songs: &Path) -> Vec<SessionCard> {
-    let Ok(entries) = std::fs::read_dir(songs) else {
-        return Vec::new();
-    };
-    let found = entries.filter_map(Result::ok).filter_map(|entry| {
-        let folder = entry.path();
-        let saved = [session_file(&folder)?, folder.join(HISTORY)]
-            .iter()
-            .find_map(|file| std::fs::metadata(file).ok())?
-            .modified()
-            .ok()?;
-        let at = saved
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+pub fn sessions(files: &dyn SongFiles, songs: &Path) -> Vec<SessionCard> {
+    let found = files.entries(songs).into_iter().filter_map(|folder| {
+        let mine = [session_file(files, &folder)?, folder.join(HISTORY)];
+        let here = mine.iter().find(|file| files.exists(file))?;
+        let at = files.version(here).map_or(0, |(at, _)| at);
         let title = folder.file_name()?.to_string_lossy().into_owned();
         Some((folder.display().to_string(), title, at))
     });
@@ -182,22 +171,42 @@ pub fn sessions(songs: &Path) -> Vec<SessionCard> {
 /// # Errors
 ///
 /// The file isn't there or doesn't read (the words).
-pub fn read_session(folder: &Path) -> Result<ProjectState, String> {
-    let file = session_file(folder).ok_or_else(|| format!("{} isn't a session folder", folder.display()))?;
-    if !file.exists() && folder.join(HISTORY).exists() {
+pub fn read_session(files: &dyn SongFiles, folder: &Path) -> Result<ProjectState, String> {
+    let file = session_file(files, folder).ok_or_else(|| format!("{} isn't a session folder", folder.display()))?;
+    if !files.exists(&file) && files.exists(&folder.join(HISTORY)) {
         return Ok(ProjectState::default());
     }
-    let text = session_text::light_show::read_whole(&file).map_err(|why| why.to_string())?;
+    let text = read_whole(files, &file)?;
     session_text::from_text(&text).map_err(|why| why.to_string())
 }
 
+/// A song's text read whole (`session_text::light_show::read_whole`, over
+/// `files`): the show its `light-show` line names joined in from its file
+/// beside it; a show named but not there yet is none.
+///
+/// # Errors
+///
+/// The file or its show's file doesn't read, or the show isn't session text.
+pub fn read_whole(files: &dyn SongFiles, file: &Path) -> Result<String, String> {
+    use session_text::light_show;
+    let raw = files.read(file)?;
+    let (show, text) = light_show::chosen(&raw);
+    let Some(name) = show else { return Ok(text) };
+    let path = light_show::file(file.parent().unwrap_or(Path::new(".")), &name);
+    if !files.is_file(&path) {
+        return Ok(text);
+    }
+    let show = files.read(&path)?;
+    light_show::join(&text, &show).map_err(|error| format!("{}, {error}", path.display()))
+}
+
 /// What a session's files say about it.
-pub fn session_facts(folder: &Path) -> SessionFacts {
+pub fn session_facts(files: &dyn SongFiles, folder: &Path) -> SessionFacts {
     let title = folder
         .file_name()
         .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
     let path = folder.display().to_string();
-    match read_session(folder) {
+    match read_session(files, folder) {
         Ok(project) => {
             let page = chart_editing::page(&project, &title);
             SessionFacts {
@@ -260,16 +269,18 @@ pub struct SongRead {
     pub none: Option<String>,
     /// The song as its file has it (its sections and tempo for the bar).
     pub project: project::ProjectState,
+    /// How long it plays, seconds: the set's word for it, else its chart's.
+    pub length: Option<f64>,
     /// Its light shows (its `.ignition` files, and its own lighting when
     /// that's still in its text), the one loaded, its cues (its sections).
     pub shows: launcher_model::ignition::Shows,
 }
 
 /// Song `n` of `order`'s songs, read from its session's file.
-pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
+pub fn read_song(files: &dyn SongFiles, order: &RunningOrder, n: usize) -> Option<SongRead> {
     let songs = order.songs();
     let row = songs.get(n)?;
-    let RowKind::Song { key, folder, .. } = &row.what else {
+    let RowKind::Song { key, folder, length, .. } = &row.what else {
         return None;
     };
     let mut sheet = SongSheet {
@@ -282,11 +293,11 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
     let Some(folder) = folder else {
         return Some(SongRead {
             sheet,
-            none: Some(format!("{} isn't on this machine", row.title)),
+            none: Some(format!("{} isn't in this library", row.title)),
             ..SongRead::default()
         });
     };
-    let project = match read_session(Path::new(folder)) {
+    let project = match read_session(files, Path::new(folder)) {
         Ok(project) => project,
         Err(why) => {
             return Some(SongRead {
@@ -306,13 +317,15 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
         .map(|section| (section.name.clone(), section.bars.len()))
         .collect();
     let none = text.is_none().then(|| format!("{} has no chart yet", row.title));
+    let length = length.or_else(|| song_length(&page));
     Some(SongRead {
+        length,
         sheet,
         page,
         text: text.unwrap_or_default(),
         venue: venue_of(&project),
         none,
-        shows: song_shows(Path::new(folder), &project),
+        shows: song_shows(files, Path::new(folder), &project),
         project,
     })
 }
@@ -321,12 +334,22 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
 /// `.ignition` file, the one its text names loaded; a song whose lighting
 /// is still in its own text has that as a show too, loaded. Its cues are
 /// its sections; a show follows playback when it has audio to follow.
-fn song_shows(folder: &Path, project: &ProjectState) -> launcher_model::ignition::Shows {
+fn song_shows(files: &dyn SongFiles, folder: &Path, project: &ProjectState) -> launcher_model::ignition::Shows {
     use launcher_model::ignition::{Cue, IN_THE_SONG, Shows};
-    let mut names = session_text::light_show::shows(folder);
+    // Each show's file, as `session_text::light_show::shows` finds them.
+    let one = session_text::light_show::file(folder, "show");
+    let mut names: Vec<String> = one
+        .parent()
+        .map(|shows| files.entries(shows))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|path| path.extension() == one.extension())
+        .filter_map(|path| path.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
+        .collect();
+    names.sort();
     // The `light-show` line sits by the `version` line, at the top.
-    let head: String = session_file(folder)
-        .and_then(|file| std::fs::read_to_string(file).ok())
+    let head: String = session_file(files, folder)
+        .and_then(|file| files.read(&file).ok())
         .map(|text| text.lines().take(16).collect::<Vec<_>>().join("\n"))
         .unwrap_or_default();
     let (chosen, _) = session_text::light_show::chosen(&head);
@@ -347,9 +370,9 @@ fn song_shows(folder: &Path, project: &ProjectState) -> launcher_model::ignition
 
 /// Setlist `id`'s running order, if it reads, each song here given the
 /// key, tempo and length its chart says where the set doesn't.
-pub fn running_order<S: SetlistStore + ?Sized>(store: &S, id: &SetlistId, setlists: Option<&Path>) -> Option<RunningOrder> {
+pub fn running_order<S: SetlistStore + ?Sized>(files: &dyn SongFiles, store: &S, id: &SetlistId, setlists: Option<&Path>) -> Option<RunningOrder> {
     let span = tracing::info_span!("home.read_order", setlist = %id.0, songs = tracing::field::Empty, ms = tracing::field::Empty).entered();
-    let started = std::time::Instant::now();
+    let started = web_time::Instant::now();
     let resolved = store.resolve(id.clone()).ok()?;
     let mut order = launcher_model::running_order(&resolved, &store.library());
     order.teams = launcher_model::teams(&resolved.setlist, &store.setlists());
@@ -362,7 +385,7 @@ pub fn running_order<S: SetlistStore + ?Sized>(store: &S, id: &SetlistId, setlis
             ..
         } = &mut row.what
             && (key.is_none() || tempo.is_none() || length.is_none())
-            && let Some(chart) = chart_facts(Path::new(folder), &row.title)
+            && let Some(chart) = chart_facts(files, Path::new(folder), &row.title)
         {
             *key = key.take().or(chart.key);
             *tempo = tempo.or(chart.tempo);
@@ -370,10 +393,10 @@ pub fn running_order<S: SetlistStore + ?Sized>(store: &S, id: &SetlistId, setlis
         }
         if let RowKind::Song { folder: Some(folder), .. } = &row.what {
             let folder = Path::new(folder);
-            row.art = art_in(&folder.join("Media"), None).or_else(|| art_in(folder, None));
+            row.art = art_in(files, &folder.join("Media"), None).or_else(|| art_in(files, folder, None));
         }
     }
-    order.facts.art = setlists.and_then(|folder| art_in(folder, Some(&order.name)));
+    order.facts.art = setlists.and_then(|folder| art_in(files, folder, Some(&order.name)));
     span.record("songs", order.songs().len());
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
     Some(order)
@@ -389,23 +412,26 @@ struct ChartFacts {
 
 /// The chart facts of the session in `folder`, read once per version of
 /// its file: a whole session reads in seconds, and Home asks on every open.
-fn chart_facts(folder: &Path, title: &str) -> Option<ChartFacts> {
+fn chart_facts(files: &dyn SongFiles, folder: &Path, title: &str) -> Option<ChartFacts> {
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};
-    type Version = (Option<std::time::SystemTime>, u64);
+    type Version = (i64, u64);
     // layout:allow(static) each session's chart facts, read once per version of its file (Home asks on every open)
     static READ: LazyLock<Mutex<HashMap<PathBuf, (Version, ChartFacts)>>> = LazyLock::new(Default::default);
-    let file = session_file(folder)?;
-    let version = std::fs::metadata(&file).map_or((None, 0), |meta| (meta.modified().ok(), meta.len()));
-    if let Some((at, facts)) = READ.lock().ok()?.get(&file)
+    let file = session_file(files, folder)?;
+    let version = files.version(&file);
+    if let Some(version) = version
+        && let Some((at, facts)) = READ.lock().ok()?.get(&file)
         && *at == version
     {
         return Some(facts.clone());
     }
-    let project = read_session(folder).ok()?;
+    let project = read_session(files, folder).ok()?;
     let page = chart_editing::page(&project, title);
     let facts = ChartFacts { key: page.key.clone(), tempo: page.tempo, length: song_length(&page) };
-    READ.lock().ok()?.insert(file, (version, facts.clone()));
+    if let Some(version) = version {
+        READ.lock().ok()?.insert(file, (version, facts.clone()));
+    }
     Some(facts)
 }
 
@@ -424,7 +450,7 @@ const ART_MOST: u64 = 4 * 1024 * 1024;
 /// image beside its file named as it is (`JT's Senior Recital.png`); for a
 /// song, its folder's `cover`, `art`, `folder` or `album` image, else its
 /// only image. None when there's none (a cover is generated).
-pub fn art_in(folder: &Path, named: Option<&str>) -> Option<String> {
+pub fn art_in(files: &dyn SongFiles, folder: &Path, named: Option<&str>) -> Option<String> {
     let typed = |path: &Path| {
         let ext = path.extension()?.to_str()?.to_lowercase();
         ART.iter().find(|(each, _)| *each == ext).map(|(_, kind)| *kind)
@@ -433,14 +459,9 @@ pub fn art_in(folder: &Path, named: Option<&str>) -> Option<String> {
         Some(name) => ART
             .iter()
             .map(|(ext, _)| folder.join(format!("{name}.{ext}")))
-            .find(|path| path.is_file()),
+            .find(|path| files.is_file(path)),
         None => {
-            let images: Vec<PathBuf> = std::fs::read_dir(folder)
-                .ok()?
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|path| path.is_file() && typed(path).is_some())
-                .collect();
+            let images: Vec<PathBuf> = files.entries(folder).into_iter().filter(|path| typed(path).is_some() && files.is_file(path)).collect();
             let named = |path: &&PathBuf| {
                 path.file_stem()
                     .and_then(|stem| stem.to_str())
@@ -454,10 +475,7 @@ pub fn art_in(folder: &Path, named: Option<&str>) -> Option<String> {
         }
     }?;
     let kind = typed(&found)?;
-    if std::fs::metadata(&found).ok()?.len() > ART_MOST {
-        return None;
-    }
-    let bytes = std::fs::read(&found).ok()?;
+    let bytes = files.read_bytes(&found, ART_MOST)?;
     use base64::Engine as _;
     Some(format!(
         "data:{kind};base64,{}",
@@ -466,7 +484,7 @@ pub fn art_in(folder: &Path, named: Option<&str>) -> Option<String> {
 }
 
 /// How long a chart plays: where its last bar ends, seconds.
-fn song_length(page: &chart::ChartPage) -> Option<f64> {
+pub fn song_length(page: &chart::ChartPage) -> Option<f64> {
     page.sections
         .iter()
         .flat_map(|section| &section.bars)

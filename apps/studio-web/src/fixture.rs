@@ -81,7 +81,7 @@ pub fn drive(today: i64) -> Result<FakeDrive, String> {
     let files = MemoryFiles::default();
     for (song, chart) in MADE_UP {
         let folder = folders.songs.join(song);
-        let file = crate::library::session_file(&folder).ok_or("a song folder has a name")?;
+        let file = folder.join(format!("{song}.session"));
         files.write(&file, &session_text::to_text(&charted(chart, song)?)).map_err(|why| why.to_string())?;
     }
     // In old Studio's form, one song folder a line, as the phone writes it.

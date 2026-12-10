@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use drive_access::{DocPath, DriveAccess, DriveError, OrgId, Subscription};
 use launcher_model::navigation::Opened;
-use launcher_model::{Launcher, RowKind, RunningOrder, SessionCard, SongSheet};
+use launcher_model::{Launcher, RowKind, RunningOrder, SessionCard};
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore as _};
 use studio_web_assembly::{AnyDrive, Files as _, Store};
@@ -260,7 +260,7 @@ pub async fn fetch_sessions(library: &Library, order: &RunningOrder) {
         .songs()
         .iter()
         .filter_map(|row| match &row.what {
-            RowKind::Song { folder: Some(folder), .. } => session_file(Path::new(folder)),
+            RowKind::Song { folder: Some(folder), .. } => session_file(&library.store, Path::new(folder)),
             _ => None,
         })
         .filter(|file| library.store.files().read(file).is_err() && library.store.files().is_file(file))
@@ -280,11 +280,6 @@ pub async fn fetch_sessions(library: &Library, order: &RunningOrder) {
 }
 
 /// A session folder's own file: `<folder>/<folder's name>.session`.
-pub fn session_file(folder: &Path) -> Option<PathBuf> {
-    let name = folder.file_name()?.to_string_lossy();
-    Some(folder.join(format!("{name}.session")))
-}
-
 /// What Home lists; `today` as Home says it.
 pub fn home(store: &Store, today: setlist::Date) -> Launcher {
     let all = store.setlists();
@@ -308,13 +303,7 @@ pub fn home(store: &Store, today: setlist::Date) -> Launcher {
 
 /// The session folders in the songs' folder.
 fn sessions(store: &Store) -> Vec<SessionCard> {
-    let songs = folders().songs;
-    let found = store.files().entries(&songs).unwrap_or_default().into_iter().filter_map(|folder| {
-        session_file(&folder).filter(|file| store.files().is_file(file))?;
-        let title = folder.file_name()?.to_string_lossy().into_owned();
-        Some((folder.display().to_string(), title, 0))
-    });
-    launcher_model::session_cards(found)
+    launcher_home::sessions(&InMemory(store), &folders().songs)
 }
 
 /// The project a session folder's file describes.
@@ -323,39 +312,39 @@ fn sessions(store: &Store) -> Vec<SessionCard> {
 ///
 /// The file isn't there, isn't fetched, or doesn't read (the words).
 pub fn read_session(store: &Store, folder: &Path) -> Result<ProjectState, String> {
-    let file = session_file(folder).ok_or_else(|| format!("{} isn't a session folder", folder.display()))?;
-    let text = store.files().read(&file).map_err(|why| why.to_string())?;
-    session_text::from_text(&text).map_err(|why| why.to_string())
+    launcher_home::read_session(&InMemory(store), folder)
 }
 
 /// Setlist `id`'s running order, its teams, each song given the key, tempo
-/// and length its chart says where the set doesn't.
+/// and length its chart says where the set doesn't (`launcher_home`'s).
 pub fn running_order(store: &Store, id: &SetlistId) -> Option<RunningOrder> {
-    let resolved = store.resolve(id.clone()).ok()?;
-    let mut order = launcher_model::running_order(&resolved, &store.library());
-    order.teams = launcher_model::teams(&resolved.setlist, &store.setlists());
-    for row in &mut order.rows {
-        if let RowKind::Song { key, tempo, length, folder: Some(folder), .. } = &mut row.what
-            && (key.is_none() || tempo.is_none() || length.is_none())
-            && let Ok(project) = read_session(store, Path::new(folder))
-        {
-            let page = chart_editing::page(&project, &row.title);
-            *key = key.take().or_else(|| page.key.clone());
-            *tempo = tempo.or(page.tempo);
-            *length = length.or_else(|| song_length(&page));
-        }
-    }
-    Some(order)
+    launcher_home::running_order(&InMemory(store), store, id, None)
 }
 
-/// How long a chart plays: where its last bar ends, seconds.
-pub fn song_length(page: &chart::ChartPage) -> Option<f64> {
-    page.sections
-        .iter()
-        .flat_map(|section| &section.bars)
-        .flat_map(|bar| bar.plays.iter().map(|(_, end)| *end))
-        .reduce(f64::max)
-        .filter(|end| *end > 0.0)
+/// A song folder's session file, as the library holds it.
+pub fn session_file(store: &Store, folder: &Path) -> Option<PathBuf> {
+    launcher_home::session_file(&InMemory(store), folder)
+}
+
+/// The library's files as Home reads them: those fetched from Drive.
+pub struct InMemory<'a>(pub &'a Store);
+
+impl launcher_home::files::SongFiles for InMemory<'_> {
+    fn entries(&self, folder: &Path) -> Vec<PathBuf> {
+        self.0.files().entries(folder).unwrap_or_default()
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        self.0.files().is_file(path)
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        self.0.files().is_dir(path)
+    }
+
+    fn read(&self, path: &Path) -> Result<String, String> {
+        self.0.files().read(path).map_err(|why| why.to_string())
+    }
 }
 
 /// The setlist called `name`, if there is one.
@@ -375,57 +364,12 @@ pub fn shared_setlist(store: &Store, shared: &drive_access::Shared) -> Option<Se
     shared.files.iter().filter(|file| file.path.as_str().ends_with(".setlist")).find_map(|file| setlist_at(store, &file.path))
 }
 
-/// A song of a set as Chart and Lyrics show it.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct SongRead {
-    pub sheet: SongSheet,
-    pub page: chart::ChartPage,
-    pub text: String,
-    /// The session, for the progress bar's sections.
-    pub project: ProjectState,
-    /// How long it plays, seconds.
-    pub length: Option<f64>,
-    /// Why there's no chart.
-    pub none: Option<String>,
-}
+/// A song of a set as Chart and Lyrics show it (`launcher_home`'s).
+pub type SongRead = launcher_home::SongRead;
 
 /// Song `n` of `order`'s songs, read from its session's file.
 pub fn read_song(store: &Store, order: &RunningOrder, n: usize) -> Option<SongRead> {
-    let songs = order.songs();
-    let row = songs.get(n)?;
-    let RowKind::Song { key, folder, length, .. } = &row.what else { return None };
-    let mut sheet = SongSheet { number: n + 1, of: songs.len(), title: row.title.clone(), key: key.clone(), ..SongSheet::default() };
-    let Some(folder) = folder else {
-        return Some(SongRead { sheet, none: Some(format!("{} isn't in this library", row.title)), ..SongRead::default() });
-    };
-    let project = match read_session(store, Path::new(folder)) {
-        Ok(project) => project,
-        Err(why) => return Some(SongRead { sheet, none: Some(why), ..SongRead::default() }),
-    };
-    let page = chart_editing::page(&project, &row.title);
-    let text = chart_editing::chart_source(&project, &row.title).map(|text| titled(&text, &row.title));
-    sheet.key = sheet.key.or_else(|| page.key.clone());
-    sheet.tempo = page.tempo;
-    sheet.sections = page.sections.iter().map(|section| (section.name.clone(), section.bars.len())).collect();
-    let none = text.is_none().then(|| format!("{} has no chart yet", row.title));
-    let length = length.or_else(|| song_length(&page));
-    Some(SongRead { sheet, page, text: text.unwrap_or_default(), project, length, none })
-}
-
-/// `text` with its placeholder title made `song`'s (Studio's `screen::titled`).
-pub fn titled(text: &str, song: &str) -> String {
-    if song.trim().is_empty() {
-        return text.to_owned();
-    }
-    let placeholder = |line: &str| matches!(line.trim(), "Chart" | "Song" | "\\title \"Chart\"" | "\\title \"Song\"");
-    let title = format!("\\title \"{}\"", song.trim().replace('"', "'").replace(';', ","));
-    let mut out = String::with_capacity(text.len() + title.len());
-    for (n, line) in text.lines().enumerate() {
-        let named = (n == 0 || line.trim_start().starts_with("\\title")) && placeholder(line);
-        out.push_str(if named { &title } else { line });
-        out.push('\n');
-    }
-    out
+    launcher_home::read_song(&InMemory(store), order, n)
 }
 
 /// A chart's words, lit as sung (Studio's `screen::lyrics_of`).

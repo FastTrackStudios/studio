@@ -159,7 +159,7 @@
    0 keyflow-lsp
    0 kf
   13 level-scale
-   1 launcher-home
+   2 launcher-home
    1 library-bundle
   25 light-arena
    1 light-beams

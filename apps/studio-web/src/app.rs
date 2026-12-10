@@ -400,7 +400,7 @@ pub fn Studio(ready: Ready) -> Element {
             (Some(read), Some(id)) => {
                 let n = at.read().song;
                 let file = order.read().as_ref().and_then(|order| match &order.songs().get(n)?.what {
-                    RowKind::Song { folder: Some(folder), .. } => library::session_file(std::path::Path::new(folder)),
+                    RowKind::Song { folder: Some(folder), .. } => library::session_file(&store, std::path::Path::new(folder)),
                     _ => None,
                 });
                 let keep = file.filter(|_| writes).map(keep_session.clone());

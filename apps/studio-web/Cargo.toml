@@ -17,6 +17,8 @@ split = ["dioxus/wasm-split"]
 [dependencies]
 # Home: what it shows and what a press does, and its page.
 launcher-model.workspace = true
+# What Home lists and a song as Chart reads it, as desktop and phone read them.
+launcher-home.workspace = true
 launcher-view.workspace = true
 setlist.workspace = true
 people.workspace = true
