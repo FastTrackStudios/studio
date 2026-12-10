@@ -1,0 +1,31 @@
+# Ignition's app build: `dx bundle` makes the macOS .app/.dmg from this
+# file, through `APP=ignition just bundle-macos` (scripts/bundle/macos.sh):
+#
+#   target/desktop/Ignition-<v>-macos-arm64.{dmg,zip}, signed, notarized, stapled
+#
+# What ships: `ignition` (the window, the engine in process: Studio's library
+# launched as Ignition, docs/apps.md) and beside it `stage-viz`, the 3D
+# stage's own program, started from the program's folder. Signed and
+# notarized as Studio is.
+
+[application]
+name = "Ignition"
+
+[bundle]
+identifier = "app.fasttrackstudio.ignition.mac"
+publisher = "FastTrackStudios"
+category = "Music"
+copyright = "© FastTrackStudios"
+short_description = "Ignition: each song's light show, played with the band"
+icon = ["../../scripts/desktop/icon-1024.png"]
+# Paths are from apps/ignition (dx runs here); as Studio's (its Dioxus.toml).
+resources = ["../../features/lighting/shared/lighting-data", "bundle/stage-viz-assets"]
+external_bin = ["../../target/bundle/stage-viz"]
+
+[bundle.macos]
+minimum_system_version = "13.0"
+signing_identity = "Developer ID Application: CODY JAMES WRIGHT (28C2G63DA7)"
+entitlements = "bundle/macos.entitlements"
+hardened_runtime = true
+# bundle/Info.plist.in with this build's version and number (macos.sh).
+info_plist_path = "../../target/bundle/Info.plist"

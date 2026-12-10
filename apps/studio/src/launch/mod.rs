@@ -131,6 +131,10 @@ struct Options {
     /// Reference mode from the start (`--reference`): each song's
     /// reference alone, nothing else loaded.
     reference: bool,
+    /// Follow Ableton Live at this address from the start
+    /// (`--follow-ableton <host>`): Studio Link told to send here, again
+    /// until Live is heard.
+    follow_ableton: Option<String>,
 }
 
 impl Options {
@@ -152,6 +156,7 @@ impl Options {
             stage_desk: false,
             stage_without: Vec::new(),
             reference: false,
+            follow_ableton: None,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -181,6 +186,9 @@ impl Options {
                 "--keep" => options.keep = true,
                 "--maximized" => options.maximized = true,
                 "--reference" => options.reference = true,
+                "--follow-ableton" => {
+                    options.follow_ableton = Some(args.next().cloned().ok_or("--follow-ableton takes Live's address or name (127.0.0.1 for Live on this machine)")?);
+                }
                 "--setlist" => {
                     options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
                 }
@@ -198,7 +206,7 @@ impl Options {
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -209,11 +217,72 @@ impl Options {
     }
 }
 
+/// Which of the family's apps this program is (`docs/apps.md`): the
+/// combined Studio, or an app of one domain over the same library until
+/// each has its own crates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Product {
+    /// Studio: everything, as the show's builds have it.
+    Studio,
+    /// Ignition: the lights alone. Each song's session (its timeline and
+    /// structure) and light show loaded, no track audio (no sound card,
+    /// reference mode), the timeline locked to Ableton's through Studio Link
+    /// (`--follow-ableton`, Live on this machine unless told), Home open on
+    /// the set's Ignition tab (the Console and the stage), sACN out, the
+    /// lights link hosted.
+    Ignition,
+}
+
+impl Product {
+    /// Its name, as the window's title and the telemetry say it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Product::Studio => "Studio",
+            Product::Ignition => "Ignition",
+        }
+    }
+
+    /// The launch arguments it adds before the ones given (a later flag of
+    /// the same name wins: `--follow-ableton <host>`, `--screenset`).
+    pub fn defaults(self) -> Vec<String> {
+        match self {
+            Product::Studio => Vec::new(),
+            Product::Ignition => ["--null", "--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
+        }
+    }
+}
+
+// layout:allow(static) which app this process is, set once by its `main` before anything reads it
+static PRODUCT: OnceLock<Product> = OnceLock::new();
+// layout:allow(static) where Home opens as the app's launch asks (`STUDIO_LAUNCHER_AT`'s words), set once before the window
+static OPENS_AT: OnceLock<String> = OnceLock::new();
+
+/// Where Home opens as this app's launch asks, in `STUDIO_LAUNCHER_AT`'s
+/// words (Ignition: the set's Ignition tab); none for Studio.
+pub fn opens_at() -> Option<String> {
+    OPENS_AT.get().cloned()
+}
+
+/// Which app this process is ([`main_as`]); Studio unless told.
+pub fn product() -> Product {
+    PRODUCT.get().copied().unwrap_or(Product::Studio)
+}
+
 /// The program: what `studio` (and on a phone, `studio-ios`) runs.
 #[must_use]
 pub fn main() -> ExitCode {
+    main_as(Product::Studio)
+}
+
+/// The program as `product`: its defaults before the arguments given.
+#[must_use]
+pub fn main_as(product: Product) -> ExitCode {
+    let _ = PRODUCT.set(product); // Set once, here, before any reader: a second call keeps the first.
     STARTED.get_or_init(Instant::now);
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let given: Vec<String> = std::env::args().skip(1).collect();
+    // A command (`do`, `mcp`, `look`, …) takes no launch defaults.
+    let command = given.first().is_some_and(|first| !first.starts_with("--") && !Path::new(first).exists());
+    let mut args: Vec<String> = if command { given } else { product.defaults().into_iter().chain(given).collect() };
     // A phone: its pacing, safe area, crashes and folders, before any
     // thread; its launch arguments are its own (`phone::opening`).
     #[cfg(feature = "phone")]
@@ -221,7 +290,7 @@ pub fn main() -> ExitCode {
         args = crate::phone::prepare(args);
     }
     // First, so everything after it is traced.
-    let _telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
+    let _telemetry = match telemetry::setup::init(if product == Product::Ignition { "ignition" } else { env!("CARGO_PKG_NAME") }) {
         Ok(telemetry) => telemetry,
         Err(why) => {
             eprintln!("{why}");
@@ -334,6 +403,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         _ => (None, args.to_vec()),
     };
     let options = Options::parse(&args)?;
+    // Ignition opens Home on the set's Ignition tab: the Console and the stage.
+    if product() == Product::Ignition
+        && let Some(setlist) = options.setlists.last()
+    {
+        let _ = OPENS_AT.set(format!("setlist={setlist},tab=ignition")); // Once, at launch: nothing read it yet.
+    }
     // Signal Live plays through the rig's interface, as the setup says.
     let interface = signal.as_ref().map(|signal| signal.interface(&studio_engine::rig::open_setup(&studio_engine::rig::home())));
     // Sessions between this user's processes: a Unix socket behind a pass.
@@ -412,6 +487,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // The MIDI ports open, and the surfaces and the transport link ticked,
     // for as long as the app runs.
     let _devices = crate::devices::start(&engine);
+    // Following Live, asked for: Studio Link told to send its transport
+    // here, again every few seconds until it's heard (Live may open later).
+    if let Some(host) = options.follow_ableton.clone().filter(|_| joining.is_none()) {
+        follow_ableton(engine.clone(), host);
+    }
     // This process's own numbers: nobody else's person, device or engine
     // is the same, in this session or one it joins.
     let seed = process_seed();
@@ -537,7 +617,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 themes: Some(config.themes.clone()),
                 // Several people: the set with the thin track panel, more timeline.
                 screenset: stage.as_ref().map(|desk| desk[n].screenset.to_owned()).or_else(|| options.screenset.clone()).unwrap_or_else(|| {
-                    (if signal.is_some() {
+                    (if product() == Product::Ignition {
+                        crate::launcher::LAUNCHER
+                    } else if signal.is_some() {
                         crate::studio::SIGNAL_LIVE
                     } else if options.people > 1 || joining.is_some() {
                         crate::studio::COLLABORATE
@@ -603,6 +685,15 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let ran = if options.drive {
         drive::run(&platforms, &engine, host_gone.as_ref().filter(|_| joining.is_some()))
     } else if options.headless {
+        // Ignition kept running headless hosts the lights' link as its
+        // window would (a controller busks it; its tests do).
+        if product() == Product::Ignition
+            && options.keep
+            && joining.is_none()
+            && let Some(settings) = crate::lights_link::LinkSettings::of_this_machine(crate::library::platform().data_dir, env)
+        {
+            crate::lights_link::configure(settings);
+        }
         headless(&platforms, &engine, options.keep)
     } else {
         // A joined window closes when its host does: the host's folder is
@@ -620,7 +711,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         // Each window's title: the stage desk's own (what the desktop places
         // by), else whose window it is.
         let titles: Vec<String> =
-            platforms.iter().enumerate().map(|(n, platform)| stage.as_ref().map_or_else(|| format!("Studio — {}", platform.studio.borrow().who().name), |desk| desk[n].title.clone())).collect();
+            platforms.iter().enumerate().map(|(n, platform)| stage.as_ref().map_or_else(|| format!("{} — {}", product().name(), platform.studio.borrow().who().name), |desk| desk[n].title.clone())).collect();
         // On KDE the stage desk places itself, for as long as it runs.
         let _placed = stage.as_ref().filter(|_| crate::stage::on_kde(env("XDG_CURRENT_DESKTOP").as_deref())).and_then(|desk| {
             let dir = env("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
@@ -671,6 +762,48 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     drop(lock);
     ran
 }
+
+/// Live at `host` followed: `transport_link.connect_ableton` (a hello Studio
+/// Link answers by sending its transport here), tried on a thread of its
+/// own every [`FOLLOW_AGAIN`] until Live is heard, so Ignition opened
+/// before Live still locks to it. Saying hello takes Live's link from any
+/// other Studio it was sending to.
+fn follow_ableton(engine: Arc<Engine>, host: String) {
+    let spawned = std::thread::Builder::new().name("follow ableton".into()).spawn(move || {
+        let mut said = false;
+        loop {
+            // `host:port` names Studio Link's command port too (a test's Live).
+            let mut call = serde_json::json!({ "action": "transport_link.connect_ableton", "host": host });
+            if let Some((name, port)) = host.rsplit_once(':').and_then(|(name, port)| Some((name, port.parse::<u16>().ok()?))) {
+                call["host"] = serde_json::json!(name);
+                call["port"] = serde_json::json!(port);
+            }
+            let body: action_call::Value = serde_json::from_value(call).expect("an object");
+            let action = match actions::Action::from_value(body) {
+                Ok(action) => action,
+                Err(why) => return tracing::warn!(error = %why, "follow ableton: the action didn't read"),
+            };
+            match engine.run(Request { by: Author::LOCAL, action }) {
+                Ok(_) => {
+                    eprintln!("{}: following Ableton Live at {host}", product().name().to_lowercase());
+                    return;
+                }
+                Err(why) if !said => {
+                    said = true;
+                    eprintln!("{}: Ableton Live at {host} not heard yet ({why:?}); trying again every {} s", product().name().to_lowercase(), FOLLOW_AGAIN.as_secs());
+                }
+                Err(_) => {}
+            }
+            std::thread::sleep(FOLLOW_AGAIN);
+        }
+    });
+    if let Err(why) = spawned {
+        tracing::warn!(error = %why, "follow ableton: no thread to say hello from");
+    }
+}
+
+/// How often a launch that follows Live says hello again until heard.
+const FOLLOW_AGAIN: Duration = Duration::from_secs(3);
 
 /// The session folder `path` opens, if it's one: a folder (made if it
 /// isn't there), or the `.session` in one. A `.rpp` opens into no folder.
@@ -954,6 +1087,12 @@ fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
         std::thread::sleep(Duration::from_micros(16_667));
         for (dom, screen) in &mut windows {
             dom.in_runtime(|| screen.tick());
+            // Its tasks too, as a window's document polls them (the lights'
+            // link host is one): each woken one run, nothing waited on.
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            if std::pin::pin!(dom.wait_for_work()).poll(&mut cx).is_ready() {
+                dom.process_events();
+            }
             dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
         }
     }

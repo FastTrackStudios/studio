@@ -686,7 +686,7 @@ pub fn LauncherPanel() -> Element {
                 }
                 return;
             }
-            if let Some(asked) = followed.or_else(|| std::env::var("STUDIO_LAUNCHER_AT").ok()) {
+            if let Some(asked) = followed.or_else(|| std::env::var("STUDIO_LAUNCHER_AT").ok()).or_else(crate::launch::opens_at) {
                 let asked = asked.trim().to_owned();
                 ignition_start.set(ignition_asked(&asked));
                 rig_addresses.set(asked.contains("rig=addresses") || test_asked(&asked).is_some());
