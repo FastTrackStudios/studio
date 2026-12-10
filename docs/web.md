@@ -204,6 +204,8 @@ comes from whatever plays it.
    │                     └─ DriveAccess ── web-drive-access ── HTTP ──────────┐
    ├─ Chart, Lyrics, progress ── a ShowPlayer (ClockPlayer · web audio engine │
    │                             · RemotePlayer: another device)             │
+   ├─ Session, Mixer ── view-shell's Shell (web-canvas) over the song's session│
+   ├─ the engine (Synced/Follow/Full) ── StudioEngine + DriveMedia, /engine/  │
    ├─ Signal's tab ── signal-live-view over a LinkedRig ── the worklet's port │
    └─ Ignition's stage ── stage-3d on WebGPU (not built yet: below)          │
                                                                              │
@@ -216,15 +218,16 @@ In the dev shell (dx 0.8.0-alpha.3, wasm-bindgen, wasm-opt and a C
 toolchain for wasm, from devenv-fleet's `dioxus` module):
 
 ```sh
-just bundle-web   # Signal's rig module beside the page, then dx bundle --release
+just bundle-web   # Signal's rig and the engine beside the page, then dx bundle --release
 just web-serve    # dx serve: the made-up library, hot reload
 just web-check    # the headless browser check (tests/web/check.mjs)
 ```
 
 `dx bundle` writes `target/dx/studio-web/release/web/public/`: the page,
 its wasm (wasm-opt `z`, a brotli copy beside each of its files:
-`apps/studio-web/Dioxus.toml`; `signal/` isn't precompressed) and `signal/` (Signal's rig, copied in by
-`just web-signal`). The page's `base_path` is `studio`: the deploy serves
+`apps/studio-web/Dioxus.toml`; `signal/` and `engine/` aren't
+precompressed), `signal/` (Signal's rig, `just web-signal`) and `engine/`
+(the web audio engine, `just web-engine`). The page's `base_path` is `studio`: the deploy serves
 that folder at `/studio/`, every path that isn't a file answered with
 `index.html` (a share link's `/studio/s/<org>/<token>`, the sign-in's
 `/studio/auth/callback`), with a `config.json` beside it:
@@ -248,13 +251,17 @@ is on the same origin, so its answers need no CORP header.
 
 | File | Raw | Brotli | Gzip -9 |
 |---|---|---|---|
-| the page's wasm (Launcher, Chart's engraver, Lyrics, Signal's pages) | 18.0 MB | 5.6 MB | 7.7 MB |
+| the page's wasm (Launcher, Chart's engraver, Lyrics, Signal's pages, the arrangement and mixer) | 33.5 MB | 10.2 MB | 14.0 MB |
 | its JS glue | 62 KB | 12 KB | |
 | `signal/signal_web.wasm` (the rig; fetched only on Load) | 6.9 MB | | 2.1 MB |
+| `engine/studio-web-engine.wasm` (fetched only in a mode that hears) | 6.6 MB | | 1.9 MB |
 
-Signal's pages added 0.35 MB raw (0.1 MB brotli) to the page. Most of
-the page is the chart engraver and fonts; splitting it off with dx's
-`wasm-split` until Chart opens is the next size step.
+Before the arrangement and the mixer the page was 18.0 MB (5.6 MB
+brotli): the views (Frame, vello_cpu, timeline-view, mixer-view) nearly
+double it, and Signal's pages add 0.35 MB. A listener reading charts
+needs none of the views, so splitting them (and Signal's pages, and the
+chart engraver until Chart opens) off with dx's `wasm-split` is the next
+size step.
 
 ### Opening a page
 
@@ -265,6 +272,7 @@ the page is the chart engraver and fonts; splitting it off with dx's
 | `s/<org>/<token>`, `?share=<org>/<token>` | the setlist a share link opens, at its level |
 | `…&setlist=<name>&tab=<tab>&song=<n>` | a setlist's tab (`overview`, `teams`, `chart`, `lyrics`, `signal`, `ignition`, …), song `n` from 1 |
 | `…&place=<Home, Sessions, Setlists, Signal>` | that place |
+| `…&mode=<control, synced, follow, full>` | how much engine this page runs (Players); Control, the default, fetches none |
 | `…&follow=wss://…` | following the device that plays the set (Players) |
 | `…&fixture` | the made-up library, whatever the deploy says |
 
@@ -354,15 +362,26 @@ song); `ShowPosition::apply` is their rule.
 | Player | Its position from | Status |
 |---|---|---|
 | `ClockPlayer` | the clock alone: a set read along with, no sound | in, the default |
-| the web audio engine (rw/web-audio) | the AudioWorklet's clock: frames played, stamped with when they reach the speakers | **to implement `ShowPlayer`**; the page takes it in place of `ClockPlayer` when the engine loads |
-| `RemotePlayer` | another device holding Tracks, over its show link | in: positions in, actions out |
+| `EnginePlayer` (`src/engine.rs`) | the web audio engine's playhead (`StudioEngine.playhead()`), once open and the song's session loaded | in: `?mode=synced|follow|full` |
+| `RemotePlayer` | another device holding Tracks, over its show link | in: positions in, actions out (Control with `?follow=`) |
 
-**For the audio engine**: `act` starts, stops, seeks and switches songs
-(`PlayFrom`/`Cue` name the song by the setlist's id and its index in
-`RunningOrder::songs()`); `position` is the last block's, stamped with
-when it reaches the speakers (render time plus the context's output
-latency). The page rolls on itself (`Ended` at the song's length) unless
-the engine does first.
+**The engine, mounted** (`EnginePlayer`): only in a mode that hears.
+The first press that plays imports `/studio/engine/studio-engine.js`,
+makes an `AudioContext` (from the press, so the browser lets it start)
+and `StudioEngine.open` with `DriveMedia({api: config.drive, space: org})`
+(the made-up library: `HttpRangeMedia('/studio/engine/media/')`). Each
+song's session (`ProjectState`, as the page read it) is `load`ed as the
+set reaches it, then sought and played; Pause is `stop`, the guide the
+click (`set_metronome`). `position()` is the engine's playhead for the
+song it holds, else the `ClockPlayer` it keeps for the song and the
+guide. With `?follow=` the engine follows that show link
+(`engine.follow(url)`). The views' project edits go to the engine's copy
+too (`engine.act`). The page's root says `data-engine="open"` (or
+`failed: …`). Not yet: an item's `source` naming its proxy (Drive and
+the web app to settle: `{hash}` by default), Signal's rig mounted into
+the engine's graph (`engine.mountSignal`: Signal's tab makes its own
+context today), and the mode on the Session page (desktop's selector
+isn't in launcher-view yet: the URL word stands in).
 
 **Following another device** (`?follow=wss://…`): the device publishes
 its `ShowPosition` as JSON at every change and once a second while
@@ -372,6 +391,17 @@ arrival; `transport-sync`'s clock estimate closes the gap when the
 browser plays audio too (M2). The route
 (`WS /studio/api/orgs/{org}/show/{setlist}`, relayed from the device) is
 the session work's (`docs/devices-and-modes.md`).
+
+### The Session tabs: the arrangement and the mixer
+
+Session (and Editor, FX) show the arrangement, Mixer the mixer:
+view-shell's `Shell` with a `Host` (`src/session_view.rs`) whose
+`Source` is the song shown's session as the page read it. Edits apply
+with the project's own rules in memory (and on the engine's copy when
+one plays); the views' transport moves the page's player (Play, Stop,
+Seek), so the arrangement's playhead is where Chart and Lyrics are.
+Not yet: saving edits back to Drive (session documents), waveforms
+(`Host::with_peaks` from Drive's `/sidecar/{key}/waveform`).
 
 ### Signal's tab, mounted
 
@@ -397,6 +427,9 @@ lights the bar; Lyrics follows the song as it plays, the Guide round
 button toggles, section-forward seeks, Pause holds the place; a share
 link opens its set; Ignition's tab renders; Signal's tab shows the
 profile, Load starts the rig (a made-up microphone) and Unload stops it;
+Session and Mixer paint the desktop's views into canvases; with
+`?mode=full`, Play opens the web audio engine and Lyrics follows its
+clock (Control fetches no engine);
 and with a stub Drive where nobody is signed in, Sign in goes to the
 issuer with an S256 challenge, back to `/studio/auth/callback`.
 Screenshots of each go to a folder it names.
