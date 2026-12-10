@@ -8,6 +8,12 @@
 //! [`Spend::picture_size`] of what the host shows it at; the newest picture
 //! is kept for the host to take, rows packed. What each step takes is
 //! measured ([`Timing`]): the stage's frame time on the device.
+//!
+//! A host whose window draws only when something wakes it waits on
+//! [`Offscreen::next_picture`]: each finished picture wakes it, so the feed
+//! is shown at the rate it's made, and a stage not shown wakes nobody. The
+//! host's hand moves the camera as the desktop's does
+//! ([`Offscreen::camera`], `controls::CameraInput`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -21,6 +27,7 @@ use bevy::render::render_resource::Extent3d;
 
 use crate::app::{Headless, VizConfig};
 use crate::budget::Spend;
+use crate::controls::{CameraInput, CameraInputs};
 use crate::gdtf_geometry::GdtfLibrary;
 use crate::DmxUniverses;
 
@@ -135,6 +142,59 @@ struct Shared {
     paused: AtomicBool,
     /// The host's holds on each slot ([`SlotHold`]).
     held: [std::sync::atomic::AtomicU32; SLOTS],
+    /// The newest picture's number, and who waits for the next.
+    published: std::sync::atomic::AtomicU64,
+    waiting: Mutex<Vec<std::task::Waker>>,
+    /// The host's hand on the camera since the last step.
+    camera: Mutex<Vec<CameraInput>>,
+}
+
+impl Shared {
+    /// Picture `number` is the newest: whoever waits for it is woken.
+    fn publish(&self, number: u64) {
+        self.published.store(number, Ordering::Release);
+        let waiting = std::mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
+        for waker in waiting {
+            waker.wake();
+        }
+    }
+
+    /// The host's camera input, handed to the app before its step.
+    fn hand_camera(&self, headless: &mut Headless) {
+        let inputs = std::mem::take(&mut *self.camera.lock().unwrap_or_else(PoisonError::into_inner));
+        if !inputs.is_empty() {
+            headless.world_mut().resource_mut::<CameraInputs>().0.extend(inputs);
+        }
+    }
+}
+
+/// A picture newer than one the host has: [`Offscreen::next_picture`].
+pub struct NextPicture {
+    shared: Arc<Shared>,
+    after: u64,
+}
+
+impl std::future::Future for NextPicture {
+    type Output = u64;
+
+    fn poll(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<u64> {
+        let newest = self.shared.published.load(Ordering::Acquire);
+        if newest > self.after {
+            return std::task::Poll::Ready(newest);
+        }
+        {
+            let mut waiting = self.shared.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+            if !waiting.iter().any(|waker| waker.will_wake(cx.waker())) {
+                waiting.push(cx.waker().clone());
+            }
+        }
+        // A picture finished between the look and the waker left.
+        let newest = self.shared.published.load(Ordering::Acquire);
+        if newest > self.after {
+            return std::task::Poll::Ready(newest);
+        }
+        std::task::Poll::Pending
+    }
 }
 
 /// The stage, drawing on its own thread until dropped.
@@ -204,6 +264,19 @@ impl Offscreen {
         self.shared.paused.store(!shown, Ordering::Relaxed);
     }
 
+    /// Resolves (to its number) once a picture newer than `after` is
+    /// finished: a host that draws only when woken shows each as it's made.
+    #[must_use]
+    pub fn next_picture(&self, after: u64) -> NextPicture {
+        NextPicture { shared: self.shared.clone(), after }
+    }
+
+    /// The host's hand on the camera (a drag orbits, a pinch dollies,
+    /// `Back` returns to the venue's view), applied at the next step.
+    pub fn camera(&self, input: CameraInput) {
+        self.shared.camera.lock().unwrap_or_else(PoisonError::into_inner).push(input);
+    }
+
     /// What the steps have taken.
     #[must_use]
     pub fn timing(&self) -> Timing {
@@ -255,12 +328,14 @@ fn draw(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend:
             std::thread::sleep(wait);
         }
         last = Instant::now();
+        shared.hand_camera(&mut headless);
         headless.step();
         let ms = last.elapsed().as_secs_f64() * 1e3;
         let Some(padded) = read.lock().unwrap_or_else(PoisonError::into_inner).take() else { continue };
         let Some(rgba) = packed(&padded, size) else { continue };
         number += 1;
         *shared.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Picture { width: size.0, height: size.1, rgba, number }));
+        shared.publish(number);
         let mut steps = shared.steps.lock().unwrap_or_else(PoisonError::into_inner);
         steps.add(ms);
         steps.pictures = number;
@@ -311,11 +386,13 @@ fn draw_textures(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary
         };
         let Some(texture) = slots.get(slot).cloned() else { continue };
         headless.set_view(view_of(&texture, size));
+        shared.hand_camera(&mut headless);
         // Drawn and finished on the GPU (not pipelined; the poll waits).
         headless.step();
         let ms = last.elapsed().as_secs_f64() * 1e3;
         number += 1;
         *shared.latest_gpu.lock().unwrap_or_else(PoisonError::into_inner) = Some(GpuPicture { texture, slot, width: size.0, height: size.1, number });
+        shared.publish(number);
         let mut steps = shared.steps.lock().unwrap_or_else(PoisonError::into_inner);
         steps.add(ms);
         steps.pictures = number;
@@ -370,4 +447,40 @@ pub fn packed(padded: &[u8], size: (u32, u32)) -> Option<Vec<u8>> {
         rgba.extend_from_slice(line.get(..row)?);
     }
     Some(rgba)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NextPicture, Shared};
+    use std::future::Future as _;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Context, Poll, Wake, Waker};
+
+    struct Count(AtomicUsize);
+
+    impl Wake for Count {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn each_picture_wakes_every_host_waiting_for_one() {
+        let shared = Arc::new(Shared::default());
+        let (a, b) = (Arc::new(Count(AtomicUsize::new(0))), Arc::new(Count(AtomicUsize::new(0))));
+        let (wa, wb) = (Waker::from(a.clone()), Waker::from(b.clone()));
+        let mut first = Box::pin(NextPicture { shared: shared.clone(), after: 0 });
+        let mut second = Box::pin(NextPicture { shared: shared.clone(), after: 0 });
+        assert!(first.as_mut().poll(&mut Context::from_waker(&wa)).is_pending());
+        assert!(first.as_mut().poll(&mut Context::from_waker(&wa)).is_pending(), "asked again, still one waiter");
+        assert!(second.as_mut().poll(&mut Context::from_waker(&wb)).is_pending());
+        shared.publish(1);
+        assert_eq!((a.0.load(Ordering::SeqCst), b.0.load(Ordering::SeqCst)), (1, 1));
+        assert_eq!(first.as_mut().poll(&mut Context::from_waker(&wa)), Poll::Ready(1));
+        // Nobody waiting: a picture wakes nobody, and is there when asked.
+        shared.publish(2);
+        assert_eq!(a.0.load(Ordering::SeqCst), 1);
+        assert_eq!(Box::pin(NextPicture { shared, after: 1 }).as_mut().poll(&mut Context::from_waker(&wa)), Poll::Ready(2));
+    }
 }

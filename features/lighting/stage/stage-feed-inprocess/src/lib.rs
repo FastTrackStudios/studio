@@ -20,6 +20,8 @@ use stage_3d::budget::{Screen, Spend};
 use stage_3d::offscreen::Offscreen;
 use stage_3d::recording::{Lights, Recording};
 
+mod hand;
+
 /// The venue the phone shows: Room 138, the one the recording was made in.
 pub const VENUE: &str = "room138-cbu";
 
@@ -241,6 +243,96 @@ pub fn StageFeed(venue: PathBuf, port: u16, shown: (u32, u32), #[props(default)]
             }
         }
     });
+    // The feed's rate, said once a second (`STUDIO_STAGE_FPS`, or the
+    // phone's `STUDIO_IOS_STAGE_FPS`): pictures made and shown.
+    let meter = use_hook(|| Rc::new(Meter::default()));
+    use_future({
+        let (watched, meter) = (stage.clone(), meter.clone());
+        move || {
+            let (watched, meter) = (watched.clone(), meter.clone());
+            async move {
+                loop {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(250)).await;
+                    if let Ok(stage) = watched.as_ref() {
+                        meter.second(stage.offscreen.timing().pictures);
+                    }
+                }
+            }
+        }
+    });
+    // Each picture the stage finishes wakes the page: the window draws
+    // only when something wakes it, and a widget's new picture isn't a
+    // change to the page, so without this the feed moved only when a
+    // timer or a touch happened to draw a frame. A stage not shown makes
+    // no pictures and wakes nothing. (`STUDIO_STAGE_WAKE=0`: not woken, to
+    // measure the difference.)
+    use_future({
+        let watched = stage.clone();
+        move || {
+            let watched = watched.clone();
+            async move {
+                let Ok(stage) = watched.as_ref() else { return };
+                let off = |name: &str| std::env::var(name).is_ok_and(|wake| wake == "0");
+                if off("STUDIO_STAGE_WAKE") || off("STUDIO_IOS_STAGE_WAKE") {
+                    return;
+                }
+                let mut seen = 0;
+                loop {
+                    seen = stage.offscreen.next_picture(seen).await;
+                }
+            }
+        }
+    });
+    // The hand on the feed moves the camera, as the desktop's does: the
+    // press default-prevented is the feed's own (no page scroll, no swipe,
+    // no click after a drag); a tap still clicks.
+    let hand = use_hook(|| Rc::new(std::cell::RefCell::new(hand::Hand::default())));
+    let to_camera = {
+        let (stage, meter) = (stage.clone(), meter.clone());
+        move |inputs: Vec<stage_3d::controls::CameraInput>| {
+            if let Ok(stage) = stage.as_ref() {
+                for input in inputs {
+                    meter.moved(&input);
+                    stage.offscreen.camera(input);
+                }
+            }
+        }
+    };
+    #[expect(clippy::cast_possible_truncation, reason = "a page's logical pixels")]
+    let at = |event: &PointerEvent| {
+        let point = event.client_coordinates();
+        (event.pointer_id(), point.x as f32, point.y as f32)
+    };
+    let on_down = {
+        let (hand, to_camera) = (hand.clone(), to_camera.clone());
+        move |event: PointerEvent| {
+            event.prevent_default();
+            let (id, x, y) = at(&event);
+            to_camera(hand.borrow_mut().down(id, x, y));
+        }
+    };
+    let on_move = {
+        let (hand, to_camera) = (hand.clone(), to_camera.clone());
+        move |event: PointerEvent| {
+            if hand.borrow().holding() {
+                event.prevent_default();
+            }
+            let (id, x, y) = at(&event);
+            to_camera(hand.borrow_mut().moved(id, x, y));
+        }
+    };
+    let on_up = {
+        let (hand, to_camera) = (hand.clone(), to_camera.clone());
+        move |event: PointerEvent| {
+            to_camera(hand.borrow_mut().up(event.pointer_id(), std::time::Instant::now()));
+        }
+    };
+    let on_cancel = {
+        let hand = hand.clone();
+        move |event: PointerEvent| {
+            hand.borrow_mut().up(event.pointer_id(), std::time::Instant::now());
+        }
+    };
     // The feed's widget. Its attribute gives the widget once (Blitz takes
     // it out), so when the feed's element is made again the new element got
     // none and the feed stayed black. The live widget, dropped with its
@@ -269,14 +361,22 @@ pub fn StageFeed(venue: PathBuf, port: u16, shown: (u32, u32), #[props(default)]
     let widget = {
         let mut made = made.borrow_mut();
         if made.as_ref().is_none_or(|(at, _)| *at != now) {
-            let fresh = StageWidget { stage: stage.clone(), gpu: None, textures: Vec::new(), shown: None, said: (false, false), generation: now, dropped: dropped.clone(), holds: Vec::new() };
+            let fresh = StageWidget { stage: stage.clone(), gpu: None, textures: Vec::new(), shown: None, said: (false, false), generation: now, dropped: dropped.clone(), holds: Vec::new(), meter: meter.clone() };
             *made = Some((now, CustomWidgetAttr::new(fresh)));
         }
         made.as_ref().map(|(_, attr)| attr.clone()).expect("made just now")
     };
     rsx! {
         div { "data-stage-3d": "frames", style: "width:100%; height:100%; position:relative;",
-            object { "data": widget, style: "position:absolute; inset:0; width:100%; height:100%; display:block;" }
+            object {
+                "data": widget,
+                "data-stage-feed": "",
+                style: "position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none;",
+                onpointerdown: on_down,
+                onpointermove: on_move,
+                onpointerup: on_up,
+                onpointercancel: on_cancel,
+            }
         }
     }
 }
@@ -301,6 +401,81 @@ struct StageWidget {
     /// The stage's slots this widget's last paint sampled, held until the
     /// window's GPU is done with that frame (`paint`).
     holds: Vec<stage_3d::offscreen::SlotHold>,
+    meter: Rc<Meter>,
+}
+
+/// The feed's rate, said once a second (`STUDIO_STAGE_FPS` or
+/// `STUDIO_IOS_STAGE_FPS` set): the stage's pictures made and those shown,
+/// the longest wait between two shown, and the camera input taken.
+#[derive(Default)]
+struct Meter {
+    since: std::cell::Cell<Option<(std::time::Instant, u64, u64)>>,
+    presented: std::cell::Cell<u64>,
+    last: std::cell::Cell<Option<std::time::Instant>>,
+    longest: std::cell::Cell<std::time::Duration>,
+    /// The hand's camera input since the last line: orbits, pans,
+    /// pinches, backs.
+    camera: std::cell::Cell<[u32; 4]>,
+    /// Asked for: read once, when the feed mounts.
+    on: std::cell::OnceCell<bool>,
+}
+
+impl Meter {
+    fn on(&self) -> bool {
+        *self.on.get_or_init(|| std::env::var_os("STUDIO_STAGE_FPS").or_else(|| std::env::var_os("STUDIO_IOS_STAGE_FPS")).is_some())
+    }
+
+    /// A new picture shown.
+    fn presented(&self) {
+        let now = std::time::Instant::now();
+        if let Some(last) = self.last.replace(Some(now)) {
+            self.longest.set(self.longest.get().max(now - last));
+        }
+        self.presented.set(self.presented.get() + 1);
+    }
+
+    /// A camera input sent to the stage.
+    fn moved(&self, input: &stage_3d::controls::CameraInput) {
+        use stage_3d::controls::CameraInput as In;
+        let mut counts = self.camera.get();
+        let at = match input {
+            In::Orbit { .. } => 0,
+            In::Pan { .. } => 1,
+            In::Pinch { .. } | In::Dolly { .. } => 2,
+            _ => 3,
+        };
+        counts[at] += 1;
+        self.camera.set(counts);
+    }
+
+    /// Asked a few times a second: once a second has passed, said.
+    fn second(&self, made: u64) {
+        if !self.on() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let shown = self.presented.get();
+        let Some((at, made_then, shown_then)) = self.since.get() else {
+            self.since.set(Some((now, made, shown)));
+            return;
+        };
+        let secs = (now - at).as_secs_f64();
+        if secs < 1.0 {
+            return;
+        }
+        #[expect(clippy::cast_precision_loss, reason = "frame counts")]
+        let rate = |n: u64| n as f64 / secs;
+        let line = format!(
+            "stage fps: made {:.1}, shown {:.1}, longest gap {} ms, camera (orbit, pan, pinch, back) {:?}",
+            rate(made - made_then),
+            rate(shown - shown_then),
+            self.longest.take().as_millis(),
+            self.camera.take()
+        );
+        tracing::info!(target: "stage_feed", "{line}");
+        eprintln!("{line}");
+        self.since.set(Some((now, made, shown)));
+    }
 }
 
 impl Drop for StageWidget {
@@ -426,6 +601,9 @@ impl blitz_dom::Widget for StageWidget {
             self.say_nothing(if gpu_picture || read_back { "the picture's texture didn't register" } else { "no picture yet" });
             return scene;
         };
+        if self.shown.is_none_or(|(was, _)| was != number) {
+            self.meter.presented();
+        }
         self.shown = Some((number, id));
         // The picture (a share of the widget's pixels) stretched over the
         // widget. A widget's scene is in the device's pixels: its layer's
