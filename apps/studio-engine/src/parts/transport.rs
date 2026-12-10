@@ -243,6 +243,9 @@ impl Engine {
     /// song's. `now_us` is the MIDI ports' clock.
     pub fn link_tick(&self, now_us: u64) {
         use transport_link::{Following, Mode, Place, Source};
+        if self.let_freeze_go_on_play() {
+            tracing::info!(lighting.freeze = "let go", "the transport started: the stage's freeze let go");
+        }
         self.roll_on();
         let (heard, link) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);

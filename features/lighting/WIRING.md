@@ -227,7 +227,12 @@ the groove's ring, the ending, next-beat landings and AUTO.
 - **STOP** (a stop effect, then the stage at 25%) and **STOP GROOVE**
   (frozen, ringing down): `playback.freeze`, the last sent bytes held over
   the outlet with intensity scaled; letting go puts back exactly what the
-  desk and the show play (nothing under it changed).
+  desk and the show play (nothing under it changed). A freeze is a moment
+  of the song it was pressed in: the transport starting (Studio's Play, a
+  followed start, a setlist's) lets go of it (`let_freeze_go_on_play`,
+  from the control loop's `link_tick`). Held over a Play, a STOP taken in
+  a dark moment kept the stage dark through every song after it, the
+  programmed show running unseen underneath (the recital, 2026-12-09).
 - **GO MODE** (Immediate, Next-Beat, Queued), **BACK**, **crossfade**
   (`recall_look`'s fade: each selected column's clip fades in; what's
   released snaps), **half/double time** (every running effect's rate).

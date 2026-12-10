@@ -1569,3 +1569,54 @@ fn the_follow_lines_up_what_is_heard_from_both() {
     assert!((error_ms + 6.0).abs() < 0.25, "6 ms behind the place sent: {error_ms:.3} ms");
     assert_eq!(rig.engine.following().seeks, 1, "only the start was a seek");
 }
+
+/// The programmed show slaved to a fake Live (its MIDI clock and Song
+/// Position Pointer, nothing else), in reference mode as the show's
+/// launcher starts: dark until Live plays, then each cue on its beat as
+/// the clock carries Studio's playhead (rendered along with the ticks, so
+/// nothing is located), and held where Live stops.
+#[test]
+fn the_programmed_show_follows_live_s_clock_in_reference_mode() {
+    let engine = offline();
+    engine.project.execute_all(follow_support::lit_song().building_actions()).unwrap();
+    run(&engine, "transport.set_metronome", json!({"on": false})).unwrap();
+    engine.hear(setlist::Hearing::Reference).unwrap();
+    let mut rig = Rig::on(engine, "midi_clock", "show");
+    let lights = |engine: &Engine| engine.lights().and_then(|l| l.universe(1).copied()).unwrap_or([0; 512]);
+    // Live at its start, stopped.
+    rig.send(0, &pointer(0.0));
+    rig.tick(0);
+    assert!(!rig.playing());
+    assert!(lights(&rig.engine).iter().all(|level| *level == 0), "dark while Live is stopped");
+    rig.send(10, &[0xfb]);
+    let following = rig.tick(10);
+    assert_eq!(following.lock, Some(Lock::Locked));
+    assert!(rig.playing(), "Live's continue starts Studio's transport");
+    // 120 bpm: a tick every 20,833 µs, 1,000 frames at 48 kHz. Each
+    // reading: (seconds, Left's dimmer and red, Right's dimmer and blue).
+    let mut readings = Vec::new();
+    for k in 1..=24 * 8u64 {
+        let at = 10 + k * 1_000_000 / 48;
+        rig.send(at, &[0xf8]);
+        rig.tick(at);
+        rig.render(1_000);
+        if k % 12 == 0 {
+            let u = lights(&rig.engine);
+            readings.push((rig.at(), [u[0], u[1], u[8], u[11]]));
+        }
+    }
+    let at = |seconds: f64| readings.iter().find(|(at, _)| (*at - seconds).abs() < 0.13).map(|(_, levels)| *levels).unwrap_or_else(|| panic!("no reading at {seconds} s: {readings:?}"));
+    assert!((rig.at() - 4.0).abs() < 0.01, "carried to beat 8 by the clock: {:.3}", rig.at());
+    assert_eq!(at(0.5), [0, 0, 0, 0], "dark before the item (1 s): {readings:?}");
+    let red = at(2.5);
+    assert!(red[0] > 250 && red[1] > 250 && red[2] == 0, "Left full red, Right not yet: {readings:?}");
+    let blue = at(3.5);
+    assert!((110..145).contains(&blue[2]) && blue[3] > 250, "Right blue at half from beat 6: {readings:?}");
+    // Live stops: Studio stops where it is, the stage held as it was.
+    let held = lights(&rig.engine);
+    rig.send(10 + 24 * 8 * 1_000_000 / 48 + 1_000, &[0xfc]);
+    rig.tick(10 + 24 * 8 * 1_000_000 / 48 + 1_000);
+    assert!(!rig.playing(), "Live's stop is followed");
+    rig.render(4_800);
+    assert_eq!(lights(&rig.engine)[8], held[8], "held where it stopped");
+}

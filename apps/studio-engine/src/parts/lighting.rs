@@ -103,8 +103,11 @@ impl Engine {
                     let mut frozen = self.frozen.lock().unwrap_or_else(PoisonError::into_inner);
                     *frozen = match (level, frozen.take()) {
                         (None, _) => None,
-                        (Some(level), Some((bytes, _))) => Some((bytes, *level)),
-                        (Some(level), None) => Some((self.freeze_now(), *level)),
+                        // Pressed again: the same snapshot at the new
+                        // level; one taken before anything was sent
+                        // holds nothing, so it's taken again now.
+                        (Some(level), Some((bytes, _))) if !bytes.is_empty() => Some((bytes, *level)),
+                        (Some(level), _) => Some((self.freeze_now(), *level)),
                     };
                 }
                 let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -700,6 +703,25 @@ impl Engine {
     fn freeze_now(&self) -> Vec<Frozen> {
         let Some(sent) = self.lights() else { return Vec::new() };
         freeze_bytes(&show_import::pairing::rig(&self.project.state()), &sent)
+    }
+
+    /// A freeze (STOP, STOP GROOVE) is a moment of the song it was
+    /// pressed in: the transport starting (Studio's Play, a followed
+    /// start, a setlist's) lets go of it, so the programmed show plays
+    /// from the next frame. Held over a Play, a freeze taken in a dark
+    /// moment kept the stage dark through every song after it, the show
+    /// running unseen underneath. Called from the control loop
+    /// ([`link_tick`](Self::link_tick)); whether it let go of one.
+    pub(crate) fn let_freeze_go_on_play(&self) -> bool {
+        use transport::Transport as _;
+        let playing = self.transport.sent().playing;
+        let was = self.played_when_looked.swap(playing, std::sync::atomic::Ordering::Relaxed);
+        if !playing || was || self.frozen.lock().unwrap_or_else(PoisonError::into_inner).take().is_none() {
+            return false;
+        }
+        let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        self.hold_output(&tests);
+        true
     }
 
     /// What's held over the outlet: the frozen stage at its level, then

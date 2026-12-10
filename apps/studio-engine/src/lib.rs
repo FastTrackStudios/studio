@@ -367,6 +367,9 @@ pub struct Engine {
     /// were when it froze and the level its intensity is held at, laid
     /// over the outlet's frame under the fixtures under test.
     frozen: Mutex<Option<(Vec<parts::lighting::Frozen>, f32)>>,
+    /// Whether the transport was playing when the control loop last
+    /// looked: a start lets go of a freeze (`let_freeze_go_on_play`).
+    played_when_looked: std::sync::atomic::AtomicBool,
     /// The steps taken through `run`, in order, that undo takes back: a
     /// paired session's rig edits are the venue's files, outside the
     /// document's history, so undo reaches them here
@@ -857,6 +860,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         drums_moved: Mutex::new(None),
         fixture_tests: Mutex::default(),
         frozen: Mutex::new(None),
+        played_when_looked: std::sync::atomic::AtomicBool::new(false),
         venue_steps: Mutex::default(),
         songs_seen: warmed(opens_at_start),
         midi_clock: midi_ports::Clock::monotonic(),
