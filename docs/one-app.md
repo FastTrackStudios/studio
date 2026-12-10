@@ -1,5 +1,9 @@
 # One app on every platform: desktop, iPhone and web, wired the same way
 
+> **Superseded (2026-12-10):** Session, Ignition and Signal are separate
+> apps again, each on desktop, web and mobile: `docs/apps.md`. The crate
+> work below is the foundation it builds on.
+
 Owner, 2026-12-10: "instead of fighting this we should just make this a
 single crate that uses platform features so that we know they are all fully
 wired up to each other." Then, the same day: not one big crate. Every
