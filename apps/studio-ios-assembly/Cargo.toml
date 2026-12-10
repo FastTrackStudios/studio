@@ -19,7 +19,16 @@ carrier.workspace = true
 lan-carrier.workspace = true
 architect = { workspace = true, features = ["tracing"] }
 
+# `library-proxies` (src/bin): the bundled show's reference audio found as
+# reference mode finds it, and the sessions pointed at its proxies.
+project.workspace = true
+session-text.workspace = true
+set-performance.workspace = true
+item.workspace = true
+
 [dev-dependencies]
+# The test's session: its tracks.
+track.workspace = true
 # The link end to end: the lights machine's side, and what travels.
 ignition-link.workspace = true
 launcher-model.workspace = true

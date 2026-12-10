@@ -300,6 +300,27 @@ the round trip and the clock offset.
   its Documents (`library::give_bundled`). `VENUE=<folder>` replaces the
   stage's venue (default `room138-cbu`). Later changes go over Finder's file
   sharing (drag `Songs`/`Setlists` into the app's Documents).
+- **The phone plays and edits the set itself.** iOS runs no second process,
+  so the phone runs Studio's engine (`studio-engine`, the desktop's) in the
+  app (`apps/studio-ios/src/engine.rs`), loaded on demand: nothing starts
+  until a press plays the set, a Session tab opens or Signal's Load is
+  pressed. It plays locally by default, the set heard by its references
+  with its own transport (Listen, Play the set, the guide, a section's
+  skip, the song bar on Chart and Lyrics). The Session tabs open the song in
+  it and edit as on desktop (the desktop's arrangement, mixer, effect chain
+  and MIDI editor, through `view-shell`; saved to the song's `.session`).
+  The Signal tabs show the profile unplugged until Load, which starts the
+  engine again with an input (the microphone or an interface; the audio
+  session switched to play and record) and plays the rig on a track of its
+  own. The audio session is Playback, with background audio. Which page
+  each tab shows is one table, `launcher_model::phone_page::PhonePage`, that
+  desktop Home and the phone both route by (an app that doesn't draw a new
+  tab doesn't compile). With LIBRARY, the bundle also encodes each song's
+  reference audio as an AAC proxy (`Proxies/<n>.m4a` in its folder; the
+  copied session points at it, `library-proxies`; `MEDIA_MAP=<from>=<to>`
+  when the audio is elsewhere on the Mac). Other tracks' audio stays off the
+  phone: in Stems a song sounds only what's there. Drive's synced proxies
+  (docs/web.md) replace the bundled ones later, under the same names.
 - **Song cues.** The Console's masters page sets how the programmed show and
   the busk share the lights: **All** (the song's next press takes back a
   column the busk holds), **Hits** (only hit cues take it back), **Off** (the

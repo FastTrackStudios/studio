@@ -13,7 +13,17 @@
 #       copied into the .app's `library/` (each song's .song, .session and
 #       analysis; never its history): the app copies it into its own folder
 #       on first launch when that has no setlists. Read only: the source is
-#       never written.
+#       never written. Each song's reference audio (what the phone's engine
+#       plays: the set heard by its references) is encoded small, AAC at
+#       PROXY_KBPS (128), as `Proxies/<n>.m4a` in the song's folder, and the
+#       copied session pointed at it (`library-proxies`); encoded proxies are
+#       kept in target/ios-proxies, so a rebuild doesn't encode them again.
+#       Other tracks' audio stays off the phone until Drive syncs it.
+#   MEDIA_MAP=<from>=<to>  where the sessions' audio is on this Mac, when
+#       not where the sessions say (the recital's sessions name voyager's
+#       `/Volumes/dev-drive/Ableton/...`): each source starting with <from>
+#       is read from <to> instead. A source that isn't there is said and
+#       left out (that song plays silent on the phone).
 #   VENUE=<folder>    the venue the 3D stage shows, instead of the
 #       checkout's room138-cbu (e.g. Voyager's edited copy).
 #
@@ -36,6 +46,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 enter_dev_shell "$@"
 
 mode="${1:-sim}"
+# The proxies' tool, built for this Mac before the iOS compilers take over.
+if [ -n "${LIBRARY:-}" ]; then
+    cargo build -q -p studio-ios-assembly --bin library-proxies >&2
+    proxies_tool="$ROOT/target/debug/library-proxies"
+fi
 case "$mode" in
     sim) target=aarch64-apple-ios-sim; profile=debug; flags=() ;;
     device) target=aarch64-apple-ios; profile=release; flags=(--release) ;;
@@ -92,6 +107,29 @@ if [ -n "${LIBRARY:-}" ]; then
         mkdir -p "$app/library/Songs/$name"
         find "$song" -maxdepth 1 -type f \( -name '*.session' -o -name '*.song' -o -name '*.analysis.json' \) -exec cp {} "$app/library/Songs/$name/" \;
     done
+    # Each song's reference audio, as a small proxy beside its session.
+    cache="$ROOT/target/ios-proxies"
+    mkdir -p "$cache"
+    missing=0
+    while IFS=$'\t' read -r folder source proxy; do
+        from="$source"
+        if [ -n "${MEDIA_MAP:-}" ] && [ "${source#"${MEDIA_MAP%%=*}"}" != "$source" ]; then
+            from="${MEDIA_MAP#*=}${source#"${MEDIA_MAP%%=*}"}"
+        fi
+        if [ ! -f "$from" ]; then
+            echo "no reference audio for $(basename "$folder"): $from" >&2
+            missing=$((missing + 1))
+            continue
+        fi
+        key="$(printf '%s %s %s' "$from" "$(stat -f %z "$from")" "${PROXY_KBPS:-128}" | shasum | cut -c1-16)"
+        if [ ! -f "$cache/$key.m4a" ]; then
+            afconvert -f m4af -d aac -b "$(( ${PROXY_KBPS:-128} * 1000 ))" "$from" "$cache/$key.m4a.part"
+            mv "$cache/$key.m4a.part" "$cache/$key.m4a"
+        fi
+        mkdir -p "$(dirname "$folder/$proxy")"
+        cp "$cache/$key.m4a" "$folder/$proxy"
+    done < <("$proxies_tool" "$app/library")
+    echo "reference proxies: $(find "$app/library" -name '*.m4a' | wc -l | tr -d ' ') ($(du -sh "$app/library" | cut -f1) library), $missing missing" >&2
 fi
 
 plist="$app/Info.plist"
