@@ -447,4 +447,18 @@ mod bundled_tests {
         std::fs::write(&file, &bytes).expect("written");
         assert_ne!(fingerprint(&file).expect("read"), was, "its length too");
     }
+
+    /// A song that plays a light show from its own file (the recital's
+    /// `Ignition/Recital 2026.ignition`, named on its session's `light-show`
+    /// line): the bundle carries its show folder to the phone's.
+    #[test]
+    fn a_song_s_light_show_folder_comes_with_the_bundle() {
+        let (built, root) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
+        bundle(built.path(), "light-show \"Recital 2026\"", None);
+        std::fs::create_dir_all(built.path().join("Songs/Fire/Ignition")).expect("made");
+        std::fs::write(built.path().join("Songs/Fire/Ignition/Recital 2026.ignition"), "version 1\n").expect("written");
+        let folders = Folders::in_root(root.path());
+        refresh_bundled(&folders, built.path()).expect("given");
+        assert_eq!(read(folders.songs.join("Fire/Ignition/Recital 2026.ignition")), "version 1\n", "the show's file, given to the phone's folder");
+    }
 }
