@@ -55,7 +55,7 @@ fn describe(info: &std::panic::PanicHookInfo<'_>, backtrace: &str) -> String {
 }
 
 /// `YYYYMMDD-HHMMSS` in UTC: the files sort by when they were written.
-fn stamp(at: std::time::SystemTime) -> String {
+pub fn stamp(at: std::time::SystemTime) -> String {
     let seconds = at.duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
     let (days, rest) = (seconds / 86_400, seconds % 86_400);
     // Howard Hinnant's civil_from_days.

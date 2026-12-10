@@ -13,9 +13,10 @@
 #       folder, e.g. a copy of voyager:/Volumes/dev-drive/studio-data/recital)
 #       copied into the .app's `library/` (each song's .song, .session,
 #       analysis and light shows, `Ignition/*.ignition`; never its
-#       history): the app gives it to its own folder on
-#       first launch, and a newer build's library updates what it gave and
-#       the phone hasn't changed (`library::refresh_bundled`). Read only: the source is
+#       history): the factory library, which the app makes its own
+#       folder's copy of whenever the bundle differs from the one it last
+#       gave, keeping the phone's edits as `<name>.user-<stamp>`
+#       (`library::refresh_bundled`). Read only: the source is
 #       never written. Each song's reference audio (what the phone's engine
 #       plays: the set heard by its references) is encoded small, AAC at
 #       PROXY_KBPS (128), as `Proxies/<n>.m4a` in the song's folder, and the

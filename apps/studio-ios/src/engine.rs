@@ -648,7 +648,7 @@ mod tests {
 
         // The phone: given the bundle, plays the set from its own folder.
         let folders = Folders::in_root(app.path());
-        let done = library::refresh_bundled(&folders, built.path()).unwrap();
+        let done = library::refresh_bundled(&folders, built.path(), "20261210-000000").unwrap();
         assert!(done.copied > 0, "{done:?}");
         let mine = folders.songs.join(library::MADE_UP[0].0);
         assert_eq!(std::fs::read(mine.join("Proxies/1.m4a")).unwrap(), TONE_M4A, "the proxy, beside the session in the app's folder");

@@ -65,16 +65,23 @@ fn main() -> ExitCode {
     // The show the app was built with (`just bundle-ios`'s LIBRARY), first:
     // given on first launch, and made current when a newer build brings more.
     if let Some(bundled) = resources.as_deref().map(|folder| folder.join("library")) {
-        match library::refresh_bundled(&folders, &bundled) {
-            Ok(done) if done.wrote() || done.kept > 0 => tracing::info!(
-                folder = %folders.songs.display(),
-                copied = done.copied,
-                updated = done.updated,
-                set_aside = done.set_aside,
-                kept = done.kept,
-                "studio-ios: the show the app was built with, given to its folder"
-            ),
-            Ok(_) => {}
+        let stamp = crash::stamp(std::time::SystemTime::now());
+        match library::refresh_bundled(&folders, &bundled, &stamp) {
+            Ok(done) => {
+                if done.wrote() {
+                    tracing::info!(
+                        folder = %folders.songs.display(),
+                        copied = done.copied,
+                        updated = done.updated,
+                        kept_user = done.kept_user,
+                        removed = done.removed,
+                        "studio-ios: the factory library made the bundle's"
+                    );
+                }
+                for why in &done.failed {
+                    tracing::warn!(error = %why, "studio-ios: a factory file wasn't made the bundle's; the next launch tries again");
+                }
+            }
             Err(why) => tracing::warn!(error = %why, "studio-ios: the bundled show wasn't given"),
         }
     }

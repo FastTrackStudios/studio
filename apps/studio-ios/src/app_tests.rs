@@ -47,8 +47,17 @@ fn record_panics() {
     });
 }
 
+/// Every panic but the stage's own on a machine with no GPU (a test box's:
+/// a phone always has one) and those `crash`'s tests raise on purpose
+/// (they run beside these).
 fn panics() -> Vec<String> {
-    PANICS.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    PANICS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter(|panic| !panic.contains("Unable to find a GPU") && !panic.starts_with("[crash::tests::"))
+        .cloned()
+        .collect()
 }
 
 /// `from`'s files copied into `to`, but dot files (a session's history).
@@ -278,4 +287,74 @@ fn play_chart_lyrics_seek_songs_and_session_tabs_never_panic_on_a_real_show() {
     };
     let (_root, folders, setlist) = library(Some(Path::new(&recital)));
     drive(folders, &setlist);
+}
+
+/// The launch of a build over a phone an earlier build filled: `old` (an
+/// earlier build's bundled `library/`) given first, as that build did, a
+/// session edited on the phone and a crash file left behind when `edited`,
+/// then `new` (this build's) given as `main` gives it, then the window
+/// opened on the recital: Chart, Play, the Ignition pages. Any panic is the
+/// crash.
+fn upgrade(old: &Path, new: &Path, edited: bool) {
+    record_panics();
+    let root = tempfile::tempdir().expect("a folder");
+    let folders = library::Folders::in_root(root.path());
+    library::refresh_bundled(&folders, old, "20261209-000000").expect("the earlier build's library given");
+    if edited {
+        let song = std::fs::read_dir(&folders.songs).expect("songs").flatten().next().expect("a song").path();
+        let file = library::session_file(&song).expect("a session");
+        let text = std::fs::read_to_string(&file).expect("reads");
+        std::fs::write(&file, format!("{text}\n")).expect("an edit on the phone");
+        std::fs::write(root.path().join("crash-20261210T120000Z.txt"), "build: earlier\nthread: main\npanicked at somewhere\n").expect("a crash file");
+    }
+    let done = library::refresh_bundled(&folders, new, "20261210-000000").expect("this build's library given");
+    eprintln!("refreshed: {done:?}");
+    eprintln!("crash files sent: {}", crate::crash::report(root.path(), false));
+    assert!(library::give_made_up(&folders, today_days()).is_ok());
+    let setlist = std::env::var("STUDIO_IOS_RECITAL_SET").unwrap_or_else(|_| "JT's Senior Recital".to_owned());
+    let mut run = Run::open(folders, &setlist, Tab::Chart);
+    run.step = "the first song's chart, after the update";
+    run.until("the first song's chart", Duration::from_secs(30), |run| run.window.find("[data-home-chart]").is_some() || run.window.find("[data-home-sheet-none]").is_some_and(|_| !run.window.tree().snapshot().contains("Loading")));
+    run.run_for(Duration::from_millis(500));
+    run.step = "Play on Chart, after the update";
+    run.tap("[data-home-press=play-song]");
+    run.until("playing", Duration::from_secs(30), |run| run.phone().now().playing);
+    run.run_for(Duration::from_millis(800));
+    for tab in [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::LightColours, Tab::Rig, Tab::Cues, Tab::Ignition] {
+        run.step = "the Ignition pages, after the update";
+        run.tab(tab);
+        run.run_for(Duration::from_millis(800));
+    }
+    run.step = "the next song on Ignition";
+    run.go(|at| at.step_song(1, usize::MAX));
+    run.run_for(Duration::from_secs(2));
+    let phone = run.phone();
+    run.until("the presses done", Duration::from_secs(30), |_| !phone.busy());
+    eprintln!("refused along the way: {:?}", phone.refusals());
+}
+
+/// `STUDIO_IOS_UPGRADE_FROM` and `STUDIO_IOS_UPGRADE_TO`: two builds'
+/// `library/` folders (the .app's), read only.
+fn upgrade_libraries() -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    let from = std::env::var_os("STUDIO_IOS_UPGRADE_FROM")?;
+    let to = std::env::var_os("STUDIO_IOS_UPGRADE_TO")?;
+    Some((from.into(), to.into()))
+}
+
+#[test]
+fn a_phone_an_earlier_build_filled_launches_this_one_without_a_panic() {
+    let Some((old, new)) = upgrade_libraries() else {
+        eprintln!("STUDIO_IOS_UPGRADE_FROM/TO unset: no upgrade to launch");
+        return;
+    };
+    upgrade(&old, &new, false);
+}
+
+#[test]
+fn a_phone_with_its_own_edits_and_a_crash_file_launches_this_build_without_a_panic() {
+    let Some((old, new)) = upgrade_libraries() else {
+        eprintln!("STUDIO_IOS_UPGRADE_FROM/TO unset: no upgrade to launch");
+        return;
+    };
+    upgrade(&old, &new, true);
 }

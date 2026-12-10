@@ -46,117 +46,177 @@ pub fn session_file(folder: &Path) -> Option<PathBuf> {
     Some(folder.join(format!("{name}.session")))
 }
 
-/// What [`refresh_bundled`] did to the app's copy of the bundled library.
+/// What [`refresh_bundled`] did to the app's copy of the factory library.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Refreshed {
-    /// Files the folders hadn't: copied in (a first launch: all of them).
+    /// Factory files the phone hadn't: copied in (a first launch: all).
     pub copied: usize,
-    /// Files the folders had as an older bundle gave them: the newer one.
+    /// Factory files the phone had as an earlier factory gave them: the
+    /// bundle's now.
     pub updated: usize,
-    /// Files copied by an app that kept no record (before this one) and
-    /// unlike the bundle's: the phone's copy set aside beside it
-    /// (`<file>.before-update`), the bundle's in its place.
-    pub set_aside: usize,
-    /// Files changed on the phone since the bundle gave them: kept.
-    pub kept: usize,
+    /// Factory files changed on the phone (or, with no record, unlike the
+    /// bundle's): the phone's copy kept beside it as `<name>.user-<stamp>`,
+    /// the bundle's in its place; or, the factory no longer having it, the
+    /// phone's copy kept so and the file gone.
+    pub kept_user: usize,
+    /// Factory files the bundle no longer has, untouched on the phone:
+    /// removed.
+    pub removed: usize,
+    /// What couldn't be done (a file not read or written): said, and the
+    /// record left as it was, so the next launch tries again.
+    pub failed: Vec<String>,
 }
 
 impl Refreshed {
-    /// Whether anything was written.
+    /// Whether anything was written or removed.
     pub fn wrote(&self) -> bool {
-        self.copied + self.updated + self.set_aside > 0
+        self.copied + self.updated + self.kept_user + self.removed > 0
     }
 }
 
-/// The record of what the bundle gave: in the folders' root, hidden from
+/// The record of what the factory gave: in the folders' root, hidden from
 /// the Files app (a dot file).
 fn bundled_record(folders: &Folders) -> PathBuf {
     folders.songs.with_file_name(".bundled")
 }
 
-/// What the bundled library gives, made current in `folders`: the library
-/// the app was built with (`just bundle-ios`'s `LIBRARY`: a show's `Songs`
-/// and `Setlists`, each song's reference proxies beside its session, copied
-/// into the .app's `library`). Nothing happens while the bundle is the one
-/// last given (the record says which).
+/// The phone's copy of the factory library made exactly the bundle's: the
+/// library the app was built with (`just bundle-ios`'s `LIBRARY`: a show's
+/// `Songs` and `Setlists`, each song's light shows and reference proxies,
+/// and `Lighting` when it has one, copied into the .app's `library`).
+/// `stamp` (`YYYYMMDD-HHMMSS`) names the copies of the phone's own edits.
 ///
-/// A newer bundle (another build) is given file by file, and the record
-/// keeps each file's fingerprint as given:
-/// - a file the folders haven't (a proxy a later build added, a new song):
-///   copied;
-/// - a file as the bundle last gave it, untouched since: the new one;
-/// - a file changed on the phone since it was given: kept (its proxies
-///   still arrive beside it);
-/// - a file copied before there was a record (builds before this one gave
-///   the library once, never again) that differs: the phone's copy set
-///   aside as `<file>.before-update`, the bundle's in its place.
+/// The factory's version is its files' fingerprints together; the record
+/// (`.bundled`) keeps the version given and each file's fingerprint. Nothing
+/// happens while the record says this version. Otherwise (another build, a
+/// new install, a phone an older build filled, an update cut short), every
+/// factory file is made the bundle's:
+/// - one the phone hasn't: copied;
+/// - one as the bundle has it: left (so only what changed is copied);
+/// - one as the factory last gave it: the bundle's;
+/// - one changed on the phone, or with no record of what was given: the
+///   phone's copy kept as `<name>.user-<stamp>`, the bundle's in its place;
+/// - one the record has and the bundle hasn't: removed (kept as
+///   `.user-<stamp>` if the phone changed it), and its folder if empty.
 ///
-/// The person's own songs and setlists (not in the bundle) are never
-/// touched.
+/// Each file is written beside its place and renamed over it, and the
+/// record is written last and only when all went: a launch cut short
+/// finishes on the next one. Whatever isn't the factory's (the person's
+/// songs, setlists, effects, crash files) is never touched. Never panics.
 ///
 /// # Errors
 ///
-/// A folder or file couldn't be read or written (the words).
-pub fn refresh_bundled(folders: &Folders, bundled: &Path) -> Result<Refreshed, String> {
+/// The bundle couldn't be read (the words); then nothing was changed.
+pub fn refresh_bundled(folders: &Folders, bundled: &Path, stamp: &str) -> Result<Refreshed, String> {
     if !bundled.join("Setlists").is_dir() {
         return Ok(Refreshed::default());
     }
     let files = bundled_files(bundled).map_err(|why| format!("{}: {why}", bundled.display()))?;
-    let print = files.iter().fold(Fnv::new(), |mut all, (relative, _, print)| {
+    let version = files.iter().fold(Fnv::new(), |mut all, (relative, _, print)| {
         all.write(relative.as_bytes());
         all.write(&print.to_le_bytes());
         all
     });
     let record_file = bundled_record(folders);
     let record = Record::read(&record_file);
-    if record.bundle == Some(print.0) {
+    if record.bundle == Some(version.0) {
         return Ok(Refreshed::default());
     }
     let mut done = Refreshed::default();
-    let mut given = Record { bundle: Some(print.0), files: Vec::new() };
-    for (relative, from, print) in files {
-        let to = destination(folders, &relative);
-        let had = record.print_of(&relative);
+    let given = Record { bundle: Some(version.0), files: files.iter().map(|(relative, _, print)| (relative.clone(), *print)).collect() };
+    for (relative, from, print) in &files {
+        let to = destination(folders, relative);
         let now = fingerprint(&to).ok();
-        match (now, had) {
-            (None, _) => done.copied += 1,
-            (Some(now), _) if now == print => {}
-            (Some(now), Some(had)) if now == had => done.updated += 1,
-            (Some(_), Some(had)) => {
-                done.kept += 1;
-                given.files.push((relative, had));
-                continue;
-            }
-            (Some(_), None) => {
-                let name = to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                let aside = to.with_file_name(format!("{name}.before-update"));
-                std::fs::rename(&to, &aside).map_err(|why| format!("{} → {}: {why}", to.display(), aside.display()))?;
-                done.set_aside += 1;
-            }
+        let result = match (now, record.print_of(relative)) {
+            (Some(now), _) if now == *print => Ok(()),
+            (None, _) => place(from, &to).map(|()| done.copied += 1),
+            (Some(now), Some(had)) if now == had => place(from, &to).map(|()| done.updated += 1),
+            (Some(_), _) => keep_users(&to, stamp).and_then(|()| place(from, &to)).map(|()| done.kept_user += 1),
+        };
+        if let Err(why) = result {
+            done.failed.push(why);
         }
-        if now != Some(print) {
-            if let Some(parent) = to.parent() {
-                std::fs::create_dir_all(parent).map_err(|why| format!("{}: {why}", parent.display()))?;
-            }
-            std::fs::copy(&from, &to).map_err(|why| format!("{} → {}: {why}", from.display(), to.display()))?;
-        }
-        given.files.push((relative, print));
     }
-    given.write(&record_file).map_err(|why| format!("{}: {why}", record_file.display()))?;
+    for (relative, had) in &record.files {
+        if given.print_of(relative).is_some() {
+            continue;
+        }
+        let at = destination(folders, relative);
+        let result = match fingerprint(&at).ok() {
+            None => Ok(()),
+            Some(now) if now == *had => std::fs::remove_file(&at).map_err(|why| format!("{}: {why}", at.display())).map(|()| done.removed += 1),
+            Some(_) => keep_users(&at, stamp).map(|()| done.kept_user += 1),
+        };
+        match result {
+            Ok(()) => remove_empty_folders(&at, folders),
+            Err(why) => done.failed.push(why),
+        }
+    }
+    if done.failed.is_empty() {
+        let written = given.write(&record_file).map_err(|why| format!("{}: {why}", record_file.display()));
+        if let Err(why) = written {
+            done.failed.push(why);
+        }
+    }
     Ok(done)
 }
 
-/// Where a bundled file (`Songs/…` or `Setlists/…`) goes in `folders`.
+/// `from` copied to `to`: written beside it, then renamed over it, so `to`
+/// is never half a file.
+fn place(from: &Path, to: &Path) -> Result<(), String> {
+    let parent = to.parent().ok_or_else(|| format!("{} has no folder", to.display()))?;
+    std::fs::create_dir_all(parent).map_err(|why| format!("{}: {why}", parent.display()))?;
+    let part = beside(to, ".factory-part");
+    std::fs::copy(from, &part).map_err(|why| format!("{} → {}: {why}", from.display(), part.display()))?;
+    std::fs::rename(&part, to).map_err(|why| format!("{} → {}: {why}", part.display(), to.display()))
+}
+
+/// The phone's own copy of a factory file, kept beside it as
+/// `<name>.user-<stamp>` (a second one that launch, `<name>.user-<stamp>-2`).
+fn keep_users(file: &Path, stamp: &str) -> Result<(), String> {
+    let mut kept = beside(file, &format!(".user-{stamp}"));
+    let mut n = 1;
+    while kept.exists() {
+        n += 1;
+        kept = beside(file, &format!(".user-{stamp}-{n}"));
+    }
+    std::fs::rename(file, &kept).map_err(|why| format!("{} → {}: {why}", file.display(), kept.display()))
+}
+
+/// `file`'s name with `suffix` after it, in its folder.
+fn beside(file: &Path, suffix: &str) -> PathBuf {
+    let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    file.with_file_name(format!("{name}{suffix}"))
+}
+
+/// The folders above a removed factory file, up to the library's own,
+/// removed while empty (a song the factory dropped: its `Proxies/`,
+/// `Ignition/` and folder).
+fn remove_empty_folders(removed: &Path, folders: &Folders) {
+    let stops = [folders.songs.as_path(), folders.setlists.as_path(), folders.songs.parent().unwrap_or(&folders.songs)];
+    let mut at = removed.parent();
+    while let Some(folder) = at {
+        if stops.contains(&folder) || std::fs::remove_dir(folder).is_err() {
+            return;
+        }
+        at = folder.parent();
+    }
+}
+
+/// Where a factory file (`Songs/…`, `Setlists/…` or `Lighting/…`) goes in
+/// `folders`.
 fn destination(folders: &Folders, relative: &str) -> PathBuf {
     match relative.split_once('/') {
         Some(("Setlists", rest)) => folders.setlists.join(rest),
+        Some(("Lighting", rest)) => folders.songs.parent().unwrap_or(&folders.songs).join("Lighting").join(rest),
         Some((_, rest)) => folders.songs.join(rest),
         None => folders.songs.join(relative),
     }
 }
 
-/// Every file of the bundle's `Songs` and `Setlists`: its path from the
-/// bundle (`/`-separated), where it is, its fingerprint; in path order.
+/// Every file of the bundle's `Songs`, `Setlists` and `Lighting`: its path
+/// from the bundle (`/`-separated), where it is, its fingerprint; in path
+/// order.
 fn bundled_files(bundled: &Path) -> std::io::Result<Vec<(String, PathBuf, u64)>> {
     fn walk(folder: &Path, relative: &str, into: &mut Vec<(String, PathBuf, u64)>) -> std::io::Result<()> {
         if !folder.is_dir() {
@@ -178,7 +238,7 @@ fn bundled_files(bundled: &Path) -> std::io::Result<Vec<(String, PathBuf, u64)>>
         Ok(())
     }
     let mut files = Vec::new();
-    for part in ["Songs", "Setlists"] {
+    for part in ["Songs", "Setlists", "Lighting"] {
         walk(&bundled.join(part), part, &mut files)?;
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
@@ -225,8 +285,8 @@ impl Fnv {
     }
 }
 
-/// What the bundle last gave: its fingerprint, and each file's as given.
-/// A text file: `bundle <hex>`, then `<hex>\t<path>` a line.
+/// What the factory last gave: its version, and each file's fingerprint as
+/// given. A text file: `bundle <hex>`, then `<hex>\t<path>` a line.
 #[derive(Debug, Default)]
 struct Record {
     bundle: Option<u64>,
@@ -234,8 +294,8 @@ struct Record {
 }
 
 impl Record {
-    /// The record in `file`; an empty one when there's none (an app before
-    /// this one copied the library, or none did).
+    /// The record in `file`; an empty one when there's none (a new install,
+    /// or an app before records copied the library).
     fn read(file: &Path) -> Record {
         let Ok(text) = std::fs::read_to_string(file) else { return Record::default() };
         let mut record = Record::default();
@@ -255,6 +315,8 @@ impl Record {
         self.files.iter().find(|(path, _)| path == relative).map(|(_, print)| *print)
     }
 
+    /// Written beside `file` and renamed over it: a record is whole or the
+    /// last one.
     fn write(&self, file: &Path) -> std::io::Result<()> {
         let mut text = format!("bundle {:016x}\n", self.bundle.unwrap_or_default());
         for (path, print) in &self.files {
@@ -263,7 +325,9 @@ impl Record {
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(file, text)
+        let part = beside(file, ".part");
+        std::fs::write(&part, text)?;
+        std::fs::rename(&part, file)
     }
 }
 
@@ -646,7 +710,7 @@ mod tests {
         std::fs::create_dir_all(folder.join("Ignition")).unwrap();
         std::fs::write(session_text::light_show::file(&folder, "Recital 2026"), "version 1\n").unwrap();
         let mine = Folders::in_root(phone.path());
-        refresh_bundled(&mine, folders.songs.parent().unwrap()).unwrap();
+        refresh_bundled(&mine, folders.songs.parent().unwrap(), "20261210-000000").unwrap();
         assert!(session_text::light_show::file(&mine.songs.join(MADE_UP[0].0), "Recital 2026").is_file(), "the show's file, given to the phone's folder");
     }
 
@@ -709,13 +773,21 @@ mod tests {
 mod bundled_tests {
     use super::*;
 
-    /// A bundle: Fire's session (as `session`), its proxy when `proxy`, and
-    /// the recital's setlist.
-    fn bundle(at: &Path, session: &str, proxy: Option<&[u8]>) {
-        std::fs::create_dir_all(at.join("Songs/Fire")).expect("made");
+    const STAMP: &str = "20261210-120000";
+
+    /// A factory bundle: each song's session (and its show), the recital's
+    /// setlist of them, and Fire's proxy when `proxy`.
+    fn bundle(at: &Path, songs: &[(&str, &str)], proxy: Option<&[u8]>) {
+        let _ = std::fs::remove_dir_all(at.join("Songs"));
         std::fs::create_dir_all(at.join("Setlists")).expect("made");
-        std::fs::write(at.join("Songs/Fire/Fire.session"), session).expect("written");
-        std::fs::write(at.join("Setlists/Recital.setlist"), "../Songs/Fire\n").expect("written");
+        let mut set = String::new();
+        for (song, session) in songs {
+            std::fs::create_dir_all(at.join(format!("Songs/{song}/Ignition"))).expect("made");
+            std::fs::write(at.join(format!("Songs/{song}/{song}.session")), session).expect("written");
+            std::fs::write(at.join(format!("Songs/{song}/Ignition/Recital 2026.ignition")), format!("show of {song}")).expect("written");
+            set.push_str(&format!("../Songs/{song}\n"));
+        }
+        std::fs::write(at.join("Setlists/Recital.setlist"), set).expect("written");
         if let Some(proxy) = proxy {
             std::fs::create_dir_all(at.join("Songs/Fire/Proxies")).expect("made");
             std::fs::write(at.join("Songs/Fire/Proxies/1.m4a"), proxy).expect("written");
@@ -726,65 +798,126 @@ mod bundled_tests {
         std::fs::read_to_string(&file).unwrap_or_else(|why| panic!("{}: {why}", file.display()))
     }
 
-    #[test]
-    fn a_first_launch_is_given_the_bundle_and_the_same_bundle_again_changes_nothing() {
+    fn counts(done: &Refreshed) -> (usize, usize, usize, usize) {
+        assert!(done.failed.is_empty(), "{done:?}");
+        (done.copied, done.updated, done.kept_user, done.removed)
+    }
+
+    fn phone() -> (tempfile::TempDir, tempfile::TempDir, Folders) {
         let (built, root) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
-        bundle(built.path(), "source \"Proxies/1.m4a\"", Some(b"aac"));
         let folders = Folders::in_root(root.path());
-        let done = refresh_bundled(&folders, built.path()).expect("given");
-        assert_eq!((done.copied, done.updated, done.set_aside, done.kept), (3, 0, 0, 0));
-        assert_eq!(read(folders.songs.join("Fire/Proxies/1.m4a")), "aac");
-        assert_eq!(read(folders.setlists.join("Recital.setlist")), "../Songs/Fire\n");
-        std::fs::write(folders.setlists.join("Recital.setlist"), "edited on the phone").expect("written");
-        assert_eq!(refresh_bundled(&folders, built.path()), Ok(Refreshed::default()), "the bundle given already: nothing");
-        assert_eq!(read(folders.setlists.join("Recital.setlist")), "edited on the phone");
-        let none = Folders::in_root(&root.path().join("none"));
-        assert_eq!(refresh_bundled(&none, &root.path().join("no bundle")), Ok(Refreshed::default()));
+        (built, root, folders)
     }
 
     #[test]
-    fn a_library_an_older_app_copied_without_proxies_is_brought_up_to_the_bundle_its_copy_set_aside() {
-        // What the owner's phone has: the library a build with no proxies
-        // copied once, with no record of it.
-        let (built, root) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
-        let folders = Folders::in_root(root.path());
+    fn a_new_install_is_given_the_factory_and_the_same_factory_again_changes_nothing() {
+        let (built, _root, folders) = phone();
+        bundle(built.path(), &[("Fire", "source \"Proxies/1.m4a\"")], Some(b"aac"));
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (4, 0, 0, 0));
+        assert_eq!(read(folders.songs.join("Fire/Proxies/1.m4a")), "aac");
+        assert_eq!(read(folders.songs.join("Fire/Ignition/Recital 2026.ignition")), "show of Fire");
+        assert_eq!(read(folders.setlists.join("Recital.setlist")), "../Songs/Fire\n");
+        assert_eq!(refresh_bundled(&folders, built.path(), STAMP), Ok(Refreshed::default()), "this factory given already: nothing");
+        let none = Folders::in_root(&built.path().join("none"));
+        assert_eq!(refresh_bundled(&none, &built.path().join("no bundle"), STAMP), Ok(Refreshed::default()));
+    }
+
+    #[test]
+    fn an_upgrade_from_the_old_library_makes_every_factory_file_the_new_one() {
+        // The owner's phone: an earlier build's factory, with its record.
+        let (built, _root, folders) = phone();
+        bundle(built.path(), &[("Fire", "lighting embedded"), ("Hey!", "lighting embedded")], None);
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        bundle(built.path(), &[("Fire", "light-show \"Recital 2026\" v2"), ("Hey!", "light-show \"Recital 2026\" v2")], Some(b"aac"));
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (1, 2, 0, 0), "the proxy new, both sessions updated; the shows and setlist the same");
+        assert_eq!(read(folders.songs.join("Hey!/Hey!.session")), "light-show \"Recital 2026\" v2");
+        assert_eq!(read(folders.songs.join("Hey!/Ignition/Recital 2026.ignition")), "show of Hey!");
+    }
+
+    #[test]
+    fn a_song_the_factory_dropped_is_removed_and_its_folder_with_it() {
+        let (built, _root, folders) = phone();
+        bundle(built.path(), &[("Fire", "v1"), ("Hey!", "v1")], Some(b"aac"));
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        bundle(built.path(), &[("Hey!", "v1")], None);
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (0, 1, 0, 3), "Fire's session, show and proxy removed; the setlist updated");
+        assert!(!folders.songs.join("Fire").exists(), "Fire's folder gone");
+        assert_eq!(read(folders.songs.join("Hey!/Hey!.session")), "v1");
+    }
+
+    #[test]
+    fn a_factory_session_edited_on_the_phone_is_replaced_and_the_edit_kept_beside_it() {
+        let (built, _root, folders) = phone();
+        bundle(built.path(), &[("Fire", "v1")], None);
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        std::fs::write(folders.songs.join("Fire/Fire.session"), "my edit").expect("written");
+        bundle(built.path(), &[("Fire", "v2")], None);
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (0, 0, 1, 0));
+        assert_eq!(read(folders.songs.join("Fire/Fire.session")), "v2", "the factory's");
+        assert_eq!(read(folders.songs.join(format!("Fire/Fire.session.user-{STAMP}"))), "my edit", "the phone's kept");
+        // An edit to a factory file with no record (an older build's copy):
+        // the same.
+        let (built, _root, folders) = phone();
         std::fs::create_dir_all(folders.songs.join("Fire")).expect("made");
-        std::fs::create_dir_all(&folders.setlists).expect("made");
-        std::fs::write(folders.songs.join("Fire/Fire.session"), "source \"/Volumes/dev-drive/Mix.wav\"").expect("written");
-        std::fs::write(folders.setlists.join("Recital.setlist"), "../Songs/Fire\n").expect("written");
+        std::fs::write(folders.songs.join("Fire/Fire.session"), "an older build's").expect("written");
+        bundle(built.path(), &[("Fire", "v2")], None);
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (2, 0, 1, 0), "the show and the setlist copied");
+        assert_eq!(read(folders.songs.join(format!("Fire/Fire.session.user-{STAMP}"))), "an older build's");
+    }
+
+    #[test]
+    fn what_the_person_made_is_never_touched() {
+        let (built, root, folders) = phone();
+        bundle(built.path(), &[("Fire", "v1")], None);
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
         std::fs::create_dir_all(folders.songs.join("Mine")).expect("made");
         std::fs::write(folders.songs.join("Mine/Mine.session"), "my own").expect("written");
-        bundle(built.path(), "source \"Proxies/1.m4a\"", Some(b"aac"));
-        let done = refresh_bundled(&folders, built.path()).expect("given");
-        assert_eq!((done.copied, done.updated, done.set_aside, done.kept), (1, 0, 1, 0), "{done:?}");
-        assert_eq!(read(folders.songs.join("Fire/Fire.session")), "source \"Proxies/1.m4a\"", "the session plays the proxy now");
-        assert_eq!(read(folders.songs.join("Fire/Proxies/1.m4a")), "aac");
-        assert_eq!(read(folders.songs.join("Fire/Fire.session.before-update")), "source \"/Volumes/dev-drive/Mix.wav\"", "the phone's copy kept");
-        assert_eq!(read(folders.songs.join("Mine/Mine.session")), "my own", "a song not in the bundle: untouched");
-        assert!(!folders.setlists.join("Recital.setlist.before-update").exists(), "the same setlist: nothing set aside");
+        std::fs::write(folders.setlists.join("Mine.setlist"), "../Songs/Mine\n").expect("written");
+        std::fs::create_dir_all(root.path().join("Lighting/Effects")).expect("made");
+        std::fs::write(root.path().join("Lighting/Effects/mine.fx"), "my effect").expect("written");
+        std::fs::write(root.path().join("crash-20261210-000000.txt"), "a crash").expect("written");
+        bundle(built.path(), &[("Hey!", "v1")], None);
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (2, 1, 0, 2), "{done:?}");
+        assert_eq!(read(folders.songs.join("Mine/Mine.session")), "my own");
+        assert_eq!(read(folders.setlists.join("Mine.setlist")), "../Songs/Mine\n");
+        assert_eq!(read(root.path().join("Lighting/Effects/mine.fx")), "my effect");
+        assert_eq!(read(root.path().join("crash-20261210-000000.txt")), "a crash");
     }
 
     #[test]
-    fn a_newer_bundle_updates_what_it_gave_keeps_what_the_phone_changed_and_still_brings_its_proxies() {
-        let (built, root) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
-        let folders = Folders::in_root(root.path());
-        bundle(built.path(), "v1", None);
-        refresh_bundled(&folders, built.path()).expect("given");
-        // A newer build: the session and the setlist changed, a proxy added.
-        bundle(built.path(), "v2 source \"Proxies/1.m4a\"", Some(b"aac"));
-        std::fs::write(built.path().join("Setlists/Recital.setlist"), "../Songs/Fire\n../Songs/Fire\n").expect("written");
-        // The phone changed the setlist meanwhile.
-        std::fs::write(folders.setlists.join("Recital.setlist"), "mine").expect("written");
-        let done = refresh_bundled(&folders, built.path()).expect("given");
-        assert_eq!((done.copied, done.updated, done.set_aside, done.kept), (1, 1, 0, 1), "{done:?}");
-        assert_eq!(read(folders.songs.join("Fire/Fire.session")), "v2 source \"Proxies/1.m4a\"");
-        assert_eq!(read(folders.songs.join("Fire/Proxies/1.m4a")), "aac");
-        assert_eq!(read(folders.setlists.join("Recital.setlist")), "mine", "the phone's edit kept");
-        // And kept by the next build too, though the record moved on.
-        std::fs::write(built.path().join("Setlists/Recital.setlist"), "v3").expect("written");
-        let done = refresh_bundled(&folders, built.path()).expect("given");
-        assert_eq!(done.kept, 1, "{done:?}");
-        assert_eq!(read(folders.setlists.join("Recital.setlist")), "mine");
+    fn an_update_cut_short_is_finished_by_the_next_launch() {
+        let (built, root, folders) = phone();
+        bundle(built.path(), &[("Fire", "v1"), ("Hey!", "v1")], None);
+        refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        bundle(built.path(), &[("Fire", "v2"), ("Hey!", "v2")], None);
+        // The launch stopped after Fire's session: the old record still there.
+        std::fs::write(folders.songs.join("Fire/Fire.session"), "v2").expect("written");
+        let record = std::fs::read_to_string(root.path().join(".bundled")).expect("the old record");
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (0, 1, 0, 0), "Hey!'s session; Fire's already done, the rest unchanged");
+        assert_eq!(read(folders.songs.join("Hey!/Hey!.session")), "v2");
+        assert_ne!(read(root.path().join(".bundled")), record, "the record written once done");
+        assert!(!folders.songs.join(format!("Fire/Fire.session.user-{STAMP}")).exists(), "Fire's new copy isn't taken for the phone's edit");
+    }
+
+    #[test]
+    fn a_file_that_will_not_write_is_said_and_the_next_launch_tries_again() {
+        let (built, root, folders) = phone();
+        bundle(built.path(), &[("Fire", "v1")], None);
+        // A folder where the factory's setlist goes: it can't be written.
+        std::fs::create_dir_all(folders.setlists.join("Recital.setlist/inside")).expect("made");
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(done.failed.len(), 1, "{done:?}");
+        assert!(!root.path().join(".bundled").exists(), "no record: the next launch tries again");
+        std::fs::remove_dir_all(folders.setlists.join("Recital.setlist")).expect("removed");
+        let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
+        assert_eq!(counts(&done), (1, 0, 0, 0));
     }
 
     #[test]
