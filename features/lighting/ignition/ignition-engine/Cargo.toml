@@ -22,7 +22,7 @@ palette.workspace = true
 light-safety.workspace = true
 # The effect library: its recipes and its Luau per-frame effects.
 light-effect-library.workspace = true
-effect-library-folder.workspace = true
+effect-library-show.workspace = true
 # The busk's controls and what each press asks of the desk.
 launcher-model.workspace = true
 item.workspace = true

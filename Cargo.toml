@@ -139,6 +139,7 @@ effect-chains = { path = "features/project/fx-chain/effect-chains" }
 effect-library = { path = "features/lighting/effects/effect-library" }
 effect-library-conformance = { path = "features/lighting/effects/effect-library-conformance" }
 effect-library-folder = { path = "features/lighting/effects/effect-library-folder" }
+effect-library-show = { path = "features/lighting/effects/effect-library-show" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engine-readings = { path = "features/session/telemetry/engine-readings" }

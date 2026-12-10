@@ -7264,7 +7264,16 @@ version = "0.1.0"
 dependencies = [
  "effect-library",
  "effect-library-conformance",
+ "effect-library-show",
  "fixture",
+ "light-effect-library",
+ "show-cook",
+]
+
+[[package]]
+name = "effect-library-show"
+version = "0.1.0"
+dependencies = [
  "light-effect-library",
  "show-cook",
 ]
@@ -10402,7 +10411,7 @@ name = "ignition-engine"
 version = "0.1.0"
 dependencies = [
  "desk-items",
- "effect-library-folder",
+ "effect-library-show",
  "fixture",
  "item",
  "launcher-model",

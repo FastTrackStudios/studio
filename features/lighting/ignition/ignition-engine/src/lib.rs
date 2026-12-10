@@ -66,7 +66,7 @@ impl Ignition {
     #[must_use]
     pub fn new(rig: Rig, library: &light_effect_library::Library) -> Ignition {
         let Rig { mut stage, patch, fixtures, mut palettes, scenes } = rig;
-        effect_library_folder::show::lay(&mut stage, library, &effect_library_folder::show::LastGood::default());
+        effect_library_show::lay(&mut stage, library, &effect_library_show::LastGood::default());
         let desk = make_desk(&mut stage, &patch, &fixtures, &mut palettes, &scenes, None);
         let rate = SampleRate::constant(48_000);
         let stage = Arc::new(stage);

@@ -6,7 +6,9 @@
 //! file that doesn't load is refused with its line and never written, so
 //! the version playing stays.
 
-pub mod show;
+/// The library laid over a stage: its own crate, pure, so a library
+/// (Ignition's engine) can lay it too.
+pub use effect_library_show as show;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};

@@ -1,0 +1,15 @@
+[package]
+name = "effect-library-show"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The effect library laid over a stage, its per-frame effects played each frame"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+light-effect-library.workspace = true
+# The per-frame hook a stage plays the library's frame effects through.
+show-cook.workspace = true

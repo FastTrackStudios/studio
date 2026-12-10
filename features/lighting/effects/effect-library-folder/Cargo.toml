@@ -12,10 +12,12 @@ kind = "impl"
 [dependencies]
 effect-library.workspace = true
 light-effect-library.workspace = true
-# The per-frame hook a stage plays the library's frame effects through (`show`).
-show-cook.workspace = true
+# The library laid over a stage (`show`).
+effect-library-show.workspace = true
 
 [dev-dependencies]
+# The stage's per-frame hook the tests play through (tests/show.rs, tests/frame_allocations.rs).
+show-cook.workspace = true
 effect-library-conformance.workspace = true
 # The attribute a fixture can do (tests/frame_allocations.rs).
 fixture.workspace = true

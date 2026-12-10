@@ -119,6 +119,7 @@ impl GdtfZipReader {
 /// Archives held in memory (a browser's, fetched), by the absolute path
 /// their models are addressed by; looked up before the disk.
 fn archives() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<[u8]>>> {
+    // layout:allow(static) Bevy makes the asset reader from its plugin with no handle to pass; the page's fetched GDTF archives are held here for it
     static HELD: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<[u8]>>>> = std::sync::OnceLock::new();
     HELD.get_or_init(std::sync::Mutex::default)
 }
