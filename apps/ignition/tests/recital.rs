@@ -228,12 +228,12 @@ fn ignition_follows_live_through_the_recital_lights_it_and_busks_over_the_link()
         assert!(matches!(link.status(now_ms()), Status::Up { .. }), "the link dropped ({:?}):\n{}", link.status(now_ms()), said());
         std::thread::sleep(Duration::from_millis(50));
     }
-    // How long a press takes to land is said, not bounded yet: on the
-    // recital's shows it rebuilds the song's lighting (seconds; see the
-    // report on rw/apps-split). IGNITION_PRESS_SECONDS waits longer.
+    // A press rebuilds the song's lighting once (a hold is a press a desk
+    // column; each built the whole show, 13.6 s on the intro, before the
+    // busk held the builds across its batch): 0.8 s here, bounded at 2.
     link.press(BuskPress::Hold(Hold::BlackOut)).expect("sent");
     let pressed = Instant::now();
-    let end = Instant::now() + Duration::from_secs(std::env::var("IGNITION_PRESS_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(30));
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         link.poll(now_ms());
         let held = link.busk().is_some_and(|busk| busk.hold == Some(Hold::BlackOut));
@@ -241,6 +241,7 @@ fn ignition_follows_live_through_the_recital_lights_it_and_busks_over_the_link()
         let levels = universe_one(&sacn, Duration::from_millis(50)).unwrap_or_default();
         if held && !levels.is_empty() && lit(&levels) < lit(&shown) {
             eprintln!("black out pressed over the link: {} of 512 channels up after {:?}", lit(&levels), pressed.elapsed());
+            assert!(pressed.elapsed() < Duration::from_secs(2), "a press took {:?} to land", pressed.elapsed());
             break;
         }
         assert!(Instant::now() < end, "black out never darkened the stage (held: {held}, {} up, busk {:?}, status {:?}):\n{}", lit(&levels), link.busk(), link.status(now_ms()), said());

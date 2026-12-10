@@ -403,6 +403,8 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
     let switched = drives.iter().any(|d| matches!(d, Drive::SongCues(_)));
     // Talking on: laid over the stage again after anything that set it.
     let relay = busk.talking && drives.iter().any(|d| d.replaces_stage() || *d == Drive::Talking(true));
+    // The batch's presses build the show once, at the end, not once each.
+    let _built_once = screen.platform.hub.as_ref().map(|hub| hub.borrow().engine().hold_lighting_builds());
     for one in drives {
         match one {
             Drive::Hold { hold, fade } => match look_id(screen, hold.name()) {
