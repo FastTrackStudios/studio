@@ -577,11 +577,36 @@ mod tests {
         (start, most)
     }
 
+    /// The phone's engine makes no song of a set ready ahead: each one's
+    /// session, lights and files whole in memory, for a set's worth of
+    /// songs, grew the TestFlight build 1796931749 by gigabytes and iOS
+    /// stopped it. Only the song played is loaded.
+    #[test]
+    fn a_set_opened_on_the_phone_makes_no_song_ready_ahead() {
+        let root = tempfile::tempdir().unwrap();
+        let (folders, id, _) = library_with_a_reference(root.path());
+        let phone = PhoneEngine::new(folders, Output::Null);
+        phone.listen(&id, None).unwrap();
+        wait(&phone, "playing", |now| now.playing);
+        let engine = phone.started().unwrap();
+        let started = Instant::now();
+        let ready = loop {
+            let ready = engine.setlist_ready().expect("a set open");
+            if ready.done || started.elapsed() > Duration::from_secs(10) {
+                break ready;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!((ready.songs, ready.loaded), (0, 0), "no song made ready ahead: {ready:?}");
+    }
+
     /// A phone is stopped for its memory (iOS's jetsam: no crash report, no
     /// crash file) long before a song ends if playing grows it: the
     /// TestFlight build 1796931749 grew ~60 MB a second playing the recital
-    /// and was killed. Playing holds its memory.
+    /// and was killed. Playing holds its memory. The process's memory: run
+    /// alone (`-- --ignored --test-threads=1 holds_its_memory`).
     #[test]
+    #[ignore = "measures the whole process's memory: run alone"]
     fn playing_holds_its_memory() {
         let root = tempfile::tempdir().unwrap();
         let (folders, id, _) = library_with_a_reference(root.path());
@@ -590,8 +615,9 @@ mod tests {
         assert!(most - start < 100.0, "playing grew {:.0} MB in 10 s", most - start);
     }
 
-    /// The same on the recital (`STUDIO_IOS_RECITAL`).
+    /// The same on the recital (`STUDIO_IOS_RECITAL`), and song after song.
     #[test]
+    #[ignore = "measures the whole process's memory: run alone"]
     fn playing_the_recital_holds_its_memory() {
         let Some((_root, folders)) = recital_copy() else { return };
         let id = library::setlist_named(&folders, "JT's Senior Recital").expect("the recital's setlist");
