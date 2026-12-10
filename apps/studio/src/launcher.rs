@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use dioxus::prelude::*;
 use launcher_model::loaded::{Browse, Loaded, Play};
 use launcher_model::navigation::{More, Opened, Tab, Where};
+use launcher_model::phone_page::{PhonePage, RigPage, SessionPage};
 use launcher_model::{Does, Launcher, Recents, RowKind, RunningOrder, SessionCard, SessionFacts, SignalList, SongSheet};
 use project::ProjectState;
 use setlist::{EntryId, Hearing, PerformAction, SetlistId};
@@ -1167,9 +1168,10 @@ pub fn LauncherPanel() -> Element {
 /// venue the song's session is paired with (the stage-viz pane), its view kept still in BLIND (`blind`).
 fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool, blind: bool) -> Element {
     let width = width as f32;
-    match (live, tab) {
-        (true, Some(Tab::Chart)) => return rsx! { div { "data-home-chart": "live", crate::screen::ChartSheet { width, height: None, stand: false, bare: true } } },
-        (true, Some(Tab::Lyrics)) => {
+    // The page each tab shows: the table the phone app routes by too.
+    match (live, PhonePage::of(tab)) {
+        (true, PhonePage::Chart) => return rsx! { div { "data-home-chart": "live", crate::screen::ChartSheet { width, height: None, stand: false, bare: true } } },
+        (true, PhonePage::Lyrics) => {
             return rsx! {
                 div { "data-home-lyrics": "live", style: "position:relative; width:{width}px; height:520px; border-radius:8px; overflow:hidden;",
                     crate::screen::LyricsSheet { width, height: 520.0 }
@@ -1177,19 +1179,24 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
             };
         }
         // The rig's switches need no song read.
-        (_, Some(Tab::Signal)) => return rsx! { HomeRig { page: RigPage::Profile } },
-        (_, Some(Tab::Switches)) => return rsx! { HomeRig { page: RigPage::Switches } },
-        (_, Some(Tab::Macros)) => return rsx! { HomeRig { page: RigPage::Macros } },
-        (_, Some(Tab::Browser)) => return rsx! { HomeRig { page: RigPage::Browser } },
+        (_, PhonePage::Rig(page)) => return rsx! { HomeRig { page } },
         // The song's session as the engine has it loaded: its arrangement,
-        // its mixer, clear of the pill.
-        (_, Some(Tab::Session)) => return rsx! { div { "data-home-session": "arrangement", style: "flex:1; min-width:0; display:flex; padding-bottom:96px;", crate::screen::ArrangementHere { tcp: Some(PHONE_TRACK_PANEL) } } },
-        (_, Some(Tab::Mixer)) => return rsx! { div { "data-home-session": "mixer", style: "flex:1; min-width:0; display:flex; padding-bottom:96px;", crate::screen::MixerPanelHere {} } },
-        // The selected track's effect chain (the first track's when none
-        // is), as the Signal pane has it; the MIDI item selected, edited.
-        (_, Some(Tab::SessionFx)) => return rsx! { div { "data-home-session": "fx", style: "flex:1; min-width:0; display:flex; padding-bottom:96px;", crate::screen::SignalPanelHere {} } },
-        (_, Some(Tab::Editor)) => return rsx! { div { "data-home-session": "editor", style: "flex:1; min-width:0; display:flex; padding-bottom:96px;", crate::screen::MidiEditorPanel {} } },
-        _ => {}
+        // its mixer, clear of the pill; the selected track's effect chain
+        // (the first track's when none is), as the Signal pane has it; the
+        // MIDI item selected, edited.
+        (_, PhonePage::Session(view)) => {
+            return rsx! {
+                div { "data-home-session": session_name(view), style: "flex:1; min-width:0; display:flex; padding-bottom:96px;",
+                    match view {
+                        SessionPage::Arrangement => rsx! { crate::screen::ArrangementHere { tcp: Some(PHONE_TRACK_PANEL) } },
+                        SessionPage::Mixer => rsx! { crate::screen::MixerPanelHere {} },
+                        SessionPage::Fx => rsx! { crate::screen::SignalPanelHere {} },
+                        SessionPage::Editor => rsx! { crate::screen::MidiEditorPanel {} },
+                    }
+                }
+            };
+        }
+        (_, PhonePage::Launcher | PhonePage::Chart | PhonePage::Lyrics | PhonePage::Lights(_) | PhonePage::None) => {}
     }
     let Some(read) = read else { return rsx! {} };
     let words = |why: &str| {
@@ -1293,16 +1300,14 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
     }
 }
 
-/// Which of Signal's pages [`HomeRig`] shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RigPage {
-    /// The profile loaded, its stacks and patches (Perform's sidebar).
-    Profile,
-    Switches,
-    /// The macros, the switches cut down under them.
-    Macros,
-    /// Patches, profiles and captures to pick from.
-    Browser,
+/// The `data-home-session` name of a Session page.
+fn session_name(view: SessionPage) -> &'static str {
+    match view {
+        SessionPage::Arrangement => "arrangement",
+        SessionPage::Mixer => "mixer",
+        SessionPage::Fx => "fx",
+        SessionPage::Editor => "editor",
+    }
 }
 
 /// Signal on Home, upright as a phone holds it: the profile, its switches,

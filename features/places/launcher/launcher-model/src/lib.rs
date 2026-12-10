@@ -26,6 +26,7 @@ pub mod loaded;
 pub mod looks;
 pub mod macros;
 pub mod navigation;
+pub mod phone_page;
 pub mod plan_player;
 pub mod talking;
 #[cfg(test)]
