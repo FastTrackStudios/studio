@@ -84,6 +84,22 @@ pub struct Stage {
     pub house: Vec<(u16, u16, u8)>,
     /// The venue's name, said on the tab.
     pub venue_name: String,
+    /// How many pages show the stage now: it draws while any does. A
+    /// count, not a flag: the page shown again mounts before the one it
+    /// replaces drops, and a flag left the stage paused (a black feed).
+    pub showing: std::cell::Cell<u32>,
+}
+
+impl Stage {
+    /// A page's feed (`page`, whether it counts now) shown or hidden.
+    pub fn show(&self, page: &std::cell::Cell<bool>, shown: bool) {
+        if page.replace(shown) == shown {
+            return;
+        }
+        let now = if shown { self.showing.get() + 1 } else { self.showing.get().saturating_sub(1) };
+        self.showing.set(now);
+        self.offscreen.shown(now > 0);
+    }
 }
 
 /// Start the stage on `files`' venue, lit by sACN on `sacn_port` or the
@@ -113,7 +129,8 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     let held = stage_3d::recording::Held::default();
     let house = stage_3d::look::Look::HOUSE.bytes(venue.patch());
     drop(stage_3d::recording::play(stage.clone(), live, recording.ok(), held.clone(), Arc::default(), lights.clone()));
-    let spend = Spend::on(Screen::Phone);
+    let spend = spend_asked(std::env::var("STUDIO_IOS_STAGE").ok().as_deref()).unwrap_or_else(|| Spend::on(Screen::Phone));
+    tracing::info!(scale = spend.scale, fps = spend.fps, taa = spend.quality.taa, fog_steps = spend.quality.fog_steps, "studio-ios: the stage's spend");
     let (min, max) = venue.bounds();
     let cameras = stage_3d::Cameras::load_or_builtin(&files.venue, min, max);
     let mut config = stage_3d::VizConfig { cameras, ..stage_3d::VizConfig::headless(venue, shown.0, shown.1) };
@@ -124,7 +141,25 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     // On Apple GPUs the stage's textures are drawn as they are (`gpu`): no
     // picture leaves the GPU. Elsewhere (a desktop run) each is read back.
     let offscreen = if cfg!(target_vendor = "apple") { Offscreen::start_textures(config, stage, gdtf, spend, shown) } else { Offscreen::start(config, stage, gdtf, spend, shown) };
-    Ok(Stage { offscreen, lights, live: heard, held, house, venue_name })
+    Ok(Stage { offscreen, lights, live: heard, held, house, venue_name, showing: std::cell::Cell::new(0) })
+}
+
+/// The stage's spend asked for by `STUDIO_IOS_STAGE`, `preset:scale:fps`
+/// (`low:0.75:60`; `potato`, `low` or `medium`), to measure another on the
+/// bench; anything else, none (the phone's own).
+fn spend_asked(asked: Option<&str>) -> Option<Spend> {
+    let mut parts = asked?.split(':');
+    let preset = match parts.next()? {
+        "potato" => stage_3d::app::Preset::Potato,
+        "low" => stage_3d::app::Preset::Low,
+        "medium" => stage_3d::app::Preset::Medium,
+        _ => return None,
+    };
+    let scale = parts.next()?.parse::<f32>().ok()?;
+    let fps = parts.next()?.parse::<u32>().ok()?;
+    let phone = Spend::on(Screen::Phone);
+    let quality = stage_3d::app::RenderQuality { shadow_maps: 0, ssr: false, ssao: false, dof: false, ..stage_3d::app::RenderQuality::preset(preset) };
+    Some(Spend { quality, scale, fps, ..phone })
 }
 
 /// The venue's own look (`venue.ig-venue`'s `look`: haze, exposure,
@@ -192,28 +227,31 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool, local: b
             *held = want;
         }
     }
+    // This page counts among those showing the stage while it's mounted
+    // and its feed isn't hidden (`Stage::show`).
+    let page = use_hook(|| Rc::new(std::cell::Cell::new(false)));
     use_hook({
-        let stage = stage.clone();
+        let (stage, page) = (stage.clone(), page.clone());
         move || {
             if let Ok(stage) = stage.as_ref() {
-                stage.offscreen.shown(true);
+                stage.show(&page, true);
             }
         }
     });
     // A hidden feed's stage draws nothing.
     let on_feed = {
-        let stage = stage.clone();
+        let (stage, page) = (stage.clone(), page.clone());
         move |shown: bool| {
             if let Ok(stage) = stage.as_ref() {
-                stage.offscreen.shown(shown);
+                stage.show(&page, shown);
             }
         }
     };
     use_drop({
-        let stage = stage.clone();
+        let (stage, page) = (stage.clone(), page.clone());
         move || {
             if let Ok(stage) = stage.as_ref() {
-                stage.offscreen.shown(false);
+                stage.show(&page, false);
             }
         }
     });
@@ -237,7 +275,7 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool, local: b
     });
     let widget = use_hook({
         let stage = stage.clone();
-        move || CustomWidgetAttr::new(StageWidget { stage, gpu: None, textures: Vec::new(), shown: None })
+        move || CustomWidgetAttr::new(StageWidget { stage, gpu: None, textures: Vec::new(), shown: None, said: (false, false) })
     });
     // The desk and what the pages ask of it: the phone's own Ignition, or
     // the lights machine's over the link.
@@ -287,9 +325,19 @@ struct StageWidget {
     textures: Vec<(usize, (u32, u32), wgpu::Texture, anyrender::ResourceId)>,
     /// The frame drawn last: its number and the resource it is.
     shown: Option<(u64, anyrender::ResourceId)>,
+    /// Said once: the first paint, and the first that drew nothing (why).
+    said: (bool, bool),
 }
 
 impl StageWidget {
+    /// The first paint that drew nothing, said once, and why.
+    fn say_nothing(&mut self, why: &'static str) {
+        if !self.said.1 {
+            self.said.1 = true;
+            tracing::info!(why, "studio-ios: the stage's widget drew nothing");
+        }
+    }
+
     fn offscreen(&self) -> Option<&Offscreen> {
         self.stage.as_ref().as_ref().ok().map(|stage| &stage.offscreen)
     }
@@ -352,9 +400,17 @@ impl blitz_dom::Widget for StageWidget {
         if self.gpu.is_none() {
             self.can_create_surfaces(ctx);
         }
-        let Some((device, queue)) = self.gpu.clone() else { return scene };
+        if !self.said.0 {
+            self.said.0 = true;
+            tracing::info!(width, height, gpu = self.gpu.is_some(), "studio-ios: the stage's widget paints");
+        }
+        let Some((device, queue)) = self.gpu.clone() else {
+            self.say_nothing("no GPU device from the renderer");
+            return scene;
+        };
         let Some(offscreen) = self.offscreen() else { return scene };
         offscreen.show_at((width, height));
+        let (gpu_picture, read_back) = (offscreen.latest_gpu().is_some(), offscreen.latest().is_some());
         let drawn = if let Some(picture) = offscreen.latest_gpu() {
             // The stage's own texture, as it is.
             let size = (picture.width, picture.height);
@@ -373,7 +429,10 @@ impl blitz_dom::Widget for StageWidget {
         } else {
             None
         };
-        let Some((number, id, size)) = drawn else { return scene };
+        let Some((number, id, size)) = drawn else {
+            self.say_nothing(if gpu_picture || read_back { "the picture's texture didn't register" } else { "no picture yet" });
+            return scene;
+        };
         self.shown = Some((number, id));
         // The picture (a share of the widget's pixels) stretched over the
         // widget. A widget's scene is in the device's pixels: its layer's
