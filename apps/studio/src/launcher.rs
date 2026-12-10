@@ -12,7 +12,7 @@
 //! ([`Places::recent_file`], this person's on this device), the setlists
 //! the engine's store read, the session folders in the songs' folder
 //! ([`sessions`]), a session's own file ([`session_facts`]), each song's
-//! chart and lyrics from its `.session` ([`read_song`]), and the presets.
+//! chart and lyrics from its `.session` ([`launcher_home::read_song`], off this thread: [`launcher_home::loader`]), and the presets.
 
 use std::path::{Path, PathBuf};
 
@@ -32,7 +32,8 @@ pub const LAUNCHER: &str = "Launcher";
 /// The screenset a project opens on from Home.
 pub const PROJECT: &str = "Session";
 
-use launcher_home::{home, read_song, running_order, session_facts, unix_ms, SongRead};
+use launcher_home::loader::{Arrived, SongLoader};
+use launcher_home::{home, running_order, session_facts, unix_ms, SongRead};
 use launcher_home::new_project_folder;
 
 /// Where Home finds and puts things on this machine
@@ -532,30 +533,47 @@ pub fn LauncherPanel() -> Element {
         };
         body - rail
     });
+    // The setlist's songs, read off this thread: the one shown first
+    // (`launcher_home::loader`); what's read so far, by song, for the
+    // setlist open.
+    let loader = use_hook(|| std::rc::Rc::new(SongLoader::start(std::sync::Arc::new(launcher_home::files::Disk))));
+    let mut reads = use_signal(std::collections::HashMap::<usize, SongRead>::new);
     let go = {
-        let screen = screen.clone();
+        let (screen, loader) = (screen.clone(), loader.clone());
         move |next: Where| {
                 let was = at.peek().clone();
-                let setlist = match next.stack.iter().rev().find_map(|opened| match opened {
+                let setlist = next.stack.iter().rev().find_map(|opened| match opened {
                     Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
                     Opened::Session(_) | Opened::Show(_) | Opened::Realtime => None,
-                }) {
-                    Some(id) => id,
-                    None => {
-                        order.set(None);
-                        SetlistId(String::new())
+                });
+                match setlist {
+                    Some(setlist) if order.peek().as_ref().map(|order| &order.id) != Some(&setlist) => {
+                        // The Overview from the setlist's own information,
+                        // now; the songs' sessions after, the one shown first.
+                        let opened = screen.platform.hub.as_ref().and_then(|hub| {
+                            let store = hub.borrow().engine().setlist_store()?;
+                            running_order(
+                                &launcher_home::files::Disk,
+                                &*store,
+                                &setlist,
+                                screen.platform.home.as_ref().map(|places| places.setlists.as_path()),
+                                CHARTS_AHEAD,
+                            )
+                        });
+                        match &opened {
+                            Some(opened) => loader.open(opened, next.song),
+                            None => loader.close(),
+                        }
+                        reads.set(std::collections::HashMap::new());
+                        order.set(opened);
                     }
-                };
-                if !setlist.0.is_empty() && order.peek().as_ref().map(|order| &order.id) != Some(&setlist) {
-                    order.set(screen.platform.hub.as_ref().and_then(|hub| {
-                        let store = hub.borrow().engine().setlist_store()?;
-                        running_order(
-                            &launcher_home::files::Disk,
-                            &*store,
-                            &setlist,
-                            screen.platform.home.as_ref().map(|places| places.setlists.as_path()),
-                        )
-                    }));
+                    Some(_) if was.song != next.song && !reads.peek().contains_key(&next.song) => loader.show(next.song),
+                    Some(_) => {}
+                    None => {
+                        loader.close();
+                        reads.set(std::collections::HashMap::new());
+                        order.set(None);
+                    }
                 }
                 if let Some(Opened::Session(path)) = next.top()
                     && was.top() != next.top()
@@ -566,7 +584,11 @@ pub fn LauncherPanel() -> Element {
                 if next.tab().is_some_and(|tab| matches!(tab, Tab::Chart | Tab::Lyrics) || tab.is_lights())
                     && (song.peek().is_none() || was.song != next.song || was.top() != next.top())
                 {
-                    let read = order.peek().as_ref().and_then(|order| read_song(&launcher_home::files::Disk, order, next.song));
+                    let kept = reads.peek().get(&next.song).cloned();
+                    if kept.is_none() {
+                        loader.show(next.song);
+                    }
+                    let read = order.peek().as_ref().and_then(|order| kept.or_else(|| launcher_home::coming(order, next.song)));
                     song.set(read.as_ref().map(|read| read.sheet.clone()));
                     chart.set(read);
                 }
@@ -586,6 +608,23 @@ pub fn LauncherPanel() -> Element {
                 at.set(next);
             }
     };
+    // The songs as they're read: kept, their rows filled in, and the one
+    // Chart, Lyrics or Ignition waits on shown.
+    use_future({
+        let loader = loader.clone();
+        move || {
+            let loader = loader.clone();
+            async move {
+                loop {
+                    for arrived in loader.arrived() {
+                        take_song(arrived, order, reads, chart, song, &at.peek());
+                    }
+                    let every = if loader.busy() { READ_EVERY } else { IDLE_READ_EVERY };
+                    futures_timer::Delay::new(every).await;
+                }
+            }
+        }
+    });
     // The look chip and the colour chip open their pages.
     {
         let go = go.clone();
@@ -725,6 +764,53 @@ pub fn LauncherPanel() -> Element {
     });
     rsx! {
         launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
+    }
+}
+
+/// Whether a setlist's running order reads each song's chart when it
+/// opens, for the key, tempo and length its `.song` doesn't say. Not on a
+/// phone: its Overview shows at once from the set and the `.song` files,
+/// and what's missing comes as each song is read ([`take_song`]).
+const CHARTS_AHEAD: bool = !cfg!(feature = "phone");
+
+/// How often the songs read are taken in while some are left to read, and
+/// once all are.
+const READ_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+const IDLE_READ_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// How many songs' reads are kept (each its whole session): the shown
+/// song's neighbours stay, the farthest go (read again when shown).
+const KEEP_READ: usize = 8;
+
+/// A song read (`launcher_home::loader`) taken in: its row given the key,
+/// tempo and length its `.song` didn't say, kept (the farthest from the
+/// song shown let go past [`KEEP_READ`], never it), and shown when Chart,
+/// Lyrics or Ignition waits on it.
+fn take_song(arrived: Arrived, mut order: Signal<Option<RunningOrder>>, mut reads: Signal<std::collections::HashMap<usize, SongRead>>, mut chart: Signal<Option<SongRead>>, mut song: Signal<Option<SongSheet>>, at: &Where) {
+    if order.peek().as_ref().is_none_or(|order| order.id != arrived.setlist) {
+        return;
+    }
+    let Arrived { song: n, read, .. } = arrived;
+    let wanting = order.peek().as_ref().and_then(|order| {
+        let row = order.rows.iter().position(|row| Some(row.entry) == read.entry)?;
+        launcher_home::wants_chart(&order.rows[row]).then(|| (order.clone(), row))
+    });
+    if let Some((mut filled, row)) = wanting
+        && launcher_home::fill_from(&mut filled.rows[row], &read)
+    {
+        order.set(Some(filled));
+    }
+    let waiting = chart.peek().as_ref().is_some_and(|shown| shown.loading && shown.entry == read.entry);
+    if waiting && at.song == n {
+        song.set(Some(read.sheet.clone()));
+        chart.set(Some(read.clone()));
+    }
+    let mut kept = reads.write();
+    kept.insert(n, read);
+    while kept.len() > KEEP_READ {
+        let spare = kept.keys().copied().filter(|kept| *kept != at.song);
+        let Some(farthest) = spare.max_by_key(|kept| kept.abs_diff(at.song)) else { break };
+        kept.remove(&farthest);
     }
 }
 

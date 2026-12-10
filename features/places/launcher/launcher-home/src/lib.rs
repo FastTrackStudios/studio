@@ -17,6 +17,7 @@ use project::ProjectState;
 use setlist::{SetlistId, SetlistStore};
 
 pub mod files;
+pub mod loader;
 
 use files::SongFiles;
 
@@ -274,6 +275,41 @@ pub struct SongRead {
     /// Its light shows (its `.ignition` files, and its own lighting when
     /// that's still in its text), the one loaded, its cues (its sections).
     pub shows: launcher_model::ignition::Shows,
+    /// Its setlist entry.
+    pub entry: Option<setlist::EntryId>,
+    /// Still being read ([`loader`]): the head from the set's own
+    /// information, the page to come.
+    pub loading: bool,
+}
+
+/// Song `n` of `order` while its session is still being read: its head as
+/// the set says it, and the words Chart and Lyrics show meanwhile.
+pub fn coming(order: &RunningOrder, n: usize) -> Option<SongRead> {
+    let songs = order.songs();
+    let row = songs.get(n)?;
+    let RowKind::Song { key, tempo, length, .. } = &row.what else {
+        return None;
+    };
+    let sheet = SongSheet { number: n + 1, of: songs.len(), title: row.title.clone(), key: key.clone(), tempo: *tempo, ..SongSheet::default() };
+    Some(SongRead { none: Some(format!("Loading {}…", row.title)), entry: Some(row.entry), loading: true, length: *length, sheet, ..SongRead::default() })
+}
+
+/// Whether a song row still wants its chart for its key, tempo or length.
+pub fn wants_chart(row: &launcher_model::Row) -> bool {
+    matches!(&row.what, RowKind::Song { key, tempo, length, folder: Some(_), .. } if key.is_none() || tempo.is_none() || length.is_none())
+}
+
+/// `row`'s key, tempo and length, where it has none, from its song as
+/// read. Whether anything changed.
+pub fn fill_from(row: &mut launcher_model::Row, read: &SongRead) -> bool {
+    let RowKind::Song { key, tempo, length, .. } = &mut row.what else {
+        return false;
+    };
+    let was = (key.clone(), *tempo, *length);
+    *key = key.take().or_else(|| read.page.key.clone());
+    *tempo = tempo.or(read.page.tempo);
+    *length = length.or_else(|| song_length(&read.page));
+    was != (key.clone(), *tempo, *length)
 }
 
 /// Song `n` of `order`'s songs, read from its session's file.
@@ -290,10 +326,12 @@ pub fn read_song(files: &dyn SongFiles, order: &RunningOrder, n: usize) -> Optio
         key: key.clone(),
         ..SongSheet::default()
     };
+    let entry = Some(row.entry);
     let Some(folder) = folder else {
         return Some(SongRead {
             sheet,
             none: Some(format!("{} isn't in this library", row.title)),
+            entry,
             ..SongRead::default()
         });
     };
@@ -303,6 +341,7 @@ pub fn read_song(files: &dyn SongFiles, order: &RunningOrder, n: usize) -> Optio
             return Some(SongRead {
                 sheet,
                 none: Some(why),
+                entry,
                 ..SongRead::default()
             });
         }
@@ -327,6 +366,8 @@ pub fn read_song(files: &dyn SongFiles, order: &RunningOrder, n: usize) -> Optio
         none,
         shows: song_shows(files, Path::new(folder), &project),
         project,
+        entry,
+        loading: false,
     })
 }
 
@@ -369,15 +410,29 @@ fn song_shows(files: &dyn SongFiles, folder: &Path, project: &ProjectState) -> l
 }
 
 /// Setlist `id`'s running order, if it reads, each song here given the
-/// key, tempo and length its chart says where the set doesn't.
-pub fn running_order<S: SetlistStore + ?Sized>(files: &dyn SongFiles, store: &S, id: &SetlistId, setlists: Option<&Path>) -> Option<RunningOrder> {
+/// key, tempo and length its `.song` says where the set doesn't, and, with
+/// `charts`, what its chart says where neither does. Without (a phone:
+/// the Overview the moment a setlist opens), no session is read: what's
+/// missing comes as each song is read ([`fill_from`], [`loader`]).
+pub fn running_order<S: SetlistStore + ?Sized>(files: &dyn SongFiles, store: &S, id: &SetlistId, setlists: Option<&Path>, charts: bool) -> Option<RunningOrder> {
     let span = tracing::info_span!("home.read_order", setlist = %id.0, songs = tracing::field::Empty, ms = tracing::field::Empty).entered();
     let started = web_time::Instant::now();
     let resolved = store.resolve(id.clone()).ok()?;
-    let mut order = launcher_model::running_order(&resolved, &store.library());
+    let library = store.library();
+    let mut order = launcher_model::running_order(&resolved, &library);
     order.teams = launcher_model::teams(&resolved.setlist, &store.setlists());
+    for (row, entry) in order.rows.iter_mut().zip(&resolved.setlist.entries) {
+        if let (RowKind::Song { key, tempo, length, .. }, setlist::Piece::Song { song, title, .. }) = (&mut row.what, &entry.piece)
+            && let Some(placed) = library.get_or_titled(song, title)
+        {
+            *tempo = tempo.or(placed.song.tempo);
+            *length = length.or(placed.song.length);
+            *key = key.take().or_else(|| placed.song.key.map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" })));
+        }
+    }
     for row in &mut order.rows {
-        if let RowKind::Song {
+        if charts
+            && let RowKind::Song {
             key,
             tempo,
             length,

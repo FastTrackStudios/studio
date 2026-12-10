@@ -318,7 +318,7 @@ pub fn read_session(store: &Store, folder: &Path) -> Result<ProjectState, String
 /// Setlist `id`'s running order, its teams, each song given the key, tempo
 /// and length its chart says where the set doesn't (`launcher_home`'s).
 pub fn running_order(store: &Store, id: &SetlistId) -> Option<RunningOrder> {
-    launcher_home::running_order(&InMemory(store), store, id, None)
+    launcher_home::running_order(&InMemory(store), store, id, None, true)
 }
 
 /// A song folder's session file, as the library holds it.
