@@ -8,7 +8,6 @@
 
 use std::{
     collections::BTreeMap,
-    fs,
     path::{Component, Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
@@ -20,6 +19,7 @@ use people::{Org, Person, PersonKey, Team, TeamId};
 use song::{Library, LibraryAction, Placed, RelativePath, Song, SongId, folder_for, slug};
 
 use crate::{
+    files::{Disk, Files},
     old,
     text::{self, TextError},
 };
@@ -66,9 +66,11 @@ pub struct Folders {
     pub setlists: PathBuf,
 }
 
-/// The songs and setlists in two folders.
-pub struct FolderStore {
+/// The songs and setlists in two folders, on the disk unless another
+/// [`Files`] is given ([`FolderStore::over`]).
+pub struct FolderStore<F: Files = Disk> {
     folders: Folders,
+    files: F,
     /// One change at a time: each reads, decides and writes.
     writing: Mutex<()>,
 }
@@ -131,12 +133,11 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 
 /// A folder's entries, sorted, hidden ones left out; nothing for a folder
 /// that can't be read (a problem noted).
-fn listing(folder: &Path, problems: &mut Vec<FileProblem>) -> Vec<PathBuf> {
-    match fs::read_dir(folder) {
+fn listing(files: &impl Files, folder: &Path, problems: &mut Vec<FileProblem>) -> Vec<PathBuf> {
+    match files.entries(folder) {
         Ok(entries) => {
             let mut out: Vec<PathBuf> = entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
+                .into_iter()
                 .filter(|path| !path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.')))
                 .collect();
             out.sort();
@@ -184,21 +185,13 @@ fn on_disk(root: &Path, path: &RelativePath) -> PathBuf {
     path.parts().fold(root.to_path_buf(), |out, part| out.join(part))
 }
 
-/// Write `text` to `path` whole or not at all: a file beside it, then
-/// renamed over it.
-fn write_file(path: &Path, text: &str) -> Result<(), SetlistError> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).map_err(files_error(folder))?;
-    }
-    let mut writing = path.as_os_str().to_owned();
-    writing.push(".writing");
-    let writing = PathBuf::from(writing);
-    fs::write(&writing, text).map_err(files_error(&writing))?;
-    fs::rename(&writing, path).map_err(files_error(path))
+/// Write `text` to `path` whole or not at all.
+fn write_file(files: &impl Files, path: &Path, text: &str) -> Result<(), SetlistError> {
+    files.write(path, text).map_err(files_error(path))
 }
 
-fn remove_file(path: &Path) -> Result<(), SetlistError> {
-    match fs::remove_file(path) {
+fn remove_file(files: &impl Files, path: &Path) -> Result<(), SetlistError> {
+    match files.remove(path) {
         Ok(()) => Ok(()),
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(why) => Err(files_error(path)(why)),
@@ -206,11 +199,25 @@ fn remove_file(path: &Path) -> Result<(), SetlistError> {
 }
 
 impl FolderStore {
+    /// The folders on the disk.
     pub fn new(folders: Folders) -> FolderStore {
+        FolderStore::over(folders, Disk)
+    }
+}
+
+impl<F: Files> FolderStore<F> {
+    /// The folders in `files` (a browser's [`crate::MemoryFiles`]).
+    pub fn over(folders: Folders, files: F) -> FolderStore<F> {
         FolderStore {
             folders,
+            files,
             writing: Mutex::new(()),
         }
+    }
+
+    /// Where the files are.
+    pub fn files(&self) -> &F {
+        &self.files
     }
 
     pub fn folders(&self) -> &Folders {
@@ -253,12 +260,12 @@ impl FolderStore {
     fn revisions_in(&self, loaded: &mut Loaded) -> Vec<Setlist> {
         let mut revisions = Vec::new();
         let root = self.folders.setlists.join(PUBLISHED_FOLDER);
-        if !root.is_dir() {
+        if !self.files.is_dir(&root) {
             return revisions;
         }
-        for folder in listing(&root, &mut loaded.problems).into_iter().filter(|path| path.is_dir()) {
-            for path in listing(&folder, &mut loaded.problems).into_iter().filter(|path| path.is_file() && has_extension(path, SETLIST)) {
-                let read = fs::read_to_string(&path).map_err(|why| problem(&path, why)).and_then(|text| {
+        for folder in listing(&self.files, &root, &mut loaded.problems).into_iter().filter(|path| self.files.is_dir(path)) {
+            for path in listing(&self.files, &folder, &mut loaded.problems).into_iter().filter(|path| self.files.is_file(path) && has_extension(path, SETLIST)) {
+                let read = self.files.read(&path).map_err(|why| problem(&path, why)).and_then(|text| {
                     text::setlist_from_text(&text).map_err(|why| text_problem(&path, &why))
                 });
                 let one = match read {
@@ -293,14 +300,14 @@ impl FolderStore {
         if depth > DEPTH {
             return;
         }
-        let entries = listing(folder, &mut loaded.problems);
-        let song_files: Vec<&PathBuf> = entries.iter().filter(|p| p.is_file() && has_extension(p, SONG)).collect();
+        let entries = listing(&self.files, folder, &mut loaded.problems);
+        let song_files: Vec<&PathBuf> = entries.iter().filter(|p| self.files.is_file(p) && has_extension(p, SONG)).collect();
         let place = relative(&self.folders.songs, folder);
         if let (Some(file), Some(place)) = (song_files.first(), place.clone()) {
             for extra in &song_files[1..] {
                 loaded.problems.push(problem(extra, "a folder holds one song: this file isn't read"));
             }
-            match fs::read_to_string(file) {
+            match self.files.read(file) {
                 Ok(text) => match text::song_from_text(&text) {
                     Ok(song) => out.push((Placed { folder: place, song }, Some((*file).clone()))),
                     Err(why) => loaded.problems.push(text_problem(file, &why)),
@@ -309,7 +316,7 @@ impl FolderStore {
             }
             return;
         }
-        let is_session = entries.iter().any(|p| p.is_file() && has_extension(p, SESSION)) || folder.join(HISTORY).is_file();
+        let is_session = entries.iter().any(|p| self.files.is_file(p) && has_extension(p, SESSION)) || self.files.is_file(&folder.join(HISTORY));
         if is_session && let Some(place) = place.filter(|place| !place.is_here()) {
             let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let title = old::title_of(&name);
@@ -323,7 +330,7 @@ impl FolderStore {
             }
             return;
         }
-        for entry in entries.iter().filter(|p| p.is_dir()) {
+        for entry in entries.iter().filter(|p| self.files.is_dir(p)) {
             self.songs_in(entry, depth + 1, out, loaded);
         }
     }
@@ -332,18 +339,18 @@ impl FolderStore {
         if depth > DEPTH {
             return;
         }
-        for path in listing(folder, &mut loaded.problems) {
-            if depth == 0 && path.is_dir() && path.file_name().is_some_and(|name| name == PUBLISHED_FOLDER) {
+        for path in listing(&self.files, folder, &mut loaded.problems) {
+            if depth == 0 && self.files.is_dir(&path) && path.file_name().is_some_and(|name| name == PUBLISHED_FOLDER) {
                 continue;
             }
-            if path.is_dir() {
+            if self.files.is_dir(&path) {
                 self.setlists_in(&path, depth + 1, found, loaded);
                 continue;
             }
             let Some(kind) = [SETLIST, SERIES, EVENT, PERSON, TEAM, ORG].into_iter().find(|kind| has_extension(&path, kind)) else {
                 continue;
             };
-            let text = match fs::read_to_string(&path) {
+            let text = match self.files.read(&path) {
                 Ok(text) => text,
                 Err(why) => {
                     loaded.problems.push(problem(&path, why));
@@ -458,8 +465,8 @@ impl FolderStore {
         let folder = on_disk(&self.folders.songs, &session);
         // Present and readable, with a session in it: the file system's
         // answer, nothing more (whether a sync has finished is the sync's).
-        let readable = fs::read_dir(&folder).is_ok_and(|mut entries| {
-            entries.any(|entry| entry.is_ok_and(|entry| has_extension(&entry.path(), SESSION) || entry.file_name() == HISTORY))
+        let readable = self.files.entries(&folder).is_ok_and(|entries| {
+            entries.iter().any(|entry| has_extension(entry, SESSION) || entry.file_name().is_some_and(|name| name == HISTORY))
         });
         if !readable {
             return Availability::NotHere(NotHere::Missing { folder: shown(&folder) });
@@ -482,7 +489,7 @@ impl FolderStore {
                 1 => self.folders.setlists.join(format!("{base}.{extension}")),
                 n => self.folders.setlists.join(format!("{base} ({n}).{extension}")),
             })
-            .find(|path| !path.exists() && !taken.contains(&path.as_path()))
+            .find(|path| !self.files.exists(path) && !taken.contains(&path.as_path()))
             .expect("some number is free")
     }
 
@@ -491,7 +498,7 @@ impl FolderStore {
         let before = &loaded.setlists;
         for gone in before.setlists().filter(|s| after.get(&s.id).is_none()) {
             if let Some(file) = loaded.setlist_files.get(&gone.id) {
-                remove_file(&file.path)?;
+                remove_file(&self.files, &file.path)?;
             }
         }
         let mut made: Vec<PathBuf> = Vec::new();
@@ -501,8 +508,8 @@ impl FolderStore {
                     // Old Studio's text is kept once, beside it, before
                     // this format replaces it.
                     let kept = path.with_extension(OLD_KEPT);
-                    if !kept.exists() {
-                        fs::copy(path, &kept).map_err(files_error(&kept))?;
+                    if !self.files.exists(&kept) {
+                        self.files.copy(path, &kept).map_err(files_error(&kept))?;
                     }
                     path.clone()
                 }
@@ -512,13 +519,14 @@ impl FolderStore {
                     self.new_file(&setlist.name, SETLIST, &taken)
                 }
             };
-            write_file(&path, &text::setlist_to_text(setlist))?;
+            write_file(&self.files, &path, &text::setlist_to_text(setlist))?;
             made.push(path);
         }
         self.write_events(loaded, after)?;
         self.write_revisions(loaded, after)?;
         let people_folder = self.folders.setlists.join(PEOPLE_FOLDER);
         write_changed(
+            &self.files,
             before.people().map(|p| (&p.key, p)).collect(),
             after.people().map(|p| (&p.key, p)).collect(),
             &loaded.person_files,
@@ -527,6 +535,7 @@ impl FolderStore {
         )?;
         let teams_folder = self.folders.setlists.join(TEAMS_FOLDER);
         write_changed(
+            &self.files,
             before.teams().map(|t| (&t.id, t)).collect(),
             after.teams().map(|t| (&t.id, t)).collect(),
             &loaded.team_files,
@@ -539,9 +548,9 @@ impl FolderStore {
     fn write_revisions(&self, loaded: &Loaded, after: &Setlists) -> Result<(), SetlistError> {
         let root = self.folders.setlists.join(PUBLISHED_FOLDER);
         for ((setlist, _), path) in loaded.revision_files.iter().filter(|((setlist, _), _)| after.get(setlist).is_none()) {
-            remove_file(path)?;
+            remove_file(&self.files, path)?;
             // Empty now, unless something else was put there.
-            let _ = fs::remove_dir(root.join(&setlist.0));
+            self.files.remove_empty_folder(&root.join(&setlist.0));
         }
         for setlist in after.setlists() {
             for one in after.revisions(&setlist.id) {
@@ -550,7 +559,7 @@ impl FolderStore {
                     continue;
                 }
                 let path = root.join(&setlist.id.0).join(format!("{}.{SETLIST}", published.revision));
-                write_file(&path, &text::setlist_to_text(one))?;
+                write_file(&self.files, &path, &text::setlist_to_text(one))?;
             }
         }
         Ok(())
@@ -562,20 +571,20 @@ impl FolderStore {
         let before = &loaded.setlists;
         for gone in before.events().filter(|e| after.event(&e.id).is_none()) {
             if let Some(path) = loaded.event_files.get(&gone.id) {
-                remove_file(path)?;
+                remove_file(&self.files, path)?;
             }
         }
         for event in after.events().filter(|e| before.event(&e.id) != Some(*e)) {
             let path = match loaded.event_files.get(&event.id) {
                 Some(path) if has_extension(path, SERIES) => {
                     let kept = path.with_extension(SERIES_KEPT);
-                    fs::rename(path, &kept).map_err(files_error(&kept))?;
+                    self.files.rename(path, &kept).map_err(files_error(&kept))?;
                     path.with_extension(EVENT)
                 }
                 Some(path) => path.clone(),
                 None => self.new_file(&event.name, EVENT, &[]),
             };
-            write_file(&path, &text::event_to_text(event))?;
+            write_file(&self.files, &path, &text::event_to_text(event))?;
         }
         Ok(())
     }
@@ -584,7 +593,7 @@ impl FolderStore {
         let before = &loaded.library;
         for gone in before.songs().filter(|p| after.get(&p.song.id).is_none()) {
             match loaded.song_files.get(&gone.song.id) {
-                Some(file) => remove_file(file)?,
+                Some(file) => remove_file(&self.files, file)?,
                 None => {
                     return Err(SetlistError::Files {
                         path: shown(&on_disk(&self.folders.songs, &gone.folder)),
@@ -600,12 +609,12 @@ impl FolderStore {
             let file = match loaded.song_files.get(&placed.song.id) {
                 Some(file) if file.parent() == Some(folder.as_path()) => file.clone(),
                 Some(moved_from) => {
-                    remove_file(moved_from)?;
+                    remove_file(&self.files, moved_from)?;
                     folder.join(format!("{name}.{SONG}"))
                 }
                 None => folder.join(format!("{name}.{SONG}")),
             };
-            write_file(&file, &text::song_to_text(&placed.song))?;
+            write_file(&self.files, &file, &text::song_to_text(&placed.song))?;
         }
         Ok(())
     }
@@ -629,6 +638,7 @@ struct Found {
 /// Write the files of what changed between `before` and `after` (keyed the
 /// same), and remove the files of what's gone; a new one goes at `new`.
 fn write_changed<K: Ord, V: PartialEq>(
+    files_at: &impl Files,
     before: BTreeMap<&K, &V>,
     after: BTreeMap<&K, &V>,
     files: &BTreeMap<K, PathBuf>,
@@ -637,17 +647,17 @@ fn write_changed<K: Ord, V: PartialEq>(
 ) -> Result<(), SetlistError> {
     for gone in before.keys().filter(|key| !after.contains_key(*key)) {
         if let Some(path) = files.get(*gone) {
-            remove_file(path)?;
+            remove_file(files_at, path)?;
         }
     }
     for (key, value) in after.iter().filter(|(key, value)| before.get(*key) != Some(*value)) {
         let path = files.get(*key).cloned().unwrap_or_else(|| new(key));
-        write_file(&path, &to_text(value))?;
+        write_file(files_at, &path, &to_text(value))?;
     }
     Ok(())
 }
 
-impl SetlistStore for FolderStore {
+impl<F: Files> SetlistStore for FolderStore<F> {
     fn execute(&self, action: SetlistAction) -> Result<(), SetlistError> {
         let _turn = self.lock();
         let loaded = self.load();

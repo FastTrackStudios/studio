@@ -30,8 +30,10 @@
 //! entry ([`setlist::NotHere`]); a file that doesn't read is a
 //! [`setlist::FileProblem`]. Neither stops a setlist loading.
 
+mod files;
 pub mod old;
 mod store;
 pub mod text;
 
+pub use files::{Disk, Files, MemoryFiles};
 pub use store::{EVENT, FolderStore, Folders, Loaded, OLD_KEPT, ORG, PEOPLE_FOLDER, PERSON, SERIES, SERIES_KEPT, SETLIST, SONG, SetlistFile, TEAM, TEAMS_FOLDER};
